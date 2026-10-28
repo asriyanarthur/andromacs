@@ -37,7 +37,8 @@
   директорию (ADR-0011); `DocumentFile` не используется.
 - Фильтр: имя заканчивается на `.org` (case-insensitive — открытый вопрос, см. OPEN-QUESTIONS).
 - Пропускать скрытые файлы/папки (`.git`, `.DS_Store`, `~`-файлы) — конфигурируемо, дефолт: пропускать.
-- Скан — в `Dispatchers.IO` (разовый ручной) и/или в WorkManager (фоновая периодика, M2+).
+- Скан — в `Dispatchers.IO` (ручной/foreground) и в WorkManager (T-020: periodic unique
+  work, дефолт 6 ч; минимум WorkManager 15 мин; unique manual work для немедленного sync).
 
 ## Хэш, размер, mtime
 
@@ -77,7 +78,15 @@
 ## Отслеживание изменений снаружи
 
 - Активное: пересканирование при открытии приложения/файла + периодический WorkManager-scan.
-- Пассивное (M2+, open question): `ContentObserver` на дереве — надёжность зависит от провайдера; дефолт — активное + ручное обновление.
+- T-020: `MirrorSyncWorker` выполняет скан+sync без UI; unique work исключает дубли;
+  foreground и фон сериализуются mutex'ом одного `SafMirrorSyncEngine` в application-level
+  `AppContainer`. `mirror_enabled=false` отключает только фоновую работу (foreground-скан
+  синхронизирует зеркало как ручное действие). Результат последнего sync — process-wide
+  `MirrorStatusStore` (в памяти; после перезапуска восстанавливается foreground-сканом).
+  Provider/IO-ошибки → `Result.retry()` с экспоненциальным backoff (30 с); отозванный
+  доступ/пропавшая папка → `Result.failure()` без бесконечного retry; отмена пробрасывается.
+- Пассивное (M2+, open question): `ContentObserver` на дереве — надёжность зависит от
+  провайдера; дефолт — активное + ручное обновление.
 
 ## Восстановление
 

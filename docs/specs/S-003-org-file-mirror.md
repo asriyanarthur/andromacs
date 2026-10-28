@@ -1,7 +1,8 @@
 # S-003: Org file mirror and state tracking (M2)
 
 - **ID:** S-003
-- **Статус:** accepted
+- **Статус:** implemented (с оговоркой: Android-сборка, WorkManager и поведение на
+  устройстве не проверены — нет Android SDK/эмулятора)
 - **Связанные ADR:** 0002, 0003, 0004, 0009
 - **Milestone:** M2
 
@@ -34,7 +35,12 @@
 - FR-6: Внешнее изменение обнаруживается при сверке fingerprint из manifest с текущим fingerprint SAF-файла. Реализовано в T-018: `MODIFIED` с предыдущей записью попадает в `MirrorSyncResult.externalChanges` (зеркало обновляется из SAF, факт сохраняется для политики T-019). T-019: UI показывает раскрывающуюся секцию «Изменено снаружи: N» (путь, old/new hash/size/mtime), без действий — полный диалог M4.
 - FR-7: Удаление файла в SAF → запись удаляется из manifest, путь попадает в `MirrorSyncResult.deleted`, файл зеркала сохраняется на один полный sync («льгота»), а на следующем полном sync удаляется как сирота. При неполном скане (warning'и недоступных директорий) удаления и orphan cleanup не выполняются. `clearAll` — полная пересборка.
 - FR-8: Полная пересборка зеркала (удаление каталога → следующий sync).
-- FR-9: Периодический/ручной скан через WorkManager (T-020).
+- FR-9: Периодический/ручной скан через WorkManager (T-020). Реализовано: `MirrorSyncWorker`
+  (CoroutineWorker) + unique periodic work (дефолт 6 ч, минимум WorkManager 15 мин) и unique
+  manual work; `mirror_enabled` (DataStore, default `true`) отключает фоновую работу, не
+  влияя на foreground-скан; provider/IO-ошибки → retry с экспоненциальным backoff,
+  отозванный доступ/пропавшая папка → failure без бесконечного retry; результат — в общий
+  `MirrorStatusStore` для UI. На устройстве не проверено (нет SDK).
 
 ## 6. Нефункциональные требования
 

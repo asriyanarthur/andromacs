@@ -8,8 +8,8 @@
 - **Milestone:** M0 (Repository bootstrap) — **завершён** (с оговоркой: Android-сборка не проверена — нет SDK).
 - **Milestone:** M1 (SAF folder access) — **завершён** (с оговоркой: Android-сборка и
   поведение на устройстве не проверены — нет SDK). T-011…T-015 — **done**.
-- **Milestone:** M2 (File mirror, S-003) — **в работе**: T-016…T-019 — **done**;
-  остался T-020 (WorkManager), после него M2 закрывается.
+- **Milestone:** M2 (File mirror, S-003) — **завершён** (с оговоркой: Android-сборка,
+  WorkManager-поведение и UI на устройстве не проверены — нет SDK). T-016…T-020 — **done**.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -18,8 +18,8 @@
 - Полный каркас документации: vision…agent-workflow, STATE, BACKLOG, OPEN-QUESTIONS, DECISIONS, CHANGELOG.
 - 11 ADR: [docs/adr/](adr/) (0001–0011).
 - Спецификации: S-001 ✅ implemented; S-002 ✅ implemented (с оговоркой: сборка/устройство
-  не проверены); S-003…S-004 accepted; S-005…S-008 draft; TEMPLATE для спек и задач.
-- Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-019 (M2, done), T-020…T-026 (todo) — см. [docs/BACKLOG.md](BACKLOG.md).
+  не проверены); S-003 ✅ implemented (с той же оговоркой); S-004 accepted; S-005…S-008 draft; TEMPLATE для спек и задач.
+- Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done), T-021…T-026 (todo) — см. [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
 - Модуль `:core:io` (чистый JVM): `FileFingerprint`, `FileChangeDetector` + unit-тесты.
@@ -153,20 +153,65 @@
   `<base>.conflict-<UTC yyyyMMdd'T'HHmmss.SSS'Z'>.org`, сортируемо, `.org`
   case-insensitive, точки/Unicode, лимит 200 UTF-8 байт base; +12 тестов.
 - Android-обвязка `SafMirrorSyncEngine`/UI **не проверена** (нет SDK); JVM-логика
-  покрыта 151 тестом.
+  покрыта тестами `:core:io` (с T-020 — 160).
+
+## Что сделано (M2, T-020)
+
+- **`MirrorSyncWorker`** (`:app`, `CoroutineWorker`, без UI):
+  - читает `folder_uri`/`folder_root_id`/`mirror_enabled`; нет папки или фоновая
+    синхронизация выключена → `Result.success()` без работы;
+  - проверка доступа: `PERMISSION_DENIED`/`FOLDER_MISSING` → статус + `Result.failure()`
+    (retry бессмыслен, пока пользователь не выберет папку/не подключит носитель),
+    `PROVIDER_ERROR` → `Result.retry()`;
+  - `IOException`/provider-ошибки → `Result.retry()` (экспоненциальный backoff),
+    `SecurityException`/`FileNotFoundException`/`IllegalArgumentException`/неизвестные →
+    `Result.failure()`;
+  - при отсутствии `folder_root_id` пробует получить его из uri; не вышло —
+    `rootIdMissing` и success (SAF-данные целы);
+  - при успехе выполняет `SafMirrorSyncEngine.sync(folderUri, rootId)` (скан + sync)
+    и публикует результат; `CancellationException` пробрасывается.
+- **Чистая политика** `MirrorSyncDecisionPolicy` в `:core:io` (сегодня/`Proceed`,
+  `SkipDisabled`, `SkipNoFolder`, `Retry`, `Failure`; отмена → «нет решения»),
+  +9 JVM-тестов.
+- **`MirrorSyncScheduler`** (`MirrorScheduling`):
+  - unique periodic work, дефолт 6 ч (`PERIODIC_INTERVAL_HOURS`; минимум WorkManager —
+    15 мин), `ExistingPeriodicWorkPolicy.UPDATE`;
+  - unique manual work, `ExistingWorkPolicy.REPLACE`;
+  - оба с `BackoffPolicy.EXPONENTIAL` (30 с);
+  - `onFolderSelected()` планирует periodic; `onFolderCleared()` и
+    `onMirrorEnabledChanged(false)` отменяют periodic+manual; повторный доступ после
+    `FolderUnavailable` планирует заново.
+- **Сериализация:** один `SafMirrorSyncEngine` в application-level `AppContainer`,
+  внутри `Mutex` на весь sync — foreground (ViewModel) и worker не пишут зеркало
+  параллельно; unique work исключает дубли worker'ов. Ручной sync из ViewModel
+  по-прежнему идёт напрямую через engine (скан уже есть), не через WorkManager.
+- **Результат для UI:** process-wide `MirrorStatusStore` (`StateFlow<MirrorStatus?>`)
+  в `AppContainer`; worker и ViewModel публикуют туда, `FolderSetupViewModel.mirrorStatus`
+  читает store. Статус не персистится: после смерти процесса его восстановит
+  foreground-скан (детали всё равно приходят из sync).
+- **`mirror_enabled`** (DataStore, default `true`) + `Switch` «Фоновая синхронизация»
+  в заголовке списка. Выключение отменяет фоновую работу; включение планирует periodic
+  и (при выбранной папке) один manual sync. Foreground-скан/«Обновить» синхронизируют
+  зеркало независимо — это ручное действие.
+- **DI:** `AndromacsApplication` владеет `AppContainer` (activity и worker видят один
+  engine/mutex/status store); манифест `android:name=".AndromacsApplication"`,
+  **новых разрешений и зависимостей нет** (WorkManager 2.12.0 уже был).
+- **Не проверено:** WorkManager, Application, worker, планировщик и UI не собирались и
+  не запускались (нет SDK); реальный periodic/backoff/Doze на устройстве не проверялся.
 
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
-| `./gradlew :core:io:test` (JVM) | ✅ 151 тест, 0 ошибок (16 классов) | работает **без Android SDK**; +21 тест T-019 |
+| `./gradlew :core:io:test` (JVM) | ✅ 160 тестов, 0 ошибок (17 классов) | работает **без Android SDK**; +9 тестов T-020 (`MirrorSyncDecisionPolicyTest`) |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 16 тестов, 0 ошибок | имена копий и orphan-политика; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 конфигурируется; каталог версий валиден |
 | `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1/M2) не компилировался в этом окружении |
-| `FolderSetupViewModelTest` (37 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK |
+| `FolderSetupViewModelTest` (41 тест, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK; +4 теста T-020 |
 | `FolderSettingsTest` (3 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK |
-| `DataStoreFolderSettingsRepositoryTest` (5 тестов, real DataStore + tmp-файл) | ⛔️ НЕ ЗАПУЩЕНЫ | запустится при наличии SDK; Robolectric/контекст не нужен |
+| `DataStoreFolderSettingsRepositoryTest` (6 тестов, real DataStore + tmp-файл) | ⛔️ НЕ ЗАПУЩЕНЫ | запустится при наличии SDK; Robolectric/контекст не нужен; +1 тест T-020 |
+| `MirrorSyncWorker` / `TestListenableWorkerBuilder` | ⛔️ НЕ ЗАПУЩЕНЫ | нужен Android SDK; логика решения вынесена в `:core:io` и покрыта |
 | `FolderSetupScreenTest` (11 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | нужен эмулятор/устройство |
 | `scripts/check.sh` | ✅ exit 0, честный SKIP Android-части + инструкции | JVM-тесты зелёные, Android-часть пропущена с объяснением |
 
@@ -184,9 +229,10 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
 # 4. Если что-то не совпало с зафиксированными версиями (ADR-0008) — обновить ADR.
 ```
 
-Пока Android-сборка не пройдёт на реальном SDK, M0 и M1 считаются «завершёнными с
-оговоркой», а T-016…T-019 проверены только на JVM (Android-обвязка и UI не собирались);
-это зафиксировано здесь, а не замаскировано под успех.
+Пока Android-сборка не пройдёт на реальном SDK, M0, M1 и M2 считаются «завершёнными с
+оговоркой»: T-016…T-020 проверены только на JVM (Android-обвязка, WorkManager, UI и
+поведение на устройстве не собирались и не запускались); это зафиксировано здесь, а не
+замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
 
@@ -194,13 +240,17 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
 
 - Способ запуска Emacs-sidecar на Android (M8) — не решён.
 - Форматы дат для agenda v1 (M6) — сужены до распространённых.
-- Наблюдение за изменениями папки (ContentObserver vs периодический скан) — дефолт: активное + ручное.
+- Наблюдение за изменениями папки (ContentObserver vs периодический скан) — дефолт: активное + ручное; фон — periodic WorkManager (6 ч) + foreground-обновление.
 - OQ-011: **закрыт** — при недоступной папке выбор (`folder_uri`/`folder_root_id`/
   `last_scan_at`) не стирается; экран «Папка недоступна» (T-015).
 - OQ-005: `.org` case-insensitive реализован в T-013; `*.org_archive` пока не включается
   (вопрос остаётся открытым).
 - OQ-012: **закрыт** — `androidx.documentfile` не добавляем, обход через `DocumentsContract`
   (ADR-0011).
+- T-020: `MirrorStatus` не персистится (in-memory `MirrorStatusStore`); после перезапуска
+  процесса его восстановит foreground-скан. Periodic interval 6 ч — константа
+  `MirrorSyncScheduler.PERIODIC_INTERVAL_HOURS` (экран настроек — позже).
+- T-020: WorkManager unique work/backoff/Doze и отмена не проверены на устройстве.
 
 ## Текущие решения, которые можно отменить позже (temporary)
 

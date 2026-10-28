@@ -40,7 +40,7 @@
 > на старте/refresh/скане/onResume, OQ-011 закрыт (выбор не стирается).
 > OQ-012 закрыт ADR-0011: обход SAF — через `DocumentsContract`, без `androidx.documentfile`.
 
-## M2 — File mirror and file state tracking (спека S-003) — в работе
+## M2 — File mirror and file state tracking (спека S-003) — ✅ завершён (с оговоркой)
 
 | Задача | Название | Статус |
 |---|---|---|
@@ -48,7 +48,7 @@
 | T-017 | Трекинг состояния файлов (fingerprint, manifest) | done |
 | T-018 | Детекция изменений: added/modified/deleted/внешний конфликт | done |
 | T-019 | Политика конфликтов и UI-диалог | done |
-| T-020 | Фоновая синхронизация зеркала (WorkManager) | todo |
+| T-020 | Фоновая синхронизация зеркала (WorkManager) | done |
 
 > T-016: `MirrorStore` и `rootIdToDirName` реализованы в `:core:io` (+23 JVM-теста),
 > Android-обвязка `AndroidMirrorStore` не собиралась (нет SDK). Имя каталога зеркала —
@@ -63,7 +63,14 @@
 > сирота), orphan cleanup только при полном скане (`scanComplete`), `MirrorStatus` +
 > раскрывающаяся секция внешних изменений в списке, sync после каждого скана,
 > `conflictCopyName` для M4. +21 JVM-тест (151 всего).
-> Android-обвязка `SafMirrorSyncEngine` и UI не собирались (нет SDK); планировщик — T-020.
+> T-020: `MirrorSyncWorker` (CoroutineWorker; disabled/no-folder → success, revoked/missing →
+> failure без retry, provider/IO → retry, отмена пробрасывается), `MirrorSyncScheduler`
+> (unique periodic 6 ч + unique manual, EXPONENTIAL 30 с, отмена при отключении/потере папки),
+> `mirror_enabled` (DataStore, default true) + `Switch`, общий `MirrorStatusStore`,
+> application-level `AppContainer`, mutex в `SafMirrorSyncEngine`. Чистая политика
+> `MirrorSyncDecisionPolicy` (+9 JVM-тестов, 160 всего).
+> M2 закрыт с оговоркой: Android-обвязка, WorkManager и UI не собирались и не запускались
+> (нет SDK); JVM-логика зелёная.
 
 ## M3 — Outline viewer (спека S-004)
 

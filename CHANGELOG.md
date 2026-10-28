@@ -3,7 +3,7 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M9), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
-## [M2] File mirror and state tracking (в работе)
+## [M2] File mirror and state tracking (завершён; Android-часть не проверена — нет SDK)
 
 ### Added
 
@@ -53,11 +53,31 @@
   `<base>.conflict-<yyyyMMdd'T'HHmmss.SSS'Z'>.org`, лимит 200 UTF-8 байт base (+12 тестов).
 - T-019: +21 JVM-тест; `:core:io` всего 151 тест. App/UI-тесты написаны, но не запускались
   (нет SDK).
+- T-020: `MirrorSyncWorker` (`:app`, `CoroutineWorker`) — фоновая синхронизация без UI:
+  нет папки/`mirror_enabled=false` → success; отозванный доступ/пропавшая папка → failure
+  без бессмысленного retry; provider/IO-ошибки → retry (экспоненциальный backoff);
+  `CancellationException` пробрасывается; результат публикуется в общий статус.
+- T-020: чистая `MirrorSyncDecisionPolicy` в `:core:io` (`Proceed`/`SkipDisabled`/
+  `SkipNoFolder`/`Retry`/`Failure`, отмена → без решения) + 9 JVM-тестов.
+- T-020: `MirrorSyncScheduler` — unique periodic work (дефолт 6 ч, WorkManager-минимум
+  15 мин, `UPDATE`) и unique manual work (`REPLACE`), `BackoffPolicy.EXPONENTIAL` 30 с;
+  планирование при выборе папки, отмена при отключении фоновой синхронизации/потере папки.
+- T-020: `mirror_enabled` в DataStore (default `true`), `writeMirrorEnabled`,
+  `Switch` «Фоновая синхронизация» в заголовке списка; foreground-скан синхронизирует
+  зеркало независимо от переключателя.
+- T-020: process-wide `MirrorStatusStore` + `MirrorStatus` перенесён в `core.mirror`;
+  worker и ViewModel публикуют один поток статуса. Один `SafMirrorSyncEngine` с `Mutex`
+  в application-level `AppContainer` (`AndromacsApplication`) сериализует foreground и
+  фоновый sync; манифест получил `android:name`, новых разрешений/зависимостей нет.
+- T-020: +9 JVM-тестов (`:core:io` всего 160); app-тесты (+4 ViewModel, +1 DataStore)
+  написаны, но не запускались (нет SDK).
 
 ### Notes
 
-- T-016/T-017 проверены на JVM; T-018 — чистая логика на JVM, Android-обвязка не
-  собиралась. Поведение на устройстве не проверено — нет SDK.
+- T-016/T-017 проверены на JVM; T-018/T-019 — чистая логика на JVM, Android-обвязка не
+  собиралась. T-020: JVM-политика зелёная; `MirrorSyncWorker`, `MirrorSyncScheduler`,
+  `AndromacsApplication` и UI **не компилировались и не запускались** — нет Android SDK.
+  Поведение WorkManager (periodic/backoff/Doze) на устройстве не проверено.
 
 ## [M1] SAF folder access
 

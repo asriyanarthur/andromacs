@@ -114,7 +114,8 @@ filesDir/
 ## Настройки (DataStore Preferences)
 
 - `folder_uri` + `folder_root_id` — выбранная папка.
-- `last_scan_at`, `mirror_enabled` — статус.
+- `last_scan_at`, `mirror_enabled` (`Boolean`, default `true`) — статус/настройка фоновой
+  синхронизации (T-020); foreground-скан синхронизирует зеркало независимо от неё.
 - Настройки UI (тема, размер шрифта — позже).
 - Флаги Emacs-движка (M8): `emacs_engine_enabled`.
 
