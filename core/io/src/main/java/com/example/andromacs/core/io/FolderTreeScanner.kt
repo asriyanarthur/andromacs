@@ -89,6 +89,7 @@ class FolderTreeScanner(private val source: DocumentTreeSource) {
                         displayName = entry.displayName,
                         sizeBytes = entry.sizeBytes,
                         lastModifiedEpochMillis = entry.lastModifiedEpochMillis,
+                        documentId = entry.documentId,
                     )
                 }
             }
