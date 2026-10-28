@@ -12,13 +12,25 @@ import kotlinx.coroutines.withContext
  * SAF implementation of [FolderAccess] (ADR-0002).
  *
  * Uses framework `DocumentsContract` instead of `androidx.documentfile`'s
- * `DocumentFile`, because `androidx.documentfile` is not an app dependency and
- * adding dependencies requires an ADR / explicit approval
- * (docs/15-agent-workflow.md). `DocumentFile.fromTreeUri(...)` is essentially
- * `DocumentsContract.getTreeDocumentId` + content queries, which is what this
- * class does. See OQ-012.
+ * `DocumentFile` (ADR-0011): the scan needs one cursor query per directory to
+ * read all metadata at once, while `DocumentFile` issues a query per property
+ * (`name`, `length`, `lastModified`). `DocumentFile.fromTreeUri(...)` is
+ * essentially `DocumentsContract.getTreeDocumentId` + content queries, which
+ * is what this class does.
  */
 class SafFolderAccess(private val context: Context) : FolderAccess {
+
+    override suspend fun treeDocumentId(uri: String): String? = withContext(Dispatchers.IO) {
+        val treeUri = parseContentUri(uri) ?: return@withContext null
+        try {
+            DocumentsContract.getTreeDocumentId(treeUri)
+                .takeUnless { it.isBlank() }
+        } catch (security: SecurityException) {
+            null
+        } catch (illegal: IllegalArgumentException) {
+            null
+        }
+    }
 
     override suspend fun persistPermission(uri: String): Boolean = withContext(Dispatchers.IO) {
         val treeUri = parseContentUri(uri) ?: return@withContext false

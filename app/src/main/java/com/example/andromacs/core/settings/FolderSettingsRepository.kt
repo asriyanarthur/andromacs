@@ -1,7 +1,7 @@
 package com.example.andromacs.core.settings
 
 /**
- * Persisted user settings for the SAF folder selection (S-002 FR-3).
+ * Persisted settings for the SAF folder selection (S-002 FR-3, T-012).
  *
  * The interface exists so that [com.example.andromacs.feature.files.FolderSetupViewModel]
  * can be tested on the JVM with an in-memory fake instead of DataStore
@@ -10,13 +10,24 @@ package com.example.andromacs.core.settings
 interface FolderSettingsRepository {
 
     /**
-     * Returns the persisted tree uri (`folder_uri`) or `null` if the user has
-     * not chosen a folder yet.
+     * Reads the full snapshot: `folder_uri`, `folder_root_id`, `last_scan_at`.
+     * Missing keys come back as `null`.
      */
-    suspend fun readFolderUri(): String?
+    suspend fun readFolderSettings(): FolderSettings
 
     /**
-     * Persists [uri] as `folder_uri`. Passing `null` clears the stored value.
+     * Persists a folder selection: `folder_uri` and `folder_root_id`.
+     *
+     * `last_scan_at` is reset, because a newly selected folder has not been
+     * scanned yet. [rootId] may be `null` when the provider does not expose a
+     * tree document id; the folder is then identified by [uri] only.
      */
-    suspend fun writeFolderUri(uri: String?)
+    suspend fun saveFolder(uri: String, rootId: String?)
+
+    /**
+     * Records the timestamp of the last successful scan of the current folder.
+     *
+     * Written by the scanner (T-013) and read by the UI/sync status (T-014+).
+     */
+    suspend fun writeLastScanAt(epochMillis: Long)
 }

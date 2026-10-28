@@ -1,0 +1,24 @@
+package com.example.andromacs.core.settings
+
+/**
+ * Immutable snapshot of the folder-related settings (S-002 FR-3, T-012).
+ *
+ * @property folderUri selected SAF tree uri (`folder_uri`); `null` when the
+ *   user has not chosen a folder yet.
+ * @property folderRootId stable tree document id (`folder_root_id`), for
+ *   example `primary:Org`. This is the **raw** `DocumentsContract` id and may
+ *   contain `/`; mapping it to a mirror directory name is the mirror layer's
+ *   job (T-016). `null` means it could not be derived — the folder is then
+ *   identified by [folderUri] only (safe default, T-012).
+ * @property lastScanAt epoch millis of the last successful scan
+ *   (`last_scan_at`); `null` when the current folder has never been scanned.
+ */
+data class FolderSettings(
+    val folderUri: String? = null,
+    val folderRootId: String? = null,
+    val lastScanAt: Long? = null,
+) {
+    /** `true` when a folder is selected (the root id may still be `null`). */
+    val hasFolder: Boolean
+        get() = folderUri != null
+}

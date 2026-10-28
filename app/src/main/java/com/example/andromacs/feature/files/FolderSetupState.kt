@@ -20,6 +20,15 @@ sealed interface FolderSetupState {
      */
     data class NoFolder(val accessFailed: Boolean = false) : FolderSetupState
 
-    /** A folder is selected and its tree is accessible. */
-    data class Loaded(val folderUri: String) : FolderSetupState
+    /**
+     * A folder is selected and its tree is accessible.
+     *
+     * @param rootId stable tree document id (`primary:Org`, …) persisted as
+     *   `folder_root_id`; `null` when it could not be derived — the folder is
+     *   then identified by [folderUri] only (T-012 safe default).
+     */
+    data class Loaded(
+        val folderUri: String,
+        val rootId: String? = null,
+    ) : FolderSetupState
 }

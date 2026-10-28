@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.andromacs.core.io.FolderAccess
+import com.example.andromacs.core.settings.FolderSettings
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,13 +13,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Owns the folder selection flow of S-002 / T-011:
+ * Owns the folder selection flow of S-002 / T-011 / T-012:
  *
- * 1. on start, read `folder_uri` from settings and validate that the tree is
- *    still accessible ([FolderSetupState.Loaded]) or show the picker
- *    ([FolderSetupState.NoFolder]);
- * 2. when the SAF picker returns a uri, persist READ|WRITE permission, validate,
- *    store `folder_uri` and switch to [FolderSetupState.Loaded];
+ * 1. on start, read the folder snapshot (`folder_uri`, `folder_root_id`) and
+ *    validate that the tree is still accessible ([FolderSetupState.Loaded]) or
+ *    show the picker ([FolderSetupState.NoFolder]);
+ * 2. when the SAF picker returns a uri, persist READ|WRITE permission, derive
+ *    the stable tree id, validate, store uri + root id + reset `last_scan_at`
+ *    and switch to [FolderSetupState.Loaded];
  * 3. a cancelled picker (`null` uri) changes nothing.
  *
  * Android-specific work (DataStore, content resolver) is behind interfaces, so
@@ -41,15 +43,21 @@ class FolderSetupViewModel(
     fun restoreSavedFolder() {
         viewModelScope.launch {
             _state.value = FolderSetupState.Loading
-            val savedUri = readSavedFolderUri()
+            val settings = readFolderSettings()
+            val savedUri = settings.folderUri
             _state.value = if (savedUri != null && isFolderAccessible(savedUri)) {
-                FolderSetupState.Loaded(savedUri)
+                FolderSetupState.Loaded(
+                    folderUri = savedUri,
+                    rootId = settings.folderRootId,
+                )
             } else {
                 FolderSetupState.NoFolder()
             }
-            // A stale uri is intentionally kept in settings: providers can be
-            // temporarily unavailable (ejected SD card, unmounted volume) and
-            // silently dropping the user's choice would be worse (OQ-011).
+            // Nothing is written on failure: a stale uri, root id and scan
+            // timestamp are intentionally kept. Providers can be temporarily
+            // unavailable and silently dropping the user's choice would be
+            // worse (OQ-011). A missing root id is also not repaired here; the
+            // folder is identified by uri until the user picks again (T-012).
         }
     }
 
@@ -67,21 +75,24 @@ class FolderSetupViewModel(
                 _state.value = FolderSetupState.NoFolder(accessFailed = true)
                 return@launch
             }
-            _state.value = if (saveFolderUri(uri)) {
-                FolderSetupState.Loaded(uri)
+            // A provider may reject DocumentsContract for a tree uri; then the
+            // root id stays null and the folder is selected by uri only.
+            val rootId = resolveRootId(uri)
+            _state.value = if (saveFolder(uri, rootId)) {
+                FolderSetupState.Loaded(folderUri = uri, rootId = rootId)
             } else {
                 FolderSetupState.NoFolder(accessFailed = true)
             }
         }
     }
 
-    private suspend fun readSavedFolderUri(): String? =
+    private suspend fun readFolderSettings(): FolderSettings =
         try {
-            settingsRepository.readFolderUri()
+            settingsRepository.readFolderSettings()
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
-            null
+            FolderSettings()
         }
 
     private suspend fun persistFolderPermission(uri: String): Boolean =
@@ -102,9 +113,18 @@ class FolderSetupViewModel(
             false
         }
 
-    private suspend fun saveFolderUri(uri: String): Boolean =
+    private suspend fun resolveRootId(uri: String): String? =
         try {
-            settingsRepository.writeFolderUri(uri)
+            folderAccess.treeDocumentId(uri)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            null
+        }
+
+    private suspend fun saveFolder(uri: String, rootId: String?): Boolean =
+        try {
+            settingsRepository.saveFolder(uri, rootId)
             true
         } catch (cancellation: CancellationException) {
             throw cancellation

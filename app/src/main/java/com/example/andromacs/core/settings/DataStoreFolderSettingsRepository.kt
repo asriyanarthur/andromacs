@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
@@ -22,29 +23,49 @@ val Context.folderSettingsDataStore: DataStore<Preferences> by preferencesDataSt
 /**
  * DataStore Preferences implementation of [FolderSettingsRepository].
  *
- * Only `folder_uri` is stored here for now; `folder_root_id` and `last_scan_at`
- * from T-012 will be added when the scan (T-013) needs them.
+ * Keys: `folder_uri` (String), `folder_root_id` (String), `last_scan_at` (Long).
+ * See docs/06-data-model.md, "Настройки (DataStore Preferences)".
  */
 class DataStoreFolderSettingsRepository(
     private val dataStore: DataStore<Preferences>,
 ) : FolderSettingsRepository {
 
-    override suspend fun readFolderUri(): String? =
-        dataStore.data.first()[FOLDER_URI]
+    override suspend fun readFolderSettings(): FolderSettings {
+        val preferences = dataStore.data.first()
+        return FolderSettings(
+            folderUri = preferences[Keys.FOLDER_URI],
+            folderRootId = preferences[Keys.FOLDER_ROOT_ID],
+            lastScanAt = preferences[Keys.LAST_SCAN_AT],
+        )
+    }
 
-    override suspend fun writeFolderUri(uri: String?) {
+    override suspend fun saveFolder(uri: String, rootId: String?) {
         dataStore.edit { preferences ->
-            if (uri == null) {
-                preferences.remove(FOLDER_URI)
+            preferences[Keys.FOLDER_URI] = uri
+            if (rootId == null) {
+                preferences.remove(Keys.FOLDER_ROOT_ID)
             } else {
-                preferences[FOLDER_URI] = uri
+                preferences[Keys.FOLDER_ROOT_ID] = rootId
             }
+            // A new selection has never been scanned; do not show a stale
+            // timestamp from the previously selected folder (T-013/T-014).
+            preferences.remove(Keys.LAST_SCAN_AT)
+        }
+    }
+
+    override suspend fun writeLastScanAt(epochMillis: Long) {
+        dataStore.edit { preferences ->
+            preferences[Keys.LAST_SCAN_AT] = epochMillis
         }
     }
 
     object Keys {
         const val FOLDER_URI_NAME = "folder_uri"
+        const val FOLDER_ROOT_ID_NAME = "folder_root_id"
+        const val LAST_SCAN_AT_NAME = "last_scan_at"
 
         val FOLDER_URI: Preferences.Key<String> = stringPreferencesKey(FOLDER_URI_NAME)
+        val FOLDER_ROOT_ID: Preferences.Key<String> = stringPreferencesKey(FOLDER_ROOT_ID_NAME)
+        val LAST_SCAN_AT: Preferences.Key<Long> = longPreferencesKey(LAST_SCAN_AT_NAME)
     }
 }
