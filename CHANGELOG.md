@@ -64,13 +64,25 @@
 - T-024: 92 JVM-теста в `:core:parser` (17 классов; +21): reader на всех фикстурах,
   15 сценариев правок, 612 случайных последовательных правок vs полный parse, perf-смоук
   на `large.org` (~16 прочитанных строк вместо 3 403).
+- T-025: навигация Files→Outline: ручной back stack в `MainActivity` (`rememberSaveable`,
+  системный back), без Compose Navigation; `FolderSetupRoute` вызывает `onFileClick`.
+- T-025: `OutlineViewModel` + `MirrorOutlineDocumentRepository` (settings → mirror root id
+  → `MirrorStore.read` → `OrgDocumentReader`, IO-диспетчер; состояния Loading/Loaded/Error,
+  retry, причины ROOT_ID_MISSING/NOT_IN_MIRROR/READ_ERROR).
+- T-025: Material3 outline-экран — `LazyColumn` с ключом `startLine`, отступ по уровню
+  (cap 8), TODO-бейджи (TODO/NEXT/WAITING/DONE + neutral), приоритет, теги-чипы,
+  планирование, сворачиваемые свойства, базовый folding, empty/loading/error.
+- T-025: чистая логика `OutlineTree`/`TodoBadges` в `:core:parser` (+8 JVM-тестов; всего
+  100) и app-тесты `OutlineViewModelTest` (5) + instrumented `OutlineScreenTest` (4),
+  которые **не запускались** (нет SDK/эмулятора); `:app` не компилировался.
 
 ### Notes
 
-- T-021…T-024 выполнены и проверены реальными JVM-тестами
-  (`./gradlew :core:parser:test`): 92 теста, 0 ошибок. `scripts/check.sh` гоняет оба
+- T-021…T-025 выполнены; JVM-часть проверена реальными тестами
+  (`./gradlew :core:parser:test`): 100 тестов, 0 ошибок. `scripts/check.sh` гоняет оба
   JVM-модуля (`:core:io:test :core:parser:test`); Android-модуль не затрагивался.
-  Спорное поведение (приоритет в конце title) зафиксировано снапшотами как есть.
+  T-025 (`:app`/Compose/UI) **не собирался и не запускался** — нет Android SDK; это
+  отмечено в STATE. Спорное поведение (приоритет в конце title) зафиксировано снапшотами.
 
 ## [M2] File mirror and state tracking (завершён; Android-часть не проверена — нет SDK)
 

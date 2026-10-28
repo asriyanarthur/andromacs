@@ -80,7 +80,7 @@
 | T-022 | Парсер v1: планирование, свойства, drawers, src-блоки | done |
 | T-023 | Golden-тесты парсера на фикстурах | done |
 | T-024 | Outline-модель и читатель документов (зеркало → модель) | done |
-| T-025 | Outline-экран: дерево, уровни, бейджи TODO/тегов | todo |
+| T-025 | Outline-экран: дерево, уровни, бейджи TODO/тегов | done |
 | T-026 | Folding: состояние и взаимодействие | todo |
 
 > T-021: новый чистый JVM-модуль `:core:parser` (Kotlin 17, без новых зависимостей):
@@ -109,6 +109,12 @@
 > настоящий инкрементальный `reparse` (окно level-1 секции, сдвиг суффикса/блоков,
 > безопасные fallback). 92 JVM-теста (17 классов; +21), включая 612 случайных правок и
 > perf-смоук на large.org (≈16 прочитанных строк вместо 3 403).
+
+> T-025: навигация Files→Outline вручную (`rememberSaveable` + back), без Compose Navigation;
+> `OutlineViewModel`/`MirrorOutlineDocumentRepository` (mirror→parser, Loading/Loaded/Error,
+> retry), Material3-экран (TODO-бейджи, приоритет, теги, планирование, свойства, базовый
+> folding), чистая логика `OutlineTree`/`TodoBadges` в `:core:parser` (+8 JVM-тестов,
+> всего 100). App/instrumented тесты написаны, но не запускались (нет SDK).
 
 ## Дальше (контур, без детальных задач)
 

@@ -10,8 +10,9 @@
   поведение на устройстве не проверены — нет SDK). T-011…T-015 — **done**.
 - **Milestone:** M2 (File mirror, S-003) — **завершён** (с оговоркой: Android-сборка,
   WorkManager-поведение и UI на устройстве не проверены — нет SDK). T-016…T-020 — **done**.
-- **Milestone:** M3 (Outline viewer, S-004) — **в работе**: T-021…T-024 — **done**
-  (парсер, golden-тесты, reader и инкрементальный reparse на JVM); T-025…T-026 — todo.
+- **Milestone:** M3 (Outline viewer, S-004) — **в работе**: T-021…T-025 — **done**
+  (парсер/golden/reader/reparse на JVM; outline-экран реализован, `:app` не собирался);
+  T-026 — todo (закрывает M3).
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -21,9 +22,9 @@
 - 11 ADR: [docs/adr/](adr/) (0001–0011).
 - Спецификации: S-001 ✅ implemented; S-002 ✅ implemented (с оговоркой: сборка/устройство
   не проверены); S-003 ✅ implemented (с той же оговоркой); S-004 🔨 in progress (T-021…
-  T-024 done); S-005…S-008 draft; TEMPLATE для спек и задач.
+  T-025 done; T-026 остался); S-005…S-008 draft; TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
-  T-021…T-024 (M3, done), T-025…T-026 (todo) — см. [docs/BACKLOG.md](BACKLOG.md).
+  T-021…T-025 (M3, done), T-026 (todo) — см. [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
 - Модуль `:core:io` (чистый JVM): `FileFingerprint`, `FileChangeDetector` + unit-тесты.
@@ -305,21 +306,46 @@
 - Тесты (реально выполнены): **92 теста, 0 ошибок (17 классов)** — +21 к T-023:
   +6 reader, +15 incremental (включая случайные правки и perf).
 
+## Что сделано (M3, T-025)
+
+- Навигация Files → Outline без новых зависимостей: ручной back stack в `MainActivity`
+  (`rememberSaveable` хранит путь), `FolderSetupRoute` вызывает `onFileClick`, системный
+  back/кнопка возвращают к списку; Compose Navigation не добавлялась (2 экрана, ADR не
+  нужен).
+- `feature.outline`:
+  - `OutlineDocumentRepository` + `MirrorOutlineDocumentRepository`: настройки →
+    `folder_root_id` → `MirrorStore.read` → `OrgDocumentReader` (ByteArrayInputStream);
+  - `OutlineViewModel`: `Loading`/`Loaded`/`Error(ROOT_ID_MISSING|NOT_IN_MIRROR|READ_ERROR)`,
+    `retry()`, чтение/парсинг на IO, отмена пробрасывается;
+  - `OutlineRoute` создаёт VM по ключу пути и перезагружает при входе.
+- `OutlineScreen` (Material3): TopAppBar с именем файла и «Назад», `LazyColumn` с ключом
+  `startLine`; отступ по уровню (capped 8), TODO-бейджи (цвета TODO/NEXT/WAITING/DONE,
+  кастомные — neutral), приоритет, теги-чипы, планирование, сворачиваемые свойства,
+  базовый folding `▸/▾` в памяти; пустой файл → «Нет заголовков»; loading/error/retry.
+- Чистая логика в `:core:parser`: `OutlineTree.flatten` (folded subtree, порядок,
+  `hasChildren`), `OutlineTree.indentLevel` (cap), `TodoBadges`; +8 JVM-тестов
+  (`OutlineTreeTest` 5, `TodoBadgesTest` 3), всего **100 тестов (19 классов)**.
+- `:app` unit-тесты `OutlineViewModelTest` (5) и instrumented `OutlineScreenTest` (4)
+  написаны, но **не запускались** (нет Android SDK/эмулятора). `:app` не компилировался.
+- docs/10 обновлён: переход файл→outline реализован, навигационное решение зафиксировано.
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
 | `./gradlew :core:io:test` (JVM) | ✅ 160 тестов, 0 ошибок (17 классов) | работает **без Android SDK**; +9 тестов T-020 (`MirrorSyncDecisionPolicyTest`) |
-| `./gradlew :core:parser:test` (JVM) | ✅ 92 теста, 0 ошибок (17 классов) | T-021…T-024: парсер, golden, reader, инкрементальный reparse (612 случайных правок) |
+| `./gradlew :core:parser:test` (JVM) | ✅ 100 тестов, 0 ошибок (19 классов) | T-021…T-025: парсер, golden, reader/reparse, outline-логика |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 16 тестов, 0 ошибок | имена копий и orphan-политика; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 конфигурируется; каталог версий валиден |
-| `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1/M2) не компилировался в этом окружении |
+| `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1…M3) не компилировался в этом окружении |
 | `FolderSetupViewModelTest` (41 тест, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK; +4 теста T-020 |
+| `OutlineViewModelTest` (5 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025; нужен Android SDK |
 | `FolderSettingsTest` (3 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK |
 | `DataStoreFolderSettingsRepositoryTest` (6 тестов, real DataStore + tmp-файл) | ⛔️ НЕ ЗАПУЩЕНЫ | запустится при наличии SDK; Robolectric/контекст не нужен; +1 тест T-020 |
 | `MirrorSyncWorker` / `TestListenableWorkerBuilder` | ⛔️ НЕ ЗАПУЩЕНЫ | нужен Android SDK; логика решения вынесена в `:core:io` и покрыта |
 | `FolderSetupScreenTest` (11 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | нужен эмулятор/устройство |
+| `OutlineScreenTest` (4 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025; нужен эмулятор/устройство |
 | `scripts/check.sh` | ✅ exit 0, честный SKIP Android-части + инструкции | скрипт гоняет оба JVM-модуля (`:core:io:test :core:parser:test`); Android-часть пропущена с объяснением |
 
 **Среда инициализации:** macOS, git 2.50.1, JDK 17 (Homebrew `openjdk@17`), Gradle 9.6.1 (системный, использован только для генерации wrapper), **Android SDK отсутствует**, Android Studio не установлена.
@@ -338,9 +364,9 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
 
 Пока Android-сборка не пройдёт на реальном SDK, M0, M1 и M2 считаются «завершёнными с
 оговоркой»: T-016…T-020 проверены только на JVM (Android-обвязка, WorkManager, UI и
-поведение на устройстве не собирались и не запускались). M3 начат с чистого JVM-модуля:
-T-021…T-024 проверены реальными JVM-тестами (Android не затрагивался). Это зафиксировано
-здесь, а не замаскировано под успех.
+поведение на устройстве не собирались и не запускались). M3: парсер/golden/reader проверены
+реальными JVM-тестами; T-025 реализован в `:app`, но **не компилировался и не запускался**
+(нет SDK). Это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
 
@@ -387,6 +413,12 @@ T-021…T-024 проверены реальными JVM-тестами (Android 
 - T-024: `PathOrgDocumentSource` — снимок файла; `lineCount` считается один раз, каждый
   `readLines` переоткрывает файл; кэширование диапазонов — позже. Полная ленивость
   outline-модели (без разбора всего файла) не делалась — парсер строит весь `OrgDocument`.
+- T-025: `:app`/Compose/навигация/экран **не компилировались** — нет SDK; возможны
+  ошибки API/импортов, которые выявит первый прогон на SDK. AC-1/AC-2/AC-3 подтверждены
+  только на уровне кода/чистой логики.
+- T-025: folding-состояние локально в composable и теряется при уходе с экрана; T-026.
+  Файл читается из зеркала целиком в `ByteArray`; при отсутствии — ошибка с просьбой
+  обновить список (авто-sync не запускается). UI не проверен на 10k заголовков.
 
 ## Текущие решения, которые можно отменить позже (temporary)
 

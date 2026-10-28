@@ -1,8 +1,8 @@
 # S-004: Outline view and local org parser v1 (M3)
 
 - **ID:** S-004
-- **Статус:** in progress (T-021…T-024 done: парсер, golden-тесты, reader и инкрементальный
-  reparse на JVM; T-025…T-026 — todo)
+- **Статус:** in progress (T-021…T-025 done: парсер, golden, reader/reparse, outline-экран;
+  `:app`/UI не собирались — нет SDK; T-026 — todo)
 - **Связанные ADR:** 0009
 - **Milestone:** M3
 
@@ -45,7 +45,10 @@
 - FR-6: Модель `Headline`/`OrgDocument` из [docs/06-data-model.md](../06-data-model.md).
   T-022: реализована (+ `blocks`), `OrgParser` строит дерево потоково.
 - FR-7: Экран outline: отступ по уровню, бейджи TODO, чипы тегов, строка планирования; переход к содержимому (раскрытие).
+  T-025: `OutlineScreen`/`OutlineViewModel` в `:app` (Material3, LazyColumn, свойства,
+  пустое состояние); навигация Files→Outline без Compose Navigation.
 - FR-8: Folding: свернуть/развернуть любой заголовок (состояние в памяти, M3).
+  T-025: базовый toggle `▸/▾` и `OutlineTree.flatten`; полный/персистентный folding — T-026.
 - FR-9: Парсинг вне main thread; большие файлы — построчно, без полной загрузки.
   T-024: `OrgDocumentReader` (Path/InputStream/BufferedReader) + `OrgDocumentSource` с
   ленивыми `readLines(range)`; парсер строит весь `OrgDocument` построчно, полная
@@ -95,8 +98,9 @@ T-021 (заголовки) → T-022 (планирование/свойства/
   инварианты формы, 3 edge-фикстуры — поведенческие ассерты.
 - AC-2: Позиции заголовков стабильны и верны (проверка на fixture со «сложным» содержимым).
 - AC-3: Outline-экран показывает дерево с метаданными; folding работает.
-  T-024: reparse изменённого диапазона равен полному разбору (фикстуры, диапазоны,
-  612 случайных правок); reader/ленивые диапазоны готовы.
+  T-025: экран/переход Files→Outline/бейджи/теги/планирование/свойства + базовый folding
+  реализованы; `:app`/UI на устройстве не проверены (нет SDK); T-024: reparse равен
+  полному разбору (фикстуры, диапазоны, 612 случайных правок).
 - AC-4: 10k заголовков — прокрутка плавная.
 - AC-5: Парсер не бросает исключений на fuzz-входе.
 
