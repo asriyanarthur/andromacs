@@ -31,6 +31,10 @@
   игнорируются, нестандартное → `null`; DEADLINE > SCHEDULED, CLOSED игнорируется.
   `AgendaEntry` предикаты overdue/today/week с инъекцией `today`.
 - FR-3: Группировка: «Просрочено», «Сегодня», «На этой неделе», «Без даты» (TODO без даты).
+  T-038: `AgendaSelector` — TODO без DONE (CANCELLED и другие workflow-ключи считаются
+  активными; DONE исключается case-insensitive); overdue/today/week (weekEnd exclusive
+  +7), no-date; сортировка dueDate→filePath→startLine. Кандидаты Room:
+  `todoKeyword != null && UPPER(todoKeyword) != 'DONE'`.
 - FR-4: Переход: файл + `startLine` → outline-экран.
 - FR-5: Пересчёт при изменении файлов (по индексу/событиям sync).
 

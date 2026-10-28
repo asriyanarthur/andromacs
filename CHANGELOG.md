@@ -13,11 +13,17 @@
 - T-037: `AgendaEntry` + `AgendaEntryMapper` — title/file/line/todo/due + предикаты
   overdue/today/week с инъекцией `today` и exclusive `weekEnd` (+7 дней).
 - T-037: +9 JVM-тестов (`AgendaDateTest`; parser 144). OQ-002/S-007 обновлены.
+- T-038: `AgendaSelector`/`AgendaGroups` (`:core/parser`) — TODO != DONE (CANCELLED
+  считается активным), группы Overdue/Today/ThisWeek (weekEnd exclusive)/NoDate,
+  сортировка dueDate→filePath→startLine.
+- T-038: `AgendaRepository`/`RoomAgendaRepository` + `IndexDao.getAgendaCandidates`;
+  `AppContainer.agendaRepository`. Room/SQL **не компилировались** (нет SDK).
+- T-038: +9 JVM-тестов (`AgendaSelectionTest`; parser 153).
 
 ### Notes
 
-- JVM-часть M6 зелёная: `:core:parser` 144, `:core:io` 200, `:core:editor` 41.
-  UI/таймзона устройства не проверялись; T-038…T-040 впереди.
+- JVM-часть M6 зелёная: `:core:parser` 153, `:core:io` 200, `:core:editor` 41.
+  UI/Room/таймзона устройства не проверялись; T-039/T-040 впереди.
 
 ## [M5] Local index and search (завершён; Android/Room/UI не проверены — нет SDK)
 

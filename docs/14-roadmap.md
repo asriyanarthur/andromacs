@@ -87,15 +87,16 @@
   не проверены на SDK; смена папки не очищает индекс (rootId не хранится); body-search
   отложен; agenda-даты нормализуются в M6.
 
-## M6. Simple agenda without Emacs — 🔨 (T-037 done; T-038…T-040 todo)
+## M6. Simple agenda without Emacs — 🔨 (T-037/T-038 done; T-039/T-040 todo)
 
 - **Цель:** «Сегодня»/«Неделя» нативно (US-14, US-15).
 - **Спеки:** S-007 (accepted). **Задачи:** T-037 (нормализация дат/OQ-002) ✅,
-  T-038 (выборка/группировка), T-039 (ViewModel + экран), T-040 (навигация/refresh/M6).
+  T-038 (выборка/группировка) ✅, T-039 (ViewModel + экран), T-040 (навигация/refresh/M6).
 - **Критерии:** TODO/SCHEDULED/DEADLINE-выборка; переход к заголовку; обновление после sync.
 - **Риски:** форматы дат (v1 — распространённые, OQ-002); разделение scheduled/deadline
   в кэше; ручной back stack; Android-часть не проверена. T-037: LocalDate/таймзона
-  передаётся из UI, device не проверялся.
+  передаётся из UI, device не проверялся. T-038: Room candidates unverified; CANCELLED
+  считается активным.
 
 ## M7. Emacs bridge contract — ⏳
 

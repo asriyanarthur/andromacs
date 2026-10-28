@@ -16,8 +16,8 @@
   SAF на устройстве не проверены — нет SDK). T-027…T-032 — **done**.
 - **Milestone:** M5 (Local index/search, S-006) — **завершён** (с оговоркой: Room/KSP/
   WorkManager/UI не проверены — нет SDK). T-033…T-036 — **done**.
-- **Milestone:** M6 (Simple agenda, S-007) — **в работе**: T-037 — **done** (парсер дат/
-  AgendaEntry; JVM); T-038…T-040 — todo.
+- **Milestone:** M6 (Simple agenda, S-007) — **в работе**: T-037/T-038 — **done**
+  (даты + выборка/группировка; JVM); T-039/T-040 — todo.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -29,10 +29,11 @@
   не проверены); S-003 ✅ implemented (с той же оговоркой); S-004 ✅ implemented (с
   оговоркой: `:app`/UI не проверены); S-005 implemented (T-027…T-032 done; Android-часть
   не проверена); S-006 implemented (T-033…T-036 done; Android-часть не проверена);
-  S-007 accepted (T-037 done; T-038…T-040 planned); S-008 draft; TEMPLATE для спек и задач.
+  S-007 accepted (T-037/T-038 done; T-039/T-040 planned); S-008 draft; TEMPLATE для
+  спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
   T-021…T-026 (M3, done), T-027…T-032 (M4, done), T-033…T-036 (M5, done),
-  T-037 (M6, done), T-038…T-040 (M6, todo) — см.
+  T-037/T-038 (M6, done), T-039/T-040 (M6, todo) — см.
   [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
@@ -585,17 +586,28 @@
 - Тесты (факт): `AgendaDateTest` **9** → `:core:parser:test` **144**; `:core:io` 200,
   `:core:editor` 41. OQ-002/S-007 обновлены.
 
+## Что сделано (M6, T-038)
+
+- `AgendaSelector`/`AgendaGroups` (`:core:parser`): кандидаты TODO != DONE
+  (case-insensitive; CANCELLED считается активным), группы Overdue/Today/ThisWeek
+  (weekEnd exclusive)/NoDate, сортировка dueDate→filePath→startLine.
+- `AgendaRepository`/`RoomAgendaRepository`: SQL-кандидаты
+  `todoKeyword IS NOT NULL AND UPPER(todoKeyword) != 'DONE'`, затем чистый selector;
+  `AppContainer.agendaRepository`.
+- Тесты (факт): `AgendaSelectionTest` **9** → `:core:parser:test` **153**; `:core:io` 200,
+  `:core:editor` 41. Room-запросы/интеграция не компилировались (нет SDK).
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
 | `./gradlew :core:io:test` (JVM) | ✅ 200 тестов, 0 ошибок | работает **без Android SDK**; +9 T-020, +15 T-029, +16 T-030, +9 T-032 (`create`/capture) |
-| `./gradlew :core:parser:test` (JVM) | ✅ 144 теста, 0 ошибок | T-021…T-026 + T-033…T-037: парсер, golden, reader/reparse, outline/folding, индексация, поиск, подсветка, agenda-даты |
+| `./gradlew :core:parser:test` (JVM) | ✅ 153 теста, 0 ошибок | T-021…T-026 + T-033…T-038: парсер, golden, reader/reparse, outline/folding, индексация, поиск, подсветка, agenda-даты/выборка |
 | `./gradlew :core:editor:test` (JVM) | ✅ 41 тест, 0 ошибок | T-027/T-028/T-031/T-032: byte-exact buffer, dirty, `EditHistory`, `CaptureFormat` |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 18 тестов, 0 ошибок | имена копий (включая `-N`), orphan-политика с `.conflict-backups`; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 + KSP 2.3.12 конфигурируются; каталог версий валиден |
-| `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:kspDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1…M5) не компилировался, KSP/Room-генерация не запускалась |
+| `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:kspDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1…M6) не компилировался, KSP/Room-генерация не запускалась |
 | `FolderSetupViewModelTest` (41 тест, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK; +4 теста T-020 |
 | `OutlineViewModelTest` (7 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025/T-026; нужен Android SDK |
 | `EditorViewModelTest` (17 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-028…T-031; нужен Android SDK |
@@ -611,6 +623,7 @@
 | `CaptureScreenTest` (3 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-032; нужен эмулятор/устройство |
 | `IndexDaoTest` (6 Robolectric-тестов, in-memory Room) | ⛔️ НЕ ЗАПУЩЕНЫ | T-033; нужен Android SDK |
 | `IndexWorker`/`SafOrgIndexer`/WorkManager | ⛔️ НЕ ЗАПУЩЕНЫ | T-034; нужны Android SDK/устройство; JVM-индексатор покрыт |
+| `RoomAgendaRepository`/`getAgendaCandidates` | ⛔️ НЕ ПРОВЕРЕНЫ | T-038; нужен Android SDK; чистая выборка покрыта JVM |
 | `scripts/check.sh` | ✅ exit 0, честный SKIP Android-части + инструкции | гоняет `:core:io:test :core:parser:test :core:editor:test`; Android-часть пропущена с объяснением |
 
 **Среда инициализации:** macOS, git 2.50.1, JDK 17 (Homebrew `openjdk@17`), Gradle 9.6.1 (системный, использован только для генерации wrapper), **Android SDK отсутствует**, Android Studio не установлена.
@@ -636,8 +649,8 @@ pure (`:core:editor`, `SavePipeline`/`CapturePipeline`/`EditHistory`/`CaptureFor
 JVM-тестами; T-028…T-032 Android (Editor/UI/SAF/undo/capture) реализованы, но
 `:app`/Compose и запись на устройстве **не проверялись**. **M5/T-033…T-036:** JVM-маппинг,
 индексатор, поиск и подсветка проверены, но Room/KSP/DAO/WorkManager/UI **не
-компилировались и не запускались** — нужен SDK. **M6/T-037:** парсер дат/`AgendaEntry`
-проверен JVM; UI/таймзона устройства — позже.
+компилировались и не запускались** — нужен SDK. **M6/T-037/T-038:** парсер дат и
+выборка agenda проверены JVM; Room/UI/таймзона устройства — позже.
 Это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
@@ -738,6 +751,10 @@ JVM-тестами; T-028…T-032 Android (Editor/UI/SAF/undo/capture) реал�
   (device/TZ не проверялись). Repeater/время игнорируются (берётся дата первого
   вхождения). M5 `plannedDate` — одно raw-поле deadline-or-scheduled; разделение —
   T-038/при необходимости destructive cache migration.
+- T-038: `RoomAgendaRepository`/`getAgendaCandidates` **не компилировались**; SQL
+  `UPPER(todoKeyword)` рассчитан на ASCII workflow-ключи; CANCELLED считается активным
+  (решение); кандидаты ограничены 10k; due >= weekEnd не попадает в группы; таймзона
+  `today` — ответственность T-039.
 - T-025/T-026: folding-состояние в памяти и сбрасывается при reload/уходе с экрана
   (OQ-006); персистентность — отдельное решение M4+. Файл читается из зеркала целиком в
   `ByteArray`; UI не проверен на 10k заголовков.
