@@ -10,9 +10,10 @@
   поведение на устройстве не проверены — нет SDK). T-011…T-015 — **done**.
 - **Milestone:** M2 (File mirror, S-003) — **завершён** (с оговоркой: Android-сборка,
   WorkManager-поведение и UI на устройстве не проверены — нет SDK). T-016…T-020 — **done**.
-- **Milestone:** M3 (Outline viewer, S-004) — **в работе**: T-021…T-025 — **done**
-  (парсер/golden/reader/reparse на JVM; outline-экран реализован, `:app` не собирался);
-  T-026 — todo (закрывает M3).
+- **Milestone:** M3 (Outline viewer, S-004) — **завершён** (с оговоркой: `:app`/Compose/UI
+  на устройстве не проверены — нет SDK; JVM-парсер/reader/folding зелёные). T-021…T-026 — done.
+- **Milestone:** M4 (Basic editing, S-005) — **запланирован**: T-027…T-032 созданы
+  (декомпозиция), реализация не начата.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -21,10 +22,11 @@
 - Полный каркас документации: vision…agent-workflow, STATE, BACKLOG, OPEN-QUESTIONS, DECISIONS, CHANGELOG.
 - 11 ADR: [docs/adr/](adr/) (0001–0011).
 - Спецификации: S-001 ✅ implemented; S-002 ✅ implemented (с оговоркой: сборка/устройство
-  не проверены); S-003 ✅ implemented (с той же оговоркой); S-004 🔨 in progress (T-021…
-  T-025 done; T-026 остался); S-005…S-008 draft; TEMPLATE для спек и задач.
+  не проверены); S-003 ✅ implemented (с той же оговоркой); S-004 ✅ implemented (с
+  оговоркой: `:app`/UI не проверены); S-005 accepted (декомпозиция M4); S-006…S-008 draft;
+  TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
-  T-021…T-025 (M3, done), T-026 (todo) — см. [docs/BACKLOG.md](BACKLOG.md).
+  T-021…T-026 (M3, done), T-027…T-032 (M4, todo) — см. [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
 - Модуль `:core:io` (чистый JVM): `FileFingerprint`, `FileChangeDetector` + unit-тесты.
@@ -329,23 +331,46 @@
   написаны, но **не запускались** (нет Android SDK/эмулятора). `:app` не компилировался.
 - docs/10 обновлён: переход файл→outline реализован, навигационное решение зафиксировано.
 
+## Что сделано (M3, T-026)
+
+- Чистая модель в `:core:parser`:
+  - `FoldingKey(startLine, level)` — стабильный ключ узла; `startLine` уникален в открытом
+    документе, `level` защищает от совпадения позиции с другим уровнем после перезагрузки;
+  - `FoldingState(collapsed)`: `toggle`, `isCollapsed`, `collapseAll(document)`,
+    `expandAll`, `visible(document)`; поддерево скрывается без перепарсинга; независимые
+    вложенные toggle сохраняются;
+  - `OutlineTree.flatten` переведён на `Set<FoldingKey>` (T-025 API обновлён).
+- `:app`:
+  - `OutlineViewModel.folding: StateFlow<FoldingState>`, `toggleFolding/collapseAll/expandAll`;
+    `load()` сбрасывает folding (in-memory, OQ-006 — без персистентности);
+  - `OutlineScreen` получает folding из VM, шеврон/тап — toggle; TopAppBar-меню `⋮` —
+    «Свернуть все»/«Развернуть все».
+- Тесты (реально выполнены): `FoldingStateTest` (6) — toggle/expand, независимые вложенные,
+  collapseAll/expandAll, leaf, `nested.org` 11→2, `large.org` 1200→200 и root→1195;
+  **`:core:parser:test` — 106 тестов, 0 ошибок (20 классов)**.
+- `:app` `OutlineViewModelTest` (теперь 7) и `OutlineScreenTest` (теперь 5) обновлены/
+  дополнены, но **не запускались** (нет SDK/эмулятора); `:app` не компилировался.
+- M3 закрыт с оговоркой: JVM-часть (парсер/reader/reparse/folding) зелёная; UI не проверен.
+- Подготовлена декомпозиция M4 по S-005: T-027…T-032 (только задачи/backlog, реализация
+  не начиналась).
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
 | `./gradlew :core:io:test` (JVM) | ✅ 160 тестов, 0 ошибок (17 классов) | работает **без Android SDK**; +9 тестов T-020 (`MirrorSyncDecisionPolicyTest`) |
-| `./gradlew :core:parser:test` (JVM) | ✅ 100 тестов, 0 ошибок (19 классов) | T-021…T-025: парсер, golden, reader/reparse, outline-логика |
+| `./gradlew :core:parser:test` (JVM) | ✅ 106 тестов, 0 ошибок (20 классов) | T-021…T-026: парсер, golden, reader/reparse, outline/folding-логика |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 16 тестов, 0 ошибок | имена копий и orphan-политика; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 конфигурируется; каталог версий валиден |
 | `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1…M3) не компилировался в этом окружении |
 | `FolderSetupViewModelTest` (41 тест, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK; +4 теста T-020 |
-| `OutlineViewModelTest` (5 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025; нужен Android SDK |
+| `OutlineViewModelTest` (7 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025/T-026; нужен Android SDK |
 | `FolderSettingsTest` (3 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK |
 | `DataStoreFolderSettingsRepositoryTest` (6 тестов, real DataStore + tmp-файл) | ⛔️ НЕ ЗАПУЩЕНЫ | запустится при наличии SDK; Robolectric/контекст не нужен; +1 тест T-020 |
 | `MirrorSyncWorker` / `TestListenableWorkerBuilder` | ⛔️ НЕ ЗАПУЩЕНЫ | нужен Android SDK; логика решения вынесена в `:core:io` и покрыта |
 | `FolderSetupScreenTest` (11 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | нужен эмулятор/устройство |
-| `OutlineScreenTest` (4 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025; нужен эмулятор/устройство |
+| `OutlineScreenTest` (5 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025/T-026; нужен эмулятор/устройство |
 | `scripts/check.sh` | ✅ exit 0, честный SKIP Android-части + инструкции | скрипт гоняет оба JVM-модуля (`:core:io:test :core:parser:test`); Android-часть пропущена с объяснением |
 
 **Среда инициализации:** macOS, git 2.50.1, JDK 17 (Homebrew `openjdk@17`), Gradle 9.6.1 (системный, использован только для генерации wrapper), **Android SDK отсутствует**, Android Studio не установлена.
@@ -364,9 +389,10 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
 
 Пока Android-сборка не пройдёт на реальном SDK, M0, M1 и M2 считаются «завершёнными с
 оговоркой»: T-016…T-020 проверены только на JVM (Android-обвязка, WorkManager, UI и
-поведение на устройстве не собирались и не запускались). M3: парсер/golden/reader проверены
-реальными JVM-тестами; T-025 реализован в `:app`, но **не компилировался и не запускался**
-(нет SDK). Это зафиксировано здесь, а не замаскировано под успех.
+поведение на устройстве не собирались и не запускались). **M3** закрыт с той же оговоркой:
+парсер/golden/reader/reparse/folding покрыты реальными JVM-тестами, но `:app`/Compose/UI
+(T-025/T-026) **не компилировались и не запускались** (нет SDK). Это зафиксировано здесь,
+а не замаскировано под успех. M4 (T-027…T-032) только запланирован.
 
 ## Известные ограничения и открытые вопросы
 
@@ -413,12 +439,12 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
 - T-024: `PathOrgDocumentSource` — снимок файла; `lineCount` считается один раз, каждый
   `readLines` переоткрывает файл; кэширование диапазонов — позже. Полная ленивость
   outline-модели (без разбора всего файла) не делалась — парсер строит весь `OrgDocument`.
-- T-025: `:app`/Compose/навигация/экран **не компилировались** — нет SDK; возможны
+- T-025/T-026: `:app`/Compose/навигация/экран **не компилировались** — нет SDK; возможны
   ошибки API/импортов, которые выявит первый прогон на SDK. AC-1/AC-2/AC-3 подтверждены
   только на уровне кода/чистой логики.
-- T-025: folding-состояние локально в composable и теряется при уходе с экрана; T-026.
-  Файл читается из зеркала целиком в `ByteArray`; при отсутствии — ошибка с просьбой
-  обновить список (авто-sync не запускается). UI не проверен на 10k заголовков.
+- T-025/T-026: folding-состояние в памяти и сбрасывается при reload/уходе с экрана
+  (OQ-006); персистентность — отдельное решение M4+. Файл читается из зеркала целиком в
+  `ByteArray`; UI не проверен на 10k заголовков.
 
 ## Текущие решения, которые можно отменить позже (temporary)
 

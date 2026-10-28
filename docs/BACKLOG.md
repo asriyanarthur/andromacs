@@ -72,7 +72,7 @@
 > M2 закрыт с оговоркой: Android-обвязка, WorkManager и UI не собирались и не запускались
 > (нет SDK); JVM-логика зелёная.
 
-## M3 — Outline viewer (спека S-004) — в работе
+## M3 — Outline viewer (спека S-004) — ✅ завершён (с оговоркой)
 
 | Задача | Название | Статус |
 |---|---|---|
@@ -81,7 +81,7 @@
 | T-023 | Golden-тесты парсера на фикстурах | done |
 | T-024 | Outline-модель и читатель документов (зеркало → модель) | done |
 | T-025 | Outline-экран: дерево, уровни, бейджи TODO/тегов | done |
-| T-026 | Folding: состояние и взаимодействие | todo |
+| T-026 | Folding: состояние и взаимодействие | done |
 
 > T-021: новый чистый JVM-модуль `:core:parser` (Kotlin 17, без новых зависимостей):
 > `OrgLineType`/`OrgLineClassifier`, `HeadlineParser.parseHeadline` с `HeadlineSpec` и
@@ -115,10 +115,30 @@
 > retry), Material3-экран (TODO-бейджи, приоритет, теги, планирование, свойства, базовый
 > folding), чистая логика `OutlineTree`/`TodoBadges` в `:core:parser` (+8 JVM-тестов,
 > всего 100). App/instrumented тесты написаны, но не запускались (нет SDK).
+> T-026: `FoldingKey(startLine, level)`/`FoldingState` (toggle/collapseAll/expandAll/
+> visible, независимые вложенные toggle), folding в `OutlineViewModel`, меню
+> «Свернуть/Развернуть все»; +6 JVM-тестов (всего 106). M3 закрыт с оговоркой:
+> `:app`/Compose/UI не собирались и не запускались (нет SDK); JVM-парсер/reader/folding
+> проверены.
+
+## M4 — Basic editing and save (спека S-005) — запланирован
+
+| Задача | Название | Статус |
+|---|---|---|
+| T-027 | Редактор: модель буфера и загрузка (JVM) | todo |
+| T-028 | Экран редактора и переход из outline | todo |
+| T-029 | Save pipeline: зеркало → SAF, ревизии | todo |
+| T-030 | Конфликт-диалог: Моя / Внешняя / Копия | todo |
+| T-031 | Undo/redo в редакторе | todo |
+| T-032 | Capture-lite: быстрая заметка в inbox | todo |
+
+> Декомпозиция M4 по S-005 (2026-10-29). Реализация **не начата**; порядок:
+> T-027 → T-028 → T-029 → T-030 → T-031/T-032. Детали — в `docs/tasks/T-02x-*.md`.
+> M4 закрывается после save pipeline, конфликтов и undo/redo/capture-lite (или явного
+> ограничения по undo, зафиксированного в S-005/STATE).
 
 ## Дальше (контур, без детальных задач)
 
-- M4 (S-005): редактирование, атомарное сохранение, undo/redo.
 - M5 (S-006): Room-индекс, поиск.
 - M6 (S-007): простая agenda.
 - M7 (S-008): контракт Emacs-моста + фейк + тесты.

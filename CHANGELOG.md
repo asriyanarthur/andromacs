@@ -3,7 +3,7 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M9), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
-## [M3] Outline viewer and local parser (в работе)
+## [M3] Outline viewer and local parser (завершён; `:app`/UI не проверены — нет SDK)
 
 ### Added
 
@@ -75,14 +75,23 @@
 - T-025: чистая логика `OutlineTree`/`TodoBadges` в `:core:parser` (+8 JVM-тестов; всего
   100) и app-тесты `OutlineViewModelTest` (5) + instrumented `OutlineScreenTest` (4),
   которые **не запускались** (нет SDK/эмулятора); `:app` не компилировался.
+- T-026: `FoldingKey(startLine, level)` и `FoldingState` (immutable toggle/collapseAll/
+  expandAll/visible, независимые вложенные toggle) в `:core:parser`; `OutlineTree.flatten`
+  на `Set<FoldingKey>`; +6 JVM-тестов (всего 106, 20 классов), включая `nested.org` 11→2
+  и `large.org` 1200→200.
+- T-026: folding в `OutlineViewModel` (`StateFlow`, in-memory; сброс при reload, OQ-006)
+  и UI: шеврон/тап toggle + TopAppBar-меню «Свернуть все»/«Развернуть все»; app-тесты
+  обновлены (7 unit, 5 instrumented), но не запускались (нет SDK).
+- T-027…T-032: декомпозиция M4 по S-005 (редактор/буфер, экран, save pipeline,
+  конфликт-диалог, undo/redo, capture-lite); реализация не начата.
 
 ### Notes
 
-- T-021…T-025 выполнены; JVM-часть проверена реальными тестами
-  (`./gradlew :core:parser:test`): 100 тестов, 0 ошибок. `scripts/check.sh` гоняет оба
-  JVM-модуля (`:core:io:test :core:parser:test`); Android-модуль не затрагивался.
-  T-025 (`:app`/Compose/UI) **не собирался и не запускался** — нет Android SDK; это
-  отмечено в STATE. Спорное поведение (приоритет в конце title) зафиксировано снапшотами.
+- M3 закрыт с оговоркой: парсер/golden/reader/reparse/folding проверены реальными
+  JVM-тестами (`./gradlew :core:parser:test`): 106 тестов, 0 ошибок; `scripts/check.sh`
+  гоняет оба JVM-модуля. `:app`/Compose/UI (T-025/T-026) **не собирались и не
+  запускались** — нет Android SDK; это отмечено в STATE. Спорное поведение (приоритет в
+  конце title) зафиксировано снапшотами.
 
 ## [M2] File mirror and state tracking (завершён; Android-часть не проверена — нет SDK)
 

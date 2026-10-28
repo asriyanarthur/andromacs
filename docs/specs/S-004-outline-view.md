@@ -1,8 +1,8 @@
 # S-004: Outline view and local org parser v1 (M3)
 
 - **ID:** S-004
-- **Статус:** in progress (T-021…T-025 done: парсер, golden, reader/reparse, outline-экран;
-  `:app`/UI не собирались — нет SDK; T-026 — todo)
+- **Статус:** implemented (с оговоркой: `:app`/Compose/UI на устройстве не проверены —
+  нет SDK; JVM-парсер/reader/folding покрыты тестами)
 - **Связанные ADR:** 0009
 - **Milestone:** M3
 
@@ -48,7 +48,9 @@
   T-025: `OutlineScreen`/`OutlineViewModel` в `:app` (Material3, LazyColumn, свойства,
   пустое состояние); навигация Files→Outline без Compose Navigation.
 - FR-8: Folding: свернуть/развернуть любой заголовок (состояние в памяти, M3).
-  T-025: базовый toggle `▸/▾` и `OutlineTree.flatten`; полный/персистентный folding — T-026.
+  T-025: базовый toggle; T-026: `FoldingState` (ключ `startLine+level`),
+  toggle/collapseAll/expandAll/visible, состояние в `OutlineViewModel` (in-memory,
+  OQ-006), меню «Свернуть/Развернуть все».
 - FR-9: Парсинг вне main thread; большие файлы — построчно, без полной загрузки.
   T-024: `OrgDocumentReader` (Path/InputStream/BufferedReader) + `OrgDocumentSource` с
   ленивыми `readLines(range)`; парсер строит весь `OrgDocument` построчно, полная
@@ -98,9 +100,10 @@ T-021 (заголовки) → T-022 (планирование/свойства/
   инварианты формы, 3 edge-фикстуры — поведенческие ассерты.
 - AC-2: Позиции заголовков стабильны и верны (проверка на fixture со «сложным» содержимым).
 - AC-3: Outline-экран показывает дерево с метаданными; folding работает.
-  T-025: экран/переход Files→Outline/бейджи/теги/планирование/свойства + базовый folding
-  реализованы; `:app`/UI на устройстве не проверены (нет SDK); T-024: reparse равен
-  полному разбору (фикстуры, диапазоны, 612 случайных правок).
+  T-025/T-026: экран/переход Files→Outline/бейджи/теги/планирование/свойства и folding
+  (`FoldingState`, toggle/collapseAll/expandAll) реализованы; `:app`/UI на устройстве
+  не проверены (нет SDK). T-024: reparse равен полному разбору (фикстуры, диапазоны,
+  612 случайных правок).
 - AC-4: 10k заголовков — прокрутка плавная.
 - AC-5: Парсер не бросает исключений на fuzz-входе.
 
