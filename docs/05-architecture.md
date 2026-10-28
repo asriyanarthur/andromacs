@@ -58,6 +58,7 @@
 | `core.io` | SAF-адаптер: `DocumentsContract`, чтение/запись через ContentResolver (ADR-0011) | S-002 |
 | `core.mirror` | зеркало, синхронизация, трекинг состояния | S-003 |
 | `core.database` | Room-кэш/индекс (не источник правды) | S-006 |
+| `core.index` | Android-обвязка индексатора, worker, статус | S-006 |
 | `core.parser` | парсер `.org` (позиции, инкрементальность) | S-004 |
 | `feature.files` | экран списка файлов | S-002 |
 | `feature.outline` | дерево заголовков, folding | S-004 |
@@ -73,7 +74,7 @@
 2. **Open:** запрос → зеркало (быстрый локальный файл) → парсер → модель outline → UI.
 3. **Save:** редактор → проверка ревизии → запись в зеркало → атомарная запись через SAF → обновление fingerprint.
 4. **Capture:** текст заметки → `CaptureFormat` (timestamp-заголовок) → чтение текущего `inbox.org` → `SavePipeline.create/save` → SAF + манифест.
-5. **Index:** WorkManager → парсер по зеркалу → Room (кэш) → поиск/agenda.
+5. **Index:** WorkManager/sync/save → `OrgIndexer` (mirror manifest + document reader) → Room (кэш) → поиск/agenda; индекс пересоздаваем.
 6. **Emacs:** только по явному запросу → JSON-RPC → результат → UI. Файлы целиком не передаются (ADR-0006).
 
 ## Ключевые инварианты

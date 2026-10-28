@@ -72,15 +72,19 @@
   (BOM/переносы); Android/SAF не проверены без SDK; `.conflict-backups` не чистится
   автоматически; undo-история in-memory; capture-путь фиксирован.
 
-## M5. Local index and search — 🔨 (T-033 done; T-034…T-036 todo)
+## M5. Local index and search — 🔨 (T-033/T-034 done; T-035/T-036 todo)
 
 - **Цель:** Room-кэш заголовков + поиск (US-13).
 - **Спеки:** S-006 (accepted).
 - **Критерии:** переиндексация фоново; поиск по заголовкам/тексту; БД пересоздаётся.
   - Room-схема/DAO — ✅ T-033 (KSP 2.3.12 + Room 2.8.5; JVM-маппинг; Room не компилировался
-    без SDK); индексатор — T-034; поиск — T-035; UI — T-036.
-- **Риски:** гонки индекс/файл (всегда keyed по fingerprint); KSP/Room не проверены на SDK;
-  agenda-даты нормализуются в M6.
+    без SDK);
+  - инкрементальный индексатор — ✅ T-034 (`OrgIndexer`, unique worker, status; JVM-тесты,
+    WorkManager/Room не проверены);
+  - поиск — T-035; UI — T-036.
+- **Риски:** гонки индекс/файл (всегда keyed по fingerprint); KSP/Room/WorkManager не
+  проверены на SDK; смена папки не очищает индекс (rootId не хранится); agenda-даты
+  нормализуются в M6.
 
 ## M6. Simple agenda without Emacs — ⏳
 

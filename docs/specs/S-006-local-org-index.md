@@ -1,7 +1,7 @@
 # S-006: Local org index (Room cache) and search (M5)
 
 - **ID:** S-006
-- **Статус:** accepted (M5: T-033 done; T-034…T-036 запланированы)
+- **Статус:** accepted (M5: T-033/T-034 done; T-035/T-036 запланированы)
 - **Связанные ADR:** 0004, 0008 (KSP 2.3.12 + room-compiler 2.8.5 включены в M5)
 - **Milestone:** M5
 
@@ -28,9 +28,11 @@ Room-кэш заголовков с частичной переиндексац�
   T-033: Room 2.8.5 + KSP 2.3.12 в `:app/core/database`; `org_files` + `headlines`;
   `agenda_entries` осознанно отложена до M6 (в `headlines` есть raw `plannedDate`).
 - FR-2: Индексация из зеркала, воркером; частичная: upsert только изменённых файлов (по fingerprint).
+  T-034: `OrgIndexer` (SKIP без чтения, re-check fingerprint, per-file errors/cancel),
+  `IndexWorker` + unique work, enqueue после sync/save, `IndexStatus`.
 - FR-3: Удаление строк файла при его изменении/удалении (по `filePath`).
   T-033: `IndexDao.replaceFile` — `@Transaction` (upsert file + delete old rows + insert);
-  `deleteFile`/`clear` также транзакционные.
+  `deleteFile`/`clear` также транзакционные. T-034 удаляет stale-пути после прохода.
 - FR-4: Поиск: по заголовкам (LIKE/индекс), по телу — FTS5 (OQ-004) или скан зеркала как fallback.
   T-033: `searchByTitle` (LIKE, NOCASE), `getByTodo`, `getPlanned` — заготовки.
 - FR-5: Результаты поиска → открыть файл на позиции (`startLine`).
@@ -69,8 +71,8 @@ Room-кэш заголовков с частичной переиндексац�
 
 ## 12. План реализации
 
-T-033 (Room-схема/DAO) ✅ → T-034 (инкрементальный индексатор) → T-035 (поиск) →
-T-036 (экран поиска/статус). ADR-0008 обновлён (KSP 2.3.12 / Room 2.8.5); T-034…T-036
+T-033 (Room-схема/DAO) ✅ → T-034 (инкрементальный индексатор) ✅ → T-035 (поиск) →
+T-036 (экран поиска/статус). ADR-0008 обновлён (KSP 2.3.12 / Room 2.8.5); T-035/T-036
 ещё не начаты.
 
 ## 13. Критерии приёмки

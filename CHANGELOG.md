@@ -22,11 +22,17 @@
   (`OrgIndexMapper`, `TagJsonCodec`), 8 JVM-тестов на фикстурах; parser 114.
 - T-033: `IndexDaoTest` 6 Robolectric/in-memory Room тестов написаны, **не запускались**;
   KSP/Room-код **не компилировался** без Android SDK.
+- T-034: `OrgIndexer` (`:core:parser`) — инкрементальная индексация за интерфейсами:
+  skip неизменённых без чтения, re-check fingerprint перед записью, удаление stale,
+  per-file errors, отмена и прогресс; 8 JVM-тестов (parser 122).
+- T-034: `SafOrgIndexer`, `RoomOrgIndexStore`, `IndexWorker` (unique work),
+  `IndexStatusStore`; enqueue после foreground/background sync и успешного save/capture.
+  Room/WorkManager-обвязка **не компилировалась/не запускалась** (нет SDK).
 
 ### Notes
 
-- JVM-часть M5 зелёная: `:core:parser` 114, `:core:io` 200, `:core:editor` 41.
-  Room/KSP/DAO требуют SDK; риск версии KSP зафиксирован в ADR-0008.
+- JVM-часть M5 зелёная: `:core:parser` 122, `:core:io` 200, `:core:editor` 41.
+  Room/KSP/WorkManager требуют SDK; риск версии KSP зафиксирован в ADR-0008.
 
 ## [M4] Basic editing and save (завершён; `:app`/UI/SAF не проверены — нет SDK)
 

@@ -14,8 +14,9 @@
   на устройстве не проверены — нет SDK; JVM-парсер/reader/folding зелёные). T-021…T-026 — done.
 - **Milestone:** M4 (Basic editing, S-005) — **завершён** (с оговоркой: `:app`/Compose/UI и
   SAF на устройстве не проверены — нет SDK). T-027…T-032 — **done**.
-- **Milestone:** M5 (Local index/search, S-006) — **в работе**: T-033 — **done** (Room-схема,
-  DAO, JVM-маппинг; Room/KSP не компилировались — нет SDK); T-034…T-036 — todo.
+- **Milestone:** M5 (Local index/search, S-006) — **в работе**: T-033/T-034 — **done**
+  (Room-схема/DAO + инкрементальный индексатор; Room/KSP/WorkManager не проверялись — нет SDK);
+  T-035/T-036 — todo.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -26,11 +27,11 @@
 - Спецификации: S-001 ✅ implemented; S-002 ✅ implemented (с оговоркой: сборка/устройство
   не проверены); S-003 ✅ implemented (с той же оговоркой); S-004 ✅ implemented (с
   оговоркой: `:app`/UI не проверены); S-005 implemented (T-027…T-032 done; Android-часть
-  не проверена); S-006 accepted (T-033 done, T-034…T-036 planned); S-007/S-008 draft;
+  не проверена); S-006 accepted (T-033/T-034 done, T-035/T-036 planned); S-007/S-008 draft;
   TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
-  T-021…T-026 (M3, done), T-027…T-032 (M4, done), T-033 (M5, done),
-  T-034…T-036 (M5, todo) — см.
+  T-021…T-026 (M3, done), T-027…T-032 (M4, done), T-033/T-034 (M5, done),
+  T-035/T-036 (M5, todo) — см.
   [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
@@ -521,13 +522,34 @@
   `:core:editor` 41. `IndexDaoTest` 6 (Robolectric, in-memory Room) написан,
   **не запускался**; KSP/Room **не компилировались** (нет SDK).
 
+## Что сделано (M5, T-034)
+
+- **Чистый `OrgIndexer`** (`:core:parser`, за интерфейсами, без Room/Android):
+  - вход `IndexFile` + `OrgIndexStore` + reader + fingerprint source;
+  - skip неизменённых **без чтения документа**; new/modified → parse → map → store;
+  - re-check фактического fingerprint перед записью; изменение → ошибка без записи,
+    исчезновение → удаление строки;
+  - удаление stale-путей после прохода; per-file errors не останавливают проход;
+  - `onProgress` на файл, `isCancelled` между файлами; `IndexResult` с
+    `indexed/skipped/removed/errors/cancelled`.
+- **Android:** `SafOrgIndexer` (mirror + manifest + общий `mirrorMutex`, IO),
+  `RoomOrgIndexStore`, `IndexWorker` (unique `andromacs-org-index`, `REPLACE`, backoff),
+  `IndexStatusStore`/`IndexStatus`.
+- **Запуск:** после foreground sync (`FolderSetupViewModel`), после background sync
+  (`MirrorSyncWorker`), после успешного save/capture/конфликтного сохранения
+  (`SafSavePipeline.onIndexInvalidated`); очередь уникальная.
+- **Без новых зависимостей:** `:core:parser` остаётся без coroutines; Room-адаптер
+  использует `runBlocking` на IO. (Это осознанный компромисс.)
+- Тесты (факт): `OrgIndexerTest` **8** → `:core:parser:test` **122**; `:core:io` 200,
+  `:core:editor` 41. Room/WorkManager не компилировались/не запускались.
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
 | `./gradlew :core:io:test` (JVM) | ✅ 200 тестов, 0 ошибок | работает **без Android SDK**; +9 T-020, +15 T-029, +16 T-030, +9 T-032 (`create`/capture) |
-| `./gradlew :core:parser:test` (JVM) | ✅ 114 тестов, 0 ошибок | T-021…T-026 + T-033: парсер, golden, reader/reparse, outline/folding, `OrgIndexMapper` |
+| `./gradlew :core:parser:test` (JVM) | ✅ 122 теста, 0 ошибок | T-021…T-026 + T-033/T-034: парсер, golden, reader/reparse, outline/folding, `OrgIndexMapper`, `OrgIndexer` |
 | `./gradlew :core:editor:test` (JVM) | ✅ 41 тест, 0 ошибок | T-027/T-028/T-031/T-032: byte-exact buffer, dirty, `EditHistory`, `CaptureFormat` |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 18 тестов, 0 ошибок | имена копий (включая `-N`), orphan-политика с `.conflict-backups`; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 + KSP 2.3.12 конфигурируются; каталог версий валиден |
@@ -544,6 +566,7 @@
 | `EditorScreenTest` (8 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-028…T-031; нужен эмулятор/устройство |
 | `CaptureScreenTest` (3 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-032; нужен эмулятор/устройство |
 | `IndexDaoTest` (6 Robolectric-тестов, in-memory Room) | ⛔️ НЕ ЗАПУЩЕНЫ | T-033; нужен Android SDK |
+| `IndexWorker`/`SafOrgIndexer`/WorkManager | ⛔️ НЕ ЗАПУЩЕНЫ | T-034; нужны Android SDK/устройство; JVM-индексатор покрыт |
 | `scripts/check.sh` | ✅ exit 0, честный SKIP Android-части + инструкции | гоняет `:core:io:test :core:parser:test :core:editor:test`; Android-часть пропущена с объяснением |
 
 **Среда инициализации:** macOS, git 2.50.1, JDK 17 (Homebrew `openjdk@17`), Gradle 9.6.1 (системный, использован только для генерации wrapper), **Android SDK отсутствует**, Android Studio не установлена.
@@ -567,8 +590,9 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
 (T-025/T-026) **не компилировались и не запускались** (нет SDK). M4: T-027/T-029/T-030/T-031/T-032
 pure (`:core:editor`, `SavePipeline`/`CapturePipeline`/`EditHistory`/`CaptureFormat`) проверены
 JVM-тестами; T-028…T-032 Android (Editor/UI/SAF/undo/capture) реализованы, но
-`:app`/Compose и запись на устройстве **не проверялись**. **M5/T-033:** JVM-маппинг
-проверен, но Room/KSP/DAO **не компилировались и не запускались** — нужен SDK.
+`:app`/Compose и запись на устройстве **не проверялись**. **M5/T-033/T-034:** JVM-маппинг
+и индексатор проверены, но Room/KSP/DAO/WorkManager **не компилировались и не
+запускались** — нужен SDK.
 Это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
@@ -653,6 +677,11 @@ JVM-тестами; T-028…T-032 Android (Editor/UI/SAF/undo/capture) реал�
 - T-033: KSP 2.3.12/Room 2.8.5 **не компилировались** без SDK; возможны ошибки SQL/DAO/
   индексов/KSP. `plannedDate` — raw deadline/scheduled, `agenda_entries` — M6. `tags` JSON
   не декодируется (поиск по тегам позже). `IndexDaoTest` не запускался.
+- T-034: `IndexWorker`/WorkManager/`SafOrgIndexer` **не компилировались**; Room-адаптер
+  использует `runBlocking` на IO (без новой зависимости). Индекс не хранит rootId →
+  смена папки может смешать относительные пути; очистка индекса при смене папки — открытый
+  вопрос. Re-check при гонке оставляет старую строку до следующего прохода. Ошибки
+  отдельных файлов повторяются только следующим enqueue.
 - T-025/T-026: folding-состояние в памяти и сбрасывается при reload/уходе с экрана
   (OQ-006); персистентность — отдельное решение M4+. Файл читается из зеркала целиком в
   `ByteArray`; UI не проверен на 10k заголовков.

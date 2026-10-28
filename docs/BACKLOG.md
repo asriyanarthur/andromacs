@@ -163,12 +163,12 @@
 > При конфликте — перечитывание последней версии + USE_MINE recovery. +16 JVM-тестов
 > (io 200/editor 41); Android/SAF не проверены. M4 закрыт с оговоркой.
 
-## M5 — Local index and search (спека S-006) — в работе (T-033 done; T-034…T-036 todo)
+## M5 — Local index and search (спека S-006) — в работе (T-033/T-034 done; T-035/T-036 todo)
 
 | Задача | Название | Статус |
 |---|---|---|
 | T-033 | Room-схема индекса и DAO | done |
-| T-034 | Инкрементальный индексатор из зеркала | todo |
+| T-034 | Инкрементальный индексатор из зеркала | done |
 | T-035 | Поиск по индексу и переход к позиции | todo |
 | T-036 | Экран поиска и статус индекса | todo |
 
@@ -177,6 +177,11 @@
 > `replaceFile`; JVM-маппинг в `:core:parser` (+8 тестов, parser 114); Robolectric
 > `IndexDaoTest` 6 написан, не запускался; Room/KSP не компилировались (нет SDK).
 > `agenda_entries` и нормализация дат — M6.
+
+> T-034: `OrgIndexer` — skip неизменённых без чтения, new/modified → parse+replace,
+> re-check fingerprint перед записью, удаление stale, per-file errors и отмена;
+> `IndexWorker`/unique work/`IndexStatus`; enqueue после sync и save. +8 JVM-тестов
+> (parser 122); Room/WorkManager не проверены (нет SDK).
 
 
 ## Дальше (контур, без детальных задач)
