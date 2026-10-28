@@ -10,7 +10,7 @@
                          └──────────────┬───────────────┘
                                         │ StateFlow / ViewModel
    ┌────────────────────────────────────┼───────────────────────────────────┐
-   │                 :app (Android, com.example.orgdroid)                    │
+   │                 :app (Android, com.example.andromacs)                    │
    │  ┌──────────────┐  ┌─────────────┐  ┌──────────────┐  ┌──────────────┐  │
    │  │ core.io      │  │ core.mirror │  │ core.database│  │ core.parser  │  │
    │  │ (SAF-адаптер)│  │ (зеркало,   │  │ (Room: кэш/  │  │ (инкремент., │  │
@@ -46,7 +46,7 @@
 
 | Пакет | Ответственность | Спека |
 |---|---|---|
-| `com.example.orgdroid.app` | Application, DI-корни, BuildInfo | S-001 |
+| `com.example.andromacs.app` | Application, DI-корни, BuildInfo | S-001 |
 | `core.common` | утилиты, Result-обёртки, диспетчеры | — |
 | `core.io` | SAF-адаптер: DocumentFile, чтение/запись через ContentResolver | S-002 |
 | `core.mirror` | зеркало, синхронизация, трекинг состояния | S-003 |

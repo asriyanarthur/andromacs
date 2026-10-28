@@ -22,7 +22,7 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     // JVM tests read golden fixtures straight from the repo (no copies, ADR-0009).
-    systemProperty("orgdroid.fixtures.dir", rootProject.file("test-fixtures/org").absolutePath)
+    systemProperty("andromacs.fixtures.dir", rootProject.file("test-fixtures/org").absolutePath)
 
     testLogging {
         events("passed", "failed", "skipped")

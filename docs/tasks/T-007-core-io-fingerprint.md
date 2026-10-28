@@ -15,7 +15,7 @@
 2. `FileFingerprint(sha256Hex, sizeBytes, lastModifiedEpochMillis)` + `of(bytes)`/`of(path)`, `sameContent`.
 3. `ChangeType` + `FileChange` + `FileChangeDetector.detect(previous, current)`.
 4. `needsCopy(old, new)` — копировать только при изменении содержимого.
-5. Тесты: hash changed / mtime-only / size changed / added / deleted / unchanged / external conflict / empty file hash / unicode / CRLF-vs-LF / фикстуры через `orgdroid.fixtures.dir`.
+5. Тесты: hash changed / mtime-only / size changed / added / deleted / unchanged / external conflict / empty file hash / unicode / CRLF-vs-LF / фикстуры через `andromacs.fixtures.dir`.
 
 ## Acceptance criteria
 

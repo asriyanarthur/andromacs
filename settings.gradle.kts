@@ -20,7 +20,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "OrgDroid"
+rootProject.name = "andromacs"
 
 include(":app")
 include(":core:io")

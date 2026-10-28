@@ -17,10 +17,11 @@
 - Спецификации: S-001 ✅ implemented; S-002…S-004 accepted; S-005…S-008 draft; TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-026 (M1–M3, todo) — см. [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
-- Модуль `:app`: Compose-скелет, экран «OrgDroid: SDD bootstrap successful», тема, иконка, манифест без разрешений.
+- Модуль `:app`: Compose-скелет, экран «andromacs: SDD bootstrap successful», тема, иконка, манифест без разрешений.
 - Модуль `:core:io` (чистый JVM): `FileFingerprint`, `FileChangeDetector` + unit-тесты.
 - Фикстуры: 11 файлов в [test-fixtures/org/](../test-fixtures/org/).
 - Скрипты: [scripts/check.sh](../scripts/check.sh), [scripts/maybe-run-tests.sh](../scripts/maybe-run-tests.sh).
+- 2026-10-29: проект переименован **OrgDroid → andromacs** (см. CHANGELOG).
 
 ## Результаты проверки (фактические, не выдуманные)
 
@@ -59,5 +60,5 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
 ## Текущие решения, которые можно отменить позже (temporary)
 
 - `targetSdk/compileSdk = 36`, `minSdk = 26` — см. ADR-0008.
-- Фикстуры дублируются: канон в `test-fixtures/org/`, JVM-тесты читают их через `orgdroid.fixtures.dir` (без копий) — пересмотреть при появлении instrumented-тестов.
+- Фикстуры дублируются: канон в `test-fixtures/org/`, JVM-тесты читают их через `andromacs.fixtures.dir` (без копий) — пересмотреть при появлении instrumented-тестов.
 - DI вручную; Dagger/Hilt — только с ADR, когда возникнет боль.

@@ -29,7 +29,7 @@
 - FR-2: Документы: 00-vision … 15-agent-workflow, STATE, BACKLOG, OPEN-QUESTIONS, DECISIONS, CHANGELOG, README, LICENSE.
 - FR-3: ADR 0001–0010; шаблоны спецификаций и задач; спецификации S-001…S-008.
 - FR-4: Gradle: Kotlin DSL, Version Catalog (`gradle/libs.versions.toml`), wrapper.
-- FR-5: Модуль `:app`: минимальный Compose-экран «OrgDroid: SDD bootstrap successful»; без разрешений в манифесте.
+- FR-5: Модуль `:app`: минимальный Compose-экран «andromacs: SDD bootstrap successful»; без разрешений в манифесте.
 - FR-6: Модуль `:core:io` (чистый JVM): `FileFingerprint`, `FileChangeDetector` + unit-тесты.
 - FR-7: Фикстуры `test-fixtures/org/` (11 файлов, включая edge cases).
 - FR-8: `scripts/check.sh`: `gradlew --version`, `tasks`, `test`, `lint`, `assembleDebug`; при отсутствии SDK — понятный статус и команды для человека; `scripts/maybe-run-tests.sh` — JVM-тесты без SDK.
@@ -41,7 +41,7 @@
 
 ## 7. UX/UI требования
 
-Экран-заглушка с текстом «OrgDroid: SDD bootstrap successful» (материальная тема, тёмная/светлая).
+Экран-заглушка с текстом «andromacs: SDD bootstrap successful» (материальная тема, тёмная/светлая).
 
 ## 8. Edge cases
 
@@ -79,7 +79,7 @@ T-001 → T-010 (см. docs/tasks/), по порядку: репо → доки 
 
 - TC-1 (unit): SHA-256 пустого содержимого == `e3b0c44…` (FileFingerprintTest).
 - TC-2 (unit): детектор изменений: added/modified/unchanged(mtime-only)/deleted (FileChangeDetectorTest).
-- TC-3 (unit): фикстуры существуют и читаются через `orgdroid.fixtures.dir` (FixtureFileTest).
+- TC-3 (unit): фикстуры существуют и читаются через `andromacs.fixtures.dir` (FixtureFileTest).
 - TC-4 (unit): BuildInfo содержит требуемый bootstrap-текст (в `:app`, при наличии SDK).
 
 ## 15. Зависимости

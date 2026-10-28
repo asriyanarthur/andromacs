@@ -13,7 +13,7 @@
 - Спецификации S-001…S-008 и шаблоны спецификаций/задач.
 - Декомпозиция M0–M3: задачи T-001…T-026, BACKLOG.
 - Gradle-проект: Kotlin DSL, Version Catalog, wrapper 8.14.6, AGP 8.13.2, Kotlin 2.3.21, Compose BOM 2026.01.01, compileSdk 36 / minSdk 26.
-- Модуль `:app`: минимальный Compose-экран «OrgDroid: SDD bootstrap successful», тема, иконка, unit/Robolectric-заготовки, androidTest-заготовка.
+- Модуль `:app`: минимальный Compose-экран «andromacs: SDD bootstrap successful», тема, иконка, unit/Robolectric-заготовки, androidTest-заготовка.
 - Модуль `:core:io` (чистый JVM): `FileFingerprint` (SHA-256/size/mtime), `FileChangeDetector` (added/modified/deleted/unchanged) + unit-тесты, работающие без Android SDK.
 - Корпус тестовых фикстур `test-fixtures/org/` (11 файлов, включая edge cases).
 - Скрипты `scripts/check.sh`, `scripts/maybe-run-tests.sh`.
@@ -21,7 +21,7 @@
 
 ### Changed
 
-- (пусто)
+- Проект переименован: **OrgDroid → andromacs** (`rootProject.name`, app label, package `com.example.andromacs`, docs, системное свойство фикстур `andromacs.fixtures.dir`).
 
 ### Removed
 

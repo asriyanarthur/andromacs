@@ -13,7 +13,7 @@ Android-модуль (`:app`) невозможно сконфигурирова�
 - Доменная логика, не зависящая от Android, выносится в **чистые JVM-модули** (Kotlin JVM plugin).
 - Первый модуль — `:core:io`: `FileFingerprint`, `FileChangeDetector` (M0, с тестами).
 - Далее: `:core:parser` (M3), логика конфликтов/ревизий (M2/M4), сериализация протокола Emacs (M7).
-- JVM-тесты читают golden-фикстуры `test-fixtures/org/` через системное свойство `orgdroid.fixtures.dir`
+- JVM-тесты читают golden-фикстуры `test-fixtures/org/` через системное свойство `andromacs.fixtures.dir`
   (задаётся в `core/*/build.gradle.kts` как `rootProject.file("test-fixtures/org")`), без дублирования фикстур.
 
 ## Consequences
@@ -27,4 +27,4 @@ Android-модуль (`:app`) невозможно сконфигурирова�
 ## Alternatives considered
 
 - **Вся логика в `:app`:** отклонено — тесты не запускаются без SDK; медленный цикл разработки.
-- **Дублировать фикстуры в ресурсы модулей:** отклонено — дрейф копий; выбран путь через `orgdroid.fixtures.dir`.
+- **Дублировать фикстуры в ресурсы модулей:** отклонено — дрейф копий; выбран путь через `andromacs.fixtures.dir`.

@@ -1,4 +1,4 @@
-# OrgDroid
+# andromacs
 
 Android-приложение для работы с файлами [Org-mode](https://orgmode.org/) на телефоне.
 

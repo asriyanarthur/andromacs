@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# OrgDroid repository check script (S-001, T-009).
+# andromacs repository check script (S-001, T-009).
 #
 # Runs as much of the verification suite as the environment allows:
 #   - with an Android SDK: gradlew --version, tasks, test, lint, assembleDebug
@@ -25,7 +25,7 @@ step_ok()   { echo "[ OK ] $1"; }
 step_fail() { echo "[FAIL] $1"; FAILED_STEPS+=("$1"); STATUS=1; }
 step_skip() { echo "[SKIP] $1"; SKIPPED_STEPS+=("$1"); }
 
-echo "== OrgDroid check =="
+echo "== andromacs check =="
 echo "Repo root: $REPO_ROOT"
 echo
 

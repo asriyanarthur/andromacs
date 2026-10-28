@@ -21,7 +21,7 @@
 ## Acceptance criteria
 
 - AC-1: 11 файлов существуют; `large.org` ≥ 1000 строк.
-- AC-2: `FixtureFileTest` (T-007) читает их через `orgdroid.fixtures.dir`.
+- AC-2: `FixtureFileTest` (T-007) читает их через `andromacs.fixtures.dir`.
 - AC-3: Изменение фикстур разрешено только вместе с обновлением тестов (записано в docs/13).
 
 ## Definition of done

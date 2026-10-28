@@ -11,8 +11,8 @@
 
 ## Описание работы
 
-1. Манифест без разрешений; тема `Theme.OrgDroid` (Material Light NoActionBar); adaptive icon.
-2. `MainActivity` + `BootstrapScreen` (Material3): «OrgDroid: SDD bootstrap successful».
+1. Манифест без разрешений; тема `Theme.Andromacs` (Material Light NoActionBar); adaptive icon.
+2. `MainActivity` + `BootstrapScreen` (Material3): «andromacs: SDD bootstrap successful».
 3. `ui/theme/`: light/dark colorScheme.
 4. `BuildInfo` (appName/packageName/bootstrapMessage) — используется UI и тестами.
 5. Заготовки тестов: `BuildInfoTest` (JUnit), `ManifestSmokeTest` (Robolectric `@Config(sdk=[34])`), `MainActivityBootstrapTest` (androidTest, эмулятор).
@@ -20,7 +20,7 @@
 
 ## Acceptance criteria
 
-- AC-1: Экран показывает точный текст «OrgDroid: SDD bootstrap successful».
+- AC-1: Экран показывает точный текст «andromacs: SDD bootstrap successful».
 - AC-2: Манифест не содержит разрешений.
 - AC-3: `BuildInfoTest` проходит (при SDK — вместе с `testDebugUnitTest`).
 - AC-4: Все пакеты из архитектуры (docs/05) созданы.

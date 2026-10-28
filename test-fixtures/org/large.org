@@ -1,5 +1,5 @@
 #+TITLE: Large Generated Org File
-#+AUTHOR: orgdroid-fixture-generator
+#+AUTHOR: andromacs-fixture-generator
 
 * Section 1
 This is the body of section 1.

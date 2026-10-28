@@ -1,5 +1,5 @@
 #+TITLE: Simple Org Example
-#+AUTHOR: OrgDroid
+#+AUTHOR: andromacs
 
 * Introduction
 This file exercises the basic org syntax supported by the local parser.

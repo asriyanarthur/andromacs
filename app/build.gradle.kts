@@ -7,11 +7,11 @@ plugins {
 }
 
 android {
-    namespace = "com.example.orgdroid"
+    namespace = "com.example.andromacs"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.example.orgdroid"
+        applicationId = "com.example.andromacs"
         minSdk = 26
         targetSdk = 36
         versionCode = 1

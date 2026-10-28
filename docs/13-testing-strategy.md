@@ -52,7 +52,7 @@
 
 ## Что проверяется на эмуляторе позже (заготовка androidTest)
 
-- `MainActivityBootstrapTest`: запуск → виден текст «OrgDroid: SDD bootstrap successful».
+- `MainActivityBootstrapTest`: запуск → виден текст «andromacs: SDD bootstrap successful».
 - M1+: SAF-флоу (выбор папки — через test fixture provider), список файлов.
 - M3+: outline-экран: дерево, folding, переходы.
 - M4+: редактирование → сохранение → проверка содержимого SAF-файла.

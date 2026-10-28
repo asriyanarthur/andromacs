@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# OrgDroid: run the JVM-only test suite (no Android SDK required).
+# andromacs: run the JVM-only test suite (no Android SDK required).
 #
 # Falls back gracefully when Java is missing, printing installation hints
 # instead of failing silently.
