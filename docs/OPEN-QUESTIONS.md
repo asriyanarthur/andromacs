@@ -61,3 +61,25 @@
 - **Вопрос:** поддерживать несколько выбранных папок?
 - **Дефолт:** MVP — одна папка; структура зеркала (`mirror/<rootId>/…`) уже допускает несколько.
 - **Этап:** M1 (решение), M2+ (реализация).
+
+## OQ-011 — Стирать ли `folder_uri` при недоступной папке
+
+- **Вопрос:** если сохранённая папка при старте недоступна (SD-карта извлечена, провайдер временно
+  недоступен, разрешение отозвано), удалять ли `folder_uri` из DataStore сразу?
+- **Дефолт:** не удалять. Показываем экран выбора, но сохранённый выбор оставляем: недоступность
+  может быть временной, а молчаливая потеря выбора хуже. Значение перезаписывается только при
+  новом успешном выборе. Экран «папка недоступна» с действиями — T-015.
+- **Этап:** M1 (T-011/T-015). Ссылки: [docs/tasks/T-011-saf-folder-picker.md](tasks/T-011-saf-folder-picker.md),
+  [docs/specs/S-002-saf-folder-access.md](specs/S-002-saf-folder-access.md) (edge cases).
+
+## OQ-012 — `androidx.documentfile` vs `DocumentsContract` из framework
+
+- **Вопрос:** использовать `DocumentFile.fromTreeUri(...)` (нужна зависимость
+  `androidx.documentfile:documentfile`) или обходиться framework-API `DocumentsContract`?
+- **Дефолт:** пока без новой зависимости (правило 5 из docs/15-agent-workflow.md и запрет из
+  постановки T-011). Проверка дерева в T-011 сделана через `DocumentsContract.getTreeDocumentId` +
+  `ContentResolver.query`, что эквивалентно `DocumentFile.fromTreeUri(...)`.
+- **Пересмотреть:** в T-013 (рекурсивный скан), где `DocumentFile` заметно упростил бы обход;
+  решение о добавлении зависимости оформить ADR.
+- **Этап:** M1. Ссылки: [docs/tasks/T-011-saf-folder-picker.md](tasks/T-011-saf-folder-picker.md),
+  [docs/tasks/T-013-saf-scan.md](tasks/T-013-saf-scan.md).

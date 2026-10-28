@@ -3,6 +3,29 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M9), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
+## [M1] SAF folder access (в работе)
+
+### Added
+
+- T-011: экран «Выберите папку» (`feature.files`) с кнопкой «Выбрать папку» и заглушкой
+  «Папка выбрана» (до появления списка в T-014).
+- T-011: запуск системного пикера `ActivityResultContracts.OpenDocumentTree`; отмена диалога
+  не меняет состояние.
+- T-011: persistable-разрешение `READ|WRITE` на выбранное дерево (`SafFolderAccess`,
+  fallback на READ для read-only провайдеров).
+- T-011: `FolderSettingsRepository` и `DataStoreFolderSettingsRepository` (`core.settings`),
+  ключ `folder_uri` в DataStore Preferences.
+- T-011: восстановление выбранной папки при старте с проверкой доступности дерева
+  (`DocumentsContract` + `ContentResolver`).
+- T-011: `FolderSetupViewModel` (Loading / NoFolder / Loaded) + JVM-тесты на fake-репозитории;
+  instrumented-тесты статичного экрана.
+- Ручной DI-контейнер `AppContainer`.
+
+### Notes
+
+- Android-сборка, lint и запуск на устройстве **не проверены**: в окружении нет Android SDK.
+  JVM-тесты `:core:io` зелёные (25); тесты `:app` написаны, но не выполнены.
+
 ## [M0] Repository bootstrap
 
 ### Added

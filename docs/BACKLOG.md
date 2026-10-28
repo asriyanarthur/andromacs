@@ -23,11 +23,15 @@
 
 | Задача | Название | Статус |
 |---|---|---|
-| T-011 | Выбор папки: `ACTION_OPEN_DOCUMENT_TREE`, обработка результата | todo |
+| T-011 | Выбор папки: `ACTION_OPEN_DOCUMENT_TREE`, обработка результата | done |
 | T-012 | Persistable-разрешение + хранение выбора в DataStore | todo |
 | T-013 | Рекурсивный скан `.org`-файлов через SAF | todo |
 | T-014 | Экран списка файлов (Compose) | todo |
 | T-015 | Обработка недоступной/отозванной папки | todo |
+
+> T-011 (done): Android-сборка и запуск на устройстве не проверены — в окружении нет Android SDK.
+> T-012 частично покрыт T-011 (`folder_uri`, восстановление при старте); остались
+> `folder_root_id`, `last_scan_at` и тест DataStore-репозитория.
 
 ## M2 — File mirror and file state tracking (спека S-003)
 

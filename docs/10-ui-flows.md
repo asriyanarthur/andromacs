@@ -5,12 +5,13 @@
 | Экран | Пакет | Статус |
 |---|---|---|
 | Список файлов | `feature.files` | M1 (спека S-002) |
+| Выбор папки | `feature.files` | M1 ✅ (T-011) |
 | Outline файла | `feature.outline` | M3 (спека S-004) |
 | Редактор | `feature.editor` | M4 (спека S-005) |
 | Поиск | `feature.files` / отдельный | M5 (спека S-006) |
 | Agenda («Сегодня»/«Неделя») | `feature.agenda` | M6 (спека S-007) |
 | Настройки/статус | `feature.settings` | M2+ |
-| Bootstrap-экран | `MainActivity` | M0 ✅ |
+| Bootstrap-экран | `MainActivity` | M0 ✅ (с M1 заменён экраном выбора папки) |
 
 ## Навигация
 
