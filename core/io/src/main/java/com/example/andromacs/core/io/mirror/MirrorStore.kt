@@ -81,6 +81,38 @@ class MirrorStore(private val mirrorBaseDir: File) {
     }
 
     /**
+     * Lists regular files in the mirror root as `/`-separated relative paths
+     * (T-019 orphan cleanup). Symlinks and directories are not returned;
+     * the manifest (`state.tsv`) and temp files are included, so callers decide
+     * what to keep.
+     *
+     * @return sorted paths; empty when the root does not exist
+     */
+    fun listRelativeFiles(rootId: String): List<String> {
+        val root = rootDirFor(rootId)
+        if (!root.exists()) return emptyList()
+
+        val rootPath = root.toPath()
+        val files = mutableListOf<String>()
+        Files.walkFileTree(
+            rootPath,
+            object : SimpleFileVisitor<Path>() {
+                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    if (attrs.isRegularFile) {
+                        val relative = rootPath.relativize(file).toString()
+                            .replace(File.separatorChar, '/')
+                        if (ScanPath.normalize(relative) == relative) {
+                            files += relative
+                        }
+                    }
+                    return FileVisitResult.CONTINUE
+                }
+            },
+        )
+        return files.sorted()
+    }
+
+    /**
      * Writes [content] to `relativePath` atomically.
      *
      * @return the written file

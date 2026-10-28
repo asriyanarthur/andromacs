@@ -28,6 +28,11 @@ import kotlin.coroutines.cancellation.CancellationException
  * commits; a [CancellationException] propagates, staged temps are discarded
  * and already committed files remain consistent (per-file manifest upserts).
  *
+ * @param scanComplete `false` when the folder scan had unreadable directories
+ *   (S-002 warnings). In that case missing files are **not** treated as
+ *   DELETED and no orphan cleanup is performed — their manifest entries and
+ *   mirror copies stay until a complete scan confirms the deletion.
+ *
  * Android-agnostic: SAF streams come from [MirrorContentSource], storage from
  * [MirrorStore]/[FileStateStore], so everything is JVM-tested.
  */
@@ -42,6 +47,7 @@ class MirrorSyncEngine(
     @Synchronized
     fun sync(
         current: List<OrgFileSummary>,
+        scanComplete: Boolean = true,
         checkCancelled: () -> Unit = {},
         onProgress: (MirrorSyncProgress) -> Unit = {},
     ): MirrorSyncResult {
@@ -96,7 +102,17 @@ class MirrorSyncEngine(
                 )
             }
 
-            val changes = FileChangeDetector.detect(previousFingerprints, currentFingerprints)
+            val detectedChanges = FileChangeDetector.detect(
+                previousFingerprints,
+                currentFingerprints,
+            )
+            // An incomplete scan cannot prove that missing files were deleted:
+            // an unreadable directory would look like a mass deletion.
+            val changes = if (scanComplete) {
+                detectedChanges
+            } else {
+                detectedChanges.filter { change -> change.type != ChangeType.DELETED }
+            }
 
             val copied = mutableListOf<TrackedFile>()
             val unchanged = mutableListOf<String>()
@@ -184,6 +200,15 @@ class MirrorSyncEngine(
                 stateStore.removeAll(deleted)
             }
 
+            // Orphans are mirror files without a manifest entry. Give fresh
+            // deletions one more sync (recovery window) and never clean up
+            // after an incomplete scan.
+            val orphansDeleted = if (scanComplete) {
+                cleanupOrphans(deleted, warnings, checkCancelled)
+            } else {
+                emptyList()
+            }
+
             return MirrorSyncResult(
                 changes = changes,
                 copied = copied,
@@ -191,6 +216,7 @@ class MirrorSyncEngine(
                 deleted = deleted,
                 externalChanges = externalChanges,
                 warnings = warnings,
+                orphansDeleted = orphansDeleted,
             )
         } finally {
             // Discard any staged copies that were not committed (normal
@@ -198,6 +224,36 @@ class MirrorSyncEngine(
             // already finished, so close() is a no-op for them.
             stagedWrites.values.forEach { staged -> staged.close() }
         }
+    }
+
+    private fun cleanupOrphans(
+        freshDeletions: List<String>,
+        warnings: MutableList<MirrorSyncWarning>,
+        checkCancelled: () -> Unit,
+    ): List<String> {
+        val trackedPaths = stateStore.load().files.keys
+        val candidates = MirrorOrphans.find(
+            mirrorFiles = mirrorStore.listRelativeFiles(rootId),
+            trackedPaths = trackedPaths,
+            keepPaths = freshDeletions.toSet() + FileStateStore.STATE_FILE_NAME,
+        )
+
+        val removed = mutableListOf<String>()
+        for (relativePath in candidates) {
+            checkCancelled()
+            try {
+                if (mirrorStore.deletePath(rootId, relativePath)) {
+                    removed += relativePath
+                }
+            } catch (error: Exception) {
+                warnings += MirrorSyncWarning(
+                    relativePath = relativePath,
+                    reason = "orphan cleanup failed: " +
+                        (error.message ?: error.javaClass.simpleName),
+                )
+            }
+        }
+        return removed
     }
 
     private fun normalizeCurrent(

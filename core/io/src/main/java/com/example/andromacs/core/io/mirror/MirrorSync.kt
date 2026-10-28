@@ -59,6 +59,8 @@ data class MirrorSyncProgress(
  *   changed since the last sync)
  * @property warnings skipped files (unreadable/disappeared) and unsafe scan
  *   paths
+ * @property orphansDeleted stale mirror files removed after a complete sync
+ *   (not in the manifest and not freshly deleted); empty for incomplete scans
  */
 data class MirrorSyncResult(
     val changes: List<FileChange>,
@@ -67,4 +69,5 @@ data class MirrorSyncResult(
     val deleted: List<String>,
     val externalChanges: List<MirrorExternalChange>,
     val warnings: List<MirrorSyncWarning>,
+    val orphansDeleted: List<String> = emptyList(),
 )
