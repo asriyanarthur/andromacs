@@ -1,28 +1,41 @@
 package com.example.andromacs.feature.files
 
+import android.text.format.DateUtils
+import android.text.format.Formatter
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -30,13 +43,18 @@ import com.example.andromacs.R
 import com.example.andromacs.core.io.FolderAccess
 import com.example.andromacs.core.io.FolderScanner
 import com.example.andromacs.core.io.OrgFileSummary
+import com.example.andromacs.core.io.ScanProgress
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import com.example.andromacs.ui.theme.AndromacsTheme
 
 /**
- * Entry point of the M1 folder flow (docs/10-ui-flows.md, flow 1):
- * folder picker → scan → placeholder with scan counts. The full file list is
- * T-014.
+ * Entry point of the M1 file flow (docs/10-ui-flows.md, flow 1):
+ * folder picker → scan → file list. Tapping a file is an explicit M3
+ * placeholder (toast) until the outline screen exists.
+ *
+ * The screen and state are still named "FolderSetup*" because one state
+ * machine owns folder selection and the list until navigation arrives (M3);
+ * see docs/tasks/T-014-file-list-screen.md.
  */
 @Composable
 fun FolderSetupRoute(
@@ -61,6 +79,7 @@ fun FolderSetupRoute(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
+    val context = LocalContext.current
 
     // OpenDocumentTree returns `null` when the user cancels: the ViewModel
     // deliberately keeps the current state in that case (S-002 edge case).
@@ -74,6 +93,14 @@ fun FolderSetupRoute(
         state = state,
         onChooseFolder = { pickFolder.launch(null) },
         onRefresh = viewModel::refresh,
+        onFileClick = { file ->
+            // M3 will open the outline screen; until then be explicit about it.
+            Toast.makeText(
+                context,
+                context.getString(R.string.file_open_placeholder, file.displayName),
+                Toast.LENGTH_SHORT,
+            ).show()
+        },
         modifier = modifier,
     )
 }
@@ -83,25 +110,32 @@ fun FolderSetupScreen(
     state: FolderSetupState,
     onChooseFolder: () -> Unit,
     onRefresh: () -> Unit = {},
+    onFileClick: (OrgFileSummary) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         val contentModifier = Modifier.padding(innerPadding)
 
         when (state) {
-            FolderSetupState.Loading -> LoadingContent(modifier = contentModifier)
+            is FolderSetupState.Loading -> LoadingContent(
+                progress = state.progress,
+                modifier = contentModifier,
+            )
+
             is FolderSetupState.NoFolder -> PickerContent(
                 accessFailed = state.accessFailed,
                 onChooseFolder = onChooseFolder,
                 modifier = contentModifier,
             )
 
-            is FolderSetupState.Loaded -> SelectedContent(
+            is FolderSetupState.Loaded -> FilesContent(
                 folderUri = state.folderUri,
-                filesCount = state.files.size,
+                files = state.files,
                 warningsCount = state.warnings.size,
+                lastScanAtEpochMillis = state.lastScanAtEpochMillis,
                 onChooseFolder = onChooseFolder,
                 onRefresh = onRefresh,
+                onFileClick = onFileClick,
                 modifier = contentModifier,
             )
 
@@ -116,7 +150,10 @@ fun FolderSetupScreen(
 }
 
 @Composable
-private fun LoadingContent(modifier: Modifier = Modifier) {
+private fun LoadingContent(
+    progress: ScanProgress?,
+    modifier: Modifier = Modifier,
+) {
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
@@ -125,7 +162,15 @@ private fun LoadingContent(modifier: Modifier = Modifier) {
             CircularProgressIndicator()
             Spacer(Modifier.height(16.dp))
             Text(
-                text = stringResource(R.string.folder_loading),
+                text = if (progress == null) {
+                    stringResource(R.string.folder_loading)
+                } else {
+                    stringResource(
+                        R.string.folder_scanning_progress,
+                        progress.directoriesVisited,
+                        progress.filesFound,
+                    )
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
             )
@@ -177,68 +222,160 @@ private fun PickerContent(
 }
 
 @Composable
-private fun SelectedContent(
+private fun FilesContent(
     folderUri: String,
-    filesCount: Int,
+    files: List<OrgFileSummary>,
     warningsCount: Int,
+    lastScanAtEpochMillis: Long?,
     onChooseFolder: () -> Unit,
     onRefresh: () -> Unit,
+    onFileClick: (OrgFileSummary) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 32.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = stringResource(R.string.folder_selected_title),
-            style = MaterialTheme.typography.headlineSmall,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = if (filesCount == 0) {
-                stringResource(R.string.folder_selected_no_files)
-            } else {
-                stringResource(R.string.folder_selected_files_count, filesCount)
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.Center,
-        )
-        if (warningsCount > 0) {
-            Spacer(Modifier.height(8.dp))
+    Column(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
             Text(
-                text = stringResource(R.string.folder_selected_warnings, warningsCount),
+                text = stringResource(R.string.files_title),
+                style = MaterialTheme.typography.headlineSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = folderUri,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onRefresh) {
+                    Text(text = stringResource(R.string.files_refresh))
+                }
+                TextButton(onClick = onChooseFolder) {
+                    Text(text = stringResource(R.string.files_choose_another))
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.files_count, files.size),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                lastScanAtEpochMillis?.let { scannedAt ->
+                    Text(
+                        text = stringResource(R.string.files_last_scan, relativeTime(scannedAt)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (warningsCount > 0) {
+                Text(
+                    text = stringResource(R.string.files_warnings, warningsCount),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+
+        if (files.isEmpty()) {
+            EmptyFilesContent(modifier = Modifier.weight(1f))
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = 16.dp),
+            ) {
+                items(items = files, key = { file -> file.relativePath }) { file ->
+                    FileListItem(
+                        file = file,
+                        onClick = { onFileClick(file) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One row of the file list: name/path on the left, size and mtime on the
+ * right. Public so T-014 instrumented tests and future screens can reuse it.
+ */
+@Composable
+fun FileListItem(
+    file: OrgFileSummary,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("file:${file.relativePath}")
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = file.displayName,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (file.relativePath != file.displayName) {
+                Text(
+                    text = file.relativePath,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = formattedFileSize(file.sizeBytes),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                text = file.lastModifiedEpochMillis?.let { relativeTime(it) }
+                    ?: stringResource(R.string.file_value_unknown),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = stringResource(R.string.folder_selected_uri_label),
-            style = MaterialTheme.typography.labelMedium,
-        )
-        Text(
-            text = folderUri,
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(32.dp))
-        Button(
-            onClick = onRefresh,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(text = stringResource(R.string.folder_selected_refresh))
-        }
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(
-            onClick = onChooseFolder,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(text = stringResource(R.string.folder_selected_choose_another))
+    }
+}
+
+@Composable
+private fun EmptyFilesContent(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = stringResource(R.string.files_empty_title),
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.files_empty_explanation),
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
@@ -289,10 +426,29 @@ private fun ErrorContent(
             onClick = onChooseFolder,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(text = stringResource(R.string.folder_selected_choose_another))
+            Text(text = stringResource(R.string.files_choose_another))
         }
     }
 }
+
+@Composable
+private fun formattedFileSize(sizeBytes: Long?): String {
+    if (sizeBytes == null) return stringResource(R.string.file_value_unknown)
+    val context = LocalContext.current
+    return Formatter.formatShortFileSize(context, sizeBytes)
+}
+
+/**
+ * Relative time for recent files, absolute date for old ones — the system
+ * formatter decides and localizes (S-002 T-014 risk note).
+ */
+private fun relativeTime(epochMillis: Long): String =
+    DateUtils.getRelativeTimeSpanString(
+        epochMillis,
+        System.currentTimeMillis(),
+        DateUtils.MINUTE_IN_MILLIS,
+        DateUtils.FORMAT_ABBREV_RELATIVE,
+    ).toString()
 
 @Preview(showBackground = true)
 @Composable
@@ -307,20 +463,44 @@ private fun FolderPickerPreview() {
 
 @Preview(showBackground = true)
 @Composable
-private fun FolderSelectedPreview() {
+private fun FilesPreview() {
     AndromacsTheme {
         FolderSetupScreen(
             state = FolderSetupState.Loaded(
                 folderUri = "content://com.android.externalstorage.documents/tree/primary%3AOrg",
                 files = listOf(
-                    OrgFileSummary(
-                        relativePath = "projects/todo.org",
-                        displayName = "todo.org",
-                        sizeBytes = 1_024,
-                        lastModifiedEpochMillis = null,
-                    ),
+                    OrgFileSummary("inbox.org", "inbox.org", 2_048L, 1_700_000_000_000L),
+                    OrgFileSummary("projects/todo.org", "todo.org", 42_000L, 1_699_000_000_000L),
+                    OrgFileSummary("archive/old.org", "old.org", null, null),
                 ),
+                lastScanAtEpochMillis = 1_700_000_100_000L,
             ),
+            onChooseFolder = {},
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun EmptyFilesPreview() {
+    AndromacsTheme {
+        FolderSetupScreen(
+            state = FolderSetupState.Loaded(
+                folderUri = "content://tree/primary%3AEmpty",
+                files = emptyList(),
+                lastScanAtEpochMillis = 1_700_000_100_000L,
+            ),
+            onChooseFolder = {},
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ScanningPreview() {
+    AndromacsTheme {
+        FolderSetupScreen(
+            state = FolderSetupState.Loading(ScanProgress(directoriesVisited = 12, filesFound = 34)),
             onChooseFolder = {},
         )
     }

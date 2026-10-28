@@ -2,21 +2,25 @@ package com.example.andromacs.feature.files
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
+import com.example.andromacs.core.io.OrgFileSummary
+import com.example.andromacs.core.io.ScanProgress
 import com.example.andromacs.ui.theme.AndromacsTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Instrumented UI tests (emulator/device only) for the stateless folder setup
- * screen (T-011). The system SAF picker itself is not automated: vendor pickers
- * differ too much (risk noted in docs/tasks/T-011-saf-folder-picker.md).
+ * Instrumented UI tests (emulator/device only) for the folder setup and file
+ * list screen (T-011…T-014). The system SAF picker itself is not automated:
+ * vendor pickers differ too much (risk noted in T-011/T-014).
  *
  * Not executed in the current CI environment because no Android SDK/emulator
  * is available.
@@ -79,38 +83,95 @@ class FolderSetupScreenTest {
     }
 
     @Test
-    fun loadedState_showsPlaceholderInsteadOfPicker() {
+    fun loadingState_showsScanProgress() {
         composeRule.setContent {
             AndromacsTheme {
                 FolderSetupScreen(
-                    state = FolderSetupState.Loaded("content://tree/primary%3AOrg"),
+                    state = FolderSetupState.Loading(
+                        progress = ScanProgress(directoriesVisited = 3, filesFound = 7),
+                    ),
                     onChooseFolder = {},
                 )
             }
         }
 
-        composeRule.onNodeWithText(context.getString(R.string.folder_selected_title))
+        composeRule.onNodeWithText(
+            context.getString(R.string.folder_scanning_progress, 3, 7),
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun filesList_showsFilesAndCount() {
+        composeRule.setContent {
+            AndromacsTheme {
+                FolderSetupScreen(
+                    state = FolderSetupState.Loaded(
+                        folderUri = FOLDER_URI,
+                        files = SAMPLE_FILES,
+                        lastScanAtEpochMillis = 1_700_000_000_000L,
+                    ),
+                    onChooseFolder = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.files_title))
             .assertIsDisplayed()
-        composeRule.onNodeWithText("content://tree/primary%3AOrg")
+        composeRule.onNodeWithText(context.getString(R.string.files_count, 2))
             .assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.folder_selected_choose_another))
+        composeRule.onNodeWithText("inbox.org").assertIsDisplayed()
+        composeRule.onNodeWithText("projects/todo.org").assertIsDisplayed()
+    }
+
+    @Test
+    fun filesList_clickInvokesCallback() {
+        var clicked: OrgFileSummary? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                FolderSetupScreen(
+                    state = FolderSetupState.Loaded(folderUri = FOLDER_URI, files = SAMPLE_FILES),
+                    onChooseFolder = {},
+                    onFileClick = { clicked = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("file:projects/todo.org").performClick()
+
+        assertEquals("projects/todo.org", clicked?.relativePath)
+    }
+
+    @Test
+    fun emptyFolder_showsEmptyState() {
+        composeRule.setContent {
+            AndromacsTheme {
+                FolderSetupScreen(
+                    state = FolderSetupState.Loaded(folderUri = FOLDER_URI, files = emptyList()),
+                    onChooseFolder = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.files_empty_title))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.files_empty_explanation))
             .assertIsDisplayed()
     }
 
     @Test
-    fun loadedState_refreshButtonTriggersRescan() {
+    fun refreshButton_triggersRescan() {
         var refreshed = false
         composeRule.setContent {
             AndromacsTheme {
                 FolderSetupScreen(
-                    state = FolderSetupState.Loaded("content://tree/primary%3AOrg"),
+                    state = FolderSetupState.Loaded(folderUri = FOLDER_URI, files = SAMPLE_FILES),
                     onChooseFolder = {},
                     onRefresh = { refreshed = true },
                 )
             }
         }
 
-        composeRule.onNodeWithText(context.getString(R.string.folder_selected_refresh))
+        composeRule.onNodeWithText(context.getString(R.string.files_refresh))
             .performClick()
 
         assertTrue(refreshed)
@@ -123,7 +184,7 @@ class FolderSetupScreenTest {
             AndromacsTheme {
                 FolderSetupScreen(
                     state = FolderSetupState.Error(
-                        folderUri = "content://tree/primary%3AOrg",
+                        folderUri = FOLDER_URI,
                         message = "root unreadable",
                     ),
                     onChooseFolder = {},
@@ -139,5 +200,24 @@ class FolderSetupScreenTest {
             .performClick()
 
         assertTrue(refreshed)
+    }
+
+    private companion object {
+        const val FOLDER_URI = "content://tree/primary%3AOrg"
+
+        val SAMPLE_FILES = listOf(
+            OrgFileSummary(
+                relativePath = "inbox.org",
+                displayName = "inbox.org",
+                sizeBytes = 2_048L,
+                lastModifiedEpochMillis = 1_700_000_000_000L,
+            ),
+            OrgFileSummary(
+                relativePath = "projects/todo.org",
+                displayName = "todo.org",
+                sizeBytes = 42_000L,
+                lastModifiedEpochMillis = 1_699_000_000_000L,
+            ),
+        )
     }
 }

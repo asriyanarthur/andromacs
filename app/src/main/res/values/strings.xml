@@ -7,14 +7,22 @@
     <string name="folder_picker_explanation">andromacs работает с файлами Org (.org). Выберите папку с вашими файлами: приложение получит доступ только к этой папке.</string>
     <string name="folder_picker_choose">Выбрать папку</string>
     <string name="folder_access_failed">Не удалось получить доступ к папке. Попробуйте выбрать другую.</string>
-    <string name="folder_loading">Проверяем доступ к папке…</string>
-    <string name="folder_selected_title">Папка выбрана</string>
-    <string name="folder_selected_no_files">В выбранной папке нет .org-файлов.</string>
-    <string name="folder_selected_files_count">Найдено файлов .org: %1$d</string>
-    <string name="folder_selected_warnings">Не удалось прочитать папок: %1$d</string>
-    <string name="folder_selected_uri_label">Выбранная папка:</string>
-    <string name="folder_selected_refresh">Обновить</string>
-    <string name="folder_selected_choose_another">Выбрать другую папку</string>
+    <string name="folder_loading">Читаем папку…</string>
+    <string name="folder_scanning_progress">Сканирование: папок — %1$d, файлов — %2$d</string>
+
+    <!-- File list (T-014, S-002) -->
+    <string name="files_title">Файлы .org</string>
+    <string name="files_count">Файлов .org: %1$d</string>
+    <string name="files_last_scan">Сканировано: %1$s</string>
+    <string name="files_warnings">Не удалось прочитать папок: %1$d</string>
+    <string name="files_refresh">Обновить</string>
+    <string name="files_choose_another">Выбрать другую папку</string>
+    <string name="files_empty_title">Файлов .org нет</string>
+    <string name="files_empty_explanation">В выбранной папке и её подпапках нет файлов с расширением .org.</string>
+    <string name="file_value_unknown">—</string>
+    <string name="file_open_placeholder">Открытие «%1$s» появится в M3</string>
+
+    <!-- Scan error (T-013) -->
     <string name="folder_scan_error_title">Не удалось прочитать папку</string>
     <string name="folder_scan_error_explanation">Проверьте доступ к папке и попробуйте ещё раз.</string>
     <string name="folder_scan_retry">Повторить</string>

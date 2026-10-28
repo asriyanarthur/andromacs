@@ -3,6 +3,7 @@ package com.example.andromacs.feature.files
 import com.example.andromacs.core.io.FolderAccess
 import com.example.andromacs.core.io.FolderScanner
 import com.example.andromacs.core.io.OrgFileSummary
+import com.example.andromacs.core.io.ScanProgress
 import com.example.andromacs.core.io.ScanResult
 import com.example.andromacs.core.io.ScanWarning
 import com.example.andromacs.core.settings.FolderSettings
@@ -10,7 +11,9 @@ import com.example.andromacs.core.settings.FolderSettingsRepository
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -47,7 +50,7 @@ class FolderSetupViewModelTest {
     fun `starts in Loading state`() = runTest {
         val viewModel = viewModel()
 
-        assertEquals(FolderSetupState.Loading, viewModel.state.value)
+        assertEquals(FolderSetupState.Loading(), viewModel.state.value)
         advanceUntilIdle()
     }
 
@@ -412,6 +415,53 @@ class FolderSetupViewModelTest {
         assertEquals(listOf(SAMPLE_WARNING), state.warnings)
     }
 
+    @Test
+    fun `scan results are sorted newest first with unknown mtime last`() = runTest {
+        val old = OrgFileSummary("old.org", "old.org", 1L, 1_000L)
+        val new = OrgFileSummary("new.org", "new.org", 1L, 9_000L)
+        val unknown = OrgFileSummary("unknown.org", "unknown.org", 1L, null)
+        val scanner = FakeFolderScanner(ScanResult(files = listOf(old, unknown, new)))
+        val viewModel = viewModel(
+            repository = FakeFolderSettingsRepository(FolderSettings(folderUri = TREE_URI)),
+            access = FakeFolderAccess(accessibleUris = mutableSetOf(TREE_URI)),
+            scanner = scanner,
+        )
+
+        advanceUntilIdle()
+
+        val files = (viewModel.state.value as FolderSetupState.Loaded).files
+        assertEquals(
+            listOf("new.org", "old.org", "unknown.org"),
+            files.map { it.relativePath },
+        )
+    }
+
+    @Test
+    fun `scan progress is exposed while scanning`() = runTest {
+        val scanner = FakeFolderScanner(
+            result = ScanResult(files = listOf(SAMPLE_FILE)),
+            progress = listOf(ScanProgress(1, 0), ScanProgress(2, 1)),
+        )
+        val viewModel = viewModel(
+            repository = FakeFolderSettingsRepository(FolderSettings(folderUri = TREE_URI)),
+            access = FakeFolderAccess(accessibleUris = mutableSetOf(TREE_URI)),
+            scanner = scanner,
+        )
+        val states = mutableListOf<FolderSetupState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.state.collect { states += it }
+        }
+
+        advanceUntilIdle()
+
+        assertTrue(states.contains(FolderSetupState.Loading(ScanProgress(1, 0))))
+        assertTrue(states.contains(FolderSetupState.Loading(ScanProgress(2, 1))))
+        assertEquals(
+            listOf(SAMPLE_FILE),
+            (viewModel.state.value as FolderSetupState.Loaded).files,
+        )
+    }
+
     private fun viewModel(
         repository: FakeFolderSettingsRepository = FakeFolderSettingsRepository(),
         access: FakeFolderAccess = FakeFolderAccess(),
@@ -450,12 +500,18 @@ private data class ScanCall(val folderUri: String, val rootId: String?)
 private class FakeFolderScanner(
     var result: ScanResult = ScanResult(files = emptyList()),
     var error: Exception? = null,
+    var progress: List<ScanProgress> = emptyList(),
 ) : FolderScanner {
 
     val calls = mutableListOf<ScanCall>()
 
-    override suspend fun scan(folderUri: String, rootId: String?): ScanResult {
+    override suspend fun scan(
+        folderUri: String,
+        rootId: String?,
+        onProgress: (ScanProgress) -> Unit,
+    ): ScanResult {
         calls += ScanCall(folderUri, rootId)
+        progress.forEach(onProgress)
         error?.let { throw it }
         return result
     }

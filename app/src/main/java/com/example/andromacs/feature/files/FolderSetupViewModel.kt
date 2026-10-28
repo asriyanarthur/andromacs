@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.andromacs.core.io.FolderAccess
 import com.example.andromacs.core.io.FolderScanner
+import com.example.andromacs.core.io.OrgFileSorting
 import com.example.andromacs.core.settings.FolderSettings
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import kotlinx.coroutines.CancellationException
@@ -15,13 +16,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Owns the folder flow of S-002 (T-011…T-013):
+ * Owns the folder + file list flow of S-002 (T-011…T-014):
  *
  * 1. on start, read `folder_uri`/`folder_root_id`, validate access and scan;
  * 2. when the SAF picker returns a uri, persist READ|WRITE permission, derive
  *    the tree id, store the selection and scan;
  * 3. [refresh] re-scans the current folder (manual "Обновить");
  * 4. a cancelled picker (`null` uri) changes nothing.
+ *
+ * The file list lives here too: there is one screen and one lifecycle, and a
+ * separate `FilesViewModel` would duplicate the scan/folder state until
+ * navigation to outline/editor exists (M3). See T-014.
  *
  * Android-specific work (DataStore, ContentResolver) is behind interfaces, so
  * this class is unit-testable on the JVM with fakes.
@@ -33,12 +38,19 @@ class FolderSetupViewModel(
     private val now: () -> Long = { System.currentTimeMillis() },
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow<FolderSetupState>(FolderSetupState.Loading)
+    private val _state = MutableStateFlow<FolderSetupState>(FolderSetupState.Loading())
 
     val state: StateFlow<FolderSetupState> = _state.asStateFlow()
 
     /** Only one restore/pick/scan chain may run at a time. */
     private var stateJob: Job? = null
+
+    /**
+     * Guards progress callbacks from a superseded scan: the scanner may invoke
+     * them from an IO thread after a newer scan has started.
+     */
+    @Volatile
+    private var scanToken: Int = 0
 
     init {
         restoreSavedFolder()
@@ -47,7 +59,7 @@ class FolderSetupViewModel(
     /** Re-reads the saved folder, validates it and scans it. */
     fun restoreSavedFolder() {
         launchStateWork {
-            _state.value = FolderSetupState.Loading
+            _state.value = FolderSetupState.Loading()
             val settings = readFolderSettings()
             val savedUri = settings.folderUri
             if (savedUri == null || !isFolderAccessible(savedUri)) {
@@ -68,7 +80,7 @@ class FolderSetupViewModel(
         if (uri == null) return
 
         launchStateWork {
-            _state.value = FolderSetupState.Loading
+            _state.value = FolderSetupState.Loading()
             val granted = persistFolderPermission(uri) && isFolderAccessible(uri)
             if (!granted) {
                 _state.value = FolderSetupState.NoFolder(accessFailed = true)
@@ -100,20 +112,25 @@ class FolderSetupViewModel(
             return
         }
         launchStateWork {
-            _state.value = FolderSetupState.Loading
+            _state.value = FolderSetupState.Loading()
             scanFolder(currentFolder.first, currentFolder.second)
         }
     }
 
     private suspend fun scanFolder(folderUri: String, rootId: String?) {
+        val token = scanToken
         try {
-            val result = folderScanner.scan(folderUri, rootId)
+            val result = folderScanner.scan(folderUri, rootId) { progress ->
+                if (token == scanToken) {
+                    _state.value = FolderSetupState.Loading(progress)
+                }
+            }
             val scannedAt = now()
             persistLastScanAt(scannedAt)
             _state.value = FolderSetupState.Loaded(
                 folderUri = folderUri,
                 rootId = rootId,
-                files = result.files,
+                files = OrgFileSorting.sorted(result.files),
                 lastScanAtEpochMillis = scannedAt,
                 warnings = result.warnings,
             )
@@ -141,6 +158,8 @@ class FolderSetupViewModel(
 
     private fun launchStateWork(block: suspend () -> Unit) {
         stateJob?.cancel()
+        // Invalidate progress from any superseded scan before the new one runs.
+        scanToken++
         stateJob = viewModelScope.launch { block() }
     }
 
