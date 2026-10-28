@@ -9,6 +9,8 @@ import com.example.andromacs.core.io.FolderAccessErrors
 import com.example.andromacs.core.io.FolderAccessProblem
 import com.example.andromacs.core.io.FolderScanner
 import com.example.andromacs.core.io.OrgFileSorting
+import com.example.andromacs.core.index.IndexScheduling
+import com.example.andromacs.core.index.NoOpIndexScheduling
 import com.example.andromacs.core.mirror.FolderSync
 import com.example.andromacs.core.mirror.MirrorScheduling
 import com.example.andromacs.core.mirror.MirrorStatus
@@ -53,6 +55,7 @@ class FolderSetupViewModel(
     private val folderSync: FolderSync,
     private val mirrorStatusStore: MirrorStatusStore,
     private val mirrorScheduling: MirrorScheduling,
+    private val indexScheduling: IndexScheduling = NoOpIndexScheduling,
     private val now: () -> Long = { System.currentTimeMillis() },
 ) : ViewModel() {
 
@@ -281,6 +284,7 @@ class FolderSetupViewModel(
                 )
             }
             mirrorStatusStore.publish(status)
+            indexScheduling.enqueue()
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
@@ -390,6 +394,7 @@ class FolderSetupViewModel(
             folderSync: FolderSync,
             mirrorStatusStore: MirrorStatusStore,
             mirrorScheduling: MirrorScheduling,
+            indexScheduling: IndexScheduling = NoOpIndexScheduling,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -403,6 +408,7 @@ class FolderSetupViewModel(
                     folderSync = folderSync,
                     mirrorStatusStore = mirrorStatusStore,
                     mirrorScheduling = mirrorScheduling,
+                    indexScheduling = indexScheduling,
                 ) as T
             }
         }

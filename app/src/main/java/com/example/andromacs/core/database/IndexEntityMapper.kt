@@ -3,7 +3,6 @@ package com.example.andromacs.core.database
 import com.example.andromacs.core.parser.HeadlineIndexRow
 import com.example.andromacs.core.parser.OrgFileIndexRow
 import com.example.andromacs.core.parser.OrgIndexRows
-
 /**
  * Pure row → Room entity mapping (T-033).
  *
@@ -39,4 +38,12 @@ internal data class IndexEntities(
 internal fun OrgIndexRows.toEntities(): IndexEntities = IndexEntities(
     file = file.toEntity(),
     headlines = headlines.map(HeadlineIndexRow::toEntity),
+)
+
+internal fun OrgFileEntity.toRow(): OrgFileIndexRow = OrgFileIndexRow(
+    relativePath = relativePath,
+    sha256Hex = sha256Hex,
+    sizeBytes = sizeBytes,
+    mtimeMillis = mtimeMillis,
+    syncedAtMillis = syncedAtMillis,
 )

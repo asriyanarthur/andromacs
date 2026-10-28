@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
                 folderSync = container.mirrorSyncEngine,
                 mirrorStatusStore = container.mirrorStatusStore,
                 mirrorScheduling = container.mirrorScheduling,
+                indexScheduling = container.indexScheduling,
             ),
         )[FolderSetupViewModel::class.java]
     }

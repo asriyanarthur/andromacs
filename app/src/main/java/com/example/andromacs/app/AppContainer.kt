@@ -3,6 +3,10 @@ package com.example.andromacs.app
 import android.content.Context
 import com.example.andromacs.core.database.AppDatabase
 import com.example.andromacs.core.database.IndexDao
+import com.example.andromacs.core.index.IndexScheduling
+import com.example.andromacs.core.index.IndexScheduler
+import com.example.andromacs.core.index.IndexStatusStore
+import com.example.andromacs.core.index.SafOrgIndexer
 import com.example.andromacs.core.io.FolderAccess
 import com.example.andromacs.core.io.FolderScanner
 import com.example.andromacs.core.io.SafFolderAccess
@@ -53,6 +57,23 @@ class AppContainer(context: Context) {
 
     val indexDao: IndexDao get() = appDatabase.indexDao()
 
+    /** Background index progress/status shared with T-036. */
+    val indexStatusStore: IndexStatusStore = IndexStatusStore()
+
+    /** Unique WorkManager scheduling for incremental indexing (T-034). */
+    val indexScheduling: IndexScheduling by lazy { IndexScheduler(appContext) }
+
+    /** Android wiring of the pure indexer; shares the mirror mutex. */
+    val orgIndexer: SafOrgIndexer by lazy {
+        SafOrgIndexer(
+            settingsRepository = folderSettingsRepository,
+            mirrorStore = mirrorStore,
+            indexDao = indexDao,
+            statusStore = indexStatusStore,
+            mirrorMutex = mirrorMutex,
+        )
+    }
+
     /** Serializes mirror sync and editor save-back within the process (T-029). */
     val mirrorMutex: Mutex = Mutex()
 
@@ -92,6 +113,7 @@ class AppContainer(context: Context) {
             settingsRepository = folderSettingsRepository,
             mirrorStore = mirrorStore,
             mirrorMutex = mirrorMutex,
+            onIndexInvalidated = { indexScheduling.enqueue() },
         )
     }
 

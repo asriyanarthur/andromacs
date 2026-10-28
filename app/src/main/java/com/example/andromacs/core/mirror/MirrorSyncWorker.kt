@@ -88,6 +88,9 @@ class MirrorSyncWorker(
         return try {
             val result = container.mirrorSyncEngine.sync(folderUri, rootId)
             container.mirrorStatusStore.publish(result.toMirrorStatus())
+            // Indexing is a separate unique work so a slow index pass never
+            // delays the sync result/UI.
+            container.indexScheduling.enqueue()
             Result.success()
         } catch (cancellation: CancellationException) {
             throw cancellation

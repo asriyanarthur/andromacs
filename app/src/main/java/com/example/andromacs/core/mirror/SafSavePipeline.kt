@@ -42,6 +42,7 @@ class SafSavePipeline(
     private val mirrorStore: MirrorStore,
     private val mirrorMutex: Mutex,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val onIndexInvalidated: () -> Unit = {},
 ) : EditorSaveRepository, CaptureRepository {
 
     private val appContext = context.applicationContext
@@ -50,7 +51,11 @@ class SafSavePipeline(
         mirrorMutex.withLock {
             withContext(ioDispatcher) {
                 when (val prepared = prepare(relativePath)) {
-                    is Prepared.Ready -> prepared.pipeline.save(relativePath, bytes)
+                    is Prepared.Ready -> {
+                        val outcome = prepared.pipeline.save(relativePath, bytes)
+                        if (outcome is SaveOutcome.Saved) notifyIndexInvalidated()
+                        outcome
+                    }
                     is Prepared.Failure -> SaveOutcome.Error(prepared.code, prepared.message)
                 }
             }
@@ -63,7 +68,16 @@ class SafSavePipeline(
     ): ConflictOutcome = mirrorMutex.withLock {
         withContext(ioDispatcher) {
             when (val prepared = prepare(conflict.relativePath)) {
-                is Prepared.Ready -> prepared.pipeline.resolve(conflict, resolution, bytes)
+                is Prepared.Ready -> {
+                    val outcome = prepared.pipeline.resolve(conflict, resolution, bytes)
+                    if (outcome is ConflictOutcome.MineSaved ||
+                        outcome is ConflictOutcome.TheirsLoaded ||
+                        outcome is ConflictOutcome.CopySaved
+                    ) {
+                        notifyIndexInvalidated()
+                    }
+                    outcome
+                }
                 is Prepared.Failure -> ConflictOutcome.Error(prepared.code, prepared.message)
             }
         }
@@ -73,7 +87,11 @@ class SafSavePipeline(
         mirrorMutex.withLock {
             withContext(ioDispatcher) {
                 when (val prepared = prepare(relativePath)) {
-                    is Prepared.Ready -> prepared.pipeline.saveCopy(relativePath, bytes)
+                    is Prepared.Ready -> {
+                        val outcome = prepared.pipeline.saveCopy(relativePath, bytes)
+                        if (outcome is ConflictOutcome.CopySaved) notifyIndexInvalidated()
+                        outcome
+                    }
                     is Prepared.Failure -> ConflictOutcome.Error(prepared.code, prepared.message)
                 }
             }
@@ -97,7 +115,11 @@ class SafSavePipeline(
                         relativePath = CaptureFormat.INBOX_RELATIVE_PATH,
                         note = note,
                         timestampEpochMillis = timestampEpochMillis,
-                    )
+                    ).also { outcome ->
+                        if (outcome is CaptureOutcome.Created || outcome is CaptureOutcome.Appended) {
+                            notifyIndexInvalidated()
+                        }
+                    }
                 }
 
                 is Prepared.Failure -> CaptureOutcome.Error(prepared.code, prepared.message)
@@ -146,6 +168,12 @@ class SafSavePipeline(
             external = external,
         )
         return Prepared.Ready(pipeline, external)
+    }
+
+    private fun notifyIndexInvalidated() {
+        // Indexing is a cache refresh; scheduling failure must never turn a
+        // successful save into an error.
+        runCatching { onIndexInvalidated() }
     }
 
     private sealed interface Prepared {
