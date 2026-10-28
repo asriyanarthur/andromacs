@@ -1,0 +1,135 @@
+package com.example.andromacs.core.parser
+
+/**
+ * Pure index rows for the Room cache (S-006 FR-1/FR-2, T-033).
+ *
+ * These rows deliberately have no Android/Room/Fingerprint dependency: the
+ * parser module owns the mapping from [OrgDocument] to plain data, while the
+ * app maps the rows to `@Entity` classes. This keeps the mapping testable on
+ * the JVM without an SDK (ADR-0009).
+ */
+
+/** One row of the `org_files` cache table. */
+data class OrgFileIndexRow(
+    val relativePath: String,
+    val sha256Hex: String,
+    val sizeBytes: Long,
+    val mtimeMillis: Long?,
+    val syncedAtMillis: Long,
+)
+
+/**
+ * One row of the `headlines` cache table.
+ *
+ * [headlineIndex] is a stable 0-based pre-order ordinal inside the file; the
+ * database key is the generated `id`, while `(filePath, startLine)` is unique.
+ * [plannedDate] is raw Org text (deadline preferred over scheduled) and is
+ * intentionally not normalized in M5; agenda parsing/normalization is M6.
+ * [tagsJson] is a JSON array string (`[]` for no tags), see [TagJsonCodec].
+ */
+data class HeadlineIndexRow(
+    val filePath: String,
+    val headlineIndex: Int,
+    val level: Int,
+    val todoKeyword: String?,
+    val priority: String?,
+    val title: String,
+    val tagsJson: String,
+    val startLine: Int,
+    val endLine: Int,
+    val plannedDate: String?,
+)
+
+data class OrgIndexRows(
+    val file: OrgFileIndexRow,
+    val headlines: List<HeadlineIndexRow>,
+)
+
+/** Maps a parsed document to pure cache rows (T-033). */
+object OrgIndexMapper {
+
+    fun map(
+        document: OrgDocument,
+        relativePath: String = document.path,
+        sha256Hex: String,
+        sizeBytes: Long,
+        mtimeMillis: Long?,
+        syncedAtMillis: Long,
+    ): OrgIndexRows {
+        require(relativePath.isNotBlank()) { "relativePath must not be blank" }
+        require(sha256Hex.isNotBlank()) { "sha256Hex must not be blank" }
+        require(sizeBytes >= 0) { "sizeBytes must be >= 0: $sizeBytes" }
+
+        val rows = ArrayList<HeadlineIndexRow>()
+        flatten(document.roots, relativePath, rows)
+
+        return OrgIndexRows(
+            file = OrgFileIndexRow(
+                relativePath = relativePath,
+                sha256Hex = sha256Hex,
+                sizeBytes = sizeBytes,
+                mtimeMillis = mtimeMillis,
+                syncedAtMillis = syncedAtMillis,
+            ),
+            headlines = rows,
+        )
+    }
+
+    private fun flatten(
+        headlines: List<Headline>,
+        filePath: String,
+        out: MutableList<HeadlineIndexRow>,
+    ) {
+        for (headline in headlines) {
+            out += HeadlineIndexRow(
+                filePath = filePath,
+                headlineIndex = out.size,
+                level = headline.level,
+                todoKeyword = headline.todoKeyword,
+                priority = headline.priority?.toString(),
+                title = headline.title,
+                tagsJson = TagJsonCodec.encode(headline.tags),
+                startLine = headline.startLine,
+                endLine = headline.endLine,
+                plannedDate = headline.planning?.deadline ?: headline.planning?.scheduled,
+            )
+            flatten(headline.children, filePath, out)
+        }
+    }
+}
+
+/**
+ * Minimal JSON array codec for headline tags (T-033).
+ *
+ * A separate `headline_tags` table would add joins and a second DAO for a small
+ * list that is not searched in M5. The cache is rebuilt from files, so a plain
+ * JSON text column is sufficient; the encoding is deterministic so repeated
+ * indexing produces identical rows.
+ */
+object TagJsonCodec {
+
+    fun encode(tags: List<String>): String = buildString {
+        append('[')
+        tags.forEachIndexed { index, tag ->
+            if (index > 0) append(',')
+            append('"')
+            for (char in tag) {
+                when (char) {
+                    '\\' -> append("\\\\")
+                    '"' -> append("\\\"")
+                    '\n' -> append("\\n")
+                    '\r' -> append("\\r")
+                    '\t' -> append("\\t")
+                    else -> if (char < ' ') {
+                        append("\\u")
+                        append(char.code.toString(16).padStart(4, '0'))
+                    } else {
+                        append(char)
+                    }
+                }
+            }
+            append('"')
+        }
+        append(']')
+    }
+}
