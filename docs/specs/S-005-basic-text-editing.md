@@ -1,7 +1,7 @@
 # S-005: Basic text editing and save (M4)
 
 - **ID:** S-005
-- **Статус:** accepted (T-027…T-030 done; T-031/T-032 запланированы, реализация продолжается)
+- **Статус:** implemented (T-027…T-032 done; Android/SAF/UI не проверены — нет SDK)
 - **Связанные ADR:** 0002, 0003
 - **Milestone:** M4
 
@@ -42,7 +42,13 @@
 - FR-5: После сохранения: пересчёт fingerprint, bump revision, обновление состояния/индекса.
   T-029: `upsert` manifest с новым fingerprint/revision/syncedAt после успеха SAF.
 - FR-6: Undo/redo в рамках сессии (по возможности).
+  T-031: `:core:editor.EditHistory` — snapshot-стек, лимит 100 + 16 MiB, rebase dirty
+  baseline при save, reset при load/external reload; UI-кнопки undo/redo.
 - FR-7: Запись не выполняется в main thread.
+- FR-8: Capture-lite: быстрая заметка в `inbox.org` в корне папки.
+  T-032: `CaptureFormat` (timestamp-заголовок, LF/CRLF/BOM, Unicode) +
+  `CapturePipeline` поверх SavePipeline (create/append/conflict-retry); экран/ViewModel
+  и FAB на списке файлов.
 
 ## 6. Нефункциональные требования
 
@@ -74,13 +80,14 @@
 ## 11. Изменения в архитектуре
 
 - `feature.editor`: EditorViewModel, save pipeline (`SaveCoordinator`).
+- `feature.capture`: CaptureViewModel, запись в `inbox.org`.
 - `core.mirror`: запись обратно (SAF write-back), `RevisionStore`.
-- `core.common`: `EditorState`, undo-стек (опционально).
+- `core.editor`: `EditorBuffer`, `EditHistory`, `CaptureFormat`.
 
 ## 12. План реализации
 
 T-027 (буфер/загрузка) ✅ → T-028 (экран редактора) ✅ → T-029 (save pipeline) ✅ →
-T-030 (конфликт-диалог) ✅ → T-031 (undo/redo) + T-032 (capture-lite). Детали —
+T-030 (конфликт-диалог) ✅ → T-031 (undo/redo) ✅ → T-032 (capture-lite) ✅. Детали —
 [docs/tasks/](../tasks/), строки — в [BACKLOG](../BACKLOG.md).
 
 ## 13. Критерии приёмки
@@ -90,6 +97,7 @@ T-030 (конфликт-диалог) ✅ → T-031 (undo/redo) + T-032 (capture
 - AC-3: Повторное сохранение без внешних изменений не создаёт конфликтов.
 - AC-4: Undo/redo работает в сессии (или зафиксировано осознанное ограничение).
 - AC-5: Внешний файл никогда не удаляется и не затирается молча.
+- AC-6: Capture-lite добавляет заметку в `inbox.org`, не теряя существующее содержимое.
 
 ## 14. Тест-кейсы
 

@@ -8,7 +8,8 @@
 | Выбор папки | `feature.files` | M1 ✅ (T-011) |
 | Папка недоступна | `feature.files` | M1 ✅ (T-015) |
 | Outline файла | `feature.outline` | M3 ✅ (T-025) |
-| Редактор | `feature.editor` | M4 🔨 (T-028/T-029: экран + save; конфликт-диалог — T-030) |
+| Редактор | `feature.editor` | M4 ✅ (T-028…T-031: экран, save, конфликт-диалог, undo/redo) |
+| Capture-lite | `feature.capture` | M4 ✅ (T-032) |
 | Поиск | `feature.files` / отдельный | M5 (спека S-006) |
 | Agenda («Сегодня»/«Неделя») | `feature.agenda` | M6 (спека S-007) |
 | Настройки/статус | `feature.settings` | M2+ |
@@ -19,6 +20,7 @@
 ```
 Bootstrap (M0) → Files (M1) → Outline (M3) → Editor (M4)
                       │            └──────────┘ (поиск: M5)
+                      ├─────────→ Capture-lite (M4)
                       └─────────→ Agenda (M6)
 Settings ← доступна из Files (шестерёнка)
 ```
@@ -77,6 +79,23 @@ Outline → «Редактировать» → Editor (буфер из зерк�
 - T-029/T-030: save pipeline + диалог конфликта; USE_MINE сохраняет внешнюю версию в
   recovery-папке зеркала, KEEP_THEIRS обновляет буфер/зеркало/manifest, SAVE_COPY создаёт
   sibling-копию без изменения оригинала; FILE_MISSING предлагает явную копию.
+- T-031: undo/redo — snapshot-история в рамках сессии (100 шагов / 16 MiB); кнопки
+  «↶/↷» в TopAppBar disabled по доступности. Курсор/выделение не восстанавливаются
+  (M4-ограничение); после save история сохраняется, dirty пересчитывается от новой точки.
+
+### 5. Capture-lite
+
+```
+Files → FAB «+» → Capture (текст) → «Добавить в inbox.org»
+      → create/append через SavePipeline (createDocument при отсутствии)
+      → возврат к Files + refresh → баннер «Создан inbox.org» / «Заметка добавлена»
+```
+
+- Файл фиксирован: `inbox.org` в корне выбранной папки (настройка пути — позже).
+- Формат: `* yyyy-MM-dd HH:mm:ss` + текст заметки; перед записью гарантируется пустая
+  строка-разделитель, финальный newline, стиль LF/CRLF и BOM существующего файла.
+- При внешнем изменении inbox: перечитываем последнюю версию, дописываем в неё и
+  сохраняем через T-030 USE_MINE (recovery-копия внешней версии в зеркале).
 
 ### 4. Agenda (M6)
 

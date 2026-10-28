@@ -121,7 +121,7 @@
 > `:app`/Compose/UI не собирались и не запускались (нет SDK); JVM-парсер/reader/folding
 > проверены.
 
-## M4 — Basic editing and save (спека S-005) — в работе
+## M4 — Basic editing and save (спека S-005) — завершён (Android-часть не проверена: нет SDK)
 
 | Задача | Название | Статус |
 |---|---|---|
@@ -129,13 +129,13 @@
 | T-028 | Экран редактора и переход из outline | done |
 | T-029 | Save pipeline: зеркало → SAF, ревизии | done |
 | T-030 | Конфликт-диалог: Моя / Внешняя / Копия | done |
-| T-031 | Undo/redo в редакторе | todo |
-| T-032 | Capture-lite: быстрая заметка в inbox | todo |
+| T-031 | Undo/redo в редакторе | done |
+| T-032 | Capture-lite: быстрая заметка в inbox | done |
 
 > T-027: чистый JVM-модуль `:core:editor`, `EditorBuffer` (immutable; BOM/по-строчные
 > LF/CRLF/финальный newline, byte-exact round-trip всех 11 фикстур, edit API,
 > content-based dirty). 20 JVM-тестов. `check.sh`/`maybe-run-tests.sh` гоняют
-> `:core:io:test :core:parser:test :core:editor:test`. Остальные M4-задачи — todo.
+> `:core:io:test :core:parser:test :core:editor:test`. M4-задачи T-027…T-032 — done.
 
 > T-028: `EditorViewModel` (Loading/Loaded/Error, content-dirty, exit-guard), `EditorScreen`
 > (BasicTextField, dirty-маркер, disabled Save, discard-диалог), переход Outline→Editor;
@@ -153,6 +153,28 @@
 > буфер, SAVE_COPY создаёт sibling `<name>.conflict-<UTC>[-N].org` без перезаписи;
 > FILE_MISSING → явное «Сохранить копию». Editor-диалог трёх кнопок и баннеры.
 > +16 JVM-тестов (io 191); Android/UI не проверены (нет SDK); undo/capture — T-031/T-032.
+
+> T-031: `EditHistory` — snapshot undo/redo (100 шагов / 16 MiB), save-rebase dirty,
+> reset при load/KEEP_THEIRS; кнопки `↶/↷` в TopAppBar. +9 JVM-тестов (editor 41);
+> app-тесты написаны, не запускались; cursor/selection не восстанавливаются.
+
+> T-032: `CaptureFormat` (timestamp-заголовок, BOM/CRLF/Unicode) + `CapturePipeline` +
+> `SavePipeline.create`; FAB/`CaptureScreen`/VM, `inbox.org` в корне, refresh и баннер.
+> При конфликте — перечитывание последней версии + USE_MINE recovery. +16 JVM-тестов
+> (io 200/editor 41); Android/SAF не проверены. M4 закрыт с оговоркой.
+
+## M5 — Local index and search (спека S-006) — запланирован
+
+| Задача | Название | Статус |
+|---|---|---|
+| T-033 | Room-схема индекса и DAO | todo |
+| T-034 | Инкрементальный индексатор из зеркала | todo |
+| T-035 | Поиск по индексу и переход к позиции | todo |
+| T-036 | Экран поиска и статус индекса | todo |
+
+> Декомпозиция от 2026-10-29: T-033 (схема/маппинг) → T-034 (worker, fingerprint,
+> транзакции) → T-035 (LIKE/FTS-решение, startLine) → T-036 (UI/debounce/статус).
+> Реализация не начата; первая задача требует ADR/KSP и Robolectric-проверки.
 
 
 ## Дальше (контур, без детальных задач)

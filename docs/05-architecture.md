@@ -42,6 +42,13 @@
 - **Причина отдельного модуля:** JVM-тесты работают без Android SDK (ADR-0009).
 - Сюда же позже переедет вся чистая логика: парсер, ревизии, конфликты.
 
+### Модуль `:core:editor` (чистый JVM)
+
+- `EditorBuffer` — immutable byte-faithful line buffer (BOM, LF/CRLF, final newline).
+- `EditHistory` — snapshot undo/redo: cap 100 шагов и 16 MiB, rebase dirty-baseline при save.
+- `CaptureFormat` — форматирование timestamp-записи для `inbox.org`.
+- **Причина отдельного модуля:** та же JVM-тестируемость без Android SDK (ADR-0009).
+
 ### `:app` — Android-приложение
 
 | Пакет | Ответственность | Спека |
@@ -54,7 +61,8 @@
 | `core.parser` | парсер `.org` (позиции, инкрементальность) | S-004 |
 | `feature.files` | экран списка файлов | S-002 |
 | `feature.outline` | дерево заголовков, folding | S-004 |
-| `feature.editor` | редактирование, сохранение, конфликты | S-005 |
+| `feature.editor` | редактирование, сохранение, конфликты, undo/redo | S-005 |
+| `feature.capture` | быстрая заметка в `inbox.org` | S-005 |
 | `feature.agenda` | простая повестка | S-007 |
 | `feature.settings` | настройки, статус синхронизации | S-002 |
 | `emacs.bridge` | `EmacsEngine`, протокол, фейки | S-008 |
@@ -64,8 +72,9 @@
 1. **Scan:** SAF → список файлов → сравнение с предыдущим состоянием (`FileChangeDetector`) → обновление зеркала только изменённых.
 2. **Open:** запрос → зеркало (быстрый локальный файл) → парсер → модель outline → UI.
 3. **Save:** редактор → проверка ревизии → запись в зеркало → атомарная запись через SAF → обновление fingerprint.
-4. **Index:** WorkManager → парсер по зеркалу → Room (кэш) → поиск/agenda.
-5. **Emacs:** только по явному запросу → JSON-RPC → результат → UI. Файлы целиком не передаются (ADR-0006).
+4. **Capture:** текст заметки → `CaptureFormat` (timestamp-заголовок) → чтение текущего `inbox.org` → `SavePipeline.create/save` → SAF + манифест.
+5. **Index:** WorkManager → парсер по зеркалу → Room (кэш) → поиск/agenda.
+6. **Emacs:** только по явному запросу → JSON-RPC → результат → UI. Файлы целиком не передаются (ADR-0006).
 
 ## Ключевые инварианты
 

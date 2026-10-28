@@ -3,7 +3,7 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M9), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
-## [M4] Basic editing and save (в работе)
+## [M4] Basic editing and save (завершён; `:app`/UI/SAF не проверены — нет SDK)
 
 ### Added
 
@@ -58,11 +58,26 @@
   и +1 instrumented (`EditorScreenTest` 7) написаны, не запускались (нет SDK).
 - T-030: +16 JVM-тестов (`SaveDecisionTest` 5, `SavePipelineTest` 24,
   `MirrorOrphansTest` 5, `ConflictCopyNameTest` 13; io 191).
+- T-031: `EditHistory` (`:core:editor`) — snapshot undo/redo с лимитами 100 шагов и
+  16 MiB, ветвление, `markSaved` с rebase dirty всех снапшотов, `reset`; кнопки `↶/↷`
+  в TopAppBar, `EditorViewModel.historyState`/`undo`/`redo`. +9 JVM-тестов
+  (`EditHistoryTest`; editor 41).
+- T-031: app-тесты +3 (`EditorViewModelTest` 17) и +1 instrumented (`EditorScreenTest` 8)
+  написаны, не запускались (нет SDK); курсор/selection не восстанавливаются.
+- T-032: `CaptureFormat` — timestamp-заголовок, BOM/LF/CRLF/Unicode, разделитель и
+  финальный newline; `CapturePipeline` + `SavePipeline.create`/`SaveExternalFile.create`
+  (create через SAF), повтор при гонке, при конфликте перечитывание + USE_MINE recovery.
+- T-032: `CaptureViewModel`/`CaptureScreen`, FAB «+» на списке, `inbox.org` в корне,
+  refresh + баннер «Создан/Заметка добавлена»; `SafSavePipeline` реализует
+  `CaptureRepository` на общем `mirrorMutex`. +16 JVM-тестов (`CaptureFormatTest` 7,
+  `CapturePipelineTest` 6, `SavePipelineTest` +3; io 200).
+- T-032: app-тесты `CaptureViewModelTest` 4 + instrumented `CaptureScreenTest` 3 написаны,
+  не запускались (нет SDK); `SafExternalFile.create` на устройстве не проверен.
 
 ### Notes
 
-- T-027…T-030 JVM-часть зелёная: `:core:io` 191, `:core:editor` 25, `:core:parser` 106.
-  Android/SAF/UI не компилировались без SDK; undo/capture — T-031/T-032.
+- T-027…T-032 JVM-часть зелёная: `:core:io` 200, `:core:editor` 41, `:core:parser` 106.
+  Android/SAF/UI не компилировались без SDK; M4 закрыт с этой оговоркой.
 
 ## [M3] Outline viewer and local parser (завершён; `:app`/UI не проверены — нет SDK)
 

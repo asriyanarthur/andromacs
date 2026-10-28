@@ -52,7 +52,7 @@
 - **Риски:** `:app`/UI не проверены без SDK; reparse опирается на level-1 секции;
   полная ленивость outline-модели не делалась; folding-состояние в памяти (OQ-006).
 
-## M4. Basic editing and save — 🔨 (T-027…T-030 done; T-031/T-032 todo)
+## M4. Basic editing and save — ✅ (T-027…T-032 done; Android/SAF/UI не проверены — нет SDK)
 
 - **Цель:** редактирование с честным сохранением и конфликт-детекцией (US-09…US-12).
 - **Спеки:** S-005. **Задачи:** T-027 (буфер/загрузка), T-028 (экран редактора),
@@ -63,12 +63,16 @@
   - экран редактора — ✅ T-028 (Editor/VM, dirty/exit-guard, Outline→Editor);
   - save pipeline — ✅ T-029 (pure conflict/revision pipeline + SAF adapter; Save активен);
   - конфликт-диалог — ✅ T-030 (USE_MINE с recovery внешней версии, KEEP_THEIRS,
-    SAVE_COPY с `-N`, FILE_MISSING → копия); undo/redo — T-031; capture-lite — T-032;
+    SAVE_COPY с `-N`, FILE_MISSING → копия);
+  - undo/redo — ✅ T-031 (snapshot 100/16 MiB, save-rebase, UI-кнопки; selection не
+    восстанавливается);
+  - capture-lite — ✅ T-032 (`inbox.org`, timestamp-заголовок, create/append через
+    pipeline, conflict-retry через USE_MINE);
 - **Риски:** неатомарные SAF-провайдеры (fallback-бэкап); потеря правок; OQ-007
   (BOM/переносы); Android/SAF не проверены без SDK; `.conflict-backups` не чистится
-  автоматически; undo/redo ещё нет.
+  автоматически; undo-история in-memory; capture-путь фиксирован.
 
-## M5. Local index and search — ⏳
+## M5. Local index and search — ⏳ (задачи T-033…T-036 созданы, реализация не начата)
 
 - **Цель:** Room-кэш заголовков + поиск (US-13).
 - **Спеки:** S-006.
