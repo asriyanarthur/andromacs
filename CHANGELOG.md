@@ -19,6 +19,15 @@
   (`DocumentsContract` + `ContentResolver`).
 - T-011: `FolderSetupViewModel` (Loading / NoFolder / Loaded) + JVM-тесты на fake-репозитории;
   instrumented-тесты статичного экрана.
+- T-012: `folder_root_id` (`DocumentsContract.getTreeDocumentId`) и `last_scan_at` в DataStore;
+  `FolderSettings`-снапшот и `writeLastScanAt(...)` для сканера T-013; выбор новой папки
+  сбрасывает метку последнего скана.
+- T-012: `FolderAccess.treeDocumentId(...)`; `Loaded`-состояние несёт root id; безопасный
+  дефолт `root_id = null`, если провайдер не отдаёт id.
+- T-012: тесты — 13 ViewModel-тестов на fake, `FolderSettingsTest`, и JVM-тест
+  `DataStoreFolderSettingsRepositoryTest` на реальном DataStore с tmp-файлом.
+- ADR-0011: обход SAF-дерева через framework `DocumentsContract`, без `androidx.documentfile`
+  (один cursor-запрос на директорию вместо запроса на каждое свойство).
 - Ручной DI-контейнер `AppContainer`.
 
 ### Notes
