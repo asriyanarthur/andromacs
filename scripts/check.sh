@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+#
+# OrgDroid repository check script (S-001, T-009).
+#
+# Runs as much of the verification suite as the environment allows:
+#   - with an Android SDK: gradlew --version, tasks, test, lint, assembleDebug
+#   - without an Android SDK: JVM-only tests (:core:io:test) and a clear,
+#     actionable report for the skipped Android part.
+#
+# The script never fakes success: skipped or failed steps are reported and
+# reflected in the exit code.
+#
+# Usage: ./scripts/check.sh
+
+set -uo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT" || exit 1
+
+STATUS=0
+FAILED_STEPS=()
+SKIPPED_STEPS=()
+
+step_ok()   { echo "[ OK ] $1"; }
+step_fail() { echo "[FAIL] $1"; FAILED_STEPS+=("$1"); STATUS=1; }
+step_skip() { echo "[SKIP] $1"; SKIPPED_STEPS+=("$1"); }
+
+echo "== OrgDroid check =="
+echo "Repo root: $REPO_ROOT"
+echo
+
+# ---------------------------------------------------------------------------
+# 1. Java detection
+# ---------------------------------------------------------------------------
+JAVA_BIN=""
+if command -v java >/dev/null 2>&1; then
+    JAVA_BIN="$(command -v java)"
+else
+    for candidate in \
+        /opt/homebrew/opt/openjdk@17/bin/java \
+        /opt/homebrew/opt/openjdk@21/bin/java \
+        /opt/homebrew/opt/openjdk/bin/java \
+        /usr/local/opt/openjdk@17/bin/java \
+        /usr/libexec/java_home; do
+        if [ -x "$candidate" ] && "$candidate" -version >/dev/null 2>&1; then
+            JAVA_BIN="$candidate"
+            break
+        fi
+    done
+fi
+
+if [ -z "$JAVA_BIN" ]; then
+    step_fail "Java not found"
+    echo "  Install a JDK 17+, e.g.: brew install openjdk@17"
+    echo "  Or put 'java' on PATH and re-run this script."
+    exit "$STATUS"
+fi
+
+JAVA_HOME_DIR="$(cd "$(dirname "$JAVA_BIN")/.." && pwd)"
+export JAVA_HOME="$JAVA_HOME_DIR"
+export PATH="$JAVA_HOME_DIR/bin:$PATH"
+echo "Java: $("$JAVA_BIN" -version 2>&1 | head -n 1)  [JAVA_HOME=$JAVA_HOME]"
+echo
+
+# ---------------------------------------------------------------------------
+# 2. Gradle wrapper
+# ---------------------------------------------------------------------------
+if [ ! -x ./gradlew ]; then
+    step_fail "./gradlew is missing"
+    echo "  Generate it: gradle wrapper --gradle-version 8.14.6"
+    exit "$STATUS"
+fi
+
+if ./gradlew --version >/dev/null 2>&1; then
+    step_ok "gradlew --version"
+else
+    step_fail "gradlew --version"
+fi
+echo
+
+# ---------------------------------------------------------------------------
+# 3. Android SDK detection
+# ---------------------------------------------------------------------------
+SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+if [ -z "$SDK_DIR" ] && [ -f local.properties ]; then
+    SDK_DIR="$(grep -E '^sdk\.dir=' local.properties | cut -d= -f2-)"
+fi
+if [ -z "$SDK_DIR" ] && [ -d "$HOME/Library/Android/sdk" ]; then
+    SDK_DIR="$HOME/Library/Android/sdk"
+fi
+
+SDK_FOUND=0
+if [ -n "$SDK_DIR" ] && [ -d "$SDK_DIR" ] && [ -d "$SDK_DIR/platforms" ]; then
+    SDK_FOUND=1
+fi
+
+if [ "$SDK_FOUND" -eq 1 ]; then
+    export ANDROID_HOME="$SDK_DIR"
+    echo "Android SDK: $SDK_DIR"
+    echo
+
+    echo "---- ./gradlew tasks ----"
+    ./gradlew tasks || step_fail "./gradlew tasks"
+    echo
+
+    echo "---- ./gradlew test ----"
+    ./gradlew test || step_fail "./gradlew test"
+    echo
+
+    echo "---- ./gradlew lint ----"
+    ./gradlew lint || step_fail "./gradlew lint"
+    echo
+
+    echo "---- ./gradlew assembleDebug ----"
+    ./gradlew assembleDebug || step_fail "./gradlew assembleDebug"
+    echo
+else
+    step_skip "Android SDK not found — Android build, lint and :app tests are skipped"
+    echo
+    echo "  This is expected if the machine has no Android SDK installed."
+    echo "  To run the full suite:"
+    echo "    1. Install Android Studio (or cmdline-tools) and the SDK:"
+    echo "       platforms;android-36, build-tools;36.0.0"
+    echo "    2. Point the build at it (one of):"
+    echo "       export ANDROID_HOME=\"\$HOME/Library/Android/sdk\""
+    echo "       or create local.properties with: sdk.dir=/path/to/sdk"
+    echo "    3. Re-run: ./scripts/check.sh"
+    echo
+    echo "  Running the JVM-only test suite instead (no SDK required):"
+    echo "---- ./gradlew :core:io:test (configure-on-demand) ----"
+    ./gradlew -Dorg.gradle.configureondemand=true :core:io:test || step_fail ":core:io:test"
+    echo
+fi
+
+# ---------------------------------------------------------------------------
+# 4. Summary
+# ---------------------------------------------------------------------------
+echo "== Summary =="
+if [ "$STATUS" -eq 0 ]; then
+    echo "Result: SUCCESS"
+else
+    echo "Result: FAILURE"
+fi
+if [ "${#FAILED_STEPS[@]}" -gt 0 ]; then
+    echo "Failed steps:"
+    for s in "${FAILED_STEPS[@]}"; do echo "  - $s"; done
+fi
+if [ "${#SKIPPED_STEPS[@]}" -gt 0 ]; then
+    echo "Skipped steps:"
+    for s in "${SKIPPED_STEPS[@]}"; do echo "  - $s"; done
+fi
+
+exit "$STATUS"

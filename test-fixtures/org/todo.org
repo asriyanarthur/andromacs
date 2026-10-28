@@ -1,0 +1,22 @@
+#+TODO: TODO(t) NEXT(n) WAITING(w) | DONE(d)
+
+* TODO Fix the door handle [#A] :home:chore:
+The handle keeps falling off.
+
+** TODO Buy replacement screws :shopping:
+Ask in the hardware store.
+
+*** DONE Measure the screw size :home:
+M4 x 30 mm.
+
+* NEXT Write project report [#B] :work:
+Outline is ready.
+
+** WAITING Review by colleague :work:review:
+Sent the draft on Monday.
+
+*** DONE First draft :work:
+Finished on Friday.
+
+* DONE Groceries [#C] :errand:
+Milk, bread, eggs.

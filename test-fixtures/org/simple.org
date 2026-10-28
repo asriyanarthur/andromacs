@@ -1,0 +1,20 @@
+#+TITLE: Simple Org Example
+#+AUTHOR: OrgDroid
+
+* Introduction
+This file exercises the basic org syntax supported by the local parser.
+
+* First Section
+Some body text under the first section.
+
+** First Subsection
+A level-2 headline.
+
+*** First Level-3 Headline
+Deepest headline in this file.
+
+** Second Subsection
+Body of the second subsection.
+
+* Second Section
+Another top-level section.

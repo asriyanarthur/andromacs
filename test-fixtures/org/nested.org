@@ -1,0 +1,32 @@
+* Level 1
+Body at level 1.
+
+** Level 2
+Body at level 2.
+
+*** Level 3
+Body at level 3.
+
+**** Level 4
+Body at level 4.
+
+***** Level 5
+Body at level 5.
+
+****** Level 6
+Body at level 6.
+
+******* Level 7
+Body at level 7.
+
+******** Level 8
+Body at level 8.
+
+*** Back to Level 3
+Sibling of the first level-3 headline.
+
+** Back to Level 2
+Sibling of the first level-2 headline.
+
+* Second Level 1
+Top-level sibling.

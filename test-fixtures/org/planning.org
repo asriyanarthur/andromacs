@@ -1,0 +1,22 @@
+#+TITLE: Planning Example
+
+* TODO Submit tax declaration
+SCHEDULED: <2026-03-01 Sun>
+DEADLINE: <2026-04-30 Thu>
+Papers are ready, need to double-check.
+
+** DONE Collect documents
+CLOSED: [2026-02-15 Sun]
+All documents scanned.
+
+* TODO Prepare presentation
+DEADLINE: <2026-03-20 Fri>
+Draft slides.
+
+* NEXT Water the plants
+SCHEDULED: <2026-03-02 Mon +1w>
+Repeating task.
+
+* Meeting notes
+SCHEDULED: <2026-03-03 Tue 10:00>
+No deadline, just scheduled.

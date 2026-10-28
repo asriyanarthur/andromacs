@@ -1,0 +1,23 @@
+#+TITLE: Properties Example
+
+* Project Alpha
+:PROPERTIES:
+:ID:       a1b2c3d4-0000-1111-2222-333344445555
+:CUSTOM_ID: alpha
+:Effort:   2h
+:END:
+
+** Task with effort
+:PROPERTIES:
+:Effort:   0:30
+:Location: Home
+:END:
+Body text.
+
+** Task without properties
+Nothing special here.
+
+* Project Beta
+:PROPERTIES:
+:ID:       beta-id
+:END:

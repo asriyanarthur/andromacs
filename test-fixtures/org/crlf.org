@@ -1,0 +1,7 @@
+#+TITLE: CRLF Example
+
+* TODO Windows-style file
+Line endings are CRLF.
+
+** Second headline
+More text.

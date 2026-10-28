@@ -1,0 +1,29 @@
+#+TITLE: Links, Blocks and Drawers
+
+* Section with links
+A plain link: [[https://orgmode.org][Org mode homepage]] and a bare URL https://example.org.
+
+** File link
+See [[file:todo.org][todo file]].
+
+* Section with a source block
+#+BEGIN_SRC kotlin
+fun main() {
+    println("* this is not a headline")
+}
+#+END_SRC
+
+** Python block
+#+BEGIN_SRC python
+print("not a headline either")
+#+END_SRC
+
+* Section with a drawer
+:LOGBOOK:
+- Note taken on [2026-03-01]
+- Another note
+:END:
+
+* Unclosed drawer at EOF
+:LOGBOOK:
+- This drawer never closes

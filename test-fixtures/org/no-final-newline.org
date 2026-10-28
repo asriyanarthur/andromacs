@@ -1,0 +1,2 @@
+* First headline
+Body without trailing newline at EOF
