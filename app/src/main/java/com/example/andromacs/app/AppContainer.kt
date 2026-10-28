@@ -3,6 +3,7 @@ package com.example.andromacs.app
 import android.content.Context
 import com.example.andromacs.core.database.AppDatabase
 import com.example.andromacs.core.database.IndexDao
+import com.example.andromacs.core.database.RoomAgendaRepository
 import com.example.andromacs.core.database.RoomSearchRepository
 import com.example.andromacs.core.index.IndexScheduling
 import com.example.andromacs.core.index.IndexScheduler
@@ -23,6 +24,7 @@ import com.example.andromacs.core.settings.DataStoreFolderSettingsRepository
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import com.example.andromacs.core.settings.folderSettingsDataStore
 import com.example.andromacs.feature.capture.CaptureRepository
+import com.example.andromacs.feature.agenda.AgendaRepository
 import com.example.andromacs.feature.editor.EditorDocumentRepository
 import com.example.andromacs.feature.editor.EditorSaveRepository
 import com.example.andromacs.feature.editor.MirrorEditorDocumentRepository
@@ -58,6 +60,11 @@ class AppContainer(context: Context) {
     val appDatabase: AppDatabase by lazy { AppDatabase.create(appContext) }
 
     val indexDao: IndexDao get() = appDatabase.indexDao()
+
+    /** Agenda candidates from the Room index; grouping is pure (T-038). */
+    val agendaRepository: AgendaRepository by lazy {
+        RoomAgendaRepository(dao = indexDao)
+    }
 
     /** Search over the Room index; marks results stale when mirror differs (T-035). */
     val searchRepository: SearchRepository by lazy {

@@ -61,6 +61,13 @@ abstract class IndexDao {
     )
     abstract suspend fun getPlanned(limit: Int): List<HeadlineEntity>
 
+    @Query(
+        "SELECT * FROM headlines WHERE todoKeyword IS NOT NULL " +
+            "AND UPPER(todoKeyword) != 'DONE' " +
+            "ORDER BY plannedDate, filePath, startLine LIMIT :limit",
+    )
+    abstract suspend fun getAgendaCandidates(limit: Int): List<HeadlineEntity>
+
     @Query("SELECT COUNT(*) FROM headlines")
     abstract suspend fun countHeadlines(): Int
 
