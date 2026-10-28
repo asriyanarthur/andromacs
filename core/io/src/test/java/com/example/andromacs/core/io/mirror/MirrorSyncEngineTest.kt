@@ -392,6 +392,71 @@ class MirrorSyncEngineTest {
         assertNotEquals(0, result.unchanged.size)
     }
 
+    @Test
+    fun `complete sync removes stale orphans but keeps manifest and current files`() {
+        mirrorStore.writeAtomically(ROOT_ID, "orphan.org", "stale".toByteArray())
+        source.files = mapOf("a.org" to "a".toByteArray())
+
+        val result = engine.sync(listOf(summary("a.org", "a".toByteArray())))
+
+        assertEquals(listOf("orphan.org"), result.orphansDeleted)
+        assertFalse(File(rootDir(), "orphan.org").exists())
+        assertTrue(File(rootDir(), "a.org").isFile)
+        assertTrue(File(rootDir(), FileStateStore.STATE_FILE_NAME).isFile)
+    }
+
+    @Test
+    fun `fresh deletion gets one sync of grace before orphan cleanup`() {
+        source.files = mapOf(
+            "a.org" to "a".toByteArray(),
+            "b.org" to "b".toByteArray(),
+        )
+        engine.sync(listOf(summary("a.org", "a".toByteArray()), summary("b.org", "b".toByteArray())))
+        source.files = mapOf("a.org" to "a".toByteArray())
+
+        val deletion = engine.sync(listOf(summary("a.org", "a".toByteArray())))
+
+        assertEquals(listOf("b.org"), deletion.deleted)
+        assertTrue(deletion.orphansDeleted.isEmpty())
+        assertTrue(File(rootDir(), "b.org").exists())
+
+        val cleanup = engine.sync(listOf(summary("a.org", "a".toByteArray())))
+
+        assertTrue(cleanup.deleted.isEmpty())
+        assertEquals(listOf("b.org"), cleanup.orphansDeleted)
+        assertFalse(File(rootDir(), "b.org").exists())
+    }
+
+    @Test
+    fun `incomplete scan does not delete missing files or clean orphans`() {
+        source.files = mapOf(
+            "a.org" to "a".toByteArray(),
+            "b.org" to "b".toByteArray(),
+        )
+        engine.sync(listOf(summary("a.org", "a".toByteArray()), summary("b.org", "b".toByteArray())))
+        mirrorStore.writeAtomically(ROOT_ID, "orphan.org", "stale".toByteArray())
+        source.files = mapOf("a.org" to "a".toByteArray())
+
+        val incomplete = engine.sync(
+            listOf(summary("a.org", "a".toByteArray())),
+            scanComplete = false,
+        )
+
+        assertTrue(incomplete.deleted.isEmpty())
+        assertTrue(incomplete.orphansDeleted.isEmpty())
+        assertNotNull(stateStore.load()["b.org"])
+        assertTrue(File(rootDir(), "b.org").exists())
+        assertTrue(File(rootDir(), "orphan.org").exists())
+
+        val complete = engine.sync(listOf(summary("a.org", "a".toByteArray())))
+
+        assertEquals(listOf("b.org"), complete.deleted)
+        assertEquals(listOf("orphan.org"), complete.orphansDeleted)
+        assertTrue(File(rootDir(), "b.org").exists())
+        assertFalse(File(rootDir(), "orphan.org").exists())
+        assertNull(stateStore.load()["b.org"])
+    }
+
     private fun summary(
         path: String,
         content: ByteArray,

@@ -162,6 +162,25 @@ class MirrorStoreTest {
     }
 
     @Test
+    fun `listRelativeFiles returns sorted regular files and excludes symlinks`() {
+        store.writeAtomically(ROOT_ID, "dir/b.org", byteArrayOf(1))
+        store.writeAtomically(ROOT_ID, "a.org", byteArrayOf(2))
+        store.writeAtomically(ROOT_ID, "state.tsv", byteArrayOf(3))
+        val outside = temporaryFolder.newFolder("outside-list")
+        Files.createSymbolicLink(File(rootDirFor(ROOT_ID), "link").toPath(), outside.toPath())
+
+        assertEquals(
+            listOf("a.org", "dir/b.org", "state.tsv"),
+            store.listRelativeFiles(ROOT_ID),
+        )
+    }
+
+    @Test
+    fun `listRelativeFiles is empty for a missing root`() {
+        assertTrue(store.listRelativeFiles(ROOT_ID).isEmpty())
+    }
+
+    @Test
     fun `unsafe paths are rejected by every operation`() {
         val unsafePaths = listOf(
             "../escape.org",
