@@ -1,7 +1,7 @@
-# ADR-0008: Toolchain и версии (зафиксировано на M0)
+# ADR-0008: Toolchain и версии (обновлено на M5: KSP/Room compiler)
 
 - **Status:** accepted
-- **Date:** 2026-10-28
+- **Date:** 2026-10-28 (обновлено 2026-10-29)
 
 ## Context
 
@@ -26,15 +26,29 @@
 | coroutines | 1.11.0 | последняя стабильная |
 | work-runtime-ktx | 2.12.0 | minCompileSdk 35 |
 | datastore-preferences | 1.1.7 | консервативно |
-| room-runtime/ktx | 2.8.5 | только runtime, см. ниже |
+| room-runtime/ktx | 2.8.5 | кэш/индекс (ADR-0004) |
+| room-compiler | **2.8.5** | KSP-процессор для Room; та же версия, что runtime |
+| KSP plugin | **2.3.12** | последняя 2.3.x на 2026-10-29; KSP 2.3.x больше не привязан к версии Kotlin, собран с Kotlin stdlib 2.3.20 и совместим с Kotlin 2.3.21; min AGP 8.12 (у нас 8.13.2) |
+| room-testing | каталог 2.8.5 | зарезервирован для будущих migration/Robolectric-тестов; сейчас не подключён (не используется) |
 | junit | 4.13.2 | JVM |
 | robolectric | 4.17 | androidTest-независимые unit-тесты |
 | androidx.test runner/core/ext-junit/espresso | 1.7.0 / 1.7.0 / 1.3.0 / 3.7.0 | androidTest-заготовка |
 
-## Отложенные решения
+## KSP (решено в M5)
 
-- **KSP и room-compiler отложены до M5** (T local index): подбор версии KSP под Kotlin 2.3.x будет сделан
-  при включении Room-генерации, с обновлением этого ADR. В M0 Room присутствует только как runtime-зависимость (без кодогенерации).
+- Ранее KSP/room-compiler были отложены до M5. В T-033 они включены в `:app`:
+  `alias(libs.plugins.ksp)` + `ksp(libs.androidx.room.compiler)`.
+- Выбрана **KSP 2.3.12**: последняя версия линии 2.3.x на 2026-10-29. С версии 2.3.0
+  KSP не привязан к точной версии Kotlin; артефакт собран против Kotlin stdlib 2.3.20,
+  поэтому совместим с Kotlin 2.3.21. Min AGP — 8.12.0, проект на 8.13.2.
+- Room: `2.8.5` (compiler = runtime).
+- `exportSchema = false`: Room — пересоздаваемый кэш (ADR-0004), миграции не пишем,
+  `fallbackToDestructiveMigration()` допустим; отдельный `room.schemaLocation` не нужен.
+- **Риск/проверка:** в текущей среде нет Android SDK, поэтому KSP/Room-код не
+  компилировался. На машине с SDK обязательно выполнить
+  `./gradlew :app:kspDebugKotlin :app:testDebugUnitTest` (и `./scripts/check.sh`).
+  Если KSP 2.3.12 несовместим с Gradle 8.14.6/AGP 8.13.2 — откатиться на 2.3.10/2.3.4,
+  обновив этот ADR и Version Catalog; тихое понижение запрещено.
 
 ## Consequences
 

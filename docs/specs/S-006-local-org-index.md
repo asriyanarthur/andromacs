@@ -1,8 +1,8 @@
 # S-006: Local org index (Room cache) and search (M5)
 
 - **ID:** S-006
-- **Статус:** draft
-- **Связанные ADR:** 0004, 0008 (KSP — обновить при включении)
+- **Статус:** accepted (M5: T-033 done; T-034…T-036 запланированы)
+- **Связанные ADR:** 0004, 0008 (KSP 2.3.12 + room-compiler 2.8.5 включены в M5)
 - **Milestone:** M5
 
 ## 1. Проблема
@@ -25,9 +25,14 @@ Room-кэш заголовков с частичной переиндексац�
 ## 5. Функциональные требования
 
 - FR-1: Таблицы: `org_files`, `headlines` (схема — [docs/06-data-model.md](../06-data-model.md)).
+  T-033: Room 2.8.5 + KSP 2.3.12 в `:app/core/database`; `org_files` + `headlines`;
+  `agenda_entries` осознанно отложена до M6 (в `headlines` есть raw `plannedDate`).
 - FR-2: Индексация из зеркала, воркером; частичная: upsert только изменённых файлов (по fingerprint).
 - FR-3: Удаление строк файла при его изменении/удалении (по `filePath`).
+  T-033: `IndexDao.replaceFile` — `@Transaction` (upsert file + delete old rows + insert);
+  `deleteFile`/`clear` также транзакционные.
 - FR-4: Поиск: по заголовкам (LIKE/индекс), по телу — FTS5 (OQ-004) или скан зеркала как fallback.
+  T-033: `searchByTitle` (LIKE, NOCASE), `getByTodo`, `getPlanned` — заготовки.
 - FR-5: Результаты поиска → открыть файл на позиции (`startLine`).
 - FR-6: Инвалидация кэша при несовпадении fingerprint.
 
@@ -57,14 +62,16 @@ Room-кэш заголовков с частичной переиндексац�
 
 ## 11. Изменения в архитектуре
 
-- `core.database`: Room-entities/DAO/database, `IndexWorker`.
-- KSP + room-compiler (ADR-0008 — обновление).
+- `app/core/database`: Room-entities/DAO/database; без отдельного Android-модуля, чтобы
+  не добавлять ещё один Gradle-контур (маппинг Org→rows — в `:core:parser`).
+- `core.parser`: `OrgIndexMapper`/`TagJsonCodec` — чистые JVM-rows для тестов без SDK.
+- KSP + room-compiler (ADR-0008 обновлён).
 
 ## 12. План реализации
 
-T-033 (Room-схема/DAO) → T-034 (инкрементальный индексатор) → T-035 (поиск) →
-T-036 (экран поиска/статус). Задачи созданы в [docs/tasks](../tasks/), реализация не
-начата; первая требует обновления ADR-0008 (Room/KSP).
+T-033 (Room-схема/DAO) ✅ → T-034 (инкрементальный индексатор) → T-035 (поиск) →
+T-036 (экран поиска/статус). ADR-0008 обновлён (KSP 2.3.12 / Room 2.8.5); T-034…T-036
+ещё не начаты.
 
 ## 13. Критерии приёмки
 

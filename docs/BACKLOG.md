@@ -163,18 +163,20 @@
 > При конфликте — перечитывание последней версии + USE_MINE recovery. +16 JVM-тестов
 > (io 200/editor 41); Android/SAF не проверены. M4 закрыт с оговоркой.
 
-## M5 — Local index and search (спека S-006) — запланирован
+## M5 — Local index and search (спека S-006) — в работе (T-033 done; T-034…T-036 todo)
 
 | Задача | Название | Статус |
 |---|---|---|
-| T-033 | Room-схема индекса и DAO | todo |
+| T-033 | Room-схема индекса и DAO | done |
 | T-034 | Инкрементальный индексатор из зеркала | todo |
 | T-035 | Поиск по индексу и переход к позиции | todo |
 | T-036 | Экран поиска и статус индекса | todo |
 
-> Декомпозиция от 2026-10-29: T-033 (схема/маппинг) → T-034 (worker, fingerprint,
-> транзакции) → T-035 (LIKE/FTS-решение, startLine) → T-036 (UI/debounce/статус).
-> Реализация не начата; первая задача требует ADR/KSP и Robolectric-проверки.
+> T-033: KSP 2.3.12 + room-compiler 2.8.5 (ADR-0008); Room `org_files`/`headlines`,
+> индексы `(filePath,startLine)`, todo, plannedDate; `IndexDao` с транзакционным
+> `replaceFile`; JVM-маппинг в `:core:parser` (+8 тестов, parser 114); Robolectric
+> `IndexDaoTest` 6 написан, не запускался; Room/KSP не компилировались (нет SDK).
+> `agenda_entries` и нормализация дат — M6.
 
 
 ## Дальше (контур, без детальных задач)

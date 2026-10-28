@@ -57,7 +57,7 @@
 | `core.common` | утилиты, Result-обёртки, диспетчеры | — |
 | `core.io` | SAF-адаптер: `DocumentsContract`, чтение/запись через ContentResolver (ADR-0011) | S-002 |
 | `core.mirror` | зеркало, синхронизация, трекинг состояния | S-003 |
-| `core.database` | Room: кэш файлов/заголовков (не источник правды!) | S-006 |
+| `core.database` | Room-кэш/индекс (не источник правды) | S-006 |
 | `core.parser` | парсер `.org` (позиции, инкрементальность) | S-004 |
 | `feature.files` | экран списка файлов | S-002 |
 | `feature.outline` | дерево заголовков, folding | S-004 |

@@ -3,6 +3,31 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M9), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
+## [M5] Local index and search (в работе)
+
+### Added
+
+- T-033: KSP **2.3.12** и `room-compiler` **2.8.5** включены в `:app` (ADR-0008,
+  DECISIONS); KSP-плагин только в app, JVM-модули без изменений. `room-testing` добавлен
+  в Version Catalog, но не подключён (не используется).
+- T-033: Room-схема `:app/core/database` — `org_files` (`relativePath` PK, sha256/size/
+  mtime/syncedAt) и `headlines` (`id` PK auto, filePath/headlineIndex/level/todo/priority/
+  title/tags JSON/startLine/endLine/plannedDate); индексы
+  `(filePath,startLine)` unique, `todoKeyword`, `plannedDate`. `agenda_entries` и
+  нормализация дат отложены до M6.
+- T-033: `IndexDao` с транзакционными `replaceFile` (upsert file + delete + insert),
+  `deleteFile`, `clear`; `searchByTitle` (LIKE NOCASE), `getByTodo`, `getPlanned`;
+  `AppDatabase` version 1, `exportSchema=false`, destructive migration (кэш).
+- T-033: чистый маппинг `OrgDocument` → `OrgIndexRows` в `:core:parser`
+  (`OrgIndexMapper`, `TagJsonCodec`), 8 JVM-тестов на фикстурах; parser 114.
+- T-033: `IndexDaoTest` 6 Robolectric/in-memory Room тестов написаны, **не запускались**;
+  KSP/Room-код **не компилировался** без Android SDK.
+
+### Notes
+
+- JVM-часть M5 зелёная: `:core:parser` 114, `:core:io` 200, `:core:editor` 41.
+  Room/KSP/DAO требуют SDK; риск версии KSP зафиксирован в ADR-0008.
+
 ## [M4] Basic editing and save (завершён; `:app`/UI/SAF не проверены — нет SDK)
 
 ### Added

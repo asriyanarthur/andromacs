@@ -78,19 +78,24 @@ data class OrgDocument(
 
 ## Room-схема (кэш/индекс, M5; ADR-0004)
 
-Только кэш. Пересоздаётся из зеркала. Проект схемы (финализируется в S-006):
+Только кэш. Пересоздаётся из зеркала. Схема T-033 (`:app/core/database`, version 1,
+`exportSchema=false`, destructive migration — кэш допустимо пересоздавать):
 
 | Таблица | Назначение | Ключевые колонки |
 |---|---|---|
-| `org_files` | индекс файлов | `relativePath` (PK), `sha256`, `sizeBytes`, `mtimeMillis`, `syncedAt` |
-| `headlines` | кэш заголовков | `id`, `filePath`, `level`, `todo`, `priority`, `title`, `tags` (нормализовано или JSON), `startLine`, `endLine` |
-| `agenda_entries` | производная для agenda (или вычисляется on-the-fly из headlines) | `headlineId`, `dueDate`, `todo` |
+| `org_files` | индекс файлов | `relativePath` (PK), `sha256Hex`, `sizeBytes`, `mtimeMillis` (nullable), `syncedAtMillis` |
+| `headlines` | кэш заголовков | `id` (PK auto), `filePath`, `headlineIndex` (ordinal), `level`, `todoKeyword`, `priority`, `title`, `tags` (JSON-массив), `startLine`, `endLine`, `plannedDate` |
+| `agenda_entries` | **M6** (производная agenda) | отложена; в M5 хранится raw `plannedDate` (deadline приоритетно) |
 
 Правила:
 
 - `headlines.filePath` — не FK в «главную» таблицу-истину, а кэш-ключ.
-- При изменении файла: удалить старые строки файла и вставить новые (upsert по диапазону).
-- Индексы: `headlines(filePath, startLine)`, `headlines(todo)`, `agenda_entries(dueDate)`.
+- При изменении файла: удалить старые строки файла и вставить новые в одной
+  `@Transaction` (`IndexDao.replaceFile`).
+- Индексы: `headlines(filePath, startLine)` — unique; `headlines(todoKeyword)`;
+  `headlines(plannedDate)`.
+- Теги — JSON-строка (`TagJsonCodec`): в M5 по тегам не ищем, отдельная таблица/join не нужна.
+- `plannedDate` — сырой Org-текст, нормализация/`agenda_entries` — M6.
 
 ## Структура приватного зеркала (filesDir)
 

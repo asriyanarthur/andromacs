@@ -11,10 +11,11 @@
 | 2026-10-28 | Emacs — опциональный sidecar, не обязателен для базового UX | [0005](adr/0005-emacs-is-optional-sidecar.md) | accepted |
 | 2026-10-28 | Запрет прогона целых файлов в Emacs на каждое действие | [0006](adr/0006-no-full-file-shuttling-to-emacs.md) | accepted |
 | 2026-10-28 | Процесс разработки — SDD | [0007](adr/0007-sdd-workflow.md) | accepted |
-| 2026-10-28 | Toolchain: AGP 8.13.2, Gradle 8.14.6, Kotlin 2.3.21, Compose BOM 2026.01.01, compileSdk/targetSdk 36, minSdk 26; Room без KSP до M5 | [0008](adr/0008-toolchain-and-versions.md) | accepted |
+| 2026-10-28 | Toolchain: AGP 8.13.2, Gradle 8.14.6, Kotlin 2.3.21, Compose BOM 2026.01.01, compileSdk/targetSdk 36, minSdk 26; Room без KSP до M5 | [0008](adr/0008-toolchain-and-versions.md) | accepted (KSP-часть обновлена 2026-10-29) |
 | 2026-10-28 | Чистые JVM-модули (`:core:io`) для логики, тестируемой без Android SDK | [0009](adr/0009-pure-jvm-core-modules.md) | accepted |
 | 2026-10-28 | В MVP нет INTERNET-разрешения и сетевых функций | [0010](adr/0010-no-network-in-mvp.md) | accepted |
 | 2026-10-29 | Обход SAF-дерева — через framework `DocumentsContract` (один курсор на папку); `androidx.documentfile` не добавляем | [0011](adr/0011-saf-traversal-with-documentscontract.md) | accepted |
+| 2026-10-29 | Включены KSP 2.3.12 и room-compiler 2.8.5 для Room-кэша M5; `exportSchema=false`, destructive migration (кэш) | [0008](adr/0008-toolchain-and-versions.md) | accepted |
 
 ## Отменённые/пересмотренные решения
 

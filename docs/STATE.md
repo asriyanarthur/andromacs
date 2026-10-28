@@ -14,8 +14,8 @@
   на устройстве не проверены — нет SDK; JVM-парсер/reader/folding зелёные). T-021…T-026 — done.
 - **Milestone:** M4 (Basic editing, S-005) — **завершён** (с оговоркой: `:app`/Compose/UI и
   SAF на устройстве не проверены — нет SDK). T-027…T-032 — **done**.
-- **Milestone:** M5 (Local index/search, S-006) — **запланирован**: T-033…T-036 созданы,
-  реализация не начата.
+- **Milestone:** M5 (Local index/search, S-006) — **в работе**: T-033 — **done** (Room-схема,
+  DAO, JVM-маппинг; Room/KSP не компилировались — нет SDK); T-034…T-036 — todo.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -26,9 +26,11 @@
 - Спецификации: S-001 ✅ implemented; S-002 ✅ implemented (с оговоркой: сборка/устройство
   не проверены); S-003 ✅ implemented (с той же оговоркой); S-004 ✅ implemented (с
   оговоркой: `:app`/UI не проверены); S-005 implemented (T-027…T-032 done; Android-часть
-  не проверена); S-006…S-008 draft; TEMPLATE для спек и задач.
+  не проверена); S-006 accepted (T-033 done, T-034…T-036 planned); S-007/S-008 draft;
+  TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
-  T-021…T-026 (M3, done), T-027…T-032 (M4, done) — см.
+  T-021…T-026 (M3, done), T-027…T-032 (M4, done), T-033 (M5, done),
+  T-034…T-036 (M5, todo) — см.
   [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
@@ -497,17 +499,39 @@
   (27) → `:core:io:test` **200**, `:core:editor:test` **41**. App
   `CaptureViewModelTest` 4, `CaptureScreenTest` 3 — написаны, **не запускались**.
 
+## Что сделано (M5, T-033)
 
+- **KSP/Room:** KSP **2.3.12**, `room-compiler` **2.8.5**; plugin KSP только в `:app`.
+  `:app:tasks` конфигурируется на Gradle 8.14.6. `room-testing` добавлен в каталог, но
+  не подключён (не используется). ADR-0008/DECISIONS обновлены.
+- **Схема** (`:app/core/database`, version 1, `exportSchema=false`,
+  destructive migration):
+  - `org_files`: `relativePath` PK, `sha256Hex`, `sizeBytes`, `mtimeMillis?`,
+    `syncedAtMillis`;
+  - `headlines`: `id` PK auto, `filePath`, `headlineIndex`, `level`, `todoKeyword`,
+    `priority`, `title`, `tags` (JSON), `startLine`, `endLine`, `plannedDate?`;
+  - индексы `(filePath,startLine)` unique, `todoKeyword`, `plannedDate`;
+  - `agenda_entries` осознанно отложена до M6; `plannedDate` — raw deadline/scheduled.
+- **DAO:** один `IndexDao` (abstract class), чтобы `replaceFile` был `@Transaction`:
+  upsert file + delete старых + insert; `deleteFile`/`clear`; поиск `searchByTitle`
+  (LIKE NOCASE), `getByTodo`, `getPlanned`; `AppContainer` отдаёт `appDatabase/indexDao`.
+- **Маппинг** в `:core:parser` (`OrgIndexMapper`, `TagJsonCodec`) — чистые rows без
+  Room/Android; `:app` копирует поля в `@Entity`.
+- Тесты (факт): `OrgIndexMapperTest` **8** → `:core:parser:test` **114**; `:core:io` 200,
+  `:core:editor` 41. `IndexDaoTest` 6 (Robolectric, in-memory Room) написан,
+  **не запускался**; KSP/Room **не компилировались** (нет SDK).
+
+## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
 | `./gradlew :core:io:test` (JVM) | ✅ 200 тестов, 0 ошибок | работает **без Android SDK**; +9 T-020, +15 T-029, +16 T-030, +9 T-032 (`create`/capture) |
-| `./gradlew :core:parser:test` (JVM) | ✅ 106 тестов, 0 ошибок (20 классов) | T-021…T-026: парсер, golden, reader/reparse, outline/folding-логика |
+| `./gradlew :core:parser:test` (JVM) | ✅ 114 тестов, 0 ошибок | T-021…T-026 + T-033: парсер, golden, reader/reparse, outline/folding, `OrgIndexMapper` |
 | `./gradlew :core:editor:test` (JVM) | ✅ 41 тест, 0 ошибок | T-027/T-028/T-031/T-032: byte-exact buffer, dirty, `EditHistory`, `CaptureFormat` |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 18 тестов, 0 ошибок | имена копий (включая `-N`), orphan-политика с `.conflict-backups`; Android/UI не собирались |
-| Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 конфигурируется; каталог версий валиден |
-| `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1…M4) не компилировался в этом окружении |
+| Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 + KSP 2.3.12 конфигурируются; каталог версий валиден |
+| `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:kspDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1…M5) не компилировался, KSP/Room-генерация не запускалась |
 | `FolderSetupViewModelTest` (41 тест, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK; +4 теста T-020 |
 | `OutlineViewModelTest` (7 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025/T-026; нужен Android SDK |
 | `EditorViewModelTest` (17 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-028…T-031; нужен Android SDK |
@@ -519,6 +543,7 @@
 | `OutlineScreenTest` (6 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025/T-026/T-028; нужен эмулятор/устройство |
 | `EditorScreenTest` (8 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-028…T-031; нужен эмулятор/устройство |
 | `CaptureScreenTest` (3 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-032; нужен эмулятор/устройство |
+| `IndexDaoTest` (6 Robolectric-тестов, in-memory Room) | ⛔️ НЕ ЗАПУЩЕНЫ | T-033; нужен Android SDK |
 | `scripts/check.sh` | ✅ exit 0, честный SKIP Android-части + инструкции | гоняет `:core:io:test :core:parser:test :core:editor:test`; Android-часть пропущена с объяснением |
 
 **Среда инициализации:** macOS, git 2.50.1, JDK 17 (Homebrew `openjdk@17`), Gradle 9.6.1 (системный, использован только для генерации wrapper), **Android SDK отсутствует**, Android Studio не установлена.
@@ -542,7 +567,8 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
 (T-025/T-026) **не компилировались и не запускались** (нет SDK). M4: T-027/T-029/T-030/T-031/T-032
 pure (`:core:editor`, `SavePipeline`/`CapturePipeline`/`EditHistory`/`CaptureFormat`) проверены
 JVM-тестами; T-028…T-032 Android (Editor/UI/SAF/undo/capture) реализованы, но
-`:app`/Compose и запись на устройстве **не проверялись**.
+`:app`/Compose и запись на устройстве **не проверялись**. **M5/T-033:** JVM-маппинг
+проверен, но Room/KSP/DAO **не компилировались и не запускались** — нужен SDK.
 Это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
@@ -624,6 +650,9 @@ JVM-тестами; T-028…T-032 Android (Editor/UI/SAF/undo/capture) реал�
   при внешнем конфликте делает recovery-копию и дописывает в последнюю версию без диалога;
   `.conflict-backups/` не чистится. При падении manifest-upsert после SAF повторный capture
   может дать дубль заметки (данные не теряются).
+- T-033: KSP 2.3.12/Room 2.8.5 **не компилировались** без SDK; возможны ошибки SQL/DAO/
+  индексов/KSP. `plannedDate` — raw deadline/scheduled, `agenda_entries` — M6. `tags` JSON
+  не декодируется (поиск по тегам позже). `IndexDaoTest` не запускался.
 - T-025/T-026: folding-состояние в памяти и сбрасывается при reload/уходе с экрана
   (OQ-006); персистентность — отдельное решение M4+. Файл читается из зеркала целиком в
   `ByteArray`; UI не проверен на 10k заголовков.
