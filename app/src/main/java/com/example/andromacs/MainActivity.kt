@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
                 settingsRepository = container.folderSettingsRepository,
                 folderAccess = container.folderAccess,
                 folderScanner = container.folderScanner,
+                folderSync = container.mirrorSyncEngine,
             ),
         )[FolderSetupViewModel::class.java]
     }

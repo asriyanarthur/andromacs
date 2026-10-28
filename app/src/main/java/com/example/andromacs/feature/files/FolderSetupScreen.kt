@@ -59,6 +59,7 @@ fun FolderSetupRoute(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
+    val mirrorStatus by viewModel.mirrorStatus.collectAsState()
     val context = LocalContext.current
 
     // OpenDocumentTree returns `null` when the user cancels: the ViewModel
@@ -81,6 +82,7 @@ fun FolderSetupRoute(
                 Toast.LENGTH_SHORT,
             ).show()
         },
+        mirrorStatus = mirrorStatus,
         modifier = modifier,
     )
 }
@@ -91,6 +93,7 @@ fun FolderSetupScreen(
     onChooseFolder: () -> Unit,
     onRefresh: () -> Unit = {},
     onFileClick: (OrgFileSummary) -> Unit = {},
+    mirrorStatus: MirrorStatus? = null,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
@@ -113,6 +116,7 @@ fun FolderSetupScreen(
                 files = state.files,
                 warningsCount = state.warnings.size,
                 lastScanAtEpochMillis = state.lastScanAtEpochMillis,
+                mirrorStatus = mirrorStatus,
                 onChooseFolder = onChooseFolder,
                 onRefresh = onRefresh,
                 onFileClick = onFileClick,
@@ -215,6 +219,7 @@ private fun FilesContent(
     files: List<OrgFileSummary>,
     warningsCount: Int,
     lastScanAtEpochMillis: Long?,
+    mirrorStatus: MirrorStatus?,
     onChooseFolder: () -> Unit,
     onRefresh: () -> Unit,
     onFileClick: (OrgFileSummary) -> Unit,
@@ -272,6 +277,9 @@ private fun FilesContent(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
+            }
+            mirrorStatus?.let { status ->
+                MirrorStatusSection(status = status)
             }
         }
 

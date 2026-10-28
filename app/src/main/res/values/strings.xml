@@ -33,4 +33,17 @@
     <string name="folder_scan_error_title">Не удалось прочитать папку</string>
     <string name="folder_scan_error_explanation">Проверьте доступ к папке и попробуйте ещё раз.</string>
     <string name="folder_scan_retry">Повторить</string>
+
+    <!-- Mirror sync status (T-019) -->
+    <string name="mirror_status_current">Зеркало: актуально (файлов: %1$d)</string>
+    <string name="mirror_status_counts">Зеркало: скопировано %1$d, без изменений %2$d</string>
+    <string name="mirror_status_deleted">Удалено в папке: %1$d (копии сохранены)</string>
+    <string name="mirror_status_orphans">Очищено устаревших копий: %1$d</string>
+    <string name="mirror_status_warnings">Предупреждений синхронизации: %1$d</string>
+    <string name="mirror_status_external_show">Изменено снаружи: %1$d (показать)</string>
+    <string name="mirror_status_external_hide">Изменено снаружи: %1$d (свернуть)</string>
+    <string name="mirror_status_error">Ошибка синхронизации зеркала</string>
+    <string name="mirror_status_no_root_id">Зеркало недоступно: у папки нет стабильного идентификатора</string>
+    <string name="mirror_external_previous">было: %1$s · %2$s · %3$s</string>
+    <string name="mirror_external_current">стало: %1$s · %2$s · %3$s</string>
 </resources>

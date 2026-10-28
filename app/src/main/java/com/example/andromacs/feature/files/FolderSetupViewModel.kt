@@ -9,6 +9,7 @@ import com.example.andromacs.core.io.FolderAccessErrors
 import com.example.andromacs.core.io.FolderAccessProblem
 import com.example.andromacs.core.io.FolderScanner
 import com.example.andromacs.core.io.OrgFileSorting
+import com.example.andromacs.core.mirror.FolderSync
 import com.example.andromacs.core.settings.FolderSettings
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import kotlinx.coroutines.CancellationException
@@ -36,17 +37,27 @@ import kotlinx.coroutines.launch
  * The file list lives here too: there is one screen and one lifecycle, and a
  * separate `FilesViewModel` would duplicate the scan/folder state until
  * navigation to outline/editor exists (M3). See T-014.
+ *
+ * Since T-019 each scan is followed by a mirror sync through [FolderSync];
+ * the informational result is exposed as [mirrorStatus] (external changes,
+ * copied/deleted counts, warnings). The full conflict dialog is M4.
  */
 class FolderSetupViewModel(
     private val settingsRepository: FolderSettingsRepository,
     private val folderAccess: FolderAccess,
     private val folderScanner: FolderScanner,
+    private val folderSync: FolderSync,
     private val now: () -> Long = { System.currentTimeMillis() },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<FolderSetupState>(FolderSetupState.Loading())
 
     val state: StateFlow<FolderSetupState> = _state.asStateFlow()
+
+    private val _mirrorStatus = MutableStateFlow<MirrorStatus?>(null)
+
+    /** Informational status of the last mirror sync (T-019). */
+    val mirrorStatus: StateFlow<MirrorStatus?> = _mirrorStatus.asStateFlow()
 
     /** Only one restore/pick/scan/recheck chain may run at a time. */
     private var stateJob: Job? = null
@@ -66,6 +77,7 @@ class FolderSetupViewModel(
     fun restoreSavedFolder() {
         launchStateWork {
             _state.value = FolderSetupState.Loading()
+            _mirrorStatus.value = null
             val settings = readFolderSettings()
             val savedUri = settings.folderUri
             if (savedUri == null) {
@@ -95,6 +107,7 @@ class FolderSetupViewModel(
 
         launchStateWork {
             _state.value = FolderSetupState.Loading()
+            _mirrorStatus.value = null
             val granted = persistFolderPermission(uri) &&
                 checkFolderAccess(uri) == FolderAccessCheck.Accessible
             if (!granted) {
@@ -124,6 +137,7 @@ class FolderSetupViewModel(
         }
         launchStateWork {
             _state.value = FolderSetupState.Loading()
+            _mirrorStatus.value = null
             when (val check = checkFolderAccess(current.folderUri)) {
                 is FolderAccessCheck.Inaccessible -> _state.value = FolderSetupState.FolderUnavailable(
                     folderUri = current.folderUri,
@@ -151,11 +165,14 @@ class FolderSetupViewModel(
 
         launchStateWork {
             when (val check = checkFolderAccess(current.folderUri)) {
-                is FolderAccessCheck.Inaccessible -> _state.value = FolderSetupState.FolderUnavailable(
-                    folderUri = current.folderUri,
-                    rootId = current.rootId,
-                    problem = check.problem,
-                )
+                is FolderAccessCheck.Inaccessible -> {
+                    _mirrorStatus.value = null
+                    _state.value = FolderSetupState.FolderUnavailable(
+                        folderUri = current.folderUri,
+                        rootId = current.rootId,
+                        problem = check.problem,
+                    )
+                }
 
                 FolderAccessCheck.Accessible -> {
                     if (_state.value is FolderSetupState.FolderUnavailable) {
@@ -169,6 +186,7 @@ class FolderSetupViewModel(
 
     private suspend fun scanFolder(folderUri: String, rootId: String?) {
         val token = scanToken
+        _mirrorStatus.value = null
         try {
             val result = folderScanner.scan(folderUri, rootId) { progress ->
                 if (token == scanToken) {
@@ -184,6 +202,27 @@ class FolderSetupViewModel(
                 lastScanAtEpochMillis = scannedAt,
                 warnings = result.warnings,
             )
+
+            if (rootId == null) {
+                _mirrorStatus.value = MirrorStatus(rootIdMissing = true)
+                return
+            }
+
+            _mirrorStatus.value = try {
+                folderSync.sync(
+                    folderUri = folderUri,
+                    rootId = rootId,
+                    files = result.files,
+                    scanComplete = result.warnings.isEmpty(),
+                ).toMirrorStatus()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                // The SAF list is already on screen; only the mirror status failed.
+                MirrorStatus(
+                    errorMessage = error.message ?: error.javaClass.simpleName,
+                )
+            }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
@@ -288,13 +327,19 @@ class FolderSetupViewModel(
             settingsRepository: FolderSettingsRepository,
             folderAccess: FolderAccess,
             folderScanner: FolderScanner,
+            folderSync: FolderSync,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass.isAssignableFrom(FolderSetupViewModel::class.java)) {
                     "Unknown ViewModel class: ${modelClass.name}"
                 }
-                return FolderSetupViewModel(settingsRepository, folderAccess, folderScanner) as T
+                return FolderSetupViewModel(
+                    settingsRepository = settingsRepository,
+                    folderAccess = folderAccess,
+                    folderScanner = folderScanner,
+                    folderSync = folderSync,
+                ) as T
             }
         }
     }

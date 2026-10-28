@@ -8,9 +8,11 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
+import com.example.andromacs.core.io.FileFingerprint
 import com.example.andromacs.core.io.FolderAccessProblem
 import com.example.andromacs.core.io.OrgFileSummary
 import com.example.andromacs.core.io.ScanProgress
+import com.example.andromacs.core.io.mirror.MirrorExternalChange
 import com.example.andromacs.ui.theme.AndromacsTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -228,6 +230,35 @@ class FolderSetupScreenTest {
             .performClick()
 
         assertTrue(refreshed)
+    }
+
+    @Test
+    fun mirrorStatus_showsExternalChangeDetails() {
+        val previous = FileFingerprint.of("old".toByteArray(), lastModifiedEpochMillis = 100L)
+        val current = FileFingerprint.of("new".toByteArray(), lastModifiedEpochMillis = 200L)
+        val external = MirrorExternalChange("inbox.org", previous, current)
+        composeRule.setContent {
+            AndromacsTheme {
+                FolderSetupScreen(
+                    state = FolderSetupState.Loaded(FOLDER_URI, files = SAMPLE_FILES),
+                    onChooseFolder = {},
+                    mirrorStatus = MirrorStatus(
+                        copiedFiles = 2,
+                        unchangedFiles = 3,
+                        externalChanges = listOf(external),
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.mirror_status_counts, 2, 3))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.mirror_status_external_show, 1))
+            .performClick()
+        composeRule.onNodeWithText("inbox.org").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            context.getString(R.string.mirror_status_external_hide, 1),
+        ).assertIsDisplayed()
     }
 
     private companion object {

@@ -4,10 +4,16 @@ import com.example.andromacs.core.io.FolderAccess
 import com.example.andromacs.core.io.FolderAccessCheck
 import com.example.andromacs.core.io.FolderAccessProblem
 import com.example.andromacs.core.io.FolderScanner
+import com.example.andromacs.core.io.FileFingerprint
 import com.example.andromacs.core.io.OrgFileSummary
 import com.example.andromacs.core.io.ScanProgress
 import com.example.andromacs.core.io.ScanResult
 import com.example.andromacs.core.io.ScanWarning
+import com.example.andromacs.core.io.mirror.MirrorExternalChange
+import com.example.andromacs.core.io.mirror.MirrorSyncResult
+import com.example.andromacs.core.io.mirror.MirrorSyncWarning
+import com.example.andromacs.core.io.mirror.TrackedFile
+import com.example.andromacs.core.mirror.FolderSync
 import com.example.andromacs.core.settings.FolderSettings
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import java.io.IOException
@@ -22,6 +28,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -678,14 +685,179 @@ class FolderSetupViewModelTest {
         )
     }
 
+    @Test
+    fun `scan runs mirror sync and maps the result into status`() = runTest {
+        val repository = FakeFolderSettingsRepository(
+            FolderSettings(folderUri = TREE_URI, folderRootId = ROOT_ID),
+        )
+        val access = FakeFolderAccess(accessibleUris = mutableSetOf(TREE_URI))
+        val scanner = FakeFolderScanner(ScanResult(files = listOf(SAMPLE_FILE)))
+        val previous = FileFingerprint.of("old".toByteArray(), lastModifiedEpochMillis = 100L)
+        val current = FileFingerprint.of("new".toByteArray(), lastModifiedEpochMillis = 200L)
+        val external = MirrorExternalChange("projects/todo.org", previous, current)
+        val tracked = TrackedFile(
+            relativePath = "projects/todo.org",
+            fingerprint = current,
+            revision = 1L,
+            syncedAtEpochMillis = SCAN_AT,
+        )
+        val warning = MirrorSyncWarning("bad.org", "unreadable")
+        val sync = FakeFolderSync(
+            result = MirrorSyncResult(
+                changes = emptyList(),
+                copied = listOf(tracked),
+                unchanged = listOf("notes.org"),
+                deleted = listOf("gone.org"),
+                externalChanges = listOf(external),
+                warnings = listOf(warning),
+                orphansDeleted = listOf("stale.org"),
+            ),
+        )
+        val viewModel = viewModel(
+            repository = repository,
+            access = access,
+            scanner = scanner,
+            sync = sync,
+        )
+
+        advanceUntilIdle()
+
+        assertEquals(
+            SyncCall(
+                folderUri = TREE_URI,
+                rootId = ROOT_ID,
+                files = listOf(SAMPLE_FILE),
+                scanComplete = true,
+            ),
+            sync.calls.single(),
+        )
+        assertEquals(
+            MirrorStatus(
+                copiedFiles = 1,
+                unchangedFiles = 1,
+                deletedFiles = 1,
+                externalChanges = listOf(external),
+                warnings = listOf(warning),
+                orphansDeleted = 1,
+            ),
+            viewModel.mirrorStatus.value,
+        )
+        assertEquals(
+            listOf(SAMPLE_FILE),
+            (viewModel.state.value as FolderSetupState.Loaded).files,
+        )
+    }
+
+    @Test
+    fun `scan warnings make the mirror sync incomplete`() = runTest {
+        val scanner = FakeFolderScanner(
+            ScanResult(files = listOf(SAMPLE_FILE), warnings = listOf(SAMPLE_WARNING)),
+        )
+        val sync = FakeFolderSync()
+        val viewModel = viewModel(
+            repository = FakeFolderSettingsRepository(
+                FolderSettings(folderUri = TREE_URI, folderRootId = ROOT_ID),
+            ),
+            access = FakeFolderAccess(accessibleUris = mutableSetOf(TREE_URI)),
+            scanner = scanner,
+            sync = sync,
+        )
+
+        advanceUntilIdle()
+
+        assertFalse(sync.calls.single().scanComplete)
+    }
+
+    @Test
+    fun `missing root id skips mirror sync and reports it`() = runTest {
+        val sync = FakeFolderSync()
+        val viewModel = viewModel(
+            repository = FakeFolderSettingsRepository(FolderSettings(folderUri = TREE_URI)),
+            access = FakeFolderAccess(accessibleUris = mutableSetOf(TREE_URI)),
+            scanner = FakeFolderScanner(ScanResult(files = listOf(SAMPLE_FILE))),
+            sync = sync,
+        )
+
+        advanceUntilIdle()
+
+        assertTrue(sync.calls.isEmpty())
+        assertEquals(
+            MirrorStatus(rootIdMissing = true),
+            viewModel.mirrorStatus.value,
+        )
+        assertTrue(viewModel.state.value is FolderSetupState.Loaded)
+    }
+
+    @Test
+    fun `mirror failure keeps the loaded files and reports an error status`() = runTest {
+        val sync = FakeFolderSync(error = IOException("disk full"))
+        val viewModel = viewModel(
+            repository = FakeFolderSettingsRepository(
+                FolderSettings(folderUri = TREE_URI, folderRootId = ROOT_ID),
+            ),
+            access = FakeFolderAccess(accessibleUris = mutableSetOf(TREE_URI)),
+            scanner = FakeFolderScanner(ScanResult(files = listOf(SAMPLE_FILE))),
+            sync = sync,
+        )
+
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(SAMPLE_FILE),
+            (viewModel.state.value as FolderSetupState.Loaded).files,
+        )
+        assertEquals(
+            MirrorStatus(errorMessage = "disk full"),
+            viewModel.mirrorStatus.value,
+        )
+    }
+
+    @Test
+    fun `no folder does not run mirror sync`() = runTest {
+        val sync = FakeFolderSync()
+        val viewModel = viewModel(
+            repository = FakeFolderSettingsRepository(),
+            scanner = FakeFolderScanner(),
+            sync = sync,
+        )
+
+        advanceUntilIdle()
+
+        assertEquals(FolderSetupState.NoFolder(), viewModel.state.value)
+        assertTrue(sync.calls.isEmpty())
+        assertEquals(null, viewModel.mirrorStatus.value)
+    }
+
+    @Test
+    fun `refresh runs mirror sync again`() = runTest {
+        val sync = FakeFolderSync()
+        val viewModel = viewModel(
+            repository = FakeFolderSettingsRepository(
+                FolderSettings(folderUri = TREE_URI, folderRootId = ROOT_ID),
+            ),
+            access = FakeFolderAccess(accessibleUris = mutableSetOf(TREE_URI)),
+            scanner = FakeFolderScanner(ScanResult(files = listOf(SAMPLE_FILE))),
+            sync = sync,
+        )
+        advanceUntilIdle()
+        assertEquals(1, sync.calls.size)
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(2, sync.calls.size)
+    }
+
     private fun viewModel(
         repository: FakeFolderSettingsRepository = FakeFolderSettingsRepository(),
         access: FakeFolderAccess = FakeFolderAccess(),
         scanner: FakeFolderScanner = FakeFolderScanner(),
+        sync: FakeFolderSync = FakeFolderSync(),
     ): FolderSetupViewModel = FolderSetupViewModel(
         settingsRepository = repository,
         folderAccess = access,
         folderScanner = scanner,
+        folderSync = sync,
         now = { SCAN_AT },
     )
 
@@ -797,3 +969,38 @@ private class FakeFolderAccess(
         }
     }
 }
+
+private data class SyncCall(
+    val folderUri: String,
+    val rootId: String,
+    val files: List<OrgFileSummary>,
+    val scanComplete: Boolean,
+)
+
+private class FakeFolderSync(
+    var result: MirrorSyncResult = emptyMirrorSyncResult(),
+    var error: Exception? = null,
+) : FolderSync {
+
+    val calls = mutableListOf<SyncCall>()
+
+    override suspend fun sync(
+        folderUri: String,
+        rootId: String,
+        files: List<OrgFileSummary>,
+        scanComplete: Boolean,
+    ): MirrorSyncResult {
+        calls += SyncCall(folderUri, rootId, files, scanComplete)
+        error?.let { throw it }
+        return result
+    }
+}
+
+private fun emptyMirrorSyncResult() = MirrorSyncResult(
+    changes = emptyList(),
+    copied = emptyList(),
+    unchanged = emptyList(),
+    deleted = emptyList(),
+    externalChanges = emptyList(),
+    warnings = emptyList(),
+)
