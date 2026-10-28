@@ -1,0 +1,80 @@
+{
+  "lines": 20,
+  "roots": [
+    {
+      "level": 1,
+      "startLine": 3,
+      "endLine": 6,
+      "title": "Introduction",
+      "todoKeyword": null,
+      "priority": null,
+      "tags": [],
+      "planning": null,
+      "properties": {},
+      "children": []
+    },
+    {
+      "level": 1,
+      "startLine": 6,
+      "endLine": 18,
+      "title": "First Section",
+      "todoKeyword": null,
+      "priority": null,
+      "tags": [],
+      "planning": null,
+      "properties": {},
+      "children": [
+        {
+          "level": 2,
+          "startLine": 9,
+          "endLine": 15,
+          "title": "First Subsection",
+          "todoKeyword": null,
+          "priority": null,
+          "tags": [],
+          "planning": null,
+          "properties": {},
+          "children": [
+            {
+              "level": 3,
+              "startLine": 12,
+              "endLine": 15,
+              "title": "First Level-3 Headline",
+              "todoKeyword": null,
+              "priority": null,
+              "tags": [],
+              "planning": null,
+              "properties": {},
+              "children": []
+            }
+          ]
+        },
+        {
+          "level": 2,
+          "startLine": 15,
+          "endLine": 18,
+          "title": "Second Subsection",
+          "todoKeyword": null,
+          "priority": null,
+          "tags": [],
+          "planning": null,
+          "properties": {},
+          "children": []
+        }
+      ]
+    },
+    {
+      "level": 1,
+      "startLine": 18,
+      "endLine": 20,
+      "title": "Second Section",
+      "todoKeyword": null,
+      "priority": null,
+      "tags": [],
+      "planning": null,
+      "properties": {},
+      "children": []
+    }
+  ],
+  "blocks": []
+}

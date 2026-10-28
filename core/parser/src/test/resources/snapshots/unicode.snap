@@ -1,0 +1,71 @@
+{
+  "lines": 17,
+  "roots": [
+    {
+      "level": 1,
+      "startLine": 2,
+      "endLine": 11,
+      "title": "Привет, мир",
+      "todoKeyword": null,
+      "priority": null,
+      "tags": [],
+      "planning": null,
+      "properties": {},
+      "children": [
+        {
+          "level": 2,
+          "startLine": 5,
+          "endLine": 8,
+          "title": "Написать отчёт",
+          "todoKeyword": "TODO",
+          "priority": null,
+          "tags": [],
+          "planning": null,
+          "properties": {},
+          "children": []
+        },
+        {
+          "level": 2,
+          "startLine": 8,
+          "endLine": 11,
+          "title": "Задача с тегами",
+          "todoKeyword": null,
+          "priority": null,
+          "tags": ["работа", "дом"],
+          "planning": null,
+          "properties": {},
+          "children": []
+        }
+      ]
+    },
+    {
+      "level": 1,
+      "startLine": 11,
+      "endLine": 15,
+      "title": "Планы на неделю",
+      "todoKeyword": null,
+      "priority": null,
+      "tags": [],
+      "planning": {
+        "scheduled": "<2026-03-09 Mon>",
+        "deadline": null,
+        "closed": null
+      },
+      "properties": {},
+      "children": []
+    },
+    {
+      "level": 1,
+      "startLine": 15,
+      "endLine": 17,
+      "title": "Смешанный текст",
+      "todoKeyword": null,
+      "priority": null,
+      "tags": [],
+      "planning": null,
+      "properties": {},
+      "children": []
+    }
+  ],
+  "blocks": []
+}

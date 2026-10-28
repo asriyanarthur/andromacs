@@ -1,0 +1,80 @@
+{
+  "lines": 23,
+  "roots": [
+    {
+      "level": 1,
+      "startLine": 2,
+      "endLine": 19,
+      "title": "Project Alpha",
+      "todoKeyword": null,
+      "priority": null,
+      "tags": [],
+      "planning": null,
+      "properties": {
+        "CUSTOM_ID": "alpha",
+        "Effort": "2h",
+        "ID": "a1b2c3d4-0000-1111-2222-333344445555"
+      },
+      "children": [
+        {
+          "level": 2,
+          "startLine": 9,
+          "endLine": 16,
+          "title": "Task with effort",
+          "todoKeyword": null,
+          "priority": null,
+          "tags": [],
+          "planning": null,
+          "properties": {
+            "Effort": "0:30",
+            "Location": "Home"
+          },
+          "children": []
+        },
+        {
+          "level": 2,
+          "startLine": 16,
+          "endLine": 19,
+          "title": "Task without properties",
+          "todoKeyword": null,
+          "priority": null,
+          "tags": [],
+          "planning": null,
+          "properties": {},
+          "children": []
+        }
+      ]
+    },
+    {
+      "level": 1,
+      "startLine": 19,
+      "endLine": 23,
+      "title": "Project Beta",
+      "todoKeyword": null,
+      "priority": null,
+      "tags": [],
+      "planning": null,
+      "properties": {
+        "ID": "beta-id"
+      },
+      "children": []
+    }
+  ],
+  "blocks": [
+    {
+      "kind": "DRAWER",
+      "startLine": 3,
+      "endLine": 8
+    },
+    {
+      "kind": "DRAWER",
+      "startLine": 10,
+      "endLine": 14
+    },
+    {
+      "kind": "DRAWER",
+      "startLine": 20,
+      "endLine": 23
+    }
+  ]
+}

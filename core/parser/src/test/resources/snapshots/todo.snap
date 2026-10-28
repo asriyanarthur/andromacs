@@ -1,0 +1,94 @@
+{
+  "lines": 22,
+  "roots": [
+    {
+      "level": 1,
+      "startLine": 2,
+      "endLine": 11,
+      "title": "Fix the door handle",
+      "todoKeyword": "TODO",
+      "priority": "A",
+      "tags": ["home", "chore"],
+      "planning": null,
+      "properties": {},
+      "children": [
+        {
+          "level": 2,
+          "startLine": 5,
+          "endLine": 11,
+          "title": "Buy replacement screws",
+          "todoKeyword": "TODO",
+          "priority": null,
+          "tags": ["shopping"],
+          "planning": null,
+          "properties": {},
+          "children": [
+            {
+              "level": 3,
+              "startLine": 8,
+              "endLine": 11,
+              "title": "Measure the screw size",
+              "todoKeyword": "DONE",
+              "priority": null,
+              "tags": ["home"],
+              "planning": null,
+              "properties": {},
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "level": 1,
+      "startLine": 11,
+      "endLine": 20,
+      "title": "Write project report",
+      "todoKeyword": "NEXT",
+      "priority": "B",
+      "tags": ["work"],
+      "planning": null,
+      "properties": {},
+      "children": [
+        {
+          "level": 2,
+          "startLine": 14,
+          "endLine": 20,
+          "title": "Review by colleague",
+          "todoKeyword": "WAITING",
+          "priority": null,
+          "tags": ["work", "review"],
+          "planning": null,
+          "properties": {},
+          "children": [
+            {
+              "level": 3,
+              "startLine": 17,
+              "endLine": 20,
+              "title": "First draft",
+              "todoKeyword": "DONE",
+              "priority": null,
+              "tags": ["work"],
+              "planning": null,
+              "properties": {},
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "level": 1,
+      "startLine": 20,
+      "endLine": 22,
+      "title": "Groceries",
+      "todoKeyword": "DONE",
+      "priority": "C",
+      "tags": ["errand"],
+      "planning": null,
+      "properties": {},
+      "children": []
+    }
+  ],
+  "blocks": []
+}

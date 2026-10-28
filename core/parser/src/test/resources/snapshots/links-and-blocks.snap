@@ -1,0 +1,101 @@
+{
+  "lines": 29,
+  "roots": [
+    {
+      "level": 1,
+      "startLine": 2,
+      "endLine": 8,
+      "title": "Section with links",
+      "todoKeyword": null,
+      "priority": null,
+      "tags": [],
+      "planning": null,
+      "properties": {},
+      "children": [
+        {
+          "level": 2,
+          "startLine": 5,
+          "endLine": 8,
+          "title": "File link",
+          "todoKeyword": null,
+          "priority": null,
+          "tags": [],
+          "planning": null,
+          "properties": {},
+          "children": []
+        }
+      ]
+    },
+    {
+      "level": 1,
+      "startLine": 8,
+      "endLine": 20,
+      "title": "Section with a source block",
+      "todoKeyword": null,
+      "priority": null,
+      "tags": [],
+      "planning": null,
+      "properties": {},
+      "children": [
+        {
+          "level": 2,
+          "startLine": 15,
+          "endLine": 20,
+          "title": "Python block",
+          "todoKeyword": null,
+          "priority": null,
+          "tags": [],
+          "planning": null,
+          "properties": {},
+          "children": []
+        }
+      ]
+    },
+    {
+      "level": 1,
+      "startLine": 20,
+      "endLine": 26,
+      "title": "Section with a drawer",
+      "todoKeyword": null,
+      "priority": null,
+      "tags": [],
+      "planning": null,
+      "properties": {},
+      "children": []
+    },
+    {
+      "level": 1,
+      "startLine": 26,
+      "endLine": 29,
+      "title": "Unclosed drawer at EOF",
+      "todoKeyword": null,
+      "priority": null,
+      "tags": [],
+      "planning": null,
+      "properties": {},
+      "children": []
+    }
+  ],
+  "blocks": [
+    {
+      "kind": "SRC",
+      "startLine": 9,
+      "endLine": 14
+    },
+    {
+      "kind": "SRC",
+      "startLine": 16,
+      "endLine": 19
+    },
+    {
+      "kind": "DRAWER",
+      "startLine": 21,
+      "endLine": 25
+    },
+    {
+      "kind": "DRAWER",
+      "startLine": 27,
+      "endLine": 29
+    }
+  ]
+}

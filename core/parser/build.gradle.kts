@@ -23,6 +23,13 @@ dependencies {
 tasks.withType<Test>().configureEach {
     // JVM tests read golden fixtures straight from the repo (no copies, ADR-0009).
     systemProperty("andromacs.fixtures.dir", rootProject.file("test-fixtures/org").absolutePath)
+    // Golden outline snapshots live as test resources; the helper reads/writes the
+    // source tree directly so `-DupdateSnapshots=true` updates committed files.
+    systemProperty("andromacs.snapshots.dir", file("src/test/resources/snapshots").absolutePath)
+    systemProperty(
+        "updateSnapshots",
+        System.getProperty("updateSnapshots") ?: System.getenv("UPDATE_SNAPSHOTS") ?: "false",
+    )
 
     testLogging {
         events("passed", "failed", "skipped")

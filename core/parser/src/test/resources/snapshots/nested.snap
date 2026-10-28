@@ -1,0 +1,145 @@
+{
+  "lines": 32,
+  "roots": [
+    {
+      "level": 1,
+      "startLine": 0,
+      "endLine": 30,
+      "title": "Level 1",
+      "todoKeyword": null,
+      "priority": null,
+      "tags": [],
+      "planning": null,
+      "properties": {},
+      "children": [
+        {
+          "level": 2,
+          "startLine": 3,
+          "endLine": 27,
+          "title": "Level 2",
+          "todoKeyword": null,
+          "priority": null,
+          "tags": [],
+          "planning": null,
+          "properties": {},
+          "children": [
+            {
+              "level": 3,
+              "startLine": 6,
+              "endLine": 24,
+              "title": "Level 3",
+              "todoKeyword": null,
+              "priority": null,
+              "tags": [],
+              "planning": null,
+              "properties": {},
+              "children": [
+                {
+                  "level": 4,
+                  "startLine": 9,
+                  "endLine": 24,
+                  "title": "Level 4",
+                  "todoKeyword": null,
+                  "priority": null,
+                  "tags": [],
+                  "planning": null,
+                  "properties": {},
+                  "children": [
+                    {
+                      "level": 5,
+                      "startLine": 12,
+                      "endLine": 24,
+                      "title": "Level 5",
+                      "todoKeyword": null,
+                      "priority": null,
+                      "tags": [],
+                      "planning": null,
+                      "properties": {},
+                      "children": [
+                        {
+                          "level": 6,
+                          "startLine": 15,
+                          "endLine": 24,
+                          "title": "Level 6",
+                          "todoKeyword": null,
+                          "priority": null,
+                          "tags": [],
+                          "planning": null,
+                          "properties": {},
+                          "children": [
+                            {
+                              "level": 7,
+                              "startLine": 18,
+                              "endLine": 24,
+                              "title": "Level 7",
+                              "todoKeyword": null,
+                              "priority": null,
+                              "tags": [],
+                              "planning": null,
+                              "properties": {},
+                              "children": [
+                                {
+                                  "level": 8,
+                                  "startLine": 21,
+                                  "endLine": 24,
+                                  "title": "Level 8",
+                                  "todoKeyword": null,
+                                  "priority": null,
+                                  "tags": [],
+                                  "planning": null,
+                                  "properties": {},
+                                  "children": []
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "level": 3,
+              "startLine": 24,
+              "endLine": 27,
+              "title": "Back to Level 3",
+              "todoKeyword": null,
+              "priority": null,
+              "tags": [],
+              "planning": null,
+              "properties": {},
+              "children": []
+            }
+          ]
+        },
+        {
+          "level": 2,
+          "startLine": 27,
+          "endLine": 30,
+          "title": "Back to Level 2",
+          "todoKeyword": null,
+          "priority": null,
+          "tags": [],
+          "planning": null,
+          "properties": {},
+          "children": []
+        }
+      ]
+    },
+    {
+      "level": 1,
+      "startLine": 30,
+      "endLine": 32,
+      "title": "Second Level 1",
+      "todoKeyword": null,
+      "priority": null,
+      "tags": [],
+      "planning": null,
+      "properties": {},
+      "children": []
+    }
+  ],
+  "blocks": []
+}

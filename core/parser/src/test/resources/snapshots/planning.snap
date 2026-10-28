@@ -1,0 +1,87 @@
+{
+  "lines": 22,
+  "roots": [
+    {
+      "level": 1,
+      "startLine": 2,
+      "endLine": 11,
+      "title": "Submit tax declaration",
+      "todoKeyword": "TODO",
+      "priority": null,
+      "tags": [],
+      "planning": {
+        "scheduled": "<2026-03-01 Sun>",
+        "deadline": "<2026-04-30 Thu>",
+        "closed": null
+      },
+      "properties": {},
+      "children": [
+        {
+          "level": 2,
+          "startLine": 7,
+          "endLine": 11,
+          "title": "Collect documents",
+          "todoKeyword": "DONE",
+          "priority": null,
+          "tags": [],
+          "planning": {
+            "scheduled": null,
+            "deadline": null,
+            "closed": "[2026-02-15 Sun]"
+          },
+          "properties": {},
+          "children": []
+        }
+      ]
+    },
+    {
+      "level": 1,
+      "startLine": 11,
+      "endLine": 15,
+      "title": "Prepare presentation",
+      "todoKeyword": "TODO",
+      "priority": null,
+      "tags": [],
+      "planning": {
+        "scheduled": null,
+        "deadline": "<2026-03-20 Fri>",
+        "closed": null
+      },
+      "properties": {},
+      "children": []
+    },
+    {
+      "level": 1,
+      "startLine": 15,
+      "endLine": 19,
+      "title": "Water the plants",
+      "todoKeyword": "NEXT",
+      "priority": null,
+      "tags": [],
+      "planning": {
+        "scheduled": "<2026-03-02 Mon +1w>",
+        "deadline": null,
+        "closed": null
+      },
+      "properties": {},
+      "children": []
+    },
+    {
+      "level": 1,
+      "startLine": 19,
+      "endLine": 22,
+      "title": "Meeting notes",
+      "todoKeyword": null,
+      "priority": null,
+      "tags": [],
+      "planning": {
+        "scheduled": "<2026-03-03 Tue 10:00>",
+        "deadline": null,
+        "closed": null
+      },
+      "properties": {},
+      "children": []
+    }
+  ],
+  "blocks": []
+}
