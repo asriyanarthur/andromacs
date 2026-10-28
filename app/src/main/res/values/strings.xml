@@ -63,6 +63,14 @@
     <string name="editor_save_provider_error">Провайдер не смог записать файл. Изменения остались в буфере.</string>
     <string name="editor_save_file_missing">Файл удалён или недоступен. Изменения остались в буфере.</string>
     <string name="editor_save_mirror_copy">Копия сохранена в зеркале.</string>
+    <string name="editor_save_copy_action">Сохранить копию</string>
+    <string name="editor_conflict_title">Файл изменён снаружи</string>
+    <string name="editor_conflict_text">Файл изменился вне приложения (внешняя версия %1$s…). Выберите, что сохранить. Оригинал не меняется до вашего выбора.</string>
+    <string name="editor_conflict_use_mine">Моя версия</string>
+    <string name="editor_conflict_keep_theirs">Внешняя версия</string>
+    <string name="editor_conflict_save_copy">Сохранить копию</string>
+    <string name="editor_theirs_loaded">Загружена внешняя версия</string>
+    <string name="editor_copy_saved">Сохранена копия: %1$s</string>
 
     <!-- Folder unavailable (T-015) -->
     <string name="folder_unavailable_title">Папка недоступна</string>

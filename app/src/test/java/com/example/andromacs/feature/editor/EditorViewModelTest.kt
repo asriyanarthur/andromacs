@@ -2,6 +2,8 @@ package com.example.andromacs.feature.editor
 
 import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.io.FileFingerprint
+import com.example.andromacs.core.io.save.ConflictOutcome
+import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveConflict
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveOutcome
@@ -208,6 +210,146 @@ class EditorViewModelTest {
     }
 
     @Test
+    fun `use mine resolves conflict and marks buffer clean`() = runTest {
+        val conflict = SaveConflict(
+            relativePath = "todo.org",
+            manifestFingerprint = FileFingerprint.of("old\n".toByteArray()),
+            externalFingerprint = FileFingerprint.of("external\n".toByteArray()),
+        )
+        val saveRepository = FakeSaveRepository(SaveOutcome.Conflict(conflict)).apply {
+            resolveResult = ConflictOutcome.MineSaved(
+                result = SaveSuccess(
+                    relativePath = "todo.org",
+                    fingerprint = FileFingerprint.of("changed\n".toByteArray()),
+                    revision = 5,
+                    usedFallback = false,
+                ),
+                recoveryPath = ".conflict-backups/todo.conflict-x.org",
+            )
+        }
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(buffer)),
+            saveRepository = saveRepository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        viewModel.onTextChanged("changed\n")
+        viewModel.save()
+        advanceUntilIdle()
+
+        viewModel.resolveConflict(ConflictResolution.USE_MINE)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.isDirty)
+        assertEquals(EditorSaveState.Saved(revision = 5, usedFallback = false), viewModel.saveState.value)
+        assertEquals(ConflictResolution.USE_MINE, saveRepository.lastResolution)
+    }
+
+    @Test
+    fun `keep theirs reloads external bytes and clears dirty`() = runTest {
+        val conflict = SaveConflict(
+            relativePath = "todo.org",
+            manifestFingerprint = FileFingerprint.of("old\n".toByteArray()),
+            externalFingerprint = FileFingerprint.of("external\n".toByteArray()),
+        )
+        val externalBytes = "external\n".toByteArray()
+        val saveRepository = FakeSaveRepository(SaveOutcome.Conflict(conflict)).apply {
+            resolveResult = ConflictOutcome.TheirsLoaded(
+                bytes = externalBytes,
+                fingerprint = FileFingerprint.of(externalBytes),
+                revision = 3,
+            )
+        }
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(buffer)),
+            saveRepository = saveRepository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        viewModel.onTextChanged("mine\n")
+        viewModel.save()
+        advanceUntilIdle()
+
+        viewModel.resolveConflict(ConflictResolution.KEEP_THEIRS)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.isDirty)
+        assertEquals("external\n", (viewModel.state.value as EditorState.Loaded).buffer.text())
+        assertEquals(EditorSaveState.TheirsLoaded, viewModel.saveState.value)
+    }
+
+    @Test
+    fun `save copy leaves the original dirty and reports the copy name`() = runTest {
+        val conflict = SaveConflict(
+            relativePath = "todo.org",
+            manifestFingerprint = FileFingerprint.of("old\n".toByteArray()),
+            externalFingerprint = FileFingerprint.of("external\n".toByteArray()),
+        )
+        val saveRepository = FakeSaveRepository(SaveOutcome.Conflict(conflict)).apply {
+            resolveResult = ConflictOutcome.CopySaved(
+                fileName = "todo.conflict-x.org",
+                fingerprint = FileFingerprint.of("mine\n".toByteArray()),
+            )
+        }
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(buffer)),
+            saveRepository = saveRepository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        viewModel.onTextChanged("mine\n")
+        viewModel.save()
+        advanceUntilIdle()
+
+        viewModel.resolveConflict(ConflictResolution.SAVE_COPY)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.isDirty)
+        assertEquals(
+            EditorSaveState.CopySaved("todo.conflict-x.org"),
+            viewModel.saveState.value,
+        )
+    }
+
+    @Test
+    fun `file missing offers and performs save copy`() = runTest {
+        val saveRepository = FakeSaveRepository(
+            SaveOutcome.Error(SaveErrorCode.FILE_MISSING),
+        ).apply {
+            saveCopyResult = ConflictOutcome.CopySaved(
+                fileName = "todo.conflict-y.org",
+                fingerprint = FileFingerprint.of("mine\n".toByteArray()),
+            )
+        }
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(buffer)),
+            saveRepository = saveRepository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        viewModel.onTextChanged("mine\n")
+        viewModel.save()
+        advanceUntilIdle()
+        assertEquals(
+            EditorSaveState.Error(SaveErrorCode.FILE_MISSING, null, mirrorWritten = false),
+            viewModel.saveState.value,
+        )
+
+        viewModel.saveCopy()
+        advanceUntilIdle()
+
+        assertEquals(
+            EditorSaveState.CopySaved("todo.conflict-y.org"),
+            viewModel.saveState.value,
+        )
+        assertEquals(1, saveRepository.copyCalls)
+    }
+
+    @Test
     fun `reload resets dirty and discard state`() = runTest {
         val repository = FakeEditorRepository(EditorLoadResult.Loaded(buffer))
         val viewModel = viewModel(repository)
@@ -263,11 +405,34 @@ class EditorViewModelTest {
             private set
         var lastBytes: ByteArray? = null
             private set
+        var resolveResult: ConflictOutcome = ConflictOutcome.Error(SaveErrorCode.PROVIDER_ERROR)
+        var saveCopyResult: ConflictOutcome = ConflictOutcome.Error(SaveErrorCode.PROVIDER_ERROR)
+        var resolveCalls: Int = 0
+            private set
+        var copyCalls: Int = 0
+            private set
+        var lastResolution: ConflictResolution? = null
+            private set
 
         override suspend fun save(relativePath: String, bytes: ByteArray): SaveOutcome {
             calls++
             lastBytes = bytes.copyOf()
             return outcome
+        }
+
+        override suspend fun resolve(
+            conflict: SaveConflict,
+            resolution: ConflictResolution,
+            bytes: ByteArray,
+        ): ConflictOutcome {
+            resolveCalls++
+            lastResolution = resolution
+            return resolveResult
+        }
+
+        override suspend fun saveCopy(relativePath: String, bytes: ByteArray): ConflictOutcome {
+            copyCalls++
+            return saveCopyResult
         }
     }
 }

@@ -11,8 +11,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
 import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.io.FileFingerprint
+import com.example.andromacs.core.io.save.ConflictResolution
+import com.example.andromacs.core.io.save.SaveConflict
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.ui.theme.AndromacsTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -97,6 +101,33 @@ class EditorScreenTest {
 
         composeRule.onNodeWithText(context.getString(R.string.editor_save_provider_error))
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun conflictDialog_offersThreeActions() {
+        val conflict = SaveConflict(
+            relativePath = "todo.org",
+            manifestFingerprint = FileFingerprint.of("old\n".toByteArray()),
+            externalFingerprint = FileFingerprint.of("external\n".toByteArray()),
+        )
+        var selected: ConflictResolution? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer.withEditableText("changed\n")),
+                    saveState = EditorSaveState.Conflict(conflict),
+                    onBackRequested = {},
+                    onResolveConflict = { resolution -> selected = resolution },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.editor_conflict_title))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.editor_conflict_use_mine))
+            .performClick()
+        composeRule.runOnIdle { assertEquals(ConflictResolution.USE_MINE, selected) }
     }
 
     @Test

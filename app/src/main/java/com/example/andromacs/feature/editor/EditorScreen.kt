@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
 import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.ui.theme.AndromacsTheme
 
@@ -63,7 +64,9 @@ fun EditorRoute(
     val confirmDiscard by viewModel.confirmDiscard.collectAsState()
     val saveState by viewModel.saveState.collectAsState()
 
-    BackHandler {
+    // A conflict dialog must be resolved explicitly; Back must not open the
+    // discard dialog on top of it.
+    BackHandler(enabled = saveState !is EditorSaveState.Conflict) {
         if (!viewModel.requestExit()) onBack()
     }
 
@@ -82,6 +85,8 @@ fun EditorRoute(
         },
         onTextChanged = viewModel::onTextChanged,
         onSave = viewModel::save,
+        onResolveConflict = viewModel::resolveConflict,
+        onSaveCopy = viewModel::saveCopy,
         onRetry = viewModel::retry,
         modifier = modifier,
     )
@@ -99,6 +104,8 @@ fun EditorScreen(
     onDiscard: () -> Unit = {},
     onTextChanged: (String) -> Unit = {},
     onSave: () -> Unit = {},
+    onResolveConflict: (ConflictResolution) -> Unit = {},
+    onSaveCopy: () -> Unit = {},
     onRetry: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -131,7 +138,7 @@ fun EditorScreen(
                             modifier = Modifier.padding(end = 4.dp),
                         )
                     }
-                    // T-029: the save pipeline is wired; disabled while clean/saving.
+                    // T-029/T-030: save pipeline; disabled while clean/saving.
                     TextButton(
                         onClick = onSave,
                         enabled = dirty && !saving,
@@ -153,6 +160,7 @@ fun EditorScreen(
                     buffer = state.buffer,
                     saveState = saveState,
                     onTextChanged = onTextChanged,
+                    onSaveCopy = onSaveCopy,
                 )
                 is EditorState.Error -> EditorErrorContent(state = state, onRetry = onRetry)
             }
@@ -176,6 +184,39 @@ fun EditorScreen(
             },
         )
     }
+
+    val conflictState = saveState as? EditorSaveState.Conflict
+    if (conflictState != null) {
+        AlertDialog(
+            // Three explicit choices; dismissing without a decision keeps the
+            // dialog (the original external file is never touched implicitly).
+            onDismissRequest = {},
+            title = { Text(stringResource(R.string.editor_conflict_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.editor_conflict_text,
+                        conflictState.conflict.externalFingerprint.sha256Hex.take(8),
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { onResolveConflict(ConflictResolution.USE_MINE) }) {
+                    Text(stringResource(R.string.editor_conflict_use_mine))
+                }
+            },
+            dismissButton = {
+                Column {
+                    TextButton(onClick = { onResolveConflict(ConflictResolution.KEEP_THEIRS) }) {
+                        Text(stringResource(R.string.editor_conflict_keep_theirs))
+                    }
+                    TextButton(onClick = { onResolveConflict(ConflictResolution.SAVE_COPY) }) {
+                        Text(stringResource(R.string.editor_conflict_save_copy))
+                    }
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -183,9 +224,10 @@ private fun EditorContent(
     buffer: EditorBuffer,
     saveState: EditorSaveState,
     onTextChanged: (String) -> Unit,
+    onSaveCopy: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        SaveBanner(saveState)
+        SaveBanner(saveState, onSaveCopy)
         BasicTextField(
             value = buffer.editableText(),
             onValueChange = onTextChanged,
@@ -204,7 +246,7 @@ private fun EditorContent(
 }
 
 @Composable
-private fun SaveBanner(state: EditorSaveState) {
+private fun SaveBanner(state: EditorSaveState, onSaveCopy: () -> Unit) {
     val text = when (state) {
         EditorSaveState.Idle -> return
         EditorSaveState.Saving -> stringResource(R.string.editor_saving)
@@ -214,6 +256,8 @@ private fun SaveBanner(state: EditorSaveState) {
             stringResource(R.string.editor_saved)
         }
 
+        EditorSaveState.TheirsLoaded -> stringResource(R.string.editor_theirs_loaded)
+        is EditorSaveState.CopySaved -> stringResource(R.string.editor_copy_saved, state.fileName)
         is EditorSaveState.Conflict -> stringResource(R.string.editor_save_conflict)
         is EditorSaveState.Error -> {
             val base = stringResource(
@@ -233,18 +277,28 @@ private fun SaveBanner(state: EditorSaveState) {
     }
 
     val isProblem = state is EditorSaveState.Conflict || state is EditorSaveState.Error
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
-        color = if (isProblem) {
-            MaterialTheme.colorScheme.error
-        } else {
-            MaterialTheme.colorScheme.primary
-        },
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-    )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (isProblem) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.primary
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        if (state is EditorSaveState.Error && state.code == SaveErrorCode.FILE_MISSING) {
+            TextButton(
+                onClick = onSaveCopy,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+            ) {
+                Text(stringResource(R.string.editor_save_copy_action))
+            }
+        }
+    }
 }
 
 @Composable

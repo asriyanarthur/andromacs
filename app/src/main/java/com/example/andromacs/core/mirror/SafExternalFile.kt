@@ -57,6 +57,72 @@ internal class SafExternalFile(
         }
     }
 
+    override fun readCurrentBytes(): ByteArray? {
+        val target = resolveTarget() ?: return null
+        return try {
+            val input = resolver.openInputStream(documentUri(target.documentId))
+                ?: throw IOException("Cannot open ${target.name}")
+            input.use { stream -> stream.readBytes() }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (missing: FileNotFoundException) {
+            null
+        } catch (denied: SecurityException) {
+            throw SaveException(SaveErrorCode.PERMISSION_DENIED, denied.message, denied)
+        } catch (error: IOException) {
+            throw SaveException(SaveErrorCode.PROVIDER_ERROR, error.message, error)
+        }
+    }
+
+    override fun copyExists(fileName: String): Boolean {
+        return try {
+            val parentId = resolveParent() ?: throw SaveException(
+                SaveErrorCode.FILE_MISSING,
+                "Parent folder is missing for $relativePath",
+            )
+            findChild(parentId, fileName) != null
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: SaveException) {
+            throw error
+        } catch (denied: SecurityException) {
+            throw SaveException(SaveErrorCode.PERMISSION_DENIED, denied.message, denied)
+        } catch (error: IOException) {
+            throw SaveException(SaveErrorCode.PROVIDER_ERROR, error.message, error)
+        }
+    }
+
+    override fun createCopy(fileName: String, bytes: ByteArray): String {
+        return try {
+            val parentId = resolveParent() ?: throw SaveException(
+                SaveErrorCode.FILE_MISSING,
+                "Parent folder is missing for $relativePath",
+            )
+            val parentUri = documentUri(parentId)
+            val targetMime = resolveTarget()?.mimeType ?: "text/plain"
+            val copyUri = DocumentsContract.createFile(
+                resolver,
+                parentUri,
+                fileName,
+                targetMime,
+            ) ?: throw IOException("Cannot create conflict copy $fileName")
+            writeBytes(copyUri, bytes)
+            fileName
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: SaveException) {
+            throw error
+        } catch (denied: SecurityException) {
+            throw SaveException(SaveErrorCode.PERMISSION_DENIED, denied.message, denied)
+        } catch (missing: FileNotFoundException) {
+            throw SaveException(SaveErrorCode.FILE_MISSING, missing.message, missing)
+        } catch (error: IOException) {
+            throw SaveException(SaveErrorCode.PROVIDER_ERROR, error.message, error)
+        } catch (error: Exception) {
+            throw SaveException(SaveErrorCode.PROVIDER_ERROR, error.message, error)
+        }
+    }
+
     override fun write(bytes: ByteArray): ExternalWriteResult {
         val target = resolveTarget()
             ?: throw SaveException(SaveErrorCode.FILE_MISSING, "External file is missing: $relativePath")
@@ -152,6 +218,26 @@ internal class SafExternalFile(
             throw SaveException(SaveErrorCode.PROVIDER_ERROR, error.message, error)
         }
         return null
+    }
+
+    private fun resolveParent(): String? {
+        try {
+            val segments = relativePath.split('/').filter { segment -> segment.isNotEmpty() }
+            if (segments.isEmpty()) return null
+            var parentId = DocumentsContract.getTreeDocumentId(treeUri)
+            for (index in 0 until segments.lastIndex) {
+                val child = findChild(parentId, segments[index]) ?: return null
+                if (child.mimeType != Document.MIME_TYPE_DIR) return null
+                parentId = child.documentId
+            }
+            return parentId
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (denied: SecurityException) {
+            throw SaveException(SaveErrorCode.PERMISSION_DENIED, denied.message, denied)
+        } catch (error: Exception) {
+            throw SaveException(SaveErrorCode.PROVIDER_ERROR, error.message, error)
+        }
     }
 
     private fun findChild(parentId: String, name: String): DocumentRef? {

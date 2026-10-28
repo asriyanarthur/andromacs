@@ -5,6 +5,9 @@ import android.net.Uri
 import com.example.andromacs.core.io.mirror.FileStateStore
 import com.example.andromacs.core.io.mirror.FileStateUpdate
 import com.example.andromacs.core.io.mirror.MirrorStore
+import com.example.andromacs.core.io.save.ConflictOutcome
+import com.example.andromacs.core.io.save.ConflictResolution
+import com.example.andromacs.core.io.save.SaveConflict
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveMirror
 import com.example.andromacs.core.io.save.SaveOutcome
@@ -21,7 +24,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Android wiring of the pure [SavePipeline] (S-005 FR-2…FR-5, T-029).
+ * Android wiring of the pure [SavePipeline] (S-005 FR-2…FR-5, T-029/T-030).
  *
  * Runs on [Dispatchers.IO] and takes the **shared mirror mutex** also used by
  * [SafMirrorSyncEngine], so a save cannot race a background/foreground sync.
@@ -41,56 +44,84 @@ class SafSavePipeline(
     override suspend fun save(relativePath: String, bytes: ByteArray): SaveOutcome =
         mirrorMutex.withLock {
             withContext(ioDispatcher) {
-                val settings = try {
-                    settingsRepository.readFolderSettings()
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (error: Exception) {
-                    return@withContext SaveOutcome.Error(
-                        code = SaveErrorCode.PROVIDER_ERROR,
-                        message = error.message,
-                    )
+                when (val prepared = prepare(relativePath)) {
+                    is Prepared.Ready -> prepared.pipeline.save(relativePath, bytes)
+                    is Prepared.Failure -> SaveOutcome.Error(prepared.code, prepared.message)
                 }
-
-                val rootId = settings.folderRootId?.takeUnless { it.isBlank() }
-                val folderUri = settings.folderUri
-                if (rootId == null || folderUri == null) {
-                    return@withContext SaveOutcome.Error(
-                        code = SaveErrorCode.PROVIDER_ERROR,
-                        message = "Folder is not configured",
-                    )
-                }
-
-                val treeUri = try {
-                    Uri.parse(folderUri)
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (error: Exception) {
-                    return@withContext SaveOutcome.Error(
-                        code = SaveErrorCode.PROVIDER_ERROR,
-                        message = error.message,
-                    )
-                }
-
-                val stateStore = FileStateStore(mirrorStore, rootId)
-                val pipeline = SavePipeline(
-                    stateStore = object : SaveStateStore {
-                        override fun load() = stateStore.load()
-
-                        override fun upsert(
-                            update: FileStateUpdate,
-                        ) = stateStore.upsert(listOf(update)).files[update.relativePath]
-                            ?: throw IOException("Manifest did not record ${update.relativePath}")
-                    },
-                    mirror = object : SaveMirror {
-                        override fun write(relativePath: String, bytes: ByteArray) {
-                            mirrorStore.writeAtomically(rootId, relativePath, bytes)
-                        }
-                    },
-                    external = SafExternalFile(appContext, treeUri, relativePath),
-                )
-
-                pipeline.save(relativePath, bytes)
             }
         }
+
+    override suspend fun resolve(
+        conflict: SaveConflict,
+        resolution: ConflictResolution,
+        bytes: ByteArray,
+    ): ConflictOutcome = mirrorMutex.withLock {
+        withContext(ioDispatcher) {
+            when (val prepared = prepare(conflict.relativePath)) {
+                is Prepared.Ready -> prepared.pipeline.resolve(conflict, resolution, bytes)
+                is Prepared.Failure -> ConflictOutcome.Error(prepared.code, prepared.message)
+            }
+        }
+    }
+
+    override suspend fun saveCopy(relativePath: String, bytes: ByteArray): ConflictOutcome =
+        mirrorMutex.withLock {
+            withContext(ioDispatcher) {
+                when (val prepared = prepare(relativePath)) {
+                    is Prepared.Ready -> prepared.pipeline.saveCopy(relativePath, bytes)
+                    is Prepared.Failure -> ConflictOutcome.Error(prepared.code, prepared.message)
+                }
+            }
+        }
+
+    private suspend fun prepare(relativePath: String): Prepared {
+        val settings = try {
+            settingsRepository.readFolderSettings()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            return Prepared.Failure(SaveErrorCode.PROVIDER_ERROR, error.message)
+        }
+
+        val rootId = settings.folderRootId?.takeUnless { it.isBlank() }
+        val folderUri = settings.folderUri
+        if (rootId == null || folderUri == null) {
+            return Prepared.Failure(SaveErrorCode.PROVIDER_ERROR, "Folder is not configured")
+        }
+
+        val treeUri = try {
+            Uri.parse(folderUri)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            return Prepared.Failure(SaveErrorCode.PROVIDER_ERROR, error.message)
+        }
+
+        val stateStore = FileStateStore(mirrorStore, rootId)
+        val pipeline = SavePipeline(
+            stateStore = object : SaveStateStore {
+                override fun load() = stateStore.load()
+
+                override fun upsert(update: FileStateUpdate) =
+                    stateStore.upsert(listOf(update)).files[update.relativePath]
+                        ?: throw IOException("Manifest did not record ${update.relativePath}")
+            },
+            mirror = object : SaveMirror {
+                override fun write(relativePath: String, bytes: ByteArray) {
+                    mirrorStore.writeAtomically(rootId, relativePath, bytes)
+                }
+            },
+            external = SafExternalFile(appContext, treeUri, relativePath),
+        )
+        return Prepared.Ready(pipeline)
+    }
+
+    private sealed interface Prepared {
+        data class Ready(val pipeline: SavePipeline) : Prepared
+
+        data class Failure(
+            val code: SaveErrorCode,
+            val message: String? = null,
+        ) : Prepared
+    }
 }
