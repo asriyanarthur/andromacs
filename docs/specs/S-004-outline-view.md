@@ -1,7 +1,8 @@
 # S-004: Outline view and local org parser v1 (M3)
 
 - **ID:** S-004
-- **Статус:** in progress (T-021 done: парсер заголовков на JVM; T-022…T-026 — todo)
+- **Статус:** in progress (T-021, T-022 done: парсер строк и модель документа на JVM;
+  T-023…T-026 — todo)
 - **Связанные ADR:** 0009
 - **Milestone:** M3
 
@@ -32,10 +33,17 @@
   принимается после TODO и (совместимость с фикстурами) последним токеном title; теги —
   Unicode-буквы/цифры + `_@#%`, пустые `::` невалидны (docs/08).
 - FR-2: Планирование `SCHEDULED:`/`DEADLINE:`/`CLOSED:` (даты — сырой текст в v1).
-- FR-3: `:PROPERTIES:` → map ключ-значение.
+  T-022: `PlanningParser` + `Planning`; ключи case-insensitive, значение trim.
+- FR-3: `:PROPERTIES:` → map ключ-значение. T-022: `PropertyParser` + `Headline.properties`;
+  значения trim, дубликат ключа → последнее значение, без наследования.
 - FR-4: Drawers и `#+BEGIN_SRC`…`#+END_SRC` — непрозрачные блоки (содержимое не парсится).
-- FR-5: Позиции: `startLine`/`endLine` (0-based) у каждого заголовка.
+  T-022: `OrgParser` + `Block`; незакрытые до EOF, `:END:` вне drawer — текст; вложенность
+  вне v1.
+- FR-5: Позиции: `startLine`/`endLine` (0-based) у каждого заголовка. T-022: `endLine`
+  эксклюзивный (следующий заголовок того же/меньшего уровня или EOF); `Block` —
+  `[startLine, endLine)`.
 - FR-6: Модель `Headline`/`OrgDocument` из [docs/06-data-model.md](../06-data-model.md).
+  T-022: реализована (+ `blocks`), `OrgParser` строит дерево потоково.
 - FR-7: Экран outline: отступ по уровню, бейджи TODO, чипы тегов, строка планирования; переход к содержимому (раскрытие).
 - FR-8: Folding: свернуть/развернуть любой заголовок (состояние в памяти, M3).
 - FR-9: Парсинг вне main thread; большие файлы — построчно, без полной загрузки.

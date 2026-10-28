@@ -38,7 +38,7 @@ ADR-0009: парсер живёт в чистом JVM-модуле, тестир
 
 ```
 HEADLINE      заголовок по правилам ниже
-PLANNING      ^\s*(SCHEDULED|DEADLINE|CLOSED):
+PLANNING      ^\s*(SCHEDULED|DEADLINE|CLOSED):     (case-insensitive)
 PROPERTY      ^\s*:([^\s:]+):[ \t]+(.*)$          (вне :PROPERTIES: не отличается синтаксически)
 DRAWER_OPEN   ^\s*:[LETTERS/DIGITS/_@#%-]+:\s*$
 DRAWER_CLOSE  ^\s*:END:\s*$                  (case-insensitive)
@@ -95,7 +95,7 @@ golden-фикстурами) — см. ниже.
   `(w@/!)`. `fromLines` берёт первую директиву; готовый список передаётся в
   `OrgParseConfig`.
 
-## API (T-021, финализировано)
+## API (T-021/T-022, финализировано)
 
 ```kotlin
 enum class OrgLineType { HEADLINE, PLANNING, PROPERTY, DRAWER_OPEN, DRAWER_CLOSE,
@@ -128,11 +128,82 @@ object OrgTodoKeywords {
     fun fromLine(line: String): List<String>?
     fun fromLines(lines: Iterable<String>): List<String>?
 }
+
+enum class PlanningKind { SCHEDULED, DEADLINE, CLOSED }
+data class PlanningLine(val kind: PlanningKind, val value: String)  // value — сырой текст
+object PlanningParser { fun parse(line: String): PlanningLine? }
+
+data class PropertyEntry(val key: String, val value: String)
+object PropertyParser { fun parse(line: String): PropertyEntry? }
+
+data class SrcBlockOpen(val language: String?)
+object DrawerParser {
+    fun openName(line: String): String?   // null для :END: и не-drawer
+    fun isClose(line: String): Boolean
+}
+object SrcBlockParser {
+    fun parseOpen(line: String): SrcBlockOpen?
+    fun isClose(line: String): Boolean
+}
+
+data class Planning(val scheduled: String?, val deadline: String?, val closed: String?)
+enum class BlockKind { DRAWER, SRC }
+data class Block(val startLine: Int, val endLine: Int, val kind: BlockKind)
+
+data class Headline(
+    val level: Int, val title: String, val todoKeyword: String?, val priority: Char?,
+    val tags: List<String>, val planning: Planning?, val properties: Map<String, String>,
+    val startLine: Int, val endLine: Int, val children: List<Headline>,
+)
+data class OrgDocument(
+    val path: String, val lines: Int, val roots: List<Headline>,
+    val blocks: List<Block> = emptyList(),
+)
+
+object OrgParser {
+    fun parse(reader: BufferedReader, path: String = "", config: OrgParseConfig = OrgParseConfig.DEFAULT): OrgDocument
+    fun parse(lines: Iterable<String>, path: String = "", config: OrgParseConfig = OrgParseConfig.DEFAULT): OrgDocument
+    fun parse(lines: Sequence<String>, path: String = "", config: OrgParseConfig = OrgParseConfig.DEFAULT): OrgDocument
+    fun reparse(doc: OrgDocument, changedRange: IntRange, lines: Sequence<String>,
+                config: OrgParseConfig = OrgParseConfig.DEFAULT): OrgDocument
+}
 ```
 
 `positions.title` — обрезанный title (может быть пустым диапазоном); `positions.tags`
-включает двоеточия, но не окружающие пробелы. Полный документ (`OrgDocument`/`Headline`,
-`startLine`/`endLine`, планирование, свойства, блоки) — T-022/T-024.
+включает двоеточия, но не окружающие пробелы.
+
+## Разбор документа (T-022)
+
+- **Позиции**: `startLine` заголовка указывает на строку заголовка; `endLine`
+  **эксклюзивный** — строка следующего заголовка того же/меньшего уровня или `lines` в
+  EOF. Диапазон `[startLine, endLine)` включает планирование, свойства и всех потомков,
+  поэтому им можно пользоваться для folding/переходов (T-025/T-026).
+- **Планирование** привязывается к ближайшему активному заголовку (верхушке стека);
+  первое значение каждого вида побеждает. Планирование до первого заголовка
+  **игнорируется** — в модели нет document-level planning, а синтетический заголовок
+  исказил бы outline. В строке разбирается только первый ключ; остаток — сырой `value`.
+- **Свойства**: `:PROPERTIES:` внутри заголовка собирает `:KEY: value` в map (порядок
+  сохраняется); значения обрезаются по краям (Org выравнивает их пробелами, это не часть
+  значения); пустое значение допустимо; дубликат ключа — побеждает последнее значение.
+  `:PROPERTIES:` без заголовка — обычный непрозрачный drawer. Незакрытый перед следующим
+  заголовком properties-блок закрывается на нём и не «съедает» заголовок.
+- **Drawers**: `:LOGBOOK:` и другие — непрозрачные блоки; внутри не распознаются
+  заголовки/планирование/свойства. `:END:` вне drawer — обычный текст. Незакрытый до EOF
+  блок закрывается по EOF. Вложенность drawer-в-drawer вне v1: первый `:END:` закрывает
+  внешний.
+- **Src-блоки**: `#+BEGIN_SRC [lang]` … `#+END_SRC` — непрозрачные; язык — первый токен
+  (`null`, если не указан), switches после языка в v1 игнорируются. Незакрытый блок — до
+  EOF; `#+BEGIN_SRC` внутри блока не вложен (первый `#+END_SRC` закрывает).
+- **`Block`**: `[startLine, endLine)` — открывающая строка включена; `endLine` — на
+  единицу после закрывающей (`:END:`/`#+END_SRC`), либо `OrgDocument.lines` для
+  незакрытого блока. `OrgDocument.blocks` — в порядке исходника; `:PROPERTIES:` тоже
+  попадает туда как `DRAWER` (его значения дополнительно разобраны в `Headline`).
+- **`reparse`**: v1 correctness-first — пересобирает outline из полного нового источника,
+  поэтому результат всегда равен полному `parse`; `changedRange` пока лишь подсказка,
+  настоящий инкрементальный merge отложен до T-024/perf. Инвариант «reparse == полный
+  разбор» закреплён на всех фикстурах.
+- **`#+TODO:`** не применяется автоматически: готовый `OrgParseConfig` передаётся
+  вызывающим (T-024 может предварительно прочитать директиву).
 
 
 ## Гарантии
@@ -146,5 +217,8 @@ object OrgTodoKeywords {
 
 - Golden-файлы: `simple.org`, `todo.org`, `properties.org`, `nested.org`, `planning.org`, `large.org`, `unicode.org`, `links-and-blocks.org` + edge cases (`empty.org`, `no-final-newline.org`, `crlf.org`).
 - Юнит-тесты классификатора и `parseHeadline` (таблица кейсов).
-- Снапшот-тесты outline для каждого golden-файла (эталонный JSON/структура в репо).
+- T-022: unit-тесты `PlanningParser`, `PropertyParser`, `DrawerParser`, `SrcBlockParser`,
+  `OrgParser` (модель, позиции `startLine`/`endLine`, блоки, незакрытые блоки, CRLF/BOM),
+  reparse-инвариант на всех фикстурах, fuzz-документы.
+- Снапшот-тесты outline для каждого golden-файла (эталонный JSON/структура в репо) — T-023.
 - Fuzz-lite: случайные строки не должны кидать исключения.

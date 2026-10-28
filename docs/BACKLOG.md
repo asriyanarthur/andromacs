@@ -77,7 +77,7 @@
 | Задача | Название | Статус |
 |---|---|---|
 | T-021 | Парсер v1: заголовки, TODO, приоритет, теги (чистый JVM) | done |
-| T-022 | Парсер v1: планирование, свойства, drawers, src-блоки | todo |
+| T-022 | Парсер v1: планирование, свойства, drawers, src-блоки | done |
 | T-023 | Golden-тесты парсера на фикстурах | todo |
 | T-024 | Outline-модель и читатель документов (зеркало → модель) | todo |
 | T-025 | Outline-экран: дерево, уровни, бейджи TODO/тегов | todo |
@@ -89,7 +89,14 @@
 > Приоритет поддержан и после TODO, и последним токеном title (совместимость с фикстурами);
 > теги — Unicode-буквы/цифры + `_@#%`; пустые `::` невалидны. 24 JVM-теста: таблица из 50
 > кейсов, classifier, директивы, fuzz-lite (2 000 строк), smoke на 11 фикстурах.
-> `scripts/check.sh` не менялся — `:core:parser:test` запускается отдельно.
+> `scripts/check.sh` гоняет оба JVM-модуля (`:core:io:test :core:parser:test`).
+
+> T-022: `PlanningParser`/`PropertyParser`/`DrawerParser`/`SrcBlockParser`; модели
+> `OrgDocument`/`Headline`/`Planning`/`Block`; `OrgParser` (потоковый, дерево, эксклюзивный
+> `endLine`, планирование/свойства к ближайшему заголовку, непрозрачные drawers/src,
+> незакрытые блоки до EOF); `reparse` correctness-first (== полный parse). 60 JVM-тестов
+> (10 классов), включая точные позиции `nested.org`, блоки `links-and-blocks.org`,
+> `properties.org`, `planning.org`, reparse на всех 11 фикстурах.
 
 ## Дальше (контур, без детальных задач)
 

@@ -55,21 +55,26 @@ data class Headline(
     val todoKeyword: String?,     // TODO|DONE|NEXT|WAITING|...
     val priority: Char?,          // A|B|C
     val tags: List<String>,
-    val planning: Planning?,      // scheduled/deadline/closed
+    val planning: Planning?,      // scheduled/deadline/closed (сырой текст)
     val properties: Map<String, String>,
-    val startLine: Int,           // 0-based позиции в тексте
-    val endLine: Int,             // до начала следующего заголовка того же/меньшего уровня
+    val startLine: Int,           // 0-based, строка заголовка
+    val endLine: Int,             // ЭКСКЛЮЗИВНО: следующий заголовок того же/меньшего уровня или EOF
     val children: List<Headline>,
 )
 data class Planning(val scheduled: String?, val deadline: String?, val closed: String?)
+data class Block(val startLine: Int, val endLine: Int, val kind: BlockKind)  // [start, end)
+enum class BlockKind { DRAWER, SRC }
 data class OrgDocument(
     val path: String,             // путь в зеркале
     val lines: Int,
     val roots: List<Headline>,
+    val blocks: List<Block>,      // drawers/src, включая :PROPERTIES:, в порядке исходника
 )
 ```
 
 Позиции (`startLine`/`endLine`) — обязательны: на них строится editing, folding, переходы из agenda.
+`endLine` — эксклюзивный (`[startLine, endLine)`); `blocks.endLine` — на единицу после
+закрывающей строки или EOF для незакрытых блоков (T-022).
 
 ## Room-схема (кэш/индекс, M5; ADR-0004)
 

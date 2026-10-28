@@ -10,8 +10,8 @@
   поведение на устройстве не проверены — нет SDK). T-011…T-015 — **done**.
 - **Milestone:** M2 (File mirror, S-003) — **завершён** (с оговоркой: Android-сборка,
   WorkManager-поведение и UI на устройстве не проверены — нет SDK). T-016…T-020 — **done**.
-- **Milestone:** M3 (Outline viewer, S-004) — **в работе**: T-021 — **done** (парсер
-  заголовков на JVM); T-022…T-026 — todo.
+- **Milestone:** M3 (Outline viewer, S-004) — **в работе**: T-021, T-022 — **done**
+  (парсер строк + модель документа на JVM); T-023…T-026 — todo.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -20,10 +20,10 @@
 - Полный каркас документации: vision…agent-workflow, STATE, BACKLOG, OPEN-QUESTIONS, DECISIONS, CHANGELOG.
 - 11 ADR: [docs/adr/](adr/) (0001–0011).
 - Спецификации: S-001 ✅ implemented; S-002 ✅ implemented (с оговоркой: сборка/устройство
-  не проверены); S-003 ✅ implemented (с той же оговоркой); S-004 🔨 in progress (T-021 done);
-  S-005…S-008 draft; TEMPLATE для спек и задач.
+  не проверены); S-003 ✅ implemented (с той же оговоркой); S-004 🔨 in progress (T-021,
+  T-022 done); S-005…S-008 draft; TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
-  T-021 (M3, done), T-022…T-026 (todo) — см. [docs/BACKLOG.md](BACKLOG.md).
+  T-021…T-022 (M3, done), T-023…T-026 (todo) — см. [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
 - Модуль `:core:io` (чистый JVM): `FileFingerprint`, `FileChangeDetector` + unit-тесты.
@@ -231,13 +231,45 @@
   11 фикстурах (включая 1 200 заголовков `large.org`).
 - docs/08 обновлён точной грамматикой v1 и фактическим API.
 
+## Что сделано (M3, T-022)
+
+- Строковые парсеры в `:core:parser`:
+  - `PlanningParser` → `PlanningLine(kind, value)`; ключи case-insensitive, отступы и
+    CRLF допустимы, `value` — сырой текст; в строке разбирается первый ключ (v1).
+  - `PropertyParser` → `PropertyEntry(key, value)`; значения обрезаются по краям (это
+    выравнивание Org, не значение), пустые значения и двоеточия в value допустимы,
+    `:END:` свойством не считается.
+  - `DrawerParser` (имя drawer, `:END:` case-insensitive) и `SrcBlockParser`
+    (`#+BEGIN_SRC lang` → язык, `#+END_SRC`), без новых зависимостей.
+- Модель документа (docs/06): `Planning`, `Block(startLine, endLine, kind: DRAWER|SRC)`,
+  `Headline(..., planning, properties, startLine, endLine, children)`,
+  `OrgDocument(path, lines, roots, blocks)`.
+- `OrgParser` — построчный потоковый проход (Sequence/BufferedReader/Iterable):
+  - стек заголовков → дерево; `endLine` **эксклюзивный** (следующий заголовок того же/
+    меньшего уровня или EOF);
+  - планирование привязывается к ближайшему заголовку (первое значение каждого вида);
+    planning до первого заголовка игнорируется;
+  - `:PROPERTIES:` → map (порядок сохраняется, дубликат → последнее значение); без
+    заголовка — непрозрачный drawer; незакрытый блок не съедает следующий заголовок;
+  - drawers/src непрозрачны, `:END:` вне drawer — текст, незакрытые блоки — до EOF,
+    вложенность вне v1 (первый close закрывает внешний);
+  - `blocks` — `[startLine, endLine)` в порядке исходника, `:PROPERTIES:` тоже DRAWER.
+- `reparse(doc, changedRange, lines)` — v1 correctness-first: полная пересборка из нового
+  источника; результат всегда равен `parse`, `changedRange` — подсказка. Настоящий
+  инкрементальный merge отложен до T-024/perf (отмечено в KDoc/docs/08).
+- `OrgLineClassifier`: PLANNING теперь case-insensitive (согласовано с `PlanningParser`).
+- Тесты (реально выполнены): **60 тестов, 0 ошибок (10 классов)** — +36 к T-021:
+  планирование, свойства, блоки, 21 документ-тест (позиции `nested.org`, все блоки,
+  незакрытые блоки, CRLF/BOM/empty, 500 случайных документов), 3 reparse-инварианта.
+- docs/06 и docs/08 обновлены моделью, семантикой `endLine`/блоков и reparse.
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
 | `./gradlew :core:io:test` (JVM) | ✅ 160 тестов, 0 ошибок (17 классов) | работает **без Android SDK**; +9 тестов T-020 (`MirrorSyncDecisionPolicyTest`) |
-| `./gradlew :core:parser:test` (JVM) | ✅ 24 теста, 0 ошибок (5 классов) | T-021: таблица из 50 кейсов, classifier, TODO-директивы, fuzz-lite, smoke на 11 фикстурах |
+| `./gradlew :core:parser:test` (JVM) | ✅ 60 тестов, 0 ошибок (10 классов) | T-021+T-022: заголовки, планирование/свойства/блоки, smoke на 11 фикстурах, reparse-инвариант |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 16 тестов, 0 ошибок | имена копий и orphan-политика; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 конфигурируется; каталог версий валиден |
 | `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1/M2) не компилировался в этом окружении |
@@ -246,7 +278,7 @@
 | `DataStoreFolderSettingsRepositoryTest` (6 тестов, real DataStore + tmp-файл) | ⛔️ НЕ ЗАПУЩЕНЫ | запустится при наличии SDK; Robolectric/контекст не нужен; +1 тест T-020 |
 | `MirrorSyncWorker` / `TestListenableWorkerBuilder` | ⛔️ НЕ ЗАПУЩЕНЫ | нужен Android SDK; логика решения вынесена в `:core:io` и покрыта |
 | `FolderSetupScreenTest` (11 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | нужен эмулятор/устройство |
-| `scripts/check.sh` | ✅ exit 0, честный SKIP Android-части + инструкции | JVM-тесты зелёные, Android-часть пропущена с объяснением; скрипт по-прежнему гоняет только `:core:io:test`, `:core:parser:test` запускается отдельно |
+| `scripts/check.sh` | ✅ exit 0, честный SKIP Android-части + инструкции | скрипт гоняет оба JVM-модуля (`:core:io:test :core:parser:test`); Android-часть пропущена с объяснением |
 
 **Среда инициализации:** macOS, git 2.50.1, JDK 17 (Homebrew `openjdk@17`), Gradle 9.6.1 (системный, использован только для генерации wrapper), **Android SDK отсутствует**, Android Studio не установлена.
 
@@ -265,8 +297,8 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
 Пока Android-сборка не пройдёт на реальном SDK, M0, M1 и M2 считаются «завершёнными с
 оговоркой»: T-016…T-020 проверены только на JVM (Android-обвязка, WorkManager, UI и
 поведение на устройстве не собирались и не запускались). M3 начат с чистого JVM-модуля:
-T-021 проверен реальными JVM-тестами (Android не затрагивался). Это зафиксировано здесь,
-а не замаскировано под успех.
+T-021/T-022 проверены реальными JVM-тестами (Android не затрагивался). Это зафиксировано
+здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
 
@@ -294,6 +326,14 @@ T-021 проверен реальными JVM-тестами (Android не за�
 - T-021: `OrgDocument`/`Headline`, планирование, свойства, drawers/src-блоки и
   инкрементальный reparse — T-022/T-024 (в T-021 только построчная классификация и
   заголовок).
+- T-022: `reparse` correctness-first (полная пересборка), не инкрементальный; равенство
+  полному `parse` закреплено тестами, оптимизация — T-024/perf.
+- T-022: планирование/свойства привязываются к верхушке стека; строка `SCHEDULED:` или
+  `:PROPERTIES:` в середине body тоже принимается (v1-эвристика).
+- T-022: незакрытый drawer/src закрывается по EOF и скрывает последующие заголовки
+  (следствие непрозрачности); вложенные блоки вне v1 — первый close закрывает внешний.
+- T-022: `Block` хранит только `kind` (без имени drawer/языка src); язык доступен через
+  `SrcBlockParser`; наследование свойств, несколько planning-ключей в строке — вне v1.
 
 ## Текущие решения, которые можно отменить позже (temporary)
 
