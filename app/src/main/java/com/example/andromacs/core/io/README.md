@@ -7,7 +7,9 @@ Android-специфичный слой ввода-вывода: адаптер 
 (ADR-0009) и переиспользуется отсюда.
 
 - Спеки: S-002 (скан), S-003 (потоковое копирование/хэш).
-- Статус: T-011/T-012 (M1) — `FolderAccess` (интерфейс) и `SafFolderAccess`:
-  persistable READ|WRITE-разрешение, `treeDocumentId` (`folder_root_id`),
-  проверка доступности дерева. Обход дерева — через `DocumentsContract`
-  (ADR-0011). SAF-скан — T-013 (M1).
+- Статус: T-011/T-012/T-013 (M1).
+  - `FolderAccess`/`SafFolderAccess` — persistable READ|WRITE, `treeDocumentId`,
+    проверка доступности дерева.
+  - `FolderScanner`/`SafFolderScanner` — рекурсивный скан на `Dispatchers.IO`:
+    `SafDocumentTreeSource` (один cursor-запрос на директорию) + чистая логика
+    `FolderTreeScanner` из `:core:io` (ADR-0011).
