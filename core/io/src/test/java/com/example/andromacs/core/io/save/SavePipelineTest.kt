@@ -15,6 +15,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * JVM tests for the pure save pipeline (S-005 TC-1…TC-3, T-029).
@@ -428,6 +429,56 @@ class SavePipelineTest {
     }
 
     @Test
+    fun `create writes a new file and records the first revision`() {
+        val state = FakeStateStore(FileState())
+        val mirror = FakeMirror()
+        val external = FakeExternal(null)
+        val pipeline = SavePipeline(state, mirror, external, now = { SYNCED_AT })
+
+        val saved = assertIs<SaveOutcome.Saved>(pipeline.create(path, newBytes))
+
+        assertEquals(1, saved.result.revision)
+        assertContentEquals(newBytes, external.currentBytes)
+        assertEquals(1, external.creates.size)
+        assertEquals(0, external.writes.size)
+        assertContentEquals(newBytes, mirror.writes[path])
+        assertEquals(FileFingerprint.of(newBytes), state.state[path]?.fingerprint)
+    }
+
+    @Test
+    fun `create refuses when the file appeared in the meantime`() {
+        val state = FakeStateStore(FileState())
+        val mirror = FakeMirror()
+        val external = FakeExternal(oldBytes)
+        val pipeline = SavePipeline(state, mirror, external)
+
+        val conflict = assertIs<SaveOutcome.Conflict>(pipeline.create(path, newBytes))
+
+        assertNull(conflict.conflict.manifestFingerprint)
+        assertEquals(FileFingerprint.of(oldBytes), conflict.conflict.externalFingerprint)
+        assertEquals(0, external.creates.size)
+        assertEquals(0, mirror.writes.size)
+        assertEquals(0, state.upserts)
+    }
+
+    @Test
+    fun `create failure after mirror keeps the recovery copy`() {
+        val state = FakeStateStore(FileState())
+        val mirror = FakeMirror()
+        val external = FakeExternal(null).apply {
+            createError = IOException("create failed")
+        }
+        val pipeline = SavePipeline(state, mirror, external)
+
+        val error = assertIs<SaveOutcome.Error>(pipeline.create(path, newBytes))
+
+        assertEquals(SaveErrorCode.PROVIDER_ERROR, error.code)
+        assertTrue(error.mirrorWritten)
+        assertContentEquals(newBytes, mirror.writes[path])
+        assertEquals(0, state.upserts)
+    }
+
+    @Test
     fun `cancellation is rethrown instead of becoming an error`() {
         val external = FakeExternal(oldBytes).apply {
             fingerprintError = CancellationException("cancelled")
@@ -508,8 +559,10 @@ class SavePipelineTest {
     ) : SaveExternalFile {
 
         val writes = mutableListOf<ByteArray>()
+        val creates = mutableListOf<ByteArray>()
         var fingerprintError: Exception? = null
         var writeError: Exception? = null
+        var createError: Exception? = null
         var readError: Exception? = null
         var copyExistsError: Exception? = null
         var copyError: Exception? = null
@@ -531,6 +584,13 @@ class SavePipelineTest {
             writes += bytes.copyOf()
             currentBytes = bytes.copyOf()
             return ExternalWriteResult(usedFallback = fallback)
+        }
+
+        override fun create(bytes: ByteArray): ExternalWriteResult {
+            createError?.let { throw it }
+            creates += bytes.copyOf()
+            currentBytes = bytes.copyOf()
+            return ExternalWriteResult(usedFallback = false)
         }
 
         override fun copyExists(fileName: String): Boolean {

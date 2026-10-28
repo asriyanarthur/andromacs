@@ -123,6 +123,36 @@ internal class SafExternalFile(
         }
     }
 
+    override fun create(bytes: ByteArray): ExternalWriteResult {
+        return try {
+            val parentId = resolveParent() ?: throw SaveException(
+                SaveErrorCode.FILE_MISSING,
+                "Parent folder is missing for $relativePath",
+            )
+            val name = relativePath.substringAfterLast('/')
+            val createdUri = DocumentsContract.createFile(
+                resolver,
+                documentUri(parentId),
+                name,
+                "text/plain",
+            ) ?: throw IOException("Cannot create $relativePath")
+            writeBytes(createdUri, bytes)
+            ExternalWriteResult(usedFallback = false)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: SaveException) {
+            throw error
+        } catch (denied: SecurityException) {
+            throw SaveException(SaveErrorCode.PERMISSION_DENIED, denied.message, denied)
+        } catch (missing: FileNotFoundException) {
+            throw SaveException(SaveErrorCode.FILE_MISSING, missing.message, missing)
+        } catch (error: IOException) {
+            throw SaveException(SaveErrorCode.PROVIDER_ERROR, error.message, error)
+        } catch (error: Exception) {
+            throw SaveException(SaveErrorCode.PROVIDER_ERROR, error.message, error)
+        }
+    }
+
     override fun write(bytes: ByteArray): ExternalWriteResult {
         val target = resolveTarget()
             ?: throw SaveException(SaveErrorCode.FILE_MISSING, "External file is missing: $relativePath")

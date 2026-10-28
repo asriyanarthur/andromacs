@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -34,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -43,6 +46,7 @@ import com.example.andromacs.core.io.FolderAccessProblem
 import com.example.andromacs.core.io.OrgFileSummary
 import com.example.andromacs.core.io.ScanProgress
 import com.example.andromacs.core.mirror.MirrorStatus
+import com.example.andromacs.feature.capture.CaptureCompletion
 import com.example.andromacs.ui.theme.AndromacsTheme
 
 /**
@@ -58,6 +62,8 @@ import com.example.andromacs.ui.theme.AndromacsTheme
 fun FolderSetupRoute(
     viewModel: FolderSetupViewModel,
     onFileClick: (OrgFileSummary) -> Unit,
+    onCapture: () -> Unit = {},
+    captureCompletion: CaptureCompletion? = null,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
@@ -80,6 +86,8 @@ fun FolderSetupRoute(
         mirrorStatus = mirrorStatus,
         mirrorEnabled = mirrorEnabled,
         onMirrorEnabledChange = viewModel::setMirrorEnabled,
+        onCapture = onCapture,
+        captureCompletion = captureCompletion,
         modifier = modifier,
     )
 }
@@ -93,9 +101,26 @@ fun FolderSetupScreen(
     mirrorStatus: MirrorStatus? = null,
     mirrorEnabled: Boolean = true,
     onMirrorEnabledChange: (Boolean) -> Unit = {},
+    onCapture: () -> Unit = {},
+    captureCompletion: CaptureCompletion? = null,
     modifier: Modifier = Modifier,
 ) {
-    Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
+    val captureLabel = stringResource(R.string.capture_open)
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        floatingActionButton = {
+            if (state is FolderSetupState.Loaded) {
+                FloatingActionButton(
+                    onClick = onCapture,
+                    modifier = Modifier
+                        .testTag("capture-open")
+                        .semantics { contentDescription = captureLabel },
+                ) {
+                    Text(text = "+", style = MaterialTheme.typography.headlineSmall)
+                }
+            }
+        },
+    ) { innerPadding ->
         val contentModifier = Modifier.padding(innerPadding)
 
         when (state) {
@@ -121,6 +146,7 @@ fun FolderSetupScreen(
                 onChooseFolder = onChooseFolder,
                 onRefresh = onRefresh,
                 onFileClick = onFileClick,
+                captureCompletion = captureCompletion,
                 modifier = contentModifier,
             )
 
@@ -226,6 +252,7 @@ private fun FilesContent(
     onChooseFolder: () -> Unit,
     onRefresh: () -> Unit,
     onFileClick: (OrgFileSummary) -> Unit,
+    captureCompletion: CaptureCompletion?,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -279,6 +306,20 @@ private fun FilesContent(
                     text = stringResource(R.string.files_warnings, warningsCount),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
+                )
+            }
+            captureCompletion?.let { completion ->
+                Text(
+                    text = stringResource(
+                        if (completion.created) {
+                            R.string.capture_created
+                        } else {
+                            R.string.capture_appended
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("capture-result"),
                 )
             }
             mirrorStatus?.let { status ->

@@ -134,6 +134,9 @@ interface SaveExternalFile {
     /** Writes/replaces the external document, atomically when possible. */
     fun write(bytes: ByteArray): ExternalWriteResult
 
+    /** Creates a new document at the target path (T-032). */
+    fun create(bytes: ByteArray): ExternalWriteResult
+
     /** `true` when a sibling document with [fileName] already exists (T-030). */
     fun copyExists(fileName: String): Boolean
 
@@ -228,6 +231,61 @@ class SavePipeline(
 
         val newFingerprint = FileFingerprint.of(bytes)
         return writeMine(relativePath, bytes, newFingerprint)
+    }
+
+    /**
+     * Creates a previously missing external document and records it in the
+     * manifest (T-032 capture inbox).
+     *
+     * If the file appeared in the meantime, returns [SaveOutcome.Conflict] and
+     * writes nothing; callers re-read and decide (capture appends to the latest
+     * version through [resolve]).
+     */
+    fun create(relativePath: String, bytes: ByteArray): SaveOutcome {
+        val safePath = ScanPath.normalize(relativePath)
+        if (safePath == null || safePath.isEmpty()) {
+            return SaveOutcome.Error(
+                code = SaveErrorCode.PROVIDER_ERROR,
+                message = "Unsafe relative path: $relativePath",
+            )
+        }
+        if (safePath != relativePath) {
+            return SaveOutcome.Error(
+                code = SaveErrorCode.PROVIDER_ERROR,
+                message = "Path is not normalized: $relativePath",
+            )
+        }
+
+        val state = try {
+            stateStore.load()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            return errorOutcome(error, mirrorWritten = false)
+        }
+        val externalFingerprint = try {
+            external.currentFingerprint()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            return errorOutcome(error, mirrorWritten = false)
+        }
+        if (externalFingerprint != null) {
+            return SaveOutcome.Conflict(
+                SaveConflict(
+                    relativePath = relativePath,
+                    manifestFingerprint = state[relativePath]?.fingerprint,
+                    externalFingerprint = externalFingerprint,
+                ),
+            )
+        }
+
+        return writeMine(
+            relativePath = relativePath,
+            bytes = bytes,
+            fingerprint = FileFingerprint.of(bytes),
+            create = true,
+        )
     }
 
     /**
@@ -407,6 +465,7 @@ class SavePipeline(
         relativePath: String,
         bytes: ByteArray,
         fingerprint: FileFingerprint,
+        create: Boolean = false,
     ): SaveOutcome {
         try {
             mirror.write(relativePath, bytes)
@@ -417,7 +476,7 @@ class SavePipeline(
         }
 
         val externalWrite = try {
-            external.write(bytes)
+            if (create) external.create(bytes) else external.write(bytes)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {

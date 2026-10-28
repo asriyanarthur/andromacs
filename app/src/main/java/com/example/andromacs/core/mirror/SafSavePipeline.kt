@@ -2,18 +2,23 @@ package com.example.andromacs.core.mirror
 
 import android.content.Context
 import android.net.Uri
+import com.example.andromacs.core.editor.CaptureFormat
 import com.example.andromacs.core.io.mirror.FileStateStore
 import com.example.andromacs.core.io.mirror.FileStateUpdate
 import com.example.andromacs.core.io.mirror.MirrorStore
+import com.example.andromacs.core.io.save.CaptureOutcome
+import com.example.andromacs.core.io.save.CapturePipeline
 import com.example.andromacs.core.io.save.ConflictOutcome
 import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveConflict
 import com.example.andromacs.core.io.save.SaveErrorCode
+import com.example.andromacs.core.io.save.SaveExternalFile
 import com.example.andromacs.core.io.save.SaveMirror
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SavePipeline
 import com.example.andromacs.core.io.save.SaveStateStore
 import com.example.andromacs.core.settings.FolderSettingsRepository
+import com.example.andromacs.feature.capture.CaptureRepository
 import com.example.andromacs.feature.editor.EditorSaveRepository
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -37,7 +42,7 @@ class SafSavePipeline(
     private val mirrorStore: MirrorStore,
     private val mirrorMutex: Mutex,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) : EditorSaveRepository {
+) : EditorSaveRepository, CaptureRepository {
 
     private val appContext = context.applicationContext
 
@@ -74,6 +79,32 @@ class SafSavePipeline(
             }
         }
 
+    override suspend fun capture(
+        note: String,
+        timestampEpochMillis: Long,
+    ): CaptureOutcome = mirrorMutex.withLock {
+        withContext(ioDispatcher) {
+            when (val prepared = prepare(CaptureFormat.INBOX_RELATIVE_PATH)) {
+                is Prepared.Ready -> {
+                    val capturePipeline = CapturePipeline(
+                        savePipeline = prepared.pipeline,
+                        external = prepared.external,
+                        append = { existing, text, timestamp ->
+                            CaptureFormat.append(existing, text, timestamp)
+                        },
+                    )
+                    capturePipeline.capture(
+                        relativePath = CaptureFormat.INBOX_RELATIVE_PATH,
+                        note = note,
+                        timestampEpochMillis = timestampEpochMillis,
+                    )
+                }
+
+                is Prepared.Failure -> CaptureOutcome.Error(prepared.code, prepared.message)
+            }
+        }
+    }
+
     private suspend fun prepare(relativePath: String): Prepared {
         val settings = try {
             settingsRepository.readFolderSettings()
@@ -98,6 +129,7 @@ class SafSavePipeline(
         }
 
         val stateStore = FileStateStore(mirrorStore, rootId)
+        val external = SafExternalFile(appContext, treeUri, relativePath)
         val pipeline = SavePipeline(
             stateStore = object : SaveStateStore {
                 override fun load() = stateStore.load()
@@ -111,13 +143,16 @@ class SafSavePipeline(
                     mirrorStore.writeAtomically(rootId, relativePath, bytes)
                 }
             },
-            external = SafExternalFile(appContext, treeUri, relativePath),
+            external = external,
         )
-        return Prepared.Ready(pipeline)
+        return Prepared.Ready(pipeline, external)
     }
 
     private sealed interface Prepared {
-        data class Ready(val pipeline: SavePipeline) : Prepared
+        data class Ready(
+            val pipeline: SavePipeline,
+            val external: SaveExternalFile,
+        ) : Prepared
 
         data class Failure(
             val code: SaveErrorCode,

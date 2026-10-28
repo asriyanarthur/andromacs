@@ -15,6 +15,7 @@ import com.example.andromacs.core.mirror.SafSavePipeline
 import com.example.andromacs.core.settings.DataStoreFolderSettingsRepository
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import com.example.andromacs.core.settings.folderSettingsDataStore
+import com.example.andromacs.feature.capture.CaptureRepository
 import com.example.andromacs.feature.editor.EditorDocumentRepository
 import com.example.andromacs.feature.editor.EditorSaveRepository
 import com.example.andromacs.feature.editor.MirrorEditorDocumentRepository
@@ -78,7 +79,7 @@ class AppContainer(context: Context) {
     }
 
     /** Editor save pipeline (mirror → revision → SAF) with the shared mutex (T-029). */
-    val editorSaveRepository: EditorSaveRepository by lazy {
+    private val safSavePipeline: SafSavePipeline by lazy {
         SafSavePipeline(
             context = appContext,
             settingsRepository = folderSettingsRepository,
@@ -86,4 +87,9 @@ class AppContainer(context: Context) {
             mirrorMutex = mirrorMutex,
         )
     }
+
+    val editorSaveRepository: EditorSaveRepository get() = safSavePipeline
+
+    /** Capture-lite uses the same save pipeline/mutex (T-032). */
+    val captureRepository: CaptureRepository get() = safSavePipeline
 }

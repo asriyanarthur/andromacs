@@ -10,6 +10,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelProvider
 import com.example.andromacs.app.AppContainer
+import com.example.andromacs.feature.capture.CaptureCompletion
+import com.example.andromacs.feature.capture.CaptureRoute
 import com.example.andromacs.feature.editor.EditorRoute
 import com.example.andromacs.feature.files.FolderSetupRoute
 import com.example.andromacs.feature.files.FolderSetupViewModel
@@ -58,13 +60,38 @@ class MainActivity : ComponentActivity() {
             AndromacsTheme {
                 var openedFilePath by rememberSaveable { mutableStateOf<String?>(null) }
                 var editing by rememberSaveable { mutableStateOf(false) }
+                var capturing by rememberSaveable { mutableStateOf(false) }
+                var captureSession by rememberSaveable { mutableStateOf(0) }
+                var captureResult by rememberSaveable { mutableStateOf(0) }
                 val path = openedFilePath
-                if (path == null) {
+                if (capturing) {
+                    CaptureRoute(
+                        repository = container.captureRepository,
+                        viewModelKey = "capture:$captureSession",
+                        onBack = { capturing = false },
+                        onSaved = { completion ->
+                            captureResult = if (completion.created) 1 else 2
+                            capturing = false
+                            filesViewModel.refresh()
+                        },
+                    )
+                } else if (path == null) {
                     FolderSetupRoute(
                         viewModel = filesViewModel,
                         onFileClick = { file ->
+                            captureResult = 0
                             openedFilePath = file.relativePath
                             editing = false
+                        },
+                        onCapture = {
+                            captureResult = 0
+                            captureSession += 1
+                            capturing = true
+                        },
+                        captureCompletion = when (captureResult) {
+                            1 -> CaptureCompletion(created = true)
+                            2 -> CaptureCompletion(created = false)
+                            else -> null
                         },
                     )
                 } else if (editing) {
