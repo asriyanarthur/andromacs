@@ -43,7 +43,10 @@ object OrgLineClassifier {
     private val DRAWER_CLOSE = Regex("""^\s*:END:\s*$""", RegexOption.IGNORE_CASE)
     private val DRAWER_OPEN = Regex("""^\s*:[\p{L}\p{N}_@#%-]+:\s*$""")
 
-    private val PLANNING = Regex("""^\s*(?:SCHEDULED|DEADLINE|CLOSED):""")
+    private val PLANNING = Regex(
+        pattern = """^\s*(?:SCHEDULED|DEADLINE|CLOSED):""",
+        option = RegexOption.IGNORE_CASE,
+    )
 
     private val PROPERTY = Regex("""^\s*:([^\s:]+):(?:[ \t]+(.*))?$""")
 

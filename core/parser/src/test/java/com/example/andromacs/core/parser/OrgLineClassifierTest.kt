@@ -23,7 +23,7 @@ class OrgLineClassifierTest {
             "SCHEDULED: <2026-03-01 Sun>" to OrgLineType.PLANNING,
             "  DEADLINE: <2026-04-30 Thu>" to OrgLineType.PLANNING,
             "CLOSED: [2026-02-15 Sun]" to OrgLineType.PLANNING,
-            "scheduled: <2026-03-01 Sun>" to OrgLineType.TEXT,
+            "scheduled: <2026-03-01 Sun>" to OrgLineType.PLANNING,
             ":PROPERTIES:" to OrgLineType.DRAWER_OPEN,
             ":LOGBOOK:" to OrgLineType.DRAWER_OPEN,
             ":END:" to OrgLineType.DRAWER_CLOSE,
