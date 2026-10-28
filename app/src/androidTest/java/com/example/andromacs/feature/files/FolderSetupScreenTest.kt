@@ -1,27 +1,99 @@
-package com.example.andromacs
+package com.example.andromacs.feature.files
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.example.andromacs.app.BuildInfo
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.andromacs.R
+import com.example.andromacs.ui.theme.AndromacsTheme
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Instrumented smoke test (emulator/device only): the app launches and shows
- * the M0 bootstrap screen. See docs/13-testing-strategy.md — instrumented
- * tests are a skeleton at M0 and become mandatory for UI flows from M1 on.
+ * Instrumented UI tests (emulator/device only) for the stateless folder setup
+ * screen (T-011). The system SAF picker itself is not automated: vendor pickers
+ * differ too much (risk noted in docs/tasks/T-011-saf-folder-picker.md).
+ *
+ * Not executed in the current CI environment because no Android SDK/emulator
+ * is available.
  */
 @RunWith(AndroidJUnit4::class)
-class MainActivityBootstrapTest {
+class FolderSetupScreenTest {
 
     @get:Rule
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = createComposeRule()
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
-    fun bootstrapScreen_isShown_onLaunch() {
-        composeRule.onNodeWithText(BuildInfo.BOOTSTRAP_MESSAGE).assertIsDisplayed()
+    fun folderPicker_showsTitleExplanationAndButton() {
+        composeRule.setContent {
+            AndromacsTheme {
+                FolderSetupScreen(state = FolderSetupState.NoFolder(), onChooseFolder = {})
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.folder_picker_title))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.folder_picker_explanation))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.folder_picker_choose))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun folderPicker_buttonTriggersCallback() {
+        var clicked = false
+        composeRule.setContent {
+            AndromacsTheme {
+                FolderSetupScreen(
+                    state = FolderSetupState.NoFolder(),
+                    onChooseFolder = { clicked = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.folder_picker_choose))
+            .performClick()
+
+        assertTrue(clicked)
+    }
+
+    @Test
+    fun accessFailure_isExplained() {
+        composeRule.setContent {
+            AndromacsTheme {
+                FolderSetupScreen(
+                    state = FolderSetupState.NoFolder(accessFailed = true),
+                    onChooseFolder = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.folder_access_failed))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun loadedState_showsPlaceholderInsteadOfPicker() {
+        composeRule.setContent {
+            AndromacsTheme {
+                FolderSetupScreen(
+                    state = FolderSetupState.Loaded("content://tree/primary%3AOrg"),
+                    onChooseFolder = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.folder_selected_title))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("content://tree/primary%3AOrg")
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.folder_selected_choose_another))
+            .assertIsDisplayed()
     }
 }
