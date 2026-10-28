@@ -21,7 +21,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.andromacs.R
 import com.example.andromacs.core.io.FileFingerprint
+import com.example.andromacs.core.io.FolderAccessProblem
 import com.example.andromacs.core.io.mirror.MirrorExternalChange
+import com.example.andromacs.core.mirror.MirrorStatus
 
 /**
  * Informational mirror status for the file list (S-003, T-019).
@@ -42,6 +44,23 @@ fun MirrorStatusSection(
             color = MaterialTheme.colorScheme.error,
             modifier = modifier.fillMaxWidth(),
         )
+        return
+    }
+
+    val folderProblem = status.folderProblem
+    if (folderProblem != null) {
+        Column(modifier = modifier.fillMaxWidth()) {
+            Text(
+                text = stringResource(R.string.mirror_status_folder_unavailable),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+            Text(
+                text = folderProblemText(folderProblem),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         return
     }
 
@@ -169,6 +188,15 @@ private fun MirrorExternalChangeRow(change: MirrorExternalChange) {
 
 private fun shortHash(fingerprint: FileFingerprint): String =
     fingerprint.sha256Hex.take(12) + "…"
+
+@Composable
+private fun folderProblemText(problem: FolderAccessProblem): String = stringResource(
+    when (problem) {
+        FolderAccessProblem.PERMISSION_DENIED -> R.string.folder_unavailable_permission_denied
+        FolderAccessProblem.FOLDER_MISSING -> R.string.folder_unavailable_missing
+        FolderAccessProblem.PROVIDER_ERROR -> R.string.folder_unavailable_provider_error
+    },
+)
 
 private fun formatSize(context: Context, bytes: Long): String =
     Formatter.formatShortFileSize(context, bytes)

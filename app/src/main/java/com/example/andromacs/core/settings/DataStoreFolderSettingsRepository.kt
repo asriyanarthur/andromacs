@@ -3,6 +3,7 @@ package com.example.andromacs.core.settings
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -23,7 +24,8 @@ val Context.folderSettingsDataStore: DataStore<Preferences> by preferencesDataSt
 /**
  * DataStore Preferences implementation of [FolderSettingsRepository].
  *
- * Keys: `folder_uri` (String), `folder_root_id` (String), `last_scan_at` (Long).
+ * Keys: `folder_uri` (String), `folder_root_id` (String), `last_scan_at` (Long),
+ * `mirror_enabled` (Boolean, default true).
  * See docs/06-data-model.md, "Настройки (DataStore Preferences)".
  */
 class DataStoreFolderSettingsRepository(
@@ -36,6 +38,7 @@ class DataStoreFolderSettingsRepository(
             folderUri = preferences[Keys.FOLDER_URI],
             folderRootId = preferences[Keys.FOLDER_ROOT_ID],
             lastScanAt = preferences[Keys.LAST_SCAN_AT],
+            mirrorEnabled = preferences[Keys.MIRROR_ENABLED] ?: true,
         )
     }
 
@@ -59,13 +62,21 @@ class DataStoreFolderSettingsRepository(
         }
     }
 
+    override suspend fun writeMirrorEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[Keys.MIRROR_ENABLED] = enabled
+        }
+    }
+
     object Keys {
         const val FOLDER_URI_NAME = "folder_uri"
         const val FOLDER_ROOT_ID_NAME = "folder_root_id"
         const val LAST_SCAN_AT_NAME = "last_scan_at"
+        const val MIRROR_ENABLED_NAME = "mirror_enabled"
 
         val FOLDER_URI: Preferences.Key<String> = stringPreferencesKey(FOLDER_URI_NAME)
         val FOLDER_ROOT_ID: Preferences.Key<String> = stringPreferencesKey(FOLDER_ROOT_ID_NAME)
         val LAST_SCAN_AT: Preferences.Key<Long> = longPreferencesKey(LAST_SCAN_AT_NAME)
+        val MIRROR_ENABLED: Preferences.Key<Boolean> = booleanPreferencesKey(MIRROR_ENABLED_NAME)
     }
 }

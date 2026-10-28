@@ -44,6 +44,8 @@
     <string name="mirror_status_external_hide">Изменено снаружи: %1$d (свернуть)</string>
     <string name="mirror_status_error">Ошибка синхронизации зеркала</string>
     <string name="mirror_status_no_root_id">Зеркало недоступно: у папки нет стабильного идентификатора</string>
+    <string name="mirror_status_folder_unavailable">Папка недоступна: синхронизация не выполнена</string>
+    <string name="mirror_enabled_label">Фоновая синхронизация</string>
     <string name="mirror_external_previous">было: %1$s · %2$s · %3$s</string>
     <string name="mirror_external_current">стало: %1$s · %2$s · %3$s</string>
 </resources>

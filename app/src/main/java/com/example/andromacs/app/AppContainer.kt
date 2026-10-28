@@ -7,6 +7,9 @@ import com.example.andromacs.core.io.SafFolderAccess
 import com.example.andromacs.core.io.SafFolderScanner
 import com.example.andromacs.core.io.mirror.MirrorStore
 import com.example.andromacs.core.mirror.AndroidMirrorStore
+import com.example.andromacs.core.mirror.MirrorScheduling
+import com.example.andromacs.core.mirror.MirrorStatusStore
+import com.example.andromacs.core.mirror.MirrorSyncScheduler
 import com.example.andromacs.core.mirror.SafMirrorSyncEngine
 import com.example.andromacs.core.settings.DataStoreFolderSettingsRepository
 import com.example.andromacs.core.settings.FolderSettingsRepository
@@ -15,8 +18,8 @@ import com.example.andromacs.core.settings.folderSettingsDataStore
 /**
  * Manual dependency container (OQ-009: no DI framework yet).
  *
- * Created by [com.example.andromacs.MainActivity] from the application context;
- * everything here is cheap, so a lazy activity-scoped container is enough.
+ * Owned by [com.example.andromacs.AndromacsApplication], so the activity and
+ * the WorkManager worker share the same engine, mutex and status flow (T-020).
  */
 class AppContainer(context: Context) {
 
@@ -32,7 +35,10 @@ class AppContainer(context: Context) {
     /** Private mirror under `filesDir/mirror` (S-003); created on first use from T-017. */
     val mirrorStore: MirrorStore by lazy { AndroidMirrorStore.create(appContext) }
 
-    /** SAF → mirror sync wiring (T-018); scheduling/UI is T-020. */
+    /** Shared foreground/background mirror sync status (T-020). */
+    val mirrorStatusStore: MirrorStatusStore = MirrorStatusStore()
+
+    /** SAF → mirror sync wiring; one instance serializes all syncs (T-018…T-020). */
     val mirrorSyncEngine: SafMirrorSyncEngine by lazy {
         SafMirrorSyncEngine(
             context = appContext,
@@ -40,4 +46,7 @@ class AppContainer(context: Context) {
             mirrorStore = mirrorStore,
         )
     }
+
+    /** WorkManager scheduling for background sync (T-020). */
+    val mirrorScheduling: MirrorScheduling by lazy { MirrorSyncScheduler(appContext) }
 }

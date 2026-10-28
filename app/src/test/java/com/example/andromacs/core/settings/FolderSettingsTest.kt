@@ -21,6 +21,7 @@ class FolderSettingsTest {
         assertNull(settings.folderUri)
         assertNull(settings.folderRootId)
         assertNull(settings.lastScanAt)
+        assertTrue(settings.mirrorEnabled)
         assertFalse(settings.hasFolder)
     }
 

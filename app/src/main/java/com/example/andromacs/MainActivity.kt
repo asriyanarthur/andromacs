@@ -21,7 +21,7 @@ import com.example.andromacs.ui.theme.AndromacsTheme
  */
 class MainActivity : ComponentActivity() {
 
-    private val container: AppContainer by lazy { AppContainer(applicationContext) }
+    private val container: AppContainer get() = (application as AndromacsApplication).container
 
     private val filesViewModel: FolderSetupViewModel by lazy {
         ViewModelProvider(
@@ -31,6 +31,8 @@ class MainActivity : ComponentActivity() {
                 folderAccess = container.folderAccess,
                 folderScanner = container.folderScanner,
                 folderSync = container.mirrorSyncEngine,
+                mirrorStatusStore = container.mirrorStatusStore,
+                mirrorScheduling = container.mirrorScheduling,
             ),
         )[FolderSetupViewModel::class.java]
     }

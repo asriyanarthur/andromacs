@@ -12,11 +12,14 @@ package com.example.andromacs.core.settings
  *   identified by [folderUri] only (safe default, T-012).
  * @property lastScanAt epoch millis of the last successful scan
  *   (`last_scan_at`); `null` when the current folder has never been scanned.
+ * @property mirrorEnabled background mirror sync switch (`mirror_enabled`,
+ *   default `true`, T-020). Foreground scans/refreshes still sync the mirror.
  */
 data class FolderSettings(
     val folderUri: String? = null,
     val folderRootId: String? = null,
     val lastScanAt: Long? = null,
+    val mirrorEnabled: Boolean = true,
 ) {
     /** `true` when a folder is selected (the root id may still be `null`). */
     val hasFolder: Boolean

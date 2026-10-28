@@ -1,15 +1,16 @@
-package com.example.andromacs.feature.files
+package com.example.andromacs.core.mirror
 
+import com.example.andromacs.core.io.FolderAccessProblem
 import com.example.andromacs.core.io.mirror.MirrorExternalChange
 import com.example.andromacs.core.io.mirror.MirrorSyncResult
 import com.example.andromacs.core.io.mirror.MirrorSyncWarning
 
 /**
- * UI status of the last mirror sync (S-003, T-019).
+ * UI/background status of the last mirror sync (S-003, T-019/T-020).
  *
- * Informational only: the full "Моя / Внешняя / Копия" dialog is M4. External
- * changes are shown so the user can notice that SAF changed while the mirror
- * was current; the file list itself comes from the SAF scan.
+ * Shared between the foreground ViewModel and the WorkManager worker through
+ * [MirrorStatusStore], so a background sync updates the visible list status.
+ * Informational only: the full "Моя / Внешняя / Копия" dialog is M4.
  *
  * @property copiedFiles files added/updated in the mirror
  * @property unchangedFiles files verified unchanged
@@ -19,6 +20,8 @@ import com.example.andromacs.core.io.mirror.MirrorSyncWarning
  * @property orphansDeleted stale mirror copies removed after a complete sync
  * @property errorMessage sync failure; the file list is still shown
  * @property rootIdMissing no stable folder id, so no mirror could be synced
+ * @property folderProblem the folder itself is unavailable (T-015); a
+ *   background worker sets this without changing the UI state
  */
 data class MirrorStatus(
     val copiedFiles: Int = 0,
@@ -29,6 +32,7 @@ data class MirrorStatus(
     val orphansDeleted: Int = 0,
     val errorMessage: String? = null,
     val rootIdMissing: Boolean = false,
+    val folderProblem: FolderAccessProblem? = null,
 )
 
 internal fun MirrorSyncResult.toMirrorStatus(): MirrorStatus = MirrorStatus(

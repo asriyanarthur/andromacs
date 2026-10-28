@@ -14,6 +14,9 @@ import com.example.andromacs.core.io.mirror.MirrorSyncResult
 import com.example.andromacs.core.io.mirror.MirrorSyncWarning
 import com.example.andromacs.core.io.mirror.TrackedFile
 import com.example.andromacs.core.mirror.FolderSync
+import com.example.andromacs.core.mirror.MirrorScheduling
+import com.example.andromacs.core.mirror.MirrorStatus
+import com.example.andromacs.core.mirror.MirrorStatusStore
 import com.example.andromacs.core.settings.FolderSettings
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import java.io.IOException
@@ -848,16 +851,97 @@ class FolderSetupViewModelTest {
         assertEquals(2, sync.calls.size)
     }
 
+    @Test
+    fun `mirror enabled setting is loaded and scheduling is disabled`() = runTest {
+        val scheduling = FakeMirrorScheduling()
+        val viewModel = viewModel(
+            repository = FakeFolderSettingsRepository(
+                FolderSettings(
+                    folderUri = TREE_URI,
+                    folderRootId = ROOT_ID,
+                    mirrorEnabled = false,
+                ),
+            ),
+            access = FakeFolderAccess(accessibleUris = mutableSetOf(TREE_URI)),
+            scanner = FakeFolderScanner(ScanResult(files = listOf(SAMPLE_FILE))),
+            scheduling = scheduling,
+        )
+
+        advanceUntilIdle()
+
+        assertFalse(viewModel.mirrorEnabled.value)
+        assertTrue(scheduling.events.contains("enabled=false"))
+        assertTrue(scheduling.events.none { it == "selected" })
+    }
+
+    @Test
+    fun `enabling mirror sync persists the setting and schedules work`() = runTest {
+        val repository = FakeFolderSettingsRepository(
+            FolderSettings(
+                folderUri = TREE_URI,
+                folderRootId = ROOT_ID,
+                mirrorEnabled = false,
+            ),
+        )
+        val scheduling = FakeMirrorScheduling()
+        val viewModel = viewModel(
+            repository = repository,
+            access = FakeFolderAccess(accessibleUris = mutableSetOf(TREE_URI)),
+            scanner = FakeFolderScanner(ScanResult(files = listOf(SAMPLE_FILE))),
+            scheduling = scheduling,
+        )
+        advanceUntilIdle()
+
+        viewModel.setMirrorEnabled(true)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.mirrorEnabled.value)
+        assertEquals(true, repository.settings.mirrorEnabled)
+        assertTrue(scheduling.events.contains("enabled=true"))
+        assertEquals("manual", scheduling.events.last())
+    }
+
+    @Test
+    fun `successful folder pick schedules periodic sync`() = runTest {
+        val scheduling = FakeMirrorScheduling()
+        val viewModel = viewModel(
+            repository = FakeFolderSettingsRepository(),
+            access = FakeFolderAccess(treeId = ROOT_ID),
+            scanner = FakeFolderScanner(ScanResult(files = listOf(SAMPLE_FILE))),
+            scheduling = scheduling,
+        )
+        advanceUntilIdle()
+
+        viewModel.onFolderPicked(TREE_URI)
+        advanceUntilIdle()
+
+        assertTrue(scheduling.events.contains("selected"))
+    }
+
+    @Test
+    fun `no folder cancels background scheduling`() = runTest {
+        val scheduling = FakeMirrorScheduling()
+        val viewModel = viewModel(scheduling = scheduling)
+
+        advanceUntilIdle()
+
+        assertEquals(listOf("cleared"), scheduling.events)
+    }
+
     private fun viewModel(
         repository: FakeFolderSettingsRepository = FakeFolderSettingsRepository(),
         access: FakeFolderAccess = FakeFolderAccess(),
         scanner: FakeFolderScanner = FakeFolderScanner(),
         sync: FakeFolderSync = FakeFolderSync(),
+        statusStore: MirrorStatusStore = MirrorStatusStore(),
+        scheduling: FakeMirrorScheduling = FakeMirrorScheduling(),
     ): FolderSetupViewModel = FolderSetupViewModel(
         settingsRepository = repository,
         folderAccess = access,
         folderScanner = scanner,
         folderSync = sync,
+        mirrorStatusStore = statusStore,
+        mirrorScheduling = scheduling,
         now = { SCAN_AT },
     )
 
@@ -929,6 +1013,11 @@ private class FakeFolderSettingsRepository(
     override suspend fun writeLastScanAt(epochMillis: Long) {
         if (failLastScanWrites) error("simulated DataStore write failure")
         settings = settings.copy(lastScanAt = epochMillis)
+    }
+
+    override suspend fun writeMirrorEnabled(enabled: Boolean) {
+        if (failWrites) error("simulated DataStore write failure")
+        settings = settings.copy(mirrorEnabled = enabled)
     }
 }
 
@@ -1004,3 +1093,24 @@ private fun emptyMirrorSyncResult() = MirrorSyncResult(
     externalChanges = emptyList(),
     warnings = emptyList(),
 )
+
+private class FakeMirrorScheduling : MirrorScheduling {
+
+    val events = mutableListOf<String>()
+
+    override fun onFolderSelected() {
+        events += "selected"
+    }
+
+    override fun onFolderCleared() {
+        events += "cleared"
+    }
+
+    override fun onMirrorEnabledChanged(enabled: Boolean) {
+        events += "enabled=$enabled"
+    }
+
+    override fun enqueueManualSync() {
+        events += "manual"
+    }
+}

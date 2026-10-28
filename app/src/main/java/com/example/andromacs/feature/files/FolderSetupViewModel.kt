@@ -10,6 +10,10 @@ import com.example.andromacs.core.io.FolderAccessProblem
 import com.example.andromacs.core.io.FolderScanner
 import com.example.andromacs.core.io.OrgFileSorting
 import com.example.andromacs.core.mirror.FolderSync
+import com.example.andromacs.core.mirror.MirrorScheduling
+import com.example.andromacs.core.mirror.MirrorStatus
+import com.example.andromacs.core.mirror.MirrorStatusStore
+import com.example.andromacs.core.mirror.toMirrorStatus
 import com.example.andromacs.core.settings.FolderSettings
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import kotlinx.coroutines.CancellationException
@@ -47,6 +51,8 @@ class FolderSetupViewModel(
     private val folderAccess: FolderAccess,
     private val folderScanner: FolderScanner,
     private val folderSync: FolderSync,
+    private val mirrorStatusStore: MirrorStatusStore,
+    private val mirrorScheduling: MirrorScheduling,
     private val now: () -> Long = { System.currentTimeMillis() },
 ) : ViewModel() {
 
@@ -54,10 +60,13 @@ class FolderSetupViewModel(
 
     val state: StateFlow<FolderSetupState> = _state.asStateFlow()
 
-    private val _mirrorStatus = MutableStateFlow<MirrorStatus?>(null)
+    /** Informational status of the last mirror sync, shared with the worker (T-019/T-020). */
+    val mirrorStatus: StateFlow<MirrorStatus?> = mirrorStatusStore.status
 
-    /** Informational status of the last mirror sync (T-019). */
-    val mirrorStatus: StateFlow<MirrorStatus?> = _mirrorStatus.asStateFlow()
+    private val _mirrorEnabled = MutableStateFlow(true)
+
+    /** Background mirror sync switch (`mirror_enabled`, T-020). */
+    val mirrorEnabled: StateFlow<Boolean> = _mirrorEnabled.asStateFlow()
 
     /** Only one restore/pick/scan/recheck chain may run at a time. */
     private var stateJob: Job? = null
@@ -77,23 +86,32 @@ class FolderSetupViewModel(
     fun restoreSavedFolder() {
         launchStateWork {
             _state.value = FolderSetupState.Loading()
-            _mirrorStatus.value = null
+            mirrorStatusStore.clear()
             val settings = readFolderSettings()
+            _mirrorEnabled.value = settings.mirrorEnabled
             val savedUri = settings.folderUri
             if (savedUri == null) {
+                mirrorScheduling.onFolderCleared()
                 _state.value = FolderSetupState.NoFolder()
                 return@launchStateWork
             }
             // Nothing is written when access is lost: uri, root id and last
             // scan time are intentionally kept (OQ-011).
             when (val check = checkFolderAccess(savedUri)) {
-                is FolderAccessCheck.Inaccessible -> _state.value = FolderSetupState.FolderUnavailable(
-                    folderUri = savedUri,
-                    rootId = settings.folderRootId,
-                    problem = check.problem,
-                )
+                is FolderAccessCheck.Inaccessible -> {
+                    // Do not keep a background worker retrying a dead folder.
+                    mirrorScheduling.onFolderCleared()
+                    _state.value = FolderSetupState.FolderUnavailable(
+                        folderUri = savedUri,
+                        rootId = settings.folderRootId,
+                        problem = check.problem,
+                    )
+                }
 
-                FolderAccessCheck.Accessible -> scanFolder(savedUri, settings.folderRootId)
+                FolderAccessCheck.Accessible -> {
+                    applyScheduling(enabled = settings.mirrorEnabled, hasFolder = true)
+                    scanFolder(savedUri, settings.folderRootId)
+                }
             }
         }
     }
@@ -107,7 +125,7 @@ class FolderSetupViewModel(
 
         launchStateWork {
             _state.value = FolderSetupState.Loading()
-            _mirrorStatus.value = null
+            mirrorStatusStore.clear()
             val granted = persistFolderPermission(uri) &&
                 checkFolderAccess(uri) == FolderAccessCheck.Accessible
             if (!granted) {
@@ -121,6 +139,7 @@ class FolderSetupViewModel(
                 _state.value = FolderSetupState.NoFolder(accessFailed = true)
                 return@launchStateWork
             }
+            applyScheduling(enabled = _mirrorEnabled.value, hasFolder = true)
             scanFolder(uri, rootId)
         }
     }
@@ -137,15 +156,43 @@ class FolderSetupViewModel(
         }
         launchStateWork {
             _state.value = FolderSetupState.Loading()
-            _mirrorStatus.value = null
+            mirrorStatusStore.clear()
             when (val check = checkFolderAccess(current.folderUri)) {
-                is FolderAccessCheck.Inaccessible -> _state.value = FolderSetupState.FolderUnavailable(
-                    folderUri = current.folderUri,
-                    rootId = current.rootId,
-                    problem = check.problem,
-                )
+                is FolderAccessCheck.Inaccessible -> {
+                    // A background worker must not keep retrying a dead folder.
+                    mirrorScheduling.onFolderCleared()
+                    _state.value = FolderSetupState.FolderUnavailable(
+                        folderUri = current.folderUri,
+                        rootId = current.rootId,
+                        problem = check.problem,
+                    )
+                }
 
                 FolderAccessCheck.Accessible -> scanFolder(current.folderUri, current.rootId)
+            }
+        }
+    }
+
+    /**
+     * Background-sync switch (T-020). Foreground scans keep syncing the mirror;
+     * this only controls WorkManager work. Enabling triggers one immediate
+     * background sync when a folder is selected.
+     */
+    fun setMirrorEnabled(enabled: Boolean) {
+        if (_mirrorEnabled.value == enabled) return
+        _mirrorEnabled.value = enabled
+
+        viewModelScope.launch {
+            try {
+                settingsRepository.writeMirrorEnabled(enabled)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                // Keep the optimistic UI value; the next restore re-reads it.
+            }
+            mirrorScheduling.onMirrorEnabledChanged(enabled)
+            if (enabled && currentFolder() != null) {
+                mirrorScheduling.enqueueManualSync()
             }
         }
     }
@@ -166,7 +213,8 @@ class FolderSetupViewModel(
         launchStateWork {
             when (val check = checkFolderAccess(current.folderUri)) {
                 is FolderAccessCheck.Inaccessible -> {
-                    _mirrorStatus.value = null
+                    mirrorStatusStore.clear()
+                    mirrorScheduling.onFolderCleared()
                     _state.value = FolderSetupState.FolderUnavailable(
                         folderUri = current.folderUri,
                         rootId = current.rootId,
@@ -176,6 +224,7 @@ class FolderSetupViewModel(
 
                 FolderAccessCheck.Accessible -> {
                     if (_state.value is FolderSetupState.FolderUnavailable) {
+                        applyScheduling(enabled = _mirrorEnabled.value, hasFolder = true)
                         _state.value = FolderSetupState.Loading()
                         scanFolder(current.folderUri, current.rootId)
                     }
@@ -184,9 +233,17 @@ class FolderSetupViewModel(
         }
     }
 
+    private fun applyScheduling(enabled: Boolean, hasFolder: Boolean) {
+        if (!enabled) {
+            mirrorScheduling.onMirrorEnabledChanged(false)
+        } else if (hasFolder) {
+            mirrorScheduling.onFolderSelected()
+        }
+    }
+
     private suspend fun scanFolder(folderUri: String, rootId: String?) {
         val token = scanToken
-        _mirrorStatus.value = null
+        mirrorStatusStore.clear()
         try {
             val result = folderScanner.scan(folderUri, rootId) { progress ->
                 if (token == scanToken) {
@@ -204,11 +261,11 @@ class FolderSetupViewModel(
             )
 
             if (rootId == null) {
-                _mirrorStatus.value = MirrorStatus(rootIdMissing = true)
+                mirrorStatusStore.publish(MirrorStatus(rootIdMissing = true))
                 return
             }
 
-            _mirrorStatus.value = try {
+            val status = try {
                 folderSync.sync(
                     folderUri = folderUri,
                     rootId = rootId,
@@ -223,6 +280,7 @@ class FolderSetupViewModel(
                     errorMessage = error.message ?: error.javaClass.simpleName,
                 )
             }
+            mirrorStatusStore.publish(status)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
@@ -234,6 +292,8 @@ class FolderSetupViewModel(
                     message = error.message,
                 )
             } else {
+                // Access was lost mid-scan: stop background retries as well.
+                mirrorScheduling.onFolderCleared()
                 FolderSetupState.FolderUnavailable(
                     folderUri = folderUri,
                     rootId = rootId,
@@ -328,6 +388,8 @@ class FolderSetupViewModel(
             folderAccess: FolderAccess,
             folderScanner: FolderScanner,
             folderSync: FolderSync,
+            mirrorStatusStore: MirrorStatusStore,
+            mirrorScheduling: MirrorScheduling,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -339,6 +401,8 @@ class FolderSetupViewModel(
                     folderAccess = folderAccess,
                     folderScanner = folderScanner,
                     folderSync = folderSync,
+                    mirrorStatusStore = mirrorStatusStore,
+                    mirrorScheduling = mirrorScheduling,
                 ) as T
             }
         }

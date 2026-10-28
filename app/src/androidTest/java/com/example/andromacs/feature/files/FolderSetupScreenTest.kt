@@ -13,6 +13,7 @@ import com.example.andromacs.core.io.FolderAccessProblem
 import com.example.andromacs.core.io.OrgFileSummary
 import com.example.andromacs.core.io.ScanProgress
 import com.example.andromacs.core.io.mirror.MirrorExternalChange
+import com.example.andromacs.core.mirror.MirrorStatus
 import com.example.andromacs.ui.theme.AndromacsTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

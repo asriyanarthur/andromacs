@@ -9,6 +9,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -93,6 +94,17 @@ class DataStoreFolderSettingsRepositoryTest {
         assertEquals(TREE_URI, settings.folderUri)
         assertEquals(ROOT_ID, settings.folderRootId)
         assertNull(settings.lastScanAt)
+    }
+
+    @Test
+    fun `mirror enabled defaults to true and round-trips`() = runTest {
+        assertTrue(repository.readFolderSettings().mirrorEnabled)
+
+        repository.writeMirrorEnabled(false)
+        assertFalse(repository.readFolderSettings().mirrorEnabled)
+
+        repository.writeMirrorEnabled(true)
+        assertTrue(repository.readFolderSettings().mirrorEnabled)
     }
 
     private companion object {

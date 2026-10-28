@@ -24,6 +24,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,6 +43,7 @@ import com.example.andromacs.R
 import com.example.andromacs.core.io.FolderAccessProblem
 import com.example.andromacs.core.io.OrgFileSummary
 import com.example.andromacs.core.io.ScanProgress
+import com.example.andromacs.core.mirror.MirrorStatus
 import com.example.andromacs.ui.theme.AndromacsTheme
 
 /**
@@ -60,6 +62,7 @@ fun FolderSetupRoute(
 ) {
     val state by viewModel.state.collectAsState()
     val mirrorStatus by viewModel.mirrorStatus.collectAsState()
+    val mirrorEnabled by viewModel.mirrorEnabled.collectAsState()
     val context = LocalContext.current
 
     // OpenDocumentTree returns `null` when the user cancels: the ViewModel
@@ -83,6 +86,8 @@ fun FolderSetupRoute(
             ).show()
         },
         mirrorStatus = mirrorStatus,
+        mirrorEnabled = mirrorEnabled,
+        onMirrorEnabledChange = viewModel::setMirrorEnabled,
         modifier = modifier,
     )
 }
@@ -94,6 +99,8 @@ fun FolderSetupScreen(
     onRefresh: () -> Unit = {},
     onFileClick: (OrgFileSummary) -> Unit = {},
     mirrorStatus: MirrorStatus? = null,
+    mirrorEnabled: Boolean = true,
+    onMirrorEnabledChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
@@ -117,6 +124,8 @@ fun FolderSetupScreen(
                 warningsCount = state.warnings.size,
                 lastScanAtEpochMillis = state.lastScanAtEpochMillis,
                 mirrorStatus = mirrorStatus,
+                mirrorEnabled = mirrorEnabled,
+                onMirrorEnabledChange = onMirrorEnabledChange,
                 onChooseFolder = onChooseFolder,
                 onRefresh = onRefresh,
                 onFileClick = onFileClick,
@@ -220,6 +229,8 @@ private fun FilesContent(
     warningsCount: Int,
     lastScanAtEpochMillis: Long?,
     mirrorStatus: MirrorStatus?,
+    mirrorEnabled: Boolean,
+    onMirrorEnabledChange: (Boolean) -> Unit,
     onChooseFolder: () -> Unit,
     onRefresh: () -> Unit,
     onFileClick: (OrgFileSummary) -> Unit,
@@ -280,6 +291,20 @@ private fun FilesContent(
             }
             mirrorStatus?.let { status ->
                 MirrorStatusSection(status = status)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.mirror_enabled_label),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.weight(1f))
+                Switch(
+                    checked = mirrorEnabled,
+                    onCheckedChange = onMirrorEnabledChange,
+                )
             }
         }
 

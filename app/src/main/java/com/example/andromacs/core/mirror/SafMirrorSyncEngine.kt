@@ -11,14 +11,21 @@ import com.example.andromacs.core.io.mirror.MirrorSyncResult
 import com.example.andromacs.core.io.mirror.MirrorSyncWarning
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Android wiring for the pure [MirrorSyncEngine] (S-003, T-018/T-019).
+ * Android wiring for the pure [MirrorSyncEngine] (S-003, T-018…T-020).
  *
  * Runs sync on [Dispatchers.IO], feeds SAF streams into the engine and supports
- * both a full `scan + sync` entry point (T-020) and syncing an already
+ * both a full `scan + sync` entry point (T-020 worker) and syncing an already
  * scanned file list (the ViewModel, T-019).
+ *
+ * A single [Mutex] serializes all syncs on this instance. The application
+ * container exposes one shared instance to the ViewModel and the
+ * [MirrorSyncWorker], so foreground and background syncs never write the mirror
+ * concurrently (unique WorkManager names prevent duplicate workers on top).
  *
  * **Not verified:** no Android SDK/emulator in the current environment; the
  * pure engine/storage are covered by JVM tests.
@@ -29,17 +36,55 @@ class SafMirrorSyncEngine(
     private val mirrorStore: MirrorStore,
 ) : FolderSync {
 
+    private val syncMutex = Mutex()
+
     override suspend fun sync(
         folderUri: String,
         rootId: String,
         files: List<OrgFileSummary>,
         scanComplete: Boolean,
-    ): MirrorSyncResult = withContext(Dispatchers.IO) {
+    ): MirrorSyncResult = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
+            syncLocked(folderUri, rootId, files, scanComplete)
+        }
+    }
+
+    /**
+     * Convenience for background work: scans the folder, then syncs and merges
+     * scan warnings into the result. The whole operation shares the same mutex,
+     * so it cannot overlap a foreground sync.
+     */
+    suspend fun sync(
+        folderUri: String,
+        rootId: String,
+    ): MirrorSyncResult = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val scan = folderScanner.scan(folderUri, rootId)
+            val result = syncLocked(
+                folderUri = folderUri,
+                rootId = rootId,
+                files = scan.files,
+                scanComplete = scan.warnings.isEmpty(),
+            )
+            result.copy(
+                warnings = scan.warnings.map { warning ->
+                    MirrorSyncWarning(warning.relativePath, warning.reason)
+                } + result.warnings,
+            )
+        }
+    }
+
+    private suspend fun syncLocked(
+        folderUri: String,
+        rootId: String,
+        files: List<OrgFileSummary>,
+        scanComplete: Boolean,
+    ): MirrorSyncResult {
         val cancellationContext = coroutineContext
         val stateStore = FileStateStore(mirrorStore, rootId)
         val contentSource = SafMirrorContentSource(context, Uri.parse(folderUri))
 
-        MirrorSyncEngine(
+        return MirrorSyncEngine(
             rootId = rootId,
             mirrorStore = mirrorStore,
             stateStore = stateStore,
@@ -48,29 +93,6 @@ class SafMirrorSyncEngine(
             current = files,
             scanComplete = scanComplete,
             checkCancelled = { cancellationContext.ensureActive() },
-        )
-    }
-
-    /**
-     * Convenience for T-020: scans the folder, then syncs and merges scan
-     * warnings into the result. The ViewModel uses the 4-arg overload because
-     * it already has a scan result.
-     */
-    suspend fun sync(
-        folderUri: String,
-        rootId: String,
-    ): MirrorSyncResult = withContext(Dispatchers.IO) {
-        val scan = folderScanner.scan(folderUri, rootId)
-        val result = sync(
-            folderUri = folderUri,
-            rootId = rootId,
-            files = scan.files,
-            scanComplete = scan.warnings.isEmpty(),
-        )
-        result.copy(
-            warnings = scan.warnings.map { warning ->
-                MirrorSyncWarning(warning.relativePath, warning.reason)
-            } + result.warnings,
         )
     }
 }

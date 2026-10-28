@@ -30,4 +30,11 @@ interface FolderSettingsRepository {
      * Written by the scanner (T-013) and read by the UI/sync status (T-014+).
      */
     suspend fun writeLastScanAt(epochMillis: Long)
+
+    /**
+     * Enables/disables **background** mirror sync (`mirror_enabled`, T-020).
+     * Foreground scans/refreshes keep syncing regardless; the worker returns
+     * success without work when disabled.
+     */
+    suspend fun writeMirrorEnabled(enabled: Boolean)
 }
