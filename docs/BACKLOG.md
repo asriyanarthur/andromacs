@@ -1,0 +1,66 @@
+# BACKLOG
+
+Формат: задача → спецификация → milestone → статус.
+Статусы: `done`, `in-progress`, `todo`, `blocked`.
+Детали задач: [docs/tasks/](tasks/).
+
+## M0 — Repository bootstrap
+
+| Задача | Название | Спека | Статус |
+|---|---|---|---|
+| T-001 | Инициализация репозитория (git, .gitignore, LICENSE, README, CHANGELOG) | S-001 | done |
+| T-002 | Каркас SDD-документации (docs 00–15, STATE, BACKLOG, OPEN-QUESTIONS, DECISIONS) | S-001 | done |
+| T-003 | Базовый набор ADR (0001–0010) | S-001 | done |
+| T-004 | Шаблоны и начальные спецификации (TEMPLATE, S-001…S-008) | S-001 | done |
+| T-005 | Gradle-каркас: Kotlin DSL, Version Catalog, wrapper | S-001 | done |
+| T-006 | Модуль `:app`: Compose bootstrap-экран | S-001 | done |
+| T-007 | Модуль `:core:io` (чистый JVM): fingerprint + change detection + тесты | S-001, S-003 | done |
+| T-008 | Корпус тестовых фикстур `test-fixtures/org/` | S-001, S-004 | done |
+| T-009 | Скрипты `check.sh` / `maybe-run-tests.sh` | S-001 | done |
+| T-010 | Верификационный проход M0 (прогон проверок, актуализация STATE/BACKLOG) | S-001 | done |
+
+## M1 — SAF folder access (спека S-002)
+
+| Задача | Название | Статус |
+|---|---|---|
+| T-011 | Выбор папки: `ACTION_OPEN_DOCUMENT_TREE`, обработка результата | todo |
+| T-012 | Persistable-разрешение + хранение выбора в DataStore | todo |
+| T-013 | Рекурсивный скан `.org`-файлов через SAF | todo |
+| T-014 | Экран списка файлов (Compose) | todo |
+| T-015 | Обработка недоступной/отозванной папки | todo |
+
+## M2 — File mirror and file state tracking (спека S-003)
+
+| Задача | Название | Статус |
+|---|---|---|
+| T-016 | Скелет менеджера зеркала (структура каталогов) | todo |
+| T-017 | Трекинг состояния файлов (fingerprint, manifest) | todo |
+| T-018 | Детекция изменений: added/modified/deleted/внешний конфликт | todo |
+| T-019 | Политика конфликтов и UI-диалог | todo |
+| T-020 | Фоновая синхронизация зеркала (WorkManager) | todo |
+
+## M3 — Outline viewer (спека S-004)
+
+| Задача | Название | Статус |
+|---|---|---|
+| T-021 | Парсер v1: заголовки, TODO, приоритет, теги (чистый JVM) | todo |
+| T-022 | Парсер v1: планирование, свойства, drawers, src-блоки | todo |
+| T-023 | Golden-тесты парсера на фикстурах | todo |
+| T-024 | Outline-модель и читатель документов (зеркало → модель) | todo |
+| T-025 | Outline-экран: дерево, уровни, бейджи TODO/тегов | todo |
+| T-026 | Folding: состояние и взаимодействие | todo |
+
+## Дальше (контур, без детальных задач)
+
+- M4 (S-005): редактирование, атомарное сохранение, undo/redo.
+- M5 (S-006): Room-индекс, поиск.
+- M6 (S-007): простая agenda.
+- M7 (S-008): контракт Emacs-моста + фейк + тесты.
+- M8: реальная интеграция sidecar (feature flag).
+- M9: capture/refile/clocking/properties/links.
+
+## Правила ведения
+
+- Новая задача → файл по [docs/tasks/TEMPLATE.md](tasks/TEMPLATE.md) + строка в этом документе.
+- Смена статуса → обновить здесь, в файле задачи и в STATE.md (в одном коммите).
+- Задача без спецификации не планируется (SDD).

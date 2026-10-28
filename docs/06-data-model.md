@@ -1,0 +1,118 @@
+# 06. Data Model
+
+## Принцип
+
+**Источник правды — файлы `.org`.** Все модели ниже — либо представления файлового содержимого (доменные),
+либо кэш (Room), который можно удалить и пересоздать в любой момент.
+
+## Доменные модели (core, чистый Kotlin)
+
+### FileFingerprint
+
+Отпечаток содержимого файла. Реализован в `:core:io` (M0).
+
+```kotlin
+data class FileFingerprint(
+    val sha256Hex: String,          // SHA-256 содержимого (hex)
+    val sizeBytes: Long,
+    val lastModifiedEpochMillis: Long?,  // null — недоступно (например, не у всех SAF-провайдеров)
+)
+```
+
+Правила:
+
+- Равенство содержимого определяется по `sha256Hex` (size — быстрый предварительный фильтр).
+- Только изменение mtime **не** является изменением содержимого (не копируем в зеркало).
+- Пустой файл имеет известный хэш `e3b0c44…`.
+
+### TrackedFile / FileState (M2)
+
+```kotlin
+data class TrackedFile(
+    val relativePath: String,        // путь относительно корня выбранной папки, всегда '/' и без '..'
+    val fingerprint: FileFingerprint,
+    val revision: Long,              // монотонная ревизия зеркала (bump при каждой записи нами)
+    val syncedAtEpochMillis: Long,
+)
+```
+
+### FileChange (M2)
+
+```kotlin
+enum class ChangeType { ADDED, MODIFIED, UNCHANGED, DELETED }
+data class FileChange(val type: ChangeType, val relativePath: String,
+                      val previous: FileFingerprint?, val current: FileFingerprint?)
+```
+
+Детектор уже реализован в `:core:io` (M0) и покрыт тестами.
+
+### OrgDocument / Headline / outline (M3, spec S-004)
+
+```kotlin
+data class Headline(
+    val level: Int,               // 1..N
+    val title: String,            // текст без TODO/приоритета/тегов
+    val todoKeyword: String?,     // TODO|DONE|NEXT|WAITING|...
+    val priority: Char?,          // A|B|C
+    val tags: List<String>,
+    val planning: Planning?,      // scheduled/deadline/closed
+    val properties: Map<String, String>,
+    val startLine: Int,           // 0-based позиции в тексте
+    val endLine: Int,             // до начала следующего заголовка того же/меньшего уровня
+    val children: List<Headline>,
+)
+data class Planning(val scheduled: String?, val deadline: String?, val closed: String?)
+data class OrgDocument(
+    val path: String,             // путь в зеркале
+    val lines: Int,
+    val roots: List<Headline>,
+)
+```
+
+Позиции (`startLine`/`endLine`) — обязательны: на них строится editing, folding, переходы из agenda.
+
+## Room-схема (кэш/индекс, M5; ADR-0004)
+
+Только кэш. Пересоздаётся из зеркала. Проект схемы (финализируется в S-006):
+
+| Таблица | Назначение | Ключевые колонки |
+|---|---|---|
+| `org_files` | индекс файлов | `relativePath` (PK), `sha256`, `sizeBytes`, `mtimeMillis`, `syncedAt` |
+| `headlines` | кэш заголовков | `id`, `filePath`, `level`, `todo`, `priority`, `title`, `tags` (нормализовано или JSON), `startLine`, `endLine` |
+| `agenda_entries` | производная для agenda (или вычисляется on-the-fly из headlines) | `headlineId`, `dueDate`, `todo` |
+
+Правила:
+
+- `headlines.filePath` — не FK в «главную» таблицу-истину, а кэш-ключ.
+- При изменении файла: удалить старые строки файла и вставить новые (upsert по диапазону).
+- Индексы: `headlines(filePath, startLine)`, `headlines(todo)`, `agenda_entries(dueDate)`.
+
+## Структура приватного зеркала (filesDir)
+
+```
+filesDir/
+  mirror/
+    <rootId>/                      # rootId = стабильный id выбранной папки (uri → id)
+      <relative/path/file.org>     # 1:1 к структуре пользовательской папки
+    manifest.json                  # состояние: файл → fingerprint/revision/syncedAt (или в DataStore/DB)
+  cache/                           # прочие производные (опционально)
+```
+
+- Относительные пути — единственный ключ; запрещены `..`, абсолютные пути, симлинки наружу.
+- Зеркало полностью пересоздаваемо (удалить каталог → следующий sync восстановит из SAF).
+
+## Настройки (DataStore Preferences)
+
+- `folder_uri` + `folder_root_id` — выбранная папка.
+- `last_scan_at`, `mirror_enabled` — статус.
+- Настройки UI (тема, размер шрифта — позже).
+- Флаги Emacs-движка (M8): `emacs_engine_enabled`.
+
+## Восстановимость
+
+| Данные | Где | Восстанавливаемы? |
+|---|---|---|
+| Содержимое `.org` | внешняя папка (SAF) | — (истина) |
+| Зеркало | filesDir/mirror | да, из SAF |
+| Room | внутренняя БД | да, из зеркала |
+| Настройки/разрешения | DataStore + persistable URI | нет (перевыбор папки после переустановки — норма) |

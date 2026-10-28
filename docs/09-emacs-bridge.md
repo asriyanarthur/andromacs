@@ -1,0 +1,87 @@
+# 09. Emacs Bridge
+
+Спецификация: [docs/specs/S-008-emacs-bridge-protocol.md](specs/S-008-emacs-bridge-protocol.md).
+ADR: [0005](../adr/0005-emacs-is-optional-sidecar.md), [0006](../adr/0006-no-full-file-shuttling-to-emacs.md).
+
+## Статус
+
+- В MVP (M7) реализуется **только контракт**: интерфейс, протокол, фейковый движок, тесты.
+- Реальная интеграция внешнего процесса — M8, за feature flag. **Не блокирует MVP.**
+- Бинарник Emacs не считается легко исполняемым внутри обычного Android-приложения; проектируем как опциональный внешний интеграционный слой.
+
+## Архитектура
+
+```
+app ── EmacsEngine (interface) ──► EmacsEngineClient ──► локальный IPC ──► Emacs sidecar
+      ├─ FakeEmacsEngine (тесты, дефолт)          (JSON-RPC/NDJSON, без сети)
+      └─ NoopEmacsEngine (движок отключён)
+```
+
+- **Абстракция обязательна:** `EmacsEngine` / `OrgSemanticEngine` / `ExternalOrgEngine` — всё приложение зависит только от интерфейса.
+- Канал — **только локальный безопасный** (unix domain socket в filesDir, либо stdin/stdout подпроцесса). **Сетевые сокеты запрещены.**
+- Файлы целиком не передаются: передаются пути в зеркале, ревизии, хэши, диапазоны изменений, конкретный запрос (ADR-0006).
+
+## Безопасность
+
+- Рабочая директория движка — только `filesDir/mirror/<rootId>/` (chroot-подобная логика на уровне протокола).
+- Path traversal-защита: нормализация пути, запрет `..`, запрет абсолютных путей, отклонение симлинков наружу.
+- Никаких сетевых endpoint'ов; данные не покидают устройство.
+- Таймауты на каждый запрос; движок можно отменить (`cancel`) и выключить (`shutdown`).
+
+## Протокол (JSON-RPC 2.0 поверх NDJSON)
+
+Методы v1:
+
+| Метод | Назначение | Идемпотентность |
+|---|---|---|
+| `hello` | рукопожатие, версии протокола/движка | да |
+| `status` | состояние движка, текущие задачи | да |
+| `file/index` | попросить движок проиндексировать файл в зеркале (по path + hash + revision) | да |
+| `file/changed` | уведомить о диапазоне изменений (path, revision, range, patch) | да |
+| `outline/query` | семантический запрос по outline (сложные выборки, не покрытые нативным парсером) | да |
+| `agenda/build` | полный agenda (произвольный org-query) | да (для одинаковых входов) |
+| `capture/run` | capture-шаблон → файл | **нет** (пишет файл) — используется при осознанной команде |
+| `refile/run` | перенос заголовка между файлами | **нет** (пишет файлы) |
+| `export/run` | экспорт (html/pdf/…) → файл | **нет** (создаёт файл) |
+| `cancel` | отменить выполняющуюся операцию | да |
+| `shutdown` | завершить движок | да |
+
+Каждый метод в спецификации S-008 описан: входные параметры, ответ, ошибки, идемпотентность, таймауты, поведение при недоступности движка.
+
+### Пример
+
+```json
+{"jsonrpc":"2.0","id":7,"method":"file/index","params":{"path":"notes/plan.org","hash":"sha256:ab12…","revision":42}}
+{"jsonrpc":"2.0","id":7,"result":{"ok":true,"indexed":123,"elapsedMs":41}}
+{"jsonrpc":"2.0","id":7,"error":{"code":-32001,"message":"path not in allowed root","data":{"path":"../etc/passwd"}}}
+```
+
+## Ошибки и недоступность
+
+- Коды: `-32700` parse, `-32601` method not found, `-32602` invalid params, `-32001` path violation, `-32002` timeout, `-32003` engine busy, `-32004` engine crashed/restarted.
+- Движок недоступен ⇒ `EmacsEngine.availability: Flow<Availability>` = `UNAVAILABLE`; UI показывает опциональный статус и не блокирует базовые сценарии.
+- Повторные попытки: только идемпотентные методы, с exponential backoff, не более N раз.
+
+## Интерфейс (черновик)
+
+```kotlin
+interface EmacsEngine {
+    val availability: Flow<Availability>            // AVAILABLE | STARTING | UNAVAILABLE
+    val protocolVersion: String
+    suspend fun hello(timeout: Duration): HelloResult
+    suspend fun status(timeout: Duration): StatusResult
+    suspend fun fileIndex(request: FileIndexRequest, timeout: Duration): FileIndexResult
+    suspend fun fileChanged(request: FileChangedRequest, timeout: Duration): Unit
+    suspend fun outlineQuery(request: OutlineQueryRequest, timeout: Duration): OutlineQueryResult
+    suspend fun agendaBuild(request: AgendaBuildRequest, timeout: Duration): AgendaBuildResult
+    suspend fun cancel(): Unit
+    suspend fun shutdown(): Unit
+}
+```
+
+`FakeEmacsEngine` реализует контракт детерминированно (скриптуемые ответы/ошибки/таймауты) — используется в unit-тестах приложения и в UI-превью.
+
+## Открытые вопросы
+
+- Конкретный способ запуска sidecar на Android (Termux, собственный бинарник, внешняя машина) — M8, см. [docs/OPEN-QUESTIONS.md](../OPEN-QUESTIONS.md) и [emacs/notes.md](../../emacs/notes.md).
+- Синхронизация изменений, сделанных движком, обратно в SAF (движок пишет в зеркало ⇒ app делает push через обычный sync-путь).

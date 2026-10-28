@@ -1,0 +1,20 @@
+# DECISIONS — журнал решений
+
+Журнал принятых решений со ссылками на ADR. Новое решение → ADR + строка здесь (правило 4/5 из [docs/15-agent-workflow.md](15-agent-workflow.md)).
+
+| Дата | Решение | ADR | Статус |
+|---|---|---|---|
+| 2026-10-28 | Kotlin + Jetpack Compose + Coroutines/Flow как стек приложения | [0001](adr/0001-use-kotlin-and-compose.md) | accepted |
+| 2026-10-28 | Доступ к файлам через SAF + приватное зеркало; без MANAGE_EXTERNAL_STORAGE | [0002](adr/0002-use-saf-with-private-mirror.md) | accepted |
+| 2026-10-28 | Файлы `.org` — единственный источник правды | [0003](adr/0003-org-files-are-source-of-truth.md) | accepted |
+| 2026-10-28 | Room — только кэш/индекс, пересоздаваемый | [0004](adr/0004-room-is-cache-only.md) | accepted |
+| 2026-10-28 | Emacs — опциональный sidecar, не обязателен для базового UX | [0005](adr/0005-emacs-is-optional-sidecar.md) | accepted |
+| 2026-10-28 | Запрет прогона целых файлов в Emacs на каждое действие | [0006](adr/0006-no-full-file-shuttling-to-emacs.md) | accepted |
+| 2026-10-28 | Процесс разработки — SDD | [0007](adr/0007-sdd-workflow.md) | accepted |
+| 2026-10-28 | Toolchain: AGP 8.13.2, Gradle 8.14.6, Kotlin 2.3.21, Compose BOM 2026.01.01, compileSdk/targetSdk 36, minSdk 26; Room без KSP до M5 | [0008](adr/0008-toolchain-and-versions.md) | accepted |
+| 2026-10-28 | Чистые JVM-модули (`:core:io`) для логики, тестируемой без Android SDK | [0009](adr/0009-pure-jvm-core-modules.md) | accepted |
+| 2026-10-28 | В MVP нет INTERNET-разрешения и сетевых функций | [0010](adr/0010-no-network-in-mvp.md) | accepted |
+
+## Отменённые/пересмотренные решения
+
+(пока пусто; при пересмотре — новая строка с пометкой superseded by ADR-xxxx)

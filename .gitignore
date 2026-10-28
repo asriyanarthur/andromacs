@@ -1,0 +1,39 @@
+# --- Gradle ---
+.gradle/
+build/
+# Keep the wrapper jar: it is committed intentionally.
+!gradle/wrapper/gradle-wrapper.jar
+
+# --- Android ---
+*.apk
+*.aab
+*.ap_
+*.dex
+captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+*.keystore
+*.jks
+*.keystore.properties
+signing.properties
+
+# --- IDE ---
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+
+# --- Kotlin ---
+.kotlin/
+
+# --- Logs and misc ---
+*.log
+logs/
+*.hprof
+reports/
+
+# --- OS ---
+.DS_Store
+Thumbs.db
