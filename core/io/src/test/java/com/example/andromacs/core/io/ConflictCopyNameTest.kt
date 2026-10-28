@@ -105,6 +105,14 @@ class ConflictCopyNameTest {
     }
 
     @Test
+    fun `collision suffix keeps sortable name and org extension`() {
+        assertEquals(
+            "todo.conflict-20260301T000000.000Z-2.org",
+            conflictCopyName("todo.org", 1_772_323_200_000, attempt = 2),
+        )
+    }
+
+    @Test
     fun `blank names are rejected`() {
         assertThrows(IllegalArgumentException::class.java) {
             conflictCopyName("", 1_700_000_000_000L)

@@ -1,5 +1,6 @@
 package com.example.andromacs.core.io.mirror
 
+import com.example.andromacs.core.io.ConflictBackups
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,6 +40,17 @@ class MirrorOrphansTest {
         )
 
         assertEquals(listOf("orphan.org"), orphans)
+    }
+
+    @Test
+    fun `conflict recovery backups are not orphans`() {
+        val backup = "${ConflictBackups.DIRECTORY}/notes/todo.conflict-20260301T000000.000Z.org"
+        val orphans = MirrorOrphans.find(
+            mirrorFiles = listOf(backup, "stale.org"),
+            trackedPaths = emptySet(),
+        )
+
+        assertEquals(listOf("stale.org"), orphans)
     }
 
     @Test

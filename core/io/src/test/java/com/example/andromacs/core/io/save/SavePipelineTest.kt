@@ -1,6 +1,8 @@
 package com.example.andromacs.core.io.save
 
+import com.example.andromacs.core.io.ConflictBackups
 import com.example.andromacs.core.io.FileFingerprint
+import com.example.andromacs.core.io.conflictCopyName
 import com.example.andromacs.core.io.mirror.FileState
 import com.example.andromacs.core.io.mirror.FileStateUpdate
 import com.example.andromacs.core.io.mirror.TrackedFile
@@ -223,6 +225,209 @@ class SavePipelineTest {
     }
 
     @Test
+    fun `use mine backs up external bytes in mirror before overwriting`() {
+        val externalBytes = "changed externally\n".toByteArray(Charsets.UTF_8)
+        val oldFingerprint = FileFingerprint.of(oldBytes)
+        val state = stateWith(path, oldFingerprint)
+        val mirror = FakeMirror()
+        val external = FakeExternal(externalBytes)
+        val pipeline = SavePipeline(state, mirror, external, now = { SYNCED_AT })
+        val conflict = SaveConflict(
+            relativePath = path,
+            manifestFingerprint = oldFingerprint,
+            externalFingerprint = FileFingerprint.of(externalBytes),
+        )
+
+        val outcome = assertIs<ConflictOutcome.MineSaved>(
+            pipeline.resolve(conflict, ConflictResolution.USE_MINE, newBytes),
+        )
+
+        val recoveryPath = ConflictBackups.relativePath(path, SYNCED_AT)
+        assertEquals(recoveryPath, outcome.recoveryPath)
+        assertContentEquals(externalBytes, mirror.writes[recoveryPath])
+        assertContentEquals(newBytes, mirror.writes[path])
+        assertContentEquals(newBytes, external.currentBytes)
+        assertEquals(2, outcome.result.revision)
+        assertEquals(FileFingerprint.of(newBytes), state.state[path]?.fingerprint)
+    }
+
+    @Test
+    fun `use mine refuses when external changed again after the dialog`() {
+        val oldFingerprint = FileFingerprint.of(oldBytes)
+        val state = stateWith(path, oldFingerprint)
+        val mirror = FakeMirror()
+        val external = FakeExternal("changed again\n".toByteArray(Charsets.UTF_8))
+        val pipeline = SavePipeline(state, mirror, external)
+        val conflict = SaveConflict(
+            relativePath = path,
+            manifestFingerprint = oldFingerprint,
+            externalFingerprint = FileFingerprint.of("stale dialog\n".toByteArray()),
+        )
+
+        val outcome = assertIs<ConflictOutcome.ConflictAgain>(
+            pipeline.resolve(conflict, ConflictResolution.USE_MINE, newBytes),
+        )
+
+        assertEquals(FileFingerprint.of(external.currentBytes!!), outcome.conflict.externalFingerprint)
+        assertEquals(0, mirror.writes.size)
+        assertEquals(0, external.writes.size)
+        assertEquals(0, state.upserts)
+    }
+
+    @Test
+    fun `use mine does not overwrite when recovery backup fails`() {
+        val externalBytes = "changed externally\n".toByteArray(Charsets.UTF_8)
+        val state = stateWith(path, FileFingerprint.of(oldBytes))
+        val mirror = FakeMirror().apply { error = IOException("backup failed") }
+        val external = FakeExternal(externalBytes)
+        val pipeline = SavePipeline(state, mirror, external)
+        val conflict = SaveConflict(
+            relativePath = path,
+            manifestFingerprint = FileFingerprint.of(oldBytes),
+            externalFingerprint = FileFingerprint.of(externalBytes),
+        )
+
+        val error = assertIs<ConflictOutcome.Error>(
+            pipeline.resolve(conflict, ConflictResolution.USE_MINE, newBytes),
+        )
+
+        assertEquals(SaveErrorCode.PROVIDER_ERROR, error.code)
+        assertEquals(0, external.writes.size)
+        assertEquals(0, state.upserts)
+        assertEquals(1, state.state[path]?.revision)
+    }
+
+    @Test
+    fun `keep theirs reloads external bytes and updates mirror and revision`() {
+        val externalBytes = "external version\n".toByteArray(Charsets.UTF_8)
+        val state = stateWith(path, FileFingerprint.of(oldBytes))
+        val mirror = FakeMirror()
+        val external = FakeExternal(externalBytes)
+        val pipeline = SavePipeline(state, mirror, external, now = { SYNCED_AT })
+        val conflict = SaveConflict(
+            relativePath = path,
+            manifestFingerprint = FileFingerprint.of(oldBytes),
+            externalFingerprint = FileFingerprint.of(externalBytes),
+        )
+
+        val outcome = assertIs<ConflictOutcome.TheirsLoaded>(
+            pipeline.resolve(conflict, ConflictResolution.KEEP_THEIRS, newBytes),
+        )
+
+        assertContentEquals(externalBytes, outcome.bytes)
+        assertContentEquals(externalBytes, mirror.writes[path])
+        assertEquals(0, external.writes.size)
+        assertEquals(2, outcome.revision)
+        assertEquals(FileFingerprint.of(externalBytes), state.state[path]?.fingerprint)
+    }
+
+    @Test
+    fun `keep theirs reports missing external file`() {
+        val state = stateWith(path, FileFingerprint.of(oldBytes))
+        val pipeline = SavePipeline(state, FakeMirror(), FakeExternal(null))
+        val conflict = SaveConflict(
+            relativePath = path,
+            manifestFingerprint = FileFingerprint.of(oldBytes),
+            externalFingerprint = FileFingerprint.of(oldBytes),
+        )
+
+        val error = assertIs<ConflictOutcome.Error>(
+            pipeline.resolve(conflict, ConflictResolution.KEEP_THEIRS, newBytes),
+        )
+
+        assertEquals(SaveErrorCode.FILE_MISSING, error.code)
+    }
+
+    @Test
+    fun `save copy avoids an existing name and leaves the original untouched`() {
+        val state = stateWith(path, FileFingerprint.of(oldBytes))
+        val mirror = FakeMirror()
+        val external = FakeExternal("external\n".toByteArray(Charsets.UTF_8))
+        val pipeline = SavePipeline(state, mirror, external, now = { SYNCED_AT })
+        val first = conflictCopyName("todo.org", SYNCED_AT)
+        external.copies[first] = "already here\n".toByteArray(Charsets.UTF_8)
+        val conflict = SaveConflict(
+            relativePath = path,
+            manifestFingerprint = FileFingerprint.of(oldBytes),
+            externalFingerprint = FileFingerprint.of(external.currentBytes!!),
+        )
+
+        val outcome = assertIs<ConflictOutcome.CopySaved>(
+            pipeline.resolve(conflict, ConflictResolution.SAVE_COPY, newBytes),
+        )
+
+        assertEquals(conflictCopyName("todo.org", SYNCED_AT, 1), outcome.fileName)
+        assertContentEquals(newBytes, external.copies[outcome.fileName])
+        assertContentEquals("already here\n".toByteArray(Charsets.UTF_8), external.copies[first])
+        assertEquals(0, mirror.writes.size)
+        assertEquals(0, external.writes.size)
+        assertEquals(0, state.upserts)
+    }
+
+    @Test
+    fun `saving again after use mine succeeds without another conflict`() {
+        val externalBytes = "external\n".toByteArray(Charsets.UTF_8)
+        val state = stateWith(path, FileFingerprint.of(oldBytes))
+        val external = FakeExternal(externalBytes)
+        val pipeline = SavePipeline(state, FakeMirror(), external, now = { SYNCED_AT })
+        val conflict = SaveConflict(
+            relativePath = path,
+            manifestFingerprint = FileFingerprint.of(oldBytes),
+            externalFingerprint = FileFingerprint.of(externalBytes),
+        )
+        assertIs<ConflictOutcome.MineSaved>(
+            pipeline.resolve(conflict, ConflictResolution.USE_MINE, newBytes),
+        )
+
+        val second = assertIs<SaveOutcome.Saved>(pipeline.save(path, newBytes))
+
+        assertEquals(3, second.result.revision)
+        assertEquals(FileFingerprint.of(newBytes), external.currentFingerprint())
+    }
+
+    @Test
+    fun `saving a copy twice never overwrites the first copy`() {
+        val externalBytes = "external\n".toByteArray(Charsets.UTF_8)
+        val state = stateWith(path, FileFingerprint.of(oldBytes))
+        val external = FakeExternal(externalBytes)
+        val pipeline = SavePipeline(state, FakeMirror(), external, now = { SYNCED_AT })
+        val conflict = SaveConflict(
+            relativePath = path,
+            manifestFingerprint = FileFingerprint.of(oldBytes),
+            externalFingerprint = FileFingerprint.of(externalBytes),
+        )
+
+        val first = assertIs<ConflictOutcome.CopySaved>(
+            pipeline.resolve(conflict, ConflictResolution.SAVE_COPY, newBytes),
+        )
+        val second = assertIs<ConflictOutcome.CopySaved>(
+            pipeline.resolve(conflict, ConflictResolution.SAVE_COPY, newBytes),
+        )
+
+        assertEquals(conflictCopyName("todo.org", SYNCED_AT), first.fileName)
+        assertEquals(conflictCopyName("todo.org", SYNCED_AT, 1), second.fileName)
+        assertContentEquals(newBytes, external.copies[first.fileName])
+        assertContentEquals(newBytes, external.copies[second.fileName])
+    }
+
+    @Test
+    fun `save copy works when the original is missing`() {
+        val state = stateWith(path, FileFingerprint.of(oldBytes))
+        val mirror = FakeMirror()
+        val external = FakeExternal(null)
+        val pipeline = SavePipeline(state, mirror, external, now = { SYNCED_AT })
+
+        val outcome = assertIs<ConflictOutcome.CopySaved>(
+            pipeline.saveCopy(path, newBytes),
+        )
+
+        assertEquals(conflictCopyName("todo.org", SYNCED_AT), outcome.fileName)
+        assertContentEquals(newBytes, external.copies[outcome.fileName])
+        assertEquals(0, mirror.writes.size)
+        assertEquals(0, state.upserts)
+    }
+
+    @Test
     fun `cancellation is rethrown instead of becoming an error`() {
         val external = FakeExternal(oldBytes).apply {
             fingerprintError = CancellationException("cancelled")
@@ -305,10 +510,20 @@ class SavePipelineTest {
         val writes = mutableListOf<ByteArray>()
         var fingerprintError: Exception? = null
         var writeError: Exception? = null
+        var readError: Exception? = null
+        var copyExistsError: Exception? = null
+        var copyError: Exception? = null
+        var copyNameOverride: String? = null
+        val copies = linkedMapOf<String, ByteArray>()
 
         override fun currentFingerprint(): FileFingerprint? {
             fingerprintError?.let { throw it }
             return currentBytes?.let { FileFingerprint.of(it, mtime) }
+        }
+
+        override fun readCurrentBytes(): ByteArray? {
+            readError?.let { throw it }
+            return currentBytes?.copyOf()
         }
 
         override fun write(bytes: ByteArray): ExternalWriteResult {
@@ -316,6 +531,17 @@ class SavePipelineTest {
             writes += bytes.copyOf()
             currentBytes = bytes.copyOf()
             return ExternalWriteResult(usedFallback = fallback)
+        }
+
+        override fun copyExists(fileName: String): Boolean {
+            copyExistsError?.let { throw it }
+            return fileName in copies
+        }
+
+        override fun createCopy(fileName: String, bytes: ByteArray): String {
+            copyError?.let { throw it }
+            copies[fileName] = bytes.copyOf()
+            return copyNameOverride ?: fileName
         }
     }
 

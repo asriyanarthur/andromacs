@@ -1,5 +1,7 @@
 package com.example.andromacs.core.io.mirror
 
+import com.example.andromacs.core.io.ConflictBackups
+
 /**
  * Orphan policy for the private mirror (S-003 FR-7/FR-8, T-019).
  *
@@ -30,6 +32,12 @@ object MirrorOrphans {
         trackedPaths: Set<String>,
         keepPaths: Set<String> = emptySet(),
     ): List<String> = mirrorFiles
-        .filter { path -> path !in trackedPaths && path !in keepPaths }
+        .filter { path ->
+            path !in trackedPaths &&
+                path !in keepPaths &&
+                // T-030: "use mine" recovery copies are intentionally outside
+                // the manifest and must survive orphan cleanup.
+                !path.startsWith("${ConflictBackups.DIRECTORY}/")
+        }
         .sorted()
 }

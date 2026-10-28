@@ -26,9 +26,18 @@ private val CONFLICT_TIMESTAMP: DateTimeFormatter = DateTimeFormatter
  *   below the 255-byte file-name limit on common filesystems.
  *
  * The function is pure; the actual copy/rename is M4.
+ *
+ * @param attempt `0` for the normal name; positive values append `-1`, `-2`…
+ *   before `.org` when an earlier candidate already exists (T-030 collision
+ *   policy: never overwrite an existing conflict copy).
  */
-fun conflictCopyName(originalName: String, timestampEpochMillis: Long): String {
+fun conflictCopyName(
+    originalName: String,
+    timestampEpochMillis: Long,
+    attempt: Int = 0,
+): String {
     require(originalName.isNotBlank()) { "originalName must not be blank" }
+    require(attempt >= 0) { "attempt must be >= 0: $attempt" }
 
     val fileName = originalName
         .substringAfterLast('/')
@@ -42,7 +51,8 @@ fun conflictCopyName(originalName: String, timestampEpochMillis: Long): String {
     }
     val base = truncateUtf8(withoutOrg.ifBlank { "file" }, MAX_BASE_BYTES)
     val timestamp = CONFLICT_TIMESTAMP.format(Instant.ofEpochMilli(timestampEpochMillis))
-    return "$base.conflict-$timestamp.org"
+    val suffix = if (attempt == 0) "" else "-$attempt"
+    return "$base.conflict-$timestamp$suffix.org"
 }
 
 private fun truncateUtf8(value: String, maxBytes: Int): String {
