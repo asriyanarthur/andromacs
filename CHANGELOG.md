@@ -3,7 +3,7 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M9), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
-## [M5] Local index and search (в работе)
+## [M5] Local index and search (завершён; Android/Room/UI не проверены — нет SDK)
 
 ### Added
 
@@ -36,11 +36,16 @@
 - T-035: `OutlineScreen(initialStartLine)` прокручивает к заголовку; `MainActivity`
   хранит `openAtLine` для подключения результата в T-036. +9 JVM-тестов (parser 131);
   `SearchViewModelTest` 3 + instrumented `OutlineScreenTest` +1 написаны, не запускались.
+- T-036: `SearchScreen`/`SearchRoute` — ввод, результаты с TODO/подсветкой/файлом/строкой,
+  empty/loading/error, stale-баннер с reindex, `IndexStatus`; вход из Files; результат
+  открывает Outline на `startLine`, Back возвращает в поиск. +4 JVM-теста
+  (`SearchHighlighter`, parser 135); `SearchScreenTest` 5 написан, не запускался.
 
 ### Notes
 
-- JVM-часть M5 зелёная: `:core:parser` 131, `:core:io` 200, `:core:editor` 41.
+- JVM-часть M5 зелёная: `:core:parser` 135, `:core:io` 200, `:core:editor` 41.
   Room/KSP/WorkManager/UI требуют SDK; риск версии KSP зафиксирован в ADR-0008.
+  M5 закрыт с оговоркой «Android-часть не проверена».
 
 ## [M4] Basic editing and save (завершён; `:app`/UI/SAF не проверены — нет SDK)
 

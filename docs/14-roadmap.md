@@ -72,27 +72,29 @@
   (BOM/переносы); Android/SAF не проверены без SDK; `.conflict-backups` не чистится
   автоматически; undo-история in-memory; capture-путь фиксирован.
 
-## M5. Local index and search — 🔨 (T-033…T-035 done; T-036 todo)
+## M5. Local index and search — ✅ (T-033…T-036 done; Android/Room/UI не проверены — нет SDK)
 
 - **Цель:** Room-кэш заголовков + поиск (US-13).
-- **Спеки:** S-006 (accepted).
+- **Спеки:** S-006 (implemented).
 - **Критерии:** переиндексация фоново; поиск по заголовкам/тексту; БД пересоздаётся.
   - Room-схема/DAO — ✅ T-033 (KSP 2.3.12 + Room 2.8.5; JVM-маппинг; Room не компилировался
     без SDK);
   - инкрементальный индексатор — ✅ T-034 (`OrgIndexer`, unique worker, status; JVM-тесты,
     WorkManager/Room не проверены);
   - поиск — ✅ T-035 (заголовки/LIKE, ranking, stale; OQ-004: body/FTS5 отложены);
-  - UI поиска — T-036.
-- **Риски:** гонки индекс/файл (всегда keyed по fingerprint); KSP/Room/WorkManager не
-  проверены на SDK; смена папки не очищает индекс (rootId не хранится); body-search
+  - UI поиска/статус — ✅ T-036 (`SearchScreen`, `openAtLine`, reindex; UI unverified).
+- **Риски:** гонки индекс/файл (всегда keyed по fingerprint); KSP/Room/WorkManager/Compose
+  не проверены на SDK; смена папки не очищает индекс (rootId не хранится); body-search
   отложен; agenda-даты нормализуются в M6.
 
-## M6. Simple agenda without Emacs — ⏳
+## M6. Simple agenda without Emacs — ⏳ (T-037…T-040 созданы, реализация не начата)
 
 - **Цель:** «Сегодня»/«Неделя» нативно (US-14, US-15).
-- **Спеки:** S-007.
-- **Критерии:** TODO/SCHEDULED/DEADLINE-выборка; переход к заголовку.
-- **Риски:** форматы дат (v1 — распространённые форматы, см. OPEN-QUESTIONS).
+- **Спеки:** S-007 (accepted). **Задачи:** T-037 (нормализация дат/OQ-002),
+  T-038 (выборка/группировка), T-039 (ViewModel + экран), T-040 (навигация/refresh/M6).
+- **Критерии:** TODO/SCHEDULED/DEADLINE-выборка; переход к заголовку; обновление после sync.
+- **Риски:** форматы дат (v1 — распространённые, OQ-002); разделение scheduled/deadline
+  в кэше; ручной back stack; Android-часть не проверена.
 
 ## M7. Emacs bridge contract — ⏳
 

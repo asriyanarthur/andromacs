@@ -163,14 +163,14 @@
 > При конфликте — перечитывание последней версии + USE_MINE recovery. +16 JVM-тестов
 > (io 200/editor 41); Android/SAF не проверены. M4 закрыт с оговоркой.
 
-## M5 — Local index and search (спека S-006) — в работе (T-033…T-035 done; T-036 todo)
+## M5 — Local index and search (спека S-006) — завершён (Android часть не проверена: нет SDK)
 
 | Задача | Название | Статус |
 |---|---|---|
 | T-033 | Room-схема индекса и DAO | done |
 | T-034 | Инкрементальный индексатор из зеркала | done |
 | T-035 | Поиск по индексу и переход к позиции | done |
-| T-036 | Экран поиска и статус индекса | todo |
+| T-036 | Экран поиска и статус индекса | done |
 
 > T-033: KSP 2.3.12 + room-compiler 2.8.5 (ADR-0008); Room `org_files`/`headlines`,
 > индексы `(filePath,startLine)`, todo, plannedDate; `IndexDao` с транзакционным
@@ -189,11 +189,28 @@
 > `OutlineScreen(initialStartLine)` scroll. +9 JVM-тестов (parser 131); Room/UI не
 > проверены.
 
+> T-036: `SearchScreen`/`SearchRoute` — поле ввода, результаты с TODO/подсветкой/позицией,
+> empty/loading/error, stale + reindex, `IndexStatus`; entry в Files, `openAtLine` навигация
+> и Back в поиск. `SearchHighlighter` +4 JVM-теста (parser 135); UI/Room не проверены.
+> M5 закрыт с оговоркой.
+
+## M6 — Simple agenda without Emacs (спека S-007) — запланирован
+
+| Задача | Название | Статус |
+|---|---|---|
+| T-037 | Нормализация дат agenda (OQ-002) | todo |
+| T-038 | Выборка и группировка agenda | todo |
+| T-039 | AgendaViewModel и экран «Сегодня/Неделя» | todo |
+| T-040 | Навигация, обновление и закрытие M6 | todo |
+
+> Декомпозиция от 2026-10-29: T-037 (ISO/`<...>` даты) → T-038 (overdue/today/week/no-date,
+> TODO кроме DONE) → T-039 (экран/VM) → T-040 (entry, `openAtLine`, refresh после sync/save).
+> Реализация не начата.
+
 
 ## Дальше (контур, без детальных задач)
 
-- M5 (S-006): Room-индекс, поиск.
-- M6 (S-007): простая agenda.
+- M6 (S-007): agenda T-037…T-040 (задачи созданы, реализация не начата).
 - M7 (S-008): контракт Emacs-моста + фейк + тесты.
 - M8: реальная интеграция sidecar (feature flag).
 - M9: capture/refile/clocking/properties/links.

@@ -14,8 +14,10 @@
   на устройстве не проверены — нет SDK; JVM-парсер/reader/folding зелёные). T-021…T-026 — done.
 - **Milestone:** M4 (Basic editing, S-005) — **завершён** (с оговоркой: `:app`/Compose/UI и
   SAF на устройстве не проверены — нет SDK). T-027…T-032 — **done**.
-- **Milestone:** M5 (Local index/search, S-006) — **в работе**: T-033/T-034/T-035 — **done**
-  (Room/индексатор/поиск; Room/WorkManager/UI не проверялись — нет SDK); T-036 — todo.
+- **Milestone:** M5 (Local index/search, S-006) — **завершён** (с оговоркой: Room/KSP/
+  WorkManager/UI не проверены — нет SDK). T-033…T-036 — **done**.
+- **Milestone:** M6 (Simple agenda, S-007) — **запланирован**: T-037…T-040 созданы,
+  реализация не начата.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -26,11 +28,11 @@
 - Спецификации: S-001 ✅ implemented; S-002 ✅ implemented (с оговоркой: сборка/устройство
   не проверены); S-003 ✅ implemented (с той же оговоркой); S-004 ✅ implemented (с
   оговоркой: `:app`/UI не проверены); S-005 implemented (T-027…T-032 done; Android-часть
-  не проверена); S-006 accepted (T-033/T-034/T-035 done, T-036 planned); S-007/S-008 draft;
-  TEMPLATE для спек и задач.
+  не проверена); S-006 implemented (T-033…T-036 done; Android-часть не проверена);
+  S-007 accepted (M6, T-037…T-040 planned); S-008 draft; TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
-  T-021…T-026 (M3, done), T-027…T-032 (M4, done), T-033…T-035 (M5, done),
-  T-036 (M5, todo) — см.
+  T-021…T-026 (M3, done), T-027…T-032 (M4, done), T-033…T-036 (M5, done),
+  T-037…T-040 (M6, todo) — см.
   [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
@@ -555,10 +557,23 @@
   `AppContainer.searchRepository`.
 - **Навигация:** `OutlineRoute/OutlineScreen(initialStartLine)` + `LazyListState`
   прокручивает к первому заголовку с `startLine >= target`; `MainActivity` хранит
-  `openAtLine`. Экран поиска/подключение результата — T-036.
+  `openAtLine`. Экран поиска/подключение результата — T-036 (done).
 - Тесты (факт): `OrgSearchTest` **9** → `:core:parser:test` **131**; `:core:io` 200,
   `:core:editor` 41. App `SearchViewModelTest` 3 и instrumented `OutlineScreenTest` +1
   написаны, **не запускались**; Room/UI не компилировались.
+
+## Что сделано (M5, T-036)
+
+- **SearchScreen/SearchRoute** (`feature.search`): поле ввода, результаты с TODO-бейджем,
+  подсветкой, файлом и 1-based строкой; empty/loading/error; баннер `indexStale` с
+  «Переиндексировать»; строка `IndexStatus` (`N/M`, готово, ошибки).
+- `SearchHighlighter` (`:core:parser`): все вхождения термов, case-insensitive, Unicode,
+  merge overlaps.
+- **Вход:** кнопка «Поиск» в шапке списка файлов. **Навигация:** результат → Outline с
+  `openAtLine`; Back из Outline возвращает в поиск, из поиска — к списку.
+- Тесты (факт): `SearchHighlightTest` **4** → parser **135**; `:core:io` 200,
+  `:core:editor` 41. App `SearchScreenTest` 5, `SearchViewModelTest` 3, `OutlineScreenTest`
+  7 — **не запускались**; Compose/Room не компилировались.
 
 ## Результаты проверки (фактические, не выдуманные)
 
@@ -566,7 +581,7 @@
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
 | `./gradlew :core:io:test` (JVM) | ✅ 200 тестов, 0 ошибок | работает **без Android SDK**; +9 T-020, +15 T-029, +16 T-030, +9 T-032 (`create`/capture) |
-| `./gradlew :core:parser:test` (JVM) | ✅ 131 тест, 0 ошибок | T-021…T-026 + T-033…T-035: парсер, golden, reader/reparse, outline/folding, `OrgIndexMapper`, `OrgIndexer`, `OrgSearch` |
+| `./gradlew :core:parser:test` (JVM) | ✅ 135 тестов, 0 ошибок | T-021…T-026 + T-033…T-036: парсер, golden, reader/reparse, outline/folding, индексация, поиск, подсветка |
 | `./gradlew :core:editor:test` (JVM) | ✅ 41 тест, 0 ошибок | T-027/T-028/T-031/T-032: byte-exact buffer, dirty, `EditHistory`, `CaptureFormat` |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 18 тестов, 0 ошибок | имена копий (включая `-N`), orphan-политика с `.conflict-backups`; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 + KSP 2.3.12 конфигурируются; каталог версий валиден |
@@ -575,12 +590,13 @@
 | `OutlineViewModelTest` (7 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025/T-026; нужен Android SDK |
 | `EditorViewModelTest` (17 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-028…T-031; нужен Android SDK |
 | `CaptureViewModelTest` (4 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-032; нужен Android SDK |
-| `SearchViewModelTest` (3 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-035; нужен Android SDK |
+| `SearchViewModelTest` (3 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-035/T-036; нужен Android SDK |
 | `FolderSettingsTest` (3 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK |
 | `DataStoreFolderSettingsRepositoryTest` (6 тестов, real DataStore + tmp-файл) | ⛔️ НЕ ЗАПУЩЕНЫ | запустится при наличии SDK; Robolectric/контекст не нужен; +1 тест T-020 |
 | `MirrorSyncWorker` / `TestListenableWorkerBuilder` | ⛔️ НЕ ЗАПУЩЕНЫ | нужен Android SDK; логика решения вынесена в `:core:io` и покрыта |
-| `FolderSetupScreenTest` (11 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | нужен эмулятор/устройство |
+| `FolderSetupScreenTest` (12 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | нужен эмулятор/устройство |
 | `OutlineScreenTest` (7 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025/T-026/T-035; нужен эмулятор/устройство |
+| `SearchScreenTest` (5 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-036; нужен эмулятор/устройство |
 | `EditorScreenTest` (8 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-028…T-031; нужен эмулятор/устройство |
 | `CaptureScreenTest` (3 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-032; нужен эмулятор/устройство |
 | `IndexDaoTest` (6 Robolectric-тестов, in-memory Room) | ⛔️ НЕ ЗАПУЩЕНЫ | T-033; нужен Android SDK |
@@ -608,9 +624,9 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
 (T-025/T-026) **не компилировались и не запускались** (нет SDK). M4: T-027/T-029/T-030/T-031/T-032
 pure (`:core:editor`, `SavePipeline`/`CapturePipeline`/`EditHistory`/`CaptureFormat`) проверены
 JVM-тестами; T-028…T-032 Android (Editor/UI/SAF/undo/capture) реализованы, но
-`:app`/Compose и запись на устройстве **не проверялись**. **M5/T-033…T-035:** JVM-маппинг,
-индексатор и поиск проверены, но Room/KSP/DAO/WorkManager/UI **не компилировались и не
-запускались** — нужен SDK.
+`:app`/Compose и запись на устройстве **не проверялись**. **M5/T-033…T-036:** JVM-маппинг,
+индексатор, поиск и подсветка проверены, но Room/KSP/DAO/WorkManager/UI **не
+компилировались и не запускались** — нужен SDK.
 Это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
@@ -704,6 +720,9 @@ JVM-тестами; T-028…T-032 Android (Editor/UI/SAF/undo/capture) реал�
   ASCII-only, Unicode-fallback ограничен 10k строк; `indexStale` — эвристика без
   автообновления; `startLine` может сместиться между поиском и открытием; body/FTS5
   отложены (OQ-004 закрыт только для M5); экран поиска — T-036.
+- T-036: `SearchScreen`/навигация/Compose **не компилировались**; подсветка упрощённая
+  (термы/подстроки), `IndexStatus`/reindex зависят от WorkManager; `SearchScreenTest`
+  не запускался; M5 закрыт с оговоркой «Android-часть не проверена».
 - T-025/T-026: folding-состояние в памяти и сбрасывается при reload/уходе с экрана
   (OQ-006); персистентность — отдельное решение M4+. Файл читается из зеркала целиком в
   `ByteArray`; UI не проверен на 10k заголовков.
