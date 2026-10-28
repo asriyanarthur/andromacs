@@ -1,0 +1,116 @@
+package com.example.andromacs.feature.outline
+
+import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.andromacs.R
+import com.example.andromacs.core.parser.OrgParser
+import com.example.andromacs.ui.theme.AndromacsTheme
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Instrumented UI tests for the outline screen (T-025).
+ *
+ * Not executed in the current no-SDK environment (no emulator/device).
+ */
+@RunWith(AndroidJUnit4::class)
+class OutlineScreenTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private val document = OrgParser.parse(
+        listOf(
+            "* TODO Fix the door handle [#A] :home:chore:",
+            "SCHEDULED: <2026-03-01 Sun>",
+            "** DONE Measure the screw size :home:",
+            "* Проект :работа:",
+        ),
+    )
+
+    @Test
+    fun loaded_showsTitleTodoPriorityTagsAndPlanning() {
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineScreen(
+                    relativePath = "todo.org",
+                    state = OutlineState.Loaded(document),
+                    onBack = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("todo.org").assertIsDisplayed()
+        composeRule.onNodeWithText("TODO").assertIsDisplayed()
+        composeRule.onNodeWithText("Fix the door handle").assertIsDisplayed()
+        composeRule.onNodeWithText("[#A]").assertIsDisplayed()
+        composeRule.onAllNodesWithText(":home:")[0].assertIsDisplayed()
+        composeRule.onNodeWithText(":chore:").assertIsDisplayed()
+        composeRule.onNodeWithText("SCHEDULED: <2026-03-01 Sun>").assertIsDisplayed()
+    }
+
+    @Test
+    fun emptyDocument_showsEmptyState() {
+        val empty = OrgParser.parse(emptyList<String>())
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineScreen(
+                    relativePath = "empty.org",
+                    state = OutlineState.Loaded(empty),
+                    onBack = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.outline_empty_title))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun tappingParent_foldsItsSubtree() {
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineScreen(
+                    relativePath = "todo.org",
+                    state = OutlineState.Loaded(document),
+                    onBack = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Measure the screw size").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-row-0").performClick()
+        composeRule.onNodeWithText("Measure the screw size").assertDoesNotExist()
+    }
+
+    @Test
+    fun error_showsRetryAction() {
+        var retried = false
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineScreen(
+                    relativePath = "missing.org",
+                    state = OutlineState.Error(OutlineErrorReason.NOT_IN_MIRROR),
+                    onBack = {},
+                    onRetry = { retried = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.outline_error_title))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.outline_retry)).performClick()
+        composeRule.runOnIdle { assertTrue(retried) }
+    }
+}

@@ -1,0 +1,82 @@
+package com.example.andromacs.feature.outline
+
+import com.example.andromacs.core.io.mirror.MirrorStore
+import com.example.andromacs.core.parser.OrgDocument
+import com.example.andromacs.core.parser.OrgDocumentReader
+import com.example.andromacs.core.settings.FolderSettingsRepository
+import java.io.ByteArrayInputStream
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+
+/** Result of loading an outline, kept separate from UI state for testability. */
+sealed interface OutlineLoadResult {
+
+    data class Loaded(val document: OrgDocument) : OutlineLoadResult
+
+    data class Failure(
+        val reason: OutlineErrorReason,
+        val message: String? = null,
+    ) : OutlineLoadResult
+}
+
+/**
+ * Loads an `.org` document from the private mirror (T-025).
+ *
+ * An interface so [OutlineViewModel] can be JVM-tested with a fake; the real
+ * implementation is [MirrorOutlineDocumentRepository].
+ */
+interface OutlineDocumentRepository {
+
+    /** Reads [relativePath] from the mirror and parses it. */
+    suspend fun load(relativePath: String): OutlineLoadResult
+}
+
+/**
+ * Production implementation: settings → mirror root id → `MirrorStore.read` →
+ * [OrgDocumentReader]. The mirror store already returns bytes; the reader owns
+ * parsing, so the UI never touches SAF here (the mirror was synced in M2).
+ */
+class MirrorOutlineDocumentRepository(
+    private val settingsRepository: FolderSettingsRepository,
+    private val mirrorStore: MirrorStore,
+) : OutlineDocumentRepository {
+
+    override suspend fun load(relativePath: String): OutlineLoadResult {
+        val settings = try {
+            settingsRepository.readFolderSettings()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            return OutlineLoadResult.Failure(OutlineErrorReason.READ_ERROR, error.message)
+        }
+
+        val rootId = settings.folderRootId
+            ?.takeUnless { it.isBlank() }
+            ?: return OutlineLoadResult.Failure(OutlineErrorReason.ROOT_ID_MISSING)
+
+        val bytes = try {
+            mirrorStore.read(rootId, relativePath)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: IOException) {
+            // MirrorStore reports a missing file as IOException; the UI asks the
+            // user to refresh/sync rather than showing a raw path error.
+            return OutlineLoadResult.Failure(OutlineErrorReason.NOT_IN_MIRROR, error.message)
+        } catch (error: Exception) {
+            return OutlineLoadResult.Failure(OutlineErrorReason.READ_ERROR, error.message)
+        }
+
+        return try {
+            OutlineLoadResult.Loaded(
+                OrgDocumentReader.read(
+                    input = ByteArrayInputStream(bytes),
+                    path = relativePath,
+                ),
+            )
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            OutlineLoadResult.Failure(OutlineErrorReason.READ_ERROR, error.message)
+        }
+    }
+}

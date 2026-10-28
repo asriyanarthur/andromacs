@@ -20,7 +20,23 @@
     <string name="files_empty_title">Файлов .org нет</string>
     <string name="files_empty_explanation">В выбранной папке и её подпапках нет файлов с расширением .org.</string>
     <string name="file_value_unknown">—</string>
-    <string name="file_open_placeholder">Открытие «%1$s» появится в M3</string>
+
+    <!-- Outline (T-025, S-004) -->
+    <string name="outline_back">Назад</string>
+    <string name="outline_loading">Читаем файл…</string>
+    <string name="outline_empty_title">Нет заголовков</string>
+    <string name="outline_empty_explanation">В этом Org-файле нет заголовков.</string>
+    <string name="outline_error_title">Не удалось открыть файл</string>
+    <string name="outline_error_root_id">Зеркало недоступно для выбранной папки: у неё нет стабильного идентификатора.</string>
+    <string name="outline_error_not_in_mirror">Файла нет в зеркале. Обновите список файлов, чтобы синхронизировать его, и попробуйте снова.</string>
+    <string name="outline_error_read">Не удалось прочитать файл из зеркала.</string>
+    <string name="outline_retry">Повторить</string>
+    <string name="outline_properties_show">Свойства (%1$d)</string>
+    <string name="outline_properties_hide">Скрыть свойства</string>
+    <string name="outline_planning_scheduled">SCHEDULED: %1$s</string>
+    <string name="outline_planning_deadline">DEADLINE: %1$s</string>
+    <string name="outline_planning_closed">CLOSED: %1$s</string>
+    <string name="outline_priority">[#%1$s]</string>
 
     <!-- Folder unavailable (T-015) -->
     <string name="folder_unavailable_title">Папка недоступна</string>

@@ -14,6 +14,8 @@ import com.example.andromacs.core.mirror.SafMirrorSyncEngine
 import com.example.andromacs.core.settings.DataStoreFolderSettingsRepository
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import com.example.andromacs.core.settings.folderSettingsDataStore
+import com.example.andromacs.feature.outline.MirrorOutlineDocumentRepository
+import com.example.andromacs.feature.outline.OutlineDocumentRepository
 
 /**
  * Manual dependency container (OQ-009: no DI framework yet).
@@ -49,4 +51,12 @@ class AppContainer(context: Context) {
 
     /** WorkManager scheduling for background sync (T-020). */
     val mirrorScheduling: MirrorScheduling by lazy { MirrorSyncScheduler(appContext) }
+
+    /** Outline loading from the private mirror (T-025). */
+    val outlineRepository: OutlineDocumentRepository by lazy {
+        MirrorOutlineDocumentRepository(
+            settingsRepository = folderSettingsRepository,
+            mirrorStore = mirrorStore,
+        )
+    }
 }

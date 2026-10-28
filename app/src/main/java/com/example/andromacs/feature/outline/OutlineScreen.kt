@@ -1,0 +1,439 @@
+package com.example.andromacs.feature.outline
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.andromacs.R
+import com.example.andromacs.core.parser.Headline
+import com.example.andromacs.core.parser.OrgDocument
+import com.example.andromacs.core.parser.OrgParser
+import com.example.andromacs.core.parser.OutlineEntry
+import com.example.andromacs.core.parser.OutlineTree
+import com.example.andromacs.core.parser.Planning
+import com.example.andromacs.core.parser.TodoBadge
+import com.example.andromacs.core.parser.TodoBadges
+import com.example.andromacs.ui.theme.AndromacsTheme
+
+/**
+ * Outline screen route (S-004 FR-7/FR-8, T-025).
+ *
+ * The ViewModel is keyed by path and reloads on entering the screen, so
+ * reopening a file after a mirror sync shows fresh content. Folding state is
+ * local to this screen (T-026 may persist it).
+ */
+@Composable
+fun OutlineRoute(
+    relativePath: String,
+    repository: OutlineDocumentRepository,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val viewModel: OutlineViewModel = viewModel(
+        key = "outline:$relativePath",
+        factory = OutlineViewModel.factory(relativePath, repository),
+    )
+    LaunchedEffect(relativePath) { viewModel.load() }
+    val state by viewModel.state.collectAsState()
+
+    BackHandler(onBack = onBack)
+    OutlineScreen(
+        relativePath = relativePath,
+        state = state,
+        onBack = onBack,
+        onRetry = viewModel::retry,
+        modifier = modifier,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OutlineScreen(
+    relativePath: String,
+    state: OutlineState,
+    onBack: () -> Unit,
+    onRetry: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val fileName = relativePath.substringAfterLast('/')
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = fileName,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                navigationIcon = {
+                    TextButton(onClick = onBack) {
+                        Text(stringResource(R.string.outline_back))
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            when (state) {
+                OutlineState.Loading -> LoadingContent()
+                is OutlineState.Loaded -> OutlineContent(document = state.document)
+                is OutlineState.Error -> ErrorContent(state = state, onRetry = onRetry)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoadingContent() {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator()
+            Spacer(Modifier.height(16.dp))
+            Text(text = stringResource(R.string.outline_loading))
+        }
+    }
+}
+
+@Composable
+private fun OutlineContent(document: OrgDocument) {
+    if (document.roots.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = stringResource(R.string.outline_empty_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.outline_empty_explanation),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        return
+    }
+
+    var collapsed by remember(document) { mutableStateOf<Set<Int>>(emptySet()) }
+    val entries = remember(document, collapsed) {
+        OutlineTree.flatten(document.roots, collapsed)
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(vertical = 8.dp),
+    ) {
+        items(
+            items = entries,
+            key = { entry -> entry.headline.startLine },
+        ) { entry ->
+            OutlineRow(
+                entry = entry,
+                isCollapsed = entry.headline.startLine in collapsed,
+                onToggle = { startLine ->
+                    collapsed = if (startLine in collapsed) {
+                        collapsed - startLine
+                    } else {
+                        collapsed + startLine
+                    }
+                },
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OutlineRow(
+    entry: OutlineEntry,
+    isCollapsed: Boolean,
+    onToggle: (Int) -> Unit,
+) {
+    val headline = entry.headline
+    val indentSteps = OutlineTree.indentLevel(headline.level)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("outline-row-${headline.startLine}")
+            .clickable(enabled = entry.hasChildren) { onToggle(headline.startLine) }
+            .padding(
+                start = 8.dp + (indentSteps * 16).dp,
+                end = 12.dp,
+                top = 8.dp,
+                bottom = 8.dp,
+            ),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (entry.hasChildren) {
+                Text(
+                    text = if (isCollapsed) "▸" else "▾",
+                    modifier = Modifier.width(18.dp),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Spacer(Modifier.width(18.dp))
+            }
+
+            headline.todoKeyword?.let { keyword ->
+                TodoBadgeChip(keyword)
+                Spacer(Modifier.width(6.dp))
+            }
+
+            Text(
+                text = headline.title.ifEmpty { UNTITLED },
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            headline.priority?.let { priority ->
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.outline_priority, priority.toString()),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+
+        if (headline.tags.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.padding(start = 18.dp, top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                headline.tags.forEach { tag -> TagChip(tag) }
+            }
+        }
+
+        headline.planning?.let { planning ->
+            PlanningSummary(planning)
+        }
+
+        if (headline.properties.isNotEmpty()) {
+            PropertiesSection(headline)
+        }
+    }
+}
+
+@Composable
+private fun TodoBadgeChip(keyword: String) {
+    val badge = TodoBadges.badgeOf(keyword) ?: return
+    val colors = when (badge) {
+        TodoBadge.TODO -> MaterialTheme.colorScheme.primaryContainer to
+            MaterialTheme.colorScheme.onPrimaryContainer
+
+        TodoBadge.NEXT -> MaterialTheme.colorScheme.tertiaryContainer to
+            MaterialTheme.colorScheme.onTertiaryContainer
+
+        TodoBadge.WAITING -> MaterialTheme.colorScheme.secondaryContainer to
+            MaterialTheme.colorScheme.onSecondaryContainer
+
+        TodoBadge.DONE -> MaterialTheme.colorScheme.surfaceVariant to
+            MaterialTheme.colorScheme.onSurfaceVariant
+
+        TodoBadge.OTHER -> MaterialTheme.colorScheme.surfaceVariant to
+            MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        color = colors.first,
+        contentColor = colors.second,
+        shape = RoundedCornerShape(50),
+    ) {
+        Text(
+            text = keyword,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+        )
+    }
+}
+
+@Composable
+private fun TagChip(tag: String) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    ) {
+        Text(
+            text = ":$tag:",
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+        )
+    }
+}
+
+@Composable
+private fun PlanningSummary(planning: Planning) {
+    val scheduled = if (planning.scheduled != null) {
+        stringResource(R.string.outline_planning_scheduled, planning.scheduled)
+    } else {
+        null
+    }
+    val deadline = if (planning.deadline != null) {
+        stringResource(R.string.outline_planning_deadline, planning.deadline)
+    } else {
+        null
+    }
+    val closed = if (planning.closed != null) {
+        stringResource(R.string.outline_planning_closed, planning.closed)
+    } else {
+        null
+    }
+    val parts = listOfNotNull(scheduled, deadline, closed)
+    if (parts.isNotEmpty()) {
+        Text(
+            text = parts.joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 18.dp, top = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun PropertiesSection(headline: Headline) {
+    var expanded by remember(headline.startLine) { mutableStateOf(false) }
+
+    TextButton(
+        onClick = { expanded = !expanded },
+        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+        modifier = Modifier.padding(start = 12.dp, top = 2.dp),
+    ) {
+        Text(
+            text = if (expanded) {
+                stringResource(R.string.outline_properties_hide)
+            } else {
+                stringResource(R.string.outline_properties_show, headline.properties.size)
+            },
+            style = MaterialTheme.typography.labelMedium,
+        )
+    }
+
+    if (expanded) {
+        Column(modifier = Modifier.padding(start = 18.dp, bottom = 4.dp)) {
+            for ((key, value) in headline.properties) {
+                Text(
+                    text = ":$key: $value",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ErrorContent(state: OutlineState.Error, onRetry: () -> Unit) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(24.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.outline_error_title),
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(
+                    when (state.reason) {
+                        OutlineErrorReason.ROOT_ID_MISSING -> R.string.outline_error_root_id
+                        OutlineErrorReason.NOT_IN_MIRROR -> R.string.outline_error_not_in_mirror
+                        OutlineErrorReason.READ_ERROR -> R.string.outline_error_read
+                    },
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            state.message?.let { detail ->
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = onRetry) {
+                Text(stringResource(R.string.outline_retry))
+            }
+        }
+    }
+}
+
+private const val UNTITLED = "—"
+
+@Preview(showBackground = true)
+@Composable
+private fun OutlineScreenPreview() {
+    val document = OrgParser.parse(
+        listOf(
+            "* TODO Fix the door handle [#A] :home:chore:",
+            "SCHEDULED: <2026-03-01 Sun>",
+            "DEADLINE: <2026-04-30 Thu>",
+            "** DONE Measure the screw size :home:",
+            "* Проект :работа:",
+        ),
+    )
+    AndromacsTheme {
+        OutlineScreen(
+            relativePath = "todo.org",
+            state = OutlineState.Loaded(document),
+            onBack = {},
+        )
+    }
+}

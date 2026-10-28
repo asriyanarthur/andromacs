@@ -2,7 +2,6 @@ package com.example.andromacs.feature.files
 
 import android.text.format.DateUtils
 import android.text.format.Formatter
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -48,8 +47,8 @@ import com.example.andromacs.ui.theme.AndromacsTheme
 
 /**
  * Entry point of the M1 file flow (docs/10-ui-flows.md, flow 1):
- * folder picker → scan → file list. Tapping a file is an explicit M3
- * placeholder (toast) until the outline screen exists.
+ * folder picker → scan → file list. Tapping a file delegates to [onFileClick];
+ * T-025 opens the outline screen, so this composable stays navigation-agnostic.
  *
  * The screen and state are still named "FolderSetup*" because one state
  * machine owns folder selection and the list until navigation arrives (M3);
@@ -58,12 +57,12 @@ import com.example.andromacs.ui.theme.AndromacsTheme
 @Composable
 fun FolderSetupRoute(
     viewModel: FolderSetupViewModel,
+    onFileClick: (OrgFileSummary) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
     val mirrorStatus by viewModel.mirrorStatus.collectAsState()
     val mirrorEnabled by viewModel.mirrorEnabled.collectAsState()
-    val context = LocalContext.current
 
     // OpenDocumentTree returns `null` when the user cancels: the ViewModel
     // deliberately keeps the current state in that case (S-002 edge case).
@@ -77,14 +76,7 @@ fun FolderSetupRoute(
         state = state,
         onChooseFolder = { pickFolder.launch(null) },
         onRefresh = viewModel::refresh,
-        onFileClick = { file ->
-            // M3 will open the outline screen; until then be explicit about it.
-            Toast.makeText(
-                context,
-                context.getString(R.string.file_open_placeholder, file.displayName),
-                Toast.LENGTH_SHORT,
-            ).show()
-        },
+        onFileClick = onFileClick,
         mirrorStatus = mirrorStatus,
         mirrorEnabled = mirrorEnabled,
         onMirrorEnabledChange = viewModel::setMirrorEnabled,
