@@ -54,11 +54,21 @@
   блоки на всех 11 фикстурах.
 - T-023: 71 JVM-тест в `:core:parser` (15 классов; +11), процесс обновления снапшотов
   задокументирован в docs/13.
+- T-024: `OrgDocumentReader` (Path/InputStream/BufferedReader, потоково, Path закрывает
+  свой reader) и `OrgDocumentSource` с `PathOrgDocumentSource` (переоткрытие файла,
+  ленивые `readLines(range)`) / `LinesOrgDocumentSource`.
+- T-024: настоящий инкрементальный `reparse(doc, changedRange, newLines, totalLines,
+  source)`: окно level-1 секции, композиция `newLines` + `source`, переиспользование
+  префикса, сдвиг суффикса/блоков на delta; безопасные fallback на полный parse. Старый
+  full-source overload сохранён.
+- T-024: 92 JVM-теста в `:core:parser` (17 классов; +21): reader на всех фикстурах,
+  15 сценариев правок, 612 случайных последовательных правок vs полный parse, perf-смоук
+  на `large.org` (~16 прочитанных строк вместо 3 403).
 
 ### Notes
 
-- T-021…T-023 выполнены и проверены реальными JVM-тестами
-  (`./gradlew :core:parser:test`): 71 тест, 0 ошибок. `scripts/check.sh` гоняет оба
+- T-021…T-024 выполнены и проверены реальными JVM-тестами
+  (`./gradlew :core:parser:test`): 92 теста, 0 ошибок. `scripts/check.sh` гоняет оба
   JVM-модуля (`:core:io:test :core:parser:test`); Android-модуль не затрагивался.
   Спорное поведение (приоритет в конце title) зафиксировано снапшотами как есть.
 

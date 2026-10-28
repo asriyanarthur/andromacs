@@ -164,8 +164,30 @@ object OrgParser {
     fun parse(reader: BufferedReader, path: String = "", config: OrgParseConfig = OrgParseConfig.DEFAULT): OrgDocument
     fun parse(lines: Iterable<String>, path: String = "", config: OrgParseConfig = OrgParseConfig.DEFAULT): OrgDocument
     fun parse(lines: Sequence<String>, path: String = "", config: OrgParseConfig = OrgParseConfig.DEFAULT): OrgDocument
+
+    // Инкрементальный reparse (T-024): changedRange — диапазон В НОВОМ документе.
+    fun reparse(doc: OrgDocument, changedRange: IntRange, newLines: List<String>,
+                totalLines: Int, source: OrgDocumentSource,
+                config: OrgParseConfig = OrgParseConfig.DEFAULT): OrgDocument
+    // Convenience: полный новый источник (материализует список, merge инкрементальный).
     fun reparse(doc: OrgDocument, changedRange: IntRange, lines: Sequence<String>,
                 config: OrgParseConfig = OrgParseConfig.DEFAULT): OrgDocument
+}
+
+interface OrgDocumentSource {
+    val path: String
+    val lineCount: Int
+    fun readLines(range: IntRange): List<String>
+    fun readDocument(config: OrgParseConfig = OrgParseConfig.DEFAULT): OrgDocument
+}
+class PathOrgDocumentSource(path: Path, documentPath: String = path.toString()) : OrgDocumentSource
+class LinesOrgDocumentSource(lines: List<String>, path: String = "") : OrgDocumentSource
+
+object OrgDocumentReader {
+    fun read(path: Path, documentPath: String = path.toString(), config: OrgParseConfig = OrgParseConfig.DEFAULT): OrgDocument
+    fun read(input: InputStream, path: String = "", config: OrgParseConfig = OrgParseConfig.DEFAULT): OrgDocument
+    fun read(reader: BufferedReader, path: String = "", config: OrgParseConfig = OrgParseConfig.DEFAULT): OrgDocument
+    fun source(path: Path, documentPath: String = path.toString()): OrgDocumentSource
 }
 ```
 
@@ -198,12 +220,26 @@ object OrgParser {
   единицу после закрывающей (`:END:`/`#+END_SRC`), либо `OrgDocument.lines` для
   незакрытого блока. `OrgDocument.blocks` — в порядке исходника; `:PROPERTIES:` тоже
   попадает туда как `DRAWER` (его значения дополнительно разобраны в `Headline`).
-- **`reparse`**: v1 correctness-first — пересобирает outline из полного нового источника,
-  поэтому результат всегда равен полному `parse`; `changedRange` пока лишь подсказка,
-  настоящий инкрементальный merge отложен до T-024/perf. Инвариант «reparse == полный
-  разбор» закреплён на всех фикстурах.
+- **`reparse`** (T-024): настоящий инкрементальный merge. `changedRange` — диапазон
+  **в новом документе**, `newLines` — заменённые строки, `totalLines` — новое число строк,
+  `source` — доступ к новому документу по диапазонам.
+  - Окно: от level-1 заголовка, содержащего изменение (строго выше `changedRange.first`),
+    до следующего level-1 заголовка; переразбирается только оно.
+  - Префиксные поддеревья переиспользуются, суффикс сдвигается на `delta = totalLines -
+    doc.lines`; блоки обрабатываются так же (prefix/window/suffix).
+  - Fallback на полный `parse` безопасен: нет level-1 заголовков, невалидный диапазон,
+    `source.lineCount != totalLines`, или открытый на границе окна drawer/src, который
+    «съел» бы суффикс. Это может стоить O(n), но никогда не ломает равенство.
+  - Инвариант: `reparse(...) == parse(новый источник)`; проверен на всех фикстурах,
+    ручных edge-кейсах и 612 случайных последовательных правках (60 на малую фикстуру,
+    12 на `large.org`).
+  - Малый reparse `large.org` читает только свою секцию (~16 строк вместо 3 403); тест
+    считает строки через `OrgDocumentSource`.
+- **Чтение** (T-024): `OrgDocumentReader` читает `Path`/`InputStream`/`BufferedReader`
+  потоково; `PathOrgDocumentSource` переоткрывает файл для `readLines(range)` (ленивые
+  диапазоны для UI), `LinesOrgDocumentSource` — для уже материализованных строк.
 - **`#+TODO:`** не применяется автоматически: готовый `OrgParseConfig` передаётся
-  вызывающим (T-024 может предварительно прочитать директиву).
+  вызывающим (читатель может предварительно просканировать директиву).
 
 
 ## Гарантии
@@ -220,6 +256,8 @@ object OrgParser {
 - T-022: unit-тесты `PlanningParser`, `PropertyParser`, `DrawerParser`, `SrcBlockParser`,
   `OrgParser` (модель, позиции `startLine`/`endLine`, блоки, незакрытые блоки, CRLF/BOM),
   reparse-инвариант на всех фикстурах, fuzz-документы.
+- T-024: `OrgDocumentReaderTest` (Path/InputStream/Reader/ленивые диапазоны, все фикстуры),
+  `IncrementalReparseTest` (правки, границы, блоки, 612 случайных правок, perf-счётчик).
 - Снапшот-тесты outline для каждого golden-файла (эталонный JSON/структура в репо) — T-023:
   `core/parser/src/test/resources/snapshots/*.snap`, обновление через
   `-DupdateSnapshots=true` (docs/13); `large.org` — инварианты формы.

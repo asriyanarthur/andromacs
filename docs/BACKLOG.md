@@ -79,7 +79,7 @@
 | T-021 | Парсер v1: заголовки, TODO, приоритет, теги (чистый JVM) | done |
 | T-022 | Парсер v1: планирование, свойства, drawers, src-блоки | done |
 | T-023 | Golden-тесты парсера на фикстурах | done |
-| T-024 | Outline-модель и читатель документов (зеркало → модель) | todo |
+| T-024 | Outline-модель и читатель документов (зеркало → модель) | done |
 | T-025 | Outline-экран: дерево, уровни, бейджи TODO/тегов | todo |
 | T-026 | Folding: состояние и взаимодействие | todo |
 
@@ -94,7 +94,8 @@
 > T-022: `PlanningParser`/`PropertyParser`/`DrawerParser`/`SrcBlockParser`; модели
 > `OrgDocument`/`Headline`/`Planning`/`Block`; `OrgParser` (потоковый, дерево, эксклюзивный
 > `endLine`, планирование/свойства к ближайшему заголовку, непрозрачные drawers/src,
-> незакрытые блоки до EOF); `reparse` correctness-first (== полный parse). 60 JVM-тестов
+> незакрытые блоки до EOF); `reparse` был correctness-first (T-024 заменил инкрементальным).
+> 60 JVM-тестов
 > (10 классов), включая точные позиции `nested.org`, блоки `links-and-blocks.org`,
 > `properties.org`, `planning.org`, reparse на всех 11 фикстурах.
 
@@ -102,6 +103,12 @@
 > JSON outline (7 фикстур; `large.org` — инварианты формы), edge-тесты empty/no-final-newline/
 > crlf, структурные инварианты диапазонов/блоков на всех 11 фикстурах, update mode
 > (`-DupdateSnapshots=true`). 71 JVM-тест (15 классов; +11).
+
+> T-024: `OrgDocumentReader` (Path/InputStream/BufferedReader), `OrgDocumentSource` +
+> `PathOrgDocumentSource`/`LinesOrgDocumentSource` (ленивые диапазоны, переоткрытие файла),
+> настоящий инкрементальный `reparse` (окно level-1 секции, сдвиг суффикса/блоков,
+> безопасные fallback). 92 JVM-теста (17 классов; +21), включая 612 случайных правок и
+> perf-смоук на large.org (≈16 прочитанных строк вместо 3 403).
 
 ## Дальше (контур, без детальных задач)
 
