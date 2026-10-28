@@ -25,3 +25,4 @@ rootProject.name = "andromacs"
 include(":app")
 include(":core:io")
 include(":core:parser")
+include(":core:editor")
