@@ -28,7 +28,7 @@
 
 - FR-1: Зеркало повторяет структуру папки: `mirror/<rootId>/<relativePath>`.
 - FR-2: Для каждого файла: SHA-256 (потоково, буфер 8 КБ), size, mtime → `FileFingerprint` (`:core:io`).
-- FR-3: Manifest-состояние: `relativePath → fingerprint + revision + syncedAt` (JSON-файл или DataStore — выбор в T-017).
+- FR-3: Manifest-состояние: `relativePath → fingerprint + revision + syncedAt` (JSON-файл или DataStore — выбор в T-017). Реализовано в T-017: `state.tsv` (line-format v1) в корне зеркала, атомарная запись, битый manifest → пересборка.
 - FR-4: Копируются **только изменённые** файлы (по содержимому); неизменённые не трогаются (не перечитываются).
 - FR-5: Детекция через `FileChangeDetector`: ADDED/MODIFIED/UNCHANGED/DELETED; mtime-only изменение ≠ изменение содержимого.
 - FR-6: Внешнее изменение обнаруживается при сверке fingerprint из manifest с текущим fingerprint SAF-файла.

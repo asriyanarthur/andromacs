@@ -45,7 +45,7 @@
 | Задача | Название | Статус |
 |---|---|---|
 | T-016 | Скелет менеджера зеркала (структура каталогов) | done |
-| T-017 | Трекинг состояния файлов (fingerprint, manifest) | todo |
+| T-017 | Трекинг состояния файлов (fingerprint, manifest) | done |
 | T-018 | Детекция изменений: added/modified/deleted/внешний конфликт | todo |
 | T-019 | Политика конфликтов и UI-диалог | todo |
 | T-020 | Фоновая синхронизация зеркала (WorkManager) | todo |
@@ -53,6 +53,9 @@
 > T-016: `MirrorStore` и `rootIdToDirName` реализованы в `:core:io` (+23 JVM-теста),
 > Android-обвязка `AndroidMirrorStore` не собиралась (нет SDK). Имя каталога зеркала —
 > `<ASCII-префикс>-<SHA-256>`, raw root id остаётся в DataStore.
+> T-017: потоковые SHA-256/copy (8 КиБ), `FileFingerprint.of(path)` потоковый,
+> `TrackedFile`/`FileState`, manifest `state.tsv` (line-format v1) в корне зеркала,
+> монотонные ревизии, corrupt→empty, `clearAll` удаляет state. +26 JVM-тестов.
 
 ## M3 — Outline viewer (спека S-004)
 

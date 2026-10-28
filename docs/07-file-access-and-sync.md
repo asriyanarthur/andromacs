@@ -24,7 +24,7 @@
 [Зеркало]      копируем ТОЛЬКО изменённые файлы (stream copy)
       │          → filesDir/mirror/<rootIdDirName>/<relativePath>
       ▼
-[Состояние]    manifest: relativePath → fingerprint + revision
+[Состояние]    manifest state.tsv: relativePath → fingerprint + revision
       ▼
 [Индексация]   WorkManager → Room (кэш) — M5
 ```

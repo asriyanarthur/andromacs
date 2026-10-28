@@ -8,8 +8,9 @@
 - **Milestone:** M0 (Repository bootstrap) — **завершён** (с оговоркой: Android-сборка не проверена — нет SDK).
 - **Milestone:** M1 (SAF folder access) — **завершён** (с оговоркой: Android-сборка и
   поведение на устройстве не проверены — нет SDK). T-011…T-015 — **done**.
-- **Milestone:** M2 (File mirror, S-003) — **в работе**: T-016 (скелет зеркала) — **done**;
-  следующие — T-017 (manifest/fingerprint), T-018 (детекция), T-019 (конфликты), T-020 (WorkManager).
+- **Milestone:** M2 (File mirror, S-003) — **в работе**: T-016 (скелет зеркала) и
+  T-017 (manifest/потоковые hash-copy) — **done**; следующие — T-018 (детекция),
+  T-019 (конфликты), T-020 (WorkManager).
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -19,7 +20,7 @@
 - 11 ADR: [docs/adr/](adr/) (0001–0011).
 - Спецификации: S-001 ✅ implemented; S-002 ✅ implemented (с оговоркой: сборка/устройство
   не проверены); S-003…S-004 accepted; S-005…S-008 draft; TEMPLATE для спек и задач.
-- Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016 (M2, done), T-017…T-026 (todo) — см. [docs/BACKLOG.md](BACKLOG.md).
+- Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-017 (M2, done), T-018…T-026 (todo) — см. [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
 - Модуль `:core:io` (чистый JVM): `FileFingerprint`, `FileChangeDetector` + unit-тесты.
@@ -89,13 +90,33 @@
   добавлен в `AppContainer` (`mirrorStore`) для T-017.
 - Структура зеркала и naming зафиксированы в `docs/06-data-model.md`.
 
+## Что сделано (M2, T-017)
+
+- `:core:io` — потоковые примитивы:
+  - `StreamHashing` (SHA-256, буфер 8 КиБ, hash+size, поток не закрывается);
+  - `StreamCopy` (потоковое копирование с подсчётом байт, `copyFileTo`);
+  - `FileFingerprint.of(path)` теперь потоковый, добавлен `ofStream(input, mtime)`;
+    `of(bytes)` остаётся in-memory для маленьких данных.
+- `MirrorStore.writeAtomically(..., InputStream)` — temp+rename, при обрыве чтения
+  предыдущий файл не портится, temp удаляется; input не закрывается.
+- Модель состояния: `TrackedFile(relativePath, fingerprint, revision, syncedAtEpochMillis)`,
+  `FileState(nextRevision, files)`, `FileStateUpdate` (вход upsert).
+- `FileStateStore(mirrorStore, rootId)`:
+  - состояние — `state.tsv` (line-format v1) в корне зеркала, атомарная запись;
+  - `load()` (missing/corrupt → пустое состояние), `upsert` (монотонные ревизии),
+    `remove` (без bump'а), `synchronized` read-modify-write;
+  - `nextRevision` переживает перезапуск, self-heal при заниженном значении;
+  - `clearAll` удаляет manifest вместе с корнем.
+- Android-обвязка не требовалась: `FileStateStore` — чистый JVM-класс, конструируется
+  из `AppContainer.mirrorStore` в T-018.
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
-| `./gradlew :core:io:test` (JVM) | ✅ 84 теста, 0 ошибок (10 классов) | работает **без Android SDK**; +23 теста T-016 |
-| `MirrorStoreTest` + `MirrorRootIdTest` (JVM) | ✅ 22 теста, 0 ошибок | tmp-каталог, traversal/symlink-кейсы; Android-обвязка не собиралась |
+| `./gradlew :core:io:test` (JVM) | ✅ 110 тестов, 0 ошибок (13 классов) | работает **без Android SDK**; +26 тестов T-017 |
+| `FileStateStoreTest` + streaming tests (JVM) | ✅ 23 теста, 0 ошибок | manifest/revisions/corruption, 8 КиБ-границы, обрыв копирования; Android-обвязка не собиралась |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 конфигурируется; каталог версий валиден |
 | `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1/M2) не компилировался в этом окружении |
 | `FolderSetupViewModelTest` (31 тест, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK |
@@ -119,8 +140,8 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
 ```
 
 Пока Android-сборка не пройдёт на реальном SDK, M0 и M1 считаются «завершёнными с
-оговоркой», а T-016 проверен только на JVM (Android-обвязка не собиралась); это
-зафиксировано здесь, а не замаскировано под успех.
+оговоркой», а T-016/T-017 проверены только на JVM (Android-обвязка не собиралась);
+это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
 

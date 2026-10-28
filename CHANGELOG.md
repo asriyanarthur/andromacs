@@ -18,10 +18,20 @@
   добавлен в `AppContainer`.
 - T-016: +23 JVM-теста (`MirrorRootIdTest`, `MirrorStoreTest`, расширение `ScanPathTest`);
   `:core:io` всего 84 теста.
+- T-017: потоковые примитивы в `:core:io` — `StreamHashing` (SHA-256, 8 КиБ), `StreamCopy`
+  (с подсчётом байт), `FileFingerprint.of(path)` стал потоковым, добавлен
+  `ofStream(input, mtime)`.
+- T-017: `MirrorStore.writeAtomically(..., InputStream)` — temp+rename, обрыв чтения не
+  портит предыдущую версию файла, input не закрывается.
+- T-017: `TrackedFile`, `FileState`, `FileStateUpdate` и `FileStateStore` — manifest
+  `state.tsv` (line-format v1) в корне зеркала: атомарная запись, монотонные ревизии,
+  missing/corrupt → пустое состояние и пересборка, `clearAll` удаляет state, Unicode и
+  управляющие символы экранируются.
+- T-017: +26 JVM-тестов; `:core:io` всего 110 тестов.
 
 ### Notes
 
-- T-016 проверен на JVM; Android-обвязка и поведение на устройстве не проверены — нет SDK.
+- T-016/T-017 проверены на JVM; Android-обвязка и поведение на устройстве не проверены — нет SDK.
 
 ## [M1] SAF folder access
 

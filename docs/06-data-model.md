@@ -93,13 +93,19 @@ data class OrgDocument(
 filesDir/
   mirror/
     <rootIdDirName>/               # rootIdToDirName(folder_root_id): ASCII-префикс + SHA-256
+      state.tsv                    # manifest: nextRevision + файлы (line-format v1, T-017)
       <relative/path/file.org>     # 1:1 к структуре пользовательской папки
-    manifest.json                  # состояние: файл → fingerprint/revision/syncedAt (или в DataStore/DB)
   cache/                           # прочие производные (опционально)
 ```
 
 - Относительные пути — единственный ключ; запрещены `..`, абсолютные пути, симлинки наружу.
 - Зеркало полностью пересоздаваемо (удалить каталог → следующий sync восстановит из SAF).
+- Manifest (`state.tsv`) лежит в корне зеркала, пишется атомарно через `MirrorStore` и
+  удаляется вместе с корнем (`clearAll`). Формат — line-oriented UTF-8 v1:
+  `nextRevision` + строки `file<TAB>path<TAB>sha256<TAB>size<TAB>mtime<TAB>revision<TAB>syncedAt`.
+  Битый/отсутствующий manifest → пустое состояние и пересборка, не крах.
+- `revision` — монотонный счётчик зеркала, хранится в manifest; `upsert` присваивает
+  следующую ревизию, `remove` её не расходует.
 - `folder_root_id` — «сырой» SAF tree id (`primary:Org`, может содержать `:` и `/`), поэтому
   каталог называется `rootIdToDirName(folder_root_id)` (T-016, `:core:io`):
   `<ASCII-префикс>-<96-битный SHA-256>`; имя детерминированное, безопасное и ≤ 65 символов.
