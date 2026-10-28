@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
                     EditorRoute(
                         relativePath = path,
                         repository = container.editorRepository,
+                        saveRepository = container.editorSaveRepository,
                         onBack = { editing = false },
                     )
                 } else {

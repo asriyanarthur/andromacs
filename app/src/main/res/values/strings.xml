@@ -55,6 +55,14 @@
     <string name="editor_discard_text">Изменения ещё не сохранены. Если выйти сейчас, они будут потеряны. Сохранение появится в следующей задаче.</string>
     <string name="editor_discard_confirm">Отменить изменения и выйти</string>
     <string name="editor_stay">Остаться</string>
+    <string name="editor_saving">Сохранение…</string>
+    <string name="editor_saved">Сохранено</string>
+    <string name="editor_saved_fallback">Сохранено (провайдер без атомарной замены)</string>
+    <string name="editor_save_conflict">Файл изменён снаружи — сохранение остановлено, чтобы не потерять изменения.</string>
+    <string name="editor_save_permission_denied">Нет доступа к файлу. Изменения остались в буфере.</string>
+    <string name="editor_save_provider_error">Провайдер не смог записать файл. Изменения остались в буфере.</string>
+    <string name="editor_save_file_missing">Файл удалён или недоступен. Изменения остались в буфере.</string>
+    <string name="editor_save_mirror_copy">Копия сохранена в зеркале.</string>
 
     <!-- Folder unavailable (T-015) -->
     <string name="folder_unavailable_title">Папка недоступна</string>

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
 import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.ui.theme.AndromacsTheme
 
 /**
@@ -48,16 +50,18 @@ import com.example.andromacs.ui.theme.AndromacsTheme
 fun EditorRoute(
     relativePath: String,
     repository: EditorDocumentRepository,
+    saveRepository: EditorSaveRepository,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: EditorViewModel = viewModel(
         key = "editor:$relativePath",
-        factory = EditorViewModel.factory(relativePath, repository),
+        factory = EditorViewModel.factory(relativePath, repository, saveRepository),
     )
     LaunchedEffect(relativePath) { viewModel.load() }
     val state by viewModel.state.collectAsState()
     val confirmDiscard by viewModel.confirmDiscard.collectAsState()
+    val saveState by viewModel.saveState.collectAsState()
 
     BackHandler {
         if (!viewModel.requestExit()) onBack()
@@ -67,6 +71,7 @@ fun EditorRoute(
         relativePath = relativePath,
         state = state,
         confirmDiscard = confirmDiscard,
+        saveState = saveState,
         onBackRequested = {
             if (!viewModel.requestExit()) onBack()
         },
@@ -76,6 +81,7 @@ fun EditorRoute(
             onBack()
         },
         onTextChanged = viewModel::onTextChanged,
+        onSave = viewModel::save,
         onRetry = viewModel::retry,
         modifier = modifier,
     )
@@ -88,14 +94,17 @@ fun EditorScreen(
     state: EditorState,
     onBackRequested: () -> Unit,
     confirmDiscard: Boolean = false,
+    saveState: EditorSaveState = EditorSaveState.Idle,
     onStay: () -> Unit = {},
     onDiscard: () -> Unit = {},
     onTextChanged: (String) -> Unit = {},
+    onSave: () -> Unit = {},
     onRetry: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val fileName = relativePath.substringAfterLast('/')
     val dirty = (state as? EditorState.Loaded)?.buffer?.isDirty == true
+    val saving = saveState is EditorSaveState.Saving
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -122,8 +131,11 @@ fun EditorScreen(
                             modifier = Modifier.padding(end = 4.dp),
                         )
                     }
-                    // T-029 wires the save pipeline; keep the affordance disabled.
-                    TextButton(onClick = {}, enabled = false) {
+                    // T-029: the save pipeline is wired; disabled while clean/saving.
+                    TextButton(
+                        onClick = onSave,
+                        enabled = dirty && !saving,
+                    ) {
                         Text(stringResource(R.string.editor_save))
                     }
                 },
@@ -139,6 +151,7 @@ fun EditorScreen(
                 EditorState.Loading -> EditorLoading()
                 is EditorState.Loaded -> EditorContent(
                     buffer = state.buffer,
+                    saveState = saveState,
                     onTextChanged = onTextChanged,
                 )
                 is EditorState.Error -> EditorErrorContent(state = state, onRetry = onRetry)
@@ -168,20 +181,69 @@ fun EditorScreen(
 @Composable
 private fun EditorContent(
     buffer: EditorBuffer,
+    saveState: EditorSaveState,
     onTextChanged: (String) -> Unit,
 ) {
-    BasicTextField(
-        value = buffer.editableText(),
-        onValueChange = onTextChanged,
+    Column(modifier = Modifier.fillMaxSize()) {
+        SaveBanner(saveState)
+        BasicTextField(
+            value = buffer.editableText(),
+            onValueChange = onTextChanged,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(16.dp)
+                .testTag("editor-text"),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurface,
+            ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        )
+    }
+}
+
+@Composable
+private fun SaveBanner(state: EditorSaveState) {
+    val text = when (state) {
+        EditorSaveState.Idle -> return
+        EditorSaveState.Saving -> stringResource(R.string.editor_saving)
+        is EditorSaveState.Saved -> if (state.usedFallback) {
+            stringResource(R.string.editor_saved_fallback)
+        } else {
+            stringResource(R.string.editor_saved)
+        }
+
+        is EditorSaveState.Conflict -> stringResource(R.string.editor_save_conflict)
+        is EditorSaveState.Error -> {
+            val base = stringResource(
+                when (state.code) {
+                    SaveErrorCode.PERMISSION_DENIED -> R.string.editor_save_permission_denied
+                    SaveErrorCode.PROVIDER_ERROR -> R.string.editor_save_provider_error
+                    SaveErrorCode.FILE_MISSING -> R.string.editor_save_file_missing
+                    SaveErrorCode.CONFLICT -> R.string.editor_save_conflict
+                },
+            )
+            if (state.mirrorWritten) {
+                base + " " + stringResource(R.string.editor_save_mirror_copy)
+            } else {
+                base
+            }
+        }
+    }
+
+    val isProblem = state is EditorSaveState.Conflict || state is EditorSaveState.Error
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (isProblem) {
+            MaterialTheme.colorScheme.error
+        } else {
+            MaterialTheme.colorScheme.primary
+        },
         modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp)
-            .testTag("editor-text"),
-        textStyle = MaterialTheme.typography.bodyLarge.copy(
-            fontFamily = FontFamily.Monospace,
-            color = MaterialTheme.colorScheme.onSurface,
-        ),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
 

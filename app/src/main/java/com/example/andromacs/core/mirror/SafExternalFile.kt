@@ -1,0 +1,205 @@
+package com.example.andromacs.core.mirror
+
+import android.content.ContentResolver
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import com.example.andromacs.core.io.FileFingerprint
+import com.example.andromacs.core.io.save.ExternalWriteResult
+import com.example.andromacs.core.io.save.SaveErrorCode
+import com.example.andromacs.core.io.save.SaveException
+import com.example.andromacs.core.io.save.SaveExternalFile
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
+
+/**
+ * SAF implementation of [SaveExternalFile] through `DocumentsContract`
+ * (S-005 FR-2/FR-3, T-029).
+ *
+ * **Not verified on a device** in the current no-SDK environment. Strategy:
+ * 1. create a sibling temp document, write the new bytes there;
+ * 2. best-effort `renameDocument(temp, originalName)` (atomic replace where a
+ *    provider supports it);
+ * 3. if rename is unsupported/fails — delete temp and write directly with
+ *    `openOutputStream(uri, "wt")`. The mirror copy written by [SavePipeline]
+ *    is the recovery backup in this fallback.
+ *
+ * The document is resolved by walking the relative path from the tree root
+ * using one cursor query per directory (ADR-0011).
+ */
+internal class SafExternalFile(
+    context: Context,
+    private val treeUri: Uri,
+    private val relativePath: String,
+) : SaveExternalFile {
+
+    private val resolver: ContentResolver = context.contentResolver
+
+    override fun currentFingerprint(): FileFingerprint? {
+        val target = resolveTarget() ?: return null
+        return try {
+            val input = resolver.openInputStream(documentUri(target.documentId))
+                ?: throw IOException("Cannot open ${target.name}")
+            input.use { stream ->
+                FileFingerprint.ofStream(stream, lastModifiedEpochMillis = target.lastModified)
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (missing: FileNotFoundException) {
+            null
+        } catch (denied: SecurityException) {
+            throw SaveException(SaveErrorCode.PERMISSION_DENIED, denied.message, denied)
+        } catch (error: IOException) {
+            throw SaveException(SaveErrorCode.PROVIDER_ERROR, error.message, error)
+        }
+    }
+
+    override fun write(bytes: ByteArray): ExternalWriteResult {
+        val target = resolveTarget()
+            ?: throw SaveException(SaveErrorCode.FILE_MISSING, "External file is missing: $relativePath")
+
+        val parentUri = documentUri(target.parentId)
+        val tempName = "${target.name}.tmp-${UUID.randomUUID()}"
+        var tempUri: Uri? = null
+
+        try {
+            tempUri = DocumentsContract.createFile(
+                resolver,
+                parentUri,
+                tempName,
+                target.mimeType,
+            ) ?: throw IOException("Cannot create temp document for ${target.name}")
+
+            writeBytes(tempUri, bytes)
+
+            if (tryRenameReplace(tempUri, target.name)) {
+                tempUri = null
+                return ExternalWriteResult(usedFallback = false)
+            }
+
+            deleteDocument(tempUri)
+            tempUri = null
+            writeBytes(documentUri(target.documentId), bytes)
+            return ExternalWriteResult(usedFallback = true)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (denied: SecurityException) {
+            throw SaveException(SaveErrorCode.PERMISSION_DENIED, denied.message, denied)
+        } catch (missing: FileNotFoundException) {
+            throw SaveException(SaveErrorCode.FILE_MISSING, missing.message, missing)
+        } catch (error: IOException) {
+            throw SaveException(SaveErrorCode.PROVIDER_ERROR, error.message, error)
+        } catch (error: SaveException) {
+            throw error
+        } catch (error: Exception) {
+            throw SaveException(SaveErrorCode.PROVIDER_ERROR, error.message, error)
+        } finally {
+            tempUri?.let { uri -> deleteDocument(uri) }
+        }
+    }
+
+    private fun writeBytes(uri: Uri, bytes: ByteArray) {
+        val output = resolver.openOutputStream(uri, "wt")
+            ?: throw IOException("Cannot open output for $uri")
+        output.use { stream ->
+            stream.write(bytes)
+            stream.flush()
+        }
+    }
+
+    /**
+     * Best-effort atomic replace. Providers that cannot rename over an
+     * existing document throw; the caller then uses the direct-write fallback.
+     */
+    private fun tryRenameReplace(tempUri: Uri, originalName: String): Boolean =
+        try {
+            DocumentsContract.renameDocument(resolver, tempUri, originalName) != null
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            false
+        }
+
+    private fun deleteDocument(uri: Uri) {
+        runCatching { DocumentsContract.deleteDocument(resolver, uri) }
+    }
+
+    private fun resolveTarget(): DocumentRef? {
+        try {
+            val segments = relativePath.split('/').filter { segment -> segment.isNotEmpty() }
+            if (segments.isEmpty()) return null
+
+            var parentId = DocumentsContract.getTreeDocumentId(treeUri)
+            for ((index, segment) in segments.withIndex()) {
+                val child = findChild(parentId, segment) ?: return null
+                val isDirectory = child.mimeType == Document.MIME_TYPE_DIR
+                if (index < segments.lastIndex) {
+                    if (!isDirectory) return null
+                    parentId = child.documentId
+                } else {
+                    if (isDirectory) return null
+                    return child.copy(parentId = parentId)
+                }
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (denied: SecurityException) {
+            throw SaveException(SaveErrorCode.PERMISSION_DENIED, denied.message, denied)
+        } catch (error: Exception) {
+            throw SaveException(SaveErrorCode.PROVIDER_ERROR, error.message, error)
+        }
+        return null
+    }
+
+    private fun findChild(parentId: String, name: String): DocumentRef? {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
+        val cursor = resolver.query(childrenUri, PROJECTION, null, null, null)
+            ?: throw IOException("Cannot query children of $parentId")
+
+        cursor.use { rows ->
+            val idColumn = rows.getColumnIndexOrThrow(Document.COLUMN_DOCUMENT_ID)
+            val nameColumn = rows.getColumnIndexOrThrow(Document.COLUMN_DISPLAY_NAME)
+            val mimeColumn = rows.getColumnIndexOrThrow(Document.COLUMN_MIME_TYPE)
+            val sizeColumn = rows.getColumnIndexOrThrow(Document.COLUMN_SIZE)
+            val mtimeColumn = rows.getColumnIndexOrThrow(Document.COLUMN_LAST_MODIFIED)
+
+            while (rows.moveToNext()) {
+                if (rows.getString(nameColumn) != name) continue
+                return DocumentRef(
+                    documentId = rows.getString(idColumn),
+                    name = name,
+                    mimeType = rows.getString(mimeColumn) ?: "text/plain",
+                    sizeBytes = if (rows.isNull(sizeColumn)) null else rows.getLong(sizeColumn),
+                    lastModified = if (rows.isNull(mtimeColumn)) null else rows.getLong(mtimeColumn),
+                    parentId = parentId,
+                )
+            }
+        }
+        return null
+    }
+
+    private fun documentUri(documentId: String): Uri =
+        DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
+
+    private data class DocumentRef(
+        val documentId: String,
+        val name: String,
+        val mimeType: String,
+        val sizeBytes: Long?,
+        val lastModified: Long?,
+        val parentId: String,
+    )
+
+    private companion object {
+        val PROJECTION = arrayOf(
+            Document.COLUMN_DOCUMENT_ID,
+            Document.COLUMN_DISPLAY_NAME,
+            Document.COLUMN_MIME_TYPE,
+            Document.COLUMN_SIZE,
+            Document.COLUMN_LAST_MODIFIED,
+        )
+    }
+}

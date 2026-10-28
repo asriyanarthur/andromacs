@@ -1,0 +1,96 @@
+package com.example.andromacs.core.mirror
+
+import android.content.Context
+import android.net.Uri
+import com.example.andromacs.core.io.mirror.FileStateStore
+import com.example.andromacs.core.io.mirror.FileStateUpdate
+import com.example.andromacs.core.io.mirror.MirrorStore
+import com.example.andromacs.core.io.save.SaveErrorCode
+import com.example.andromacs.core.io.save.SaveMirror
+import com.example.andromacs.core.io.save.SaveOutcome
+import com.example.andromacs.core.io.save.SavePipeline
+import com.example.andromacs.core.io.save.SaveStateStore
+import com.example.andromacs.core.settings.FolderSettingsRepository
+import com.example.andromacs.feature.editor.EditorSaveRepository
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * Android wiring of the pure [SavePipeline] (S-005 FR-2…FR-5, T-029).
+ *
+ * Runs on [Dispatchers.IO] and takes the **shared mirror mutex** also used by
+ * [SafMirrorSyncEngine], so a save cannot race a background/foreground sync.
+ * The manifest is a [FileStateStore] adapter; the external file is
+ * [SafExternalFile] over DocumentsContract. Not verified on a device (no SDK).
+ */
+class SafSavePipeline(
+    context: Context,
+    private val settingsRepository: FolderSettingsRepository,
+    private val mirrorStore: MirrorStore,
+    private val mirrorMutex: Mutex,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : EditorSaveRepository {
+
+    private val appContext = context.applicationContext
+
+    override suspend fun save(relativePath: String, bytes: ByteArray): SaveOutcome =
+        mirrorMutex.withLock {
+            withContext(ioDispatcher) {
+                val settings = try {
+                    settingsRepository.readFolderSettings()
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Exception) {
+                    return@withContext SaveOutcome.Error(
+                        code = SaveErrorCode.PROVIDER_ERROR,
+                        message = error.message,
+                    )
+                }
+
+                val rootId = settings.folderRootId?.takeUnless { it.isBlank() }
+                val folderUri = settings.folderUri
+                if (rootId == null || folderUri == null) {
+                    return@withContext SaveOutcome.Error(
+                        code = SaveErrorCode.PROVIDER_ERROR,
+                        message = "Folder is not configured",
+                    )
+                }
+
+                val treeUri = try {
+                    Uri.parse(folderUri)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Exception) {
+                    return@withContext SaveOutcome.Error(
+                        code = SaveErrorCode.PROVIDER_ERROR,
+                        message = error.message,
+                    )
+                }
+
+                val stateStore = FileStateStore(mirrorStore, rootId)
+                val pipeline = SavePipeline(
+                    stateStore = object : SaveStateStore {
+                        override fun load() = stateStore.load()
+
+                        override fun upsert(
+                            update: FileStateUpdate,
+                        ) = stateStore.upsert(listOf(update)).files[update.relativePath]
+                            ?: throw IOException("Manifest did not record ${update.relativePath}")
+                    },
+                    mirror = object : SaveMirror {
+                        override fun write(relativePath: String, bytes: ByteArray) {
+                            mirrorStore.writeAtomically(rootId, relativePath, bytes)
+                        }
+                    },
+                    external = SafExternalFile(appContext, treeUri, relativePath),
+                )
+
+                pipeline.save(relativePath, bytes)
+            }
+        }
+}

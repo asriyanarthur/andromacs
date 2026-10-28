@@ -34,9 +34,8 @@ class SafMirrorSyncEngine(
     private val context: Context,
     private val folderScanner: FolderScanner,
     private val mirrorStore: MirrorStore,
+    private val syncMutex: Mutex = Mutex(),
 ) : FolderSync {
-
-    private val syncMutex = Mutex()
 
     override suspend fun sync(
         folderUri: String,

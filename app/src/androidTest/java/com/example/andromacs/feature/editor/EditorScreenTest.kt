@@ -1,6 +1,7 @@
 package com.example.andromacs.feature.editor
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -10,6 +11,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
 import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.ui.theme.AndromacsTheme
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -62,6 +64,38 @@ class EditorScreenTest {
         }
 
         composeRule.onNodeWithText(context.getString(R.string.editor_unsaved_marker))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun dirty_enablesSaveButton() {
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer.withEditableText("changed\n")),
+                    onBackRequested = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.editor_save)).assertIsEnabled()
+    }
+
+    @Test
+    fun saveError_showsBanner() {
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer.withEditableText("changed\n")),
+                    saveState = EditorSaveState.Error(SaveErrorCode.PROVIDER_ERROR),
+                    onBackRequested = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.editor_save_provider_error))
             .assertIsDisplayed()
     }
 

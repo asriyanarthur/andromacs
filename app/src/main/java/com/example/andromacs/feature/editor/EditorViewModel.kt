@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.io.save.SaveErrorCode
+import com.example.andromacs.core.io.save.SaveOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +30,7 @@ import kotlinx.coroutines.withContext
 class EditorViewModel(
     private val relativePath: String,
     private val repository: EditorDocumentRepository,
+    private val saveRepository: EditorSaveRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
@@ -40,7 +43,13 @@ class EditorViewModel(
     /** `true` while the "unsaved changes" dialog should be shown. */
     val confirmDiscard: StateFlow<Boolean> = _confirmDiscard.asStateFlow()
 
+    private val _saveState = MutableStateFlow<EditorSaveState>(EditorSaveState.Idle)
+
+    /** Progress/result of the save pipeline; T-030 extends Conflict into a dialog. */
+    val saveState: StateFlow<EditorSaveState> = _saveState.asStateFlow()
+
     private var loadJob: Job? = null
+    private var saveJob: Job? = null
 
     val isDirty: Boolean
         get() = (_state.value as? EditorState.Loaded)?.buffer?.isDirty == true
@@ -48,9 +57,11 @@ class EditorViewModel(
     /** Loads (or reloads) the file from the mirror; resets unsaved state. */
     fun load() {
         loadJob?.cancel()
+        saveJob?.cancel()
         loadJob = viewModelScope.launch {
             _state.value = EditorState.Loading
             _confirmDiscard.value = false
+            _saveState.value = EditorSaveState.Idle
             val result = try {
                 withContext(ioDispatcher) { repository.load(relativePath) }
             } catch (cancellation: CancellationException) {
@@ -79,6 +90,65 @@ class EditorViewModel(
     fun onTextChanged(text: String) {
         val loaded = _state.value as? EditorState.Loaded ?: return
         _state.value = EditorState.Loaded(loaded.buffer.withEditableText(text))
+        if (_saveState.value !is EditorSaveState.Saving) {
+            _saveState.value = EditorSaveState.Idle
+        }
+    }
+
+    /**
+     * Saves the current buffer through [EditorSaveRepository].
+     *
+     * On success the buffer is marked saved **only if** the content has not
+     * changed while the write was in flight. Conflicts/errors keep the buffer
+     * dirty and are exposed through [saveState] (T-030 adds the dialog).
+     */
+    fun save() {
+        val loaded = _state.value as? EditorState.Loaded ?: return
+        if (_saveState.value is EditorSaveState.Saving) return
+
+        val bytes = loaded.buffer.toBytes()
+        _saveState.value = EditorSaveState.Saving
+        saveJob = viewModelScope.launch {
+            val outcome = try {
+                withContext(ioDispatcher) { saveRepository.save(relativePath, bytes) }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                SaveOutcome.Error(
+                    code = SaveErrorCode.PROVIDER_ERROR,
+                    message = error.message,
+                )
+            }
+
+            when (outcome) {
+                is SaveOutcome.Saved -> {
+                    val current = _state.value as? EditorState.Loaded
+                    if (current != null && current.buffer.toBytes().contentEquals(bytes)) {
+                        _state.value = EditorState.Loaded(current.buffer.markSaved())
+                        _saveState.value = EditorSaveState.Saved(
+                            revision = outcome.result.revision,
+                            usedFallback = outcome.result.usedFallback,
+                        )
+                    } else {
+                        // Content changed during the write: do not mark the
+                        // newer buffer clean; let the user save again.
+                        _saveState.value = EditorSaveState.Idle
+                    }
+                }
+
+                is SaveOutcome.Conflict -> {
+                    _saveState.value = EditorSaveState.Conflict(outcome.conflict)
+                }
+
+                is SaveOutcome.Error -> {
+                    _saveState.value = EditorSaveState.Error(
+                        code = outcome.code,
+                        message = outcome.message,
+                        mirrorWritten = outcome.mirrorWritten,
+                    )
+                }
+            }
+        }
     }
 
     /**
@@ -102,6 +172,7 @@ class EditorViewModel(
         fun factory(
             relativePath: String,
             repository: EditorDocumentRepository,
+            saveRepository: EditorSaveRepository,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -111,6 +182,7 @@ class EditorViewModel(
                 return EditorViewModel(
                     relativePath = relativePath,
                     repository = repository,
+                    saveRepository = saveRepository,
                 ) as T
             }
         }

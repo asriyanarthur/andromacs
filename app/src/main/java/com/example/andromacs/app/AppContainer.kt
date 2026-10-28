@@ -11,13 +11,16 @@ import com.example.andromacs.core.mirror.MirrorScheduling
 import com.example.andromacs.core.mirror.MirrorStatusStore
 import com.example.andromacs.core.mirror.MirrorSyncScheduler
 import com.example.andromacs.core.mirror.SafMirrorSyncEngine
+import com.example.andromacs.core.mirror.SafSavePipeline
 import com.example.andromacs.core.settings.DataStoreFolderSettingsRepository
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import com.example.andromacs.core.settings.folderSettingsDataStore
 import com.example.andromacs.feature.editor.EditorDocumentRepository
+import com.example.andromacs.feature.editor.EditorSaveRepository
 import com.example.andromacs.feature.editor.MirrorEditorDocumentRepository
 import com.example.andromacs.feature.outline.MirrorOutlineDocumentRepository
 import com.example.andromacs.feature.outline.OutlineDocumentRepository
+import kotlinx.coroutines.sync.Mutex
 
 /**
  * Manual dependency container (OQ-009: no DI framework yet).
@@ -42,12 +45,16 @@ class AppContainer(context: Context) {
     /** Shared foreground/background mirror sync status (T-020). */
     val mirrorStatusStore: MirrorStatusStore = MirrorStatusStore()
 
+    /** Serializes mirror sync and editor save-back within the process (T-029). */
+    val mirrorMutex: Mutex = Mutex()
+
     /** SAF → mirror sync wiring; one instance serializes all syncs (T-018…T-020). */
     val mirrorSyncEngine: SafMirrorSyncEngine by lazy {
         SafMirrorSyncEngine(
             context = appContext,
             folderScanner = folderScanner,
             mirrorStore = mirrorStore,
+            syncMutex = mirrorMutex,
         )
     }
 
@@ -67,6 +74,16 @@ class AppContainer(context: Context) {
         MirrorEditorDocumentRepository(
             settingsRepository = folderSettingsRepository,
             mirrorStore = mirrorStore,
+        )
+    }
+
+    /** Editor save pipeline (mirror → revision → SAF) with the shared mutex (T-029). */
+    val editorSaveRepository: EditorSaveRepository by lazy {
+        SafSavePipeline(
+            context = appContext,
+            settingsRepository = folderSettingsRepository,
+            mirrorStore = mirrorStore,
+            mirrorMutex = mirrorMutex,
         )
     }
 }
