@@ -2,11 +2,12 @@ package com.example.andromacs.core.io.mirror
 
 import com.example.andromacs.core.io.ScanPath
 import com.example.andromacs.core.io.StreamCopy
+import com.example.andromacs.core.io.StreamDigest
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.io.OutputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
@@ -33,7 +34,8 @@ import java.util.UUID
  * - recursive deletion never follows symlinks.
  *
  * [writeAtomically]/[read] have streaming variants for large files (T-017);
- * the byte-array methods stay for small payloads and tests.
+ * [stageAtomically] lets the sync engine hash a copy before deciding whether
+ * to replace the target (T-018).
  *
  * Not thread-safe: a sync worker should call it from one coroutine/thread.
  */
@@ -79,32 +81,41 @@ class MirrorStore(private val mirrorBaseDir: File) {
     }
 
     /**
-     * Writes [content] to `relativePath` atomically: a temporary sibling is
-     * written, flushed and moved over the target (with a non-atomic fallback
-     * for filesystems that do not support atomic moves).
+     * Writes [content] to `relativePath` atomically.
      *
      * @return the written file
      */
     fun writeAtomically(rootId: String, relativePath: String, content: ByteArray): File =
-        writeAtomically(rootId, relativePath) { output -> output.write(content) }
+        writeAtomically(rootId, relativePath, ByteArrayInputStream(content))
 
     /**
      * Streams [input] into the mirror atomically (8 KiB buffer). The input
      * stream is **not** closed — the caller owns it.
      *
-     * On any read/write failure the previous target is untouched: the copy goes
-     * to a temporary sibling which is deleted (S-003 §6, T-017).
+     * On any read/write failure the previous target is untouched.
      *
      * @return the written file
      */
     fun writeAtomically(rootId: String, relativePath: String, input: InputStream): File =
-        writeAtomically(rootId, relativePath) { output -> StreamCopy.copy(input, output) }
+        stageAtomically(rootId, relativePath, input).use { staged -> staged.commit() }
 
-    private fun writeAtomically(
+    /**
+     * Streams [input] to a temporary sibling and computes its SHA-256/size,
+     * **without touching the target** (T-018). The caller must call
+     * [StagedMirrorWrite.commit] to atomically replace the target, or
+     * [StagedMirrorWrite.close] to discard the staged copy.
+     *
+     * This lets the sync engine hash a copy once and decide whether the
+     * content actually changed; an interrupted stage leaves the old mirror
+     * file intact.
+     *
+     * The input stream is not closed.
+     */
+    fun stageAtomically(
         rootId: String,
         relativePath: String,
-        writeBody: (OutputStream) -> Unit,
-    ): File {
+        input: InputStream,
+    ): StagedMirrorWrite {
         val root = rootDirFor(rootId)
         val target = resolve(rootId, relativePath, allowRoot = false)
         val parent = target.parentFile
@@ -116,32 +127,18 @@ class MirrorStore(private val mirrorBaseDir: File) {
         val temporary = File(parent, ".${target.name}.tmp-${UUID.randomUUID()}")
         ensureInsideRoot(root, temporary)
         try {
-            FileOutputStream(temporary).use { output ->
-                writeBody(output)
+            val digest = FileOutputStream(temporary).use { output ->
+                val result = StreamCopy.copyHashing(input, output)
                 output.flush()
                 // Best-effort durability before the rename; the mirror is
                 // rebuildable (S-003), so a failure here still fails loudly.
                 output.fd.sync()
+                result
             }
-            try {
-                Files.move(
-                    temporary.toPath(),
-                    target.toPath(),
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING,
-                )
-            } catch (unsupported: AtomicMoveNotSupportedException) {
-                Files.move(
-                    temporary.toPath(),
-                    target.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING,
-                )
-            }
-            return target
-        } finally {
-            if (temporary.exists()) {
-                Files.deleteIfExists(temporary.toPath())
-            }
+            return StagedMirrorWrite(temporary = temporary, target = target, digest = digest)
+        } catch (error: Throwable) {
+            Files.deleteIfExists(temporary.toPath())
+            throw error
         }
     }
 
@@ -238,6 +235,60 @@ class MirrorStore(private val mirrorBaseDir: File) {
                     return FileVisitResult.CONTINUE
                 }
             },
+        )
+    }
+}
+
+/**
+ * A mirror write staged in a temporary sibling (T-018).
+ *
+ * The copy is already flushed to disk and hashed ([digest]). Call [commit] to
+ * atomically replace the target, or [close] to discard the staged copy. The
+ * class is an [AutoCloseable], so `use { }` discards on exceptions and
+ * cancellation unless [commit] was called.
+ */
+class StagedMirrorWrite internal constructor(
+    private val temporary: File,
+    private val target: File,
+    val digest: StreamDigest,
+) : AutoCloseable {
+
+    /** The final mirror file (not updated until [commit]). */
+    val file: File
+        get() = target
+
+    private var finished = false
+
+    /** Atomically replaces the target with the staged copy. */
+    fun commit(): File {
+        check(!finished) { "Staged mirror write is already finished: $target" }
+        moveAtomically(temporary, target)
+        finished = true
+        return target
+    }
+
+    /** Discards the staged copy; harmless after [commit]. */
+    override fun close() {
+        if (!finished) {
+            Files.deleteIfExists(temporary.toPath())
+            finished = true
+        }
+    }
+}
+
+private fun moveAtomically(temporary: File, target: File) {
+    try {
+        Files.move(
+            temporary.toPath(),
+            target.toPath(),
+            StandardCopyOption.ATOMIC_MOVE,
+            StandardCopyOption.REPLACE_EXISTING,
+        )
+    } catch (unsupported: AtomicMoveNotSupportedException) {
+        Files.move(
+            temporary.toPath(),
+            target.toPath(),
+            StandardCopyOption.REPLACE_EXISTING,
         )
     }
 }

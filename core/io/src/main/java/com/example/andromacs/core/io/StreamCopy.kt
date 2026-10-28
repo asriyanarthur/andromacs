@@ -4,6 +4,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.MessageDigest
 
 /**
  * Streaming byte copy (S-003 §6, T-017).
@@ -34,4 +35,24 @@ object StreamCopy {
     /** Streams a file into [output] and returns the number of bytes written. */
     fun copyFileTo(source: Path, output: OutputStream): Long =
         Files.newInputStream(source).use { input -> copy(input, output) }
+
+    /**
+     * Copies [input] to [output] while computing SHA-256 (S-003 FR-2/FR-4).
+     * One read of the source; the digest describes exactly the copied bytes.
+     * Neither stream is closed.
+     */
+    fun copyHashing(input: InputStream, output: OutputStream): StreamDigest {
+        val messageDigest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(BUFFER_SIZE)
+        var size = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (read == 0) continue
+            messageDigest.update(buffer, 0, read)
+            output.write(buffer, 0, read)
+            size += read
+        }
+        return StreamDigest(messageDigest.digest().toHexString(), size)
+    }
 }
