@@ -194,23 +194,24 @@
 > и Back в поиск. `SearchHighlighter` +4 JVM-теста (parser 135); UI/Room не проверены.
 > M5 закрыт с оговоркой.
 
-## M6 — Simple agenda without Emacs (спека S-007) — запланирован
+## M6 — Simple agenda without Emacs (спека S-007) — в работе (T-037 done; T-038…T-040 todo)
 
 | Задача | Название | Статус |
 |---|---|---|
-| T-037 | Нормализация дат agenda (OQ-002) | todo |
+| T-037 | Нормализация дат agenda (OQ-002) | done |
 | T-038 | Выборка и группировка agenda | todo |
 | T-039 | AgendaViewModel и экран «Сегодня/Неделя» | todo |
 | T-040 | Навигация, обновление и закрытие M6 | todo |
 
-> Декомпозиция от 2026-10-29: T-037 (ISO/`<...>` даты) → T-038 (overdue/today/week/no-date,
-> TODO кроме DONE) → T-039 (экран/VM) → T-040 (entry, `openAtLine`, refresh после sync/save).
-> Реализация не начата.
+> T-037: `AgendaDateParser` — ISO/`<...>`/`[...]`, weekday/time/repeater игнорируются,
+> invalid → null; DEADLINE > SCHEDULED, CLOSED исключён; `AgendaEntry`/`AgendaEntryMapper`
+> с overdue/today/week и инъекцией today. +9 JVM-тестов (parser 144); OQ-002 закрыт.
+> T-038…T-040 не начаты.
 
 
 ## Дальше (контур, без детальных задач)
 
-- M6 (S-007): agenda T-037…T-040 (задачи созданы, реализация не начата).
+- M6 (S-007): agenda T-037…T-040 (T-037 done; T-038…T-040 впереди).
 - M7 (S-008): контракт Emacs-моста + фейк + тесты.
 - M8: реальная интеграция sidecar (feature flag).
 - M9: capture/refile/clocking/properties/links.

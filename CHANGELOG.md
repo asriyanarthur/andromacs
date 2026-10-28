@@ -3,6 +3,22 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M9), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
+## [M6] Simple agenda (в работе)
+
+### Added
+
+- T-037: `AgendaDate`/`AgendaDateParser` (`:core/parser`) — ISO `YYYY-MM-DD`, active
+  `<YYYY-MM-DD …>`, inactive `[...]`; weekday/time/repeater игнорируются, невалидные
+  даты → `null`; DEADLINE > SCHEDULED, CLOSED не даёт дату.
+- T-037: `AgendaEntry` + `AgendaEntryMapper` — title/file/line/todo/due + предикаты
+  overdue/today/week с инъекцией `today` и exclusive `weekEnd` (+7 дней).
+- T-037: +9 JVM-тестов (`AgendaDateTest`; parser 144). OQ-002/S-007 обновлены.
+
+### Notes
+
+- JVM-часть M6 зелёная: `:core:parser` 144, `:core:io` 200, `:core:editor` 41.
+  UI/таймзона устройства не проверялись; T-038…T-040 впереди.
+
 ## [M5] Local index and search (завершён; Android/Room/UI не проверены — нет SDK)
 
 ### Added

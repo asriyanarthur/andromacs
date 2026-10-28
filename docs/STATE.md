@@ -16,8 +16,8 @@
   SAF на устройстве не проверены — нет SDK). T-027…T-032 — **done**.
 - **Milestone:** M5 (Local index/search, S-006) — **завершён** (с оговоркой: Room/KSP/
   WorkManager/UI не проверены — нет SDK). T-033…T-036 — **done**.
-- **Milestone:** M6 (Simple agenda, S-007) — **запланирован**: T-037…T-040 созданы,
-  реализация не начата.
+- **Milestone:** M6 (Simple agenda, S-007) — **в работе**: T-037 — **done** (парсер дат/
+  AgendaEntry; JVM); T-038…T-040 — todo.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -29,10 +29,10 @@
   не проверены); S-003 ✅ implemented (с той же оговоркой); S-004 ✅ implemented (с
   оговоркой: `:app`/UI не проверены); S-005 implemented (T-027…T-032 done; Android-часть
   не проверена); S-006 implemented (T-033…T-036 done; Android-часть не проверена);
-  S-007 accepted (M6, T-037…T-040 planned); S-008 draft; TEMPLATE для спек и задач.
+  S-007 accepted (T-037 done; T-038…T-040 planned); S-008 draft; TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
   T-021…T-026 (M3, done), T-027…T-032 (M4, done), T-033…T-036 (M5, done),
-  T-037…T-040 (M6, todo) — см.
+  T-037 (M6, done), T-038…T-040 (M6, todo) — см.
   [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
@@ -575,13 +575,23 @@
   `:core:editor` 41. App `SearchScreenTest` 5, `SearchViewModelTest` 3, `OutlineScreenTest`
   7 — **не запускались**; Compose/Room не компилировались.
 
+## Что сделано (M6, T-037)
+
+- `AgendaDate`/`AgendaDateParser` (`:core:parser`): ISO, active `<...>`, inactive `[...]`;
+  weekday/time/repeater игнорируются, нестандартное → `null`; валидация через
+  `LocalDate`; DEADLINE > SCHEDULED, CLOSED не даёт дату.
+- `AgendaEntry` + `AgendaEntryMapper`: file/line/title/todo/due, предикаты
+  overdue/today/week с инъекцией `today` и exclusive `weekEnd` (default +7 дней).
+- Тесты (факт): `AgendaDateTest` **9** → `:core:parser:test` **144**; `:core:io` 200,
+  `:core:editor` 41. OQ-002/S-007 обновлены.
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
 | `./gradlew :core:io:test` (JVM) | ✅ 200 тестов, 0 ошибок | работает **без Android SDK**; +9 T-020, +15 T-029, +16 T-030, +9 T-032 (`create`/capture) |
-| `./gradlew :core:parser:test` (JVM) | ✅ 135 тестов, 0 ошибок | T-021…T-026 + T-033…T-036: парсер, golden, reader/reparse, outline/folding, индексация, поиск, подсветка |
+| `./gradlew :core:parser:test` (JVM) | ✅ 144 теста, 0 ошибок | T-021…T-026 + T-033…T-037: парсер, golden, reader/reparse, outline/folding, индексация, поиск, подсветка, agenda-даты |
 | `./gradlew :core:editor:test` (JVM) | ✅ 41 тест, 0 ошибок | T-027/T-028/T-031/T-032: byte-exact buffer, dirty, `EditHistory`, `CaptureFormat` |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 18 тестов, 0 ошибок | имена копий (включая `-N`), orphan-политика с `.conflict-backups`; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 + KSP 2.3.12 конфигурируются; каталог версий валиден |
@@ -626,7 +636,8 @@ pure (`:core:editor`, `SavePipeline`/`CapturePipeline`/`EditHistory`/`CaptureFor
 JVM-тестами; T-028…T-032 Android (Editor/UI/SAF/undo/capture) реализованы, но
 `:app`/Compose и запись на устройстве **не проверялись**. **M5/T-033…T-036:** JVM-маппинг,
 индексатор, поиск и подсветка проверены, но Room/KSP/DAO/WorkManager/UI **не
-компилировались и не запускались** — нужен SDK.
+компилировались и не запускались** — нужен SDK. **M6/T-037:** парсер дат/`AgendaEntry`
+проверен JVM; UI/таймзона устройства — позже.
 Это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
@@ -723,6 +734,10 @@ JVM-тестами; T-028…T-032 Android (Editor/UI/SAF/undo/capture) реал�
 - T-036: `SearchScreen`/навигация/Compose **не компилировались**; подсветка упрощённая
   (термы/подстроки), `IndexStatus`/reindex зависят от WorkManager; `SearchScreenTest`
   не запускался; M5 закрыт с оговоркой «Android-часть не проверена».
+- T-037: `LocalDate` не хранит зону; приложение должно передать локальный `today`
+  (device/TZ не проверялись). Repeater/время игнорируются (берётся дата первого
+  вхождения). M5 `plannedDate` — одно raw-поле deadline-or-scheduled; разделение —
+  T-038/при необходимости destructive cache migration.
 - T-025/T-026: folding-состояние в памяти и сбрасывается при reload/уходе с экрана
   (OQ-006); персистентность — отдельное решение M4+. Файл читается из зеркала целиком в
   `ByteArray`; UI не проверен на 10k заголовков.
