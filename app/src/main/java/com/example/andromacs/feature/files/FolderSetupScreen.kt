@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,22 +28,29 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
 import com.example.andromacs.core.io.FolderAccess
+import com.example.andromacs.core.io.FolderScanner
+import com.example.andromacs.core.io.OrgFileSummary
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import com.example.andromacs.ui.theme.AndromacsTheme
 
 /**
  * Entry point of the M1 folder flow (docs/10-ui-flows.md, flow 1):
- * no folder → "Выберите папку" → system picker; a saved folder → placeholder
- * until the file list lands in T-014.
+ * folder picker → scan → placeholder with scan counts. The full file list is
+ * T-014.
  */
 @Composable
 fun FolderSetupRoute(
     settingsRepository: FolderSettingsRepository,
     folderAccess: FolderAccess,
+    folderScanner: FolderScanner,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: FolderSetupViewModel = viewModel(
-        factory = FolderSetupViewModel.factory(settingsRepository, folderAccess),
+        factory = FolderSetupViewModel.factory(
+            settingsRepository = settingsRepository,
+            folderAccess = folderAccess,
+            folderScanner = folderScanner,
+        ),
     )
     FolderSetupRoute(viewModel = viewModel, modifier = modifier)
 }
@@ -65,6 +73,7 @@ fun FolderSetupRoute(
     FolderSetupScreen(
         state = state,
         onChooseFolder = { pickFolder.launch(null) },
+        onRefresh = viewModel::refresh,
         modifier = modifier,
     )
 }
@@ -73,6 +82,7 @@ fun FolderSetupRoute(
 fun FolderSetupScreen(
     state: FolderSetupState,
     onChooseFolder: () -> Unit,
+    onRefresh: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
@@ -88,7 +98,17 @@ fun FolderSetupScreen(
 
             is FolderSetupState.Loaded -> SelectedContent(
                 folderUri = state.folderUri,
+                filesCount = state.files.size,
+                warningsCount = state.warnings.size,
                 onChooseFolder = onChooseFolder,
+                onRefresh = onRefresh,
+                modifier = contentModifier,
+            )
+
+            is FolderSetupState.Error -> ErrorContent(
+                message = state.message,
+                onChooseFolder = onChooseFolder,
+                onRefresh = onRefresh,
                 modifier = contentModifier,
             )
         }
@@ -159,7 +179,10 @@ private fun PickerContent(
 @Composable
 private fun SelectedContent(
     folderUri: String,
+    filesCount: Int,
+    warningsCount: Int,
     onChooseFolder: () -> Unit,
+    onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -176,10 +199,23 @@ private fun SelectedContent(
         )
         Spacer(Modifier.height(16.dp))
         Text(
-            text = stringResource(R.string.folder_selected_explanation),
+            text = if (filesCount == 0) {
+                stringResource(R.string.folder_selected_no_files)
+            } else {
+                stringResource(R.string.folder_selected_files_count, filesCount)
+            },
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
         )
+        if (warningsCount > 0) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.folder_selected_warnings, warningsCount),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center,
+            )
+        }
         Spacer(Modifier.height(16.dp))
         Text(
             text = stringResource(R.string.folder_selected_uri_label),
@@ -192,6 +228,64 @@ private fun SelectedContent(
         )
         Spacer(Modifier.height(32.dp))
         Button(
+            onClick = onRefresh,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(text = stringResource(R.string.folder_selected_refresh))
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = onChooseFolder,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(text = stringResource(R.string.folder_selected_choose_another))
+        }
+    }
+}
+
+@Composable
+private fun ErrorContent(
+    message: String?,
+    onChooseFolder: () -> Unit,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp, vertical = 32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = stringResource(R.string.folder_scan_error_title),
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = stringResource(R.string.folder_scan_error_explanation),
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+        )
+        if (!message.isNullOrBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center,
+            )
+        }
+        Spacer(Modifier.height(32.dp))
+        Button(
+            onClick = onRefresh,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(text = stringResource(R.string.folder_scan_retry))
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
             onClick = onChooseFolder,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -216,7 +310,31 @@ private fun FolderPickerPreview() {
 private fun FolderSelectedPreview() {
     AndromacsTheme {
         FolderSetupScreen(
-            state = FolderSetupState.Loaded("content://com.android.externalstorage.documents/tree/primary%3AOrg"),
+            state = FolderSetupState.Loaded(
+                folderUri = "content://com.android.externalstorage.documents/tree/primary%3AOrg",
+                files = listOf(
+                    OrgFileSummary(
+                        relativePath = "projects/todo.org",
+                        displayName = "todo.org",
+                        sizeBytes = 1_024,
+                        lastModifiedEpochMillis = null,
+                    ),
+                ),
+            ),
+            onChooseFolder = {},
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun FolderScanErrorPreview() {
+    AndromacsTheme {
+        FolderSetupScreen(
+            state = FolderSetupState.Error(
+                folderUri = "content://tree/primary%3AOrg",
+                message = "Permission denied",
+            ),
             onChooseFolder = {},
         )
     }

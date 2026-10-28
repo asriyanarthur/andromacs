@@ -96,4 +96,48 @@ class FolderSetupScreenTest {
         composeRule.onNodeWithText(context.getString(R.string.folder_selected_choose_another))
             .assertIsDisplayed()
     }
+
+    @Test
+    fun loadedState_refreshButtonTriggersRescan() {
+        var refreshed = false
+        composeRule.setContent {
+            AndromacsTheme {
+                FolderSetupScreen(
+                    state = FolderSetupState.Loaded("content://tree/primary%3AOrg"),
+                    onChooseFolder = {},
+                    onRefresh = { refreshed = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.folder_selected_refresh))
+            .performClick()
+
+        assertTrue(refreshed)
+    }
+
+    @Test
+    fun errorState_isExplainedWithRetry() {
+        var refreshed = false
+        composeRule.setContent {
+            AndromacsTheme {
+                FolderSetupScreen(
+                    state = FolderSetupState.Error(
+                        folderUri = "content://tree/primary%3AOrg",
+                        message = "root unreadable",
+                    ),
+                    onChooseFolder = {},
+                    onRefresh = { refreshed = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.folder_scan_error_title))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("root unreadable").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.folder_scan_retry))
+            .performClick()
+
+        assertTrue(refreshed)
+    }
 }

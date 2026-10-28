@@ -4,60 +4,59 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.andromacs.core.io.FolderAccess
+import com.example.andromacs.core.io.FolderScanner
 import com.example.andromacs.core.settings.FolderSettings
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Owns the folder selection flow of S-002 / T-011 / T-012:
+ * Owns the folder flow of S-002 (T-011…T-013):
  *
- * 1. on start, read the folder snapshot (`folder_uri`, `folder_root_id`) and
- *    validate that the tree is still accessible ([FolderSetupState.Loaded]) or
- *    show the picker ([FolderSetupState.NoFolder]);
+ * 1. on start, read `folder_uri`/`folder_root_id`, validate access and scan;
  * 2. when the SAF picker returns a uri, persist READ|WRITE permission, derive
- *    the stable tree id, validate, store uri + root id + reset `last_scan_at`
- *    and switch to [FolderSetupState.Loaded];
- * 3. a cancelled picker (`null` uri) changes nothing.
+ *    the tree id, store the selection and scan;
+ * 3. [refresh] re-scans the current folder (manual "Обновить");
+ * 4. a cancelled picker (`null` uri) changes nothing.
  *
- * Android-specific work (DataStore, content resolver) is behind interfaces, so
+ * Android-specific work (DataStore, ContentResolver) is behind interfaces, so
  * this class is unit-testable on the JVM with fakes.
  */
 class FolderSetupViewModel(
     private val settingsRepository: FolderSettingsRepository,
     private val folderAccess: FolderAccess,
+    private val folderScanner: FolderScanner,
+    private val now: () -> Long = { System.currentTimeMillis() },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<FolderSetupState>(FolderSetupState.Loading)
 
     val state: StateFlow<FolderSetupState> = _state.asStateFlow()
 
+    /** Only one restore/pick/scan chain may run at a time. */
+    private var stateJob: Job? = null
+
     init {
         restoreSavedFolder()
     }
 
-    /** Re-reads and re-validates the saved folder (also used by "choose again"). */
+    /** Re-reads the saved folder, validates it and scans it. */
     fun restoreSavedFolder() {
-        viewModelScope.launch {
+        launchStateWork {
             _state.value = FolderSetupState.Loading
             val settings = readFolderSettings()
             val savedUri = settings.folderUri
-            _state.value = if (savedUri != null && isFolderAccessible(savedUri)) {
-                FolderSetupState.Loaded(
-                    folderUri = savedUri,
-                    rootId = settings.folderRootId,
-                )
-            } else {
-                FolderSetupState.NoFolder()
+            if (savedUri == null || !isFolderAccessible(savedUri)) {
+                _state.value = FolderSetupState.NoFolder()
+                return@launchStateWork
             }
-            // Nothing is written on failure: a stale uri, root id and scan
-            // timestamp are intentionally kept. Providers can be temporarily
-            // unavailable and silently dropping the user's choice would be
-            // worse (OQ-011). A missing root id is also not repaired here; the
-            // folder is identified by uri until the user picks again (T-012).
+            // Nothing is written on failure: an inaccessible uri, its root id
+            // and last scan time are intentionally kept (OQ-011).
+            scanFolder(savedUri, settings.folderRootId)
         }
     }
 
@@ -68,22 +67,81 @@ class FolderSetupViewModel(
     fun onFolderPicked(uri: String?) {
         if (uri == null) return
 
-        viewModelScope.launch {
+        launchStateWork {
             _state.value = FolderSetupState.Loading
             val granted = persistFolderPermission(uri) && isFolderAccessible(uri)
             if (!granted) {
                 _state.value = FolderSetupState.NoFolder(accessFailed = true)
-                return@launch
+                return@launchStateWork
             }
             // A provider may reject DocumentsContract for a tree uri; then the
             // root id stays null and the folder is selected by uri only.
             val rootId = resolveRootId(uri)
-            _state.value = if (saveFolder(uri, rootId)) {
-                FolderSetupState.Loaded(folderUri = uri, rootId = rootId)
-            } else {
-                FolderSetupState.NoFolder(accessFailed = true)
+            if (!saveFolder(uri, rootId)) {
+                _state.value = FolderSetupState.NoFolder(accessFailed = true)
+                return@launchStateWork
             }
+            scanFolder(uri, rootId)
         }
+    }
+
+    /**
+     * Manual "Обновить": re-scans the current folder. Without a selected
+     * folder it falls back to restoring the saved selection.
+     */
+    fun refresh() {
+        val currentFolder = when (val current = _state.value) {
+            is FolderSetupState.Loaded -> current.folderUri to current.rootId
+            is FolderSetupState.Error -> current.folderUri to current.rootId
+            else -> null
+        }
+        if (currentFolder == null) {
+            restoreSavedFolder()
+            return
+        }
+        launchStateWork {
+            _state.value = FolderSetupState.Loading
+            scanFolder(currentFolder.first, currentFolder.second)
+        }
+    }
+
+    private suspend fun scanFolder(folderUri: String, rootId: String?) {
+        try {
+            val result = folderScanner.scan(folderUri, rootId)
+            val scannedAt = now()
+            persistLastScanAt(scannedAt)
+            _state.value = FolderSetupState.Loaded(
+                folderUri = folderUri,
+                rootId = rootId,
+                files = result.files,
+                lastScanAtEpochMillis = scannedAt,
+                warnings = result.warnings,
+            )
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            _state.value = FolderSetupState.Error(
+                folderUri = folderUri,
+                rootId = rootId,
+                message = error.message,
+            )
+        }
+    }
+
+    private suspend fun persistLastScanAt(epochMillis: Long) {
+        try {
+            settingsRepository.writeLastScanAt(epochMillis)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            // The scan itself succeeded; a settings write failure must not
+            // discard its result (the timestamp is informational).
+        }
+    }
+
+    private fun launchStateWork(block: suspend () -> Unit) {
+        stateJob?.cancel()
+        stateJob = viewModelScope.launch { block() }
     }
 
     private suspend fun readFolderSettings(): FolderSettings =
@@ -137,13 +195,14 @@ class FolderSetupViewModel(
         fun factory(
             settingsRepository: FolderSettingsRepository,
             folderAccess: FolderAccess,
+            folderScanner: FolderScanner,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass.isAssignableFrom(FolderSetupViewModel::class.java)) {
                     "Unknown ViewModel class: ${modelClass.name}"
                 }
-                return FolderSetupViewModel(settingsRepository, folderAccess) as T
+                return FolderSetupViewModel(settingsRepository, folderAccess, folderScanner) as T
             }
         }
     }

@@ -9,7 +9,13 @@
     <string name="folder_access_failed">Не удалось получить доступ к папке. Попробуйте выбрать другую.</string>
     <string name="folder_loading">Проверяем доступ к папке…</string>
     <string name="folder_selected_title">Папка выбрана</string>
-    <string name="folder_selected_explanation">Список .org-файлов появится в следующей задаче (T-014).</string>
+    <string name="folder_selected_no_files">В выбранной папке нет .org-файлов.</string>
+    <string name="folder_selected_files_count">Найдено файлов .org: %1$d</string>
+    <string name="folder_selected_warnings">Не удалось прочитать папок: %1$d</string>
     <string name="folder_selected_uri_label">Выбранная папка:</string>
+    <string name="folder_selected_refresh">Обновить</string>
     <string name="folder_selected_choose_another">Выбрать другую папку</string>
+    <string name="folder_scan_error_title">Не удалось прочитать папку</string>
+    <string name="folder_scan_error_explanation">Проверьте доступ к папке и попробуйте ещё раз.</string>
+    <string name="folder_scan_retry">Повторить</string>
 </resources>

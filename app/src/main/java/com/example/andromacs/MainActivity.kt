@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
                 FolderSetupRoute(
                     settingsRepository = container.folderSettingsRepository,
                     folderAccess = container.folderAccess,
+                    folderScanner = container.folderScanner,
                 )
             }
         }
