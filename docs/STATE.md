@@ -10,8 +10,8 @@
   поведение на устройстве не проверены — нет SDK). T-011…T-015 — **done**.
 - **Milestone:** M2 (File mirror, S-003) — **завершён** (с оговоркой: Android-сборка,
   WorkManager-поведение и UI на устройстве не проверены — нет SDK). T-016…T-020 — **done**.
-- **Milestone:** M3 (Outline viewer, S-004) — **в работе**: T-021, T-022 — **done**
-  (парсер строк + модель документа на JVM); T-023…T-026 — todo.
+- **Milestone:** M3 (Outline viewer, S-004) — **в работе**: T-021…T-023 — **done**
+  (парсер строк, модель документа и golden-снапшоты на JVM); T-024…T-026 — todo.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -20,10 +20,10 @@
 - Полный каркас документации: vision…agent-workflow, STATE, BACKLOG, OPEN-QUESTIONS, DECISIONS, CHANGELOG.
 - 11 ADR: [docs/adr/](adr/) (0001–0011).
 - Спецификации: S-001 ✅ implemented; S-002 ✅ implemented (с оговоркой: сборка/устройство
-  не проверены); S-003 ✅ implemented (с той же оговоркой); S-004 🔨 in progress (T-021,
-  T-022 done); S-005…S-008 draft; TEMPLATE для спек и задач.
+  не проверены); S-003 ✅ implemented (с той же оговоркой); S-004 🔨 in progress (T-021…
+  T-023 done); S-005…S-008 draft; TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
-  T-021…T-022 (M3, done), T-023…T-026 (todo) — см. [docs/BACKLOG.md](BACKLOG.md).
+  T-021…T-023 (M3, done), T-024…T-026 (todo) — см. [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
 - Модуль `:core:io` (чистый JVM): `FileFingerprint`, `FileChangeDetector` + unit-тесты.
@@ -263,13 +263,35 @@
   незакрытые блоки, CRLF/BOM/empty, 500 случайных документов), 3 reparse-инварианта.
 - docs/06 и docs/08 обновлены моделью, семантикой `endLine`/блоков и reparse.
 
+## Что сделано (M3, T-023)
+
+- Golden-снапшоты outline: `core/parser/src/test/resources/snapshots/*.snap` (7 файлов:
+  simple/todo/properties/nested/planning/unicode/links-and-blocks) — нормализованный JSON
+  (не сырой текст): `lines`, дерево заголовков с level/позициями/TODO/приоритетом/тегами/
+  planning/properties/children и `blocks`. `path` не пишется, ключи properties
+  сортируются, LF; свой `SnapshotCodec` без зависимостей (escaping покрыт тестами).
+- `large.org` — без гигантского снапшота: `LargeFixtureTest` фиксирует 200 секций × 5
+  задач, max уровень 2, точные `startLine`/`endLine` каждой секции/задачи, TODO/A/:work:/
+  planning и хвосты.
+- Edge-фикстуры: `EdgeFixtureTest` — `empty` (0 roots/blocks), `no-final-newline`
+  (2 строки, последняя без `\n`), `crlf` (7 строк, позиции 2/5/7, нет `\r` в значениях).
+- `OutlineInvariantTest` на всех 11 фикстурах — вложенность/дизъюнктность диапазонов,
+  endLine-семантика (нет заголовков того же/меньшего уровня внутри, на `endLine` — есть),
+  дети уровня > родителя, блоки упорядочены/не пересекаются/не выходят за заголовок.
+- Update mode: `-DupdateSnapshots=true` или `UPDATE_SNAPSHOTS=1` +
+  `--rerun-tasks`; build прокидывает `andromacs.snapshots.dir` и флаг в test JVM; обычный
+  прогон падает с diff'ом. Процесс — docs/13.
+- Снапшоты сгенерированы update mode и проверены обычным прогоном; спорное поведение
+  (приоритет в конце title) зафиксировано как есть.
+- Тесты (реально выполнены): **71 тест, 0 ошибок (15 классов)** — +11 к T-022.
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
 | `./gradlew :core:io:test` (JVM) | ✅ 160 тестов, 0 ошибок (17 классов) | работает **без Android SDK**; +9 тестов T-020 (`MirrorSyncDecisionPolicyTest`) |
-| `./gradlew :core:parser:test` (JVM) | ✅ 60 тестов, 0 ошибок (10 классов) | T-021+T-022: заголовки, планирование/свойства/блоки, smoke на 11 фикстурах, reparse-инвариант |
+| `./gradlew :core:parser:test` (JVM) | ✅ 71 тест, 0 ошибок (15 классов) | T-021…T-023: заголовки, блоки/модель, 7 golden-снапшотов, large/edge/invariants, reparse |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 16 тестов, 0 ошибок | имена копий и orphan-политика; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 конфигурируется; каталог версий валиден |
 | `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1/M2) не компилировался в этом окружении |
@@ -297,7 +319,7 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
 Пока Android-сборка не пройдёт на реальном SDK, M0, M1 и M2 считаются «завершёнными с
 оговоркой»: T-016…T-020 проверены только на JVM (Android-обвязка, WorkManager, UI и
 поведение на устройстве не собирались и не запускались). M3 начат с чистого JVM-модуля:
-T-021/T-022 проверены реальными JVM-тестами (Android не затрагивался). Это зафиксировано
+T-021…T-023 проверены реальными JVM-тестами (Android не затрагивался). Это зафиксировано
 здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
@@ -334,6 +356,9 @@ T-021/T-022 проверены реальными JVM-тестами (Android н
   (следствие непрозрачности); вложенные блоки вне v1 — первый close закрывает внешний.
 - T-022: `Block` хранит только `kind` (без имени drawer/языка src); язык доступен через
   `SrcBlockParser`; наследование свойств, несколько planning-ключей в строке — вне v1.
+- T-023: golden-снапшоты (7 файлов) требуют осознанного обновления через
+  `-DupdateSnapshots=true` + review diff; `large.org` покрыт только инвариантами (не
+  полным снапшотом). Приоритет в конце title зафиксирован как есть (риск T-021).
 
 ## Текущие решения, которые можно отменить позже (temporary)
 

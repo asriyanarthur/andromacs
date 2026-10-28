@@ -43,6 +43,36 @@
 
 Правила: фикстуры — **только добавление/уточнение**, не переписывать произвольно (это снапшоты для тестов). Изменения фикстур — только с обновлением тестов в том же коммите.
 
+### Golden-снапшоты outline (T-023)
+
+- Эталоны: `core/parser/src/test/resources/snapshots/<fixture>.snap`.
+- Формат — нормализованный JSON outline (**не сырой текст**): `lines`, дерево `roots`
+  (`level`, `startLine`, `endLine`, `title`, TODO, приоритет, теги, planning, properties,
+  children) и `blocks` (`kind`, позиции). `path` не пишется (имя файла = фикстура),
+  ключи properties сортируются, переносы — LF. Кодек — `SnapshotCodec` без зависимостей;
+  тесты сравнивают текст, снапшоты никогда не парсятся.
+- Снапшоты есть для `simple`, `todo`, `properties`, `nested`, `planning`, `unicode`,
+  `links-and-blocks` — 7 содержательных фикстур. `large.org` (1 200 заголовков) вместо
+  огромного снапшота проверяется инвариантами (`LargeFixtureTest`): число секций/задач,
+  max уровень, точные границы каждой секции и задачи, planning/tags/priority.
+- Edge-фикстуры (`empty`, `no-final-newline`, `crlf`) — поведенческие ассерты
+  (`EdgeFixtureTest`), не снапшоты. Структурные инварианты (вложенность диапазонов,
+  endLine-семантика, блоки) проверяются на **всех** фикстурах (`OutlineInvariantTest`).
+
+**Обновление снапшотов** (осознанно, вместе с изменением парсера/фикстуры):
+
+```bash
+./gradlew :core:parser:test --rerun-tasks -DupdateSnapshots=true
+# или:
+UPDATE_SNAPSHOTS=1 ./gradlew :core:parser:test --rerun-tasks
+```
+
+Затем просмотреть `git diff` снапшотов и закоммитить их **в том же коммите**. Вручную
+снапшоты не редактируются. Обычный прогон сравнивает actual с файлом и при расхождении
+падает с diff'ом (номер строки + контекст). `--rerun-tasks` нужен, потому что тест может
+считаться up-to-date.
+
+
 ## Инструменты
 
 - JUnit 4 (JVM и Robolectric; на JVM-модулях — `kotlin-test`).

@@ -44,12 +44,23 @@
 - T-022: 60 JVM-тестов в `:core:parser` (10 классов; +36): планирование, свойства,
   блоки, 21 документ-тест (позиции `nested.org`, `properties.org`, `planning.org`,
   `links-and-blocks.org`, CRLF/BOM/empty, 500 случайных документов), 3 reparse-инварианта.
+- T-023: golden-снапшоты outline в `core/parser/src/test/resources/snapshots/*.snap`
+  (7 фикстур) — нормализованный JSON (дерево заголовков с метаданными/позициями и блоки),
+  свой `SnapshotCodec` без зависимостей, `SnapshotFiles` с update mode
+  (`-DupdateSnapshots=true` / `UPDATE_SNAPSHOTS=1`) и diff при расхождении.
+- T-023: `LargeFixtureTest` — инварианты формы `large.org` (200 секций × 5 задач, точные
+  границы, TODO/A/`:work:`/planning) вместо гигантского снапшота; `EdgeFixtureTest` —
+  empty/no-final-newline/crlf; `OutlineInvariantTest` — вложенность и endLine-семантика,
+  блоки на всех 11 фикстурах.
+- T-023: 71 JVM-тест в `:core:parser` (15 классов; +11), процесс обновления снапшотов
+  задокументирован в docs/13.
 
 ### Notes
 
-- T-021/T-022 выполнены и проверены реальными JVM-тестами (`./gradlew :core:parser:test`):
-  60 тестов, 0 ошибок. `scripts/check.sh` гоняет оба JVM-модуля
-  (`:core:io:test :core:parser:test`); Android-модуль не затрагивался.
+- T-021…T-023 выполнены и проверены реальными JVM-тестами
+  (`./gradlew :core:parser:test`): 71 тест, 0 ошибок. `scripts/check.sh` гоняет оба
+  JVM-модуля (`:core:io:test :core:parser:test`); Android-модуль не затрагивался.
+  Спорное поведение (приоритет в конце title) зафиксировано снапшотами как есть.
 
 ## [M2] File mirror and state tracking (завершён; Android-часть не проверена — нет SDK)
 

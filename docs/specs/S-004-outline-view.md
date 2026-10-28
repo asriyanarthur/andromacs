@@ -1,8 +1,8 @@
 # S-004: Outline view and local org parser v1 (M3)
 
 - **ID:** S-004
-- **Статус:** in progress (T-021, T-022 done: парсер строк и модель документа на JVM;
-  T-023…T-026 — todo)
+- **Статус:** in progress (T-021…T-023 done: парсер строк, модель документа и golden-тесты
+  на JVM; T-024…T-026 — todo)
 - **Связанные ADR:** 0009
 - **Milestone:** M3
 
@@ -87,7 +87,9 @@ T-021 (заголовки) → T-022 (планирование/свойства/
 
 ## 13. Критерии приёмки
 
-- AC-1: Golden-тесты на всех 11 фикстурах зелёные.
+- AC-1: Golden-тесты на всех 11 фикстурах зелёные. T-023: 7 outline-снапшотов
+  (`simple/todo/properties/nested/planning/unicode/links-and-blocks`), `large.org` —
+  инварианты формы, 3 edge-фикстуры — поведенческие ассерты.
 - AC-2: Позиции заголовков стабильны и верны (проверка на fixture со «сложным» содержимым).
 - AC-3: Outline-экран показывает дерево с метаданными; folding работает.
 - AC-4: 10k заголовков — прокрутка плавная.
@@ -97,7 +99,7 @@ T-021 (заголовки) → T-022 (планирование/свойства/
 
 - TC-1 (unit): `parseHeadline` — таблица: уровни, TODO, `[#A]`, теги, пустые части.
 - TC-2 (unit): планирование/свойства/drawer/src — на фикстурах.
-- TC-3 (golden): снапшоты outline для `simple/todo/properties/nested/planning/unicode/links-and-blocks`.
+- TC-3 (golden): снапшоты outline для `simple/todo/properties/nested/planning/unicode/links-and-blocks` — T-023 ✅ (large — инварианты).
 - TC-4 (unit): edge: no-final-newline, crlf, empty, BOM.
 - TC-5 (perf, JVM): `large.org` ≤ порога.
 - TC-6 (unit): инкрементальный reparse диапазона строк (API v1).

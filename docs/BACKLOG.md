@@ -78,7 +78,7 @@
 |---|---|---|
 | T-021 | Парсер v1: заголовки, TODO, приоритет, теги (чистый JVM) | done |
 | T-022 | Парсер v1: планирование, свойства, drawers, src-блоки | done |
-| T-023 | Golden-тесты парсера на фикстурах | todo |
+| T-023 | Golden-тесты парсера на фикстурах | done |
 | T-024 | Outline-модель и читатель документов (зеркало → модель) | todo |
 | T-025 | Outline-экран: дерево, уровни, бейджи TODO/тегов | todo |
 | T-026 | Folding: состояние и взаимодействие | todo |
@@ -97,6 +97,11 @@
 > незакрытые блоки до EOF); `reparse` correctness-first (== полный parse). 60 JVM-тестов
 > (10 классов), включая точные позиции `nested.org`, блоки `links-and-blocks.org`,
 > `properties.org`, `planning.org`, reparse на всех 11 фикстурах.
+
+> T-023: golden-снапшоты `core/parser/src/test/resources/snapshots/*.snap` — нормализованный
+> JSON outline (7 фикстур; `large.org` — инварианты формы), edge-тесты empty/no-final-newline/
+> crlf, структурные инварианты диапазонов/блоков на всех 11 фикстурах, update mode
+> (`-DupdateSnapshots=true`). 71 JVM-тест (15 классов; +11).
 
 ## Дальше (контур, без детальных задач)
 

@@ -220,5 +220,7 @@ object OrgParser {
 - T-022: unit-тесты `PlanningParser`, `PropertyParser`, `DrawerParser`, `SrcBlockParser`,
   `OrgParser` (модель, позиции `startLine`/`endLine`, блоки, незакрытые блоки, CRLF/BOM),
   reparse-инвариант на всех фикстурах, fuzz-документы.
-- Снапшот-тесты outline для каждого golden-файла (эталонный JSON/структура в репо) — T-023.
+- Снапшот-тесты outline для каждого golden-файла (эталонный JSON/структура в репо) — T-023:
+  `core/parser/src/test/resources/snapshots/*.snap`, обновление через
+  `-DupdateSnapshots=true` (docs/13); `large.org` — инварианты формы.
 - Fuzz-lite: случайные строки не должны кидать исключения.
