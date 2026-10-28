@@ -7,6 +7,7 @@ import com.example.andromacs.core.io.SafFolderAccess
 import com.example.andromacs.core.io.SafFolderScanner
 import com.example.andromacs.core.io.mirror.MirrorStore
 import com.example.andromacs.core.mirror.AndroidMirrorStore
+import com.example.andromacs.core.mirror.SafMirrorSyncEngine
 import com.example.andromacs.core.settings.DataStoreFolderSettingsRepository
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import com.example.andromacs.core.settings.folderSettingsDataStore
@@ -30,4 +31,13 @@ class AppContainer(context: Context) {
 
     /** Private mirror under `filesDir/mirror` (S-003); created on first use from T-017. */
     val mirrorStore: MirrorStore by lazy { AndroidMirrorStore.create(appContext) }
+
+    /** SAF → mirror sync wiring (T-018); scheduling/UI is T-020. */
+    val mirrorSyncEngine: SafMirrorSyncEngine by lazy {
+        SafMirrorSyncEngine(
+            context = appContext,
+            folderScanner = folderScanner,
+            mirrorStore = mirrorStore,
+        )
+    }
 }
