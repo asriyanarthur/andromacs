@@ -1,7 +1,9 @@
 package com.example.andromacs.core.io.mirror
 
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.nio.file.Files
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -73,6 +75,40 @@ class MirrorStoreTest {
         store.writeAtomically(ROOT_ID, "a/b/c.org", byteArrayOf(42))
 
         assertArrayEquals(byteArrayOf(42), store.read(ROOT_ID, "a/b/c.org"))
+    }
+
+    @Test
+    fun `writeAtomically streams content from an input stream`() {
+        val content = ByteArray(20_000) { index -> (index % 127).toByte() }
+
+        store.writeAtomically(ROOT_ID, "streamed/big.org", ByteArrayInputStream(content))
+
+        assertArrayEquals(content, store.read(ROOT_ID, "streamed/big.org"))
+        assertEquals(
+            listOf("big.org"),
+            File(rootDirFor(ROOT_ID), "streamed").listFiles()!!.map { it.name },
+        )
+    }
+
+    @Test
+    fun `interrupted stream copy leaves the previous target intact`() {
+        store.writeAtomically(ROOT_ID, "a.org", "old".toByteArray())
+
+        assertThrows(IOException::class.java) {
+            store.writeAtomically(ROOT_ID, "a.org", FailingInputStream(failAfterBytes = 3))
+        }
+
+        assertArrayEquals("old".toByteArray(), store.read(ROOT_ID, "a.org"))
+        assertEquals(listOf("a.org"), rootDirFor(ROOT_ID).listFiles()!!.map { it.name })
+    }
+
+    @Test
+    fun `writeAtomically does not close the input stream`() {
+        val input = CloseTrackingInputStream("data".toByteArray())
+
+        store.writeAtomically(ROOT_ID, "a.org", input)
+
+        assertFalse(input.closed)
     }
 
     @Test
@@ -214,5 +250,34 @@ class MirrorStoreTest {
 
     private companion object {
         const val ROOT_ID = "primary:Org"
+    }
+}
+
+private class FailingInputStream(
+    private val failAfterBytes: Int,
+) : InputStream() {
+
+    private var produced = 0
+
+    override fun read(): Int = throw IOException("simulated read failure")
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (produced >= failAfterBytes) throw IOException("simulated read failure")
+        val bytesToProduce = minOf(length, failAfterBytes - produced)
+        for (index in 0 until bytesToProduce) {
+            buffer[offset + index] = 'x'.code.toByte()
+        }
+        produced += bytesToProduce
+        return bytesToProduce
+    }
+}
+
+private class CloseTrackingInputStream(bytes: ByteArray) : ByteArrayInputStream(bytes) {
+    var closed = false
+        private set
+
+    override fun close() {
+        closed = true
+        super.close()
     }
 }
