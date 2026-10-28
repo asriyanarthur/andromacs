@@ -128,8 +128,8 @@ else
     echo "    3. Re-run: ./scripts/check.sh"
     echo
     echo "  Running the JVM-only test suite instead (no SDK required):"
-    echo "---- ./gradlew :core:io:test ----"
-    ./gradlew :core:io:test || step_fail ":core:io:test"
+    echo "---- ./gradlew :core:io:test :core:parser:test ----"
+    ./gradlew :core:io:test :core:parser:test || step_fail ":core:io:test :core:parser:test"
     echo
 fi
 
