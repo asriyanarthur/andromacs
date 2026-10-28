@@ -1,7 +1,7 @@
 # S-005: Basic text editing and save (M4)
 
 - **ID:** S-005
-- **Статус:** accepted (T-027, T-028 done; T-029…T-032 запланированы, реализация продолжается)
+- **Статус:** accepted (T-027…T-029 done; T-030…T-032 запланированы, реализация продолжается)
 - **Связанные ADR:** 0002, 0003
 - **Milestone:** M4
 
@@ -31,9 +31,14 @@
   edit API); T-028: `EditorViewModel`/`EditorScreen` (загрузка из зеркала, ввод, dirty,
   discard-диалог); сохранение — T-029.
 - FR-2: Сохранение: запись в зеркало → проверка fingerprint внешнего файла → запись через SAF.
+  T-029: `SavePipeline` (conflict/no-write при расхождении, recovery-копия, upsert revision);
+  Android-адаптер SAF не проверен на устройстве.
 - FR-3: Атомарная стратегия: temp + rename, где поддерживается; fallback — прямая запись с бэкапом в зеркале.
+  T-029: `SafExternalFile` — temp+best-effort rename, иначе direct + mirror backup.
 - FR-4: Конфликт-диалог: «Моя версия» / «Внешняя версия» / «Сохранить копию» (`<name>.conflict-<ts>.org`).
+  T-029 возвращает `SaveConflict`; диалог — T-030.
 - FR-5: После сохранения: пересчёт fingerprint, bump revision, обновление состояния/индекса.
+  T-029: `upsert` manifest с новым fingerprint/revision/syncedAt после успеха SAF.
 - FR-6: Undo/redo в рамках сессии (по возможности).
 - FR-7: Запись не выполняется в main thread.
 
@@ -72,7 +77,7 @@
 
 ## 12. План реализации
 
-T-027 (буфер/загрузка) ✅ → T-028 (экран редактора) ✅ → T-029 (save pipeline) →
+T-027 (буфер/загрузка) ✅ → T-028 (экран редактора) ✅ → T-029 (save pipeline) ✅ →
 T-030 (конфликт-диалог) → T-031 (undo/redo) + T-032 (capture-lite). Детали —
 [docs/tasks/](../tasks/), строки — в [BACKLOG](../BACKLOG.md).
 

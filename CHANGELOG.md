@@ -31,12 +31,23 @@
 - T-028: app-тесты `EditorViewModelTest` (7) + instrumented `EditorScreenTest` (4) и
   кнопка Edit в `OutlineScreenTest` (+1) написаны, но **не запускались** (нет SDK);
   `:app` не компилировался.
+- T-029: pure `SavePipeline` (`:core:io`, `core.io.save`) — manifest+fingerprint,
+  conflict без записи, recovery-копия в зеркало, SAF atomic/fallback, `upsert` manifest
+  с новым fingerprint/bump revision/syncedAt; ошибки SAF → `PERMISSION_DENIED/
+  PROVIDER_ERROR/FILE_MISSING`, `mirrorWritten`; отмена пробрасывается.
+- T-029: `SafExternalFile` (DocumentsContract: путь → документ, fingerprint, temp+rename,
+  fallback direct) и `SafSavePipeline` (settings → FileStateStore/MirrorStore adapter,
+  IO); общий `mirrorMutex` с `SafMirrorSyncEngine` — save не гонится с sync.
+- T-029: Editor `Save` активирован: `EditorSaveState` (Idle/Saving/Saved/Conflict/Error),
+  `markSaved` только если буфер не изменился во время записи, баннер статуса/ошибок;
+  диалог конфликта — T-030.
+- T-029: +15 JVM-тестов (`SavePipelineTest`; io 175); app `EditorViewModelTest` +3
+  (всего 10) написан, не запускался (нет SDK).
 
 ### Notes
 
-- T-027/T-028 JVM-часть зелёная: `:core:editor:test` — 25 тестов, 0 ошибок;
-  `:core:io` 160, `:core:parser` 106. Android/SAF/UI не компилировались без SDK;
-  save pipeline, конфликты, undo/redo и capture-lite — T-029…T-032.
+- T-027…T-029 JVM-часть зелёная: `:core:io` 175, `:core:editor` 25, `:core:parser` 106.
+  Android/SAF/UI не компилировались без SDK; конфликты/undo/capture — T-030…T-032.
 
 ## [M3] Outline viewer and local parser (завершён; `:app`/UI не проверены — нет SDK)
 

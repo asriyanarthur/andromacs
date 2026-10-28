@@ -127,7 +127,7 @@
 |---|---|---|
 | T-027 | Редактор: модель буфера и загрузка (JVM) | done |
 | T-028 | Экран редактора и переход из outline | done |
-| T-029 | Save pipeline: зеркало → SAF, ревизии | todo |
+| T-029 | Save pipeline: зеркало → SAF, ревизии | done |
 | T-030 | Конфликт-диалог: Моя / Внешняя / Копия | todo |
 | T-031 | Undo/redo в редакторе | todo |
 | T-032 | Capture-lite: быстрая заметка в inbox | todo |
@@ -141,6 +141,11 @@
 > (BasicTextField, dirty-маркер, disabled Save, discard-диалог), переход Outline→Editor;
 > `EditorBuffer.editableText/withEditableText` (+5 JVM-тестов, всего 25). App/instrumented
 > тесты написаны, не запускались (нет SDK); save — T-029.
+
+> T-029: pure `SavePipeline` в `:core:io` (manifest+fingerprint, conflict/no-write,
+> recovery-копия в зеркало, SAF atomic/fallback, upsert revision); `SafExternalFile` +
+> `SafSavePipeline` с общим `mirrorMutex`; Editor Save-кнопка/состояния/баннер.
+> +14 JVM-тестов (io 174); Android/SAF не проверены (нет SDK); диалог конфликта — T-030.
 
 
 ## Дальше (контур, без детальных задач)

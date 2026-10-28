@@ -78,6 +78,24 @@
   и наличие финального newline; новые строки используют стиль первого `\n`. Запись через
   SAF (T-029) должна использовать `EditorBuffer.toBytes()` без повторной нормализации.
 
+## Save pipeline (T-029)
+
+Порядок `SavePipeline` (чистая логика в `:core:io`, Android-адаптеры в `:app`):
+
+1. manifest (`FileStateStore`) + текущий fingerprint внешнего файла;
+2. внешний файл исчез → `FILE_MISSING` (без записи);
+3. файл не в manifest или fingerprint не совпал → `Conflict` (без записи; T-030
+   покажет «Моя/Внешняя/Копия»);
+4. recovery-копия в зеркало (`MirrorStore.writeAtomically`);
+5. запись в SAF: temp sibling + best-effort rename, иначе прямая запись с бэкапом в
+   зеркале (`usedFallback=true`);
+6. только после успеха SAF — `upsert` manifest: новый fingerprint, **bump revision**,
+   `syncedAt`.
+
+При ошибке SAF зеркало остаётся recovery-копией, manifest не сдвигается
+(`mirrorWritten=true`). Сохранение и фоновый sync сериализуются общим
+`AppContainer.mirrorMutex`. Диалог конфликта — T-030.
+
 ## Отслеживание изменений снаружи
 
 - Активное: пересканирование при открытии приложения/файла + периодический WorkManager-scan.

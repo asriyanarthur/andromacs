@@ -12,8 +12,8 @@
   WorkManager-поведение и UI на устройстве не проверены — нет SDK). T-016…T-020 — **done**.
 - **Milestone:** M3 (Outline viewer, S-004) — **завершён** (с оговоркой: `:app`/Compose/UI
   на устройстве не проверены — нет SDK; JVM-парсер/reader/folding зелёные). T-021…T-026 — done.
-- **Milestone:** M4 (Basic editing, S-005) — **в работе**: T-027, T-028 — **done**
-  (чистый `:core:editor` + экран редактора); T-029…T-032 — todo.
+- **Milestone:** M4 (Basic editing, S-005) — **в работе**: T-027…T-029 — **done**
+  (`:core:editor`, экран, save pipeline); T-030…T-032 — todo.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -23,10 +23,10 @@
 - 11 ADR: [docs/adr/](adr/) (0001–0011).
 - Спецификации: S-001 ✅ implemented; S-002 ✅ implemented (с оговоркой: сборка/устройство
   не проверены); S-003 ✅ implemented (с той же оговоркой); S-004 ✅ implemented (с
-  оговоркой: `:app`/UI не проверены); S-005 accepted (T-027, T-028 done; T-029…T-032
+  оговоркой: `:app`/UI не проверены); S-005 accepted (T-027…T-029 done; T-030…T-032
   planned); S-006…S-008 draft; TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
-  T-021…T-026 (M3, done), T-027…T-028 (M4, done), T-029…T-032 (todo) — см.
+  T-021…T-026 (M3, done), T-027…T-029 (M4, done), T-030…T-032 (todo) — см.
   [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
@@ -394,12 +394,41 @@
   `EditorScreenTest` (4), `OutlineScreenTest` +1 (всего 6). `:app` не компилировался.
 - JVM: `:core:editor:test` 25, `:core:parser:test` 106, `:core:io:test` 160 (все зелёные).
 
+## Что сделано (M4, T-029)
+
+- Чистый `SavePipeline` в `:core:io` (`core.io.save`), интерфейсы
+  `SaveStateStore`/`SaveMirror`/`SaveExternalFile`:
+  - manifest + внешний fingerprint; нет файла → `FILE_MISSING`; расхождение/untracked →
+    `Conflict` и **никакой записи**;
+  - recovery-копия в зеркало → SAF-запись (atomic/fallback) → `upsert` manifest
+    (новый fingerprint, bump revision, `syncedAt`);
+  - ошибки SAF → `PERMISSION_DENIED/PROVIDER_ERROR/FILE_MISSING`; при ошибке после
+    зеркала — `mirrorWritten=true`, manifest не сдвигается; отмена пробрасывается.
+  - решение: `upsert`, а не `updateMetadata` (контент изменился).
+- Android:
+  - `SafExternalFile`: resolution по относительному пути через DocumentsContract,
+    fingerprint через `FileFingerprint.ofStream`, temp+best-effort rename, иначе прямая
+    запись с recovery-копией; не проверено на устройстве.
+  - `SafSavePipeline` (EditorSaveRepository): settings → root/tree → адаптеры
+    FileStateStore/MirrorStore → pipeline, на IO.
+  - `AppContainer.mirrorMutex` общий для `SafMirrorSyncEngine` и save pipeline —
+    сохранение не гонится с sync.
+- Editor UI:
+  - `EditorSaveState` (Idle/Saving/Saved/Conflict/Error), `EditorViewModel.save()`:
+    при успехе `markSaved` только если буфер не изменился во время записи; conflict/error
+    оставляют dirty;
+  - `EditorScreen`: активная Save-кнопка (dirty, не Saving), баннер статуса/ошибок;
+    конфликт пока баннером, диалог — T-030.
+- Тесты (факт): `SavePipelineTest` 15 → `:core:io:test` **175**; app
+  `EditorViewModelTest` +3 (всего 10) написан, не запускался (нет SDK); `:app` не
+  компилировался. `:core:editor` 25, `:core:parser` 106.
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
-| `./gradlew :core:io:test` (JVM) | ✅ 160 тестов, 0 ошибок (17 классов) | работает **без Android SDK**; +9 тестов T-020 (`MirrorSyncDecisionPolicyTest`) |
+| `./gradlew :core:io:test` (JVM) | ✅ 175 тестов, 0 ошибок | работает **без Android SDK**; +9 T-020, +15 T-029 (`SavePipelineTest`) |
 | `./gradlew :core:parser:test` (JVM) | ✅ 106 тестов, 0 ошибок (20 классов) | T-021…T-026: парсер, golden, reader/reparse, outline/folding-логика |
 | `./gradlew :core:editor:test` (JVM) | ✅ 25 тестов, 0 ошибок (1 класс) | T-027/T-028: byte-exact round-trip фикстур, BOM/переносы, edit API, dirty, editableText |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 16 тестов, 0 ошибок | имена копий и orphan-политика; Android/UI не собирались |
@@ -407,13 +436,13 @@
 | `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1…M4) не компилировался в этом окружении |
 | `FolderSetupViewModelTest` (41 тест, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK; +4 теста T-020 |
 | `OutlineViewModelTest` (7 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025/T-026; нужен Android SDK |
-| `EditorViewModelTest` (7 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-028; нужен Android SDK |
+| `EditorViewModelTest` (10 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-028/T-029; нужен Android SDK |
 | `FolderSettingsTest` (3 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK |
 | `DataStoreFolderSettingsRepositoryTest` (6 тестов, real DataStore + tmp-файл) | ⛔️ НЕ ЗАПУЩЕНЫ | запустится при наличии SDK; Robolectric/контекст не нужен; +1 тест T-020 |
 | `MirrorSyncWorker` / `TestListenableWorkerBuilder` | ⛔️ НЕ ЗАПУЩЕНЫ | нужен Android SDK; логика решения вынесена в `:core:io` и покрыта |
 | `FolderSetupScreenTest` (11 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | нужен эмулятор/устройство |
 | `OutlineScreenTest` (6 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025/T-026/T-028; нужен эмулятор/устройство |
-| `EditorScreenTest` (4 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-028; нужен эмулятор/устройство |
+| `EditorScreenTest` (6 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-028/T-029; нужен эмулятор/устройство |
 | `scripts/check.sh` | ✅ exit 0, честный SKIP Android-части + инструкции | гоняет `:core:io:test :core:parser:test :core:editor:test`; Android-часть пропущена с объяснением |
 
 **Среда инициализации:** macOS, git 2.50.1, JDK 17 (Homebrew `openjdk@17`), Gradle 9.6.1 (системный, использован только для генерации wrapper), **Android SDK отсутствует**, Android Studio не установлена.
@@ -434,9 +463,10 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
 оговоркой»: T-016…T-020 проверены только на JVM (Android-обвязка, WorkManager, UI и
 поведение на устройстве не собирались и не запускались). **M3** закрыт с той же оговоркой:
 парсер/golden/reader/reparse/folding покрыты реальными JVM-тестами, но `:app`/Compose/UI
-(T-025/T-026) **не компилировались и не запускались** (нет SDK). M4: T-027 (`:core:editor`)
-проверен реальными тестами; T-028 (Editor/UI) реализован, но `:app`/Compose **не
-компилировались**. Это зафиксировано здесь, а не замаскировано под успех.
+(T-025/T-026) **не компилировались и не запускались** (нет SDK). M4: T-027/T-029 pure
+(`:core:editor`, `SavePipeline`) проверены JVM-тестами; T-028/T-029 Android
+(Editor/UI/SAF) реализованы, но `:app`/Compose и запись на устройстве **не проверялись**.
+Это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
 
@@ -494,6 +524,11 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
   (нет SDK); Save disabled до T-029; BasicTextField с полным текстом, большие файлы не
   измерялись; после правки смешанные переносы нормализуются к первому стилю; подсветка
   заголовков отложена; вход с dirty теряет изменения при выходе (по подтверждению).
+- T-029: Android `SafExternalFile`/`SafSavePipeline` **не проверены на устройстве**;
+  `renameDocument` поверх существующего файла поддержан не всеми провайдерами → fallback
+  direct с recovery-копией. Если SAF записал, а manifest-upsert упал, внешний файл новый,
+  manifest старый (`mirrorWritten=true`) — согласование следующим sync/повтором.
+  Диалог конфликта и копия — T-030/T-032; общий mutex действует в одном процессе.
 - T-025/T-026: folding-состояние в памяти и сбрасывается при reload/уходе с экрана
   (OQ-006); персистентность — отдельное решение M4+. Файл читается из зеркала целиком в
   `ByteArray`; UI не проверен на 10k заголовков.
