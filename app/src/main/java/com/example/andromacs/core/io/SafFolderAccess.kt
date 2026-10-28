@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -14,9 +15,7 @@ import kotlinx.coroutines.withContext
  * Uses framework `DocumentsContract` instead of `androidx.documentfile`'s
  * `DocumentFile` (ADR-0011): the scan needs one cursor query per directory to
  * read all metadata at once, while `DocumentFile` issues a query per property
- * (`name`, `length`, `lastModified`). `DocumentFile.fromTreeUri(...)` is
- * essentially `DocumentsContract.getTreeDocumentId` + content queries, which
- * is what this class does.
+ * (`name`, `length`, `lastModified`).
  */
 class SafFolderAccess(private val context: Context) : FolderAccess {
 
@@ -42,9 +41,35 @@ class SafFolderAccess(private val context: Context) : FolderAccess {
         tryTakePersistable(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
-    override suspend fun isAccessible(uri: String): Boolean = withContext(Dispatchers.IO) {
-        val treeUri = parseContentUri(uri) ?: return@withContext false
-        hasPersistedReadPermission(treeUri) && canQueryTree(treeUri)
+    override suspend fun checkAccess(uri: String): FolderAccessCheck = withContext(Dispatchers.IO) {
+        val treeUri = parseContentUri(uri)
+            ?: return@withContext FolderAccessCheck.Inaccessible(FolderAccessProblem.FOLDER_MISSING)
+
+        if (!hasPersistedReadPermission(treeUri)) {
+            return@withContext FolderAccessCheck.Inaccessible(FolderAccessProblem.PERMISSION_DENIED)
+        }
+
+        try {
+            val documentId = DocumentsContract.getTreeDocumentId(treeUri)
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
+            val cursor = context.contentResolver.query(
+                childrenUri,
+                arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
+                null,
+                null,
+                null,
+            ) ?: return@withContext FolderAccessCheck.Inaccessible(FolderAccessProblem.PROVIDER_ERROR)
+            cursor.use {
+                // An empty folder returns no rows but still proves access.
+                it.moveToFirst()
+            }
+            FolderAccessCheck.Accessible
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            FolderAccessErrors.inaccessible(error)
+                ?: FolderAccessCheck.Inaccessible(FolderAccessProblem.PROVIDER_ERROR)
+        }
     }
 
     private fun parseContentUri(uri: String): Uri? =
@@ -65,27 +90,6 @@ class SafFolderAccess(private val context: Context) : FolderAccess {
     private fun hasPersistedReadPermission(treeUri: Uri): Boolean =
         context.contentResolver.persistedUriPermissions.any { permission ->
             permission.isReadPermission && sameUri(permission.uri, treeUri)
-        }
-
-    private fun canQueryTree(treeUri: Uri): Boolean =
-        try {
-            val documentId = DocumentsContract.getTreeDocumentId(treeUri)
-            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
-            context.contentResolver.query(
-                childrenUri,
-                arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
-                null,
-                null,
-                null,
-            )?.use {
-                // An empty folder returns no rows but still proves access.
-                it.moveToFirst()
-                true
-            } ?: false
-        } catch (security: SecurityException) {
-            false
-        } catch (illegal: IllegalArgumentException) {
-            false
         }
 
     private fun sameUri(first: Uri, second: Uri): Boolean =

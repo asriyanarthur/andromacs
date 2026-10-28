@@ -1,6 +1,8 @@
 package com.example.andromacs.feature.files
 
 import com.example.andromacs.core.io.FolderAccess
+import com.example.andromacs.core.io.FolderAccessCheck
+import com.example.andromacs.core.io.FolderAccessProblem
 import com.example.andromacs.core.io.FolderScanner
 import com.example.andromacs.core.io.OrgFileSummary
 import com.example.andromacs.core.io.ScanProgress
@@ -132,7 +134,7 @@ class FolderSetupViewModelTest {
     }
 
     @Test
-    fun `saved inaccessible folder falls back to NoFolder and keeps stored settings`() = runTest {
+    fun `saved inaccessible folder becomes FolderUnavailable and keeps stored settings`() = runTest {
         val repository = FakeFolderSettingsRepository(
             FolderSettings(folderUri = TREE_URI, folderRootId = ROOT_ID, lastScanAt = OLD_SCAN_AT),
         )
@@ -141,10 +143,70 @@ class FolderSetupViewModelTest {
 
         advanceUntilIdle()
 
-        assertEquals(FolderSetupState.NoFolder(), viewModel.state.value)
+        assertEquals(
+            FolderSetupState.FolderUnavailable(
+                folderUri = TREE_URI,
+                rootId = ROOT_ID,
+                problem = FolderAccessProblem.PERMISSION_DENIED,
+            ),
+            viewModel.state.value,
+        )
         // OQ-011: uri, root id and scan time are not touched on failure.
         assertEquals(FolderSettings(TREE_URI, ROOT_ID, OLD_SCAN_AT), repository.settings)
         assertTrue(scanner.calls.isEmpty())
+    }
+
+    @Test
+    fun `missing folder is reported as FolderUnavailable`() = runTest {
+        val repository = FakeFolderSettingsRepository(
+            FolderSettings(folderUri = TREE_URI, folderRootId = ROOT_ID, lastScanAt = OLD_SCAN_AT),
+        )
+        val viewModel = viewModel(
+            repository = repository,
+            access = FakeFolderAccess(accessProblem = FolderAccessProblem.FOLDER_MISSING),
+        )
+
+        advanceUntilIdle()
+
+        assertEquals(
+            FolderSetupState.FolderUnavailable(TREE_URI, ROOT_ID, FolderAccessProblem.FOLDER_MISSING),
+            viewModel.state.value,
+        )
+        assertEquals(FolderSettings(TREE_URI, ROOT_ID, OLD_SCAN_AT), repository.settings)
+    }
+
+    @Test
+    fun `provider error during access check is reported as FolderUnavailable`() = runTest {
+        val viewModel = viewModel(
+            repository = FakeFolderSettingsRepository(FolderSettings(folderUri = TREE_URI)),
+            access = FakeFolderAccess(accessProblem = FolderAccessProblem.PROVIDER_ERROR),
+        )
+
+        advanceUntilIdle()
+
+        assertEquals(
+            FolderSetupState.FolderUnavailable(TREE_URI, rootId = null, problem = FolderAccessProblem.PROVIDER_ERROR),
+            viewModel.state.value,
+        )
+    }
+
+    @Test
+    fun `thrown security exception during access check is classified`() = runTest {
+        val viewModel = viewModel(
+            repository = FakeFolderSettingsRepository(FolderSettings(folderUri = TREE_URI)),
+            access = FakeFolderAccess(failCheck = SecurityException("revoked")),
+        )
+
+        advanceUntilIdle()
+
+        assertEquals(
+            FolderSetupState.FolderUnavailable(
+                folderUri = TREE_URI,
+                rootId = null,
+                problem = FolderAccessProblem.PERMISSION_DENIED,
+            ),
+            viewModel.state.value,
+        )
     }
 
     @Test
@@ -303,11 +365,11 @@ class FolderSetupViewModelTest {
     }
 
     @Test
-    fun `scan failure produces Error with the folder uri and message`() = runTest {
+    fun `generic scan failure produces Error with the folder uri and message`() = runTest {
         val repository = FakeFolderSettingsRepository(
             FolderSettings(folderUri = TREE_URI, folderRootId = ROOT_ID, lastScanAt = OLD_SCAN_AT),
         )
-        val scanner = FakeFolderScanner(error = IOException("root unreadable"))
+        val scanner = FakeFolderScanner(error = IllegalStateException("root unreadable"))
         val viewModel = viewModel(
             repository = repository,
             access = FakeFolderAccess(accessibleUris = mutableSetOf(TREE_URI)),
@@ -326,6 +388,51 @@ class FolderSetupViewModelTest {
         )
         // A failed scan does not update last_scan_at.
         assertEquals(OLD_SCAN_AT, repository.settings.lastScanAt)
+    }
+
+    @Test
+    fun `access failure during scan becomes FolderUnavailable`() = runTest {
+        val repository = FakeFolderSettingsRepository(
+            FolderSettings(folderUri = TREE_URI, folderRootId = ROOT_ID, lastScanAt = OLD_SCAN_AT),
+        )
+        val scanner = FakeFolderScanner(error = SecurityException("revoked during scan"))
+        val viewModel = viewModel(
+            repository = repository,
+            access = FakeFolderAccess(accessibleUris = mutableSetOf(TREE_URI)),
+            scanner = scanner,
+        )
+
+        advanceUntilIdle()
+
+        assertEquals(
+            FolderSetupState.FolderUnavailable(
+                folderUri = TREE_URI,
+                rootId = ROOT_ID,
+                problem = FolderAccessProblem.PERMISSION_DENIED,
+            ),
+            viewModel.state.value,
+        )
+        assertEquals(OLD_SCAN_AT, repository.settings.lastScanAt)
+    }
+
+    @Test
+    fun `provider io failure during scan becomes FolderUnavailable`() = runTest {
+        val viewModel = viewModel(
+            repository = FakeFolderSettingsRepository(FolderSettings(folderUri = TREE_URI)),
+            access = FakeFolderAccess(accessibleUris = mutableSetOf(TREE_URI)),
+            scanner = FakeFolderScanner(error = IOException("cursor is null")),
+        )
+
+        advanceUntilIdle()
+
+        assertEquals(
+            FolderSetupState.FolderUnavailable(
+                folderUri = TREE_URI,
+                rootId = null,
+                problem = FolderAccessProblem.PROVIDER_ERROR,
+            ),
+            viewModel.state.value,
+        )
     }
 
     @Test
@@ -370,9 +477,9 @@ class FolderSetupViewModelTest {
     }
 
     @Test
-    fun `refresh retries after a scan error`() = runTest {
+    fun `refresh retries after a generic scan error`() = runTest {
         val repository = FakeFolderSettingsRepository(FolderSettings(folderUri = TREE_URI))
-        val scanner = FakeFolderScanner(error = IOException("transient"))
+        val scanner = FakeFolderScanner(error = IllegalStateException("transient"))
         val viewModel = viewModel(
             repository = repository,
             access = FakeFolderAccess(accessibleUris = mutableSetOf(TREE_URI)),
@@ -395,6 +502,115 @@ class FolderSetupViewModelTest {
             ),
             viewModel.state.value,
         )
+    }
+
+    @Test
+    fun `recheckAccess moves Loaded to FolderUnavailable when the grant is revoked`() = runTest {
+        val repository = FakeFolderSettingsRepository(
+            FolderSettings(folderUri = TREE_URI, folderRootId = ROOT_ID),
+        )
+        val access = FakeFolderAccess(accessibleUris = mutableSetOf(TREE_URI))
+        val scanner = FakeFolderScanner(ScanResult(files = listOf(SAMPLE_FILE)))
+        val viewModel = viewModel(repository = repository, access = access, scanner = scanner)
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value is FolderSetupState.Loaded)
+
+        access.accessProblem = FolderAccessProblem.PERMISSION_DENIED
+        viewModel.recheckAccess()
+        advanceUntilIdle()
+
+        assertEquals(
+            FolderSetupState.FolderUnavailable(TREE_URI, ROOT_ID, FolderAccessProblem.PERMISSION_DENIED),
+            viewModel.state.value,
+        )
+        // OQ-011: no settings are rewritten and the scan is not repeated.
+        assertEquals(FolderSettings(TREE_URI, ROOT_ID, SCAN_AT), repository.settings)
+        assertEquals(1, scanner.calls.size)
+    }
+
+    @Test
+    fun `recheckAccess keeps Loaded and does not rescan when access is still valid`() = runTest {
+        val access = FakeFolderAccess(accessibleUris = mutableSetOf(TREE_URI))
+        val scanner = FakeFolderScanner(ScanResult(files = listOf(SAMPLE_FILE)))
+        val viewModel = viewModel(
+            repository = FakeFolderSettingsRepository(FolderSettings(folderUri = TREE_URI)),
+            access = access,
+            scanner = scanner,
+        )
+        advanceUntilIdle()
+        val loaded = viewModel.state.value
+
+        viewModel.recheckAccess()
+        advanceUntilIdle()
+
+        assertEquals(loaded, viewModel.state.value)
+        assertEquals(1, scanner.calls.size)
+    }
+
+    @Test
+    fun `recheckAccess recovers from FolderUnavailable by rescanning`() = runTest {
+        val accessible = mutableSetOf<String>()
+        val access = FakeFolderAccess(
+            accessibleUris = accessible,
+            accessProblem = FolderAccessProblem.PERMISSION_DENIED,
+        )
+        val scanner = FakeFolderScanner(ScanResult(files = listOf(SAMPLE_FILE)))
+        val viewModel = viewModel(
+            repository = FakeFolderSettingsRepository(
+                FolderSettings(folderUri = TREE_URI, folderRootId = ROOT_ID, lastScanAt = OLD_SCAN_AT),
+            ),
+            access = access,
+            scanner = scanner,
+        )
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value is FolderSetupState.FolderUnavailable)
+
+        access.accessProblem = null
+        accessible += TREE_URI
+        viewModel.recheckAccess()
+        advanceUntilIdle()
+
+        assertEquals(
+            FolderSetupState.Loaded(TREE_URI, ROOT_ID, listOf(SAMPLE_FILE), SCAN_AT),
+            viewModel.state.value,
+        )
+        assertEquals(1, scanner.calls.size)
+    }
+
+    @Test
+    fun `recheckAccess does nothing without a saved folder`() = runTest {
+        val access = FakeFolderAccess()
+        val viewModel = viewModel(repository = FakeFolderSettingsRepository(), access = access)
+        advanceUntilIdle()
+
+        viewModel.recheckAccess()
+        advanceUntilIdle()
+
+        assertEquals(FolderSetupState.NoFolder(), viewModel.state.value)
+    }
+
+    @Test
+    fun `refresh from FolderUnavailable rescans when access returns`() = runTest {
+        val accessible = mutableSetOf<String>()
+        val access = FakeFolderAccess(
+            accessibleUris = accessible,
+            accessProblem = FolderAccessProblem.PERMISSION_DENIED,
+        )
+        val scanner = FakeFolderScanner(ScanResult(files = listOf(SAMPLE_FILE)))
+        val viewModel = viewModel(
+            repository = FakeFolderSettingsRepository(FolderSettings(folderUri = TREE_URI)),
+            access = access,
+            scanner = scanner,
+        )
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value is FolderSetupState.FolderUnavailable)
+
+        access.accessProblem = null
+        accessible += TREE_URI
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(listOf(SAMPLE_FILE), (viewModel.state.value as FolderSetupState.Loaded).files)
     }
 
     @Test
@@ -550,6 +766,8 @@ private class FakeFolderAccess(
     private val persistGrantsAccess: Boolean = true,
     private val treeId: String? = null,
     private val failTreeDocumentId: Boolean = false,
+    var accessProblem: FolderAccessProblem? = null,
+    var failCheck: Exception? = null,
 ) : FolderAccess {
 
     val persistedUris = mutableListOf<String>()
@@ -569,5 +787,13 @@ private class FakeFolderAccess(
         return persistResult
     }
 
-    override suspend fun isAccessible(uri: String): Boolean = uri in accessibleUris
+    override suspend fun checkAccess(uri: String): FolderAccessCheck {
+        failCheck?.let { throw it }
+        accessProblem?.let { problem -> return FolderAccessCheck.Inaccessible(problem) }
+        return if (uri in accessibleUris) {
+            FolderAccessCheck.Accessible
+        } else {
+            FolderAccessCheck.Inaccessible(FolderAccessProblem.PERMISSION_DENIED)
+        }
+    }
 }

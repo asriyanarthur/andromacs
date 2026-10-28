@@ -38,13 +38,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
-import com.example.andromacs.core.io.FolderAccess
-import com.example.andromacs.core.io.FolderScanner
+import com.example.andromacs.core.io.FolderAccessProblem
 import com.example.andromacs.core.io.OrgFileSummary
 import com.example.andromacs.core.io.ScanProgress
-import com.example.andromacs.core.settings.FolderSettingsRepository
 import com.example.andromacs.ui.theme.AndromacsTheme
 
 /**
@@ -56,23 +53,6 @@ import com.example.andromacs.ui.theme.AndromacsTheme
  * machine owns folder selection and the list until navigation arrives (M3);
  * see docs/tasks/T-014-file-list-screen.md.
  */
-@Composable
-fun FolderSetupRoute(
-    settingsRepository: FolderSettingsRepository,
-    folderAccess: FolderAccess,
-    folderScanner: FolderScanner,
-    modifier: Modifier = Modifier,
-) {
-    val viewModel: FolderSetupViewModel = viewModel(
-        factory = FolderSetupViewModel.factory(
-            settingsRepository = settingsRepository,
-            folderAccess = folderAccess,
-            folderScanner = folderScanner,
-        ),
-    )
-    FolderSetupRoute(viewModel = viewModel, modifier = modifier)
-}
-
 @Composable
 fun FolderSetupRoute(
     viewModel: FolderSetupViewModel,
@@ -141,6 +121,14 @@ fun FolderSetupScreen(
 
             is FolderSetupState.Error -> ErrorContent(
                 message = state.message,
+                onChooseFolder = onChooseFolder,
+                onRefresh = onRefresh,
+                modifier = contentModifier,
+            )
+
+            is FolderSetupState.FolderUnavailable -> UnavailableContent(
+                folderUri = state.folderUri,
+                problem = state.problem,
                 onChooseFolder = onChooseFolder,
                 onRefresh = onRefresh,
                 modifier = contentModifier,
@@ -432,6 +420,65 @@ private fun ErrorContent(
 }
 
 @Composable
+private fun UnavailableContent(
+    folderUri: String,
+    problem: FolderAccessProblem,
+    onChooseFolder: () -> Unit,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp, vertical = 32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = stringResource(R.string.folder_unavailable_title),
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = stringResource(
+                when (problem) {
+                    FolderAccessProblem.PERMISSION_DENIED ->
+                        R.string.folder_unavailable_permission_denied
+
+                    FolderAccessProblem.FOLDER_MISSING -> R.string.folder_unavailable_missing
+                    FolderAccessProblem.PROVIDER_ERROR ->
+                        R.string.folder_unavailable_provider_error
+                },
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = folderUri,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(32.dp))
+        Button(
+            onClick = onRefresh,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(text = stringResource(R.string.folder_unavailable_retry))
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = onChooseFolder,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(text = stringResource(R.string.files_choose_another))
+        }
+    }
+}
+
+@Composable
 private fun formattedFileSize(sizeBytes: Long?): String {
     if (sizeBytes == null) return stringResource(R.string.file_value_unknown)
     val context = LocalContext.current
@@ -514,6 +561,20 @@ private fun FolderScanErrorPreview() {
             state = FolderSetupState.Error(
                 folderUri = "content://tree/primary%3AOrg",
                 message = "Permission denied",
+            ),
+            onChooseFolder = {},
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun FolderUnavailablePreview() {
+    AndromacsTheme {
+        FolderSetupScreen(
+            state = FolderSetupState.FolderUnavailable(
+                folderUri = "content://tree/primary%3AOrg",
+                problem = FolderAccessProblem.PERMISSION_DENIED,
             ),
             onChooseFolder = {},
         )

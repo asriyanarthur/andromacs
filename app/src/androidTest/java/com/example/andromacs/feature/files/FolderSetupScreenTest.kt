@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
+import com.example.andromacs.core.io.FolderAccessProblem
 import com.example.andromacs.core.io.OrgFileSummary
 import com.example.andromacs.core.io.ScanProgress
 import com.example.andromacs.ui.theme.AndromacsTheme
@@ -197,6 +198,33 @@ class FolderSetupScreenTest {
             .assertIsDisplayed()
         composeRule.onNodeWithText("root unreadable").assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.folder_scan_retry))
+            .performClick()
+
+        assertTrue(refreshed)
+    }
+
+    @Test
+    fun unavailableState_showsExplanationAndRetry() {
+        var refreshed = false
+        composeRule.setContent {
+            AndromacsTheme {
+                FolderSetupScreen(
+                    state = FolderSetupState.FolderUnavailable(
+                        folderUri = FOLDER_URI,
+                        problem = FolderAccessProblem.PERMISSION_DENIED,
+                    ),
+                    onChooseFolder = {},
+                    onRefresh = { refreshed = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.folder_unavailable_title))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(
+            context.getString(R.string.folder_unavailable_permission_denied),
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.folder_unavailable_retry))
             .performClick()
 
         assertTrue(refreshed)

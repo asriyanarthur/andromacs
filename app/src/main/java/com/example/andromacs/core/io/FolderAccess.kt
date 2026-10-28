@@ -1,9 +1,9 @@
 package com.example.andromacs.core.io
 
 /**
- * Abstraction over the SAF operations the folder setup flow needs (S-002 FR-1,
- * FR-2). Keeps [com.example.andromacs.feature.files.FolderSetupViewModel] free
- * of Android framework types so it can be unit-tested with fakes.
+ * Abstraction over the SAF operations the folder flow needs (S-002 FR-1,
+ * FR-2, US-19). Keeps [com.example.andromacs.feature.files.FolderSetupViewModel]
+ * free of Android framework types so it can be unit-tested with fakes.
  */
 interface FolderAccess {
 
@@ -25,8 +25,11 @@ interface FolderAccess {
     suspend fun persistPermission(uri: String): Boolean
 
     /**
-     * Checks that [uri] still points at an accessible tree: a persisted read
-     * grant exists and the tree document can be queried.
+     * Checks whether [uri] can still be used: a persisted read grant exists
+     * and the tree document can be queried (T-015).
+     *
+     * Unlike the old boolean check this reports *why* access failed so the UI
+     * can distinguish a revoked permission from a deleted folder.
      */
-    suspend fun isAccessible(uri: String): Boolean
+    suspend fun checkAccess(uri: String): FolderAccessCheck
 }

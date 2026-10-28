@@ -1,5 +1,6 @@
 package com.example.andromacs.feature.files
 
+import com.example.andromacs.core.io.FolderAccessProblem
 import com.example.andromacs.core.io.OrgFileSummary
 import com.example.andromacs.core.io.ScanProgress
 import com.example.andromacs.core.io.ScanWarning
@@ -21,8 +22,9 @@ sealed interface FolderSetupState {
     data class Loading(val progress: ScanProgress? = null) : FolderSetupState
 
     /**
-     * No usable folder: either nothing was selected yet, or the saved folder
-     * is no longer accessible.
+     * No usable folder: nothing was selected yet, or the last pick could not
+     * be persisted/queried. A previously selected folder that became
+     * inaccessible is [FolderUnavailable], not this state.
      *
      * @param accessFailed `true` when the last pick could not be persisted or
      *   queried, so the UI can explain why nothing changed.
@@ -55,6 +57,9 @@ sealed interface FolderSetupState {
      * The folder is selected and accessible, but the scan failed (for example
      * the root cannot be read or the uri is malformed).
      *
+     * Access-related failures (revoked permission, deleted folder, provider
+     * errors) use [FolderUnavailable] instead.
+     *
      * @param message provider/exception message for diagnostics; the UI shows
      *   a generic explanation plus this detail
      */
@@ -62,5 +67,20 @@ sealed interface FolderSetupState {
         val folderUri: String,
         val rootId: String? = null,
         val message: String? = null,
+    ) : FolderSetupState
+
+    /**
+     * A folder was selected earlier but cannot be used now: the persisted
+     * permission was revoked, the folder/volume is gone, or the provider
+     * failed (S-002 US-19, T-015).
+     *
+     * The saved selection (`folder_uri`, `folder_root_id`, `last_scan_at`) is
+     * intentionally kept (OQ-011): unavailability may be temporary, and files
+     * or settings are never deleted here.
+     */
+    data class FolderUnavailable(
+        val folderUri: String,
+        val rootId: String? = null,
+        val problem: FolderAccessProblem,
     ) : FolderSetupState
 }

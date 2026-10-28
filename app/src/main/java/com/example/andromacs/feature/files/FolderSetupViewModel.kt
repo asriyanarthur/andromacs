@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.andromacs.core.io.FolderAccess
+import com.example.andromacs.core.io.FolderAccessCheck
+import com.example.andromacs.core.io.FolderAccessErrors
+import com.example.andromacs.core.io.FolderAccessProblem
 import com.example.andromacs.core.io.FolderScanner
 import com.example.andromacs.core.io.OrgFileSorting
 import com.example.andromacs.core.settings.FolderSettings
@@ -16,20 +19,23 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Owns the folder + file list flow of S-002 (T-011…T-014):
+ * Owns the folder + file list flow of S-002 (T-011…T-015):
  *
- * 1. on start, read `folder_uri`/`folder_root_id`, validate access and scan;
+ * 1. on start, read `folder_uri`/`folder_root_id`, check access and scan;
  * 2. when the SAF picker returns a uri, persist READ|WRITE permission, derive
  *    the tree id, store the selection and scan;
- * 3. [refresh] re-scans the current folder (manual "Обновить");
- * 4. a cancelled picker (`null` uri) changes nothing.
+ * 3. [refresh] re-checks access and re-scans the current folder;
+ * 4. [recheckAccess] is called from `MainActivity.onResume` and reacts to a
+ *    revoked grant/removed volume without deleting settings (OQ-011);
+ * 5. a cancelled picker (`null` uri) changes nothing.
+ *
+ * Access failures (revoked permission, missing tree, provider errors) map to
+ * [FolderSetupState.FolderUnavailable] via the pure [FolderAccessErrors]
+ * classifier; only unrelated failures use [FolderSetupState.Error].
  *
  * The file list lives here too: there is one screen and one lifecycle, and a
  * separate `FilesViewModel` would duplicate the scan/folder state until
  * navigation to outline/editor exists (M3). See T-014.
- *
- * Android-specific work (DataStore, ContentResolver) is behind interfaces, so
- * this class is unit-testable on the JVM with fakes.
  */
 class FolderSetupViewModel(
     private val settingsRepository: FolderSettingsRepository,
@@ -42,12 +48,12 @@ class FolderSetupViewModel(
 
     val state: StateFlow<FolderSetupState> = _state.asStateFlow()
 
-    /** Only one restore/pick/scan chain may run at a time. */
+    /** Only one restore/pick/scan/recheck chain may run at a time. */
     private var stateJob: Job? = null
 
     /**
      * Guards progress callbacks from a superseded scan: the scanner may invoke
-     * them from an IO thread after a newer scan has started.
+     * them from an IO thread after a newer operation has started.
      */
     @Volatile
     private var scanToken: Int = 0
@@ -56,19 +62,27 @@ class FolderSetupViewModel(
         restoreSavedFolder()
     }
 
-    /** Re-reads the saved folder, validates it and scans it. */
+    /** Re-reads the saved folder, checks access and scans it. */
     fun restoreSavedFolder() {
         launchStateWork {
             _state.value = FolderSetupState.Loading()
             val settings = readFolderSettings()
             val savedUri = settings.folderUri
-            if (savedUri == null || !isFolderAccessible(savedUri)) {
+            if (savedUri == null) {
                 _state.value = FolderSetupState.NoFolder()
                 return@launchStateWork
             }
-            // Nothing is written on failure: an inaccessible uri, its root id
-            // and last scan time are intentionally kept (OQ-011).
-            scanFolder(savedUri, settings.folderRootId)
+            // Nothing is written when access is lost: uri, root id and last
+            // scan time are intentionally kept (OQ-011).
+            when (val check = checkFolderAccess(savedUri)) {
+                is FolderAccessCheck.Inaccessible -> _state.value = FolderSetupState.FolderUnavailable(
+                    folderUri = savedUri,
+                    rootId = settings.folderRootId,
+                    problem = check.problem,
+                )
+
+                FolderAccessCheck.Accessible -> scanFolder(savedUri, settings.folderRootId)
+            }
         }
     }
 
@@ -81,7 +95,8 @@ class FolderSetupViewModel(
 
         launchStateWork {
             _state.value = FolderSetupState.Loading()
-            val granted = persistFolderPermission(uri) && isFolderAccessible(uri)
+            val granted = persistFolderPermission(uri) &&
+                checkFolderAccess(uri) == FolderAccessCheck.Accessible
             if (!granted) {
                 _state.value = FolderSetupState.NoFolder(accessFailed = true)
                 return@launchStateWork
@@ -98,22 +113,57 @@ class FolderSetupViewModel(
     }
 
     /**
-     * Manual "Обновить": re-scans the current folder. Without a selected
-     * folder it falls back to restoring the saved selection.
+     * Manual "Обновить": re-checks access and re-scans the current folder.
+     * Without a selected folder it falls back to restoring the saved selection.
      */
     fun refresh() {
-        val currentFolder = when (val current = _state.value) {
-            is FolderSetupState.Loaded -> current.folderUri to current.rootId
-            is FolderSetupState.Error -> current.folderUri to current.rootId
-            else -> null
-        }
-        if (currentFolder == null) {
+        val current = currentFolder()
+        if (current == null) {
             restoreSavedFolder()
             return
         }
         launchStateWork {
             _state.value = FolderSetupState.Loading()
-            scanFolder(currentFolder.first, currentFolder.second)
+            when (val check = checkFolderAccess(current.folderUri)) {
+                is FolderAccessCheck.Inaccessible -> _state.value = FolderSetupState.FolderUnavailable(
+                    folderUri = current.folderUri,
+                    rootId = current.rootId,
+                    problem = check.problem,
+                )
+
+                FolderAccessCheck.Accessible -> scanFolder(current.folderUri, current.rootId)
+            }
+        }
+    }
+
+    /**
+     * Lightweight access re-check for `MainActivity.onResume` (T-015): a
+     * revoked grant or removed volume must not leave a stale file list on
+     * screen. Does nothing while a scan is running.
+     *
+     * If the folder is still accessible the current state is kept (no rescan);
+     * if it was [FolderSetupState.FolderUnavailable] and access is back, the
+     * folder is scanned again.
+     */
+    fun recheckAccess() {
+        if (_state.value is FolderSetupState.Loading) return
+        val current = currentFolder() ?: return
+
+        launchStateWork {
+            when (val check = checkFolderAccess(current.folderUri)) {
+                is FolderAccessCheck.Inaccessible -> _state.value = FolderSetupState.FolderUnavailable(
+                    folderUri = current.folderUri,
+                    rootId = current.rootId,
+                    problem = check.problem,
+                )
+
+                FolderAccessCheck.Accessible -> {
+                    if (_state.value is FolderSetupState.FolderUnavailable) {
+                        _state.value = FolderSetupState.Loading()
+                        scanFolder(current.folderUri, current.rootId)
+                    }
+                }
+            }
         }
     }
 
@@ -137,11 +187,20 @@ class FolderSetupViewModel(
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
-            _state.value = FolderSetupState.Error(
-                folderUri = folderUri,
-                rootId = rootId,
-                message = error.message,
-            )
+            val problem = FolderAccessErrors.classify(error)
+            _state.value = if (problem == null) {
+                FolderSetupState.Error(
+                    folderUri = folderUri,
+                    rootId = rootId,
+                    message = error.message,
+                )
+            } else {
+                FolderSetupState.FolderUnavailable(
+                    folderUri = folderUri,
+                    rootId = rootId,
+                    problem = problem,
+                )
+            }
         }
     }
 
@@ -163,6 +222,13 @@ class FolderSetupViewModel(
         stateJob = viewModelScope.launch { block() }
     }
 
+    private fun currentFolder(): SelectedFolder? = when (val state = _state.value) {
+        is FolderSetupState.Loaded -> SelectedFolder(state.folderUri, state.rootId)
+        is FolderSetupState.Error -> SelectedFolder(state.folderUri, state.rootId)
+        is FolderSetupState.FolderUnavailable -> SelectedFolder(state.folderUri, state.rootId)
+        else -> null
+    }
+
     private suspend fun readFolderSettings(): FolderSettings =
         try {
             settingsRepository.readFolderSettings()
@@ -181,13 +247,15 @@ class FolderSetupViewModel(
             false
         }
 
-    private suspend fun isFolderAccessible(uri: String): Boolean =
+    private suspend fun checkFolderAccess(uri: String): FolderAccessCheck =
         try {
-            folderAccess.isAccessible(uri)
+            folderAccess.checkAccess(uri)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
-            false
+            FolderAccessCheck.Inaccessible(
+                FolderAccessErrors.classify(error) ?: FolderAccessProblem.PROVIDER_ERROR,
+            )
         }
 
     private suspend fun resolveRootId(uri: String): String? =
@@ -208,6 +276,11 @@ class FolderSetupViewModel(
         } catch (error: Exception) {
             false
         }
+
+    private data class SelectedFolder(
+        val folderUri: String,
+        val rootId: String?,
+    )
 
     companion object {
         /** Manual DI (OQ-009): build the ViewModel from an activity-level container. */
