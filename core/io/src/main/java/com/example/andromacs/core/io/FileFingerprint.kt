@@ -1,6 +1,7 @@
 package com.example.andromacs.core.io
 
 import java.io.IOException
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
@@ -28,25 +29,50 @@ data class FileFingerprint(
         const val EMPTY_SHA256 =
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
+        /**
+         * In-memory variant for small payloads and tests. It necessarily loads
+         * the whole array; use [ofStream] or [of] for files.
+         */
         fun of(bytes: ByteArray, lastModifiedEpochMillis: Long? = null): FileFingerprint {
             val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-            return FileFingerprint(digest.toHex(), bytes.size.toLong(), lastModifiedEpochMillis)
+            return FileFingerprint(
+                sha256Hex = digest.toHexString(),
+                sizeBytes = bytes.size.toLong(),
+                lastModifiedEpochMillis = lastModifiedEpochMillis,
+            )
         }
 
         /**
-         * Convenience for tests and small files. Reads the file fully into
-         * memory — production code must use the streaming variant (M2, S-003).
+         * Streams a file through SHA-256 with an 8 KiB buffer (S-003 FR-2) —
+         * safe for large files. The mtime is read from the filesystem and may
+         * be `null` when the platform cannot provide it.
          */
         fun of(path: Path): FileFingerprint {
-            val bytes = Files.readAllBytes(path)
             val mtime = try {
                 Files.getLastModifiedTime(path).toMillis()
-            } catch (e: IOException) {
+            } catch (error: IOException) {
                 null
             }
-            return of(bytes, mtime)
+            return Files.newInputStream(path).use { input ->
+                ofStream(input, lastModifiedEpochMillis = mtime)
+            }
         }
 
-        private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+        /**
+         * Streams [input] (8 KiB buffer) and builds a fingerprint without
+         * closing the stream. Use this for SAF content streams, where mtime
+         * comes from the document cursor and is passed explicitly.
+         */
+        fun ofStream(
+            input: InputStream,
+            lastModifiedEpochMillis: Long? = null,
+        ): FileFingerprint {
+            val digest = StreamHashing.digest(input)
+            return FileFingerprint(
+                sha256Hex = digest.sha256Hex,
+                sizeBytes = digest.sizeBytes,
+                lastModifiedEpochMillis = lastModifiedEpochMillis,
+            )
+        }
     }
 }
