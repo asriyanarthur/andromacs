@@ -3,6 +3,29 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M9), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
+## [M4] Basic editing and save (в работе)
+
+### Added
+
+- T-027: новый чистый JVM-модуль `:core:editor` (Kotlin 17, `kotlin-test-junit`,
+  fixtures через `andromacs.fixtures.dir`; новых внешних зависимостей/разрешений нет).
+- T-027: `EditorBuffer` — immutable line buffer: `fromBytes`/`fromText`, `lines`,
+  `lineEndingStyle`, `hadBom`, `endsWithNewline`, `text()`/`toBytes()`, `range`,
+  `replaceLine`, `insertLine`, `deleteLine`, `replaceRange`, content-based `isDirty`,
+  `markSaved`.
+- T-027: byte-exact round-trip (BOM, LF/CRLF/смешанные переносы, финальный newline) для
+  всех 11 фикстур, включая `large.org`; новые строки используют стиль первого `\n`;
+  существующий BOM сохраняется, отсутствующий — не добавляется (OQ-007).
+- T-027: 20 JVM-тестов (`EditorBufferTest`); `scripts/check.sh` и
+  `scripts/maybe-run-tests.sh` теперь гоняют `:core:io:test :core:parser:test
+  :core:editor:test`.
+
+### Notes
+
+- T-027 выполнен и проверен реальными JVM-тестами: `:core:editor:test` — 20 тестов,
+  0 ошибок. Android/SAF/UI не затрагивались (T-028/T-029). `:app` по-прежнему не
+  компилировался без SDK.
+
 ## [M3] Outline viewer and local parser (завершён; `:app`/UI не проверены — нет SDK)
 
 ### Added

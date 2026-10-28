@@ -12,8 +12,8 @@
   WorkManager-поведение и UI на устройстве не проверены — нет SDK). T-016…T-020 — **done**.
 - **Milestone:** M3 (Outline viewer, S-004) — **завершён** (с оговоркой: `:app`/Compose/UI
   на устройстве не проверены — нет SDK; JVM-парсер/reader/folding зелёные). T-021…T-026 — done.
-- **Milestone:** M4 (Basic editing, S-005) — **запланирован**: T-027…T-032 созданы
-  (декомпозиция), реализация не начата.
+- **Milestone:** M4 (Basic editing, S-005) — **в работе**: T-027 — **done** (чистый
+  `:core:editor`); T-028…T-032 — todo.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -23,10 +23,11 @@
 - 11 ADR: [docs/adr/](adr/) (0001–0011).
 - Спецификации: S-001 ✅ implemented; S-002 ✅ implemented (с оговоркой: сборка/устройство
   не проверены); S-003 ✅ implemented (с той же оговоркой); S-004 ✅ implemented (с
-  оговоркой: `:app`/UI не проверены); S-005 accepted (декомпозиция M4); S-006…S-008 draft;
-  TEMPLATE для спек и задач.
+  оговоркой: `:app`/UI не проверены); S-005 accepted (T-027 done; T-028…T-032 planned);
+  S-006…S-008 draft; TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
-  T-021…T-026 (M3, done), T-027…T-032 (M4, todo) — см. [docs/BACKLOG.md](BACKLOG.md).
+  T-021…T-026 (M3, done), T-027 (M4, done), T-028…T-032 (todo) — см.
+  [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
 - Модуль `:core:io` (чистый JVM): `FileFingerprint`, `FileChangeDetector` + unit-тесты.
@@ -354,6 +355,25 @@
 - Подготовлена декомпозиция M4 по S-005: T-027…T-032 (только задачи/backlog, реализация
   не начиналась).
 
+## Что сделано (M4, T-027)
+
+- Новый чистый JVM-модуль `:core:editor` (Kotlin 17, `kotlin-test-junit`, fixtures
+  property; новых внешних зависимостей нет), подключён в `settings.gradle.kts`.
+- `EditorBuffer` (immutable):
+  - `fromBytes`/`fromText`; `lines`, `lineCount`, `lineEndingStyle`, `hadBom`,
+    `endsWithNewline`;
+  - `text()`/`toBytes()`; `range`/`replaceLine`/`insertLine`/`deleteLine`/`replaceRange`;
+  - `isDirty` по сериализованным байтам (правка «туда-обратно» → clean), `markSaved()`.
+- OQ-007 решения: стиль по первому `\n`; существующие переносы сохраняются по-строчно
+  (включая смешанные), новые строки — по стилю; BOM сохраняется, если был (не
+  добавляется); финальный newline сохраняется. `fromBytes → toBytes` байт-в-байт для всех
+  11 фикстур, включая `crlf.org`, `no-final-newline.org`, `unicode.org`, `large.org`.
+- Тесты (реально выполнены): `EditorBufferTest` — **20 тестов, 0 ошибок**; всего
+  `:core:editor:test` 20 (1 класс). `:core:io:test` 160, `:core:parser:test` 106.
+- `scripts/check.sh` и `scripts/maybe-run-tests.sh` теперь гоняют
+  `:core:io:test :core:parser:test :core:editor:test`.
+- `:app`/UI/SAF не трогались — T-028/T-029.
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
@@ -361,6 +381,7 @@
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
 | `./gradlew :core:io:test` (JVM) | ✅ 160 тестов, 0 ошибок (17 классов) | работает **без Android SDK**; +9 тестов T-020 (`MirrorSyncDecisionPolicyTest`) |
 | `./gradlew :core:parser:test` (JVM) | ✅ 106 тестов, 0 ошибок (20 классов) | T-021…T-026: парсер, golden, reader/reparse, outline/folding-логика |
+| `./gradlew :core:editor:test` (JVM) | ✅ 20 тестов, 0 ошибок (1 класс) | T-027: byte-exact round-trip фикстур, BOM/переносы, edit API, dirty |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 16 тестов, 0 ошибок | имена копий и orphan-политика; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 конфигурируется; каталог версий валиден |
 | `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1…M3) не компилировался в этом окружении |
@@ -371,7 +392,7 @@
 | `MirrorSyncWorker` / `TestListenableWorkerBuilder` | ⛔️ НЕ ЗАПУЩЕНЫ | нужен Android SDK; логика решения вынесена в `:core:io` и покрыта |
 | `FolderSetupScreenTest` (11 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | нужен эмулятор/устройство |
 | `OutlineScreenTest` (5 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025/T-026; нужен эмулятор/устройство |
-| `scripts/check.sh` | ✅ exit 0, честный SKIP Android-части + инструкции | скрипт гоняет оба JVM-модуля (`:core:io:test :core:parser:test`); Android-часть пропущена с объяснением |
+| `scripts/check.sh` | ✅ exit 0, честный SKIP Android-части + инструкции | гоняет `:core:io:test :core:parser:test :core:editor:test`; Android-часть пропущена с объяснением |
 
 **Среда инициализации:** macOS, git 2.50.1, JDK 17 (Homebrew `openjdk@17`), Gradle 9.6.1 (системный, использован только для генерации wrapper), **Android SDK отсутствует**, Android Studio не установлена.
 
@@ -391,8 +412,9 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
 оговоркой»: T-016…T-020 проверены только на JVM (Android-обвязка, WorkManager, UI и
 поведение на устройстве не собирались и не запускались). **M3** закрыт с той же оговоркой:
 парсер/golden/reader/reparse/folding покрыты реальными JVM-тестами, но `:app`/Compose/UI
-(T-025/T-026) **не компилировались и не запускались** (нет SDK). Это зафиксировано здесь,
-а не замаскировано под успех. M4 (T-027…T-032) только запланирован.
+(T-025/T-026) **не компилировались и не запускались** (нет SDK). M4 начат с чистого JVM:
+T-027 (`:core:editor`) проверен реальными тестами, Android не затрагивался. Это
+зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
 
@@ -442,6 +464,10 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
 - T-025/T-026: `:app`/Compose/навигация/экран **не компилировались** — нет SDK; возможны
   ошибки API/импортов, которые выявит первый прогон на SDK. AC-1/AC-2/AC-3 подтверждены
   только на уровне кода/чистой логики.
+- T-027: `EditorBuffer` рассчитан на UTF-8 (невалидные байты не гарантируют байт-точный
+  round-trip); весь файл хранится списком строк (для 1 МБ/large.org приемлемо). Вставленные
+  строки используют стиль первого `\n`, смешанные исходные переносы сохраняются.
+  Undo/redo и SAF-запись — T-031/T-029.
 - T-025/T-026: folding-состояние в памяти и сбрасывается при reload/уходе с экрана
   (OQ-006); персистентность — отдельное решение M4+. Файл читается из зеркала целиком в
   `ByteArray`; UI не проверен на 10k заголовков.

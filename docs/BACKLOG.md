@@ -121,21 +121,22 @@
 > `:app`/Compose/UI не собирались и не запускались (нет SDK); JVM-парсер/reader/folding
 > проверены.
 
-## M4 — Basic editing and save (спека S-005) — запланирован
+## M4 — Basic editing and save (спека S-005) — в работе
 
 | Задача | Название | Статус |
 |---|---|---|
-| T-027 | Редактор: модель буфера и загрузка (JVM) | todo |
+| T-027 | Редактор: модель буфера и загрузка (JVM) | done |
 | T-028 | Экран редактора и переход из outline | todo |
 | T-029 | Save pipeline: зеркало → SAF, ревизии | todo |
 | T-030 | Конфликт-диалог: Моя / Внешняя / Копия | todo |
 | T-031 | Undo/redo в редакторе | todo |
 | T-032 | Capture-lite: быстрая заметка в inbox | todo |
 
-> Декомпозиция M4 по S-005 (2026-10-29). Реализация **не начата**; порядок:
-> T-027 → T-028 → T-029 → T-030 → T-031/T-032. Детали — в `docs/tasks/T-02x-*.md`.
-> M4 закрывается после save pipeline, конфликтов и undo/redo/capture-lite (или явного
-> ограничения по undo, зафиксированного в S-005/STATE).
+> T-027: чистый JVM-модуль `:core:editor`, `EditorBuffer` (immutable; BOM/по-строчные
+> LF/CRLF/финальный newline, byte-exact round-trip всех 11 фикстур, edit API,
+> content-based dirty). 20 JVM-тестов. `check.sh`/`maybe-run-tests.sh` гоняют
+> `:core:io:test :core:parser:test :core:editor:test`. Остальные M4-задачи — todo.
+
 
 ## Дальше (контур, без детальных задач)
 
