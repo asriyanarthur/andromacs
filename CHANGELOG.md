@@ -3,7 +3,7 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M9), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
-## [M1] SAF folder access (в работе)
+## [M1] SAF folder access
 
 ### Added
 
@@ -47,12 +47,20 @@
   файлов — M»); тап по файлу — явная toast-заглушка до M3.
 - T-014: отдельный `FilesViewModel` не выделялся — один экран/lifecycle, разделение
   отложено до навигации в M3 (обоснование в задаче и KDoc).
+- T-015: `FolderSetupState.FolderUnavailable` (причины: revoked/missing/provider error),
+  чистый `FolderAccessErrors` в `:core:io`, `FolderAccess.checkAccess`,
+  экран «Папка недоступна» с «Повторить»/«Выбрать другую папку».
+- T-015: проверка доступа на старте, при refresh, при access-ошибках скана и на
+  `MainActivity.onResume`; OQ-011 закрыт — `folder_uri`/`folder_root_id`/`last_scan_at`
+  при недоступности не стираются, файлы/зеркало не трогаются.
+- T-015: 7 новых JVM-тестов (`FolderAccessErrors`) — `:core:io` всего 61.
 - Ручной DI-контейнер `AppContainer`.
 
 ### Notes
 
-- Android-сборка, lint и запуск на устройстве **не проверены**: в окружении нет Android SDK.
-  JVM-тесты `:core:io` зелёные (54); тесты `:app` написаны, но не выполнены.
+- **M1 завершён с оговоркой:** Android-сборка, lint и запуск на устройстве **не проверены**:
+  в окружении нет Android SDK. JVM-тесты `:core:io` зелёные (61); тесты `:app` написаны,
+  но не выполнены.
 
 ## [M0] Repository bootstrap
 

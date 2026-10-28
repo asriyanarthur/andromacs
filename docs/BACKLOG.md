@@ -19,7 +19,7 @@
 | T-009 | Скрипты `check.sh` / `maybe-run-tests.sh` | S-001 | done |
 | T-010 | Верификационный проход M0 (прогон проверок, актуализация STATE/BACKLOG) | S-001 | done |
 
-## M1 — SAF folder access (спека S-002)
+## M1 — SAF folder access (спека S-002) — ✅ завершён
 
 | Задача | Название | Статус |
 |---|---|---|
@@ -27,14 +27,17 @@
 | T-012 | Persistable-разрешение + хранение выбора в DataStore | done |
 | T-013 | Рекурсивный скан `.org`-файлов через SAF | done |
 | T-014 | Экран списка файлов (Compose) | done |
-| T-015 | Обработка недоступной/отозванной папки | todo |
+| T-015 | Обработка недоступной/отозванной папки | done |
 
-> T-011…T-014 (done): Android-сборка и запуск на устройстве не проверены — в окружении нет Android SDK.
+> M1 закрыт с оговоркой: Android-сборка и поведение на устройстве не проверены — в окружении
+> нет SDK/эмулятора.
 > T-012 хранит `folder_uri`, `folder_root_id`, `last_scan_at`; T-013 пишет `last_scan_at` после скана.
 > Скан: чистый `FolderTreeScanner` в `:core:io` (+23 JVM-теста), Android-обход через `DocumentsContract`
 > (ADR-0011), warnings по недоступным вложенным папкам.
 > T-014: список `LazyColumn` с ключом `relativePath`, сортировка mtime desc (`OrgFileSorting`, +6 тестов),
 > прогресс скана, пустое состояние, toast-заглушка открытия.
+> T-015: `FolderUnavailable` + причины, `FolderAccessErrors` в `:core:io` (+7 тестов), проверка
+> на старте/refresh/скане/onResume, OQ-011 закрыт (выбор не стирается).
 > OQ-012 закрыт ADR-0011: обход SAF — через `DocumentsContract`, без `androidx.documentfile`.
 
 ## M2 — File mirror and file state tracking (спека S-003)

@@ -13,7 +13,7 @@
 - **Критерии:** git init; docs/ADR/specs/tasks; Gradle Kotlin DSL + Version Catalog + wrapper; Compose-скелет «SDD bootstrap successful»; JVM-тесты проходят без Android SDK; `scripts/check.sh` честно сообщает статус; STATE.md актуален.
 - **Риски:** среда без Android SDK (снижен: чистый JVM-модуль `:core:io`).
 
-## M1. SAF folder access — ⏳
+## M1. SAF folder access — ✅ (с оговоркой: сборка/устройство не проверены — нет SDK)
 
 - **Цель:** пользователь выбирает папку, приложение её помнит и показывает `.org`-файлы.
 - **Ценность:** первый реальный пользовательский сценарий (US-01, US-02).

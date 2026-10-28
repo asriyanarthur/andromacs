@@ -6,6 +6,7 @@
 |---|---|---|
 | Список файлов | `feature.files` | M1 ✅ (T-014) |
 | Выбор папки | `feature.files` | M1 ✅ (T-011) |
+| Папка недоступна | `feature.files` | M1 ✅ (T-015) |
 | Outline файла | `feature.outline` | M3 (спека S-004) |
 | Редактор | `feature.editor` | M4 (спека S-005) |
 | Поиск | `feature.files` / отдельный | M5 (спека S-006) |
