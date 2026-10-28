@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -29,6 +30,8 @@ class OutlineViewModelTest {
         listOf(
             "* TODO Task [#A] :work:",
             "SCHEDULED: <2026-03-01 Sun>",
+            "** DONE Child :home:",
+            "* Other",
         ),
     )
 
@@ -108,6 +111,43 @@ class OutlineViewModelTest {
         advanceUntilIdle()
 
         assertEquals(OutlineState.Loaded(document), viewModel.state.value)
+        assertEquals(2, repository.calls)
+    }
+
+    @Test
+    fun `folding toggles, collapseAll and expandAll update visibility state`() = runTest {
+        val repository = FakeOutlineRepository(OutlineLoadResult.Loaded(document))
+        val viewModel = viewModel(repository, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+        viewModel.load()
+        advanceUntilIdle()
+
+        val parent = document.roots[0]
+        viewModel.toggleFolding(parent)
+        assertTrue(viewModel.folding.value.isCollapsed(parent))
+
+        viewModel.collapseAll()
+        assertEquals(2, viewModel.folding.value.visible(document).size)
+        assertTrue(viewModel.folding.value.isCollapsed(parent))
+
+        viewModel.expandAll()
+        assertTrue(viewModel.folding.value.collapsed.isEmpty())
+        assertEquals(3, viewModel.folding.value.visible(document).size)
+    }
+
+    @Test
+    fun `reload resets the in-memory folding state`() = runTest {
+        val repository = FakeOutlineRepository(OutlineLoadResult.Loaded(document))
+        val viewModel = viewModel(repository, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.toggleFolding(document.roots[0])
+        assertFalse(viewModel.folding.value.collapsed.isEmpty())
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.folding.value.collapsed.isEmpty())
         assertEquals(2, repository.calls)
     }
 

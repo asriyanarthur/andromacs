@@ -33,7 +33,7 @@ class OutlineTreeTest {
 
     @Test
     fun `collapsed subtree hides all descendants but keeps siblings`() {
-        val entries = OutlineTree.flatten(doc.roots, collapsed = setOf(doc.roots[0].startLine))
+        val entries = OutlineTree.flatten(doc.roots, collapsed = setOf(FoldingKey.of(doc.roots[0])))
 
         assertEquals(listOf("A", "E"), entries.map { it.headline.title })
     }
@@ -41,7 +41,7 @@ class OutlineTreeTest {
     @Test
     fun `collapsing a child keeps its parent and siblings visible`() {
         val b = doc.roots[0].children[0]
-        val entries = OutlineTree.flatten(doc.roots, collapsed = setOf(b.startLine))
+        val entries = OutlineTree.flatten(doc.roots, collapsed = setOf(FoldingKey.of(b)))
 
         assertEquals(listOf("A", "B", "D", "E"), entries.map { it.headline.title })
         assertTrue(entries.single { it.headline.title == "B" }.hasChildren)

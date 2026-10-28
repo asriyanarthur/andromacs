@@ -3,6 +3,8 @@ package com.example.andromacs.feature.outline
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.andromacs.core.parser.FoldingState
+import com.example.andromacs.core.parser.Headline
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +33,14 @@ class OutlineViewModel(
 
     val state: StateFlow<OutlineState> = _state.asStateFlow()
 
+    private val _folding = MutableStateFlow(FoldingState())
+
+    /**
+     * In-memory folding state (OQ-006 default: not persisted; persistence is
+     * M4+). It is reset whenever the document is (re)loaded.
+     */
+    val folding: StateFlow<FoldingState> = _folding.asStateFlow()
+
     private var loadJob: Job? = null
 
     /** Starts (or restarts) loading; a previous load is cancelled. */
@@ -38,6 +48,7 @@ class OutlineViewModel(
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _state.value = OutlineState.Loading
+            _folding.value = FoldingState()
             val result = try {
                 withContext(ioDispatcher) { repository.load(relativePath) }
             } catch (cancellation: CancellationException) {
@@ -58,6 +69,22 @@ class OutlineViewModel(
 
     fun retry() {
         load()
+    }
+
+    /** Collapses/expands one headline; descendants follow the folding model. */
+    fun toggleFolding(headline: Headline) {
+        _folding.value = _folding.value.toggle(headline)
+    }
+
+    /** Collapses every parent of the currently loaded document. */
+    fun collapseAll() {
+        val document = (state.value as? OutlineState.Loaded)?.document ?: return
+        _folding.value = _folding.value.collapseAll(document)
+    }
+
+    /** Expands every headline of the currently loaded document. */
+    fun expandAll() {
+        _folding.value = _folding.value.expandAll()
     }
 
     companion object {

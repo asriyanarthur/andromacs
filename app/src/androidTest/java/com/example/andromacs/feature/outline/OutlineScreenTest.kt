@@ -1,5 +1,9 @@
 package com.example.andromacs.feature.outline
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -10,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
+import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.OrgParser
 import com.example.andromacs.ui.theme.AndromacsTheme
 import org.junit.Assert.assertTrue
@@ -80,17 +85,43 @@ class OutlineScreenTest {
     @Test
     fun tappingParent_foldsItsSubtree() {
         composeRule.setContent {
+            var folding by remember { mutableStateOf(FoldingState()) }
             AndromacsTheme {
                 OutlineScreen(
                     relativePath = "todo.org",
                     state = OutlineState.Loaded(document),
                     onBack = {},
+                    folding = folding,
+                    onToggleFolding = { headline -> folding = folding.toggle(headline) },
                 )
             }
         }
 
         composeRule.onNodeWithText("Measure the screw size").assertIsDisplayed()
         composeRule.onNodeWithTag("outline-row-0").performClick()
+        composeRule.onNodeWithText("Measure the screw size").assertDoesNotExist()
+    }
+
+    @Test
+    fun collapseAllMenu_hidesAllSubtrees() {
+        composeRule.setContent {
+            var folding by remember { mutableStateOf(FoldingState()) }
+            AndromacsTheme {
+                OutlineScreen(
+                    relativePath = "todo.org",
+                    state = OutlineState.Loaded(document),
+                    onBack = {},
+                    folding = folding,
+                    onToggleFolding = { headline -> folding = folding.toggle(headline) },
+                    onCollapseAll = { folding = folding.collapseAll(document) },
+                    onExpandAll = { folding = folding.expandAll() },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("⋮").performClick()
+        composeRule.onNodeWithText(context.getString(R.string.outline_collapse_all))
+            .performClick()
         composeRule.onNodeWithText("Measure the screw size").assertDoesNotExist()
     }
 

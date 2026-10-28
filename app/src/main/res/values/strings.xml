@@ -24,6 +24,8 @@
     <!-- Outline (T-025, S-004) -->
     <string name="outline_back">Назад</string>
     <string name="outline_loading">Читаем файл…</string>
+    <string name="outline_collapse_all">Свернуть все</string>
+    <string name="outline_expand_all">Развернуть все</string>
     <string name="outline_empty_title">Нет заголовков</string>
     <string name="outline_empty_explanation">В этом Org-файле нет заголовков.</string>
     <string name="outline_error_title">Не удалось открыть файл</string>

@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +47,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
+import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgParser
@@ -75,11 +78,16 @@ fun OutlineRoute(
     )
     LaunchedEffect(relativePath) { viewModel.load() }
     val state by viewModel.state.collectAsState()
+    val folding by viewModel.folding.collectAsState()
 
     BackHandler(onBack = onBack)
     OutlineScreen(
         relativePath = relativePath,
         state = state,
+        folding = folding,
+        onToggleFolding = viewModel::toggleFolding,
+        onCollapseAll = viewModel::collapseAll,
+        onExpandAll = viewModel::expandAll,
         onBack = onBack,
         onRetry = viewModel::retry,
         modifier = modifier,
@@ -92,9 +100,14 @@ fun OutlineScreen(
     relativePath: String,
     state: OutlineState,
     onBack: () -> Unit,
+    folding: FoldingState = FoldingState(),
+    onToggleFolding: (Headline) -> Unit = {},
+    onCollapseAll: () -> Unit = {},
+    onExpandAll: () -> Unit = {},
     onRetry: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
     val fileName = relativePath.substringAfterLast('/')
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -112,6 +125,32 @@ fun OutlineScreen(
                         Text(stringResource(R.string.outline_back))
                     }
                 },
+                actions = {
+                    Box {
+                        TextButton(onClick = { menuExpanded = true }) {
+                            Text("⋮")
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.outline_collapse_all)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onCollapseAll()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.outline_expand_all)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onExpandAll()
+                                },
+                            )
+                        }
+                    }
+                },
             )
         },
     ) { innerPadding ->
@@ -122,7 +161,11 @@ fun OutlineScreen(
         ) {
             when (state) {
                 OutlineState.Loading -> LoadingContent()
-                is OutlineState.Loaded -> OutlineContent(document = state.document)
+                is OutlineState.Loaded -> OutlineContent(
+                    document = state.document,
+                    folding = folding,
+                    onToggleFolding = onToggleFolding,
+                )
                 is OutlineState.Error -> ErrorContent(state = state, onRetry = onRetry)
             }
         }
@@ -141,7 +184,11 @@ private fun LoadingContent() {
 }
 
 @Composable
-private fun OutlineContent(document: OrgDocument) {
+private fun OutlineContent(
+    document: OrgDocument,
+    folding: FoldingState,
+    onToggleFolding: (Headline) -> Unit,
+) {
     if (document.roots.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -160,9 +207,8 @@ private fun OutlineContent(document: OrgDocument) {
         return
     }
 
-    var collapsed by remember(document) { mutableStateOf<Set<Int>>(emptySet()) }
-    val entries = remember(document, collapsed) {
-        OutlineTree.flatten(document.roots, collapsed)
+    val entries = remember(document, folding) {
+        OutlineTree.flatten(document.roots, folding.collapsed)
     }
 
     LazyColumn(
@@ -175,14 +221,8 @@ private fun OutlineContent(document: OrgDocument) {
         ) { entry ->
             OutlineRow(
                 entry = entry,
-                isCollapsed = entry.headline.startLine in collapsed,
-                onToggle = { startLine ->
-                    collapsed = if (startLine in collapsed) {
-                        collapsed - startLine
-                    } else {
-                        collapsed + startLine
-                    }
-                },
+                isCollapsed = folding.isCollapsed(entry.headline),
+                onToggle = onToggleFolding,
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
@@ -194,7 +234,7 @@ private fun OutlineContent(document: OrgDocument) {
 private fun OutlineRow(
     entry: OutlineEntry,
     isCollapsed: Boolean,
-    onToggle: (Int) -> Unit,
+    onToggle: (Headline) -> Unit,
 ) {
     val headline = entry.headline
     val indentSteps = OutlineTree.indentLevel(headline.level)
@@ -203,7 +243,7 @@ private fun OutlineRow(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("outline-row-${headline.startLine}")
-            .clickable(enabled = entry.hasChildren) { onToggle(headline.startLine) }
+            .clickable(enabled = entry.hasChildren) { onToggle(headline) }
             .padding(
                 start = 8.dp + (indentSteps * 16).dp,
                 end = 12.dp,

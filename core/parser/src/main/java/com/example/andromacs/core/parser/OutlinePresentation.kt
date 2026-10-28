@@ -23,15 +23,19 @@ object OutlineTree {
     /**
      * Depth-first visible rows. Children of a collapsed headline are skipped
      * together with their own subtrees; sibling order is preserved.
+     *
+     * The collapsed set uses [FoldingKey] (`startLine` + level), so the same
+     * document parsed again with shifted positions does not accidentally match
+     * an old node of a different level.
      */
     fun flatten(
         roots: List<Headline>,
-        collapsed: Set<Int> = emptySet(),
+        collapsed: Set<FoldingKey> = emptySet(),
     ): List<OutlineEntry> {
         val result = ArrayList<OutlineEntry>()
         fun visit(headline: Headline) {
             result += OutlineEntry(headline, headline.children.isNotEmpty())
-            if (headline.startLine !in collapsed) {
+            if (FoldingKey.of(headline) !in collapsed) {
                 headline.children.forEach(::visit)
             }
         }
