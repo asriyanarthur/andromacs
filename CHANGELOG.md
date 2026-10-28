@@ -28,10 +28,24 @@
   missing/corrupt → пустое состояние и пересборка, `clearAll` удаляет state, Unicode и
   управляющие символы экранируются.
 - T-017: +26 JVM-тестов; `:core:io` всего 110 тестов.
+- T-018: `MirrorSyncEngine` (`:core:io`) — metadata fast path (size+mtime без чтения),
+  staged-копии с hash во время копирования (`MirrorStore.stageAtomically`,
+  `StreamCopy.copyHashing`), `FileChangeDetector` → ADDED/MODIFIED/UNCHANGED/DELETED,
+  per-file upsert, `FileStateStore.updateMetadata` (mtime без revision bump) и
+  `removeAll`.
+- T-018: DELETED убирается из manifest, файл зеркала остаётся (политика — T-019);
+  MODIFIED с предыдущей записью попадает в `MirrorSyncResult.externalChanges`;
+  unreadable/disappeared → warning; отмена через `checkCancelled` с очисткой staged;
+  прогресс на файл.
+- T-018: `OrgFileSummary.documentId` (скан сохраняет SAF document id), `MirrorContentSource`.
+- T-018: Android-обвязка `SafMirrorSyncEngine` + `SafMirrorContentSource` в
+  `AppContainer`, `Dispatchers.IO`/`ensureActive`; **не проверена** (нет SDK).
+- T-018: +20 JVM-тестов; `:core:io` всего 130 тестов.
 
 ### Notes
 
-- T-016/T-017 проверены на JVM; Android-обвязка и поведение на устройстве не проверены — нет SDK.
+- T-016/T-017 проверены на JVM; T-018 — чистая логика на JVM, Android-обвязка не
+  собиралась. Поведение на устройстве не проверено — нет SDK.
 
 ## [M1] SAF folder access
 

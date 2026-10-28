@@ -20,6 +20,8 @@
       ▼
 [Сравнение]    FileChangeDetector(previous, current)   ← :core:io
       │          ADDED / MODIFIED / UNCHANGED / DELETED
+      │          metadata fast path: size+mtime совпали → без чтения
+      │          externalChanges = MODIFIED с previous (T-018)
       ▼
 [Зеркало]      копируем ТОЛЬКО изменённые файлы (stream copy)
       │          → filesDir/mirror/<rootIdDirName>/<relativePath>
@@ -52,6 +54,12 @@
 - **Конфликт** — внешний файл изменился **и** у нас есть несохранённые/несинхронизированные изменения.
 
 Стратегия (M2/M4):
+
+- Внешнее изменение (MODIFIED с предыдущей записью) фиксируется в
+  `MirrorSyncResult.externalChanges`; зеркало обновляется из SAF (источник правды).
+  Полноценный конфликт с локальными правками — M4/T-019.
+- Удаление в SAF: запись убирается из manifest, файл зеркала остаётся; путь —
+  в `MirrorSyncResult.deleted`. Политика удаления/сирот — T-019.
 
 1. Перед записью сравниваем сохранённый нами fingerprint с текущим fingerprint внешнего файла.
 2. Совпадает → безопасная запись (атомарно: temp + rename через SAF, если провайдер поддерживает; иначе прямая запись с резервной копией).

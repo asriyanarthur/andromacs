@@ -31,8 +31,8 @@
 - FR-3: Manifest-состояние: `relativePath → fingerprint + revision + syncedAt` (JSON-файл или DataStore — выбор в T-017). Реализовано в T-017: `state.tsv` (line-format v1) в корне зеркала, атомарная запись, битый manifest → пересборка.
 - FR-4: Копируются **только изменённые** файлы (по содержимому); неизменённые не трогаются (не перечитываются).
 - FR-5: Детекция через `FileChangeDetector`: ADDED/MODIFIED/UNCHANGED/DELETED; mtime-only изменение ≠ изменение содержимого.
-- FR-6: Внешнее изменение обнаруживается при сверке fingerprint из manifest с текущим fingerprint SAF-файла.
-- FR-7: Удаление файла в SAF → пометка в состоянии (файл зеркала не удаляется сразу — политика в T-018).
+- FR-6: Внешнее изменение обнаруживается при сверке fingerprint из manifest с текущим fingerprint SAF-файла. Реализовано в T-018: `MODIFIED` с предыдущей записью попадает в `MirrorSyncResult.externalChanges` (зеркало обновляется из SAF, факт сохраняется для политики T-019).
+- FR-7: Удаление файла в SAF → пометка в состоянии (файл зеркала не удаляется сразу — политика в T-019). Реализовано в T-018: запись удаляется из manifest, путь попадает в `MirrorSyncResult.deleted`, файл зеркала остаётся на диске (сирота для T-019).
 - FR-8: Полная пересборка зеркала (удаление каталога → следующий sync).
 - FR-9: Периодический/ручной скан через WorkManager (T-020).
 
@@ -68,7 +68,7 @@
 
 ## 11. Изменения в архитектуре
 
-- `core.mirror`: `MirrorStore` (структура), `MirrorSyncEngine` (SAF→зеркало), `FileStateStore` (manifest).
+- `core.mirror`: `MirrorStore` (структура), `MirrorSyncEngine` (SAF→зеркало, T-018 — в `:core:io` за `MirrorContentSource`), `FileStateStore` (manifest).
 - `:core:io` уже содержит `FileFingerprint`/`FileChangeDetector` (M0) — расширение: `TrackedFile` (revision).
 - WorkManager: `MirrorSyncWorker`.
 
