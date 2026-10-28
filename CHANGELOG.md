@@ -28,11 +28,19 @@
 - T-034: `SafOrgIndexer`, `RoomOrgIndexStore`, `IndexWorker` (unique work),
   `IndexStatusStore`; enqueue после foreground/background sync и успешного save/capture.
   Room/WorkManager-обвязка **не компилировалась/не запускалась** (нет SDK).
+- T-035: OQ-004 закрыт для M5 — поиск только по заголовкам через Room LIKE +
+  `OrgSearch`; тело/FTS5/скан отложены. `SearchQuery`/`SearchResult`/`OrgSearch`
+  (нормализация, exact→prefix→substring, todo/planned, limit, Unicode, стабильный
+  порядок), `RoomSearchRepository` (+`indexStale` по fingerprint), `SearchViewModel`
+  с debounce.
+- T-035: `OutlineScreen(initialStartLine)` прокручивает к заголовку; `MainActivity`
+  хранит `openAtLine` для подключения результата в T-036. +9 JVM-тестов (parser 131);
+  `SearchViewModelTest` 3 + instrumented `OutlineScreenTest` +1 написаны, не запускались.
 
 ### Notes
 
-- JVM-часть M5 зелёная: `:core:parser` 122, `:core:io` 200, `:core:editor` 41.
-  Room/KSP/WorkManager требуют SDK; риск версии KSP зафиксирован в ADR-0008.
+- JVM-часть M5 зелёная: `:core:parser` 131, `:core:io` 200, `:core:editor` 41.
+  Room/KSP/WorkManager/UI требуют SDK; риск версии KSP зафиксирован в ADR-0008.
 
 ## [M4] Basic editing and save (завершён; `:app`/UI/SAF не проверены — нет SDK)
 

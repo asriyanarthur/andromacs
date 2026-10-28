@@ -72,7 +72,7 @@
   (BOM/переносы); Android/SAF не проверены без SDK; `.conflict-backups` не чистится
   автоматически; undo-история in-memory; capture-путь фиксирован.
 
-## M5. Local index and search — 🔨 (T-033/T-034 done; T-035/T-036 todo)
+## M5. Local index and search — 🔨 (T-033…T-035 done; T-036 todo)
 
 - **Цель:** Room-кэш заголовков + поиск (US-13).
 - **Спеки:** S-006 (accepted).
@@ -81,10 +81,11 @@
     без SDK);
   - инкрементальный индексатор — ✅ T-034 (`OrgIndexer`, unique worker, status; JVM-тесты,
     WorkManager/Room не проверены);
-  - поиск — T-035; UI — T-036.
+  - поиск — ✅ T-035 (заголовки/LIKE, ranking, stale; OQ-004: body/FTS5 отложены);
+  - UI поиска — T-036.
 - **Риски:** гонки индекс/файл (всегда keyed по fingerprint); KSP/Room/WorkManager не
-  проверены на SDK; смена папки не очищает индекс (rootId не хранится); agenda-даты
-  нормализуются в M6.
+  проверены на SDK; смена папки не очищает индекс (rootId не хранится); body-search
+  отложен; agenda-даты нормализуются в M6.
 
 ## M6. Simple agenda without Emacs — ⏳
 

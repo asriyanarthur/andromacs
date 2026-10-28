@@ -163,13 +163,13 @@
 > При конфликте — перечитывание последней версии + USE_MINE recovery. +16 JVM-тестов
 > (io 200/editor 41); Android/SAF не проверены. M4 закрыт с оговоркой.
 
-## M5 — Local index and search (спека S-006) — в работе (T-033/T-034 done; T-035/T-036 todo)
+## M5 — Local index and search (спека S-006) — в работе (T-033…T-035 done; T-036 todo)
 
 | Задача | Название | Статус |
 |---|---|---|
 | T-033 | Room-схема индекса и DAO | done |
 | T-034 | Инкрементальный индексатор из зеркала | done |
-| T-035 | Поиск по индексу и переход к позиции | todo |
+| T-035 | Поиск по индексу и переход к позиции | done |
 | T-036 | Экран поиска и статус индекса | todo |
 
 > T-033: KSP 2.3.12 + room-compiler 2.8.5 (ADR-0008); Room `org_files`/`headlines`,
@@ -182,6 +182,12 @@
 > re-check fingerprint перед записью, удаление stale, per-file errors и отмена;
 > `IndexWorker`/unique work/`IndexStatus`; enqueue после sync и save. +8 JVM-тестов
 > (parser 122); Room/WorkManager не проверены (нет SDK).
+
+> T-035: OQ-004 решён — M5 ищет только заголовки (LIKE + `OrgSearch` ranking), тело/FTS5
+> отложены. `SearchQuery`/`SearchResult`/`OrgSearch` (exact→prefix→substring, фильтры,
+> limit, Unicode), `RoomSearchRepository` + `indexStale`, `SearchViewModel` (debounce);
+> `OutlineScreen(initialStartLine)` scroll. +9 JVM-тестов (parser 131); Room/UI не
+> проверены.
 
 
 ## Дальше (контур, без детальных задач)
