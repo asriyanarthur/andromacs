@@ -43,4 +43,16 @@ class StreamCopyTest {
         assertEquals(Files.size(source), copied)
         assertArrayEquals(Files.readAllBytes(source), output.toByteArray())
     }
+
+    @Test
+    fun `copying with hash returns the digest of the copied bytes`() {
+        val source = ByteArray(20_000) { index -> (index % 127).toByte() }
+        val output = ByteArrayOutputStream()
+
+        val digest = StreamCopy.copyHashing(ByteArrayInputStream(source), output)
+
+        assertEquals(FileFingerprint.of(source).sha256Hex, digest.sha256Hex)
+        assertEquals(source.size.toLong(), digest.sizeBytes)
+        assertArrayEquals(source, output.toByteArray())
+    }
 }

@@ -225,6 +225,52 @@ class FileStateStoreTest {
         assertTrue(lines[3].startsWith("file\tb.org\t"))
     }
 
+    @Test
+    fun `updateMetadata refreshes mtime without bumping the revision`() {
+        val initial = stateStore.upsert(
+            listOf(update("a.org", content = "same", mtime = 100L)),
+        )
+        val revision = initial["a.org"]!!.revision
+
+        val updated = stateStore.updateMetadata(
+            relativePath = "a.org",
+            fingerprint = FileFingerprint.of("same".toByteArray(), lastModifiedEpochMillis = 200L),
+            syncedAtEpochMillis = 300L,
+        )
+
+        val tracked = updated["a.org"]!!
+        assertEquals(revision, tracked.revision)
+        assertEquals(200L, tracked.fingerprint.lastModifiedEpochMillis)
+        assertEquals(300L, tracked.syncedAtEpochMillis)
+        assertEquals(initial.nextRevision, updated.nextRevision)
+        assertEquals(updated, FileStateStore(mirrorStore, ROOT_ID).load())
+    }
+
+    @Test
+    fun `updateMetadata rejects a content change`() {
+        stateStore.upsert(listOf(update("a.org", content = "v1")))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            stateStore.updateMetadata(
+                relativePath = "a.org",
+                fingerprint = FileFingerprint.of("v2".toByteArray()),
+                syncedAtEpochMillis = 200L,
+            )
+        }
+    }
+
+    @Test
+    fun `removeAll removes several paths in one atomic update`() {
+        stateStore.upsert(listOf(update("a.org"), update("b.org"), update("c.org")))
+
+        val state = stateStore.removeAll(listOf("a.org", "c.org", "missing.org"))
+
+        assertNull(state["a.org"])
+        assertNull(state["c.org"])
+        assertNotNull(state["b.org"])
+        assertEquals(state, FileStateStore(mirrorStore, ROOT_ID).load())
+    }
+
     private fun update(
         path: String,
         content: String = "content",

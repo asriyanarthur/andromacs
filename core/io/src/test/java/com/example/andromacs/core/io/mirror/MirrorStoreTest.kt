@@ -1,5 +1,6 @@
 package com.example.andromacs.core.io.mirror
 
+import com.example.andromacs.core.io.FileFingerprint
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
@@ -109,6 +110,41 @@ class MirrorStoreTest {
         store.writeAtomically(ROOT_ID, "a.org", input)
 
         assertFalse(input.closed)
+    }
+
+    @Test
+    fun `staged write exposes the digest and keeps the target until commit`() {
+        store.writeAtomically(ROOT_ID, "a.org", "old".toByteArray())
+
+        val staged = store.stageAtomically(
+            ROOT_ID,
+            "a.org",
+            ByteArrayInputStream("new".toByteArray()),
+        )
+
+        assertEquals(FileFingerprint.of("new".toByteArray()).sha256Hex, staged.digest.sha256Hex)
+        assertEquals(3L, staged.digest.sizeBytes)
+        assertArrayEquals("old".toByteArray(), store.read(ROOT_ID, "a.org"))
+
+        staged.commit()
+
+        assertArrayEquals("new".toByteArray(), store.read(ROOT_ID, "a.org"))
+        assertEquals(listOf("a.org"), rootDirFor(ROOT_ID).listFiles()!!.map { it.name })
+    }
+
+    @Test
+    fun `discarded staged write leaves the target and removes the temp`() {
+        store.writeAtomically(ROOT_ID, "a.org", "old".toByteArray())
+
+        val staged = store.stageAtomically(
+            ROOT_ID,
+            "a.org",
+            ByteArrayInputStream("new".toByteArray()),
+        )
+        staged.close()
+
+        assertArrayEquals("old".toByteArray(), store.read(ROOT_ID, "a.org"))
+        assertEquals(listOf("a.org"), rootDirFor(ROOT_ID).listFiles()!!.map { it.name })
     }
 
     @Test
