@@ -3,6 +3,36 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M9), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
+## [M3] Outline viewer and local parser (в работе)
+
+### Added
+
+- T-021: новый чистый JVM-модуль `:core:parser` (Kotlin JVM 17, `kotlin-test-junit`,
+  фикстуры через `andromacs.fixtures.dir`; новых зависимостей/разрешений нет).
+- T-021: `OrgLineType` и `OrgLineClassifier.classify(line, config)` — `HEADLINE`, `PLANNING`,
+  `PROPERTY`, `DRAWER_OPEN`/`DRAWER_CLOSE`, `SRC_OPEN`/`SRC_CLOSE`, `KEYWORD`, `COMMENT`,
+  `TEXT`; контекстно-независимо, состояние блоков — T-022.
+- T-021: `HeadlineParser.parseHeadline(line, config)` → `HeadlineSpec` (`level`,
+  `todoKeyword`, `priority`, `title`, `tags`) + `HeadlinePositions`/`TextRange` с 0-based
+  `[start, end)` позициями всех частей для будущего редактора.
+- T-021: `OrgParseConfig(todoKeywords)` (дефолт `TODO`, `DONE`, `NEXT`, `WAITING`) и
+  `OrgTodoKeywords.fromLine/fromLines` — чтение `#+TODO:`/`#+SEQ_TODO:`/`#+TYP_TODO:`
+  с отбрасыванием `|` и fast-access суффиксов `(t)`, `(d!)`, `(w@/!)`.
+- T-021: грамматика — заголовок только с колонки 0 и пробелом/табом после `*`; TODO —
+  первый токен (case-sensitive); приоритет `[#A]`..`[#C]` (канонически после TODO и
+  совместимо с фикстурами — последним токеном title); теги — хвостовой `:a:b:` с
+  Unicode-буквами/цифрами и `_@#%`, пустые `::` невалидны; BOM игнорируется, `\r`
+  CRLF-строки — конец строки.
+- T-021: 24 JVM-теста — таблица из 43 кейсов, 31 кейс классификатора, директивы TODO,
+  fuzz-lite 2 000 строк (seed `20261029`), smoke на всех 11 фикстурах (включая 1 200
+  заголовков `large.org`).
+
+### Notes
+
+- T-021 выполнен и проверен реальными JVM-тестами (`./gradlew :core:parser:test`):
+  24 теста, 0 ошибок. Android-модуль не затрагивался; `scripts/check.sh` по-прежнему
+  запускает только `:core:io:test` (не менялся).
+
 ## [M2] File mirror and state tracking (завершён; Android-часть не проверена — нет SDK)
 
 ### Added

@@ -10,6 +10,8 @@
   поведение на устройстве не проверены — нет SDK). T-011…T-015 — **done**.
 - **Milestone:** M2 (File mirror, S-003) — **завершён** (с оговоркой: Android-сборка,
   WorkManager-поведение и UI на устройстве не проверены — нет SDK). T-016…T-020 — **done**.
+- **Milestone:** M3 (Outline viewer, S-004) — **в работе**: T-021 — **done** (парсер
+  заголовков на JVM); T-022…T-026 — todo.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -18,8 +20,10 @@
 - Полный каркас документации: vision…agent-workflow, STATE, BACKLOG, OPEN-QUESTIONS, DECISIONS, CHANGELOG.
 - 11 ADR: [docs/adr/](adr/) (0001–0011).
 - Спецификации: S-001 ✅ implemented; S-002 ✅ implemented (с оговоркой: сборка/устройство
-  не проверены); S-003 ✅ implemented (с той же оговоркой); S-004 accepted; S-005…S-008 draft; TEMPLATE для спек и задач.
-- Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done), T-021…T-026 (todo) — см. [docs/BACKLOG.md](BACKLOG.md).
+  не проверены); S-003 ✅ implemented (с той же оговоркой); S-004 🔨 in progress (T-021 done);
+  S-005…S-008 draft; TEMPLATE для спек и задач.
+- Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
+  T-021 (M3, done), T-022…T-026 (todo) — см. [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
 - Модуль `:core:io` (чистый JVM): `FileFingerprint`, `FileChangeDetector` + unit-тесты.
@@ -199,12 +203,41 @@
 - **Не проверено:** WorkManager, Application, worker, планировщик и UI не собирались и
   не запускались (нет SDK); реальный periodic/backoff/Doze на устройстве не проверялся.
 
+## Что сделано (M3, T-021)
+
+- Новый чистый JVM-модуль `:core:parser` (Kotlin JVM 17, `kotlin-test-junit`, фикстуры
+  через `andromacs.fixtures.dir`): подключён в `settings.gradle.kts`, новых зависимостей
+  нет (ADR-0009).
+- `OrgLineType` + `OrgLineClassifier.classify(line, config)` — контекстно-независимая
+  классификация: `HEADLINE`, `PLANNING`, `PROPERTY`, `DRAWER_OPEN/CLOSE`, `SRC_OPEN/CLOSE`,
+  `KEYWORD`, `COMMENT`, `TEXT`; порядок проверок зафиксирован в docs/08.
+- `HeadlineParser.parseHeadline(line, config)` → `HeadlineSpec`:
+  - `level` (1..N), `todoKeyword`, `priority` (`A`..`C`), `title`, `tags`;
+  - `HeadlinePositions` с `TextRange` (0-based, `[start, end)`): звёздочки, TODO,
+    приоритет `[#A]`, обрезанный title, блок тегов — для будущего редактора;
+  - заголовок только с колонки 0 и обязательным пробелом/табом после `*`;
+    `*TODO`, `*bold*`, вложенные `*`-bullets — не заголовки;
+  - TODO — первый токен, точное совпадение с конфигом (case-sensitive);
+  - приоритет: каноническая позиция после звёздочек/TODO **и** совместимая с фикстурами
+    позиция последним токеном title (`* TODO Fix [#A] :home:`) — осознанный компромисс;
+  - теги — хвостовой `:a:b:` через пробел/таб, Unicode-буквы/цифры + `_@#%` (Cyrillic
+    из `unicode.org`), пустые `::` невалидны;
+  - BOM игнорируется, `\r` CRLF-строки — конец строки; title обрезан по краям, внутри 1:1.
+- `OrgParseConfig(todoKeywords)` (дефолт `TODO/DONE/NEXT/WAITING`) и
+  `OrgTodoKeywords.fromLine/fromLines` — чтение `#+TODO:`/`#+SEQ_TODO:`/`#+TYP_TODO:` без
+  семантики workflow (`|`, fast-access `(t)`, `(d!)`, `(w@/!)` отбрасываются).
+- Тесты (реально выполнены): **24 теста, 0 ошибок** — таблица из 43 кейсов, 31 кейс
+  классификатора, директивы TODO, fuzz-lite 2 000 строк (seed фиксирован), smoke на всех
+  11 фикстурах (включая 1 200 заголовков `large.org`).
+- docs/08 обновлён точной грамматикой v1 и фактическим API.
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
 | `./gradlew :core:io:test` (JVM) | ✅ 160 тестов, 0 ошибок (17 классов) | работает **без Android SDK**; +9 тестов T-020 (`MirrorSyncDecisionPolicyTest`) |
+| `./gradlew :core:parser:test` (JVM) | ✅ 24 теста, 0 ошибок (5 классов) | T-021: таблица из 43 кейсов, classifier, TODO-директивы, fuzz-lite, smoke на 11 фикстурах |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 16 тестов, 0 ошибок | имена копий и orphan-политика; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 конфигурируется; каталог версий валиден |
 | `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1/M2) не компилировался в этом окружении |
@@ -213,7 +246,7 @@
 | `DataStoreFolderSettingsRepositoryTest` (6 тестов, real DataStore + tmp-файл) | ⛔️ НЕ ЗАПУЩЕНЫ | запустится при наличии SDK; Robolectric/контекст не нужен; +1 тест T-020 |
 | `MirrorSyncWorker` / `TestListenableWorkerBuilder` | ⛔️ НЕ ЗАПУЩЕНЫ | нужен Android SDK; логика решения вынесена в `:core:io` и покрыта |
 | `FolderSetupScreenTest` (11 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | нужен эмулятор/устройство |
-| `scripts/check.sh` | ✅ exit 0, честный SKIP Android-части + инструкции | JVM-тесты зелёные, Android-часть пропущена с объяснением |
+| `scripts/check.sh` | ✅ exit 0, честный SKIP Android-части + инструкции | JVM-тесты зелёные, Android-часть пропущена с объяснением; скрипт по-прежнему гоняет только `:core:io:test`, `:core:parser:test` запускается отдельно |
 
 **Среда инициализации:** macOS, git 2.50.1, JDK 17 (Homebrew `openjdk@17`), Gradle 9.6.1 (системный, использован только для генерации wrapper), **Android SDK отсутствует**, Android Studio не установлена.
 
@@ -231,8 +264,9 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
 
 Пока Android-сборка не пройдёт на реальном SDK, M0, M1 и M2 считаются «завершёнными с
 оговоркой»: T-016…T-020 проверены только на JVM (Android-обвязка, WorkManager, UI и
-поведение на устройстве не собирались и не запускались); это зафиксировано здесь, а не
-замаскировано под успех.
+поведение на устройстве не собирались и не запускались). M3 начат с чистого JVM-модуля:
+T-021 проверен реальными JVM-тестами (Android не затрагивался). Это зафиксировано здесь,
+а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
 
@@ -251,6 +285,15 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
   процесса его восстановит foreground-скан. Periodic interval 6 ч — константа
   `MirrorSyncScheduler.PERIODIC_INTERVAL_HOURS` (экран настроек — позже).
 - T-020: WorkManager unique work/backoff/Doze и отмена не проверены на устройстве.
+- T-021: приоритет принимается и в канонической позиции (`* TODO [#A] Fix`), и последним
+  токеном title (`* TODO Fix [#A]`) ради golden-фикстур; заголовок, буквально
+  заканчивающийся на `[#A]`, будет прочитан как приоритет. T-023 зафиксирует поведение
+  golden-снапшотами.
+- T-021: символы тегов расширены до Unicode-букв/цифр (кириллица из `unicode.org`), а не
+  только `[A-Za-z0-9_@#%]`; пустые теги `::` невалидны.
+- T-021: `OrgDocument`/`Headline`, планирование, свойства, drawers/src-блоки и
+  инкрементальный reparse — T-022/T-024 (в T-021 только построчная классификация и
+  заголовок).
 
 ## Текущие решения, которые можно отменить позже (temporary)
 
