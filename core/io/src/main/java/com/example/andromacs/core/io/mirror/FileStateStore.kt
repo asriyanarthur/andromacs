@@ -99,6 +99,52 @@ class FileStateStore(
         updated
     }
 
+    /**
+     * Refreshes only the SAF metadata (mtime) of an existing entry without
+     * consuming a revision (T-018). Used for mtime-only changes where the
+     * content hash is unchanged.
+     *
+     * @throws IllegalArgumentException for unsafe paths or when the new
+     *   fingerprint has different content (sha/size) from the tracked one
+     */
+    fun updateMetadata(
+        relativePath: String,
+        fingerprint: FileFingerprint,
+        syncedAtEpochMillis: Long,
+    ): FileState = synchronized(lock) {
+        val current = load()
+        val path = requireSafePath(relativePath)
+        val existing = current.files[path] ?: return current
+        require(existing.fingerprint.sameContent(fingerprint)) {
+            "updateMetadata cannot change content for $path"
+        }
+
+        val updatedFile = existing.copy(
+            fingerprint = fingerprint,
+            syncedAtEpochMillis = syncedAtEpochMillis,
+        )
+        val updated = current.copy(files = current.files + (path to updatedFile))
+        write(updated)
+        updated
+    }
+
+    /**
+     * Removes all [relativePaths] in one atomic manifest write (T-018, used
+     * for files deleted from SAF). Missing paths are ignored.
+     *
+     * @throws IllegalArgumentException for unsafe paths
+     */
+    fun removeAll(relativePaths: Collection<String>): FileState = synchronized(lock) {
+        val current = load()
+        val paths = relativePaths.map { path -> requireSafePath(path) }.toSet()
+        val present = paths.filter { path -> path in current.files }.toSet()
+        if (present.isEmpty()) return current
+
+        val updated = current.copy(files = current.files - present)
+        write(updated)
+        updated
+    }
+
     private fun write(state: FileState) {
         mirrorStore.ensureRoot(rootId)
         mirrorStore.writeAtomically(
