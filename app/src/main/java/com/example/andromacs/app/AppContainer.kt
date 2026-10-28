@@ -1,6 +1,8 @@
 package com.example.andromacs.app
 
 import android.content.Context
+import com.example.andromacs.core.database.AppDatabase
+import com.example.andromacs.core.database.IndexDao
 import com.example.andromacs.core.io.FolderAccess
 import com.example.andromacs.core.io.FolderScanner
 import com.example.andromacs.core.io.SafFolderAccess
@@ -45,6 +47,11 @@ class AppContainer(context: Context) {
 
     /** Shared foreground/background mirror sync status (T-020). */
     val mirrorStatusStore: MirrorStatusStore = MirrorStatusStore()
+
+    /** Rebuildable Room index cache (S-006, T-033); not a source of truth. */
+    val appDatabase: AppDatabase by lazy { AppDatabase.create(appContext) }
+
+    val indexDao: IndexDao get() = appDatabase.indexDao()
 
     /** Serializes mirror sync and editor save-back within the process (T-029). */
     val mirrorMutex: Mutex = Mutex()
