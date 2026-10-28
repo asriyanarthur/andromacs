@@ -47,3 +47,16 @@ internal fun OrgFileEntity.toRow(): OrgFileIndexRow = OrgFileIndexRow(
     mtimeMillis = mtimeMillis,
     syncedAtMillis = syncedAtMillis,
 )
+
+internal fun HeadlineEntity.toRow(): HeadlineIndexRow = HeadlineIndexRow(
+    filePath = filePath,
+    headlineIndex = headlineIndex,
+    level = level,
+    todoKeyword = todoKeyword,
+    priority = priority,
+    title = title,
+    tagsJson = tags,
+    startLine = startLine,
+    endLine = endLine,
+    plannedDate = plannedDate,
+)

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -71,6 +72,7 @@ fun OutlineRoute(
     repository: OutlineDocumentRepository,
     onBack: () -> Unit,
     onEdit: () -> Unit,
+    initialStartLine: Int? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: OutlineViewModel = viewModel(
@@ -92,6 +94,7 @@ fun OutlineRoute(
         onBack = onBack,
         onEdit = onEdit,
         onRetry = viewModel::retry,
+        initialStartLine = initialStartLine,
         modifier = modifier,
     )
 }
@@ -108,6 +111,7 @@ fun OutlineScreen(
     onExpandAll: () -> Unit = {},
     onEdit: (() -> Unit)? = null,
     onRetry: () -> Unit = {},
+    initialStartLine: Int? = null,
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -174,6 +178,7 @@ fun OutlineScreen(
                     document = state.document,
                     folding = folding,
                     onToggleFolding = onToggleFolding,
+                    initialStartLine = initialStartLine,
                 )
                 is OutlineState.Error -> ErrorContent(state = state, onRetry = onRetry)
             }
@@ -197,6 +202,7 @@ private fun OutlineContent(
     document: OrgDocument,
     folding: FoldingState,
     onToggleFolding: (Headline) -> Unit,
+    initialStartLine: Int?,
 ) {
     if (document.roots.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -219,8 +225,17 @@ private fun OutlineContent(
     val entries = remember(document, folding) {
         OutlineTree.flatten(document.roots, folding.collapsed)
     }
+    val listState = rememberLazyListState()
+    LaunchedEffect(entries, initialStartLine) {
+        if (initialStartLine == null || entries.isEmpty()) return@LaunchedEffect
+        val index = entries.indexOfFirst { entry ->
+            entry.headline.startLine >= initialStartLine
+        }.let { found -> if (found >= 0) found else entries.lastIndex }
+        listState.scrollToItem(index)
+    }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(vertical = 8.dp),
     ) {

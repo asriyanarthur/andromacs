@@ -66,6 +66,24 @@ class OutlineScreenTest {
     }
 
     @Test
+    fun initialStartLine_scrollsToHeadline() {
+        val longDocument = OrgParser.parse((0 until 30).map { index -> "* Task $index" })
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineScreen(
+                    relativePath = "long.org",
+                    state = OutlineState.Loaded(longDocument),
+                    onBack = {},
+                    initialStartLine = 20,
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-row-20").assertIsDisplayed()
+    }
+
+    @Test
     fun emptyDocument_showsEmptyState() {
         val empty = OrgParser.parse(emptyList<String>())
         composeRule.setContent {

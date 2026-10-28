@@ -40,6 +40,9 @@ abstract class IndexDao {
     @Query("SELECT * FROM headlines WHERE filePath = :relativePath ORDER BY startLine")
     abstract suspend fun getHeadlinesByFile(relativePath: String): List<HeadlineEntity>
 
+    @Query("SELECT * FROM headlines ORDER BY filePath, startLine LIMIT :limit")
+    abstract suspend fun getAllHeadlines(limit: Int): List<HeadlineEntity>
+
     @Query(
         "SELECT * FROM headlines WHERE title LIKE '%' || :query || '%' COLLATE NOCASE " +
             "ORDER BY filePath, startLine LIMIT :limit",

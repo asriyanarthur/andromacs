@@ -3,6 +3,7 @@ package com.example.andromacs.app
 import android.content.Context
 import com.example.andromacs.core.database.AppDatabase
 import com.example.andromacs.core.database.IndexDao
+import com.example.andromacs.core.database.RoomSearchRepository
 import com.example.andromacs.core.index.IndexScheduling
 import com.example.andromacs.core.index.IndexScheduler
 import com.example.andromacs.core.index.IndexStatusStore
@@ -27,6 +28,7 @@ import com.example.andromacs.feature.editor.EditorSaveRepository
 import com.example.andromacs.feature.editor.MirrorEditorDocumentRepository
 import com.example.andromacs.feature.outline.MirrorOutlineDocumentRepository
 import com.example.andromacs.feature.outline.OutlineDocumentRepository
+import com.example.andromacs.feature.search.SearchRepository
 import kotlinx.coroutines.sync.Mutex
 
 /**
@@ -56,6 +58,15 @@ class AppContainer(context: Context) {
     val appDatabase: AppDatabase by lazy { AppDatabase.create(appContext) }
 
     val indexDao: IndexDao get() = appDatabase.indexDao()
+
+    /** Search over the Room index; marks results stale when mirror differs (T-035). */
+    val searchRepository: SearchRepository by lazy {
+        RoomSearchRepository(
+            dao = indexDao,
+            mirrorStore = mirrorStore,
+            settingsRepository = folderSettingsRepository,
+        )
+    }
 
     /** Background index progress/status shared with T-036. */
     val indexStatusStore: IndexStatusStore = IndexStatusStore()

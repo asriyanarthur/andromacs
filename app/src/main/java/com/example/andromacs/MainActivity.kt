@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             AndromacsTheme {
                 var openedFilePath by rememberSaveable { mutableStateOf<String?>(null) }
+                var openAtLine by rememberSaveable { mutableStateOf<Int?>(null) }
                 var editing by rememberSaveable { mutableStateOf(false) }
                 var capturing by rememberSaveable { mutableStateOf(false) }
                 var captureSession by rememberSaveable { mutableStateOf(0) }
@@ -82,6 +83,7 @@ class MainActivity : ComponentActivity() {
                         onFileClick = { file ->
                             captureResult = 0
                             openedFilePath = file.relativePath
+                            openAtLine = null
                             editing = false
                         },
                         onCapture = {
@@ -106,8 +108,12 @@ class MainActivity : ComponentActivity() {
                     OutlineRoute(
                         relativePath = path,
                         repository = container.outlineRepository,
-                        onBack = { openedFilePath = null },
+                        onBack = {
+                            openedFilePath = null
+                            openAtLine = null
+                        },
                         onEdit = { editing = true },
+                        initialStartLine = openAtLine,
                     )
                 }
             }
