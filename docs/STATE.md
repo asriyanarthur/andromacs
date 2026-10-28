@@ -8,7 +8,8 @@
 - **Milestone:** M0 (Repository bootstrap) — **завершён** (с оговоркой: Android-сборка не проверена — нет SDK).
 - **Milestone:** M1 (SAF folder access) — **завершён** (с оговоркой: Android-сборка и
   поведение на устройстве не проверены — нет SDK). T-011…T-015 — **done**.
-- **Следующий milestone:** M2 (File mirror, S-003), первая задача — T-016.
+- **Milestone:** M2 (File mirror, S-003) — **в работе**: T-016 (скелет зеркала) — **done**;
+  следующие — T-017 (manifest/fingerprint), T-018 (детекция), T-019 (конфликты), T-020 (WorkManager).
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -18,7 +19,7 @@
 - 11 ADR: [docs/adr/](adr/) (0001–0011).
 - Спецификации: S-001 ✅ implemented; S-002 ✅ implemented (с оговоркой: сборка/устройство
   не проверены); S-003…S-004 accepted; S-005…S-008 draft; TEMPLATE для спек и задач.
-- Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-026 (todo) — см. [docs/BACKLOG.md](BACKLOG.md).
+- Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016 (M2, done), T-017…T-026 (todo) — см. [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
 - Модуль `:core:io` (чистый JVM): `FileFingerprint`, `FileChangeDetector` + unit-тесты.
@@ -71,14 +72,32 @@
 - Ручной DI: `AppContainer`; манифест без новых разрешений (SAF не требует декларации).
 - ADR-0011: обход SAF-дерева через `DocumentsContract`; `androidx.documentfile` не добавлен.
 
+## Что сделано (M2, T-016)
+
+- `:core:io` (`core.io.mirror`):
+  - `rootIdToDirName(rawRootId)` — безопасное имя каталога зеркала:
+    `<ASCII-префикс>-<SHA-256 96 бит>`; детерминированное, ≤ 65 символов, без `/`, `\`,
+    NUL, `.`/`..`; blank id → `null`. Raw `folder_root_id` остаётся в DataStore.
+  - `MirrorStore(baseDir)` — `ensureRoot`/`ensureDir`/`read`/`writeAtomically`
+    (temp + `ATOMIC_MOVE`, temp-очистка)/`deletePath`/`clearAll`.
+  - Валидация путей переиспользует `ScanPath` из T-013; canonical-проверка держит
+    операции внутри `mirror/<rootIdDirName>`; symlink-атаки наружу отклоняются,
+    рекурсивное удаление не следует по symlink'ам.
+  - Все операции реализованы на `java.io`/`java.nio` в чистом JVM-модуле и покрыты
+    тестами на tmp-каталоге (ADR-0009).
+- `:app`: `AndroidMirrorStore.create(context)` → `MirrorStore(filesDir/mirror)`,
+  добавлен в `AppContainer` (`mirrorStore`) для T-017.
+- Структура зеркала и naming зафиксированы в `docs/06-data-model.md`.
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
-| `./gradlew :core:io:test` (JVM) | ✅ 61 тест, 0 ошибок (8 классов) | работает **без Android SDK**; +7 тестов T-015 (`FolderAccessErrors`) |
+| `./gradlew :core:io:test` (JVM) | ✅ 84 теста, 0 ошибок (10 классов) | работает **без Android SDK**; +23 теста T-016 |
+| `MirrorStoreTest` + `MirrorRootIdTest` (JVM) | ✅ 22 теста, 0 ошибок | tmp-каталог, traversal/symlink-кейсы; Android-обвязка не собиралась |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 конфигурируется; каталог версий валиден |
-| `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код M1 в `:app` не компилировался в этом окружении |
+| `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1/M2) не компилировался в этом окружении |
 | `FolderSetupViewModelTest` (31 тест, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK |
 | `FolderSettingsTest` (3 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK |
 | `DataStoreFolderSettingsRepositoryTest` (5 тестов, real DataStore + tmp-файл) | ⛔️ НЕ ЗАПУЩЕНЫ | запустится при наличии SDK; Robolectric/контекст не нужен |
@@ -99,8 +118,9 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
 # 4. Если что-то не совпало с зафиксированными версиями (ADR-0008) — обновить ADR.
 ```
 
-Пока Android-сборка не пройдёт на реальном SDK, M0 и M1 (T-011…T-015) считаются
-«завершёнными с оговоркой», и это зафиксировано здесь, а не замаскировано под успех.
+Пока Android-сборка не пройдёт на реальном SDK, M0 и M1 считаются «завершёнными с
+оговоркой», а T-016 проверен только на JVM (Android-обвязка не собиралась); это
+зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
 

@@ -3,6 +3,26 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M9), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
+## [M2] File mirror and state tracking (в работе)
+
+### Added
+
+- T-016: `rootIdToDirName` ( `:core:io` ) — безопасное детерминированное имя каталога
+  зеркала: `<ASCII-префикс>-<SHA-256 96 бит>`, ≤ 65 символов, без `/`, `\`, NUL, `.`/`..`;
+  blank root id → `null`. Raw `folder_root_id` остаётся в DataStore.
+- T-016: `MirrorStore` (`:core:io`, `java.io`/`java.nio`): `ensureRoot`, `ensureDir`,
+  `read`, `writeAtomically` (temp + atomic move + очистка), `deletePath`, `clearAll`.
+  Валидация путей переиспользует `ScanPath`; canonical-проверки держат запись/чтение/удаление
+  внутри `mirror/<rootIdDirName>`; symlink-атаки наружу отклоняются.
+- T-016: `AndroidMirrorStore.create(context)` (`:app`) → `MirrorStore(filesDir/mirror)`,
+  добавлен в `AppContainer`.
+- T-016: +23 JVM-теста (`MirrorRootIdTest`, `MirrorStoreTest`, расширение `ScanPathTest`);
+  `:core:io` всего 84 теста.
+
+### Notes
+
+- T-016 проверен на JVM; Android-обвязка и поведение на устройстве не проверены — нет SDK.
+
 ## [M1] SAF folder access
 
 ### Added

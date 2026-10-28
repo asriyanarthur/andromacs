@@ -22,7 +22,7 @@
       │          ADDED / MODIFIED / UNCHANGED / DELETED
       ▼
 [Зеркало]      копируем ТОЛЬКО изменённые файлы (stream copy)
-      │          → filesDir/mirror/<rootId>/<relativePath>
+      │          → filesDir/mirror/<rootIdDirName>/<relativePath>
       ▼
 [Состояние]    manifest: relativePath → fingerprint + revision
       ▼

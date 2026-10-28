@@ -92,7 +92,7 @@ data class OrgDocument(
 ```
 filesDir/
   mirror/
-    <rootId>/                      # rootId = стабильный id выбранной папки (uri → id)
+    <rootIdDirName>/               # rootIdToDirName(folder_root_id): ASCII-префикс + SHA-256
       <relative/path/file.org>     # 1:1 к структуре пользовательской папки
     manifest.json                  # состояние: файл → fingerprint/revision/syncedAt (или в DataStore/DB)
   cache/                           # прочие производные (опционально)
@@ -100,6 +100,10 @@ filesDir/
 
 - Относительные пути — единственный ключ; запрещены `..`, абсолютные пути, симлинки наружу.
 - Зеркало полностью пересоздаваемо (удалить каталог → следующий sync восстановит из SAF).
+- `folder_root_id` — «сырой» SAF tree id (`primary:Org`, может содержать `:` и `/`), поэтому
+  каталог называется `rootIdToDirName(folder_root_id)` (T-016, `:core:io`):
+  `<ASCII-префикс>-<96-битный SHA-256>`; имя детерминированное, безопасное и ≤ 65 символов.
+  Raw id остаётся в DataStore, имя каталога не декодируется обратно.
 
 ## Настройки (DataStore Preferences)
 
