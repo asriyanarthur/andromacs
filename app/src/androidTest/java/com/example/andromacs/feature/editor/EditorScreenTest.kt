@@ -1,0 +1,113 @@
+package com.example.andromacs.feature.editor
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.andromacs.R
+import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.ui.theme.AndromacsTheme
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Instrumented UI tests for the editor screen (T-028).
+ *
+ * Not executed in the current no-SDK environment (no emulator/device).
+ */
+@RunWith(AndroidJUnit4::class)
+class EditorScreenTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val buffer = EditorBuffer.fromText("* TODO Task\nBody\n")
+
+    @Test
+    fun loaded_showsFileNameTextFieldAndDisabledSave() {
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer),
+                    onBackRequested = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("todo.org").assertIsDisplayed()
+        composeRule.onNodeWithTag("editor-text").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.editor_save))
+            .assertIsNotEnabled()
+    }
+
+    @Test
+    fun dirty_showsUnsavedMarker() {
+        val dirty = buffer.withEditableText("* TODO Task\nChanged\n")
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(dirty),
+                    onBackRequested = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.editor_unsaved_marker))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun discardDialog_offersStayAndDiscard() {
+        var stayed = false
+        var discarded = false
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer.withEditableText("changed")),
+                    confirmDiscard = true,
+                    onBackRequested = {},
+                    onStay = { stayed = true },
+                    onDiscard = { discarded = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.editor_discard_title))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.editor_stay)).performClick()
+        composeRule.runOnIdle { assertTrue(stayed) }
+
+        composeRule.onNodeWithText(context.getString(R.string.editor_discard_confirm)).performClick()
+        composeRule.runOnIdle { assertTrue(discarded) }
+    }
+
+    @Test
+    fun error_showsRetryAction() {
+        var retried = false
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "missing.org",
+                    state = EditorState.Error(EditorErrorReason.NOT_IN_MIRROR),
+                    onBackRequested = {},
+                    onRetry = { retried = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.editor_error_title))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.editor_retry)).performClick()
+        composeRule.runOnIdle { assertTrue(retried) }
+    }
+}

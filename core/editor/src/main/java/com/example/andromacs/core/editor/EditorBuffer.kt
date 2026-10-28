@@ -82,6 +82,51 @@ class EditorBuffer private constructor(
     /** Marks the current content as saved; dirty becomes `false`. */
     fun markSaved(): EditorBuffer = withState(savedBytes = toBytes())
 
+    /**
+     * LF-normalized text for a text editor widget (T-028).
+     *
+     * The editor UI works with `\n` regardless of the document's line-ending
+     * style/BOM; those are metadata restored by [withEditableText]/[toBytes].
+     */
+    fun editableText(): String {
+        val body = lines.joinToString("\n")
+        return if (endsWithNewline && lines.isNotEmpty()) "$body\n" else body
+    }
+
+    /**
+     * Replaces the whole content from LF-normalized editor text (T-028).
+     *
+     * BOM, [lineEndingStyle] and the dirty baseline are preserved; the final
+     * newline follows [text]. Existing mixed line endings are normalized to
+     * [lineEndingStyle] on the first edit (unchanged text returns `this`).
+     */
+    fun withEditableText(text: String): EditorBuffer {
+        val normalized = text.replace("\r\n", "\n").replace('\r', '\n')
+        if (normalized == editableText()) return this
+
+        val parsed = parseEditedText(normalized)
+        val newEndings = ArrayList<LineEnding?>(parsed.lines.size)
+        for (index in parsed.lines.indices) {
+            newEndings += when {
+                index != parsed.lines.lastIndex -> lineEndingStyle
+                parsed.endsWithNewline -> lineEndingStyle
+                else -> null
+            }
+        }
+        return withState(lines = parsed.lines, endings = newEndings)
+    }
+
+    private fun parseEditedText(text: String): EditedText {
+        if (text.isEmpty()) return EditedText(emptyList(), endsWithNewline = false)
+        return if (text.endsWith('\n')) {
+            val body = text.dropLast(1)
+            val lines = if (body.isEmpty()) listOf("") else body.split('\n')
+            EditedText(lines, endsWithNewline = true)
+        } else {
+            EditedText(text.split('\n'), endsWithNewline = false)
+        }
+    }
+
     fun replaceLine(index: Int, text: String): EditorBuffer =
         replaceRange(index, index + 1, listOf(text))
 
@@ -234,5 +279,10 @@ class EditorBuffer private constructor(
     private data class Parsed(
         val lines: List<String>,
         val endings: List<LineEnding?>,
+    )
+
+    private data class EditedText(
+        val lines: List<String>,
+        val endsWithNewline: Boolean,
     )
 }

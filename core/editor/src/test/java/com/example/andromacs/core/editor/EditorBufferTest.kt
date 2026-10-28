@@ -255,6 +255,64 @@ class EditorBufferTest {
     }
 
     @Test
+    fun `editable text normalizes CRLF while preserving metadata`() {
+        val original = bom + "a\r\nb\r\n".toByteArray(Charsets.UTF_8)
+        val buffer = EditorBuffer.fromBytes(original)
+
+        assertEquals("a\nb\n", buffer.editableText())
+        assertTrue(buffer.hadBom)
+        assertEquals(LineEnding.CRLF, buffer.lineEndingStyle)
+    }
+
+    @Test
+    fun `withEditableText preserves BOM and style and follows final newline`() {
+        val original = bom + "a\r\nb\r\n".toByteArray(Charsets.UTF_8)
+        val buffer = EditorBuffer.fromBytes(original)
+
+        val edited = buffer.withEditableText("a\nB\nC")
+        assertEquals("a\r\nB\r\nC", edited.text())
+        assertFalse(edited.endsWithNewline)
+        assertTrue(edited.hadBom)
+        assertEquals(LineEnding.CRLF, edited.lineEndingStyle)
+        assertContentEquals(bom + "a\r\nB\r\nC".toByteArray(Charsets.UTF_8), edited.toBytes())
+    }
+
+    @Test
+    fun `withEditableText can add or remove the final newline`() {
+        val without = EditorBuffer.fromText("a\nb")
+        val added = without.withEditableText("a\nb\n")
+        assertEquals("a\nb\n", added.text())
+        assertTrue(added.endsWithNewline)
+
+        val with = EditorBuffer.fromText("a\nb\n")
+        val removed = with.withEditableText("a\nb")
+        assertEquals("a\nb", removed.text())
+        assertFalse(removed.endsWithNewline)
+    }
+
+    @Test
+    fun `editing back to the original editable text is clean`() {
+        val buffer = EditorBuffer.fromText("a\nb\n")
+        val changed = buffer.withEditableText("a\nB\n")
+        assertTrue(changed.isDirty)
+
+        val restored = changed.withEditableText("a\nb\n")
+        assertFalse(restored.isDirty)
+        assertEquals(buffer.text(), restored.text())
+    }
+
+    @Test
+    fun `withEditableText normalizes pasted CRLF to the document style`() {
+        val buffer = EditorBuffer.fromText("a\nb\n")
+
+        val edited = buffer.withEditableText("a\r\nB\r\n")
+
+        assertEquals("a\nB\n", edited.text())
+        assertEquals(LineEnding.LF, edited.lineEndingStyle)
+        assertTrue(edited.isDirty)
+    }
+
+    @Test
     fun `large fixture loads into lines and round-trips`() {
         val bytes = Files.readAllBytes(FixturePaths.org("large.org"))
         val buffer = EditorBuffer.fromBytes(bytes)

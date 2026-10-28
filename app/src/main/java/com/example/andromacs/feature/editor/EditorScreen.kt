@@ -1,0 +1,257 @@
+package com.example.andromacs.feature.editor
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.andromacs.R
+import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.ui.theme.AndromacsTheme
+
+/**
+ * Editor screen route (S-005 FR-1, T-028).
+ *
+ * The ViewModel is keyed by path and reloads when entering, so returning from
+ * a later refresh shows current mirror content. Back with dirty content is
+ * guarded by a confirmation dialog. Saving is intentionally disabled until
+ * T-029 wires the SAF write-back pipeline.
+ */
+@Composable
+fun EditorRoute(
+    relativePath: String,
+    repository: EditorDocumentRepository,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val viewModel: EditorViewModel = viewModel(
+        key = "editor:$relativePath",
+        factory = EditorViewModel.factory(relativePath, repository),
+    )
+    LaunchedEffect(relativePath) { viewModel.load() }
+    val state by viewModel.state.collectAsState()
+    val confirmDiscard by viewModel.confirmDiscard.collectAsState()
+
+    BackHandler {
+        if (!viewModel.requestExit()) onBack()
+    }
+
+    EditorScreen(
+        relativePath = relativePath,
+        state = state,
+        confirmDiscard = confirmDiscard,
+        onBackRequested = {
+            if (!viewModel.requestExit()) onBack()
+        },
+        onStay = viewModel::cancelExit,
+        onDiscard = {
+            viewModel.cancelExit()
+            onBack()
+        },
+        onTextChanged = viewModel::onTextChanged,
+        onRetry = viewModel::retry,
+        modifier = modifier,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditorScreen(
+    relativePath: String,
+    state: EditorState,
+    onBackRequested: () -> Unit,
+    confirmDiscard: Boolean = false,
+    onStay: () -> Unit = {},
+    onDiscard: () -> Unit = {},
+    onTextChanged: (String) -> Unit = {},
+    onRetry: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val fileName = relativePath.substringAfterLast('/')
+    val dirty = (state as? EditorState.Loaded)?.buffer?.isDirty == true
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = fileName,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                navigationIcon = {
+                    TextButton(onClick = onBackRequested) {
+                        Text(stringResource(R.string.editor_back))
+                    }
+                },
+                actions = {
+                    if (dirty) {
+                        Text(
+                            text = stringResource(R.string.editor_unsaved_marker),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(end = 4.dp),
+                        )
+                    }
+                    // T-029 wires the save pipeline; keep the affordance disabled.
+                    TextButton(onClick = {}, enabled = false) {
+                        Text(stringResource(R.string.editor_save))
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            when (state) {
+                EditorState.Loading -> EditorLoading()
+                is EditorState.Loaded -> EditorContent(
+                    buffer = state.buffer,
+                    onTextChanged = onTextChanged,
+                )
+                is EditorState.Error -> EditorErrorContent(state = state, onRetry = onRetry)
+            }
+        }
+    }
+
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = onStay,
+            title = { Text(stringResource(R.string.editor_discard_title)) },
+            text = { Text(stringResource(R.string.editor_discard_text)) },
+            confirmButton = {
+                TextButton(onClick = onDiscard) {
+                    Text(stringResource(R.string.editor_discard_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onStay) {
+                    Text(stringResource(R.string.editor_stay))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun EditorContent(
+    buffer: EditorBuffer,
+    onTextChanged: (String) -> Unit,
+) {
+    BasicTextField(
+        value = buffer.editableText(),
+        onValueChange = onTextChanged,
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp)
+            .testTag("editor-text"),
+        textStyle = MaterialTheme.typography.bodyLarge.copy(
+            fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurface,
+        ),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+    )
+}
+
+@Composable
+private fun EditorLoading() {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator()
+            Spacer(Modifier.height(16.dp))
+            Text(text = stringResource(R.string.editor_loading))
+        }
+    }
+}
+
+@Composable
+private fun EditorErrorContent(state: EditorState.Error, onRetry: () -> Unit) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(24.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.editor_error_title),
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(
+                    when (state.reason) {
+                        EditorErrorReason.ROOT_ID_MISSING -> R.string.editor_error_root_id
+                        EditorErrorReason.NOT_IN_MIRROR -> R.string.editor_error_not_in_mirror
+                        EditorErrorReason.READ_ERROR -> R.string.editor_error_read
+                    },
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            state.message?.let { detail ->
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = onRetry) {
+                Text(stringResource(R.string.editor_retry))
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun EditorScreenPreview() {
+    AndromacsTheme {
+        EditorScreen(
+            relativePath = "todo.org",
+            state = EditorState.Loaded(
+                EditorBuffer.fromText(
+                    "* TODO Fix the door handle [#A] :home:\n" +
+                        "Body text.\n" +
+                        "** DONE Child\n",
+                ),
+            ),
+            onBackRequested = {},
+        )
+    }
+}

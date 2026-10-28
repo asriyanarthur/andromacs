@@ -60,6 +60,7 @@ kotlin {
 dependencies {
     implementation(project(":core:io"))
     implementation(project(":core:parser"))
+    implementation(project(":core:editor"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

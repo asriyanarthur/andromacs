@@ -70,6 +70,7 @@ fun OutlineRoute(
     relativePath: String,
     repository: OutlineDocumentRepository,
     onBack: () -> Unit,
+    onEdit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: OutlineViewModel = viewModel(
@@ -89,6 +90,7 @@ fun OutlineRoute(
         onCollapseAll = viewModel::collapseAll,
         onExpandAll = viewModel::expandAll,
         onBack = onBack,
+        onEdit = onEdit,
         onRetry = viewModel::retry,
         modifier = modifier,
     )
@@ -104,11 +106,13 @@ fun OutlineScreen(
     onToggleFolding: (Headline) -> Unit = {},
     onCollapseAll: () -> Unit = {},
     onExpandAll: () -> Unit = {},
+    onEdit: (() -> Unit)? = null,
     onRetry: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val fileName = relativePath.substringAfterLast('/')
+    val onEditAction = onEdit
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -126,6 +130,11 @@ fun OutlineScreen(
                     }
                 },
                 actions = {
+                    if (onEditAction != null && state is OutlineState.Loaded) {
+                        TextButton(onClick = onEditAction) {
+                            Text(stringResource(R.string.outline_edit))
+                        }
+                    }
                     Box {
                         TextButton(onClick = { menuExpanded = true }) {
                             Text("⋮")

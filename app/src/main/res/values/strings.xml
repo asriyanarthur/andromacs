@@ -23,6 +23,7 @@
 
     <!-- Outline (T-025, S-004) -->
     <string name="outline_back">Назад</string>
+    <string name="outline_edit">Редактировать</string>
     <string name="outline_loading">Читаем файл…</string>
     <string name="outline_collapse_all">Свернуть все</string>
     <string name="outline_expand_all">Развернуть все</string>
@@ -39,6 +40,21 @@
     <string name="outline_planning_deadline">DEADLINE: %1$s</string>
     <string name="outline_planning_closed">CLOSED: %1$s</string>
     <string name="outline_priority">[#%1$s]</string>
+
+    <!-- Editor (T-028, S-005) -->
+    <string name="editor_back">Назад</string>
+    <string name="editor_loading">Читаем файл…</string>
+    <string name="editor_save">Сохранить</string>
+    <string name="editor_unsaved_marker">●</string>
+    <string name="editor_error_title">Не удалось открыть файл</string>
+    <string name="editor_error_root_id">Зеркало недоступно для выбранной папки: у неё нет стабильного идентификатора.</string>
+    <string name="editor_error_not_in_mirror">Файла нет в зеркале. Обновите список файлов, чтобы синхронизировать его, и попробуйте снова.</string>
+    <string name="editor_error_read">Не удалось прочитать файл из зеркала.</string>
+    <string name="editor_retry">Повторить</string>
+    <string name="editor_discard_title">Несохранённые изменения</string>
+    <string name="editor_discard_text">Изменения ещё не сохранены. Если выйти сейчас, они будут потеряны. Сохранение появится в следующей задаче.</string>
+    <string name="editor_discard_confirm">Отменить изменения и выйти</string>
+    <string name="editor_stay">Остаться</string>
 
     <!-- Folder unavailable (T-015) -->
     <string name="folder_unavailable_title">Папка недоступна</string>

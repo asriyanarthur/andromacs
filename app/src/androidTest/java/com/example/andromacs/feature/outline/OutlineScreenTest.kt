@@ -126,6 +126,24 @@ class OutlineScreenTest {
     }
 
     @Test
+    fun editAction_callsCallback() {
+        var edited = false
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineScreen(
+                    relativePath = "todo.org",
+                    state = OutlineState.Loaded(document),
+                    onBack = {},
+                    onEdit = { edited = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.outline_edit)).performClick()
+        composeRule.runOnIdle { assertTrue(edited) }
+    }
+
+    @Test
     fun error_showsRetryAction() {
         var retried = false
         composeRule.setContent {

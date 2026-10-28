@@ -14,6 +14,8 @@ import com.example.andromacs.core.mirror.SafMirrorSyncEngine
 import com.example.andromacs.core.settings.DataStoreFolderSettingsRepository
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import com.example.andromacs.core.settings.folderSettingsDataStore
+import com.example.andromacs.feature.editor.EditorDocumentRepository
+import com.example.andromacs.feature.editor.MirrorEditorDocumentRepository
 import com.example.andromacs.feature.outline.MirrorOutlineDocumentRepository
 import com.example.andromacs.feature.outline.OutlineDocumentRepository
 
@@ -55,6 +57,14 @@ class AppContainer(context: Context) {
     /** Outline loading from the private mirror (T-025). */
     val outlineRepository: OutlineDocumentRepository by lazy {
         MirrorOutlineDocumentRepository(
+            settingsRepository = folderSettingsRepository,
+            mirrorStore = mirrorStore,
+        )
+    }
+
+    /** Editor loading from the private mirror (T-028). Save-back is T-029. */
+    val editorRepository: EditorDocumentRepository by lazy {
+        MirrorEditorDocumentRepository(
             settingsRepository = folderSettingsRepository,
             mirrorStore = mirrorStore,
         )
