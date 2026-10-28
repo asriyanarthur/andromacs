@@ -1,0 +1,105 @@
+package com.example.andromacs.core.settings
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/**
+ * Unit tests for [DataStoreFolderSettingsRepository] against a real DataStore
+ * backed by a temporary file (no Robolectric, no Android context).
+ *
+ * ⚠️ These tests live in `:app`, so they execute only when an Android SDK is
+ * available (`./gradlew :app:testDebugUnitTest`). They were **not** run in the
+ * current no-SDK environment — see docs/STATE.md.
+ */
+class DataStoreFolderSettingsRepositoryTest {
+
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
+    private lateinit var scope: CoroutineScope
+    private lateinit var repository: FolderSettingsRepository
+
+    @Before
+    fun setUp() {
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        repository = DataStoreFolderSettingsRepository(
+            PreferenceDataStoreFactory.create(
+                scope = scope,
+                produceFile = { File(temporaryFolder.root, "settings.preferences_pb") },
+            ),
+        )
+    }
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+    }
+
+    @Test
+    fun `missing keys read as defaults`() = runTest {
+        assertEquals(FolderSettings(), repository.readFolderSettings())
+    }
+
+    @Test
+    fun `folder uri and root id round-trip`() = runTest {
+        repository.saveFolder(TREE_URI, ROOT_ID)
+
+        assertEquals(
+            FolderSettings(folderUri = TREE_URI, folderRootId = ROOT_ID, lastScanAt = null),
+            repository.readFolderSettings(),
+        )
+    }
+
+    @Test
+    fun `null root id is stored as null and the folder stays selected`() = runTest {
+        repository.saveFolder(TREE_URI, rootId = null)
+
+        val settings = repository.readFolderSettings()
+
+        assertEquals(TREE_URI, settings.folderUri)
+        assertNull(settings.folderRootId)
+        assertTrue(settings.hasFolder)
+    }
+
+    @Test
+    fun `last scan time round-trips`() = runTest {
+        repository.saveFolder(TREE_URI, ROOT_ID)
+        repository.writeLastScanAt(SCAN_AT)
+
+        assertEquals(SCAN_AT, repository.readFolderSettings().lastScanAt)
+    }
+
+    @Test
+    fun `selecting a folder resets the previous scan time`() = runTest {
+        repository.saveFolder(OLD_TREE_URI, OLD_ROOT_ID)
+        repository.writeLastScanAt(SCAN_AT)
+
+        repository.saveFolder(TREE_URI, ROOT_ID)
+
+        val settings = repository.readFolderSettings()
+        assertEquals(TREE_URI, settings.folderUri)
+        assertEquals(ROOT_ID, settings.folderRootId)
+        assertNull(settings.lastScanAt)
+    }
+
+    private companion object {
+        const val TREE_URI = "content://com.android.externalstorage.documents/tree/primary%3AOrg"
+        const val OLD_TREE_URI = "content://com.android.externalstorage.documents/tree/primary%3AOld"
+        const val ROOT_ID = "primary:Org"
+        const val OLD_ROOT_ID = "primary:Old"
+        const val SCAN_AT = 1_700_000_000_000L
+    }
+}
