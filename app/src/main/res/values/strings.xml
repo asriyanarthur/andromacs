@@ -45,6 +45,20 @@
     <string name="editor_back">Назад</string>
     <string name="editor_loading">Читаем файл…</string>
     <string name="editor_save">Сохранить</string>
+    <string name="capture_open">Быстрая заметка</string>
+    <string name="capture_title">Быстрая заметка</string>
+    <string name="capture_label">Текст заметки</string>
+    <string name="capture_save">Добавить в inbox.org</string>
+    <string name="capture_target">Файл: %1$s в корне выбранной папки</string>
+    <string name="capture_created">Создан inbox.org</string>
+    <string name="capture_appended">Заметка добавлена в inbox.org</string>
+    <string name="capture_error_permission">Нет доступа к папке.</string>
+    <string name="capture_error_provider">Провайдер не смог сохранить заметку.</string>
+    <string name="capture_error_missing">Файл inbox.org недоступен.</string>
+    <string name="capture_error_conflict">Файл изменился снаружи; попробуйте ещё раз.</string>
+
+    <string name="editor_undo">Отменить</string>
+    <string name="editor_redo">Повторить</string>
     <string name="editor_unsaved_marker">●</string>
     <string name="editor_error_title">Не удалось открыть файл</string>
     <string name="editor_error_root_id">Зеркало недоступно для выбранной папки: у неё нет стабильного идентификатора.</string>
@@ -52,7 +66,7 @@
     <string name="editor_error_read">Не удалось прочитать файл из зеркала.</string>
     <string name="editor_retry">Повторить</string>
     <string name="editor_discard_title">Несохранённые изменения</string>
-    <string name="editor_discard_text">Изменения ещё не сохранены. Если выйти сейчас, они будут потеряны. Сохранение появится в следующей задаче.</string>
+    <string name="editor_discard_text">Изменения ещё не сохранены. Если выйти сейчас, они будут потеряны.</string>
     <string name="editor_discard_confirm">Отменить изменения и выйти</string>
     <string name="editor_stay">Остаться</string>
     <string name="editor_saving">Сохранение…</string>

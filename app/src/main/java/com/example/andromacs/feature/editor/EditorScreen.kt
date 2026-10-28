@@ -13,6 +13,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -27,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,8 +47,7 @@ import com.example.andromacs.ui.theme.AndromacsTheme
  *
  * The ViewModel is keyed by path and reloads when entering, so returning from
  * a later refresh shows current mirror content. Back with dirty content is
- * guarded by a confirmation dialog. Saving is intentionally disabled until
- * T-029 wires the SAF write-back pipeline.
+ * guarded by a confirmation dialog. Save and undo/redo are T-029/T-031.
  */
 @Composable
 fun EditorRoute(
@@ -63,6 +65,7 @@ fun EditorRoute(
     val state by viewModel.state.collectAsState()
     val confirmDiscard by viewModel.confirmDiscard.collectAsState()
     val saveState by viewModel.saveState.collectAsState()
+    val historyState by viewModel.historyState.collectAsState()
 
     // A conflict dialog must be resolved explicitly; Back must not open the
     // discard dialog on top of it.
@@ -75,6 +78,10 @@ fun EditorRoute(
         state = state,
         confirmDiscard = confirmDiscard,
         saveState = saveState,
+        canUndo = historyState.canUndo,
+        canRedo = historyState.canRedo,
+        onUndo = { viewModel.undo() },
+        onRedo = { viewModel.redo() },
         onBackRequested = {
             if (!viewModel.requestExit()) onBack()
         },
@@ -100,6 +107,10 @@ fun EditorScreen(
     onBackRequested: () -> Unit,
     confirmDiscard: Boolean = false,
     saveState: EditorSaveState = EditorSaveState.Idle,
+    canUndo: Boolean = false,
+    canRedo: Boolean = false,
+    onUndo: () -> Unit = {},
+    onRedo: () -> Unit = {},
     onStay: () -> Unit = {},
     onDiscard: () -> Unit = {},
     onTextChanged: (String) -> Unit = {},
@@ -112,6 +123,8 @@ fun EditorScreen(
     val fileName = relativePath.substringAfterLast('/')
     val dirty = (state as? EditorState.Loaded)?.buffer?.isDirty == true
     val saving = saveState is EditorSaveState.Saving
+    val undoLabel = stringResource(R.string.editor_undo)
+    val redoLabel = stringResource(R.string.editor_redo)
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -130,6 +143,24 @@ fun EditorScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = onUndo,
+                        enabled = canUndo && !saving,
+                        modifier = Modifier
+                            .testTag("editor-undo")
+                            .semantics { contentDescription = undoLabel },
+                    ) {
+                        Text(text = "↶", style = MaterialTheme.typography.titleLarge)
+                    }
+                    IconButton(
+                        onClick = onRedo,
+                        enabled = canRedo && !saving,
+                        modifier = Modifier
+                            .testTag("editor-redo")
+                            .semantics { contentDescription = redoLabel },
+                    ) {
+                        Text(text = "↷", style = MaterialTheme.typography.titleLarge)
+                    }
                     if (dirty) {
                         Text(
                             text = stringResource(R.string.editor_unsaved_marker),

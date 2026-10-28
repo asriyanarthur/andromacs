@@ -104,6 +104,30 @@ class EditorScreenTest {
     }
 
     @Test
+    fun undoRedo_buttonsReflectAvailability() {
+        var undone = 0
+        var redone = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer),
+                    onBackRequested = {},
+                    canUndo = true,
+                    canRedo = false,
+                    onUndo = { undone++ },
+                    onRedo = { redone++ },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("editor-undo").assertIsEnabled().performClick()
+        composeRule.onNodeWithTag("editor-redo").assertIsNotEnabled()
+        composeRule.runOnIdle { assertEquals(1, undone) }
+        assertEquals(0, redone)
+    }
+
+    @Test
     fun conflictDialog_offersThreeActions() {
         val conflict = SaveConflict(
             relativePath = "todo.org",

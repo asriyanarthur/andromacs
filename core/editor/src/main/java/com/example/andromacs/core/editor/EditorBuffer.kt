@@ -83,6 +83,16 @@ class EditorBuffer private constructor(
     fun markSaved(): EditorBuffer = withState(savedBytes = toBytes())
 
     /**
+     * Replaces the dirty baseline without changing content (T-031).
+     *
+     * Used when the user saves: history snapshots must compare against the
+     * newly saved bytes, otherwise undoing to an older snapshot would report a
+     * stale dirty state. Kept internal to `:core:editor`.
+     */
+    internal fun withSavedBaseline(savedBytes: ByteArray): EditorBuffer =
+        withState(savedBytes = savedBytes.copyOf())
+
+    /**
      * LF-normalized text for a text editor widget (T-028).
      *
      * The editor UI works with `\n` regardless of the document's line-ending

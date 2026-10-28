@@ -350,6 +350,70 @@ class EditorViewModelTest {
     }
 
     @Test
+    fun `undo and redo restore text and dirty state`() = runTest {
+        val viewModel = viewModel(FakeEditorRepository(EditorLoadResult.Loaded(buffer)))
+        viewModel.load()
+        advanceUntilIdle()
+        val initial = buffer.text()
+        viewModel.onTextChanged("changed\n")
+        assertTrue(viewModel.historyState.value.canUndo)
+
+        viewModel.undo()
+        assertEquals(initial, (viewModel.state.value as EditorState.Loaded).buffer.text())
+        assertFalse(viewModel.isDirty)
+        assertTrue(viewModel.historyState.value.canRedo)
+
+        viewModel.redo()
+        assertEquals("changed\n", (viewModel.state.value as EditorState.Loaded).buffer.text())
+        assertTrue(viewModel.isDirty)
+        assertFalse(viewModel.historyState.value.canRedo)
+    }
+
+    @Test
+    fun `new edit after undo clears redo availability`() = runTest {
+        val viewModel = viewModel(FakeEditorRepository(EditorLoadResult.Loaded(buffer)))
+        viewModel.load()
+        advanceUntilIdle()
+        viewModel.onTextChanged("first\n")
+        viewModel.undo()
+        assertTrue(viewModel.historyState.value.canRedo)
+
+        viewModel.onTextChanged("second\n")
+
+        assertFalse(viewModel.historyState.value.canRedo)
+        assertEquals("second\n", (viewModel.state.value as EditorState.Loaded).buffer.text())
+    }
+
+    @Test
+    fun `save keeps history and undo to saved content is clean`() = runTest {
+        val saveRepository = FakeSaveRepository(
+            SaveOutcome.Saved(
+                SaveSuccess(
+                    relativePath = "todo.org",
+                    fingerprint = FileFingerprint.of("saved\n".toByteArray()),
+                    revision = 2,
+                    usedFallback = false,
+                ),
+            ),
+        )
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(buffer)),
+            saveRepository = saveRepository,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        viewModel.onTextChanged("saved\n")
+        viewModel.save()
+        advanceUntilIdle()
+        assertFalse(viewModel.isDirty)
+
+        viewModel.undo()
+        assertTrue(viewModel.isDirty)
+        viewModel.redo()
+        assertFalse(viewModel.isDirty)
+    }
+
+    @Test
     fun `reload resets dirty and discard state`() = runTest {
         val repository = FakeEditorRepository(EditorLoadResult.Loaded(buffer))
         val viewModel = viewModel(repository)
