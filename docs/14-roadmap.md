@@ -52,7 +52,7 @@
 - **Риски:** `:app`/UI не проверены без SDK; reparse опирается на level-1 секции;
   полная ленивость outline-модели не делалась; folding-состояние в памяти (OQ-006).
 
-## M4. Basic editing and save — 🔨 (T-027…T-029 done; T-030…T-032 todo)
+## M4. Basic editing and save — 🔨 (T-027…T-030 done; T-031/T-032 todo)
 
 - **Цель:** редактирование с честным сохранением и конфликт-детекцией (US-09…US-12).
 - **Спеки:** S-005. **Задачи:** T-027 (буфер/загрузка), T-028 (экран редактора),
@@ -62,9 +62,11 @@
   - буфер/загрузка — ✅ T-027 (`:core:editor`, byte-exact BOM/переносы, dirty; JVM);
   - экран редактора — ✅ T-028 (Editor/VM, dirty/exit-guard, Outline→Editor);
   - save pipeline — ✅ T-029 (pure conflict/revision pipeline + SAF adapter; Save активен);
-  - конфликт-диалог — T-030; undo/redo — T-031; capture-lite — T-032;
+  - конфликт-диалог — ✅ T-030 (USE_MINE с recovery внешней версии, KEEP_THEIRS,
+    SAVE_COPY с `-N`, FILE_MISSING → копия); undo/redo — T-031; capture-lite — T-032;
 - **Риски:** неатомарные SAF-провайдеры (fallback-бэкап); потеря правок; OQ-007
-  (BOM/переносы); Android/SAF не проверены без SDK; диалог конфликта ещё не подключён.
+  (BOM/переносы); Android/SAF не проверены без SDK; `.conflict-backups` не чистится
+  автоматически; undo/redo ещё нет.
 
 ## M5. Local index and search — ⏳
 

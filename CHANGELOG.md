@@ -43,11 +43,26 @@
   диалог конфликта — T-030.
 - T-029: +15 JVM-тестов (`SavePipelineTest`; io 175); app `EditorViewModelTest` +3
   (всего 10) написан, не запускался (нет SDK).
+- T-030: `SaveDecision` (`NO_CONFLICT`/`CONFLICT`/`EXTERNAL_DELETED`/`SAVE_ERROR`) и
+  `decideSave`; `ConflictResolution` (USE_MINE/KEEP_THEIRS/SAVE_COPY), `ConflictOutcome`
+  (`MineSaved`/`TheirsLoaded`/`CopySaved`/`ConflictAgain`/`Error`) и
+  `SavePipeline.resolve/saveCopy`.
+- T-030: USE_MINE перечитывает внешний файл (повторное изменение → `ConflictAgain`, без
+  записи) и сохраняет внешнюю версию в `mirror/.conflict-backups/...` до перезаписи;
+  папка исключена из `MirrorOrphans`. KEEP_THEIRS обновляет зеркало/manifest и даёт
+  байты для перезагрузки буфера; SAVE_COPY создаёт sibling-копию с UTC-именем и
+  суффиксом `-N` при коллизии. FILE_MISSING → действие «Сохранить копию».
+- T-030: `SafExternalFile.readCurrentBytes/copyExists/createCopy`,
+  `SafSavePipeline.resolve/saveCopy`, `EditorViewModel.resolveConflict/saveCopy`,
+  диалог трёх кнопок и баннеры в `EditorScreen`; app-тесты +4 (`EditorViewModelTest` 14)
+  и +1 instrumented (`EditorScreenTest` 7) написаны, не запускались (нет SDK).
+- T-030: +16 JVM-тестов (`SaveDecisionTest` 5, `SavePipelineTest` 24,
+  `MirrorOrphansTest` 5, `ConflictCopyNameTest` 13; io 191).
 
 ### Notes
 
-- T-027…T-029 JVM-часть зелёная: `:core:io` 175, `:core:editor` 25, `:core:parser` 106.
-  Android/SAF/UI не компилировались без SDK; конфликты/undo/capture — T-030…T-032.
+- T-027…T-030 JVM-часть зелёная: `:core:io` 191, `:core:editor` 25, `:core:parser` 106.
+  Android/SAF/UI не компилировались без SDK; undo/capture — T-031/T-032.
 
 ## [M3] Outline viewer and local parser (завершён; `:app`/UI не проверены — нет SDK)
 

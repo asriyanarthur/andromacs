@@ -128,7 +128,7 @@
 | T-027 | Редактор: модель буфера и загрузка (JVM) | done |
 | T-028 | Экран редактора и переход из outline | done |
 | T-029 | Save pipeline: зеркало → SAF, ревизии | done |
-| T-030 | Конфликт-диалог: Моя / Внешняя / Копия | todo |
+| T-030 | Конфликт-диалог: Моя / Внешняя / Копия | done |
 | T-031 | Undo/redo в редакторе | todo |
 | T-032 | Capture-lite: быстрая заметка в inbox | todo |
 
@@ -146,6 +146,13 @@
 > recovery-копия в зеркало, SAF atomic/fallback, upsert revision); `SafExternalFile` +
 > `SafSavePipeline` с общим `mirrorMutex`; Editor Save-кнопка/состояния/баннер.
 > +14 JVM-тестов (io 174); Android/SAF не проверены (нет SDK); диалог конфликта — T-030.
+
+> T-030: `ConflictResolution`/`ConflictOutcome` + `SavePipeline.resolve/saveCopy`;
+> USE_MINE сначала кладёт внешнюю версию в `.conflict-backups/` зеркала (исключена из
+> orphan cleanup), KEEP_THEIRS перечитывает внешние байты → зеркало/manifest и чистый
+> буфер, SAVE_COPY создаёт sibling `<name>.conflict-<UTC>[-N].org` без перезаписи;
+> FILE_MISSING → явное «Сохранить копию». Editor-диалог трёх кнопок и баннеры.
+> +16 JVM-тестов (io 191); Android/UI не проверены (нет SDK); undo/capture — T-031/T-032.
 
 
 ## Дальше (контур, без детальных задач)
