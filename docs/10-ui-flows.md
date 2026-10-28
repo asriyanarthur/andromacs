@@ -4,7 +4,7 @@
 
 | Экран | Пакет | Статус |
 |---|---|---|
-| Список файлов | `feature.files` | M1 (спека S-002) |
+| Список файлов | `feature.files` | M1 ✅ (T-014) |
 | Выбор папки | `feature.files` | M1 ✅ (T-011) |
 | Outline файла | `feature.outline` | M3 (спека S-004) |
 | Редактор | `feature.editor` | M4 (спека S-005) |

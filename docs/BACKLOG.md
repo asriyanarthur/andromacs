@@ -26,13 +26,15 @@
 | T-011 | Выбор папки: `ACTION_OPEN_DOCUMENT_TREE`, обработка результата | done |
 | T-012 | Persistable-разрешение + хранение выбора в DataStore | done |
 | T-013 | Рекурсивный скан `.org`-файлов через SAF | done |
-| T-014 | Экран списка файлов (Compose) | todo |
+| T-014 | Экран списка файлов (Compose) | done |
 | T-015 | Обработка недоступной/отозванной папки | todo |
 
-> T-011, T-012, T-013 (done): Android-сборка и запуск на устройстве не проверены — в окружении нет Android SDK.
+> T-011…T-014 (done): Android-сборка и запуск на устройстве не проверены — в окружении нет Android SDK.
 > T-012 хранит `folder_uri`, `folder_root_id`, `last_scan_at`; T-013 пишет `last_scan_at` после скана.
 > Скан: чистый `FolderTreeScanner` в `:core:io` (+23 JVM-теста), Android-обход через `DocumentsContract`
 > (ADR-0011), warnings по недоступным вложенным папкам.
+> T-014: список `LazyColumn` с ключом `relativePath`, сортировка mtime desc (`OrgFileSorting`, +6 тестов),
+> прогресс скана, пустое состояние, toast-заглушка открытия.
 > OQ-012 закрыт ADR-0011: обход SAF — через `DocumentsContract`, без `androidx.documentfile`.
 
 ## M2 — File mirror and file state tracking (спека S-003)

@@ -6,9 +6,9 @@
 ## Общий статус
 
 - **Milestone:** M0 (Repository bootstrap) — **завершён** (с оговоркой: Android-сборка не проверена — нет SDK).
-- **Milestone:** M1 (SAF folder access) — **в работе**: T-011 (выбор папки), T-012
-  (хранение выбора) и T-013 (рекурсивный скан) — **done**; следующие — T-014 (список),
-  T-015 (недоступная папка).
+- **Milestone:** M1 (SAF folder access) — **почти завершён**: T-011 (выбор папки),
+  T-012 (хранение выбора), T-013 (скан) и T-014 (список файлов) — **done**;
+  остался T-015 (недоступная/отозванная папка).
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -17,7 +17,7 @@
 - Полный каркас документации: vision…agent-workflow, STATE, BACKLOG, OPEN-QUESTIONS, DECISIONS, CHANGELOG.
 - 11 ADR: [docs/adr/](adr/) (0001–0011).
 - Спецификации: S-001 ✅ implemented; S-002…S-004 accepted; S-005…S-008 draft; TEMPLATE для спек и задач.
-- Задачи: T-001…T-010 (M0, done), T-011…T-013 (M1, done), T-014…T-026 (todo) — см. [docs/BACKLOG.md](BACKLOG.md).
+- Задачи: T-001…T-010 (M0, done), T-011…T-014 (M1, done), T-015…T-026 (todo) — см. [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
 - Модуль `:core:io` (чистый JVM): `FileFingerprint`, `FileChangeDetector` + unit-тесты.
@@ -25,7 +25,7 @@
 - Скрипты: [scripts/check.sh](../scripts/check.sh), [scripts/maybe-run-tests.sh](../scripts/maybe-run-tests.sh).
 - 2026-10-29: проект переименован **OrgDroid → andromacs** (см. CHANGELOG).
 
-## Что сделано (M1, T-011…T-013)
+## Что сделано (M1, T-011…T-014)
 
 - Экран «Выберите папку» (`feature.files`): заголовок, объяснение, кнопка; системный пикер
   `ActivityResultContracts.OpenDocumentTree`; отмена (`null`) не меняет состояние.
@@ -46,7 +46,16 @@
   - `FolderSetupState.Loaded` несёт список файлов, warnings и `last_scan_at`;
     `FolderSetupState.Error` — ошибка скана; кнопка «Обновить» пересканирует папку.
 - Навигация: `MainActivity` → `FolderSetupRoute`; если папки нет — экран выбора, если есть —
-  заглушка с количеством `.org`-файлов (полный список — T-014).
+  экран списка `.org`-файлов.
+- Список файлов (T-014):
+  - `LazyColumn` с ключом `relativePath`, `FileListItem`: имя/путь, размер через
+    `Formatter.formatShortFileSize`, mtime через `DateUtils` (относительно/абсолютно);
+  - сортировка по mtime desc — чистый `OrgFileSorting` в `:core:io` (+6 тестов);
+  - пустое состояние, счётчик, `last_scan_at`, warnings, «Обновить», «Выбрать другую папку»;
+  - прогресс скана в `FolderSetupState.Loading(progress)` («Сканирование: папок — N,
+    файлов — M»);
+  - тап по файлу — toast-заглушка «Открытие … появится в M3»;
+  - отдельный `FilesViewModel` не выделялся: один экран/lifecycle, разделение — в M3.
 - Ручной DI: `AppContainer`; манифест без новых разрешений (SAF не требует декларации).
 - ADR-0011: обход SAF-дерева через `DocumentsContract`; `androidx.documentfile` не добавлен.
 
@@ -55,13 +64,13 @@
 | Проверка | Результат | Комментарий |
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
-| `./gradlew :core:io:test` (JVM) | ✅ 48 тестов, 0 ошибок (6 классов) | работает **без Android SDK**; +23 теста T-013 (сканер/фильтры/пути) |
+| `./gradlew :core:io:test` (JVM) | ✅ 54 теста, 0 ошибок (7 классов) | работает **без Android SDK**; +6 тестов T-014 (`OrgFileSorting`) |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 конфигурируется; каталог версий валиден |
 | `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код M1 в `:app` не компилировался в этом окружении |
-| `FolderSetupViewModelTest` (19 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK |
+| `FolderSetupViewModelTest` (21 тест, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK |
 | `FolderSettingsTest` (3 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK |
 | `DataStoreFolderSettingsRepositoryTest` (5 тестов, real DataStore + tmp-файл) | ⛔️ НЕ ЗАПУЩЕНЫ | запустится при наличии SDK; Robolectric/контекст не нужен |
-| `FolderSetupScreenTest` (6 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | нужен эмулятор/устройство |
+| `FolderSetupScreenTest` (9 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | нужен эмулятор/устройство |
 | `scripts/check.sh` | ✅ exit 0, честный SKIP Android-части + инструкции | JVM-тесты зелёные, Android-часть пропущена с объяснением |
 
 **Среда инициализации:** macOS, git 2.50.1, JDK 17 (Homebrew `openjdk@17`), Gradle 9.6.1 (системный, использован только для генерации wrapper), **Android SDK отсутствует**, Android Studio не установлена.
@@ -78,7 +87,7 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
 # 4. Если что-то не совпало с зафиксированными версиями (ADR-0008) — обновить ADR.
 ```
 
-Пока Android-сборка не пройдёт на реальном SDK, M0, T-011, T-012 и T-013 считаются
+Пока Android-сборка не пройдёт на реальном SDK, M0 и T-011…T-014 считаются
 «завершёнными с оговоркой», и это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
