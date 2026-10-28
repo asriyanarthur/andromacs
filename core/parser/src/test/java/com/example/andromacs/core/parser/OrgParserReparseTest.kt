@@ -5,10 +5,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * `reparse` must never drift from a full parse (S-004 TC-6, T-022; T-024 AC-3).
+ * Fixture-wide reparse invariants (S-004 TC-6, AC-3; T-024).
  *
- * v1 reparse is correctness-first and rebuilds the outline from the full
- * current source; these tests pin the invariant, not the implementation.
+ * `reparse` must equal a full parse for unchanged content across many ranges,
+ * for appended content and for invalid/outside ranges (safe full fallback).
  */
 class OrgParserReparseTest {
 
@@ -31,19 +31,25 @@ class OrgParserReparseTest {
         for (name in fixtures) {
             val lines = Files.readAllLines(FixturePaths.org(name))
             val doc = OrgParser.parse(lines, path = name)
-            val ranges = buildList {
-                add(0..0)
-                add(0..(lines.size - 1).coerceAtLeast(0))
-                add(lines.size / 2..(lines.size / 2 + 1))
-                add((lines.size - 1).coerceAtLeast(0)..(lines.size - 1).coerceAtLeast(0))
-                add(0..Int.MAX_VALUE)
-            }
+            val source = LinesOrgDocumentSource(lines, name)
 
-            for (range in ranges) {
+            for (range in rangesFor(lines.size)) {
+                val newLines = if (range.isEmpty()) emptyList() else lines.subList(range.first, range.last + 1)
+                assertEquals(
+                    doc,
+                    OrgParser.reparse(
+                        doc = doc,
+                        changedRange = range,
+                        newLines = newLines,
+                        totalLines = lines.size,
+                        source = source,
+                    ),
+                    "$name, range $range",
+                )
                 assertEquals(
                     doc,
                     OrgParser.reparse(doc, range, lines.asSequence()),
-                    "$name, range $range",
+                    "$name, full-source overload, range $range",
                 )
             }
         }
@@ -55,10 +61,13 @@ class OrgParserReparseTest {
         val doc = OrgParser.parse(original, path = "simple.org")
 
         val changed = original + listOf("", "* Appended", "Body.")
+        val insertedRange = original.size..changed.lastIndex
         val reparsed = OrgParser.reparse(
             doc = doc,
-            changedRange = (original.size - 1)..(changed.size - 1),
-            lines = changed.asSequence(),
+            changedRange = insertedRange,
+            newLines = changed.subList(insertedRange.first, insertedRange.last + 1),
+            totalLines = changed.size,
+            source = LinesOrgDocumentSource(changed, "simple.org"),
         )
 
         assertEquals(OrgParser.parse(changed, path = "simple.org"), reparsed)
@@ -67,10 +76,33 @@ class OrgParserReparseTest {
     }
 
     @Test
-    fun `reparse accepts a range outside the document`() {
-        val doc = OrgParser.parse(Files.readAllLines(FixturePaths.org("nested.org")))
-        val sameContent = Files.readAllLines(FixturePaths.org("nested.org")).asSequence()
+    fun `invalid or outside ranges fall back to a full parse`() {
+        val lines = Files.readAllLines(FixturePaths.org("nested.org"))
+        val doc = OrgParser.parse(lines)
+        val source = LinesOrgDocumentSource(lines)
 
-        assertEquals(doc, OrgParser.reparse(doc, -5..10_000, sameContent))
+        for (range in listOf(-5..10_000, 0..Int.MAX_VALUE, 100_000..100_001)) {
+            assertEquals(
+                doc,
+                OrgParser.reparse(doc, range, emptyList(), lines.size, source),
+                "range $range",
+            )
+            assertEquals(
+                doc,
+                OrgParser.reparse(doc, range, lines.asSequence()),
+                "full-source overload, range $range",
+            )
+        }
+    }
+
+    private fun rangesFor(size: Int): List<IntRange> {
+        if (size == 0) return listOf(0..-1)
+        return listOf(
+            0..0,
+            0..(size - 1),
+            size / 2..(size / 2),
+            (size / 2)..(minOf(size - 1, size / 2 + 2)),
+            (size - 1)..(size - 1),
+        ).distinct()
     }
 }

@@ -25,7 +25,7 @@ import java.io.BufferedReader
  *   closes the outer block.
  *
  * `#+TODO:` keyword lines are not applied automatically here; pass a ready
- * [OrgParseConfig] (T-024's reader can pre-scan them).
+ * [OrgParseConfig] (the reader can pre-scan them).
  */
 object OrgParser {
 
@@ -47,6 +47,166 @@ object OrgParser {
         lines: Sequence<String>,
         path: String = "",
         config: OrgParseConfig = OrgParseConfig.DEFAULT,
+    ): OrgDocument = parseInternal(lines, path, config, lineOffset = 0)
+
+    /**
+     * Incrementally re-parses the affected top-level section (S-004 TC-6,
+     * T-024).
+     *
+     * Contract:
+     * - [changedRange] is the range **in the new document** occupied by
+     *   [newLines] (inclusive, 0-based). An empty range (`first..first-1`)
+     *   denotes a deletion or a zero-length edit; insertions use a non-empty
+     *   range covering the inserted lines.
+     * - [totalLines] is the number of lines in the new document;
+     * - [source] must expose the **new** document lines (same version);
+     * - [newLines] are used directly instead of re-reading the changed lines;
+     *   unchanged context is read from [source] only.
+     *
+     * The algorithm re-parses the level-1 section containing the change up to
+     * the next level-1 heading, stitches it with untouched prefix roots and
+     * shifted suffix roots, and falls back to a full parse when the edit can
+     * invalidate that boundary (a document without level-1 headings, changed
+     * header levels across the suffix, or an unclosed block that would swallow
+     * the suffix). The result is always identical to a full [parse]; tests
+     * assert this on fixtures and randomized edits.
+     */
+    fun reparse(
+        doc: OrgDocument,
+        changedRange: IntRange,
+        newLines: List<String>,
+        totalLines: Int,
+        source: OrgDocumentSource,
+        config: OrgParseConfig = OrgParseConfig.DEFAULT,
+    ): OrgDocument {
+        fun fullParse(): OrgDocument = source.fullParse(doc.path, config)
+
+        if (source.lineCount != totalLines) return fullParse()
+
+        val first = changedRange.first
+        val last = changedRange.last
+        val rangeValid = totalLines >= 0 &&
+            first >= 0 &&
+            first <= totalLines &&
+            last >= first - 1 &&
+            last < totalLines
+        if (!rangeValid) return fullParse()
+
+        val occupied = if (last >= first) last - first + 1 else 0
+        if (newLines.size != occupied) return fullParse()
+
+        val delta = totalLines - doc.lines
+        val oldCount = occupied - delta
+        if (oldCount < 0) return fullParse()
+        val oldSuffixStart = first + oldCount
+        if (oldSuffixStart > doc.lines) return fullParse()
+
+        // A level-1 anchor makes stitching safe: suffix roots are always roots,
+        // and changed heading levels cannot re-parent them. Documents without
+        // level-1 headings are rare; use the full parser for them.
+        val level1Roots = doc.roots.filter { it.level == 1 }
+        if (doc.roots.isEmpty() || level1Roots.isEmpty()) return fullParse()
+
+        // Use the level-1 section **containing** the edit. When the edit starts
+        // exactly at a root boundary (insertion/modification of that root), the
+        // previous section must be included: the new lines may belong to its
+        // subtree, and the previous root's trailing end must be recomputed.
+        val start = level1Roots.lastOrNull { it.startLine < first }?.startLine ?: 0
+        val endOld = level1Roots.firstOrNull { it.startLine >= oldSuffixStart }?.startLine
+            ?: doc.lines
+        val endNew = endOld + delta
+        if (start > totalLines || endNew < start || endNew > totalLines) return fullParse()
+
+        val before = if (start < first) source.readLines(start until first) else emptyList()
+        val afterStart = last + 1
+        val after = if (afterStart < endNew) source.readLines(afterStart until endNew) else emptyList()
+        if (before.size + newLines.size + after.size != endNew - start) return fullParse()
+
+        val windowLines = ArrayList<String>(before.size + newLines.size + after.size)
+        windowLines.addAll(before)
+        windowLines.addAll(newLines)
+        windowLines.addAll(after)
+
+        val windowDoc = parseInternal(windowLines.asSequence(), doc.path, config, lineOffset = start)
+
+        // An opaque block left open at the window end would swallow the suffix
+        // headings in the full document. Check the kind of the boundary block:
+        // an `:END:` line closes a DRAWER, but not an SRC block.
+        val boundaryBlock = windowDoc.blocks.lastOrNull { block -> block.endLine == endNew }
+        if (endNew < totalLines && boundaryBlock != null) {
+            val lastLine = windowLines.lastOrNull()
+            val closedAtBoundary = when (boundaryBlock.kind) {
+                BlockKind.SRC -> lastLine != null && SrcBlockParser.isClose(lastLine)
+                BlockKind.DRAWER -> lastLine != null && DrawerParser.isClose(lastLine)
+            }
+            if (!closedAtBoundary) return fullParse()
+        }
+
+        val prefix = doc.roots.takeWhile { headline -> headline.startLine < start }
+        val suffix = doc.roots
+            .dropWhile { headline -> headline.startLine < endOld }
+            .map { headline -> headline.shifted(delta) }
+
+        val prefixBlocks = doc.blocks.filter { block -> block.endLine <= start }
+        val suffixBlocks = doc.blocks
+            .filter { block -> block.startLine >= endOld }
+            .map { block ->
+                block.copy(
+                    startLine = block.startLine + delta,
+                    endLine = block.endLine + delta,
+                )
+            }
+
+        // `start` is a level-1 root strictly before the edit, so the window
+        // always begins with an unchanged level-1 heading; prefix roots keep
+        // their positions/endLine and window roots are all top-level roots.
+        return OrgDocument(
+            path = doc.path,
+            lines = totalLines,
+            roots = prefix + windowDoc.roots + suffix,
+            blocks = prefixBlocks + windowDoc.blocks + suffixBlocks,
+        )
+    }
+
+    /**
+     * Full-source convenience overload kept for callers that already have the
+     * complete new lines (T-022 API). It still uses the incremental merge; only
+     * the line list is materialized.
+     */
+    fun reparse(
+        doc: OrgDocument,
+        changedRange: IntRange,
+        lines: Sequence<String>,
+        config: OrgParseConfig = OrgParseConfig.DEFAULT,
+    ): OrgDocument {
+        val allLines = lines.toList()
+        val first = changedRange.first
+        val last = changedRange.last
+        val valid = first in 0..allLines.size &&
+            last >= first - 1 &&
+            last < allLines.size
+        if (!valid) return parse(allLines, doc.path, config)
+
+        val newLines = if (last >= first) {
+            allLines.subList(first, last + 1).toList()
+        } else {
+            emptyList()
+        }
+        return reparse(
+            doc = doc,
+            changedRange = changedRange,
+            newLines = newLines,
+            totalLines = allLines.size,
+            source = LinesOrgDocumentSource(allLines, doc.path),
+            config = config,
+        )
+    }
+
+    private fun parseInternal(
+        lines: Sequence<String>,
+        path: String,
+        config: OrgParseConfig,
+        lineOffset: Int,
     ): OrgDocument {
         val roots = mutableListOf<Node>()
         val stack = ArrayDeque<Node>()
@@ -73,7 +233,7 @@ object OrgParser {
         }
 
         for (line in lines) {
-            val index = lineCount
+            val index = lineOffset + lineCount
             lineCount++
 
             when (mode) {
@@ -137,13 +297,16 @@ object OrgParser {
             }
         }
 
+        val endLineExclusive = lineOffset + lineCount
         when (mode) {
-            Mode.SRC -> blocks += Block(blockStart, lineCount, BlockKind.SRC)
-            Mode.DRAWER, Mode.PROPERTIES -> blocks += Block(blockStart, lineCount, BlockKind.DRAWER)
+            Mode.SRC -> blocks += Block(blockStart, endLineExclusive, BlockKind.SRC)
+            Mode.DRAWER, Mode.PROPERTIES ->
+                blocks += Block(blockStart, endLineExclusive, BlockKind.DRAWER)
+
             Mode.TEXT -> Unit
         }
         while (stack.isNotEmpty()) {
-            stack.removeLast().endLine = lineCount
+            stack.removeLast().endLine = endLineExclusive
         }
 
         return OrgDocument(
@@ -153,23 +316,6 @@ object OrgParser {
             blocks = blocks,
         )
     }
-
-    /**
-     * Re-parses a document after a line range changed (S-004 TC-6, T-022).
-     *
-     * **v1 position:** correctness first — the outline is rebuilt from [lines]
-     * (the full current source), so the result is always identical to a full
-     * [parse]. [changedRange] is accepted as a hint and currently only
-     * documented; range-limited incremental merging is deferred until the
-     * outline reader/perf work (T-024). It may be safely called for any range.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    fun reparse(
-        doc: OrgDocument,
-        changedRange: IntRange,
-        lines: Sequence<String>,
-        config: OrgParseConfig = OrgParseConfig.DEFAULT,
-    ): OrgDocument = parse(lines, doc.path, config)
 
     private fun attachPlanning(node: Node, planning: PlanningLine) {
         when (planning.kind) {
@@ -182,6 +328,30 @@ object OrgParser {
             PlanningKind.CLOSED ->
                 if (node.closed == null) node.closed = planning.value
         }
+    }
+
+    private fun OrgDocumentSource.fullParse(
+        path: String,
+        config: OrgParseConfig,
+    ): OrgDocument {
+        val lines = sequence {
+            var index = 0
+            while (index < lineCount) {
+                val end = minOf(index + READ_CHUNK_LINES, lineCount) - 1
+                yieldAll(readLines(index..end))
+                index = end + 1
+            }
+        }
+        return parse(lines, path, config)
+    }
+
+    private fun Headline.shifted(delta: Int): Headline {
+        if (delta == 0) return this
+        return copy(
+            startLine = startLine + delta,
+            endLine = endLine + delta,
+            children = children.map { child -> child.shifted(delta) },
+        )
     }
 
     private enum class Mode {
@@ -229,4 +399,5 @@ object OrgParser {
     }
 
     private const val PROPERTIES = "PROPERTIES"
+    private const val READ_CHUNK_LINES = 4_096
 }
