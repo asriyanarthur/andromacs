@@ -8,9 +8,8 @@
 - **Milestone:** M0 (Repository bootstrap) — **завершён** (с оговоркой: Android-сборка не проверена — нет SDK).
 - **Milestone:** M1 (SAF folder access) — **завершён** (с оговоркой: Android-сборка и
   поведение на устройстве не проверены — нет SDK). T-011…T-015 — **done**.
-- **Milestone:** M2 (File mirror, S-003) — **в работе**: T-016 (скелет), T-017 (manifest/
-  потоковые hash-copy) и T-018 (sync/детекция) — **done**; следующие — T-019 (конфликты),
-  T-020 (WorkManager).
+- **Milestone:** M2 (File mirror, S-003) — **в работе**: T-016…T-019 — **done**;
+  остался T-020 (WorkManager), после него M2 закрывается.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -20,7 +19,7 @@
 - 11 ADR: [docs/adr/](adr/) (0001–0011).
 - Спецификации: S-001 ✅ implemented; S-002 ✅ implemented (с оговоркой: сборка/устройство
   не проверены); S-003…S-004 accepted; S-005…S-008 draft; TEMPLATE для спек и задач.
-- Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-018 (M2, done), T-019…T-026 (todo) — см. [docs/BACKLOG.md](BACKLOG.md).
+- Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-019 (M2, done), T-020…T-026 (todo) — см. [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
 - Модуль `:core:io` (чистый JVM): `FileFingerprint`, `FileChangeDetector` + unit-тесты.
@@ -132,19 +131,43 @@
   `Dispatchers.IO`, `ensureActive`), `AppContainer.mirrorSyncEngine`; **не проверено**
   (нет SDK). Планировщик — T-020.
 
+## Что сделано (M2, T-019)
+
+- **Политика DELETED/сирот:**
+  - DELETED убирается из manifest и попадает в `MirrorSyncResult.deleted`; зеркальный
+    файл сохраняется **один полный sync** («льгота» на случай случайного удаления).
+  - На следующем полном sync сироты (файлы зеркала без manifest-записи) удаляются:
+    `MirrorStore.listRelativeFiles` + чистый `MirrorOrphans.find` (исключая свежие
+    deleted и `state.tsv`); ошибки — warning.
+  - При неполном скане (`scanComplete=false`, были warning'и недоступных директорий)
+    DELETED не применяются и orphan cleanup не запускается.
+- **Внешние изменения в UI:**
+  - `FolderSync` (app): sync по уже полученному списку скана (без повторного SAF-скана);
+  - `FolderSetupViewModel` после каждого скана (старт/выбор/«Обновить») запускает sync
+    и публикует `StateFlow<MirrorStatus?>`; ошибка sync не убирает список файлов;
+  - `MirrorStatus` (copied/unchanged/deleted, externalChanges, warnings, orphans, error,
+    rootIdMissing) и `MirrorStatusSection`: «Зеркало актуально / скопировано N»,
+    «Изменено снаружи: N» с раскрывающейся секцией (путь, old/new hash/size/mtime),
+    deleted/orphans/warnings; действий «Моя/Внешняя/Копия» нет — M4.
+- **`conflictCopyName(originalName, timestampEpochMillis)`** в `:core:io`:
+  `<base>.conflict-<UTC yyyyMMdd'T'HHmmss.SSS'Z'>.org`, сортируемо, `.org`
+  case-insensitive, точки/Unicode, лимит 200 UTF-8 байт base; +12 тестов.
+- Android-обвязка `SafMirrorSyncEngine`/UI **не проверена** (нет SDK); JVM-логика
+  покрыта 151 тестом.
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
-| `./gradlew :core:io:test` (JVM) | ✅ 130 тестов, 0 ошибок (14 классов) | работает **без Android SDK**; +20 тестов T-018 |
-| `MirrorSyncEngineTest` (JVM) | ✅ 14 тестов, 0 ошибок | fake SAF, staged-копии, отмена, external changes; Android-обвязка не собиралась |
+| `./gradlew :core:io:test` (JVM) | ✅ 151 тест, 0 ошибок (16 классов) | работает **без Android SDK**; +21 тест T-019 |
+| `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 16 тестов, 0 ошибок | имена копий и orphan-политика; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 конфигурируется; каталог версий валиден |
 | `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1/M2) не компилировался в этом окружении |
-| `FolderSetupViewModelTest` (31 тест, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK |
+| `FolderSetupViewModelTest` (37 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK |
 | `FolderSettingsTest` (3 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK |
 | `DataStoreFolderSettingsRepositoryTest` (5 тестов, real DataStore + tmp-файл) | ⛔️ НЕ ЗАПУЩЕНЫ | запустится при наличии SDK; Robolectric/контекст не нужен |
-| `FolderSetupScreenTest` (10 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | нужен эмулятор/устройство |
+| `FolderSetupScreenTest` (11 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | нужен эмулятор/устройство |
 | `scripts/check.sh` | ✅ exit 0, честный SKIP Android-части + инструкции | JVM-тесты зелёные, Android-часть пропущена с объяснением |
 
 **Среда инициализации:** macOS, git 2.50.1, JDK 17 (Homebrew `openjdk@17`), Gradle 9.6.1 (системный, использован только для генерации wrapper), **Android SDK отсутствует**, Android Studio не установлена.
@@ -162,7 +185,7 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к ваш�
 ```
 
 Пока Android-сборка не пройдёт на реальном SDK, M0 и M1 считаются «завершёнными с
-оговоркой», а T-016…T-018 проверены только на JVM (Android-обвязка не собиралась);
+оговоркой», а T-016…T-019 проверены только на JVM (Android-обвязка и UI не собирались);
 это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы

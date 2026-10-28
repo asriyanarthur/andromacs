@@ -41,6 +41,18 @@
 - T-018: Android-обвязка `SafMirrorSyncEngine` + `SafMirrorContentSource` в
   `AppContainer`, `Dispatchers.IO`/`ensureActive`; **не проверена** (нет SDK).
 - T-018: +20 JVM-тестов; `:core:io` всего 130 тестов.
+- T-019: политика DELETED/сирот — запись удаляется из manifest, зеркальный файл получает
+  один полный sync «льготы», затем удаляется как сирота; orphan cleanup только при полном
+  скане (при warning'ах недоступных директорий удаления не применяются).
+- T-019: `MirrorOrphans` + `MirrorStore.listRelativeFiles`, `MirrorSyncResult.orphansDeleted`;
+  `FolderSync`/`SafMirrorSyncEngine` принимают уже полученный скан (без повторного SAF-скана).
+- T-019: `MirrorStatus` + `MirrorStatusSection` — sync после каждого скана, copied/unchanged,
+  «Изменено снаружи: N» с раскрывающимися old/new hash/size/mtime, deleted/orphans/warnings;
+  действий «Моя/Внешняя/Копия» нет (M4).
+- T-019: чистый `conflictCopyName(originalName, timestamp)` — UTC-сортируемое имя
+  `<base>.conflict-<yyyyMMdd'T'HHmmss.SSS'Z'>.org`, лимит 200 UTF-8 байт base (+12 тестов).
+- T-019: +21 JVM-тест; `:core:io` всего 151 тест. App/UI-тесты написаны, но не запускались
+  (нет SDK).
 
 ### Notes
 

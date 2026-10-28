@@ -47,7 +47,7 @@
 | T-016 | Скелет менеджера зеркала (структура каталогов) | done |
 | T-017 | Трекинг состояния файлов (fingerprint, manifest) | done |
 | T-018 | Детекция изменений: added/modified/deleted/внешний конфликт | done |
-| T-019 | Политика конфликтов и UI-диалог | todo |
+| T-019 | Политика конфликтов и UI-диалог | done |
 | T-020 | Фоновая синхронизация зеркала (WorkManager) | todo |
 
 > T-016: `MirrorStore` и `rootIdToDirName` реализованы в `:core:io` (+23 JVM-теста),
@@ -59,7 +59,11 @@
 > T-018: `MirrorSyncEngine` (metadata fast path, staged-копии + hash во время копирования,
 > ADDED/MODIFIED/UNCHANGED/DELETED, external changes, warnings, отмена, прогресс);
 > DELETED убирается из manifest, файл зеркала остаётся (T-019). +20 JVM-тестов (130 всего).
-> Android-обвязка `SafMirrorSyncEngine` не собиралась (нет SDK); планировщик — T-020.
+> T-019: DELETED-«льгота» (файл зеркала остаётся один полный sync, затем удаляется как
+> сирота), orphan cleanup только при полном скане (`scanComplete`), `MirrorStatus` +
+> раскрывающаяся секция внешних изменений в списке, sync после каждого скана,
+> `conflictCopyName` для M4. +21 JVM-тест (151 всего).
+> Android-обвязка `SafMirrorSyncEngine` и UI не собирались (нет SDK); планировщик — T-020.
 
 ## M3 — Outline viewer (спека S-004)
 
