@@ -13,20 +13,20 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT" || exit 1
 
 JAVA_BIN=""
-if command -v java >/dev/null 2>&1; then
-    JAVA_BIN="$(command -v java)"
-else
-    for candidate in \
-        /opt/homebrew/opt/openjdk@17/bin/java \
-        /opt/homebrew/opt/openjdk@21/bin/java \
-        /opt/homebrew/opt/openjdk/bin/java \
-        /usr/local/opt/openjdk@17/bin/java; do
-        if [ -x "$candidate" ]; then
-            JAVA_BIN="$candidate"
-            break
-        fi
-    done
-fi
+for candidate in \
+    "$(command -v java 2>/dev/null || true)" \
+    /opt/homebrew/opt/openjdk@17/bin/java \
+    /opt/homebrew/opt/openjdk@21/bin/java \
+    /opt/homebrew/opt/openjdk/bin/java \
+    /usr/local/opt/openjdk@17/bin/java \
+    /usr/local/opt/openjdk/bin/java; do
+    # Accept only candidates that really work: the macOS /usr/bin/java stub
+    # exists without a JDK and must not be picked.
+    if [ -n "$candidate" ] && [ -x "$candidate" ] && "$candidate" -version >/dev/null 2>&1; then
+        JAVA_BIN="$candidate"
+        break
+    fi
+done
 
 if [ -z "$JAVA_BIN" ]; then
     echo "Java not found: cannot run tests."
@@ -43,6 +43,6 @@ if [ ! -x ./gradlew ]; then
     exit 1
 fi
 
-# configure-on-demand keeps the :app module (AGP requires an Android SDK) out
-# of configuration, so this works on machines without a SDK. See ADR-0009.
-./gradlew -Dorg.gradle.configureondemand=true :core:io:test
+# JVM-only tests work without an Android SDK: the build configures fine
+# (AGP is applied lazily per-task), and only :app task execution needs the SDK.
+./gradlew :core:io:test

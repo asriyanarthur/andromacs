@@ -20,7 +20,7 @@
 ## Acceptance criteria
 
 - AC-1: `./gradlew --version` работает (JDK 17).
-- AC-2: `./gradlew -Dorg.gradle.configureondemand=true :core:io:test` проходит без Android SDK.
+- AC-2: `./gradlew :core:io:test` проходит без Android SDK.
 - AC-3: Версии в каталоге == ADR-0008.
 
 ## Definition of done
@@ -33,7 +33,7 @@
 
 ## Риски
 
-- Конфигурация `:app` требует SDK → поэтому configure-on-demand для JVM-прогонов (задокументировано в scripts/check.sh и STATE).
+- Выполнение задач `:app` требует SDK (конфигурация — нет); JVM-прогоны работают без него (проверено, AGP 8.13.2 — задокументировано в STATE и ADR-0009).
 
 ## Зависимости
 

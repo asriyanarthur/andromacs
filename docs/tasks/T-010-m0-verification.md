@@ -12,7 +12,7 @@
 ## Описание работы
 
 1. `git add`/коммиты по батчам (Conventional Commits).
-2. `./gradlew --version`; `./gradlew -Dorg.gradle.configureondemand=true :core:io:test` — зафиксировать фактические результаты.
+2. `./gradlew --version`; `./gradlew :core:io:test` — зафиксировать фактические результаты.
 3. `./scripts/check.sh` — прогон в окружении без SDK.
 4. Обновить STATE.md/BACKLOG/CHANGELOG фактическими данными (включая «не проверено» для Android-сборки).
 

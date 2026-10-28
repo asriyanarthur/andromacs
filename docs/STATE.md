@@ -11,7 +11,7 @@
 
 ## Что сделано (M0)
 
-- git-репозиторий инициализирован; 12 коммитов (Conventional Commits).
+- git-репозиторий инициализирован; коммиты в формате Conventional Commits (см. `git log`).
 - Полный каркас документации: vision…agent-workflow, STATE, BACKLOG, OPEN-QUESTIONS, DECISIONS, CHANGELOG.
 - 10 ADR: [docs/adr/](adr/) (0001–0010).
 - Спецификации: S-001 ✅ implemented; S-002…S-004 accepted; S-005…S-008 draft; TEMPLATE для спек и задач.
@@ -26,11 +26,13 @@
 
 | Проверка | Результат | Комментарий |
 |---|---|---|
-| `gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
-| `:core:io:test` (JVM) | ✅ все тесты проходят | работает **без Android SDK** |
-| `:app` assemble/test/lint | ⛔️ НЕ ПРОВЕРЕНО | в окружении инициализации нет Android SDK |
+| `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
+| `./gradlew :core:io:test` (JVM) | ✅ 25 тестов, 0 ошибок (3 класса) | работает **без Android SDK** |
+| Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 конфигурируется; каталог версий валиден |
+| `:app:testDebugUnitTest` / `assembleDebug` | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на выполнении с понятной ошибкой `SDK location not found…` (ожидаемо) |
+| `scripts/check.sh` | ✅ exit 0, честный SKIP Android-части + инструкции | проверен в обоих смыслах: JVM-тесты зелёные, Android-часть пропущена с объяснением |
 
-**Среда инициализации:** macOS, git 2.50.1, JDK 17 (Homebrew `openjdk@17`), Gradle 9.6.1 (для генерации wrapper), **Android SDK отсутствует**, Android Studio не установлена.
+**Среда инициализации:** macOS, git 2.50.1, JDK 17 (Homebrew `openjdk@17`), Gradle 9.6.1 (системный, использован только для генерации wrapper), **Android SDK отсутствует**, Android Studio не установлена.
 
 ## Что нужно сделать человеку на машине с Android SDK
 

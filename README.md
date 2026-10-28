@@ -59,7 +59,7 @@ Emacs sidecar (опционально, не в MVP)
 ./scripts/check.sh
 
 # Только JVM-тесты (работают БЕЗ Android SDK):
-JAVA_HOME=/path/to/jdk17 ./gradlew -Dorg.gradle.configureondemand=true :core:io:test
+JAVA_HOME=/path/to/jdk17 ./gradlew :core:io:test
 
 # Сборка приложения (требует Android SDK):
 ./gradlew test

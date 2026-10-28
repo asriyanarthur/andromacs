@@ -16,7 +16,7 @@
    - `./gradlew --version`;
    - детекция SDK (ANDROID_HOME/ANDROID_SDK_ROOT/local.properties/`~/Library/Android/sdk`);
    - SDK есть → `tasks`, `test`, `lint`, `assembleDebug`;
-   - SDK нет → JVM-тесты `-Dorg.gradle.configureondemand=true :core:io:test` + внятный отчёт и команды установки SDK;
+   - SDK нет → JVM-тесты `./gradlew :core:io:test` + внятный отчёт и команды установки SDK;
    - итоговый summary и ненулевой exit при провалах.
 2. `scripts/maybe-run-tests.sh`: только JVM-тесты, с graceful-деградацией без Java.
 

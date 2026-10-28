@@ -31,28 +31,29 @@ echo
 
 # ---------------------------------------------------------------------------
 # 1. Java detection
+#
+# A candidate is accepted only if `java -version` actually succeeds:
+# the macOS stub at /usr/bin/java exists even without a JDK and would hang
+# (recursive exec) once JAVA_HOME points at /usr.
 # ---------------------------------------------------------------------------
 JAVA_BIN=""
-if command -v java >/dev/null 2>&1; then
-    JAVA_BIN="$(command -v java)"
-else
-    for candidate in \
-        /opt/homebrew/opt/openjdk@17/bin/java \
-        /opt/homebrew/opt/openjdk@21/bin/java \
-        /opt/homebrew/opt/openjdk/bin/java \
-        /usr/local/opt/openjdk@17/bin/java \
-        /usr/libexec/java_home; do
-        if [ -x "$candidate" ] && "$candidate" -version >/dev/null 2>&1; then
-            JAVA_BIN="$candidate"
-            break
-        fi
-    done
-fi
+for candidate in \
+    "$(command -v java 2>/dev/null || true)" \
+    /opt/homebrew/opt/openjdk@17/bin/java \
+    /opt/homebrew/opt/openjdk@21/bin/java \
+    /opt/homebrew/opt/openjdk/bin/java \
+    /usr/local/opt/openjdk@17/bin/java \
+    /usr/local/opt/openjdk/bin/java; do
+    if [ -n "$candidate" ] && [ -x "$candidate" ] && "$candidate" -version >/dev/null 2>&1; then
+        JAVA_BIN="$candidate"
+        break
+    fi
+done
 
 if [ -z "$JAVA_BIN" ]; then
     step_fail "Java not found"
     echo "  Install a JDK 17+, e.g.: brew install openjdk@17"
-    echo "  Or put 'java' on PATH and re-run this script."
+    echo "  Or put a working 'java' on PATH and re-run this script."
     exit "$STATUS"
 fi
 
@@ -127,8 +128,8 @@ else
     echo "    3. Re-run: ./scripts/check.sh"
     echo
     echo "  Running the JVM-only test suite instead (no SDK required):"
-    echo "---- ./gradlew :core:io:test (configure-on-demand) ----"
-    ./gradlew -Dorg.gradle.configureondemand=true :core:io:test || step_fail ":core:io:test"
+    echo "---- ./gradlew :core:io:test ----"
+    ./gradlew :core:io:test || step_fail ":core:io:test"
     echo
 fi
 

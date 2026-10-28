@@ -18,7 +18,9 @@ Android-модуль (`:app`) невозможно сконфигурирова�
 
 ## Consequences
 
-- Тесты логики работают **без Android SDK** (проверено: `./gradlew -Dorg.gradle.configureondemand=true :core:io:test`).
+- Тесты логики работают **без Android SDK** (проверено: `./gradlew :core:io:test`).
+- Конфигурация всего билда (включая `:app` и AGP) работает без SDK; без SDK падает только
+  **выполнение** задач `:app` с ошибкой «SDK location not found» (проверено на AGP 8.13.2).
 - Android-специфичные обёртки (SAF, ContentResolver) остаются в `:app` и тестируются через Robolectric/instrumented.
 - Запрет: не тащить Android-зависимости в JVM-модули; при необходимости — отдельный ADR.
 
