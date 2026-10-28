@@ -1,0 +1,24 @@
+package com.example.andromacs.app
+
+import android.content.Context
+import com.example.andromacs.core.io.FolderAccess
+import com.example.andromacs.core.io.SafFolderAccess
+import com.example.andromacs.core.settings.DataStoreFolderSettingsRepository
+import com.example.andromacs.core.settings.FolderSettingsRepository
+import com.example.andromacs.core.settings.folderSettingsDataStore
+
+/**
+ * Manual dependency container (OQ-009: no DI framework yet).
+ *
+ * Created by [com.example.andromacs.MainActivity] from the application context;
+ * everything here is cheap, so a lazy activity-scoped container is enough.
+ */
+class AppContainer(context: Context) {
+
+    private val appContext: Context = context.applicationContext
+
+    val folderSettingsRepository: FolderSettingsRepository =
+        DataStoreFolderSettingsRepository(appContext.folderSettingsDataStore)
+
+    val folderAccess: FolderAccess = SafFolderAccess(appContext)
+}

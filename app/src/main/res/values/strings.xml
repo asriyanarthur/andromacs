@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">andromacs</string>
+
+    <!-- Folder setup (T-011, S-002) -->
+    <string name="folder_picker_title">Выберите папку</string>
+    <string name="folder_picker_explanation">andromacs работает с файлами Org (.org). Выберите папку с вашими файлами: приложение получит доступ только к этой папке.</string>
+    <string name="folder_picker_choose">Выбрать папку</string>
+    <string name="folder_access_failed">Не удалось получить доступ к папке. Попробуйте выбрать другую.</string>
+    <string name="folder_loading">Проверяем доступ к папке…</string>
+    <string name="folder_selected_title">Папка выбрана</string>
+    <string name="folder_selected_explanation">Список .org-файлов появится в следующей задаче (T-014).</string>
+    <string name="folder_selected_uri_label">Выбранная папка:</string>
+    <string name="folder_selected_choose_another">Выбрать другую папку</string>
 </resources>
