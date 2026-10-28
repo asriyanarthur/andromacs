@@ -2,7 +2,7 @@
 
 - **ID:** S-002
 - **Статус:** accepted
-- **Связанные ADR:** 0002, 0003
+- **Связанные ADR:** 0002, 0003, 0011
 - **Milestone:** M1
 
 ## 1. Проблема
@@ -67,7 +67,7 @@
 
 ## 11. Изменения в архитектуре
 
-- `core.io`: SAF-адаптер (DocumentFile-обход, ContentResolver-операции).
+- `core.io`: SAF-адаптер (обход через `DocumentsContract`, ContentResolver-операции — ADR-0011).
 - `feature.files`: ViewModel + экран списка.
 - `core.common`: Result-обёртки, error-модели.
 - DataStore `folder_uri` — в `core.settings` (или `app`-уровне, решается в задаче T-012).

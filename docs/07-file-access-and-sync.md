@@ -15,7 +15,7 @@
       ▼
 [Сохранение]   DataStore: folder_uri (+ root id)
       ▼
-[Скан]         обход дерева (DocumentFile / DocumentsContract)
+[Скан]         обход дерева (DocumentsContract, ADR-0011)
       │          → список *.org: relativePath, size, mtime, hash
       ▼
 [Сравнение]    FileChangeDetector(previous, current)   ← :core:io
@@ -31,7 +31,8 @@
 
 ## Сканирование (M1–M2)
 
-- Рекурсивный обход `DocumentFile.listFiles()` или курсор `DocumentsContract`.
+- Рекурсивный обход: `DocumentsContract.buildChildDocumentsUriUsingTree` + один курсор на
+  директорию (ADR-0011); `DocumentFile` не используется.
 - Фильтр: имя заканчивается на `.org` (case-insensitive — открытый вопрос, см. OPEN-QUESTIONS).
 - Пропускать скрытые файлы/папки (`.git`, `.DS_Store`, `~`-файлы) — конфигурируемо, дефолт: пропускать.
 - Скан — в `Dispatchers.IO` (разовый ручной) и/или в WorkManager (фоновая периодика, M2+).
@@ -39,7 +40,7 @@
 ## Хэш, размер, mtime
 
 - SHA-256 по содержимому. Для больших файлов — потоково (8 КБ буфер), не читая файл целиком.
-- `size`/`mtime` — из DocumentFile. `mtime` — вспомогательный сигнал (некоторые SAF-провайдеры дают неточный mtime; хэш — всегда истина).
+- `size`/`mtime` — из колонок cursor-а `DocumentsContract` (`SIZE`, `LAST_MODIFIED`). `mtime` — вспомогательный сигнал (некоторые SAF-провайдеры дают неточный mtime; хэш — всегда истина).
 - mtime изменился, а хэш тот же → содержимое не изменилось → зеркало не трогаем.
 
 ## Детекция изменений и конфликтов
@@ -59,7 +60,7 @@
 
 ## Запись через SAF
 
-- Получение `DocumentFile` → `contentResolver.openOutputStream(uri, "wt")`.
+- `contentResolver.openOutputStream(uri, "wt")` (uri документа из `DocumentsContract`).
 - Атомарность: создать sibling-файл `<name>.org.tmp-<uuid>`, записать, затем rename поверх — поддержано не всеми провайдерами; fallback — прямая запись с предварительным бэкапом содержимого в зеркало (всегда можно восстановить).
 - После записи: пересчитать fingerprint, bump revision, обновить manifest и индекс.
 

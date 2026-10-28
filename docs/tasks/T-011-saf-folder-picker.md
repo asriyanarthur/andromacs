@@ -70,11 +70,10 @@
 
 - Разные поведения пикера на вендорских оболочках → не закладываться на автотест UI-пикера.
 - `ActivityResultContracts.OpenDocumentTree` не отдаёт `Intent.flags`, поэтому persistable-флаг
-  задаётся как READ|WRITE с fallback на READ; на некоторых провайдерах возможен только READ
-  (зафиксировано в коде и OQ-012).
+  задаётся как READ|WRITE с fallback на READ; на некоторых провайдерах возможен только READ.
 - `androidx.documentfile` отсутствует в зависимостях; проверка дерева сделана через
-  `DocumentsContract` (эквивалент `DocumentFile.fromTreeUri(...)`). Новую зависимость не добавляли
-  (запрет из постановки задачи) — см. OQ-012.
+  `DocumentsContract` (эквивалент `DocumentFile.fromTreeUri(...)`). OQ-012 закрыт
+  [ADR-0011](../adr/0011-saf-traversal-with-documentscontract.md): зависимость не добавляем.
 
 ## Зависимости
 
@@ -102,3 +101,4 @@ M
 |---|---|
 | 2026-10-28 | Создано (bootstrap-декомпозиция M1) |
 | 2026-10-29 | Реализовано: пикер, persistable-разрешение, `folder_uri` в DataStore, восстановление при старте, ViewModel + тесты. Статус `todo` → `done`. Android-сборка не проверена (нет SDK). |
+| 2026-10-29 | OQ-012 закрыт ADR-0011 (обход через `DocumentsContract`). T-012 расширил репозиторий до `folder_root_id`/`last_scan_at` — ViewModel-тесты обновлены. |

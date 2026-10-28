@@ -48,7 +48,7 @@
 |---|---|---|
 | `com.example.andromacs.app` | Application, DI-корни, BuildInfo | S-001 |
 | `core.common` | утилиты, Result-обёртки, диспетчеры | — |
-| `core.io` | SAF-адаптер: DocumentFile, чтение/запись через ContentResolver | S-002 |
+| `core.io` | SAF-адаптер: `DocumentsContract`, чтение/запись через ContentResolver (ADR-0011) | S-002 |
 | `core.mirror` | зеркало, синхронизация, трекинг состояния | S-003 |
 | `core.database` | Room: кэш файлов/заголовков (не источник правды!) | S-006 |
 | `core.parser` | парсер `.org` (позиции, инкрементальность) | S-004 |

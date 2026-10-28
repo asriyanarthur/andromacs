@@ -69,17 +69,21 @@
 - **Дефолт:** не удалять. Показываем экран выбора, но сохранённый выбор оставляем: недоступность
   может быть временной, а молчаливая потеря выбора хуже. Значение перезаписывается только при
   новом успешном выборе. Экран «папка недоступна» с действиями — T-015.
-- **Этап:** M1 (T-011/T-015). Ссылки: [docs/tasks/T-011-saf-folder-picker.md](tasks/T-011-saf-folder-picker.md),
+- **Дополнение (T-012):** то же правило применяется к `folder_root_id` и `last_scan_at`:
+  при недоступном/невалидном uri они не стираются и не пересчитываются; восстановление —
+  только чтение.
+- **Этап:** M1 (T-011/T-012/T-015). Ссылки: [docs/tasks/T-011-saf-folder-picker.md](tasks/T-011-saf-folder-picker.md),
+  [docs/tasks/T-012-persist-folder-choice.md](tasks/T-012-persist-folder-choice.md),
   [docs/specs/S-002-saf-folder-access.md](specs/S-002-saf-folder-access.md) (edge cases).
 
-## OQ-012 — `androidx.documentfile` vs `DocumentsContract` из framework
+## Решённые вопросы
 
-- **Вопрос:** использовать `DocumentFile.fromTreeUri(...)` (нужна зависимость
+### OQ-012 — `androidx.documentfile` vs `DocumentsContract` из framework — решено 2026-10-29
+
+- **Было:** использовать `DocumentFile.fromTreeUri(...)` (нужна зависимость
   `androidx.documentfile:documentfile`) или обходиться framework-API `DocumentsContract`?
-- **Дефолт:** пока без новой зависимости (правило 5 из docs/15-agent-workflow.md и запрет из
-  постановки T-011). Проверка дерева в T-011 сделана через `DocumentsContract.getTreeDocumentId` +
-  `ContentResolver.query`, что эквивалентно `DocumentFile.fromTreeUri(...)`.
-- **Пересмотреть:** в T-013 (рекурсивный скан), где `DocumentFile` заметно упростил бы обход;
-  решение о добавлении зависимости оформить ADR.
-- **Этап:** M1. Ссылки: [docs/tasks/T-011-saf-folder-picker.md](tasks/T-011-saf-folder-picker.md),
-  [docs/tasks/T-013-saf-scan.md](tasks/T-013-saf-scan.md).
+- **Решение:** остаёмся на `DocumentsContract`; зависимость **не добавляем**. Скан T-013 делает
+  один курсорный запрос на директорию (все метаданные сразу), тогда как `DocumentFile` читает
+  каждое свойство отдельным запросом. Полное обоснование — [ADR-0011](adr/0011-saf-traversal-with-documentscontract.md).
+- **Ссылки:** [docs/tasks/T-011-saf-folder-picker.md](tasks/T-011-saf-folder-picker.md),
+  [docs/tasks/T-013-saf-scan.md](tasks/T-013-saf-scan.md), [docs/05-architecture.md](05-architecture.md).

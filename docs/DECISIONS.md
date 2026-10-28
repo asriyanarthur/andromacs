@@ -14,6 +14,7 @@
 | 2026-10-28 | Toolchain: AGP 8.13.2, Gradle 8.14.6, Kotlin 2.3.21, Compose BOM 2026.01.01, compileSdk/targetSdk 36, minSdk 26; Room без KSP до M5 | [0008](adr/0008-toolchain-and-versions.md) | accepted |
 | 2026-10-28 | Чистые JVM-модули (`:core:io`) для логики, тестируемой без Android SDK | [0009](adr/0009-pure-jvm-core-modules.md) | accepted |
 | 2026-10-28 | В MVP нет INTERNET-разрешения и сетевых функций | [0010](adr/0010-no-network-in-mvp.md) | accepted |
+| 2026-10-29 | Обход SAF-дерева — через framework `DocumentsContract` (один курсор на папку); `androidx.documentfile` не добавляем | [0011](adr/0011-saf-traversal-with-documentscontract.md) | accepted |
 
 ## Отменённые/пересмотренные решения
 

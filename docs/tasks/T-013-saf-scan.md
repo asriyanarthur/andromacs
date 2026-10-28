@@ -11,10 +11,11 @@
 
 ## Описание работы
 
-1. `core.io`: `SafFolderScanner`: рекурсивный обход (`DocumentFile`), защита от циклов (множество uri), фильтр `.org` (case-insensitive) и скрытых/временных.
+1. `core.io`: `SafFolderScanner`: рекурсивный обход через `DocumentsContract` (ADR-0011), защита от циклов (множество document id), фильтр `.org` (case-insensitive) и скрытых/временных.
 2. Результат: `List<OrgFileSummary(relativePath, displayName, sizeBytes, lastModified)>`.
-3. Чистые функции фильтрации — в JVM-модуль (тестируемость); обёртки DocumentFile — в `:app`.
+3. Чистые функции фильтрации — в JVM-модуль (тестируемость); ContentResolver-обёртки — в `:app`.
 4. Ошибки чтения конкретной папки → не роняют весь скан (собираются в warnings).
+5. После успешного скана писать `last_scan_at` через `FolderSettingsRepository.writeLastScanAt(...)` (T-012).
 
 ## Acceptance criteria
 
@@ -51,3 +52,4 @@ M
 | Дата | Что изменилось |
 |---|---|
 | 2026-10-28 | Создано (bootstrap-декомпозиция M1) |
+| 2026-10-29 | OQ-012 закрыт ADR-0011: обход через `DocumentsContract` (один курсор на директорию), `DocumentFile` не используем. Добавлен шаг записи `last_scan_at` (готово в T-012). |
