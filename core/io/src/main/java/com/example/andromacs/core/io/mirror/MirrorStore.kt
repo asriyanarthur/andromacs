@@ -1,9 +1,12 @@
 package com.example.andromacs.core.io.mirror
 
 import com.example.andromacs.core.io.ScanPath
+import com.example.andromacs.core.io.StreamCopy
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
@@ -29,8 +32,8 @@ import java.util.UUID
  * - [clearAll] deletes only the computed root directory below the base;
  * - recursive deletion never follows symlinks.
  *
- * [writeAtomically]/[read] take whole byte arrays for the skeleton; streaming
- * copy for large files arrives with the sync engine (T-017).
+ * [writeAtomically]/[read] have streaming variants for large files (T-017);
+ * the byte-array methods stay for small payloads and tests.
  *
  * Not thread-safe: a sync worker should call it from one coroutine/thread.
  */
@@ -82,7 +85,26 @@ class MirrorStore(private val mirrorBaseDir: File) {
      *
      * @return the written file
      */
-    fun writeAtomically(rootId: String, relativePath: String, content: ByteArray): File {
+    fun writeAtomically(rootId: String, relativePath: String, content: ByteArray): File =
+        writeAtomically(rootId, relativePath) { output -> output.write(content) }
+
+    /**
+     * Streams [input] into the mirror atomically (8 KiB buffer). The input
+     * stream is **not** closed — the caller owns it.
+     *
+     * On any read/write failure the previous target is untouched: the copy goes
+     * to a temporary sibling which is deleted (S-003 §6, T-017).
+     *
+     * @return the written file
+     */
+    fun writeAtomically(rootId: String, relativePath: String, input: InputStream): File =
+        writeAtomically(rootId, relativePath) { output -> StreamCopy.copy(input, output) }
+
+    private fun writeAtomically(
+        rootId: String,
+        relativePath: String,
+        writeBody: (OutputStream) -> Unit,
+    ): File {
         val root = rootDirFor(rootId)
         val target = resolve(rootId, relativePath, allowRoot = false)
         val parent = target.parentFile
@@ -95,7 +117,7 @@ class MirrorStore(private val mirrorBaseDir: File) {
         ensureInsideRoot(root, temporary)
         try {
             FileOutputStream(temporary).use { output ->
-                output.write(content)
+                writeBody(output)
                 output.flush()
                 // Best-effort durability before the rename; the mirror is
                 // rebuildable (S-003), so a failure here still fails loudly.
