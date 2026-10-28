@@ -87,8 +87,8 @@
 > `OrgLineType`/`OrgLineClassifier`, `HeadlineParser.parseHeadline` с `HeadlineSpec` и
 > `TextRange`-позициями, `OrgParseConfig` (TODO/DONE/NEXT/WAITING) и чтение `#+TODO:`.
 > Приоритет поддержан и после TODO, и последним токеном title (совместимость с фикстурами);
-> теги — Unicode-буквы/цифры + `_@#%`; пустые `::` невалидны. 24 JVM-теста: таблица 43
-> кейса, classifier, директивы, fuzz-lite (2 000 строк), smoke на 11 фикстурах.
+> теги — Unicode-буквы/цифры + `_@#%`; пустые `::` невалидны. 24 JVM-теста: таблица из 50
+> кейсов, classifier, директивы, fuzz-lite (2 000 строк), smoke на 11 фикстурах.
 > `scripts/check.sh` не менялся — `:core:parser:test` запускается отдельно.
 
 ## Дальше (контур, без детальных задач)

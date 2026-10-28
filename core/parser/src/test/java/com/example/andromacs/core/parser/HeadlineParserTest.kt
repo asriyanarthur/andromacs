@@ -27,6 +27,10 @@ class HeadlineParserTest {
     private val cases = listOf(
         Case("* Introduction", 1, title = "Introduction"),
         Case("*** First Level-3 Headline", 3, title = "First Level-3 Headline"),
+        Case("**** Level 4", 4, title = "Level 4"),
+        Case("***** Level 5", 5, title = "Level 5"),
+        Case("****** Level 6", 6, title = "Level 6"),
+        Case("******* Level 7", 7, title = "Level 7"),
         Case("******** Level 8", 8, title = "Level 8"),
         Case("* Привет, мир", 1, title = "Привет, мир"),
         Case(
@@ -73,6 +77,9 @@ class HeadlineParserTest {
             tags = listOf("work", "review"),
         ),
         Case("* [#B] No keyword", 1, priority = 'B', title = "No keyword"),
+        Case("* [#A]", 1, priority = 'A', title = ""),
+        Case("* TODO", 1, todo = "TODO", title = ""),
+        Case("* TODO [#B]", 1, todo = "TODO", priority = 'B', title = ""),
         Case(
             "* TODO [#C] :errand:",
             1,

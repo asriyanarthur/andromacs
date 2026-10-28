@@ -226,7 +226,7 @@
 - `OrgParseConfig(todoKeywords)` (дефолт `TODO/DONE/NEXT/WAITING`) и
   `OrgTodoKeywords.fromLine/fromLines` — чтение `#+TODO:`/`#+SEQ_TODO:`/`#+TYP_TODO:` без
   семантики workflow (`|`, fast-access `(t)`, `(d!)`, `(w@/!)` отбрасываются).
-- Тесты (реально выполнены): **24 теста, 0 ошибок** — таблица из 43 кейсов, 31 кейс
+- Тесты (реально выполнены): **24 теста, 0 ошибок** — таблица из 50 кейсов, 31 кейс
   классификатора, директивы TODO, fuzz-lite 2 000 строк (seed фиксирован), smoke на всех
   11 фикстурах (включая 1 200 заголовков `large.org`).
 - docs/08 обновлён точной грамматикой v1 и фактическим API.
@@ -237,7 +237,7 @@
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
 | `./gradlew :core:io:test` (JVM) | ✅ 160 тестов, 0 ошибок (17 классов) | работает **без Android SDK**; +9 тестов T-020 (`MirrorSyncDecisionPolicyTest`) |
-| `./gradlew :core:parser:test` (JVM) | ✅ 24 теста, 0 ошибок (5 классов) | T-021: таблица из 43 кейсов, classifier, TODO-директивы, fuzz-lite, smoke на 11 фикстурах |
+| `./gradlew :core:parser:test` (JVM) | ✅ 24 теста, 0 ошибок (5 классов) | T-021: таблица из 50 кейсов, classifier, TODO-директивы, fuzz-lite, smoke на 11 фикстурах |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 16 тестов, 0 ошибок | имена копий и orphan-политика; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 конфигурируется; каталог версий валиден |
 | `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1/M2) не компилировался в этом окружении |
