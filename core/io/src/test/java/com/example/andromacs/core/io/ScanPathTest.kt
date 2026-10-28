@@ -50,6 +50,14 @@ class ScanPathTest {
     }
 
     @Test
+    fun `absolute and trailing-slash paths are rejected`() {
+        assertNull(ScanPath.normalize("C:\\abs.org"))
+        assertNull(ScanPath.normalize("/absolute.org"))
+        assertNull(ScanPath.normalize("//server/share/a.org"))
+        assertNull(ScanPath.normalize("a/b/"))
+    }
+
+    @Test
     fun `normalize returns the path unchanged when it is safe`() {
         assertEquals("projects/todo.org", ScanPath.normalize("projects/todo.org"))
         assertEquals("todo.org", ScanPath.normalize("todo.org"))
