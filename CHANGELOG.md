@@ -28,12 +28,23 @@
   `DataStoreFolderSettingsRepositoryTest` на реальном DataStore с tmp-файлом.
 - ADR-0011: обход SAF-дерева через framework `DocumentsContract`, без `androidx.documentfile`
   (один cursor-запрос на директорию вместо запроса на каждое свойство).
+- T-013: чистый рекурсивный сканер в `:core:io` (`FolderTreeScanner`, `ScanRules`, `ScanPath`,
+  `OrgFileSummary`, `ScanWarning`, `ScanProgress`): `.org` case-insensitive, скрытые/временные
+  пропускаются, безопасные относительные пути, защита от циклов, warnings по недоступным
+  вложенным папкам, отмена и детерминированная сортировка.
+- T-013: Android-обход `SafFolderScanner`/`SafDocumentTreeSource` на `Dispatchers.IO` с одним
+  `ContentResolver.query` на директорию (ADR-0011).
+- T-013: `FolderSetupState` получил `Loaded(files, warnings, lastScanAt)` и `Error`; скан
+  запускается после выбора/восстановления папки и по кнопке «Обновить»; успешный скан
+  пишет `last_scan_at`.
+- T-013: 23 новых JVM-теста в `:core:io` (48 всего) + 19 ViewModel-тестов и 6 instrumented
+  (последние не запускались — нет SDK/эмулятора).
 - Ручной DI-контейнер `AppContainer`.
 
 ### Notes
 
 - Android-сборка, lint и запуск на устройстве **не проверены**: в окружении нет Android SDK.
-  JVM-тесты `:core:io` зелёные (25); тесты `:app` написаны, но не выполнены.
+  JVM-тесты `:core:io` зелёные (48); тесты `:app` написаны, но не выполнены.
 
 ## [M0] Repository bootstrap
 
