@@ -52,14 +52,15 @@
 - **Риски:** `:app`/UI не проверены без SDK; reparse опирается на level-1 секции;
   полная ленивость outline-модели не делалась; folding-состояние в памяти (OQ-006).
 
-## M4. Basic editing and save — 🔨 (T-027 done; T-028…T-032 todo)
+## M4. Basic editing and save — 🔨 (T-027, T-028 done; T-029…T-032 todo)
 
 - **Цель:** редактирование с честным сохранением и конфликт-детекцией (US-09…US-12).
 - **Спеки:** S-005. **Задачи:** T-027 (буфер/загрузка), T-028 (экран редактора),
   T-029 (save pipeline), T-030 (конфликт-диалог), T-031 (undo/redo), T-032 (capture-lite).
 - **Критерии:** save через SAF; ревизии; диалог конфликта (Моя/Внешняя/Копия); undo/redo
   (если возможно, иначе явное ограничение); capture-lite.
-  - буфер/загрузка — ✅ T-027 (`:core:editor`, byte-exact BOM/переносы, dirty; 20 JVM-тестов);
+  - буфер/загрузка — ✅ T-027 (`:core:editor`, byte-exact BOM/переносы, dirty; JVM);
+  - экран редактора — ✅ T-028 (Editor/VM, dirty/exit-guard, Outline→Editor; Save disabled);
 - **Риски:** неатомарные SAF-провайдеры (fallback-бэкап); потеря правок; OQ-007
   (BOM/переносы); `:app`/UI всё ещё не проверялись без SDK.
 

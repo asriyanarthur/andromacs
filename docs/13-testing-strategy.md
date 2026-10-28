@@ -24,6 +24,8 @@
 4. **Room DAO** (Robolectric, M5): upsert по файлу, удаление строк файла, запросы поиска/agenda.
 5. **EmacsBridge contract** (JVM, M7): serialization NDJSON, ошибки, таймауты, fake engine.
 6. **Конфликт-детекция** (JVM, M2/M4): матрица состояний (внешнее изменение × локальные изменения).
+7. **EditorBuffer** (`:core:editor`, JVM, M4): буфер строк, BOM/переносы/финальный newline,
+   edit API и dirty; byte-exact round-trip фикстур (T-027/T-028).
 
 ## Golden-файлы (test-fixtures/org/)
 

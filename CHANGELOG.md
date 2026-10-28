@@ -19,12 +19,24 @@
 - T-027: 20 JVM-тестов (`EditorBufferTest`); `scripts/check.sh` и
   `scripts/maybe-run-tests.sh` теперь гоняют `:core:io:test :core:parser:test
   :core:editor:test`.
+- T-028: `EditorBuffer.editableText/withEditableText` — LF-вид для текстового поля с
+  сохранением BOM/стиля/dirty при правке; +5 JVM-тестов (всего 25).
+- T-028: `feature.editor` — `EditorViewModel` (Loading/Loaded/Error, mirror→buffer,
+  content-dirty, exit-guard + discard state) и `EditorScreen` (Material3, моноширинный
+  `BasicTextField`, «Назад», dirty-маркер `●`, disabled «Сохранить», discard-диалог,
+  loading/error/retry).
+- T-028: переход Outline→Editor («Редактировать» в TopAppBar) и обратно через ручной
+  back stack `MainActivity`; сохранение — T-029 (кнопка disabled), подсветка заголовков
+  отложена.
+- T-028: app-тесты `EditorViewModelTest` (7) + instrumented `EditorScreenTest` (4) и
+  кнопка Edit в `OutlineScreenTest` (+1) написаны, но **не запускались** (нет SDK);
+  `:app` не компилировался.
 
 ### Notes
 
-- T-027 выполнен и проверен реальными JVM-тестами: `:core:editor:test` — 20 тестов,
-  0 ошибок. Android/SAF/UI не затрагивались (T-028/T-029). `:app` по-прежнему не
-  компилировался без SDK.
+- T-027/T-028 JVM-часть зелёная: `:core:editor:test` — 25 тестов, 0 ошибок;
+  `:core:io` 160, `:core:parser` 106. Android/SAF/UI не компилировались без SDK;
+  save pipeline, конфликты, undo/redo и capture-lite — T-029…T-032.
 
 ## [M3] Outline viewer and local parser (завершён; `:app`/UI не проверены — нет SDK)
 

@@ -126,7 +126,7 @@
 | Задача | Название | Статус |
 |---|---|---|
 | T-027 | Редактор: модель буфера и загрузка (JVM) | done |
-| T-028 | Экран редактора и переход из outline | todo |
+| T-028 | Экран редактора и переход из outline | done |
 | T-029 | Save pipeline: зеркало → SAF, ревизии | todo |
 | T-030 | Конфликт-диалог: Моя / Внешняя / Копия | todo |
 | T-031 | Undo/redo в редакторе | todo |
@@ -136,6 +136,11 @@
 > LF/CRLF/финальный newline, byte-exact round-trip всех 11 фикстур, edit API,
 > content-based dirty). 20 JVM-тестов. `check.sh`/`maybe-run-tests.sh` гоняют
 > `:core:io:test :core:parser:test :core:editor:test`. Остальные M4-задачи — todo.
+
+> T-028: `EditorViewModel` (Loading/Loaded/Error, content-dirty, exit-guard), `EditorScreen`
+> (BasicTextField, dirty-маркер, disabled Save, discard-диалог), переход Outline→Editor;
+> `EditorBuffer.editableText/withEditableText` (+5 JVM-тестов, всего 25). App/instrumented
+> тесты написаны, не запускались (нет SDK); save — T-029.
 
 
 ## Дальше (контур, без детальных задач)
