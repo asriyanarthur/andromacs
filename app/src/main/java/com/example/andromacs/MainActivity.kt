@@ -16,6 +16,7 @@ import com.example.andromacs.feature.editor.EditorRoute
 import com.example.andromacs.feature.files.FolderSetupRoute
 import com.example.andromacs.feature.files.FolderSetupViewModel
 import com.example.andromacs.feature.outline.OutlineRoute
+import com.example.andromacs.feature.search.SearchRoute
 import com.example.andromacs.ui.theme.AndromacsTheme
 
 /**
@@ -62,6 +63,8 @@ class MainActivity : ComponentActivity() {
                 var openedFilePath by rememberSaveable { mutableStateOf<String?>(null) }
                 var openAtLine by rememberSaveable { mutableStateOf<Int?>(null) }
                 var editing by rememberSaveable { mutableStateOf(false) }
+                var searching by rememberSaveable { mutableStateOf(false) }
+                var openedFromSearch by rememberSaveable { mutableStateOf(false) }
                 var capturing by rememberSaveable { mutableStateOf(false) }
                 var captureSession by rememberSaveable { mutableStateOf(0) }
                 var captureResult by rememberSaveable { mutableStateOf(0) }
@@ -77,14 +80,33 @@ class MainActivity : ComponentActivity() {
                             filesViewModel.refresh()
                         },
                     )
+                } else if (searching) {
+                    SearchRoute(
+                        repository = container.searchRepository,
+                        indexStatusStore = container.indexStatusStore,
+                        onReindex = { container.indexScheduling.enqueue() },
+                        onBack = { searching = false },
+                        onOpen = { filePath, startLine ->
+                            searching = false
+                            openedFromSearch = true
+                            openedFilePath = filePath
+                            openAtLine = startLine
+                            editing = false
+                        },
+                    )
                 } else if (path == null) {
                     FolderSetupRoute(
                         viewModel = filesViewModel,
                         onFileClick = { file ->
                             captureResult = 0
+                            openedFromSearch = false
                             openedFilePath = file.relativePath
                             openAtLine = null
                             editing = false
+                        },
+                        onSearch = {
+                            captureResult = 0
+                            searching = true
                         },
                         onCapture = {
                             captureResult = 0
@@ -111,6 +133,10 @@ class MainActivity : ComponentActivity() {
                         onBack = {
                             openedFilePath = null
                             openAtLine = null
+                            if (openedFromSearch) {
+                                openedFromSearch = false
+                                searching = true
+                            }
                         },
                         onEdit = { editing = true },
                         initialStartLine = openAtLine,

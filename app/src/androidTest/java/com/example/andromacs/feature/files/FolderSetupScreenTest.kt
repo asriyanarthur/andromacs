@@ -87,6 +87,27 @@ class FolderSetupScreenTest {
     }
 
     @Test
+    fun filesList_searchButtonTriggersCallback() {
+        var searched = false
+        composeRule.setContent {
+            AndromacsTheme {
+                FolderSetupScreen(
+                    state = FolderSetupState.Loaded(
+                        folderUri = FOLDER_URI,
+                        files = SAMPLE_FILES,
+                        lastScanAtEpochMillis = null,
+                    ),
+                    onChooseFolder = {},
+                    onSearch = { searched = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("files-search").performClick()
+        composeRule.runOnIdle { assertTrue(searched) }
+    }
+
+    @Test
     fun loadingState_showsScanProgress() {
         composeRule.setContent {
             AndromacsTheme {

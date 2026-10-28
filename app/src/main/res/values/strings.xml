@@ -16,6 +16,7 @@
     <string name="files_last_scan">Сканировано: %1$s</string>
     <string name="files_warnings">Не удалось прочитать папок: %1$d</string>
     <string name="files_refresh">Обновить</string>
+    <string name="files_search">Поиск</string>
     <string name="files_choose_another">Выбрать другую папку</string>
     <string name="files_empty_title">Файлов .org нет</string>
     <string name="files_empty_explanation">В выбранной папке и её подпапках нет файлов с расширением .org.</string>
@@ -69,6 +70,19 @@
     <string name="editor_discard_text">Изменения ещё не сохранены. Если выйти сейчас, они будут потеряны.</string>
     <string name="editor_discard_confirm">Отменить изменения и выйти</string>
     <string name="editor_stay">Остаться</string>
+    <string name="search_title">Поиск</string>
+    <string name="search_placeholder">Заголовок Org</string>
+    <string name="search_empty_query">Введите запрос, чтобы найти заголовки.</string>
+    <string name="search_no_results">Ничего не найдено.</string>
+    <string name="search_error">Поиск не удался.</string>
+    <string name="search_retry">Повторить</string>
+    <string name="search_stale">Индекс устарел — обновите его.</string>
+    <string name="search_reindex">Переиндексировать</string>
+    <string name="search_indexing">Индексация: %1$d/%2$d</string>
+    <string name="search_index_done">Индекс обновлён</string>
+    <string name="search_index_errors">Ошибок индексации: %1$d</string>
+    <string name="search_result_position">%1$s · строка %2$d</string>
+    <string name="search_back">Назад</string>
     <string name="editor_saving">Сохранение…</string>
     <string name="editor_saved">Сохранено</string>
     <string name="editor_saved_fallback">Сохранено (провайдер без атомарной замены)</string>

@@ -62,6 +62,7 @@ import com.example.andromacs.ui.theme.AndromacsTheme
 fun FolderSetupRoute(
     viewModel: FolderSetupViewModel,
     onFileClick: (OrgFileSummary) -> Unit,
+    onSearch: () -> Unit = {},
     onCapture: () -> Unit = {},
     captureCompletion: CaptureCompletion? = null,
     modifier: Modifier = Modifier,
@@ -86,6 +87,7 @@ fun FolderSetupRoute(
         mirrorStatus = mirrorStatus,
         mirrorEnabled = mirrorEnabled,
         onMirrorEnabledChange = viewModel::setMirrorEnabled,
+        onSearch = onSearch,
         onCapture = onCapture,
         captureCompletion = captureCompletion,
         modifier = modifier,
@@ -101,6 +103,7 @@ fun FolderSetupScreen(
     mirrorStatus: MirrorStatus? = null,
     mirrorEnabled: Boolean = true,
     onMirrorEnabledChange: (Boolean) -> Unit = {},
+    onSearch: () -> Unit = {},
     onCapture: () -> Unit = {},
     captureCompletion: CaptureCompletion? = null,
     modifier: Modifier = Modifier,
@@ -146,6 +149,7 @@ fun FolderSetupScreen(
                 onChooseFolder = onChooseFolder,
                 onRefresh = onRefresh,
                 onFileClick = onFileClick,
+                onSearch = onSearch,
                 captureCompletion = captureCompletion,
                 modifier = contentModifier,
             )
@@ -252,6 +256,7 @@ private fun FilesContent(
     onChooseFolder: () -> Unit,
     onRefresh: () -> Unit,
     onFileClick: (OrgFileSummary) -> Unit,
+    onSearch: () -> Unit,
     captureCompletion: CaptureCompletion?,
     modifier: Modifier = Modifier,
 ) {
@@ -277,6 +282,12 @@ private fun FilesContent(
             )
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = onSearch,
+                    modifier = Modifier.testTag("files-search"),
+                ) {
+                    Text(text = stringResource(R.string.files_search))
+                }
                 TextButton(onClick = onRefresh) {
                     Text(text = stringResource(R.string.files_refresh))
                 }
