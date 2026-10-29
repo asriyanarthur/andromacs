@@ -5,10 +5,14 @@
 ## OQ-001 — Способ запуска Emacs-sidecar на Android
 
 - **Вопрос:** как именно исполняется Emacs-движок на устройстве (Termux-бинарник, собственный нативный бинарник, внешняя машина по локальной сети, Proot-контейнер)?
-- **Статус:** частично решён в T-045 для чистого JVM: реализован stdio-транспорт над
-  потоками процесса + безопасный `ProcessSpec`/argv; Unix-domain socket отложен из-за
-  Android/JDK-различий. Запуск процесса на Android (fork/exec, `LocalSocket`) — T-046.
-- **Дефолт:** в MVP никакой реальный запуск не выполняется (M7 = только контракт + фейк); интерфейс `EmacsEngine` не зависит от способа.
+- **Статус:** T-045 — stdio-транспорт над потоками процесса + безопасный
+  `ProcessSpec`/argv. T-046 — DataStore-флаг `emacs_engine_enabled` (default `false`),
+  `emacs_engine_command` (абсолютный путь), фабрика Noop↔Client и `JvmProcessLauncher`
+  на `ProcessBuilder` (argv без shell). Всё проверено JVM (включая реальные
+  `/bin/echo`/`/bin/cat`/`/usr/bin/env`); **запуск на Android-устройстве и Unix socket
+  не проверены** — нужен SDK/эмулятор.
+- **Дефолт:** движок выключен (`false`, команда `null`), приложение использует
+  `NoopEmacsEngine`; интерфейс `EmacsEngine` не зависит от способа запуска.
 - **Этап:** M8. Ссылки: [docs/09-emacs-bridge.md](09-emacs-bridge.md), [emacs/notes.md](../emacs/notes.md).
 
 ## OQ-002 — Форматы дат для agenda v1

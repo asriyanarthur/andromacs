@@ -146,9 +146,9 @@ interface EmacsEngine {
   fallback.
 - Перед `file/index`/`file/changed` — сверка manifest fingerprint/revision (T-049).
 - Никакого запуска процессов/сетевых сокетов в M7.
-- M8 план: T-045 (stdio/Unix socket + безопасный argv), T-046 (`emacs_engine_enabled`),
-  T-047 (настройки/расширенный статус), T-048 (`agenda/build` + fallback), T-049
-  (ревизии/SAF sync/закрытие). Реализация не начата.
+- M8 план: T-045 (stdio/Unix socket + безопасный argv) — done, T-046
+  (`emacs_engine_enabled` + фабрика) — done, T-047 (настройки/расширенный статус),
+  T-048 (`agenda/build` + fallback), T-049 (ревизии/SAF sync/закрытие).
 
 ### Транспорты (T-045)
 
@@ -163,6 +163,31 @@ interface EmacsEngine {
   остаются literal; executable абсолютный; workingDir внутри mirror root; абсолютные
   path-аргументы только mirror/whitelist; `~` запрещён; env whitelist
   `PATH/HOME/LANG/LC_ALL/TMPDIR`.
+
+### Настройки, фабрика и запуск (T-046)
+
+- **DataStore:** `emacs_engine_enabled` (Boolean, default `false`) и
+  `emacs_engine_command` (String, default `null`) в `FolderSettings`/
+  `FolderSettingsRepository`; `writeEmacsEngineEnabled`/`writeEmacsEngineCommand`.
+- **`EmacsEngineConfig`** (`:core:emacs`): `enabled`, `command`, `workingDirectory`,
+  `allowedRoot`, env, `EmacsClientConfig` (queue/attempts).
+- **`EmacsEngineFactory.create(config, launcher)`:** `enabled=false`, пустая/невалидная
+  команда (относительный путь, `~`, NUL, workingDir вне зеркала) или падение launcher'а →
+  `NoopEmacsEngine`; иначе `EmacsEngineClient` + `StdioEmacsTransport` по
+  `ProcessSpec`. Ошибки не пробрасываются в UI.
+- **`EmacsEngineProvider`:** `StateFlow<EmacsEngine>`; `reconfigure(config)` не
+  пересоздаёт движок при неизменной конфигурации, при изменении создаёт новый,
+  публикует его и затем `shutdown` старого; `close()` глушит движок и отдаёт Noop.
+  `ClosingEmacsEngine` закрывает процесс даже если `shutdown` RPC не ответил.
+- **`JvmProcessLauncher`:** `ProcessBuilder(argv)` без shell, `directory` = mirror root,
+  пустое окружение + whitelist, stderr → `DISCARD` (иначе sidecar может зависнуть на
+  полном pipe). Проверен реальными JVM-процессами (`/bin/echo`, `/bin/cat`,
+  `/usr/bin/env`), но **не** на Android-устройстве (нет SDK).
+- **Wiring (`:app`):** `AppContainer.emacsEngineProvider` ленивый, стартует с Noop;
+  `refreshEmacsEngine()` перечитывает настройки (вызывается в
+  `AndromacsApplication.onCreate` и должен вызываться после сохранения настроек в
+  T-047); `emacsEngines: StateFlow` наблюдается в `MainActivity`; при выключенном
+  флаге базовые сценарии не меняются (ADR-0005).
 
 ## Открытые вопросы
 

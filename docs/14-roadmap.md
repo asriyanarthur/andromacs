@@ -109,12 +109,11 @@
 - **Риски:** разрастание контракта; реальный канал — M8; клиент проверен только с
   in-memory транспортом; Android/Compose wiring unverified.
 
-## M8. Optional Emacs sidecar integration — 🔨 (T-045 done; T-046…T-049 todo)
+## M8. Optional Emacs sidecar integration — 🔨 (T-045/T-046 done; T-047…T-049 todo)
 
 - **Цель:** реальный запуск внешнего процесса (если возможно), за feature flag.
-- **Спеки:** S-008. **Задачи:** T-045 (stdio/argv) ✅, T-046 (транспорт/launcher +
-  feature flag), T-047 (настройки/статус), T-048 (`agenda/build`), T-049 (ревизии/SAF
-  sync/закрытие).
+- **Спеки:** S-008. **Задачи:** T-045 (stdio/argv) ✅, T-046 (флаг/фабрика/launcher) ✅,
+  T-047 (настройки/статус), T-048 (`agenda/build`), T-049 (ревизии/SAF sync/закрытие).
 - **Критерии:** движок включается настройкой; недоступность не влияет на базовый UX.
 - **Риски:** Android launcher/socket (OQ-001); blocking stdio read; race движок↔sync;
   Android unverified.

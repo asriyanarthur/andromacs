@@ -16,9 +16,26 @@
 - T-045: +11 JVM-тестов (`StdioEmacsTransportTest` 5, `ProcessSpecTest` 6; emacs 41).
   Unix-domain socket/Android launcher deferred — T-046; real process not exercised.
 
+- T-046: DataStore-настройки `emacs_engine_enabled` (default `false`) и
+  `emacs_engine_command` (default `null`) + `writeEmacsEngineEnabled`/
+  `writeEmacsEngineCommand`; `FolderSettings` расширен полями.
+- T-046: `EmacsEngineFactory`/`EmacsEngineProvider` (`:core:emacs`) — Noop при
+  выключенном флаге, пустой/невалидной команде или ошибке запуска; иначе
+  `EmacsEngineClient` + `StdioEmacsTransport`; `reconfigure` меняет движок и глушит
+  старый; `ClosingEmacsEngine` закрывает процесс даже при неуспешном `shutdown`.
+- T-046: `EmacsProcessLauncher` + `JvmProcessLauncher` — `ProcessBuilder(argv)` без
+  shell, рабочая директория = mirror root, env whitelist, stderr `DISCARD`.
+- T-046: `:app` wiring — ленивый `AppContainer.emacsEngineProvider`,
+  `refreshEmacsEngine()` при старте приложения, `emacsEngines: StateFlow` в
+  `MainActivity` (статус Files обновляется при подмене движка).
+- T-046: +12 JVM-тестов (`EmacsEngineFactoryTest` 9, `JvmProcessLauncherTest` 3 на
+  реальных `/bin/echo`, `/bin/cat`, `/usr/bin/env`; emacs 53). Тест DataStore-флагов
+  в `:app` добавлен, но не запускался (нет SDK).
+
 ### Notes
 
-- M8 пока проверен только JVM-частью; реальный Emacs/Android launcher не проверялись.
+- M8 пока проверен только JVM-частью; реальный Emacs/Android launcher и settings UI
+  не проверялись.
 
 ## [M7] Emacs bridge contract (завершён; Android/UI/реальный транспорт не проверены — нет SDK)
 

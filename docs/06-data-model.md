@@ -127,7 +127,10 @@ filesDir/
 - `last_scan_at`, `mirror_enabled` (`Boolean`, default `true`) — статус/настройка фоновой
   синхронизации (T-020); foreground-скан синхронизирует зеркало независимо от неё.
 - Настройки UI (тема, размер шрифта — позже).
-- Флаги Emacs-движка (M8): `emacs_engine_enabled`.
+- Emacs-движок (M8, T-046): `emacs_engine_enabled` (`Boolean`, default `false`) и
+  `emacs_engine_command` (String, absolute executable path, default `null` = не задан).
+  При выключенном флаге или пустой команде используется `NoopEmacsEngine` (ADR-0005);
+  команда никогда не интерпретируется shell'ом (T-045).
 
 ## Восстановимость
 

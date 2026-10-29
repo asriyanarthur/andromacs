@@ -1,7 +1,7 @@
 # S-008: Emacs bridge protocol (M7)
 
 - **ID:** S-008
-- **Статус:** implemented (M7: T-041…T-044 done; Android/UI wiring не проверены — нет SDK; реальный транспорт — M8)
+- **Статус:** implemented (M7: T-041…T-044 done; M8: T-045/T-046 done; Android/UI wiring и реальный запуск на устройстве не проверены — нет SDK)
 - **Связанные ADR:** 0005, 0006, 0010
 - **Milestone:** M7
 
@@ -74,8 +74,9 @@
 
 T-041 (`:core:emacs`: модели/NDJSON/ошибки/path/payload) ✅ → T-042 (`EmacsEngine` +
 Noop/Fake) ✅ → T-043 (клиент: таймауты/очередь/availability/backoff) ✅ → T-044 (wiring,
-статус, закрытие M7) ✅. M7 закрыт; M8: T-045…T-049 (транспорт, feature flag, настройки,
-agenda/build, ревизии) — реализация не начата.
+статус, закрытие M7) ✅. M8: T-045 (транспорт/argv) ✅, T-046 (feature flag/фабрика/
+launcher) ✅, T-047…T-049 (настройки, `agenda/build`, ревизии) — todo. Детали транспорта —
+в [docs/09-emacs-bridge.md](../09-emacs-bridge.md).
 
 ## 13. Критерии приёмки
 
