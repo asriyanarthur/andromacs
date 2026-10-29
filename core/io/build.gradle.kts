@@ -17,6 +17,8 @@ kotlin {
 }
 
 dependencies {
+    // Org link model for pure path resolution (T-053).
+    implementation(project(":core:parser"))
     testImplementation(libs.kotlin.test.junit)
 }
 
