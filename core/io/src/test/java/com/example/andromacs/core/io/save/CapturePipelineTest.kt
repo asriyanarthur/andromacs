@@ -40,6 +40,23 @@ class CapturePipelineTest {
     }
 
     @Test
+    fun `missing target is an error when creation is disabled`() {
+        val state = FakeStateStore()
+        val mirror = FakeMirror()
+        val external = FakeExternal(null)
+        val pipeline = SavePipeline(state, mirror, external, now = { SYNCED_AT })
+        val capture = CapturePipeline(pipeline, external, append, createIfMissing = false)
+
+        val outcome = assertIs<CaptureOutcome.Error>(
+            capture.capture("notes/task.org", "note", SYNCED_AT),
+        )
+
+        assertEquals(SaveErrorCode.FILE_MISSING, outcome.code)
+        assertEquals(0, external.writes.size)
+        assertEquals(0, mirror.writes.size)
+    }
+
+    @Test
     fun `appends to an existing tracked inbox`() {
         val state = FakeStateStore(
             FileState(nextRevision = 2, files = mapOf(path to tracked(oldBytes))),

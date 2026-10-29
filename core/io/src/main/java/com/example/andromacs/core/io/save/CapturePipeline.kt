@@ -42,6 +42,12 @@ class CapturePipeline(
     private val savePipeline: SavePipeline,
     private val external: SaveExternalFile,
     private val append: (existing: ByteArray?, note: String, timestampEpochMillis: Long) -> ByteArray,
+    /**
+     * `false` for explicit capture templates: a missing target is an error
+     * instead of a silently created file (T-054 AC-2). The inbox flow keeps
+     * creating `inbox.org` on first use.
+     */
+    private val createIfMissing: Boolean = true,
 ) {
 
     fun capture(
@@ -69,6 +75,12 @@ class CapturePipeline(
             }
 
             if (existing == null) {
+                if (!createIfMissing) {
+                    return CaptureOutcome.Error(
+                        code = SaveErrorCode.FILE_MISSING,
+                        message = "Capture target does not exist: $relativePath",
+                    )
+                }
                 when (val created = savePipeline.create(relativePath, append(null, note, timestampEpochMillis))) {
                     is SaveOutcome.Saved -> return CaptureOutcome.Created(created.result)
                     is SaveOutcome.Conflict -> Unit // file appeared: append next round
