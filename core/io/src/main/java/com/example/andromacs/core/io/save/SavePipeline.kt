@@ -234,6 +234,62 @@ class SavePipeline(
     }
 
     /**
+     * Checks the save precondition without writing anything (T-050).
+     *
+     * Mirrors the conflict checks in [save]; used to preflight both sides of a
+     * refile before the first write.
+     */
+    fun preflight(relativePath: String): SavePreflight {
+        if (!isSafePath(relativePath)) {
+            return SavePreflight.Error(
+                code = SaveErrorCode.PROVIDER_ERROR,
+                message = "Unsafe relative path: $relativePath",
+            )
+        }
+        val state = try {
+            stateStore.load()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            return errorOutcome(error, mirrorWritten = false).toPreflight()
+        }
+
+        val tracked = state[relativePath]
+        val externalFingerprint = try {
+            external.currentFingerprint()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            return errorOutcome(error, mirrorWritten = false).toPreflight()
+        }
+
+        return when (decideSave(tracked, externalFingerprint)) {
+            SaveDecision.EXTERNAL_DELETED -> SavePreflight.Error(
+                code = SaveErrorCode.FILE_MISSING,
+                message = "External file is missing: $relativePath",
+            )
+
+            SaveDecision.CONFLICT -> SavePreflight.Conflict(
+                SaveConflict(
+                    relativePath = relativePath,
+                    manifestFingerprint = tracked?.fingerprint,
+                    externalFingerprint = requireNotNull(externalFingerprint),
+                ),
+            )
+
+            SaveDecision.NO_CONFLICT -> SavePreflight.Ready
+
+            SaveDecision.SAVE_ERROR -> SavePreflight.Error(
+                code = SaveErrorCode.PROVIDER_ERROR,
+                message = "Cannot read manifest or external fingerprint",
+            )
+        }
+    }
+
+    private fun SaveOutcome.Error.toPreflight(): SavePreflight =
+        SavePreflight.Error(code = code, message = message)
+
+    /**
      * Creates a previously missing external document and records it in the
      * manifest (T-032 capture inbox).
      *

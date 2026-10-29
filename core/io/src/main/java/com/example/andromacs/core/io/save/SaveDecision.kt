@@ -26,6 +26,21 @@ enum class SaveDecision {
 }
 
 /**
+ * Read-only result of [SavePipeline.preflight] (T-050 refile).
+ *
+ * A refile writes two files; both sides are preflighted before the first write,
+ * so a conflict on either side means **nothing** is written.
+ */
+sealed interface SavePreflight {
+
+    data object Ready : SavePreflight
+
+    data class Conflict(val conflict: SaveConflict) : SavePreflight
+
+    data class Error(val code: SaveErrorCode, val message: String?) : SavePreflight
+}
+
+/**
  * Decides the save precondition (T-030).
  *
  * | manifest | external | decision |
