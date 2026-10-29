@@ -2,13 +2,15 @@
 
 Android-приложение для работы с файлами [Org-mode](https://orgmode.org/) на телефоне.
 
-**Статус проекта:** **M0–M10 реализованы и закрыты.** Тесты — **885**, 0 failures
+**Статус проекта:** **M0–M11 реализованы и закрыты.** Тесты — **896**, 0 failures
 (включая `:app` Compose/Robolectric); `scripts/check.sh` — SUCCESS на машине с
 Android SDK 36. Встроенный Emacs 31.1 (Termux-сборка, ADR-0012) проверен на
 эмуляторе arm64: процесс `libemacs.so` из `nativeLibraryDir`, протокол
-`hello`/`status`. Остаётся: instrumented-тесты и ручной прогон экранов на
-устройстве, запуск x86_64-бинарника, юридический разбор GPLv3 до публикации.
-Чеклист — в [docs/STATE.md](docs/STATE.md).
+`hello`/`status`, семантические методы `agenda/build` (метка «Agenda: Emacs»),
+`file/index`/`file/changed` и `outline/query` (меню «Emacs-запрос…»). Остаётся:
+instrumented-тесты и ручной прогон экранов на устройстве, запуск
+x86_64-бинарника, юридический разбор GPLv3 до публикации, write-path через
+движок (только spike). Чеклист — в [docs/STATE.md](docs/STATE.md).
 
 ## Идея
 

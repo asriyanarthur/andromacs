@@ -151,11 +151,13 @@
 | M8 Emacs sidecar | ✅ | ✅ | не проверялся (процесс/Emacs) |
 | M9 Advanced Org | ✅ | ✅ | нужен SDK (Compose/SAF) |
 | M10 Bundled Emacs (S-010) | ✅ | ✅ | x86_64-запуск не проверен; юр. разбор GPLv3 до релиза |
+| M11 Engine semantic methods (S-011) | ✅ | ✅ | instrumented-тесты UI-диалога не запускались; Фаза 4 — только spike |
 
-**Итог:** M0–M10 реализованы и закрыты; JVM-часть — **885 тестов, 0 failures**
-(включая `:app` Robolectric, впервые прогнанные), `scripts/check.sh` — SUCCESS на
-машине с Android SDK; встроенный Emacs 31.1 проверен на эмуляторе arm64
-(hello/status). x86_64-бинарник собран, но на устройстве не запускался.
+**Итог:** M0–M11 реализованы и закрыты; тесты — **896**, 0 failures (включая
+`:app` Robolectric), `scripts/check.sh` — SUCCESS на машине с Android SDK;
+встроенный Emacs 31.1 проверен на эмуляторе arm64 (hello/status/agenda/build/
+file-index/outline-query, fallback). x86_64-бинарник собран, но на устройстве не
+запускался; write-path через движок (capture/refile) — только spike (T-067).
 
 ---
 

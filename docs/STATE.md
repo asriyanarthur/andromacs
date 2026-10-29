@@ -1,7 +1,7 @@
 # STATE — текущее состояние проекта
 
 > Обновлять после каждой задачи (правило 7 из [docs/15-agent-workflow.md](15-agent-workflow.md)).
-> Дата последнего обновления: 2026-10-29 (M10: встроенный Emacs).
+> Дата последнего обновления: 2026-10-29 (M11: семантические методы движка).
 
 ## Общий статус
 
@@ -31,15 +31,20 @@
 - **Milestone:** M10 (Bundled Emacs engine, S-010) — **завершён** (с оговоркой:
   x86_64-бинарник не запускался; юридический разбор GPLv3 — до релиза).
   T-057…T-061 — **done**. Встроенный Emacs 31.1 проверен на эмуляторе arm64.
+- **Milestone:** M11 (Engine semantic methods, S-011) — **завершён** (с оговоркой:
+  instrumented-тесты UI-диалога не запускались; Фаза 4 — только spike).
+  T-062…T-068 — **done**. `agenda/build`, `file/index`/`file/changed`,
+  `outline/query` работают через реальный sidecar.
 - **Emacs-движок:** не требуется; опционален (ADR-0005). M8 — внешняя команда,
   M10 — встроенный бинарник Termux Emacs 31.1 (ADR-0012/S-010), проверен на
   эмуляторе arm64.
-- **Итог:** **M0–M10 завершены**. JVM-часть — **885 тестов, 0 failures**
-  (io 219, parser 176, editor 92, emacs 96, app 302 — `:app` Robolectric впервые
-  прогнан); `scripts/check.sh` — **SUCCESS** на машине с Android SDK 36;
-  `assembleDebug` собирает ABI-split APK со встроенным Emacs; E2E-хендшейк
-  проверен на эмуляторе. Непроверенное: x86_64-запуск, юридический разбор GPLv3,
-  ручной прогон всех экранов на устройстве.
+- **Итог:** **M0–M11 завершены**. Тесты — **896**, 0 failures
+  (io 219, parser 176, editor 92, emacs 99, app 310); `scripts/check.sh` —
+  **SUCCESS** на машине с Android SDK 36;
+  `assembleDebug` собирает ABI-split APK со встроенным Emacs; E2E проверены
+  хендшейк и семантические методы (agenda/file-index/outline-query, включая
+  fallback). Непроверенное: x86_64-запуск, юридический разбор GPLv3,
+  instrumented-тесты и ручной прогон всех экранов на устройстве.
 
 ## Что сделано (M0)
 
@@ -936,20 +941,72 @@
   включённым движком (agenda/capture) не делался — мост пока отвечает `-32601`
   на всё, кроме hello/status, и приложение использует нативный путь.
 
+## Что сделано (M11, T-062…T-068 — семантические методы движка)
+
+- **Спека/решение:** S-011 accepted → implemented; уточнения в §12 (query = org
+  MATCH, источник — обход зеркала, DEADLINE > SCHEDULED, лимиты); OQ-016 закрыт
+  (таймаут 3 s, лимит 2000 entries/60 000 байт, `truncated`); ADR не менялись
+  (протокол S-008 v1 без изменений, поле аддитивное).
+- **T-062 `agenda/build`:** мост обходит зеркало (корень = каталог со
+  `state.tsv`), пути относительно корня; `org-map-entries` с MATCH; пустой query
+  = активные TODO (TODO/NEXT/WAITING, кроме DONE — как нативный парсер);
+  `${path,startLine,title,date(ISO),todo}`; DEADLINE приоритетнее SCHEDULED
+  (в т.ч. на разных строках planning-блока); хвостовой `[#A]` срезается.
+  org загружается лениво — `hello` остаётся быстрым.
+- **Self-test моста:** `emacs/tests/andromacs-bridge-self-test.el` — 36 проверок
+  (golden на fixtures: даты/уровни/DONE/кириллица/JSON-round-trip, лимиты,
+  traversal/absolute/отсутствующий файл/неизвестный метод/битый JSON, entry-limit)
+  + раннер `scripts/emacs-bridge-selftest.sh` (adb + run-as, реальный
+  `libemacs.so`, fixtures в приватном каталоге приложения, уборка после).
+- **T-063 лимиты:** таймаут 1 s → 3 s (`EmacsClientConfig.agendaTimeout`);
+  entry-limit 2000 + байтовый бюджет 60 000 с усечением до сериализации;
+  `truncated` в `AgendaBuildResult`/`OutlineQueryResult` (аддитивно),
+  `AgendaLoadResult.truncated` → `AgendaUiState.truncated` → строка в UI.
+- **T-064 `file/index`/`file/changed`:** in-memory org-индекс, `{indexed,
+  elapsedMs}`/`{ok:true}`; путь проверяется мостом, отсутствующий файл → `-32602`
+  (без интерактивного промпта Emacs в batch); `EmacsMirrorIndexer` возвращает
+  outcome, `AppContainer` логирует `mirror reconciled (...): file/index=N
+  file/changed=M`.
+- **T-065/T-066 `outline/query`:** items `{startLine,level,title}` по индексу
+  (или перечитывая файл при смене mtime), MATCH; UI — пункт «Emacs-запрос…» в
+  меню outline: диалог с MATCH-строкой, результаты «title · строка N», переход
+  к строке, сообщения (недоступен/ошибка/пусто/усечение). Документ остаётся
+  нативным — движок не подменяет outline (ADR-0005).
+- **T-067 spike (только анализ):** риски write-path (R1–R10): затёртая запись
+  при рассинхроне зеркало↔SAF, отсутствие CAS-полей в `capture/run`/
+  `refile/run`, неатомарность двухфайлового refile, конфликты, петли
+  индексации, крэш посреди записи, шаблоны без org-конфига. Рекомендация M12 —
+  «движок считает, приложение пишет» (аддитивные `capture/render`/`refile/plan`),
+  сохраняя единственного писателя и существующие ревизии/конфликты.
+- **Тесты (факт):** **896**, 0 failures — io 219, parser 176, editor 92,
+  emacs 99 (+3: truncated/кодек/таймаут), app 310 (+4: truncated в agenda UI,
+  3 outline-query). `scripts/check.sh` — SUCCESS. APK: 43.97 → **44.00 MB**
+  (arm64), 44.22 → 44.25 MB (x86_64) — +30 KB (lisp моста и код), размер данных
+  Emacs не изменился.
+- **E2E (эмулятор arm64, API 35):** `Agenda: Emacs` + «Просрочено (3)» с датами
+  fixtures; logcat `mirror reconciled: file/index=3`, затем
+  `file/changed=1` после правки файла в SAF-папке; outline-запрос `LEVEL=2` в
+  `todo.org` → «Buy replacement screws · строка 6», «Review by colleague ·
+  строка 15»; после kill движка — «Agenda: нативная · Emacs не ответил» с
+  нативными записями. Сырые транскрипты — в [docs/09](09-emacs-bridge.md).
+- **Оговорки:** instrumented-тесты Compose-диалога не запускались; x86_64
+  по-прежнему не исполнялся; query — org MATCH (не произвольный
+  org-agenda-командный язык); пагинация не реализована (усечение с пометкой).
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17.0.20, Homebrew) | прямой вызов требует `JAVA_HOME`/PATH; `check.sh` локализует JDK сам |
 | `./gradlew tasks` (конфигурация) | ✅ BUILD SUCCESSFUL без SDK | AGP/KSP конфигурируются |
-| **Итого тестов** | ✅ **885** (io 219 + parser 176 + editor 92 + emacs 96 + app 302), 0 failures/errors | фактический прогон M10: `./gradlew test` |
+| **Итого тестов** | ✅ **896** (io 219 + parser 176 + editor 92 + emacs 99 + app 310), 0 failures/errors | фактический прогон M11: `./gradlew test` |
 | `./gradlew :core:io:test` (JVM) | ✅ 219 тестов, 0 ошибок | работает **без Android SDK**; +9 T-020, +15 T-029, +16 T-030, +9 T-032, +7 T-050, +11 T-053, +1 T-054 (createIfMissing) |
 | `./gradlew :core:parser:test` (JVM) | ✅ 176 тестов, 0 ошибок | T-021…T-026 + T-033…T-039 + T-053 + T-055: парсер, golden, reader/reparse, outline/folding, индексация, поиск, подсветка, agenda/фильтры, ссылки |
 | `./gradlew :core:editor:test` (JVM) | ✅ 92 теста, 0 ошибок | T-027/T-028/T-031/T-032: byte-exact buffer, dirty, `EditHistory`, `CaptureFormat`; +10 T-050 refile, +16 T-051 properties, +14 T-052 clocking, +11 T-054 templates |
-| `./gradlew :core:emacs:test` (JVM) | ✅ 96 тестов, 0 ошибок | T-041…T-049, T-055, T-058/T-059: JSON/NDJSON, engine/fakes, client, транспорт/argv, фабрика, валидация, agenda-маппинг, ревизии, `BundledEmacsTest` (9), регресс фрейминга (1) |
+| `./gradlew :core:emacs:test` (JVM) | ✅ 99 тестов, 0 ошибок | T-041…T-049, T-055, T-058/T-059: JSON/NDJSON, engine/fakes, client, транспорт/argv, фабрика, валидация, agenda-маппинг, ревизии, `BundledEmacsTest` (9), регресс фрейминга (1) |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 18 тестов, 0 ошибок | имена копий (включая `-N`), orphan-политика с `.conflict-backups`; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 + KSP 2.3.12 конфигурируются; каталог версий валиден |
-| `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:kspDebugKotlin` / `assembleDebug` / lint | ✅ M10: 302 теста, `assembleDebug` и `lint` зелёные | Android SDK 36 + build-tools 36.0.0, JDK 17; ABI-split APK (`app-arm64-v8a-debug.apk`, `app-x86_64-debug.apk`) |
+| `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:kspDebugKotlin` / `assembleDebug` / lint | ✅ M11: 310 тестов, `assembleDebug` и `lint` зелёные | Android SDK 36 + build-tools 36.0.0, JDK 17; ABI-split APK (`app-arm64-v8a-debug.apk`, `app-x86_64-debug.apk`) |
 | `FolderSetupViewModelTest` (41 тест, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK; +4 теста T-020 |
 | `OutlineViewModelTest` (14 тестов, `app/src/test`) | ✅ запущены в M10 | T-025/T-026/T-052/T-053; нужен Android SDK |
 | `EditorViewModelTest` (17 тестов, `app/src/test`) | ✅ запущены в M10 | T-028…T-031; нужен Android SDK |

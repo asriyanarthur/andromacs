@@ -338,6 +338,30 @@
 > Найденные на устройстве дефекты: `Redirect.DISCARD` (нет в Android) и двойной
 > LF в клиенте — исправлены. Непроверено: x86_64-запуск, юридический разбор GPLv3.
 
+## M11 — Семантические методы движка (S-011, accepted)
+
+| Задача | Название | Статус |
+|---|---|---|
+| T-062 | `agenda/build` в мосте + self-test + E2E на эмуляторе | done |
+| T-063 | OQ-016: таймаут 3 s, лимиты, `truncated` | done |
+| T-064 | `file/index` + `file/changed` (org-element-индекс) | done |
+| T-065 | `outline/query` в мосте + клиентское декодирование | done |
+| T-066 | Интеграция `outline/query` в UI (меню outline) | done |
+| T-067 | Spike: `capture/run`/`refile/run` — только анализ рисков | done |
+| T-068 | Закрытие M11 (регресс, STATE/BACKLOG/CHANGELOG) | done |
+
+> Спека: [S-011](specs/S-011-engine-semantic-methods.md). Мост реализует
+> `agenda/build`, `file/index`, `file/changed`, `outline/query`; query — org
+> MATCH. OQ-016 закрыт: таймаут 3 s, лимит 2000 entries/60 KB, `truncated`.
+> E2E: «Agenda: Emacs» + записи движка; `file/index=3`, `file/changed=1`;
+> outline-запрос `LEVEL=2`; fallback «нативная · Emacs не ответил» после kill.
+> Self-test моста: 36 проверок против реального бинарника.
+> Фаза 4 (write-path) — только spike T-067; рекомендация M12 — «движок
+> считает, приложение пишет».
+> Тесты: **896** (io 219, parser 176, editor 92, emacs 99, app 310), 0 failures;
+> `scripts/check.sh` — SUCCESS. APK: 43.97 → 44.00 MB (arm64), 44.22 → 44.25 MB
+> (x86_64) — прирост только за счёт моста и кода (+30 KB).
+
 ## Дальше (контур, без детальных задач)
 
 - M6 (S-007): agenda T-037…T-040 (завершён с оговоркой).
@@ -349,17 +373,18 @@
 - **M10 (2026-10-29):** встроенный бинарник Emacs в APK —
   [ADR-0012](adr/0012-bundle-emacs-binary.md) accepted, спека S-010,
   задачи T-057…T-061 (см. раздел M10 выше).
-- **Предложение (2026-10-29):** семантические методы движка (`agenda/build`,
-  `file/index`, `outline/query`, …) — черновик [S-011](specs/S-011-engine-semantic-methods.md)
-  (proposed). После решения — декомпозиция T-062+ (M11), первая стоп-точка —
-  T-062/T-063 (Фаза 1, agenda/build).
+- **M11 (2026-10-29):** семантические методы движка — [S-011](specs/S-011-engine-semantic-methods.md)
+  accepted/implemented, задачи T-062…T-068 (см. раздел M11 выше). Write-path
+  (`capture/run`/`refile/run`) — только spike T-067; M12 — по его рекомендации.
 
 ## Итог
 
-Все задачи **T-001…T-061 — done**. Тесты: **885** (io 219, parser 176, editor 92,
-emacs 96, app 302), 0 failures; `scripts/check.sh` — SUCCESS на машине с Android
+Все задачи **T-001…T-068 — done**. Тесты: **896** (io 219, parser 176, editor 92,
+emacs 99, app 310), 0 failures; `scripts/check.sh` — SUCCESS на машине с Android
 SDK. `:app`/Compose/Room/WorkManager компилируются и проходят unit/Robolectric;
-встроенный Emacs 31.1 (`libemacs.so`) проверен на эмуляторе arm64. Открытые
+встроенный Emacs 31.1 (`libemacs.so`) проверен на эмуляторе arm64, семантические
+методы (`agenda/build`, `file/index`, `file/changed`, `outline/query`) работают
+через реальный sidecar. Открытые
 оговорки: x86_64-бинарник не запускался, юридический разбор GPLv3 до релиза,
 instrumented-тесты и ручной прогон всех экранов — по-прежнему впереди
 (чеклист в [STATE](STATE.md)).

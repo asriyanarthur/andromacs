@@ -319,6 +319,75 @@ $ adb shell run-as com.example.andromacs ... lib/arm64/libemacs.so -Q --batch -l
 - **Границы:** эмулятор только arm64 → x86_64 не запускался; юридический разбор
   GPLv3-распространения до публичного релиза обязателен (MANIFEST.md).
 
+### Семантические методы движка (M11, S-011)
+
+Мост реализует `agenda/build`, `file/index`, `file/changed`, `outline/query`
+(T-062…T-066). Формат провода — S-008 v1 без изменений; добавлено только
+аддитивное поле `truncated` (старые пики его не шлют, кодек по умолчанию
+`false`).
+
+- **Источник данных** — зеркало: рабочий каталог движка `filesDir/mirror`,
+  корень = подкаталог с `state.tsv`; на проводе пути **относительно корня**,
+  ровно те, что в манифесте/нативном outline. Содержимое файлов не передаётся
+  (ADR-0006): мост читает зеркало сам.
+- **Query** — org MATCH (`org-map-entries`): `TODO="WAITING"`, `+work`,
+  `LEVEL=2`, `LEVEL>1`… Пустой query: `outline/query` — все заголовки,
+  `agenda/build` — все активные TODO (TODO/NEXT/WAITING, кроме DONE; набор
+  ключевых слов как у нативного парсера, `#+TODO:` в файле переопределяет).
+- **Заголовки/даты:** `startLine` 0-based (как нативный парсер), `title` без
+  TODO/приоритета/тегов (хвостовой `[#A]` срезается — совместимость с T-021),
+  `date` — ISO `YYYY-MM-DD`, DEADLINE важнее SCHEDULED (в т.ч. на разных
+  строках planning-блока).
+- **`file/index`/`file/changed`** — in-memory org-индекс `path → headlines`;
+  `file/index` отвечает `{indexed, elapsedMs}`, `file/changed` — `{ok:true}`
+  (перечитывает файл, потому что patch/range в v1 не передаётся).
+  `MirrorToEngineSync` теперь проходит с реальным sidecar; приложение логирует
+  результат (`AndromacsEmacs: mirror reconciled (sync): file/index=3
+  file/changed=1`).
+- **Лимиты (OQ-016):** таймаут 3 s (было 1 s), лимит 2000 entries и 60 000
+  байт на результат; при усечении `truncated=true`, клиент показывает «Движок
+  вернул только первые записи». Так ответ всегда < 64 KiB и не становится
+  parse error.
+- **Ошибки:** traversal/absolute/`~` → `-32001` (мост проверяет путь сам),
+  отсутствующий файл/битый match → `-32602`, неизвестный метод → `-32601`,
+  внутренняя ошибка → `-32603`.
+- **UI:** agenda — метка «Agenda: Emacs» (T-048), при падении движка
+  «нативная · Emacs не ответил»; outline — меню «Emacs-запрос…» (диалог с
+  MATCH-строкой, результаты с переходом к строке, пометка об усечении).
+
+Проверки (эмулятор arm64, API 35; реальный `libemacs.so`, зеркало из 3 файлов):
+
+```text
+$ ./scripts/emacs-bridge-selftest.sh          # 36 проверок, 0 failures
+ok 7 - deadline wins over scheduled (planning.org:3)
+ok 14 - cyrillic title
+ok 16 - default budget truncates a large agenda
+ok 23 - file/index counts headlines
+ok 27 - outline/query returns every headline
+ok 36 - missing file is rejected without prompting
+
+$ adb shell ... libemacs.so -Q --batch -l andromacs-bridge.el      # 0.52 s холодная, 2 запроса
+{"jsonrpc":"2.0","id":2,"result":{"entries":[
+ {"path":"planning.org","startLine":2,"title":"Submit tax declaration","date":"2026-04-30","todo":"TODO"},
+ {"path":"planning.org","startLine":15,"title":"Water the plants","date":"2026-03-02","todo":"NEXT"},
+ {"path":"unicode.org","startLine":5,"title":"Написать отчёт","date":null,"todo":"TODO"}],
+ "truncated":false}}
+```
+
+```text
+I AndromacsEmacs: emacs engine ready: GNU Emacs 31.1 / andromacs-bridge 2 (protocol 1)
+I AndromacsEmacs: mirror reconciled: file/index=3 file/changed=0
+I AndromacsEmacs: mirror reconciled (sync): file/index=0 file/changed=1   # после правки файла в SAF
+```
+
+UI: agenda — «Agenda: Emacs», «Просрочено (3)» с датами 2026-03-02/03-20/04-30;
+после kill движка — «Agenda: нативная · Emacs не ответил» с нативными записями.
+Outline (`todo.org`, запрос `LEVEL=2`): «Buy replacement screws · строка 6»,
+«Review by colleague · строка 15».
+
+**Не проверено:** instrumented-тесты диалога outline-запроса; x86_64-запуск;
+Фаза 4 (write-path) — только spike T-067.
+
 ## Открытые вопросы
 
 - Конкретный способ запуска sidecar на Android (Termux, собственный бинарник, внешняя машина) — M8, см. [docs/OPEN-QUESTIONS.md](../OPEN-QUESTIONS.md) и [emacs/notes.md](../../emacs/notes.md).

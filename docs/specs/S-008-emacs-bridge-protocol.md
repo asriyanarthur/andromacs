@@ -1,6 +1,8 @@
 # S-008: Emacs bridge protocol (M7)
 
 - **ID:** S-008
+- **Обновление (M11):** методы `agenda/build`, `file/index`, `file/changed`,
+  `outline/query` реализованы в мосте — см. [S-011](S-011-engine-semantic-methods.md).
 - **Статус:** implemented (M7: T-041…T-044 done; M8: T-045…T-049 done — **M8 закрыт**;
   Android/UI wiring и реальный запуск на устройстве не проверены — нет SDK)
 - **Связанные ADR:** 0005, 0006, 0010

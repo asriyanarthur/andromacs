@@ -1,7 +1,60 @@
 # Changelog
 
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
-Версионирование пока ведётся по майлстоунам (M0–M10), см. [docs/14-roadmap.md](docs/14-roadmap.md).
+Версионирование пока ведётся по майлстоунам (M0–M11), см. [docs/14-roadmap.md](docs/14-roadmap.md).
+
+## [M11] Семантические методы движка (S-011) — завершён
+
+### Added
+
+- S-011 accepted → **implemented** (уточнения в §12: query — org MATCH, источник —
+  обход зеркала, DEADLINE > SCHEDULED, лимиты); OQ-016 закрыт; задачи
+  T-062…T-068.
+- T-062: `agenda/build` в `andromacs-bridge.el` — обход зеркала (корень по
+  `state.tsv`), `org-map-entries` по MATCH, пустой query = активные TODO
+  (TODO/NEXT/WAITING, кроме DONE); entries `{path,startLine,title,date,todo}`,
+  ISO-даты, DEADLINE важнее SCHEDULED (в т.ч. разные строки planning-блока),
+  хвостовой `[#A]` срезается, UTF-8 пути/заголовки.
+- T-062: self-test моста `emacs/tests/andromacs-bridge-self-test.el` (36 проверок:
+  golden fixtures, кириллица, лимиты, traversal/absolute/missing/unknown/битый
+  JSON) + раннер `scripts/emacs-bridge-selftest.sh` (adb/run-as, реальный
+  `libemacs.so`).
+- T-063: таймаут agenda 1 s → **3 s** (`EmacsClientConfig.agendaTimeout`);
+  лимит 2000 entries и 60 000 байт на ответ; аддитивное поле `truncated` в
+  `AgendaBuildResult`/`OutlineQueryResult`, пометка в agenda UI.
+- T-064: `file/index` (org-индекс в памяти, `{indexed,elapsedMs}`) и
+  `file/changed` (`{ok}`) — `MirrorToEngineSync` больше не получает `-32601`;
+  `EmacsMirrorIndexer` возвращает outcome, `AppContainer` логирует
+  `mirror reconciled (sync|save): file/index=N file/changed=M`; `status`
+  отдаёт `indexedFiles`.
+- T-065/T-066: `outline/query` (items `{startLine,level,title}`, MATCH, индекс с
+  проверкой mtime) + UI: пункт «Emacs-запрос…» в меню outline, диалог с
+  результатами и переходом к строке, сообщения (недоступен/ошибка/пусто/
+  усечение). Документ остаётся нативным (ADR-0005).
+- T-067: spike write-path (`capture/run`/`refile/run`) — анализ рисков R1–R10
+  (рассинхрон зеркало↔SAF, отсутствие CAS-полей, неатомарность refile,
+  конфликты, петли, крэш) и рекомендация M12 «движок считает — приложение
+  пишет» (`capture/render`/`refile/plan`); кода записи нет.
+
+### Fixed
+
+- `fix(emacs)`: мост не обновлялся при апдейте приложения (данные штампуются по
+  версии дистрибутива) — `BundledEmacsInstaller` теперь перезаписывает
+  `andromacs-bridge.el` из ассета при каждом включении движка.
+- `fix(emacs)`: `outline/query`/`file/index` на отсутствующем файле могли
+  подвесить batch-сессию (Emacs спрашивал «создать файл?») — теперь `-32602`
+  без промпта (найдено self-тестом).
+
+### Notes
+
+- Тесты: **896**, 0 failures (io 219, parser 176, editor 92, emacs 99, app 310);
+  `scripts/check.sh` — SUCCESS.
+- APK: 43.97 → **44.00 MB** (arm64-v8a), 44.22 → 44.25 MB (x86_64) — +30 KB.
+- E2E (эмулятор arm64): «Agenda: Emacs» с записями движка;
+  `file/index=3`, `file/changed=1`; outline-запрос `LEVEL=2`;
+  fallback «нативная · Emacs не ответил» после kill движка.
+- Не проверено: instrumented-тесты UI-диалога, x86_64-запуск; query — org MATCH
+  (без произвольного org-agenda-командного языка); пагинация не реализована.
 
 ## [M10] Встроенный движок Emacs (S-010, ADR-0012) — завершён
 
