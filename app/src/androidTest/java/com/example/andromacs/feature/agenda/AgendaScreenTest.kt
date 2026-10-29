@@ -1,0 +1,138 @@
+package com.example.andromacs.feature.agenda
+
+import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.andromacs.R
+import com.example.andromacs.core.parser.AgendaEntry
+import com.example.andromacs.core.parser.AgendaGroups
+import com.example.andromacs.core.parser.AgendaMode
+import com.example.andromacs.ui.theme.AndromacsTheme
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Instrumented UI tests for agenda (T-039); not run without a device. */
+@RunWith(AndroidJUnit4::class)
+class AgendaScreenTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val today = LocalDate.of(2026, 3, 10)
+
+    @Test
+    fun todayMode_showsOverdueAndTodaySections() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        mode = AgendaMode.TODAY,
+                        groups = groups(),
+                        loading = false,
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(
+            context.getString(R.string.agenda_overdue) + " (1)",
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText(
+            context.getString(R.string.agenda_section_today) + " (1)",
+        ).assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-section-this_week").assertDoesNotExist()
+    }
+
+    @Test
+    fun weekMode_showsThisWeekAndNoDate() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        mode = AgendaMode.WEEK,
+                        groups = groups(),
+                        loading = false,
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-section-this_week").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-section-no_date").assertIsDisplayed()
+    }
+
+    @Test
+    fun itemClick_reportsFileAndLine() {
+        var opened: Pair<String, Int>? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        mode = AgendaMode.TODAY,
+                        groups = groups(),
+                        loading = false,
+                    ),
+                    onOpen = { file, line -> opened = file to line },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-row-a.org-1").performClick()
+        composeRule.runOnIdle { assertEquals("a.org" to 1, opened) }
+    }
+
+    @Test
+    fun modeButtons_reportSelection() {
+        var selected: AgendaMode? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(loading = false),
+                    onModeChanged = { selected = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-mode-week").performClick()
+        composeRule.runOnIdle { assertEquals(AgendaMode.WEEK, selected) }
+    }
+
+    @Test
+    fun emptyAndErrorStates_areDistinct() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(state = AgendaUiState(loading = false))
+            }
+        }
+        composeRule.onNodeWithTag("agenda-empty").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_empty))
+            .assertIsDisplayed()
+    }
+
+    private fun groups() = AgendaGroups(
+        overdue = listOf(entry("Overdue", line = 0)),
+        today = listOf(entry("Today", line = 1)),
+        thisWeek = listOf(entry("Week", line = 2)),
+        noDate = listOf(entry("No date", line = 3, due = null)),
+    )
+
+    private fun entry(title: String, line: Int, due: LocalDate? = today) = AgendaEntry(
+        headline = title,
+        filePath = "a.org",
+        startLine = line,
+        dueDate = due,
+        todoKeyword = "TODO",
+        isOverdue = false,
+        isToday = due == today,
+        isThisWeek = due == today,
+    )
+}

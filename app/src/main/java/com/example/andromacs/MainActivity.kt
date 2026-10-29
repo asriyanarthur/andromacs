@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelProvider
 import com.example.andromacs.app.AppContainer
+import com.example.andromacs.feature.agenda.AgendaRoute
 import com.example.andromacs.feature.capture.CaptureCompletion
 import com.example.andromacs.feature.capture.CaptureRoute
 import com.example.andromacs.feature.editor.EditorRoute
@@ -65,6 +66,8 @@ class MainActivity : ComponentActivity() {
                 var editing by rememberSaveable { mutableStateOf(false) }
                 var searching by rememberSaveable { mutableStateOf(false) }
                 var openedFromSearch by rememberSaveable { mutableStateOf(false) }
+                var agenda by rememberSaveable { mutableStateOf(false) }
+                var openedFromAgenda by rememberSaveable { mutableStateOf(false) }
                 var capturing by rememberSaveable { mutableStateOf(false) }
                 var captureSession by rememberSaveable { mutableStateOf(0) }
                 var captureResult by rememberSaveable { mutableStateOf(0) }
@@ -94,19 +97,40 @@ class MainActivity : ComponentActivity() {
                             editing = false
                         },
                     )
+                } else if (agenda) {
+                    AgendaRoute(
+                        repository = container.agendaRepository,
+                        indexStatusStore = container.indexStatusStore,
+                        onBack = { agenda = false },
+                        onOpen = { filePath, startLine ->
+                            agenda = false
+                            openedFromAgenda = true
+                            openedFromSearch = false
+                            openedFilePath = filePath
+                            openAtLine = startLine
+                            editing = false
+                        },
+                    )
                 } else if (path == null) {
                     FolderSetupRoute(
                         viewModel = filesViewModel,
                         onFileClick = { file ->
                             captureResult = 0
                             openedFromSearch = false
+                            openedFromAgenda = false
                             openedFilePath = file.relativePath
                             openAtLine = null
                             editing = false
                         },
                         onSearch = {
                             captureResult = 0
+                            openedFromAgenda = false
                             searching = true
+                        },
+                        onAgenda = {
+                            captureResult = 0
+                            openedFromSearch = false
+                            agenda = true
                         },
                         onCapture = {
                             captureResult = 0
@@ -133,7 +157,10 @@ class MainActivity : ComponentActivity() {
                         onBack = {
                             openedFilePath = null
                             openAtLine = null
-                            if (openedFromSearch) {
+                            if (openedFromAgenda) {
+                                openedFromAgenda = false
+                                agenda = true
+                            } else if (openedFromSearch) {
                                 openedFromSearch = false
                                 searching = true
                             }

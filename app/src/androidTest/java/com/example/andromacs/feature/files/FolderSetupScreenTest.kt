@@ -108,6 +108,27 @@ class FolderSetupScreenTest {
     }
 
     @Test
+    fun filesList_agendaButtonTriggersCallback() {
+        var opened = false
+        composeRule.setContent {
+            AndromacsTheme {
+                FolderSetupScreen(
+                    state = FolderSetupState.Loaded(
+                        folderUri = FOLDER_URI,
+                        files = SAMPLE_FILES,
+                        lastScanAtEpochMillis = null,
+                    ),
+                    onChooseFolder = {},
+                    onAgenda = { opened = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("files-agenda").performClick()
+        composeRule.runOnIdle { assertTrue(opened) }
+    }
+
+    @Test
     fun loadingState_showsScanProgress() {
         composeRule.setContent {
             AndromacsTheme {

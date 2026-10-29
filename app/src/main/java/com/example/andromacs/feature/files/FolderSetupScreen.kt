@@ -63,6 +63,7 @@ fun FolderSetupRoute(
     viewModel: FolderSetupViewModel,
     onFileClick: (OrgFileSummary) -> Unit,
     onSearch: () -> Unit = {},
+    onAgenda: () -> Unit = {},
     onCapture: () -> Unit = {},
     captureCompletion: CaptureCompletion? = null,
     modifier: Modifier = Modifier,
@@ -88,6 +89,7 @@ fun FolderSetupRoute(
         mirrorEnabled = mirrorEnabled,
         onMirrorEnabledChange = viewModel::setMirrorEnabled,
         onSearch = onSearch,
+        onAgenda = onAgenda,
         onCapture = onCapture,
         captureCompletion = captureCompletion,
         modifier = modifier,
@@ -104,6 +106,7 @@ fun FolderSetupScreen(
     mirrorEnabled: Boolean = true,
     onMirrorEnabledChange: (Boolean) -> Unit = {},
     onSearch: () -> Unit = {},
+    onAgenda: () -> Unit = {},
     onCapture: () -> Unit = {},
     captureCompletion: CaptureCompletion? = null,
     modifier: Modifier = Modifier,
@@ -150,6 +153,7 @@ fun FolderSetupScreen(
                 onRefresh = onRefresh,
                 onFileClick = onFileClick,
                 onSearch = onSearch,
+                onAgenda = onAgenda,
                 captureCompletion = captureCompletion,
                 modifier = contentModifier,
             )
@@ -257,6 +261,7 @@ private fun FilesContent(
     onRefresh: () -> Unit,
     onFileClick: (OrgFileSummary) -> Unit,
     onSearch: () -> Unit,
+    onAgenda: () -> Unit,
     captureCompletion: CaptureCompletion?,
     modifier: Modifier = Modifier,
 ) {
@@ -287,6 +292,12 @@ private fun FilesContent(
                     modifier = Modifier.testTag("files-search"),
                 ) {
                     Text(text = stringResource(R.string.files_search))
+                }
+                TextButton(
+                    onClick = onAgenda,
+                    modifier = Modifier.testTag("files-agenda"),
+                ) {
+                    Text(text = stringResource(R.string.files_agenda))
                 }
                 TextButton(onClick = onRefresh) {
                     Text(text = stringResource(R.string.files_refresh))

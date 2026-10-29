@@ -17,6 +17,7 @@
     <string name="files_warnings">Не удалось прочитать папок: %1$d</string>
     <string name="files_refresh">Обновить</string>
     <string name="files_search">Поиск</string>
+    <string name="files_agenda">Agenda</string>
     <string name="files_choose_another">Выбрать другую папку</string>
     <string name="files_empty_title">Файлов .org нет</string>
     <string name="files_empty_explanation">В выбранной папке и её подпапках нет файлов с расширением .org.</string>
@@ -83,6 +84,18 @@
     <string name="search_index_errors">Ошибок индексации: %1$d</string>
     <string name="search_result_position">%1$s · строка %2$d</string>
     <string name="search_back">Назад</string>
+    <string name="agenda_title">Agenda</string>
+    <string name="agenda_back">Назад</string>
+    <string name="agenda_today">Сегодня</string>
+    <string name="agenda_week">Неделя</string>
+    <string name="agenda_overdue">Просрочено</string>
+    <string name="agenda_section_today">Сегодня</string>
+    <string name="agenda_this_week">На этой неделе</string>
+    <string name="agenda_no_date">Без даты</string>
+    <string name="agenda_empty">Задач нет</string>
+    <string name="agenda_error">Не удалось загрузить agenda.</string>
+    <string name="agenda_retry">Повторить</string>
+    <string name="agenda_indexing">Индексация: %1$d/%2$d</string>
     <string name="editor_saving">Сохранение…</string>
     <string name="editor_saved">Сохранено</string>
     <string name="editor_saved_fallback">Сохранено (провайдер без атомарной замены)</string>
