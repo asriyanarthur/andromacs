@@ -1,5 +1,14 @@
 package com.example.andromacs.feature.agenda
 
+import com.example.andromacs.core.emacs.AgendaBuildResult
+import com.example.andromacs.core.emacs.AgendaItem
+import com.example.andromacs.core.emacs.AgendaSource
+import com.example.andromacs.core.emacs.EmacsAgendaSource
+import com.example.andromacs.core.emacs.EmacsEngine
+import com.example.andromacs.core.emacs.EmacsErrorCode
+import com.example.andromacs.core.emacs.EngineAvailability
+import com.example.andromacs.core.emacs.FakeEmacsEngine
+import com.example.andromacs.core.emacs.RpcError
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaGroups
 import com.example.andromacs.core.parser.AgendaMode
@@ -20,8 +29,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import kotlin.time.Duration.Companion.seconds
 
-/** JVM unit tests for [AgendaViewModel] (T-039); `:app` needs SDK. */
+/** JVM unit tests for [AgendaViewModel] (T-039/T-048); `:app` needs SDK. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AgendaViewModelTest {
 
@@ -121,13 +131,97 @@ class AgendaViewModelTest {
         assertEquals(1, viewModel.state.value.groups.todayCount)
     }
 
+    @Test
+    fun `available engine provides agenda and reports emacs source`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Native")))
+        }
+        val engine = FakeEmacsEngine()
+        engine.enqueueSuccess(
+            AgendaBuildResult(
+                entries = listOf(
+                    AgendaItem(
+                        path = "engine.org",
+                        startLine = 5,
+                        title = "From engine",
+                        date = today.toString(),
+                        todo = "TODO",
+                    ),
+                ),
+            ),
+        )
+        val viewModel = viewModel(repository, testScheduler, engine)
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(AgendaSource.EMACS, viewModel.state.value.source)
+        assertFalse(viewModel.state.value.engineError)
+        assertEquals("From engine", viewModel.state.value.groups.today.single().headline)
+        assertEquals("engine.org", viewModel.state.value.groups.today.single().filePath)
+        assertEquals(0, repository.calls)
+    }
+
+    @Test
+    fun `engine error falls back to native and is flagged`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Native")))
+        }
+        val engine = FakeEmacsEngine()
+        engine.enqueueError(RpcError.of(EmacsErrorCode.PARSE, "bad agenda"))
+        val viewModel = viewModel(repository, testScheduler, engine)
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(AgendaSource.NATIVE, viewModel.state.value.source)
+        assertTrue(viewModel.state.value.engineError)
+        assertEquals("Native", viewModel.state.value.groups.today.single().headline)
+        assertEquals(1, repository.calls)
+        assertNull(viewModel.state.value.errorMessage)
+    }
+
+    @Test
+    fun `unavailable engine uses the native path without an engine call`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Native")))
+        }
+        val engine = FakeEmacsEngine(initialAvailability = EngineAvailability.UNAVAILABLE)
+        val viewModel = viewModel(repository, testScheduler, engine)
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(AgendaSource.NATIVE, viewModel.state.value.source)
+        assertFalse(viewModel.state.value.engineError)
+        assertEquals(1, repository.calls)
+    }
+
+    @Test
+    fun `agenda without an engine is labeled native`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Native")))
+        }
+        val viewModel = viewModel(repository, testScheduler)
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(AgendaSource.NATIVE, viewModel.state.value.source)
+        assertFalse(viewModel.state.value.engineError)
+    }
+
     private fun viewModel(
         repository: AgendaRepository,
         scheduler: kotlinx.coroutines.test.TestCoroutineScheduler,
+        engine: EmacsEngine? = null,
     ) = AgendaViewModel(
         repository = repository,
         ioDispatcher = UnconfinedTestDispatcher(scheduler),
         todayProvider = { today },
+        emacsAgendaSource = engine?.let { current ->
+            EmacsAgendaSource(engine = { current }, timeout = 1.seconds)
+        },
     )
 
     private fun entry(title: String) = AgendaEntry(

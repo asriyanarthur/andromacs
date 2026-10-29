@@ -113,6 +113,7 @@ class MainActivity : ComponentActivity() {
                         repository = container.agendaRepository,
                         indexStatusStore = container.indexStatusStore,
                         mirrorStatusStore = container.mirrorStatusStore,
+                        emacsAgendaSource = container.emacsAgendaSource,
                         onBack = { agenda = false },
                         onOpen = { filePath, startLine ->
                             agenda = false

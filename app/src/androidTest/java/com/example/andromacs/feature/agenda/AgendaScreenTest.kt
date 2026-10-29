@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
+import com.example.andromacs.core.emacs.AgendaSource
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaGroups
 import com.example.andromacs.core.parser.AgendaMode
@@ -28,6 +29,45 @@ class AgendaScreenTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val today = LocalDate.of(2026, 3, 10)
+
+    @Test
+    fun engineSource_isLabeled() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        groups = groups(),
+                        loading = false,
+                        source = AgendaSource.EMACS,
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-source")
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_source_emacs))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun engineFallback_isExplained() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        groups = groups(),
+                        loading = false,
+                        source = AgendaSource.NATIVE,
+                        engineError = true,
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.agenda_source_native_fallback))
+            .assertIsDisplayed()
+    }
 
     @Test
     fun todayMode_showsOverdueAndTodaySections() {

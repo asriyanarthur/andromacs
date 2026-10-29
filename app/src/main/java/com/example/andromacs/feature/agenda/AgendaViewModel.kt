@@ -3,6 +3,9 @@ package com.example.andromacs.feature.agenda
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.andromacs.core.emacs.AgendaLoader
+import com.example.andromacs.core.emacs.AgendaSource
+import com.example.andromacs.core.emacs.EmacsAgendaSource
 import com.example.andromacs.core.parser.AgendaGroups
 import com.example.andromacs.core.parser.AgendaMode
 import com.example.andromacs.core.parser.AgendaSectionData
@@ -25,6 +28,10 @@ data class AgendaUiState(
     val groups: AgendaGroups = AgendaGroups(),
     val loading: Boolean = true,
     val errorMessage: String? = null,
+    /** Which path produced [groups] (T-048); the UI labels it. */
+    val source: AgendaSource = AgendaSource.NATIVE,
+    /** Engine was tried but failed/timed out; native results are shown. */
+    val engineError: Boolean = false,
 ) {
     /** Sections visible in the selected mode; empty sections are omitted. */
     val sections: List<AgendaSectionData>
@@ -35,7 +42,9 @@ data class AgendaUiState(
 }
 
 /**
- * Loads agenda groups from [AgendaRepository] (T-039).
+ * Loads agenda groups through [AgendaLoader] (T-039/T-048): the engine is used
+ * only when it is AVAILABLE; any error/timeout falls back to the native path,
+ * so the agenda is never blocked by Emacs (ADR-0005).
  *
  * `today` is injected for deterministic tests; the app uses the device-local
  * date. Switching mode is local and does not reload; [refresh] reloads on IO.
@@ -44,7 +53,13 @@ class AgendaViewModel(
     private val repository: AgendaRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val todayProvider: () -> LocalDate = { LocalDate.now() },
+    emacsAgendaSource: EmacsAgendaSource? = null,
 ) : ViewModel() {
+
+    private val loader: AgendaLoader = AgendaLoader(
+        native = { today -> repository.load(today) },
+        engine = emacsAgendaSource,
+    )
 
     private val _state = MutableStateFlow(AgendaUiState())
 
@@ -58,7 +73,7 @@ class AgendaViewModel(
         _state.value = _state.value.copy(loading = true, errorMessage = null)
         loadJob = viewModelScope.launch {
             val result = try {
-                withContext(ioDispatcher) { repository.load(todayProvider()) }
+                withContext(ioDispatcher) { loader.load(todayProvider()) }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
@@ -69,8 +84,10 @@ class AgendaViewModel(
             } else {
                 _state.value.copy(
                     loading = false,
-                    groups = result,
+                    groups = result.groups,
                     errorMessage = null,
+                    source = result.source,
+                    engineError = result.engineError != null,
                 )
             }
         }
@@ -97,14 +114,20 @@ class AgendaViewModel(
     companion object {
         const val REFRESH_DEBOUNCE_MS: Long = 350L
 
-        fun factory(repository: AgendaRepository): ViewModelProvider.Factory =
+        fun factory(
+            repository: AgendaRepository,
+            emacsAgendaSource: EmacsAgendaSource? = null,
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     require(modelClass.isAssignableFrom(AgendaViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return AgendaViewModel(repository) as T
+                    return AgendaViewModel(
+                        repository = repository,
+                        emacsAgendaSource = emacsAgendaSource,
+                    ) as T
                 }
             }
     }

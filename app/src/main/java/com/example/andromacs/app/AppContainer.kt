@@ -5,6 +5,7 @@ import com.example.andromacs.core.database.AppDatabase
 import com.example.andromacs.core.database.IndexDao
 import com.example.andromacs.core.database.RoomAgendaRepository
 import com.example.andromacs.core.database.RoomSearchRepository
+import com.example.andromacs.core.emacs.EmacsAgendaSource
 import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EmacsEngineConfig
 import com.example.andromacs.core.emacs.EmacsEngineFactory
@@ -83,6 +84,14 @@ class AppContainer(context: Context) {
 
     /** Latest engine instance; prefer [emacsEngineProvider] for updates. */
     val emacsEngine: EmacsEngine get() = emacsEngineProvider.engine.value
+
+    /**
+     * Engine-first agenda with native fallback (T-048). The engine is resolved
+     * per call, so a settings change/restart is picked up automatically.
+     */
+    val emacsAgendaSource: EmacsAgendaSource by lazy {
+        EmacsAgendaSource(engine = { emacsEngine })
+    }
 
     /** Engine instances published through [refreshEmacsEngine]. */
     val emacsEngines: StateFlow<EmacsEngine> get() = emacsEngineProvider.engine

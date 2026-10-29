@@ -34,6 +34,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
+import com.example.andromacs.core.emacs.AgendaSource
+import com.example.andromacs.core.emacs.EmacsAgendaSource
 import com.example.andromacs.core.index.IndexStatus
 import com.example.andromacs.core.index.IndexStatusStore
 import com.example.andromacs.core.mirror.MirrorStatusStore
@@ -55,11 +57,12 @@ fun AgendaRoute(
     mirrorStatusStore: MirrorStatusStore,
     onBack: () -> Unit,
     onOpen: (filePath: String, startLine: Int) -> Unit,
+    emacsAgendaSource: EmacsAgendaSource? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: AgendaViewModel = viewModel(
         key = "agenda",
-        factory = AgendaViewModel.factory(repository),
+        factory = AgendaViewModel.factory(repository, emacsAgendaSource),
     )
     LaunchedEffect(Unit) { viewModel.refresh() }
     LaunchedEffect(indexStatusStore, mirrorStatusStore) {
@@ -132,6 +135,20 @@ fun AgendaScreen(
                     modifier = Modifier.testTag("agenda-mode-week"),
                 )
             }
+            Text(
+                text = stringResource(
+                    when {
+                        state.engineError -> R.string.agenda_source_native_fallback
+                        state.source == AgendaSource.EMACS -> R.string.agenda_source_emacs
+                        else -> R.string.agenda_source_native
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .testTag("agenda-source"),
+            )
             if (indexStatus.running) {
                 Text(
                     text = stringResource(
