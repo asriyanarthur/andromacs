@@ -6,6 +6,7 @@ import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -215,6 +216,55 @@ class EmacsAgendaTest {
         assertEquals(AgendaSource.EMACS, result.source)
         assertFalse(result.engineStale)
         assertEquals(0, nativeCalls)
+    }
+
+    @Test
+    fun `custom query is sent as-is and mapped`() = runBlocking {
+        val delegate = FakeEmacsEngine()
+        delegate.enqueueSuccess(
+            AgendaBuildResult(
+                entries = listOf(item("Queried", "2026-10-29")),
+            ),
+        )
+        val queries = mutableListOf<String>()
+        val recording = object : EmacsEngine by delegate {
+            override suspend fun agendaBuild(
+                request: AgendaBuildParams,
+                timeout: kotlin.time.Duration,
+            ): EngineResult<AgendaBuildResult> {
+                queries += request.query
+                return delegate.agendaBuild(request, timeout)
+            }
+        }
+        val source = EmacsAgendaSource(engine = { recording })
+
+        val result = source.loadQuery("TODO=\"work\"", today)
+
+        assertEquals(listOf("TODO=\"work\""), queries)
+        val loaded = assertIs<EmacsAgendaLoad.Loaded>(result)
+        assertEquals(listOf("Queried"), loaded.groups.today.map { it.headline })
+    }
+
+    @Test
+    fun `query reports unavailable stale and failure separately`() = runBlocking {
+        val unavailable = EmacsAgendaSource(
+            engine = { FakeEmacsEngine(initialAvailability = EngineAvailability.UNAVAILABLE) },
+        )
+        assertEquals(
+            EmacsAgendaLoad.Unavailable,
+            unavailable.loadQuery("x", today),
+        )
+
+        val stale = EmacsAgendaSource(
+            engine = { FakeEmacsEngine() },
+            freshness = { false },
+        )
+        assertEquals(EmacsAgendaLoad.Stale, stale.loadQuery("x", today))
+
+        val failing = FakeEmacsEngine()
+        failing.enqueueError(RpcError.of(EmacsErrorCode.PARSE, "bad query"))
+        val failed = EmacsAgendaSource(engine = { failing }).loadQuery("x", today)
+        assertEquals("bad query", assertIs<EmacsAgendaLoad.Failed>(failed).reason)
     }
 
     @Test

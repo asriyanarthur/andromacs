@@ -102,6 +102,13 @@ class EmacsAgendaSource(
     suspend fun load(
         today: LocalDate,
         weekEnd: LocalDate = today.plusDays(7),
+    ): EmacsAgendaLoad = loadQuery(query, today, weekEnd)
+
+    /** Loads a custom org-query (T-055); only the query string is sent. */
+    suspend fun loadQuery(
+        query: String,
+        today: LocalDate,
+        weekEnd: LocalDate = today.plusDays(7),
     ): EmacsAgendaLoad {
         val current = engine()
         if (current.availability.first() != EngineAvailability.AVAILABLE) {
