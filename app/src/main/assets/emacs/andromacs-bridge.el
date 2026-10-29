@@ -19,10 +19,8 @@
 
 ;;; Commentary:
 
-;; Minimal sidecar for the andromacs app (protocol S-008: JSON-RPC 2.0 over
-;; NDJSON on stdin/stdout).
-;;
-;; Started as:
+;; Sidecar for the andromacs app (protocol S-008: JSON-RPC 2.0 over NDJSON on
+;; stdin/stdout).  Started as:
 ;;
 ;;   emacs -Q --batch -l andromacs-bridge.el
 ;;
@@ -32,36 +30,101 @@
 ;; one response line.  Diagnostics go to stderr only; stdout carries the
 ;; protocol and nothing else.
 ;;
-;; Implemented methods (v1): `hello', `status', `cancel', `shutdown'.
-;; Everything else answers JSON-RPC error -32601 ("method not supported"):
-;; the app falls back to its native implementation for those features
-;; (ADR-0005) instead of pretending the engine handled them.
+;; Methods (S-008 + S-011):
+;;
+;;   hello          handshake, protocol 1
+;;   status         availability, bridge version, index size
+;;   agenda/build   active TODO entries (or an org MATCH query) from the mirror
+;;   file/index     (re)parse one mirror file into the in-memory index
+;;   file/changed   re-index a changed mirror file
+;;   outline/query  headlines of one file, filtered by an org MATCH query
+;;   cancel         no-op (everything is synchronous)
+;;   shutdown       reply, then exit
+;;
+;; The mirror is the only source of data: the working directory is
+;; `filesDir/mirror', the mirror root is its single child that carries
+;; `state.tsv', and paths on the wire are relative to that root.  File
+;; *contents* never travel over the protocol (ADR-0006); the bridge reads the
+;; mirror itself.
+;;
+;; Query syntax is org's own MATCH language (`org-map-entries'), e.g.
+;; `TODO="WAITING"', `+work-home', `LEVEL=2'.  An empty query means "every
+;; heading"; `agenda/build' then keeps active TODO entries only, matching the
+;; native agenda (S-007/T-048).  A malformed query is answered with -32602 so
+;; the app can fall back to its native path and say so.
 
 ;;; Code:
 
 (require 'json)
 (require 'subr-x)
 
+(define-error 'andromacs-bridge-unsupported "Method not supported")
+(define-error 'andromacs-bridge-invalid-path "Path not in allowed root")
+(define-error 'andromacs-bridge-invalid-params "Invalid params")
+
 (defconst andromacs-bridge-protocol-version "1"
   "Protocol version implemented by this bridge (S-008).")
 
-(defconst andromacs-bridge-version "1"
-  "Bridge implementation version, reported by `status'.")
+(defconst andromacs-bridge-version "2"
+  "Bridge implementation version, reported by `hello'/`status'.
+2 = semantic methods from S-011 (agenda/index/outline).")
+
+(defconst andromacs-bridge-entry-limit 2000
+  "Upper bound on entries built for one response (S-011 FR-3).
+A secondary, byte-based bound is applied before answering: the protocol caps a
+message at 64 KiB (S-008, `PayloadGuard'), so a 2000-entry agenda would be
+rejected by the client.  Truncation is reported via the `truncated' field.")
+
+(defconst andromacs-bridge-max-response-bytes 60000
+  "Byte budget for one JSON-RPC result (protocol cap is 64 KiB).")
+
+(defvar andromacs-bridge-autostart t
+  "When nil, loading this file does not start the request loop.
+The self-test binds this to nil to call the handlers directly.")
+
+(defvar andromacs-bridge--index (make-hash-table :test #'equal)
+  "Mirror path -> plist (:revision :hash :mtime :headlines).")
+
+(defvar andromacs-bridge--mirror-root nil
+  "Absolute mirror root, resolved lazily from `default-directory'.")
+
+(defvar andromacs-bridge--org-ready nil
+  "Non-nil once `org' has been required (keeps `hello' cheap).")
+
+;;; Runtime environment ------------------------------------------------------
+
+(defun andromacs-bridge--prepare-temp-directory ()
+  "Point Emacs' temporary directory at a writable place.
+The binary was configured for the Termux prefix, whose temp dir does not exist
+inside the app sandbox; org (org-persist, org-element caching) needs one."
+  (let* ((env (getenv "TMPDIR"))
+         (default temporary-file-directory)
+         (dir (cond
+               ((and env (file-directory-p env)) env)
+               ((and default (file-directory-p default)) default)
+               ((and (getenv "HOME")
+                     (file-directory-p (getenv "HOME")))
+                (expand-file-name ".andromacs-tmp/" (getenv "HOME")))
+               (t nil))))
+    (when dir
+      (unless (file-directory-p dir) (make-directory dir t))
+      (setq temporary-file-directory (file-name-as-directory dir)))))
+
+;;; Output ------------------------------------------------------------------
 
 (defun andromacs-bridge--write (object)
   "Serialize OBJECT and write it as one flushed NDJSON line to stdout.
-Object keys are plain symbols (as produced by `json-parse-string' with
-`:object-type' `alist'); `json-serialize' writes them without a colon."
+Keys are plain symbols (as produced by `json-parse-string' with `alist');
+`json-serialize' writes them without a colon."
   (send-string-to-terminal
    (concat (json-serialize object) "\n")))
 
-(defun andromacs-bridge--error (id code message &optional data)
+(defun andromacs-bridge--error (id code message)
   "Send a JSON-RPC error response for request ID."
   (andromacs-bridge--write
    (list :jsonrpc "2.0"
          :id id
-         :error (append (list :code code :message message)
-                        (when data (list :data data))))))
+         :error (list :code code :message message))))
 
 (defun andromacs-bridge--result (id result)
   "Send a JSON-RPC success response for request ID with RESULT."
@@ -72,6 +135,213 @@ Object keys are plain symbols (as produced by `json-parse-string' with
   "Human readable engine version reported in `hello'."
   (format "GNU Emacs %s / andromacs-bridge %s" emacs-version
           andromacs-bridge-version))
+
+;;; Mirror access -----------------------------------------------------------
+
+(defun andromacs-bridge--org ()
+  "Load org on first use (it is part of the bundled lisp tree)."
+  (unless andromacs-bridge--org-ready
+    (require 'org)
+    (require 'org-element)
+    (setq andromacs-bridge--org-ready t)))
+
+(defun andromacs-bridge--mirror-root ()
+  "Return the mirror root directory, or nil when there is none.
+The working directory is `filesDir/mirror'; the mirror root is the directory
+that owns `state.tsv' (the manifest written by the app)."
+  (or andromacs-bridge--mirror-root
+      (setq andromacs-bridge--mirror-root
+            (let ((here (directory-file-name
+                         (expand-file-name default-directory))))
+              (cond
+               ((file-exists-p (expand-file-name "state.tsv" here)) here)
+               ((file-directory-p here)
+                (car (seq-filter
+                      (lambda (dir)
+                        (file-exists-p (expand-file-name "state.tsv" dir)))
+                      (seq-filter #'file-directory-p
+                                  (directory-files here t "\\`[^.]")))))
+               (t nil))))))
+
+(defun andromacs-bridge--check-path (path)
+  "Validate a mirror-relative PATH and return it (S-008 path rules)."
+  (unless (and (stringp path) (not (string-empty-p path)))
+    (signal 'andromacs-bridge-invalid-path '("empty path")))
+  (when (string-match-p "\\`[/~]" path)
+    (signal 'andromacs-bridge-invalid-path
+            (list (format "absolute path: %s" path))))
+  (when (string-match-p "\\\\" path)
+    (signal 'andromacs-bridge-invalid-path
+            (list (format "backslash in path: %s" path))))
+  (when (string-match-p "\0" path)
+    (signal 'andromacs-bridge-invalid-path '("NUL in path")))
+  (dolist (segment (split-string path "/"))
+    (when (or (string-empty-p segment)
+              (string= segment ".")
+              (string= segment ".."))
+      (signal 'andromacs-bridge-invalid-path
+              (list (format "unsafe path segment in %s" path)))))
+  path)
+
+(defun andromacs-bridge--file-name (path)
+  "Absolute file name for mirror-relative PATH."
+  (let ((root (andromacs-bridge--mirror-root)))
+    (unless root (error "mirror root not found"))
+    (let ((name (expand-file-name (andromacs-bridge--check-path path) root)))
+      (unless (string-prefix-p (file-name-as-directory root) name)
+        (signal 'andromacs-bridge-invalid-path
+                (list (format "path leaves the mirror: %s" path))))
+      name)))
+
+(defun andromacs-bridge--org-files ()
+  "All `.org' files of the mirror, as paths relative to the mirror root."
+  (let ((root (andromacs-bridge--mirror-root)))
+    (when root
+      (let ((prefix (file-name-as-directory root)))
+        (seq-filter
+         (lambda (path)
+           (and (string-suffix-p ".org" (downcase path))
+                ;; Skip dot-directories such as `.conflict-backups'.
+                (not (seq-find (lambda (segment)
+                                 (string-prefix-p "." segment))
+                               (split-string path "/")))))
+         (mapcar (lambda (file) (substring file (length prefix)))
+                 (directory-files-recursively root "" nil)))))))
+
+;;; Headline extraction ------------------------------------------------------
+
+(defun andromacs-bridge--iso-date (timestamp)
+  "ISO `YYYY-MM-DD' for org TIMESTAMP string, or nil."
+  (when (and (stringp timestamp) (not (string-empty-p timestamp)))
+    (when (string-match "\\([0-9]\\{4\\}\\)-\\([0-9]\\{2\\}\\)-\\([0-9]\\{2\\}\\)"
+                        timestamp)
+      (format "%s-%s-%s"
+              (match-string 1 timestamp)
+              (match-string 2 timestamp)
+              (match-string 3 timestamp)))))
+
+(defun andromacs-bridge--planning-date (property)
+  "Date of planning PROPERTY for the headline at point, or nil.
+`org-entry-get' only sees the first planning line, while org files (and the
+app's native parser, T-022/T-037) may spread SCHEDULED/DEADLINE over several
+consecutive lines; scan that block as well."
+  (or (andromacs-bridge--iso-date (org-entry-get nil property))
+      (save-excursion
+        (forward-line 1)
+        (let ((found nil) (lines 0))
+          (while (and (not found) (< lines 3)
+                      (looking-at "^[ \t]*\\(SCHEDULED\\|DEADLINE\\|CLOSED\\):"))
+            (when (looking-at (concat "^[ \t]*" property ":"))
+              (setq found (andromacs-bridge--iso-date
+                           (buffer-substring (line-beginning-position)
+                                             (line-end-position)))))
+            (forward-line 1)
+            (setq lines (1+ lines)))
+          found))))
+
+(defun andromacs-bridge--title-at-point ()
+  "Headline title without TODO/priority/tags.
+The app's native parser also accepts a trailing `[#A]' marker as priority
+(T-021 compromise); strip it so both agenda paths show the same title."
+  (let ((title (substring-no-properties (org-get-heading t t t t))))
+    (replace-regexp-in-string " \\[#[A-Za-z0-9]+\\]\\'" "" title)))
+
+(defun andromacs-bridge--heading-at-point ()
+  "Describe the headline at point as a plist (called by `org-map-entries')."
+  (list :line (1- (line-number-at-pos))
+        :level (org-outline-level)
+        :title (andromacs-bridge--title-at-point)
+        :todo (let ((todo (org-get-todo-state)))
+                (and todo (substring-no-properties (format "%s" todo))))
+        :tags (mapcar #'substring-no-properties (org-get-tags nil t))
+        ;; DEADLINE wins over SCHEDULED, like the native parser (T-037).
+        :date (or (andromacs-bridge--planning-date "DEADLINE")
+                  (andromacs-bridge--planning-date "SCHEDULED"))))
+
+(defun andromacs-bridge--headlines (file &optional match)
+  "Headlines of FILE as plists, optionally filtered by org MATCH.
+MATCH is interpreted by org itself (`org-map-entries'); nil means every
+headline.  An invalid match string becomes an `andromacs-bridge-invalid-params'
+signal so the caller can report a bad query instead of failing obscurely.
+
+The file list form of SCOPE is used because the sidecar has no visiting buffer
+(`org-map-entries' SCOPE \='file requires `buffer-file-name').  The default
+TODO keywords mirror the app's native parser (TODO/DONE/NEXT/WAITING); files
+with their own `#+TODO:' directive still win."
+  (unless (file-regular-p file)
+    ;; `find-file' would prompt to create a missing file, which blocks a batch
+    ;; sidecar on stdin; fail fast instead.
+    (signal 'andromacs-bridge-invalid-params
+            (list (format "no such file in mirror: %s" file))))
+  (andromacs-bridge--org)
+  (let ((org-inhibit-startup t)
+        (org-startup-folded nil)
+        (org-agenda-files nil)
+        (org-todo-keywords '((sequence "TODO" "NEXT" "WAITING" "|" "DONE"))))
+    (condition-case error
+        (delq nil (org-map-entries #'andromacs-bridge--heading-at-point
+                                   match (list file)))
+      (andromacs-bridge-invalid-params (signal (car error) (cdr error)))
+      (error
+       (signal 'andromacs-bridge-invalid-params
+               (list (format "invalid org query %S: %s"
+                             match (error-message-string error))))))))
+
+(defun andromacs-bridge--active-p (headline)
+  "Non-nil when HEADLINE is an active TODO, mirroring the native agenda."
+  (let ((todo (plist-get headline :todo)))
+    (and todo (not (string= (upcase todo) "DONE")))))
+
+(defun andromacs-bridge--index-file (path hash revision)
+  "Parse mirror file PATH into the index and return (:headlines :elapsed-ms).
+HASH/REVISION are stored for diagnostics and future freshness checks."
+  (let* ((file (andromacs-bridge--file-name path))
+         (started (float-time))
+         (headlines (andromacs-bridge--headlines file)))
+    (puthash path
+             (list :hash hash
+                   :revision revision
+                   :mtime (nth 5 (file-attributes file))
+                   :headlines headlines)
+             andromacs-bridge--index)
+    (list :headlines headlines
+          :elapsed-ms (round (* 1000 (- (float-time) started))))))
+
+(defun andromacs-bridge--cached-headlines (path)
+  "Headlines for PATH from the index, re-reading the file when it is stale."
+  (let ((entry (gethash path andromacs-bridge--index)))
+    (if (and entry
+             (let ((file (andromacs-bridge--file-name path)))
+               (and (file-exists-p file)
+                    (equal (nth 5 (file-attributes file))
+                           (plist-get entry :mtime)))))
+        (plist-get entry :headlines)
+      (plist-get (andromacs-bridge--index-file path nil nil) :headlines))))
+
+;;; Response bounding --------------------------------------------------------
+
+(defun andromacs-bridge--result-bytes (key items truncated)
+  "Serialized size of a result object with KEY/ITEMS/TRUNCATED."
+  (string-bytes
+   (json-serialize
+    (list key (vconcat items) :truncated (if truncated t :false)))))
+
+(defun andromacs-bridge--bounded (key items)
+  "Result plist with KEY/ITEMS, cut down to fit the message budget.
+Entries are dropped from the end and `truncated' is set when anything was
+dropped: an over-long answer would be a protocol parse error on the client."
+  (let* ((keep (length items))
+         (truncated nil)
+         (size (andromacs-bridge--result-bytes key items truncated)))
+    (while (and (> keep 0) (> size andromacs-bridge-max-response-bytes))
+      (setq truncated t)
+      (setq keep (max 0 (floor (* keep 0.9))))
+      (setq size (andromacs-bridge--result-bytes key (seq-take items keep)
+                                                 truncated)))
+    (list key (vconcat (seq-take items keep))
+          :truncated (if truncated t :false))))
+
+;;; Handlers -----------------------------------------------------------------
 
 (defun andromacs-bridge--handle-hello (_params)
   "Handle the `hello' handshake (idempotent, no side effects)."
@@ -85,7 +355,101 @@ Object keys are plain symbols (as produced by `json-parse-string' with
         :tasks (vector)
         :protocolVersion andromacs-bridge-protocol-version
         :engineVersion (andromacs-bridge--engine-version)
-        :verbose (if (eq t (alist-get 'verbose params)) t :false)))
+        :verbose (if (eq t (alist-get 'verbose params)) t :false)
+        :indexedFiles (hash-table-count andromacs-bridge--index)))
+
+(defun andromacs-bridge--agenda-entry (path headline)
+  "Agenda entry for PATH/HEADLINE, or nil when it is not an active TODO."
+  (when (andromacs-bridge--active-p headline)
+    (list :path path
+          :startLine (plist-get headline :line)
+          :title (plist-get headline :title)
+          :date (or (plist-get headline :date) :null)
+          :todo (plist-get headline :todo))))
+
+(defun andromacs-bridge--agenda (query)
+  "Build agenda entries from the mirror, optionally filtered by org QUERY.
+Empty QUERY means \"all active TODO entries\", like the native agenda."
+  (let ((match (and (stringp query)
+                    (not (string-empty-p (string-trim query)))
+                    (string-trim query)))
+        (entries nil)
+        (truncated nil))
+    (dolist (path (andromacs-bridge--org-files))
+      (unless truncated
+        (dolist (headline (andromacs-bridge--headlines
+                           (andromacs-bridge--file-name path) match))
+          (when (and (not truncated) (andromacs-bridge--active-p headline))
+            (if (>= (length entries) andromacs-bridge-entry-limit)
+                (setq truncated t)
+              (push (andromacs-bridge--agenda-entry path headline) entries))))))
+    (let ((result (andromacs-bridge--bounded :entries (nreverse entries))))
+      (if truncated (plist-put result :truncated t) result))))
+
+(defun andromacs-bridge--outline-items (path query)
+  "Outline items for PATH, filtered by org QUERY (nil = every headline)."
+  (let ((match (and (stringp query)
+                    (not (string-empty-p (string-trim query)))
+                    (string-trim query)))
+        (headlines (if (and (stringp query)
+                            (not (string-empty-p (string-trim query))))
+                       (andromacs-bridge--headlines
+                        (andromacs-bridge--file-name path)
+                        (string-trim query))
+                     (andromacs-bridge--cached-headlines path)))
+        (items nil)
+        (truncated nil))
+    (dolist (headline headlines)
+      (when (not truncated)
+        (if (>= (length items) andromacs-bridge-entry-limit)
+            (setq truncated t)
+          (push (list :startLine (plist-get headline :line)
+                      :level (plist-get headline :level)
+                      :title (plist-get headline :title))
+                items))))
+    (let ((result (andromacs-bridge--bounded :items (nreverse items))))
+      (if truncated (plist-put result :truncated t) result))))
+
+(defun andromacs-bridge--dispatch (id method params)
+  "Answer one request: a success result or a JSON-RPC error."
+  (condition-case error
+      (cond
+       ((string= method "agenda/build")
+        (andromacs-bridge--result id
+                                  (andromacs-bridge--agenda
+                                   (alist-get 'query params))))
+       ((string= method "file/index")
+        (let ((result (andromacs-bridge--index-file
+                       (alist-get 'path params)
+                       (alist-get 'hash params)
+                       (alist-get 'revision params))))
+          (andromacs-bridge--result
+           id (list :indexed (length (plist-get result :headlines))
+                    :elapsedMs (plist-get result :elapsed-ms)))))
+       ((string= method "file/changed")
+        ;; The mirror is already updated by the app; re-reading it is the only
+        ;; way to stay current without sending contents (ADR-0006).
+        (andromacs-bridge--index-file (alist-get 'path params)
+                                      nil (alist-get 'revision params))
+        (andromacs-bridge--result id (list :ok t)))
+       ((string= method "outline/query")
+        (let ((result (andromacs-bridge--outline-items
+                       (alist-get 'path params)
+                       (alist-get 'query params))))
+          (andromacs-bridge--result
+           id (list :items (plist-get result :items)
+                    :truncated (plist-get result :truncated)))))
+       (t (signal 'andromacs-bridge-unsupported (list method))))
+    (andromacs-bridge-unsupported
+     (andromacs-bridge--error id -32601
+                              (format "method not supported: %s"
+                                      (car (cdr error)))))
+    (andromacs-bridge-invalid-path
+     (andromacs-bridge--error id -32001 (format "%s" (car (cdr error)))))
+    (andromacs-bridge-invalid-params
+     (andromacs-bridge--error id -32602 (format "%s" (car (cdr error)))))
+    (error
+     (andromacs-bridge--error id -32603 (error-message-string error)))))
 
 (defun andromacs-bridge--parse (line)
   "Parse LINE into an alist; return the symbol `parse-error' on failure."
@@ -95,8 +459,9 @@ Object keys are plain symbols (as produced by `json-parse-string' with
                               :null-object :null
                               :false-object :false)
     (error
-     (andromacs-bridge--error :null -32700 "parse error"
-                              (format "%s" (error-message-string err)))
+     (andromacs-bridge--error :null -32700
+                              (format "parse error: %s"
+                                      (error-message-string err)))
      'parse-error)))
 
 (defun andromacs-bridge--handle-request (line)
@@ -130,8 +495,7 @@ Returns nil when the sidecar should stop (`shutdown'), non-nil otherwise."
           (andromacs-bridge--result id (list :ok t))
           nil)
          (t
-          (andromacs-bridge--error (or id :null) -32601
-                                   (format "method not supported: %s" method))
+          (andromacs-bridge--dispatch id method params)
           t)))))))
 
 (defun andromacs-bridge--read-line ()
@@ -161,4 +525,7 @@ Returns nil when the sidecar should stop (`shutdown'), non-nil otherwise."
 
 ;;; andromacs-bridge.el ends here
 
-(andromacs-bridge--serve)
+(andromacs-bridge--prepare-temp-directory)
+
+(when andromacs-bridge-autostart
+  (andromacs-bridge--serve))
