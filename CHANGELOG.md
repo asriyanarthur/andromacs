@@ -3,7 +3,15 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M9), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
-## [M8] Optional Emacs sidecar integration (в работе)
+## [M9] Advanced Org features (запланирован; реализация не начата)
+
+### Added
+
+- S-009 (accepted): refile, properties editor, clocking, links, capture-шаблоны,
+  фильтры agenda/custom query; движок опционален (ADR-0005), без сети (ADR-0010).
+- Задачи T-050…T-056 (docs/tasks + BACKLOG); открытые вопросы OQ-013/OQ-014.
+
+## [M8] Optional Emacs sidecar integration (завершён; реальный Android/Emacs не проверены — нет SDK)
 
 ### Added
 
@@ -57,6 +65,17 @@
 - T-048: +12 JVM-тестов (`EmacsAgendaTest`; emacs 74). `:core:emacs` теперь зависит
   от `:core:parser` (внутренняя зависимость).
 
+- T-049: `MirrorToEngineSync` (`:core:emacs`) — manifest-дифф `path → revision`:
+  `file/index` для новых путей, `file/changed` для изменённых (без patch/range), без
+  содержимого файлов; удаления не передаются (v1); события не накапливаются
+  (`EngineUnavailable`), ошибка останавливает проход и резюмируется; `isFresh`.
+- T-049: `EmacsAgendaSource` freshness-гейт — stale-зеркало не опрашивает движок,
+  нативный agenda + «движок не синхронизирован».
+- T-049: `:app` `EmacsMirrorIndexer` + хуки `SafMirrorSyncEngine.onSynced`/
+  `SafSavePipeline.onMirrorChanged` (fire-and-forget), `hello`+reconcile при
+  включении/рестарте движка.
+- T-049: +10 JVM-тестов (`MirrorToEngineSyncTest` 8, agenda stale/fresh 2; emacs 84).
+
 ### Fixed
 
 - `fix(files)`: несбалансированная `}` в шапке списка файлов (`FolderSetupScreen.kt`) —
@@ -64,8 +83,10 @@
 
 ### Notes
 
-- M8 пока проверен только JVM-частью; реальный Emacs/Android launcher и settings UI
-  не проверялись.
+- M8 **закрыт** с оговоркой: проверены JVM-часть (протокол, транспорт, argv, фабрика,
+  валидация, agenda-маппинг, ревизии) и код `:app`; реальный Android-процесс,
+  Compose-экраны и настоящий Emacs-sidecar не проверялись — нет SDK/эмулятора (OQ-001).
+- Удаления файлов протокол v1 движку не передаёт; known-карта ревизий живёт в памяти.
 
 ## [M7] Emacs bridge contract (завершён; Android/UI/реальный транспорт не проверены — нет SDK)
 

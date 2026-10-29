@@ -12,6 +12,7 @@
 | T-002 | Каркас SDD-документации (docs 00–15, STATE, BACKLOG, OPEN-QUESTIONS, DECISIONS) | S-001 | done |
 | T-003 | Базовый набор ADR (0001–0010) | S-001 | done |
 | T-004 | Шаблоны и начальные спецификации (TEMPLATE, S-001…S-008) | S-001 | done |
+| T-004b | Спека S-009 (M9) и декомпозиция T-050…T-056 | S-009 | done |
 | T-005 | Gradle-каркас: Kotlin DSL, Version Catalog, wrapper | S-001 | done |
 | T-006 | Модуль `:app`: Compose bootstrap-экран | S-001 | done |
 | T-007 | Модуль `:core:io` (чистый JVM): fingerprint + change detection + тесты | S-001, S-003 | done |
@@ -247,7 +248,7 @@
 > T-044: `AppContainer.emacsEngine = NoopEmacsEngine`, строка availability в Files,
 > seam/точки M8; M7 закрыт с оговоркой (Android/реальный транспорт не проверены).
 
-## M8 — Optional Emacs sidecar integration — в работе (T-045…T-048 done; T-049 todo)
+## M8 — Optional Emacs sidecar integration — завершён (с оговоркой: Android/Emacs не проверены)
 
 | Задача | Название | Статус |
 |---|---|---|
@@ -255,7 +256,7 @@
 | T-046 | Feature flag `emacs_engine_enabled` | done |
 | T-047 | Экран настроек Emacs-движка | done |
 | T-048 | `agenda/build` через движок | done |
-| T-049 | Ревизии зеркала и закрытие M8 | todo |
+| T-049 | Ревизии зеркала и закрытие M8 | done |
 
 > T-045: `StdioEmacsTransport` (NDJSON framing/EOF/close/cancelActive) и `ProcessSpec`
 > (argv без shell, env/path whitelist). Unix socket отложен.
@@ -268,14 +269,32 @@
 > +9 JVM-тестов (emacs 62); Compose/навигация не компилировались (нет SDK).
 > T-048: `agenda/build` через движок с native fallback (1 с), маппинг через общий
 > `AgendaSelector`, метка источника в UI. +12 JVM-тестов (emacs 74); `:app` не проверен.
+> T-049: `MirrorToEngineSync` (manifest → `file/index`/`file/changed`, без содержимого),
+> freshness-гейт agenda, хуки sync/save, `hello`+reconcile при включении/рестарте;
+> +10 JVM-тестов (emacs 84). M8 закрыт с оговоркой (нет SDK/реального Emacs).
+
+## M9 — Advanced Org features (S-009 accepted) — запланирован, реализация не начата
+
+| Задача | Название | Статус |
+|---|---|---|
+| T-050 | Refile заголовка между файлами | todo |
+| T-051 | Редактор свойств (PROPERTIES) | todo |
+| T-052 | Clocking | todo |
+| T-053 | Org-ссылки и переходы | todo |
+| T-054 | Шаблоны capture | todo |
+| T-055 | Фильтры agenda и произвольный запрос | todo |
+| T-056 | Интеграция, QA и закрытие M9 | todo |
+
+> Спека: [S-009](specs/S-009-advanced-org-features.md) (accepted) — сначала спека,
+> затем задачи (SDD). Открытые вопросы: OQ-013/OQ-014.
 
 ## Дальше (контур, без детальных задач)
 
 - M6 (S-007): agenda T-037…T-040 (завершён с оговоркой).
 - M7 (S-008): Emacs-контракт T-041…T-044 (завершён с оговоркой).
-- M8: реальный sidecar T-045…T-049 (T-045…T-048 done; T-049 впереди — закрывает M8).
-- M8: реальная интеграция sidecar (feature flag).
-- M9: capture/refile/clocking/properties/links.
+- M8: sidecar T-045…T-049 — завершён с оговоркой (Android/Emacs не проверены).
+- M9: T-050…T-056 (спека S-009) — реализация не начата.
+- M10: контур после M9 (см. roadmap).
 
 ## Правила ведения
 

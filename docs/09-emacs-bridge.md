@@ -147,9 +147,11 @@ interface EmacsEngine {
   ошибке — нативный agenda (см. раздел ниже).
 - Перед `file/index`/`file/changed` — сверка manifest fingerprint/revision (T-049).
 - Никакого запуска процессов/сетевых сокетов в M7.
-- M8 план: T-045 (stdio/Unix socket + безопасный argv) — done, T-046
-  (`emacs_engine_enabled` + фабрика) — done, T-047 (настройки/расширенный статус) — done,
-  T-048 (`agenda/build` + fallback) — done, T-049 (ревизии/SAF sync/закрытие).
+- M8 план: T-045 (stdio/Unix socket + безопасный argv) ✅, T-046
+  (`emacs_engine_enabled` + фабрика) ✅, T-047 (настройки/расширенный статус) ✅,
+  T-048 (`agenda/build` + fallback) ✅, T-049 (ревизии/SAF sync/закрытие) ✅.
+  **M8 закрыт** с оговоркой: реальный Android-процесс/Emacs не проверялись (нет SDK,
+  OQ-001).
 
 ### Транспорты (T-045)
 
@@ -227,6 +229,30 @@ interface EmacsEngine {
   проходит `PayloadGuard` (ADR-0006).
 - UI: строка `agenda-source` — «Agenda: Emacs» / «Agenda: нативная» /
   «нативная · Emacs не ответил».
+
+### Ревизии зеркала и уведомления движку (T-049)
+
+- `MirrorToEngineSync` (`:core:emacs`) держит `path → revision`, подтверждённые движком,
+  и диффит их с **текущим manifest** (`FileState`):
+  - неизвестный путь → `file/index(path, hash, revision)`;
+  - известный с новой ревизией → `file/changed(path, revision)` (без `range/patch`);
+  - совпало → ничего; удалённый → забывается локально (в v1 нет `file/delete`);
+  - небезопасные пути не отправляются. Содержимое файлов не передаётся никогда
+    (ADR-0006), payload проходит `PayloadGuard`.
+- События **не накапливаются**: при недоступном движке `reconcile` возвращает
+  `EngineUnavailable`; следующий успешный проход (после sync/save/включения/рестарта)
+  досылает расхождения, после рестарта процесса — полный `file/index`.
+  Ошибка останавливает проход; подтверждённые пути сохраняются, следующий проход
+  продолжает. Вызовы сериализованы `Mutex`.
+- Свежесть: `isFresh(manifest)`; `EmacsAgendaSource` при stale-зеркале не опрашивает
+  движок → нативный agenda + метка «движок не синхронизирован».
+- Интеграция (`:app`): `EmacsMirrorIndexer` + хуки `SafMirrorSyncEngine.onSynced` и
+  `SafSavePipeline.onMirrorChanged` (fire-and-forget в `applicationScope`);
+  `refreshEmacsEngine`/`restartEmacsEngine` делают `hello` (2 с) и
+  `reconcileCurrent()`.
+- Ограничения: known-карта в памяти (рестарт → полный re-index), удаления движку не
+  сообщаются, уведомление асинхронное (первое открытие agenda после sync может быть
+  нативным).
 
 ## Открытые вопросы
 

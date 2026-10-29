@@ -109,21 +109,28 @@
 - **Риски:** разрастание контракта; реальный канал — M8; клиент проверен только с
   in-memory транспортом; Android/Compose wiring unverified.
 
-## M8. Optional Emacs sidecar integration — 🔨 (T-045…T-048 done; T-049 todo)
+## M8. Optional Emacs sidecar integration — ✅ (завершён с оговоркой)
 
 - **Цель:** реальный запуск внешнего процесса (если возможно), за feature flag.
-- **Спеки:** S-008. **Задачи:** T-045 (stdio/argv) ✅, T-046 (флаг/фабрика/launcher) ✅,
-  T-047 (настройки/статус) ✅, T-048 (`agenda/build` + fallback) ✅,
-  T-049 (ревизии/SAF sync/закрытие).
-- **Критерии:** движок включается настройкой; недоступность не влияет на базовый UX.
-- **Риски:** Android launcher/socket (OQ-001); blocking stdio read; race движок↔sync;
-  Android unverified.
+- **Спеки:** S-008 (implemented). **Задачи:** T-045 (stdio/argv) ✅, T-046
+  (флаг/фабрика/launcher) ✅, T-047 (настройки/статус) ✅, T-048 (`agenda/build` +
+  fallback) ✅, T-049 (ревизии зеркала, уведомления движку, закрытие) ✅.
+- **Критерии:** движок включается настройкой ✅; недоступность не влияет на базовый UX ✅;
+  agenda/настройки/транспорт/argv/ревизии проверены JVM ✅.
+- **Оговорка:** реальный Android-процесс (`ProcessBuilder`/`LocalSocket`), Compose-экраны
+  и настоящий Emacs-sidecar **не проверялись** — нет SDK/эмулятора (OQ-001).
+  Уведомление движку асинхронное; удаления файлов протокол v1 не передаёт.
 
-## M9. Advanced Org features — ⏳
+## M9. Advanced Org features — ⏳ (спека S-009 accepted; задачи T-050…T-056)
 
-- **Цель:** capture, refile, улучшенный agenda, clocking, properties editor, links.
-- **Критерии:** каждая фича — своя спека; приоритет по user stories.
-- **Риски:** семантика Emacs-паритета (используем движок для сложного).
+- **Цель:** refile, properties editor, clocking, links, capture-шаблоны, фильтры agenda.
+- **Спека:** [S-009](specs/S-009-advanced-org-features.md) (accepted).
+- **Задачи:** T-050 refile, T-051 properties, T-052 clocking, T-053 links,
+  T-054 capture-шаблоны, T-055 фильтры agenda/query, T-056 интеграция и закрытие M9.
+  Реализация не начата.
+- **Критерии:** каждая FR — с JVM-тестами чистого слоя; движок опционален, fallback;
+  без новых разрешений (ADR-0010).
+- **Риски:** семантика Emacs-паритета (сверять golden), Android/UI unverified.
 
 ---
 
