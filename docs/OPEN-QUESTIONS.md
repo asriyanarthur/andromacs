@@ -15,16 +15,6 @@
   `NoopEmacsEngine`; интерфейс `EmacsEngine` не зависит от способа запуска.
 - **Этап:** M8. Ссылки: [docs/09-emacs-bridge.md](09-emacs-bridge.md), [emacs/notes.md](../emacs/notes.md).
 
-## OQ-002 — Форматы дат для agenda v1
-
-- **Вопрос:** какие форматы дат парсить в M6 (ISO `2026-10-28`, `<2026-10-28 Wed>`, timestamp с временем, repeater `+1w`)?
-- **Статус:** **решён в T-037 (M6).**
-- **Решение v1:** парсим ISO `YYYY-MM-DD`, active `<YYYY-MM-DD …>` и inactive
-  `[YYYY-MM-DD …]`; день недели, время и repeater **игнорируются** (дата берётся из
-  первых 10 символов), нестандартное → `null`. DEADLINE приоритетнее SCHEDULED;
-  CLOSED не является датой активной задачи. Полный sexp/repeater-семантика — M8+.
-- **Этап:** M6. Ссылки: [docs/specs/S-007-simple-agenda.md](specs/S-007-simple-agenda.md).
-
 ## OQ-003 — Наблюдение за внешними изменениями папки
 
 - **Вопрос:** ContentObserver на SAF-дереве или только активное пересканирование (при старте/открытии + периодический WorkManager)?
@@ -116,6 +106,16 @@
   [S-009](specs/S-009-advanced-org-features.md), [T-053](tasks/T-053-links.md).
 
 ## Решённые вопросы
+
+### OQ-002 — Форматы дат для agenda v1 — решено 2026-10-29 (T-037)
+
+- **Вопрос:** какие форматы дат парсить в M6 (ISO `2026-10-28`, `<2026-10-28 Wed>`, timestamp с временем, repeater `+1w`)?
+- **Решение v1:** парсим ISO `YYYY-MM-DD`, active `<YYYY-MM-DD …>` и inactive
+  `[YYYY-MM-DD …]`; день недели, время и repeater **игнорируются** (дата берётся из
+  первых 10 символов), нестандартное → `null`. DEADLINE приоритетнее SCHEDULED;
+  CLOSED не является датой активной задачи. Полный sexp/repeater-семантика — позже.
+- **Ссылки:** [docs/specs/S-007-simple-agenda.md](specs/S-007-simple-agenda.md),
+  [docs/tasks/T-037-agenda-date-parser.md](tasks/T-037-agenda-date-parser.md).
 
 ### OQ-011 — Стирать ли выбор папки при недоступности — решено 2026-10-29
 
