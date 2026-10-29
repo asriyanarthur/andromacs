@@ -1,7 +1,7 @@
 # S-008: Emacs bridge protocol (M7)
 
 - **ID:** S-008
-- **Статус:** accepted (T-041 done: `:core:emacs` модели/NDJSON/path/payload; T-042…T-044 запланированы)
+- **Статус:** accepted (T-041/T-042 done: `:core:emacs` protocol + EmacsEngine/Noop/Fake; T-043/T-044 запланированы)
 - **Связанные ADR:** 0005, 0006, 0010
 - **Milestone:** M7
 
@@ -26,6 +26,8 @@
 ## 5. Функциональные требования
 
 - FR-1: Интерфейс `EmacsEngine` (методы из [docs/09-emacs-bridge.md](../09-emacs-bridge.md)) + `FakeEmacsEngine` + `NoopEmacsEngine`.
+  T-042: интерфейс и фейки в `:core:emacs`; `kotlinx-coroutines-core` только для
+  `Flow`/suspend; `EngineAvailability`, `EngineResult`, default timeout 10 s.
 - FR-2: `availability: Flow<Availability>` (AVAILABLE/STARTING/UNAVAILABLE).
 - FR-3: JSON-RPC 2.0 поверх NDJSON; методы: `hello`, `status`, `file/index`, `file/changed`, `outline/query`, `agenda/build`, `capture/run`, `refile/run`, `export/run`, `cancel`, `shutdown`.
 - FR-4: Для каждого метода: входные параметры, ответ, ошибки, идемпотентность, таймаут — таблицей в [docs/09](../09-emacs-bridge.md) и в тестах.
@@ -68,8 +70,8 @@
 ## 12. План реализации
 
 T-041 (`:core:emacs`: модели/NDJSON/ошибки/path/payload) ✅ → T-042 (`EmacsEngine` +
-Noop/Fake) → T-043 (клиент: таймауты/очередь/availability/backoff) → T-044 (wiring,
-статус, закрытие M7). T-042…T-044 ещё не начаты.
+Noop/Fake) ✅ → T-043 (клиент: таймауты/очередь/availability/backoff) → T-044 (wiring,
+статус, закрытие M7). T-043/T-044 ещё не начаты.
 
 ## 13. Критерии приёмки
 

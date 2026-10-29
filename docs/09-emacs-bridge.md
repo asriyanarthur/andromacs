@@ -110,6 +110,19 @@ interface EmacsEngine {
 
 `FakeEmacsEngine` реализует контракт детерминированно (скриптуемые ответы/ошибки/таймауты) — используется в unit-тестах приложения и в UI-превью.
 
+### Реализованный контракт (T-042)
+
+- `:core:emacs` содержит `EmacsEngine` (чистый JVM; `kotlinx-coroutines-core` для
+  `Flow`/suspend), `EngineAvailability`, `EngineResult<T>`.
+- Все методы принимают `timeout: Duration = EmacsEngine.DEFAULT_TIMEOUT` (**10 s**);
+  результаты типизированы моделями T-041 (`HelloResult`, `StatusResult`, …).
+- `NoopEmacsEngine`: availability `UNAVAILABLE`, все методы → `EngineResult.Failure`
+  с `-32004`, без побочных эффектов.
+- `FakeEmacsEngine`: FIFO-очередь `FakeReply` (`Success/Error/Timeout/Unavailable`),
+  опциональный `delayMillis`, `setAvailability`; `shutdown` переводит в `UNAVAILABLE`.
+- Таймаут на уровне клиента/транспорта — T-043; fake-сценарий `Timeout` возвращает
+  `-32002` без ожидания.
+
 ## Открытые вопросы
 
 - Конкретный способ запуска sidecar на Android (Termux, собственный бинарник, внешняя машина) — M8, см. [docs/OPEN-QUESTIONS.md](../OPEN-QUESTIONS.md) и [emacs/notes.md](../../emacs/notes.md).

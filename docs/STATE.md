@@ -18,8 +18,8 @@
   WorkManager/UI не проверены — нет SDK). T-033…T-036 — **done**.
 - **Milestone:** M6 (Simple agenda, S-007) — **завершён** (с оговоркой: Room/WorkManager/
   Compose UI не проверены — нет SDK). T-037…T-040 — **done**.
-- **Milestone:** M7 (Emacs bridge contract, S-008) — **в работе**: T-041 — **done**
-  (`:core:emacs` протокол/NDJSON/path/payload; JVM); T-042…T-044 — todo.
+- **Milestone:** M7 (Emacs bridge contract, S-008) — **в работе**: T-041/T-042 — **done**
+  (`:core:emacs` протокол + EmacsEngine/Noop/Fake; JVM); T-043/T-044 — todo.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -32,10 +32,10 @@
   оговоркой: `:app`/UI не проверены); S-005 implemented (T-027…T-032 done; Android-часть
   не проверена); S-006 implemented (T-033…T-036 done; Android-часть не проверена);
   S-007 implemented (T-037…T-040 done; Android-часть не проверена); S-008 accepted
-  (T-041 done; T-042…T-044 planned); TEMPLATE для спек и задач.
+  (T-041/T-042 done; T-043/T-044 planned); TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
   T-021…T-026 (M3, done), T-027…T-032 (M4, done), T-033…T-036 (M5, done),
-  T-037…T-040 (M6, done), T-041 (M7, done), T-042…T-044 (M7, todo) — см.
+  T-037…T-040 (M6, done), T-041/T-042 (M7, done), T-043/T-044 (M7, todo) — см.
   [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
@@ -636,6 +636,18 @@
 - Тесты (факт): `JsonRpcCodecTest` 7, `ProtocolGuardTest` 6 → `:core:emacs:test` **13**;
   io 200, parser 157, editor 41. `check.sh` гоняет `:core:emacs:test`.
 
+## Что сделано (M7, T-042)
+
+- `EmacsEngine` + `EngineAvailability`/`EngineResult`/`DEFAULT_TIMEOUT = 10 s`;
+  typed suspend-методы для hello/status/file index/file changed/outline/agenda/capture/
+  refile/export/cancel/shutdown.
+- `NoopEmacsEngine`: UNAVAILABLE, все вызовы `-32004`, без побочных эффектов.
+- `FakeEmacsEngine`: FIFO `FakeReply` (success/error/timeout/unavailable), delayMillis,
+  setAvailability; shutdown → UNAVAILABLE; пустая очередь/timeout.
+- В `:core:emacs` добавлен `kotlinx-coroutines-core` (чистый JVM) для Flow/delay.
+- Тесты (факт): `EmacsEngineTest` **6** → `:core:emacs:test` **19**; io 200, parser 157,
+  editor 41. Клиент/транспорт — T-043.
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
@@ -644,7 +656,7 @@
 | `./gradlew :core:io:test` (JVM) | ✅ 200 тестов, 0 ошибок | работает **без Android SDK**; +9 T-020, +15 T-029, +16 T-030, +9 T-032 (`create`/capture) |
 | `./gradlew :core:parser:test` (JVM) | ✅ 157 тестов, 0 ошибок | T-021…T-026 + T-033…T-039: парсер, golden, reader/reparse, outline/folding, индексация, поиск, подсветка, agenda-даты/выборка/режимы |
 | `./gradlew :core:editor:test` (JVM) | ✅ 41 тест, 0 ошибок | T-027/T-028/T-031/T-032: byte-exact buffer, dirty, `EditHistory`, `CaptureFormat` |
-| `./gradlew :core:emacs:test` (JVM) | ✅ 13 тестов, 0 ошибок | T-041: JSON/NDJSON roundtrip, errors, path/payload guards |
+| `./gradlew :core:emacs:test` (JVM) | ✅ 19 тестов, 0 ошибок | T-041/T-042: JSON/NDJSON roundtrip, errors, path/payload, EmacsEngine/Noop/Fake |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 18 тестов, 0 ошибок | имена копий (включая `-N`), orphan-политика с `.conflict-backups`; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 + KSP 2.3.12 конфигурируются; каталог версий валиден |
 | `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:kspDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1…M6) не компилировался, KSP/Room-генерация не запускалась |
@@ -693,7 +705,8 @@ JVM-тестами; T-028…T-032 Android (Editor/UI/SAF/undo/capture) реал�
 индексатор, поиск и подсветка проверены, но Room/KSP/DAO/WorkManager/UI **не
 компилировались и не запускались** — нужен SDK. **M6/T-037…T-040:** парсер дат, выборка,
 режимы и debounce-логика проверены JVM/VM-тестами; Room/Compose/WorkManager/таймзона
-устройства — позже. **M7/T-041:** протокол/NDJSON проверен JVM; Emacs/клиент — T-042+.
+устройства — позже. **M7/T-041/T-042:** протокол/NDJSON и EmacsEngine/Noop/Fake проверены
+JVM; клиент/транспорт — T-043/T-044.
 Это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
@@ -808,6 +821,9 @@ JVM-тестами; T-028…T-032 Android (Editor/UI/SAF/undo/capture) реал�
 - T-041: ручной JSON/NDJSON покрыт unit-тестами, но не проверялся с реальным Emacs;
   строгая схема (object params/integer id) может потребовать расширения; payload-лимиты
   64 KiB/16 KiB — эвристика; `~` в путях запрещён протоколом.
+- T-042: `EmacsEngine`/Noop/Fake проверены JVM; реальный транспорт/клиент (timeout,
+  очередь, retry) — T-043. Fake `delayMillis` — реальная задержка, не fake-clock;
+  `EngineResult` использует `RpcError` напрямую; Android wiring — T-044.
 - T-025/T-026: folding-состояние в памяти и сбрасывается при reload/уходе с экрана
   (OQ-006); персистентность — отдельное решение M4+. Файл читается из зеркала целиком в
   `ByteArray`; UI не проверен на 10k заголовков.

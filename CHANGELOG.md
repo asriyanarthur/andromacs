@@ -14,10 +14,14 @@
   payload guard 64 KiB/16 KiB и запрет content/body/text/bytes.
 - T-041: 13 JVM-тестов (`JsonRpcCodecTest` 7, `ProtocolGuardTest` 6); `check.sh` гоняет
   `:core:emacs:test`.
+- T-042: `EmacsEngine` + `EngineAvailability`/`EngineResult`, default timeout 10 s;
+  `NoopEmacsEngine` (all `-32004`) и `FakeEmacsEngine` (FIFO success/error/timeout/
+  unavailable, delay, shutdown). `kotlinx-coroutines-core` добавлен только в JVM-модуль.
+- T-042: +6 JVM-тестов (`EmacsEngineTest`; emacs 19).
 
 ### Notes
 
-- M7 — только контракт; реальный Emacs/клиент — T-042…T-044 и M8.
+- M7 — только контракт; реальный Emacs/клиент — T-043/T-044 и M8.
 
 ## [M6] Simple agenda without Emacs (завершён; Android/Compose/Room не проверены — нет SDK)
 
