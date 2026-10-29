@@ -18,6 +18,7 @@ import com.example.andromacs.feature.editor.EditorRoute
 import com.example.andromacs.feature.files.FolderSetupRoute
 import com.example.andromacs.feature.files.FolderSetupViewModel
 import com.example.andromacs.feature.outline.OutlineRoute
+import com.example.andromacs.feature.properties.PropertiesRoute
 import com.example.andromacs.feature.refile.RefileRoute
 import com.example.andromacs.feature.search.SearchRoute
 import com.example.andromacs.feature.settings.SettingsRoute
@@ -78,8 +79,24 @@ class MainActivity : ComponentActivity() {
                 var refilePath by rememberSaveable { mutableStateOf<String?>(null) }
                 var refileStartLine by rememberSaveable { mutableStateOf(0) }
                 var refileSession by rememberSaveable { mutableStateOf(0) }
+                var propertiesPath by rememberSaveable { mutableStateOf<String?>(null) }
+                var propertiesStartLine by rememberSaveable { mutableStateOf(0) }
+                var propertiesSession by rememberSaveable { mutableStateOf(0) }
+                var outlineRefresh by rememberSaveable { mutableStateOf(0) }
                 val path = openedFilePath
-                if (refilePath != null) {
+                if (propertiesPath != null) {
+                    PropertiesRoute(
+                        repository = container.propertiesRepository,
+                        relativePath = propertiesPath.orEmpty(),
+                        startLine = propertiesStartLine,
+                        viewModelKey = "properties:$propertiesSession",
+                        onBack = { propertiesPath = null },
+                        onSaved = {
+                            propertiesPath = null
+                            outlineRefresh += 1
+                        },
+                    )
+                } else if (refilePath != null) {
                     RefileRoute(
                         repository = container.refileRepository,
                         sourcePath = refilePath.orEmpty(),
@@ -88,9 +105,7 @@ class MainActivity : ComponentActivity() {
                         onCancel = { refilePath = null },
                         onMoved = {
                             refilePath = null
-                            openedFilePath = null
-                            openAtLine = null
-                            filesViewModel.refresh()
+                            outlineRefresh += 1
                         },
                     )
                 } else if (settings) {
@@ -206,6 +221,12 @@ class MainActivity : ComponentActivity() {
                             refilePath = path
                             refileStartLine = headline.startLine
                         },
+                        onProperties = { headline ->
+                            propertiesSession += 1
+                            propertiesPath = path
+                            propertiesStartLine = headline.startLine
+                        },
+                        refreshKey = outlineRefresh,
                     )
                 }
             }

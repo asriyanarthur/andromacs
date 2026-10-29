@@ -39,6 +39,8 @@ import com.example.andromacs.feature.editor.EditorSaveRepository
 import com.example.andromacs.feature.editor.MirrorEditorDocumentRepository
 import com.example.andromacs.feature.outline.MirrorOutlineDocumentRepository
 import com.example.andromacs.feature.outline.OutlineDocumentRepository
+import com.example.andromacs.feature.properties.MirrorPropertiesRepository
+import com.example.andromacs.feature.properties.PropertiesRepository
 import com.example.andromacs.feature.refile.MirrorRefileRepository
 import com.example.andromacs.feature.refile.RefileRepository
 import com.example.andromacs.feature.search.SearchRepository
@@ -282,6 +284,15 @@ class AppContainer(context: Context) {
     }
 
     val editorSaveRepository: EditorSaveRepository get() = safSavePipeline
+
+    /** Properties drawer editor over the mirror + save pipeline (T-051). */
+    val propertiesRepository: PropertiesRepository by lazy {
+        MirrorPropertiesRepository(
+            settingsRepository = folderSettingsRepository,
+            mirrorStore = mirrorStore,
+            saveRepository = safSavePipeline,
+        )
+    }
 
     /** Native refile over the mirror + save pipeline (S-009 FR-1, T-050). */
     val refileRepository: RefileRepository by lazy {

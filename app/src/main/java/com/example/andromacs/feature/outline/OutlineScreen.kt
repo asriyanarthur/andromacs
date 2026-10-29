@@ -74,14 +74,16 @@ fun OutlineRoute(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     initialStartLine: Int? = null,
+    refreshKey: Int = 0,
     onRefile: ((Headline) -> Unit)? = null,
+    onProperties: ((Headline) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: OutlineViewModel = viewModel(
-        key = "outline:$relativePath",
+        key = "outline:$relativePath:$refreshKey",
         factory = OutlineViewModel.factory(relativePath, repository),
     )
-    LaunchedEffect(relativePath) { viewModel.load() }
+    LaunchedEffect(relativePath, refreshKey) { viewModel.load() }
     val state by viewModel.state.collectAsState()
     val folding by viewModel.folding.collectAsState()
 
@@ -98,6 +100,7 @@ fun OutlineRoute(
         onRetry = viewModel::retry,
         initialStartLine = initialStartLine,
         onRefile = onRefile,
+        onProperties = onProperties,
         modifier = modifier,
     )
 }
@@ -116,6 +119,7 @@ fun OutlineScreen(
     onRetry: () -> Unit = {},
     initialStartLine: Int? = null,
     onRefile: ((Headline) -> Unit)? = null,
+    onProperties: ((Headline) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -184,6 +188,7 @@ fun OutlineScreen(
                     onToggleFolding = onToggleFolding,
                     initialStartLine = initialStartLine,
                     onRefile = onRefile,
+                    onProperties = onProperties,
                 )
                 is OutlineState.Error -> ErrorContent(state = state, onRetry = onRetry)
             }
@@ -209,6 +214,7 @@ private fun OutlineContent(
     onToggleFolding: (Headline) -> Unit,
     initialStartLine: Int?,
     onRefile: ((Headline) -> Unit)?,
+    onProperties: ((Headline) -> Unit)?,
 ) {
     if (document.roots.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -254,6 +260,7 @@ private fun OutlineContent(
                 isCollapsed = folding.isCollapsed(entry.headline),
                 onToggle = onToggleFolding,
                 onRefile = onRefile,
+                onProperties = onProperties,
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
@@ -267,6 +274,7 @@ private fun OutlineRow(
     isCollapsed: Boolean,
     onToggle: (Headline) -> Unit,
     onRefile: ((Headline) -> Unit)?,
+    onProperties: ((Headline) -> Unit)?,
 ) {
     val headline = entry.headline
     val indentSteps = OutlineTree.indentLevel(headline.level)
@@ -279,7 +287,7 @@ private fun OutlineRow(
                 .testTag("outline-row-${headline.startLine}")
                 .combinedClickable(
                     onClick = { if (entry.hasChildren) onToggle(headline) },
-                    onLongClick = onRefile?.let { { refileMenuOpen = true } },
+                    onLongClick = (onRefile ?: onProperties)?.let { { refileMenuOpen = true } },
                 )
                 .padding(
                     start = 8.dp + (indentSteps * 16).dp,
@@ -345,14 +353,26 @@ private fun OutlineRow(
             expanded = refileMenuOpen,
             onDismissRequest = { refileMenuOpen = false },
         ) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.outline_refile)) },
-                onClick = {
-                    refileMenuOpen = false
-                    onRefile?.invoke(headline)
-                },
-                modifier = Modifier.testTag("outline-refile-${headline.startLine}"),
-            )
+            if (onRefile != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.outline_refile)) },
+                    onClick = {
+                        refileMenuOpen = false
+                        onRefile.invoke(headline)
+                    },
+                    modifier = Modifier.testTag("outline-refile-${headline.startLine}"),
+                )
+            }
+            if (onProperties != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.outline_properties)) },
+                    onClick = {
+                        refileMenuOpen = false
+                        onProperties.invoke(headline)
+                    },
+                    modifier = Modifier.testTag("outline-properties-${headline.startLine}"),
+                )
+            }
         }
     }
 }

@@ -32,6 +32,7 @@
     <string name="outline_edit">Редактировать</string>
     <string name="outline_loading">Читаем файл…</string>
     <string name="outline_refile">Перенести…</string>
+    <string name="outline_properties">Свойства…</string>
     <string name="outline_collapse_all">Свернуть все</string>
     <string name="outline_expand_all">Развернуть все</string>
     <string name="outline_empty_title">Нет заголовков</string>
@@ -153,6 +154,27 @@
     <string name="refile_error_missing">Файл не найден.</string>
     <string name="refile_error_save">Не удалось сохранить перенос.</string>
     <string name="refile_error_load">Не удалось загрузить файлы.</string>
+
+    <!-- Properties editor (T-051, S-009) -->
+    <string name="properties_title">Свойства</string>
+    <string name="properties_back">Назад</string>
+    <string name="properties_explanation">Свойства хранятся в drawer'е :PROPERTIES: под заголовком. Пустые строки не сохраняются.</string>
+    <string name="properties_empty">Свойств пока нет.</string>
+    <string name="properties_key">Ключ</string>
+    <string name="properties_value">Значение</string>
+    <string name="properties_add">Добавить свойство</string>
+    <string name="properties_save">Сохранить</string>
+    <string name="properties_saving">Сохранение…</string>
+    <string name="properties_cancel">Отмена</string>
+    <string name="properties_error_load">Не удалось загрузить свойства.</string>
+    <string name="properties_error_not_found">Заголовок не найден — обновите файл.</string>
+    <string name="properties_error_invalid_key">Ключ не должен содержать пробелы и двоеточия.</string>
+    <string name="properties_error_duplicate">Ключи не должны повторяться.</string>
+    <string name="properties_error_malformed">Повреждённый :PROPERTIES:-блок — исправьте файл вручную.</string>
+    <string name="properties_error_stale">Зеркало устарело — обновите список файлов.</string>
+    <string name="properties_error_conflict">Файл изменён снаружи — обновите и повторите.</string>
+    <string name="properties_error_missing">Файл не найден.</string>
+    <string name="properties_error_save">Не удалось сохранить свойства.</string>
 
     <!-- Scan error (T-013) -->
     <string name="folder_scan_error_title">Не удалось прочитать папку</string>
