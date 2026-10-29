@@ -13,6 +13,8 @@
   не проверены** — нужен SDK/эмулятор.
 - **Дефолт:** движок выключен (`false`, команда `null`), приложение использует
   `NoopEmacsEngine`; интерфейс `EmacsEngine` не зависит от способа запуска.
+- **Предложение (2026-10-29):** встроить бинарник Emacs в APK — см.
+  [ADR-0012](adr/0012-bundle-emacs-binary.md) (status: proposed, ждёт решения).
 - **Этап:** M8. Ссылки: [docs/09-emacs-bridge.md](09-emacs-bridge.md), [emacs/notes.md](../emacs/notes.md).
 
 ## OQ-003 — Наблюдение за внешними изменениями папки
