@@ -27,7 +27,8 @@
   (настройки/статус), T-048 — **done** (`agenda/build` + fallback), T-049 — **done**
   (ревизии зеркала/уведомления движку/закрытие).
 - **Milestone:** M9 (Advanced Org features, S-009) — **в работе**: T-050 (refile),
-  T-051 (properties), T-052 (clocking), T-053 (links) — **done**; T-054…T-056 — todo.
+  T-051 (properties), T-052 (clocking), T-053 (links), T-054 (capture-шаблоны) —
+  **done**; T-055/T-056 — todo.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -41,11 +42,11 @@
   не проверена); S-006 implemented (T-033…T-036 done; Android-часть не проверена);
   S-007 implemented (T-037…T-040 done; Android-часть не проверена); S-008 implemented
   (T-041…T-049 done; M8 закрыт с оговоркой); S-009 accepted (M9 в работе:
-  T-050…T-053 done, T-054…T-056 todo); TEMPLATE для спек и задач.
+  T-050…T-054 done, T-055/T-056 todo); TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
   T-021…T-026 (M3, done), T-027…T-032 (M4, done), T-033…T-036 (M5, done),
   T-037…T-040 (M6, done), T-041…T-044 (M7, done), T-045…T-049 (M8, done),
-  T-050…T-053 (M9, done), T-054…T-056 (M9, todo) — см.
+  T-050…T-054 (M9, done), T-055…T-056 (M9, todo) — см.
   [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
@@ -820,14 +821,29 @@
   io **218**. `:app` `OutlineViewModelTest` +3 и instrumented `OutlineScreenTest` +1 —
   **не запускались** (нет SDK).
 
+## Что сделано (M9, T-054)
+
+- `:core:editor`: `CaptureTemplate`/`CaptureTemplates` (рендеринг `%t/%T/%U/%?/%%`,
+  валидация, default inbox), `CaptureTemplateCodec` (ручной JSON, толерантный decode),
+  `CaptureFormat.appendEntry`.
+- `:core:io`: `CapturePipeline(createIfMissing = false)` для custom-шаблонов (ошибка
+  `FILE_MISSING` вместо создания файла).
+- `:app`: `CaptureTemplateRepository` + DataStore (`capture_templates`), встроенный inbox,
+  `SafSavePipeline.captureTemplate` (рендер → save pipeline, index/engine notify),
+  чипы шаблонов в capture, менеджер шаблонов (CRUD, валидация) и вход из настроек.
+- Движковый `capture/run` не используется (сайдкара нет; движок писал бы файлы вне
+  pipeline) — нативный путь единственный.
+- Тесты (факт): `CaptureTemplateTest` 11 → editor **92**; `CapturePipelineTest` +1 →
+  io **219**. `:app` VM/DataStore/UI-тесты написаны, **не запускались** (нет SDK).
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
-| `./gradlew :core:io:test` (JVM) | ✅ 218 тестов, 0 ошибок | работает **без Android SDK**; +9 T-020, +15 T-029, +16 T-030, +9 T-032, +7 T-050 (preflight/refile commit), +11 T-053 (links) |
+| `./gradlew :core:io:test` (JVM) | ✅ 219 тестов, 0 ошибок | работает **без Android SDK**; +9 T-020, +15 T-029, +16 T-030, +9 T-032, +7 T-050, +11 T-053, +1 T-054 (createIfMissing) |
 | `./gradlew :core:parser:test` (JVM) | ✅ 167 тестов, 0 ошибок | T-021…T-026 + T-033…T-039 + T-053: парсер, golden, reader/reparse, outline/folding, индексация, поиск, подсветка, agenda, ссылки |
-| `./gradlew :core:editor:test` (JVM) | ✅ 81 тест, 0 ошибок | T-027/T-028/T-031/T-032: byte-exact buffer, dirty, `EditHistory`, `CaptureFormat`; +10 T-050 refile, +16 T-051 properties, +14 T-052 clocking |
+| `./gradlew :core:editor:test` (JVM) | ✅ 92 теста, 0 ошибок | T-027/T-028/T-031/T-032: byte-exact buffer, dirty, `EditHistory`, `CaptureFormat`; +10 T-050 refile, +16 T-051 properties, +14 T-052 clocking, +11 T-054 templates |
 | `./gradlew :core:emacs:test` (JVM) | ✅ 84 теста, 0 ошибок | T-041…T-049: JSON/NDJSON, engine/fakes, client, stdio framing/argv, фабрика/провайдер, launcher, валидация команды, agenda-маппинг/fallback, manifest→engine ревизии |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 18 тестов, 0 ошибок | имена копий (включая `-N`), orphan-политика с `.conflict-backups`; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 + KSP 2.3.12 конфигурируются; каталог версий валиден |
@@ -835,7 +851,9 @@
 | `FolderSetupViewModelTest` (41 тест, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK; +4 теста T-020 |
 | `OutlineViewModelTest` (14 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025/T-026/T-052/T-053; нужен Android SDK |
 | `EditorViewModelTest` (17 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-028…T-031; нужен Android SDK |
-| `CaptureViewModelTest` (4 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-032; нужен Android SDK |
+| `CaptureViewModelTest` (7 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-032/T-054; нужен Android SDK |
+| `CaptureTemplatesViewModelTest` (5 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-054; нужен Android SDK |
+| `DataStoreCaptureTemplateRepositoryTest` (3 теста, real DataStore) | ⛔️ НЕ ЗАПУЩЕНЫ | T-054; нужен Android SDK |
 | `SearchViewModelTest` (3 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-035/T-036; нужен Android SDK |
 | `AgendaViewModelTest` (10 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-039/T-048/T-049; нужен Android SDK |
 | `RefileViewModelTest` (7 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-050; нужен Android SDK |
@@ -852,7 +870,8 @@
 | `RefileScreenTest` (4 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-050; нужен эмулятор/устройство |
 | `PropertiesScreenTest` (4 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-051; нужен эмулятор/устройство |
 | `EditorScreenTest` (8 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-028…T-031; нужен эмулятор/устройство |
-| `CaptureScreenTest` (3 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-032; нужен эмулятор/устройство |
+| `CaptureScreenTest` (4 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-032/T-054; нужен эмулятор/устройство |
+| `CaptureTemplatesScreenTest` (3 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-054; нужен эмулятор/устройство |
 | `IndexDaoTest` (6 Robolectric-тестов, in-memory Room) | ⛔️ НЕ ЗАПУЩЕНЫ | T-033; нужен Android SDK |
 | `IndexWorker`/`SafOrgIndexer`/WorkManager | ⛔️ НЕ ЗАПУЩЕНЫ | T-034; нужны Android SDK/устройство; JVM-индексатор покрыт |
 | `RoomAgendaRepository`/`getAgendaCandidates` | ⛔️ НЕ ПРОВЕРЕНЫ | T-038; нужен Android SDK; чистая выборка покрыта JVM |
@@ -905,6 +924,9 @@ M8 закрыт с оговоркой; реальный Android-процесс/E
 `OutlineViewModel`/`OutlineScreen`, меню) **не компилировались и не запускались**.
 **M9/T-053:** `OrgLinkParser`/`LinkResolver` проверены JVM; `:app` (кликабельные ссылки,
 навигация, диалог внешних ссылок) **не компилировались и не запускались**.
+**M9/T-054:** модель/рендеринг/кодек шаблонов и `CapturePipeline` проверены JVM; `:app`
+(DataStore-репозиторий, capture/менеджер шаблонов, навигация) **не компилировались и
+не запускались**.
 Это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
@@ -1035,6 +1057,10 @@ M8 закрыт с оговоркой; реальный Android-процесс/E
 - T-045: stdio-транспорт проверен JVM, но реальный процесс/Android и Unix socket не
   реализованы; blocking readLine не прерывается coroutine cancellation; `cancelActive`
   no-op для stdio; Android launcher — T-046.
+- T-054: рендеринг/кодек/`appendEntry` проверены JVM; `:app`/Compose/SAF не
+  компилировались. `%(...)`/неизвестные `%x` не вычисляются; custom-шаблон требует
+  существующий файл (встроенный inbox создаётся); движковый capture не используется;
+  шаблоны не привязаны к папке — при смене папки target может отсутствовать.
 - T-053: `OrgLinkParser`/`LinkResolver` проверены JVM; `:app`/Compose не компилировались.
   Ссылки видны только в заголовках (тело outline не рендерится); `id:` и поиск
   `::*Heading` в другом файле отложены (OQ-015); `%20` не декодируется; вложенные/

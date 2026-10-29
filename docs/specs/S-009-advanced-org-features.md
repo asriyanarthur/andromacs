@@ -2,7 +2,7 @@
 
 - **ID:** S-009
 - **Статус:** accepted (M9 в работе: T-050 refile, T-051 properties, T-052 clocking,
-  T-053 links — done нативно; остальные задачи todo)
+  T-053 links, T-054 capture-шаблоны — done нативно; T-055/T-056 todo)
 - **Связанные ADR:** 0005 (движок опционален), 0006 (без целых файлов), 0009 (JVM-ядро), 0010 (без сети)
 - **Milestone:** M9
 - **Автор/дата:** andromacs/2026-10-29
@@ -74,6 +74,12 @@ Emacs-движок. Для повседневной работы с Org не х�
   outline (тело файла не рендерится). Вложенные/экранированные скобки — вне v1.
 - FR-5 **Capture templates**: шаблоны (файл, заголовок, TODO, теги, тело) в DataStore;
   выбор шаблона в capture; движок `capture/run` опционален, нативный путь — дефолт.
+  T-054: `CaptureTemplate`/`CaptureTemplates` (`:core:editor`) — `%t/%T/%U/%?/%%`,
+  валидация (безопасный target, поля, теги), JSON-кодек без зависимостей; DataStore CRUD
+  (`capture_templates`), встроенный inbox; `CaptureFormat.appendEntry`; запись через
+  `SafSavePipeline.captureTemplate` (custom требует существующий файл, inbox может
+  создаваться); UI выбора шаблона и менеджер в настройках. Движковый `capture/run` не
+  используется (сайдкара нет, движок пишет файлы вне save-pipeline).
 - FR-6 **Agenda filters**: фильтр по TODO-клювидам и тегам, отображение
   DEADLINE/SCHEDULED раздельно; произвольный org-query — через движок с fallback
   (T-048-механика, `query != ""`).
@@ -133,7 +139,7 @@ Emacs-движок. Для повседневной работы с Org не х�
 2. T-051 — Properties editor — ✅.
 3. T-052 — Clocking — ✅.
 4. T-053 — Links и переходы — ✅.
-5. T-054 — Capture templates.
+5. T-054 — Capture templates — ✅.
 6. T-055 — Agenda filters/custom query.
 7. T-056 — Интеграция, QA-заготовки, закрытие M9 и декомпозиция M10.
 
@@ -156,7 +162,8 @@ Emacs-движок. Для повседневной работы с Org не х�
   (LOGBOOK/порядок, `--HH:MM`, полночь, totalTime, CRLF/BOM, malformed).
 - TC-4: link-парсер (file/id/external/malformed) — ✅ JVM: `OrgLinkParserTest` 10 +
   `LinkResolverTest` 11 (пути/traversal/::line/external/id).
-- TC-5: шаблон capture → ожидаемый фрагмент — JVM; UI — instrumented заготовка.
+- TC-5: шаблон capture → ожидаемый фрагмент — ✅ JVM: `CaptureTemplateTest` 11 +
+  `CapturePipelineTest` (createIfMissing); UI — instrumented заготовки.
 - TC-6: agenda-фильтры и source-метка — VM-тесты (JVM) + instrumented заготовка.
 - TC-7: движок недоступен → нативный fallback — FakeEngine JVM.
 

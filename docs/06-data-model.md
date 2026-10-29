@@ -126,6 +126,9 @@ filesDir/
 - `folder_uri` + `folder_root_id` — выбранная папка.
 - `last_scan_at`, `mirror_enabled` (`Boolean`, default `true`) — статус/настройка фоновой
   синхронизации (T-020); foreground-скан синхронизирует зеркало независимо от неё.
+- `capture_templates` (String, JSON, T-054) — пользовательские capture-шаблоны; встроенный
+  inbox-шаблон не хранится и всегда доступен. Формат — ручной JSON-кодек
+  `CaptureTemplateCodec`; битое значение = пустой список.
 - Настройки UI (тема, размер шрифта — позже).
 - Emacs-движок (M8, T-046): `emacs_engine_enabled` (`Boolean`, default `false`) и
   `emacs_engine_command` (String, absolute executable path, default `null` = не задан).

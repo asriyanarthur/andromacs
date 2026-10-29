@@ -51,6 +51,16 @@
   `id:`/битых/ненайденных.
 - T-053: +21 JVM-тест (`OrgLinkParserTest` 10 — parser 167, `LinkResolverTest` 11 —
   io 218); `:app` VM/UI-тесты написаны, но не запускались (нет SDK).
+- T-054: `CaptureTemplate`/`CaptureTemplates` (`:core:editor`) — рендеринг `%t/%T/%U/%?/%%`,
+  валидация (target/имя/заголовок/теги), встроенный inbox, fallback заголовка;
+  `CaptureFormat.appendEntry`; ручной JSON-кодек шаблонов (толерантный decode).
+- T-054: `CapturePipeline(createIfMissing = false)` для custom-шаблонов (ошибка вместо
+  создания файла); `CaptureTemplateRepository` + DataStore (`capture_templates`),
+  `SafSavePipeline.captureTemplate` (рендер → save pipeline, index/engine notify).
+- T-054: чипы шаблонов в capture, менеджер шаблонов (CRUD/валидация) и вход из настроек;
+  движковый `capture/run` не используется (нативный путь).
+- T-054: +12 JVM-тестов (`CaptureTemplateTest` 11 — editor 92, `CapturePipelineTest` +1 —
+  io 219); `:app` VM/DataStore/UI-тесты написаны, но не запускались (нет SDK).
 
 ## [M8] Optional Emacs sidecar integration (завершён; реальный Android/Emacs не проверены — нет SDK)
 
