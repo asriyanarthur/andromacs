@@ -46,6 +46,27 @@ class OutlineScreenTest {
     )
 
     @Test
+    fun externalLinkDialog_offersCopy() {
+        var copied: String? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineScreen(
+                    relativePath = "todo.org",
+                    state = OutlineState.Loaded(document),
+                    linkDialog = OutlineLinkDialog(
+                        message = context.getString(R.string.outline_link_external),
+                        copyText = "https://example.com",
+                    ),
+                    onCopyLink = { copied = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("outline-link-copy").performClick()
+        composeRule.runOnIdle { assertTrue(copied == "https://example.com") }
+    }
+
+    @Test
     fun clockTotal_isShownInTheRow() {
         composeRule.setContent {
             AndromacsTheme {

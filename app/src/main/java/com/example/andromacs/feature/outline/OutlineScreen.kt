@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -41,9 +42,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -52,7 +63,10 @@ import com.example.andromacs.R
 import com.example.andromacs.core.editor.ClockEngine
 import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.Headline
+import com.example.andromacs.core.io.link.ResolvedLink
 import com.example.andromacs.core.parser.OrgDocument
+import com.example.andromacs.core.parser.OrgLink
+import com.example.andromacs.core.parser.OrgLinkParser
 import com.example.andromacs.core.parser.OrgParser
 import com.example.andromacs.core.parser.OutlineEntry
 import com.example.andromacs.core.parser.OutlineTree
@@ -82,6 +96,7 @@ fun OutlineRoute(
     clockRepository: ClockRepository? = null,
     onRefile: ((Headline) -> Unit)? = null,
     onProperties: ((Headline) -> Unit)? = null,
+    onOpenFileLink: (path: String, startLine: Int?) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val viewModel: OutlineViewModel = viewModel(
@@ -93,6 +108,54 @@ fun OutlineRoute(
     val folding by viewModel.folding.collectAsState()
     val clockTotals by viewModel.clockTotals.collectAsState()
     val clockFailure by viewModel.clockFailure.collectAsState()
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var linkDialog by remember { mutableStateOf<OutlineLinkDialog?>(null) }
+    var scrollTarget by remember { mutableStateOf<Int?>(null) }
+
+    val onLinkClick: (OrgLink) -> Unit = { link ->
+        when (val resolved = viewModel.resolveLink(link)) {
+            is ResolvedLink.File -> {
+                if (resolved.path == relativePath) {
+                    val line = resolved.line
+                        ?: resolved.heading?.let(viewModel::headlineLine)
+                    if (line != null) {
+                        scrollTarget = line
+                    } else {
+                        linkDialog = OutlineLinkDialog(
+                            context.getString(R.string.outline_link_not_found),
+                        )
+                    }
+                } else {
+                    onOpenFileLink(resolved.path, resolved.line)
+                }
+            }
+
+            is ResolvedLink.Internal -> {
+                val line = viewModel.headlineLine(resolved.heading)
+                if (line != null) {
+                    scrollTarget = line
+                } else {
+                    linkDialog = OutlineLinkDialog(
+                        context.getString(R.string.outline_link_not_found),
+                    )
+                }
+            }
+
+            is ResolvedLink.External -> linkDialog = OutlineLinkDialog(
+                message = context.getString(R.string.outline_link_external),
+                copyText = resolved.url,
+            )
+
+            is ResolvedLink.UnsupportedId -> linkDialog = OutlineLinkDialog(
+                context.getString(R.string.outline_link_id_unsupported),
+            )
+
+            is ResolvedLink.Invalid -> linkDialog = OutlineLinkDialog(
+                context.getString(R.string.outline_link_invalid),
+            )
+        }
+    }
 
     BackHandler(onBack = onBack)
     OutlineScreen(
@@ -112,6 +175,11 @@ fun OutlineRoute(
         clockFailure = clockFailure,
         onClockIn = viewModel::clockIn,
         onClockOut = viewModel::clockOut,
+        onLinkClick = onLinkClick,
+        scrollTarget = scrollTarget,
+        linkDialog = linkDialog,
+        onDismissLinkDialog = { linkDialog = null },
+        onCopyLink = { text -> clipboard.setText(AnnotatedString(text)) },
         modifier = modifier,
     )
 }
@@ -135,9 +203,47 @@ fun OutlineScreen(
     clockFailure: ClockFailure? = null,
     onClockIn: ((Headline) -> Unit)? = null,
     onClockOut: (() -> Unit)? = null,
+    onLinkClick: (OrgLink) -> Unit = {},
+    scrollTarget: Int? = null,
+    linkDialog: OutlineLinkDialog? = null,
+    onDismissLinkDialog: () -> Unit = {},
+    onCopyLink: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+
+    linkDialog?.let { dialog ->
+        AlertDialog(
+            onDismissRequest = onDismissLinkDialog,
+            text = { Text(text = dialog.message) },
+            confirmButton = {
+                if (dialog.copyText != null) {
+                    TextButton(
+                        onClick = {
+                            onCopyLink(dialog.copyText)
+                            onDismissLinkDialog()
+                        },
+                        modifier = Modifier.testTag("outline-link-copy"),
+                    ) {
+                        Text(text = stringResource(R.string.outline_link_copy))
+                    }
+                } else {
+                    TextButton(onClick = onDismissLinkDialog) {
+                        Text(text = stringResource(R.string.outline_link_close))
+                    }
+                }
+            },
+            dismissButton = if (dialog.copyText != null) {
+                {
+                    TextButton(onClick = onDismissLinkDialog) {
+                        Text(text = stringResource(R.string.outline_link_close))
+                    }
+                }
+            } else {
+                null
+            },
+        )
+    }
     val fileName = relativePath.substringAfterLast('/')
     val onEditAction = onEdit
     Scaffold(
@@ -227,6 +333,8 @@ fun OutlineScreen(
                         onProperties = onProperties,
                         clockTotals = clockTotals,
                         onClockIn = onClockIn,
+                        onLinkClick = onLinkClick,
+                        scrollTarget = scrollTarget,
                     )
                     is OutlineState.Error -> ErrorContent(state = state, onRetry = onRetry)
                 }
@@ -256,6 +364,8 @@ private fun OutlineContent(
     onProperties: ((Headline) -> Unit)?,
     clockTotals: Map<Int, Duration>,
     onClockIn: ((Headline) -> Unit)?,
+    onLinkClick: (OrgLink) -> Unit,
+    scrollTarget: Int?,
 ) {
     if (document.roots.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -279,6 +389,13 @@ private fun OutlineContent(
         OutlineTree.flatten(document.roots, folding.collapsed)
     }
     val listState = rememberLazyListState()
+    LaunchedEffect(scrollTarget, entries) {
+        val target = scrollTarget ?: return@LaunchedEffect
+        if (entries.isEmpty()) return@LaunchedEffect
+        val index = entries.indexOfFirst { entry -> entry.headline.startLine >= target }
+            .let { found -> if (found >= 0) found else entries.lastIndex }
+        listState.animateScrollToItem(index)
+    }
     LaunchedEffect(entries, initialStartLine) {
         if (initialStartLine == null || entries.isEmpty()) return@LaunchedEffect
         val index = entries.indexOfFirst { entry ->
@@ -304,6 +421,7 @@ private fun OutlineContent(
                 onProperties = onProperties,
                 onClockIn = onClockIn,
                 clockTotal = clockTotals[entry.headline.startLine],
+                onLinkClick = onLinkClick,
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
@@ -320,6 +438,7 @@ private fun OutlineRow(
     onProperties: ((Headline) -> Unit)?,
     onClockIn: ((Headline) -> Unit)?,
     clockTotal: Duration?,
+    onLinkClick: (OrgLink) -> Unit,
 ) {
     val headline = entry.headline
     val indentSteps = OutlineTree.indentLevel(headline.level)
@@ -358,8 +477,15 @@ private fun OutlineRow(
                     Spacer(Modifier.width(6.dp))
                 }
 
+                val titleLinks = remember(headline.title) {
+                    OrgLinkParser.parse(headline.title)
+                }
                 Text(
-                    text = headline.title.ifEmpty { UNTITLED },
+                    text = if (titleLinks.isEmpty()) {
+                        headline.title.ifEmpty { UNTITLED }
+                    } else {
+                        linkedTitle(headline.title, titleLinks, onLinkClick)
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                     maxLines = 2,
@@ -429,6 +555,32 @@ private fun OutlineRow(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun linkedTitle(
+    title: String,
+    links: List<OrgLink>,
+    onLinkClick: (OrgLink) -> Unit,
+): AnnotatedString {
+    val style = SpanStyle(
+        color = MaterialTheme.colorScheme.primary,
+        textDecoration = TextDecoration.Underline,
+    )
+    return buildAnnotatedString {
+        var cursor = 0
+        for (link in links) {
+            if (link.start > cursor) append(title.substring(cursor, link.start))
+            val annotation = LinkAnnotation.Clickable(
+                tag = "${link.start}:${link.target}",
+                styles = TextLinkStyles(style = style),
+                linkInteractionListener = LinkInteractionListener { onLinkClick(link) },
+            )
+            withLink(annotation) { append(title.substring(link.start, link.end)) }
+            cursor = link.end
+        }
+        if (cursor < title.length) append(title.substring(cursor))
     }
 }
 

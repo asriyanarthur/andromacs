@@ -1,5 +1,7 @@
 package com.example.andromacs.feature.outline
 
+import com.example.andromacs.core.io.link.ResolvedLink
+import com.example.andromacs.core.parser.OrgLinkParser
 import com.example.andromacs.core.parser.OrgParser
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockOutcome
@@ -153,6 +155,49 @@ class OutlineViewModelTest {
 
         assertTrue(viewModel.folding.value.collapsed.isEmpty())
         assertEquals(2, repository.calls)
+    }
+
+    @Test
+    fun `resolves file links against the current file`() = runTest {
+        val viewModel = viewModel(FakeOutlineRepository())
+        viewModel.load()
+        advanceUntilIdle()
+
+        val link = OrgLinkParser.parse("[[file:notes/other.org::12]]").single()
+
+        assertEquals(
+            ResolvedLink.File("notes/other.org", line = 11),
+            viewModel.resolveLink(link),
+        )
+    }
+
+    @Test
+    fun `resolves internal links to a headline line`() = runTest {
+        val viewModel = viewModel(
+            FakeOutlineRepository(result = OutlineLoadResult.Loaded(document)),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        val internal = OrgLinkParser.parse("[[*Task]]").single()
+        assertEquals(ResolvedLink.Internal("Task"), viewModel.resolveLink(internal))
+        assertEquals(0, viewModel.headlineLine("Task"))
+        assertEquals(0, viewModel.headlineLine("task"))
+        assertEquals(null, viewModel.headlineLine("Missing"))
+    }
+
+    @Test
+    fun `external links stay external`() = runTest {
+        val viewModel = viewModel(FakeOutlineRepository())
+        viewModel.load()
+        advanceUntilIdle()
+
+        val link = OrgLinkParser.parse("[[https://example.com][site]]").single()
+
+        assertEquals(
+            ResolvedLink.External("https://example.com"),
+            viewModel.resolveLink(link),
+        )
     }
 
     @Test

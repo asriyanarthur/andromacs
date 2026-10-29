@@ -227,6 +227,13 @@ class MainActivity : ComponentActivity() {
                             propertiesPath = path
                             propertiesStartLine = headline.startLine
                         },
+                        onOpenFileLink = { filePath, startLine ->
+                            openedFromSearch = false
+                            openedFromAgenda = false
+                            openedFilePath = filePath
+                            openAtLine = startLine
+                            editing = false
+                        },
                         refreshKey = outlineRefresh,
                     )
                 }

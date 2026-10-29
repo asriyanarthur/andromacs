@@ -36,6 +36,12 @@
     <string name="outline_clock_in">Начать отсчёт</string>
     <string name="outline_clock_out">Остановить отсчёт</string>
     <string name="outline_clock_total">Время: %1$s</string>
+    <string name="outline_link_external">Внешняя ссылка. Сеть не используется — можно скопировать адрес.</string>
+    <string name="outline_link_copy">Копировать</string>
+    <string name="outline_link_close">Закрыть</string>
+    <string name="outline_link_not_found">Ссылка не найдена в этом файле.</string>
+    <string name="outline_link_id_unsupported">Ссылки id: пока не поддерживаются.</string>
+    <string name="outline_link_invalid">Ссылка не может быть открыта.</string>
     <string name="outline_collapse_all">Свернуть все</string>
     <string name="outline_expand_all">Развернуть все</string>
     <string name="outline_empty_title">Нет заголовков</string>

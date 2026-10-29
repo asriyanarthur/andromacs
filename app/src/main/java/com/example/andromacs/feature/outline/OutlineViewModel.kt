@@ -3,8 +3,11 @@ package com.example.andromacs.feature.outline
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.andromacs.core.io.link.LinkResolver
+import com.example.andromacs.core.io.link.ResolvedLink
 import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.Headline
+import com.example.andromacs.core.parser.OrgLink
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockOutcome
 import com.example.andromacs.feature.clock.ClockRepository
@@ -142,6 +145,36 @@ class OutlineViewModel(
     /** Expands every headline of the currently loaded document. */
     fun expandAll() {
         _folding.value = _folding.value.expandAll()
+    }
+
+    /** Resolves an Org link in the context of this file (T-053). */
+    fun resolveLink(link: OrgLink): ResolvedLink =
+        LinkResolver.resolve(link, relativePath)
+
+    /** 0-based line of a headline title in the loaded document, or `null`. */
+    fun headlineLine(title: String): Int? {
+        val document = (state.value as? OutlineState.Loaded)?.document ?: return null
+        val normalized = title.trim()
+        if (normalized.isEmpty()) return null
+        fun walk(headlines: List<Headline>): Int? {
+            for (headline in headlines) {
+                if (headline.title == normalized) return headline.startLine
+                walk(headline.children)?.let { return it }
+            }
+            return null
+        }
+        walk(document.roots)?.let { return it }
+
+        fun walkIgnoreCase(headlines: List<Headline>): Int? {
+            for (headline in headlines) {
+                if (headline.title.equals(normalized, ignoreCase = true)) {
+                    return headline.startLine
+                }
+                walkIgnoreCase(headline.children)?.let { return it }
+            }
+            return null
+        }
+        return walkIgnoreCase(document.roots)
     }
 
     companion object {
