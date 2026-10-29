@@ -46,19 +46,40 @@ object CaptureFormat {
             .trimEnd()
         require(normalizedNote.isNotBlank()) { "Capture note must not be blank" }
 
-        val existing = existingBytes?.let(EditorBuffer::fromBytes) ?: EditorBuffer.fromText("")
-        val ending = existing.lineEndingStyle.text
         val heading = TIMESTAMP.format(
             Instant.ofEpochMilli(timestampEpochMillis).atZone(zoneId),
         )
+        return appendEntry(existingBytes, heading = heading, body = normalizedNote)
+    }
+
+    /**
+     * Appends one entry with an explicit heading (T-054 capture templates).
+     *
+     * The heading is the text after `* `; [body] may be empty (heading-only
+     * entry). Existing bytes, BOM, line endings and the final newline follow the
+     * same rules as [append].
+     */
+    fun appendEntry(
+        existingBytes: ByteArray?,
+        heading: String,
+        body: String,
+    ): ByteArray {
+        val normalizedHeading = heading.replace("\r\n", "\n").replace('\r', '\n').trim()
+        require(normalizedHeading.isNotBlank()) { "Capture heading must not be blank" }
+        val normalizedBody = body.replace("\r\n", "\n").replace('\r', '\n').trimEnd()
+
+        val existing = existingBytes?.let(EditorBuffer::fromBytes) ?: EditorBuffer.fromText("")
+        val ending = existing.lineEndingStyle.text
 
         val entry = buildString {
             append("* ")
-            append(heading)
+            append(normalizedHeading)
             append(ending)
-            for (line in normalizedNote.split('\n')) {
-                append(line)
-                append(ending)
+            if (normalizedBody.isNotEmpty()) {
+                for (line in normalizedBody.split('\n')) {
+                    append(line)
+                    append(ending)
+                }
             }
         }
 
