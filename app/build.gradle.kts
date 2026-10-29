@@ -62,6 +62,7 @@ dependencies {
     implementation(project(":core:io"))
     implementation(project(":core:parser"))
     implementation(project(":core:editor"))
+    implementation(project(":core:emacs"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

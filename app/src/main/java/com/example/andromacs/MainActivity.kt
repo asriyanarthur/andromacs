@@ -123,6 +123,7 @@ class MainActivity : ComponentActivity() {
                             openAtLine = null
                             editing = false
                         },
+                        emacsEngine = container.emacsEngine,
                         onSearch = {
                             captureResult = 0
                             openedFromAgenda = false

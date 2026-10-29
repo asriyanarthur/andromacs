@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
+import com.example.andromacs.core.emacs.EngineAvailability
 import com.example.andromacs.core.io.FileFingerprint
 import com.example.andromacs.core.io.FolderAccessProblem
 import com.example.andromacs.core.io.OrgFileSummary
@@ -126,6 +127,26 @@ class FolderSetupScreenTest {
 
         composeRule.onNodeWithTag("files-agenda").performClick()
         composeRule.runOnIdle { assertTrue(opened) }
+    }
+
+    @Test
+    fun filesList_showsEmacsUnavailableStatus() {
+        composeRule.setContent {
+            AndromacsTheme {
+                FolderSetupScreen(
+                    state = FolderSetupState.Loaded(
+                        folderUri = FOLDER_URI,
+                        files = SAMPLE_FILES,
+                        lastScanAtEpochMillis = null,
+                    ),
+                    onChooseFolder = {},
+                    emacsAvailability = EngineAvailability.UNAVAILABLE,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.emacs_status_unavailable))
+            .assertIsDisplayed()
     }
 
     @Test

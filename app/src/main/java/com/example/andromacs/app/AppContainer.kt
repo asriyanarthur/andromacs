@@ -5,6 +5,8 @@ import com.example.andromacs.core.database.AppDatabase
 import com.example.andromacs.core.database.IndexDao
 import com.example.andromacs.core.database.RoomAgendaRepository
 import com.example.andromacs.core.database.RoomSearchRepository
+import com.example.andromacs.core.emacs.EmacsEngine
+import com.example.andromacs.core.emacs.NoopEmacsEngine
 import com.example.andromacs.core.index.IndexScheduling
 import com.example.andromacs.core.index.IndexScheduler
 import com.example.andromacs.core.index.IndexStatusStore
@@ -55,6 +57,13 @@ class AppContainer(context: Context) {
 
     /** Shared foreground/background mirror sync status (T-020). */
     val mirrorStatusStore: MirrorStatusStore = MirrorStatusStore()
+
+    /**
+     * Optional semantic engine seam (T-044). M7 ships Noop by default; M8 can
+     * replace it with an [EmacsEngine] client behind `emacs_engine_enabled`
+     * without touching base file/OUTLINE/editor flows (ADR-0005).
+     */
+    val emacsEngine: EmacsEngine = NoopEmacsEngine()
 
     /** Rebuildable Room index cache (S-006, T-033); not a source of truth. */
     val appDatabase: AppDatabase by lazy { AppDatabase.create(appContext) }

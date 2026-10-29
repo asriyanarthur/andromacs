@@ -45,6 +45,8 @@ import com.example.andromacs.R
 import com.example.andromacs.core.io.FolderAccessProblem
 import com.example.andromacs.core.io.OrgFileSummary
 import com.example.andromacs.core.io.ScanProgress
+import com.example.andromacs.core.emacs.EmacsEngine
+import com.example.andromacs.core.emacs.EngineAvailability
 import com.example.andromacs.core.mirror.MirrorStatus
 import com.example.andromacs.feature.capture.CaptureCompletion
 import com.example.andromacs.ui.theme.AndromacsTheme
@@ -62,6 +64,7 @@ import com.example.andromacs.ui.theme.AndromacsTheme
 fun FolderSetupRoute(
     viewModel: FolderSetupViewModel,
     onFileClick: (OrgFileSummary) -> Unit,
+    emacsEngine: EmacsEngine,
     onSearch: () -> Unit = {},
     onAgenda: () -> Unit = {},
     onCapture: () -> Unit = {},
@@ -71,6 +74,9 @@ fun FolderSetupRoute(
     val state by viewModel.state.collectAsState()
     val mirrorStatus by viewModel.mirrorStatus.collectAsState()
     val mirrorEnabled by viewModel.mirrorEnabled.collectAsState()
+    val emacsAvailability by emacsEngine.availability.collectAsState(
+        initial = EngineAvailability.STARTING,
+    )
 
     // OpenDocumentTree returns `null` when the user cancels: the ViewModel
     // deliberately keeps the current state in that case (S-002 edge case).
@@ -88,6 +94,7 @@ fun FolderSetupRoute(
         mirrorStatus = mirrorStatus,
         mirrorEnabled = mirrorEnabled,
         onMirrorEnabledChange = viewModel::setMirrorEnabled,
+        emacsAvailability = emacsAvailability,
         onSearch = onSearch,
         onAgenda = onAgenda,
         onCapture = onCapture,
@@ -105,6 +112,7 @@ fun FolderSetupScreen(
     mirrorStatus: MirrorStatus? = null,
     mirrorEnabled: Boolean = true,
     onMirrorEnabledChange: (Boolean) -> Unit = {},
+    emacsAvailability: EngineAvailability? = null,
     onSearch: () -> Unit = {},
     onAgenda: () -> Unit = {},
     onCapture: () -> Unit = {},
@@ -149,6 +157,7 @@ fun FolderSetupScreen(
                 mirrorStatus = mirrorStatus,
                 mirrorEnabled = mirrorEnabled,
                 onMirrorEnabledChange = onMirrorEnabledChange,
+                emacsAvailability = emacsAvailability,
                 onChooseFolder = onChooseFolder,
                 onRefresh = onRefresh,
                 onFileClick = onFileClick,
@@ -257,6 +266,7 @@ private fun FilesContent(
     mirrorStatus: MirrorStatus?,
     mirrorEnabled: Boolean,
     onMirrorEnabledChange: (Boolean) -> Unit,
+    emacsAvailability: EngineAvailability?,
     onChooseFolder: () -> Unit,
     onRefresh: () -> Unit,
     onFileClick: (OrgFileSummary) -> Unit,
@@ -311,10 +321,29 @@ private fun FilesContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                emacsAvailability?.let { availability ->
+                    Text(
+                        text = stringResource(
+                            when (availability) {
+                                EngineAvailability.AVAILABLE -> R.string.emacs_status_available
+                                EngineAvailability.STARTING -> R.string.emacs_status_starting
+                                EngineAvailability.UNAVAILABLE -> R.string.emacs_status_unavailable
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (availability == EngineAvailability.UNAVAILABLE) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.testTag("emacs-status"),
+                    )
+                }
                 Text(
                     text = stringResource(R.string.files_count, files.size),
                     style = MaterialTheme.typography.bodySmall,
                 )
+            }
                 lastScanAtEpochMillis?.let { scannedAt ->
                     Text(
                         text = stringResource(R.string.files_last_scan, relativeTime(scannedAt)),
