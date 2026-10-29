@@ -43,7 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -108,7 +107,12 @@ fun OutlineRoute(
     val folding by viewModel.folding.collectAsState()
     val clockTotals by viewModel.clockTotals.collectAsState()
     val clockFailure by viewModel.clockFailure.collectAsState()
-    val context = LocalContext.current
+    // Hoisted out of the click lambda: querying resources via LocalContext inside
+    // a composition callback is a lint error (LocalContextGetResourceValueCall).
+    val linkNotFound = stringResource(R.string.outline_link_not_found)
+    val linkExternal = stringResource(R.string.outline_link_external)
+    val linkIdUnsupported = stringResource(R.string.outline_link_id_unsupported)
+    val linkInvalid = stringResource(R.string.outline_link_invalid)
     val clipboard = LocalClipboardManager.current
     var linkDialog by remember { mutableStateOf<OutlineLinkDialog?>(null) }
     var scrollTarget by remember { mutableStateOf<Int?>(null) }
@@ -123,7 +127,7 @@ fun OutlineRoute(
                         scrollTarget = line
                     } else {
                         linkDialog = OutlineLinkDialog(
-                            context.getString(R.string.outline_link_not_found),
+                            linkNotFound,
                         )
                     }
                 } else {
@@ -137,22 +141,22 @@ fun OutlineRoute(
                     scrollTarget = line
                 } else {
                     linkDialog = OutlineLinkDialog(
-                        context.getString(R.string.outline_link_not_found),
+                        linkNotFound,
                     )
                 }
             }
 
             is ResolvedLink.External -> linkDialog = OutlineLinkDialog(
-                message = context.getString(R.string.outline_link_external),
+                message = linkExternal,
                 copyText = resolved.url,
             )
 
             is ResolvedLink.UnsupportedId -> linkDialog = OutlineLinkDialog(
-                context.getString(R.string.outline_link_id_unsupported),
+                linkIdUnsupported,
             )
 
             is ResolvedLink.Invalid -> linkDialog = OutlineLinkDialog(
-                context.getString(R.string.outline_link_invalid),
+                linkInvalid,
             )
         }
     }
