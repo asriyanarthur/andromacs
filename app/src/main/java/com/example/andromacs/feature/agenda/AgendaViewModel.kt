@@ -6,6 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.example.andromacs.core.emacs.AgendaLoader
 import com.example.andromacs.core.emacs.AgendaSource
 import com.example.andromacs.core.emacs.EmacsAgendaSource
+import com.example.andromacs.core.emacs.EmacsAgendaLoad
+import com.example.andromacs.core.emacs.AgendaLoadResult
+import com.example.andromacs.core.parser.AgendaFilter
+import com.example.andromacs.core.parser.AgendaFilters
 import com.example.andromacs.core.parser.AgendaGroups
 import com.example.andromacs.core.parser.AgendaMode
 import com.example.andromacs.core.parser.AgendaSectionData
@@ -22,6 +26,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
+/** Why a custom org-query could not be shown (T-055). */
+enum class AgendaQueryProblem {
+    /** No engine configured in settings. */
+    ENGINE_REQUIRED,
+    ENGINE_UNAVAILABLE,
+    MIRROR_STALE,
+    QUERY_FAILED,
+}
+
 /** UI state of the agenda screen (S-007, T-039). */
 data class AgendaUiState(
     val mode: AgendaMode = AgendaMode.TODAY,
@@ -34,6 +47,14 @@ data class AgendaUiState(
     val engineError: Boolean = false,
     /** Engine skipped because the mirror is not synchronized with it (T-049). */
     val engineStale: Boolean = false,
+    /** Client-side filters (T-055); empty = M6 behaviour. */
+    val filter: AgendaFilter = AgendaFilter(),
+    val availableTodoKeywords: List<String> = emptyList(),
+    val availableTags: List<String> = emptyList(),
+    /** Last submitted custom query and whether it produced [groups]. */
+    val query: String = "",
+    val queryActive: Boolean = false,
+    val queryProblem: AgendaQueryProblem? = null,
 ) {
     /** Sections visible in the selected mode; empty sections are omitted. */
     val sections: List<AgendaSectionData>
@@ -55,7 +76,7 @@ class AgendaViewModel(
     private val repository: AgendaRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val todayProvider: () -> LocalDate = { LocalDate.now() },
-    emacsAgendaSource: EmacsAgendaSource? = null,
+    private val emacsAgendaSource: EmacsAgendaSource? = null,
 ) : ViewModel() {
 
     private val loader: AgendaLoader = AgendaLoader(
@@ -70,30 +91,168 @@ class AgendaViewModel(
     private var loadJob: Job? = null
     private var refreshDebounceJob: Job? = null
 
+    private fun Set<String>.toggle(value: String): Set<String> =
+        if (contains(value)) this - value else this + value
+
+    /** Last unfiltered groups; filters are applied to this snapshot (T-055). */
+    private var baseGroups: AgendaGroups = AgendaGroups()
+
+    /**
+     * Reloads the agenda. Tag filters need tags, which the engine does not
+     * return, so they force the native path; a refresh also leaves query mode.
+     */
     fun refresh() {
         loadJob?.cancel()
-        _state.value = _state.value.copy(loading = true, errorMessage = null)
+        _state.value = _state.value.copy(
+            loading = true,
+            errorMessage = null,
+            query = "",
+            queryActive = false,
+            queryProblem = null,
+        )
         loadJob = viewModelScope.launch {
+            val today = todayProvider()
+            val filter = _state.value.filter
             val result = try {
-                withContext(ioDispatcher) { loader.load(todayProvider()) }
+                withContext(ioDispatcher) {
+                    if (emacsAgendaSource == null || filter.tags.isNotEmpty()) {
+                        AgendaLoadResult(
+                            groups = repository.load(today),
+                            source = AgendaSource.NATIVE,
+                        )
+                    } else {
+                        loader.load(today)
+                    }
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
-            } catch (error: Exception) {
+            } catch (_: Exception) {
                 null
             }
-            _state.value = if (result == null) {
-                _state.value.copy(loading = false, errorMessage = "Agenda failed")
-            } else {
-                _state.value.copy(
+            if (result == null) {
+                _state.value = _state.value.copy(
                     loading = false,
-                    groups = result.groups,
-                    errorMessage = null,
-                    source = result.source,
-                    engineError = result.engineError != null,
-                    engineStale = result.engineStale,
+                    errorMessage = "Agenda failed",
+                )
+                return@launch
+            }
+            baseGroups = result.groups
+            _state.value = _state.value.copy(
+                loading = false,
+                groups = AgendaFilters.apply(result.groups, filter),
+                errorMessage = null,
+                source = result.source,
+                engineError = result.engineError != null,
+                engineStale = result.engineStale,
+                availableTodoKeywords = AgendaFilters.availableTodoKeywords(result.groups),
+                availableTags = AgendaFilters.availableTags(result.groups),
+            )
+        }
+    }
+
+    fun toggleTodoKeyword(keyword: String) {
+        val filter = _state.value.filter
+        applyFilter(filter.copy(todoKeywords = filter.todoKeywords.toggle(keyword)))
+    }
+
+    fun toggleTag(tag: String) {
+        val filter = _state.value.filter
+        applyFilter(filter.copy(tags = filter.tags.toggle(tag)))
+    }
+
+    fun clearFilters() {
+        if (!_state.value.filter.isActive) return
+        applyFilter(AgendaFilter())
+    }
+
+    private fun applyFilter(filter: AgendaFilter) {
+        val previous = _state.value.filter
+        _state.value = _state.value.copy(
+            filter = filter,
+            groups = AgendaFilters.apply(baseGroups, filter),
+        )
+        // Tags may require switching between engine and native results.
+        if (previous.tags != filter.tags) refresh()
+    }
+
+    /**
+     * Runs a custom org-query through the engine (T-055). Only the query string
+     * is sent; failures keep the native filtered list and explain why.
+     */
+    fun runQuery(text: String) {
+        val query = text.trim()
+        if (query.isEmpty()) {
+            clearQuery()
+            return
+        }
+        val source = emacsAgendaSource
+        if (source == null) {
+            _state.value = _state.value.copy(
+                query = query,
+                queryActive = false,
+                queryProblem = AgendaQueryProblem.ENGINE_REQUIRED,
+            )
+            return
+        }
+
+        loadJob?.cancel()
+        _state.value = _state.value.copy(
+            loading = true,
+            errorMessage = null,
+            query = query,
+            queryProblem = null,
+        )
+        loadJob = viewModelScope.launch {
+            val today = todayProvider()
+            val result = try {
+                withContext(ioDispatcher) { source.loadQuery(query, today) }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                EmacsAgendaLoad.Failed("Query failed")
+            }
+
+            _state.value = when (result) {
+                is EmacsAgendaLoad.Loaded -> {
+                    baseGroups = result.groups
+                    _state.value.copy(
+                        loading = false,
+                        groups = result.groups,
+                        source = AgendaSource.EMACS,
+                        engineError = false,
+                        engineStale = false,
+                        queryActive = true,
+                        queryProblem = null,
+                        availableTodoKeywords =
+                            AgendaFilters.availableTodoKeywords(result.groups),
+                        availableTags = AgendaFilters.availableTags(result.groups),
+                    )
+                }
+
+                EmacsAgendaLoad.Unavailable -> _state.value.copy(
+                    loading = false,
+                    queryActive = false,
+                    queryProblem = AgendaQueryProblem.ENGINE_UNAVAILABLE,
+                )
+
+                EmacsAgendaLoad.Stale -> _state.value.copy(
+                    loading = false,
+                    queryActive = false,
+                    queryProblem = AgendaQueryProblem.MIRROR_STALE,
+                )
+
+                is EmacsAgendaLoad.Failed -> _state.value.copy(
+                    loading = false,
+                    queryActive = false,
+                    queryProblem = AgendaQueryProblem.QUERY_FAILED,
                 )
             }
         }
+    }
+
+    fun clearQuery() {
+        _state.value = _state.value.copy(query = "", queryActive = false, queryProblem = null)
+        refresh()
     }
 
     /** Debounces index/sync invalidation events into one reload (T-040). */
@@ -111,7 +270,12 @@ class AgendaViewModel(
     }
 
     fun retry() {
-        refresh()
+        val current = _state.value
+        if (current.query.isNotBlank() && (current.queryActive || current.queryProblem != null)) {
+            runQuery(current.query)
+        } else {
+            refresh()
+        }
     }
 
     companion object {

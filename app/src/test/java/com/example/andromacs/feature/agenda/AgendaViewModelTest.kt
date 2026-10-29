@@ -65,6 +65,182 @@ class AgendaViewModelTest {
     }
 
     @Test
+    fun `todo filter narrows groups locally`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(
+                today = listOf(
+                    entry("Todo", todo = "TODO"),
+                    entry("Next", todo = "NEXT"),
+                ),
+            )
+        }
+        val viewModel = viewModel(repository, testScheduler)
+        viewModel.refresh()
+        advanceUntilIdle()
+        val callsAfterLoad = repository.calls
+
+        viewModel.toggleTodoKeyword("NEXT")
+
+        assertEquals(1, viewModel.state.value.groups.todayCount)
+        assertEquals("Next", viewModel.state.value.groups.today.single().headline)
+        assertEquals(callsAfterLoad, repository.calls)
+
+        viewModel.clearFilters()
+        assertEquals(2, viewModel.state.value.groups.todayCount)
+    }
+
+    @Test
+    fun `tag filter reloads and narrows groups`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(
+                today = listOf(
+                    entry("Work", tags = listOf("work")),
+                    entry("Home", tags = listOf("home")),
+                ),
+            )
+        }
+        val viewModel = viewModel(repository, testScheduler)
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        viewModel.toggleTag("work")
+        advanceUntilIdle()
+
+        assertEquals(1, viewModel.state.value.groups.todayCount)
+        assertEquals("Work", viewModel.state.value.groups.today.single().headline)
+        assertEquals(listOf("work"), viewModel.state.value.filter.tags.toList())
+    }
+
+    @Test
+    fun `available filter values come from the unfiltered groups`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(
+                today = listOf(
+                    entry("Todo", todo = "TODO", tags = listOf("z")),
+                    entry("Next", todo = "NEXT", tags = listOf("a")),
+                ),
+            )
+        }
+        val viewModel = viewModel(repository, testScheduler)
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(listOf("NEXT", "TODO"), viewModel.state.value.availableTodoKeywords)
+        assertEquals(listOf("a", "z"), viewModel.state.value.availableTags)
+    }
+
+    @Test
+    fun `query without an engine explains the requirement`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Native")))
+        }
+        val viewModel = viewModel(repository, testScheduler)
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        viewModel.runQuery("TODO=\"x\"")
+        advanceUntilIdle()
+
+        assertEquals(AgendaQueryProblem.ENGINE_REQUIRED, viewModel.state.value.queryProblem)
+        assertFalse(viewModel.state.value.queryActive)
+        assertEquals(1, viewModel.state.value.groups.todayCount)
+    }
+
+    @Test
+    fun `query success replaces groups and marks query mode`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Native")))
+        }
+        val engine = FakeEmacsEngine(initialAvailability = EngineAvailability.UNAVAILABLE)
+        val viewModel = viewModel(repository, testScheduler, engine)
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        engine.setAvailability(EngineAvailability.AVAILABLE)
+        engine.enqueueSuccess(
+            AgendaBuildResult(
+                entries = listOf(
+                    AgendaItem(
+                        path = "engine.org",
+                        startLine = 5,
+                        title = "Queried",
+                        date = today.toString(),
+                        todo = "TODO",
+                    ),
+                ),
+            ),
+        )
+        viewModel.runQuery("TODO=\"x\"")
+        advanceUntilIdle()
+
+        assertTrue(viewModel.state.value.queryActive)
+        assertEquals(AgendaSource.EMACS, viewModel.state.value.source)
+        assertEquals("Queried", viewModel.state.value.groups.today.single().headline)
+        assertNull(viewModel.state.value.queryProblem)
+    }
+
+    @Test
+    fun `query unavailable keeps the native list`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Native")))
+        }
+        val engine = FakeEmacsEngine(initialAvailability = EngineAvailability.UNAVAILABLE)
+        val viewModel = viewModel(repository, testScheduler, engine)
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        viewModel.runQuery("TODO=\"x\"")
+        advanceUntilIdle()
+
+        assertEquals(
+            AgendaQueryProblem.ENGINE_UNAVAILABLE,
+            viewModel.state.value.queryProblem,
+        )
+        assertEquals("Native", viewModel.state.value.groups.today.single().headline)
+        assertFalse(viewModel.state.value.queryActive)
+    }
+
+    @Test
+    fun `stale mirror rejects the query`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Native")))
+        }
+        val engine = FakeEmacsEngine()
+        val viewModel = viewModel(repository, testScheduler, engine, fresh = false)
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        viewModel.runQuery("TODO=\"x\"")
+        advanceUntilIdle()
+
+        assertEquals(AgendaQueryProblem.MIRROR_STALE, viewModel.state.value.queryProblem)
+        assertFalse(viewModel.state.value.queryActive)
+    }
+
+    @Test
+    fun `clearing a query returns to the native filtered list`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Native")))
+        }
+        val engine = FakeEmacsEngine(initialAvailability = EngineAvailability.UNAVAILABLE)
+        val viewModel = viewModel(repository, testScheduler, engine)
+        viewModel.refresh()
+        advanceUntilIdle()
+        engine.setAvailability(EngineAvailability.AVAILABLE)
+        engine.enqueueSuccess(AgendaBuildResult(entries = emptyList()))
+        viewModel.runQuery("x")
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.groups.today.isEmpty())
+
+        viewModel.clearQuery()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.state.value.queryActive)
+        assertEquals("", viewModel.state.value.query)
+        assertEquals("Native", viewModel.state.value.groups.today.single().headline)
+    }
+
+    @Test
     fun `mode switch changes visible sections`() = runTest {
         val repository = FakeAgendaRepository().apply {
             groups = AgendaGroups(
@@ -246,15 +422,20 @@ class AgendaViewModelTest {
         },
     )
 
-    private fun entry(title: String) = AgendaEntry(
+    private fun entry(
+        title: String,
+        todo: String = "TODO",
+        tags: List<String> = emptyList(),
+    ) = AgendaEntry(
         headline = title,
         filePath = "a.org",
         startLine = 1,
         dueDate = today,
-        todoKeyword = "TODO",
+        todoKeyword = todo,
         isOverdue = false,
         isToday = true,
         isThisWeek = true,
+        tags = tags,
     )
 
     private class FakeAgendaRepository : AgendaRepository {

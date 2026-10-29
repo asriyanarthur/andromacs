@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,10 +16,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,6 +30,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -83,11 +90,16 @@ fun AgendaRoute(
         onModeChanged = viewModel::setMode,
         onRetry = viewModel::retry,
         onOpen = onOpen,
+        onToggleTodoKeyword = viewModel::toggleTodoKeyword,
+        onToggleTag = viewModel::toggleTag,
+        onClearFilters = viewModel::clearFilters,
+        onRunQuery = viewModel::runQuery,
+        onClearQuery = viewModel::clearQuery,
         modifier = modifier,
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AgendaScreen(
     state: AgendaUiState,
@@ -96,8 +108,17 @@ fun AgendaScreen(
     onModeChanged: (AgendaMode) -> Unit = {},
     onRetry: () -> Unit = {},
     onOpen: (filePath: String, startLine: Int) -> Unit = { _, _ -> },
+    onToggleTodoKeyword: (String) -> Unit = {},
+    onToggleTag: (String) -> Unit = {},
+    onClearFilters: () -> Unit = {},
+    onRunQuery: (String) -> Unit = {},
+    onClearQuery: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    var queryText by rememberSaveable { mutableStateOf(state.query) }
+    LaunchedEffect(state.query) {
+        if (state.query != queryText) queryText = state.query
+    }
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -134,6 +155,106 @@ fun AgendaScreen(
                     label = { Text(stringResource(R.string.agenda_week)) },
                     modifier = Modifier.testTag("agenda-mode-week"),
                 )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = queryText,
+                    onValueChange = { queryText = it },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("agenda-query-input"),
+                    label = { Text(stringResource(R.string.agenda_query_label)) },
+                    singleLine = true,
+                )
+                Button(
+                    onClick = { onRunQuery(queryText) },
+                    modifier = Modifier.testTag("agenda-query-run"),
+                ) {
+                    Text(stringResource(R.string.agenda_query_run))
+                }
+            }
+            if (state.queryActive) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.agenda_query_active, state.query),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("agenda-query-active"),
+                    )
+                    TextButton(
+                        onClick = onClearQuery,
+                        modifier = Modifier.testTag("agenda-query-clear"),
+                    ) {
+                        Text(stringResource(R.string.agenda_query_clear))
+                    }
+                }
+            }
+            state.queryProblem?.let { problem ->
+                Text(
+                    text = stringResource(
+                        when (problem) {
+                            AgendaQueryProblem.ENGINE_REQUIRED ->
+                                R.string.agenda_query_engine_required
+
+                            AgendaQueryProblem.ENGINE_UNAVAILABLE ->
+                                R.string.agenda_query_unavailable
+
+                            AgendaQueryProblem.MIRROR_STALE -> R.string.agenda_query_stale
+                            AgendaQueryProblem.QUERY_FAILED -> R.string.agenda_query_failed
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 2.dp)
+                        .testTag("agenda-query-message"),
+                )
+            }
+            if (state.availableTodoKeywords.isNotEmpty() || state.availableTags.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    state.availableTodoKeywords.forEach { keyword ->
+                        FilterChip(
+                            selected = keyword in state.filter.todoKeywords,
+                            onClick = { onToggleTodoKeyword(keyword) },
+                            label = { Text(keyword) },
+                            modifier = Modifier.testTag("agenda-filter-todo-$keyword"),
+                        )
+                    }
+                    state.availableTags.forEach { tag ->
+                        FilterChip(
+                            selected = tag in state.filter.tags,
+                            onClick = { onToggleTag(tag) },
+                            label = { Text(":$tag:") },
+                            modifier = Modifier.testTag("agenda-filter-tag-$tag"),
+                        )
+                    }
+                    if (state.filter.isActive) {
+                        TextButton(
+                            onClick = onClearFilters,
+                            modifier = Modifier.testTag("agenda-filter-clear"),
+                        ) {
+                            Text(stringResource(R.string.agenda_filter_clear))
+                        }
+                    }
+                }
             }
             Text(
                 text = stringResource(

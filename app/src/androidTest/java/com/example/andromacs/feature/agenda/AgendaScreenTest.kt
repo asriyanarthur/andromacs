@@ -6,10 +6,12 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
 import com.example.andromacs.core.emacs.AgendaSource
+import com.example.andromacs.core.parser.AgendaFilter
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaGroups
 import com.example.andromacs.core.parser.AgendaMode
@@ -29,6 +31,83 @@ class AgendaScreenTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val today = LocalDate.of(2026, 3, 10)
+
+    @Test
+    fun filters_areShownAndClickable() {
+        var toggled: String? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        groups = groups(),
+                        loading = false,
+                        availableTodoKeywords = listOf("NEXT", "TODO"),
+                        availableTags = listOf("work"),
+                    ),
+                    onToggleTodoKeyword = { toggled = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-filter-todo-TODO").performClick()
+        composeRule.runOnIdle { assertEquals("TODO", toggled) }
+        composeRule.onNodeWithTag("agenda-filter-tag-work").assertIsDisplayed()
+    }
+
+    @Test
+    fun activeFilter_showsClearButton() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        groups = groups(),
+                        loading = false,
+                        filter = AgendaFilter(todoKeywords = setOf("TODO")),
+                        availableTodoKeywords = listOf("TODO"),
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-filter-clear").assertIsDisplayed()
+    }
+
+    @Test
+    fun queryProblem_isExplained() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        groups = groups(),
+                        loading = false,
+                        query = "TODO=\"x\"",
+                        queryProblem = AgendaQueryProblem.ENGINE_UNAVAILABLE,
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-query-message").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_query_unavailable))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun queryRun_passesTheText() {
+        var submitted: String? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(groups = groups(), loading = false),
+                    onRunQuery = { submitted = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-query-input").performTextInput("TODO=\"x\"")
+        composeRule.onNodeWithTag("agenda-query-run").performClick()
+        composeRule.runOnIdle { assertEquals("TODO=\"x\"", submitted) }
+    }
 
     @Test
     fun engineSource_isLabeled() {

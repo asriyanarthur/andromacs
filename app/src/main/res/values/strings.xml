@@ -113,6 +113,15 @@
     <string name="agenda_source_native">Agenda: нативная</string>
     <string name="agenda_source_native_fallback">Agenda: нативная · Emacs не ответил</string>
     <string name="agenda_source_native_stale">Agenda: нативная · движок не синхронизирован</string>
+    <string name="agenda_query_label">Org-запрос (Emacs)</string>
+    <string name="agenda_query_run">Выполнить</string>
+    <string name="agenda_query_clear">Сбросить запрос</string>
+    <string name="agenda_query_active">Запрос: %1$s</string>
+    <string name="agenda_query_engine_required">Нужен Emacs-движок: включите его в настройках.</string>
+    <string name="agenda_query_unavailable">Emacs-движок недоступен — показан нативный список.</string>
+    <string name="agenda_query_stale">Зеркало не синхронизировано с движком — обновите файлы.</string>
+    <string name="agenda_query_failed">Не удалось выполнить запрос — показан нативный список.</string>
+    <string name="agenda_filter_clear">Сбросить фильтры</string>
     <string name="agenda_retry">Повторить</string>
     <string name="agenda_indexing">Индексация: %1$d/%2$d</string>
     <string name="editor_saving">Сохранение…</string>
