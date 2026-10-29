@@ -98,7 +98,11 @@ data class OutlineItem(
     val title: String,
 )
 
-data class OutlineQueryResult(val items: List<OutlineItem>)
+data class OutlineQueryResult(
+    val items: List<OutlineItem>,
+    /** The engine hit its entry/size budget and returned only a prefix (S-011). */
+    val truncated: Boolean = false,
+)
 
 data class AgendaBuildParams(val query: String)
 
@@ -110,7 +114,15 @@ data class AgendaItem(
     val todo: String? = null,
 )
 
-data class AgendaBuildResult(val entries: List<AgendaItem>)
+data class AgendaBuildResult(
+    val entries: List<AgendaItem>,
+    /**
+     * The engine returned only a prefix of the agenda because it hit its entry
+     * or message-size budget (S-011 FR-3/OQ-016). Additive to protocol v1: old
+     * peers omit the field and it defaults to `false`.
+     */
+    val truncated: Boolean = false,
+)
 
 data class CaptureRunParams(
     val path: String,

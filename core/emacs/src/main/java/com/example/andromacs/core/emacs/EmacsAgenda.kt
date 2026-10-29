@@ -8,7 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /** Where the agenda on screen came from (S-008, T-048). */
 enum class AgendaSource {
@@ -26,6 +26,8 @@ data class AgendaLoadResult(
     val engineError: String? = null,
     /** Engine was skipped because the mirror is not synchronized with it. */
     val engineStale: Boolean = false,
+    /** The engine answered with a prefix only (S-011/OQ-016). */
+    val truncated: Boolean = false,
 )
 
 /**
@@ -73,7 +75,8 @@ object EmacsAgendaMapper {
 /** Outcome of one engine attempt, before the native fallback is applied. */
 sealed interface EmacsAgendaLoad {
 
-    data class Loaded(val groups: AgendaGroups) : EmacsAgendaLoad
+    data class Loaded(val groups: AgendaGroups, val truncated: Boolean = false) :
+        EmacsAgendaLoad
 
     /** Engine is not AVAILABLE; no request is sent (fast native path). */
     data object Unavailable : EmacsAgendaLoad
@@ -130,6 +133,7 @@ class EmacsAgendaSource(
             when (result) {
                 is EngineResult.Success -> EmacsAgendaLoad.Loaded(
                     EmacsAgendaMapper.toGroups(result.value, today, weekEnd),
+                    truncated = result.value.truncated,
                 )
 
                 is EngineResult.Failure -> EmacsAgendaLoad.Failed(result.error.message)
@@ -143,11 +147,14 @@ class EmacsAgendaSource(
 
     companion object {
         /**
-         * Deliberately short: a local engine should answer a full agenda in well
-         * under a second; the native path takes over afterwards (ADR-0005 — the
-         * engine never blocks base UX).
+         * Budget for one engine agenda call (OQ-016, S-011).
+         *
+         * The bundled engine parses the mirror with org on first use (cold start
+         * measured ~0.8 s on an emulator for the fixture corpus), so 1 s was too
+         * tight; 3 s keeps the agenda responsive while giving the engine room.
+         * The native path still takes over on timeout (ADR-0005).
          */
-        val DEFAULT_TIMEOUT: Duration = 1_000.milliseconds
+        val DEFAULT_TIMEOUT: Duration get() = EmacsClientConfig.DEFAULT_AGENDA_TIMEOUT
     }
 }
 
@@ -172,6 +179,7 @@ class AgendaLoader(
             is EmacsAgendaLoad.Loaded -> AgendaLoadResult(
                 groups = engineResult.groups,
                 source = AgendaSource.EMACS,
+                truncated = engineResult.truncated,
             )
 
             EmacsAgendaLoad.Unavailable -> AgendaLoadResult(

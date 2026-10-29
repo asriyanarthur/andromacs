@@ -48,7 +48,7 @@ object EmacsResultCodec {
             )
         }
         if (decoded.size != items.size) return null
-        return OutlineQueryResult(decoded)
+        return OutlineQueryResult(decoded, truncated = obj.boolean("truncated") ?: false)
     }
 
     fun agendaBuild(result: JsonValue?): AgendaBuildResult? {
@@ -65,7 +65,7 @@ object EmacsResultCodec {
             )
         }
         if (decoded.size != entries.size) return null
-        return AgendaBuildResult(decoded)
+        return AgendaBuildResult(decoded, truncated = obj.boolean("truncated") ?: false)
     }
 
     fun captureRun(result: JsonValue?): CaptureRunResult? {

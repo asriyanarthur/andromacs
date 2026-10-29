@@ -27,7 +27,17 @@ data class EmacsEngineConfig(
 data class EmacsClientConfig(
     val maxPending: Int = EmacsEngineClient.DEFAULT_MAX_PENDING,
     val maxAttempts: Int = EmacsEngineClient.DEFAULT_MAX_ATTEMPTS,
-)
+    /**
+     * Budget for one `agenda/build` call (OQ-016, S-011). The bundled engine
+     * parses the mirror with org on first use, which does not fit in the old
+     * 1 s; the native agenda takes over on timeout (ADR-0005).
+     */
+    val agendaTimeout: Duration = DEFAULT_AGENDA_TIMEOUT,
+) {
+    companion object {
+        val DEFAULT_AGENDA_TIMEOUT: Duration = 3.seconds
+    }
+}
 
 /**
  * Pure factory for the optional engine (T-046).

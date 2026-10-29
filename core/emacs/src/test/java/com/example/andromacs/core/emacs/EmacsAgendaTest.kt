@@ -300,6 +300,41 @@ class EmacsAgendaTest {
     }
 
     @Test
+    fun `truncated engine answer is marked and still used`() = runBlocking {
+        val engine = FakeEmacsEngine()
+        engine.enqueueSuccess(
+            AgendaBuildResult(
+                entries = listOf(item("From Emacs", "2026-10-29")),
+                truncated = true,
+            ),
+        )
+
+        val result = loader(engine) { groupsOf("Native") }.load(today)
+
+        assertEquals(AgendaSource.EMACS, result.source)
+        assertTrue(result.truncated, "engine truncation must reach the UI")
+        assertNull(result.engineError)
+    }
+
+    @Test
+    fun `agenda codec reads the additive truncated field and defaults to false`() {
+        val base = """{"entries":[{"path":"a.org","startLine":1,"title":"T","todo":"TODO"}]}"""
+        val truncated =
+            """{"entries":[{"path":"a.org","startLine":1,"title":"T","todo":"TODO"}],"truncated":true}"""
+        val legacy = """{"entries":[]}"""
+
+        assertEquals(false, agendaResult(base)?.truncated)
+        assertEquals(true, agendaResult(truncated)?.truncated)
+        assertEquals(false, agendaResult(legacy)?.truncated)
+    }
+
+    @Test
+    fun `agenda timeout defaults to three seconds (OQ-016)`() {
+        assertEquals(3_000, EmacsAgendaSource.DEFAULT_TIMEOUT.inWholeMilliseconds)
+        assertEquals(3_000, EmacsClientConfig().agendaTimeout.inWholeMilliseconds)
+    }
+
+    @Test
     fun `no engine configured uses the native path only`() = runBlocking {
         val result = AgendaLoader(native = { groupsOf("Native") }, engine = null).load(today)
 
@@ -318,6 +353,12 @@ class EmacsAgendaTest {
             timeout = timeoutMillis.milliseconds,
         ),
     )
+
+    private fun agendaResult(json: String): AgendaBuildResult? {
+        val decoded = JsonRpcCodec.decode("""{"jsonrpc":"2.0","id":1,"result":$json}""")
+        val message = (decoded as DecodeResult.Success).message as JsonRpcMessage.Response
+        return EmacsResultCodec.agendaBuild(message.response.result)
+    }
 
     private fun groupsOf(title: String): AgendaGroups = AgendaGroups(
         today = listOf(
