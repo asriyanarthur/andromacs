@@ -273,12 +273,12 @@
 > freshness-гейт agenda, хуки sync/save, `hello`+reconcile при включении/рестарте;
 > +10 JVM-тестов (emacs 84). M8 закрыт с оговоркой (нет SDK/реального Emacs).
 
-## M9 — Advanced Org features (S-009 accepted) — в работе (T-050 done)
+## M9 — Advanced Org features (S-009 accepted) — в работе (T-050/T-051 done)
 
 | Задача | Название | Статус |
 |---|---|---|
 | T-050 | Refile заголовка между файлами | done |
-| T-051 | Редактор свойств (PROPERTIES) | todo |
+| T-051 | Редактор свойств (PROPERTIES) | done |
 | T-052 | Clocking | todo |
 | T-053 | Org-ссылки и переходы | todo |
 | T-054 | Шаблоны capture | todo |
@@ -291,13 +291,16 @@
 > `SavePipeline.preflight` + `RefileCommit` (preflight обоих файлов, rollback),
 > `MirrorRefileRepository`, `feature.refile`, долгий тап в outline. +17 JVM-тестов
 > (editor 51, io 207); Compose/SAF не проверялись. Движковый `refile/run` отложен.
+> T-051: `PropertiesEditor` (read/set/remove/clear, порядок planning→drawer, CRLF/BOM,
+> валидация, удаление drawer'а вместе с последним свойством), `feature.properties`,
+> вход «Свойства…». +16 JVM-тестов (editor 67); Compose/SAF не проверялись.
 
 ## Дальше (контур, без детальных задач)
 
 - M6 (S-007): agenda T-037…T-040 (завершён с оговоркой).
 - M7 (S-008): Emacs-контракт T-041…T-044 (завершён с оговоркой).
 - M8: sidecar T-045…T-049 — завершён с оговоркой (Android/Emacs не проверены).
-- M9: T-050 done; T-051…T-056 (спека S-009) — впереди.
+- M9: T-050/T-051 done; T-052…T-056 (спека S-009) — впереди.
 - M10: контур после M9 (см. roadmap).
 
 ## Правила ведения

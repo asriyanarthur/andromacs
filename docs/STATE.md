@@ -26,8 +26,8 @@
   (stdio/argv), T-046 — **done** (флаг/фабрика/launcher), T-047 — **done**
   (настройки/статус), T-048 — **done** (`agenda/build` + fallback), T-049 — **done**
   (ревизии зеркала/уведомления движку/закрытие).
-- **Milestone:** M9 (Advanced Org features, S-009) — **в работе**: T-050 (refile,
-  нативный путь) — **done**; T-051…T-056 — todo.
+- **Milestone:** M9 (Advanced Org features, S-009) — **в работе**: T-050 (refile) —
+  **done**, T-051 (properties editor) — **done**; T-052…T-056 — todo.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -40,12 +40,12 @@
   оговоркой: `:app`/UI не проверены); S-005 implemented (T-027…T-032 done; Android-часть
   не проверена); S-006 implemented (T-033…T-036 done; Android-часть не проверена);
   S-007 implemented (T-037…T-040 done; Android-часть не проверена); S-008 implemented
-  (T-041…T-049 done; M8 закрыт с оговоркой); S-009 accepted (M9 в работе: T-050 done,
-  T-051…T-056 todo); TEMPLATE для спек и задач.
+  (T-041…T-049 done; M8 закрыт с оговоркой); S-009 accepted (M9 в работе: T-050/T-051
+  done, T-052…T-056 todo); TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
   T-021…T-026 (M3, done), T-027…T-032 (M4, done), T-033…T-036 (M5, done),
   T-037…T-040 (M6, done), T-041…T-044 (M7, done), T-045…T-049 (M8, done),
-  T-050 (M9, done), T-051…T-056 (M9, todo) — см.
+  T-050…T-051 (M9, done), T-052…T-056 (M9, todo) — см.
   [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
@@ -773,6 +773,23 @@
   instrumented `RefileScreenTest` 4 — **не запускались** (нет SDK).
 - Движковый `refile/run` отложен (сайдкара нет; движок не должен писать файлы).
 
+## Что сделано (M9, T-051)
+
+- `:core:editor`: `PropertiesEditor` (read/set/remove/clear) над `EditorBuffer`:
+  порядок «заголовок → planning → drawer», канонические строки для изменённых/новых
+  ключей, неизменённые строки байт-в-байт, idempotent set, удаление последнего
+  свойства вместе с drawer'ом, валидация ключей/значений, malformed-детект,
+  CRLF/BOM/final-newline.
+- `:app`: `MirrorPropertiesRepository` (снапшот + manifest-проверка, diff-применение,
+  один `SafSavePipeline.save`, конфликты как ошибки), `feature.properties`
+  (VM/экран ключ-значение, live-валидация), вход «Свойства…» в меню заголовка;
+  после сохранения outline перечитывается (`refreshKey`).
+- Тесты (факт): `PropertiesEditorTest` 16 → `:core:editor:test` **67**;
+  `:app` `PropertiesViewModelTest` 8 и instrumented `PropertiesScreenTest` 4 —
+  **не запускались** (нет SDK).
+- Решение: PROPERTIES создаётся после planning (Org), а не до него; multiline-значения
+  вне v1.
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
@@ -780,7 +797,7 @@
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
 | `./gradlew :core:io:test` (JVM) | ✅ 207 тестов, 0 ошибок | работает **без Android SDK**; +9 T-020, +15 T-029, +16 T-030, +9 T-032, +7 T-050 (preflight/refile commit) |
 | `./gradlew :core:parser:test` (JVM) | ✅ 157 тестов, 0 ошибок | T-021…T-026 + T-033…T-039: парсер, golden, reader/reparse, outline/folding, индексация, поиск, подсветка, agenda-даты/выборка/режимы |
-| `./gradlew :core:editor:test` (JVM) | ✅ 51 тест, 0 ошибок | T-027/T-028/T-031/T-032: byte-exact buffer, dirty, `EditHistory`, `CaptureFormat`; +10 T-050 refile |
+| `./gradlew :core:editor:test` (JVM) | ✅ 67 тестов, 0 ошибок | T-027/T-028/T-031/T-032: byte-exact buffer, dirty, `EditHistory`, `CaptureFormat`; +10 T-050 refile, +16 T-051 properties |
 | `./gradlew :core:emacs:test` (JVM) | ✅ 84 теста, 0 ошибок | T-041…T-049: JSON/NDJSON, engine/fakes, client, stdio framing/argv, фабрика/провайдер, launcher, валидация команды, agenda-маппинг/fallback, manifest→engine ревизии |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 18 тестов, 0 ошибок | имена копий (включая `-N`), orphan-политика с `.conflict-backups`; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 + KSP 2.3.12 конфигурируются; каталог версий валиден |
@@ -792,6 +809,7 @@
 | `SearchViewModelTest` (3 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-035/T-036; нужен Android SDK |
 | `AgendaViewModelTest` (10 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-039/T-048/T-049; нужен Android SDK |
 | `RefileViewModelTest` (7 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-050; нужен Android SDK |
+| `PropertiesViewModelTest` (8 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-051; нужен Android SDK |
 | `SettingsViewModelTest` (7 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-047; нужен Android SDK |
 | `FolderSettingsTest` (3 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK |
 | `DataStoreFolderSettingsRepositoryTest` (7 тестов, real DataStore + tmp-файл) | ⛔️ НЕ ЗАПУЩЕНЫ | запустится при наличии SDK; Robolectric/контекст не нужен; +1 T-020, +1 T-046 |
@@ -802,6 +820,7 @@
 | `AgendaScreenTest` (7 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-039/T-048; нужен эмулятор/устройство |
 | `SettingsScreenTest` (5 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-047; нужен эмулятор/устройство |
 | `RefileScreenTest` (4 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-050; нужен эмулятор/устройство |
+| `PropertiesScreenTest` (4 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-051; нужен эмулятор/устройство |
 | `EditorScreenTest` (8 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-028…T-031; нужен эмулятор/устройство |
 | `CaptureScreenTest` (3 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-032; нужен эмулятор/устройство |
 | `IndexDaoTest` (6 Robolectric-тестов, in-memory Room) | ⛔️ НЕ ЗАПУЩЕНЫ | T-033; нужен Android SDK |
@@ -850,6 +869,8 @@ M8 закрыт с оговоркой; реальный Android-процесс/E
 **M9/T-050:** refile-трансформация и two-file commit проверены JVM; `:app`
 (`MirrorRefileRepository`, `SafSavePipeline.refile`, `feature.refile`, outline long-press,
 навигация) **не компилировались и не запускались** — нужен SDK.
+**M9/T-051:** `PropertiesEditor` проверен JVM; `:app` (`MirrorPropertiesRepository`,
+`feature.properties`, меню outline, навигация) **не компилировались и не запускались**.
 Это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
@@ -980,6 +1001,12 @@ M8 закрыт с оговоркой; реальный Android-процесс/E
 - T-045: stdio-транспорт проверен JVM, но реальный процесс/Android и Unix socket не
   реализованы; blocking readLine не прерывается coroutine cancellation; `cancelActive`
   no-op для stdio; Android launcher — T-046.
+- T-051: `PropertiesEditor` проверен JVM; `:app`/Compose/SAF не компилировались.
+  Поиск drawer'а эвристический (первый `:PROPERTIES:` в поддереве, включая
+  теоретический `:PROPERTIES:` внутри src-блока); значения trim'аются; multiline-значения
+  вне v1; дубликаты при чтении «last wins», при сохранении запрещены; сохранение
+  перечитывает outline, но открытый редактор того же файла может держать старый буфер
+  (конфликт выявится при его сохранении).
 - T-050: `RefileEngine`/`RefileCommit` проверены JVM; `:app`/Compose/SAF не
   компилировались. SAF не транзакционен: при ошибке target source восстанавливается
   best-effort (при отказе restore — частичная запись, UI предупреждает). Движковый

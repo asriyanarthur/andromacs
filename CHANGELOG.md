@@ -21,6 +21,16 @@
   заголовка/корня, подтверждение/ошибки) и «Перенести…» по долгому тапу в outline.
 - T-050: +17 JVM-тестов (`RefileEngineTest` 10 — editor 51, `RefileCommitTest` 7 —
   io 207); `:app` VM/UI-тесты написаны, но не запускались (нет SDK).
+- T-051: `PropertiesEditor` (`:core:editor`) — read/set/remove/clear drawer'а
+  `:PROPERTIES:`: порядок «заголовок → planning → drawer», канонические строки,
+  idempotent set, удаление последнего свойства вместе с drawer'ом, валидация ключей,
+  CRLF/BOM/final-newline.
+- T-051: `MirrorPropertiesRepository` (снапшот + manifest-проверка, diff, один
+  `SafSavePipeline.save`, `MIRROR_STALE`/конфликты как ошибки), `feature.properties`
+  (VM/экран ключ-значение, live-валидация), вход «Свойства…» из outline и reload
+  outline после сохранения.
+- T-051: +16 JVM-тестов (`PropertiesEditorTest`; editor 67); `:app` VM/UI-тесты
+  написаны, но не запускались (нет SDK).
 
 ## [M8] Optional Emacs sidecar integration (завершён; реальный Android/Emacs не проверены — нет SDK)
 

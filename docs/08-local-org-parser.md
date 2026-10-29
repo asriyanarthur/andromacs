@@ -262,3 +262,12 @@ object OrgDocumentReader {
   `core/parser/src/test/resources/snapshots/*.snap`, обновление через
   `-DupdateSnapshots=true` (docs/13); `large.org` — инварианты формы.
 - Fuzz-lite: случайные строки не должны кидать исключения.
+
+
+## Редактирование свойств (T-051)
+
+- `:core:editor/PropertiesEditor` читает/меняет drawer `:PROPERTIES:` поверх
+  `EditorBuffer`: порядок «заголовок → planning → drawer», канонические строки для
+  изменённых ключей, удаление последнего свойства вместе с drawer'ом.
+- Multiline-значения не поддерживаются; ключи — без пробелов/двоеточий, `END`
+  зарезервирован. Парсер (`PropertyParser`) остаётся источником чтения для модели.
