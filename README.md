@@ -2,13 +2,18 @@
 
 Android-приложение для работы с файлами [Org-mode](https://orgmode.org/) на телефоне.
 
-**Статус проекта:** M0 (Repository bootstrap) завершён. См. [docs/STATE.md](docs/STATE.md).
+**Статус проекта:** **M0–M9 реализованы и закрыты на уровне кода.** JVM-часть
+полностью протестирована (**573 теста**, 0 failures); Android-часть (`:app`, Compose,
+SAF, Room, WorkManager, реальный Emacs-sidecar) **ещё не собиралась на устройстве** —
+нужен Android SDK, чеклист в [docs/STATE.md](docs/STATE.md).
 
 ## Идея
 
 - Пользователь работает с обычными файлами `.org`, лежащими во внешней папке устройства (через Storage Access Framework).
 - **Файлы `.org` — единственный источник правды.** База данных приложения — только кэш/индекс, который всегда можно пересоздать из файлов.
-- Приложение быстрое и автономное: нативный Kotlin-слой отвечает за просмотр, навигацию по заголовкам, folding, редактирование, TODO/теги, поиск и простую agenda.
+- Приложение быстрое и автономное: нативный Kotlin-слой отвечает за просмотр, навигацию
+  по заголовкам, folding, редактирование, TODO/теги, поиск, agenda, refile, свойства,
+  clocking, ссылки, capture-шаблоны и фильтры agenda.
 - **Emacs — опциональный фоновый семантический движок** для сложных операций (полный agenda, capture, refile, export). Приложение полностью работает без него.
 
 ## Архитектура (кратко)
@@ -59,12 +64,16 @@ Emacs sidecar (опционально, не в MVP)
 ./scripts/check.sh
 
 # Только JVM-тесты (работают БЕЗ Android SDK):
-JAVA_HOME=/path/to/jdk17 ./gradlew :core:io:test
+JAVA_HOME=/path/to/jdk17 ./gradlew :core:io:test :core:parser:test \
+    :core:editor:test :core:emacs:test
 
 # Сборка приложения (требует Android SDK):
 ./gradlew test
 ./gradlew assembleDebug
 ```
+
+Текущие JVM-наборы: `:core:io` 219, `:core:parser` 176, `:core:editor` 92,
+`:core:emacs` 86 — итого 573 теста, 0 failures (2026-10-29).
 
 > В текущем окружении инициализации Android SDK отсутствовал: Android-сборка не проверялась и честно помечена как заблокированная в [docs/STATE.md](docs/STATE.md).
 

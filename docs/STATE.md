@@ -26,9 +26,12 @@
   (stdio/argv), T-046 — **done** (флаг/фабрика/launcher), T-047 — **done**
   (настройки/статус), T-048 — **done** (`agenda/build` + fallback), T-049 — **done**
   (ревизии зеркала/уведомления движку/закрытие).
-- **Milestone:** M9 (Advanced Org features, S-009) — **в работе**: T-050…T-055 —
-  **done**; T-056 (закрытие M9) — todo.
-- **Emacs-движок:** не требуется; только архитектурный контракт (M7).
+- **Milestone:** M9 (Advanced Org features, S-009) — **завершён** (с оговоркой:
+  Android/Compose/SAF/реальный Emacs не проверены — нет SDK). T-050…T-056 — **done**.
+- **Emacs-движок:** не требуется; опциональный sidecar за feature flag (M8).
+- **Итог:** разработка **M0–M9 завершена** на уровне кода; JVM-часть (573 теста)
+  полностью зелёная, Android-часть требует первого прогона на машине с SDK
+  (чеклист ниже). Проект закрыт по решению пользователя; M10 не декомпозировался.
 
 ## Что сделано (M0)
 
@@ -40,12 +43,12 @@
   оговоркой: `:app`/UI не проверены); S-005 implemented (T-027…T-032 done; Android-часть
   не проверена); S-006 implemented (T-033…T-036 done; Android-часть не проверена);
   S-007 implemented (T-037…T-040 done; Android-часть не проверена); S-008 implemented
-  (T-041…T-049 done; M8 закрыт с оговоркой); S-009 accepted (M9 в работе:
-  T-050…T-055 done, T-056 todo); TEMPLATE для спек и задач.
+  (T-041…T-049 done; M8 закрыт с оговоркой); S-009 implemented (T-050…T-056 done;
+  Android-часть не проверена); TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
   T-021…T-026 (M3, done), T-027…T-032 (M4, done), T-033…T-036 (M5, done),
   T-037…T-040 (M6, done), T-041…T-044 (M7, done), T-045…T-049 (M8, done),
-  T-050…T-055 (M9, done), T-056 (M9, todo) — см.
+  T-050…T-056 (M9, done) — **все T-001…T-056 done**, см.
   [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
@@ -847,11 +850,28 @@
 - Тесты (факт): `AgendaFilterTest` 9 → parser **176**; `EmacsAgendaTest` +2 →
   emacs **86**. `:app` VM +8 и instrumented +4 — **не запускались** (нет SDK).
 
+## Что сделано (M9, T-056 — финальный регресс/закрытие)
+
+- Регресс: `./scripts/check.sh` — **SUCCESS** (Android SKIP); JVM **573 теста**
+  (io 219, parser 176, editor 92, emacs 86), 0 failures/errors; `./gradlew tasks` —
+  конфигурация без SDK успешна; Gradle 8.14.6, JDK 17.0.20, 146 коммитов до T-056.
+- Аудит: навигация `MainActivity` (captureTemplates → properties → refile → settings →
+  capture → search → agenda → files/outline → editor) и wiring `AppContainer`
+  согласованы; все задачи/спеки/разделы CHANGELOG на месте.
+- Исправления без изменения логики: `BackHandler` добавлен на Search/Agenda/Capture/
+  Settings/Properties/Refile/CaptureTemplates (раньше system back закрывал Activity);
+  убран дублирующий KDoc в `AppContainer`.
+- Решение AC-4: M10 **не декомпозировался** — проект закрыт; направления остаются в
+  BACKLOG/OPEN-QUESTIONS.
+- S-009 → implemented; roadmap M9 ✅; README обновлён; M9/проект закрыты с оговоркой.
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
 |---|---|---|
-| `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
+| `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17.0.20, Homebrew) | прямой вызов требует `JAVA_HOME`/PATH; `check.sh` локализует JDK сам |
+| `./gradlew tasks` (конфигурация) | ✅ BUILD SUCCESSFUL без SDK | AGP/KSP конфигурируются |
+| **Итого JVM-тестов** | ✅ **573** (io 219 + parser 176 + editor 92 + emacs 86), 0 failures/errors | фактический прогон T-056 |
 | `./gradlew :core:io:test` (JVM) | ✅ 219 тестов, 0 ошибок | работает **без Android SDK**; +9 T-020, +15 T-029, +16 T-030, +9 T-032, +7 T-050, +11 T-053, +1 T-054 (createIfMissing) |
 | `./gradlew :core:parser:test` (JVM) | ✅ 176 тестов, 0 ошибок | T-021…T-026 + T-033…T-039 + T-053 + T-055: парсер, golden, reader/reparse, outline/folding, индексация, поиск, подсветка, agenda/фильтры, ссылки |
 | `./gradlew :core:editor:test` (JVM) | ✅ 92 теста, 0 ошибок | T-027/T-028/T-031/T-032: byte-exact buffer, dirty, `EditHistory`, `CaptureFormat`; +10 T-050 refile, +16 T-051 properties, +14 T-052 clocking, +11 T-054 templates |
@@ -890,17 +910,39 @@
 
 **Среда инициализации:** macOS, git 2.50.1, JDK 17 (Homebrew `openjdk@17`), Gradle 9.6.1 (системный, использован только для генерации wrapper), **Android SDK отсутствует**, Android Studio не установлена.
 
-## Что нужно сделать человеку на машине с Android SDK
+## Чеклист первого прогона с Android SDK (приоритет)
 
 ```bash
-# 1. Установить Android Studio (или cmdline-tools) и SDK:
+# 0. Установить Android Studio (или cmdline-tools) и SDK:
 #    platforms;android-36, build-tools;36.0.0
-# 2. Указать SDK (один из способов):
-export ANDROID_HOME="$HOME/Library/Android/sdk"     # или путь к вашему SDK
-# 3. Полная проверка:
-./scripts/check.sh                                   # gradlew --version, tasks, test, lint, assembleDebug
-# 4. Если что-то не совпало с зафиксированными версиями (ADR-0008) — обновить ADR.
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+
+# 1. Компиляция :app + KSP/Room (первый шанс найти ошибки Compose/DI/навигации):
+./gradlew :app:compileDebugKotlin
+
+# 2. Все unit-тесты :app (VM/DataStore/Robolectric):
+./gradlew :app:testDebugUnitTest
+
+# 3. Lint и сборка:
+./gradlew lint assembleDebug
+
+# 4. Полный скрипт (включая всё выше):
+./scripts/check.sh
+
+# 5. Если версии не совпали с ADR-0008 — обновить ADR.
 ```
+
+Ручной прогон на эмуляторе/устройстве (по приоритету):
+
+1. SAF: выбор папки → скан → список → outline → editor → save/конфликт → поиск →
+   agenda (native) → capture (inbox и шаблон) → refile → properties → clocking →
+   links (file/internal/external/id) → настройки (Emacs off/on, шаблоны capture).
+2. System back на всех экранах (правка T-056), поворот/пересоздание Activity
+   (`rememberSaveable`, session-ключи ViewModel).
+3. WorkManager: фоновый sync/index, отзыв разрешения, смена папки.
+4. Emacs-sidecar вручную: `emacs_engine_command`, статус/hello, `agenda/build`,
+   `file/index`/`file/changed`, freshness/stale.
+5. Манифест: нет `INTERNET` и лишних разрешений.
 
 Пока Android-сборка не пройдёт на реальном SDK, M0, M1 и M2 считаются «завершёнными с
 оговоркой»: T-016…T-020 проверены только на JVM (Android-обвязка, WorkManager, UI и
@@ -938,7 +980,10 @@ M8 закрыт с оговоркой; реальный Android-процесс/E
 **M9/T-054:** модель/рендеринг/кодек шаблонов и `CapturePipeline` проверены JVM; `:app`
 (DataStore-репозиторий, capture/менеджер шаблонов, навигация) **не компилировались и
 не запускались**. **M9/T-055:** фильтры и query-источник проверены JVM; `:app`
-(`AgendaViewModel`/`AgendaScreen` с фильтрами/query) **не компилировались**.
+(`AgendaViewModel`/`AgendaScreen` с фильтрами/query) **не компилировались и не
+запускались**. **M9/T-056:** регресс 573 JVM-тестов; `:app`/androidTest **не
+компилировались** (нет SDK). Найден и исправлен системный back на второстепенных
+экранах; Android-часть остаётся главным риском.
 Это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
@@ -1069,6 +1114,9 @@ M8 закрыт с оговоркой; реальный Android-процесс/E
 - T-045: stdio-транспорт проверен JVM, но реальный процесс/Android и Unix socket не
   реализованы; blocking readLine не прерывается coroutine cancellation; `cancelActive`
   no-op для stdio; Android launcher — T-046.
+- T-056: `:app` **ни разу не компилировался** — возможны ошибки Compose/навигации/DI;
+  BackHandler добавлен без прогона (проверить на устройстве). Реальный Emacs/SAF/
+  WorkManager не проверялись. M10 не декомпозирован (проект закрыт).
 - T-055: `AgendaFilter`/`TagJsonCodec`/`loadQuery` проверены JVM; `:app`/Compose не
   компилировались. Движок не возвращает теги → тег-фильтр всегда нативный; org-query не
   валидируется клиентом (ошибка движка → `QUERY_FAILED`); в query-режиме клиентские

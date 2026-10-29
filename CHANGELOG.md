@@ -3,7 +3,7 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M9), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
-## [M9] Advanced Org features (в работе; Android/UI не проверены — нет SDK)
+## [M9] Advanced Org features (завершён; Android/UI не проверены — нет SDK)
 
 ### Added
 
@@ -71,6 +71,24 @@
   запрос» в agenda.
 - T-055: +11 JVM-тестов (`AgendaFilterTest` 9 — parser 176, `EmacsAgendaTest` +2 —
   emacs 86); `:app` VM/UI-тесты написаны, но не запускались (нет SDK).
+- T-056: финальный регресс — `check.sh` SUCCESS, **573 JVM-теста** (io 219, parser 176,
+  editor 92, emacs 86), 0 failures; `gradlew tasks` конфигурируется без SDK.
+- T-056: аудит навигации/DI/документации; `BackHandler` добавлен на Search/Agenda/
+  Capture/Settings/Properties/Refile/CaptureTemplates (system back больше не закрывает
+  Activity); убран дублирующий KDoc в `AppContainer`.
+- T-056: закрытие M9/проекта — S-009 implemented, roadmap M9 ✅ с итоговой таблицей,
+  STATE с чеклистом первого SDK-прогона, README обновлён. M10 не декомпозирован
+  (проект закрыт по решению пользователя).
+
+### Итог проекта (M0–M9)
+
+- Реализованы: SAF-папка, приватное зеркало, парсер/outline, редактор с сохранением и
+  конфликтами, индекс/поиск, agenda, опциональный Emacs-sidecar (протокол, транспорт,
+  настройки, `agenda/build`, ревизии), refile, properties, clocking, links,
+  capture-шаблоны, фильтры agenda/custom query.
+- JVM-часть полностью протестирована (573 теста). Android-часть (`:app`, Compose, SAF,
+  Room, WorkManager, реальный Emacs) **не компилировалась и не запускалась** — нет SDK;
+  чеклист первого прогона — в [docs/STATE.md](docs/STATE.md).
 
 ## [M8] Optional Emacs sidecar integration (завершён; реальный Android/Emacs не проверены — нет SDK)
 

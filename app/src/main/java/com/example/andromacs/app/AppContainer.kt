@@ -111,10 +111,6 @@ class AppContainer(context: Context) {
     val emacsEngine: EmacsEngine get() = emacsEngineProvider.engine.value
 
     /**
-     * Engine-first agenda with native fallback (T-048). The engine is resolved
-     * per call, so a settings change/restart is picked up automatically.
-     */
-    /**
      * Mirror→engine revision reconciliation (T-049): only path/hash/revision
      * are sent, never file contents (ADR-0006).
      */

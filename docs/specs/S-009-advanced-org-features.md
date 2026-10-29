@@ -1,7 +1,8 @@
 # S-009: Advanced Org features (M9)
 
 - **ID:** S-009
-- **Статус:** accepted (M9 в работе: T-050…T-055 done; T-056 — закрытие)
+- **Статус:** implemented (M9: T-050…T-056 done; Android/Compose/SAF/реальный Emacs
+  не проверены — нет SDK)
 - **Связанные ADR:** 0005 (движок опционален), 0006 (без целых файлов), 0009 (JVM-ядро), 0010 (без сети)
 - **Milestone:** M9
 - **Автор/дата:** andromacs/2026-10-29

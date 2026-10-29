@@ -273,7 +273,7 @@
 > freshness-гейт agenda, хуки sync/save, `hello`+reconcile при включении/рестарте;
 > +10 JVM-тестов (emacs 84). M8 закрыт с оговоркой (нет SDK/реального Emacs).
 
-## M9 — Advanced Org features (S-009 accepted) — в работе (T-050…T-055 done)
+## M9 — Advanced Org features (S-009 implemented) — завершён (с оговоркой: Android/UI не проверены)
 
 | Задача | Название | Статус |
 |---|---|---|
@@ -283,7 +283,7 @@
 | T-053 | Org-ссылки и переходы | done |
 | T-054 | Шаблоны capture | done |
 | T-055 | Фильтры agenda и произвольный запрос | done |
-| T-056 | Интеграция, QA и закрытие M9 | todo |
+| T-056 | Интеграция, QA и закрытие M9 | done |
 
 > Спека: [S-009](specs/S-009-advanced-org-features.md) (accepted) — сначала спека,
 > затем задачи (SDD). Открытые вопросы: OQ-013/OQ-014.
@@ -305,14 +305,25 @@
 > +12 JVM-тестов (editor 92, io 219); UI/SAF не проверялись; движковый capture не используется.
 > T-055: `AgendaFilter`/теги в entry/`TagJsonCodec`, `loadQuery`, query-режим с
 > сообщениями, чипы/поле query. +11 JVM-тестов (parser 176, emacs 86); `:app` не проверен.
+> T-056: регресс 573 JVM-тестов (0 failures), аудит навигации/DI/док, BackHandler на
+> второстепенных экранах, S-009 → implemented, M9/проект закрыты. `:app`/androidTest
+> **не компилировались** — нужен SDK; M10 не декомпозирован (проект закрыт).
 
 ## Дальше (контур, без детальных задач)
 
 - M6 (S-007): agenda T-037…T-040 (завершён с оговоркой).
 - M7 (S-008): Emacs-контракт T-041…T-044 (завершён с оговоркой).
 - M8: sidecar T-045…T-049 — завершён с оговоркой (Android/Emacs не проверены).
-- M9: T-050…T-055 done; T-056 (закрытие M9) — впереди.
+- M9: T-050…T-056 done — **M0–M9 завершены** (JVM зелёный; Android-часть ждёт SDK).
+- M10: не декомпозирован; возможные направления — в OPEN-QUESTIONS и этом разделе.
 - M10: контур после M9 (см. roadmap).
+
+## Итог
+
+Все задачи **T-001…T-056 — done**. JVM-часть: **573 теста** (io 219, parser 176,
+editor 92, emacs 86), 0 failures. Android-часть (`:app`, Compose, SAf/SAF, Room,
+WorkManager, реальный Emacs) **не компилировалась и не запускалась** — нет SDK;
+чеклист первого прогона — в [STATE](STATE.md).
 
 ## Правила ведения
 

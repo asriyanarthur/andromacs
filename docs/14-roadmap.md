@@ -121,16 +121,40 @@
   и настоящий Emacs-sidecar **не проверялись** — нет SDK/эмулятора (OQ-001).
   Уведомление движку асинхронное; удаления файлов протокол v1 не передаёт.
 
-## M9. Advanced Org features — ⏳ (спека S-009 accepted; задачи T-050…T-056)
+## M9. Advanced Org features — ✅ (завершён с оговоркой: Android/UI не проверены)
 
 - **Цель:** refile, properties editor, clocking, links, capture-шаблоны, фильтры agenda.
-- **Спека:** [S-009](specs/S-009-advanced-org-features.md) (accepted).
-- **Задачи:** T-050 refile, T-051 properties, T-052 clocking, T-053 links,
-  T-054 capture-шаблоны, T-055 фильтры agenda/query, T-056 интеграция и закрытие M9.
-  Реализация не начата.
-- **Критерии:** каждая FR — с JVM-тестами чистого слоя; движок опционален, fallback;
-  без новых разрешений (ADR-0010).
-- **Риски:** семантика Emacs-паритета (сверять golden), Android/UI unverified.
+- **Спека:** [S-009](specs/S-009-advanced-org-features.md) (implemented).
+- **Задачи:** T-050 refile ✅, T-051 properties ✅, T-052 clocking ✅, T-053 links ✅,
+  T-054 capture-шаблоны ✅, T-055 фильтры agenda/query ✅, T-056 интеграция/закрытие ✅.
+- **Критерии:** каждая FR — с JVM-тестами чистого слоя ✅; движок опционален, fallback ✅;
+  без новых разрешений (ADR-0010) ✅.
+- **Оговорка:** `:app`/Compose/SAF/WorkManager/реальный Emacs не компилировались и не
+  проверялись — нет Android SDK/эмулятора.
+- **Риски:** семантика Org-паритета (golden-тесты есть, живой Emacs не сверялся);
+  `id:`-ссылки и DEADLINE/SCHEDULED-разделение отложены.
+
+---
+
+## Итоговый статус роадмапа
+
+| Milestone | Статус | JVM-проверка | Android/device |
+|---|---|---|---|
+| M0 Bootstrap | ✅ | — | не проверялся |
+| M1 SAF folder | ✅ | — | не проверялся |
+| M2 Mirror | ✅ | ✅ | не проверялся |
+| M3 Outline/parser | ✅ | ✅ | не проверялся |
+| M4 Editing/save | ✅ | ✅ | не проверялся |
+| M5 Index/search | ✅ | ✅ | нужен SDK (Room/UI) |
+| M6 Agenda | ✅ | ✅ | нужен SDK (Room/UI) |
+| M7 Emacs contract | ✅ | ✅ | не проверялся |
+| M8 Emacs sidecar | ✅ | ✅ | не проверялся (процесс/Emacs) |
+| M9 Advanced Org | ✅ | ✅ | нужен SDK (Compose/SAF) |
+
+**Итог:** M0–M9 реализованы и закрыты на уровне кода; JVM-часть — **573 теста,
+0 failures**; Android-часть требует первого прогона с SDK (чеклист в
+[docs/STATE.md](STATE.md)). M10 не декомпозирован — проект закрыт по решению
+пользователя; будущие направления — в OPEN-QUESTIONS/BACKLOG.
 
 ---
 
