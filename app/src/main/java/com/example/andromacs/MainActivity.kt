@@ -215,6 +215,7 @@ class MainActivity : ComponentActivity() {
                         relativePath = path,
                         repository = container.outlineRepository,
                         clockRepository = container.clockRepository,
+                        engine = { container.emacsEngine },
                         onBack = {
                             openedFilePath = null
                             openAtLine = null

@@ -27,6 +27,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
 import com.example.andromacs.core.editor.ClockEngine
+import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.io.link.ResolvedLink
@@ -93,6 +95,7 @@ fun OutlineRoute(
     initialStartLine: Int? = null,
     refreshKey: Int = 0,
     clockRepository: ClockRepository? = null,
+    engine: (() -> EmacsEngine)? = null,
     onRefile: ((Headline) -> Unit)? = null,
     onProperties: ((Headline) -> Unit)? = null,
     onOpenFileLink: (path: String, startLine: Int?) -> Unit = { _, _ -> },
@@ -100,13 +103,14 @@ fun OutlineRoute(
 ) {
     val viewModel: OutlineViewModel = viewModel(
         key = "outline:$relativePath:$refreshKey",
-        factory = OutlineViewModel.factory(relativePath, repository, clockRepository),
+        factory = OutlineViewModel.factory(relativePath, repository, clockRepository, engine),
     )
     LaunchedEffect(relativePath, refreshKey) { viewModel.load() }
     val state by viewModel.state.collectAsState()
     val folding by viewModel.folding.collectAsState()
     val clockTotals by viewModel.clockTotals.collectAsState()
     val clockFailure by viewModel.clockFailure.collectAsState()
+    val queryState by viewModel.queryState.collectAsState()
     // Hoisted out of the click lambda: querying resources via LocalContext inside
     // a composition callback is a lint error (LocalContextGetResourceValueCall).
     val linkNotFound = stringResource(R.string.outline_link_not_found)
@@ -180,6 +184,10 @@ fun OutlineRoute(
         onClockIn = viewModel::clockIn,
         onClockOut = viewModel::clockOut,
         onLinkClick = onLinkClick,
+        engineQuery = queryState,
+        onRunEngineQuery = viewModel::runEngineQuery,
+        onClearEngineQuery = viewModel::clearEngineQuery,
+        onOpenEngineResult = { line -> scrollTarget = line },
         scrollTarget = scrollTarget,
         linkDialog = linkDialog,
         onDismissLinkDialog = { linkDialog = null },
@@ -208,6 +216,10 @@ fun OutlineScreen(
     onClockIn: ((Headline) -> Unit)? = null,
     onClockOut: (() -> Unit)? = null,
     onLinkClick: (OrgLink) -> Unit = {},
+    engineQuery: OutlineQueryState = OutlineQueryState.Idle,
+    onRunEngineQuery: (String) -> Unit = {},
+    onClearEngineQuery: () -> Unit = {},
+    onOpenEngineResult: (Int) -> Unit = {},
     scrollTarget: Int? = null,
     linkDialog: OutlineLinkDialog? = null,
     onDismissLinkDialog: () -> Unit = {},
@@ -215,6 +227,23 @@ fun OutlineScreen(
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    var engineDialogOpen by remember { mutableStateOf(false) }
+
+    if (engineDialogOpen) {
+        EngineQueryDialog(
+            state = engineQuery,
+            onRun = onRunEngineQuery,
+            onClose = {
+                engineDialogOpen = false
+                onClearEngineQuery()
+            },
+            onOpenResult = { line ->
+                engineDialogOpen = false
+                onClearEngineQuery()
+                onOpenEngineResult(line)
+            },
+        )
+    }
 
     linkDialog?.let { dialog ->
         AlertDialog(
@@ -293,6 +322,14 @@ fun OutlineScreen(
                                     menuExpanded = false
                                     onExpandAll()
                                 },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.outline_engine_query)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    engineDialogOpen = true
+                                },
+                                modifier = Modifier.testTag("outline-engine-query"),
                             )
                             if (onClockOut != null) {
                                 DropdownMenuItem(
@@ -783,4 +820,108 @@ private fun OutlineScreenPreview() {
             onBack = {},
         )
     }
+}
+
+/**
+ * Engine-backed outline query (S-011 FR-7/T-066): runs an org MATCH string
+ * through `outline/query` and jumps to a matching headline. The document itself
+ * stays native, so an unavailable or failing engine never hides the outline
+ * (ADR-0005).
+ */
+@Composable
+private fun EngineQueryDialog(
+    state: OutlineQueryState,
+    onRun: (String) -> Unit,
+    onClose: () -> Unit,
+    onOpenResult: (Int) -> Unit,
+) {
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(text = stringResource(R.string.outline_query_title)) },
+        text = {
+            Column(modifier = Modifier.testTag("outline-query-dialog")) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = true,
+                    label = { Text(text = stringResource(R.string.outline_query_hint)) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("outline-query-input"),
+                )
+                Spacer(Modifier.height(8.dp))
+                when (val current = state) {
+                    OutlineQueryState.Idle -> Unit
+                    is OutlineQueryState.Loading -> Text(
+                        text = stringResource(R.string.outline_query_loading),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+
+                    OutlineQueryState.Unavailable -> Text(
+                        text = stringResource(R.string.outline_query_unavailable),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+
+                    is OutlineQueryState.Failed -> Text(
+                        text = current.message?.let {
+                            stringResource(R.string.outline_query_failed_detail, it)
+                        } ?: stringResource(R.string.outline_query_failed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+
+                    is OutlineQueryState.Results -> {
+                        if (current.items.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.outline_query_empty),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        } else {
+                            if (current.truncated) {
+                                Text(
+                                    text = stringResource(R.string.outline_query_truncated),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            LazyColumn(modifier = Modifier.testTag("outline-query-results")) {
+                                items(current.items) { item ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = "${item.title} · " +
+                                                    stringResource(
+                                                        R.string.outline_query_result_line,
+                                                        item.startLine + 1,
+                                                    ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        onClick = { onOpenResult(item.startLine) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onRun(text) },
+                enabled = state !is OutlineQueryState.Loading,
+                modifier = Modifier.testTag("outline-query-run"),
+            ) {
+                Text(text = stringResource(R.string.outline_query_run))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onClose) {
+                Text(text = stringResource(R.string.outline_query_close))
+            }
+        },
+    )
 }

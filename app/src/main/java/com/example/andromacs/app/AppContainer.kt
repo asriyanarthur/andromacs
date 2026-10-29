@@ -16,6 +16,7 @@ import com.example.andromacs.core.emacs.EmacsEngineFactory
 import com.example.andromacs.core.emacs.EmacsEngineProvider
 import com.example.andromacs.core.emacs.EmacsMirrorIndexer
 import com.example.andromacs.core.emacs.EngineResult
+import com.example.andromacs.core.emacs.MirrorEngineSyncOutcome
 import com.example.andromacs.core.emacs.JvmProcessLauncher
 import com.example.andromacs.core.emacs.NoopEmacsEngine
 import com.example.andromacs.core.index.IndexScheduling
@@ -223,7 +224,21 @@ class AppContainer(context: Context) {
                         "(protocol ${hello.value.protocolVersion})",
                 )
                 try {
-                    emacsMirrorIndexer.reconcileCurrent()
+                    when (val outcome = emacsMirrorIndexer.reconcileCurrent()) {
+                        is MirrorEngineSyncOutcome.Synced -> Log.i(
+                            TAG,
+                            "mirror reconciled: file/index=${outcome.indexed} " +
+                                "file/changed=${outcome.changed}",
+                        )
+
+                        MirrorEngineSyncOutcome.EngineUnavailable ->
+                            Log.w(TAG, "mirror not reconciled: engine unavailable")
+
+                        is MirrorEngineSyncOutcome.Failed ->
+                            Log.w(TAG, "mirror reconciliation failed: ${outcome.reason}")
+
+                        null -> Unit
+                    }
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (_: Exception) {
@@ -233,6 +248,25 @@ class AppContainer(context: Context) {
 
             is EngineResult.Failure -> Log.w(TAG, "emacs engine hello failed: ${hello.error.message}")
             else -> Unit
+        }
+    }
+
+    /** Logs what the engine accepted from the mirror (T-049, S-011 evidence). */
+    private fun logReconcile(trigger: String, outcome: MirrorEngineSyncOutcome?) {
+        when (outcome) {
+            is MirrorEngineSyncOutcome.Synced -> Log.i(
+                TAG,
+                "mirror reconciled ($trigger): file/index=${outcome.indexed} " +
+                    "file/changed=${outcome.changed}",
+            )
+
+            MirrorEngineSyncOutcome.EngineUnavailable ->
+                Log.i(TAG, "mirror not reconciled ($trigger): engine unavailable")
+
+            is MirrorEngineSyncOutcome.Failed ->
+                Log.w(TAG, "mirror reconciliation failed ($trigger): ${outcome.reason}")
+
+            null -> Unit
         }
     }
 
@@ -301,7 +335,9 @@ class AppContainer(context: Context) {
             onSynced = { rootId ->
                 // Fire-and-forget: engine notification must not delay the sync
                 // result/UI (T-049).
-                applicationScope.launch { emacsMirrorIndexer.onMirrorSynced(rootId) }
+                applicationScope.launch {
+                    logReconcile("sync", emacsMirrorIndexer.onMirrorSynced(rootId))
+                }
             },
         )
     }
@@ -334,7 +370,9 @@ class AppContainer(context: Context) {
             mirrorMutex = mirrorMutex,
             onIndexInvalidated = { indexScheduling.enqueue() },
             onMirrorChanged = { rootId, _ ->
-                applicationScope.launch { emacsMirrorIndexer.onFileSaved(rootId) }
+                applicationScope.launch {
+                    logReconcile("save", emacsMirrorIndexer.onFileSaved(rootId))
+                }
             },
         )
     }

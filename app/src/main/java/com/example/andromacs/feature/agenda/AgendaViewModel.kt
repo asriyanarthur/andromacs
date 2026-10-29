@@ -47,6 +47,8 @@ data class AgendaUiState(
     val engineError: Boolean = false,
     /** Engine skipped because the mirror is not synchronized with it (T-049). */
     val engineStale: Boolean = false,
+    /** Engine answered with a prefix only (S-011/OQ-016): the list is incomplete. */
+    val truncated: Boolean = false,
     /** Client-side filters (T-055); empty = M6 behaviour. */
     val filter: AgendaFilter = AgendaFilter(),
     val availableTodoKeywords: List<String> = emptyList(),
@@ -106,6 +108,7 @@ class AgendaViewModel(
         _state.value = _state.value.copy(
             loading = true,
             errorMessage = null,
+            truncated = false,
             query = "",
             queryActive = false,
             queryProblem = null,
@@ -144,6 +147,7 @@ class AgendaViewModel(
                 source = result.source,
                 engineError = result.engineError != null,
                 engineStale = result.engineStale,
+                truncated = result.truncated,
                 availableTodoKeywords = AgendaFilters.availableTodoKeywords(result.groups),
                 availableTags = AgendaFilters.availableTags(result.groups),
             )
@@ -199,6 +203,7 @@ class AgendaViewModel(
         _state.value = _state.value.copy(
             loading = true,
             errorMessage = null,
+            truncated = false,
             query = query,
             queryProblem = null,
         )
@@ -221,6 +226,7 @@ class AgendaViewModel(
                         source = AgendaSource.EMACS,
                         engineError = false,
                         engineStale = false,
+                        truncated = result.truncated,
                         queryActive = true,
                         queryProblem = null,
                         availableTodoKeywords =

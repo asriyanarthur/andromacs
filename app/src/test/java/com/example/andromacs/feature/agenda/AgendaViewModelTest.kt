@@ -339,6 +339,34 @@ class AgendaViewModelTest {
     }
 
     @Test
+    fun `truncated engine answer is shown with the emacs source`() = runTest {
+        val repository = FakeAgendaRepository()
+        val engine = FakeEmacsEngine()
+        engine.enqueueSuccess(
+            AgendaBuildResult(
+                entries = listOf(
+                    AgendaItem(
+                        path = "engine.org",
+                        startLine = 5,
+                        title = "First of many",
+                        date = today.toString(),
+                        todo = "TODO",
+                    ),
+                ),
+                truncated = true,
+            ),
+        )
+        val viewModel = viewModel(repository, testScheduler, engine)
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(AgendaSource.EMACS, viewModel.state.value.source)
+        assertTrue(viewModel.state.value.truncated)
+        assertEquals(0, repository.calls)
+    }
+
+    @Test
     fun `engine error falls back to native and is flagged`() = runTest {
         val repository = FakeAgendaRepository().apply {
             groups = AgendaGroups(today = listOf(entry("Native")))

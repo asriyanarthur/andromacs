@@ -1,5 +1,9 @@
 package com.example.andromacs.feature.outline
 
+import com.example.andromacs.core.emacs.EmacsEngine
+import com.example.andromacs.core.emacs.FakeEmacsEngine
+import com.example.andromacs.core.emacs.OutlineItem
+import com.example.andromacs.core.emacs.OutlineQueryResult
 import com.example.andromacs.core.io.link.ResolvedLink
 import com.example.andromacs.core.parser.OrgLinkParser
 import com.example.andromacs.core.parser.OrgParser
@@ -275,15 +279,75 @@ class OutlineViewModelTest {
         assertTrue(repository.calls >= 2)
     }
 
+    @Test
+    fun `engine query maps results and keeps the native document`() = runTest {
+        val engine = FakeEmacsEngine()
+        engine.enqueueSuccess(
+            OutlineQueryResult(
+                items = listOf(OutlineItem(startLine = 3, level = 2, title = "Child")),
+                truncated = true,
+            ),
+        )
+        val viewModel = viewModel(FakeOutlineRepository(), engine = engine)
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.runEngineQuery("LEVEL=2")
+        advanceUntilIdle()
+
+        val state = viewModel.queryState.value
+        assertTrue("expected results, got $state", state is OutlineQueryState.Results)
+        state as OutlineQueryState.Results
+        assertEquals("LEVEL=2", state.query)
+        assertEquals(listOf("Child"), state.items.map { it.title })
+        assertTrue(state.truncated)
+        // The outline itself is untouched by an engine answer.
+        assertTrue(viewModel.state.value is OutlineState.Loaded)
+    }
+
+    @Test
+    fun `engine query without an engine reports it as unavailable`() = runTest {
+        val viewModel = viewModel(FakeOutlineRepository())
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.runEngineQuery("+work")
+
+        assertEquals(OutlineQueryState.Unavailable, viewModel.queryState.value)
+    }
+
+    @Test
+    fun `engine query failure is reported and clearing resets it`() = runTest {
+        val engine = FakeEmacsEngine()
+        engine.enqueueError(
+            com.example.andromacs.core.emacs.RpcError.of(
+                com.example.andromacs.core.emacs.EmacsErrorCode.INVALID_PARAMS,
+                "bad query",
+            ),
+        )
+        val viewModel = viewModel(FakeOutlineRepository(), engine = engine)
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.runEngineQuery("LEVEL=x")
+        advanceUntilIdle()
+        assertTrue(viewModel.queryState.value is OutlineQueryState.Failed)
+
+        viewModel.clearEngineQuery()
+        assertEquals(OutlineQueryState.Idle, viewModel.queryState.value)
+    }
+
     private fun viewModel(
         repository: OutlineDocumentRepository,
         ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = mainDispatcher,
         clock: ClockRepository? = null,
+        engine: EmacsEngine? = null,
     ): OutlineViewModel = OutlineViewModel(
         relativePath = "todo.org",
         repository = repository,
         ioDispatcher = ioDispatcher,
         clockRepository = clock,
+        engine = engine?.let { current -> { current } },
     )
 
     private class FakeClockRepository(

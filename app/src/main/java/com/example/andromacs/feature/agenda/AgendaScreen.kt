@@ -274,6 +274,16 @@ fun AgendaScreen(
                     .padding(horizontal = 16.dp)
                     .testTag("agenda-source"),
             )
+            if (state.truncated) {
+                Text(
+                    text = stringResource(R.string.agenda_source_truncated),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .testTag("agenda-truncated"),
+                )
+            }
             if (indexStatus.running) {
                 Text(
                     text = stringResource(

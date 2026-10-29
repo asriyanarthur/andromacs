@@ -32,25 +32,31 @@ class EmacsMirrorIndexer(
     private val sync = MirrorToEngineSync(engine = engine)
 
     /** Called after a successful SAF→mirror sync of [rootId]. */
-    suspend fun onMirrorSynced(rootId: String) = withContext(ioDispatcher) {
-        val settings = readSettings() ?: return@withContext
-        if (!settings.emacsEngineEnabled) return@withContext
-        if (settings.rootIdOrNull() != rootId) return@withContext
-        reconcile(rootId)
-    }
+    suspend fun onMirrorSynced(rootId: String): MirrorEngineSyncOutcome? =
+        withContext(ioDispatcher) {
+            val settings = readSettings() ?: return@withContext null
+            if (!settings.emacsEngineEnabled) return@withContext null
+            if (settings.rootIdOrNull() != rootId) return@withContext null
+            reconcile(rootId)
+        }
 
     /** Called after a successful editor/capture save into the mirror. */
-    suspend fun onFileSaved(rootId: String) {
+    suspend fun onFileSaved(rootId: String): MirrorEngineSyncOutcome? {
         // A full manifest diff is idempotent and also covers files the engine
         // has not seen yet; no per-file delta is tracked separately.
-        onMirrorSynced(rootId)
+        return onMirrorSynced(rootId)
     }
 
-    /** Re-indexes whatever differs for the current folder (settings/retry). */
-    suspend fun reconcileCurrent() = withContext(ioDispatcher) {
-        val settings = readSettings() ?: return@withContext
-        if (!settings.emacsEngineEnabled) return@withContext
-        val rootId = settings.rootIdOrNull() ?: return@withContext
+    /**
+     * Re-indexes whatever differs for the current folder (settings/retry).
+     *
+     * @return the reconciliation outcome, or `null` when the engine is disabled
+     *   or no folder is configured (nothing was attempted)
+     */
+    suspend fun reconcileCurrent(): MirrorEngineSyncOutcome? = withContext(ioDispatcher) {
+        val settings = readSettings() ?: return@withContext null
+        if (!settings.emacsEngineEnabled) return@withContext null
+        val rootId = settings.rootIdOrNull() ?: return@withContext null
         reconcile(rootId)
     }
 
@@ -66,13 +72,14 @@ class EmacsMirrorIndexer(
         sync.isFresh(FileStateStore(mirrorStore, rootId).load())
     }
 
-    private suspend fun reconcile(rootId: String) {
-        try {
+    private suspend fun reconcile(rootId: String): MirrorEngineSyncOutcome? {
+        return try {
             sync.reconcile(FileStateStore(mirrorStore, rootId).load())
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Exception) {
             // Engine notification is best-effort; next sync/retry catches up.
+            null
         }
     }
 

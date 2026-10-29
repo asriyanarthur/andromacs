@@ -3,6 +3,13 @@ package com.example.andromacs.feature.outline
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.andromacs.core.emacs.EmacsEngine
+import com.example.andromacs.core.emacs.EmacsErrorCode
+import com.example.andromacs.core.emacs.EngineAvailability
+import com.example.andromacs.core.emacs.EngineResult
+import com.example.andromacs.core.emacs.OutlineItem
+import com.example.andromacs.core.emacs.OutlineQueryParams
+import com.example.andromacs.core.emacs.OutlineQueryResult
 import com.example.andromacs.core.io.link.LinkResolver
 import com.example.andromacs.core.io.link.ResolvedLink
 import com.example.andromacs.core.parser.FoldingState
@@ -19,8 +26,30 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.milliseconds
+
+/** State of the engine-backed outline query (S-011 FR-7, T-065/T-066). */
+sealed interface OutlineQueryState {
+
+    data object Idle : OutlineQueryState
+
+    data class Loading(val query: String) : OutlineQueryState
+
+    data class Results(
+        val query: String,
+        val items: List<OutlineItem>,
+        val truncated: Boolean = false,
+    ) : OutlineQueryState
+
+    /** No engine is configured/enabled — the native outline stays as is. */
+    data object Unavailable : OutlineQueryState
+
+    data class Failed(val message: String?) : OutlineQueryState
+}
 
 /**
  * Loads one outline file from the mirror (S-004 FR-7, T-025).
@@ -35,6 +64,8 @@ class OutlineViewModel(
     private val repository: OutlineDocumentRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clockRepository: ClockRepository? = null,
+    private val engine: (() -> EmacsEngine)? = null,
+    private val engineTimeoutMillis: Long = 3_000,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<OutlineState>(OutlineState.Loading)
@@ -58,6 +89,17 @@ class OutlineViewModel(
 
     /** Last clock action failure for the UI (cleared on the next action). */
     val clockFailure: StateFlow<ClockFailure?> = _clockFailure.asStateFlow()
+
+    private val _queryState = MutableStateFlow<OutlineQueryState>(OutlineQueryState.Idle)
+
+    /**
+     * Result of the last `outline/query` call (S-011). The outline itself is
+     * never replaced: the engine answer is an additional way to jump to a
+     * headline, so a failing engine cannot hide the document (ADR-0005).
+     */
+    val queryState: StateFlow<OutlineQueryState> = _queryState.asStateFlow()
+
+    private var queryJob: Job? = null
 
     private var loadJob: Job? = null
 
@@ -127,6 +169,65 @@ class OutlineViewModel(
         }
     }
 
+    /**
+     * Runs an org MATCH query through the engine for this file (S-011 FR-7).
+     * The query string is passed verbatim; the engine interprets it.
+     */
+    fun runEngineQuery(text: String) {
+        val query = text.trim()
+        if (query.isEmpty()) {
+            clearEngineQuery()
+            return
+        }
+        val current = engine?.invoke()
+        if (current == null) {
+            _queryState.value = OutlineQueryState.Unavailable
+            return
+        }
+        queryJob?.cancel()
+        _queryState.value = OutlineQueryState.Loading(query)
+        queryJob = viewModelScope.launch {
+            val result: EngineResult<OutlineQueryResult>? = try {
+                if (current.availability.first() != EngineAvailability.AVAILABLE) {
+                    _queryState.value = OutlineQueryState.Unavailable
+                    return@launch
+                }
+                withContext(ioDispatcher) {
+                    withTimeoutOrNull(engineTimeoutMillis) {
+                        current.outlineQuery(
+                            OutlineQueryParams(path = relativePath, query = query),
+                            engineTimeoutMillis.milliseconds,
+                        )
+                    }
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _queryState.value = OutlineQueryState.Failed(error.message)
+                return@launch
+            }
+            _queryState.value = when (result) {
+                null -> OutlineQueryState.Failed("Engine timeout")
+                is EngineResult.Success -> OutlineQueryState.Results(
+                    query = query,
+                    items = result.value.items,
+                    truncated = result.value.truncated,
+                )
+
+                is EngineResult.Failure -> when (result.error.code) {
+                    EmacsErrorCode.METHOD_NOT_FOUND.code -> OutlineQueryState.Unavailable
+                    else -> OutlineQueryState.Failed(result.error.message)
+                }
+            }
+        }
+    }
+
+    /** Drops the engine query result; the native outline is unaffected. */
+    fun clearEngineQuery() {
+        queryJob?.cancel()
+        _queryState.value = OutlineQueryState.Idle
+    }
+
     fun retry() {
         load()
     }
@@ -183,6 +284,7 @@ class OutlineViewModel(
             relativePath: String,
             repository: OutlineDocumentRepository,
             clockRepository: ClockRepository? = null,
+            engine: (() -> EmacsEngine)? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -193,6 +295,7 @@ class OutlineViewModel(
                     relativePath = relativePath,
                     repository = repository,
                     clockRepository = clockRepository,
+                    engine = engine,
                 ) as T
             }
         }
