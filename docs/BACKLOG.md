@@ -194,14 +194,14 @@
 > и Back в поиск. `SearchHighlighter` +4 JVM-теста (parser 135); UI/Room не проверены.
 > M5 закрыт с оговоркой.
 
-## M6 — Simple agenda without Emacs (спека S-007) — в работе (T-037…T-039 done; T-040 todo)
+## M6 — Simple agenda without Emacs (спека S-007) — завершён (Android-часть не проверена: нет SDK)
 
 | Задача | Название | Статус |
 |---|---|---|
 | T-037 | Нормализация дат agenda (OQ-002) | done |
 | T-038 | Выборка и группировка agenda | done |
 | T-039 | AgendaViewModel и экран «Сегодня/Неделя» | done |
-| T-040 | Навигация, обновление и закрытие M6 | todo |
+| T-040 | Навигация, обновление и закрытие M6 | done |
 
 > T-037: `AgendaDateParser` — ISO/`<...>`/`[...]`, weekday/time/repeater игнорируются,
 > invalid → null; DEADLINE > SCHEDULED, CLOSED исключён; `AgendaEntry`/`AgendaEntryMapper`
@@ -210,18 +210,35 @@
 > T-038: `AgendaSelector`/`AgendaGroups` — TODO != DONE (CANCELLED включён), группы
 > Overdue/Today/ThisWeek/NoDate, weekEnd exclusive, стабильная сортировка;
 > `RoomAgendaRepository` + `getAgendaCandidates`. +9 JVM-тестов (parser 153); Room не
-> проверен. T-039/T-040 впереди.
+> проверен. T-039/T-040 done.
 
 > T-039: `AgendaView` (Today = Overdue+Today; Week = Overdue+Today+ThisWeek+NoDate),
 > `AgendaViewModel` (mode/refresh/error), `AgendaScreen` (FilterChip, секции/counts,
 > строки, empty/error), entry «Agenda» в Files, `openAtLine`-навигация. +4 JVM-теста
-> (parser 157); UI/Room не проверены. T-040 впереди.
+> (parser 157); UI/Room не проверены. T-040 done.
+
+> T-040: debounce 350 мс refresh по IndexStatus/MirrorStatus, save/capture через
+> IndexWorker; back stack Files→Agenda→Outline→Editor проверен ревью; VM-тест debounce.
+> M6 закрыт с оговоркой.
+
+## M7 — Emacs bridge contract (спека S-008) — запланирован
+
+| Задача | Название | Статус |
+|---|---|---|
+| T-041 | `:core:emacs`: модели протокола/NDJSON/path/payload | todo |
+| T-042 | `EmacsEngine` + Noop/Fake | todo |
+| T-043 | Клиент: таймауты/очередь/availability | todo |
+| T-044 | Интеграция Noop/Fake и закрытие M7 | todo |
+
+> Декомпозиция от 2026-10-29: T-041 (roundtrip/errors/path/payload) → T-042
+> (контракт/фейки) → T-043 (timeout/busy/cancel/backoff/availability) → T-044 (wiring/
+> статус/закрытие). Реализация не начата; реальный Emacs — M8.
 
 
 ## Дальше (контур, без детальных задач)
 
-- M6 (S-007): agenda T-037…T-040 (T-037…T-039 done; T-040 впереди).
-- M7 (S-008): контракт Emacs-моста + фейк + тесты.
+- M6 (S-007): agenda T-037…T-040 (завершён с оговоркой).
+- M7 (S-008): Emacs-контракт T-041…T-044 (задачи созданы, реализация не начата).
 - M8: реальная интеграция sidecar (feature flag).
 - M9: capture/refile/clocking/properties/links.
 

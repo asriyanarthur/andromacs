@@ -3,7 +3,7 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M9), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
-## [M6] Simple agenda (в работе)
+## [M6] Simple agenda without Emacs (завершён; Android/Compose/Room не проверены — нет SDK)
 
 ### Added
 
@@ -24,11 +24,14 @@
 - T-039: `AgendaViewModel` + `AgendaScreen` (FilterChip режимов, секции, строки
   TODO/date/file, empty/error, IndexStatus); entry «Agenda» в Files и `openAtLine`
   навигация. +4 JVM-теста (`AgendaViewTest`; parser 157); UI/Room не проверены.
+- T-040: agenda auto-refresh с debounce 350 мс по завершению IndexStatus и MirrorStatus;
+  save/capture обновляют agenda через IndexWorker; back stack Files→Agenda→Outline→Editor
+  проверен ревью. M6 закрыт с оговоркой.
 
 ### Notes
 
 - JVM-часть M6 зелёная: `:core:parser` 157, `:core:io` 200, `:core:editor` 41.
-  UI/Room/таймзона устройства не проверялись; T-040 впереди.
+  UI/Room/WorkManager/таймзона устройства не проверялись; M6 закрыт с оговоркой.
 
 ## [M5] Local index and search (завершён; Android/Room/UI не проверены — нет SDK)
 

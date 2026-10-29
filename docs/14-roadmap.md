@@ -87,23 +87,26 @@
   не проверены на SDK; смена папки не очищает индекс (rootId не хранится); body-search
   отложен; agenda-даты нормализуются в M6.
 
-## M6. Simple agenda without Emacs — 🔨 (T-037…T-039 done; T-040 todo)
+## M6. Simple agenda without Emacs — ✅ (T-037…T-040 done; Android/Compose/Room не проверены — нет SDK)
 
 - **Цель:** «Сегодня»/«Неделя» нативно (US-14, US-15).
-- **Спеки:** S-007 (accepted). **Задачи:** T-037 (нормализация дат/OQ-002) ✅,
-  T-038 (выборка/группировка) ✅, T-039 (ViewModel + экран) ✅, T-040 (навигация/refresh/M6).
+- **Спеки:** S-007 (implemented). **Задачи:** T-037 (нормализация дат/OQ-002) ✅,
+  T-038 (выборка/группировка) ✅, T-039 (ViewModel + экран) ✅, T-040 (навигация/refresh/M6) ✅.
 - **Критерии:** TODO/SCHEDULED/DEADLINE-выборка; переход к заголовку; обновление после sync.
 - **Риски:** форматы дат (v1 — распространённые, OQ-002); разделение scheduled/deadline
   в кэше; ручной back stack; Android-часть не проверена. T-037: LocalDate/таймзона
   передаётся из UI, device не проверялся. T-038/T-039: Room/UI unverified; CANCELLED
-  считается активным; режимы Today/Week зафиксированы.
+  считается активным; режимы Today/Week зафиксированы. T-040: автообновление зависит от
+  WorkManager/status; device не проверялся.
 
-## M7. Emacs bridge contract — ⏳
+## M7. Emacs bridge contract — ⏳ (T-041…T-044 созданы, реализация не начата)
 
 - **Цель:** интерфейс + протокол + фейк + тесты, без реального бинарника.
-- **Спеки:** S-008.
+- **Спеки:** S-008 (accepted). **Задачи:** T-041 (`:core:emacs` модели/NDJSON/path/
+  payload), T-042 (`EmacsEngine` + Noop/Fake), T-043 (клиент: таймауты/очередь/
+  availability), T-044 (wiring/статус/закрытие M7).
 - **Критерии:** NDJSON serialization, ошибки, таймауты, fake engine; приложение работает без движка.
-- **Риски:** разрастание контракта (фиксируем версии).
+- **Риски:** разрастание контракта (фиксируем версии); реальный канал — M8.
 
 ## M8. Optional Emacs sidecar integration — ⏳
 

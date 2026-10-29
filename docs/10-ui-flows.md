@@ -121,7 +121,8 @@ Files → «Agenda» → переключатель «Сегодня» / «Не�
 
 - T-039: Today = Overdue + Today; Week = Overdue + Today + ThisWeek + NoDate.
   Пустые секции скрыты, counts в заголовках; статус индексации — при running.
-- T-040: автообновление после sync/save и закрытие M6.
+- T-040: автообновление после завершения индексации/sync (debounce 350 мс) и после
+  save/capture через IndexWorker; Back из Outline возвращает в Agenda.
 
 ## UX-принципы
 
