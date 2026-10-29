@@ -1,8 +1,7 @@
 # S-009: Advanced Org features (M9)
 
 - **ID:** S-009
-- **Статус:** accepted (M9 в работе: T-050 refile, T-051 properties, T-052 clocking,
-  T-053 links, T-054 capture-шаблоны — done нативно; T-055/T-056 todo)
+- **Статус:** accepted (M9 в работе: T-050…T-055 done; T-056 — закрытие)
 - **Связанные ADR:** 0005 (движок опционален), 0006 (без целых файлов), 0009 (JVM-ядро), 0010 (без сети)
 - **Milestone:** M9
 - **Автор/дата:** andromacs/2026-10-29
@@ -80,9 +79,15 @@ Emacs-движок. Для повседневной работы с Org не х�
   `SafSavePipeline.captureTemplate` (custom требует существующий файл, inbox может
   создаваться); UI выбора шаблона и менеджер в настройках. Движковый `capture/run` не
   используется (сайдкара нет, движок пишет файлы вне save-pipeline).
-- FR-6 **Agenda filters**: фильтр по TODO-клювидам и тегам, отображение
+- FR-6 **Agenda filters**: фильтр по TODO-ключам и тегам, отображение
   DEADLINE/SCHEDULED раздельно; произвольный org-query — через движок с fallback
   (T-048-механика, `query != ""`).
+  T-055: `AgendaFilter` (`:core:parser`) — TODO/теги, OR внутри, AND между, пустой =
+  M6; теги в `AgendaEntry` (из `TagJsonCodec`); тег-фильтр принудительно нативный путь
+  (движок не возвращает теги). `EmacsAgendaSource.loadQuery` + `AgendaViewModel.runQuery`:
+  query как есть в `agenda/build`, при недоступном/stale движке — сообщение и нативный
+  список; фильтры в query-режиме не применяются. DEADLINE/SCHEDULED раздельно —
+  отложено (v1 показывает одну дату, как M6).
 
 ## 6. Нефункциональные требования
 
@@ -140,7 +145,7 @@ Emacs-движок. Для повседневной работы с Org не х�
 3. T-052 — Clocking — ✅.
 4. T-053 — Links и переходы — ✅.
 5. T-054 — Capture templates — ✅.
-6. T-055 — Agenda filters/custom query.
+6. T-055 — Agenda filters/custom query — ✅.
 7. T-056 — Интеграция, QA-заготовки, закрытие M9 и декомпозиция M10.
 
 ## 13. Критерии приёмки
@@ -164,7 +169,8 @@ Emacs-движок. Для повседневной работы с Org не х�
   `LinkResolverTest` 11 (пути/traversal/::line/external/id).
 - TC-5: шаблон capture → ожидаемый фрагмент — ✅ JVM: `CaptureTemplateTest` 11 +
   `CapturePipelineTest` (createIfMissing); UI — instrumented заготовки.
-- TC-6: agenda-фильтры и source-метка — VM-тесты (JVM) + instrumented заготовка.
+- TC-6: agenda-фильтры и source-метка — ✅ JVM `AgendaFilterTest` 9 +
+  `EmacsAgendaTest` query 2; VM-тесты (18) и instrumented (14) — не запускались (нет SDK).
 - TC-7: движок недоступен → нативный fallback — FakeEngine JVM.
 
 ## 15. Зависимости

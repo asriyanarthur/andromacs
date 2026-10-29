@@ -61,6 +61,16 @@
   движковый `capture/run` не используется (нативный путь).
 - T-054: +12 JVM-тестов (`CaptureTemplateTest` 11 — editor 92, `CapturePipelineTest` +1 —
   io 219); `:app` VM/DataStore/UI-тесты написаны, но не запускались (нет SDK).
+- T-055: `AgendaEntry.tags` + `TagJsonCodec.decode`, `AgendaFilter`/`AgendaFilters`
+  (TODO/теги: OR внутри, AND между; пустой = M6; available-списки) в `:core:parser`.
+- T-055: `EmacsAgendaSource.loadQuery` — org-query как есть, только `query` в запросе,
+  AVAILABLE+freshness-гейт; `AgendaViewModel.runQuery` с сообщениями
+  `ENGINE_REQUIRED/UNAVAILABLE/MIRROR_STALE/QUERY_FAILED`, нативный список сохраняется;
+  тег-фильтр принудительно нативный (движок не возвращает теги).
+- T-055: чипы TODO/тегов, «Сбросить фильтры», поле Org-запроса/«Выполнить»/«Сбросить
+  запрос» в agenda.
+- T-055: +11 JVM-тестов (`AgendaFilterTest` 9 — parser 176, `EmacsAgendaTest` +2 —
+  emacs 86); `:app` VM/UI-тесты написаны, но не запускались (нет SDK).
 
 ## [M8] Optional Emacs sidecar integration (завершён; реальный Android/Emacs не проверены — нет SDK)
 

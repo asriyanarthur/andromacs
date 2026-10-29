@@ -26,9 +26,8 @@
   (stdio/argv), T-046 — **done** (флаг/фабрика/launcher), T-047 — **done**
   (настройки/статус), T-048 — **done** (`agenda/build` + fallback), T-049 — **done**
   (ревизии зеркала/уведомления движку/закрытие).
-- **Milestone:** M9 (Advanced Org features, S-009) — **в работе**: T-050 (refile),
-  T-051 (properties), T-052 (clocking), T-053 (links), T-054 (capture-шаблоны) —
-  **done**; T-055/T-056 — todo.
+- **Milestone:** M9 (Advanced Org features, S-009) — **в работе**: T-050…T-055 —
+  **done**; T-056 (закрытие M9) — todo.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -42,11 +41,11 @@
   не проверена); S-006 implemented (T-033…T-036 done; Android-часть не проверена);
   S-007 implemented (T-037…T-040 done; Android-часть не проверена); S-008 implemented
   (T-041…T-049 done; M8 закрыт с оговоркой); S-009 accepted (M9 в работе:
-  T-050…T-054 done, T-055/T-056 todo); TEMPLATE для спек и задач.
+  T-050…T-055 done, T-056 todo); TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
   T-021…T-026 (M3, done), T-027…T-032 (M4, done), T-033…T-036 (M5, done),
   T-037…T-040 (M6, done), T-041…T-044 (M7, done), T-045…T-049 (M8, done),
-  T-050…T-054 (M9, done), T-055…T-056 (M9, todo) — см.
+  T-050…T-055 (M9, done), T-056 (M9, todo) — см.
   [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
@@ -836,15 +835,27 @@
 - Тесты (факт): `CaptureTemplateTest` 11 → editor **92**; `CapturePipelineTest` +1 →
   io **219**. `:app` VM/DataStore/UI-тесты написаны, **не запускались** (нет SDK).
 
+## Что сделано (M9, T-055)
+
+- `:core:parser`: `AgendaEntry.tags`, `TagJsonCodec.decode`, `AgendaFilter`/
+  `AgendaFilters` (TODO/теги: OR внутри, AND между, пустой = M6; available-списки).
+- `:core:emacs`: `EmacsAgendaSource.loadQuery` — только query в `agenda/build`,
+  AVAILABLE+freshness-гейт.
+- `:app`: `AgendaViewModel` — фильтры (TODO локально, теги → нативный путь), query-режим
+  с сообщениями (`ENGINE_REQUIRED/UNAVAILABLE/MIRROR_STALE/QUERY_FAILED`), сброс query,
+  retry; `AgendaScreen` — чипы фильтров, поле/кнопки query, сообщения.
+- Тесты (факт): `AgendaFilterTest` 9 → parser **176**; `EmacsAgendaTest` +2 →
+  emacs **86**. `:app` VM +8 и instrumented +4 — **не запускались** (нет SDK).
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
 | `./gradlew :core:io:test` (JVM) | ✅ 219 тестов, 0 ошибок | работает **без Android SDK**; +9 T-020, +15 T-029, +16 T-030, +9 T-032, +7 T-050, +11 T-053, +1 T-054 (createIfMissing) |
-| `./gradlew :core:parser:test` (JVM) | ✅ 167 тестов, 0 ошибок | T-021…T-026 + T-033…T-039 + T-053: парсер, golden, reader/reparse, outline/folding, индексация, поиск, подсветка, agenda, ссылки |
+| `./gradlew :core:parser:test` (JVM) | ✅ 176 тестов, 0 ошибок | T-021…T-026 + T-033…T-039 + T-053 + T-055: парсер, golden, reader/reparse, outline/folding, индексация, поиск, подсветка, agenda/фильтры, ссылки |
 | `./gradlew :core:editor:test` (JVM) | ✅ 92 теста, 0 ошибок | T-027/T-028/T-031/T-032: byte-exact buffer, dirty, `EditHistory`, `CaptureFormat`; +10 T-050 refile, +16 T-051 properties, +14 T-052 clocking, +11 T-054 templates |
-| `./gradlew :core:emacs:test` (JVM) | ✅ 84 теста, 0 ошибок | T-041…T-049: JSON/NDJSON, engine/fakes, client, stdio framing/argv, фабрика/провайдер, launcher, валидация команды, agenda-маппинг/fallback, manifest→engine ревизии |
+| `./gradlew :core:emacs:test` (JVM) | ✅ 86 тестов, 0 ошибок | T-041…T-049 + T-055: JSON/NDJSON, engine/fakes, client, транспорт/argv, фабрика, валидация команды, agenda-маппинг/fallback/query, ревизии |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 18 тестов, 0 ошибок | имена копий (включая `-N`), orphan-политика с `.conflict-backups`; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 + KSP 2.3.12 конфигурируются; каталог версий валиден |
 | `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:kspDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1…M6) не компилировался, KSP/Room-генерация не запускалась |
@@ -855,7 +866,7 @@
 | `CaptureTemplatesViewModelTest` (5 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-054; нужен Android SDK |
 | `DataStoreCaptureTemplateRepositoryTest` (3 теста, real DataStore) | ⛔️ НЕ ЗАПУЩЕНЫ | T-054; нужен Android SDK |
 | `SearchViewModelTest` (3 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-035/T-036; нужен Android SDK |
-| `AgendaViewModelTest` (10 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-039/T-048/T-049; нужен Android SDK |
+| `AgendaViewModelTest` (18 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-039/T-048/T-049/T-055; нужен Android SDK |
 | `RefileViewModelTest` (7 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-050; нужен Android SDK |
 | `PropertiesViewModelTest` (8 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-051; нужен Android SDK |
 | `SettingsViewModelTest` (7 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-047; нужен Android SDK |
@@ -865,7 +876,7 @@
 | `FolderSetupScreenTest` (14 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-039/T-044 entry/status; нужен эмулятор/устройство |
 | `OutlineScreenTest` (10 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025/T-026/T-035/T-052/T-053; нужен эмулятор/устройство |
 | `SearchScreenTest` (5 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-036; нужен эмулятор/устройство |
-| `AgendaScreenTest` (7 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-039/T-048; нужен эмулятор/устройство |
+| `AgendaScreenTest` (14 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-039/T-048/T-055; нужен эмулятор/устройство |
 | `SettingsScreenTest` (5 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-047; нужен эмулятор/устройство |
 | `RefileScreenTest` (4 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-050; нужен эмулятор/устройство |
 | `PropertiesScreenTest` (4 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-051; нужен эмулятор/устройство |
@@ -926,7 +937,8 @@ M8 закрыт с оговоркой; реальный Android-процесс/E
 навигация, диалог внешних ссылок) **не компилировались и не запускались**.
 **M9/T-054:** модель/рендеринг/кодек шаблонов и `CapturePipeline` проверены JVM; `:app`
 (DataStore-репозиторий, capture/менеджер шаблонов, навигация) **не компилировались и
-не запускались**.
+не запускались**. **M9/T-055:** фильтры и query-источник проверены JVM; `:app`
+(`AgendaViewModel`/`AgendaScreen` с фильтрами/query) **не компилировались**.
 Это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
@@ -1057,6 +1069,10 @@ M8 закрыт с оговоркой; реальный Android-процесс/E
 - T-045: stdio-транспорт проверен JVM, но реальный процесс/Android и Unix socket не
   реализованы; blocking readLine не прерывается coroutine cancellation; `cancelActive`
   no-op для stdio; Android launcher — T-046.
+- T-055: `AgendaFilter`/`TagJsonCodec`/`loadQuery` проверены JVM; `:app`/Compose не
+  компилировались. Движок не возвращает теги → тег-фильтр всегда нативный; org-query не
+  валидируется клиентом (ошибка движка → `QUERY_FAILED`); в query-режиме клиентские
+  фильтры не применяются; фильтры не сохраняются между запусками.
 - T-054: рендеринг/кодек/`appendEntry` проверены JVM; `:app`/Compose/SAF не
   компилировались. `%(...)`/неизвестные `%x` не вычисляются; custom-шаблон требует
   существующий файл (встроенный inbox создаётся); движковый capture не используется;

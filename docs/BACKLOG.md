@@ -273,7 +273,7 @@
 > freshness-гейт agenda, хуки sync/save, `hello`+reconcile при включении/рестарте;
 > +10 JVM-тестов (emacs 84). M8 закрыт с оговоркой (нет SDK/реального Emacs).
 
-## M9 — Advanced Org features (S-009 accepted) — в работе (T-050…T-054 done)
+## M9 — Advanced Org features (S-009 accepted) — в работе (T-050…T-055 done)
 
 | Задача | Название | Статус |
 |---|---|---|
@@ -282,7 +282,7 @@
 | T-052 | Clocking | done |
 | T-053 | Org-ссылки и переходы | done |
 | T-054 | Шаблоны capture | done |
-| T-055 | Фильтры agenda и произвольный запрос | todo |
+| T-055 | Фильтры agenda и произвольный запрос | done |
 | T-056 | Интеграция, QA и закрытие M9 | todo |
 
 > Спека: [S-009](specs/S-009-advanced-org-features.md) (accepted) — сначала спека,
@@ -303,13 +303,15 @@
 > T-054: `CaptureTemplate`/рендеринг/валидация/JSON-кодек, DataStore CRUD, чипы и менеджер
 > шаблонов, `SafSavePipeline.captureTemplate` (custom требует существующий файл).
 > +12 JVM-тестов (editor 92, io 219); UI/SAF не проверялись; движковый capture не используется.
+> T-055: `AgendaFilter`/теги в entry/`TagJsonCodec`, `loadQuery`, query-режим с
+> сообщениями, чипы/поле query. +11 JVM-тестов (parser 176, emacs 86); `:app` не проверен.
 
 ## Дальше (контур, без детальных задач)
 
 - M6 (S-007): agenda T-037…T-040 (завершён с оговоркой).
 - M7 (S-008): Emacs-контракт T-041…T-044 (завершён с оговоркой).
 - M8: sidecar T-045…T-049 — завершён с оговоркой (Android/Emacs не проверены).
-- M9: T-050…T-054 done; T-055/T-056 (спека S-009) — впереди.
+- M9: T-050…T-055 done; T-056 (закрытие M9) — впереди.
 - M10: контур после M9 (см. roadmap).
 
 ## Правила ведения

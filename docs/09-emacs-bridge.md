@@ -229,6 +229,12 @@ interface EmacsEngine {
   проходит `PayloadGuard` (ADR-0006).
 - UI: строка `agenda-source` — «Agenda: Emacs» / «Agenda: нативная» /
   «нативная · Emacs не ответил».
+- **Custom query (T-055):** `EmacsAgendaSource.loadQuery(query, …)` передаёт org-query
+  как есть (без интерпретации); `AgendaViewModel.runQuery` при успехе показывает
+  группы движка, при `Unavailable`/`Stale`/`Failed` — сообщение и нативный
+  отфильтрованный список. Клиентские фильтры в query-режиме не применяются; фильтр по
+  тегам всегда нативный (агenda/build не возвращает теги). `refresh()` выходит из
+  query-режима.
 
 ### Capture через движок (T-054, не используется)
 
