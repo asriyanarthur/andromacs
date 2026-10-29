@@ -12,6 +12,7 @@ import kotlin.time.Duration
 interface EmacsTransport {
     suspend fun connect(timeout: Duration)
 
+    /** Send one JSON message; the transport appends the NDJSON line terminator. */
     suspend fun send(line: String)
 
     /** Next NDJSON line, or `null` on EOF/closed transport. */

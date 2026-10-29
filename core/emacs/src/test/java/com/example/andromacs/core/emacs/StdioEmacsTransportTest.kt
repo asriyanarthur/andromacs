@@ -34,6 +34,23 @@ class StdioEmacsTransportTest {
     }
 
     @Test
+    fun `client request is accepted by the stdio transport and terminated once`() =
+        runBlocking {
+            // Regression: the client used to send encodeNdjson (with LF) and the
+            // transport rejected it, so no real process could ever be reached.
+            val harness = Harness()
+            val transport = harness.transport()
+            transport.connect(Duration.ZERO)
+
+            transport.send(JsonRpcCodec.encodeRequest(RpcRequest(id = 1, method = "hello")))
+
+            val line = harness.processReader.readLine()
+            assertEquals("""{"jsonrpc":"2.0","id":1,"method":"hello","params":{}}""", line)
+            transport.close()
+            assertNull(harness.processReader.readLine())
+        }
+
+    @Test
     fun `receive accepts lf crlf empty lines and eof`() = runBlocking {
         val harness = Harness()
         val transport = harness.transport()

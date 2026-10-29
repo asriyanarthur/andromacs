@@ -224,7 +224,10 @@ class EmacsEngineClient(
             withTimeout(timeout.inWholeMilliseconds) {
                 transport.connect(timeout)
                 val request = call.toRequest(id)
-                transport.send(JsonRpcCodec.encodeNdjson(request))
+                // The transport owns NDJSON framing and appends the LF itself
+                // (StdioEmacsTransport rejects embedded CR/LF); sending
+                // encodeNdjson here would double-terminate the message.
+                transport.send(JsonRpcCodec.encodeRequest(request))
                 receiveFor(id, timeout, decoder)
             }
         } catch (timeout: TimeoutCancellationException) {
