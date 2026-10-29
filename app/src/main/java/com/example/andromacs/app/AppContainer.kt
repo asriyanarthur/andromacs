@@ -39,6 +39,8 @@ import com.example.andromacs.feature.editor.EditorSaveRepository
 import com.example.andromacs.feature.editor.MirrorEditorDocumentRepository
 import com.example.andromacs.feature.outline.MirrorOutlineDocumentRepository
 import com.example.andromacs.feature.outline.OutlineDocumentRepository
+import com.example.andromacs.feature.refile.MirrorRefileRepository
+import com.example.andromacs.feature.refile.RefileRepository
 import com.example.andromacs.feature.search.SearchRepository
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
@@ -280,6 +282,15 @@ class AppContainer(context: Context) {
     }
 
     val editorSaveRepository: EditorSaveRepository get() = safSavePipeline
+
+    /** Native refile over the mirror + save pipeline (S-009 FR-1, T-050). */
+    val refileRepository: RefileRepository by lazy {
+        MirrorRefileRepository(
+            settingsRepository = folderSettingsRepository,
+            mirrorStore = mirrorStore,
+            savePipeline = safSavePipeline,
+        )
+    }
 
     /** Capture-lite uses the same save pipeline/mutex (T-032). */
     val captureRepository: CaptureRepository get() = safSavePipeline

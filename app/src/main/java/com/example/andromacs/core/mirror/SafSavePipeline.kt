@@ -10,12 +10,16 @@ import com.example.andromacs.core.io.save.CaptureOutcome
 import com.example.andromacs.core.io.save.CapturePipeline
 import com.example.andromacs.core.io.save.ConflictOutcome
 import com.example.andromacs.core.io.save.ConflictResolution
+import com.example.andromacs.core.io.save.RefileCommit
+import com.example.andromacs.core.io.save.RefileCommitOutcome
+import com.example.andromacs.core.io.save.RefileSaveTarget
 import com.example.andromacs.core.io.save.SaveConflict
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveExternalFile
 import com.example.andromacs.core.io.save.SaveMirror
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SavePipeline
+import com.example.andromacs.core.io.save.SavePreflight
 import com.example.andromacs.core.io.save.SaveStateStore
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import com.example.andromacs.feature.capture.CaptureRepository
@@ -140,6 +144,72 @@ class SafSavePipeline(
             }
         }
     }
+
+    /**
+     * Two-file refile commit (T-050): preflights both files, writes the source
+     * then the target and rolls the source back when the target fails. Holds
+     * the shared mirror mutex around both writes so a sync cannot interleave.
+     */
+    suspend fun refile(
+        sourcePath: String,
+        sourceBytes: ByteArray,
+        targetPath: String,
+        targetBytes: ByteArray,
+        originalSourceBytes: ByteArray,
+    ): RefileCommitOutcome = mirrorMutex.withLock {
+        withContext(ioDispatcher) {
+            val sourcePrepared = prepare(sourcePath)
+            val targetPrepared = prepare(targetPath)
+            if (sourcePrepared is Prepared.Failure) {
+                return@withContext RefileCommitOutcome.Rejected(
+                    relativePath = sourcePath,
+                    reason = SavePreflight.Error(sourcePrepared.code, sourcePrepared.message),
+                )
+            }
+            if (targetPrepared is Prepared.Failure) {
+                return@withContext RefileCommitOutcome.Rejected(
+                    relativePath = targetPath,
+                    reason = SavePreflight.Error(targetPrepared.code, targetPrepared.message),
+                )
+            }
+            val sourceReady = sourcePrepared as Prepared.Ready
+            val targetReady = targetPrepared as Prepared.Ready
+
+            val outcome = RefileCommit(
+                source = saveTarget(sourcePath, sourceReady.pipeline),
+                target = saveTarget(targetPath, targetReady.pipeline),
+            ).commit(
+                sourceBytes = sourceBytes,
+                targetBytes = targetBytes,
+                originalSourceBytes = originalSourceBytes,
+            )
+
+            when (outcome) {
+                is RefileCommitOutcome.Committed -> {
+                    notifyIndexInvalidated()
+                    notifyMirrorChanged(sourceReady.rootId, sourcePath)
+                    notifyMirrorChanged(targetReady.rootId, targetPath)
+                }
+
+                is RefileCommitOutcome.Partial -> if (outcome.rolledBack) {
+                    notifyIndexInvalidated()
+                    notifyMirrorChanged(sourceReady.rootId, sourcePath)
+                }
+
+                is RefileCommitOutcome.Rejected -> Unit
+            }
+            outcome
+        }
+    }
+
+    private fun saveTarget(relativePath: String, pipeline: SavePipeline): RefileSaveTarget =
+        object : RefileSaveTarget {
+            override val relativePath: String = relativePath
+
+            override fun preflight(): SavePreflight = pipeline.preflight(relativePath)
+
+            override fun save(bytes: ByteArray): SaveOutcome = pipeline.save(relativePath, bytes)
+        }
 
     private suspend fun prepare(relativePath: String): Prepared {
         val settings = try {

@@ -31,6 +31,7 @@
     <string name="outline_back">Назад</string>
     <string name="outline_edit">Редактировать</string>
     <string name="outline_loading">Читаем файл…</string>
+    <string name="outline_refile">Перенести…</string>
     <string name="outline_collapse_all">Свернуть все</string>
     <string name="outline_expand_all">Развернуть все</string>
     <string name="outline_empty_title">Нет заголовков</string>
@@ -127,6 +128,31 @@
     <string name="folder_unavailable_missing">Папка не найдена: возможно, она удалена или накопитель отключён. Файлы и настройки не изменены.</string>
     <string name="folder_unavailable_provider_error">Провайдер документов вернул ошибку. Повторите проверку или выберите другую папку.</string>
     <string name="folder_unavailable_retry">Повторить</string>
+
+    <!-- Refile (T-050, S-009) -->
+    <string name="refile_title">Перенести заголовок</string>
+    <string name="refile_cancel">Отмена</string>
+    <string name="refile_source">Из: %1$s</string>
+    <string name="refile_choose_file">Куда перенести:</string>
+    <string name="refile_back">Другой файл</string>
+    <string name="refile_root">В корень файла</string>
+    <string name="refile_root_selected">Корень файла выбран</string>
+    <string name="refile_select">Выбрать</string>
+    <string name="refile_selected">Выбрано</string>
+    <string name="refile_confirm">Перенести</string>
+    <string name="refile_partial_rolled_back">Целевой файл не записан; исходный файл восстановлен.</string>
+    <string name="refile_partial_danger">Частичная запись: проверьте оба файла перед продолжением.</string>
+    <string name="refile_error_source">Исходный заголовок не найден — обновите файл.</string>
+    <string name="refile_error_target">Целевой заголовок не найден — обновите файл.</string>
+    <string name="refile_error_not_headline">Переносить можно только заголовок.</string>
+    <string name="refile_error_self">Нельзя перенести заголовок в себя.</string>
+    <string name="refile_error_descendant">Нельзя перенести заголовок внутрь его же поддерева.</string>
+    <string name="refile_error_invalid_target">Некорректная цель переноса.</string>
+    <string name="refile_error_stale">Зеркало устарело — обновите список файлов.</string>
+    <string name="refile_error_conflict">Файл изменён снаружи — обновите и повторите.</string>
+    <string name="refile_error_missing">Файл не найден.</string>
+    <string name="refile_error_save">Не удалось сохранить перенос.</string>
+    <string name="refile_error_load">Не удалось загрузить файлы.</string>
 
     <!-- Scan error (T-013) -->
     <string name="folder_scan_error_title">Не удалось прочитать папку</string>

@@ -18,6 +18,7 @@ import com.example.andromacs.feature.editor.EditorRoute
 import com.example.andromacs.feature.files.FolderSetupRoute
 import com.example.andromacs.feature.files.FolderSetupViewModel
 import com.example.andromacs.feature.outline.OutlineRoute
+import com.example.andromacs.feature.refile.RefileRoute
 import com.example.andromacs.feature.search.SearchRoute
 import com.example.andromacs.feature.settings.SettingsRoute
 import com.example.andromacs.ui.theme.AndromacsTheme
@@ -74,8 +75,25 @@ class MainActivity : ComponentActivity() {
                 var captureSession by rememberSaveable { mutableStateOf(0) }
                 var captureResult by rememberSaveable { mutableStateOf(0) }
                 var settings by rememberSaveable { mutableStateOf(false) }
+                var refilePath by rememberSaveable { mutableStateOf<String?>(null) }
+                var refileStartLine by rememberSaveable { mutableStateOf(0) }
+                var refileSession by rememberSaveable { mutableStateOf(0) }
                 val path = openedFilePath
-                if (settings) {
+                if (refilePath != null) {
+                    RefileRoute(
+                        repository = container.refileRepository,
+                        sourcePath = refilePath.orEmpty(),
+                        sourceStartLine = refileStartLine,
+                        viewModelKey = "refile:$refileSession",
+                        onCancel = { refilePath = null },
+                        onMoved = {
+                            refilePath = null
+                            openedFilePath = null
+                            openAtLine = null
+                            filesViewModel.refresh()
+                        },
+                    )
+                } else if (settings) {
                     SettingsRoute(
                         settingsRepository = container.folderSettingsRepository,
                         engines = container.emacsEngines,
@@ -183,6 +201,11 @@ class MainActivity : ComponentActivity() {
                         },
                         onEdit = { editing = true },
                         initialStartLine = openAtLine,
+                        onRefile = { headline ->
+                            refileSession += 1
+                            refilePath = path
+                            refileStartLine = headline.startLine
+                        },
                     )
                 }
             }

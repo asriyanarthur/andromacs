@@ -1,7 +1,8 @@
 package com.example.andromacs.feature.outline
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,6 +74,7 @@ fun OutlineRoute(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     initialStartLine: Int? = null,
+    onRefile: ((Headline) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: OutlineViewModel = viewModel(
@@ -95,6 +97,7 @@ fun OutlineRoute(
         onEdit = onEdit,
         onRetry = viewModel::retry,
         initialStartLine = initialStartLine,
+        onRefile = onRefile,
         modifier = modifier,
     )
 }
@@ -112,6 +115,7 @@ fun OutlineScreen(
     onEdit: (() -> Unit)? = null,
     onRetry: () -> Unit = {},
     initialStartLine: Int? = null,
+    onRefile: ((Headline) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -179,6 +183,7 @@ fun OutlineScreen(
                     folding = folding,
                     onToggleFolding = onToggleFolding,
                     initialStartLine = initialStartLine,
+                    onRefile = onRefile,
                 )
                 is OutlineState.Error -> ErrorContent(state = state, onRetry = onRetry)
             }
@@ -203,6 +208,7 @@ private fun OutlineContent(
     folding: FoldingState,
     onToggleFolding: (Headline) -> Unit,
     initialStartLine: Int?,
+    onRefile: ((Headline) -> Unit)?,
 ) {
     if (document.roots.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -247,84 +253,106 @@ private fun OutlineContent(
                 entry = entry,
                 isCollapsed = folding.isCollapsed(entry.headline),
                 onToggle = onToggleFolding,
+                onRefile = onRefile,
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun OutlineRow(
     entry: OutlineEntry,
     isCollapsed: Boolean,
     onToggle: (Headline) -> Unit,
+    onRefile: ((Headline) -> Unit)?,
 ) {
     val headline = entry.headline
     val indentSteps = OutlineTree.indentLevel(headline.level)
+    var refileMenuOpen by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("outline-row-${headline.startLine}")
-            .clickable(enabled = entry.hasChildren) { onToggle(headline) }
-            .padding(
-                start = 8.dp + (indentSteps * 16).dp,
-                end = 12.dp,
-                top = 8.dp,
-                bottom = 8.dp,
-            ),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (entry.hasChildren) {
-                Text(
-                    text = if (isCollapsed) "▸" else "▾",
-                    modifier = Modifier.width(18.dp),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    Box {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("outline-row-${headline.startLine}")
+                .combinedClickable(
+                    onClick = { if (entry.hasChildren) onToggle(headline) },
+                    onLongClick = onRefile?.let { { refileMenuOpen = true } },
                 )
-            } else {
-                Spacer(Modifier.width(18.dp))
+                .padding(
+                    start = 8.dp + (indentSteps * 16).dp,
+                    end = 12.dp,
+                    top = 8.dp,
+                    bottom = 8.dp,
+                ),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (entry.hasChildren) {
+                    Text(
+                        text = if (isCollapsed) "▸" else "▾",
+                        modifier = Modifier.width(18.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Spacer(Modifier.width(18.dp))
+                }
+
+                headline.todoKeyword?.let { keyword ->
+                    TodoBadgeChip(keyword)
+                    Spacer(Modifier.width(6.dp))
+                }
+
+                Text(
+                    text = headline.title.ifEmpty { UNTITLED },
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                headline.priority?.let { priority ->
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.outline_priority, priority.toString()),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
 
-            headline.todoKeyword?.let { keyword ->
-                TodoBadgeChip(keyword)
-                Spacer(Modifier.width(6.dp))
+            if (headline.tags.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier.padding(start = 18.dp, top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    headline.tags.forEach { tag -> TagChip(tag) }
+                }
             }
 
-            Text(
-                text = headline.title.ifEmpty { UNTITLED },
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+            headline.planning?.let { planning ->
+                PlanningSummary(planning)
+            }
+
+                if (headline.properties.isNotEmpty()) {
+                    PropertiesSection(headline)
+                }
+        }
+
+        DropdownMenu(
+            expanded = refileMenuOpen,
+            onDismissRequest = { refileMenuOpen = false },
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.outline_refile)) },
+                onClick = {
+                    refileMenuOpen = false
+                    onRefile?.invoke(headline)
+                },
+                modifier = Modifier.testTag("outline-refile-${headline.startLine}"),
             )
-
-            headline.priority?.let { priority ->
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.outline_priority, priority.toString()),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-        }
-
-        if (headline.tags.isNotEmpty()) {
-            FlowRow(
-                modifier = Modifier.padding(start = 18.dp, top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                headline.tags.forEach { tag -> TagChip(tag) }
-            }
-        }
-
-        headline.planning?.let { planning ->
-            PlanningSummary(planning)
-        }
-
-        if (headline.properties.isNotEmpty()) {
-            PropertiesSection(headline)
         }
     }
 }
