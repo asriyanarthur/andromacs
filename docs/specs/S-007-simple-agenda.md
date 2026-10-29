@@ -1,7 +1,8 @@
 # S-007: Simple agenda without Emacs (M6)
 
 - **ID:** S-007
-- **Статус:** implemented (M6: T-037…T-040 done; Android/Room/UI не проверены — нет SDK)
+- **Статус:** implemented (M6: T-037…T-040 done; T-048 добавляет engine-путь с
+  fallback на эту же логику; Android/Room/UI не проверены — нет SDK)
 - **Связанные ADR:** 0004, 0005
 - **Milestone:** M6
 
@@ -84,7 +85,8 @@ T-039 (AgendaViewModel + экран «Сегодня/Неделя») ✅ → T-0
 
 ## 15. Зависимости
 
-- От: S-006 (индекс). На: M8 (полный agenda через движок).
+- От: S-006 (индекс). На: M8 (T-048: `agenda/build` через движок с fallback на эту же
+  native-логику; группировка/сортировка общие через `AgendaSelector`).
 
 ## 16. Open Questions
 

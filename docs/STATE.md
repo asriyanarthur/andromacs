@@ -23,7 +23,8 @@
   T-041…T-044 — **done**.
 - **Milestone:** M8 (Optional Emacs sidecar integration) — **в работе**: T-045 — **done**
   (stdio/argv; JVM), T-046 — **done** (флаг/фабрика/launcher; JVM), T-047 — **done**
-  (экран настроек/валидация/статус; Compose не проверен); T-048…T-049 — todo.
+  (экран настроек/валидация/статус; Compose не проверен), T-048 — **done**
+  (`agenda/build` + fallback; JVM); T-049 — todo.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -36,11 +37,11 @@
   оговоркой: `:app`/UI не проверены); S-005 implemented (T-027…T-032 done; Android-часть
   не проверена); S-006 implemented (T-033…T-036 done; Android-часть не проверена);
   S-007 implemented (T-037…T-040 done; Android-часть не проверена); S-008 implemented
-  (T-041…T-044 done; M8 в работе: T-045…T-047 done); TEMPLATE для спек и задач.
+  (T-041…T-044 done; M8 в работе: T-045…T-048 done); TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
   T-021…T-026 (M3, done), T-027…T-032 (M4, done), T-033…T-036 (M5, done),
-  T-037…T-040 (M6, done), T-041…T-044 (M7, done), T-045…T-047 (M8, done),
-  T-048…T-049 (M8, todo) — см.
+  T-037…T-040 (M6, done), T-041…T-044 (M7, done), T-045…T-048 (M8, done),
+  T-049 (M8, todo) — см.
   [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
@@ -632,7 +633,8 @@
 
 ## Что сделано (M7, T-041)
 
-- Новый `:core:emacs` (JVM 17; depends on `:core:io`), подключён в settings/check.
+- Новый `:core:emacs` (JVM 17; depends on `:core:io`; с T-048 — ещё на `:core:parser`
+  для общих agenda-моделей), подключён в settings/check.
 - Ручной JSON/NDJSON без внешних зависимостей; JSON-RPC 2.0 `RpcRequest`/`RpcResponse`/
   `RpcError`; unknown fields ignored, malformed → parse error.
 - Typed calls/params/results для всех 11 методов; `EmacsCall.toRequest(id)`.
@@ -721,6 +723,21 @@
   `SettingsViewModelTest` 7 и instrumented `SettingsScreenTest` 5 добавлены, но
   **не запускались** (нет SDK).
 
+## Что сделано (M8, T-048)
+
+- `:core:emacs`: `EmacsAgendaMapper` (engine entries → `HeadlineIndexRow` → общий
+  `AgendaSelector`: одинаковые DONE-фильтр/даты/секции/порядок; небезопасные пути
+  отбрасываются), `EmacsAgendaSource` (availability-проверка, `agendaBuild` в
+  `withTimeoutOrNull`, таймаут 1 с, payload только `query`), `AgendaLoader`
+  (Emacs → native fallback, `AgendaSource`, `engineError`).
+- `:app`: `AgendaViewModel` через `AgendaLoader`, состояние `source`/`engineError`;
+  `AgendaRoute`/factory принимают `emacsAgendaSource`; `AppContainer.emacsAgendaSource`
+  резолвит текущий движок; строка `agenda-source` в UI.
+- Тесты (факт): `EmacsAgendaTest` 12 → `:core:emacs:test` **74**; io 200, parser 157,
+  editor 41. `:app` `AgendaViewModelTest` +4 и instrumented `AgendaScreenTest` +2 —
+  **не запускались** (нет SDK).
+- `:core:emacs` теперь зависит от `:core:parser` (внутренняя зависимость, без сети).
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
@@ -729,7 +746,7 @@
 | `./gradlew :core:io:test` (JVM) | ✅ 200 тестов, 0 ошибок | работает **без Android SDK**; +9 T-020, +15 T-029, +16 T-030, +9 T-032 (`create`/capture) |
 | `./gradlew :core:parser:test` (JVM) | ✅ 157 тестов, 0 ошибок | T-021…T-026 + T-033…T-039: парсер, golden, reader/reparse, outline/folding, индексация, поиск, подсветка, agenda-даты/выборка/режимы |
 | `./gradlew :core:editor:test` (JVM) | ✅ 41 тест, 0 ошибок | T-027/T-028/T-031/T-032: byte-exact buffer, dirty, `EditHistory`, `CaptureFormat` |
-| `./gradlew :core:emacs:test` (JVM) | ✅ 62 теста, 0 ошибок | T-041…T-047: JSON/NDJSON, engine/fakes, client, stdio framing/argv, фабрика/провайдер, launcher, валидация команды |
+| `./gradlew :core:emacs:test` (JVM) | ✅ 74 теста, 0 ошибок | T-041…T-048: JSON/NDJSON, engine/fakes, client, stdio framing/argv, фабрика/провайдер, launcher, валидация команды, agenda-маппинг/fallback |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 18 тестов, 0 ошибок | имена копий (включая `-N`), orphan-политика с `.conflict-backups`; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 + KSP 2.3.12 конфигурируются; каталог версий валиден |
 | `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:kspDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1…M6) не компилировался, KSP/Room-генерация не запускалась |
@@ -786,6 +803,8 @@ launcher/settings wiring **не компилировались и не запу�
 **M8/T-047:** валидатор команды проверен JVM; экран настроек/навигация/VM-тесты
 **не компилировались и не запускались**. При проверке найден и исправлен
 несбалансированный `}` в шапке Files — до этого `:app` не мог скомпилироваться.
+**M8/T-048:** маппинг agenda и стратегия Emacs→native проверены JVM; интеграция в
+`:app`/Compose **не компилировалась и не запускалась**.
 Это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
@@ -914,6 +933,11 @@ launcher/settings wiring **не компилировались и не запу�
 - T-045: stdio-транспорт проверен JVM, но реальный процесс/Android и Unix socket не
   реализованы; blocking readLine не прерывается coroutine cancellation; `cancelActive`
   no-op для stdio; Android launcher — T-046.
+- T-048: `EmacsAgendaMapper`/`EmacsAgendaSource`/`AgendaLoader` проверены JVM;
+  `:app` (`AgendaViewModel`, `AgendaScreen`, `AppContainer`) не компилировался.
+  Каждый refresh при включённом, но медленном движке ждёт до 1 с перед fallback;
+  `query = ""` — соглашение «полный agenda-вид»; семантика будущего sidecar может
+  отличаться (клиент группирует сам); `:core:emacs` теперь зависит от `:core:parser`.
 - T-047: `EmacsCommandValidator` проверен JVM; `:app` (`SettingsViewModel`,
   `SettingsScreen`, `MainActivity`, `FolderSetupScreen`) не компилировался. Валидация
   проверяет только форму пути, не существование/исполнимость файла; `hello` до 2 с может

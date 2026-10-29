@@ -46,6 +46,17 @@
   `:app` `SettingsViewModelTest` 7 и instrumented `SettingsScreenTest` 5 добавлены, но
   не запускались (нет SDK).
 
+- T-048: `EmacsAgendaMapper` (`:core:emacs`) — `agenda/build` entries проецируются на
+  `HeadlineIndexRow` и общий `AgendaSelector` (DONE-фильтр, даты, секции, сортировка,
+  `path + startLine`); небезопасные пути отбрасываются.
+- T-048: `EmacsAgendaSource`/`AgendaLoader` — движок только при AVAILABLE, жёсткий
+  таймаут 1 с, native fallback при ошибке/таймауте с пометкой; payload только `query`.
+- T-048: `AgendaViewModel`/`AgendaUiState` — `source` (`EMACS`/`NATIVE`) и
+  `engineError`; строка «Agenda: Emacs/нативная»; `AppContainer.emacsAgendaSource`
+  резолвит текущий движок.
+- T-048: +12 JVM-тестов (`EmacsAgendaTest`; emacs 74). `:core:emacs` теперь зависит
+  от `:core:parser` (внутренняя зависимость).
+
 ### Fixed
 
 - `fix(files)`: несбалансированная `}` в шапке списка файлов (`FolderSetupScreen.kt`) —

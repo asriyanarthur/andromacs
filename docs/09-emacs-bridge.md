@@ -113,7 +113,8 @@ interface EmacsEngine {
 ### Реализованный контракт (T-042)
 
 - `:core:emacs` содержит `EmacsEngine` (чистый JVM; `kotlinx-coroutines-core` для
-  `Flow`/suspend), `EngineAvailability`, `EngineResult<T>`.
+  `Flow`/suspend, `:core:parser` для общих agenda-моделей с T-048),
+  `EngineAvailability`, `EngineResult<T>`.
 - Все методы принимают `timeout: Duration = EmacsEngine.DEFAULT_TIMEOUT` (**10 s**);
   результаты типизированы моделями T-041 (`HelloResult`, `StatusResult`, …).
 - `NoopEmacsEngine`: availability `UNAVAILABLE`, все методы → `EngineResult.Failure`
@@ -142,13 +143,13 @@ interface EmacsEngine {
 - `AppContainer.emacsEngine` по умолчанию `NoopEmacsEngine`; M8 заменяет на
   `EmacsEngineClient` + реальный транспорт за `emacs_engine_enabled`.
 - Статус availability уже показывается в списке файлов; расширенный экран — T-047.
-- `agenda/build` — первый planned semantic path (T-048); нативный agenda остаётся
-  fallback.
+- `agenda/build` — первый semantic path (T-048): движок при AVAILABLE, иначе/при
+  ошибке — нативный agenda (см. раздел ниже).
 - Перед `file/index`/`file/changed` — сверка manifest fingerprint/revision (T-049).
 - Никакого запуска процессов/сетевых сокетов в M7.
 - M8 план: T-045 (stdio/Unix socket + безопасный argv) — done, T-046
-  (`emacs_engine_enabled` + фабрика) — done, T-047 (настройки/расширенный статус),
-  T-048 (`agenda/build` + fallback), T-049 (ревизии/SAF sync/закрытие).
+  (`emacs_engine_enabled` + фабрика) — done, T-047 (настройки/расширенный статус) — done,
+  T-048 (`agenda/build` + fallback) — done, T-049 (ревизии/SAF sync/закрытие).
 
 ### Транспорты (T-045)
 
@@ -205,6 +206,27 @@ interface EmacsEngine {
   повторного запуска нужен «Перезапустить» (shutdown не пересоздаёт движок).
 - Статус: выключен → объяснение; иначе availability + версии + последняя ошибка.
 - Compose/навигация **не компилировались и не проверялись** на устройстве (нет SDK).
+
+### `agenda/build` и fallback (T-048)
+
+- `EmacsAgendaSource(engine = { current }, timeout = 1 s, query = "")`:
+  - `availability.first() != AVAILABLE` → `Unavailable`, запрос **не отправляется**
+    (выключенный движок не задерживает нативный agenda);
+  - иначе `agendaBuild(AgendaBuildParams(query), timeout)` в `withTimeoutOrNull`;
+    `Failure`/исключение/таймаут → `Failed(reason)`.
+- `AgendaLoader(native, engine)` выбирает источник: `Loaded` → `AgendaSource.EMACS`,
+  `Unavailable` → native без пометки, `Failed` → native + `engineError` для UI.
+  Agenda показывается всегда (ADR-0005).
+- Таймаут **1 с**: локальный IPC должен отвечать быстрее; после этого нативный путь,
+  чтобы экран не ждал Emacs. Значение параметризовано.
+- Маппинг: `EmacsAgendaMapper.toGroups` проецирует `AgendaItem` на `HeadlineIndexRow`
+  и вызывает тот же `AgendaSelector`, что и нативный путь → идентичные фильтрация
+  `DONE`, разбор дат (ISO/`<...>`/`[...]`), секции и сортировка; `path + startLine`
+  сохраняются для навигации. Небезопасные пути (`..`, absolute, `~`) отбрасываются.
+- Payload: только `{"query": ""}` (полный agenda-вид); содержимого файлов нет, запрос
+  проходит `PayloadGuard` (ADR-0006).
+- UI: строка `agenda-source` — «Agenda: Emacs» / «Agenda: нативная» /
+  «нативная · Emacs не ответил».
 
 ## Открытые вопросы
 
