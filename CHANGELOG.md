@@ -19,11 +19,16 @@
 - T-038: `AgendaRepository`/`RoomAgendaRepository` + `IndexDao.getAgendaCandidates`;
   `AppContainer.agendaRepository`. Room/SQL **не компилировались** (нет SDK).
 - T-038: +9 JVM-тестов (`AgendaSelectionTest`; parser 153).
+- T-039: `AgendaView` (`:core/parser`) — Today = Overdue+Today, Week = Overdue+Today+
+  ThisWeek+NoDate; пустые секции скрыты, counts.
+- T-039: `AgendaViewModel` + `AgendaScreen` (FilterChip режимов, секции, строки
+  TODO/date/file, empty/error, IndexStatus); entry «Agenda» в Files и `openAtLine`
+  навигация. +4 JVM-теста (`AgendaViewTest`; parser 157); UI/Room не проверены.
 
 ### Notes
 
-- JVM-часть M6 зелёная: `:core:parser` 153, `:core:io` 200, `:core:editor` 41.
-  UI/Room/таймзона устройства не проверялись; T-039/T-040 впереди.
+- JVM-часть M6 зелёная: `:core:parser` 157, `:core:io` 200, `:core:editor` 41.
+  UI/Room/таймзона устройства не проверялись; T-040 впереди.
 
 ## [M5] Local index and search (завершён; Android/Room/UI не проверены — нет SDK)
 
