@@ -142,8 +142,8 @@ class CaptureViewModelTest {
 
         assertEquals("work.org", writer.lastTarget)
         val headline = writer.lastRendered?.headline.orEmpty()
-        assertTrue(headline.startsWith("TODO Meeting "), headline)
-        assertTrue(headline.endsWith(" :work:"), headline)
+        assertTrue(headline, headline.startsWith("TODO Meeting "))
+        assertTrue(headline, headline.endsWith(" :work:"))
         assertEquals("Agenda", writer.lastRendered?.body)
         assertEquals(false, viewModel.state.value.completed?.created)
     }
@@ -205,7 +205,7 @@ class CaptureViewModelTest {
         override suspend fun delete(id: String) = Unit
     }
 
-    private class FakeTemplateWriter : CaptureTemplateWriter {
+    private inner class FakeTemplateWriter : CaptureTemplateWriter {
 
         var outcome: CaptureOutcome = CaptureOutcome.Appended(success("work.org"))
         var lastTarget: String? = null
