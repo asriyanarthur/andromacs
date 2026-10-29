@@ -9,6 +9,7 @@ import com.example.andromacs.core.io.mirror.MirrorStore
 import com.example.andromacs.core.io.mirror.MirrorSyncEngine
 import com.example.andromacs.core.io.mirror.MirrorSyncResult
 import com.example.andromacs.core.io.mirror.MirrorSyncWarning
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -35,6 +36,7 @@ class SafMirrorSyncEngine(
     private val folderScanner: FolderScanner,
     private val mirrorStore: MirrorStore,
     private val syncMutex: Mutex = Mutex(),
+    private val onSynced: suspend (rootId: String) -> Unit = {},
 ) : FolderSync {
 
     override suspend fun sync(
@@ -43,9 +45,11 @@ class SafMirrorSyncEngine(
         files: List<OrgFileSummary>,
         scanComplete: Boolean,
     ): MirrorSyncResult = syncMutex.withLock {
-        withContext(Dispatchers.IO) {
+        val result = withContext(Dispatchers.IO) {
             syncLocked(folderUri, rootId, files, scanComplete)
         }
+        notifySynced(rootId)
+        return result
     }
 
     /**
@@ -57,19 +61,35 @@ class SafMirrorSyncEngine(
         folderUri: String,
         rootId: String,
     ): MirrorSyncResult = syncMutex.withLock {
-        withContext(Dispatchers.IO) {
+        val result = withContext(Dispatchers.IO) {
             val scan = folderScanner.scan(folderUri, rootId)
-            val result = syncLocked(
+            val synced = syncLocked(
                 folderUri = folderUri,
                 rootId = rootId,
                 files = scan.files,
                 scanComplete = scan.warnings.isEmpty(),
             )
-            result.copy(
+            synced.copy(
                 warnings = scan.warnings.map { warning ->
                     MirrorSyncWarning(warning.relativePath, warning.reason)
-                } + result.warnings,
+                } + synced.warnings,
             )
+        }
+        notifySynced(rootId)
+        return result
+    }
+
+    /**
+     * Engine notification is best-effort (T-049): a failure here must never
+     * turn a successful mirror sync into a failed one.
+     */
+    private suspend fun notifySynced(rootId: String) {
+        try {
+            onSynced(rootId)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            // The next sync/retry reconciles missing revisions.
         }
     }
 

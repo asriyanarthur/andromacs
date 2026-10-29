@@ -10,7 +10,10 @@ import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EmacsEngineConfig
 import com.example.andromacs.core.emacs.EmacsEngineFactory
 import com.example.andromacs.core.emacs.EmacsEngineProvider
+import com.example.andromacs.core.emacs.EmacsMirrorIndexer
+import com.example.andromacs.core.emacs.EngineResult
 import com.example.andromacs.core.emacs.JvmProcessLauncher
+import com.example.andromacs.core.emacs.NoopEmacsEngine
 import com.example.andromacs.core.index.IndexScheduling
 import com.example.andromacs.core.index.IndexScheduler
 import com.example.andromacs.core.index.IndexStatusStore
@@ -38,7 +41,13 @@ import com.example.andromacs.feature.outline.MirrorOutlineDocumentRepository
 import com.example.andromacs.feature.outline.OutlineDocumentRepository
 import com.example.andromacs.feature.search.SearchRepository
 import java.io.File
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 
 /**
@@ -50,6 +59,13 @@ import kotlinx.coroutines.sync.Mutex
 class AppContainer(context: Context) {
 
     private val appContext: Context = context.applicationContext
+
+    /**
+     * Application-lifetime scope for background wiring (T-046/T-049): the
+     * optional engine and its mirror notifications must never outlive the app
+     * process or block the caller.
+     */
+    val applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val folderSettingsRepository: FolderSettingsRepository =
         DataStoreFolderSettingsRepository(appContext.folderSettingsDataStore)
@@ -89,8 +105,29 @@ class AppContainer(context: Context) {
      * Engine-first agenda with native fallback (T-048). The engine is resolved
      * per call, so a settings change/restart is picked up automatically.
      */
+    /**
+     * Mirror→engine revision reconciliation (T-049): only path/hash/revision
+     * are sent, never file contents (ADR-0006).
+     */
+    val emacsMirrorIndexer: EmacsMirrorIndexer by lazy {
+        EmacsMirrorIndexer(
+            settingsRepository = folderSettingsRepository,
+            mirrorStore = mirrorStore,
+            engine = { emacsEngine },
+        )
+    }
+
+    /**
+     * Engine-first agenda with native fallback (T-048). The engine is resolved
+     * per call, so a settings change/restart is picked up automatically. The
+     * freshness check prevents stale agenda requests on an unsynchronized
+     * mirror (T-049).
+     */
     val emacsAgendaSource: EmacsAgendaSource by lazy {
-        EmacsAgendaSource(engine = { emacsEngine })
+        EmacsAgendaSource(
+            engine = { emacsEngine },
+            freshness = { emacsMirrorIndexer.isAgendaFresh() },
+        )
     }
 
     /** Engine instances published through [refreshEmacsEngine]. */
@@ -104,13 +141,45 @@ class AppContainer(context: Context) {
      */
     suspend fun refreshEmacsEngine(): Boolean {
         val settings = folderSettingsRepository.readFolderSettings()
-        return emacsEngineProvider.reconfigure(
+        val changed = emacsEngineProvider.reconfigure(
             emacsEngineConfig(settings.emacsEngineEnabled, settings.emacsEngineCommand),
         )
+        if (changed) activateEmacsEngine()
+        return changed
     }
 
     /** Recreates the engine from the saved settings (T-047 retry after a crash). */
-    suspend fun restartEmacsEngine(): Boolean = emacsEngineProvider.restart()
+    suspend fun restartEmacsEngine(): Boolean {
+        val restarted = emacsEngineProvider.restart()
+        if (restarted) activateEmacsEngine()
+        return restarted
+    }
+
+    /**
+     * Handshake after a (re)start, then catch up the engine's known revisions.
+     * The client only becomes AVAILABLE after its first successful call, and
+     * the mirror reconciler only speaks to an AVAILABLE engine (T-049).
+     */
+    private suspend fun activateEmacsEngine() {
+        val engine = emacsEngine
+        if (engine is NoopEmacsEngine) return
+        val hello = try {
+            engine.hello(2.seconds)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            null
+        }
+        if (hello is EngineResult.Success) {
+            try {
+                emacsMirrorIndexer.reconcileCurrent()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                // Best-effort; the agenda falls back to native when stale.
+            }
+        }
+    }
 
     /** Shuts the sidecar down (process death/close) without touching user data. */
     suspend fun closeEmacsEngine() = emacsEngineProvider.close()
@@ -169,6 +238,11 @@ class AppContainer(context: Context) {
             folderScanner = folderScanner,
             mirrorStore = mirrorStore,
             syncMutex = mirrorMutex,
+            onSynced = { rootId ->
+                // Fire-and-forget: engine notification must not delay the sync
+                // result/UI (T-049).
+                applicationScope.launch { emacsMirrorIndexer.onMirrorSynced(rootId) }
+            },
         )
     }
 
@@ -199,6 +273,9 @@ class AppContainer(context: Context) {
             mirrorStore = mirrorStore,
             mirrorMutex = mirrorMutex,
             onIndexInvalidated = { indexScheduling.enqueue() },
+            onMirrorChanged = { rootId, _ ->
+                applicationScope.launch { emacsMirrorIndexer.onFileSaved(rootId) }
+            },
         )
     }
 

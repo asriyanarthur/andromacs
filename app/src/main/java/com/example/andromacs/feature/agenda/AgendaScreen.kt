@@ -139,6 +139,7 @@ fun AgendaScreen(
                 text = stringResource(
                     when {
                         state.engineError -> R.string.agenda_source_native_fallback
+                        state.engineStale -> R.string.agenda_source_native_stale
                         state.source == AgendaSource.EMACS -> R.string.agenda_source_emacs
                         else -> R.string.agenda_source_native
                     },

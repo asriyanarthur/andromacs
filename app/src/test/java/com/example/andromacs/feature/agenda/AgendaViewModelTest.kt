@@ -198,6 +198,23 @@ class AgendaViewModelTest {
     }
 
     @Test
+    fun `stale mirror skips the engine and reports the reason`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Native")))
+        }
+        val engine = FakeEmacsEngine()
+        val viewModel = viewModel(repository, testScheduler, engine, fresh = false)
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(AgendaSource.NATIVE, viewModel.state.value.source)
+        assertTrue(viewModel.state.value.engineStale)
+        assertFalse(viewModel.state.value.engineError)
+        assertEquals("Native", viewModel.state.value.groups.today.single().headline)
+    }
+
+    @Test
     fun `agenda without an engine is labeled native`() = runTest {
         val repository = FakeAgendaRepository().apply {
             groups = AgendaGroups(today = listOf(entry("Native")))
@@ -215,12 +232,17 @@ class AgendaViewModelTest {
         repository: AgendaRepository,
         scheduler: kotlinx.coroutines.test.TestCoroutineScheduler,
         engine: EmacsEngine? = null,
+        fresh: Boolean = true,
     ) = AgendaViewModel(
         repository = repository,
         ioDispatcher = UnconfinedTestDispatcher(scheduler),
         todayProvider = { today },
         emacsAgendaSource = engine?.let { current ->
-            EmacsAgendaSource(engine = { current }, timeout = 1.seconds)
+            EmacsAgendaSource(
+                engine = { current },
+                timeout = 1.seconds,
+                freshness = { fresh },
+            )
         },
     )
 

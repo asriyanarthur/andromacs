@@ -43,6 +43,9 @@ class SafSavePipeline(
     private val mirrorMutex: Mutex,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val onIndexInvalidated: () -> Unit = {},
+    /** Engine notification after a successful mirror write (T-049). */
+    private val onMirrorChanged: suspend (rootId: String, relativePath: String) -> Unit =
+        { _, _ -> },
 ) : EditorSaveRepository, CaptureRepository {
 
     private val appContext = context.applicationContext
@@ -53,7 +56,10 @@ class SafSavePipeline(
                 when (val prepared = prepare(relativePath)) {
                     is Prepared.Ready -> {
                         val outcome = prepared.pipeline.save(relativePath, bytes)
-                        if (outcome is SaveOutcome.Saved) notifyIndexInvalidated()
+                        if (outcome is SaveOutcome.Saved) {
+                            notifyIndexInvalidated()
+                            notifyMirrorChanged(prepared.rootId, relativePath)
+                        }
                         outcome
                     }
                     is Prepared.Failure -> SaveOutcome.Error(prepared.code, prepared.message)
@@ -75,6 +81,7 @@ class SafSavePipeline(
                         outcome is ConflictOutcome.CopySaved
                     ) {
                         notifyIndexInvalidated()
+                        notifyMirrorChanged(prepared.rootId, conflict.relativePath)
                     }
                     outcome
                 }
@@ -89,7 +96,10 @@ class SafSavePipeline(
                 when (val prepared = prepare(relativePath)) {
                     is Prepared.Ready -> {
                         val outcome = prepared.pipeline.saveCopy(relativePath, bytes)
-                        if (outcome is ConflictOutcome.CopySaved) notifyIndexInvalidated()
+                        if (outcome is ConflictOutcome.CopySaved) {
+                            notifyIndexInvalidated()
+                            notifyMirrorChanged(prepared.rootId, relativePath)
+                        }
                         outcome
                     }
                     is Prepared.Failure -> ConflictOutcome.Error(prepared.code, prepared.message)
@@ -118,6 +128,10 @@ class SafSavePipeline(
                     ).also { outcome ->
                         if (outcome is CaptureOutcome.Created || outcome is CaptureOutcome.Appended) {
                             notifyIndexInvalidated()
+                            notifyMirrorChanged(
+                                prepared.rootId,
+                                CaptureFormat.INBOX_RELATIVE_PATH,
+                            )
                         }
                     }
                 }
@@ -167,7 +181,18 @@ class SafSavePipeline(
             },
             external = external,
         )
-        return Prepared.Ready(pipeline, external)
+        return Prepared.Ready(rootId = rootId, pipeline = pipeline, external = external)
+    }
+
+    /** Best-effort engine notification; never fails the save (T-049). */
+    private suspend fun notifyMirrorChanged(rootId: String, relativePath: String) {
+        try {
+            onMirrorChanged(rootId, relativePath)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            // Next sync/reconcile catches up; the save itself succeeded.
+        }
     }
 
     private fun notifyIndexInvalidated() {
@@ -178,6 +203,7 @@ class SafSavePipeline(
 
     private sealed interface Prepared {
         data class Ready(
+            val rootId: String,
             val pipeline: SavePipeline,
             val external: SaveExternalFile,
         ) : Prepared

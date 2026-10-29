@@ -32,6 +32,8 @@ data class AgendaUiState(
     val source: AgendaSource = AgendaSource.NATIVE,
     /** Engine was tried but failed/timed out; native results are shown. */
     val engineError: Boolean = false,
+    /** Engine skipped because the mirror is not synchronized with it (T-049). */
+    val engineStale: Boolean = false,
 ) {
     /** Sections visible in the selected mode; empty sections are omitted. */
     val sections: List<AgendaSectionData>
@@ -88,6 +90,7 @@ class AgendaViewModel(
                     errorMessage = null,
                     source = result.source,
                     engineError = result.engineError != null,
+                    engineStale = result.engineStale,
                 )
             }
         }

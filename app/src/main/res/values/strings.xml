@@ -101,6 +101,7 @@
     <string name="agenda_source_emacs">Agenda: Emacs</string>
     <string name="agenda_source_native">Agenda: нативная</string>
     <string name="agenda_source_native_fallback">Agenda: нативная · Emacs не ответил</string>
+    <string name="agenda_source_native_stale">Agenda: нативная · движок не синхронизирован</string>
     <string name="agenda_retry">Повторить</string>
     <string name="agenda_indexing">Индексация: %1$d/%2$d</string>
     <string name="editor_saving">Сохранение…</string>
