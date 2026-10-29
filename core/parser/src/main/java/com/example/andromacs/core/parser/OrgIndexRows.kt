@@ -108,6 +108,69 @@ object OrgIndexMapper {
  */
 object TagJsonCodec {
 
+    /**
+     * Decodes a `[...]` JSON string array (T-055). Malformed input yields an
+     * empty list — agenda filtering must never crash on a corrupt index row.
+     */
+    fun decode(json: String?): List<String> {
+        val text = json?.trim().orEmpty()
+        if (text.length < 2 || !text.startsWith('[') || !text.endsWith(']')) {
+            return emptyList()
+        }
+        val inner = text.substring(1, text.length - 1).trim()
+        if (inner.isEmpty()) return emptyList()
+
+        val result = mutableListOf<String>()
+        var index = 0
+        while (index < inner.length) {
+            while (index < inner.length && inner[index].isWhitespace()) index++
+            if (index >= inner.length || inner[index] != '"') return emptyList()
+            index++
+            val value = StringBuilder()
+            var closed = false
+            while (index < inner.length) {
+                when (val char = inner[index++]) {
+                    '"' -> {
+                        closed = true
+                        break
+                    }
+
+                    '\\' -> {
+                        if (index >= inner.length) return emptyList()
+                        when (val escape = inner[index++]) {
+                            '"' -> value.append('"')
+                            '\\' -> value.append('\\')
+                            '/' -> value.append('/')
+                            'n' -> value.append('\n')
+                            'r' -> value.append('\r')
+                            't' -> value.append('\t')
+                            'b' -> value.append('\b')
+                            'f' -> value.append('\u000C')
+                            'u' -> {
+                                if (index + 4 > inner.length) return emptyList()
+                                val code = inner.substring(index, index + 4).toIntOrNull(16)
+                                    ?: return emptyList()
+                                index += 4
+                                value.append(code.toChar())
+                            }
+
+                            else -> return emptyList()
+                        }
+                    }
+
+                    else -> value.append(char)
+                }
+            }
+            if (!closed) return emptyList()
+            result += value.toString()
+            while (index < inner.length && inner[index].isWhitespace()) index++
+            if (index >= inner.length) break
+            if (inner[index] != ',') return emptyList()
+            index++
+        }
+        return result
+    }
+
     fun encode(tags: List<String>): String = buildString {
         append('[')
         tags.forEachIndexed { index, tag ->

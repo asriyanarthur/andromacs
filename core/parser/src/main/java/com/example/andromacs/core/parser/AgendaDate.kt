@@ -89,6 +89,8 @@ data class AgendaEntry(
     val isOverdue: Boolean,
     val isToday: Boolean,
     val isThisWeek: Boolean,
+    /** Org tags of the headline (T-055); empty when the source has none. */
+    val tags: List<String> = emptyList(),
 )
 
 /** Builds [AgendaEntry] values with deterministic date predicates. */
@@ -108,6 +110,7 @@ object AgendaEntryMapper {
         startLine = row.startLine,
         dueDate = AgendaDateParser.parseDate(row.plannedDate),
         todoKeyword = row.todoKeyword,
+        tags = TagJsonCodec.decode(row.tagsJson),
         today = today,
         weekEnd = weekEnd,
     )
@@ -123,6 +126,7 @@ object AgendaEntryMapper {
         startLine = headline.startLine,
         dueDate = AgendaDateParser.select(headline)?.date,
         todoKeyword = headline.todoKeyword,
+        tags = headline.tags,
         today = today,
         weekEnd = weekEnd,
     )
@@ -133,6 +137,7 @@ object AgendaEntryMapper {
         startLine: Int,
         dueDate: LocalDate?,
         todoKeyword: String?,
+        tags: List<String>,
         today: LocalDate,
         weekEnd: LocalDate,
     ): AgendaEntry {
@@ -146,6 +151,7 @@ object AgendaEntryMapper {
             isOverdue = dueDate != null && dueDate.isBefore(today),
             isToday = dueDate != null && dueDate == today,
             isThisWeek = dueDate != null && !dueDate.isBefore(today) && dueDate.isBefore(weekEnd),
+            tags = tags,
         )
     }
 }
