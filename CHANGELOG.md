@@ -18,10 +18,13 @@
   `NoopEmacsEngine` (all `-32004`) и `FakeEmacsEngine` (FIFO success/error/timeout/
   unavailable, delay, shutdown). `kotlinx-coroutines-core` добавлен только в JVM-модуль.
 - T-042: +6 JVM-тестов (`EmacsEngineTest`; emacs 19).
+- T-043: `EmacsTransport`/`LineTransport`, `EmacsEngineClient` — очередь/busy, timeout,
+  id matching, availability/recovery, backoff только idempotent, cancel/shutdown,
+  typed result decoders. +11 JVM-тестов (`EmacsEngineClientTest`; emacs 30).
 
 ### Notes
 
-- M7 — только контракт; реальный Emacs/клиент — T-043/T-044 и M8.
+- M7 — только контракт; реальный Emacs/транспорт — T-044/M8.
 
 ## [M6] Simple agenda without Emacs (завершён; Android/Compose/Room не проверены — нет SDK)
 

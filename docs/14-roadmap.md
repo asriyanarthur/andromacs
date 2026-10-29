@@ -99,14 +99,15 @@
   считается активным; режимы Today/Week зафиксированы. T-040: автообновление зависит от
   WorkManager/status; device не проверялся.
 
-## M7. Emacs bridge contract — 🔨 (T-041/T-042 done; T-043/T-044 todo)
+## M7. Emacs bridge contract — 🔨 (T-041…T-043 done; T-044 todo)
 
 - **Цель:** интерфейс + протокол + фейк + тесты, без реального бинарника.
 - **Спеки:** S-008 (accepted). **Задачи:** T-041 (`:core:emacs` модели/NDJSON/path/
   payload) ✅, T-042 (`EmacsEngine` + Noop/Fake) ✅, T-043 (клиент: таймауты/очередь/
-  availability), T-044 (wiring/статус/закрытие M7).
+  availability) ✅, T-044 (wiring/статус/закрытие M7).
 - **Критерии:** NDJSON serialization, ошибки, таймауты, fake engine; приложение работает без движка.
-- **Риски:** разрастание контракта (фиксируем версии); реальный канал — M8.
+- **Риски:** разрастание контракта (фиксируем версии); реальный канал — M8; клиент проверен
+  только с in-memory транспортом.
 
 ## M8. Optional Emacs sidecar integration — ⏳
 

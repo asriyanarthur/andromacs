@@ -221,13 +221,13 @@
 > IndexWorker; back stack Files→Agenda→Outline→Editor проверен ревью; VM-тест debounce.
 > M6 закрыт с оговоркой.
 
-## M7 — Emacs bridge contract (спека S-008) — в работе (T-041/T-042 done; T-043/T-044 todo)
+## M7 — Emacs bridge contract (спека S-008) — в работе (T-041…T-043 done; T-044 todo)
 
 | Задача | Название | Статус |
 |---|---|---|
 | T-041 | `:core:emacs`: модели протокола/NDJSON/path/payload | done |
 | T-042 | `EmacsEngine` + Noop/Fake | done |
-| T-043 | Клиент: таймауты/очередь/availability | todo |
+| T-043 | Клиент: таймауты/очередь/availability | done |
 | T-044 | Интеграция Noop/Fake и закрытие M7 | todo |
 
 > T-041: новый JVM-модуль `:core:emacs`; ручной JSON/NDJSON, typed calls/results 11
@@ -240,10 +240,14 @@
 > timeout/unavailable, delay, shutdown). Добавлен `kotlinx-coroutines-core` в JVM-модуль.
 > +6 JVM-тестов (emacs 19); клиент/транспорт — T-043.
 
+> T-043: `EmacsTransport`/`LineTransport`, `EmacsEngineClient` — очередь 8/busy,
+> timeout, id matching, availability/recovery, backoff только idempotent, cancel и
+> shutdown; typed result decoders. +11 JVM-тестов (emacs 30); реальный транспорт — M8.
+
 ## Дальше (контур, без детальных задач)
 
 - M6 (S-007): agenda T-037…T-040 (завершён с оговоркой).
-- M7 (S-008): Emacs-контракт T-041…T-044 (T-041/T-042 done; T-043/T-044 впереди).
+- M7 (S-008): Emacs-контракт T-041…T-044 (T-041…T-043 done; T-044 впереди).
 - M8: реальная интеграция sidecar (feature flag).
 - M9: capture/refile/clocking/properties/links.
 

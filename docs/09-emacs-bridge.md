@@ -123,6 +123,20 @@ interface EmacsEngine {
 - Таймаут на уровне клиента/транспорта — T-043; fake-сценарий `Timeout` возвращает
   `-32002` без ожидания.
 
+### Клиент (T-043)
+
+- `EmacsTransport` — `connect/send/receive/cancelActive/close`; реальный канал M8.
+- `EmacsEngineClient`:
+  - один активный запрос, очередь до 8 (default), переполнение → `-32003`;
+  - timeout на запрос (default 10 s), timeout → `-32002`, availability не ломается;
+  - монотонные id; чужие/дублирующие response игнорируются;
+  - parse → `-32700` + UNAVAILABLE, transport/EOF → `-32004` + UNAVAILABLE;
+  - `hello` восстанавливает AVAILABLE из UNAVAILABLE;
+  - backoff только для idempotent-методов; capture/refile/export — одна попытка;
+  - `cancel` отменяет активный Job; `shutdown` закрывает транспорт.
+- `EmacsResultCodec` декодирует typed results; `LineTransport` — in-memory тестовая
+  заглушка.
+
 ## Открытые вопросы
 
 - Конкретный способ запуска sidecar на Android (Termux, собственный бинарник, внешняя машина) — M8, см. [docs/OPEN-QUESTIONS.md](../OPEN-QUESTIONS.md) и [emacs/notes.md](../../emacs/notes.md).
