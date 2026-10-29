@@ -72,7 +72,14 @@ class BundledEmacsInstaller(
         return withContext(Dispatchers.IO) {
             mutex.withLock {
                 try {
-                    if (!isCurrent()) extract()
+                    if (!isCurrent()) {
+                        extract()
+                    } else {
+                        // The bridge is a normal asset (not part of the pinned
+                        // distribution zip), so an app update must refresh it
+                        // even when the data version is unchanged.
+                        copyBridge()
+                    }
                     BundledEmacs.resolve(nativeLibraryDir, dataDirectory).also { install ->
                         if (install == null) {
                             Log.w(
@@ -127,13 +134,17 @@ class BundledEmacsInstaller(
             }
         }
 
+        copyBridge()
+        stampFile.writeText(version)
+    }
+
+    /** Installs (or refreshes) the bridge module next to the data tree. */
+    private fun copyBridge() {
         appContext.assets.open(bridgeAsset).use { input ->
             File(dataDirectory, BundledEmacs.INIT_FILE_NAME).outputStream().use { output ->
                 input.copyTo(output, BUFFER_SIZE)
             }
         }
-
-        stampFile.writeText(version)
     }
 
     companion object {
