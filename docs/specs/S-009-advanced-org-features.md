@@ -1,8 +1,8 @@
 # S-009: Advanced Org features (M9)
 
 - **ID:** S-009
-- **Статус:** accepted (M9 в работе: T-050 refile, T-051 properties, T-052 clocking —
-  done нативно; остальные задачи todo)
+- **Статус:** accepted (M9 в работе: T-050 refile, T-051 properties, T-052 clocking,
+  T-053 links — done нативно; остальные задачи todo)
 - **Связанные ADR:** 0005 (движок опционален), 0006 (без целых файлов), 0009 (JVM-ядро), 0010 (без сети)
 - **Milestone:** M9
 - **Автор/дата:** andromacs/2026-10-29
@@ -67,6 +67,11 @@ Emacs-движок. Для повседневной работы с Org не х�
 - FR-4 **Links**: парсинг `[[target][description]]`; `file:`/относительные ссылки
   открываются внутри приложения (outline/editor, `startLine` при наличии);
   `id:` резолвится через индекс; внешние схемы — только показ/копирование.
+  T-053: `OrgLinkParser`/`OrgLink` (`:core:parser`), `LinkResolver` (`:core:io`) —
+  безопасные относительные пути (`.`/`..` только внутри зеркала, отказ absolute/`~`/`\`),
+  `::NN` → 0-based, `::*Heading` (в текущем файле — скролл; в другом — открытие сверху),
+  `id:` — OQ-015, external — диалог/копирование без intent'ов. UI: ссылки в заголовках
+  outline (тело файла не рендерится). Вложенные/экранированные скобки — вне v1.
 - FR-5 **Capture templates**: шаблоны (файл, заголовок, TODO, теги, тело) в DataStore;
   выбор шаблона в capture; движок `capture/run` опционален, нативный путь — дефолт.
 - FR-6 **Agenda filters**: фильтр по TODO-клювидам и тегам, отображение
@@ -127,7 +132,7 @@ Emacs-движок. Для повседневной работы с Org не х�
 1. T-050 — Refile (нативный; движковый `refile/run` отложен) — ✅.
 2. T-051 — Properties editor — ✅.
 3. T-052 — Clocking — ✅.
-4. T-053 — Links и переходы.
+4. T-053 — Links и переходы — ✅.
 5. T-054 — Capture templates.
 6. T-055 — Agenda filters/custom query.
 7. T-056 — Интеграция, QA-заготовки, закрытие M9 и декомпозиция M10.
@@ -149,7 +154,8 @@ Emacs-движок. Для повседневной работы с Org не х�
   валидация, удаление/clear).
 - TC-3: clock-in/out формат и повторный clock-in — ✅ JVM: `ClockEngineTest` 14
   (LOGBOOK/порядок, `--HH:MM`, полночь, totalTime, CRLF/BOM, malformed).
-- TC-4: link-парсер (file/id/external/malformed) — JVM.
+- TC-4: link-парсер (file/id/external/malformed) — ✅ JVM: `OrgLinkParserTest` 10 +
+  `LinkResolverTest` 11 (пути/traversal/::line/external/id).
 - TC-5: шаблон capture → ожидаемый фрагмент — JVM; UI — instrumented заготовка.
 - TC-6: agenda-фильтры и source-метка — VM-тесты (JVM) + instrumented заготовка.
 - TC-7: движок недоступен → нативный fallback — FakeEngine JVM.

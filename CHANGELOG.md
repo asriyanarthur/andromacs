@@ -40,6 +40,17 @@
   reload) и меню «Начать/Остановить отсчёт» + строка «Время: …» в outline.
 - T-052: +14 JVM-тестов (`ClockEngineTest`; editor 81); `:app` VM/UI-тесты написаны,
   но не запускались (нет SDK).
+- T-053: `OrgLinkParser`/`OrgLink` (`:core:parser`) — `[[target][description]]`, схемы,
+  позиции, malformed/вложенные скобки как текст.
+- T-053: `LinkResolver` (`:core:io`) — относительные file-ссылки с нормализацией
+  `.`/`..` только внутри зеркала, отказ absolute/`~`/`\`/выхода за корень, `::NN` →
+  0-based, `::*Heading`, internal/bare, `id:` unsupported (OQ-015), external не
+  открывается (ADR-0010). `:core:io` зависит от `:core:parser`.
+- T-053: кликабельные ссылки в заголовках outline (LinkAnnotation), переход к файлу/строке,
+  скролл к заголовку в текущем файле, диалог внешней ссылки с копированием, сообщения для
+  `id:`/битых/ненайденных.
+- T-053: +21 JVM-тест (`OrgLinkParserTest` 10 — parser 167, `LinkResolverTest` 11 —
+  io 218); `:app` VM/UI-тесты написаны, но не запускались (нет SDK).
 
 ## [M8] Optional Emacs sidecar integration (завершён; реальный Android/Emacs не проверены — нет SDK)
 
