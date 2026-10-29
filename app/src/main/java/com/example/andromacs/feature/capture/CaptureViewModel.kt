@@ -3,8 +3,12 @@ package com.example.andromacs.feature.capture
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.andromacs.core.editor.CaptureTemplate
+import com.example.andromacs.core.editor.CaptureTemplates
 import com.example.andromacs.core.io.save.CaptureOutcome
 import com.example.andromacs.core.io.save.SaveErrorCode
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -24,8 +28,15 @@ data class CaptureUiState(
     val errorCode: SaveErrorCode? = null,
     val errorMessage: String? = null,
     val completed: CaptureCompletion? = null,
+    val templates: List<CaptureTemplate> = emptyList(),
+    val selectedTemplateId: String? = null,
 ) {
-    val canSave: Boolean get() = text.isNotBlank() && !saving && completed == null
+    val selectedTemplate: CaptureTemplate?
+        get() = templates.firstOrNull { template -> template.id == selectedTemplateId }
+
+    val canSave: Boolean
+        get() = !saving && completed == null &&
+            (selectedTemplate != null || text.isNotBlank())
 }
 
 /**
@@ -39,11 +50,44 @@ class CaptureViewModel(
     private val repository: CaptureRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = { System.currentTimeMillis() },
+    private val templateRepository: CaptureTemplateRepository? = null,
+    private val templateWriter: CaptureTemplateWriter? = null,
+    private val zoneId: ZoneId = ZoneId.systemDefault(),
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(CaptureUiState())
 
     val state: StateFlow<CaptureUiState> = _state.asStateFlow()
+
+    init {
+        loadTemplates()
+    }
+
+    private fun loadTemplates() {
+        val repository = templateRepository ?: return
+        viewModelScope.launch {
+            val templates = try {
+                withContext(ioDispatcher) { repository.templates() }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (templates.isEmpty()) return@launch
+            _state.value = _state.value.copy(
+                templates = templates,
+                selectedTemplateId = templates
+                    .firstOrNull { template -> template.id == CaptureTemplates.DEFAULT_ID }
+                    ?.id
+                    ?: templates.first().id,
+            )
+        }
+    }
+
+    fun onTemplateSelected(id: String) {
+        if (_state.value.templates.none { template -> template.id == id }) return
+        _state.value = _state.value.copy(selectedTemplateId = id)
+    }
 
     fun onTextChanged(text: String) {
         _state.value = _state.value.copy(
@@ -60,8 +104,24 @@ class CaptureViewModel(
         _state.value = current.copy(saving = true, errorCode = null, errorMessage = null)
 
         viewModelScope.launch {
+            val timestamp = now()
+            val template = current.selectedTemplate
+            val writer = templateWriter
             val outcome = try {
-                withContext(ioDispatcher) { repository.capture(note, now()) }
+                if (template != null && writer != null) {
+                    val rendered = CaptureTemplates.render(
+                        template = template,
+                        timestamp = Instant.ofEpochMilli(timestamp)
+                            .atZone(zoneId)
+                            .toLocalDateTime(),
+                        note = note,
+                    )
+                    withContext(ioDispatcher) {
+                        writer.captureTemplate(template.targetFile, rendered, timestamp)
+                    }
+                } else {
+                    withContext(ioDispatcher) { repository.capture(note, timestamp) }
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
@@ -94,13 +154,19 @@ class CaptureViewModel(
     companion object {
         fun factory(
             repository: CaptureRepository,
+            templateRepository: CaptureTemplateRepository? = null,
+            templateWriter: CaptureTemplateWriter? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass.isAssignableFrom(CaptureViewModel::class.java)) {
                     "Unknown ViewModel class: ${modelClass.name}"
                 }
-                return CaptureViewModel(repository) as T
+                return CaptureViewModel(
+                    repository = repository,
+                    templateRepository = templateRepository,
+                    templateWriter = templateWriter,
+                ) as T
             }
         }
     }

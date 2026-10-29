@@ -22,7 +22,9 @@ import com.example.andromacs.core.io.save.SavePipeline
 import com.example.andromacs.core.io.save.SavePreflight
 import com.example.andromacs.core.io.save.SaveStateStore
 import com.example.andromacs.core.settings.FolderSettingsRepository
+import com.example.andromacs.core.editor.RenderedCapture
 import com.example.andromacs.feature.capture.CaptureRepository
+import com.example.andromacs.feature.capture.CaptureTemplateWriter
 import com.example.andromacs.feature.editor.EditorSaveRepository
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -50,7 +52,7 @@ class SafSavePipeline(
     /** Engine notification after a successful mirror write (T-049). */
     private val onMirrorChanged: suspend (rootId: String, relativePath: String) -> Unit =
         { _, _ -> },
-) : EditorSaveRepository, CaptureRepository {
+) : EditorSaveRepository, CaptureRepository, CaptureTemplateWriter {
 
     private val appContext = context.applicationContext
 
@@ -136,6 +138,47 @@ class SafSavePipeline(
                                 prepared.rootId,
                                 CaptureFormat.INBOX_RELATIVE_PATH,
                             )
+                        }
+                    }
+                }
+
+                is Prepared.Failure -> CaptureOutcome.Error(prepared.code, prepared.message)
+            }
+        }
+    }
+
+    /**
+     * Appends a rendered template entry (T-054). Custom templates require an
+     * existing target file; the built-in inbox may be created like capture-lite.
+     */
+    override suspend fun captureTemplate(
+        targetPath: String,
+        rendered: RenderedCapture,
+        timestampEpochMillis: Long,
+    ): CaptureOutcome = mirrorMutex.withLock {
+        withContext(ioDispatcher) {
+            when (val prepared = prepare(targetPath)) {
+                is Prepared.Ready -> {
+                    val capturePipeline = CapturePipeline(
+                        savePipeline = prepared.pipeline,
+                        external = prepared.external,
+                        append = { existing, _, _ ->
+                            CaptureFormat.appendEntry(
+                                existingBytes = existing,
+                                heading = rendered.headline,
+                                body = rendered.body,
+                            )
+                        },
+                        createIfMissing = targetPath == CaptureFormat.INBOX_RELATIVE_PATH,
+                    )
+                    capturePipeline.capture(
+                        relativePath = targetPath,
+                        note = rendered.headline,
+                        timestampEpochMillis = timestampEpochMillis,
+                    ).also { outcome ->
+                        if (outcome is CaptureOutcome.Created || outcome is CaptureOutcome.Appended) {
+                            notifyIndexInvalidated()
+                            notifyMirrorChanged(prepared.rootId, targetPath)
                         }
                     }
                 }

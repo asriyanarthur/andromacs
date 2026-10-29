@@ -1,5 +1,8 @@
 package com.example.andromacs.feature.capture
 
+import com.example.andromacs.core.editor.CaptureTemplate
+import com.example.andromacs.core.editor.CaptureTemplates
+import com.example.andromacs.core.editor.RenderedCapture
 import com.example.andromacs.core.io.save.CaptureOutcome
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveSuccess
@@ -101,13 +104,90 @@ class CaptureViewModelTest {
         assertNull(viewModel.state.value.completed)
     }
 
+    @Test
+    fun `templates are loaded and the inbox is selected`() = runTest {
+        val templates = FakeTemplateRepository(
+            listOf(CaptureTemplates.default(), customTemplate()),
+        )
+        val viewModel = viewModel(
+            FakeCaptureRepository(),
+            testScheduler,
+            templates = templates,
+            writer = FakeTemplateWriter(),
+        )
+        advanceUntilIdle()
+
+        assertEquals(2, viewModel.state.value.templates.size)
+        assertEquals(CaptureTemplates.DEFAULT_ID, viewModel.state.value.selectedTemplateId)
+    }
+
+    @Test
+    fun `saving with a template renders and writes to its target`() = runTest {
+        val writer = FakeTemplateWriter()
+        val viewModel = viewModel(
+            FakeCaptureRepository(),
+            testScheduler,
+            templates = FakeTemplateRepository(
+                listOf(CaptureTemplates.default(), customTemplate()),
+            ),
+            writer = writer,
+        )
+        advanceUntilIdle()
+
+        viewModel.onTemplateSelected("meeting")
+        viewModel.onTextChanged("Agenda")
+        assertTrue(viewModel.state.value.canSave)
+        viewModel.save()
+        advanceUntilIdle()
+
+        assertEquals("work.org", writer.lastTarget)
+        val headline = writer.lastRendered?.headline.orEmpty()
+        assertTrue(headline.startsWith("TODO Meeting "), headline)
+        assertTrue(headline.endsWith(" :work:"), headline)
+        assertEquals("Agenda", writer.lastRendered?.body)
+        assertEquals(false, viewModel.state.value.completed?.created)
+    }
+
+    @Test
+    fun `template writer errors are surfaced`() = runTest {
+        val writer = FakeTemplateWriter().apply {
+            outcome = CaptureOutcome.Error(SaveErrorCode.FILE_MISSING, "missing")
+        }
+        val viewModel = viewModel(
+            FakeCaptureRepository(),
+            testScheduler,
+            templates = FakeTemplateRepository(listOf(customTemplate())),
+            writer = writer,
+        )
+        advanceUntilIdle()
+        viewModel.onTextChanged("note")
+        viewModel.save()
+        advanceUntilIdle()
+
+        assertEquals(SaveErrorCode.FILE_MISSING, viewModel.state.value.errorCode)
+        assertNull(viewModel.state.value.completed)
+    }
+
+    private fun customTemplate() = CaptureTemplate(
+        id = "meeting",
+        name = "Meeting",
+        targetFile = "work.org",
+        headline = "Meeting %T",
+        todoKeyword = "TODO",
+        tags = listOf("work"),
+    )
+
     private fun viewModel(
         repository: CaptureRepository,
         scheduler: kotlinx.coroutines.test.TestCoroutineScheduler,
+        templates: CaptureTemplateRepository? = null,
+        writer: CaptureTemplateWriter? = null,
     ) = CaptureViewModel(
         repository = repository,
         ioDispatcher = UnconfinedTestDispatcher(scheduler),
         now = { 1234L },
+        templateRepository = templates,
+        templateWriter = writer,
     )
 
     private fun success(path: String) = SaveSuccess(
@@ -116,6 +196,31 @@ class CaptureViewModelTest {
         revision = 1,
         usedFallback = false,
     )
+
+    private class FakeTemplateRepository(
+        private val templates: List<CaptureTemplate>,
+    ) : CaptureTemplateRepository {
+        override suspend fun templates(): List<CaptureTemplate> = templates
+        override suspend fun save(template: CaptureTemplate) = Unit
+        override suspend fun delete(id: String) = Unit
+    }
+
+    private class FakeTemplateWriter : CaptureTemplateWriter {
+
+        var outcome: CaptureOutcome = CaptureOutcome.Appended(success("work.org"))
+        var lastTarget: String? = null
+        var lastRendered: RenderedCapture? = null
+
+        override suspend fun captureTemplate(
+            targetPath: String,
+            rendered: RenderedCapture,
+            timestampEpochMillis: Long,
+        ): CaptureOutcome {
+            lastTarget = targetPath
+            lastRendered = rendered
+            return outcome
+        }
+    }
 
     private class FakeCaptureRepository : CaptureRepository {
 

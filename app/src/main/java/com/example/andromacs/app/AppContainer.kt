@@ -33,6 +33,9 @@ import com.example.andromacs.core.settings.DataStoreFolderSettingsRepository
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import com.example.andromacs.core.settings.folderSettingsDataStore
 import com.example.andromacs.feature.capture.CaptureRepository
+import com.example.andromacs.feature.capture.CaptureTemplateRepository
+import com.example.andromacs.feature.capture.CaptureTemplateWriter
+import com.example.andromacs.feature.capture.DataStoreCaptureTemplateRepository
 import com.example.andromacs.feature.clock.ClockRepository
 import com.example.andromacs.feature.clock.MirrorClockRepository
 import com.example.andromacs.feature.agenda.AgendaRepository
@@ -286,6 +289,14 @@ class AppContainer(context: Context) {
     }
 
     val editorSaveRepository: EditorSaveRepository get() = safSavePipeline
+
+    /** Capture templates in DataStore (T-054); the built-in inbox is implicit. */
+    val captureTemplateRepository: CaptureTemplateRepository by lazy {
+        DataStoreCaptureTemplateRepository(appContext.folderSettingsDataStore)
+    }
+
+    /** Renders and appends template entries through the save pipeline. */
+    val captureTemplateWriter: CaptureTemplateWriter get() = safSavePipeline
 
     /** Clocking over the mirror + save pipeline (T-052). */
     val clockRepository: ClockRepository by lazy {

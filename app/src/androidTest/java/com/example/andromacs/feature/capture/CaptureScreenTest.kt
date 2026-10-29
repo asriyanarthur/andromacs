@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
+import com.example.andromacs.core.editor.CaptureTemplate
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.ui.theme.AndromacsTheme
 import org.junit.Assert.assertEquals
@@ -24,6 +25,38 @@ class CaptureScreenTest {
     val composeRule = createComposeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun templatesAreShownAndSelectable() {
+        var selected: String? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                CaptureScreen(
+                    state = CaptureUiState(
+                        templates = listOf(
+                            CaptureTemplate(
+                                id = "inbox",
+                                name = "Inbox",
+                                targetFile = "inbox.org",
+                                headline = "%t",
+                            ),
+                            CaptureTemplate(
+                                id = "idea",
+                                name = "Idea",
+                                targetFile = "ideas.org",
+                                headline = "Idea %T",
+                            ),
+                        ),
+                        selectedTemplateId = "inbox",
+                    ),
+                    onTemplateSelected = { selected = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("capture-template-idea").performClick()
+        composeRule.runOnIdle { assertEquals("idea", selected) }
+    }
 
     @Test
     fun emptyInput_disablesSave() {

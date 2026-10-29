@@ -14,6 +14,7 @@ import com.example.andromacs.app.AppContainer
 import com.example.andromacs.feature.agenda.AgendaRoute
 import com.example.andromacs.feature.capture.CaptureCompletion
 import com.example.andromacs.feature.capture.CaptureRoute
+import com.example.andromacs.feature.capture.CaptureTemplatesRoute
 import com.example.andromacs.feature.editor.EditorRoute
 import com.example.andromacs.feature.files.FolderSetupRoute
 import com.example.andromacs.feature.files.FolderSetupViewModel
@@ -83,8 +84,14 @@ class MainActivity : ComponentActivity() {
                 var propertiesStartLine by rememberSaveable { mutableStateOf(0) }
                 var propertiesSession by rememberSaveable { mutableStateOf(0) }
                 var outlineRefresh by rememberSaveable { mutableStateOf(0) }
+                var captureTemplates by rememberSaveable { mutableStateOf(false) }
                 val path = openedFilePath
-                if (propertiesPath != null) {
+                if (captureTemplates) {
+                    CaptureTemplatesRoute(
+                        repository = container.captureTemplateRepository,
+                        onBack = { captureTemplates = false },
+                    )
+                } else if (propertiesPath != null) {
                     PropertiesRoute(
                         repository = container.propertiesRepository,
                         relativePath = propertiesPath.orEmpty(),
@@ -114,11 +121,14 @@ class MainActivity : ComponentActivity() {
                         engines = container.emacsEngines,
                         refreshEngine = { container.refreshEmacsEngine() },
                         restartEngine = { container.restartEmacsEngine() },
+                        onOpenCaptureTemplates = { captureTemplates = true },
                         onBack = { settings = false },
                     )
                 } else if (capturing) {
                     CaptureRoute(
                         repository = container.captureRepository,
+                        templateRepository = container.captureTemplateRepository,
+                        templateWriter = container.captureTemplateWriter,
                         viewModelKey = "capture:$captureSession",
                         onBack = { capturing = false },
                         onSaved = { completion ->

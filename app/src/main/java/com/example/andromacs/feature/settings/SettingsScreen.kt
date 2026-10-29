@@ -48,6 +48,7 @@ fun SettingsRoute(
     refreshEngine: suspend () -> Boolean,
     restartEngine: suspend () -> Boolean,
     onBack: () -> Unit,
+    onOpenCaptureTemplates: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val viewModel: SettingsViewModel = viewModel(
@@ -69,6 +70,7 @@ fun SettingsRoute(
         onSave = viewModel::save,
         onRetry = viewModel::retry,
         onShutdown = viewModel::shutdown,
+        onOpenCaptureTemplates = onOpenCaptureTemplates,
         modifier = modifier,
     )
 }
@@ -84,6 +86,7 @@ fun SettingsScreen(
     onSave: () -> Unit = {},
     onRetry: () -> Unit = {},
     onShutdown: () -> Unit = {},
+    onOpenCaptureTemplates: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -106,6 +109,18 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
+            Text(
+                text = stringResource(R.string.settings_capture_section),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            TextButton(
+                onClick = onOpenCaptureTemplates,
+                modifier = Modifier.testTag("settings-capture-templates"),
+            ) {
+                Text(text = stringResource(R.string.settings_capture_templates))
+            }
+            Spacer(Modifier.height(12.dp))
+
             Text(
                 text = stringResource(R.string.emacs_settings_section),
                 style = MaterialTheme.typography.titleMedium,

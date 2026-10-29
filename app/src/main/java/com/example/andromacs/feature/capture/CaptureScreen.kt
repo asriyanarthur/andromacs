@@ -2,6 +2,8 @@ package com.example.andromacs.feature.capture
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,6 +13,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -39,11 +42,13 @@ fun CaptureRoute(
     onBack: () -> Unit,
     onSaved: (CaptureCompletion) -> Unit,
     viewModelKey: String = "capture",
+    templateRepository: CaptureTemplateRepository? = null,
+    templateWriter: CaptureTemplateWriter? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: CaptureViewModel = viewModel(
         key = viewModelKey,
-        factory = CaptureViewModel.factory(repository),
+        factory = CaptureViewModel.factory(repository, templateRepository, templateWriter),
     )
     val state by viewModel.state.collectAsState()
 
@@ -55,17 +60,19 @@ fun CaptureRoute(
         state = state,
         onTextChanged = viewModel::onTextChanged,
         onSave = viewModel::save,
+        onTemplateSelected = viewModel::onTemplateSelected,
         onBack = onBack,
         modifier = modifier,
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CaptureScreen(
     state: CaptureUiState,
     onTextChanged: (String) -> Unit = {},
     onSave: () -> Unit = {},
+    onTemplateSelected: (String) -> Unit = {},
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -89,13 +96,31 @@ fun CaptureScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (state.templates.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.capture_template_label),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.templates.forEach { template ->
+                        FilterChip(
+                            selected = template.id == state.selectedTemplateId,
+                            onClick = { onTemplateSelected(template.id) },
+                            label = { Text(template.name) },
+                            modifier = Modifier.testTag("capture-template-${template.id}"),
+                        )
+                    }
+                }
+            }
             Text(
                 text = stringResource(
                     R.string.capture_target,
-                    CaptureFormat.INBOX_RELATIVE_PATH,
+                    state.selectedTemplate?.targetFile ?: CaptureFormat.INBOX_RELATIVE_PATH,
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("capture-target"),
             )
             OutlinedTextField(
                 value = state.text,
