@@ -18,6 +18,8 @@ kotlin {
 
 dependencies {
     implementation(project(":core:io"))
+    // Agenda models/selection (S-007) are shared with the engine path (T-048).
+    implementation(project(":core:parser"))
     // JVM-only: Flow/suspend contract (ADR-0009); not an Android dependency.
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.kotlin.test.junit)
