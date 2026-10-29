@@ -7,6 +7,48 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// ---------------------------------------------------------------------------
+// Bundled Emacs distribution (ADR-0012, S-010)
+//
+// The APK ships `libemacs.so` (a Termux/bionic ELF executed from
+// nativeLibraryDir) plus the libraries it links against, and the Emacs Lisp
+// tree as one zip asset.  Nothing third-party is committed: the pinned
+// manifest (app/emacs-dist/packages.tsv) is downloaded, sha256-verified and
+// staged into build/emacs-dist by scripts/emacs-dist.py.  The engine stays
+// optional (ADR-0005) and the app has no network access at runtime
+// (ADR-0010): downloads happen only here, at build time.
+//
+// `-PskipEmacsDist=true` builds the app without the bundled engine (the
+// bundled mode then reports itself unavailable); useful for offline builds and
+// for CI that only runs JVM tests.
+// ---------------------------------------------------------------------------
+val emacsDistVersion = libs.versions.emacsDist.get()
+val emacsDistAbis = listOf("arm64-v8a", "x86_64")
+val emacsDistSkipped = providers.gradleProperty("skipEmacsDist").orNull == "true"
+val emacsDistDir = layout.buildDirectory.dir("emacs-dist")
+
+val prepareEmacsDist = tasks.register<Exec>("prepareEmacsDist") {
+    group = "build"
+    description = "Download, verify and stage the pinned Emacs distribution (ADR-0012)"
+    workingDir = rootProject.projectDir
+    val arguments = mutableListOf(
+        "python3",
+        "scripts/emacs-dist.py",
+        "--out",
+        emacsDistDir.get().asFile.absolutePath,
+        "--abi",
+        emacsDistAbis.joinToString(","),
+    )
+    if (providers.gradleProperty("emacsDistOffline").orNull == "true") {
+        arguments += "--offline"
+    }
+    commandLine(arguments)
+    inputs.file(rootProject.layout.projectDirectory.file("scripts/emacs-dist.py"))
+    inputs.file(project.layout.projectDirectory.file("emacs-dist/packages.tsv"))
+    inputs.file(project.layout.projectDirectory.file("src/main/assets/emacs/andromacs-bridge.el"))
+    outputs.dir(emacsDistDir)
+}
+
 android {
     namespace = "com.example.andromacs"
     compileSdk = 36
@@ -19,6 +61,11 @@ android {
         versionName = "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Pinned distribution version and whether this build carries it; the
+        // runtime uses them for the extracted-data stamp and the settings UI.
+        buildConfigField("String", "EMACS_DIST_VERSION", "\"$emacsDistVersion\"")
+        buildConfigField("boolean", "EMACS_DIST_BUNDLED", "${!emacsDistSkipped}")
     }
 
     buildTypes {
@@ -31,6 +78,31 @@ android {
         }
     }
 
+    // One APK per ABI: Emacs plus its libraries is ~14 MB per architecture and
+    // the Lisp tree is shared.  arm64-v8a is mandatory (devices/emulator);
+    // x86_64 keeps the emulator/CI story working without an arm64 host.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include(*emacsDistAbis.toTypedArray())
+            isUniversalApk = false
+        }
+    }
+
+    packaging {
+        // The sidecar is exec'd from nativeLibraryDir, so the libraries must be
+        // extracted from the APK at install time (`android:extractNativeLibs`).
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+    androidResources {
+        // The Lisp tree is already deflated; do not compress it twice.
+        noCompress.add("zip")
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -38,6 +110,16 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
+    }
+
+    sourceSets {
+        getByName("main") {
+            if (!emacsDistSkipped) {
+                jniLibs.srcDir(emacsDistDir.map { it.dir("jniLibs") })
+                assets.srcDir(emacsDistDir.map { it.dir("assets") })
+            }
+        }
     }
 
     testOptions {
@@ -55,6 +137,12 @@ android {
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+if (!emacsDistSkipped) {
+    tasks.named("preBuild") {
+        dependsOn(prepareEmacsDist)
     }
 }
 
