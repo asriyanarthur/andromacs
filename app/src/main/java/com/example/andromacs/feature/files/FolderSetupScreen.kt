@@ -344,13 +344,12 @@ private fun FilesContent(
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-                lastScanAtEpochMillis?.let { scannedAt ->
-                    Text(
-                        text = stringResource(R.string.files_last_scan, relativeTime(scannedAt)),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            lastScanAtEpochMillis?.let { scannedAt ->
+                Text(
+                    text = stringResource(R.string.files_last_scan, relativeTime(scannedAt)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             if (warningsCount > 0) {
                 Text(
