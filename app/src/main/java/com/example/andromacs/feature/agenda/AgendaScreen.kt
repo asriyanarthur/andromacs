@@ -36,16 +36,23 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
 import com.example.andromacs.core.index.IndexStatus
 import com.example.andromacs.core.index.IndexStatusStore
+import com.example.andromacs.core.mirror.MirrorStatusStore
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaMode
 import com.example.andromacs.core.parser.AgendaSection
 import com.example.andromacs.core.parser.AgendaSectionData
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 
 /** Agenda route (S-007, T-039). */
 @Composable
 fun AgendaRoute(
     repository: AgendaRepository,
     indexStatusStore: IndexStatusStore,
+    mirrorStatusStore: MirrorStatusStore,
     onBack: () -> Unit,
     onOpen: (filePath: String, startLine: Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -55,6 +62,14 @@ fun AgendaRoute(
         factory = AgendaViewModel.factory(repository),
     )
     LaunchedEffect(Unit) { viewModel.refresh() }
+    LaunchedEffect(indexStatusStore, mirrorStatusStore) {
+        merge(
+            indexStatusStore.status.drop(1)
+                .filter { status -> !status.running }
+                .map { Unit },
+            mirrorStatusStore.status.drop(1).filterNotNull().map { Unit },
+        ).collect { viewModel.scheduleRefresh() }
+    }
     val state by viewModel.state.collectAsState()
     val indexStatus by indexStatusStore.status.collectAsState()
 

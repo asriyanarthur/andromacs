@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,6 +51,7 @@ class AgendaViewModel(
     val state: StateFlow<AgendaUiState> = _state.asStateFlow()
 
     private var loadJob: Job? = null
+    private var refreshDebounceJob: Job? = null
 
     fun refresh() {
         loadJob?.cancel()
@@ -74,6 +76,15 @@ class AgendaViewModel(
         }
     }
 
+    /** Debounces index/sync invalidation events into one reload (T-040). */
+    fun scheduleRefresh() {
+        refreshDebounceJob?.cancel()
+        refreshDebounceJob = viewModelScope.launch {
+            delay(REFRESH_DEBOUNCE_MS)
+            refresh()
+        }
+    }
+
     fun setMode(mode: AgendaMode) {
         if (_state.value.mode == mode) return
         _state.value = _state.value.copy(mode = mode)
@@ -84,6 +95,8 @@ class AgendaViewModel(
     }
 
     companion object {
+        const val REFRESH_DEBOUNCE_MS: Long = 350L
+
         fun factory(repository: AgendaRepository): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")

@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -82,6 +83,25 @@ class AgendaViewModelTest {
     }
 
     @Test
+    fun `scheduled refresh debounces duplicate invalidation`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Today")))
+        }
+        val viewModel = viewModel(repository, testScheduler)
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertEquals(1, repository.calls)
+
+        viewModel.scheduleRefresh()
+        viewModel.scheduleRefresh()
+        advanceTimeBy(100)
+        viewModel.scheduleRefresh()
+        advanceUntilIdle()
+
+        assertEquals(2, repository.calls)
+    }
+
+    @Test
     fun `repository error is exposed and retry reloads`() = runTest {
         val repository = FakeAgendaRepository().apply {
             error = IllegalStateException("boom")
@@ -124,10 +144,13 @@ class AgendaViewModelTest {
     private class FakeAgendaRepository : AgendaRepository {
         var groups = AgendaGroups()
         var error: Exception? = null
+        var calls: Int = 0
+            private set
         var lastToday: LocalDate? = null
             private set
 
         override suspend fun load(today: LocalDate): AgendaGroups {
+            calls++
             lastToday = today
             error?.let { throw it }
             return groups

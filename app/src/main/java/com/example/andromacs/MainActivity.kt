@@ -101,6 +101,7 @@ class MainActivity : ComponentActivity() {
                     AgendaRoute(
                         repository = container.agendaRepository,
                         indexStatusStore = container.indexStatusStore,
+                        mirrorStatusStore = container.mirrorStatusStore,
                         onBack = { agenda = false },
                         onOpen = { filePath, startLine ->
                             agenda = false
