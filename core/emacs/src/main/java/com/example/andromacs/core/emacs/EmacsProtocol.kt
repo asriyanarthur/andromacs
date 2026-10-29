@@ -1,0 +1,272 @@
+package com.example.andromacs.core.emacs
+
+/** Wire method names for protocol v1 (S-008 FR-3). */
+object EmacsMethods {
+    const val HELLO = "hello"
+    const val STATUS = "status"
+    const val FILE_INDEX = "file/index"
+    const val FILE_CHANGED = "file/changed"
+    const val OUTLINE_QUERY = "outline/query"
+    const val AGENDA_BUILD = "agenda/build"
+    const val CAPTURE_RUN = "capture/run"
+    const val REFILE_RUN = "refile/run"
+    const val EXPORT_RUN = "export/run"
+    const val CANCEL = "cancel"
+    const val SHUTDOWN = "shutdown"
+}
+
+data class HelloParams(
+    val clientVersion: String = "andromacs",
+    val protocolVersion: String = "1",
+)
+
+data class HelloResult(
+    val protocolVersion: String,
+    val engineVersion: String,
+)
+
+data class StatusParams(val verbose: Boolean = false)
+
+data class StatusResult(
+    val available: Boolean,
+    val busy: Boolean = false,
+    val tasks: List<String> = emptyList(),
+)
+
+data class FileIndexParams(
+    val path: String,
+    val hash: String,
+    val revision: Long,
+) {
+    init {
+        MirrorPath.validate(path)
+        require(hash.isNotBlank()) { "hash must not be blank" }
+        require(revision >= 0) { "revision must be >= 0: $revision" }
+    }
+}
+
+data class FileIndexResult(
+    val indexed: Int,
+    val elapsedMs: Long? = null,
+)
+
+data class TextRange(
+    val startLine: Int,
+    val endLineExclusive: Int,
+) {
+    init {
+        require(startLine >= 0) { "startLine must be >= 0: $startLine" }
+        require(endLineExclusive >= startLine) {
+            "endLineExclusive must be >= startLine: $endLineExclusive"
+        }
+    }
+
+    fun toJson(): JsonValue = jsonObject(
+        "startLine" to JsonValue.Num(startLine.toLong()),
+        "endLineExclusive" to JsonValue.Num(endLineExclusive.toLong()),
+    )
+}
+
+data class FileChangedParams(
+    val path: String,
+    val revision: Long,
+    val range: TextRange? = null,
+    val patch: String? = null,
+) {
+    init {
+        MirrorPath.validate(path)
+        require(revision >= 0) { "revision must be >= 0: $revision" }
+        patch?.let(PayloadGuard::checkPatch)
+    }
+}
+
+data class AckResult(val ok: Boolean = true)
+
+data class OutlineQueryParams(
+    val path: String,
+    val query: String,
+) {
+    init {
+        MirrorPath.validate(path)
+        require(query.isNotBlank()) { "query must not be blank" }
+    }
+}
+
+data class OutlineItem(
+    val startLine: Int,
+    val level: Int,
+    val title: String,
+)
+
+data class OutlineQueryResult(val items: List<OutlineItem>)
+
+data class AgendaBuildParams(val query: String)
+
+data class AgendaItem(
+    val path: String,
+    val startLine: Int,
+    val title: String,
+    val date: String? = null,
+    val todo: String? = null,
+)
+
+data class AgendaBuildResult(val entries: List<AgendaItem>)
+
+data class CaptureRunParams(
+    val path: String,
+    val template: String,
+    val title: String? = null,
+) {
+    init {
+        MirrorPath.validate(path)
+        require(template.isNotBlank()) { "template must not be blank" }
+    }
+}
+
+data class CaptureRunResult(
+    val path: String,
+    val line: Int,
+)
+
+data class RefileRunParams(
+    val sourcePath: String,
+    val sourceLine: Int,
+    val targetPath: String,
+    val targetLine: Int? = null,
+) {
+    init {
+        MirrorPath.validate(sourcePath)
+        MirrorPath.validate(targetPath)
+        require(sourceLine >= 0) { "sourceLine must be >= 0: $sourceLine" }
+        require(targetLine == null || targetLine >= 0) {
+            "targetLine must be >= 0: $targetLine"
+        }
+    }
+}
+
+data class RefileRunResult(
+    val sourcePath: String,
+    val targetPath: String,
+)
+
+data class ExportRunParams(
+    val path: String,
+    val format: String,
+    val outputPath: String? = null,
+) {
+    init {
+        MirrorPath.validate(path)
+        outputPath?.let(MirrorPath::validate)
+        require(format.isNotBlank()) { "format must not be blank" }
+    }
+}
+
+data class ExportRunResult(val outputPath: String)
+
+data class CancelParams(val requestId: Long? = null)
+
+data class ShutdownParams(val force: Boolean = false)
+
+/** Typed v1 calls; [toRequest] applies payload guards. */
+sealed interface EmacsCall {
+    val method: String
+
+    fun paramsJson(): JsonValue
+
+    fun toRequest(id: Long): RpcRequest {
+        val params = paramsJson()
+        PayloadGuard.checkParams(params)
+        return RpcRequest(id = id, method = method, params = params)
+    }
+
+    data class Hello(val params: HelloParams = HelloParams()) : EmacsCall {
+        override val method: String = EmacsMethods.HELLO
+        override fun paramsJson(): JsonValue = jsonObject(
+            "clientVersion" to JsonValue.Str(params.clientVersion),
+            "protocolVersion" to JsonValue.Str(params.protocolVersion),
+        )
+    }
+
+    data class Status(val params: StatusParams = StatusParams()) : EmacsCall {
+        override val method: String = EmacsMethods.STATUS
+        override fun paramsJson(): JsonValue = jsonObject(
+            "verbose" to JsonValue.Bool(params.verbose),
+        )
+    }
+
+    data class FileIndex(val params: FileIndexParams) : EmacsCall {
+        override val method: String = EmacsMethods.FILE_INDEX
+        override fun paramsJson(): JsonValue = jsonObject(
+            "path" to JsonValue.Str(params.path),
+            "hash" to JsonValue.Str(params.hash),
+            "revision" to JsonValue.Num(params.revision),
+        )
+    }
+
+    data class FileChanged(val params: FileChangedParams) : EmacsCall {
+        override val method: String = EmacsMethods.FILE_CHANGED
+        override fun paramsJson(): JsonValue = jsonObject(
+            "path" to JsonValue.Str(params.path),
+            "revision" to JsonValue.Num(params.revision),
+            "range" to (params.range?.toJson() ?: JsonValue.Null),
+            "patch" to (params.patch?.let(JsonValue::Str) ?: JsonValue.Null),
+        )
+    }
+
+    data class OutlineQuery(val params: OutlineQueryParams) : EmacsCall {
+        override val method: String = EmacsMethods.OUTLINE_QUERY
+        override fun paramsJson(): JsonValue = jsonObject(
+            "path" to JsonValue.Str(params.path),
+            "query" to JsonValue.Str(params.query),
+        )
+    }
+
+    data class AgendaBuild(val params: AgendaBuildParams) : EmacsCall {
+        override val method: String = EmacsMethods.AGENDA_BUILD
+        override fun paramsJson(): JsonValue = jsonObject(
+            "query" to JsonValue.Str(params.query),
+        )
+    }
+
+    data class CaptureRun(val params: CaptureRunParams) : EmacsCall {
+        override val method: String = EmacsMethods.CAPTURE_RUN
+        override fun paramsJson(): JsonValue = jsonObject(
+            "path" to JsonValue.Str(params.path),
+            "template" to JsonValue.Str(params.template),
+            "title" to (params.title?.let(JsonValue::Str) ?: JsonValue.Null),
+        )
+    }
+
+    data class RefileRun(val params: RefileRunParams) : EmacsCall {
+        override val method: String = EmacsMethods.REFILE_RUN
+        override fun paramsJson(): JsonValue = jsonObject(
+            "sourcePath" to JsonValue.Str(params.sourcePath),
+            "sourceLine" to JsonValue.Num(params.sourceLine.toLong()),
+            "targetPath" to JsonValue.Str(params.targetPath),
+            "targetLine" to (params.targetLine?.let { JsonValue.Num(it.toLong()) } ?: JsonValue.Null),
+        )
+    }
+
+    data class ExportRun(val params: ExportRunParams) : EmacsCall {
+        override val method: String = EmacsMethods.EXPORT_RUN
+        override fun paramsJson(): JsonValue = jsonObject(
+            "path" to JsonValue.Str(params.path),
+            "format" to JsonValue.Str(params.format),
+            "outputPath" to (params.outputPath?.let(JsonValue::Str) ?: JsonValue.Null),
+        )
+    }
+
+    data class Cancel(val params: CancelParams = CancelParams()) : EmacsCall {
+        override val method: String = EmacsMethods.CANCEL
+        override fun paramsJson(): JsonValue = jsonObject(
+            "requestId" to (params.requestId?.let(JsonValue::Num) ?: JsonValue.Null),
+        )
+    }
+
+    data class Shutdown(val params: ShutdownParams = ShutdownParams()) : EmacsCall {
+        override val method: String = EmacsMethods.SHUTDOWN
+        override fun paramsJson(): JsonValue = jsonObject(
+            "force" to JsonValue.Bool(params.force),
+        )
+    }
+}
