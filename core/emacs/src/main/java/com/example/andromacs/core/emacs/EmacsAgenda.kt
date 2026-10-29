@@ -24,6 +24,8 @@ data class AgendaLoadResult(
     val groups: AgendaGroups,
     val source: AgendaSource,
     val engineError: String? = null,
+    /** Engine was skipped because the mirror is not synchronized with it. */
+    val engineStale: Boolean = false,
 )
 
 /**
@@ -76,6 +78,9 @@ sealed interface EmacsAgendaLoad {
     /** Engine is not AVAILABLE; no request is sent (fast native path). */
     data object Unavailable : EmacsAgendaLoad
 
+    /** Mirror revisions are not reconciled with the engine; no stale request. */
+    data object Stale : EmacsAgendaLoad
+
     data class Failed(val reason: String) : EmacsAgendaLoad
 }
 
@@ -91,6 +96,7 @@ class EmacsAgendaSource(
     private val engine: () -> EmacsEngine,
     private val timeout: Duration = DEFAULT_TIMEOUT,
     private val query: String = "",
+    private val freshness: suspend () -> Boolean = { true },
 ) {
 
     suspend fun load(
@@ -101,6 +107,15 @@ class EmacsAgendaSource(
         if (current.availability.first() != EngineAvailability.AVAILABLE) {
             return EmacsAgendaLoad.Unavailable
         }
+        // Never ask the engine about a mirror it has not seen (T-049).
+        val fresh = try {
+            freshness()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            false
+        }
+        if (!fresh) return EmacsAgendaLoad.Stale
         return try {
             val result = withTimeoutOrNull(timeout) {
                 current.agendaBuild(AgendaBuildParams(query), timeout)
@@ -155,6 +170,12 @@ class AgendaLoader(
             EmacsAgendaLoad.Unavailable -> AgendaLoadResult(
                 groups = native(today),
                 source = AgendaSource.NATIVE,
+            )
+
+            EmacsAgendaLoad.Stale -> AgendaLoadResult(
+                groups = native(today),
+                source = AgendaSource.NATIVE,
+                engineStale = true,
             )
 
             is EmacsAgendaLoad.Failed -> AgendaLoadResult(

@@ -5,6 +5,7 @@ import com.example.andromacs.core.parser.AgendaGroups
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -170,6 +171,50 @@ class EmacsAgendaTest {
 
         assertEquals(AgendaSource.NATIVE, result.source)
         assertEquals(1, nativeCalls)
+    }
+
+    @Test
+    fun `stale mirror skips the engine and falls back`() = runBlocking {
+        val engine = FakeEmacsEngine()
+        var nativeCalls = 0
+        val source = EmacsAgendaSource(
+            engine = { engine },
+            timeout = 1_000.milliseconds,
+            freshness = { false },
+        )
+
+        val result = AgendaLoader(
+            native = { nativeCalls++; groupsOf("Native") },
+            engine = source,
+        ).load(today)
+
+        assertEquals(AgendaSource.NATIVE, result.source)
+        assertTrue(result.engineStale)
+        assertNull(result.engineError)
+        assertEquals(1, nativeCalls)
+    }
+
+    @Test
+    fun `fresh mirror still uses the engine`() = runBlocking {
+        val engine = FakeEmacsEngine()
+        engine.enqueueSuccess(
+            AgendaBuildResult(entries = listOf(item("From Emacs", "2026-10-29"))),
+        )
+        var nativeCalls = 0
+        val source = EmacsAgendaSource(
+            engine = { engine },
+            timeout = 1_000.milliseconds,
+            freshness = { true },
+        )
+
+        val result = AgendaLoader(
+            native = { nativeCalls++; groupsOf("Native") },
+            engine = source,
+        ).load(today)
+
+        assertEquals(AgendaSource.EMACS, result.source)
+        assertFalse(result.engineStale)
+        assertEquals(0, nativeCalls)
     }
 
     @Test
