@@ -261,7 +261,7 @@
     <string name="emacs_settings_experimental">Экспериментально: приложение полностью работает и без движка. Включайте, только если уверены в пути к исполняемому файлу.</string>
     <string name="emacs_enabled_label">Включить Emacs-движок</string>
     <string name="emacs_command_label">Путь к исполняемому файлу</string>
-    <string name="emacs_command_hint">Абсолютный путь, без аргументов и shell-символов. Например: /data/data/com.termux/files/usr/bin/emacs</string>
+    <string name="emacs_command_hint">Абсолютный путь к исполняемому файлу, без аргументов и shell-символов. На устройстве Android разрешает запуск только из каталога самого приложения: пути других приложений (например, Termux) недоступны из-за песочницы.</string>
     <string name="emacs_command_needed">Укажите корректный путь к движку.</string>
     <string name="emacs_save">Сохранить</string>
     <string name="emacs_saving">Сохранение…</string>
