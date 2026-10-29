@@ -28,6 +28,11 @@ object ProcessSpecBuilder {
         "LANG",
         "LC_ALL",
         "TMPDIR",
+        // Bundled Emacs (ADR-0012) was configured for the Termux prefix; these
+        // two point it at the extracted Lisp/`etc` tree in filesDir.  The
+        // binary itself finds its shared libraries through DT_RUNPATH=$ORIGIN.
+        "EMACSLOADPATH",
+        "EMACSDATA",
     )
 
     fun build(

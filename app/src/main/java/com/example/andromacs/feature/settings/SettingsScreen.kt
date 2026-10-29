@@ -48,6 +48,9 @@ fun SettingsRoute(
     engines: StateFlow<EmacsEngine>,
     refreshEngine: suspend () -> Boolean,
     restartEngine: suspend () -> Boolean,
+    bundledStatus: () -> com.example.andromacs.core.emacs.BundledEmacsStatus = {
+        com.example.andromacs.core.emacs.BundledEmacsStatus()
+    },
     onBack: () -> Unit,
     onOpenCaptureTemplates: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -59,6 +62,7 @@ fun SettingsRoute(
             engines = engines,
             refreshEngine = refreshEngine,
             restartEngine = restartEngine,
+            bundledStatus = bundledStatus,
         ),
     )
     val state by viewModel.state.collectAsState()
@@ -155,8 +159,30 @@ fun SettingsScreen(
 
             if (state.enabled) {
                 Spacer(Modifier.height(8.dp))
-                val validation = state.validation
-                val invalid = validation as? EmacsCommandValidation.Invalid
+                Text(
+                    text = when {
+                        !state.usingBundled -> stringResource(R.string.emacs_mode_external)
+                        state.bundled.available -> stringResource(
+                            R.string.emacs_mode_bundled,
+                            state.bundled.version,
+                        )
+                        state.bundled.bundledInBuild -> stringResource(
+                            R.string.emacs_mode_bundled_installing,
+                            state.bundled.version,
+                        )
+                        else -> stringResource(R.string.emacs_mode_bundled_missing)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (state.usingBundled && !state.bundled.bundledInBuild) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    modifier = Modifier.testTag("emacs-mode"),
+                )
+                Spacer(Modifier.height(8.dp))
+                val invalid = (state.validation as? EmacsCommandValidation.Invalid)
+                    ?.takeIf { !state.usingBundled }
                 OutlinedTextField(
                     value = state.commandDraft,
                     onValueChange = onCommandChange,
@@ -289,8 +315,10 @@ fun SettingsScreen(
 private fun statusText(state: SettingsUiState): String = when {
     state.loading -> stringResource(R.string.emacs_status_loading)
     !state.enabled -> stringResource(R.string.emacs_disabled_explanation)
-    state.validation is EmacsCommandValidation.Invalid ->
+    !state.usingBundled && state.validation is EmacsCommandValidation.Invalid ->
         stringResource(R.string.emacs_command_needed)
+    state.usingBundled && !state.bundled.bundledInBuild ->
+        stringResource(R.string.emacs_status_bundled_missing)
     state.availability == EngineAvailability.AVAILABLE -> stringResource(R.string.emacs_status_available)
     state.availability == EngineAvailability.STARTING -> stringResource(R.string.emacs_status_starting)
     else -> stringResource(R.string.emacs_status_unavailable_explained)

@@ -121,6 +121,7 @@ class MainActivity : ComponentActivity() {
                         engines = container.emacsEngines,
                         refreshEngine = { container.refreshEmacsEngine() },
                         restartEngine = { container.restartEmacsEngine() },
+                        bundledStatus = { container.bundledEmacsInstaller.status() },
                         onOpenCaptureTemplates = { captureTemplates = true },
                         onBack = { settings = false },
                     )

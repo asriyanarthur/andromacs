@@ -3,6 +3,7 @@ package com.example.andromacs.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.andromacs.core.emacs.BundledEmacsStatus
 import com.example.andromacs.core.emacs.EmacsCommandValidation
 import com.example.andromacs.core.emacs.EmacsCommandValidator
 import com.example.andromacs.core.emacs.EmacsEngine
@@ -40,11 +41,20 @@ data class SettingsUiState(
     val errorMessage: String? = null,
     val notice: SettingsNotice? = null,
     val saving: Boolean = false,
+    val bundled: BundledEmacsStatus = BundledEmacsStatus(),
 ) {
-    /** Enabling needs a locally valid absolute executable path (T-047). */
+    /** An empty command selects the bundled engine (ADR-0012). */
+    val usingBundled: Boolean get() = commandDraft.isBlank()
+
+    /**
+     * Enabling needs either the bundled engine in this build or a locally valid
+     * absolute executable path (T-047).
+     */
     val canSave: Boolean
         get() = !saving && !loading &&
-            (!enabled || validation is EmacsCommandValidation.Valid)
+            (!enabled ||
+                (usingBundled && bundled.bundledInBuild) ||
+                validation is EmacsCommandValidation.Valid)
 }
 
 /**
@@ -60,9 +70,13 @@ class SettingsViewModel(
     private val engines: StateFlow<EmacsEngine>,
     private val refreshEngine: suspend () -> Boolean,
     private val restartEngine: suspend () -> Boolean,
+    private val bundledStatus: () -> BundledEmacsStatus = { BundledEmacsStatus() },
     private val helloTimeout: Duration = 2.seconds,
     private val shutdownTimeout: Duration = 2.seconds,
 ) : ViewModel() {
+
+    /** Engine instance whose handshake was already attempted. */
+    private var probedEngine: EmacsEngine? = null
 
     private val _state = MutableStateFlow(SettingsUiState())
 
@@ -92,6 +106,7 @@ class SettingsViewModel(
                 validation = EmacsCommandValidator.validate(text),
                 errorMessage = null,
                 notice = null,
+                bundled = bundledStatus(),
             )
         }
     }
@@ -101,10 +116,19 @@ class SettingsViewModel(
         val current = _state.value
         if (current.saving || current.loading) return
         if (current.enabled) {
-            val validation = EmacsCommandValidator.validate(current.commandDraft)
-            if (validation is EmacsCommandValidation.Invalid) {
-                _state.update { it.copy(validation = validation, errorMessage = null) }
-                return
+            // Empty command = bundled engine (ADR-0012); anything else must be a
+            // valid absolute path.
+            if (current.usingBundled) {
+                if (!current.bundled.bundledInBuild) {
+                    _state.update { it.copy(errorMessage = null) }
+                    return
+                }
+            } else {
+                val validation = EmacsCommandValidator.validate(current.commandDraft)
+                if (validation is EmacsCommandValidation.Invalid) {
+                    _state.update { it.copy(validation = validation, errorMessage = null) }
+                    return
+                }
             }
         }
 
@@ -119,6 +143,7 @@ class SettingsViewModel(
                     it.copy(
                         saving = false,
                         savedCommand = command,
+                        bundled = bundledStatus(),
                         notice = SettingsNotice.SAVED,
                     )
                 }
@@ -209,7 +234,12 @@ class SettingsViewModel(
                     enabled = settings.emacsEngineEnabled,
                     commandDraft = settings.emacsEngineCommand.orEmpty(),
                     savedCommand = settings.emacsEngineCommand,
-                    validation = EmacsCommandValidator.validate(settings.emacsEngineCommand),
+                    // Only an enabled engine needs a usable command; the field is
+                    // hidden otherwise, so do not flag empty/invalid input yet.
+                    validation = EmacsCommandValidator
+                        .validate(settings.emacsEngineCommand)
+                        .takeIf { settings.emacsEngineEnabled },
+                    bundled = bundledStatus(),
                 )
             }
 
@@ -229,19 +259,28 @@ class SettingsViewModel(
     private fun observeEngines() {
         viewModelScope.launch {
             engines.collectLatest { engine ->
-                _state.update {
-                    it.copy(
-                        availability = EngineAvailability.STARTING,
-                        engineVersion = null,
-                        protocolVersion = null,
-                    )
+                // A re-emission of the same instance (or a swap that `load`
+                // already probed) must not wipe the versions we just fetched.
+                val fresh = engine !== probedEngine
+                if (fresh) {
+                    _state.update {
+                        it.copy(
+                            availability = EngineAvailability.STARTING,
+                            engineVersion = null,
+                            protocolVersion = null,
+                        )
+                    }
                 }
                 launch {
                     engine.availability.collect { availability ->
-                        _state.update { it.copy(availability = availability) }
+                        // A replaced engine publishes UNAVAILABLE when it is shut
+                        // down; ignore it once it is no longer the current one.
+                        if (engines.value === engine) {
+                            _state.update { it.copy(availability = availability) }
+                        }
                     }
                 }
-                probeHello(engine)
+                if (fresh) probeHello(engine)
             }
         }
     }
@@ -249,6 +288,10 @@ class SettingsViewModel(
     private suspend fun probeHello(engine: EmacsEngine) {
         if (!_state.value.enabled) return
         if (engine is NoopEmacsEngine) return
+        // The observer and `load` may both want to probe the same instance;
+        // one handshake per engine instance is enough (a restart creates a new one).
+        if (engine === probedEngine) return
+        probedEngine = engine
         try {
             when (val result = engine.hello(helloTimeout)) {
                 is EngineResult.Success -> _state.update {
@@ -276,6 +319,7 @@ class SettingsViewModel(
             engines: StateFlow<EmacsEngine>,
             refreshEngine: suspend () -> Boolean,
             restartEngine: suspend () -> Boolean,
+            bundledStatus: () -> BundledEmacsStatus = { BundledEmacsStatus() },
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -287,6 +331,7 @@ class SettingsViewModel(
                     engines = engines,
                     refreshEngine = refreshEngine,
                     restartEngine = restartEngine,
+                    bundledStatus = bundledStatus,
                 ) as T
             }
         }

@@ -258,10 +258,15 @@
     <string name="settings_capture_section">Захват</string>
     <string name="settings_capture_templates">Шаблоны захвата</string>
     <string name="emacs_settings_section">Emacs-движок</string>
-    <string name="emacs_settings_experimental">Экспериментально: приложение полностью работает и без движка. Включайте, только если уверены в пути к исполняемому файлу.</string>
+    <string name="emacs_settings_experimental">Экспериментально: приложение полностью работает и без движка. По умолчанию используется встроенный Emacs; внешняя команда нужна только для отладки.</string>
     <string name="emacs_enabled_label">Включить Emacs-движок</string>
+    <string name="emacs_mode_bundled">Режим: встроенный Emacs %1$s (используется автоматически).</string>
+    <string name="emacs_mode_bundled_installing">Режим: встроенный Emacs %1$s — данные распаковываются при включении.</string>
+    <string name="emacs_mode_bundled_missing">Встроенный Emacs недоступен в этой сборке — укажите путь вручную.</string>
+    <string name="emacs_mode_external">Режим: внешняя команда (встроенный Emacs не используется).</string>
+    <string name="emacs_status_bundled_missing">Встроенный движок отсутствует в этой сборке. Соберите приложение без -PskipEmacsDist или укажите путь к исполняемому файлу.</string>
     <string name="emacs_command_label">Путь к исполняемому файлу</string>
-    <string name="emacs_command_hint">Абсолютный путь к исполняемому файлу, без аргументов и shell-символов. На устройстве Android разрешает запуск только из каталога самого приложения: пути других приложений (например, Termux) недоступны из-за песочницы.</string>
+    <string name="emacs_command_hint">Оставьте поле пустым, чтобы использовать встроенный Emacs. Либо укажите абсолютный путь к внешнему исполняемому файлу — он имеет приоритет. Android разрешает запуск только из каталога приложения.</string>
     <string name="emacs_command_needed">Укажите корректный путь к движку.</string>
     <string name="emacs_save">Сохранить</string>
     <string name="emacs_saving">Сохранение…</string>
@@ -270,7 +275,7 @@
     <string name="emacs_status_title">Статус</string>
     <string name="emacs_status_loading">Загрузка настроек…</string>
     <string name="emacs_disabled_explanation">Движок выключен — приложение работает без Emacs.</string>
-    <string name="emacs_status_unavailable_explained">Недоступен: процесс не запущен или завершился. Проверьте путь и нажмите «Перезапустить».</string>
+    <string name="emacs_status_unavailable_explained">Недоступен: процесс не запущен или завершился. Нажмите «Перезапустить».</string>
     <string name="emacs_engine_version">Движок: %1$s</string>
     <string name="emacs_protocol_version">Версия протокола: %1$s</string>
     <string name="emacs_saved">Настройки сохранены.</string>

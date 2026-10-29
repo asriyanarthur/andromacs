@@ -17,6 +17,11 @@ data class EmacsEngineConfig(
     val allowedRoot: Path,
     val environment: Map<String, String> = emptyMap(),
     val clientConfig: EmacsClientConfig = EmacsClientConfig(),
+    /**
+     * Bundled distribution (ADR-0012). Used only when [command] is blank;
+     * an explicitly configured command always wins.
+     */
+    val bundled: BundledEmacsInstall? = null,
 )
 
 data class EmacsClientConfig(
@@ -34,6 +39,12 @@ data class EmacsClientConfig(
  *
  * [EmacsEngineConfig.command] is a single absolute executable path; it is never
  * split like a shell command line.
+ *
+ * When no command is configured (T-057+, ADR-0012), [EmacsEngineConfig.bundled]
+ * is used instead: the ELF in `nativeLibraryDir` plus the bridge module from
+ * `filesDir`.  An explicitly configured (but invalid) command never silently
+ * falls back to the bundled engine — it yields [NoopEmacsEngine], so a typo is
+ * visible in the settings screen instead of being masked.
  */
 object EmacsEngineFactory {
 
@@ -42,18 +53,30 @@ object EmacsEngineFactory {
         launcher: EmacsProcessLauncher,
     ): EmacsEngine {
         if (!config.enabled) return NoopEmacsEngine()
-        val executable = when (val validation = EmacsCommandValidator.validate(config.command)) {
-            is EmacsCommandValidation.Valid -> validation.executable
-            is EmacsCommandValidation.Invalid -> return NoopEmacsEngine()
+        val launch = when (val validation = EmacsCommandValidator.validate(config.command)) {
+            is EmacsCommandValidation.Valid ->
+                Launch(validation.executable, emptyList(), emptyMap(), emptySet())
+
+            is EmacsCommandValidation.Invalid -> {
+                val bundled = config.bundled ?: return NoopEmacsEngine()
+                if (!config.command.isNullOrBlank()) return NoopEmacsEngine()
+                Launch(
+                    executable = bundled.executable,
+                    arguments = bundled.arguments(),
+                    environment = bundled.environment,
+                    allowedArgumentPaths = setOf(bundled.initFile),
+                )
+            }
         }
 
         val spec = try {
             ProcessSpecBuilder.build(
-                executable = executable,
-                arguments = emptyList(),
+                executable = launch.executable,
+                arguments = launch.arguments,
                 workingDirectory = config.workingDirectory,
                 allowedRoot = config.allowedRoot,
-                environment = config.environment,
+                environment = config.environment + launch.environment,
+                allowedArgumentPaths = launch.allowedArgumentPaths,
             )
         } catch (error: Exception) {
             return NoopEmacsEngine()
@@ -61,7 +84,10 @@ object EmacsEngineFactory {
 
         val process = try {
             launcher.launch(spec)
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
+            // An optional engine must never take the app down (ADR-0005); this
+            // also covers platform gaps such as NoSuchFieldError on Android.
+            if (error is VirtualMachineError) throw error
             return NoopEmacsEngine()
         }
 
@@ -76,6 +102,14 @@ object EmacsEngineFactory {
         )
         return ClosingEmacsEngine(client, transport)
     }
+
+    /** Resolved argv/env for one launch, whichever source (custom or bundled). */
+    private data class Launch(
+        val executable: Path,
+        val arguments: List<String>,
+        val environment: Map<String, String>,
+        val allowedArgumentPaths: Set<Path>,
+    )
 
     /** Closes the sidecar even when the `shutdown` RPC times out or fails. */
     private class ClosingEmacsEngine(
@@ -165,7 +199,8 @@ class EmacsEngineProvider(
     private fun createSafely(config: EmacsEngineConfig): EmacsEngine =
         try {
             create(config)
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
+            if (error is VirtualMachineError) throw error
             NoopEmacsEngine()
         }
 }

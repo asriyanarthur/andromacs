@@ -1,10 +1,14 @@
 package com.example.andromacs.app
 
 import android.content.Context
+import android.util.Log
+import com.example.andromacs.BuildConfig
 import com.example.andromacs.core.database.AppDatabase
 import com.example.andromacs.core.database.IndexDao
 import com.example.andromacs.core.database.RoomAgendaRepository
 import com.example.andromacs.core.database.RoomSearchRepository
+import com.example.andromacs.core.emacs.BundledEmacsInstall
+import com.example.andromacs.core.emacs.BundledEmacsInstaller
 import com.example.andromacs.core.emacs.EmacsAgendaSource
 import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EmacsEngineConfig
@@ -107,8 +111,18 @@ class AppContainer(context: Context) {
         }
     }
 
+    private companion object {
+        private const val TAG = "AndromacsEmacs"
+    }
+
     /** Latest engine instance; prefer [emacsEngineProvider] for updates. */
     val emacsEngine: EmacsEngine get() = emacsEngineProvider.engine.value
+
+    /**
+     * Bundled Emacs distribution (ADR-0012): data tree in `filesDir/emacs`,
+     * executable in `nativeLibraryDir` (`libemacs.so`).
+     */
+    val bundledEmacsInstaller: BundledEmacsInstaller by lazy { BundledEmacsInstaller(appContext) }
 
     /**
      * Mirror→engine revision reconciliation (T-049): only path/hash/revision
@@ -142,12 +156,36 @@ class AppContainer(context: Context) {
      * Re-reads `emacs_engine_enabled`/`emacs_engine_command` and swaps the engine.
      * Call it at app start and after the settings screen stores a change (T-047).
      *
+     * An empty command means "use the bundled Emacs" (ADR-0012): the data tree
+     * is unpacked lazily here (IO), so the first enable costs a one-off
+     * extraction instead of blocking the UI. A configured command always wins.
+     *
      * @return `true` when the engine instance changed
      */
     suspend fun refreshEmacsEngine(): Boolean {
         val settings = folderSettingsRepository.readFolderSettings()
+        val bundled = if (settings.emacsEngineEnabled && settings.emacsEngineCommand.isNullOrBlank()) {
+            val startedAt = System.currentTimeMillis()
+            val install = bundledEmacsInstaller.ensureInstalled()
+            Log.i(
+                TAG,
+                "bundled Emacs ${BuildConfig.EMACS_DIST_VERSION}: " +
+                    (install?.let { "ready at ${it.dataDirectory} (${it.executable})" }
+                        ?: "unavailable"),
+            )
+            if (install != null) {
+                Log.i(TAG, "bundled data ready in ${System.currentTimeMillis() - startedAt} ms")
+            }
+            install
+        } else {
+            null
+        }
         val changed = emacsEngineProvider.reconfigure(
-            emacsEngineConfig(settings.emacsEngineEnabled, settings.emacsEngineCommand),
+            emacsEngineConfig(
+                enabled = settings.emacsEngineEnabled,
+                command = settings.emacsEngineCommand,
+                bundled = bundled,
+            ),
         )
         if (changed) activateEmacsEngine()
         return changed
@@ -168,33 +206,50 @@ class AppContainer(context: Context) {
     private suspend fun activateEmacsEngine() {
         val engine = emacsEngine
         if (engine is NoopEmacsEngine) return
+        // A cold bundled Emacs loads its Lisp at startup (~1-3 s on a phone),
+        // so the handshake gets the engine's default budget, not the 2 s probe.
         val hello = try {
-            engine.hello(2.seconds)
+            engine.hello(EmacsEngine.DEFAULT_TIMEOUT)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Exception) {
             null
         }
-        if (hello is EngineResult.Success) {
-            try {
-                emacsMirrorIndexer.reconcileCurrent()
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                // Best-effort; the agenda falls back to native when stale.
+        when (hello) {
+            is EngineResult.Success -> {
+                Log.i(
+                    TAG,
+                    "emacs engine ready: ${hello.value.engineVersion} " +
+                        "(protocol ${hello.value.protocolVersion})",
+                )
+                try {
+                    emacsMirrorIndexer.reconcileCurrent()
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Exception) {
+                    // Best-effort; the agenda falls back to native when stale.
+                }
             }
+
+            is EngineResult.Failure -> Log.w(TAG, "emacs engine hello failed: ${hello.error.message}")
+            else -> Unit
         }
     }
 
     /** Shuts the sidecar down (process death/close) without touching user data. */
     suspend fun closeEmacsEngine() = emacsEngineProvider.close()
 
-    private fun emacsEngineConfig(enabled: Boolean, command: String?) = EmacsEngineConfig(
+    private fun emacsEngineConfig(
+        enabled: Boolean,
+        command: String?,
+        bundled: BundledEmacsInstall? = null,
+    ) = EmacsEngineConfig(
         enabled = enabled,
         command = command,
         workingDirectory = emacsWorkingDirectory.toPath(),
         allowedRoot = emacsWorkingDirectory.toPath(),
         environment = System.getenv(),
+        bundled = bundled,
     )
 
     /** Rebuildable Room index cache (S-006, T-033); not a source of truth. */
