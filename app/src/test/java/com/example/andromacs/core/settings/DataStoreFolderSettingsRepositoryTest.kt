@@ -107,6 +107,25 @@ class DataStoreFolderSettingsRepositoryTest {
         assertTrue(repository.readFolderSettings().mirrorEnabled)
     }
 
+    @Test
+    fun `emacs engine flag defaults to false and round-trips`() = runTest {
+        val defaults = repository.readFolderSettings()
+        assertFalse(defaults.emacsEngineEnabled)
+        assertNull(defaults.emacsEngineCommand)
+
+        repository.writeEmacsEngineEnabled(true)
+        repository.writeEmacsEngineCommand("/data/local/bin/emacs")
+        val enabled = repository.readFolderSettings()
+        assertTrue(enabled.emacsEngineEnabled)
+        assertEquals("/data/local/bin/emacs", enabled.emacsEngineCommand)
+
+        repository.writeEmacsEngineEnabled(false)
+        repository.writeEmacsEngineCommand(null)
+        val cleared = repository.readFolderSettings()
+        assertFalse(cleared.emacsEngineEnabled)
+        assertNull(cleared.emacsEngineCommand)
+    }
+
     private companion object {
         const val TREE_URI = "content://com.android.externalstorage.documents/tree/primary%3AOrg"
         const val OLD_TREE_URI = "content://com.android.externalstorage.documents/tree/primary%3AOld"

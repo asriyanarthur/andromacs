@@ -25,7 +25,8 @@ val Context.folderSettingsDataStore: DataStore<Preferences> by preferencesDataSt
  * DataStore Preferences implementation of [FolderSettingsRepository].
  *
  * Keys: `folder_uri` (String), `folder_root_id` (String), `last_scan_at` (Long),
- * `mirror_enabled` (Boolean, default true).
+ * `mirror_enabled` (Boolean, default true), `emacs_engine_enabled` (Boolean,
+ * default false, T-046), `emacs_engine_command` (String, T-046).
  * See docs/06-data-model.md, "Настройки (DataStore Preferences)".
  */
 class DataStoreFolderSettingsRepository(
@@ -39,6 +40,8 @@ class DataStoreFolderSettingsRepository(
             folderRootId = preferences[Keys.FOLDER_ROOT_ID],
             lastScanAt = preferences[Keys.LAST_SCAN_AT],
             mirrorEnabled = preferences[Keys.MIRROR_ENABLED] ?: true,
+            emacsEngineEnabled = preferences[Keys.EMACS_ENGINE_ENABLED] ?: false,
+            emacsEngineCommand = preferences[Keys.EMACS_ENGINE_COMMAND],
         )
     }
 
@@ -68,15 +71,37 @@ class DataStoreFolderSettingsRepository(
         }
     }
 
+    override suspend fun writeEmacsEngineEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[Keys.EMACS_ENGINE_ENABLED] = enabled
+        }
+    }
+
+    override suspend fun writeEmacsEngineCommand(command: String?) {
+        dataStore.edit { preferences ->
+            if (command.isNullOrBlank()) {
+                preferences.remove(Keys.EMACS_ENGINE_COMMAND)
+            } else {
+                preferences[Keys.EMACS_ENGINE_COMMAND] = command
+            }
+        }
+    }
+
     object Keys {
         const val FOLDER_URI_NAME = "folder_uri"
         const val FOLDER_ROOT_ID_NAME = "folder_root_id"
         const val LAST_SCAN_AT_NAME = "last_scan_at"
         const val MIRROR_ENABLED_NAME = "mirror_enabled"
+        const val EMACS_ENGINE_ENABLED_NAME = "emacs_engine_enabled"
+        const val EMACS_ENGINE_COMMAND_NAME = "emacs_engine_command"
 
         val FOLDER_URI: Preferences.Key<String> = stringPreferencesKey(FOLDER_URI_NAME)
         val FOLDER_ROOT_ID: Preferences.Key<String> = stringPreferencesKey(FOLDER_ROOT_ID_NAME)
         val LAST_SCAN_AT: Preferences.Key<Long> = longPreferencesKey(LAST_SCAN_AT_NAME)
         val MIRROR_ENABLED: Preferences.Key<Boolean> = booleanPreferencesKey(MIRROR_ENABLED_NAME)
+        val EMACS_ENGINE_ENABLED: Preferences.Key<Boolean> =
+            booleanPreferencesKey(EMACS_ENGINE_ENABLED_NAME)
+        val EMACS_ENGINE_COMMAND: Preferences.Key<String> =
+            stringPreferencesKey(EMACS_ENGINE_COMMAND_NAME)
     }
 }

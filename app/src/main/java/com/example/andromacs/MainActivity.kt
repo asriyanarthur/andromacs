@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -113,6 +114,7 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 } else if (path == null) {
+                    val emacsEngine by container.emacsEngines.collectAsState()
                     FolderSetupRoute(
                         viewModel = filesViewModel,
                         onFileClick = { file ->
@@ -123,7 +125,7 @@ class MainActivity : ComponentActivity() {
                             openAtLine = null
                             editing = false
                         },
-                        emacsEngine = container.emacsEngine,
+                        emacsEngine = emacsEngine,
                         onSearch = {
                             captureResult = 0
                             openedFromAgenda = false

@@ -14,12 +14,18 @@ package com.example.andromacs.core.settings
  *   (`last_scan_at`); `null` when the current folder has never been scanned.
  * @property mirrorEnabled background mirror sync switch (`mirror_enabled`,
  *   default `true`, T-020). Foreground scans/refreshes still sync the mirror.
+ * @property emacsEngineEnabled optional Emacs engine switch (`emacs_engine_enabled`,
+ *   default `false`, T-046). When off, the app uses `NoopEmacsEngine`.
+ * @property emacsEngineCommand absolute executable path for the Emacs sidecar
+ *   (`emacs_engine_command`, default `null` = not configured, T-046).
  */
 data class FolderSettings(
     val folderUri: String? = null,
     val folderRootId: String? = null,
     val lastScanAt: Long? = null,
     val mirrorEnabled: Boolean = true,
+    val emacsEngineEnabled: Boolean = false,
+    val emacsEngineCommand: String? = null,
 ) {
     /** `true` when a folder is selected (the root id may still be `null`). */
     val hasFolder: Boolean

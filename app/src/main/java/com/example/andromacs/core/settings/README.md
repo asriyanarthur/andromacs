@@ -7,4 +7,8 @@
   с ключами `folder_uri`, `folder_root_id`, `last_scan_at` (T-012).
   `FolderSettings` — снапшот настроек; `saveFolder` сбрасывает `last_scan_at`,
   `writeLastScanAt` вызывается сканером (T-013).
+- T-046: `emacs_engine_enabled` (Boolean, default `false`) +
+  `emacs_engine_command` (String, default `null`); пишутся через
+  `writeEmacsEngineEnabled`/`writeEmacsEngineCommand`, движок пересоздаётся
+  `AppContainer.refreshEmacsEngine()`. Android-часть не проверялась (нет SDK).
 - Файл DataStore: `settings`.

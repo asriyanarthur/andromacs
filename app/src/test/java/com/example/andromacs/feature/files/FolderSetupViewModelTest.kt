@@ -1007,7 +1007,7 @@ private class FakeFolderSettingsRepository(
     override suspend fun saveFolder(uri: String, rootId: String?) {
         if (failWrites) error("simulated DataStore write failure")
         // Mirrors the repository contract: a new selection has not been scanned.
-        settings = FolderSettings(folderUri = uri, folderRootId = rootId, lastScanAt = null)
+        settings = settings.copy(folderUri = uri, folderRootId = rootId, lastScanAt = null)
     }
 
     override suspend fun writeLastScanAt(epochMillis: Long) {
@@ -1018,6 +1018,16 @@ private class FakeFolderSettingsRepository(
     override suspend fun writeMirrorEnabled(enabled: Boolean) {
         if (failWrites) error("simulated DataStore write failure")
         settings = settings.copy(mirrorEnabled = enabled)
+    }
+
+    override suspend fun writeEmacsEngineEnabled(enabled: Boolean) {
+        if (failWrites) error("simulated DataStore write failure")
+        settings = settings.copy(emacsEngineEnabled = enabled)
+    }
+
+    override suspend fun writeEmacsEngineCommand(command: String?) {
+        if (failWrites) error("simulated DataStore write failure")
+        settings = settings.copy(emacsEngineCommand = command)
     }
 }
 
