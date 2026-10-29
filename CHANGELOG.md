@@ -3,13 +3,24 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M9), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
-## [M9] Advanced Org features (запланирован; реализация не начата)
+## [M9] Advanced Org features (в работе; Android/UI не проверены — нет SDK)
 
 ### Added
 
 - S-009 (accepted): refile, properties editor, clocking, links, capture-шаблоны,
   фильтры agenda/custom query; движок опционален (ADR-0005), без сети (ADR-0010).
 - Задачи T-050…T-056 (docs/tasks + BACKLOG); открытые вопросы OQ-013/OQ-014.
+- T-050: `RefileEngine` (`:core:editor`) — перенос поддерева между файлами/same-file,
+  сдвиг уровней на `target.level + 1` (корень → 1), CRLF/BOM/final-newline, пустые
+  строки без дублей; отказы self/descendant/invalid.
+- T-050: `SavePipeline.preflight` + `RefileCommit` (`:core:io`) — preflight обоих
+  файлов (конфликт → ничего не записано), запись source→target, rollback source при
+  ошибке target.
+- T-050: `MirrorRefileRepository`, `SafSavePipeline.refile` (общий mutex, проверка
+  manifest↔зеркало, уведомление движка/индекса), `feature.refile` (выбор файла/
+  заголовка/корня, подтверждение/ошибки) и «Перенести…» по долгому тапу в outline.
+- T-050: +17 JVM-тестов (`RefileEngineTest` 10 — editor 51, `RefileCommitTest` 7 —
+  io 207); `:app` VM/UI-тесты написаны, но не запускались (нет SDK).
 
 ## [M8] Optional Emacs sidecar integration (завершён; реальный Android/Emacs не проверены — нет SDK)
 
