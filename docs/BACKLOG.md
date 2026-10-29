@@ -309,6 +309,35 @@
 > второстепенных экранах, S-009 → implemented, M9/проект закрыты. `:app`/androidTest
 > **не компилировались** — нужен SDK; M10 не декомпозирован (проект закрыт).
 
+## M10 — Bundled Emacs engine (S-010, ADR-0012 accepted)
+
+| Задача | Название | Статус |
+|---|---|---|
+| T-057 | ADR-0012 accepted, спека S-010, декомпозиция | done |
+| T-058 | Сборка: пиннинг Termux-пакетов, jniLibs/assets, ABI-split, GPL-пакет | done |
+| T-059 | Рантайм: распаковка данных, встроенный `libemacs.so`, настройки | done |
+| T-060 | Мост `andromacs-bridge.el` (NDJSON/JSON-RPC: hello/status) | done |
+| T-061 | E2E на эмуляторе arm64, размеры, закрытие M10 | done |
+
+> Спека: [S-010](specs/S-010-bundled-emacs-engine.md); решение —
+> [ADR-0012](adr/0012-bundle-emacs-binary.md) (accepted). Источник бинарника —
+> Termux `emacs` 31.1-3 (aarch64/x86_64), пиннинг и sha256 —
+> [app/emacs-dist/packages.tsv](../app/emacs-dist/packages.tsv), провенанс и
+> GPLv3-обязательства — [app/emacs-dist/MANIFEST.md](../app/emacs-dist/MANIFEST.md).
+> Флаг `emacs_engine_enabled` по-прежнему `false` по умолчанию (ADR-0005).
+> T-058: `scripts/emacs-dist.py` (скачивание + sha256 + ELF `DT_NEEDED`-замыкание
+> + `DT_RUNPATH=$ORIGIN` + имена `lib*.so` + zip lisp), `app/emacs-dist/*`
+> (manifest/лицензия), Gradle `prepareEmacsDist`, ABI-splits, `useLegacyPackaging`.
+> T-059: `BundledEmacs`/`BundledEmacsInstaller`, `EmacsEngineConfig.bundled`,
+> ветка встроенного запуска в фабрике, `EMACSLOADPATH`/`EMACSDATA` в whitelist,
+> настройки (режим/статус). +10 JVM-тестов.
+> T-060: `andromacs-bridge.el` — hello/status/cancel/shutdown, `-32601`/`-32700`.
+> T-061: E2E на эмуляторе arm64 — `emacs engine ready: GNU Emacs 31.1 /
+> andromacs-bridge 1 (protocol 1)`; процесс `libemacs.so` под uid приложения;
+> APK 14.3 → 44.0 MB (arm64); 885 тестов, `check.sh` SUCCESS.
+> Найденные на устройстве дефекты: `Redirect.DISCARD` (нет в Android) и двойной
+> LF в клиенте — исправлены. Непроверено: x86_64-запуск, юридический разбор GPLv3.
+
 ## Дальше (контур, без детальных задач)
 
 - M6 (S-007): agenda T-037…T-040 (завершён с оговоркой).
@@ -317,17 +346,19 @@
 - M9: T-050…T-056 done — **M0–M9 завершены** (JVM зелёный; Android-часть ждёт SDK).
 - M10: не декомпозирован; возможные направления — в OPEN-QUESTIONS и этом разделе.
 - M10: контур после M9 (см. roadmap).
-- **Предложение (2026-10-29):** встроенный бинарник Emacs в APK —
-  [ADR-0012](adr/0012-bundle-emacs-binary.md) (proposed). После решения —
-  спека + T-057+ (gradle/jniLibs → assets → запуск/флаг → проверка на эмуляторе
-  → юр. пакет GPLv3 → релизная сборка).
+- **M10 (2026-10-29):** встроенный бинарник Emacs в APK —
+  [ADR-0012](adr/0012-bundle-emacs-binary.md) accepted, спека S-010,
+  задачи T-057…T-061 (см. раздел M10 выше).
 
 ## Итог
 
-Все задачи **T-001…T-056 — done**. JVM-часть: **573 теста** (io 219, parser 176,
-editor 92, emacs 86), 0 failures. Android-часть (`:app`, Compose, SAf/SAF, Room,
-WorkManager, реальный Emacs) **не компилировалась и не запускалась** — нет SDK;
-чеклист первого прогона — в [STATE](STATE.md).
+Все задачи **T-001…T-061 — done**. Тесты: **885** (io 219, parser 176, editor 92,
+emacs 96, app 302), 0 failures; `scripts/check.sh` — SUCCESS на машине с Android
+SDK. `:app`/Compose/Room/WorkManager компилируются и проходят unit/Robolectric;
+встроенный Emacs 31.1 (`libemacs.so`) проверен на эмуляторе arm64. Открытые
+оговорки: x86_64-бинарник не запускался, юридический разбор GPLv3 до релиза,
+instrumented-тесты и ручной прогон всех экранов — по-прежнему впереди
+(чеклист в [STATE](STATE.md)).
 
 ## Правила ведения
 

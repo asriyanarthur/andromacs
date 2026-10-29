@@ -5,17 +5,23 @@
 ## OQ-001 — Способ запуска Emacs-sidecar на Android
 
 - **Вопрос:** как именно исполняется Emacs-движок на устройстве (Termux-бинарник, собственный нативный бинарник, внешняя машина по локальной сети, Proot-контейнер)?
-- **Статус:** T-045 — stdio-транспорт над потоками процесса + безопасный
-  `ProcessSpec`/argv. T-046 — DataStore-флаг `emacs_engine_enabled` (default `false`),
-  `emacs_engine_command` (абсолютный путь), фабрика Noop↔Client и `JvmProcessLauncher`
-  на `ProcessBuilder` (argv без shell). Всё проверено JVM (включая реальные
-  `/bin/echo`/`/bin/cat`/`/usr/bin/env`); **запуск на Android-устройстве и Unix socket
-  не проверены** — нужен SDK/эмулятор.
-- **Дефолт:** движок выключен (`false`, команда `null`), приложение использует
-  `NoopEmacsEngine`; интерфейс `EmacsEngine` не зависит от способа запуска.
-- **Предложение (2026-10-29):** встроить бинарник Emacs в APK — см.
-  [ADR-0012](adr/0012-bundle-emacs-binary.md) (status: proposed, ждёт решения).
-- **Этап:** M8. Ссылки: [docs/09-emacs-bridge.md](09-emacs-bridge.md), [emacs/notes.md](../emacs/notes.md).
+- **Статус:** **решён (2026-10-29, ADR-0012 + S-010, T-057…T-061).** Встроенный
+  бинарник Termux `emacs` 31.1-3 лежит в `jniLibs/<abi>/libemacs.so` и
+  запускается из `nativeLibraryDir`; сборочный скрипт
+  [scripts/emacs-dist.py](../scripts/emacs-dist.py) скачивает/проверяет пакет,
+  lisp распаковывается в `filesDir/emacs/<version>/`. Проверено на эмуляторе
+  arm64: `hello`/`status` отвечают, настройки показывают
+  «Движок: GNU Emacs 31.1 / andromacs-bridge 1».
+- **Внешняя команда остаётся override:** `emacs_engine_command` (абсолютный путь)
+  имеет приоритет над встроенным движком; пустая команда = встроенный режим.
+- **Дефолт:** движок по-прежнему выключен (`emacs_engine_enabled = false`,
+  ADR-0005), приложение использует `NoopEmacsEngine`; интерфейс `EmacsEngine`
+  не зависит от способа запуска.
+- **Остаётся:** Unix socket не реализован (stdio достаточен); x86_64-бинарник
+  собран и упакован, но на x86_64-устройстве не запускался.
+- **Этап:** M8/M10. Ссылки: [docs/09-emacs-bridge.md](09-emacs-bridge.md),
+  [ADR-0012](adr/0012-bundle-emacs-binary.md),
+  [S-010](specs/S-010-bundled-emacs-engine.md), [emacs/notes.md](../emacs/notes.md).
 
 ## OQ-003 — Наблюдение за внешними изменениями папки
 

@@ -16,7 +16,7 @@
 | 2026-10-28 | В MVP нет INTERNET-разрешения и сетевых функций | [0010](adr/0010-no-network-in-mvp.md) | accepted |
 | 2026-10-29 | Обход SAF-дерева — через framework `DocumentsContract` (один курсор на папку); `androidx.documentfile` не добавляем | [0011](adr/0011-saf-traversal-with-documentscontract.md) | accepted |
 | 2026-10-29 | Включены KSP 2.3.12 и room-compiler 2.8.5 для Room-кэша M5; `exportSchema=false`, destructive migration (кэш) | [0008](adr/0008-toolchain-and-versions.md) | accepted |
-| 2026-10-29 | Встроенный бинарник Emacs в APK (Termux/NDK-сборка в `jniLibs`, ABI-split, флаг по-прежнему `false` по умолчанию) | [0012](adr/0012-bundle-emacs-binary.md) | **proposed** — ждёт решения |
+| 2026-10-29 | Встроенный бинарник Emacs в APK: Termux `emacs` 31.1-3 (aarch64/x86_64) + замыкание `.so` в `jniLibs`, `DT_RUNPATH=$ORIGIN`, lisp в zip-asset, ABI-split, флаг по-прежнему `false` по умолчанию | [0012](adr/0012-bundle-emacs-binary.md) | accepted |
 
 ## Отменённые/пересмотренные решения
 

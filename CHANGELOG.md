@@ -1,7 +1,81 @@
 # Changelog
 
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
-Версионирование пока ведётся по майлстоунам (M0–M9), см. [docs/14-roadmap.md](docs/14-roadmap.md).
+Версионирование пока ведётся по майлстоунам (M0–M10), см. [docs/14-roadmap.md](docs/14-roadmap.md).
+
+## [M10] Встроенный движок Emacs (S-010, ADR-0012) — завершён
+
+### Added
+
+- ADR-0012 → **accepted** (Amendments: Termux `emacs` 31.1-3, замыкание `.so`,
+  `DT_RUNPATH=$ORIGIN`, zip-ассет lisp, ABI-split, GPLv3-пакет); DECISIONS,
+  OQ-001 закрыт (внешняя команда остаётся override); спека
+  [S-010](docs/specs/S-010-bundled-emacs-engine.md); задачи T-057…T-061.
+- T-058: `scripts/emacs-dist.py` — скачивание пиннутых Termux-пакетов в
+  `~/.gradle/caches/emacs-dist/`, проверка sha256/size, разбор `.deb`,
+  ELF `DT_NEEDED`-замыкание, нормализация имён в `lib*.so`, перезапись
+  `DT_RUNPATH` → `$ORIGIN` и `DT_NEEDED`, `jniLibs/<abi>/libemacs.so` +
+  19 библиотек, `assets/emacs/emacs-31.1-3-data.zip` (lisp + `etc/{DOC,themes,
+  charsets,schema}`, без `.el.gz` при наличии `.elc` и без GUI-ассетов),
+  идемпотентность (`up to date`), `--offline`/`--force`.
+- T-058: `app/emacs-dist/packages.tsv` (20 пакетов × 2 ABI, URL/версия/sha256/
+  size), `MANIFEST.md` (провенанс, NOTICE, offer of source),
+  `COPYING-GPL-3.0.txt`. В репозитории нет чужих бинарников.
+- T-058: Gradle — `prepareEmacsDist`, `srcDir` для jniLibs/assets, ABI-splits
+  `arm64-v8a`+`x86_64`, `jniLibs.useLegacyPackaging = true` (нужно для exec из
+  `nativeLibraryDir`), `noCompress += "zip"`, `buildConfigField`
+  `EMACS_DIST_VERSION`/`EMACS_DIST_BUNDLED`, `-PskipEmacsDist`/`-PemacsDistOffline`,
+  `emacsDist` в Version Catalog.
+- T-059: `:core:emacs` — `BundledEmacs`/`BundledEmacsInstall`/`BundledEmacsStatus`
+  (резолв `nativeLibraryDir/libemacs.so` + `filesDir/emacs/<version>`, argv
+  `-Q --batch -l <bridge>`, env `EMACSLOADPATH`/`EMACSDATA`),
+  `EmacsEngineConfig.bundled`, ветка встроенного запуска в `EmacsEngineFactory`
+  (пустая команда → встроенный, валидная → внешний, невалидная явная → Noop),
+  `EMACSLOADPATH`/`EMACSDATA` в whitelist `ProcessSpecBuilder`.
+- T-059: `:app` — `BundledEmacsInstaller` (zip → `filesDir/emacs/<version>` со
+  штампом версии, zip-slip-защита, IO + `Mutex`), wiring в `AppContainer`
+  (распаковка при включении, `hello` с `DEFAULT_TIMEOUT`, логи `AndromacsEmacs`),
+  настройки: строка режима «встроенный Emacs 31.1-3 / внешняя команда»,
+  сохранение с пустым полем, честное сообщение для сборки без движка, подсказка.
+- T-060: `app/src/main/assets/emacs/andromacs-bridge.el` (GPL-3.0-or-later) —
+  NDJSON JSON-RPC 2.0: `hello`, `status`, `cancel`, `shutdown`; `-32601` на
+  остальные методы, `-32700` на битый JSON, `-32603` на внутреннюю ошибку;
+  stdin через `(read-string "")`, вывод через `send-string-to-terminal`
+  (flush), stderr — только диагностика.
+- T-061: E2E на эмуляторе arm64 (API 35): включение флага, распаковка (1.2 с
+  впервые, 1–12 мс далее), процесс `libemacs.so` под uid приложения, logcat
+  `emacs engine ready: GNU Emacs 31.1 / andromacs-bridge 1 (protocol 1)`,
+  настройки «Режим: встроенный Emacs 31.1-3», «Emacs-движок: доступен».
+
+### Fixed
+
+- `fix(emacs)`: `ProcessBuilder.Redirect.DISCARD` отсутствует в Android
+  (`NoSuchFieldError` → падение приложения при включении движка). `JvmProcessLauncher`
+  теперь дренирует stderr в daemon-поток (`LaunchedEmacsProcess.stderrTail`), а
+  `EmacsEngineFactory` ловит `Throwable` (кроме `VirtualMachineError`).
+- `fix(emacs)`: `EmacsEngineClient` отправлял `JsonRpcCodec.encodeNdjson` (с `\n`)
+  в `StdioEmacsTransport`, который сам добавляет LF → `IllegalArgumentException`,
+  реальный процесс был недостижим. Теперь `encodeRequest` + регресс-тест.
+- `fix(settings)`: один `hello` на инстанс движка; версии не перетираются при
+  повторной эмиссии того же движка; availability заменённого движка игнорируется;
+  валидация команды — только для включённого движка.
+- `fix(test)`: `CaptureViewModelTest` (JUnit-порядок аргументов, `inner class`) и
+  `ManifestSmokeTest` (нет INTERNET/dangerous; нормальные разрешения WorkManager
+  зафиксированы) — `:app` unit-тесты впервые компилируются и проходят.
+- `fix(ui)`: lint-ошибки `LocalContextGetResourceValueCall` в `OutlineScreen`
+  (строки вынесены в композицию) — `./gradlew lint` и `check.sh` зелёные.
+
+### Notes
+
+- Размер: debug-APK **14.3 MB → 43.97 MB** (arm64-v8a), 44.22 MB (x86_64);
+  `assets/emacs/emacs-31.1-3-data.zip` ≈22.5 MB, jniLibs ≈13.5 MB на ABI,
+  распакованные данные ≈85 MB.
+- Тесты: **885** (io 219, parser 176, editor 92, emacs 96, app 302), 0 failures;
+  `scripts/check.sh` — SUCCESS (test + lint + assembleDebug).
+- Непроверено: запуск x86_64-бинарника (нет x86_64-эмулятора), юридический разбор
+  GPLv3 до публичного релиза, instrumented-тесты и ручной прогон экранов с
+  включённым движком (мост пока отвечает `-32601` на методы кроме hello/status —
+  приложение использует нативный путь).
 
 ## [M9] Advanced Org features (завершён; Android/UI не проверены — нет SDK)
 

@@ -1,6 +1,6 @@
-# ADR-0012: Встроенный бинарник Emacs в APK (предложение)
+# ADR-0012: Встроенный бинарник Emacs в APK
 
-- **Status:** proposed
+- **Status:** accepted (2026-10-29; см. «Amendments» — фактические решения)
 - **Date:** 2026-10-29
 
 ## Context
@@ -111,7 +111,52 @@ Emacs-движок сейчас — опциональный sidecar, котор
 - **E. `libandroid-emacs.so` из официального APK:** отклонено — зависит от
   нестабильных внутренностей Android (README порта).
 
-## Открытые вопросы для финального решения
+## Amendments (2026-10-29, реализация)
+
+Решение принято и реализовано по S-010 (T-057…T-061). Открытые вопросы закрыты
+так:
+
+1. **Источник бинарника — Termux `emacs` 31.1-3 (вариант A из альтернатив не
+   подошёл, собственная NDK-сборка не понадобилась).** Пакет
+   `emacs_31.1-3_{aarch64,x86_64}.deb` из `packages.termux.dev`; точные URL,
+   версии, размеры и sha256 **всех** пакетов — в
+   [app/emacs-dist/packages.tsv](../../app/emacs-dist/packages.tsv). Бинарник
+   Termux — обычный bionic-ELF (`usr/bin/emacs-31.1`), собранный без pdumper:
+   при старте он загружает `.elc` из `share/emacs/31.1/lisp` (≈0.3–1.3 с на
+   эмуляторе arm64) — поэтому версия и lisp обязаны совпадать и обновляются
+   вместе.
+2. **Не только бинарник: нужен замыкающий набор `.so`.** ELF `DT_NEEDED` тянет
+   `libgnutls`, `libxml2`, `libncursesw.6`, `libsqlite3`, `libtree-sitter`,
+   `libgmp`, `libz.1`, `libzstd.1`, `libiconv`, `libffi`, `libidn2`,
+   `libp11-kit`, `libtasn1`, `libunistring`, `libacl`, `libattr`,
+   `libandroid-support` (≈13.5 MB на ABI). Все они кладутся в
+   `jniLibs/<abi>/`, `DT_RUNPATH` всех ELF переписывается в `$ORIGIN`
+   (проверено на эмуляторе: Android-линкер разрешает `$ORIGIN`), версионные
+   суффиксы имён убираются (`libz.so.1` → `libz1.so`), потому что AGP пакует
+   только `lib*.so`, а `DT_NEEDED` переписывается соответственно. Переменная
+   `LD_LIBRARY_PATH` не нужна.
+3. **`extractNativeLibs` обязателен.** При `useLegacyPackaging = false` (дефолт
+   AGP) библиотеки остаются в APK и `nativeLibraryDir` пуст — exec невозможен.
+   Поэтому в `:app` включён `packaging.jniLibs.useLegacyPackaging = true`.
+4. **Данные (lisp/etc) — один zip-asset**, распаковывается один раз в
+   `filesDir/emacs/<version>/` со штампом версии. Выброшены `*.el.gz` при
+   наличии `.elc` (1640 файлов, ≈21 MB) и GUI/help-ассеты в `etc` (images,
+   refcards, tutorials, NEWS); `etc/{DOC,themes,charsets,schema}` остаются.
+   Итог: ≈22.5 MB zip, ≈79 MB на диске после распаковки.
+5. **ABI-split:** `arm64-v8a` + `x86_64`, один APK на ABI (universal APK нет);
+   lisp-ассет общий. Размер debug-APK (чистая сборка): **14.3 MB → 43.97 MB
+   (arm64-v8a)**, x86_64 — 44.22 MB.
+6. **GPLv3:** текст лицензии — [app/emacs-dist/COPYING-GPL-3.0.txt](../../app/emacs-dist/COPYING-GPL-3.0.txt),
+   провенанс/NOTICE/offer of source — [app/emacs-dist/MANIFEST.md](../../app/emacs-dist/MANIFEST.md).
+   Мост (`andromacs-bridge.el`) загружается внутрь Emacs и поэтому
+   лицензирован GPL-3.0-or-later. Юридический разбор до публичного релиза
+   остаётся обязательным (не блокирует внутренние сборки).
+7. **Поведение:** пустая команда = встроенный Emacs (автоопределение), заданная
+   команда имеет приоритет; невалидная заданная команда **не** откатывается
+   молча на встроенный движок (ошибка видна в настройках). Флаг
+   `emacs_engine_enabled` по-прежнему `false` (ADR-0005).
+
+## Открытые вопросы для финального решения (закрыты, см. Amendments)
 
 - Источник бинарника: Termux-сборка (пиннутый release) vs собственная NDK-сборка.
 - Точный размер и состав (какие lisp-пакеты вырезать нельзя; сжатие assets).

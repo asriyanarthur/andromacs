@@ -267,6 +267,58 @@ interface EmacsEngine {
   сообщаются, уведомление асинхронное (первое открытие agenda после sync может быть
   нативным).
 
+### Встроенный движок (M10, ADR-0012, S-010)
+
+- **Что изменилось:** пустая `emacs_engine_command` больше не означает «движка
+  нет» — включается встроенный Emacs, который приложение несёт в APK. Заданная
+  команда по-прежнему имеет приоритет; невалидная явная команда **не**
+  откатывается молча на встроенный движок (видно в настройках).
+- **Бинарник:** Termux `emacs` 31.1-3 (bionic ELF) в `jniLibs/<abi>/libemacs.so`,
+  запускается по пути `applicationInfo.nativeLibraryDir + "/libemacs.so"` (Android
+  запрещает exec из writable-каталога). Библиотеки-зависимости лежат рядом;
+  `DT_RUNPATH` переписан в `$ORIGIN` (проверено на эмуляторе), поэтому
+  `LD_LIBRARY_PATH` не нужен. Упаковка — `jniLibs.useLegacyPackaging = true`,
+  иначе `nativeLibraryDir` пуст.
+- **Данные:** `assets/emacs/emacs-31.1-3-data.zip` (lisp + `etc/{DOC,themes,charsets,schema}`,
+  без `.el.gz` при наличии `.elc`) распаковывается один раз в
+  `filesDir/emacs/<version>/`, штамп `installed.version`; при смене версии каталог
+  пересоздаётся. Мост — `andromacs-bridge.el` рядом с данными.
+- **Запуск:** `argv = [libemacs.so, -Q, --batch, -l, <bridge.el>]`,
+  env `EMACSLOADPATH=<data>/lisp`, `EMACSDATA=<data>/etc` (+ whitelist
+  `PATH/HOME/LANG/LC_ALL/TMPDIR`). `allowedArgumentPaths` пропускает путь моста,
+  рабочий каталог — по-прежнему зеркало.
+- **Мост (`andromacs-bridge.el`, GPL-3.0-or-later):** NDJSON JSON-RPC 2.0 на
+  stdin/stdout. В batch-режиме Emacs читает строку через `(read-string "")`
+  (`read-line` в Emacs 31 нет), отвечает `send-string-to-terminal` (гарантирует
+  flush). v1: `hello` → `{protocolVersion:"1", engineVersion:"GNU Emacs 31.1 /
+  andromacs-bridge 1"}`, `status` → `{available:true,busy:false,tasks:[]}`,
+  `cancel` (no-op), `shutdown` (ответ + выход). Остальные методы → `-32601`,
+  битый JSON → `-32700`, внутренняя ошибка → `-32603` без падения цикла.
+- **Проверено на эмуляторе (arm64, API 35):** процесс `libemacs.so` под uid
+  приложения; `hello`/`status` отвечают (транскрипт ниже), настройки показывают
+  «Режим: встроенный Emacs 31.1-3», «Emacs-движок: доступен», версию движка и
+  протокола. x86_64-бинарник собран, но не запускался.
+- **Размер:** debug-APK 14.3 MB → **44.0 MB** (arm64-v8a), x86_64 — 44.2 MB;
+  lisp-ассет ≈22.5 MB, библиотеки ≈13.5 MB на ABI; после распаковки ≈79 MB.
+
+```text
+$ adb shell run-as com.example.andromacs ... lib/arm64/libemacs.so -Q --batch -l andromacs-bridge.el
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"1","engineVersion":"GNU Emacs 31.1 / andromacs-bridge 1"}}
+{"jsonrpc":"2.0","id":2,"result":{"available":true,"busy":false,"tasks":[],"protocolVersion":"1","engineVersion":"GNU Emacs 31.1 / andromacs-bridge 1","verbose":true}}
+{"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"method not supported: agenda/build"}}
+```
+
+- **Найдено и исправлено при интеграции (только на устройстве/в реальном
+  процессе):** `ProcessBuilder.Redirect.DISCARD` отсутствует в Android →
+  `NoSuchFieldError` и падение приложения; `JvmProcessLauncher` теперь дренирует
+  stderr в daemon-поток (`stderrTail`), а фабрика ловит `Throwable` (кроме
+  `VirtualMachineError`). Клиент отправлял `encodeNdjson` (с `
+`) в транспорт,
+  который сам добавляет LF → `IllegalArgumentException`; исправлено на
+  `encodeRequest` (+ регресс-тест).
+- **Границы:** эмулятор только arm64 → x86_64 не запускался; юридический разбор
+  GPLv3-распространения до публичного релиза обязателен (MANIFEST.md).
+
 ## Открытые вопросы
 
 - Конкретный способ запуска sidecar на Android (Termux, собственный бинарник, внешняя машина) — M8, см. [docs/OPEN-QUESTIONS.md](../OPEN-QUESTIONS.md) и [emacs/notes.md](../../emacs/notes.md).

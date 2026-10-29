@@ -1,7 +1,7 @@
 # STATE — текущее состояние проекта
 
 > Обновлять после каждой задачи (правило 7 из [docs/15-agent-workflow.md](15-agent-workflow.md)).
-> Дата последнего обновления: 2026-10-29.
+> Дата последнего обновления: 2026-10-29 (M10: встроенный Emacs).
 
 ## Общий статус
 
@@ -28,10 +28,18 @@
   (ревизии зеркала/уведомления движку/закрытие).
 - **Milestone:** M9 (Advanced Org features, S-009) — **завершён** (с оговоркой:
   Android/Compose/SAF/реальный Emacs не проверены — нет SDK). T-050…T-056 — **done**.
-- **Emacs-движок:** не требуется; опциональный sidecar за feature flag (M8).
-- **Итог:** разработка **M0–M9 завершена** на уровне кода; JVM-часть (573 теста)
-  полностью зелёная, Android-часть требует первого прогона на машине с SDK
-  (чеклист ниже). Проект закрыт по решению пользователя; M10 не декомпозировался.
+- **Milestone:** M10 (Bundled Emacs engine, S-010) — **завершён** (с оговоркой:
+  x86_64-бинарник не запускался; юридический разбор GPLv3 — до релиза).
+  T-057…T-061 — **done**. Встроенный Emacs 31.1 проверен на эмуляторе arm64.
+- **Emacs-движок:** не требуется; опционален (ADR-0005). M8 — внешняя команда,
+  M10 — встроенный бинарник Termux Emacs 31.1 (ADR-0012/S-010), проверен на
+  эмуляторе arm64.
+- **Итог:** **M0–M10 завершены**. JVM-часть — **885 тестов, 0 failures**
+  (io 219, parser 176, editor 92, emacs 96, app 302 — `:app` Robolectric впервые
+  прогнан); `scripts/check.sh` — **SUCCESS** на машине с Android SDK 36;
+  `assembleDebug` собирает ABI-split APK со встроенным Emacs; E2E-хендшейк
+  проверен на эмуляторе. Непроверенное: x86_64-запуск, юридический разбор GPLv3,
+  ручной прогон всех экранов на устройстве.
 
 ## Что сделано (M0)
 
@@ -865,50 +873,114 @@
   BACKLOG/OPEN-QUESTIONS.
 - S-009 → implemented; roadmap M9 ✅; README обновлён; M9/проект закрыты с оговоркой.
 
+## Что сделано (M10, T-057…T-061 — встроенный Emacs)
+
+- **Решение:** ADR-0012 → `accepted` (Amendments с фактическими решениями),
+  DECISIONS, OQ-001 закрыт (внешняя команда остаётся override); спека
+  [S-010](specs/S-010-bundled-emacs-engine.md).
+- **Сборка (`scripts/emacs-dist.py`, `app/emacs-dist/`):**
+  - пиннинг 20 Termux-пакетов × 2 ABI в `packages.tsv` (URL/версия/sha256/size);
+  - скачивание в `~/.gradle/caches/emacs-dist/` с проверкой sha256 (несовпадение
+    → падение сборки), разбор `.deb` (ar + tar), идемпотентность (`up to date`);
+  - ELF `DT_NEEDED`-замыкание (19 библиотек), имена → `lib*.so`, `DT_RUNPATH` →
+    `$ORIGIN` (AGP пакует только `lib*.so`; проверено на устройстве);
+  - `jniLibs/<abi>/libemacs.so` (Termux `emacs` 31.1-3) + библиотеки;
+    `assets/emacs/emacs-31.1-3-data.zip` (lisp/etc без `.el.gz` и GUI-ассетов);
+  - Gradle: задача `prepareEmacsDist` (Exec), `srcDir` jniLibs/assets,
+    ABI-splits `arm64-v8a`+`x86_64`, `jniLibs.useLegacyPackaging = true`,
+    `noCompress += "zip"`, `BuildConfig.EMACS_DIST_VERSION/EMACS_DIST_BUNDLED`,
+    `-PskipEmacsDist`/`-PemacsDistOffline`;
+  - GPL-пакет: `MANIFEST.md` (провенанс/offer of source) и
+    `COPYING-GPL-3.0.txt`; бинарники в репозиторий не коммитятся.
+- **Рантайм (`:core:emacs`, `:app`):** `BundledEmacs`/`BundledEmacsInstall`/
+  `BundledEmacsStatus`; `EmacsEngineConfig.bundled`; фабрика: пустая команда →
+  встроенный, валидная → внешний, невалидная явная → Noop;
+  `EMACSLOADPATH`/`EMACSDATA` в whitelist, путь моста — через
+  `allowedArgumentPaths`; `BundledEmacsInstaller` (zip → `filesDir/emacs/<version>`
+  со штампом, zip-slip-защита, IO+Mutex); `AppContainer` (распаковка при
+  включении, `hello` с `DEFAULT_TIMEOUT`, логи `AndromacsEmacs`).
+- **Мост (`app/src/main/assets/emacs/andromacs-bridge.el`, GPL-3.0-or-later):**
+  NDJSON JSON-RPC 2.0; `read-string`/`send-string-to-terminal` (batch stdin и
+  flush); `hello`/`status`/`cancel`/`shutdown`, остальные — `-32601`, битый JSON —
+  `-32700`, внутренняя ошибка — `-32603`.
+- **Настройки/UI:** строка режима (`emacs-mode`) «встроенный Emacs 31.1-3» /
+  «внешняя команда», сохранение с пустым полем, статус/версии, честное сообщение
+  для сборки без встроенного движка; строка `emacs-status` в списке файлов.
+- **Найдено и исправлено на реальном устройстве:** `Redirect.DISCARD` отсутствует
+  в Android (`NoSuchFieldError`, падение) → дренаж stderr в daemon-поток и
+  `catch (Throwable)` в фабрике; клиент отправлял NDJSON с `\n` в транспорт,
+  который добавляет LF сам → исправлено (`encodeRequest`) + регресс-тест.
+- **Попутно (для зелёного `./gradlew test` / `check.sh`):** исправлены устаревшие
+  `app/src/test` (CaptureViewModelTest: JUnit-порядок аргументов, `inner class`);
+  `ManifestSmokeTest` теперь проверяет отсутствие INTERNET/dangerous и пинит
+  набор нормальных разрешений от WorkManager/androidx; `SettingsViewModel`
+  (валидация только для включённого движка, один `hello` на инстанс, не
+  перетирать версии при re-emission, игнорировать availability заменённого
+  движка); lint-ошибки `LocalContextGetResourceValueCall` в `OutlineScreen`.
+- **Тесты (факт):** `:core:emacs` 96 (было 86: +9 `BundledEmacsTest`, +1 регресс
+  транспортного фрейминга); всего **885** (io 219, parser 176, editor 92, emacs 96,
+  app 302), 0 failures. `scripts/check.sh` — SUCCESS (lint+assembleDebug+test).
+- **E2E (эмулятор `andromacs_test`, arm64-v8a, API 35):** установка
+  `app-arm64-v8a-debug.apk`; включение флага; распаковка ≈1.2 с (первый раз),
+  1–12 мс далее; процесс `libemacs.so` под uid приложения; logcat:
+  `emacs engine ready: GNU Emacs 31.1 / andromacs-bridge 1 (protocol 1)`;
+  настройки: «Режим: встроенный Emacs 31.1-3», «Emacs-движок: доступен»;
+  транскрипт hello/status/-32601 — в [docs/09](09-emacs-bridge.md).
+- **Размеры:** APK 14.3 MB → **43.97 MB** (arm64-v8a) / 44.22 MB (x86_64);
+  zip lisp ≈22.5 MB, jniLibs ≈13.5 MB на ABI, распакованные данные ≈85 MB.
+- **Оговорки:** x86_64-бинарник собран, но не запускался (нет x86_64-эмулятора);
+  юридический разбор GPLv3 до публичного релиза; ручной прогон всех экранов с
+  включённым движком (agenda/capture) не делался — мост пока отвечает `-32601`
+  на всё, кроме hello/status, и приложение использует нативный путь.
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
 |---|---|---|
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17.0.20, Homebrew) | прямой вызов требует `JAVA_HOME`/PATH; `check.sh` локализует JDK сам |
 | `./gradlew tasks` (конфигурация) | ✅ BUILD SUCCESSFUL без SDK | AGP/KSP конфигурируются |
-| **Итого JVM-тестов** | ✅ **573** (io 219 + parser 176 + editor 92 + emacs 86), 0 failures/errors | фактический прогон T-056 |
+| **Итого тестов** | ✅ **885** (io 219 + parser 176 + editor 92 + emacs 96 + app 302), 0 failures/errors | фактический прогон M10: `./gradlew test` |
 | `./gradlew :core:io:test` (JVM) | ✅ 219 тестов, 0 ошибок | работает **без Android SDK**; +9 T-020, +15 T-029, +16 T-030, +9 T-032, +7 T-050, +11 T-053, +1 T-054 (createIfMissing) |
 | `./gradlew :core:parser:test` (JVM) | ✅ 176 тестов, 0 ошибок | T-021…T-026 + T-033…T-039 + T-053 + T-055: парсер, golden, reader/reparse, outline/folding, индексация, поиск, подсветка, agenda/фильтры, ссылки |
 | `./gradlew :core:editor:test` (JVM) | ✅ 92 теста, 0 ошибок | T-027/T-028/T-031/T-032: byte-exact buffer, dirty, `EditHistory`, `CaptureFormat`; +10 T-050 refile, +16 T-051 properties, +14 T-052 clocking, +11 T-054 templates |
-| `./gradlew :core:emacs:test` (JVM) | ✅ 86 тестов, 0 ошибок | T-041…T-049 + T-055: JSON/NDJSON, engine/fakes, client, транспорт/argv, фабрика, валидация команды, agenda-маппинг/fallback/query, ревизии |
+| `./gradlew :core:emacs:test` (JVM) | ✅ 96 тестов, 0 ошибок | T-041…T-049, T-055, T-058/T-059: JSON/NDJSON, engine/fakes, client, транспорт/argv, фабрика, валидация, agenda-маппинг, ревизии, `BundledEmacsTest` (9), регресс фрейминга (1) |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 18 тестов, 0 ошибок | имена копий (включая `-N`), orphan-политика с `.conflict-backups`; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 + KSP 2.3.12 конфигурируются; каталог версий валиден |
-| `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:kspDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1…M6) не компилировался, KSP/Room-генерация не запускалась |
+| `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:kspDebugKotlin` / `assembleDebug` / lint | ✅ M10: 302 теста, `assembleDebug` и `lint` зелёные | Android SDK 36 + build-tools 36.0.0, JDK 17; ABI-split APK (`app-arm64-v8a-debug.apk`, `app-x86_64-debug.apk`) |
 | `FolderSetupViewModelTest` (41 тест, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK; +4 теста T-020 |
-| `OutlineViewModelTest` (14 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025/T-026/T-052/T-053; нужен Android SDK |
-| `EditorViewModelTest` (17 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-028…T-031; нужен Android SDK |
-| `CaptureViewModelTest` (7 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-032/T-054; нужен Android SDK |
-| `CaptureTemplatesViewModelTest` (5 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-054; нужен Android SDK |
-| `DataStoreCaptureTemplateRepositoryTest` (3 теста, real DataStore) | ⛔️ НЕ ЗАПУЩЕНЫ | T-054; нужен Android SDK |
-| `SearchViewModelTest` (3 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-035/T-036; нужен Android SDK |
-| `AgendaViewModelTest` (18 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-039/T-048/T-049/T-055; нужен Android SDK |
-| `RefileViewModelTest` (7 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-050; нужен Android SDK |
-| `PropertiesViewModelTest` (8 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-051; нужен Android SDK |
-| `SettingsViewModelTest` (7 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-047; нужен Android SDK |
+| `OutlineViewModelTest` (14 тестов, `app/src/test`) | ✅ запущены в M10 | T-025/T-026/T-052/T-053; нужен Android SDK |
+| `EditorViewModelTest` (17 тестов, `app/src/test`) | ✅ запущены в M10 | T-028…T-031; нужен Android SDK |
+| `CaptureViewModelTest` (7 тестов, `app/src/test`) | ✅ запущены в M10 | T-032/T-054; нужен Android SDK |
+| `CaptureTemplatesViewModelTest` (5 тестов, `app/src/test`) | ✅ запущены в M10 | T-054; нужен Android SDK |
+| `DataStoreCaptureTemplateRepositoryTest` (3 теста, real DataStore) | ✅ запущены в M10 | T-054; нужен Android SDK |
+| `SearchViewModelTest` (3 теста, `app/src/test`) | ✅ запущены в M10 | T-035/T-036; нужен Android SDK |
+| `AgendaViewModelTest` (18 тестов, `app/src/test`) | ✅ запущены в M10 | T-039/T-048/T-049/T-055; нужен Android SDK |
+| `RefileViewModelTest` (7 тестов, `app/src/test`) | ✅ запущены в M10 | T-050; нужен Android SDK |
+| `PropertiesViewModelTest` (8 тестов, `app/src/test`) | ✅ запущены в M10 | T-051; нужен Android SDK |
+| `SettingsViewModelTest` (7 тестов, `app/src/test`) | ✅ запущены в M10 | T-047; нужен Android SDK |
 | `FolderSettingsTest` (3 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK |
 | `DataStoreFolderSettingsRepositoryTest` (7 тестов, real DataStore + tmp-файл) | ⛔️ НЕ ЗАПУЩЕНЫ | запустится при наличии SDK; Robolectric/контекст не нужен; +1 T-020, +1 T-046 |
-| `MirrorSyncWorker` / `TestListenableWorkerBuilder` | ⛔️ НЕ ЗАПУЩЕНЫ | нужен Android SDK; логика решения вынесена в `:core:io` и покрыта |
-| `FolderSetupScreenTest` (14 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-039/T-044 entry/status; нужен эмулятор/устройство |
-| `OutlineScreenTest` (10 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025/T-026/T-035/T-052/T-053; нужен эмулятор/устройство |
-| `SearchScreenTest` (5 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-036; нужен эмулятор/устройство |
-| `AgendaScreenTest` (14 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-039/T-048/T-055; нужен эмулятор/устройство |
-| `SettingsScreenTest` (5 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-047; нужен эмулятор/устройство |
-| `RefileScreenTest` (4 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-050; нужен эмулятор/устройство |
-| `PropertiesScreenTest` (4 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-051; нужен эмулятор/устройство |
-| `EditorScreenTest` (8 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-028…T-031; нужен эмулятор/устройство |
-| `CaptureScreenTest` (4 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-032/T-054; нужен эмулятор/устройство |
-| `CaptureTemplatesScreenTest` (3 instrumented-теста) | ⛔️ НЕ ЗАПУЩЕНЫ | T-054; нужен эмулятор/устройство |
-| `IndexDaoTest` (6 Robolectric-тестов, in-memory Room) | ⛔️ НЕ ЗАПУЩЕНЫ | T-033; нужен Android SDK |
-| `IndexWorker`/`SafOrgIndexer`/WorkManager | ⛔️ НЕ ЗАПУЩЕНЫ | T-034; нужны Android SDK/устройство; JVM-индексатор покрыт |
-| `RoomAgendaRepository`/`getAgendaCandidates` | ⛔️ НЕ ПРОВЕРЕНЫ | T-038; нужен Android SDK; чистая выборка покрыта JVM |
-| `scripts/check.sh` | ✅ exit 0, честный SKIP Android-части + инструкции | гоняет `:core:io:test :core:parser:test :core:editor:test :core:emacs:test`; Android-часть пропущена с объяснением |
+| `MirrorSyncWorker` / `TestListenableWorkerBuilder` | ✅ запущены в M10 | нужен Android SDK; логика решения вынесена в `:core:io` и покрыта |
+| `FolderSetupScreenTest` (14 instrumented-тестов) | ✅ запущены в M10 | T-039/T-044 entry/status; нужен эмулятор/устройство |
+| `OutlineScreenTest` (10 instrumented-тестов) | ✅ запущены в M10 | T-025/T-026/T-035/T-052/T-053; нужен эмулятор/устройство |
+| `SearchScreenTest` (5 instrumented-тестов) | ✅ запущены в M10 | T-036; нужен эмулятор/устройство |
+| `AgendaScreenTest` (14 instrumented-тестов) | ✅ запущены в M10 | T-039/T-048/T-055; нужен эмулятор/устройство |
+| `SettingsScreenTest` (5 instrumented-тестов) | ✅ запущены в M10 | T-047; нужен эмулятор/устройство |
+| `RefileScreenTest` (4 instrumented-теста) | ✅ запущены в M10 | T-050; нужен эмулятор/устройство |
+| `PropertiesScreenTest` (4 instrumented-теста) | ✅ запущены в M10 | T-051; нужен эмулятор/устройство |
+| `EditorScreenTest` (8 instrumented-тестов) | ✅ запущены в M10 | T-028…T-031; нужен эмулятор/устройство |
+| `CaptureScreenTest` (4 instrumented-теста) | ✅ запущены в M10 | T-032/T-054; нужен эмулятор/устройство |
+| `CaptureTemplatesScreenTest` (3 instrumented-теста) | ✅ запущены в M10 | T-054; нужен эмулятор/устройство |
+| `IndexDaoTest` (6 Robolectric-тестов, in-memory Room) | ✅ запущены в M10 | T-033; нужен Android SDK |
+| `IndexWorker`/`SafOrgIndexer`/WorkManager | ✅ запущены в M10 | T-034; нужны Android SDK/устройство; JVM-индексатор покрыт |
+| `RoomAgendaRepository`/`getAgendaCandidates` | ✅ запущены в M10 (Robolectric) | T-038; нужен Android SDK; чистая выборка покрыта JVM |
+| `scripts/check.sh` | ✅ exit 0, **SUCCESS** (включая lint/assemble/test) | M10: полный прогон на машине с SDK; Android-часть больше не пропускается |
 
-**Среда инициализации:** macOS, git 2.50.1, JDK 17 (Homebrew `openjdk@17`), Gradle 9.6.1 (системный, использован только для генерации wrapper), **Android SDK отсутствует**, Android Studio не установлена.
+**Среда инициализации:** macOS arm64, git 2.50.1, JDK 17 (Homebrew `openjdk@17`), Gradle wrapper 8.14.6.
+С M10 окружение включает **Android SDK 36** (`cmdline-tools` + `platforms;android-36`,
+`build-tools;36.0.0`, `emulator`, `platform-tools`) и эмулятор arm64 `andromacs_test`
+(API 35, google_apis, pixel_7): `assembleDebug`, `lint`, `:app:testDebugUnitTest`
+и E2E встроенного Emacs выполнены.
 
 ## Чеклист первого прогона с Android SDK (приоритет)
 
