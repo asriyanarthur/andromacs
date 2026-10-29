@@ -21,8 +21,8 @@
 - **Milestone:** M7 (Emacs bridge contract, S-008) — **завершён** (с оговоркой:
   Android/UI wiring и реальный транспорт не проверены — нет SDK; транспорт — M8).
   T-041…T-044 — **done**.
-- **Milestone:** M8 (Optional Emacs sidecar integration) — **запланирован**: T-045…T-049
-  созданы, реализация не начата.
+- **Milestone:** M8 (Optional Emacs sidecar integration) — **в работе**: T-045 — **done**
+  (stdio/argv; JVM); T-046…T-049 — todo.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -38,7 +38,8 @@
   (T-041…T-044 done; M8 planned); TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
   T-021…T-026 (M3, done), T-027…T-032 (M4, done), T-033…T-036 (M5, done),
-  T-037…T-040 (M6, done), T-041…T-044 (M7, done), T-045…T-049 (M8, todo) — см.
+  T-037…T-040 (M6, done), T-041…T-044 (M7, done), T-045 (M8, done),
+  T-046…T-049 (M8, todo) — см.
   [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
@@ -673,6 +674,17 @@
 - Тесты: core emacs 30; app `FolderSetupScreenTest` +1 (всего 14) — **не запускался**;
   `:app`/Compose не компилировались. M7 закрыт с оговоркой.
 
+## Что сделано (M8, T-045)
+
+- `StdioEmacsTransport` — NDJSON over child stdin/stdout: send+flush, `readLine` с
+  LF/CRLF/пустыми строками, EOF/IOException → null, idempotent close; `cancelActive`
+  no-op (не закрывает stdin); blocking-read limitation задокументирована.
+- `ProcessSpecBuilder` — argv `List<String>` без shell, безопасный workingDir/env,
+  path-аргументы только mirror/whitelist, `~`/NUL запрещены.
+- Unix socket **не реализован**: Android/JDK-различия; контур и Android launcher — T-046.
+- Тесты (факт): `StdioEmacsTransportTest` 5, `ProcessSpecTest` 6 →
+  `:core:emacs:test` **41**; io 200, parser 157, editor 41.
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
@@ -681,7 +693,7 @@
 | `./gradlew :core:io:test` (JVM) | ✅ 200 тестов, 0 ошибок | работает **без Android SDK**; +9 T-020, +15 T-029, +16 T-030, +9 T-032 (`create`/capture) |
 | `./gradlew :core:parser:test` (JVM) | ✅ 157 тестов, 0 ошибок | T-021…T-026 + T-033…T-039: парсер, golden, reader/reparse, outline/folding, индексация, поиск, подсветка, agenda-даты/выборка/режимы |
 | `./gradlew :core:editor:test` (JVM) | ✅ 41 тест, 0 ошибок | T-027/T-028/T-031/T-032: byte-exact buffer, dirty, `EditHistory`, `CaptureFormat` |
-| `./gradlew :core:emacs:test` (JVM) | ✅ 30 тестов, 0 ошибок | T-041…T-043: JSON/NDJSON, errors, path/payload, engine/fakes, client queue/timeout/availability |
+| `./gradlew :core:emacs:test` (JVM) | ✅ 41 тест, 0 ошибок | T-041…T-045: JSON/NDJSON, engine/fakes, client, stdio framing/argv |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 18 тестов, 0 ошибок | имена копий (включая `-N`), orphan-политика с `.conflict-backups`; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 + KSP 2.3.12 конфигурируются; каталог версий валиден |
 | `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:kspDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1…M6) не компилировался, KSP/Room-генерация не запускалась |
@@ -732,6 +744,7 @@ JVM-тестами; T-028…T-032 Android (Editor/UI/SAF/undo/capture) реал�
 режимы и debounce-логика проверены JVM/VM-тестами; Room/Compose/WorkManager/таймзона
 устройства — позже. **M7/T-041…T-044:** протокол/NDJSON, engine/fakes, клиент и Noop
 wiring проверены JVM/кодом; Android/Compose/DataStore/реальный транспорт — M8.
+**M8/T-045:** stdio/argv проверены JVM; Android launcher/socket — T-046.
 Это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
@@ -856,6 +869,9 @@ wiring проверены JVM/кодом; Android/Compose/DataStore/реальн
 - T-044: `:app`/Compose/DataStore/Availability UI **не компилировались** без SDK;
   в приложении подключён только Noop, Fake/Client не в UI. Статус-строка занимает место
   в шапке Files; реальный транспорт/настройки/`agenda/build` — M8.
+- T-045: stdio-транспорт проверен JVM, но реальный процесс/Android и Unix socket не
+  реализованы; blocking readLine не прерывается coroutine cancellation; `cancelActive`
+  no-op для stdio; Android launcher — T-046.
 - T-025/T-026: folding-состояние в памяти и сбрасывается при reload/уходе с экрана
   (OQ-006); персистентность — отдельное решение M4+. Файл читается из зеркала целиком в
   `ByteArray`; UI не проверен на 10k заголовков.

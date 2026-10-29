@@ -109,13 +109,15 @@
 - **Риски:** разрастание контракта; реальный канал — M8; клиент проверен только с
   in-memory транспортом; Android/Compose wiring unverified.
 
-## M8. Optional Emacs sidecar integration — ⏳ (T-045…T-049 созданы, реализация не начата)
+## M8. Optional Emacs sidecar integration — 🔨 (T-045 done; T-046…T-049 todo)
 
 - **Цель:** реальный запуск внешнего процесса (если возможно), за feature flag.
-- **Спеки:** S-008. **Задачи:** T-045 (транспорт/argv), T-046 (feature flag), T-047
-  (настройки/статус), T-048 (`agenda/build`), T-049 (ревизии/SAF sync/закрытие).
+- **Спеки:** S-008. **Задачи:** T-045 (stdio/argv) ✅, T-046 (транспорт/launcher +
+  feature flag), T-047 (настройки/статус), T-048 (`agenda/build`), T-049 (ревизии/SAF
+  sync/закрытие).
 - **Критерии:** движок включается настройкой; недоступность не влияет на базовый UX.
-- **Риски:** способ запуска Emacs на Android (OQ-001); race движок↔sync; Android unverified.
+- **Риски:** Android launcher/socket (OQ-001); blocking stdio read; race движок↔sync;
+  Android unverified.
 
 ## M9. Advanced Org features — ⏳
 

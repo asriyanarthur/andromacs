@@ -247,25 +247,25 @@
 > T-044: `AppContainer.emacsEngine = NoopEmacsEngine`, строка availability в Files,
 > seam/точки M8; M7 закрыт с оговоркой (Android/реальный транспорт не проверены).
 
-## M8 — Optional Emacs sidecar integration — запланирован
+## M8 — Optional Emacs sidecar integration — в работе (T-045 done; T-046…T-049 todo)
 
 | Задача | Название | Статус |
 |---|---|---|
-| T-045 | Реальный транспорт stdio/Unix socket | todo |
+| T-045 | Реальный транспорт stdio/Unix socket | done |
 | T-046 | Feature flag `emacs_engine_enabled` | todo |
 | T-047 | Экран настроек Emacs-движка | todo |
 | T-048 | `agenda/build` через движок | todo |
 | T-049 | Ревизии зеркала и закрытие M8 | todo |
 
-> Декомпозиция от 2026-10-29: T-045 (транспорт/argv) → T-046 (флаг/фабрика) →
-> T-047 (настройки/статус) → T-048 (agenda/build + fallback) → T-049 (ревизии/SAF
-> sync/закрытие). Реальный Emacs/Android — M8, реализация не начата.
+> T-045: `StdioEmacsTransport` (NDJSON framing/EOF/close/cancelActive) и `ProcessSpec`
+> (argv без shell, env/path whitelist). Unix socket/Android launcher отложены в T-046.
+> +11 JVM-тестов (emacs 41); реальный процесс не проверялся.
 
 ## Дальше (контур, без детальных задач)
 
 - M6 (S-007): agenda T-037…T-040 (завершён с оговоркой).
 - M7 (S-008): Emacs-контракт T-041…T-044 (завершён с оговоркой).
-- M8: реальный sidecar T-045…T-049 (задачи созданы, реализация не начата).
+- M8: реальный sidecar T-045…T-049 (T-045 done; T-046…T-049 впереди).
 - M8: реальная интеграция sidecar (feature flag).
 - M9: capture/refile/clocking/properties/links.
 

@@ -150,6 +150,20 @@ interface EmacsEngine {
   T-047 (настройки/расширенный статус), T-048 (`agenda/build` + fallback), T-049
   (ревизии/SAF sync/закрытие). Реализация не начата.
 
+### Транспорты (T-045)
+
+- **`StdioEmacsTransport`** (`:core:emacs`): обёртка над InputStream/OutputStream
+  sidecar. Send: NDJSON + LF + flush; receive: `BufferedReader.readLine` (LF/CRLF,
+  пустые строки), EOF/IOException → `null`. `cancelActive` — no-op: закрытие stdin
+  остановило бы весь sidecar; клиент отменяет корутину. `close` идемпотентен.
+  Блокирующий readLine не прерывается отменой корутины — документированное ограничение.
+- **Unix socket:** не реализован в T-045. `UnixDomainSocketAddress` есть в JDK 17, но
+  Android runtime его не гарантирует; Android-путь (`LocalSocket`/launcher) — T-046.
+- **`ProcessSpecBuilder`:** argv — `List<String>` без shell-конкатенации; shell-символы
+  остаются literal; executable абсолютный; workingDir внутри mirror root; абсолютные
+  path-аргументы только mirror/whitelist; `~` запрещён; env whitelist
+  `PATH/HOME/LANG/LC_ALL/TMPDIR`.
+
 ## Открытые вопросы
 
 - Конкретный способ запуска sidecar на Android (Termux, собственный бинарник, внешняя машина) — M8, см. [docs/OPEN-QUESTIONS.md](../OPEN-QUESTIONS.md) и [emacs/notes.md](../../emacs/notes.md).

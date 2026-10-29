@@ -3,6 +3,23 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M9), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
+## [M8] Optional Emacs sidecar integration (в работе)
+
+### Added
+
+- T-045: `StdioEmacsTransport` (`:core:emacs`) — NDJSON over child stdin/stdout:
+  send+flush, `readLine` LF/CRLF/empty lines, EOF/IOException → null, idempotent close;
+  `cancelActive` no-op (closing stdin would stop the sidecar).
+- T-045: `ProcessSpecBuilder` — literal argv list without shell, absolute executable,
+  workingDir inside mirror root, absolute path arguments only mirror/whitelist, `~`/NUL
+  rejected, environment whitelist.
+- T-045: +11 JVM-тестов (`StdioEmacsTransportTest` 5, `ProcessSpecTest` 6; emacs 41).
+  Unix-domain socket/Android launcher deferred — T-046; real process not exercised.
+
+### Notes
+
+- M8 пока проверен только JVM-частью; реальный Emacs/Android launcher не проверялись.
+
 ## [M7] Emacs bridge contract (завершён; Android/UI/реальный транспорт не проверены — нет SDK)
 
 ### Added
