@@ -221,24 +221,24 @@
 > IndexWorker; back stack Files→Agenda→Outline→Editor проверен ревью; VM-тест debounce.
 > M6 закрыт с оговоркой.
 
-## M7 — Emacs bridge contract (спека S-008) — запланирован
+## M7 — Emacs bridge contract (спека S-008) — в работе (T-041 done; T-042…T-044 todo)
 
 | Задача | Название | Статус |
 |---|---|---|
-| T-041 | `:core:emacs`: модели протокола/NDJSON/path/payload | todo |
+| T-041 | `:core:emacs`: модели протокола/NDJSON/path/payload | done |
 | T-042 | `EmacsEngine` + Noop/Fake | todo |
 | T-043 | Клиент: таймауты/очередь/availability | todo |
 | T-044 | Интеграция Noop/Fake и закрытие M7 | todo |
 
-> Декомпозиция от 2026-10-29: T-041 (roundtrip/errors/path/payload) → T-042
-> (контракт/фейки) → T-043 (timeout/busy/cancel/backoff/availability) → T-044 (wiring/
-> статус/закрытие). Реализация не начата; реальный Emacs — M8.
+> T-041: новый JVM-модуль `:core:emacs`; ручной JSON/NDJSON, typed calls/results 11
+> методов, ошибки `-32700…-32004`, `MirrorPath`, payload 64 KiB/16 KiB. +13 JVM-тестов;
+> check.sh включает `:core:emacs:test`. T-042…T-044 не начаты.
 
 
 ## Дальше (контур, без детальных задач)
 
 - M6 (S-007): agenda T-037…T-040 (завершён с оговоркой).
-- M7 (S-008): Emacs-контракт T-041…T-044 (задачи созданы, реализация не начата).
+- M7 (S-008): Emacs-контракт T-041…T-044 (T-041 done; T-042…T-044 впереди).
 - M8: реальная интеграция sidecar (feature flag).
 - M9: capture/refile/clocking/properties/links.
 

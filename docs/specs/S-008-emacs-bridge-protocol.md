@@ -1,7 +1,7 @@
 # S-008: Emacs bridge protocol (M7)
 
 - **ID:** S-008
-- **Статус:** accepted (M7: T-041…T-044 созданы; реализация не начата)
+- **Статус:** accepted (T-041 done: `:core:emacs` модели/NDJSON/path/payload; T-042…T-044 запланированы)
 - **Связанные ADR:** 0005, 0006, 0010
 - **Milestone:** M7
 
@@ -33,6 +33,8 @@
 - FR-6: Ошибки: `-32700` parse, `-32601` method, `-32602` params, `-32001` path, `-32002` timeout, `-32003` busy, `-32004` crashed.
 - FR-7: Клиент с таймаутами, `cancel`, экспоненциальным backoff только для идемпотентных методов.
 - FR-8: Сериализация запросов/ответов — в чистом JVM-модуле (ADR-0009), тестируется без Android.
+  T-041: `:core:emacs` — ручной JSON/NDJSON, typed calls/results, ошибки, `MirrorPath`,
+  `PayloadGuard` (64 KiB message / 16 KiB patch).
 
 ## 6. Нефункциональные требования
 
@@ -65,9 +67,9 @@
 
 ## 12. План реализации
 
-T-041 (`:core:emacs`: модели/NDJSON/ошибки/path/payload) → T-042 (`EmacsEngine` +
+T-041 (`:core:emacs`: модели/NDJSON/ошибки/path/payload) ✅ → T-042 (`EmacsEngine` +
 Noop/Fake) → T-043 (клиент: таймауты/очередь/availability/backoff) → T-044 (wiring,
-статус, закрытие M7). Задачи созданы в [docs/tasks](../tasks/); реализация не начата.
+статус, закрытие M7). T-042…T-044 ещё не начаты.
 
 ## 13. Критерии приёмки
 

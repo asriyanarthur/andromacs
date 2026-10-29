@@ -18,8 +18,8 @@
   WorkManager/UI не проверены — нет SDK). T-033…T-036 — **done**.
 - **Milestone:** M6 (Simple agenda, S-007) — **завершён** (с оговоркой: Room/WorkManager/
   Compose UI не проверены — нет SDK). T-037…T-040 — **done**.
-- **Milestone:** M7 (Emacs bridge contract, S-008) — **запланирован**: T-041…T-044 созданы,
-  реализация не начата.
+- **Milestone:** M7 (Emacs bridge contract, S-008) — **в работе**: T-041 — **done**
+  (`:core:emacs` протокол/NDJSON/path/payload; JVM); T-042…T-044 — todo.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -32,10 +32,10 @@
   оговоркой: `:app`/UI не проверены); S-005 implemented (T-027…T-032 done; Android-часть
   не проверена); S-006 implemented (T-033…T-036 done; Android-часть не проверена);
   S-007 implemented (T-037…T-040 done; Android-часть не проверена); S-008 accepted
-  (M7, T-041…T-044 planned); TEMPLATE для спек и задач.
+  (T-041 done; T-042…T-044 planned); TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
   T-021…T-026 (M3, done), T-027…T-032 (M4, done), T-033…T-036 (M5, done),
-  T-037…T-040 (M6, done), T-041…T-044 (M7, todo) — см.
+  T-037…T-040 (M6, done), T-041 (M7, done), T-042…T-044 (M7, todo) — см.
   [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
@@ -625,6 +625,17 @@
   не запускались. Parser 157, io 200, editor 41.
 - M6 закрыт с оговоркой «Android/Room/WorkManager/UI не проверены».
 
+## Что сделано (M7, T-041)
+
+- Новый `:core:emacs` (JVM 17; depends on `:core:io`), подключён в settings/check.
+- Ручной JSON/NDJSON без внешних зависимостей; JSON-RPC 2.0 `RpcRequest`/`RpcResponse`/
+  `RpcError`; unknown fields ignored, malformed → parse error.
+- Typed calls/params/results для всех 11 методов; `EmacsCall.toRequest(id)`.
+- `MirrorPath` (ScanPath + запрет `~`), `PayloadGuard` (64 KiB message, 16 KiB patch,
+  forbidden content/body/text/bytes), коды `-32700…-32004`.
+- Тесты (факт): `JsonRpcCodecTest` 7, `ProtocolGuardTest` 6 → `:core:emacs:test` **13**;
+  io 200, parser 157, editor 41. `check.sh` гоняет `:core:emacs:test`.
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
@@ -633,6 +644,7 @@
 | `./gradlew :core:io:test` (JVM) | ✅ 200 тестов, 0 ошибок | работает **без Android SDK**; +9 T-020, +15 T-029, +16 T-030, +9 T-032 (`create`/capture) |
 | `./gradlew :core:parser:test` (JVM) | ✅ 157 тестов, 0 ошибок | T-021…T-026 + T-033…T-039: парсер, golden, reader/reparse, outline/folding, индексация, поиск, подсветка, agenda-даты/выборка/режимы |
 | `./gradlew :core:editor:test` (JVM) | ✅ 41 тест, 0 ошибок | T-027/T-028/T-031/T-032: byte-exact buffer, dirty, `EditHistory`, `CaptureFormat` |
+| `./gradlew :core:emacs:test` (JVM) | ✅ 13 тестов, 0 ошибок | T-041: JSON/NDJSON roundtrip, errors, path/payload guards |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 18 тестов, 0 ошибок | имена копий (включая `-N`), orphan-политика с `.conflict-backups`; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 + KSP 2.3.12 конфигурируются; каталог версий валиден |
 | `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:kspDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1…M6) не компилировался, KSP/Room-генерация не запускалась |
@@ -654,7 +666,7 @@
 | `IndexDaoTest` (6 Robolectric-тестов, in-memory Room) | ⛔️ НЕ ЗАПУЩЕНЫ | T-033; нужен Android SDK |
 | `IndexWorker`/`SafOrgIndexer`/WorkManager | ⛔️ НЕ ЗАПУЩЕНЫ | T-034; нужны Android SDK/устройство; JVM-индексатор покрыт |
 | `RoomAgendaRepository`/`getAgendaCandidates` | ⛔️ НЕ ПРОВЕРЕНЫ | T-038; нужен Android SDK; чистая выборка покрыта JVM |
-| `scripts/check.sh` | ✅ exit 0, честный SKIP Android-части + инструкции | гоняет `:core:io:test :core:parser:test :core:editor:test`; Android-часть пропущена с объяснением |
+| `scripts/check.sh` | ✅ exit 0, честный SKIP Android-части + инструкции | гоняет `:core:io:test :core:parser:test :core:editor:test :core:emacs:test`; Android-часть пропущена с объяснением |
 
 **Среда инициализации:** macOS, git 2.50.1, JDK 17 (Homebrew `openjdk@17`), Gradle 9.6.1 (системный, использован только для генерации wrapper), **Android SDK отсутствует**, Android Studio не установлена.
 
@@ -681,7 +693,7 @@ JVM-тестами; T-028…T-032 Android (Editor/UI/SAF/undo/capture) реал�
 индексатор, поиск и подсветка проверены, но Room/KSP/DAO/WorkManager/UI **не
 компилировались и не запускались** — нужен SDK. **M6/T-037…T-040:** парсер дат, выборка,
 режимы и debounce-логика проверены JVM/VM-тестами; Room/Compose/WorkManager/таймзона
-устройства — позже.
+устройства — позже. **M7/T-041:** протокол/NDJSON проверен JVM; Emacs/клиент — T-042+.
 Это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
@@ -793,6 +805,9 @@ JVM-тестами; T-028…T-032 Android (Editor/UI/SAF/undo/capture) реал�
   (не проверены); sync публикует статус до индексации, поэтому возможен промежуточный
   refresh; activity-scoped VM может выполнить отложенный refresh после ухода с экрана;
   back stack проверен ревью, не устройстве.
+- T-041: ручной JSON/NDJSON покрыт unit-тестами, но не проверялся с реальным Emacs;
+  строгая схема (object params/integer id) может потребовать расширения; payload-лимиты
+  64 KiB/16 KiB — эвристика; `~` в путях запрещён протоколом.
 - T-025/T-026: folding-состояние в памяти и сбрасывается при reload/уходе с экрана
   (OQ-006); персистентность — отдельное решение M4+. Файл читается из зеркала целиком в
   `ByteArray`; UI не проверен на 10k заголовков.

@@ -50,6 +50,33 @@ app ── EmacsEngine (interface) ──► EmacsEngineClient ──► лок�
 
 Каждый метод в спецификации S-008 описан: входные параметры, ответ, ошибки, идемпотентность, таймауты, поведение при недоступности движка.
 
+### Типы v1 (`:core:emacs`, T-041)
+
+| Метод | Params | Result |
+|---|---|---|
+| `hello` | `HelloParams(clientVersion, protocolVersion)` | `HelloResult(protocolVersion, engineVersion)` |
+| `status` | `StatusParams(verbose)` | `StatusResult(available, busy, tasks)` |
+| `file/index` | `FileIndexParams(path, hash, revision)` | `FileIndexResult(indexed, elapsedMs?)` |
+| `file/changed` | `FileChangedParams(path, revision, range?, patch?)` | `AckResult(ok)` |
+| `outline/query` | `OutlineQueryParams(path, query)` | `OutlineQueryResult(items)` |
+| `agenda/build` | `AgendaBuildParams(query)` | `AgendaBuildResult(entries)` |
+| `capture/run` | `CaptureRunParams(path, template, title?)` | `CaptureRunResult(path, line)` |
+| `refile/run` | `RefileRunParams(sourcePath, sourceLine, targetPath, targetLine?)` | `RefileRunResult(sourcePath, targetPath)` |
+| `export/run` | `ExportRunParams(path, format, outputPath?)` | `ExportRunResult(outputPath)` |
+| `cancel` | `CancelParams(requestId?)` | `AckResult(ok)` |
+| `shutdown` | `ShutdownParams(force)` | `AckResult(ok)` |
+
+Правила кодека:
+
+- JSON-RPC 2.0, integer `id`; unknown top-level fields ignored (forward compatibility);
+- `params` — JSON object; missing params → `{}`;
+- JSON — ручной кодек без внешних зависимостей; один NDJSON-месседж на строку;
+- **лимит сообщения 64 KiB**, **лимит patch 16 KiB**; поля `content/body/text/bytes`
+  в params запрещены (payload guard);
+- невалидная строка/версия/структура → `DecodeResult.Failure` с `-32700`, не исключение;
+- path validation: относительный путь в корне зеркала; отказ `..`, absolute, `~`, `\`,
+  NUL, пустых сегментов → `EmacsProtocolException(PATH)` / `-32001`.
+
 ### Пример
 
 ```json

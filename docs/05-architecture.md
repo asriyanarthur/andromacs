@@ -49,6 +49,11 @@
 - `CaptureFormat` — форматирование timestamp-записи для `inbox.org`.
 - **Причина отдельного модуля:** та же JVM-тестируемость без Android SDK (ADR-0009).
 
+### Модуль `:core:emacs` (чистый JVM)
+
+- JSON-RPC 2.0/NDJSON модели, typed calls/results, ошибки, path/payload guards (M7).
+- Зависимость только от `:core:io` (`ScanPath`); без Android/сетевых API.
+
 ### `:app` — Android-приложение
 
 | Пакет | Ответственность | Спека |

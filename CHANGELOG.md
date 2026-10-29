@@ -3,6 +3,22 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M9), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
+## [M7] Emacs bridge contract (в работе)
+
+### Added
+
+- T-041: новый чистый JVM-модуль `:core:emacs` (Kotlin 17, зависимость только `:core:io`;
+  внешних зависимостей нет), подключён в `settings.gradle.kts` и `check.sh`.
+- T-041: ручной JSON/NDJSON кодек, JSON-RPC 2.0 envelopes, typed calls/params/results
+  для 11 методов; ошибки `-32700…-32004`; `MirrorPath` (traversal/absolute/`~`/NUL),
+  payload guard 64 KiB/16 KiB и запрет content/body/text/bytes.
+- T-041: 13 JVM-тестов (`JsonRpcCodecTest` 7, `ProtocolGuardTest` 6); `check.sh` гоняет
+  `:core:emacs:test`.
+
+### Notes
+
+- M7 — только контракт; реальный Emacs/клиент — T-042…T-044 и M8.
+
 ## [M6] Simple agenda without Emacs (завершён; Android/Compose/Room не проверены — нет SDK)
 
 ### Added
