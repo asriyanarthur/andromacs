@@ -1,5 +1,6 @@
 package com.example.andromacs.feature.properties
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,6 +53,8 @@ fun PropertiesRoute(
     LaunchedEffect(state.saved) {
         if (state.saved) onSaved()
     }
+
+    BackHandler(onBack = onBack)
 
     PropertiesScreen(
         state = state,

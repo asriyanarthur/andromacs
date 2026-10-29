@@ -1,5 +1,6 @@
 package com.example.andromacs.feature.capture
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,6 +48,8 @@ fun CaptureTemplatesRoute(
         factory = CaptureTemplatesViewModel.factory(repository),
     )
     val state by viewModel.state.collectAsState()
+
+    BackHandler(onBack = onBack)
 
     CaptureTemplatesScreen(
         state = state,

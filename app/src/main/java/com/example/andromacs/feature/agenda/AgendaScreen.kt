@@ -1,5 +1,6 @@
 package com.example.andromacs.feature.agenda
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,6 +83,8 @@ fun AgendaRoute(
     }
     val state by viewModel.state.collectAsState()
     val indexStatus by indexStatusStore.status.collectAsState()
+
+    BackHandler(onBack = onBack)
 
     AgendaScreen(
         state = state,

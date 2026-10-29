@@ -1,5 +1,6 @@
 package com.example.andromacs.feature.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -61,6 +62,8 @@ fun SettingsRoute(
         ),
     )
     val state by viewModel.state.collectAsState()
+
+    BackHandler(onBack = onBack)
 
     SettingsScreen(
         state = state,

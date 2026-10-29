@@ -1,5 +1,6 @@
 package com.example.andromacs.feature.search
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +59,8 @@ fun SearchRoute(
     )
     val state by viewModel.state.collectAsState()
     val indexStatus by indexStatusStore.status.collectAsState()
+
+    BackHandler(onBack = onBack)
 
     SearchScreen(
         state = state,

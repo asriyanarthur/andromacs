@@ -1,5 +1,6 @@
 package com.example.andromacs.feature.capture
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -55,6 +56,8 @@ fun CaptureRoute(
     LaunchedEffect(state.completed) {
         state.completed?.let(onSaved)
     }
+
+    BackHandler(onBack = onBack)
 
     CaptureScreen(
         state = state,
