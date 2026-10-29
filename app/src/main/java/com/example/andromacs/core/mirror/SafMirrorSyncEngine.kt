@@ -11,6 +11,7 @@ import com.example.andromacs.core.io.mirror.MirrorSyncResult
 import com.example.andromacs.core.io.mirror.MirrorSyncWarning
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -99,7 +100,7 @@ class SafMirrorSyncEngine(
         files: List<OrgFileSummary>,
         scanComplete: Boolean,
     ): MirrorSyncResult {
-        val cancellationContext = coroutineContext
+        val cancellationContext = currentCoroutineContext()
         val stateStore = FileStateStore(mirrorStore, rootId)
         val contentSource = SafMirrorContentSource(context, Uri.parse(folderUri))
 

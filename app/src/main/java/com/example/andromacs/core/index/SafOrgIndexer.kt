@@ -22,6 +22,7 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -87,7 +88,7 @@ class SafOrgIndexer(
             IndexStatus(running = true, total = files.size),
         )
 
-        val cancellationContext = coroutineContext
+        val cancellationContext = currentCoroutineContext()
         val indexer = OrgIndexer(
             store = RoomOrgIndexStore(indexDao),
             reader = OrgIndexDocumentReader { file ->

@@ -73,6 +73,33 @@
     <string name="capture_error_provider">Провайдер не смог сохранить заметку.</string>
     <string name="capture_error_missing">Файл inbox.org недоступен.</string>
     <string name="capture_error_conflict">Файл изменился снаружи; попробуйте ещё раз.</string>
+    <string name="capture_template_label">Шаблон:</string>
+
+    <!-- Capture templates (T-054) -->
+    <string name="capture_templates_title">Шаблоны захвата</string>
+    <string name="capture_templates_back">Назад</string>
+    <string name="capture_templates_error">Не удалось загрузить или сохранить шаблоны.</string>
+    <string name="capture_templates_explanation">Шаблон определяет, куда и в каком виде добавляется быстрая заметка. Встроенный шаблон «Inbox» менять нельзя.</string>
+    <string name="capture_templates_add">Добавить шаблон</string>
+    <string name="capture_templates_builtin">встроенный</string>
+    <string name="capture_templates_edit">Изменить</string>
+    <string name="capture_templates_delete">Удалить</string>
+    <string name="capture_templates_new">Новый шаблон</string>
+    <string name="capture_templates_edit_title">Изменение шаблона</string>
+    <string name="capture_templates_name">Название</string>
+    <string name="capture_templates_target">Файл назначения</string>
+    <string name="capture_templates_headline">Заголовок</string>
+    <string name="capture_templates_placeholders" formatted="false">Подстановки: %t — дата и время, %T — дата, %U — время, %% — знак процента.</string>
+    <string name="capture_templates_todo">TODO-ключевое слово</string>
+    <string name="capture_templates_tags">Теги (через запятую)</string>
+    <string name="capture_templates_body">Тело</string>
+    <string name="capture_templates_save">Сохранить</string>
+    <string name="capture_templates_cancel">Отмена</string>
+    <string name="capture_templates_error_id">Пустой идентификатор шаблона.</string>
+    <string name="capture_templates_error_name">Введите название шаблона.</string>
+    <string name="capture_templates_error_target">Некорректный путь к файлу назначения.</string>
+    <string name="capture_templates_error_headline">Введите заголовок.</string>
+    <string name="capture_templates_error_tag">Некорректный тег.</string>
 
     <string name="editor_undo">Отменить</string>
     <string name="editor_redo">Повторить</string>
@@ -187,7 +214,7 @@
     <!-- Properties editor (T-051, S-009) -->
     <string name="properties_title">Свойства</string>
     <string name="properties_back">Назад</string>
-    <string name="properties_explanation">Свойства хранятся в drawer'е :PROPERTIES: под заголовком. Пустые строки не сохраняются.</string>
+    <string name="properties_explanation">Свойства хранятся в drawer\'е :PROPERTIES: под заголовком. Пустые строки не сохраняются.</string>
     <string name="properties_empty">Свойств пока нет.</string>
     <string name="properties_key">Ключ</string>
     <string name="properties_value">Значение</string>
@@ -228,6 +255,8 @@
     <!-- Emacs engine settings (T-047, S-008) -->
     <string name="settings_title">Настройки</string>
     <string name="settings_back">Назад</string>
+    <string name="settings_capture_section">Захват</string>
+    <string name="settings_capture_templates">Шаблоны захвата</string>
     <string name="emacs_settings_section">Emacs-движок</string>
     <string name="emacs_settings_experimental">Экспериментально: приложение полностью работает и без движка. Включайте, только если уверены в пути к исполняемому файлу.</string>
     <string name="emacs_enabled_label">Включить Emacs-движок</string>

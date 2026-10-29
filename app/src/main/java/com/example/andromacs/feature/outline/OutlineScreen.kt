@@ -482,7 +482,7 @@ private fun OutlineRow(
                 }
                 Text(
                     text = if (titleLinks.isEmpty()) {
-                        headline.title.ifEmpty { UNTITLED }
+                        AnnotatedString(headline.title.ifEmpty { UNTITLED })
                     } else {
                         linkedTitle(headline.title, titleLinks, onLinkClick)
                     },
@@ -649,18 +649,21 @@ private fun TagChip(tag: String) {
 
 @Composable
 private fun PlanningSummary(planning: Planning) {
-    val scheduled = if (planning.scheduled != null) {
-        stringResource(R.string.outline_planning_scheduled, planning.scheduled)
+    val scheduledValue = planning.scheduled
+    val scheduled = if (scheduledValue != null) {
+        stringResource(R.string.outline_planning_scheduled, scheduledValue)
     } else {
         null
     }
-    val deadline = if (planning.deadline != null) {
-        stringResource(R.string.outline_planning_deadline, planning.deadline)
+    val deadlineValue = planning.deadline
+    val deadline = if (deadlineValue != null) {
+        stringResource(R.string.outline_planning_deadline, deadlineValue)
     } else {
         null
     }
-    val closed = if (planning.closed != null) {
-        stringResource(R.string.outline_planning_closed, planning.closed)
+    val closedValue = planning.closed
+    val closed = if (closedValue != null) {
+        stringResource(R.string.outline_planning_closed, closedValue)
     } else {
         null
     }
@@ -750,6 +753,12 @@ private fun ErrorContent(state: OutlineState.Error, onRetry: () -> Unit) {
 }
 
 private const val UNTITLED = "—"
+
+/** Payload for the link action dialog shown instead of following a link. */
+data class OutlineLinkDialog(
+    val message: String,
+    val copyText: String? = null,
+)
 
 @Preview(showBackground = true)
 @Composable

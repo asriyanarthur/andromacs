@@ -100,11 +100,11 @@ internal class SafExternalFile(
             )
             val parentUri = documentUri(parentId)
             val targetMime = resolveTarget()?.mimeType ?: "text/plain"
-            val copyUri = DocumentsContract.createFile(
+            val copyUri = DocumentsContract.createDocument(
                 resolver,
                 parentUri,
-                fileName,
                 targetMime,
+                fileName,
             ) ?: throw IOException("Cannot create conflict copy $fileName")
             writeBytes(copyUri, bytes)
             fileName
@@ -130,11 +130,11 @@ internal class SafExternalFile(
                 "Parent folder is missing for $relativePath",
             )
             val name = relativePath.substringAfterLast('/')
-            val createdUri = DocumentsContract.createFile(
+            val createdUri = DocumentsContract.createDocument(
                 resolver,
                 documentUri(parentId),
-                name,
                 "text/plain",
+                name,
             ) ?: throw IOException("Cannot create $relativePath")
             writeBytes(createdUri, bytes)
             ExternalWriteResult(usedFallback = false)
@@ -162,21 +162,23 @@ internal class SafExternalFile(
         var tempUri: Uri? = null
 
         try {
-            tempUri = DocumentsContract.createFile(
+            tempUri = DocumentsContract.createDocument(
                 resolver,
                 parentUri,
-                tempName,
                 target.mimeType,
+                tempName,
             ) ?: throw IOException("Cannot create temp document for ${target.name}")
+            val createdTemp = tempUri
+                ?: throw IOException("Cannot create temp document for ${target.name}")
 
-            writeBytes(tempUri, bytes)
+            writeBytes(createdTemp, bytes)
 
-            if (tryRenameReplace(tempUri, target.name)) {
+            if (tryRenameReplace(createdTemp, target.name)) {
                 tempUri = null
                 return ExternalWriteResult(usedFallback = false)
             }
 
-            deleteDocument(tempUri)
+            deleteDocument(createdTemp)
             tempUri = null
             writeBytes(documentUri(target.documentId), bytes)
             return ExternalWriteResult(usedFallback = true)

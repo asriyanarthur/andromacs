@@ -57,7 +57,7 @@ fun RefileRoute(
         if (state.moved) onMoved()
     }
 
-    BackHandler(onBack = onBack)
+    BackHandler(onBack = onCancel)
 
     RefileScreen(
         state = state,
