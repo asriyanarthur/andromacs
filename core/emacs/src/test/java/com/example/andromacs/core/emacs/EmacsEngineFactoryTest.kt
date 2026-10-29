@@ -139,6 +139,23 @@ class EmacsEngineFactoryTest {
     }
 
     @Test
+    fun `provider restart recreates the engine even with an unchanged config`() = runBlocking<Unit> {
+        val created = mutableListOf<RecordingEngine>()
+        val provider = EmacsEngineProvider(config()) {
+            RecordingEngine("engine-${created.size + 1}").also(created::add)
+        }
+
+        val first = provider.engine.value
+        assertEquals(true, provider.restart())
+
+        assertEquals(2, created.size)
+        assertNotSame(first, provider.engine.value)
+        assertSame(created[1], provider.engine.value)
+        assertEquals(1, created[0].shutdowns)
+        provider.close()
+    }
+
+    @Test
     fun `provider creation failure exposes noop instead of throwing`() = runBlocking<Unit> {
         val provider = EmacsEngineProvider(config()) {
             throw IllegalStateException("boom")

@@ -42,12 +42,14 @@ object EmacsEngineFactory {
         launcher: EmacsProcessLauncher,
     ): EmacsEngine {
         if (!config.enabled) return NoopEmacsEngine()
-        val executableText = config.command?.trim().orEmpty()
-        if (executableText.isEmpty()) return NoopEmacsEngine()
+        val executable = when (val validation = EmacsCommandValidator.validate(config.command)) {
+            is EmacsCommandValidation.Valid -> validation.executable
+            is EmacsCommandValidation.Invalid -> return NoopEmacsEngine()
+        }
 
         val spec = try {
             ProcessSpecBuilder.build(
-                executable = Path.of(executableText),
+                executable = executable,
                 arguments = emptyList(),
                 workingDirectory = config.workingDirectory,
                 allowedRoot = config.allowedRoot,
@@ -135,6 +137,18 @@ class EmacsEngineProvider(
         val previous = _engine.value
         _engine.value = replacement
         config = next
+        runCatching { previous.shutdown(shutdownTimeout) }
+        true
+    }
+
+    /**
+     * Recreates the engine with the current config (T-047 retry after a crash).
+     * Always publishes a new instance, even when the config is unchanged.
+     */
+    suspend fun restart(): Boolean = mutex.withLock {
+        val replacement = createSafely(config)
+        val previous = _engine.value
+        _engine.value = replacement
         runCatching { previous.shutdown(shutdownTimeout) }
         true
     }
