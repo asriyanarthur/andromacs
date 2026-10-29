@@ -76,6 +76,14 @@ Redistribution obligations that this repository satisfies:
 Legal review before a public release is still required (tracked in ADR-0012 /
 S-010); this file records the facts, it is not legal advice.
 
+## Build prerequisites
+
+`scripts/emacs-dist.py` needs **Python 3.8+** (stdlib only; `.deb` is an `ar`
+archive with `tar.xz` payload) and network access on the first build. Artifacts
+are cached in `~/.gradle/caches/emacs-dist/`, so later builds work offline; pass
+`-PemacsDistOffline=true` to forbid downloads or `-PskipEmacsDist=true` to build
+without the bundled engine at all.
+
 ## How to update
 
 1. Pick the new Termux package versions and refresh `packages.tsv` (URL,

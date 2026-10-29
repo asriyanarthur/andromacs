@@ -920,6 +920,9 @@
 - **Тесты (факт):** `:core:emacs` 96 (было 86: +9 `BundledEmacsTest`, +1 регресс
   транспортного фрейминга); всего **885** (io 219, parser 176, editor 92, emacs 96,
   app 302), 0 failures. `scripts/check.sh` — SUCCESS (lint+assembleDebug+test).
+- **Чистая установка:** после `adb uninstall`/`install` флаг выключен (дефолт
+  ADR-0005) — каталог `files/emacs` не создаётся и процесс не стартует; после
+  включения флага — распаковка 1.2 с, затем `hello` за ~0.3 с.
 - **E2E (эмулятор `andromacs_test`, arm64-v8a, API 35):** установка
   `app-arm64-v8a-debug.apk`; включение флага; распаковка ≈1.2 с (первый раз),
   1–12 мс далее; процесс `libemacs.so` под uid приложения; logcat:
