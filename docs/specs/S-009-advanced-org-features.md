@@ -1,8 +1,8 @@
 # S-009: Advanced Org features (M9)
 
 - **ID:** S-009
-- **Статус:** accepted (M9 в работе: T-050 refile, T-051 properties — done нативно;
-  остальные задачи todo)
+- **Статус:** accepted (M9 в работе: T-050 refile, T-051 properties, T-052 clocking —
+  done нативно; остальные задачи todo)
 - **Связанные ADR:** 0005 (движок опционален), 0006 (без целых файлов), 0009 (JVM-ядро), 0010 (без сети)
 - **Milestone:** M9
 - **Автор/дата:** andromacs/2026-10-29
@@ -58,6 +58,12 @@ Emacs-движок. Для повседневной работы с Org не х�
   значения — вне v1; дубликаты при чтении «last wins», при сохранении запрещены.
 - FR-3 **Clocking**: clock-in/out добавляет/закрывает `CLOCK:` строку с timestamp;
   история — в файле; без движка.
+  T-052: `ClockEngine` — `CLOCK: [YYYY-MM-DD Day HH:MM]`, один активный clock на файл
+  (повторный clock-in отклоняется), закрытие `--HH:MM` в тот же день и
+  `--[date time]` через полночь; `:LOGBOOK:` создаётся последним drawer'ом под
+  заголовком (после planning/PROPERTIES); `totalTime` суммирует закрытые интервалы
+  поддерева, игнорируя открытые/невалидные; «Время: …» в outline. Сводные отчёты и
+  правка чужих файлов — вне v1.
 - FR-4 **Links**: парсинг `[[target][description]]`; `file:`/относительные ссылки
   открываются внутри приложения (outline/editor, `startLine` при наличии);
   `id:` резолвится через индекс; внешние схемы — только показ/копирование.
@@ -120,7 +126,7 @@ Emacs-движок. Для повседневной работы с Org не х�
 
 1. T-050 — Refile (нативный; движковый `refile/run` отложен) — ✅.
 2. T-051 — Properties editor — ✅.
-3. T-052 — Clocking.
+3. T-052 — Clocking — ✅.
 4. T-053 — Links и переходы.
 5. T-054 — Capture templates.
 6. T-055 — Agenda filters/custom query.
@@ -141,7 +147,8 @@ Emacs-движок. Для повседневной работы с Org не х�
 - TC-2: properties round-trip без изменения форматирования остального файла — ✅ JVM:
   `PropertiesEditorTest` 16 (golden `properties.org`, planning-порядок, CRLF/BOM,
   валидация, удаление/clear).
-- TC-3: clock-in/out формат и повторный clock-in — JVM.
+- TC-3: clock-in/out формат и повторный clock-in — ✅ JVM: `ClockEngineTest` 14
+  (LOGBOOK/порядок, `--HH:MM`, полночь, totalTime, CRLF/BOM, malformed).
 - TC-4: link-парсер (file/id/external/malformed) — JVM.
 - TC-5: шаблон capture → ожидаемый фрагмент — JVM; UI — instrumented заготовка.
 - TC-6: agenda-фильтры и source-метка — VM-тесты (JVM) + instrumented заготовка.

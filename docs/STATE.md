@@ -26,8 +26,8 @@
   (stdio/argv), T-046 — **done** (флаг/фабрика/launcher), T-047 — **done**
   (настройки/статус), T-048 — **done** (`agenda/build` + fallback), T-049 — **done**
   (ревизии зеркала/уведомления движку/закрытие).
-- **Milestone:** M9 (Advanced Org features, S-009) — **в работе**: T-050 (refile) —
-  **done**, T-051 (properties editor) — **done**; T-052…T-056 — todo.
+- **Milestone:** M9 (Advanced Org features, S-009) — **в работе**: T-050 (refile),
+  T-051 (properties), T-052 (clocking) — **done**; T-053…T-056 — todo.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -40,12 +40,12 @@
   оговоркой: `:app`/UI не проверены); S-005 implemented (T-027…T-032 done; Android-часть
   не проверена); S-006 implemented (T-033…T-036 done; Android-часть не проверена);
   S-007 implemented (T-037…T-040 done; Android-часть не проверена); S-008 implemented
-  (T-041…T-049 done; M8 закрыт с оговоркой); S-009 accepted (M9 в работе: T-050/T-051
-  done, T-052…T-056 todo); TEMPLATE для спек и задач.
+  (T-041…T-049 done; M8 закрыт с оговоркой); S-009 accepted (M9 в работе:
+  T-050…T-052 done, T-053…T-056 todo); TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
   T-021…T-026 (M3, done), T-027…T-032 (M4, done), T-033…T-036 (M5, done),
   T-037…T-040 (M6, done), T-041…T-044 (M7, done), T-045…T-049 (M8, done),
-  T-050…T-051 (M9, done), T-052…T-056 (M9, todo) — см.
+  T-050…T-052 (M9, done), T-053…T-056 (M9, todo) — см.
   [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
@@ -790,6 +790,20 @@
 - Решение: PROPERTIES создаётся после planning (Org), а не до него; multiline-значения
   вне v1.
 
+## Что сделано (M9, T-052)
+
+- `:core:editor`: `ClockEngine` — `clockIn`/`clockOut`/`totalTime`/форматирование
+  времени; Org-формат `[YYYY-MM-DD Day HH:MM]`, один активный clock на файл,
+  `--HH:MM` в тот же день и полный timestamp через полночь, `:LOGBOOK:` последним
+  drawer'ом (после planning/PROPERTIES), totals по закрытым интервалам поддерева.
+- `:app`: `ClockRepository`/`MirrorClockRepository` (manifest-проверка, один файл через
+  `SafSavePipeline`), `OutlineViewModel` (`clockTotals`/`clockFailure`, clockIn/out,
+  reload), `OutlineScreen` (меню «Начать/Остановить отсчёт», строка «Время: …»,
+  ошибки). Время инжектируется (`now`), устройство использует локальное.
+- Тесты (факт): `ClockEngineTest` 14 → `:core:editor:test` **81**;
+  `:app` `OutlineViewModelTest` +4 и instrumented `OutlineScreenTest` +2 —
+  **не запускались** (нет SDK).
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
@@ -797,13 +811,13 @@
 | `./gradlew --version` | ✅ Gradle 8.14.6 (JDK 17, Homebrew) | работает |
 | `./gradlew :core:io:test` (JVM) | ✅ 207 тестов, 0 ошибок | работает **без Android SDK**; +9 T-020, +15 T-029, +16 T-030, +9 T-032, +7 T-050 (preflight/refile commit) |
 | `./gradlew :core:parser:test` (JVM) | ✅ 157 тестов, 0 ошибок | T-021…T-026 + T-033…T-039: парсер, golden, reader/reparse, outline/folding, индексация, поиск, подсветка, agenda-даты/выборка/режимы |
-| `./gradlew :core:editor:test` (JVM) | ✅ 67 тестов, 0 ошибок | T-027/T-028/T-031/T-032: byte-exact buffer, dirty, `EditHistory`, `CaptureFormat`; +10 T-050 refile, +16 T-051 properties |
+| `./gradlew :core:editor:test` (JVM) | ✅ 81 тест, 0 ошибок | T-027/T-028/T-031/T-032: byte-exact buffer, dirty, `EditHistory`, `CaptureFormat`; +10 T-050 refile, +16 T-051 properties, +14 T-052 clocking |
 | `./gradlew :core:emacs:test` (JVM) | ✅ 84 теста, 0 ошибок | T-041…T-049: JSON/NDJSON, engine/fakes, client, stdio framing/argv, фабрика/провайдер, launcher, валидация команды, agenda-маппинг/fallback, manifest→engine ревизии |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 18 тестов, 0 ошибок | имена копий (включая `-N`), orphan-политика с `.conflict-backups`; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 + KSP 2.3.12 конфигурируются; каталог версий валиден |
 | `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:kspDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1…M6) не компилировался, KSP/Room-генерация не запускалась |
 | `FolderSetupViewModelTest` (41 тест, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK; +4 теста T-020 |
-| `OutlineViewModelTest` (7 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025/T-026; нужен Android SDK |
+| `OutlineViewModelTest` (11 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025/T-026/T-052; нужен Android SDK |
 | `EditorViewModelTest` (17 тестов, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-028…T-031; нужен Android SDK |
 | `CaptureViewModelTest` (4 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-032; нужен Android SDK |
 | `SearchViewModelTest` (3 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | T-035/T-036; нужен Android SDK |
@@ -815,7 +829,7 @@
 | `DataStoreFolderSettingsRepositoryTest` (7 тестов, real DataStore + tmp-файл) | ⛔️ НЕ ЗАПУЩЕНЫ | запустится при наличии SDK; Robolectric/контекст не нужен; +1 T-020, +1 T-046 |
 | `MirrorSyncWorker` / `TestListenableWorkerBuilder` | ⛔️ НЕ ЗАПУЩЕНЫ | нужен Android SDK; логика решения вынесена в `:core:io` и покрыта |
 | `FolderSetupScreenTest` (14 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-039/T-044 entry/status; нужен эмулятор/устройство |
-| `OutlineScreenTest` (7 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025/T-026/T-035; нужен эмулятор/устройство |
+| `OutlineScreenTest` (9 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025/T-026/T-035/T-052; нужен эмулятор/устройство |
 | `SearchScreenTest` (5 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-036; нужен эмулятор/устройство |
 | `AgendaScreenTest` (7 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-039/T-048; нужен эмулятор/устройство |
 | `SettingsScreenTest` (5 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-047; нужен эмулятор/устройство |
@@ -871,6 +885,8 @@ M8 закрыт с оговоркой; реальный Android-процесс/E
 навигация) **не компилировались и не запускались** — нужен SDK.
 **M9/T-051:** `PropertiesEditor` проверен JVM; `:app` (`MirrorPropertiesRepository`,
 `feature.properties`, меню outline, навигация) **не компилировались и не запускались**.
+**M9/T-052:** `ClockEngine` проверен JVM; `:app` (`MirrorClockRepository`,
+`OutlineViewModel`/`OutlineScreen`, меню) **не компилировались и не запускались**.
 Это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
@@ -1001,6 +1017,11 @@ M8 закрыт с оговоркой; реальный Android-процесс/E
 - T-045: stdio-транспорт проверен JVM, но реальный процесс/Android и Unix socket не
   реализованы; blocking readLine не прерывается coroutine cancellation; `cancelActive`
   no-op для stdio; Android launcher — T-046.
+- T-052: `ClockEngine` проверен JVM; `:app`/Compose/SAF не компилировались.
+  Один активный clock на **файл** (не на папку): активный clock в другом файле не
+  виден; построчный поиск `CLOCK:` может зацепить литерал в src-блоке; переход через
+  полночь/ручные `--HH:MM` интерпретируются эвристически; часовой пояс в строке не
+  фиксируется (локальное время устройства).
 - T-051: `PropertiesEditor` проверен JVM; `:app`/Compose/SAF не компилировались.
   Поиск drawer'а эвристический (первый `:PROPERTIES:` в поддереве, включая
   теоретический `:PROPERTIES:` внутри src-блока); значения trim'аются; multiline-значения

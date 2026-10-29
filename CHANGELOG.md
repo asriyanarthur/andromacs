@@ -31,6 +31,15 @@
   outline после сохранения.
 - T-051: +16 JVM-тестов (`PropertiesEditorTest`; editor 67); `:app` VM/UI-тесты
   написаны, но не запускались (нет SDK).
+- T-052: `ClockEngine` (`:core:editor`) — `CLOCK:`-строки в `:LOGBOOK:` (создание
+  после planning/PROPERTIES), один активный clock на файл, закрытие `--HH:MM` в тот же
+  день и полным timestamp через полночь, `totalTime` по закрытым интервалам поддерева,
+  Org-формат с английскими днями.
+- T-052: `MirrorClockRepository` (manifest-проверка, один файл через `SafSavePipeline`,
+  инжектируемое время), `OutlineViewModel` (`clockTotals`/`clockFailure`, clockIn/out,
+  reload) и меню «Начать/Остановить отсчёт» + строка «Время: …» в outline.
+- T-052: +14 JVM-тестов (`ClockEngineTest`; editor 81); `:app` VM/UI-тесты написаны,
+  но не запускались (нет SDK).
 
 ## [M8] Optional Emacs sidecar integration (завершён; реальный Android/Emacs не проверены — нет SDK)
 
