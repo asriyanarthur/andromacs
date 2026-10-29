@@ -18,6 +18,8 @@ kotlin {
 
 dependencies {
     testImplementation(libs.kotlin.test.junit)
+    // Fixture refile tests locate headline ranges with the real parser (T-050).
+    testImplementation(project(":core:parser"))
 }
 
 tasks.withType<Test>().configureEach {
