@@ -18,6 +18,8 @@ kotlin {
 
 dependencies {
     implementation(project(":core:io"))
+    // JVM-only: Flow/suspend contract (ADR-0009); not an Android dependency.
+    implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.kotlin.test.junit)
 }
 

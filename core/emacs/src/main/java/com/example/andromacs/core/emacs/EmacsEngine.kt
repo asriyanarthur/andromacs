@@ -1,0 +1,87 @@
+package com.example.andromacs.core.emacs
+
+import kotlinx.coroutines.flow.Flow
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+
+/** Engine state exposed to the UI and client (S-008 FR-2). */
+enum class EngineAvailability {
+    AVAILABLE,
+    STARTING,
+    UNAVAILABLE,
+}
+
+/** Typed result of an engine call; errors are wire-level [RpcError]s. */
+sealed interface EngineResult<out T> {
+    data class Success<T>(val value: T) : EngineResult<T>
+
+    data class Failure(val error: RpcError) : EngineResult<Nothing>
+}
+
+/**
+ * Optional Org semantic engine (S-008, docs/09).
+ *
+ * The interface is typed on the T-041 protocol models. It lives in the pure
+ * JVM `:core:emacs` module; Android/transport implementations are added later.
+ * `availability` is a Flow so a client can observe STARTING/UNAVAILABLE without
+ * blocking base scenarios (ADR-0005).
+ */
+interface EmacsEngine {
+
+    val availability: Flow<EngineAvailability>
+
+    val protocolVersion: String
+
+    suspend fun hello(timeout: Duration = DEFAULT_TIMEOUT): EngineResult<HelloResult>
+
+    suspend fun status(timeout: Duration = DEFAULT_TIMEOUT): EngineResult<StatusResult>
+
+    suspend fun fileIndex(
+        request: FileIndexParams,
+        timeout: Duration = DEFAULT_TIMEOUT,
+    ): EngineResult<FileIndexResult>
+
+    suspend fun fileChanged(
+        request: FileChangedParams,
+        timeout: Duration = DEFAULT_TIMEOUT,
+    ): EngineResult<AckResult>
+
+    suspend fun outlineQuery(
+        request: OutlineQueryParams,
+        timeout: Duration = DEFAULT_TIMEOUT,
+    ): EngineResult<OutlineQueryResult>
+
+    suspend fun agendaBuild(
+        request: AgendaBuildParams,
+        timeout: Duration = DEFAULT_TIMEOUT,
+    ): EngineResult<AgendaBuildResult>
+
+    suspend fun captureRun(
+        request: CaptureRunParams,
+        timeout: Duration = DEFAULT_TIMEOUT,
+    ): EngineResult<CaptureRunResult>
+
+    suspend fun refileRun(
+        request: RefileRunParams,
+        timeout: Duration = DEFAULT_TIMEOUT,
+    ): EngineResult<RefileRunResult>
+
+    suspend fun exportRun(
+        request: ExportRunParams,
+        timeout: Duration = DEFAULT_TIMEOUT,
+    ): EngineResult<ExportRunResult>
+
+    suspend fun cancel(
+        requestId: Long? = null,
+        timeout: Duration = DEFAULT_TIMEOUT,
+    ): EngineResult<AckResult>
+
+    suspend fun shutdown(
+        timeout: Duration = DEFAULT_TIMEOUT,
+    ): EngineResult<AckResult>
+
+    companion object {
+        const val PROTOCOL_VERSION: String = "1"
+        val DEFAULT_TIMEOUT: Duration = 10.seconds
+    }
+}
