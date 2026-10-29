@@ -189,6 +189,23 @@ interface EmacsEngine {
   T-047); `emacsEngines: StateFlow` наблюдается в `MainActivity`; при выключенном
   флаге базовые сценарии не меняются (ADR-0005).
 
+### Экран настроек (T-047)
+
+- `feature.settings`: `SettingsRoute`/`SettingsScreen` + `SettingsViewModel`
+  (ключ `settings`), вход — кнопка «Настройки» в шапке Files (`files-settings`).
+- Валидация команды (`EmacsCommandValidator`, `:core:emacs`): абсолютный путь без
+  аргументов, `~`, shell-метасимволов, NUL и пробелов; типизированные причины
+  (`EmacsCommandValidation.Invalid.Reason`) отображаются inline; фабрика использует тот
+  же валидатор, поэтому невалидный путь никогда не запускает процесс.
+- `save()` → `writeEmacsEngineEnabled`/`writeEmacsEngineCommand` → `refreshEmacsEngine()`
+  (без перезапуска приложения); пустая строка очищает команду.
+- `retry()` → `EmacsEngineProvider.restart()` (новый инстанс даже при неизменной
+  конфигурации) → `hello` (таймаут 2 с) для `engineVersion`/`protocolVersion`.
+- `shutdown()` → `engine.shutdown(2 с)`; базовые экраны продолжают работать, для
+  повторного запуска нужен «Перезапустить» (shutdown не пересоздаёт движок).
+- Статус: выключен → объяснение; иначе availability + версии + последняя ошибка.
+- Compose/навигация **не компилировались и не проверялись** на устройстве (нет SDK).
+
 ## Открытые вопросы
 
 - Конкретный способ запуска sidecar на Android (Termux, собственный бинарник, внешняя машина) — M8, см. [docs/OPEN-QUESTIONS.md](../OPEN-QUESTIONS.md) и [emacs/notes.md](../../emacs/notes.md).

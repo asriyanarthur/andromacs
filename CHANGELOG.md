@@ -32,6 +32,25 @@
   реальных `/bin/echo`, `/bin/cat`, `/usr/bin/env`; emacs 53). Тест DataStore-флагов
   в `:app` добавлен, но не запускался (нет SDK).
 
+- T-047: `EmacsCommandValidator`/`EmacsCommandValidation` (`:core:emacs`) — команда
+  только абсолютным путём; отклоняются `~`, shell-метасимволы, пробелы/аргументы, NUL,
+  пустая строка; типизированные причины. Фабрика использует тот же валидатор.
+- T-047: `EmacsEngineProvider.restart()` — пересоздание движка для retry.
+- T-047: `feature.settings` — экран настроек Emacs-движка (`SettingsViewModel`,
+  `SettingsScreen`, `SettingsRoute`): switch, поле пути с live-валидацией, сохранение
+  через DataStore + `refreshEmacsEngine()`, availability/версии после `hello`,
+  «Перезапустить»/«Остановить», объяснение при выключенном движке.
+- T-047: вход из шапки Files (кнопка «Настройки», `files-settings`), Back → Files;
+  новые строки ресурсов.
+- T-047: +9 JVM-тестов (`EmacsCommandValidationTest` 8, provider restart 1; emacs 62);
+  `:app` `SettingsViewModelTest` 7 и instrumented `SettingsScreenTest` 5 добавлены, но
+  не запускались (нет SDK).
+
+### Fixed
+
+- `fix(files)`: несбалансированная `}` в шапке списка файлов (`FolderSetupScreen.kt`) —
+  `:app` не компилировался; найдено при подготовке T-047.
+
 ### Notes
 
 - M8 пока проверен только JVM-частью; реальный Emacs/Android launcher и settings UI

@@ -22,7 +22,8 @@
   Android/UI wiring и реальный транспорт не проверены — нет SDK; транспорт — M8).
   T-041…T-044 — **done**.
 - **Milestone:** M8 (Optional Emacs sidecar integration) — **в работе**: T-045 — **done**
-  (stdio/argv; JVM), T-046 — **done** (флаг/фабрика/launcher; JVM); T-047…T-049 — todo.
+  (stdio/argv; JVM), T-046 — **done** (флаг/фабрика/launcher; JVM), T-047 — **done**
+  (экран настроек/валидация/статус; Compose не проверен); T-048…T-049 — todo.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -35,11 +36,11 @@
   оговоркой: `:app`/UI не проверены); S-005 implemented (T-027…T-032 done; Android-часть
   не проверена); S-006 implemented (T-033…T-036 done; Android-часть не проверена);
   S-007 implemented (T-037…T-040 done; Android-часть не проверена); S-008 implemented
-  (T-041…T-044 done; M8 в работе: T-045/T-046 done); TEMPLATE для спек и задач.
+  (T-041…T-044 done; M8 в работе: T-045…T-047 done); TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
   T-021…T-026 (M3, done), T-027…T-032 (M4, done), T-033…T-036 (M5, done),
-  T-037…T-040 (M6, done), T-041…T-044 (M7, done), T-045…T-046 (M8, done),
-  T-047…T-049 (M8, todo) — см.
+  T-037…T-040 (M6, done), T-041…T-044 (M7, done), T-045…T-047 (M8, done),
+  T-048…T-049 (M8, todo) — см.
   [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
@@ -702,6 +703,24 @@
   `:core:emacs:test` **53**; io 200, parser 157, editor 41. Тест DataStore-флагов в
   `:app` добавлен, но **не запускался**.
 
+## Что сделано (M8, T-047)
+
+- `:core:emacs`: `EmacsCommandValidator`/`EmacsCommandValidation` — абсолютный путь,
+  отказ `~`, shell-метасимволов, пробелов, NUL, пустой строки (типизированные причины);
+  фабрика использует валидатор; `EmacsEngineProvider.restart()` для retry.
+- `feature.settings`: `SettingsViewModel` (загрузка настроек, live-валидация, `save` →
+  DataStore → `refreshEmacsEngine()`, `hello` для версий, retry/shutdown, notice/ошибки)
+  и `SettingsScreen`/`SettingsRoute` (switch, поле пути, статус-карточка, кнопки).
+- Навигация: кнопка «Настройки» в шапке Files (`files-settings`), ветка `SettingsRoute`
+  в `MainActivity`, Back → Files.
+- Попутно найден и исправлен дефект: несбалансированная `}` в шапке Files
+  (`FolderSetupScreen.kt`) — `:app` не компилировался независимо от T-047;
+  отдельный коммит `fix(files)`.
+- Тесты (факт): `EmacsCommandValidationTest` 8 + provider restart 1 →
+  `:core:emacs:test` **62**; io 200, parser 157, editor 41. `:app`
+  `SettingsViewModelTest` 7 и instrumented `SettingsScreenTest` 5 добавлены, но
+  **не запускались** (нет SDK).
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
@@ -710,7 +729,7 @@
 | `./gradlew :core:io:test` (JVM) | ✅ 200 тестов, 0 ошибок | работает **без Android SDK**; +9 T-020, +15 T-029, +16 T-030, +9 T-032 (`create`/capture) |
 | `./gradlew :core:parser:test` (JVM) | ✅ 157 тестов, 0 ошибок | T-021…T-026 + T-033…T-039: парсер, golden, reader/reparse, outline/folding, индексация, поиск, подсветка, agenda-даты/выборка/режимы |
 | `./gradlew :core:editor:test` (JVM) | ✅ 41 тест, 0 ошибок | T-027/T-028/T-031/T-032: byte-exact buffer, dirty, `EditHistory`, `CaptureFormat` |
-| `./gradlew :core:emacs:test` (JVM) | ✅ 53 теста, 0 ошибок | T-041…T-046: JSON/NDJSON, engine/fakes, client, stdio framing/argv, фабрика/провайдер, реальный JVM-launcher (`echo`/`cat`/`env`) |
+| `./gradlew :core:emacs:test` (JVM) | ✅ 62 теста, 0 ошибок | T-041…T-047: JSON/NDJSON, engine/fakes, client, stdio framing/argv, фабрика/провайдер, launcher, валидация команды |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 18 тестов, 0 ошибок | имена копий (включая `-N`), orphan-политика с `.conflict-backups`; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 + KSP 2.3.12 конфигурируются; каталог версий валиден |
 | `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:kspDebugKotlin` / `assembleDebug` / lint | ⛔️ НЕ ПРОВЕРЕНО | без SDK падает на `SDK location not found…`; код `:app` (M1…M6) не компилировался, KSP/Room-генерация не запускалась |
@@ -764,6 +783,9 @@ wiring проверены JVM/кодом; Android/Compose/DataStore/реальн
 **M8/T-045:** stdio/argv проверены JVM. **M8/T-046:** флаг/фабрика/провайдер и
 JVM-launcher проверены JVM (реальные `echo`/`cat`/`env`); DataStore-флаг и Android-
 launcher/settings wiring **не компилировались и не запускались** — нужен SDK.
+**M8/T-047:** валидатор команды проверен JVM; экран настроек/навигация/VM-тесты
+**не компилировались и не запускались**. При проверке найден и исправлен
+несбалансированный `}` в шапке Files — до этого `:app` не мог скомпилироваться.
 Это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
@@ -892,11 +914,16 @@ launcher/settings wiring **не компилировались и не запу�
 - T-045: stdio-транспорт проверен JVM, но реальный процесс/Android и Unix socket не
   реализованы; blocking readLine не прерывается coroutine cancellation; `cancelActive`
   no-op для stdio; Android launcher — T-046.
+- T-047: `EmacsCommandValidator` проверен JVM; `:app` (`SettingsViewModel`,
+  `SettingsScreen`, `MainActivity`, `FolderSetupScreen`) не компилировался. Валидация
+  проверяет только форму пути, не существование/исполнимость файла; `hello` до 2 с может
+  задерживать статус; `shutdown` не пересоздаёт движок (нужен «Перезапустить»);
+  `restart()` при активном запросе даст CRASHED этому запросу.
 - T-046: фабрика/провайдер/JVM-launcher проверены JVM; `:app` (DataStore-ключи,
   `AppContainer`, `AndromacsApplication`, `MainActivity`, тест флагов) **не
-  компилировался** без SDK. `emacs_engine_command` — путь без shell-разбора и без
-  UI-валидации (T-047); stderr sidecar отбрасывается; `shutdown` может ждать таймаут,
-  но процесс закрывается через `finally`.
+  компилировался** без SDK. `emacs_engine_command` — путь без shell-разбора;
+  UI-валидация добавлена в T-047 (не проверена). stderr sidecar отбрасывается;
+  `shutdown` может ждать таймаут, но процесс закрывается через `finally`.
 - T-025/T-026: folding-состояние в памяти и сбрасывается при reload/уходе с экрана
   (OQ-006); персистентность — отдельное решение M4+. Файл читается из зеркала целиком в
   `ByteArray`; UI не проверен на 10k заголовков.

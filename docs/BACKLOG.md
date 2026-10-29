@@ -247,13 +247,13 @@
 > T-044: `AppContainer.emacsEngine = NoopEmacsEngine`, строка availability в Files,
 > seam/точки M8; M7 закрыт с оговоркой (Android/реальный транспорт не проверены).
 
-## M8 — Optional Emacs sidecar integration — в работе (T-045/T-046 done; T-047…T-049 todo)
+## M8 — Optional Emacs sidecar integration — в работе (T-045…T-047 done; T-048/T-049 todo)
 
 | Задача | Название | Статус |
 |---|---|---|
 | T-045 | Реальный транспорт stdio/Unix socket | done |
 | T-046 | Feature flag `emacs_engine_enabled` | done |
-| T-047 | Экран настроек Emacs-движка | todo |
+| T-047 | Экран настроек Emacs-движка | done |
 | T-048 | `agenda/build` через движок | todo |
 | T-049 | Ревизии зеркала и закрытие M8 | todo |
 
@@ -263,12 +263,15 @@
 > `EmacsEngineFactory`/`EmacsEngineProvider` (Noop ↔ Client), `JvmProcessLauncher`
 > (argv без shell, env whitelist). +12 JVM-тестов (emacs 53) на реальных
 > `echo`/`cat`/`env`; Android launcher/settings UI не проверялись (нет SDK).
+> T-047: `EmacsCommandValidator` (абсолютный путь, без shell/`~`/пробелов/NUL),
+> `feature.settings` (switch, поле пути, статус/версии, retry/shutdown), вход из Files.
+> +9 JVM-тестов (emacs 62); Compose/навигация не компилировались (нет SDK).
 
 ## Дальше (контур, без детальных задач)
 
 - M6 (S-007): agenda T-037…T-040 (завершён с оговоркой).
 - M7 (S-008): Emacs-контракт T-041…T-044 (завершён с оговоркой).
-- M8: реальный sidecar T-045…T-049 (T-045/T-046 done; T-047…T-049 впереди).
+- M8: реальный sidecar T-045…T-049 (T-045…T-047 done; T-048/T-049 впереди).
 - M8: реальная интеграция sidecar (feature flag).
 - M9: capture/refile/clocking/properties/links.
 
