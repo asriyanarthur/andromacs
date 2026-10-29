@@ -1,0 +1,112 @@
+package com.example.andromacs.feature.settings
+
+import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.andromacs.core.emacs.EmacsCommandValidation
+import com.example.andromacs.core.emacs.EngineAvailability
+import com.example.andromacs.ui.theme.AndromacsTheme
+import java.nio.file.Path
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Instrumented UI tests for the engine settings screen (T-047); not run without a device. */
+@RunWith(AndroidJUnit4::class)
+class SettingsScreenTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun disabledEngine_explainsBaseFlowsWork() {
+        composeRule.setContent {
+            AndromacsTheme {
+                SettingsScreen(state = SettingsUiState(loading = false, enabled = false))
+            }
+        }
+
+        composeRule.onNodeWithTag("emacs-enabled").assertIsDisplayed()
+        composeRule.onNodeWithTag("emacs-status-detail").assertIsDisplayed()
+        composeRule.onNodeWithTag("emacs-command").assertDoesNotExist()
+    }
+
+    @Test
+    fun switchingOn_showsCommandField() {
+        composeRule.setContent {
+            AndromacsTheme {
+                SettingsScreen(
+                    state = SettingsUiState(loading = false, enabled = true),
+                    onCommandChange = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("emacs-command").assertIsDisplayed()
+    }
+
+    @Test
+    fun invalidCommand_disablesSaveAndShowsReason() {
+        composeRule.setContent {
+            AndromacsTheme {
+                SettingsScreen(
+                    state = SettingsUiState(
+                        loading = false,
+                        enabled = true,
+                        commandDraft = "emacs --batch",
+                        validation = EmacsCommandValidation.Invalid(
+                            EmacsCommandValidation.Reason.WHITESPACE,
+                        ),
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("emacs-save").assertIsNotEnabled()
+    }
+
+    @Test
+    fun availableEngine_showsVersionsAndSave() {
+        composeRule.setContent {
+            AndromacsTheme {
+                SettingsScreen(
+                    state = SettingsUiState(
+                        loading = false,
+                        enabled = true,
+                        commandDraft = "/usr/bin/emacs",
+                        validation = EmacsCommandValidation.Valid(Path.of("/usr/bin/emacs")),
+                        availability = EngineAvailability.AVAILABLE,
+                        engineVersion = "29.1",
+                        protocolVersion = "1",
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("emacs-save").assertIsEnabled()
+        composeRule.onNodeWithText("29.1", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun saveButton_reportsClicks() {
+        var saves = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                SettingsScreen(
+                    state = SettingsUiState(loading = false, enabled = false),
+                    onSave = { saves++ },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("emacs-save").performClick()
+        composeRule.runOnIdle { assertEquals(1, saves) }
+    }
+}

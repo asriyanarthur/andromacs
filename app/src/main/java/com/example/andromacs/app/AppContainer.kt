@@ -100,6 +100,9 @@ class AppContainer(context: Context) {
         )
     }
 
+    /** Recreates the engine from the saved settings (T-047 retry after a crash). */
+    suspend fun restartEmacsEngine(): Boolean = emacsEngineProvider.restart()
+
     /** Shuts the sidecar down (process death/close) without touching user data. */
     suspend fun closeEmacsEngine() = emacsEngineProvider.close()
 

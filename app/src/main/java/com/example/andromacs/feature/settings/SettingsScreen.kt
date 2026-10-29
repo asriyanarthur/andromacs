@@ -1,0 +1,289 @@
+package com.example.andromacs.feature.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.andromacs.R
+import com.example.andromacs.core.emacs.EmacsCommandValidation
+import com.example.andromacs.core.emacs.EmacsEngine
+import com.example.andromacs.core.emacs.EngineAvailability
+import com.example.andromacs.core.settings.FolderSettingsRepository
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Settings route (T-047): wires the ViewModel to the engine holder from
+ * `AppContainer`. The engine is optional; this screen only configures it.
+ */
+@Composable
+fun SettingsRoute(
+    settingsRepository: FolderSettingsRepository,
+    engines: StateFlow<EmacsEngine>,
+    refreshEngine: suspend () -> Boolean,
+    restartEngine: suspend () -> Boolean,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val viewModel: SettingsViewModel = viewModel(
+        key = "settings",
+        factory = SettingsViewModel.factory(
+            settingsRepository = settingsRepository,
+            engines = engines,
+            refreshEngine = refreshEngine,
+            restartEngine = restartEngine,
+        ),
+    )
+    val state by viewModel.state.collectAsState()
+
+    SettingsScreen(
+        state = state,
+        onBack = onBack,
+        onEnabledChange = viewModel::onEnabledChange,
+        onCommandChange = viewModel::onCommandChanged,
+        onSave = viewModel::save,
+        onRetry = viewModel::retry,
+        onShutdown = viewModel::shutdown,
+        modifier = modifier,
+    )
+}
+
+/** Settings/status screen for the optional Emacs engine (S-008, T-047). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    state: SettingsUiState,
+    onBack: () -> Unit = {},
+    onEnabledChange: (Boolean) -> Unit = {},
+    onCommandChange: (String) -> Unit = {},
+    onSave: () -> Unit = {},
+    onRetry: () -> Unit = {},
+    onShutdown: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
+            TopAppBar(
+                title = { Text(text = stringResource(R.string.settings_title)) },
+                navigationIcon = {
+                    TextButton(onClick = onBack) {
+                        Text(text = stringResource(R.string.settings_back))
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .padding(innerPadding)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.emacs_settings_section),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.emacs_settings_experimental),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.emacs_enabled_label),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Spacer(Modifier.weight(1f))
+                Switch(
+                    checked = state.enabled,
+                    onCheckedChange = onEnabledChange,
+                    enabled = !state.loading,
+                    modifier = Modifier.testTag("emacs-enabled"),
+                )
+            }
+
+            if (state.enabled) {
+                Spacer(Modifier.height(8.dp))
+                val validation = state.validation
+                val invalid = validation as? EmacsCommandValidation.Invalid
+                OutlinedTextField(
+                    value = state.commandDraft,
+                    onValueChange = onCommandChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("emacs-command"),
+                    label = { Text(text = stringResource(R.string.emacs_command_label)) },
+                    singleLine = true,
+                    isError = invalid != null,
+                    supportingText = {
+                        Text(
+                            text = if (invalid == null) {
+                                stringResource(R.string.emacs_command_hint)
+                            } else {
+                                stringResource(validationMessage(invalid.reason))
+                            },
+                        )
+                    },
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = onSave,
+                    enabled = state.canSave,
+                    modifier = Modifier.testTag("emacs-save"),
+                ) {
+                    Text(
+                        text = if (state.saving) {
+                            stringResource(R.string.emacs_saving)
+                        } else {
+                            stringResource(R.string.emacs_save)
+                        },
+                    )
+                }
+                TextButton(
+                    onClick = onRetry,
+                    enabled = state.enabled && !state.loading,
+                    modifier = Modifier.testTag("emacs-retry"),
+                ) {
+                    Text(text = stringResource(R.string.emacs_retry))
+                }
+                TextButton(
+                    onClick = onShutdown,
+                    enabled = state.enabled && !state.loading,
+                    modifier = Modifier.testTag("emacs-shutdown"),
+                ) {
+                    Text(text = stringResource(R.string.emacs_shutdown))
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = stringResource(R.string.emacs_status_title),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = statusText(state),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (state.enabled &&
+                            state.availability == EngineAvailability.UNAVAILABLE
+                        ) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        modifier = Modifier.testTag("emacs-status-detail"),
+                    )
+                    state.engineVersion?.let { version ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.emacs_engine_version, version),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    state.protocolVersion?.let { version ->
+                        Text(
+                            text = stringResource(R.string.emacs_protocol_version, version),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    state.errorMessage?.let { message ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.testTag("emacs-error"),
+                        )
+                    }
+                }
+            }
+
+            state.notice?.let { notice ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(
+                        when (notice) {
+                            SettingsNotice.SAVED -> R.string.emacs_saved
+                            SettingsNotice.RESTARTED -> R.string.emacs_restarted
+                            SettingsNotice.STOPPED -> R.string.emacs_stopped
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("emacs-notice"),
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.emacs_local_only),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Start,
+            )
+        }
+    }
+}
+
+@Composable
+private fun statusText(state: SettingsUiState): String = when {
+    state.loading -> stringResource(R.string.emacs_status_loading)
+    !state.enabled -> stringResource(R.string.emacs_disabled_explanation)
+    state.validation is EmacsCommandValidation.Invalid ->
+        stringResource(R.string.emacs_command_needed)
+    state.availability == EngineAvailability.AVAILABLE -> stringResource(R.string.emacs_status_available)
+    state.availability == EngineAvailability.STARTING -> stringResource(R.string.emacs_status_starting)
+    else -> stringResource(R.string.emacs_status_unavailable_explained)
+}
+
+private fun validationMessage(reason: EmacsCommandValidation.Reason): Int = when (reason) {
+    EmacsCommandValidation.Reason.EMPTY -> R.string.emacs_validation_empty
+    EmacsCommandValidation.Reason.NOT_ABSOLUTE -> R.string.emacs_validation_not_absolute
+    EmacsCommandValidation.Reason.HOME_RELATIVE -> R.string.emacs_validation_home_relative
+    EmacsCommandValidation.Reason.SHELL_METACHARACTER -> R.string.emacs_validation_shell
+    EmacsCommandValidation.Reason.WHITESPACE -> R.string.emacs_validation_whitespace
+    EmacsCommandValidation.Reason.NUL -> R.string.emacs_validation_nul
+    EmacsCommandValidation.Reason.INVALID_PATH -> R.string.emacs_validation_invalid_path
+}

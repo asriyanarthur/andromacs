@@ -19,6 +19,7 @@ import com.example.andromacs.feature.files.FolderSetupRoute
 import com.example.andromacs.feature.files.FolderSetupViewModel
 import com.example.andromacs.feature.outline.OutlineRoute
 import com.example.andromacs.feature.search.SearchRoute
+import com.example.andromacs.feature.settings.SettingsRoute
 import com.example.andromacs.ui.theme.AndromacsTheme
 
 /**
@@ -72,8 +73,17 @@ class MainActivity : ComponentActivity() {
                 var capturing by rememberSaveable { mutableStateOf(false) }
                 var captureSession by rememberSaveable { mutableStateOf(0) }
                 var captureResult by rememberSaveable { mutableStateOf(0) }
+                var settings by rememberSaveable { mutableStateOf(false) }
                 val path = openedFilePath
-                if (capturing) {
+                if (settings) {
+                    SettingsRoute(
+                        settingsRepository = container.folderSettingsRepository,
+                        engines = container.emacsEngines,
+                        refreshEngine = { container.refreshEmacsEngine() },
+                        restartEngine = { container.restartEmacsEngine() },
+                        onBack = { settings = false },
+                    )
+                } else if (capturing) {
                     CaptureRoute(
                         repository = container.captureRepository,
                         viewModelKey = "capture:$captureSession",
@@ -136,6 +146,7 @@ class MainActivity : ComponentActivity() {
                             openedFromSearch = false
                             agenda = true
                         },
+                        onSettings = { settings = true },
                         onCapture = {
                             captureResult = 0
                             captureSession += 1

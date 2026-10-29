@@ -68,6 +68,7 @@ fun FolderSetupRoute(
     onSearch: () -> Unit = {},
     onAgenda: () -> Unit = {},
     onCapture: () -> Unit = {},
+    onSettings: () -> Unit = {},
     captureCompletion: CaptureCompletion? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -98,6 +99,7 @@ fun FolderSetupRoute(
         onSearch = onSearch,
         onAgenda = onAgenda,
         onCapture = onCapture,
+        onSettings = onSettings,
         captureCompletion = captureCompletion,
         modifier = modifier,
     )
@@ -116,6 +118,7 @@ fun FolderSetupScreen(
     onSearch: () -> Unit = {},
     onAgenda: () -> Unit = {},
     onCapture: () -> Unit = {},
+    onSettings: () -> Unit = {},
     captureCompletion: CaptureCompletion? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -163,6 +166,7 @@ fun FolderSetupScreen(
                 onFileClick = onFileClick,
                 onSearch = onSearch,
                 onAgenda = onAgenda,
+                onSettings = onSettings,
                 captureCompletion = captureCompletion,
                 modifier = contentModifier,
             )
@@ -272,6 +276,7 @@ private fun FilesContent(
     onFileClick: (OrgFileSummary) -> Unit,
     onSearch: () -> Unit,
     onAgenda: () -> Unit,
+    onSettings: () -> Unit,
     captureCompletion: CaptureCompletion?,
     modifier: Modifier = Modifier,
 ) {
@@ -281,12 +286,24 @@ private fun FilesContent(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
-            Text(
-                text = stringResource(R.string.files_title),
-                style = MaterialTheme.typography.headlineSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.files_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = onSettings,
+                    modifier = Modifier.testTag("files-settings"),
+                ) {
+                    Text(text = stringResource(R.string.files_settings))
+                }
+            }
             Spacer(Modifier.height(4.dp))
             Text(
                 text = folderUri,
