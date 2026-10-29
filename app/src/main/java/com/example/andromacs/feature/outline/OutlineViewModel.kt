@@ -5,6 +5,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.Headline
+import com.example.andromacs.feature.clock.ClockFailure
+import com.example.andromacs.feature.clock.ClockOutcome
+import com.example.andromacs.feature.clock.ClockRepository
+import java.time.Duration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +31,7 @@ class OutlineViewModel(
     private val relativePath: String,
     private val repository: OutlineDocumentRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val clockRepository: ClockRepository? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<OutlineState>(OutlineState.Loading)
@@ -40,6 +45,16 @@ class OutlineViewModel(
      * M4+). It is reset whenever the document is (re)loaded.
      */
     val folding: StateFlow<FoldingState> = _folding.asStateFlow()
+
+    private val _clockTotals = MutableStateFlow<Map<Int, Duration>>(emptyMap())
+
+    /** Closed clock time per headline (`startLine` → duration), T-052. */
+    val clockTotals: StateFlow<Map<Int, Duration>> = _clockTotals.asStateFlow()
+
+    private val _clockFailure = MutableStateFlow<ClockFailure?>(null)
+
+    /** Last clock action failure for the UI (cleared on the next action). */
+    val clockFailure: StateFlow<ClockFailure?> = _clockFailure.asStateFlow()
 
     private var loadJob: Job? = null
 
@@ -64,6 +79,48 @@ class OutlineViewModel(
                 is OutlineLoadResult.Loaded -> OutlineState.Loaded(result.document)
                 is OutlineLoadResult.Failure -> OutlineState.Error(result.reason, result.message)
             }
+            if (result is OutlineLoadResult.Loaded) refreshClockTotals()
+        }
+    }
+
+    /** Starts a clock for [headline]; only one clock per file (T-052). */
+    fun clockIn(headline: Headline) {
+        val repository = clockRepository ?: return
+        runClock { repository.clockIn(relativePath, headline.startLine) }
+    }
+
+    /** Closes the active clock in this file (T-052). */
+    fun clockOut() {
+        val repository = clockRepository ?: return
+        runClock { repository.clockOut(relativePath) }
+    }
+
+    private fun runClock(action: suspend () -> ClockOutcome) {
+        _clockFailure.value = null
+        viewModelScope.launch {
+            val outcome = try {
+                withContext(ioDispatcher) { action() }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                ClockOutcome.Failed(ClockFailure.SAVE_ERROR)
+            }
+            when (outcome) {
+                ClockOutcome.Saved -> load()
+                ClockOutcome.Unchanged -> Unit
+                is ClockOutcome.Failed -> _clockFailure.value = outcome.failure
+            }
+        }
+    }
+
+    private suspend fun refreshClockTotals() {
+        val repository = clockRepository ?: return
+        _clockTotals.value = try {
+            withContext(ioDispatcher) { repository.totals(relativePath) }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            emptyMap()
         }
     }
 
@@ -92,6 +149,7 @@ class OutlineViewModel(
         fun factory(
             relativePath: String,
             repository: OutlineDocumentRepository,
+            clockRepository: ClockRepository? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -101,6 +159,7 @@ class OutlineViewModel(
                 return OutlineViewModel(
                     relativePath = relativePath,
                     repository = repository,
+                    clockRepository = clockRepository,
                 ) as T
             }
         }

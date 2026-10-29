@@ -17,6 +17,7 @@ import com.example.andromacs.R
 import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.OrgParser
 import com.example.andromacs.ui.theme.AndromacsTheme
+import java.time.Duration
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -43,6 +44,43 @@ class OutlineScreenTest {
             "* Проект :работа:",
         ),
     )
+
+    @Test
+    fun clockTotal_isShownInTheRow() {
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineScreen(
+                    relativePath = "todo.org",
+                    state = OutlineState.Loaded(document),
+                    clockTotals = mapOf(document.roots[0].startLine to Duration.ofMinutes(90)),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("outline-clock-${document.roots[0].startLine}")
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(
+            context.getString(R.string.outline_clock_total, "1h 30m"),
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun clockOutMenu_reportsClick() {
+        var stopped = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineScreen(
+                    relativePath = "todo.org",
+                    state = OutlineState.Loaded(document),
+                    onClockOut = { stopped++ },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("⋮").performClick()
+        composeRule.onNodeWithTag("outline-clock-out").performClick()
+        composeRule.runOnIdle { assertTrue(stopped == 1) }
+    }
 
     @Test
     fun loaded_showsTitleTodoPriorityTagsAndPlanning() {

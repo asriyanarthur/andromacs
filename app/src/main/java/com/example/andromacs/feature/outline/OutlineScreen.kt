@@ -49,6 +49,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
+import com.example.andromacs.core.editor.ClockEngine
 import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgDocument
@@ -58,7 +59,10 @@ import com.example.andromacs.core.parser.OutlineTree
 import com.example.andromacs.core.parser.Planning
 import com.example.andromacs.core.parser.TodoBadge
 import com.example.andromacs.core.parser.TodoBadges
+import com.example.andromacs.feature.clock.ClockFailure
+import com.example.andromacs.feature.clock.ClockRepository
 import com.example.andromacs.ui.theme.AndromacsTheme
+import java.time.Duration
 
 /**
  * Outline screen route (S-004 FR-7/FR-8, T-025).
@@ -75,17 +79,20 @@ fun OutlineRoute(
     onEdit: () -> Unit,
     initialStartLine: Int? = null,
     refreshKey: Int = 0,
+    clockRepository: ClockRepository? = null,
     onRefile: ((Headline) -> Unit)? = null,
     onProperties: ((Headline) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: OutlineViewModel = viewModel(
         key = "outline:$relativePath:$refreshKey",
-        factory = OutlineViewModel.factory(relativePath, repository),
+        factory = OutlineViewModel.factory(relativePath, repository, clockRepository),
     )
     LaunchedEffect(relativePath, refreshKey) { viewModel.load() }
     val state by viewModel.state.collectAsState()
     val folding by viewModel.folding.collectAsState()
+    val clockTotals by viewModel.clockTotals.collectAsState()
+    val clockFailure by viewModel.clockFailure.collectAsState()
 
     BackHandler(onBack = onBack)
     OutlineScreen(
@@ -101,6 +108,10 @@ fun OutlineRoute(
         initialStartLine = initialStartLine,
         onRefile = onRefile,
         onProperties = onProperties,
+        clockTotals = clockTotals,
+        clockFailure = clockFailure,
+        onClockIn = viewModel::clockIn,
+        onClockOut = viewModel::clockOut,
         modifier = modifier,
     )
 }
@@ -120,6 +131,10 @@ fun OutlineScreen(
     initialStartLine: Int? = null,
     onRefile: ((Headline) -> Unit)? = null,
     onProperties: ((Headline) -> Unit)? = null,
+    clockTotals: Map<Int, Duration> = emptyMap(),
+    clockFailure: ClockFailure? = null,
+    onClockIn: ((Headline) -> Unit)? = null,
+    onClockOut: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -169,28 +184,52 @@ fun OutlineScreen(
                                     onExpandAll()
                                 },
                             )
+                            if (onClockOut != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.outline_clock_out)) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onClockOut.invoke()
+                                    },
+                                    modifier = Modifier.testTag("outline-clock-out"),
+                                )
+                            }
                         }
                     }
                 },
             )
         },
     ) { innerPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            when (state) {
-                OutlineState.Loading -> LoadingContent()
-                is OutlineState.Loaded -> OutlineContent(
-                    document = state.document,
-                    folding = folding,
-                    onToggleFolding = onToggleFolding,
-                    initialStartLine = initialStartLine,
-                    onRefile = onRefile,
-                    onProperties = onProperties,
+            clockFailure?.let { failure ->
+                Text(
+                    text = clockFailureMessage(failure),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .testTag("outline-clock-error"),
                 )
-                is OutlineState.Error -> ErrorContent(state = state, onRetry = onRetry)
+            }
+            Box(modifier = Modifier.weight(1f)) {
+                when (state) {
+                    OutlineState.Loading -> LoadingContent()
+                    is OutlineState.Loaded -> OutlineContent(
+                        document = state.document,
+                        folding = folding,
+                        onToggleFolding = onToggleFolding,
+                        initialStartLine = initialStartLine,
+                        onRefile = onRefile,
+                        onProperties = onProperties,
+                        clockTotals = clockTotals,
+                        onClockIn = onClockIn,
+                    )
+                    is OutlineState.Error -> ErrorContent(state = state, onRetry = onRetry)
+                }
             }
         }
     }
@@ -215,6 +254,8 @@ private fun OutlineContent(
     initialStartLine: Int?,
     onRefile: ((Headline) -> Unit)?,
     onProperties: ((Headline) -> Unit)?,
+    clockTotals: Map<Int, Duration>,
+    onClockIn: ((Headline) -> Unit)?,
 ) {
     if (document.roots.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -261,6 +302,8 @@ private fun OutlineContent(
                 onToggle = onToggleFolding,
                 onRefile = onRefile,
                 onProperties = onProperties,
+                onClockIn = onClockIn,
+                clockTotal = clockTotals[entry.headline.startLine],
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
@@ -275,6 +318,8 @@ private fun OutlineRow(
     onToggle: (Headline) -> Unit,
     onRefile: ((Headline) -> Unit)?,
     onProperties: ((Headline) -> Unit)?,
+    onClockIn: ((Headline) -> Unit)?,
+    clockTotal: Duration?,
 ) {
     val headline = entry.headline
     val indentSteps = OutlineTree.indentLevel(headline.level)
@@ -353,6 +398,16 @@ private fun OutlineRow(
             expanded = refileMenuOpen,
             onDismissRequest = { refileMenuOpen = false },
         ) {
+            if (onClockIn != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.outline_clock_in)) },
+                    onClick = {
+                        refileMenuOpen = false
+                        onClockIn.invoke(headline)
+                    },
+                    modifier = Modifier.testTag("outline-clock-in-${headline.startLine}"),
+                )
+            }
             if (onRefile != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.outline_refile)) },
@@ -376,6 +431,21 @@ private fun OutlineRow(
         }
     }
 }
+
+@Composable
+private fun clockFailureMessage(failure: ClockFailure): String = stringResource(
+    when (failure) {
+        ClockFailure.NOT_FOUND -> R.string.clock_error_not_found
+        ClockFailure.ALREADY_CLOCKED -> R.string.clock_error_already
+        ClockFailure.NO_ACTIVE_CLOCK -> R.string.clock_error_no_active
+        ClockFailure.MALFORMED_LOGBOOK -> R.string.clock_error_malformed
+        ClockFailure.MIRROR_STALE -> R.string.clock_error_stale
+        ClockFailure.CONFLICT -> R.string.clock_error_conflict
+        ClockFailure.FILE_MISSING -> R.string.clock_error_missing
+        ClockFailure.SAVE_ERROR -> R.string.clock_error_save
+        ClockFailure.LOAD_FAILED -> R.string.clock_error_load
+    },
+)
 
 @Composable
 private fun TodoBadgeChip(keyword: String) {

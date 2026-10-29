@@ -1,6 +1,10 @@
 package com.example.andromacs.feature.outline
 
 import com.example.andromacs.core.parser.OrgParser
+import com.example.andromacs.feature.clock.ClockFailure
+import com.example.andromacs.feature.clock.ClockOutcome
+import com.example.andromacs.feature.clock.ClockRepository
+import java.time.Duration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -151,14 +155,113 @@ class OutlineViewModelTest {
         assertEquals(2, repository.calls)
     }
 
+    @Test
+    fun `clock totals are loaded with the document`() = runTest {
+        val clock = FakeClockRepository().apply {
+            totals = mapOf(0 to Duration.ofMinutes(90))
+        }
+        val viewModel = viewModel(
+            FakeOutlineRepository(result = OutlineLoadResult.Loaded(document)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            clock = clock,
+        )
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertEquals(mapOf(0 to Duration.ofMinutes(90)), viewModel.clockTotals.value)
+    }
+
+    @Test
+    fun `clock in success reloads the document and totals`() = runTest {
+        val clock = FakeClockRepository(clockIn = ClockOutcome.Saved)
+        val repository = FakeOutlineRepository(result = OutlineLoadResult.Loaded(document))
+        val viewModel = viewModel(
+            repository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            clock = clock,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.clockIn(document.roots[0])
+        advanceUntilIdle()
+
+        assertEquals("todo.org" to 0, clock.lastClockIn)
+        assertTrue(repository.calls >= 2)
+        assertEquals(null, viewModel.clockFailure.value)
+    }
+
+    @Test
+    fun `clock in refusal is surfaced`() = runTest {
+        val clock = FakeClockRepository(
+            clockIn = ClockOutcome.Failed(ClockFailure.ALREADY_CLOCKED),
+        )
+        val viewModel = viewModel(
+            FakeOutlineRepository(result = OutlineLoadResult.Loaded(document)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            clock = clock,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.clockIn(document.roots[0])
+        advanceUntilIdle()
+
+        assertEquals(ClockFailure.ALREADY_CLOCKED, viewModel.clockFailure.value)
+    }
+
+    @Test
+    fun `clock out success reloads`() = runTest {
+        val clock = FakeClockRepository(clockOut = ClockOutcome.Saved)
+        val repository = FakeOutlineRepository(result = OutlineLoadResult.Loaded(document))
+        val viewModel = viewModel(
+            repository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            clock = clock,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.clockOut()
+        advanceUntilIdle()
+
+        assertEquals("todo.org", clock.lastClockOut)
+        assertTrue(repository.calls >= 2)
+    }
+
     private fun viewModel(
         repository: OutlineDocumentRepository,
         ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = mainDispatcher,
+        clock: ClockRepository? = null,
     ): OutlineViewModel = OutlineViewModel(
         relativePath = "todo.org",
         repository = repository,
         ioDispatcher = ioDispatcher,
+        clockRepository = clock,
     )
+
+    private class FakeClockRepository(
+        private val clockIn: ClockOutcome = ClockOutcome.Saved,
+        private val clockOut: ClockOutcome = ClockOutcome.Saved,
+        var totals: Map<Int, Duration> = emptyMap(),
+    ) : ClockRepository {
+
+        var lastClockIn: Pair<String, Int>? = null
+        var lastClockOut: String? = null
+
+        override suspend fun clockIn(relativePath: String, headlineStartLine: Int): ClockOutcome {
+            lastClockIn = relativePath to headlineStartLine
+            return clockIn
+        }
+
+        override suspend fun clockOut(relativePath: String): ClockOutcome {
+            lastClockOut = relativePath
+            return clockOut
+        }
+
+        override suspend fun totals(relativePath: String): Map<Int, Duration> = totals
+    }
 
     private class FakeOutlineRepository(
         var result: OutlineLoadResult = OutlineLoadResult.Loaded(

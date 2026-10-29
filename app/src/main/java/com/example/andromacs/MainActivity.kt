@@ -203,6 +203,7 @@ class MainActivity : ComponentActivity() {
                     OutlineRoute(
                         relativePath = path,
                         repository = container.outlineRepository,
+                        clockRepository = container.clockRepository,
                         onBack = {
                             openedFilePath = null
                             openAtLine = null

@@ -33,6 +33,9 @@
     <string name="outline_loading">Читаем файл…</string>
     <string name="outline_refile">Перенести…</string>
     <string name="outline_properties">Свойства…</string>
+    <string name="outline_clock_in">Начать отсчёт</string>
+    <string name="outline_clock_out">Остановить отсчёт</string>
+    <string name="outline_clock_total">Время: %1$s</string>
     <string name="outline_collapse_all">Свернуть все</string>
     <string name="outline_expand_all">Развернуть все</string>
     <string name="outline_empty_title">Нет заголовков</string>
@@ -154,6 +157,17 @@
     <string name="refile_error_missing">Файл не найден.</string>
     <string name="refile_error_save">Не удалось сохранить перенос.</string>
     <string name="refile_error_load">Не удалось загрузить файлы.</string>
+
+    <!-- Clocking (T-052, S-009) -->
+    <string name="clock_error_not_found">Заголовок не найден — обновите файл.</string>
+    <string name="clock_error_already">Уже идёт отсчёт — сначала остановите его.</string>
+    <string name="clock_error_no_active">Нет активного отсчёта в этом файле.</string>
+    <string name="clock_error_malformed">Повреждённый :LOGBOOK:-блок — исправьте файл вручную.</string>
+    <string name="clock_error_stale">Зеркало устарело — обновите список файлов.</string>
+    <string name="clock_error_conflict">Файл изменён снаружи — обновите и повторите.</string>
+    <string name="clock_error_missing">Файл не найден.</string>
+    <string name="clock_error_save">Не удалось сохранить отсчёт.</string>
+    <string name="clock_error_load">Не удалось загрузить файл.</string>
 
     <!-- Properties editor (T-051, S-009) -->
     <string name="properties_title">Свойства</string>

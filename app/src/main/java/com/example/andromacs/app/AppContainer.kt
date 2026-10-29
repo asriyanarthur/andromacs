@@ -33,6 +33,8 @@ import com.example.andromacs.core.settings.DataStoreFolderSettingsRepository
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import com.example.andromacs.core.settings.folderSettingsDataStore
 import com.example.andromacs.feature.capture.CaptureRepository
+import com.example.andromacs.feature.clock.ClockRepository
+import com.example.andromacs.feature.clock.MirrorClockRepository
 import com.example.andromacs.feature.agenda.AgendaRepository
 import com.example.andromacs.feature.editor.EditorDocumentRepository
 import com.example.andromacs.feature.editor.EditorSaveRepository
@@ -284,6 +286,15 @@ class AppContainer(context: Context) {
     }
 
     val editorSaveRepository: EditorSaveRepository get() = safSavePipeline
+
+    /** Clocking over the mirror + save pipeline (T-052). */
+    val clockRepository: ClockRepository by lazy {
+        MirrorClockRepository(
+            settingsRepository = folderSettingsRepository,
+            mirrorStore = mirrorStore,
+            saveRepository = safSavePipeline,
+        )
+    }
 
     /** Properties drawer editor over the mirror + save pipeline (T-051). */
     val propertiesRepository: PropertiesRepository by lazy {
