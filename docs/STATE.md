@@ -18,8 +18,11 @@
   WorkManager/UI не проверены — нет SDK). T-033…T-036 — **done**.
 - **Milestone:** M6 (Simple agenda, S-007) — **завершён** (с оговоркой: Room/WorkManager/
   Compose UI не проверены — нет SDK). T-037…T-040 — **done**.
-- **Milestone:** M7 (Emacs bridge contract, S-008) — **в работе**: T-041…T-043 — **done**
-  (`:core:emacs` протокол, engine/fakes, клиент; JVM); T-044 — todo.
+- **Milestone:** M7 (Emacs bridge contract, S-008) — **завершён** (с оговоркой:
+  Android/UI wiring и реальный транспорт не проверены — нет SDK; транспорт — M8).
+  T-041…T-044 — **done**.
+- **Milestone:** M8 (Optional Emacs sidecar integration) — **запланирован**: T-045…T-049
+  созданы, реализация не начата.
 - **Emacs-движок:** не требуется; только архитектурный контракт (M7).
 
 ## Что сделано (M0)
@@ -31,11 +34,11 @@
   не проверены); S-003 ✅ implemented (с той же оговоркой); S-004 ✅ implemented (с
   оговоркой: `:app`/UI не проверены); S-005 implemented (T-027…T-032 done; Android-часть
   не проверена); S-006 implemented (T-033…T-036 done; Android-часть не проверена);
-  S-007 implemented (T-037…T-040 done; Android-часть не проверена); S-008 accepted
-  (T-041…T-043 done; T-044 planned); TEMPLATE для спек и задач.
+  S-007 implemented (T-037…T-040 done; Android-часть не проверена); S-008 implemented
+  (T-041…T-044 done; M8 planned); TEMPLATE для спек и задач.
 - Задачи: T-001…T-010 (M0, done), T-011…T-015 (M1, done), T-016…T-020 (M2, done),
   T-021…T-026 (M3, done), T-027…T-032 (M4, done), T-033…T-036 (M5, done),
-  T-037…T-040 (M6, done), T-041…T-043 (M7, done), T-044 (M7, todo) — см.
+  T-037…T-040 (M6, done), T-041…T-044 (M7, done), T-045…T-049 (M8, todo) — см.
   [docs/BACKLOG.md](BACKLOG.md).
 - Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
@@ -659,6 +662,17 @@
 - Тесты (факт): `EmacsEngineClientTest` **11** → `:core:emacs:test` **30**; io 200,
   parser 157, editor 41. Реальный транспорт/Android — M8.
 
+## Что сделано (M7, T-044)
+
+- `AppContainer.emacsEngine = NoopEmacsEngine()` — seam для M8; `:app` зависит от
+  `:core:emacs`; реальный процесс/сокет не запускается.
+- В шапке списка файлов — строка availability (`emacs-status`): доступен/запускается/
+  недоступен; informational, не блокирует.
+- Точки M8: `emacs_engine_enabled`, реальный транспорт, settings, `agenda/build`,
+  сверка ревизий (T-045…T-049).
+- Тесты: core emacs 30; app `FolderSetupScreenTest` +1 (всего 14) — **не запускался**;
+  `:app`/Compose не компилировались. M7 закрыт с оговоркой.
+
 ## Результаты проверки (фактические, не выдуманные)
 
 | Проверка | Результат | Комментарий |
@@ -680,7 +694,7 @@
 | `FolderSettingsTest` (3 теста, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK |
 | `DataStoreFolderSettingsRepositoryTest` (6 тестов, real DataStore + tmp-файл) | ⛔️ НЕ ЗАПУЩЕНЫ | запустится при наличии SDK; Robolectric/контекст не нужен; +1 тест T-020 |
 | `MirrorSyncWorker` / `TestListenableWorkerBuilder` | ⛔️ НЕ ЗАПУЩЕНЫ | нужен Android SDK; логика решения вынесена в `:core:io` и покрыта |
-| `FolderSetupScreenTest` (13 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-039/T-040 entry; нужен эмулятор/устройство |
+| `FolderSetupScreenTest` (14 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-039/T-044 entry/status; нужен эмулятор/устройство |
 | `OutlineScreenTest` (7 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-025/T-026/T-035; нужен эмулятор/устройство |
 | `SearchScreenTest` (5 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-036; нужен эмулятор/устройство |
 | `AgendaScreenTest` (5 instrumented-тестов) | ⛔️ НЕ ЗАПУЩЕНЫ | T-039/T-040; нужен эмулятор/устройство |
@@ -716,8 +730,8 @@ JVM-тестами; T-028…T-032 Android (Editor/UI/SAF/undo/capture) реал�
 индексатор, поиск и подсветка проверены, но Room/KSP/DAO/WorkManager/UI **не
 компилировались и не запускались** — нужен SDK. **M6/T-037…T-040:** парсер дат, выборка,
 режимы и debounce-логика проверены JVM/VM-тестами; Room/Compose/WorkManager/таймзона
-устройства — позже. **M7/T-041…T-043:** протокол/NDJSON, engine/fakes и клиент проверены
-JVM; реальный транспорт/Android wiring — T-044/M8.
+устройства — позже. **M7/T-041…T-044:** протокол/NDJSON, engine/fakes, клиент и Noop
+wiring проверены JVM/кодом; Android/Compose/DataStore/реальный транспорт — M8.
 Это зафиксировано здесь, а не замаскировано под успех.
 
 ## Известные ограничения и открытые вопросы
@@ -839,6 +853,9 @@ JVM; реальный транспорт/Android wiring — T-044/M8.
   unix-socket/stdio и Android — M8/T-044. Timeout-тест использует реальные 50 ms
   (потенциальная флакивость); `cancel` не отменяет ожидающие запросы; `LineTransport`
   не production.
+- T-044: `:app`/Compose/DataStore/Availability UI **не компилировались** без SDK;
+  в приложении подключён только Noop, Fake/Client не в UI. Статус-строка занимает место
+  в шапке Files; реальный транспорт/настройки/`agenda/build` — M8.
 - T-025/T-026: folding-состояние в памяти и сбрасывается при reload/уходе с экрана
   (OQ-006); персистентность — отдельное решение M4+. Файл читается из зеркала целиком в
   `ByteArray`; UI не проверен на 10k заголовков.

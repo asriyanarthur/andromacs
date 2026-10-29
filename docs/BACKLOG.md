@@ -221,14 +221,14 @@
 > IndexWorker; back stack Files→Agenda→Outline→Editor проверен ревью; VM-тест debounce.
 > M6 закрыт с оговоркой.
 
-## M7 — Emacs bridge contract (спека S-008) — в работе (T-041…T-043 done; T-044 todo)
+## M7 — Emacs bridge contract (спека S-008) — завершён (Android/UI/реальный транспорт не проверены — нет SDK)
 
 | Задача | Название | Статус |
 |---|---|---|
 | T-041 | `:core:emacs`: модели протокола/NDJSON/path/payload | done |
 | T-042 | `EmacsEngine` + Noop/Fake | done |
 | T-043 | Клиент: таймауты/очередь/availability | done |
-| T-044 | Интеграция Noop/Fake и закрытие M7 | todo |
+| T-044 | Интеграция Noop/Fake и закрытие M7 | done |
 
 > T-041: новый JVM-модуль `:core:emacs`; ручной JSON/NDJSON, typed calls/results 11
 > методов, ошибки `-32700…-32004`, `MirrorPath`, payload 64 KiB/16 KiB. +13 JVM-тестов;
@@ -244,10 +244,28 @@
 > timeout, id matching, availability/recovery, backoff только idempotent, cancel и
 > shutdown; typed result decoders. +11 JVM-тестов (emacs 30); реальный транспорт — M8.
 
+> T-044: `AppContainer.emacsEngine = NoopEmacsEngine`, строка availability в Files,
+> seam/точки M8; M7 закрыт с оговоркой (Android/реальный транспорт не проверены).
+
+## M8 — Optional Emacs sidecar integration — запланирован
+
+| Задача | Название | Статус |
+|---|---|---|
+| T-045 | Реальный транспорт stdio/Unix socket | todo |
+| T-046 | Feature flag `emacs_engine_enabled` | todo |
+| T-047 | Экран настроек Emacs-движка | todo |
+| T-048 | `agenda/build` через движок | todo |
+| T-049 | Ревизии зеркала и закрытие M8 | todo |
+
+> Декомпозиция от 2026-10-29: T-045 (транспорт/argv) → T-046 (флаг/фабрика) →
+> T-047 (настройки/статус) → T-048 (agenda/build + fallback) → T-049 (ревизии/SAF
+> sync/закрытие). Реальный Emacs/Android — M8, реализация не начата.
+
 ## Дальше (контур, без детальных задач)
 
 - M6 (S-007): agenda T-037…T-040 (завершён с оговоркой).
-- M7 (S-008): Emacs-контракт T-041…T-044 (T-041…T-043 done; T-044 впереди).
+- M7 (S-008): Emacs-контракт T-041…T-044 (завершён с оговоркой).
+- M8: реальный sidecar T-045…T-049 (задачи созданы, реализация не начата).
 - M8: реальная интеграция sidecar (feature flag).
 - M9: capture/refile/clocking/properties/links.
 

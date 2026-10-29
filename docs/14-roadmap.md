@@ -99,21 +99,23 @@
   считается активным; режимы Today/Week зафиксированы. T-040: автообновление зависит от
   WorkManager/status; device не проверялся.
 
-## M7. Emacs bridge contract — 🔨 (T-041…T-043 done; T-044 todo)
+## M7. Emacs bridge contract — ✅ (T-041…T-044 done; Android/UI/реальный транспорт не проверены — нет SDK)
 
 - **Цель:** интерфейс + протокол + фейк + тесты, без реального бинарника.
-- **Спеки:** S-008 (accepted). **Задачи:** T-041 (`:core:emacs` модели/NDJSON/path/
+- **Спеки:** S-008 (implemented). **Задачи:** T-041 (`:core:emacs` модели/NDJSON/path/
   payload) ✅, T-042 (`EmacsEngine` + Noop/Fake) ✅, T-043 (клиент: таймауты/очередь/
-  availability) ✅, T-044 (wiring/статус/закрытие M7).
+  availability) ✅, T-044 (wiring/статус/закрытие M7) ✅.
 - **Критерии:** NDJSON serialization, ошибки, таймауты, fake engine; приложение работает без движка.
-- **Риски:** разрастание контракта (фиксируем версии); реальный канал — M8; клиент проверен
-  только с in-memory транспортом.
+- **Риски:** разрастание контракта; реальный канал — M8; клиент проверен только с
+  in-memory транспортом; Android/Compose wiring unverified.
 
-## M8. Optional Emacs sidecar integration — ⏳
+## M8. Optional Emacs sidecar integration — ⏳ (T-045…T-049 созданы, реализация не начата)
 
-- **Цель:** реальный запуск внешнего процесса (если возможно), за feature flag: hello/status, file/index, agenda/build.
+- **Цель:** реальный запуск внешнего процесса (если возможно), за feature flag.
+- **Спеки:** S-008. **Задачи:** T-045 (транспорт/argv), T-046 (feature flag), T-047
+  (настройки/статус), T-048 (`agenda/build`), T-049 (ревизии/SAF sync/закрытие).
 - **Критерии:** движок включается настройкой; недоступность не влияет на базовый UX.
-- **Риски:** способ запуска Emacs на Android (открытый вопрос — [emacs/notes.md](../emacs/notes.md)).
+- **Риски:** способ запуска Emacs на Android (OQ-001); race движок↔sync; Android unverified.
 
 ## M9. Advanced Org features — ⏳
 

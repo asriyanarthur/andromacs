@@ -3,7 +3,7 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M9), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
-## [M7] Emacs bridge contract (в работе)
+## [M7] Emacs bridge contract (завершён; Android/UI/реальный транспорт не проверены — нет SDK)
 
 ### Added
 
@@ -21,10 +21,16 @@
 - T-043: `EmacsTransport`/`LineTransport`, `EmacsEngineClient` — очередь/busy, timeout,
   id matching, availability/recovery, backoff только idempotent, cancel/shutdown,
   typed result decoders. +11 JVM-тестов (`EmacsEngineClientTest`; emacs 30).
+- T-044: `AppContainer.emacsEngine = NoopEmacsEngine`, `:app` зависит от `:core:emacs`;
+  статус availability в шапке Files (`emacs-status`), M8 seam/точки; реальный
+  транспорт/настройки/agenda-build — M8. App wiring/Compose **не проверялись**.
+- M8 decomposition: T-045…T-049 (transport, feature flag, settings, agenda/build,
+  mirror revisions) созданы, реализация не начата.
 
 ### Notes
 
-- M7 — только контракт; реальный Emacs/транспорт — T-044/M8.
+- M7 — только контракт; реальный Emacs/транспорт — M8. JVM-часть зелёная:
+  `:core:emacs` 30, `:core:io` 200, `:core:parser` 157, `:core:editor` 41.
 
 ## [M6] Simple agenda without Emacs (завершён; Android/Compose/Room не проверены — нет SDK)
 

@@ -137,6 +137,19 @@ interface EmacsEngine {
 - `EmacsResultCodec` декодирует typed results; `LineTransport` — in-memory тестовая
   заглушка.
 
+### M8 integration points (T-044 seam)
+
+- `AppContainer.emacsEngine` по умолчанию `NoopEmacsEngine`; M8 заменяет на
+  `EmacsEngineClient` + реальный транспорт за `emacs_engine_enabled`.
+- Статус availability уже показывается в списке файлов; расширенный экран — T-047.
+- `agenda/build` — первый planned semantic path (T-048); нативный agenda остаётся
+  fallback.
+- Перед `file/index`/`file/changed` — сверка manifest fingerprint/revision (T-049).
+- Никакого запуска процессов/сетевых сокетов в M7.
+- M8 план: T-045 (stdio/Unix socket + безопасный argv), T-046 (`emacs_engine_enabled`),
+  T-047 (настройки/расширенный статус), T-048 (`agenda/build` + fallback), T-049
+  (ревизии/SAF sync/закрытие). Реализация не начата.
+
 ## Открытые вопросы
 
 - Конкретный способ запуска sidecar на Android (Termux, собственный бинарник, внешняя машина) — M8, см. [docs/OPEN-QUESTIONS.md](../OPEN-QUESTIONS.md) и [emacs/notes.md](../../emacs/notes.md).
