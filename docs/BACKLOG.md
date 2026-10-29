@@ -349,6 +349,10 @@
 - **M10 (2026-10-29):** встроенный бинарник Emacs в APK —
   [ADR-0012](adr/0012-bundle-emacs-binary.md) accepted, спека S-010,
   задачи T-057…T-061 (см. раздел M10 выше).
+- **Предложение (2026-10-29):** семантические методы движка (`agenda/build`,
+  `file/index`, `outline/query`, …) — черновик [S-011](specs/S-011-engine-semantic-methods.md)
+  (proposed). После решения — декомпозиция T-062+ (M11), первая стоп-точка —
+  T-062/T-063 (Фаза 1, agenda/build).
 
 ## Итог
 
