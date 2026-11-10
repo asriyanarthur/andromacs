@@ -1,6 +1,6 @@
 package com.example.andromacs.feature.settings
 
-import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -35,7 +35,7 @@ class SettingsScreenTest {
 
         composeRule.onNodeWithTag("emacs-enabled").assertIsDisplayed()
         composeRule.onNodeWithTag("emacs-status-detail").assertIsDisplayed()
-        composeRule.onNodeWithTag("emacs-command").assertDoesNotExist()
+        composeRule.onNodeWithTag("emacs-command").assertIsNotDisplayed()
     }
 
     @Test

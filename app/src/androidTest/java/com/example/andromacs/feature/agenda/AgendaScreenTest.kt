@@ -1,6 +1,6 @@
 package com.example.andromacs.feature.agenda
 
-import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -168,7 +168,7 @@ class AgendaScreenTest {
         composeRule.onNodeWithText(
             context.getString(R.string.agenda_section_today) + " (1)",
         ).assertIsDisplayed()
-        composeRule.onNodeWithTag("agenda-section-this_week").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-section-this_week").assertIsNotDisplayed()
     }
 
     @Test

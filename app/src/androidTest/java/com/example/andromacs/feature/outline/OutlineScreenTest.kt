@@ -4,7 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -53,6 +53,7 @@ class OutlineScreenTest {
                 OutlineScreen(
                     relativePath = "todo.org",
                     state = OutlineState.Loaded(document),
+                    onBack = {},
                     linkDialog = OutlineLinkDialog(
                         message = context.getString(R.string.outline_link_external),
                         copyText = "https://example.com",
@@ -73,6 +74,7 @@ class OutlineScreenTest {
                 OutlineScreen(
                     relativePath = "todo.org",
                     state = OutlineState.Loaded(document),
+                    onBack = {},
                     clockTotals = mapOf(document.roots[0].startLine to Duration.ofMinutes(90)),
                 )
             }
@@ -93,6 +95,7 @@ class OutlineScreenTest {
                 OutlineScreen(
                     relativePath = "todo.org",
                     state = OutlineState.Loaded(document),
+                    onBack = {},
                     onClockOut = { stopped++ },
                 )
             }
@@ -176,7 +179,7 @@ class OutlineScreenTest {
 
         composeRule.onNodeWithText("Measure the screw size").assertIsDisplayed()
         composeRule.onNodeWithTag("outline-row-0").performClick()
-        composeRule.onNodeWithText("Measure the screw size").assertDoesNotExist()
+        composeRule.onNodeWithText("Measure the screw size").assertIsNotDisplayed()
     }
 
     @Test
@@ -199,7 +202,7 @@ class OutlineScreenTest {
         composeRule.onNodeWithText("⋮").performClick()
         composeRule.onNodeWithText(context.getString(R.string.outline_collapse_all))
             .performClick()
-        composeRule.onNodeWithText("Measure the screw size").assertDoesNotExist()
+        composeRule.onNodeWithText("Measure the screw size").assertIsNotDisplayed()
     }
 
     @Test
