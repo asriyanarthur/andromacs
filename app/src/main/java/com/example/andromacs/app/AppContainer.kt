@@ -24,6 +24,8 @@ import com.example.andromacs.core.index.IndexScheduler
 import com.example.andromacs.core.index.IndexStatusStore
 import com.example.andromacs.core.index.SafOrgIndexer
 import com.example.andromacs.core.io.FolderAccess
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.EventLog
 import com.example.andromacs.core.io.FolderScanner
 import com.example.andromacs.core.io.SafFolderAccess
 import com.example.andromacs.core.io.SafFolderScanner
@@ -80,6 +82,13 @@ class AppContainer(context: Context) {
      * process or block the caller.
      */
     val applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /**
+     * The journal installed by [com.example.andromacs.AndromacsApplication]
+     * (T-073). Reading through [AppLog] keeps the Application the single owner;
+     * the container only exposes it for explicit DI users.
+     */
+    val eventLog: EventLog get() = AppLog.log
 
     val folderSettingsRepository: FolderSettingsRepository =
         DataStoreFolderSettingsRepository(appContext.folderSettingsDataStore)

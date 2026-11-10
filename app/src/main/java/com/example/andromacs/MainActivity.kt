@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,10 +12,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelProvider
 import com.example.andromacs.app.AppContainer
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.EventKind
 import com.example.andromacs.feature.agenda.AgendaRoute
 import com.example.andromacs.feature.capture.CaptureCompletion
 import com.example.andromacs.feature.capture.CaptureRoute
 import com.example.andromacs.feature.capture.CaptureTemplatesRoute
+import com.example.andromacs.feature.diagnostics.DiagnosticsRoute
 import com.example.andromacs.feature.editor.EditorRoute
 import com.example.andromacs.feature.files.FolderSetupRoute
 import com.example.andromacs.feature.files.FolderSetupViewModel
@@ -85,11 +89,38 @@ class MainActivity : ComponentActivity() {
                 var propertiesSession by rememberSaveable { mutableStateOf(0) }
                 var outlineRefresh by rememberSaveable { mutableStateOf(0) }
                 var captureTemplates by rememberSaveable { mutableStateOf(false) }
+                var diagnostics by rememberSaveable { mutableStateOf(false) }
                 val path = openedFilePath
+                // Derived from the exact same flags that pick the branch below,
+                // so the logged screen always matches what is on screen.
+                val screenName = when {
+                    captureTemplates -> "capture_templates"
+                    diagnostics -> "diagnostics"
+                    propertiesPath != null -> "properties"
+                    refilePath != null -> "refile"
+                    settings -> "settings"
+                    capturing -> "capture"
+                    searching -> "search"
+                    agenda -> "agenda"
+                    path == null -> "files"
+                    editing -> "editor"
+                    else -> "outline"
+                }
+                // Keyed by name: one navigation record per screen change, not
+                // per recomposition (S-013 edge cases).
+                LaunchedEffect(screenName) {
+                    AppLog.event("nav.$screenName", EventKind.NAVIGATION)
+                }
                 if (captureTemplates) {
                     CaptureTemplatesRoute(
                         repository = container.captureTemplateRepository,
                         onBack = { captureTemplates = false },
+                    )
+                } else if (diagnostics) {
+                    DiagnosticsRoute(
+                        eventLog = container.eventLog,
+                        logPath = (application as AndromacsApplication).diagnosticsLogPath,
+                        onBack = { diagnostics = false },
                     )
                 } else if (propertiesPath != null) {
                     PropertiesRoute(
@@ -123,6 +154,7 @@ class MainActivity : ComponentActivity() {
                         restartEngine = { container.restartEmacsEngine() },
                         bundledStatus = { container.bundledEmacsInstaller.status() },
                         onOpenCaptureTemplates = { captureTemplates = true },
+                        onOpenDiagnostics = { diagnostics = true },
                         onBack = { settings = false },
                     )
                 } else if (capturing) {
@@ -251,6 +283,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AppLog.event("lifecycle.app.foreground", EventKind.LIFECYCLE)
+    }
+
+    override fun onStop() {
+        AppLog.event("lifecycle.app.background", EventKind.LIFECYCLE)
+        super.onStop()
     }
 
     override fun onResume() {

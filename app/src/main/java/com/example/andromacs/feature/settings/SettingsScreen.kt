@@ -35,6 +35,7 @@ import com.example.andromacs.R
 import com.example.andromacs.core.emacs.EmacsCommandValidation
 import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EngineAvailability
+import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import kotlinx.coroutines.flow.StateFlow
 
@@ -53,6 +54,7 @@ fun SettingsRoute(
     },
     onBack: () -> Unit,
     onOpenCaptureTemplates: () -> Unit = {},
+    onOpenDiagnostics: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val viewModel: SettingsViewModel = viewModel(
@@ -71,13 +73,23 @@ fun SettingsRoute(
 
     SettingsScreen(
         state = state,
-        onBack = onBack,
+        onBack = {
+            AppLog.event("ui.settings.back")
+            onBack()
+        },
         onEnabledChange = viewModel::onEnabledChange,
         onCommandChange = viewModel::onCommandChanged,
         onSave = viewModel::save,
         onRetry = viewModel::retry,
         onShutdown = viewModel::shutdown,
-        onOpenCaptureTemplates = onOpenCaptureTemplates,
+        onOpenCaptureTemplates = {
+            AppLog.event("ui.settings.open_capture_templates")
+            onOpenCaptureTemplates()
+        },
+        onOpenDiagnostics = {
+            AppLog.event("ui.settings.open_diagnostics")
+            onOpenDiagnostics()
+        },
         modifier = modifier,
     )
 }
@@ -94,6 +106,7 @@ fun SettingsScreen(
     onRetry: () -> Unit = {},
     onShutdown: () -> Unit = {},
     onOpenCaptureTemplates: () -> Unit = {},
+    onOpenDiagnostics: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -125,6 +138,12 @@ fun SettingsScreen(
                 modifier = Modifier.testTag("settings-capture-templates"),
             ) {
                 Text(text = stringResource(R.string.settings_capture_templates))
+            }
+            TextButton(
+                onClick = onOpenDiagnostics,
+                modifier = Modifier.testTag("settings-diagnostics"),
+            ) {
+                Text(text = stringResource(R.string.settings_diagnostics))
             }
             Spacer(Modifier.height(12.dp))
 
