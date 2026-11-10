@@ -1,6 +1,7 @@
 package com.example.andromacs.feature.outline
 
 import com.example.andromacs.core.io.mirror.MirrorStore
+import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgDocumentReader
 import com.example.andromacs.core.settings.FolderSettingsRepository
@@ -55,7 +56,9 @@ class MirrorOutlineDocumentRepository(
             ?: return OutlineLoadResult.Failure(OutlineErrorReason.ROOT_ID_MISSING)
 
         val bytes = try {
-            mirrorStore.read(rootId, relativePath)
+            AppLog.measureSuspend(PERF_OUTLINE_READ) {
+                mirrorStore.read(rootId, relativePath)
+            }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: IOException) {
@@ -68,15 +71,23 @@ class MirrorOutlineDocumentRepository(
 
         return try {
             OutlineLoadResult.Loaded(
-                OrgDocumentReader.read(
-                    input = ByteArrayInputStream(bytes),
-                    path = relativePath,
-                ),
+                AppLog.measureSuspend(PERF_OUTLINE_PARSE) {
+                    OrgDocumentReader.read(
+                        input = ByteArrayInputStream(bytes),
+                        path = relativePath,
+                    )
+                },
             )
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
             OutlineLoadResult.Failure(OutlineErrorReason.READ_ERROR, error.message)
         }
+    }
+
+    private companion object {
+        /** Чтение байтов из зеркала — отдельно от разбора (S-013: где тормозит). */
+        const val PERF_OUTLINE_READ = "perf.outline.read"
+        const val PERF_OUTLINE_PARSE = "perf.outline.parse"
     }
 }

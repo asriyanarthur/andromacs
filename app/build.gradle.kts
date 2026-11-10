@@ -127,6 +127,14 @@ android {
             // Robolectric needs Android resources.
             isIncludeAndroidResources = true
         }
+        unitTests.all {
+            // Perf probe (T-077): real-world .org file for the performance
+            // measurements. The fixture is personal data and is not committed.
+            it.systemProperty(
+                "andromacs.perf.fixtures.dir",
+                rootProject.file("test-fixtures/perf").absolutePath,
+            )
+        }
     }
 
     lint {

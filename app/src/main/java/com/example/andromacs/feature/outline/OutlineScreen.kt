@@ -505,9 +505,11 @@ private fun OutlineContent(
 
     // S-012 FR-5: narrowing is applied first, folding second; row keys stay
     // `startLine`, so folding survives inside a narrowed tree.
-    val narrowedRoots = remember(document, narrowing) { narrowing.narrow(document.roots) }
+    val narrowedRoots = remember(document, narrowing) {
+        AppLog.measure(PERF_OUTLINE_NARROW) { narrowing.narrow(document.roots) }
+    }
     val entries = remember(narrowedRoots, folding) {
-        OutlineTree.flatten(narrowedRoots, folding.collapsed)
+        AppLog.measure(PERF_OUTLINE_FLATTEN) { OutlineTree.flatten(narrowedRoots, folding.collapsed) }
     }
     val listState = rememberLazyListState()
     LaunchedEffect(scrollTarget, entries) {
@@ -1036,6 +1038,10 @@ private fun ErrorContent(state: OutlineState.Error, onRetry: () -> Unit) {
 }
 
 private const val UNTITLED = "—"
+
+/** Timings of the outline presentation steps (S-013: где тормозит на большом файле). */
+private const val PERF_OUTLINE_NARROW = "perf.outline.narrow"
+private const val PERF_OUTLINE_FLATTEN = "perf.outline.flatten"
 
 /** Payload for the link action dialog shown instead of following a link. */
 data class OutlineLinkDialog(

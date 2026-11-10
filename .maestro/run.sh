@@ -107,6 +107,15 @@ adb -s "$DEVICE" shell mkdir -p "/sdcard/Documents/$SEED_DIR" >/dev/null 2>&1
 adb -s "$DEVICE" push "$DIR/fixtures/." "/sdcard/Documents/$SEED_DIR/" > "$OUT_DIR/push.log" 2>&1 \
   || { fail "Не удалось загрузить фикстуры"; exit 1; }
 
+# Реальный пользовательский файл для замеров производительности (не в git):
+# если он есть — кладём его рядом с фикстурами, чтобы флоу 40 открыл его.
+PERF_DIR="$REPO_ROOT/test-fixtures/perf"
+if [[ -d "$PERF_DIR" ]] && compgen -G "$PERF_DIR/*.org" > /dev/null; then
+  log "Перф-файл → /sdcard/Documents/$SEED_DIR"
+  adb -s "$DEVICE" push "$PERF_DIR/." "/sdcard/Documents/$SEED_DIR/" >> "$OUT_DIR/push.log" 2>&1 \
+    || fail "Не удалось загрузить перф-файл (продолжаем без него)"
+fi
+
 # --- Установка ---------------------------------------------------------------
 log "Установка APK…"
 adb -s "$DEVICE" install -r -d "$APK" > "$OUT_DIR/install.log" 2>&1 \

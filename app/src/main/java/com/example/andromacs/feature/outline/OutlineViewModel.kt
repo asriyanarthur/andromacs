@@ -283,12 +283,16 @@ class OutlineViewModel(
     /** Collapses every parent of the currently loaded document. */
     fun collapseAll() {
         val document = (state.value as? OutlineState.Loaded)?.document ?: return
-        _folding.value = _folding.value.collapseAll(document)
+        AppLog.measure(PERF_OUTLINE_COLLAPSE_ALL) {
+            _folding.value = _folding.value.collapseAll(document)
+        }
     }
 
     /** Expands every headline of the currently loaded document. */
     fun expandAll() {
-        _folding.value = _folding.value.expandAll()
+        AppLog.measure(PERF_OUTLINE_EXPAND_ALL) {
+            _folding.value = _folding.value.expandAll()
+        }
     }
 
     /** Replaces the sparse-tree filter; the focus (if any) is preserved. */
@@ -359,6 +363,8 @@ class OutlineViewModel(
     companion object {
         private const val PERF_OUTLINE_LOAD = "perf.outline.load"
         private const val PERF_OUTLINE_QUERY = "perf.outline.query"
+        private const val PERF_OUTLINE_COLLAPSE_ALL = "perf.outline.collapse_all"
+        private const val PERF_OUTLINE_EXPAND_ALL = "perf.outline.expand_all"
 
         /** Manual DI (OQ-009): the route supplies the path and repository. */
         fun factory(
