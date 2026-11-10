@@ -35,9 +35,13 @@ echo
 # A candidate is accepted only if `java -version` actually succeeds:
 # the macOS stub at /usr/bin/java exists even without a JDK and would hang
 # (recursive exec) once JAVA_HOME points at /usr.
+#
+# An explicit JAVA_HOME wins over PATH: `command -v java` may resolve to the
+# macOS stub, which blocks the script until its installer prompt is answered.
 # ---------------------------------------------------------------------------
 JAVA_BIN=""
 for candidate in \
+    "${JAVA_HOME:-}/bin/java" \
     "$(command -v java 2>/dev/null || true)" \
     /opt/homebrew/opt/openjdk@17/bin/java \
     /opt/homebrew/opt/openjdk@21/bin/java \
@@ -128,8 +132,8 @@ else
     echo "    3. Re-run: ./scripts/check.sh"
     echo
     echo "  Running the JVM-only test suite instead (no SDK required):"
-    echo "---- ./gradlew :core:io:test :core:parser:test :core:editor:test :core:emacs:test ----"
-    ./gradlew :core:io:test :core:parser:test :core:editor:test :core:emacs:test || step_fail ":core:io:test :core:parser:test :core:editor:test :core:emacs:test"
+    echo "---- ./gradlew :core:io:test :core:parser:test :core:editor:test :core:emacs:test :core:logging:test ----"
+    ./gradlew :core:io:test :core:parser:test :core:editor:test :core:emacs:test :core:logging:test || step_fail ":core:io:test :core:parser:test :core:editor:test :core:emacs:test :core:logging:test"
     echo
 fi
 
