@@ -18,6 +18,7 @@
 | 2026-10-29 | Включены KSP 2.3.12 и room-compiler 2.8.5 для Room-кэша M5; `exportSchema=false`, destructive migration (кэш) | [0008](adr/0008-toolchain-and-versions.md) | accepted |
 | 2026-10-29 | Встроенный бинарник Emacs в APK: Termux `emacs` 31.1-3 (aarch64/x86_64) + замыкание `.so` в `jniLibs`, `DT_RUNPATH=$ORIGIN`, lisp в zip-asset, ABI-split, флаг по-прежнему `false` по умолчанию | [0012](adr/0012-bundle-emacs-binary.md) | accepted |
 | 2026-11-10 | Диагностика: журнал событий и счётчики производительности — новый чистый модуль `:core:logging`, без новых внешних зависимостей; Logcat + ротируемый файл, экран «Диагностика» | [0013](adr/0013-event-log-and-performance-counters.md) | accepted |
+| 2026-11-11 | Производительность как цель продукта №1: бюджеты → требования (NFR-08…NFR-13), измерение каждой горячей операции, gates (JVM-проба + E2E), эталон — устройство | [0014](adr/0014-performance-as-a-product-goal.md) | accepted |
 
 ## Отменённые/пересмотренные решения
 
