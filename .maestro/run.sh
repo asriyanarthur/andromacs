@@ -78,7 +78,7 @@ STARTED_EMULATOR=0
 if [[ -z "$DEVICE" ]]; then
   DEVICE="$(adb devices | awk '$2=="device"{print $1}' | head -n1)"
   if [[ -z "$DEVICE" ]]; then
-    log "Запускаю эмулятор $AVD…"
+    log "Запускаю эмулятор ${AVD}…"
     nohup emulator -avd "$AVD" -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect \
       > "$OUT_DIR/emulator.log" 2>&1 &
     STARTED_EMULATOR=1
