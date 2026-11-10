@@ -151,6 +151,8 @@ dependencies {
     implementation(project(":core:parser"))
     implementation(project(":core:editor"))
     implementation(project(":core:emacs"))
+    // Diagnostics core (S-013/ADR-0013): event log + performance counters.
+    implementation(project(":core:logging"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

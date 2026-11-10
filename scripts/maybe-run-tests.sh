@@ -45,4 +45,4 @@ fi
 
 # JVM-only tests work without an Android SDK: the build configures fine
 # (AGP is applied lazily per-task), and only :app task execution needs the SDK.
-./gradlew :core:io:test :core:parser:test :core:editor:test :core:emacs:test
+./gradlew :core:io:test :core:parser:test :core:editor:test :core:emacs:test :core:logging:test
