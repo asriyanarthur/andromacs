@@ -37,3 +37,6 @@ reports/
 # --- OS ---
 .DS_Store
 Thumbs.db
+
+# --- Maestro E2E ---
+.maestro/out/

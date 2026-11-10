@@ -1,0 +1,37 @@
+appId: com.example.andromacs
+name: "30 Outline: файл открывается, замер пишется в журнал"
+
+---
+# Открывает .org-файл из зеркала, проверяет дерево заголовков и то, что
+# разбор файла измерен (perf.outline.load) и попал в журнал.
+- launchApp
+- extendedWaitUntil:
+    visible: "Файлы .org"
+    timeout: 60000
+
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: ".*Задача два.*"
+    timeout: 15000
+- takeScreenshot: 30_outline
+
+- back
+- extendedWaitUntil:
+    visible: "Файлы .org"
+    timeout: 20000
+
+- tapOn: "Настройки"
+- extendedWaitUntil:
+    visible: "Шаблоны захвата"
+    timeout: 20000
+- tapOn: "Диагностика"
+- extendedWaitUntil:
+    visible: "Производительность"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: ".*perf.outline.load.*"
+    timeout: 30000
+- takeScreenshot: 30_outline_perf

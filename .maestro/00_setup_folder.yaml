@@ -1,0 +1,64 @@
+appId: com.example.andromacs
+name: "00 Подготовка: выбор папки SAF"
+
+---
+# Идемпотентная подготовка: если папка уже выбрана (запуск без сброса данных),
+# шаг пропускается. Папка и .org-файлы создаются раннером (adb push в
+# /sdcard/Documents/org-e2e), поэтому в пикере всегда есть «Documents → org-e2e».
+#
+# Системный пикер (DocumentsUI) грузит списки асинхронно, поэтому ориентируемся
+# на content-desc заголовка («Files in …») — он однозначно говорит, в какой
+# директории мы находимся.
+- launchApp
+
+- runFlow:
+    when:
+      visible: "Выбрать папку"
+    commands:
+      - tapOn: "Выбрать папку"
+      - extendedWaitUntil:
+          visible: "USE THIS FOLDER"
+          timeout: 30000
+      - extendedWaitUntil:
+          visible: "Files in .*"
+          timeout: 30000
+
+      # Пикер помнит последнюю папку — если мы уже внутри org-e2e, выбираем её.
+      # Условия веток взаимно исключающие: обе проверяются на одном снимке
+      # экрана, иначе после диалога вторая ветка выполнилась бы снова.
+      - runFlow:
+          when:
+            visible: "Files in org-e2e"
+          commands:
+            - tapOn: "USE THIS FOLDER"
+
+      # Иначе: корень тома «Documents» → org-e2e.
+      - runFlow:
+          when:
+            visible: "Files in (?!org-e2e).*"
+          commands:
+            - tapOn:
+                text: "Documents"
+                index: 0
+            - extendedWaitUntil:
+                visible: "Files in Documents"
+                timeout: 30000
+            - tapOn: "org-e2e"
+            - extendedWaitUntil:
+                visible: "Files in org-e2e"
+                timeout: 30000
+            - tapOn: "USE THIS FOLDER"
+
+      # Диалог подтверждения доступа (системный, английская локаль эмулятора).
+      - extendedWaitUntil:
+          visible: "ALLOW"
+          timeout: 20000
+      - tapOn: "ALLOW"
+
+- extendedWaitUntil:
+    visible: "Файлы .org"
+    timeout: 60000
+- extendedWaitUntil:
+    visible: "demo.org"
+    timeout: 60000
+- takeScreenshot: 00_files

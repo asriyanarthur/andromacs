@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# =============================================================================
+# E2E-прогон andromacs на эмуляторе через Maestro (S-013, ADR-0013).
+#
+# Что делает:
+#   1. собирает debug-APK (ABI arm64-v8a для Apple Silicon);
+#   2. поднимает эмулятор (если устройство уже есть — использует его);
+#   3. кладёт фикстуры в /sdcard/Documents/org-e2e (папка для SAF-пикера);
+#   4. ставит APK и прогоняет .maestro/*.yaml по порядку;
+#   5. гасит эмулятор и adb-сервер (если поднимал сам).
+#
+# Требования: JDK 17, Android SDK (platform-tools + emulator + system image
+# arm64-v8a), AVD, maestro CLI (brew install mobile-dev-inc/tap/maestro).
+#
+# Запуск:
+#   .maestro/run.sh                       # все флоу, свой эмулятор
+#   .maestro/run.sh --device emulator-5554
+#   .maestro/run.sh --only 10,20          # только указанные флоу
+#   .maestro/run.sh --keep-emulator       # не гасить эмулятор в конце
+#   .maestro/run.sh --no-build            # не пересобирать APK
+# =============================================================================
+set -uo pipefail
+
+DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$DIR/.." && pwd)"
+
+export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17}"
+export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+export MAESTRO_CLI_NO_ANALYTICS=true
+
+APP_ID="com.example.andromacs"
+AVD="${AVD:-andromacs_test}"
+ABI="${ABI:-arm64-v8a}"
+SEED_DIR="${SEED_DIR:-org-e2e}"
+DEVICE=""
+ONLY=""
+KEEP_EMULATOR=0
+BUILD=1
+
+OUT_DIR="$DIR/out/$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$OUT_DIR"
+
+log()  { printf '\033[1;34m[e2e]\033[0m %s\n' "$*"; }
+ok()   { printf '\033[1;32m[e2e]\033[0m %s\n' "$*"; }
+fail() { printf '\033[1;31m[e2e]\033[0m %s\n' "$*"; }
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --device) DEVICE="$2"; shift 2 ;;
+    --avd) AVD="$2"; shift 2 ;;
+    --only) ONLY="$2"; shift 2 ;;
+    --keep-emulator) KEEP_EMULATOR=1; shift ;;
+    --no-build) BUILD=0; shift ;;
+    *) echo "Неизвестный аргумент: $1"; exit 2 ;;
+  esac
+done
+
+# --- Проверки окружения -------------------------------------------------------
+for tool in adb emulator maestro; do
+  command -v "$tool" >/dev/null 2>&1 || { fail "Не найден $tool"; exit 2; }
+done
+[[ -x "$JAVA_HOME/bin/java" ]] || { fail "Нет JDK в $JAVA_HOME"; exit 2; }
+
+# --- Сборка -------------------------------------------------------------------
+if [[ "$BUILD" == "1" ]]; then
+  log "Сборка :app:assembleDebug…"
+  (cd "$REPO_ROOT" && ./gradlew --console=plain :app:assembleDebug) \
+    > "$OUT_DIR/build.log" 2>&1 || { fail "Сборка упала, лог: $OUT_DIR/build.log"; tail -20 "$OUT_DIR/build.log"; exit 1; }
+  ok "Сборка успешна"
+fi
+
+APK="$REPO_ROOT/app/build/outputs/apk/debug/app-${ABI}-debug.apk"
+[[ -f "$APK" ]] || { fail "Нет APK: $APK"; exit 2; }
+
+# --- Устройство ---------------------------------------------------------------
+STARTED_EMULATOR=0
+if [[ -z "$DEVICE" ]]; then
+  DEVICE="$(adb devices | awk '$2=="device"{print $1}' | head -n1)"
+  if [[ -z "$DEVICE" ]]; then
+    log "Запускаю эмулятор $AVD…"
+    nohup emulator -avd "$AVD" -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect \
+      > "$OUT_DIR/emulator.log" 2>&1 &
+    STARTED_EMULATOR=1
+    for _ in $(seq 1 60); do
+      sleep 5
+      DEVICE="$(adb devices | awk '$2=="device"{print $1}' | head -n1)"
+      [[ -n "$DEVICE" ]] && break
+    done
+    [[ -n "$DEVICE" ]] || { fail "Эмулятор не поднялся, лог: $OUT_DIR/emulator.log"; exit 1; }
+    # Ждём полной загрузки, иначе пакеты ставятся в никуда.
+    for _ in $(seq 1 60); do
+      [[ "$(adb -s "$DEVICE" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == "1" ]] && break
+      sleep 5
+    done
+  fi
+fi
+log "Устройство: $DEVICE"
+ok "Устройство готово"
+
+adb -s "$DEVICE" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1
+adb -s "$DEVICE" shell wm dismiss-keyguard >/dev/null 2>&1
+
+# --- Фикстуры -----------------------------------------------------------------
+log "Фикстуры → /sdcard/Documents/$SEED_DIR"
+adb -s "$DEVICE" shell mkdir -p "/sdcard/Documents/$SEED_DIR" >/dev/null 2>&1
+adb -s "$DEVICE" push "$DIR/fixtures/." "/sdcard/Documents/$SEED_DIR/" > "$OUT_DIR/push.log" 2>&1 \
+  || { fail "Не удалось загрузить фикстуры"; exit 1; }
+
+# --- Установка ---------------------------------------------------------------
+log "Установка APK…"
+adb -s "$DEVICE" install -r -d "$APK" > "$OUT_DIR/install.log" 2>&1 \
+  || { fail "Установка APK упала, лог: $OUT_DIR/install.log"; exit 1; }
+# Сбрасываем данные приложения: первый запуск всегда начинается с выбора папки
+# (deterministic E2E), в журнале не остаётся событий прошлых прогонов.
+adb -s "$DEVICE" shell pm clear "$APP_ID" > "$OUT_DIR/clear.log" 2>&1
+ok "APK установлен, данные приложения сброшены"
+
+# --- Флоу ---------------------------------------------------------------------
+FLOWS=()
+while IFS= read -r f; do FLOWS+=("$f"); done < <(ls -1 "$DIR"/*.yaml 2>/dev/null | sort)
+if [[ -n "$ONLY" ]]; then
+  SELECTED=()
+  for n in ${ONLY//,/ }; do
+    for f in "${FLOWS[@]}"; do
+      [[ "$(basename "$f")" == "$n"* ]] && SELECTED+=("$f")
+    done
+  done
+  FLOWS=("${SELECTED[@]}")
+fi
+[[ ${#FLOWS[@]} -gt 0 ]] || { fail "Нет флоу для прогона"; exit 2; }
+
+FAILED=0
+PASSED=0
+for flow in "${FLOWS[@]}"; do
+  name="$(basename "$flow" .yaml)"
+  log "Флоу: $name"
+  if maestro --device "$DEVICE" test "$flow" \
+       --format junit --output "$OUT_DIR/$name.xml" \
+       --debug-output "$OUT_DIR/$name.debug.log" > "$OUT_DIR/$name.log" 2>&1; then
+    ok "Флоу $name — PASS"
+    PASSED=$((PASSED + 1))
+  else
+    fail "Флоу $name — FAIL (лог: $OUT_DIR/$name.log)"
+    FAILED=$((FAILED + 1))
+  fi
+done
+
+# --- Артефакты ----------------------------------------------------------------
+adb -s "$DEVICE" exec-out screencap -p > "$OUT_DIR/last_screen.png" 2>/dev/null
+adb -s "$DEVICE" logcat -d -s AndromacsEvent AndromacsPerf AndromacsCount \
+  > "$OUT_DIR/diagnostics.logcat" 2>/dev/null
+
+# --- Очистка ------------------------------------------------------------------
+if [[ "$KEEP_EMULATOR" == "0" ]]; then
+  if [[ "$STARTED_EMULATOR" == "1" ]]; then
+    log "Гашу эмулятор…"
+    adb -s "$DEVICE" emu kill >/dev/null 2>&1
+  fi
+  adb kill-server >/dev/null 2>&1
+fi
+
+echo
+log "Итог: PASS=$PASSED FAIL=$FAILED, артефакты: $OUT_DIR"
+[[ "$FAILED" -eq 0 ]] || exit 1

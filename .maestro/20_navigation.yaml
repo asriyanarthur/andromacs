@@ -1,0 +1,57 @@
+appId: com.example.andromacs
+name: "20 Переходы: события nav.* в журнале"
+
+---
+# Проверяет, что переходы между экранами попадают в журнал как nav.* и что
+# экран диагностики показывает их после возврата.
+- launchApp
+- extendedWaitUntil:
+    visible: "Файлы .org"
+    timeout: 60000
+
+# Поиск.
+- tapOn: "Поиск"
+- extendedWaitUntil:
+    visible: "Заголовок Org"
+    timeout: 20000
+- back
+- extendedWaitUntil:
+    visible: "Файлы .org"
+    timeout: 20000
+
+# Agenda.
+- tapOn: "Agenda"
+- extendedWaitUntil:
+    visible: "Agenda: нативная|Agenda: Emacs"
+    timeout: 20000
+- back
+- extendedWaitUntil:
+    visible: "Файлы .org"
+    timeout: 20000
+
+# Настройки → Диагностика.
+- tapOn: "Настройки"
+- extendedWaitUntil:
+    visible: "Шаблоны захвата"
+    timeout: 20000
+- tapOn: "Диагностика"
+- extendedWaitUntil:
+    visible: "Последние события"
+    timeout: 20000
+
+- extendedWaitUntil:
+    visible: ".*nav.search.*"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: ".*nav.agenda.*"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: ".*nav.settings.*"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: ".*ui.files.search.*"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: ".*ui.files.agenda.*"
+    timeout: 15000
+- takeScreenshot: 20_navigation_events

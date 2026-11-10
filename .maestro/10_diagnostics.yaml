@@ -1,0 +1,65 @@
+appId: com.example.andromacs
+name: "10 Диагностика: журнал событий и счётчики"
+
+---
+# Проверяет фичу S-013 (ADR-0013) на живом устройстве:
+# экран «Настройки → Диагностика» показывает агрегаты длительностей
+# (perf.*), последние события (nav.*/ui.*/lifecycle.*) и путь к файлу журнала.
+#
+# launchApp перезапускает процесс — журнал в памяти начинается заново, поэтому
+# проверяем только события этого запуска.
+- launchApp
+- extendedWaitUntil:
+    visible: "Файлы .org"
+    timeout: 60000
+
+- tapOn: "Настройки"
+- extendedWaitUntil:
+    visible: "Шаблоны захвата"
+    timeout: 20000
+- tapOn: "Диагностика"
+- extendedWaitUntil:
+    visible: "Производительность"
+    timeout: 20000
+
+# Отчёт и файл журнала.
+- extendedWaitUntil:
+    visible: "Файл журнала:.*diagnostics.log"
+    timeout: 15000
+
+# Агрегаты: скан папки при старте и синк зеркала измеряются при запуске.
+- extendedWaitUntil:
+    visible: ".*perf.folder.scan.*"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: ".*perf.mirror.sync.*"
+    timeout: 30000
+
+# Журнал событий: переход на список файлов и переход в настройки.
+- extendedWaitUntil:
+    visible: "Последние события"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: ".*nav.files.*"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: ".*ui.files.settings.*"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: ".*nav.settings.*"
+    timeout: 15000
+
+# Копирование отчёта — действие, оно тоже попадает в журнал.
+- tapOn: "Скопировать отчёт"
+- extendedWaitUntil:
+    visible: ".*ui.diagnostics.copy.*"
+    timeout: 15000
+
+- takeScreenshot: 10_diagnostics
+
+# Очистка журнала очищает и экран.
+- tapOn: "Очистить"
+- extendedWaitUntil:
+    visible: "Пока нет данных"
+    timeout: 15000
+- takeScreenshot: 10_diagnostics_cleared
