@@ -111,4 +111,4 @@
 - [docs/07-file-access-and-sync.md](07-file-access-and-sync.md) — SAF, зеркало, конфликты.
 - [docs/08-local-org-parser.md](08-local-org-parser.md) — парсер.
 - [docs/09-emacs-bridge.md](09-emacs-bridge.md) — Emacs-мост.
-- ADR: [0001](../adr/0001-use-kotlin-and-compose.md), [0002](../adr/0002-use-saf-with-private-mirror.md), [0004](../adr/0004-room-is-cache-only.md), [0009](../adr/0009-pure-jvm-core-modules.md).
+- ADR: [0001](adr/0001-use-kotlin-and-compose.md), [0002](adr/0002-use-saf-with-private-mirror.md), [0004](adr/0004-room-is-cache-only.md), [0009](adr/0009-pure-jvm-core-modules.md).

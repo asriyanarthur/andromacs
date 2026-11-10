@@ -1,6 +1,6 @@
 # 12. Security and Privacy
 
-ADR: [0002](../adr/0002-use-saf-with-private-mirror.md), [0010](../adr/0010-no-network-in-mvp.md).
+ADR: [0002](adr/0002-use-saf-with-private-mirror.md), [0010](adr/0010-no-network-in-mvp.md).
 
 ## Разрешения
 

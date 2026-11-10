@@ -1,7 +1,7 @@
 # 09. Emacs Bridge
 
 Спецификация: [docs/specs/S-008-emacs-bridge-protocol.md](specs/S-008-emacs-bridge-protocol.md).
-ADR: [0005](../adr/0005-emacs-is-optional-sidecar.md), [0006](../adr/0006-no-full-file-shuttling-to-emacs.md).
+ADR: [0005](adr/0005-emacs-is-optional-sidecar.md), [0006](adr/0006-no-full-file-shuttling-to-emacs.md).
 
 ## Статус
 
@@ -390,5 +390,5 @@ Outline (`todo.org`, запрос `LEVEL=2`): «Buy replacement screws · стр
 
 ## Открытые вопросы
 
-- Конкретный способ запуска sidecar на Android (Termux, собственный бинарник, внешняя машина) — M8, см. [docs/OPEN-QUESTIONS.md](../OPEN-QUESTIONS.md) и [emacs/notes.md](../../emacs/notes.md).
+- Конкретный способ запуска sidecar на Android (Termux, собственный бинарник, внешняя машина) — M8, см. [docs/OPEN-QUESTIONS.md](OPEN-QUESTIONS.md) и [emacs/notes.md](../emacs/notes.md).
 - Синхронизация изменений, сделанных движком, обратно в SAF (движок пишет в зеркало ⇒ app делает push через обычный sync-путь).
