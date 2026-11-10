@@ -76,6 +76,34 @@ data class OrgDocument(
 `endLine` — эксклюзивный (`[startLine, endLine)`); `blocks.endLine` — на единицу после
 закрывающей строки или EOF для незакрытых блоков (T-022).
 
+### Narrowing и фокус на поддереве (M12, spec S-012)
+
+Реализовано в `:core:parser` (T-069). Сужение — только представление: формат `.org`
+не меняется, состояние живёт в памяти (OQ-017).
+
+```kotlin
+data class OutlineFilter(
+    val todoKeywords: Set<String> = emptySet(),  // OR внутри группы
+    val tags: Set<String> = emptySet(),         // OR внутри группы
+    val priority: Char? = null,                 // A/B/C
+    val text: String? = null,                   // подстрока заголовка, case-insensitive
+)
+
+data class OutlineNarrowing(
+    val filter: OutlineFilter = OutlineFilter(),
+    val focusStartLine: Int? = null,            // 0-based startLine фокус-заголовка
+)
+```
+
+Правила:
+
+- группы критериев соединяются по **AND**, значения внутри группы — по **OR**;
+  TODO-ключевые слова, теги и приоритет сравниваются точно, текст — регистронезависимо;
+- `narrow(roots)` — чистая функция: фокус ограничивает дерево заголовком и его потомками,
+  фильтр оставляет совпавшие заголовки и их предков (`org-sparse-tree`), несовпавшие ветки
+  скрываются; порядок и вложенность сохраняются;
+- сужение применяется **до** folding; ключ строки UI — прежний `startLine`.
+
 ## Room-схема (кэш/индекс, M5; ADR-0004)
 
 Только кэш. Пересоздаётся из зеркала. Схема T-033 (`:app/core/database`, version 1,

@@ -136,6 +136,19 @@
 
 ---
 
+## M12. Narrowing и фокус на поддереве — ✅ (завершён с оговоркой: instrumented-тесты UI не запускались)
+
+- **Спека:** [S-012](specs/S-012-narrowing-and-subtree-focus.md) (implemented).
+- **Задачи:** T-069 чистая модель narrowing/фокуса ✅, T-070 ViewModel + UI ✅,
+  T-071 регресс/документация/закрытие ✅.
+- **Критерии:** фильтр по TODO/тегу/приоритету/тексту (AND между группами, OR внутри) ✅;
+  фокус на поддереве + авто-фокус при открытии по заголовку ✅; сужение до folding,
+  ключи строк стабильны ✅; состояние в памяти (OQ-017) ✅.
+- **Оговорка:** instrumented-тесты UI (диалог сужения, баннер, контекстное меню) не
+  запускались; покрыто unit-тестами ViewModel и lint'ом.
+
+---
+
 ## Итоговый статус роадмапа
 
 | Milestone | Статус | JVM-проверка | Android/device |
@@ -152,8 +165,9 @@
 | M9 Advanced Org | ✅ | ✅ | нужен SDK (Compose/SAF) |
 | M10 Bundled Emacs (S-010) | ✅ | ✅ | x86_64-запуск не проверен; юр. разбор GPLv3 до релиза |
 | M11 Engine semantic methods (S-011) | ✅ | ✅ | instrumented-тесты UI-диалога не запускались; Фаза 4 — только spike |
+| M12 Narrowing и фокус (S-012) | ✅ | ✅ | instrumented-тесты UI не запускались |
 
-**Итог:** M0–M11 реализованы и закрыты; тесты — **896**, 0 failures (включая
+**Итог:** M0–M12 реализованы и закрыты; тесты — **934**, 0 failures (включая
 `:app` Robolectric), `scripts/check.sh` — SUCCESS на машине с Android SDK;
 встроенный Emacs 31.1 проверен на эмуляторе arm64 (hello/status/agenda/build/
 file-index/outline-query, fallback). x86_64-бинарник собран, но на устройстве не

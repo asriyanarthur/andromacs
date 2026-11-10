@@ -7,6 +7,8 @@ import com.example.andromacs.core.emacs.OutlineQueryResult
 import com.example.andromacs.core.io.link.ResolvedLink
 import com.example.andromacs.core.parser.OrgLinkParser
 import com.example.andromacs.core.parser.OrgParser
+import com.example.andromacs.core.parser.OutlineFilter
+import com.example.andromacs.core.parser.OutlineNarrowing
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockOutcome
 import com.example.andromacs.feature.clock.ClockRepository
@@ -159,6 +161,140 @@ class OutlineViewModelTest {
 
         assertTrue(viewModel.folding.value.collapsed.isEmpty())
         assertEquals(2, repository.calls)
+    }
+
+    @Test
+    fun `setFilter hides non-matching headlines and their ancestors stay`() = runTest {
+        val viewModel = viewModel(FakeOutlineRepository(OutlineLoadResult.Loaded(document)))
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.setFilter(OutlineFilter(todoKeywords = setOf("DONE")))
+
+        val visible = viewModel.narrowing.value.narrow(document.roots)
+        assertEquals(listOf("Task"), visible.map { headline -> headline.title })
+        assertEquals(listOf("Child"), visible.single().children.map { headline -> headline.title })
+        assertTrue(viewModel.narrowing.value.isActive)
+    }
+
+    @Test
+    fun `focusTo keeps only the focused subtree`() = runTest {
+        val viewModel = viewModel(FakeOutlineRepository(OutlineLoadResult.Loaded(document)))
+        viewModel.load()
+        advanceUntilIdle()
+
+        val child = document.roots[0].children.single()
+        viewModel.focusTo(child)
+
+        assertEquals(2, viewModel.narrowing.value.focusStartLine)
+        val visible = viewModel.narrowing.value.narrow(document.roots)
+        assertEquals(listOf("Child"), visible.map { headline -> headline.title })
+    }
+
+    @Test
+    fun `setFilter preserves an active focus`() = runTest {
+        val viewModel = viewModel(FakeOutlineRepository(OutlineLoadResult.Loaded(document)))
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.focusTo(document.roots[0])
+        viewModel.setFilter(OutlineFilter(tags = setOf("home")))
+
+        assertEquals(0, viewModel.narrowing.value.focusStartLine)
+        val visible = viewModel.narrowing.value.narrow(document.roots)
+        assertEquals(listOf("Task"), visible.map { headline -> headline.title })
+        assertEquals(listOf("Child"), visible.single().children.map { headline -> headline.title })
+    }
+
+    @Test
+    fun `toggleFocus removes an already focused headline`() = runTest {
+        val viewModel = viewModel(FakeOutlineRepository(OutlineLoadResult.Loaded(document)))
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.toggleFocus(document.roots[0])
+        assertEquals(0, viewModel.narrowing.value.focusStartLine)
+
+        viewModel.toggleFocus(document.roots[0])
+        assertEquals(null, viewModel.narrowing.value.focusStartLine)
+        assertFalse(viewModel.narrowing.value.isActive)
+    }
+
+    @Test
+    fun `clearNarrowing drops both the filter and the focus`() = runTest {
+        val viewModel = viewModel(FakeOutlineRepository(OutlineLoadResult.Loaded(document)))
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.focusTo(document.roots[0])
+        viewModel.setFilter(OutlineFilter(text = "child"))
+        assertTrue(viewModel.narrowing.value.isActive)
+
+        viewModel.clearNarrowing()
+
+        assertEquals(OutlineNarrowing(), viewModel.narrowing.value)
+    }
+
+    @Test
+    fun `reload resets the in-memory narrowing state`() = runTest {
+        val viewModel = viewModel(FakeOutlineRepository(OutlineLoadResult.Loaded(document)))
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.focusTo(document.roots[0])
+        viewModel.setFilter(OutlineFilter(todoKeywords = setOf("DONE")))
+        assertTrue(viewModel.narrowing.value.isActive)
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertEquals(OutlineNarrowing(), viewModel.narrowing.value)
+    }
+
+    @Test
+    fun `initialStartLine focuses the headline on load`() = runTest {
+        val viewModel = viewModel(
+            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            initialStartLine = 2,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertEquals(2, viewModel.narrowing.value.focusStartLine)
+        val visible = viewModel.narrowing.value.narrow(document.roots)
+        assertEquals(listOf("Child"), visible.map { headline -> headline.title })
+    }
+
+    @Test
+    fun `initialStartLine that is not a headline does not focus`() = runTest {
+        val viewModel = viewModel(
+            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            initialStartLine = 1,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertEquals(null, viewModel.narrowing.value.focusStartLine)
+        assertFalse(viewModel.narrowing.value.isActive)
+    }
+
+    @Test
+    fun `focusToStartLine ignores unknown lines`() = runTest {
+        val viewModel = viewModel(FakeOutlineRepository(OutlineLoadResult.Loaded(document)))
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.focusToStartLine(3)
+        assertEquals(3, viewModel.narrowing.value.focusStartLine)
+
+        viewModel.clearNarrowing()
+        viewModel.focusToStartLine(1)
+        assertEquals(null, viewModel.narrowing.value.focusStartLine)
+
+        viewModel.focusToStartLine(null)
+        assertEquals(null, viewModel.narrowing.value.focusStartLine)
     }
 
     @Test
@@ -342,12 +478,14 @@ class OutlineViewModelTest {
         ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = mainDispatcher,
         clock: ClockRepository? = null,
         engine: EmacsEngine? = null,
+        initialStartLine: Int? = null,
     ): OutlineViewModel = OutlineViewModel(
         relativePath = "todo.org",
         repository = repository,
         ioDispatcher = ioDispatcher,
         clockRepository = clock,
         engine = engine?.let { current -> { current } },
+        initialStartLine = initialStartLine,
     )
 
     private class FakeClockRepository(

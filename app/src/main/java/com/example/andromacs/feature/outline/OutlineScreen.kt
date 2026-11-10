@@ -26,6 +26,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +71,8 @@ import com.example.andromacs.core.parser.OrgLink
 import com.example.andromacs.core.parser.OrgLinkParser
 import com.example.andromacs.core.parser.OrgParser
 import com.example.andromacs.core.parser.OutlineEntry
+import com.example.andromacs.core.parser.OutlineFilter
+import com.example.andromacs.core.parser.OutlineNarrowing
 import com.example.andromacs.core.parser.OutlineTree
 import com.example.andromacs.core.parser.Planning
 import com.example.andromacs.core.parser.TodoBadge
@@ -103,11 +106,18 @@ fun OutlineRoute(
 ) {
     val viewModel: OutlineViewModel = viewModel(
         key = "outline:$relativePath:$refreshKey",
-        factory = OutlineViewModel.factory(relativePath, repository, clockRepository, engine),
+        factory = OutlineViewModel.factory(
+            relativePath = relativePath,
+            repository = repository,
+            clockRepository = clockRepository,
+            engine = engine,
+            initialStartLine = initialStartLine,
+        ),
     )
     LaunchedEffect(relativePath, refreshKey) { viewModel.load() }
     val state by viewModel.state.collectAsState()
     val folding by viewModel.folding.collectAsState()
+    val narrowing by viewModel.narrowing.collectAsState()
     val clockTotals by viewModel.clockTotals.collectAsState()
     val clockFailure by viewModel.clockFailure.collectAsState()
     val queryState by viewModel.queryState.collectAsState()
@@ -173,6 +183,10 @@ fun OutlineRoute(
         onToggleFolding = viewModel::toggleFolding,
         onCollapseAll = viewModel::collapseAll,
         onExpandAll = viewModel::expandAll,
+        narrowing = narrowing,
+        onSetFilter = viewModel::setFilter,
+        onClearNarrowing = viewModel::clearNarrowing,
+        onToggleFocus = viewModel::toggleFocus,
         onBack = onBack,
         onEdit = onEdit,
         onRetry = viewModel::retry,
@@ -206,6 +220,10 @@ fun OutlineScreen(
     onToggleFolding: (Headline) -> Unit = {},
     onCollapseAll: () -> Unit = {},
     onExpandAll: () -> Unit = {},
+    narrowing: OutlineNarrowing = OutlineNarrowing(),
+    onSetFilter: (OutlineFilter) -> Unit = {},
+    onClearNarrowing: () -> Unit = {},
+    onToggleFocus: (Headline) -> Unit = {},
     onEdit: (() -> Unit)? = null,
     onRetry: () -> Unit = {},
     initialStartLine: Int? = null,
@@ -228,6 +246,25 @@ fun OutlineScreen(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     var engineDialogOpen by remember { mutableStateOf(false) }
+    var narrowDialogOpen by remember { mutableStateOf(false) }
+    val loadedDocument = (state as? OutlineState.Loaded)?.document
+    val canNarrow = loadedDocument != null && loadedDocument.roots.isNotEmpty()
+
+    if (narrowDialogOpen && loadedDocument != null) {
+        val availableTodo = remember(loadedDocument) { todoKeywordsOf(loadedDocument) }
+        val availableTags = remember(loadedDocument) { tagsOf(loadedDocument) }
+        NarrowingDialog(
+            filter = narrowing.filter,
+            todoKeywords = availableTodo,
+            tags = availableTags,
+            onApply = { filter ->
+                narrowDialogOpen = false
+                onSetFilter(filter)
+            },
+            onReset = { onSetFilter(OutlineFilter()) },
+            onClose = { narrowDialogOpen = false },
+        )
+    }
 
     if (engineDialogOpen) {
         EngineQueryDialog(
@@ -324,6 +361,15 @@ fun OutlineScreen(
                                 },
                             )
                             DropdownMenuItem(
+                                text = { Text(stringResource(R.string.outline_narrow)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    narrowDialogOpen = true
+                                },
+                                enabled = canNarrow,
+                                modifier = Modifier.testTag("outline-narrow"),
+                            )
+                            DropdownMenuItem(
                                 text = { Text(stringResource(R.string.outline_engine_query)) },
                                 onClick = {
                                     menuExpanded = false
@@ -369,6 +415,9 @@ fun OutlineScreen(
                         document = state.document,
                         folding = folding,
                         onToggleFolding = onToggleFolding,
+                        narrowing = narrowing,
+                        onClearNarrowing = onClearNarrowing,
+                        onToggleFocus = onToggleFocus,
                         initialStartLine = initialStartLine,
                         onRefile = onRefile,
                         onProperties = onProperties,
@@ -400,6 +449,9 @@ private fun OutlineContent(
     document: OrgDocument,
     folding: FoldingState,
     onToggleFolding: (Headline) -> Unit,
+    narrowing: OutlineNarrowing,
+    onClearNarrowing: () -> Unit,
+    onToggleFocus: (Headline) -> Unit,
     initialStartLine: Int?,
     onRefile: ((Headline) -> Unit)?,
     onProperties: ((Headline) -> Unit)?,
@@ -426,8 +478,11 @@ private fun OutlineContent(
         return
     }
 
-    val entries = remember(document, folding) {
-        OutlineTree.flatten(document.roots, folding.collapsed)
+    // S-012 FR-5: narrowing is applied first, folding second; row keys stay
+    // `startLine`, so folding survives inside a narrowed tree.
+    val narrowedRoots = remember(document, narrowing) { narrowing.narrow(document.roots) }
+    val entries = remember(narrowedRoots, folding) {
+        OutlineTree.flatten(narrowedRoots, folding.collapsed)
     }
     val listState = rememberLazyListState()
     LaunchedEffect(scrollTarget, entries) {
@@ -445,36 +500,164 @@ private fun OutlineContent(
         listState.scrollToItem(index)
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 8.dp),
-    ) {
-        items(
-            items = entries,
-            key = { entry -> entry.headline.startLine },
-        ) { entry ->
-            OutlineRow(
-                entry = entry,
-                isCollapsed = folding.isCollapsed(entry.headline),
-                onToggle = onToggleFolding,
-                onRefile = onRefile,
-                onProperties = onProperties,
-                onClockIn = onClockIn,
-                clockTotal = clockTotals[entry.headline.startLine],
-                onLinkClick = onLinkClick,
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (narrowing.isActive) {
+            NarrowingBanner(
+                narrowing = narrowing,
+                roots = document.roots,
+                onClear = onClearNarrowing,
             )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+        if (entries.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = stringResource(R.string.outline_narrow_empty_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.outline_narrow_empty_explanation),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(
+                        onClick = onClearNarrowing,
+                        modifier = Modifier.testTag("outline-narrow-empty-reset"),
+                    ) {
+                        Text(stringResource(R.string.outline_narrow_reset))
+                    }
+                }
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(vertical = 8.dp),
+            ) {
+                items(
+                    items = entries,
+                    key = { entry -> entry.headline.startLine },
+                ) { entry ->
+                    OutlineRow(
+                        entry = entry,
+                        isCollapsed = folding.isCollapsed(entry.headline),
+                        isFocused = narrowing.focusStartLine == entry.headline.startLine,
+                        onToggle = onToggleFolding,
+                        onToggleFocus = onToggleFocus,
+                        onRefile = onRefile,
+                        onProperties = onProperties,
+                        onClockIn = onClockIn,
+                        clockTotal = clockTotals[entry.headline.startLine],
+                        onLinkClick = onLinkClick,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+            }
         }
     }
 }
+
+/**
+ * Banner of an active narrowing/focus (S-012 FR-8): what is narrowed and a
+ * one-tap "show the whole file".
+ */
+@Composable
+private fun NarrowingBanner(
+    narrowing: OutlineNarrowing,
+    roots: List<Headline>,
+    onClear: () -> Unit,
+) {
+    val filter = narrowing.filter
+    val parts = mutableListOf<String>()
+    narrowing.focusStartLine?.let { line ->
+        val title = findHeadline(roots, line)?.title.orEmpty()
+        parts += stringResource(R.string.outline_narrow_banner_focus, title.ifEmpty { UNTITLED })
+    }
+    if (filter.isActive) {
+        val criteria = mutableListOf<String>()
+        if (filter.todoKeywords.isNotEmpty()) {
+            criteria += filter.todoKeywords.sorted().joinToString(", ")
+        }
+        if (filter.tags.isNotEmpty()) {
+            criteria += filter.tags.sorted().joinToString(" ") { tag -> ":$tag:" }
+        }
+        filter.priority?.let { priority ->
+            criteria += stringResource(R.string.outline_priority, priority.toString())
+        }
+        filter.text?.trim()?.takeIf { it.isNotEmpty() }?.let { text ->
+            criteria += stringResource(R.string.outline_narrow_text_value, text)
+        }
+        parts += stringResource(
+            R.string.outline_narrow_banner_filter,
+            criteria.joinToString(", "),
+        )
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .testTag("outline-narrow-banner"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = parts.joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(
+            onClick = onClear,
+            modifier = Modifier.testTag("outline-narrow-show-all"),
+        ) {
+            Text(stringResource(R.string.outline_narrow_show_all))
+        }
+    }
+}
+
+/** Depth-first lookup of a headline by its 0-based `startLine`. */
+private fun findHeadline(headlines: List<Headline>, startLine: Int): Headline? {
+    for (headline in headlines) {
+        if (headline.startLine == startLine) return headline
+        findHeadline(headline.children, startLine)?.let { return it }
+    }
+    return null
+}
+
+/** Unique TODO keywords of [document], sorted; values drive the dialog chips. */
+private fun todoKeywordsOf(document: OrgDocument): List<String> =
+    document.roots
+        .flatMap { headline -> headline.flattenAll() }
+        .mapNotNull { headline -> headline.todoKeyword }
+        .distinct()
+        .sorted()
+
+/** Unique tags of [document], sorted; values drive the dialog chips. */
+private fun tagsOf(document: OrgDocument): List<String> =
+    document.roots
+        .flatMap { headline -> headline.flattenAll() }
+        .flatMap { headline -> headline.tags }
+        .distinct()
+        .sorted()
+
+private fun Headline.flattenAll(): List<Headline> = listOf(this) + children.flatMap { it.flattenAll() }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun OutlineRow(
     entry: OutlineEntry,
     isCollapsed: Boolean,
+    isFocused: Boolean,
     onToggle: (Headline) -> Unit,
+    onToggleFocus: (Headline) -> Unit,
     onRefile: ((Headline) -> Unit)?,
     onProperties: ((Headline) -> Unit)?,
     onClockIn: ((Headline) -> Unit)?,
@@ -492,7 +675,7 @@ private fun OutlineRow(
                 .testTag("outline-row-${headline.startLine}")
                 .combinedClickable(
                     onClick = { if (entry.hasChildren) onToggle(headline) },
-                    onLongClick = (onRefile ?: onProperties)?.let { { refileMenuOpen = true } },
+                    onLongClick = { refileMenuOpen = true },
                 )
                 .padding(
                     start = 8.dp + (indentSteps * 16).dp,
@@ -565,6 +748,24 @@ private fun OutlineRow(
             expanded = refileMenuOpen,
             onDismissRequest = { refileMenuOpen = false },
         ) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        stringResource(
+                            if (isFocused) {
+                                R.string.outline_narrow_unfocus
+                            } else {
+                                R.string.outline_narrow_focus
+                            },
+                        ),
+                    )
+                },
+                onClick = {
+                    refileMenuOpen = false
+                    onToggleFocus(headline)
+                },
+                modifier = Modifier.testTag("outline-focus-${headline.startLine}"),
+            )
             if (onClockIn != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.outline_clock_in)) },
@@ -925,3 +1126,149 @@ private fun EngineQueryDialog(
         },
     )
 }
+
+/**
+ * Narrowing dialog (S-012 FR-7, T-070): sparse-tree criteria built from the
+ * values of the open document — TODO keywords, tags, a priority and a title
+ * substring. "Применить" narrows and closes, "Сбросить" clears the filter but
+ * keeps the dialog open so the user can pick new criteria.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NarrowingDialog(
+    filter: OutlineFilter,
+    todoKeywords: List<String>,
+    tags: List<String>,
+    onApply: (OutlineFilter) -> Unit,
+    onReset: () -> Unit,
+    onClose: () -> Unit,
+) {
+    var selectedTodo by remember(filter) { mutableStateOf(filter.todoKeywords) }
+    var selectedTags by remember(filter) { mutableStateOf(filter.tags) }
+    var selectedPriority by remember(filter) { mutableStateOf(filter.priority) }
+    var text by remember(filter) { mutableStateOf(filter.text.orEmpty()) }
+
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(text = stringResource(R.string.outline_narrow_title)) },
+        text = {
+            Column(modifier = Modifier.testTag("outline-narrow-dialog")) {
+                if (todoKeywords.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.outline_narrow_todo),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        todoKeywords.forEach { keyword ->
+                            FilterChip(
+                                selected = keyword in selectedTodo,
+                                onClick = {
+                                    selectedTodo = if (keyword in selectedTodo) {
+                                        selectedTodo - keyword
+                                    } else {
+                                        selectedTodo + keyword
+                                    }
+                                },
+                                label = { Text(keyword) },
+                                modifier = Modifier.testTag("outline-narrow-todo-$keyword"),
+                            )
+                        }
+                    }
+                }
+                if (tags.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.outline_narrow_tags),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        tags.forEach { tag ->
+                            FilterChip(
+                                selected = tag in selectedTags,
+                                onClick = {
+                                    selectedTags = if (tag in selectedTags) {
+                                        selectedTags - tag
+                                    } else {
+                                        selectedTags + tag
+                                    }
+                                },
+                                label = { Text(":$tag:") },
+                                modifier = Modifier.testTag("outline-narrow-tag-$tag"),
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.outline_narrow_priority_label),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PRIORITY_CHOICES.forEach { priority ->
+                        FilterChip(
+                            selected = selectedPriority == priority,
+                            onClick = {
+                                selectedPriority = if (selectedPriority == priority) {
+                                    null
+                                } else {
+                                    priority
+                                }
+                            },
+                            label = { Text(stringResource(R.string.outline_priority, "$priority")) },
+                            modifier = Modifier.testTag("outline-narrow-priority-$priority"),
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = true,
+                    label = { Text(text = stringResource(R.string.outline_narrow_text_hint)) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("outline-narrow-input"),
+                )
+            }
+        },
+        confirmButton = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = {
+                        selectedTodo = emptySet()
+                        selectedTags = emptySet()
+                        selectedPriority = null
+                        text = ""
+                        onReset()
+                    },
+                    modifier = Modifier.testTag("outline-narrow-reset"),
+                ) {
+                    Text(text = stringResource(R.string.outline_narrow_reset))
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        onApply(
+                            OutlineFilter(
+                                todoKeywords = selectedTodo,
+                                tags = selectedTags,
+                                priority = selectedPriority,
+                                text = text.trim().takeIf { it.isNotEmpty() },
+                            ),
+                        )
+                    },
+                    modifier = Modifier.testTag("outline-narrow-apply"),
+                ) {
+                    Text(text = stringResource(R.string.outline_narrow_apply))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onClose,
+                modifier = Modifier.testTag("outline-narrow-cancel"),
+            ) {
+                Text(text = stringResource(R.string.outline_narrow_cancel))
+            }
+        },
+    )
+}
+
+private val PRIORITY_CHOICES = listOf('A', 'B', 'C')

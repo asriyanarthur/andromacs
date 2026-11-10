@@ -362,6 +362,27 @@
 > `scripts/check.sh` — SUCCESS. APK: 43.97 → 44.00 MB (arm64), 44.22 → 44.25 MB
 > (x86_64) — прирост только за счёт моста и кода (+30 KB).
 
+## M12 — Narrowing и фокус на поддереве (S-012) — завершён (с оговоркой: instrumented-тесты UI не запускались)
+
+| Задача | Название | Статус |
+|---|---|---|
+| T-069 | Чистая модель narrowing/фокуса в `:core:parser` | done |
+| T-070 | ViewModel + UI: «Сузить…», баннер, фокус на поддереве | done |
+| T-071 | Регресс, документация, закрытие M12 | done |
+
+> Спека: [S-012](specs/S-012-narrowing-and-subtree-focus.md) (accepted → implemented).
+> T-069: `OutlineFilter`/`OutlineNarrowing` + чистая `narrow(roots)` (фокус → поддерево,
+> фильтр → совпавшие + предки, как `org-sparse-tree`); +20 JVM-тестов (parser 176 → 196).
+> T-070: `OutlineViewModel.narrowing` (`setFilter`/`focusTo`/`toggleFocus`/
+> `focusToStartLine`/`clearNarrowing`), авто-фокус по `initialStartLine` (открытие по
+> заголовку из agenda/поиска/ссылки → видны текущая заметка и потомки, как в Orgzly);
+> UI: «Сузить…» (чипы TODO/тегов из документа, приоритет A/B/C, текст), баннер с
+> «Показать весь файл», «Фокус на поддереве» в контекстном меню, «Ничего не найдено»;
+> сужение до folding, ключи строк `startLine`; +9 unit-тестов `:app`.
+> T-071: регресс `./scripts/check.sh` — SUCCESS (Android SDK 36 на машине), тесты **934**
+> (io 219, parser 196, editor 92, emacs 99, app 328), 0 failures; lint и assembleDebug —
+> SUCCESS; OQ-017 закрыт дефолтом «в памяти».
+
 ## Дальше (контур, без детальных задач)
 
 - M6 (S-007): agenda T-037…T-040 (завершён с оговоркой).
@@ -375,13 +396,16 @@
   задачи T-057…T-061 (см. раздел M10 выше).
 - **M11 (2026-10-29):** семантические методы движка — [S-011](specs/S-011-engine-semantic-methods.md)
   accepted/implemented, задачи T-062…T-068 (см. раздел M11 выше). Write-path
-  (`capture/run`/`refile/run`) — только spike T-067; M12 — по его рекомендации.
+  (`capture/run`/`refile/run`) — только spike T-067.
+- **M12 (2026-11-10):** narrowing и фокус на поддереве — [S-012](specs/S-012-narrowing-and-subtree-focus.md)
+  accepted/implemented, задачи T-069…T-071 (см. раздел M12 выше).
 
 ## Итог
 
-Все задачи **T-001…T-068 — done**. Тесты: **896** (io 219, parser 176, editor 92,
-emacs 99, app 310), 0 failures; `scripts/check.sh` — SUCCESS на машине с Android
-SDK. `:app`/Compose/Room/WorkManager компилируются и проходят unit/Robolectric;
+Все задачи **T-001…T-071 — done**. Тесты: **934** (io 219, parser 196, editor 92,
+emacs 99, app 328 = 164 × 2 варианта сборки), 0 failures; `scripts/check.sh` — SUCCESS
+на машине с Android SDK. `:app`/Compose/Room/WorkManager компилируются и проходят
+unit/Robolectric;
 встроенный Emacs 31.1 (`libemacs.so`) проверен на эмуляторе arm64, семантические
 методы (`agenda/build`, `file/index`, `file/changed`, `outline/query`) работают
 через реальный sidecar. Открытые

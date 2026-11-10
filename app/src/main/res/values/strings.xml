@@ -70,6 +70,25 @@
     <string name="outline_planning_closed">CLOSED: %1$s</string>
     <string name="outline_priority">[#%1$s]</string>
 
+    <!-- Outline narrowing (T-070, S-012) -->
+    <string name="outline_narrow">Сузить…</string>
+    <string name="outline_narrow_title">Сузить дерево</string>
+    <string name="outline_narrow_todo">TODO</string>
+    <string name="outline_narrow_tags">Теги</string>
+    <string name="outline_narrow_priority_label">Приоритет</string>
+    <string name="outline_narrow_text_hint">Текст заголовка</string>
+    <string name="outline_narrow_apply">Применить</string>
+    <string name="outline_narrow_reset">Сбросить</string>
+    <string name="outline_narrow_cancel">Отмена</string>
+    <string name="outline_narrow_focus">Фокус на поддереве</string>
+    <string name="outline_narrow_unfocus">Снять фокус</string>
+    <string name="outline_narrow_banner_focus">Фокус: %1$s</string>
+    <string name="outline_narrow_banner_filter">Фильтр: %1$s</string>
+    <string name="outline_narrow_text_value">«%1$s»</string>
+    <string name="outline_narrow_show_all">Показать весь файл</string>
+    <string name="outline_narrow_empty_title">Ничего не найдено</string>
+    <string name="outline_narrow_empty_explanation">Ни один заголовок не подходит под фильтр.</string>
+
     <!-- Editor (T-028, S-005) -->
     <string name="editor_back">Назад</string>
     <string name="editor_loading">Читаем файл…</string>

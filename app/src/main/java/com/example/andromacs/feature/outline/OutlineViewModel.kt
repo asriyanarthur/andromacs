@@ -14,7 +14,10 @@ import com.example.andromacs.core.io.link.LinkResolver
 import com.example.andromacs.core.io.link.ResolvedLink
 import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.Headline
+import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgLink
+import com.example.andromacs.core.parser.OutlineFilter
+import com.example.andromacs.core.parser.OutlineNarrowing
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockOutcome
 import com.example.andromacs.feature.clock.ClockRepository
@@ -66,6 +69,7 @@ class OutlineViewModel(
     private val clockRepository: ClockRepository? = null,
     private val engine: (() -> EmacsEngine)? = null,
     private val engineTimeoutMillis: Long = 3_000,
+    private val initialStartLine: Int? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<OutlineState>(OutlineState.Loading)
@@ -79,6 +83,15 @@ class OutlineViewModel(
      * M4+). It is reset whenever the document is (re)loaded.
      */
     val folding: StateFlow<FoldingState> = _folding.asStateFlow()
+
+    private val _narrowing = MutableStateFlow(OutlineNarrowing())
+
+    /**
+     * In-memory narrowing/focus state (S-012 FR-6/FR-10). Like folding it is
+     * reset whenever the document is (re)loaded, then the optional
+     * `initialStartLine` focus (FR-9) is applied. It never changes the document.
+     */
+    val narrowing: StateFlow<OutlineNarrowing> = _narrowing.asStateFlow()
 
     private val _clockTotals = MutableStateFlow<Map<Int, Duration>>(emptyMap())
 
@@ -109,6 +122,7 @@ class OutlineViewModel(
         loadJob = viewModelScope.launch {
             _state.value = OutlineState.Loading
             _folding.value = FoldingState()
+            _narrowing.value = OutlineNarrowing()
             val result = try {
                 withContext(ioDispatcher) { repository.load(relativePath) }
             } catch (cancellation: CancellationException) {
@@ -124,9 +138,25 @@ class OutlineViewModel(
                 is OutlineLoadResult.Loaded -> OutlineState.Loaded(result.document)
                 is OutlineLoadResult.Failure -> OutlineState.Error(result.reason, result.message)
             }
-            if (result is OutlineLoadResult.Loaded) refreshClockTotals()
+            if (result is OutlineLoadResult.Loaded) {
+                refreshClockTotals()
+                applyInitialFocus(result.document)
+            }
         }
     }
+
+    private fun applyInitialFocus(document: OrgDocument) {
+        val startLine = initialStartLine ?: return
+        // Only an exact headline line narrows; anything else keeps the full file
+        // (S-012 edge cases / FR-9).
+        if (!containsStartLine(document.roots, startLine)) return
+        _narrowing.value = _narrowing.value.copy(focusStartLine = startLine)
+    }
+
+    private fun containsStartLine(headlines: List<Headline>, startLine: Int): Boolean =
+        headlines.any { headline ->
+            headline.startLine == startLine || containsStartLine(headline.children, startLine)
+        }
 
     /** Starts a clock for [headline]; only one clock per file (T-052). */
     fun clockIn(headline: Headline) {
@@ -248,6 +278,41 @@ class OutlineViewModel(
         _folding.value = _folding.value.expandAll()
     }
 
+    /** Replaces the sparse-tree filter; the focus (if any) is preserved. */
+    fun setFilter(filter: OutlineFilter) {
+        _narrowing.value = _narrowing.value.copy(filter = filter)
+    }
+
+    /** Focuses the subtree of [headline] (S-012 FR-3). */
+    fun focusTo(headline: Headline) {
+        _narrowing.value = _narrowing.value.copy(focusStartLine = headline.startLine)
+    }
+
+    /** Focuses [headline], or clears the focus when it is already focused. */
+    fun toggleFocus(headline: Headline) {
+        _narrowing.value = if (_narrowing.value.focusStartLine == headline.startLine) {
+            _narrowing.value.copy(focusStartLine = null)
+        } else {
+            _narrowing.value.copy(focusStartLine = headline.startLine)
+        }
+    }
+
+    /**
+     * Focuses the headline at the 0-based [startLine] of the loaded document
+     * (S-012 FR-9). A `null` or non-headline line leaves the state unchanged.
+     */
+    fun focusToStartLine(startLine: Int?) {
+        val line = startLine ?: return
+        val document = (state.value as? OutlineState.Loaded)?.document ?: return
+        if (!containsStartLine(document.roots, line)) return
+        _narrowing.value = _narrowing.value.copy(focusStartLine = line)
+    }
+
+    /** Drops both the filter and the focus — "show the whole file". */
+    fun clearNarrowing() {
+        _narrowing.value = OutlineNarrowing()
+    }
+
     /** Resolves an Org link in the context of this file (T-053). */
     fun resolveLink(link: OrgLink): ResolvedLink =
         LinkResolver.resolve(link, relativePath)
@@ -285,6 +350,7 @@ class OutlineViewModel(
             repository: OutlineDocumentRepository,
             clockRepository: ClockRepository? = null,
             engine: (() -> EmacsEngine)? = null,
+            initialStartLine: Int? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -296,6 +362,7 @@ class OutlineViewModel(
                     repository = repository,
                     clockRepository = clockRepository,
                     engine = engine,
+                    initialStartLine = initialStartLine,
                 ) as T
             }
         }

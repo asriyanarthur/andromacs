@@ -2,12 +2,13 @@
 
 Android-приложение для работы с файлами [Org-mode](https://orgmode.org/) на телефоне.
 
-**Статус проекта:** **M0–M11 реализованы и закрыты.** Тесты — **896**, 0 failures
+**Статус проекта:** **M0–M12 реализованы и закрыты.** Тесты — **934**, 0 failures
 (включая `:app` Compose/Robolectric); `scripts/check.sh` — SUCCESS на машине с
 Android SDK 36. Встроенный Emacs 31.1 (Termux-сборка, ADR-0012) проверен на
 эмуляторе arm64: процесс `libemacs.so` из `nativeLibraryDir`, протокол
 `hello`/`status`, семантические методы `agenda/build` (метка «Agenda: Emacs»),
-`file/index`/`file/changed` и `outline/query` (меню «Emacs-запрос…»). Остаётся:
+`file/index`/`file/changed` и `outline/query` (меню «Emacs-запрос…»). В outline
+есть narrowing и фокус на поддереве (S-012). Остаётся:
 instrumented-тесты и ручной прогон экранов на устройстве, запуск
 x86_64-бинарника, юридический разбор GPLv3 до публикации, write-path через
 движок (только spike). Чеклист — в [docs/STATE.md](docs/STATE.md).
@@ -77,10 +78,13 @@ JAVA_HOME=/path/to/jdk17 ./gradlew :core:io:test :core:parser:test \
 ./gradlew assembleDebug
 ```
 
-Текущие JVM-наборы: `:core:io` 219, `:core:parser` 176, `:core:editor` 92,
-`:core:emacs` 86 — итого 573 теста, 0 failures (2026-10-29).
+Текущие JVM-наборы: `:core:io` 219, `:core:parser` 196, `:core:editor` 92,
+`:core:emacs` 99, `:app` 164 × 2 варианта сборки — итого 934 теста, 0 failures
+(2026-11-10).
 
-> В текущем окружении инициализации Android SDK отсутствовал: Android-сборка не проверялась и честно помечена как заблокированная в [docs/STATE.md](docs/STATE.md).
+> В текущем окружении Android SDK 36 установлен: `scripts/check.sh` (test + lint +
+> assembleDebug) — SUCCESS; instrumented-тесты (`androidTest`) по-прежнему требуют
+> эмулятора и не запускались.
 
 ## Структура репозитория
 

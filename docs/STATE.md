@@ -1,7 +1,7 @@
 # STATE — текущее состояние проекта
 
 > Обновлять после каждой задачи (правило 7 из [docs/15-agent-workflow.md](15-agent-workflow.md)).
-> Дата последнего обновления: 2026-10-29 (M11: семантические методы движка).
+> Дата последнего обновления: 2026-11-10 (M12: narrowing и фокус на поддереве в outline).
 
 ## Общий статус
 
@@ -35,12 +35,16 @@
   instrumented-тесты UI-диалога не запускались; Фаза 4 — только spike).
   T-062…T-068 — **done**. `agenda/build`, `file/index`/`file/changed`,
   `outline/query` работают через реальный sidecar.
+- **Milestone:** M12 (Narrowing и фокус на поддереве, S-012) — **завершён** (с оговоркой:
+  instrumented-тесты UI не запускались; UI проверен unit-тестами и lint'ом).
+  T-069…T-071 — **done**. Сужение по TODO/тегу/приоритету/тексту, фокус на поддереве,
+  авто-фокус при открытии файла по конкретному заголовку.
 - **Emacs-движок:** не требуется; опционален (ADR-0005). M8 — внешняя команда,
   M10 — встроенный бинарник Termux Emacs 31.1 (ADR-0012/S-010), проверен на
   эмуляторе arm64.
-- **Итог:** **M0–M11 завершены**. Тесты — **896**, 0 failures
-  (io 219, parser 176, editor 92, emacs 99, app 310); `scripts/check.sh` —
-  **SUCCESS** на машине с Android SDK 36;
+- **Итог:** **M0–M12 завершены**. Тесты — **934**, 0 failures
+  (io 219, parser 196, editor 92, emacs 99, app 328 = 164 × 2 варианта сборки);
+  `scripts/check.sh` — **SUCCESS** на машине с Android SDK 36;
   `assembleDebug` собирает ABI-split APK со встроенным Emacs; E2E проверены
   хендшейк и семантические методы (agenda/file-index/outline-query, включая
   fallback). Непроверенное: x86_64-запуск, юридический разбор GPLv3,
@@ -1041,6 +1045,31 @@
 `build-tools;36.0.0`, `emulator`, `platform-tools`) и эмулятор arm64 `andromacs_test`
 (API 35, google_apis, pixel_7): `assembleDebug`, `lint`, `:app:testDebugUnitTest`
 и E2E встроенного Emacs выполнены.
+
+## Что сделано (M12, T-069…T-071 — narrowing и фокус на поддереве)
+
+- **Спека:** [S-012](specs/S-012-narrowing-and-subtree-focus.md) (accepted → implemented).
+  Задачи: T-069 (чистая модель), T-070 (ViewModel + UI), T-071 (закрытие).
+- **T-069:** в `:core:parser` — `OutlineFilter` (TODO/теги/приоритет/текст; AND между
+  группами, OR внутри) и `OutlineNarrowing` (`filter` + `focusStartLine`) с чистой
+  функцией `narrow(roots)`: фокус оставляет поддерево, фильтр оставляет совпавшие
+  заголовки и их предков (`org-sparse-tree`), порядок/вложенность сохраняются.
+  +20 JVM-тестов (`OutlineNarrowingTest`), parser 176 → 196.
+- **T-070:** `OutlineViewModel.narrowing` (`setFilter`/`focusTo`/`toggleFocus`/
+  `focusToStartLine`/`clearNarrowing`), сброс сужения при перезагрузке и авто-фокус по
+  `initialStartLine` (открытие файла по конкретному заголовку из agenda/поиска/ссылки —
+  видны текущая заметка и её потомки, как в Orgzly). UI: пункт «Сузить…» с диалогом
+  (чипы TODO-слов и тегов из документа, приоритет A/B/C, текст), баннер активного
+  сужения с «Показать весь файл», пункт «Фокус на поддереве» в контекстном меню строки,
+  пустое состояние «Ничего не найдено» + «Сбросить». Сужение применяется до folding,
+  ключи строк остаются `startLine`. +9 unit-тестов `:app`.
+- **T-071:** регресс — `./scripts/check.sh` **SUCCESS** (Android SDK 36 установлен на
+  машине), тесты **934** (io 219, parser 196, editor 92, emacs 99, app 328), 0 failures;
+  `lint` и `assembleDebug` — SUCCESS. Документы: S-012 → implemented, `docs/06-data-model.md`
+  (модели narrowing), OQ-017 (персистентность сужения — дефолт: в памяти, как folding),
+  BACKLOG/STATE/CHANGELOG/роадмап.
+- **Оговорка:** instrumented-тесты UI (диалог сужения, баннер, контекстное меню) не
+  запускались — нужен эмулятор; поведение покрыто unit-тестами ViewModel и lint'ом.
 
 ## Чеклист первого прогона с Android SDK (приоритет)
 
