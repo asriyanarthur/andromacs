@@ -126,6 +126,9 @@ fun DiagnosticsScreen(
                         onClick = {
                             AppLog.event("ui.diagnostics.copy")
                             clipboard.setText(AnnotatedString(onReport()))
+                            // The list is a snapshot; refresh it so the copy
+                            // action itself shows up right away.
+                            onRefresh()
                         },
                         modifier = Modifier.testTag("diagnostics-copy"),
                     ) {
