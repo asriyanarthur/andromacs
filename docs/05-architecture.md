@@ -54,6 +54,15 @@
 - JSON-RPC 2.0/NDJSON модели, typed calls/results, ошибки, path/payload guards (M7).
 - Зависимость только от `:core:io` (`ScanPath`); без Android/сетевых API.
 
+### Модуль `:core:logging` (чистый JVM)
+
+- Журнал диагностики (M13, ADR-0013): `LogRecord` (событие/тайминг/счётчик),
+  `LogSink`, `PerformanceCounters` (count/total/min/max/average), `EventLog`
+  (фасад: события, измерения, кольцо последних записей), `LogFormatter`.
+- Зависимость только от `kotlinx-coroutines-core` (suspend-вариант измерения);
+  без Android- и сетевых API.
+- **Причина отдельного модуля:** те же JVM-тесты без Android SDK (ADR-0009).
+
 ### `:app` — Android-приложение
 
 | Пакет | Ответственность | Спека |
@@ -65,12 +74,14 @@
 | `core.database` | Room-кэш/индекс (не источник правды) | S-006 |
 | `core.index` | Android-обвязка индексатора, worker, статус | S-006 |
 | `core.parser` | парсер `.org` (позиции, инкрементальность) | S-004 |
+| `core.logging` | журнал событий и счётчики производительности (Logcat + файл) | S-013 |
 | `feature.files` | экран списка файлов | S-002 |
 | `feature.outline` | дерево заголовков, folding | S-004 |
 | `feature.editor` | редактирование, сохранение, конфликты, undo/redo | S-005 |
 | `feature.capture` | быстрая заметка в `inbox.org` | S-005 |
 | `feature.agenda` | простая повестка | S-007 |
 | `feature.settings` | настройки, статус синхронизации | S-002 |
+| `feature.diagnostics` | экран «Диагностика»: агрегаты и последние события | S-013 |
 | `emacs.bridge` | `EmacsEngine`, протокол, фейки | S-008 |
 
 ### Потоки данных

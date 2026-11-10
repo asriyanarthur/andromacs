@@ -17,6 +17,7 @@
 | 2026-10-29 | Обход SAF-дерева — через framework `DocumentsContract` (один курсор на папку); `androidx.documentfile` не добавляем | [0011](adr/0011-saf-traversal-with-documentscontract.md) | accepted |
 | 2026-10-29 | Включены KSP 2.3.12 и room-compiler 2.8.5 для Room-кэша M5; `exportSchema=false`, destructive migration (кэш) | [0008](adr/0008-toolchain-and-versions.md) | accepted |
 | 2026-10-29 | Встроенный бинарник Emacs в APK: Termux `emacs` 31.1-3 (aarch64/x86_64) + замыкание `.so` в `jniLibs`, `DT_RUNPATH=$ORIGIN`, lisp в zip-asset, ABI-split, флаг по-прежнему `false` по умолчанию | [0012](adr/0012-bundle-emacs-binary.md) | accepted |
+| 2026-11-10 | Диагностика: журнал событий и счётчики производительности — новый чистый модуль `:core:logging`, без новых внешних зависимостей; Logcat + ротируемый файл, экран «Диагностика» | [0013](adr/0013-event-log-and-performance-counters.md) | accepted |
 
 ## Отменённые/пересмотренные решения
 

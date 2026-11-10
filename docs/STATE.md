@@ -39,16 +39,23 @@
   instrumented-тесты UI не запускались; UI проверен unit-тестами и lint'ом).
   T-069…T-071 — **done**. Сужение по TODO/тегу/приоритету/тексту, фокус на поддереве,
   авто-фокус при открытии файла по конкретному заголовку.
+- **Milestone:** M13 (Диагностика: журнал событий и счётчики производительности, S-013) —
+  **завершён** (с оговоркой: instrumented-тесты UI не запускались; журнал и экран
+  проверены unit-тестами и lint'ом). T-072…T-075 — **done**. Журнал событий
+  (переходы/кнопки/жизненный цикл/ошибки) и счётчики производительности (14 операций),
+  Logcat + ротируемый файл + экран «Настройки → Диагностика».
 - **Emacs-движок:** не требуется; опционален (ADR-0005). M8 — внешняя команда,
   M10 — встроенный бинарник Termux Emacs 31.1 (ADR-0012/S-010), проверен на
   эмуляторе arm64.
-- **Итог:** **M0–M12 завершены**. Тесты — **934**, 0 failures
-  (io 219, parser 196, editor 92, emacs 99, app 328 = 164 × 2 варианта сборки);
+- **Итог:** **M0–M13 завершены**. Тесты — **996**, 0 failures
+  (io 219, parser 196, editor 92, emacs 99, logging 26, app 364 = 182 × 2 варианта сборки);
   `scripts/check.sh` — **SUCCESS** на машине с Android SDK 36;
   `assembleDebug` собирает ABI-split APK со встроенным Emacs; E2E проверены
   хендшейк и семантические методы (agenda/file-index/outline-query, включая
-  fallback). Непроверенное: x86_64-запуск, юридический разбор GPLv3,
-  instrumented-тесты и ручной прогон всех экранов на устройстве.
+  fallback). M13 добавил диагностику: журнал событий и счётчики производительности
+  (экран «Настройки → Диагностика», Logcat, файл `diagnostics.log`). Непроверенное:
+  x86_64-запуск, юридический разбор GPLv3, instrumented-тесты и ручной прогон всех
+  экранов на устройстве.
 
 ## Что сделано (M0)
 
@@ -1070,6 +1077,57 @@
   BACKLOG/STATE/CHANGELOG/роадмап.
 - **Оговорка:** instrumented-тесты UI (диалог сужения, баннер, контекстное меню) не
   запускались — нужен эмулятор; поведение покрыто unit-тестами ViewModel и lint'ом.
+
+## Что сделано (M13, T-072…T-075 — журнал событий и счётчики производительности)
+
+- **Спека:** [S-013](specs/S-013-event-log-and-performance-counters.md) (accepted → implemented).
+  **ADR:** [0013](adr/0013-event-log-and-performance-counters.md).
+  Задачи: T-072 (чистое ядро), T-073 (Android-обвязка + экран), T-074 (инструментация),
+  T-075 (закрытие).
+- **T-072:** новый чистый JVM-модуль `:core:logging` (ADR-0009 — тесты без Android SDK):
+  - `LogRecord` (sealed: `Event`/`Timing`/`Counter`), `EventKind`
+    (`USER_ACTION`/`NAVIGATION`/`LIFECYCLE`/`ERROR`), `TimingOutcome` (`SUCCESS`/`FAILURE`);
+  - `LogSink` — интерфейс приёмника записей;
+  - `PerformanceCounters` — агрегаты по имени (count/total/min/max/last/average);
+  - `EventLog` — фасад: `event`/`counter`/`measure`/`measureSuspend`, кольцо последних
+    500 записей, `stats()`/`stat()`/`clearRecent()`/`resetCounters()`, потокобезопасен;
+    ошибки sink'ов гасятся, замер при ошибке пишет `FAILURE` и пробрасывает исключение
+    (в т.ч. `CancellationException`);
+  - `LogFormatter` — одна строка на запись (ISO-UTC + `EVENT`/`PERF`/`COUNT` + атрибуты).
+  +26 JVM-тестов (`:core:logging:test` 26 → 0 failures).
+- **T-073:** Android-обвязка в `:app`:
+  - `AppLog` — process-wide реестр журнала (ставится `AndromacsApplication`); `AppContainer`
+    отдаёт тот же экземпляр (`eventLog`);
+  - `LogcatSink` — теги `AndromacsEvent`/`AndromacsPerf`/`AndromacsCount`, операция
+    ≥ 500 мс → `Log.w`;
+  - `FileLogSink` — `getExternalFilesDir(null)/diagnostics.log`, ротация по 512 КБ
+    (предыдущий — `.1`), запись через single-thread executor (UI-поток не ждёт диск),
+    I/O-ошибки гасятся;
+  - экран «Настройки → Диагностика» (`DiagnosticsViewModel` + `DiagnosticsScreen`):
+    агрегаты по суммарному времени, последние записи, «Обновить», «Скопировать отчёт»,
+    «Очистить», путь к файлу журнала, пустое состояние «Пока нет данных».
+  +13 unit-тестов `:app` (FileLogSink 6, AppLog 4, DiagnosticsViewModel 3).
+- **T-074:** инструментация приложения:
+  - переходы `nav.*` — ровно одна запись на смену экрана (`LaunchedEffect` по имени экрана
+    в `MainActivity`);
+  - нажатия `ui.*` — все экраны (files, outline, editor, search, agenda, capture,
+    capture templates, refile, properties, settings, diagnostics);
+  - тайминги `perf.*` — 14 операций (`folder.scan`, `folder.sync`, `mirror.sync`,
+    `index.pass`, `outline.load`, `outline.query`, `editor.load`, `editor.save`,
+    `capture.save`, `capture.template.save`, `refile.move`, `properties.save`,
+    `search.query`, `agenda.query`);
+  - `lifecycle.app.start/foreground/background` и `error.*` (folder/outline/editor/
+    search/agenda/capture);
+  - в журнал идут только технические атрибуты (путь в зеркале, номер строки, тег, режим) —
+    содержимое заметок, заголовки и текст запросов не пишутся.
+  +5 unit-тестов `:app` (`InstrumentationTest`).
+- **T-075:** регресс — `./scripts/check.sh` **SUCCESS** (Android SDK 36 на машине),
+  тесты **996** (io 219, parser 196, editor 92, emacs 99, logging 26, app 364), 0 failures;
+  `lint` и `assembleDebug` — SUCCESS. Документы: `docs/11-performance.md` (раздел
+  «Диагностика» — что меряем и как смотреть), `docs/05-architecture.md` (модуль
+  `:core:logging`), DECISIONS (ADR-0013), STATE/BACKLOG/CHANGELOG.
+- **Оговорка:** instrumented-тесты UI не запускались (нужен эмулятор); журнал, sinks и
+  экран покрыты unit-тестами и lint'ом.
 
 ## Чеклист первого прогона с Android SDK (приоритет)
 

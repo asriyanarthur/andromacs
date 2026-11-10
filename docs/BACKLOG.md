@@ -383,6 +383,37 @@
 > (io 219, parser 196, editor 92, emacs 99, app 328), 0 failures; lint и assembleDebug —
 > SUCCESS; OQ-017 закрыт дефолтом «в памяти».
 
+## M13 — Диагностика: журнал событий и счётчики производительности (S-013, ADR-0013)
+
+| Задача | Название | Статус |
+|---|---|---|
+| T-072 | Чистое ядро `:core:logging` (LogRecord/EventLog/счётчики/форматтер) | done |
+| T-073 | Android-обвязка: Logcat + файл + экран «Диагностика» | done |
+| T-074 | Инструментация приложения: переходы, кнопки, тайминги | done |
+| T-075 | Регресс, документация, закрытие M13 | done |
+
+> Спека: [S-013](specs/S-013-event-log-and-performance-counters.md) (accepted → implemented).
+> ADR: [0013](adr/0013-event-log-and-performance-counters.md).
+> T-072: новый чистый JVM-модуль `:core:logging` — `LogRecord` (событие/тайминг/счётчик),
+> `LogSink`, `PerformanceCounters` (count/total/min/max/average), `EventLog` (фасад:
+> события, `measure`/`measureSuspend`, кольцо последних 500 записей), `LogFormatter`;
+> +26 JVM-тестов (io 219, parser 196, editor 92, emacs 99, **logging 26**).
+> T-073: `AppLog` (process-wide реестр), `LogcatSink` (теги `AndromacsEvent`/`AndromacsPerf`/
+> `AndromacsCount`, warning ≥ 500 мс), `FileLogSink` (`diagnostics.log` во внешней папке
+> приложения, ротация 512 КБ, запись в фоне), `DiagnosticsViewModel` + `DiagnosticsScreen`
+> («Настройки → Диагностика»: агрегаты по суммарному времени, последние записи,
+> «Скопировать отчёт», «Очистить»); +13 unit-тестов `:app`.
+> T-074: инструментация — `nav.*` (по одному переходу на смену экрана), `ui.*` (кнопки всех
+> экранов), `perf.*` (14 операций: scan/sync/mirror/index/outline/editor/capture/refile/
+> properties/search/agenda), `lifecycle.*`, `error.*`; +5 unit-тестов `:app`.
+> T-075: регресс `./scripts/check.sh` — SUCCESS (Android SDK 36 на машине), тесты **996**
+> (io 219, parser 196, editor 92, emacs 99, logging 26, app 364 = 182 × 2 варианта сборки),
+> 0 failures; lint и assembleDebug — SUCCESS. Документы: `docs/11-performance.md`
+> (раздел «Диагностика»), `docs/05-architecture.md` (модуль `:core:logging`), DECISIONS,
+> STATE/BACKLOG/CHANGELOG.
+> Оговорка: instrumented-тесты UI не запускались (нужен эмулятор); журнал и экран
+> проверены unit-тестами и lint'ом.
+
 ## Дальше (контур, без детальных задач)
 
 - M6 (S-007): agenda T-037…T-040 (завершён с оговоркой).
@@ -399,11 +430,15 @@
   (`capture/run`/`refile/run`) — только spike T-067.
 - **M12 (2026-11-10):** narrowing и фокус на поддереве — [S-012](specs/S-012-narrowing-and-subtree-focus.md)
   accepted/implemented, задачи T-069…T-071 (см. раздел M12 выше).
+- **M13 (2026-11-10):** диагностика — [S-013](specs/S-013-event-log-and-performance-counters.md)
+  accepted/implemented, [ADR-0013](adr/0013-event-log-and-performance-counters.md),
+  задачи T-072…T-075 (см. раздел M13 выше).
 
 ## Итог
 
-Все задачи **T-001…T-071 — done**. Тесты: **934** (io 219, parser 196, editor 92,
-emacs 99, app 328 = 164 × 2 варианта сборки), 0 failures; `scripts/check.sh` — SUCCESS
+Все задачи **T-001…T-075 — done**. Тесты: **996** (io 219, parser 196, editor 92,
+emacs 99, logging 26, app 364 = 182 × 2 варианта сборки), 0 failures;
+`scripts/check.sh` — SUCCESS
 на машине с Android SDK. `:app`/Compose/Room/WorkManager компилируются и проходят
 unit/Robolectric;
 встроенный Emacs 31.1 (`libemacs.so`) проверен на эмуляторе arm64, семантические

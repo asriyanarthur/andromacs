@@ -3,6 +3,42 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M11), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
+## [M13] Диагностика: журнал событий и счётчики производительности (S-013) — завершён
+
+### Added
+
+- T-072: новый чистый JVM-модуль `:core:logging` — `LogRecord` (событие/тайминг/счётчик),
+  `EventKind`/`TimingOutcome`, `LogSink`, `PerformanceCounters` (count/total/min/max/average),
+  `EventLog` (фасад: `event`/`counter`/`measure`/`measureSuspend`, кольцо последних 500
+  записей, потокобезопасен), `LogFormatter` (одна строка на запись). Замер всегда пишет
+  запись (при ошибке — `outcome=failure`), ошибки sink'ов гасятся, `CancellationException`
+  пробрасывается. +26 JVM-тестов (`:core:logging`).
+- T-073: Android-обвязка — `AppLog` (process-wide реестр журнала), `LogcatSink`
+  (теги `AndromacsEvent`/`AndromacsPerf`/`AndromacsCount`; операция ≥ 500 мс — warning),
+  `FileLogSink` (`getExternalFilesDir(null)/diagnostics.log`, ротация по 512 КБ, запись в
+  фоне — UI-поток не ждёт диск), установка журнала в `AndromacsApplication`; экран
+  «Настройки → Диагностика» (`DiagnosticsViewModel` + `DiagnosticsScreen`): агрегаты по
+  суммарному времени, последние события, «Скопировать отчёт», «Очистить», путь к файлу.
+  +13 unit-тестов `:app`.
+- T-074: инструментация приложения — переходы `nav.*` (один record на смену экрана),
+  нажатия `ui.*` (все экраны), тайминги `perf.*` (14 операций: `folder.scan`,
+  `folder.sync`, `mirror.sync`, `index.pass`, `outline.load`, `outline.query`,
+  `editor.load`, `editor.save`, `capture.save`, `capture.template.save`, `refile.move`,
+  `properties.save`, `search.query`, `agenda.query`), `lifecycle.app.*` и `error.*`.
+  В журнал попадают только технические атрибуты (путь в зеркале, строка, тег, режим) —
+  без содержимого заметок. +5 unit-тестов `:app`.
+- T-075: закрытие M13 — регресс `./scripts/check.sh` SUCCESS (Android SDK 36), тесты
+  **996** (io 219, parser 196, editor 92, emacs 99, logging 26, app 364), 0 failures,
+  `lint` и `assembleDebug` — SUCCESS; S-013 → implemented; ADR-0013, `docs/11-performance.md`
+  (раздел «Диагностика»), `docs/05-architecture.md` (модуль `:core:logging`), DECISIONS,
+  STATE/BACKLOG.
+
+### Fixed
+
+- `fix(test)`: androidTest-исходники перестали компилироваться с Compose UI test 1.10 —
+  `assertDoesNotExist` заменён на `assertIsNotDisplayed`, в вызовы `OutlineScreen` добавлен
+  `onBack = {}` (иначе `assembleDebugAndroidTest` падал).
+
 ## [M12] Narrowing и фокус на поддереве в outline (S-012) — завершён
 
 ### Added
