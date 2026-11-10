@@ -391,6 +391,7 @@
 | T-073 | Android-обвязка: Logcat + файл + экран «Диагностика» | done |
 | T-074 | Инструментация приложения: переходы, кнопки, тайминги | done |
 | T-075 | Регресс, документация, закрытие M13 | done |
+| T-076 | E2E на эмуляторе через Maestro (4 флоу + раннер) | done |
 
 > Спека: [S-013](specs/S-013-event-log-and-performance-counters.md) (accepted → implemented).
 > ADR: [0013](adr/0013-event-log-and-performance-counters.md).
@@ -413,6 +414,14 @@
 > STATE/BACKLOG/CHANGELOG.
 > Оговорка: instrumented-тесты UI не запускались (нужен эмулятор); журнал и экран
 > проверены unit-тестами и lint'ом.
+> T-076: E2E на эмуляторе через **Maestro** (как в соседнем проекте zaluka) — ассерты по
+> accessibility-дереву, без распознавания скриншотов: `.maestro/00_setup_folder.yaml`
+> (выбор папки через системный SAF-пикер), `10_diagnostics.yaml` (экран «Диагностика»:
+> `perf.*`/`nav.*`/`ui.*`, копирование отчёта, очистка), `20_navigation.yaml`
+> (`nav.search`/`nav.agenda`/`nav.settings`), `30_outline.yaml` (открытие файла, заголовки,
+> `perf.outline.load`); раннер `.maestro/run.sh` (сборка → эмулятор → фикстуры → APK →
+> `pm clear` → флоу → артефакты → остановка эмулятора). Все 4 флоу — **PASS** на
+> эмуляторе arm64-v8a (API 35).
 
 ## Дальше (контур, без детальных задач)
 
@@ -436,11 +445,12 @@
 
 ## Итог
 
-Все задачи **T-001…T-075 — done**. Тесты: **996** (io 219, parser 196, editor 92,
+Все задачи **T-001…T-076 — done**. Тесты: **996** (io 219, parser 196, editor 92,
 emacs 99, logging 26, app 364 = 182 × 2 варианта сборки), 0 failures;
 `scripts/check.sh` — SUCCESS
 на машине с Android SDK. `:app`/Compose/Room/WorkManager компилируются и проходят
 unit/Robolectric;
+E2E на эмуляторе (Maestro, 4 флоу) — PASS;
 встроенный Emacs 31.1 (`libemacs.so`) проверен на эмуляторе arm64, семантические
 методы (`agenda/build`, `file/index`, `file/changed`, `outline/query`) работают
 через реальный sidecar. Открытые

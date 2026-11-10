@@ -149,6 +149,22 @@
 
 ---
 
+## M13. Диагностика: журнал событий и счётчики производительности — ✅
+
+- **Спека:** [S-013](specs/S-013-event-log-and-performance-counters.md) (implemented).
+  **ADR:** [0013](adr/0013-event-log-and-performance-counters.md).
+- **Задачи:** T-072 чистое ядро `:core:logging` ✅, T-073 Android-обвязка (Logcat + файл +
+  экран «Диагностика») ✅, T-074 инструментация приложения ✅, T-075 регресс/документация ✅,
+  T-076 E2E на эмуляторе (Maestro) ✅.
+- **Критерии:** журнал событий (`nav.*`/`ui.*`/`lifecycle.*`/`error.*`) ✅; счётчики
+  производительности по 14 операциям (`perf.*`) с агрегатами ✅; Logcat + ротируемый файл ✅;
+  экран «Настройки → Диагностика» с копированием отчёта ✅; без новых зависимостей и без
+  выхода в сеть ✅.
+- **Оговорка:** instrumented-тесты UI не запускались; поведение покрыто unit-тестами,
+  lint'ом и E2E-флоу Maestro на эмуляторе arm64 (API 35) — 4/4 PASS.
+
+---
+
 ## Итоговый статус роадмапа
 
 | Milestone | Статус | JVM-проверка | Android/device |
@@ -166,12 +182,14 @@
 | M10 Bundled Emacs (S-010) | ✅ | ✅ | x86_64-запуск не проверен; юр. разбор GPLv3 до релиза |
 | M11 Engine semantic methods (S-011) | ✅ | ✅ | instrumented-тесты UI-диалога не запускались; Фаза 4 — только spike |
 | M12 Narrowing и фокус (S-012) | ✅ | ✅ | instrumented-тесты UI не запускались |
+| M13 Диагностика (S-013) | ✅ | ✅ | E2E Maestro на эмуляторе arm64 (API 35) — 4/4 PASS |
 
-**Итог:** M0–M12 реализованы и закрыты; тесты — **934**, 0 failures (включая
+**Итог:** M0–M13 реализованы и закрыты; тесты — **996**, 0 failures (включая
 `:app` Robolectric), `scripts/check.sh` — SUCCESS на машине с Android SDK;
-встроенный Emacs 31.1 проверен на эмуляторе arm64 (hello/status/agenda/build/
-file-index/outline-query, fallback). x86_64-бинарник собран, но на устройстве не
-запускался; write-path через движок (capture/refile) — только spike (T-067).
+E2E (Maestro, 4 флоу) — PASS на эмуляторе arm64. Встроенный Emacs 31.1 проверен на
+эмуляторе arm64 (hello/status/agenda/build/file-index/outline-query, fallback).
+x86_64-бинарник собран, но на устройстве не запускался; write-path через движок
+(capture/refile) — только spike (T-067).
 
 ---
 

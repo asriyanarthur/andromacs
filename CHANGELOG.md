@@ -32,12 +32,22 @@
   `lint` и `assembleDebug` — SUCCESS; S-013 → implemented; ADR-0013, `docs/11-performance.md`
   (раздел «Диагностика»), `docs/05-architecture.md` (модуль `:core:logging`), DECISIONS,
   STATE/BACKLOG.
+- T-076: E2E на эмуляторе через **Maestro** (подход соседнего проекта `zaluka`: ассерты
+  по accessibility-дереву, без распознавания скриншотов) — `.maestro/00_setup_folder.yaml`
+  (выбор папки через системный SAF-пикер), `10_diagnostics.yaml` (экран «Диагностика»:
+  агрегаты `perf.*`, события `nav.*`/`ui.*`, копирование отчёта, очистка),
+  `20_navigation.yaml` (переходы как `nav.*`), `30_outline.yaml` (открытие файла и замер
+  `perf.outline.load`); раннер `.maestro/run.sh` (сборка → эмулятор → фикстуры → APK →
+  `pm clear` → флоу → артефакты → остановка эмулятора). Все 4 флоу — PASS на эмуляторе
+  arm64-v8a (API 35); раздел «E2E на эмуляторе (Maestro)» в docs/13-testing-strategy.md.
 
 ### Fixed
 
 - `fix(test)`: androidTest-исходники перестали компилироваться с Compose UI test 1.10 —
   `assertDoesNotExist` заменён на `assertIsNotDisplayed`, в вызовы `OutlineScreen` добавлен
   `onBack = {}` (иначе `assembleDebugAndroidTest` падал).
+- `fix(diagnostics)`: экран «Диагностика» обновляет список после «Скопировать отчёт» —
+  записанное событие было видно только после ручного «Обновить».
 
 ## [M12] Narrowing и фокус на поддереве в outline (S-012) — завершён
 
