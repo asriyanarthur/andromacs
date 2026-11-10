@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.andromacs.core.editor.CaptureTemplate
 import com.example.andromacs.core.editor.CaptureTemplateValidation
 import com.example.andromacs.core.editor.CaptureTemplates
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.EventKind
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,6 +60,7 @@ class CaptureTemplatesViewModel(
     }
 
     fun startCreate() {
+        AppLog.event("ui.capture_templates.create")
         _state.value = _state.value.copy(
             editing = CaptureTemplate(
                 id = UUID.randomUUID().toString(),
@@ -72,6 +75,7 @@ class CaptureTemplatesViewModel(
 
     fun startEdit(template: CaptureTemplate) {
         if (template.id == CaptureTemplates.DEFAULT_ID) return
+        AppLog.event("ui.capture_templates.edit")
         _state.value = _state.value.copy(
             editing = template,
             isNew = false,
@@ -89,6 +93,7 @@ class CaptureTemplatesViewModel(
     }
 
     fun save() {
+        AppLog.event("ui.capture_templates.save")
         val editing = _state.value.editing ?: return
         val validation = CaptureTemplates.validate(editing)
         if (validation is CaptureTemplateValidation.Invalid) {
@@ -98,12 +103,17 @@ class CaptureTemplatesViewModel(
         _state.value = _state.value.copy(saving = true, validation = null)
         viewModelScope.launch {
             val failure = try {
-                repository.save(editing)
+                AppLog.measureSuspend(PERF_CAPTURE_TEMPLATE_SAVE) {
+                    repository.save(editing)
+                }
                 false
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {
                 true
+            }
+            if (failure) {
+                AppLog.event("error.capture.template.save", EventKind.ERROR)
             }
             _state.value = if (failure) {
                 _state.value.copy(saving = false, error = true)
@@ -116,6 +126,7 @@ class CaptureTemplatesViewModel(
 
     fun delete(template: CaptureTemplate) {
         if (template.id == CaptureTemplates.DEFAULT_ID) return
+        AppLog.event("ui.capture_templates.delete")
         viewModelScope.launch {
             try {
                 repository.delete(template.id)
@@ -130,6 +141,8 @@ class CaptureTemplatesViewModel(
     }
 
     companion object {
+        private const val PERF_CAPTURE_TEMPLATE_SAVE = "perf.capture.template.save"
+
         fun factory(repository: CaptureTemplateRepository): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")

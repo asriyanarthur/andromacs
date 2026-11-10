@@ -46,6 +46,7 @@ import com.example.andromacs.core.emacs.AgendaSource
 import com.example.andromacs.core.emacs.EmacsAgendaSource
 import com.example.andromacs.core.index.IndexStatus
 import com.example.andromacs.core.index.IndexStatusStore
+import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.mirror.MirrorStatusStore
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaMode
@@ -84,12 +85,16 @@ fun AgendaRoute(
     val state by viewModel.state.collectAsState()
     val indexStatus by indexStatusStore.status.collectAsState()
 
-    BackHandler(onBack = onBack)
+    val loggedBack = {
+        AppLog.event("ui.agenda.back")
+        onBack()
+    }
+    BackHandler(onBack = loggedBack)
 
     AgendaScreen(
         state = state,
         indexStatus = indexStatus,
-        onBack = onBack,
+        onBack = loggedBack,
         onModeChanged = viewModel::setMode,
         onRetry = viewModel::retry,
         onOpen = onOpen,
@@ -148,13 +153,25 @@ fun AgendaScreen(
             ) {
                 FilterChip(
                     selected = state.mode == AgendaMode.TODAY,
-                    onClick = { onModeChanged(AgendaMode.TODAY) },
+                    onClick = {
+                        AppLog.event(
+                            "ui.agenda.mode",
+                            attributes = mapOf("mode" to "today"),
+                        )
+                        onModeChanged(AgendaMode.TODAY)
+                    },
                     label = { Text(stringResource(R.string.agenda_today)) },
                     modifier = Modifier.testTag("agenda-mode-today"),
                 )
                 FilterChip(
                     selected = state.mode == AgendaMode.WEEK,
-                    onClick = { onModeChanged(AgendaMode.WEEK) },
+                    onClick = {
+                        AppLog.event(
+                            "ui.agenda.mode",
+                            attributes = mapOf("mode" to "week"),
+                        )
+                        onModeChanged(AgendaMode.WEEK)
+                    },
                     label = { Text(stringResource(R.string.agenda_week)) },
                     modifier = Modifier.testTag("agenda-mode-week"),
                 )
@@ -176,7 +193,10 @@ fun AgendaScreen(
                     singleLine = true,
                 )
                 Button(
-                    onClick = { onRunQuery(queryText) },
+                    onClick = {
+                        AppLog.event("ui.agenda.query")
+                        onRunQuery(queryText)
+                    },
                     modifier = Modifier.testTag("agenda-query-run"),
                 ) {
                     Text(stringResource(R.string.agenda_query_run))
@@ -236,7 +256,10 @@ fun AgendaScreen(
                     state.availableTodoKeywords.forEach { keyword ->
                         FilterChip(
                             selected = keyword in state.filter.todoKeywords,
-                            onClick = { onToggleTodoKeyword(keyword) },
+                            onClick = {
+                                AppLog.event("ui.agenda.toggle_todo")
+                                onToggleTodoKeyword(keyword)
+                            },
                             label = { Text(keyword) },
                             modifier = Modifier.testTag("agenda-filter-todo-$keyword"),
                         )
@@ -244,14 +267,23 @@ fun AgendaScreen(
                     state.availableTags.forEach { tag ->
                         FilterChip(
                             selected = tag in state.filter.tags,
-                            onClick = { onToggleTag(tag) },
+                            onClick = {
+                                AppLog.event(
+                                    "ui.agenda.toggle_tag",
+                                    attributes = mapOf("tag" to tag),
+                                )
+                                onToggleTag(tag)
+                            },
                             label = { Text(":$tag:") },
                             modifier = Modifier.testTag("agenda-filter-tag-$tag"),
                         )
                     }
                     if (state.filter.isActive) {
                         TextButton(
-                            onClick = onClearFilters,
+                            onClick = {
+                                AppLog.event("ui.agenda.clear_filters")
+                                onClearFilters()
+                            },
                             modifier = Modifier.testTag("agenda-filter-clear"),
                         ) {
                             Text(stringResource(R.string.agenda_filter_clear))
@@ -313,7 +345,10 @@ fun AgendaScreen(
                 }
 
                 state.errorMessage != null -> AgendaError(
-                    onRetry = onRetry,
+                    onRetry = {
+                        AppLog.event("ui.agenda.refresh")
+                        onRetry()
+                    },
                 )
 
                 state.sections.isEmpty() -> AgendaEmpty()
@@ -334,7 +369,16 @@ fun AgendaScreen(
                         ) { entry ->
                             AgendaRow(
                                 entry = entry,
-                                onClick = { onOpen(entry.filePath, entry.startLine) },
+                                onClick = {
+                                    AppLog.event(
+                                        "ui.agenda.open",
+                                        attributes = buildMap {
+                                            put("file", entry.filePath)
+                                            put("line", entry.startLine.toString())
+                                        },
+                                    )
+                                    onOpen(entry.filePath, entry.startLine)
+                                },
                             )
                         }
                     }

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.andromacs.core.editor.PropertiesEditor
+import com.example.andromacs.core.logging.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -104,6 +105,7 @@ class PropertiesViewModel(
     }
 
     fun save() {
+        AppLog.event("ui.properties.save")
         val current = _state.value
         if (!current.canSave) return
         val raw = current.raw ?: return
@@ -117,7 +119,9 @@ class PropertiesViewModel(
         _state.update { it.copy(busy = true, failure = null, invalidRows = emptySet()) }
         viewModelScope.launch {
             val result = try {
-                repository.save(relativePath, startLine, raw, current.rows)
+                AppLog.measureSuspend(PERF_PROPERTIES_SAVE) {
+                    repository.save(relativePath, startLine, raw, current.rows)
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {
@@ -173,6 +177,8 @@ class PropertiesViewModel(
     }
 
     companion object {
+        private const val PERF_PROPERTIES_SAVE = "perf.properties.save"
+
         fun factory(
             repository: PropertiesRepository,
             relativePath: String,

@@ -6,6 +6,7 @@ import com.example.andromacs.core.database.toRow
 import com.example.andromacs.core.io.FileFingerprint
 import com.example.andromacs.core.io.mirror.FileStateStore
 import com.example.andromacs.core.io.mirror.MirrorStore
+import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.IndexFile
 import com.example.andromacs.core.parser.IndexError
 import com.example.andromacs.core.parser.IndexResult
@@ -50,8 +51,10 @@ class SafOrgIndexer(
 ) {
 
     suspend fun index(): IndexResult = mirrorMutex.withLock {
-        withContext(ioDispatcher) {
-            indexLocked()
+        AppLog.measureSuspend(PERF_INDEX_PASS) {
+            withContext(ioDispatcher) {
+                indexLocked()
+            }
         }
     }
 
@@ -161,6 +164,10 @@ class SafOrgIndexer(
             ),
         )
         return IndexResult(errors = listOf(IndexError("", message)))
+    }
+
+    private companion object {
+        const val PERF_INDEX_PASS = "perf.index.pass"
     }
 }
 

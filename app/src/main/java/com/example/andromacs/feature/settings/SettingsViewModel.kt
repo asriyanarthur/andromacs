@@ -10,6 +10,7 @@ import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EngineAvailability
 import com.example.andromacs.core.emacs.EngineResult
 import com.example.andromacs.core.emacs.NoopEmacsEngine
+import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -113,6 +114,7 @@ class SettingsViewModel(
 
     /** Persists the switch + command and applies them immediately. */
     fun save() {
+        AppLog.event("ui.settings.save")
         val current = _state.value
         if (current.saving || current.loading) return
         if (current.enabled) {
@@ -162,6 +164,7 @@ class SettingsViewModel(
 
     /** Recreates the engine from the saved configuration after a crash. */
     fun retry() {
+        AppLog.event("ui.settings.retry")
         if (_state.value.loading) return
         viewModelScope.launch {
             _state.update {
@@ -185,6 +188,7 @@ class SettingsViewModel(
 
     /** Stops the sidecar; base screens keep working with the engine offline. */
     fun shutdown() {
+        AppLog.event("ui.settings.shutdown")
         if (_state.value.loading) return
         viewModelScope.launch {
             val engine = engines.value

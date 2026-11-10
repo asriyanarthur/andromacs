@@ -45,6 +45,7 @@ import com.example.andromacs.R
 import com.example.andromacs.core.io.FolderAccessProblem
 import com.example.andromacs.core.io.OrgFileSummary
 import com.example.andromacs.core.io.ScanProgress
+import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EngineAvailability
 import com.example.andromacs.core.mirror.MirrorStatus
@@ -128,7 +129,10 @@ fun FolderSetupScreen(
         floatingActionButton = {
             if (state is FolderSetupState.Loaded) {
                 FloatingActionButton(
-                    onClick = onCapture,
+                    onClick = {
+                        AppLog.event("ui.files.capture")
+                        onCapture()
+                    },
                     modifier = Modifier
                         .testTag("capture-open")
                         .semantics { contentDescription = captureLabel },
@@ -148,7 +152,10 @@ fun FolderSetupScreen(
 
             is FolderSetupState.NoFolder -> PickerContent(
                 accessFailed = state.accessFailed,
-                onChooseFolder = onChooseFolder,
+                onChooseFolder = {
+                    AppLog.event("ui.files.pick_folder")
+                    onChooseFolder()
+                },
                 modifier = contentModifier,
             )
 
@@ -159,30 +166,66 @@ fun FolderSetupScreen(
                 lastScanAtEpochMillis = state.lastScanAtEpochMillis,
                 mirrorStatus = mirrorStatus,
                 mirrorEnabled = mirrorEnabled,
-                onMirrorEnabledChange = onMirrorEnabledChange,
+                onMirrorEnabledChange = { enabled ->
+                    AppLog.event("ui.files.toggle_sync")
+                    onMirrorEnabledChange(enabled)
+                },
                 emacsAvailability = emacsAvailability,
-                onChooseFolder = onChooseFolder,
-                onRefresh = onRefresh,
-                onFileClick = onFileClick,
-                onSearch = onSearch,
-                onAgenda = onAgenda,
-                onSettings = onSettings,
+                onChooseFolder = {
+                    AppLog.event("ui.files.choose_another")
+                    onChooseFolder()
+                },
+                onRefresh = {
+                    AppLog.event("ui.files.refresh")
+                    onRefresh()
+                },
+                onFileClick = { file ->
+                    AppLog.event(
+                        "ui.files.open",
+                        attributes = mapOf("file" to file.relativePath),
+                    )
+                    onFileClick(file)
+                },
+                onSearch = {
+                    AppLog.event("ui.files.search")
+                    onSearch()
+                },
+                onAgenda = {
+                    AppLog.event("ui.files.agenda")
+                    onAgenda()
+                },
+                onSettings = {
+                    AppLog.event("ui.files.settings")
+                    onSettings()
+                },
                 captureCompletion = captureCompletion,
                 modifier = contentModifier,
             )
 
             is FolderSetupState.Error -> ErrorContent(
                 message = state.message,
-                onChooseFolder = onChooseFolder,
-                onRefresh = onRefresh,
+                onChooseFolder = {
+                    AppLog.event("ui.files.choose_another")
+                    onChooseFolder()
+                },
+                onRefresh = {
+                    AppLog.event("ui.files.refresh")
+                    onRefresh()
+                },
                 modifier = contentModifier,
             )
 
             is FolderSetupState.FolderUnavailable -> UnavailableContent(
                 folderUri = state.folderUri,
                 problem = state.problem,
-                onChooseFolder = onChooseFolder,
-                onRefresh = onRefresh,
+                onChooseFolder = {
+                    AppLog.event("ui.files.choose_another")
+                    onChooseFolder()
+                },
+                onRefresh = {
+                    AppLog.event("ui.files.refresh")
+                    onRefresh()
+                },
                 modifier = contentModifier,
             )
         }

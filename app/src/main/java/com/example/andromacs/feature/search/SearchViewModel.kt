@@ -3,6 +3,8 @@ package com.example.andromacs.feature.search
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.EventKind
 import com.example.andromacs.core.parser.SearchQuery
 import com.example.andromacs.core.parser.SearchResult
 import kotlinx.coroutines.CancellationException
@@ -60,8 +62,13 @@ class SearchViewModel(
         )
         searchJob = viewModelScope.launch {
             delay(debounceMillis)
+            // Logged after the debounce so each executed query is one action,
+            // not one record per keystroke.
+            AppLog.event("ui.search.query")
             val result = try {
-                withContext(ioDispatcher) { repository.search(SearchQuery(text)) }
+                AppLog.measureSuspend("perf.search.query") {
+                    withContext(ioDispatcher) { repository.search(SearchQuery(text)) }
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
@@ -69,6 +76,9 @@ class SearchViewModel(
             }
             // A newer query may have started while this one was in flight.
             if (_state.value.query != text) return@launch
+            if (result == null) {
+                AppLog.event("error.search.query", EventKind.ERROR)
+            }
             _state.value = if (result == null) {
                 _state.value.copy(
                     loading = false,

@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
 import com.example.andromacs.core.io.save.SaveErrorCode
+import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.editor.CaptureFormat
 
 /** Capture-lite route (T-032); calls [onSaved] once the note reached inbox.org. */
@@ -64,7 +65,10 @@ fun CaptureRoute(
         onTextChanged = viewModel::onTextChanged,
         onSave = viewModel::save,
         onTemplateSelected = viewModel::onTemplateSelected,
-        onBack = onBack,
+        onBack = {
+            AppLog.event("ui.capture.back")
+            onBack()
+        },
         modifier = modifier,
     )
 }
@@ -109,7 +113,10 @@ fun CaptureScreen(
                     state.templates.forEach { template ->
                         FilterChip(
                             selected = template.id == state.selectedTemplateId,
-                            onClick = { onTemplateSelected(template.id) },
+                            onClick = {
+                                AppLog.event("ui.capture.template_select")
+                                onTemplateSelected(template.id)
+                            },
                             label = { Text(template.name) },
                             modifier = Modifier.testTag("capture-template-${template.id}"),
                         )

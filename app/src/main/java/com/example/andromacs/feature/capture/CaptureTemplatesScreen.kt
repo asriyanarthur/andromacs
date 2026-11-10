@@ -35,6 +35,7 @@ import com.example.andromacs.R
 import com.example.andromacs.core.editor.CaptureTemplate
 import com.example.andromacs.core.editor.CaptureTemplateValidation
 import com.example.andromacs.core.editor.CaptureTemplates
+import com.example.andromacs.core.logging.AppLog
 
 /** Capture template manager route (T-054). */
 @Composable
@@ -53,7 +54,10 @@ fun CaptureTemplatesRoute(
 
     CaptureTemplatesScreen(
         state = state,
-        onBack = onBack,
+        onBack = {
+            AppLog.event("ui.capture_templates.back")
+            onBack()
+        },
         onCreate = viewModel::startCreate,
         onEdit = viewModel::startEdit,
         onDelete = viewModel::delete,

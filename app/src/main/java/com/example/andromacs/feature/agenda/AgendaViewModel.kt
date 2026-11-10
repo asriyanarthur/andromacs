@@ -8,6 +8,8 @@ import com.example.andromacs.core.emacs.AgendaSource
 import com.example.andromacs.core.emacs.EmacsAgendaSource
 import com.example.andromacs.core.emacs.EmacsAgendaLoad
 import com.example.andromacs.core.emacs.AgendaLoadResult
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.EventKind
 import com.example.andromacs.core.parser.AgendaFilter
 import com.example.andromacs.core.parser.AgendaFilters
 import com.example.andromacs.core.parser.AgendaGroups
@@ -117,14 +119,16 @@ class AgendaViewModel(
             val today = todayProvider()
             val filter = _state.value.filter
             val result = try {
-                withContext(ioDispatcher) {
-                    if (emacsAgendaSource == null || filter.tags.isNotEmpty()) {
-                        AgendaLoadResult(
-                            groups = repository.load(today),
-                            source = AgendaSource.NATIVE,
-                        )
-                    } else {
-                        loader.load(today)
+                AppLog.measureSuspend(PERF_AGENDA_QUERY) {
+                    withContext(ioDispatcher) {
+                        if (emacsAgendaSource == null || filter.tags.isNotEmpty()) {
+                            AgendaLoadResult(
+                                groups = repository.load(today),
+                                source = AgendaSource.NATIVE,
+                            )
+                        } else {
+                            loader.load(today)
+                        }
                     }
                 }
             } catch (cancellation: CancellationException) {
@@ -133,6 +137,7 @@ class AgendaViewModel(
                 null
             }
             if (result == null) {
+                AppLog.event("error.agenda.query", EventKind.ERROR)
                 _state.value = _state.value.copy(
                     loading = false,
                     errorMessage = "Agenda failed",
@@ -210,11 +215,16 @@ class AgendaViewModel(
         loadJob = viewModelScope.launch {
             val today = todayProvider()
             val result = try {
-                withContext(ioDispatcher) { source.loadQuery(query, today) }
+                AppLog.measureSuspend(PERF_AGENDA_QUERY) {
+                    withContext(ioDispatcher) { source.loadQuery(query, today) }
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {
                 EmacsAgendaLoad.Failed("Query failed")
+            }
+            if (result is EmacsAgendaLoad.Failed) {
+                AppLog.event("error.agenda.query", EventKind.ERROR)
             }
 
             _state.value = when (result) {
@@ -286,6 +296,7 @@ class AgendaViewModel(
 
     companion object {
         const val REFRESH_DEBOUNCE_MS: Long = 350L
+        private const val PERF_AGENDA_QUERY = "perf.agenda.query"
 
         fun factory(
             repository: AgendaRepository,

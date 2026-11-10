@@ -9,6 +9,7 @@ import com.example.andromacs.core.io.mirror.MirrorStore
 import com.example.andromacs.core.io.mirror.MirrorSyncEngine
 import com.example.andromacs.core.io.mirror.MirrorSyncResult
 import com.example.andromacs.core.io.mirror.MirrorSyncWarning
+import com.example.andromacs.core.logging.AppLog
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -46,8 +47,10 @@ class SafMirrorSyncEngine(
         files: List<OrgFileSummary>,
         scanComplete: Boolean,
     ): MirrorSyncResult = syncMutex.withLock {
-        val result = withContext(Dispatchers.IO) {
-            syncLocked(folderUri, rootId, files, scanComplete)
+        val result = AppLog.measureSuspend(PERF_MIRROR_SYNC) {
+            withContext(Dispatchers.IO) {
+                syncLocked(folderUri, rootId, files, scanComplete)
+            }
         }
         notifySynced(rootId)
         return result
@@ -62,19 +65,21 @@ class SafMirrorSyncEngine(
         folderUri: String,
         rootId: String,
     ): MirrorSyncResult = syncMutex.withLock {
-        val result = withContext(Dispatchers.IO) {
-            val scan = folderScanner.scan(folderUri, rootId)
-            val synced = syncLocked(
-                folderUri = folderUri,
-                rootId = rootId,
-                files = scan.files,
-                scanComplete = scan.warnings.isEmpty(),
-            )
-            synced.copy(
-                warnings = scan.warnings.map { warning ->
-                    MirrorSyncWarning(warning.relativePath, warning.reason)
-                } + synced.warnings,
-            )
+        val result = AppLog.measureSuspend(PERF_MIRROR_SYNC) {
+            withContext(Dispatchers.IO) {
+                val scan = folderScanner.scan(folderUri, rootId)
+                val synced = syncLocked(
+                    folderUri = folderUri,
+                    rootId = rootId,
+                    files = scan.files,
+                    scanComplete = scan.warnings.isEmpty(),
+                )
+                synced.copy(
+                    warnings = scan.warnings.map { warning ->
+                        MirrorSyncWarning(warning.relativePath, warning.reason)
+                    } + synced.warnings,
+                )
+            }
         }
         notifySynced(rootId)
         return result
@@ -114,5 +119,9 @@ class SafMirrorSyncEngine(
             scanComplete = scanComplete,
             checkCancelled = { cancellationContext.ensureActive() },
         )
+    }
+
+    private companion object {
+        const val PERF_MIRROR_SYNC = "perf.mirror.sync"
     }
 }

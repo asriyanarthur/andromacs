@@ -39,6 +39,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
 import com.example.andromacs.core.index.IndexStatus
 import com.example.andromacs.core.index.IndexStatusStore
+import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.SearchHighlighter
 import com.example.andromacs.core.parser.SearchQuery
 import com.example.andromacs.core.parser.SearchResult
@@ -60,19 +61,27 @@ fun SearchRoute(
     val state by viewModel.state.collectAsState()
     val indexStatus by indexStatusStore.status.collectAsState()
 
-    BackHandler(onBack = onBack)
+    val loggedBack = {
+        AppLog.event("ui.search.back")
+        onBack()
+    }
+    BackHandler(onBack = loggedBack)
 
     SearchScreen(
         state = state,
         indexStatus = indexStatus,
         onQueryChanged = viewModel::onQueryChanged,
-        onBack = onBack,
+        onBack = loggedBack,
         onOpen = onOpen,
         onReindex = {
+            AppLog.event("ui.search.reindex")
             onReindex()
             viewModel.retry()
         },
-        onRetry = viewModel::retry,
+        onRetry = {
+            AppLog.event("ui.search.retry")
+            viewModel.retry()
+        },
         modifier = modifier,
     )
 }
@@ -189,7 +198,16 @@ fun SearchScreen(
                         SearchResultRow(
                             result = result,
                             query = state.query,
-                            onClick = { onOpen(result.filePath, result.startLine) },
+                            onClick = {
+                                AppLog.event(
+                                    "ui.search.open",
+                                    attributes = buildMap {
+                                        put("file", result.filePath)
+                                        put("line", result.startLine.toString())
+                                    },
+                                )
+                                onOpen(result.filePath, result.startLine)
+                            },
                         )
                     }
                 }

@@ -41,6 +41,7 @@ import com.example.andromacs.R
 import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveErrorCode
+import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.ui.theme.AndromacsTheme
 
 /**
@@ -70,8 +71,12 @@ fun EditorRoute(
 
     // A conflict dialog must be resolved explicitly; Back must not open the
     // discard dialog on top of it.
-    BackHandler(enabled = saveState !is EditorSaveState.Conflict) {
+    val requestBack = {
+        AppLog.event("ui.editor.back")
         if (!viewModel.requestExit()) onBack()
+    }
+    BackHandler(enabled = saveState !is EditorSaveState.Conflict) {
+        requestBack()
     }
 
     EditorScreen(
@@ -83,9 +88,7 @@ fun EditorRoute(
         canRedo = historyState.canRedo,
         onUndo = { viewModel.undo() },
         onRedo = { viewModel.redo() },
-        onBackRequested = {
-            if (!viewModel.requestExit()) onBack()
-        },
+        onBackRequested = requestBack,
         onStay = viewModel::cancelExit,
         onDiscard = {
             viewModel.cancelExit()
@@ -233,16 +236,25 @@ fun EditorScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { onResolveConflict(ConflictResolution.USE_MINE) }) {
+                TextButton(onClick = {
+                    AppLog.event("ui.editor.conflict_mine")
+                    onResolveConflict(ConflictResolution.USE_MINE)
+                }) {
                     Text(stringResource(R.string.editor_conflict_use_mine))
                 }
             },
             dismissButton = {
                 Column {
-                    TextButton(onClick = { onResolveConflict(ConflictResolution.KEEP_THEIRS) }) {
+                    TextButton(onClick = {
+                        AppLog.event("ui.editor.conflict_theirs")
+                        onResolveConflict(ConflictResolution.KEEP_THEIRS)
+                    }) {
                         Text(stringResource(R.string.editor_conflict_keep_theirs))
                     }
-                    TextButton(onClick = { onResolveConflict(ConflictResolution.SAVE_COPY) }) {
+                    TextButton(onClick = {
+                        AppLog.event("ui.editor.conflict_copy")
+                        onResolveConflict(ConflictResolution.SAVE_COPY)
+                    }) {
                         Text(stringResource(R.string.editor_conflict_save_copy))
                     }
                 }

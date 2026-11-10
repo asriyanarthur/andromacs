@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
+import com.example.andromacs.core.logging.AppLog
 
 /** Properties route (S-009 FR-2, T-051). */
 @Composable
@@ -54,11 +55,17 @@ fun PropertiesRoute(
         if (state.saved) onSaved()
     }
 
-    BackHandler(onBack = onBack)
+    BackHandler(onBack = {
+        AppLog.event("ui.properties.back")
+        onBack()
+    })
 
     PropertiesScreen(
         state = state,
-        onBack = onBack,
+        onBack = {
+            AppLog.event("ui.properties.back")
+            onBack()
+        },
         onKeyChanged = viewModel::onKeyChanged,
         onValueChanged = viewModel::onValueChanged,
         onAdd = viewModel::addRow,

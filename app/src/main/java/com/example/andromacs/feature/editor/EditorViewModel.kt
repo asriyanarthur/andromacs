@@ -9,6 +9,8 @@ import com.example.andromacs.core.io.save.ConflictOutcome
 import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveOutcome
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.EventKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -84,7 +86,9 @@ class EditorViewModel(
             history = null
             publishHistory()
             val result = try {
-                withContext(ioDispatcher) { repository.load(relativePath) }
+                AppLog.measureSuspend(PERF_EDITOR_LOAD) {
+                    withContext(ioDispatcher) { repository.load(relativePath) }
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
@@ -127,10 +131,16 @@ class EditorViewModel(
     }
 
     /** Restores the previous buffer (T-031); returns `false` when unavailable. */
-    fun undo(): Boolean = restoreHistory { it.undo() }
+    fun undo(): Boolean {
+        AppLog.event("ui.editor.undo")
+        return restoreHistory { it.undo() }
+    }
 
     /** Re-applies the undone buffer (T-031); returns `false` when unavailable. */
-    fun redo(): Boolean = restoreHistory { it.redo() }
+    fun redo(): Boolean {
+        AppLog.event("ui.editor.redo")
+        return restoreHistory { it.redo() }
+    }
 
     private fun restoreHistory(step: (EditHistory) -> EditorBuffer?): Boolean {
         if (_saveState.value is EditorSaveState.Saving) return false
@@ -152,12 +162,15 @@ class EditorViewModel(
     fun save() {
         val loaded = _state.value as? EditorState.Loaded ?: return
         if (_saveState.value is EditorSaveState.Saving) return
+        AppLog.event("ui.editor.save")
 
         val bytes = loaded.buffer.toBytes()
         _saveState.value = EditorSaveState.Saving
         saveJob = viewModelScope.launch {
             val outcome = try {
-                withContext(ioDispatcher) { saveRepository.save(relativePath, bytes) }
+                AppLog.measureSuspend(PERF_EDITOR_SAVE) {
+                    withContext(ioDispatcher) { saveRepository.save(relativePath, bytes) }
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
@@ -190,6 +203,7 @@ class EditorViewModel(
                 }
 
                 is SaveOutcome.Error -> {
+                    AppLog.event("error.editor.save", EventKind.ERROR)
                     _saveState.value = EditorSaveState.Error(
                         code = outcome.code,
                         message = outcome.message,
@@ -329,6 +343,9 @@ class EditorViewModel(
     }
 
     companion object {
+        private const val PERF_EDITOR_LOAD = "perf.editor.load"
+        private const val PERF_EDITOR_SAVE = "perf.editor.save"
+
         fun factory(
             relativePath: String,
             repository: EditorDocumentRepository,

@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
+import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgDocument
 
@@ -57,12 +58,19 @@ fun RefileRoute(
         if (state.moved) onMoved()
     }
 
-    BackHandler(onBack = onCancel)
+    BackHandler(onBack = {
+        AppLog.event("ui.refile.back")
+        onCancel()
+    })
 
     RefileScreen(
         state = state,
         sourcePath = sourcePath,
-        onCancel = onCancel,
+        onCancel = {
+            // The top-bar action is the explicit "cancel" button.
+            AppLog.event("ui.refile.cancel")
+            onCancel()
+        },
         onFileSelected = viewModel::selectFile,
         onHeadlineSelected = viewModel::selectHeadline,
         onRootSelected = viewModel::selectRoot,

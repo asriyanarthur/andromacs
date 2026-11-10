@@ -12,6 +12,8 @@ import com.example.andromacs.core.emacs.OutlineQueryParams
 import com.example.andromacs.core.emacs.OutlineQueryResult
 import com.example.andromacs.core.io.link.LinkResolver
 import com.example.andromacs.core.io.link.ResolvedLink
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.EventKind
 import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgDocument
@@ -124,7 +126,9 @@ class OutlineViewModel(
             _folding.value = FoldingState()
             _narrowing.value = OutlineNarrowing()
             val result = try {
-                withContext(ioDispatcher) { repository.load(relativePath) }
+                AppLog.measureSuspend(PERF_OUTLINE_LOAD) {
+                    withContext(ioDispatcher) { repository.load(relativePath) }
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
@@ -136,7 +140,10 @@ class OutlineViewModel(
 
             _state.value = when (result) {
                 is OutlineLoadResult.Loaded -> OutlineState.Loaded(result.document)
-                is OutlineLoadResult.Failure -> OutlineState.Error(result.reason, result.message)
+                is OutlineLoadResult.Failure -> {
+                    AppLog.event("error.outline.load", EventKind.ERROR)
+                    OutlineState.Error(result.reason, result.message)
+                }
             }
             if (result is OutlineLoadResult.Loaded) {
                 refreshClockTotals()
@@ -223,11 +230,13 @@ class OutlineViewModel(
                     return@launch
                 }
                 withContext(ioDispatcher) {
-                    withTimeoutOrNull(engineTimeoutMillis) {
-                        current.outlineQuery(
-                            OutlineQueryParams(path = relativePath, query = query),
-                            engineTimeoutMillis.milliseconds,
-                        )
+                    AppLog.measureSuspend(PERF_OUTLINE_QUERY) {
+                        withTimeoutOrNull(engineTimeoutMillis) {
+                            current.outlineQuery(
+                                OutlineQueryParams(path = relativePath, query = query),
+                                engineTimeoutMillis.milliseconds,
+                            )
+                        }
                     }
                 }
             } catch (cancellation: CancellationException) {
@@ -264,6 +273,10 @@ class OutlineViewModel(
 
     /** Collapses/expands one headline; descendants follow the folding model. */
     fun toggleFolding(headline: Headline) {
+        AppLog.event(
+            "ui.outline.fold",
+            attributes = mapOf("line" to headline.startLine.toString()),
+        )
         _folding.value = _folding.value.toggle(headline)
     }
 
@@ -344,6 +357,9 @@ class OutlineViewModel(
     }
 
     companion object {
+        private const val PERF_OUTLINE_LOAD = "perf.outline.load"
+        private const val PERF_OUTLINE_QUERY = "perf.outline.query"
+
         /** Manual DI (OQ-009): the route supplies the path and repository. */
         fun factory(
             relativePath: String,

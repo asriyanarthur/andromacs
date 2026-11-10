@@ -3,6 +3,7 @@ package com.example.andromacs.feature.refile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgDocument
 import kotlinx.coroutines.CancellationException
@@ -129,6 +130,7 @@ class RefileViewModel(
     }
 
     fun confirm() {
+        AppLog.event("ui.refile.confirm")
         val current = _state.value
         val file = current.selectedFile ?: return
         if (!current.canConfirm) return
@@ -136,14 +138,20 @@ class RefileViewModel(
         _state.update { it.copy(busy = true, failure = null, partialRolledBack = null) }
         viewModelScope.launch {
             val outcome = try {
-                repository.refile(
-                    source = RefileSource(sourcePath, sourceStartLine),
-                    target = RefileTarget(
-                        relativePath = file,
-                        startLine = if (current.targetIsRoot) -1 else current.selectedTargetStartLine,
-                        level = if (current.targetIsRoot) 0 else current.selectedTargetLevel,
-                    ),
-                )
+                AppLog.measureSuspend(PERF_REFILE_MOVE) {
+                    repository.refile(
+                        source = RefileSource(sourcePath, sourceStartLine),
+                        target = RefileTarget(
+                            relativePath = file,
+                            startLine = if (current.targetIsRoot) {
+                                -1
+                            } else {
+                                current.selectedTargetStartLine
+                            },
+                            level = if (current.targetIsRoot) 0 else current.selectedTargetLevel,
+                        ),
+                    )
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {
@@ -164,6 +172,8 @@ class RefileViewModel(
     }
 
     companion object {
+        private const val PERF_REFILE_MOVE = "perf.refile.move"
+
         fun factory(
             repository: RefileRepository,
             sourcePath: String,

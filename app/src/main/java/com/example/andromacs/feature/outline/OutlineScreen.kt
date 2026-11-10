@@ -66,6 +66,7 @@ import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.io.link.ResolvedLink
+import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgLink
 import com.example.andromacs.core.parser.OrgLinkParser
@@ -145,6 +146,13 @@ fun OutlineRoute(
                         )
                     }
                 } else {
+                    AppLog.event(
+                        "ui.outline.link_open",
+                        attributes = buildMap {
+                            put("file", resolved.path)
+                            resolved.line?.let { put("line", it.toString()) }
+                        },
+                    )
                     onOpenFileLink(resolved.path, resolved.line)
                 }
             }
@@ -175,7 +183,17 @@ fun OutlineRoute(
         }
     }
 
-    BackHandler(onBack = onBack)
+    // Both the system Back and the top-bar button are the same user action;
+    // log it once per press at the route boundary.
+    val loggedBack = {
+        AppLog.event("ui.outline.back")
+        onBack()
+    }
+    val loggedEdit = {
+        AppLog.event("ui.outline.edit")
+        onEdit()
+    }
+    BackHandler(onBack = loggedBack)
     OutlineScreen(
         relativePath = relativePath,
         state = state,
@@ -187,8 +205,8 @@ fun OutlineRoute(
         onSetFilter = viewModel::setFilter,
         onClearNarrowing = viewModel::clearNarrowing,
         onToggleFocus = viewModel::toggleFocus,
-        onBack = onBack,
-        onEdit = onEdit,
+        onBack = loggedBack,
+        onEdit = loggedEdit,
         onRetry = viewModel::retry,
         initialStartLine = initialStartLine,
         onRefile = onRefile,
@@ -269,7 +287,10 @@ fun OutlineScreen(
     if (engineDialogOpen) {
         EngineQueryDialog(
             state = engineQuery,
-            onRun = onRunEngineQuery,
+            onRun = { text ->
+                AppLog.event("ui.outline.query_run")
+                onRunEngineQuery(text)
+            },
             onClose = {
                 engineDialogOpen = false
                 onClearEngineQuery()
@@ -350,6 +371,7 @@ fun OutlineScreen(
                                 text = { Text(stringResource(R.string.outline_collapse_all)) },
                                 onClick = {
                                     menuExpanded = false
+                                    AppLog.event("ui.outline.collapse_all")
                                     onCollapseAll()
                                 },
                             )
@@ -357,6 +379,7 @@ fun OutlineScreen(
                                 text = { Text(stringResource(R.string.outline_expand_all)) },
                                 onClick = {
                                     menuExpanded = false
+                                    AppLog.event("ui.outline.expand_all")
                                     onExpandAll()
                                 },
                             )
@@ -364,6 +387,7 @@ fun OutlineScreen(
                                 text = { Text(stringResource(R.string.outline_narrow)) },
                                 onClick = {
                                     menuExpanded = false
+                                    AppLog.event("ui.outline.narrow")
                                     narrowDialogOpen = true
                                 },
                                 enabled = canNarrow,
@@ -382,6 +406,7 @@ fun OutlineScreen(
                                     text = { Text(stringResource(R.string.outline_clock_out)) },
                                     onClick = {
                                         menuExpanded = false
+                                        AppLog.event("ui.outline.clock_out")
                                         onClockOut.invoke()
                                     },
                                     modifier = Modifier.testTag("outline-clock-out"),
@@ -762,6 +787,10 @@ private fun OutlineRow(
                 },
                 onClick = {
                     refileMenuOpen = false
+                    AppLog.event(
+                        "ui.outline.focus",
+                        attributes = mapOf("line" to headline.startLine.toString()),
+                    )
                     onToggleFocus(headline)
                 },
                 modifier = Modifier.testTag("outline-focus-${headline.startLine}"),
@@ -771,6 +800,10 @@ private fun OutlineRow(
                     text = { Text(stringResource(R.string.outline_clock_in)) },
                     onClick = {
                         refileMenuOpen = false
+                        AppLog.event(
+                            "ui.outline.clock_in",
+                            attributes = mapOf("line" to headline.startLine.toString()),
+                        )
                         onClockIn.invoke(headline)
                     },
                     modifier = Modifier.testTag("outline-clock-in-${headline.startLine}"),
@@ -781,6 +814,10 @@ private fun OutlineRow(
                     text = { Text(stringResource(R.string.outline_refile)) },
                     onClick = {
                         refileMenuOpen = false
+                        AppLog.event(
+                            "ui.outline.refile",
+                            attributes = mapOf("line" to headline.startLine.toString()),
+                        )
                         onRefile.invoke(headline)
                     },
                     modifier = Modifier.testTag("outline-refile-${headline.startLine}"),
@@ -791,6 +828,10 @@ private fun OutlineRow(
                     text = { Text(stringResource(R.string.outline_properties)) },
                     onClick = {
                         refileMenuOpen = false
+                        AppLog.event(
+                            "ui.outline.properties",
+                            attributes = mapOf("line" to headline.startLine.toString()),
+                        )
                         onProperties.invoke(headline)
                     },
                     modifier = Modifier.testTag("outline-properties-${headline.startLine}"),

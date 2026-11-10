@@ -11,6 +11,8 @@ import com.example.andromacs.core.io.FolderScanner
 import com.example.andromacs.core.io.OrgFileSorting
 import com.example.andromacs.core.index.IndexScheduling
 import com.example.andromacs.core.index.NoOpIndexScheduling
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.EventKind
 import com.example.andromacs.core.mirror.FolderSync
 import com.example.andromacs.core.mirror.MirrorScheduling
 import com.example.andromacs.core.mirror.MirrorStatus
@@ -248,9 +250,11 @@ class FolderSetupViewModel(
         val token = scanToken
         mirrorStatusStore.clear()
         try {
-            val result = folderScanner.scan(folderUri, rootId) { progress ->
-                if (token == scanToken) {
-                    _state.value = FolderSetupState.Loading(progress)
+            val result = AppLog.measureSuspend(PERF_FOLDER_SCAN) {
+                folderScanner.scan(folderUri, rootId) { progress ->
+                    if (token == scanToken) {
+                        _state.value = FolderSetupState.Loading(progress)
+                    }
                 }
             }
             val scannedAt = now()
@@ -269,12 +273,14 @@ class FolderSetupViewModel(
             }
 
             val status = try {
-                folderSync.sync(
-                    folderUri = folderUri,
-                    rootId = rootId,
-                    files = result.files,
-                    scanComplete = result.warnings.isEmpty(),
-                ).toMirrorStatus()
+                AppLog.measureSuspend(PERF_FOLDER_SYNC) {
+                    folderSync.sync(
+                        folderUri = folderUri,
+                        rootId = rootId,
+                        files = result.files,
+                        scanComplete = result.warnings.isEmpty(),
+                    ).toMirrorStatus()
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
@@ -288,6 +294,7 @@ class FolderSetupViewModel(
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
+            AppLog.event("error.folder.scan", EventKind.ERROR)
             val problem = FolderAccessErrors.classify(error)
             _state.value = if (problem == null) {
                 FolderSetupState.Error(
@@ -386,6 +393,9 @@ class FolderSetupViewModel(
     )
 
     companion object {
+        private const val PERF_FOLDER_SCAN = "perf.folder.scan"
+        private const val PERF_FOLDER_SYNC = "perf.folder.sync"
+
         /** Manual DI (OQ-009): build the ViewModel from an activity-level container. */
         fun factory(
             settingsRepository: FolderSettingsRepository,

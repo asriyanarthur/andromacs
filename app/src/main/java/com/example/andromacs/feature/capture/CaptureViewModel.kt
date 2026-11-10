@@ -7,6 +7,8 @@ import com.example.andromacs.core.editor.CaptureTemplate
 import com.example.andromacs.core.editor.CaptureTemplates
 import com.example.andromacs.core.io.save.CaptureOutcome
 import com.example.andromacs.core.io.save.SaveErrorCode
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.EventKind
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
@@ -98,6 +100,7 @@ class CaptureViewModel(
     }
 
     fun save() {
+        AppLog.event("ui.capture.save")
         val current = _state.value
         if (!current.canSave) return
         val note = current.text
@@ -108,19 +111,21 @@ class CaptureViewModel(
             val template = current.selectedTemplate
             val writer = templateWriter
             val outcome = try {
-                if (template != null && writer != null) {
-                    val rendered = CaptureTemplates.render(
-                        template = template,
-                        timestamp = Instant.ofEpochMilli(timestamp)
-                            .atZone(zoneId)
-                            .toLocalDateTime(),
-                        note = note,
-                    )
-                    withContext(ioDispatcher) {
-                        writer.captureTemplate(template.targetFile, rendered, timestamp)
+                AppLog.measureSuspend(PERF_CAPTURE_SAVE) {
+                    if (template != null && writer != null) {
+                        val rendered = CaptureTemplates.render(
+                            template = template,
+                            timestamp = Instant.ofEpochMilli(timestamp)
+                                .atZone(zoneId)
+                                .toLocalDateTime(),
+                            note = note,
+                        )
+                        withContext(ioDispatcher) {
+                            writer.captureTemplate(template.targetFile, rendered, timestamp)
+                        }
+                    } else {
+                        withContext(ioDispatcher) { repository.capture(note, timestamp) }
                     }
-                } else {
-                    withContext(ioDispatcher) { repository.capture(note, timestamp) }
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -146,12 +151,14 @@ class CaptureViewModel(
                     saving = false,
                     errorCode = outcome.code,
                     errorMessage = outcome.message,
-                )
+                ).also { AppLog.event("error.capture.save", EventKind.ERROR) }
             }
         }
     }
 
     companion object {
+        private const val PERF_CAPTURE_SAVE = "perf.capture.save"
+
         fun factory(
             repository: CaptureRepository,
             templateRepository: CaptureTemplateRepository? = null,
