@@ -1,0 +1,27 @@
+#+TITLE: Tables and Lists
+#+AUTHOR: fixture
+
+* Section with a table
+| Name  | Count |
+|-------+-------|
+| Apples | 3    |
+| Pears  | 5    |
+#+TBLFM: $3=$1*2
+
+* Section with lists
+- first item
+- second item
+  - nested item
+  - another nested
+- third item
+1. ordered item
+2. another ordered item
+
+* TODO Mixed content :fixtures:
+SCHEDULED: <2026-07-01 Wed>
+- [ ] unchecked checkbox
+- [x] checked checkbox
+#+BEGIN_EXAMPLE
+an example block is not a src block
+#+END_EXAMPLE
+plain paragraph

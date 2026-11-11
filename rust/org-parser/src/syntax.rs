@@ -134,12 +134,38 @@ pub struct PlanningFact {
     pub keyword: String,
 }
 
+/// A table found in the syntax tree (T-084).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableFact {
+    pub range: Range,
+}
+
+/// A list found in the syntax tree (T-084): bullets, checkboxes and nested
+/// items; the fact carries the whole span.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListFact {
+    pub range: Range,
+}
+
+/// An export keyword (`#+TITLE: …`) found in the syntax tree (T-085).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectiveFact {
+    pub range: Range,
+    /// The keyword without `#+` and `:`, as written (`TITLE`).
+    pub name: String,
+    /// The raw value after the colon (may be empty).
+    pub value: String,
+}
+
 /// Everything the syntax tree knows about a document.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SyntaxFacts {
     pub headlines: Vec<HeadlineFact>,
     pub blocks: Vec<BlockFact>,
     pub planning: Vec<PlanningFact>,
+    pub tables: Vec<TableFact>,
+    pub lists: Vec<ListFact>,
+    pub directives: Vec<DirectiveFact>,
     /// Line ranges the parser could not make sense of.
     pub errors: Vec<Range>,
 }
@@ -216,6 +242,31 @@ fn walk(node: Node, source: &str, facts: &mut SyntaxFacts) {
             facts.planning.push(PlanningFact {
                 range: Range::of(&node),
                 keyword,
+            });
+        }
+        "table" => {
+            facts.tables.push(TableFact {
+                range: Range::of(&node),
+            });
+        }
+        "list" => {
+            facts.lists.push(ListFact {
+                range: Range::of(&node),
+            });
+        }
+        "directive" => {
+            let name = node
+                .child_by_field_name("name")
+                .map(|n| n.utf8_text(source.as_bytes()).unwrap_or("").to_string())
+                .unwrap_or_default();
+            let value = node
+                .child_by_field_name("value")
+                .map(|n| n.utf8_text(source.as_bytes()).unwrap_or("").to_string())
+                .unwrap_or_default();
+            facts.directives.push(DirectiveFact {
+                range: Range::of(&node),
+                name,
+                value,
             });
         }
         _ => {}

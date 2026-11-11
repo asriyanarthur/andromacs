@@ -120,8 +120,65 @@ pub fn parse_file(path: String, todo_keywords: Vec<String>) -> Option<DocumentEn
     Some(parse_content(content, path, todo_keywords))
 }
 
+/// The syntax facts of a document: tables, lists and export keywords
+/// (T-084/T-085, S-015 FR-2).
+#[derive(Debug, Clone, Record)]
+pub struct SyntaxFactsEntry {
+    pub tables: Vec<SpanEntry>,
+    pub lists: Vec<SpanEntry>,
+    pub directives: Vec<DirectiveEntry>,
+}
+
+/// A span of lines `[start_line, end_line)`.
+#[derive(Debug, Clone, Record)]
+pub struct SpanEntry {
+    pub start_line: u32,
+    pub end_line: u32,
+}
+
+/// An export keyword (`#+TITLE: …`).
+#[derive(Debug, Clone, Record)]
+pub struct DirectiveEntry {
+    pub name: String,
+    pub value: String,
+    pub start_line: u32,
+}
+
 /// The version of the parser core.
 #[uniffi::export]
 pub fn core_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
+}
+
+/// Collects the syntax facts of a document (tables, lists, export keywords).
+#[uniffi::export]
+pub fn syntax_facts(content: String) -> SyntaxFactsEntry {
+    let facts = crate::flat::FlatSyntaxFacts::of(&content);
+    SyntaxFactsEntry {
+        tables: facts
+            .tables
+            .iter()
+            .map(|span| SpanEntry {
+                start_line: span.start_line,
+                end_line: span.end_line,
+            })
+            .collect(),
+        lists: facts
+            .lists
+            .iter()
+            .map(|span| SpanEntry {
+                start_line: span.start_line,
+                end_line: span.end_line,
+            })
+            .collect(),
+        directives: facts
+            .directives
+            .iter()
+            .map(|directive| DirectiveEntry {
+                name: directive.name.clone(),
+                value: directive.value.clone(),
+                start_line: directive.start_line,
+            })
+            .collect(),
+    }
 }

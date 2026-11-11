@@ -186,6 +186,68 @@ pub fn config() -> bincode::config::Configuration<bincode::config::LittleEndian,
     bincode::config::standard().with_fixed_int_encoding()
 }
 
+/// A span of lines in the document (half-open, like every position here).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlatSpan {
+    pub start_line: u32,
+    pub end_line: u32,
+}
+
+/// An export keyword (`#+TITLE: …`) in the flat representation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlatDirective {
+    pub name: String,
+    pub value: String,
+    pub start_line: u32,
+}
+
+/// The syntax facts of a document (T-084/T-085): tables, lists and export
+/// keywords from the `tree-sitter-org` tree.
+///
+/// The facts travel separately from the document on purpose: the hot path
+/// (`parse`/`parseCached`) stays scanner-only, and the facts are requested
+/// when the UI actually needs them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlatSyntaxFacts {
+    pub tables: Vec<FlatSpan>,
+    pub lists: Vec<FlatSpan>,
+    pub directives: Vec<FlatDirective>,
+}
+
+impl FlatSyntaxFacts {
+    /// Collects the facts of a document with the tree-sitter grammar.
+    pub fn of(content: &str) -> Self {
+        let facts = crate::mapping::syntax_facts(content);
+        Self {
+            tables: facts
+                .tables
+                .iter()
+                .map(|table| FlatSpan {
+                    start_line: table.range.start_line,
+                    end_line: table.range.end_line,
+                })
+                .collect(),
+            lists: facts
+                .lists
+                .iter()
+                .map(|list| FlatSpan {
+                    start_line: list.range.start_line,
+                    end_line: list.range.end_line,
+                })
+                .collect(),
+            directives: facts
+                .directives
+                .iter()
+                .map(|directive| FlatDirective {
+                    name: directive.name.clone(),
+                    value: directive.value.clone(),
+                    start_line: directive.range.start_line,
+                })
+                .collect(),
+        }
+    }
+}
+
 /// Encodes a flat document with bincode (fixed-width little-endian).
 pub fn encode(document: &FlatDocument) -> Result<Vec<u8>, bincode::error::EncodeError> {
     bincode::serde::encode_to_vec(document, config())
@@ -193,5 +255,15 @@ pub fn encode(document: &FlatDocument) -> Result<Vec<u8>, bincode::error::Encode
 
 /// Decodes a flat document from bincode.
 pub fn decode(bytes: &[u8]) -> Result<FlatDocument, bincode::error::DecodeError> {
+    bincode::serde::decode_from_slice(bytes, config()).map(|(value, _)| value)
+}
+
+/// Encodes the syntax facts with the same configuration.
+pub fn encode_facts(facts: &FlatSyntaxFacts) -> Result<Vec<u8>, bincode::error::EncodeError> {
+    bincode::serde::encode_to_vec(facts, config())
+}
+
+/// Decodes the syntax facts.
+pub fn decode_facts(bytes: &[u8]) -> Result<FlatSyntaxFacts, bincode::error::DecodeError> {
     bincode::serde::decode_from_slice(bytes, config()).map(|(value, _)| value)
 }

@@ -27,12 +27,28 @@ fn main() {
         .warnings(false)
         .compile("tree-sitter-org-parser");
 
-    cc::Build::new()
+    // The external scanner is C++. On Android the C++ runtime must be linked
+    // **statically**: a dynamic libc++_shared.so would have to be shipped in
+    // the APK as well, and `dlopen` fails without it (T-089 finding). The
+    // host (macOS) keeps the system libc++.
+    let android = std::env::var("CARGO_CFG_TARGET_OS")
+        .map(|os| os == "android")
+        .unwrap_or(false);
+    let mut scanner = cc::Build::new();
+    scanner
         .include(&src)
         .file(&scanner_cc)
         .cpp(true)
-        .warnings(false)
-        .compile("tree-sitter-org-scanner");
+        .warnings(false);
+    if android {
+        // The NDK's static libc++ archive is `libc++_static.a` — a self-contained
+        // library, at the cost of ~0.5 MB per ABI. Its ABI half (exception
+        // typeinfo & Co.) lives in a separate archive, so it is linked
+        // explicitly (cc-rs docs §"If libc++ is linked statically").
+        scanner.cpp_link_stdlib("c++_static").cpp_link_stdlib_static(true);
+        println!("cargo:rustc-link-lib=static:-bundle=c++abi");
+    }
+    scanner.compile("tree-sitter-org-scanner");
 
     // The tree-sitter runtime is compiled by the `tree-sitter` crate itself.
     println!("cargo:rustc-link-lib=static=tree-sitter-org-parser");

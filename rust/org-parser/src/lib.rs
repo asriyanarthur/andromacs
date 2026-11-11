@@ -24,6 +24,7 @@ pub mod flat;
 pub mod jni;
 pub mod mapping;
 pub mod model;
+pub mod reparse;
 pub mod scanner;
 pub mod snapshot;
 pub mod syntax;
