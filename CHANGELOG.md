@@ -3,6 +3,46 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M11), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
+## [M16] Решения по разбору и Emacs-sidecar (ADR-0017, S-016) — предложено, кода нет
+
+### Decision
+
+- **Rust-ядро — единственный парсер Org.** Kotlin-парсер (`:core:parser`: `OrgParser`,
+  `HeadlineParser`, `PlanningParser`, `PropertyParser`, `DrawerParser`,
+  `SrcBlockParser`, `FastPath`) удаляется; Rust (`rust/org-parser`) остаётся
+  единственным источником модели `OrgDocument`. Отката на Kotlin-парсер больше
+  нет ⇒ NFR-14 в новой редакции: приложение не падает и не теряет данные, но
+  функции, построенные на модели, при недоступности `liborg_parser.so`
+  отключаются с явным сообщением (`error.parser.native`).
+- **Emacs остаётся в APK** (вопрос OQ-025 закрыт): Rust-ядро — модель приложения
+  v1 + tree-sitter, а не Emacs-семантика; не покрыты произвольные `org-query`,
+  `org-capture` с target'ами, refile по правилам Emacs, export, пользовательские
+  `#+TODO:`/`#+SEQ_TODO`. Измеренная цена решения: Emacs — 35.2 МБ из 42.5 МБ
+  debug-APK (arm64) (13.8 МБ `.so` + 22.0 МБ `emacs-31.1-3-data.zip`); release-APK
+  arm64 — 37.8 МБ.
+- **Правило выбора движка** (ADR-0017 §4) обязательно для каждой новой Org-фичи:
+  Rust/нативно — если семантика описана в модели v1 и операция обязана работать
+  без движка; Emacs-sidecar — если нужны правила Emacs или побочные эффекты по
+  правилам Emacs.
+- **Спека S-016** (`draft`, propose): «хвост» Org-семантики через sidecar —
+  read-only (agenda по org-query, `outline/query`) и отдельным этапом write-path
+  (capture/refile/export) с протоколом записи и митигацией рисков R1–R10 из T-067.
+
+### Documentation
+
+- **ADR-0017** (accepted) — Rust как единственный парсер, Emacs как «хвост».
+- **S-016** (draft/propose) — реализация «хвоста» через Emacs-sidecar.
+- Исправлена нумерация открытых вопросов: OQ-021/OQ-022 были заняты (M14:
+  прогрессивный разбор, прогрев парсера) — вопросы S-015 перенумерованы:
+  OQ-021 → **OQ-024** (формат кэша), OQ-022 → **OQ-025** (снимать ли Emacs из
+  APK — решено: остаётся), OQ-023 → **OQ-026** (tokio — нет). Поправлены ссылки в
+  S-015 §14, ADR-0016 (§5, §7 + раздел Amendments), T-087/T-088/T-089, STATE.md;
+  зарегистрированы новые **OQ-027** (судьба Kotlin-парсера — удаляется),
+  **OQ-028** (покрытие ABI нативной библиотеки парсера — открыт),
+  **OQ-029** (приемлемый экспорт Emacs — открыт).
+- Обновлены `docs/05-architecture.md`, `docs/08-local-org-parser.md`,
+  `docs/09-emacs-bridge.md`, `docs/DECISIONS.md`, `docs/STATE.md`, `docs/BACKLOG.md`.
+
 ## [M15] Rust-ядро разбора Org (S-015, ADR-0016) — в работе
 
 ### Added

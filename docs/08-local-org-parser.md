@@ -3,6 +3,14 @@
 Спецификация: [docs/specs/S-004-outline-view.md](specs/S-004-outline-view.md) (парсер — ядро M3).
 ADR-0009: парсер живёт в чистом JVM-модуле, тестируется без Android SDK.
 
+> **Реализация (2026-11-11):** парсер — **Rust-ядро** `rust/org-parser`
+> ([ADR-0016](adr/0016-rust-parser-core.md)): сканер v1 + вендорённый
+> `tree-sitter-org`, Kotlin↔Rust — JNI-мост с bincode-блобом. Kotlin-реализация
+> парсера **удалена** ([ADR-0017](adr/0017-rust-only-parser-emacs-for-the-tail.md)):
+> Rust — единственный источник модели `OrgDocument`. Документ ниже описывает
+> **семантику v1**, которая живёт в сканере Rust-ядра, — она не изменилась:
+> golden-снапшоты остаются оракулом.
+
 ## Цели
 
 - Быстрый, построчный/потоковый парсер, работающий **вне main thread**.

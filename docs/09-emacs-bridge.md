@@ -10,6 +10,15 @@ ADR: [0005](adr/0005-emacs-is-optional-sidecar.md), [0006](adr/0006-no-full-file
   клиент (timeout/queue/availability), wiring/закрытие M7.
 - Реальная интеграция внешнего процесса — M8, за feature flag. **Не блокирует MVP.**
 - Бинарник Emacs не считается легко исполняемым внутри обычного Android-приложения; проектируем как опциональный внешний интеграционный слой.
+- **M15 (T-088):** разбор/индексация/agenda/outline закрыты нативно (Rust-ядро) —
+  sidecar для этих задач больше не нужен.
+- **M16 ([ADR-0017](adr/0017-rust-only-parser-emacs-for-the-tail.md), спека
+  [S-016](specs/S-016-emacs-sidecar-for-unsupported-org-semantics.md)):** Emacs
+  **остаётся в APK** — как путь для сценариев, которые Rust-ядро не моделирует
+  (произвольные `org-query`, `org-capture`, refile по правилам Emacs, export).
+  Правило выбора движка («когда Rust, когда Emacs») — ADR-0017 §4; write-path
+  через движок включается только после протокола записи (риски R1–R10 —
+  [T-067](tasks/T-067-engine-write-spike.md)).
 
 ## Архитектура
 

@@ -75,6 +75,9 @@
 - Используется, когда `liborg_parser.so` загрузилась
   (`OrgDocumentReader.preferredEngine()`); иначе — прозрачный откат на
   Kotlin-парсер (NFR-14).
+  **Уточнено ADR-0017 (2026-11-11):** Kotlin-парсер удалён, Rust-ядро — единственный
+  источник модели; отката нет, при недоступности библиотеки приложение не падает,
+  но функции на модели отключаются с явным сообщением (`error.parser.native`).
 - Сборка: `scripts/build-rust.sh` (host + NDK ABIs) → Gradle-задача
   `prepareRustParser` кладёт `liborg_parser.so` в `jniLibs` APK (как
   emacs-dist; `-PskipRustParser=true` — сборка без Rust).
