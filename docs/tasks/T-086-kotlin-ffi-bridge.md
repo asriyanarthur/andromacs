@@ -8,30 +8,26 @@
 ## Контекст
 
 «UniFFI — интерфейс, JNI — транспорт» (ADR-0016 §4): один вызов JNI возвращает
-bincode-блоб `FlatDocument`, Kotlin собирает `OrgDocument`; UniFFI-биндинги
-(JNA) на Android не используются. Этап завершён: Rust-движок выбирается
-автоматически, при незагрузившейся библиотеке — Kotlin-парсер (NFR-14).
+bincode-блоб `FlatDocument`, Kotlin собирает `OrgDocument`. Этап завершён:
+Rust-движок выбирается автоматически, откат — Kotlin-парсер (NFR-14).
 
 ## Описание работы
 
-1. `api.rs` — UniFFI records/exports: переносимое описание интерфейса ядра.
-2. `jni.rs` — JNI-мост для `com.example.andromacs.core.parser.NativeOrgParser`
-   (`nativeParse`, `nativeParseFile`, `nativeVersion`); паники пойманы (NFR-14).
-3. `flat.rs` — bincode wire-формат (fixed-width LE); `tests/flat_wire.rs` —
+1. `api.rs` — UniFFI records/exports (описание интерфейса ядра); `jni.rs` —
+   JNI-мост для `NativeOrgParser` (`nativeParse`, `nativeParseFile`,
+   `nativeVersion`), паники пойманы (NFR-14).
+2. `flat.rs` — bincode wire-формат (fixed-width LE); `tests/flat_wire.rs` —
    пиннинг формата + round-trip + кэш.
-4. Kotlin (`:core:parser`): `NativeOrgParser` (библиотека опциональна, явный
-   путь через system property `andromacs.native.lib`), `FlatDocumentCodec`
-   (декодер bincode без зависимостей), `OrgParserEngine` (интерфейс +
-   `KotlinOrgParserEngine` + `RustOrgParserEngine` + flat→`OrgDocument`),
-   `OrgDocumentReader.engine` (volatile; `preferredEngine()` = Rust, когда
-   библиотека загрузилась).
+3. Kotlin (`:core:parser`): `NativeOrgParser` (опциональная библиотека, путь —
+   system property `andromacs.native.lib`), `FlatDocumentCodec` (bincode-декодер
+   без зависимостей), `OrgParserEngine` (`Kotlin`/`RustOrgParserEngine` +
+   flat→`OrgDocument`), `OrgDocumentReader.engine` (volatile;
+   `preferredEngine()` = Rust при загрузке).
 
 ## Acceptance criteria
 
-- AC-2: `RustParserParityTest` — Rust-модель == Kotlin-модель на всех
-  фикстурах (поле в поле).
-- AC-7 (механизм): без нативной библиотеки работает Kotlin-движок.
-- FR-6: разбор вне UI-потока, интерфейс `OrgDocumentReader` не менялся.
+- AC-2: `RustParserParityTest` — Rust-модель == Kotlin-модель на всех фикстурах.
+- AC-7/FR-6: без библиотеки работает Kotlin-движок; разбор вне UI-потока.
 
 ## Definition of done
 
@@ -40,14 +36,13 @@ bincode-блоб `FlatDocument`, Kotlin собирает `OrgDocument`; UniFFI-�
 
 ## Необходимые тесты
 
-- JVM (`:core:parser`): `RustParserParityTest` (4: фикстуры, файл, версия,
-  Kotlin-фолбэк) + `FlatDocumentCodec`; весь suite модуля (200 тестов).
+- JVM (`:core:parser`): `RustParserParityTest` (фикстуры/файл/версия/фолбэк) +
+  `FlatDocumentCodec`; suite модуля — 200 тестов.
 
 ## Риски
 
-- Падение нативного кода валит процесс → митигация: catch_unwind в `jni.rs` +
-  откат на Kotlin-движок (NFR-14).
-- Дрейф wire-формата → митигация: формат запинен тестом `flat_wire.rs`.
+- Падение нативного кода валит процесс → catch_unwind + откат на Kotlin
+  (NFR-14); дрейф wire-формата → пиннинг тестом `flat_wire.rs`.
 
 ## Зависимости
 
@@ -59,9 +54,8 @@ L (3+ дней)
 
 ## Затронутые файлы
 
-- `rust/org-parser/src/{api.rs,jni.rs,flat.rs}`, `rust/org-parser/tests/flat_wire.rs`
-- `core/parser/src/main/java/.../{NativeOrgParser,FlatDocumentCodec,OrgParserEngine,OrgDocumentReader}.kt`
-- `core/parser/src/test/java/.../RustParserParityTest.kt`
+- `rust/org-parser/src/{api,jni,flat}.rs`, `rust/org-parser/tests/flat_wire.rs`
+- `core/parser/.../{NativeOrgParser,FlatDocumentCodec,OrgParserEngine,OrgDocumentReader}.kt`
 
 ## История изменений
 

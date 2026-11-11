@@ -36,15 +36,35 @@
   (engine=kotlin|rust) и `error.parser.native`.
 - **Кэш разбора (в ядре)**: `cache.rs` — bincode-кэш с версией формата и
   хэшем содержимого; подключение в приложении — этап 6 (T-087).
+- **Инкрементальный разбор + кэш в приложении** (T-087): `reparse.rs` — порт
+  level-1-окна из `OrgParser.reparse`, инвариант `reparse == parse` (все
+  фикстуры + случайные правки); JNI `nativeReparse`. Кэш
+  `nativeParseCached` + `RustParseCache` подключён в
+  `MirrorOutlineDocumentRepository` (`cacheDir/parser-cache`, ключ — SHA-256
+  содержимого).
+- **Синтаксические факты** (T-084/T-085): таблицы, списки и экспортные ключевые
+  слова из CST — отдельным API `nativeSyntaxFacts`/UniFFI `syntax_facts`, без
+  утяжеления горячего пути; фикстура `tables-and-lists.org`.
+- **Роль Emacs-sidecar закрыта нативно** (T-088): agenda/outline/поиск/индекс
+  парсят через Rust-движок; синк/конфликты — существующая стратегия `:core:io`;
+  sidecar остаётся опциональным (ADR-0005), удаление — OQ-022.
 - **`scripts/check.sh`** теперь первым шагом запускает `cargo test`
   (пропуск без cargo — не провал).
 
 ### Тесты
 
-- Rust: 7 (golden-паритет 2, wire-формат/round-trip/кэш 4, сканер 1).
-- JVM: parser 217 (+`RustParserParityTest`), app unit 188 — 0 failures.
-- Этапы 6–8 (инкрементальность+кэш в приложении, роль Emacs-sidecar, замеры
-  на устройстве) — не начаты; запуск на ART отложен в T-089.
+- Rust: 13 (golden-паритет 2, wire 4, reparse-инвариант 3, facts 3, сканер 1).
+- JVM: parser 224 (+кэш/reparse/facts паритет), app unit 188 — 0 failures.
+- Замеры на эмуляторе (T-089): разбор `home.org` 28–31 → **7–8 мс** тёплый
+  (×3.5–4.4), кэш 8 → 5 мс, `engine=rust` в журнале; откат на Kotlin при
+  недоступной библиотеке проверен живьём.
+
+### Fixed
+
+- **Загрузка нативной библиотеки на Android:** C++-сканер грамматики линковался
+  с динамическим `libc++_shared.so`, которого нет в APK — `dlopen` падал.
+  Теперь на Android C++-рантайм линкуется статически (`c++_static` + `c++abi`),
+  `liborg_parser.so` самодостаточен (~1.2 МБ на ABI).
 
 ## [M14] Производительность: «не тормозить» — цель продукта (ADR-0014) — в работе
 

@@ -260,6 +260,48 @@ grep PERF .maestro/out/<ts>/diagnostics.logcat
 ```
 
 
+## Замеры Rust-ядра на эмуляторе (M15, T-089)
+
+Тот же файл (`home.org`, 412 KiB, 10 831 строка), тот же AVD (arm64-v8a, API 35),
+instrumented-проба `RustParserInstrumentedTest` (`app/src/androidTest`). Сравнение —
+Kotlin-парсер с быстрым путём M14 против Rust-ядра (`liborg_parser.so`, ADR-0016):
+
+| Метрика | Kotlin (M14) | Rust-ядро | Выигрыш |
+|---|---|---|---|
+| Разбор, тёплый | 28–31 мс | **7–8 мс** | **×3.5–4.4** |
+| Разбор, первый в процессе | 49 мс | 13 мс | ×3.8 |
+| Кэш разбора: промах → попадание | — | 8 → **5 мс** | — |
+| Прогрев парсера при старте (`perf.parser.warmup`) | 8 мс | 20 мс (оба движка) | — |
+
+Наблюдения:
+
+- Движок выбирается при старте и пишется в журнал: `lifecycle.parser.engine
+  engine=rust`; недоступная библиотека — `error.parser.native` + автоматический
+  откат на Kotlin (NFR-14). Оба события наблюдались живьём на эмуляторе при
+  отладке линковки.
+- Бюджет NFR-10 (открытие 1 МБ → outline ≤ 300 мс) на этом файле выполняется с
+  большим запасом: разбор ~8 мс + чтение из зеркала 9–13 мс (T-077).
+- Кэш разбора экономит ещё ~3 мс на повторном открытии; главный выигрыш даёт
+  сам Rust-разбор. Эталонные цифры — на реальном устройстве (см. ниже).
+- Найдено и починено при первом запуске на ART: C++-сканер грамматики линковался
+  с динамическим `libc++_shared.so`, которого нет в APK → `dlopen` падал. Теперь
+  на Android C++-рантайм линкуется статически (`build.rs`: `c++_static` +
+  `c++abi`), библиотека самодостаточна (~1.2 МБ на ABI против ~0.53 МБ с
+  динамическим libc++).
+
+Команды повтора:
+
+```bash
+./scripts/build-rust.sh                       # host + Android ABI
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+adb install -r app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb push test-fixtures/perf/home.org /sdcard/Android/data/com.example.andromacs/files/
+./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.example.andromacs.perf.RustParserInstrumentedTest
+adb logcat -d | grep PROBE
+```
+
 ## Анти-паттерны (запрещены)
 
 - Загрузка всех файлов в память при старте.

@@ -7,25 +7,23 @@
 
 ## Контекст
 
-Этап 2 — планирование, `:PROPERTIES:` и теги с теми же значениями и
-позициями, что у `:core:parser` (edge-кейсы v1: planning без даты, пустой и
-незакрытый drawer, регистронезависимые ключи). Этап завершён: правила
-портированы в тот же `scanner.rs` и покрыты golden-тестами.
+Планирование, `:PROPERTIES:` и теги — те же значения и позиции, что у
+`:core:parser` (edge-кейсы v1: planning без даты, пустой и незакрытый drawer).
+Этап завершён: правила портированы в тот же `scanner.rs`, покрыты golden-тестами.
 
 ## Описание работы
 
-1. `scanner.rs` — порты `PlanningParser` (`SCHEDULED:`/`DEADLINE:`/`CLOSED:`,
-   сырые значения), `PropertyParser` (`:KEY: value`, trim, последний ключ
-   побеждает), `DrawerParser`/`SrcBlockParser` (непрозрачные блоки,
-   незакрытые — до EOF/заголовка).
+1. `scanner.rs` — порты `PlanningParser`/`PropertyParser`/`DrawerParser`/
+   `SrcBlockParser`: сырые planning-значения, `:KEY: value` (trim, дубликат —
+   последний побеждает), непрозрачные блоки, незакрытые — до EOF/заголовка.
 2. `model.rs` — привязка planning/properties к ближайшему заголовку, карта
-   свойств, теги; `:PROPERTIES:` попадает в `blocks` как `DRAWER`.
+   свойств, теги; `:PROPERTIES:` в `blocks` как `DRAWER`.
 3. Паритет — те же golden-снапшоты и все 11 фикстур (значения + позиции).
 
 ## Acceptance criteria
 
-- AC-1 (в части свойств/тегов): снапшоты побайтовы, edge-кейсы — как в Kotlin.
-- FR-1/FR-3: значения, позиции и порядок свойств совпадают с `:core:parser`.
+- AC-1 (свойства/теги): снапшоты побайтовы, edge-кейсы — как в Kotlin.
+- FR-1/FR-3: значения, позиции и порядок свойств совпадают.
 
 ## Definition of done
 
@@ -34,8 +32,8 @@
 
 ## Необходимые тесты
 
-- cargo (host): `tests/golden_snapshots.rs` — фикстуры `properties.org`,
-  `planning.org`, `links-and-blocks.org`, `unicode.org`.
+- cargo (host): `tests/golden_snapshots.rs` (properties/planning/
+  links-and-blocks/unicode).
 
 ## Риски
 
@@ -52,8 +50,7 @@ M (1–2 дня)
 
 ## Затронутые файлы
 
-- `rust/org-parser/src/{model.rs,scanner.rs}`
-- `rust/org-parser/tests/golden_snapshots.rs`
+- `rust/org-parser/src/{model,scanner}.rs`, `tests/golden_snapshots.rs`
 
 ## История изменений
 

@@ -8,22 +8,18 @@
 ## Контекст
 
 Семантику v1 определяет **сканер** — прямой порт построчных правил
-`:core:parser` (ADR-0016 §2: «дерево решает структуру, сканер — значения»).
-Оракул — golden-снапшоты Kotlin-парсера. Этап завершён: Rust-ядро
-воспроизводит их **побайтово** (AC-1), все 11 фикстур разбираются.
+`:core:parser` («дерево решает структуру, сканер — значения», ADR-0016 §2).
+Оракул — golden-снапшоты. Этап завершён: они воспроизведены побайтово.
 
 ## Описание работы
 
 1. `model.rs` — двойники `OrgDocument`/`Headline`/`Planning`/`Block`: значения,
    позиции, полуинтервалы `[startLine, endLine)` (FR-3).
 2. `scanner.rs` — порт `HeadlineParser`/`OrgLineClassifier`/`OrgTodoKeywords`:
-   звёзды/уровни, TODO-ключи и `#+TODO:`, приоритет `[#A]`, title, теги
-   (Unicode + `_@#%`), BOM/CRLF.
-3. `snapshot.rs` — нормализованный JSON-энкодер, идентичный кодировщику
-   Kotlin-парсера.
-4. `tests/golden_snapshots.rs` — сравнение с
-   `core/parser/src/test/resources/snapshots/*.snap` побайтово + разбор всех
-   11 фикстур `test-fixtures/org/`.
+   уровни, TODO-ключи и `#+TODO:`, приоритет, title, теги, BOM/CRLF.
+3. `snapshot.rs` — нормализованный JSON-энкодер, идентичный Kotlin-парсеру.
+4. `tests/golden_snapshots.rs` — сравнение с `snapshots/*.snap` **побайтово** +
+   разбор всех 11 фикстур `test-fixtures/org/`.
 
 ## Acceptance criteria
 
@@ -41,8 +37,8 @@
 
 ## Риски
 
-- Семантический дрейф Kotlin↔Rust → митигация: сканер — порт без
-  «улучшений»; расхождение = красный тест, а не изменение формата.
+- Семантический дрейф Kotlin↔Rust → митигация: порт без «улучшений»;
+  расхождение = красный тест, а не изменение формата.
 
 ## Зависимости
 
@@ -54,8 +50,7 @@ L (3+ дней)
 
 ## Затронутые файлы
 
-- `rust/org-parser/src/{model.rs,scanner.rs,snapshot.rs}`
-- `rust/org-parser/tests/golden_snapshots.rs`
+- `rust/org-parser/src/{model,scanner,snapshot}.rs`, `tests/golden_snapshots.rs`
 
 ## История изменений
 

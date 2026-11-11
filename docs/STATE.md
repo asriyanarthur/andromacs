@@ -1269,6 +1269,51 @@
   диагностики (расхождения грамматики и модели фиксируются как Diagnostic, модель
   строит сканер) — инкрементальный reparse через `Tree::edit` появится в T-087.
 
+## Что сделано (M15, этапы 3–7 — синтаксис, инкрементальность, кэш, замеры)
+
+- **T-084/T-085 (синтаксис):** факсты таблиц/списков/экспортных ключевых слов
+  собираются из CST (`syntax.rs`: `table`/`list`/`directive`) и отдаются
+  **отдельным** API — `nativeSyntaxFacts` + UniFFI `syntax_facts` — чтобы не
+  утяжелять горячий путь разбора. Фикстура `tables-and-lists.org` (без
+  снапшота — как `large.org`), тесты `syntax_facts.rs` (3) и Kotlin
+  (`RustParserParityTest`). Модель документа и golden-снапшоты не изменились.
+- **T-087 (инкрементальность + кэш):**
+  - `reparse.rs` — порт level-1-окна из `OrgParser.reparse` (T-024):
+    переразбирается только секция level-1 с правкой, префикс/суффикс
+    сшиваются, опасные границы — fallback на полный разбор. Инвариант
+    `reparse == parse`: целевые правки на всех 12 фикстурах + 12
+    последовательных случайных правок на каждую (LCG) + fallback-кейсы.
+    JNI `nativeReparse`, Kotlin `RustOrgParserEngine.reparse`.
+  - Кэш: JNI `nativeParseCached` (проверка хэша → попадание/промах),
+    Kotlin `RustParseCache` (SHA-256, `cacheDir/parser-cache`), подключён в
+    `MirrorOutlineDocumentRepository` → `OrgDocumentReader.readCached`.
+    Инвалидация: несовпадение хэша или версии формата.
+- **T-088 (роль Emacs-sidecar):** agenda/outline/поиск/индексация парсят через
+  Rust-движок (`OrgDocumentReader.engine`); синхронизация извне и конфликты —
+  существующая стратегия `:core:io` (метки времени + хэши, обе версии), от
+  движка не зависит. Sidecar остаётся опциональным за флагом (ADR-0005);
+  удаление бинарника Emacs из APK — отдельное решение (OQ-022).
+- **T-089 (замеры на эмуляторе, AVD andromacs_test arm64/API 35):**
+  `RustParserInstrumentedTest` — разбор `home.org` 28–31 → **7–8 мс** тёплый
+  (×3.5–4.4 к Kotlin с M14-быстрым путём), первый в процессе 49 → 13 мс, кэш
+  8 → **5 мс**; `lifecycle.parser.engine engine=rust` в журнале, приложение
+  стартует без ошибок, прогрев 20 мс. NFR-10 на этом файле выполняется с
+  большим запасом. Подробности и команды повтора — [docs/11](11-performance.md).
+- **Найдено на ART (и починено):** C++-сканер грамматики линковался с
+  динамическим `libc++_shared.so` → `dlopen` падал; теперь на Android
+  рантайм статический (`build.rs`: `c++_static` + `c++abi`), библиотека
+  самодостаточна (~1.2 МБ/ABI). Откат на Kotlin при недоступной библиотеке
+  проверен живьём (engine=kotlin + `error.parser.native` в журнале).
+- **Тесты (факт):** Rust 13 (golden 2, wire 4, reparse 3, facts 3, lib 1);
+  JVM parser 224 (+7: кэш/reparse/facts паритет), app unit 188 — 0 failures;
+  `scripts/check.sh` — SUCCESS (cargo + gradle test/lint/assemble).
+- **Оговорки:** замеры на **реальном устройстве** и Maestro E2E-флоу не
+  запускались (T-089 остаётся in-progress до них); инкрементальный reparse в
+  продакшн-пути редактора не подключён (API готов, вызовов `OrgParser.reparse`
+  в проде не было и раньше); `Tree::edit`-путь tree-sitter для перепарсинга
+  остаётся заделом на будущее — рабочий инкрементальный алгоритм тот же
+  level-1-окно, что в Kotlin (инвариант проверен).
+
 ## Чеклист первого прогона с Android SDK (приоритет)
 
 ```bash

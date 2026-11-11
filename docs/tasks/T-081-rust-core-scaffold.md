@@ -8,28 +8,24 @@
 ## Контекст
 
 Cargo-workspace `rust/` с крейтом `org-parser`, не зависящим от Android/Kotlin
-(по духу ADR-0009). Грамматика `tree-sitter-org` вендорится — сборка не ходит
-в сеть (ADR-0016 §1). Этап завершён: крейт собирается и упаковывается в APK.
+(по духу ADR-0009); грамматика `tree-sitter-org` вендорится — сборка без сети
+(ADR-0016 §1). Этап завершён: крейт собирается и упаковывается в APK.
 
 ## Описание работы
 
 1. **Workspace:** `rust/Cargo.toml` + крейт `rust/org-parser` (lib-имя
    `org_parser` → `liborg_parser.so`/`liborg_parser.dylib`).
-2. **Вендоринг:** `vendor/tree-sitter-org/` — upstream milisims/tree-sitter-org
-   1.3.3 (MIT); parser регенерирован tree-sitter CLI 0.25.10, компиляция через
-   `build.rs` + `cc`.
+2. **Вендоринг:** `vendor/tree-sitter-org/` — milisims/tree-sitter-org 1.3.3
+   (MIT); parser регенерирован tree-sitter CLI 0.25.10, компиляция `build.rs`+`cc`.
 3. **Сборка:** `scripts/build-rust.sh` — host (JVM-тесты) +
-   `aarch64-linux-android` и `x86_64-linux-android` через NDK 27.2; ~530 КБ
-   на ABI.
-4. **Gradle:** задача `prepareRustParser` (`preBuild`) кладёт
-   `liborg_parser.so` в `jniLibs` APK; `-PskipRustParser=true` — сборка без
-   Rust, приложение остаётся на Kotlin-парсере (NFR-14).
+   `aarch64-linux-android`/`x86_64-linux-android` через NDK 27.2; ~530 КБ/ABI.
+4. **Gradle:** `prepareRustParser` (`preBuild`) → `liborg_parser.so` в
+   `jniLibs` APK; `-PskipRustParser=true` — сборка без Rust (NFR-14).
 
 ## Acceptance criteria
 
-- Этап 0 (S-015 §12): workspace, вендоринг, host/Android-сборка, упаковка.
-- FR-2: грамматика вендорена, сборка не требует сети.
-- AC-11 (часть): сборка не сломана, в т.ч. с `-PskipRustParser=true`.
+- Этап 0 (S-015 §12) выполнен (AC-11 — сборка не сломана, в т.ч. с
+  `-PskipRustParser=true`); FR-2 — грамматика вендорена, сборка без сети.
 
 ## Definition of done
 
@@ -43,10 +39,8 @@ Cargo-workspace `rust/` с крейтом `org-parser`, не зависящим 
 
 ## Риски
 
-- Вторая сборочная цепочка (rustup + NDK) — цена поддержки → митигация: один
-  скрипт, пиннинг NDK 27.2, opt-out флаг Gradle.
-- Дрейф вендоренной грамматики от upstream → митигация: версия 1.3.3
-  зафиксирована, обновление — отдельным коммитом.
+- Вторая сборочная цепочка (rustup + NDK), дрейф вендоренной грамматики →
+  митигация: один скрипт, пиннинг NDK 27.2 и версии 1.3.3, opt-out флаг.
 
 ## Зависимости
 
@@ -58,8 +52,7 @@ M (1–2 дня)
 
 ## Затронутые файлы
 
-- `rust/Cargo.toml`, `rust/org-parser/{Cargo.toml,build.rs,vendor/tree-sitter-org/**}`
-- `scripts/build-rust.sh`, `app/build.gradle.kts` (`prepareRustParser`, jniLibs)
+- `rust/**` (workspace, `build.rs`, vendor), `scripts/build-rust.sh`, `app/build.gradle.kts`
 
 ## История изменений
 
