@@ -1,7 +1,7 @@
 # T-101: `NarrowingSession` — состояние сужения в сессии
 
 - **ID:** T-101
-- **Статус:** `todo`
+- **Статус:** `done`
 - **Milestone:** M17
 - **Связь со спецификацией:** S-017 (FR-1, FR-9, AC-2, TC-4, TC-5), amend S-012 FR-10
 
@@ -103,8 +103,43 @@ M (1–2 дня)
 - `app/src/main/java/com/example/andromacs/MainActivity.kt`
 - `app/src/test/java/com/example/andromacs/feature/outline/OutlineViewModelTest.kt`
 
+## Выполнение (2026-11-11)
+
+- **Сделано:** `NarrowingSession`/`FileNarrowing` в `:app` (per-path,
+  `StateFlow`, RAM-only), один экземпляр в `AppContainer`; `OutlineViewModel`
+  читает/пишет в хранилище, `load()` пере-разрешает якорь и обновляет
+  `focusRange`, потерянный фокус сбрасывается с пояснением, авто-фокус из
+  `initialStartLine` сохранён; `OutlineRoute`/`MainActivity` передают
+  process-wide хранилище, поэтому переходы экранов и `outlineRefresh` сужение
+  не теряют; пояснение выводится строкой в outline
+  (`outline_narrow_focus_lost`, тег `outline-focus-lost`).
+- **Тесты:** новый `NarrowingSessionTest` (TC-4: set/clear/clearFocus,
+  per-path изоляция, проекция в `OutlineNarrowing`); `OutlineViewModelTest`
+  (TC-5: `load()` не обнуляет сужение, пере-разрешение якоря после сдвига
+  строк, потерянный фокус → сброс + пояснение + сохранённый фильтр, widen не
+  трогает фильтр, переживание пересоздания VM, изоляция путей).
+- **Прогон:** `./gradlew :app:testDebugUnitTest :core:parser:test` — SUCCESS
+  (`:app` 203 теста, 0 failures/errors/skipped; `:core:parser` 170, 0).
+- **Отклонений от задачи нет.** `docs/STATE.md`/`docs/BACKLOG.md` не
+  трогались (обновляет primary).
+
+## Чеклист
+
+- [x] `FileNarrowing` + `NarrowingSession` (setFilter/setFocus/clearFocus/clear,
+      per-path, `StateFlow`, не персистится)
+- [x] `AppContainer`: один экземпляр хранилища
+- [x] `OutlineViewModel`: чтение/запись через хранилище, публичный `narrowing`
+      без изменений для UI
+- [x] `load()` не обнуляет сужение, пере-разрешает якорь и диапазон
+- [x] потерянный фокус → сброс фокуса + пояснение, фильтр сохранён
+- [x] авто-фокус `initialStartLine`, если фокус ещё не задан
+- [x] `OutlineRoute`/`MainActivity`: состояние переживает переходы и
+      `outlineRefresh`
+- [x] unit-тесты TC-4/TC-5 зелёные
+
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-11 | Создано (спека S-017 принята) |
+| 2026-11-11 | Реализовано: `NarrowingSession` + `OutlineViewModel` на сессионном состоянии; тесты TC-4/TC-5; статус `done` |

@@ -239,19 +239,174 @@ class OutlineViewModelTest {
     }
 
     @Test
-    fun `reload resets the in-memory narrowing state`() = runTest {
-        val viewModel = viewModel(FakeOutlineRepository(OutlineLoadResult.Loaded(document)))
+    fun `reload keeps the narrowing state instead of resetting it`() = runTest {
+        val repository = FakeOutlineRepository(OutlineLoadResult.Loaded(document))
+        val viewModel = viewModel(repository)
         viewModel.load()
         advanceUntilIdle()
 
-        viewModel.focusTo(document.roots[0])
+        val child = document.roots[0].children.single()
+        viewModel.focusTo(child)
         viewModel.setFilter(OutlineFilter(todoKeywords = setOf("DONE")))
-        assertTrue(viewModel.narrowing.value.isActive)
+        val before = viewModel.narrowing.value
 
         viewModel.load()
         advanceUntilIdle()
+
+        assertEquals(2, repository.calls)
+        assertEquals(before.filter, viewModel.narrowing.value.filter)
+        assertEquals(before.focus, viewModel.narrowing.value.focus)
+        assertTrue(viewModel.narrowing.value.isActive)
+    }
+
+    @Test
+    fun `load re-resolves the anchor and updates the focus range when lines shift`() = runTest {
+        val repository = FakeOutlineRepository(OutlineLoadResult.Loaded(document))
+        val session = NarrowingSession()
+        val viewModel = viewModel(repository, session = session)
+        viewModel.load()
+        advanceUntilIdle()
+
+        val child = document.roots[0].children.single()
+        viewModel.focusTo(child)
+        assertEquals(2, session.current("todo.org").focus?.startLine)
+        assertEquals(2..2, session.current("todo.org").focusRange)
+
+        repository.result = OutlineLoadResult.Loaded(
+            TestDocuments.parse(
+                listOf(
+                    "",
+                    "* TODO Task [#A] :work:",
+                    "SCHEDULED: <2026-03-01 Sun>",
+                    "** DONE Child :home:",
+                    "* Other",
+                ),
+            ),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        val resolved = session.current("todo.org").focus
+        assertEquals(OutlineFocus(title = "Child", level = 2, startLine = 3), resolved)
+        assertEquals(3..3, session.current("todo.org").focusRange)
+        assertEquals(resolved, viewModel.narrowing.value.focus)
+        assertFalse(viewModel.focusLost.value)
+    }
+
+    @Test
+    fun `lost focus is dropped with an explanation while the filter is kept`() = runTest {
+        val repository = FakeOutlineRepository(OutlineLoadResult.Loaded(document))
+        val session = NarrowingSession()
+        val viewModel = viewModel(repository, session = session)
+        viewModel.load()
+        advanceUntilIdle()
+
+        val child = document.roots[0].children.single()
+        viewModel.focusTo(child)
+        viewModel.setFilter(OutlineFilter(todoKeywords = setOf("DONE")))
+
+        repository.result = OutlineLoadResult.Loaded(TestDocuments.parse(listOf("* Other")))
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertEquals(null, viewModel.narrowing.value.focus)
+        assertTrue(viewModel.focusLost.value)
+        assertTrue("the filter survives a lost focus", viewModel.narrowing.value.filter.isActive)
+        assertEquals(OutlineFilter(todoKeywords = setOf("DONE")), session.current("todo.org").filter)
+        assertEquals(null, session.current("todo.org").focusRange)
+    }
+
+    @Test
+    fun `widen drops only the focus and keeps the filter`() = runTest {
+        val session = NarrowingSession()
+        val viewModel = viewModel(
+            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            session = session,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        val parent = document.roots[0]
+        viewModel.setFilter(OutlineFilter(tags = setOf("home")))
+        viewModel.focusTo(parent)
+
+        viewModel.toggleFocus(parent)
+
+        assertEquals(null, viewModel.narrowing.value.focus)
+        assertEquals(OutlineFilter(tags = setOf("home")), viewModel.narrowing.value.filter)
+        assertTrue(viewModel.narrowing.value.isActive)
+        assertEquals(null, session.current("todo.org").focusRange)
+    }
+
+    @Test
+    fun `narrowing survives ViewModel recreation`() = runTest {
+        val session = NarrowingSession()
+        val first = viewModel(
+            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            session = session,
+        )
+        first.load()
+        advanceUntilIdle()
+        first.focusTo(document.roots[0])
+        first.setFilter(OutlineFilter(text = "task"))
+
+        val second = viewModel(
+            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            session = session,
+        )
+
+        assertEquals(0, second.narrowing.value.focus?.startLine)
+        assertEquals("task", second.narrowing.value.filter.text)
+
+        second.load()
+        advanceUntilIdle()
+        assertEquals(0, second.narrowing.value.focus?.startLine)
+        assertEquals("task", second.narrowing.value.filter.text)
+    }
+
+    @Test
+    fun `narrowing is isolated per path`() = runTest {
+        val session = NarrowingSession()
+        val fileA = viewModel(
+            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            path = "a.org",
+            session = session,
+        )
+        val fileB = viewModel(
+            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            path = "b.org",
+            session = session,
+        )
+        fileA.load()
+        fileB.load()
+        advanceUntilIdle()
+
+        fileA.setFilter(OutlineFilter(todoKeywords = setOf("DONE")))
+        fileA.focusTo(document.roots[0])
+
+        assertTrue(fileA.narrowing.value.isActive)
+        assertFalse(fileB.narrowing.value.isActive)
+        assertEquals(null, session.current("b.org").focus)
+        assertFalse(session.current("b.org").filter.isActive)
+    }
+
+    @Test
+    fun `clearNarrowing drops the session state of the file`() = runTest {
+        val session = NarrowingSession()
+        val viewModel = viewModel(
+            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            session = session,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        viewModel.focusTo(document.roots[0])
+        viewModel.setFilter(OutlineFilter(text = "task"))
+
+        viewModel.clearNarrowing()
 
         assertEquals(OutlineNarrowing(), viewModel.narrowing.value)
+        assertEquals(FileNarrowing(), session.current("todo.org"))
+        assertTrue(session.states.value.isEmpty())
     }
 
     @Test
@@ -482,9 +637,12 @@ class OutlineViewModelTest {
         clock: ClockRepository? = null,
         engine: EmacsEngine? = null,
         initialStartLine: Int? = null,
+        path: String = "todo.org",
+        session: NarrowingSession = NarrowingSession(),
     ): OutlineViewModel = OutlineViewModel(
-        relativePath = "todo.org",
+        relativePath = path,
         repository = repository,
+        narrowingSession = session,
         ioDispatcher = ioDispatcher,
         clockRepository = clock,
         engine = engine?.let { current -> { current } },

@@ -94,6 +94,7 @@ import java.time.Duration
 fun OutlineRoute(
     relativePath: String,
     repository: OutlineDocumentRepository,
+    narrowingSession: NarrowingSession,
     onBack: () -> Unit,
     onEdit: () -> Unit,
     initialStartLine: Int? = null,
@@ -110,6 +111,7 @@ fun OutlineRoute(
         factory = OutlineViewModel.factory(
             relativePath = relativePath,
             repository = repository,
+            narrowingSession = narrowingSession,
             clockRepository = clockRepository,
             engine = engine,
             initialStartLine = initialStartLine,
@@ -119,6 +121,7 @@ fun OutlineRoute(
     val state by viewModel.state.collectAsState()
     val folding by viewModel.folding.collectAsState()
     val narrowing by viewModel.narrowing.collectAsState()
+    val focusLost by viewModel.focusLost.collectAsState()
     val clockTotals by viewModel.clockTotals.collectAsState()
     val clockFailure by viewModel.clockFailure.collectAsState()
     val queryState by viewModel.queryState.collectAsState()
@@ -202,6 +205,7 @@ fun OutlineRoute(
         onCollapseAll = viewModel::collapseAll,
         onExpandAll = viewModel::expandAll,
         narrowing = narrowing,
+        focusLost = focusLost,
         onSetFilter = viewModel::setFilter,
         onClearNarrowing = viewModel::clearNarrowing,
         onToggleFocus = viewModel::toggleFocus,
@@ -239,6 +243,7 @@ fun OutlineScreen(
     onCollapseAll: () -> Unit = {},
     onExpandAll: () -> Unit = {},
     narrowing: OutlineNarrowing = OutlineNarrowing(),
+    focusLost: Boolean = false,
     onSetFilter: (OutlineFilter) -> Unit = {},
     onClearNarrowing: () -> Unit = {},
     onToggleFocus: (Headline) -> Unit = {},
@@ -431,6 +436,18 @@ fun OutlineScreen(
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = 4.dp)
                         .testTag("outline-clock-error"),
+                )
+            }
+            if (focusLost) {
+                // S-017 FR-9/US-30: the anchor did not survive the reload; the
+                // filter (if any) is kept and the whole file is shown again.
+                Text(
+                    text = stringResource(R.string.outline_narrow_focus_lost),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .testTag("outline-focus-lost"),
                 )
             }
             Box(modifier = Modifier.weight(1f)) {

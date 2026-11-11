@@ -22,6 +22,7 @@ import com.example.andromacs.core.parser.OutlineFilter
 import com.example.andromacs.core.parser.OutlineFocus
 import com.example.andromacs.core.parser.OutlineNarrowing
 import com.example.andromacs.core.parser.ParserUnavailableException
+import com.example.andromacs.core.parser.resolveFocus
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockOutcome
 import com.example.andromacs.feature.clock.ClockRepository
@@ -33,6 +34,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -69,6 +71,7 @@ sealed interface OutlineQueryState {
 class OutlineViewModel(
     private val relativePath: String,
     private val repository: OutlineDocumentRepository,
+    private val narrowingSession: NarrowingSession,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clockRepository: ClockRepository? = null,
     private val engine: (() -> EmacsEngine)? = null,
@@ -88,14 +91,35 @@ class OutlineViewModel(
      */
     val folding: StateFlow<FoldingState> = _folding.asStateFlow()
 
-    private val _narrowing = MutableStateFlow(OutlineNarrowing())
+    private val _narrowing = MutableStateFlow(
+        narrowingSession.current(relativePath).asOutlineNarrowing(),
+    )
 
     /**
-     * In-memory narrowing/focus state (S-012 FR-6/FR-10). Like folding it is
-     * reset whenever the document is (re)loaded, then the optional
-     * `initialStartLine` focus (FR-9) is applied. It never changes the document.
+     * Narrowing/focus state of this file (S-012 FR-6, amend S-017 FR-10).
+     *
+     * It is a projection of the process-wide [NarrowingSession], so it survives
+     * screen changes, ViewModel recreation and document reloads; only "show the
+     * whole file" clears it. [load] re-resolves the focus anchor (S-017 FR-2)
+     * instead of resetting it. It never changes the document.
      */
     val narrowing: StateFlow<OutlineNarrowing> = _narrowing.asStateFlow()
+
+    private val _focusLost = MutableStateFlow(false)
+
+    /** `true` when the last [load] could not re-resolve the focus anchor (S-017 FR-9). */
+    val focusLost: StateFlow<Boolean> = _focusLost.asStateFlow()
+
+    init {
+        // Keep the projection in sync when another screen (e.g. the narrowed
+        // editor of T-103) changes the session state of this file.
+        viewModelScope.launch {
+            narrowingSession.states.collect { states ->
+                _narrowing.value =
+                    (states[relativePath] ?: FileNarrowing()).asOutlineNarrowing()
+            }
+        }
+    }
 
     private val _clockTotals = MutableStateFlow<Map<Int, Duration>>(emptyMap())
 
@@ -126,7 +150,6 @@ class OutlineViewModel(
         loadJob = viewModelScope.launch {
             _state.value = OutlineState.Loading
             _folding.value = FoldingState()
-            _narrowing.value = OutlineNarrowing()
             val result = try {
                 AppLog.measureSuspend(PERF_OUTLINE_LOAD) {
                     withContext(ioDispatcher) { repository.load(relativePath) }
@@ -156,9 +179,35 @@ class OutlineViewModel(
             }
             if (result is OutlineLoadResult.Loaded) {
                 refreshClockTotals()
-                applyInitialFocus(result.document)
+                reapplyNarrowing(result.document)
             }
         }
+    }
+
+    /**
+     * Re-resolves the stored focus anchor against the freshly loaded document
+     * (S-017 FR-2). A resolved anchor updates the line/range in the session; an
+     * unresolvable one drops only the focus (the filter is kept) and surfaces
+     * the "focus not found" explanation. When the file has no focus yet, the
+     * `initialStartLine` auto-focus (S-012 FR-9) still applies.
+     */
+    private fun reapplyNarrowing(document: OrgDocument) {
+        val anchor = narrowingSession.current(relativePath).focus
+        if (anchor == null) {
+            _focusLost.value = false
+            applyInitialFocus(document)
+            return
+        }
+        val resolved = resolveFocus(document.roots, anchor)
+        if (resolved == null) {
+            narrowingSession.clearFocus(relativePath)
+            _narrowing.value = narrowingSession.current(relativePath).asOutlineNarrowing()
+            _focusLost.value = true
+            return
+        }
+        narrowingSession.setFocus(relativePath, resolved.asFocus(), resolved.focusRange())
+        _narrowing.value = narrowingSession.current(relativePath).asOutlineNarrowing()
+        _focusLost.value = false
     }
 
     private fun applyInitialFocus(document: OrgDocument) {
@@ -167,7 +216,8 @@ class OutlineViewModel(
         // (S-012 edge cases / FR-9). The anchor is built from the headline so it
         // can be re-resolved after a reload (S-017 FR-2).
         val headline = findHeadline(document.roots, startLine) ?: return
-        _narrowing.value = _narrowing.value.copy(focus = headline.asFocus())
+        narrowingSession.setFocus(relativePath, headline.asFocus(), headline.focusRange())
+        _narrowing.value = narrowingSession.current(relativePath).asOutlineNarrowing()
     }
 
     private fun findHeadline(headlines: List<Headline>, startLine: Int): Headline? {
@@ -180,6 +230,12 @@ class OutlineViewModel(
 
     private fun Headline.asFocus(): OutlineFocus =
         OutlineFocus(title = title, level = level, startLine = startLine)
+
+    /**
+     * Inclusive line range of the subtree: `endLine` is exclusive in the model,
+     * so the last line is `endLine - 1` (S-017 FR-3).
+     */
+    private fun Headline.focusRange(): IntRange = startLine until endLine
 
     /** Starts a clock for [headline]; only one clock per file (T-052). */
     fun clockIn(headline: Headline) {
@@ -313,22 +369,29 @@ class OutlineViewModel(
 
     /** Replaces the sparse-tree filter; the focus (if any) is preserved. */
     fun setFilter(filter: OutlineFilter) {
-        _narrowing.value = _narrowing.value.copy(filter = filter)
+        narrowingSession.setFilter(relativePath, filter)
+        _focusLost.value = false
+        syncNarrowing()
     }
 
     /** Focuses the subtree of [headline] (S-012 FR-3, S-017 FR-2). */
     fun focusTo(headline: Headline) {
-        _narrowing.value = _narrowing.value.copy(focus = headline.asFocus())
+        narrowingSession.setFocus(relativePath, headline.asFocus(), headline.focusRange())
+        _focusLost.value = false
+        syncNarrowing()
     }
 
     /** Focuses [headline], or clears the focus when it is already focused. */
     fun toggleFocus(headline: Headline) {
         val anchor = headline.asFocus()
-        _narrowing.value = if (_narrowing.value.focus == anchor) {
-            _narrowing.value.copy(focus = null)
+        if (narrowingSession.current(relativePath).focus == anchor) {
+            // Widen: the filter stays active (S-017 FR-7, OQ-031 default).
+            narrowingSession.clearFocus(relativePath)
         } else {
-            _narrowing.value.copy(focus = anchor)
+            narrowingSession.setFocus(relativePath, anchor, headline.focusRange())
         }
+        _focusLost.value = false
+        syncNarrowing()
     }
 
     /**
@@ -339,12 +402,18 @@ class OutlineViewModel(
         val line = startLine ?: return
         val document = (state.value as? OutlineState.Loaded)?.document ?: return
         val headline = findHeadline(document.roots, line) ?: return
-        _narrowing.value = _narrowing.value.copy(focus = headline.asFocus())
+        focusTo(headline)
     }
 
     /** Drops both the filter and the focus — "show the whole file". */
     fun clearNarrowing() {
-        _narrowing.value = OutlineNarrowing()
+        narrowingSession.clear(relativePath)
+        _focusLost.value = false
+        syncNarrowing()
+    }
+
+    private fun syncNarrowing() {
+        _narrowing.value = narrowingSession.current(relativePath).asOutlineNarrowing()
     }
 
     /** Resolves an Org link in the context of this file (T-053). */
@@ -387,6 +456,7 @@ class OutlineViewModel(
         fun factory(
             relativePath: String,
             repository: OutlineDocumentRepository,
+            narrowingSession: NarrowingSession,
             clockRepository: ClockRepository? = null,
             engine: (() -> EmacsEngine)? = null,
             initialStartLine: Int? = null,
@@ -399,6 +469,7 @@ class OutlineViewModel(
                 return OutlineViewModel(
                     relativePath = relativePath,
                     repository = repository,
+                    narrowingSession = narrowingSession,
                     clockRepository = clockRepository,
                     engine = engine,
                     initialStartLine = initialStartLine,

@@ -51,6 +51,7 @@ import com.example.andromacs.feature.editor.EditorDocumentRepository
 import com.example.andromacs.feature.editor.EditorSaveRepository
 import com.example.andromacs.feature.editor.MirrorEditorDocumentRepository
 import com.example.andromacs.feature.outline.MirrorOutlineDocumentRepository
+import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.feature.outline.OutlineDocumentRepository
 import com.example.andromacs.feature.properties.MirrorPropertiesRepository
 import com.example.andromacs.feature.properties.PropertiesRepository
@@ -317,6 +318,13 @@ class AppContainer(context: Context) {
 
     /** Background index progress/status shared with T-036. */
     val indexStatusStore: IndexStatusStore = IndexStatusStore()
+
+    /**
+     * Process-wide narrowing state per file (S-017 FR-1, T-101). In memory
+     * only: it survives screen changes and ViewModel recreation but not an app
+     * restart (OQ-017). One instance per process, like [mirrorStatusStore].
+     */
+    val narrowingSession: NarrowingSession = NarrowingSession()
 
     /** Unique WorkManager scheduling for incremental indexing (T-034). */
     val indexScheduling: IndexScheduling by lazy { IndexScheduler(appContext) }

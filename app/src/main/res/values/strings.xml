@@ -89,6 +89,7 @@
     <string name="outline_narrow_show_all">Показать весь файл</string>
     <string name="outline_narrow_empty_title">Ничего не найдено</string>
     <string name="outline_narrow_empty_explanation">Ни один заголовок не подходит под фильтр.</string>
+    <string name="outline_narrow_focus_lost">Фокус не найден — заголовок удалён или переименован, показано всё содержимое.</string>
 
     <!-- Editor (T-028, S-005) -->
     <string name="editor_back">Назад</string>

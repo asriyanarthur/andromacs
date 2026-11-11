@@ -246,6 +246,7 @@ class MainActivity : ComponentActivity() {
                     OutlineRoute(
                         relativePath = path,
                         repository = container.outlineRepository,
+                        narrowingSession = container.narrowingSession,
                         clockRepository = container.clockRepository,
                         engine = { container.emacsEngine },
                         onBack = {
