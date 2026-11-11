@@ -46,10 +46,21 @@ permissions:
 ## Порядок
 1. Выполни команды из задания точно как указано (workdir, env, флаги НЕ менять
    и не дополнять). Значения по умолчанию:
-   - debug APK: `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew :app:assembleDebug`
-   - release APK: `./gradlew :app:assembleRelease` (если разрешено заданием)
-   - установка: `adb install -r app/build/outputs/apk/<variant>/app-<variant>.apk`
+   - debug APK:
+     `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" ./gradlew :app:assembleDebug`
+   - release APK:
+     `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" ./gradlew :app:assembleRelease`
+     (если разрешено заданием)
+   - установка:
+     `"$HOME/Library/Android/sdk/platform-tools/adb" install -r app/build/outputs/apk/<variant>/app-<abi>-<variant>.apk`
+     (ABI — `arm64-v8a`, см. T-099; x86_64 не собирается)
    - версия/ID приложения: `app/build.gradle.kts`, `com.example.andromacs.app.BuildInfo`
+   - **Окружение:** в репозитории нет `local.properties`, поэтому `ANDROID_HOME`
+     обязателен — без него Gradle падает с «SDK location not found». Если
+     `ANDROID_HOME` уже задан в окружении, **не переопределяй** его. `adb` и
+     `emulator` лежат в `~/Library/Android/sdk/platform-tools` и
+     `~/Library/Android/sdk/emulator` и **не в PATH** — используй полные пути
+     (или один раз `export PATH="$HOME/Library/Android/sdk/platform-tools:$PATH"`).
 2. Сборка долгая — дождись завершения, не обрывай.
 3. Логи не пересказывай: итог (BUILD SUCCESSFUL/FAILED), путь к APK, versionName/
    versionCode, устройство/эмулятор, результат установки (ok/fail + 1 строка причины).
@@ -77,8 +88,11 @@ permissions:
 - После сборки погасить демонов: `./gradlew --stop` и
   `/opt/homebrew/opt/openjdk@17/bin/jps -l | grep -E 'GradleDaemon|KotlinCompileDaemon' | awk '{print $1}' | xargs kill`
 - Gradle требует явного JDK: `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew ...` (без `JAVA_HOME` — «Unable to locate a Java Runtime»).
-- Если ты сам поднимал эмулятор — погаси его: `adb emu kill <avd>`; если adb больше
-  не нужен — `adb kill-server`.
+- Gradle требует `ANDROID_HOME` (в репозитории нет `local.properties`): без него — «SDK location not found». Задавай `ANDROID_HOME="$HOME/Library/Android/sdk"`, если он не задан в окружении.
+- `adb`/`emulator` — не в PATH: `$HOME/Library/Android/sdk/platform-tools/adb`,
+  `$HOME/Library/Android/sdk/emulator/emulator`.
+- Если ты сам поднимал эмулятор — погаси его: `"$HOME/Library/Android/sdk/platform-tools/adb" emu kill <avd>`; если adb больше
+  не нужен — `"$HOME/Library/Android/sdk/platform-tools/adb" kill-server`.
 - Не трогай пользовательские сервисы (VPN, postgres, colima, syncthing) без разрешения.
 - Соблюдай лимит: эмулятор запускать только когда задание требует установки/проверки.
 
