@@ -84,7 +84,30 @@ fi
 echo
 
 # ---------------------------------------------------------------------------
-# 3. Android SDK detection
+# 3. Rust core (ADR-0016): cargo tests + the host library for the JVM parity
+# test. Skipped (not failed) when cargo is not installed — the Kotlin parser
+# stays the reference and the fallback, so the rest of the suite is valid
+# without it.
+# ---------------------------------------------------------------------------
+if ! command -v cargo >/dev/null 2>&1 && [ -x "$HOME/.cargo/bin/cargo" ]; then
+    export PATH="$HOME/.cargo/bin:$PATH"
+fi
+
+if command -v cargo >/dev/null 2>&1; then
+    echo "---- cargo test (rust/org-parser) ----"
+    if (cd rust && cargo test --quiet); then
+        step_ok "cargo test"
+    else
+        step_fail "cargo test"
+    fi
+    echo
+else
+    step_skip "cargo not found — the Rust core tests and the JVM parity test are skipped"
+    echo
+fi
+
+# ---------------------------------------------------------------------------
+# 4. Android SDK detection
 # ---------------------------------------------------------------------------
 SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 if [ -z "$SDK_DIR" ] && [ -f local.properties ]; then

@@ -1,6 +1,9 @@
 package com.example.andromacs.app
 
+import com.example.andromacs.core.logging.EventKind
 import com.example.andromacs.core.logging.EventLog
+import com.example.andromacs.core.parser.NativeOrgParser
+import com.example.andromacs.core.parser.OrgDocumentReader
 import com.example.andromacs.core.parser.ParserWarmUp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -34,14 +37,41 @@ class ParserWarmUpRunner(
      * Launches the warm-up and returns its [Job].
      *
      * The call returns immediately — the app start must not wait for the
-     * warm-up to finish.
+     * warm-up to finish. The chosen parser engine and a missing native library
+     * are recorded in the journal (`lifecycle.parser.engine`,
+     * `error.parser.native`) so the «Диагностика» screen shows which core the
+     * app runs on (ADR-0016).
      */
     fun start(): Job = scope.launch {
+        recordEngineState()
         log.measure(PERF_PARSER_WARMUP) { warmUp() }
+    }
+
+    private fun recordEngineState() {
+        val engine = OrgDocumentReader.engine
+        log.event(
+            name = ENGINE_EVENT,
+            kind = EventKind.LIFECYCLE,
+            attributes = mapOf("engine" to engine.name),
+        )
+        val failure = NativeOrgParser.loadFailure
+        if (failure != null) {
+            log.event(
+                name = NATIVE_ERROR_EVENT,
+                kind = EventKind.ERROR,
+                attributes = mapOf("reason" to failure.take(200)),
+            )
+        }
     }
 
     companion object {
         /** Name of the journal metric with the warm-up duration. */
         const val PERF_PARSER_WARMUP = "perf.parser.warmup"
+
+        /** The journal event that names the active parser engine. */
+        const val ENGINE_EVENT = "lifecycle.parser.engine"
+
+        /** The journal event for a native library that could not be used. */
+        const val NATIVE_ERROR_EVENT = "error.parser.native"
     }
 }

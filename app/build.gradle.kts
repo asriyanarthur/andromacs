@@ -49,6 +49,43 @@ val prepareEmacsDist = tasks.register<Exec>("prepareEmacsDist") {
     outputs.dir(emacsDistDir)
 }
 
+// ---------------------------------------------------------------------------
+// Rust parser core (ADR-0016, S-015)
+//
+// The APK ships `liborg_parser.so` for every ABI: the Rust core that builds
+// the Org document model (the Kotlin parser stays as the fallback, NFR-14).
+// The library is built by scripts/build-rust.sh with cargo + the NDK; nothing
+// third-party is downloaded — the grammar is vendored in rust/org-parser.
+//
+// `-PskipRustParser=true` builds the app without it (the app then runs on the
+// Kotlin parser); useful when neither cargo nor the NDK is available.
+// ---------------------------------------------------------------------------
+val rustParserAbis = listOf("arm64-v8a", "x86_64")
+val rustParserSkipped = providers.gradleProperty("skipRustParser").orNull == "true"
+val rustParserDir = layout.buildDirectory.dir("rust-parser")
+
+val prepareRustParser = tasks.register<Exec>("prepareRustParser") {
+    group = "build"
+    description = "Builds the Rust parser core for the APK ABIs (ADR-0016)"
+    workingDir = rootProject.projectDir
+    commandLine(
+        listOf(
+            "scripts/build-rust.sh",
+            "--out",
+            rustParserDir.get().asFile.absolutePath,
+            "--abi",
+            rustParserAbis.joinToString(","),
+            "--skip-tests",
+        ),
+    )
+    inputs.file(rootProject.layout.projectDirectory.file("scripts/build-rust.sh"))
+    inputs.file(rootProject.layout.projectDirectory.file("rust/Cargo.toml"))
+    inputs.file(rootProject.layout.projectDirectory.file("rust/org-parser/Cargo.toml"))
+    inputs.dir(rootProject.layout.projectDirectory.file("rust/org-parser/src"))
+    inputs.dir(rootProject.layout.projectDirectory.file("rust/org-parser/vendor"))
+    outputs.dir(rustParserDir)
+}
+
 android {
     namespace = "com.example.andromacs"
     compileSdk = 36
@@ -119,6 +156,9 @@ android {
                 jniLibs.srcDir(emacsDistDir.map { it.dir("jniLibs") })
                 assets.srcDir(emacsDistDir.map { it.dir("assets") })
             }
+            if (!rustParserSkipped) {
+                jniLibs.srcDir(rustParserDir)
+            }
         }
     }
 
@@ -151,6 +191,12 @@ kotlin {
 if (!emacsDistSkipped) {
     tasks.named("preBuild") {
         dependsOn(prepareEmacsDist)
+    }
+}
+
+if (!rustParserSkipped) {
+    tasks.named("preBuild") {
+        dependsOn(prepareRustParser)
     }
 }
 
