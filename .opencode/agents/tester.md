@@ -39,6 +39,8 @@ permissions:
    Значения по умолчанию, если не сказано иначе:
    - быстрые JVM-наборы (без Android SDK):
      `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew :core:io:test :core:parser:test :core:editor:test :core:emacs:test`
+   - наборы с Android-модулями (`:app:test`, `assembleDebug`, `lint`):
+     `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" ./gradlew :app:testDebugUnitTest :app:assembleDebug`
    - полная проверка: `./scripts/check.sh`
 2. Долгие прогоны (gradle, эмулятор, docker) — дождись завершения, не обрывай.
 3. Логи не пересказывай: извлеки итог (BUILD SUCCESSFUL/FAILED, число тестов,
@@ -58,6 +60,11 @@ permissions:
 `./gradlew --stop` и
 `/opt/homebrew/opt/openjdk@17/bin/jps -l | grep -E 'GradleDaemon|KotlinCompileDaemon' | awk '{print $1}' | xargs kill`
 Gradle требует явного JDK: `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew ...` (без `JAVA_HOME` — «Unable to locate a Java Runtime»).
+Gradle требует `ANDROID_HOME` для Android-модулей: в репозитории нет `local.properties`,
+а переменная в окружении не задана ⇒ без неё Gradle падает с «SDK location not found».
+Задавай `ANDROID_HOME="$HOME/Library/Android/sdk"`, если он ещё не задан.
+`adb`/`emulator` — не в PATH: `$HOME/Library/Android/sdk/platform-tools/adb`,
+`$HOME/Library/Android/sdk/emulator/emulator`.
 Не трогай пользовательские сервисы (VPN, postgres, colima, syncthing) без разрешения.
 
 ## Отчёт (финальное сообщение, ≤30 строк)

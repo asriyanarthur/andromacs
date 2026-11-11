@@ -57,11 +57,19 @@ permissions:
 - JVM-наборы без Android SDK:
   `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew :core:io:test :core:parser:test :core:editor:test :core:emacs:test`
 - Полная проверка: `./scripts/check.sh` (сама определяет доступность SDK).
+- Наборы с Android-модулями (`:app:test`, `assembleDebug`, `lint`):
+  `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" ./gradlew :app:testDebugUnitTest :app:assembleDebug`
 - Нет JDK/Android SDK — НЕ имитировать тесты, написать «тесты не запускались: <причина>».
 - Память (16 ГБ): после ЗАВЕРШЁННОГО блока сборки — `./gradlew --stop` и убить демонов:
   `/opt/homebrew/opt/openjdk@17/bin/jps -l | grep -E 'GradleDaemon|KotlinCompileDaemon' | awk '{print $1}' | xargs kill`.
 - Gradle требует явного JDK: всегда `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew ...`
   (без `JAVA_HOME` — «Unable to locate a Java Runtime»).
+- Gradle требует `ANDROID_HOME` для Android-модулей: в репозитории нет
+  `local.properties`, а переменная в окружении не задана ⇒ без неё Gradle падает с
+  «SDK location not found». Задавай `ANDROID_HOME="$HOME/Library/Android/sdk"`,
+  если он ещё не задан. `adb`/`emulator` — не в PATH:
+  `$HOME/Library/Android/sdk/platform-tools/adb`,
+  `$HOME/Library/Android/sdk/emulator/emulator`.
 
 ## Документация после реализации
 - Обнови `docs/tasks/<T-NNN-*.md>`: статус, чеклист, история изменений.
@@ -71,7 +79,8 @@ permissions:
 ## Запреты
 - Не делать `git commit` / `git push` — это делает primary/пользователь.
 - Не отправляй ntfy-push (уведомления шлёт только primary).
-- Не запускать эмуляторы без надобности; если запустил — погасить `adb emu kill`.
+- Не запускать эмуляторы без надобности; если запустил — погасить
+  `"$HOME/Library/Android/sdk/platform-tools/adb" emu kill <avd>`.
 - Не трогать пользовательские сервисы (VPN, postgres, colima, syncthing) без разрешения.
 
 ## Отчёт (финальное сообщение, ≤40 строк)
