@@ -50,6 +50,21 @@ object OrgParser {
     ): OrgDocument = parseInternal(lines, path, config, lineOffset = 0)
 
     /**
+     * Parses with an explicit [dispatch] strategy (S-014, T-078).
+     *
+     * The production path uses [FastPath], which routes a line to the only
+     * parser that can match it. Tests use it to run the pre-T-078 behaviour
+     * (every parser on every line) and prove that both yield the same
+     * document — the "fast path == full path" invariant of S-014 AC-1.
+     */
+    internal fun parseWithDispatch(
+        lines: Sequence<String>,
+        path: String = "",
+        config: OrgParseConfig = OrgParseConfig.DEFAULT,
+        dispatch: TextDispatch = FastPath,
+    ): OrgDocument = parseInternal(lines, path, config, lineOffset = 0, dispatch = dispatch)
+
+    /**
      * Incrementally re-parses the affected top-level section (S-004 TC-6,
      * T-024).
      *
@@ -207,6 +222,7 @@ object OrgParser {
         path: String,
         config: OrgParseConfig,
         lineOffset: Int,
+        dispatch: TextDispatch = FastPath,
     ): OrgDocument {
         val roots = mutableListOf<Node>()
         val stack = ArrayDeque<Node>()
@@ -238,21 +254,21 @@ object OrgParser {
 
             when (mode) {
                 Mode.SRC -> {
-                    if (SrcBlockParser.isClose(line)) {
+                    if (dispatch.mayCloseSrcBlock(line) && SrcBlockParser.isClose(line)) {
                         blocks += Block(blockStart, index + 1, BlockKind.SRC)
                         mode = Mode.TEXT
                     }
                 }
 
                 Mode.DRAWER -> {
-                    if (DrawerParser.isClose(line)) {
+                    if (dispatch.mayCloseDrawer(line) && DrawerParser.isClose(line)) {
                         blocks += Block(blockStart, index + 1, BlockKind.DRAWER)
                         mode = Mode.TEXT
                     }
                 }
 
                 Mode.PROPERTIES -> {
-                    if (DrawerParser.isClose(line)) {
+                    if (dispatch.mayCloseDrawer(line) && DrawerParser.isClose(line)) {
                         closeProperties(index + 1)
                     } else {
                         val spec = HeadlineParser.parseHeadline(line, config)
@@ -270,28 +286,46 @@ object OrgParser {
                 }
 
                 Mode.TEXT -> {
-                    val spec = HeadlineParser.parseHeadline(line, config)
-                    if (spec != null) {
-                        openHeadline(spec, index)
-                    } else if (SrcBlockParser.parseOpen(line) != null) {
-                        blockStart = index
-                        mode = Mode.SRC
-                    } else {
-                        val drawerName = DrawerParser.openName(line)
-                        if (drawerName != null) {
-                            blockStart = index
-                            if (stack.isNotEmpty() && drawerName.equals(PROPERTIES, ignoreCase = true)) {
-                                propertiesNode = stack.last()
-                                mode = Mode.PROPERTIES
-                            } else {
-                                mode = Mode.DRAWER
+                    // Fast path (S-014 §5.1): the line parsers are mutually
+                    // exclusive by their first meaningful character, so only one
+                    // of them can match — the others are not called at all.
+                    when (dispatch.classify(line, config)) {
+                        TextKind.HEADLINE -> {
+                            HeadlineParser.parseHeadline(line, config)?.let { spec ->
+                                openHeadline(spec, index)
                             }
-                        } else if (!DrawerParser.isClose(line)) {
-                            // `:END:` outside a drawer is plain text.
+                        }
+
+                        TextKind.SRC_BLOCK -> {
+                            if (SrcBlockParser.parseOpen(line) != null) {
+                                blockStart = index
+                                mode = Mode.SRC
+                            }
+                        }
+
+                        TextKind.DRAWER -> {
+                            val drawerName = DrawerParser.openName(line)
+                            if (drawerName != null) {
+                                blockStart = index
+                                if (stack.isNotEmpty() && drawerName.equals(PROPERTIES, ignoreCase = true)) {
+                                    propertiesNode = stack.last()
+                                    mode = Mode.PROPERTIES
+                                } else {
+                                    mode = Mode.DRAWER
+                                }
+                            }
+                            // `:END:` outside a drawer is plain text; a drawer
+                            // name and a planning line can never be the same
+                            // line, so nothing else can match here.
+                        }
+
+                        TextKind.PLANNING -> {
                             PlanningParser.parse(line)?.let { planning ->
                                 stack.lastOrNull()?.let { node -> attachPlanning(node, planning) }
                             }
                         }
+
+                        TextKind.PLAIN -> Unit
                     }
                 }
             }

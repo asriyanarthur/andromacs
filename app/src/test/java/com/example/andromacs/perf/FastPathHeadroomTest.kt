@@ -11,14 +11,14 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * Headroom probe for the **fast path** proposal (S-014, T-078).
+ * Headroom probe for the **fast path** (S-014, T-078).
  *
- * The parser runs four regex-based helpers on every line of the document
+ * Before T-078 the parser ran four regex-based helpers on every line
  * (`SrcBlockParser.parseOpen`, `DrawerParser.openName`, `DrawerParser.isClose`,
- * `PlanningParser.parse`), although only lines starting with `#`, `:` or an
- * uppercase letter can ever match. This probe measures how much of the parse
- * time those "blind" calls cost — it is the basis for the expected gain of the
- * fast path (S-014 §4, вариант A).
+ * `PlanningParser.parse`), although only lines starting with `#`, `:` or a
+ * planning keyword can match. This probe measures how much of the parse time
+ * those "blind" calls cost — the basis for the expected gain of the fast path
+ * (S-014 §4, variant A).
  *
  * It is a measurement, not a regression gate: the numbers depend on the JIT
  * state, so the first round (cold) and the following rounds (warm) differ.
@@ -33,10 +33,10 @@ class FastPathHeadroomTest {
 
         println("=== fast path headroom (${lines.size} строк) ===")
         repeat(3) { round ->
-            // Полный разбор — baseline.
+            // Полный разбор — текущий production-парсер (быстрый путь).
             val full = timed { OrgParser.parse(lines, "home.org") }
 
-            // Сколько стоят четыре вызова на КАЖДОЙ строке (как сейчас).
+            // Сколько стоят четыре вызова на КАЖДОЙ строке (как до T-078).
             val blind = timed {
                 for (line in lines) {
                     SrcBlockParser.parseOpen(line)
@@ -46,15 +46,14 @@ class FastPathHeadroomTest {
                 }
             }
 
-            // То же, но с дешёвой диспетчеризацией по первому символу.
+            // То же, но с дешёвой диспетчеризацией по первому символу —
+            // именно так работает парсер после T-078.
             val dispatched = timed {
                 for (line in lines) {
-                    var index = 0
-                    while (index < line.length && (line[index] == ' ' || line[index] == '\t')) {
-                        index++
-                    }
-                    if (index >= line.length) continue
-                    when (line[index]) {
+                    var i = 0
+                    while (i < line.length && (line[i] == ' ' || line[i] == '\t')) i++
+                    if (i >= line.length) continue
+                    when (line[i]) {
                         '#' -> SrcBlockParser.parseOpen(line)
                         ':' -> {
                             DrawerParser.openName(line)
@@ -66,9 +65,9 @@ class FastPathHeadroomTest {
             }
 
             println(
-                "round $round: полный разбор=${full} мс | 4 вызова на каждой строке=$blind мс | " +
+                "round $round: полный разбор=$full мс | 4 вызова на каждой строке=$blind мс | " +
                     "с быстрым путём=$dispatched мс | экономия=${blind - dispatched} мс " +
-                    "(${(100 * (blind - dispatched) / blind.coerceAtLeast(1))}% времени вызовов)",
+                    "(${100 * (blind - dispatched) / blind.coerceAtLeast(1)}% времени вызовов)",
             )
         }
     }

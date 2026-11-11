@@ -23,6 +23,13 @@ dependencies {
 tasks.withType<Test>().configureEach {
     // JVM tests read golden fixtures straight from the repo (no copies, ADR-0009).
     systemProperty("andromacs.fixtures.dir", rootProject.file("test-fixtures/org").absolutePath)
+    // Perf probe (T-078): the real .org file for the before/after measurement.
+    // The fixture is personal data and is not committed; the probe skips itself
+    // when the file is missing.
+    systemProperty(
+        "andromacs.perf.fixtures.dir",
+        rootProject.file("test-fixtures/perf").absolutePath,
+    )
     // Golden outline snapshots live as test resources; the helper reads/writes the
     // source tree directly so `-DupdateSnapshots=true` updates committed files.
     systemProperty("andromacs.snapshots.dir", file("src/test/resources/snapshots").absolutePath)
