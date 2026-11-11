@@ -77,6 +77,7 @@ import com.example.andromacs.core.parser.OutlineTree
 import com.example.andromacs.core.parser.Planning
 import com.example.andromacs.core.parser.TodoBadge
 import com.example.andromacs.core.parser.TodoBadges
+import com.example.andromacs.core.parser.resolveFocus
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockRepository
 import com.example.andromacs.ui.theme.AndromacsTheme
@@ -510,6 +511,11 @@ private fun OutlineContent(
     val entries = remember(narrowedRoots, folding) {
         AppLog.measure(PERF_OUTLINE_FLATTEN) { OutlineTree.flatten(narrowedRoots, folding.collapsed) }
     }
+    // Row highlight follows the re-resolved anchor, not the stale line hint
+    // (S-017 FR-2): after a reload the focal headline may have moved.
+    val focusedLine = remember(document, narrowing.focus) {
+        narrowing.focus?.let { anchor -> resolveFocus(document.roots, anchor)?.startLine }
+    }
     val listState = rememberLazyListState()
     LaunchedEffect(scrollTarget, entries) {
         val target = scrollTarget ?: return@LaunchedEffect
@@ -530,7 +536,6 @@ private fun OutlineContent(
         if (narrowing.isActive) {
             NarrowingBanner(
                 narrowing = narrowing,
-                roots = document.roots,
                 onClear = onClearNarrowing,
             )
         }
@@ -576,7 +581,7 @@ private fun OutlineContent(
                     OutlineRow(
                         entry = entry,
                         isCollapsed = folding.isCollapsed(entry.headline),
-                        isFocused = narrowing.focusStartLine == entry.headline.startLine,
+                        isFocused = focusedLine == entry.headline.startLine,
                         onToggle = onToggleFolding,
                         onToggleFocus = onToggleFocus,
                         onRefile = onRefile,
@@ -599,13 +604,14 @@ private fun OutlineContent(
 @Composable
 private fun NarrowingBanner(
     narrowing: OutlineNarrowing,
-    roots: List<Headline>,
     onClear: () -> Unit,
 ) {
     val filter = narrowing.filter
     val parts = mutableListOf<String>()
-    narrowing.focusStartLine?.let { line ->
-        val title = findHeadline(roots, line)?.title.orEmpty()
+    // The title comes straight from the anchor so the banner is right even
+    // before the anchor is re-resolved (S-017 FR-2, T-100).
+    narrowing.focus?.let { anchor ->
+        val title = anchor.title
         parts += stringResource(R.string.outline_narrow_banner_focus, title.ifEmpty { UNTITLED })
     }
     if (filter.isActive) {
@@ -647,15 +653,6 @@ private fun NarrowingBanner(
             Text(stringResource(R.string.outline_narrow_show_all))
         }
     }
-}
-
-/** Depth-first lookup of a headline by its 0-based `startLine`. */
-private fun findHeadline(headlines: List<Headline>, startLine: Int): Headline? {
-    for (headline in headlines) {
-        if (headline.startLine == startLine) return headline
-        findHeadline(headline.children, startLine)?.let { return it }
-    }
-    return null
 }
 
 /** Unique TODO keywords of [document], sorted; values drive the dialog chips. */

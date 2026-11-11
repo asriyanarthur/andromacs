@@ -8,6 +8,7 @@ import com.example.andromacs.core.io.link.ResolvedLink
 import com.example.andromacs.core.parser.OrgLinkParser
 import com.example.andromacs.TestDocuments
 import com.example.andromacs.core.parser.OutlineFilter
+import com.example.andromacs.core.parser.OutlineFocus
 import com.example.andromacs.core.parser.OutlineNarrowing
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockOutcome
@@ -188,7 +189,7 @@ class OutlineViewModelTest {
         val child = document.roots[0].children.single()
         viewModel.focusTo(child)
 
-        assertEquals(2, viewModel.narrowing.value.focusStartLine)
+        assertEquals(OutlineFocus(title = "Child", level = 2, startLine = 2), viewModel.narrowing.value.focus)
         val visible = viewModel.narrowing.value.narrow(document.roots)
         assertEquals(listOf("Child"), visible.map { headline -> headline.title })
     }
@@ -202,7 +203,7 @@ class OutlineViewModelTest {
         viewModel.focusTo(document.roots[0])
         viewModel.setFilter(OutlineFilter(tags = setOf("home")))
 
-        assertEquals(0, viewModel.narrowing.value.focusStartLine)
+        assertEquals(OutlineFocus(title = "Task", level = 1, startLine = 0), viewModel.narrowing.value.focus)
         val visible = viewModel.narrowing.value.narrow(document.roots)
         assertEquals(listOf("Task"), visible.map { headline -> headline.title })
         assertEquals(listOf("Child"), visible.single().children.map { headline -> headline.title })
@@ -215,10 +216,10 @@ class OutlineViewModelTest {
         advanceUntilIdle()
 
         viewModel.toggleFocus(document.roots[0])
-        assertEquals(0, viewModel.narrowing.value.focusStartLine)
+        assertEquals(0, viewModel.narrowing.value.focus?.startLine)
 
         viewModel.toggleFocus(document.roots[0])
-        assertEquals(null, viewModel.narrowing.value.focusStartLine)
+        assertEquals(null, viewModel.narrowing.value.focus)
         assertFalse(viewModel.narrowing.value.isActive)
     }
 
@@ -263,7 +264,7 @@ class OutlineViewModelTest {
         viewModel.load()
         advanceUntilIdle()
 
-        assertEquals(2, viewModel.narrowing.value.focusStartLine)
+        assertEquals(OutlineFocus(title = "Child", level = 2, startLine = 2), viewModel.narrowing.value.focus)
         val visible = viewModel.narrowing.value.narrow(document.roots)
         assertEquals(listOf("Child"), visible.map { headline -> headline.title })
     }
@@ -278,7 +279,7 @@ class OutlineViewModelTest {
         viewModel.load()
         advanceUntilIdle()
 
-        assertEquals(null, viewModel.narrowing.value.focusStartLine)
+        assertEquals(null, viewModel.narrowing.value.focus)
         assertFalse(viewModel.narrowing.value.isActive)
     }
 
@@ -289,14 +290,14 @@ class OutlineViewModelTest {
         advanceUntilIdle()
 
         viewModel.focusToStartLine(3)
-        assertEquals(3, viewModel.narrowing.value.focusStartLine)
+        assertEquals(OutlineFocus(title = "Other", level = 1, startLine = 3), viewModel.narrowing.value.focus)
 
         viewModel.clearNarrowing()
         viewModel.focusToStartLine(1)
-        assertEquals(null, viewModel.narrowing.value.focusStartLine)
+        assertEquals(null, viewModel.narrowing.value.focus)
 
         viewModel.focusToStartLine(null)
-        assertEquals(null, viewModel.narrowing.value.focusStartLine)
+        assertEquals(null, viewModel.narrowing.value.focus)
     }
 
     @Test

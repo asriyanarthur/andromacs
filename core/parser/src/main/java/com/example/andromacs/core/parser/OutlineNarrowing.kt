@@ -51,9 +51,10 @@ data class OutlineFilter(
  * keeps source order and nesting. It is applied **before** folding; the row
  * key stays `startLine` (stable, like [FoldingState]).
  *
- * - **Focus** ([focusStartLine]): the tree is limited to the headline with this
- *   `startLine` and all its descendants. An unknown line leaves the tree
- *   unchanged (S-012 edge cases).
+ * - **Focus** ([focus]): the tree is limited to the headline resolved from the
+ *   [OutlineFocus] anchor and all its descendants (S-017 FR-2). An anchor that
+ *   cannot be resolved leaves the tree unchanged, like the old unknown
+ *   `startLine` (S-012 edge cases).
  * - **Filter** ([filter]): a node is kept when it matches or when it still has
  *   a kept descendant, so the ancestors of a match stay visible. Descendants
  *   that neither match nor lead to a match are hidden even under a matching
@@ -64,51 +65,36 @@ data class OutlineFilter(
  * State is in-memory only and is not persisted (OQ-017).
  *
  * @property filter criteria of the sparse tree; empty means "no filter"
- * @property focusStartLine 0-based `startLine` of the focus headline, or `null`
+ * @property focus stable anchor of the focus headline, or `null`
  */
 data class OutlineNarrowing(
     val filter: OutlineFilter = OutlineFilter(),
-    val focusStartLine: Int? = null,
+    val focus: OutlineFocus? = null,
 ) {
 
     /** `true` when focus or filter changes what the outline shows. */
     val isActive: Boolean
-        get() = filter.isActive || focusStartLine != null
+        get() = filter.isActive || focus != null
 
-    /** `true` when a focus headline is requested (it may still be unknown). */
+    /** `true` when a focus headline is requested (it may still be unresolved). */
     val focused: Boolean
-        get() = focusStartLine != null
+        get() = focus != null
 
     /**
      * Returns the narrowed copy of [roots]; the input list and its headlines are
      * left untouched.
      *
-     * When nothing is active the very same list is returned. Otherwise focus is
-     * resolved first (an unknown `startLine` keeps the full tree) and the filter
-     * prunes the resulting forest.
+     * When nothing is active the very same list is returned. Otherwise the
+     * focus anchor is resolved first (an unresolvable anchor keeps the full
+     * tree) and the filter prunes the resulting forest.
      */
     fun narrow(roots: List<Headline>): List<Headline> {
-        val base = focusStartLine
-            ?.let { line -> findSubtree(roots, line) }
+        val base = focus
+            ?.let { anchor -> resolveFocus(roots, anchor) }
             ?.let { focused -> listOf(focused) }
             ?: roots
         if (!filter.isActive) return base
         return base.mapNotNull { headline -> headline.prunedBy(filter) }
-    }
-
-    private fun findSubtree(roots: List<Headline>, startLine: Int): Headline? {
-        for (root in roots) {
-            findSubtree(root, startLine)?.let { found -> return found }
-        }
-        return null
-    }
-
-    private fun findSubtree(headline: Headline, startLine: Int): Headline? {
-        if (headline.startLine == startLine) return headline
-        for (child in headline.children) {
-            findSubtree(child, startLine)?.let { found -> return found }
-        }
-        return null
     }
 
     /**

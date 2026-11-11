@@ -168,7 +168,7 @@ class OutlineNarrowingTest {
     @Test
     fun `focus keeps exactly the subtree of the headline`() {
         val beta = headline("Beta")
-        val narrowed = OutlineNarrowing(focusStartLine = beta.startLine).narrow(document.roots)
+        val narrowed = OutlineNarrowing(focus = beta.anchor()).narrow(document.roots)
 
         assertEquals(listOf("Beta"), narrowed.map { it.title })
         assertEquals(listOf("Gamma"), narrowed.single().children.map { it.title })
@@ -177,8 +177,10 @@ class OutlineNarrowingTest {
     }
 
     @Test
-    fun `unknown focus line leaves the tree unchanged`() {
-        val narrowed = OutlineNarrowing(focusStartLine = 999).narrow(document.roots)
+    fun `unresolvable anchor leaves the tree unchanged`() {
+        val narrowed = OutlineNarrowing(
+            focus = OutlineFocus(title = "Missing", level = 2, startLine = 999),
+        ).narrow(document.roots)
 
         assertEquals(document.roots, narrowed)
     }
@@ -186,7 +188,9 @@ class OutlineNarrowingTest {
     @Test
     fun `focus on the only root shows the whole file`() {
         val single = TestDocuments.parse(listOf("* Root", "** Child"))
-        val narrowed = OutlineNarrowing(focusStartLine = 0).narrow(single.roots)
+        val narrowed = OutlineNarrowing(
+            focus = OutlineFocus(title = "Root", level = 1, startLine = 0),
+        ).narrow(single.roots)
 
         assertEquals(single.roots, narrowed)
     }
@@ -196,7 +200,7 @@ class OutlineNarrowingTest {
         val alpha = headline("Alpha")
         val narrowed = OutlineNarrowing(
             filter = OutlineFilter(text = "gamma"),
-            focusStartLine = alpha.startLine,
+            focus = alpha.anchor(),
         ).narrow(document.roots)
 
         assertEquals(listOf("Alpha"), narrowed.map { it.title })
@@ -213,10 +217,85 @@ class OutlineNarrowingTest {
         val delta = headline("Delta")
         val narrowed = OutlineNarrowing(
             filter = OutlineFilter(todoKeywords = setOf("TODO")),
-            focusStartLine = delta.startLine,
+            focus = delta.anchor(),
         ).narrow(document.roots)
 
         assertTrue(narrowed.isEmpty())
+    }
+
+    // --- anchor resolution (T-100, S-017 FR-2) --------------------------
+
+    @Test
+    fun `anchor resolves to the exact line when line and identity match`() {
+        val beta = headline("Beta")
+
+        assertEquals(beta, resolveFocus(document.roots, beta.anchor()))
+    }
+
+    @Test
+    fun `anchor resolves by title and level after lines shifted`() {
+        val beta = headline("Beta")
+        val shifted = OutlineFocus(title = "Beta", level = 2, startLine = 999)
+
+        assertEquals(beta, resolveFocus(document.roots, shifted))
+    }
+
+    @Test
+    fun `anchor picks the closest of identical headlines`() {
+        val duplicate = TestDocuments.parse(
+            listOf(
+                "* Repeat",
+                "** A",
+                "* Other",
+                "** B",
+                "* Repeat",
+                "** C",
+            ),
+        )
+        val shifted = OutlineFocus(title = "Repeat", level = 1, startLine = 3)
+
+        val resolved = resolveFocus(duplicate.roots, shifted)
+
+        assertEquals(4, resolved?.startLine, "the second Repeat is closer to the hint")
+    }
+
+    @Test
+    fun `equal distance keeps the first headline in tree order`() {
+        val duplicate = TestDocuments.parse(
+            listOf(
+                "* Repeat",
+                "* Other",
+                "* Repeat",
+            ),
+        )
+        val tie = OutlineFocus(title = "Repeat", level = 1, startLine = 1)
+
+        assertEquals(0, resolveFocus(duplicate.roots, tie)?.startLine)
+    }
+
+    @Test
+    fun `anchor does not resolve when no headline has that identity`() {
+        assertEquals(
+            null,
+            resolveFocus(document.roots, OutlineFocus(title = "Missing", level = 2, startLine = 1)),
+        )
+        assertEquals(
+            null,
+            resolveFocus(document.roots, OutlineFocus(title = "Beta", level = 1, startLine = 1)),
+            "a different level is not the same headline",
+        )
+    }
+
+    @Test
+    fun `narrow re-resolves a shifted anchor to the same subtree`() {
+        val beta = headline("Beta")
+        val shifted = OutlineFocus(title = "Beta", level = 2, startLine = 999)
+
+        val narrowed = OutlineNarrowing(focus = shifted).narrow(document.roots)
+
+        assertEquals(listOf("Beta"), narrowed.map { it.title })
+        assertEquals(listOf("Gamma"), narrowed.single().children.map { it.title })
+        assertEquals(beta.startLine, narrowed.single().startLine)
     }
 
     // --- fixtures -------------------------------------------------------
@@ -225,7 +304,7 @@ class OutlineNarrowingTest {
     fun `focus on a nested fixture headline keeps its whole subtree`() {
         val nested = parseFixture("nested.org")
         val level2 = nested.flat().first { it.title == "Level 2" }
-        val narrowed = OutlineNarrowing(focusStartLine = level2.startLine).narrow(nested.roots)
+        val narrowed = OutlineNarrowing(focus = level2.anchor()).narrow(nested.roots)
 
         assertEquals(listOf("Level 2"), narrowed.map { it.title })
         assertEquals(8, narrowed.flat().size, "the fixture subtree has 8 headlines")
@@ -253,12 +332,15 @@ class OutlineNarrowingTest {
         assertFalse(OutlineNarrowing().isActive)
         assertFalse(OutlineNarrowing().focused)
         assertTrue(OutlineNarrowing(filter = OutlineFilter(tags = setOf("work"))).isActive)
-        assertTrue(OutlineNarrowing(focusStartLine = 0).isActive)
-        assertTrue(OutlineNarrowing(focusStartLine = 0).focused)
+        assertTrue(OutlineNarrowing(focus = document.roots.first().anchor()).isActive)
+        assertTrue(OutlineNarrowing(focus = document.roots.first().anchor()).focused)
     }
 
     private fun headline(title: String): Headline =
         document.flat().first { headline -> headline.title == title }
+
+    private fun Headline.anchor(): OutlineFocus =
+        OutlineFocus(title = title, level = level, startLine = startLine)
 
     private fun parseFixture(name: String): OrgDocument =
         TestDocuments.parseFixture(name)

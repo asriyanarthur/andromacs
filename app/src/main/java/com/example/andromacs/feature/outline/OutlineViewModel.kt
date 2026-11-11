@@ -19,6 +19,7 @@ import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgLink
 import com.example.andromacs.core.parser.OutlineFilter
+import com.example.andromacs.core.parser.OutlineFocus
 import com.example.andromacs.core.parser.OutlineNarrowing
 import com.example.andromacs.core.parser.ParserUnavailableException
 import com.example.andromacs.feature.clock.ClockFailure
@@ -163,15 +164,22 @@ class OutlineViewModel(
     private fun applyInitialFocus(document: OrgDocument) {
         val startLine = initialStartLine ?: return
         // Only an exact headline line narrows; anything else keeps the full file
-        // (S-012 edge cases / FR-9).
-        if (!containsStartLine(document.roots, startLine)) return
-        _narrowing.value = _narrowing.value.copy(focusStartLine = startLine)
+        // (S-012 edge cases / FR-9). The anchor is built from the headline so it
+        // can be re-resolved after a reload (S-017 FR-2).
+        val headline = findHeadline(document.roots, startLine) ?: return
+        _narrowing.value = _narrowing.value.copy(focus = headline.asFocus())
     }
 
-    private fun containsStartLine(headlines: List<Headline>, startLine: Int): Boolean =
-        headlines.any { headline ->
-            headline.startLine == startLine || containsStartLine(headline.children, startLine)
+    private fun findHeadline(headlines: List<Headline>, startLine: Int): Headline? {
+        for (headline in headlines) {
+            if (headline.startLine == startLine) return headline
+            findHeadline(headline.children, startLine)?.let { found -> return found }
         }
+        return null
+    }
+
+    private fun Headline.asFocus(): OutlineFocus =
+        OutlineFocus(title = title, level = level, startLine = startLine)
 
     /** Starts a clock for [headline]; only one clock per file (T-052). */
     fun clockIn(headline: Headline) {
@@ -308,17 +316,18 @@ class OutlineViewModel(
         _narrowing.value = _narrowing.value.copy(filter = filter)
     }
 
-    /** Focuses the subtree of [headline] (S-012 FR-3). */
+    /** Focuses the subtree of [headline] (S-012 FR-3, S-017 FR-2). */
     fun focusTo(headline: Headline) {
-        _narrowing.value = _narrowing.value.copy(focusStartLine = headline.startLine)
+        _narrowing.value = _narrowing.value.copy(focus = headline.asFocus())
     }
 
     /** Focuses [headline], or clears the focus when it is already focused. */
     fun toggleFocus(headline: Headline) {
-        _narrowing.value = if (_narrowing.value.focusStartLine == headline.startLine) {
-            _narrowing.value.copy(focusStartLine = null)
+        val anchor = headline.asFocus()
+        _narrowing.value = if (_narrowing.value.focus == anchor) {
+            _narrowing.value.copy(focus = null)
         } else {
-            _narrowing.value.copy(focusStartLine = headline.startLine)
+            _narrowing.value.copy(focus = anchor)
         }
     }
 
@@ -329,8 +338,8 @@ class OutlineViewModel(
     fun focusToStartLine(startLine: Int?) {
         val line = startLine ?: return
         val document = (state.value as? OutlineState.Loaded)?.document ?: return
-        if (!containsStartLine(document.roots, line)) return
-        _narrowing.value = _narrowing.value.copy(focusStartLine = line)
+        val headline = findHeadline(document.roots, line) ?: return
+        _narrowing.value = _narrowing.value.copy(focus = headline.asFocus())
     }
 
     /** Drops both the filter and the focus — "show the whole file". */

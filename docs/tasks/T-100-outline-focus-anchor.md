@@ -1,7 +1,7 @@
 # T-100: `OutlineFocus` — устойчивый якорь фокуса в `:core:parser`
 
 - **ID:** T-100
-- **Статус:** `todo`
+- **Статус:** `done`
 - **Milestone:** M17
 - **Связь со спецификацией:** S-017 (FR-2, AC-1, TC-1, TC-2), amend S-012 FR-6
 
@@ -112,8 +112,24 @@ S (полдня)
 - `app/src/test/java/com/example/andromacs/feature/outline/OutlineViewModelTest.kt`
 - `app/src/androidTest/java/com/example/andromacs/feature/outline/OutlineScreenTest.kt`
 
+## Ход выполнения
+
+- [x] `OutlineFocus(title, level, startLine)` в `:core:parser` (новый `OutlineFocus.kt`).
+- [x] `resolveFocus(roots, focus)` — точное совпадение по строке+заголовку+уровню;
+  иначе ближайший по строке-подсказке заголовок с тем же `level`+`title` (при
+  равном расстоянии — первый в порядке дерева); иначе `null`.
+- [x] `OutlineNarrowing.focusStartLine: Int?` → `focus: OutlineFocus?`; `narrow(roots)`
+  разрешает якорь сам, неразрешимый → полное дерево; `focused` = `focus != null`.
+- [x] `:app`: `OutlineViewModel` строит якорь в `focusTo`/`toggleFocus`/
+  `focusToStartLine`/авто-фокусе; `OutlineScreen` берёт заголовок баннера из якоря,
+  подсветка строки — по пере-разрешённому якорю.
+- [x] Тесты `:core:parser` (разрешение якоря + паритет `narrow()`) и `:app`
+  (`OutlineViewModelTest`) переведены на новый API.
+- [x] Верификация: `:core:parser:test` и `:app:testDebugUnitTest` — зелёные.
+
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-11 | Создано (спека S-017 принята) |
+| 2026-11-11 | Реализовано: `OutlineFocus` + `resolveFocus`, `OutlineNarrowing` на якоре, обновлены `:app` и тесты; статус `done` |
