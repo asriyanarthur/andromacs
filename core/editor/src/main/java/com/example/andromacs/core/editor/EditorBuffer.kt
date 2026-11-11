@@ -126,6 +126,98 @@ class EditorBuffer private constructor(
         return withState(lines = parsed.lines, endings = newEndings)
     }
 
+    /**
+     * Text of [window] in LF-normalized editor form (S-017 FR-4, T-102).
+     *
+     * Mirrors [editableText]: embedded separators are returned as `\n`; BOM and
+     * the document's line-ending style are metadata restored by
+     * [replaceWindow]. The range's trailing separator is included when present
+     * (always for a range that does not reach the end of the document).
+     */
+    fun windowText(window: EditorWindow): String {
+        require(window.endExclusive <= lines.size) {
+            "window end out of range: ${window.endExclusive} (lines=${lines.size})"
+        }
+        if (window.startLine == window.endExclusive) return ""
+        val start = lineStartOffset(window.startLine)
+        val end = lineStartOffset(window.endExclusive)
+        return normalizeNewlines(text().substring(start, end))
+    }
+
+    /**
+     * Replaces the lines of [window] with [text] (S-017 FR-5, T-102).
+     *
+     * Only the lines of the range are touched; BOM, line endings of untouched
+     * lines, the document's final-newline state (unless the range reaches the
+     * end of the document) and every byte outside the range stay
+     * byte-for-byte identical. Line breaks *inside* [text] are normalized to
+     * [lineEndingStyle] (as [withEditableText] does); line breaks outside the
+     * range are never changed. The separator after the replacement stays
+     * present when the range is followed by more lines, so a narrowed edit can
+     * never silently merge into invisible content.
+     *
+     * An empty range (`startLine == endExclusive`) inserts [text] at that line
+     * boundary; when the range reaches the end of the document the document's
+     * final newline follows [text] (as [withEditableText]).
+     *
+     * Normalized [text] equal to [windowText] returns `this` (no-op).
+     */
+    fun replaceWindow(window: EditorWindow, text: String): EditorBuffer {
+        require(window.endExclusive <= lines.size) {
+            "window end out of range: ${window.endExclusive} (lines=${lines.size})"
+        }
+        val normalized = normalizeNewlines(text)
+        if (normalized == windowText(window)) return this
+
+        val start = window.startLine
+        val end = window.endExclusive
+        val block = parseEditedText(normalized)
+
+        // Empty range: insert at the line boundary, never rewriting bytes of
+        // the lines around it.
+        if (start == end) {
+            val document = text()
+            val offset = lineStartOffset(start)
+            val encodedBlock = normalized.replace("\n", lineEndingStyle.text)
+            val newText = document.substring(0, offset) + encodedBlock + document.substring(offset)
+            val parsed = parse(newText)
+            return withState(lines = parsed.lines, endings = parsed.endings)
+        }
+
+        val newTexts = ArrayList<String>(start + block.lines.size + (lines.size - end))
+        for (index in 0 until start) newTexts += lines[index]
+        newTexts += block.lines
+        for (index in end until lines.size) newTexts += lines[index]
+
+        val newEndings = ArrayList<LineEnding?>(newTexts.size)
+        for (index in 0 until start) newEndings += endings[index]
+        for (index in block.lines.indices) {
+            val last = index == block.lines.lastIndex
+            newEndings += when {
+                !last -> lineEndingStyle
+                // A following line exists: keep a separator using document style.
+                end < lines.size -> lineEndingStyle
+                // Range reaches EOF: the final newline follows the text.
+                block.endsWithNewline -> lineEndingStyle
+                else -> null
+            }
+        }
+        for (index in end until lines.size) newEndings += endings[index]
+
+        return withState(lines = newTexts, endings = newEndings)
+    }
+
+    private fun lineStartOffset(index: Int): Int {
+        var offset = 0
+        for (lineIndex in 0 until index) {
+            offset += lines[lineIndex].length + (endings[lineIndex]?.text?.length ?: 0)
+        }
+        return offset
+    }
+
+    private fun normalizeNewlines(text: String): String =
+        text.replace("\r\n", "\n").replace('\r', '\n')
+
     private fun parseEditedText(text: String): EditedText {
         if (text.isEmpty()) return EditedText(emptyList(), endsWithNewline = false)
         return if (text.endsWith('\n')) {

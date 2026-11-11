@@ -1,7 +1,7 @@
 # T-102: `EditorWindow` / `replaceWindow` — правка диапазона в `:core:editor`
 
 - **ID:** T-102
-- **Статус:** `todo`
+- **Статус:** `done` (JVM-тесты `:core:editor` зелёные)
 - **Milestone:** M17
 - **Связь со спецификацией:** S-017 (FR-4, FR-5, AC-4, TC-3)
 
@@ -95,8 +95,27 @@ M (1–2 дня)
 - `core/editor/src/test/java/com/example/andromacs/core/editor/EditorWindowTest.kt`
   (новый)
 
+## Реализация (итог)
+
+- `core/editor/.../EditorWindow.kt` — `data class EditorWindow(startLine, endExclusive)`
+  с валидацией полуинтервала.
+- `EditorBuffer.windowText(window)` — LF-нормализованный текст диапазона
+  (паритет с `editableText()` для всего документа).
+- `EditorBuffer.replaceWindow(window, text)` — замена строк диапазона; переводы
+  строк внутри текста → `lineEndingStyle`, вне диапазона не меняются; BOM
+  сохраняется; разделитель после замены сохраняется, если дальше есть строки;
+  при достижении конца файла финальный перевод следует за текстом; пустой
+  диапазон — вставка на границе. Нормализованный текст, равный `windowText`,
+  возвращает `this`.
+- Тесты: `EditorWindowTest` — фикстуры `crlf.org`, `no-final-newline.org`,
+  `unicode.org`, `large.org` + синтетика; проверка побайтовой сохранности
+  префикса/суффикса, BOM, CRLF/смешанных переводов, финального перевода,
+  пустого диапазона и диапазона = весь файл (паритет с `withEditableText`).
+
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-11 | Создано (спека S-017 принята) |
+| 2026-11-11 | Реализовано: `EditorWindow` + `windowText`/`replaceWindow` в `:core:editor`, `EditorWindowTest` (фикстуры + синтетика), AC-4/TC-3 покрыты побайтовыми тестами |
+
