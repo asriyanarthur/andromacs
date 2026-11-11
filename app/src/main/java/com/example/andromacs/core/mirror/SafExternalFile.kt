@@ -6,10 +6,12 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import com.example.andromacs.core.io.FileFingerprint
+import com.example.andromacs.core.io.save.AtomicReplaceOutcome
 import com.example.andromacs.core.io.save.ExternalWriteResult
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveException
 import com.example.andromacs.core.io.save.SaveExternalFile
+import com.example.andromacs.core.io.save.decideAtomicReplace
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.UUID
@@ -22,8 +24,11 @@ import kotlin.coroutines.cancellation.CancellationException
  * **Not verified on a device** in the current no-SDK environment. Strategy:
  * 1. create a sibling temp document, write the new bytes there;
  * 2. best-effort `renameDocument(temp, originalName)` (atomic replace where a
- *    provider supports it);
- * 3. if rename is unsupported/fails — delete temp and write directly with
+ *    provider supports it), then verify the resulting display name — providers
+ *    like DocumentsUI silently create `demo (1).org` instead of replacing
+ *    (T-105);
+ * 3. if the rename did not replace the original (unsupported/failed/duplicate),
+ *    delete the temp document and write directly with
  *    `openOutputStream(uri, "wt")`. The mirror copy written by [SavePipeline]
  *    is the recovery backup in this fallback.
  *
@@ -173,13 +178,32 @@ internal class SafExternalFile(
 
             writeBytes(createdTemp, bytes)
 
-            if (tryRenameReplace(createdTemp, target.name)) {
+            val renamedUri = tryRename(createdTemp, target.name)
+            if (renamedUri != null) {
+                val renamedId = runCatching {
+                    DocumentsContract.getDocumentId(renamedUri)
+                }.getOrNull()
+                val resultingName = renamedId?.let {
+                    runCatching { displayNameOfChild(target.parentId, it) }.getOrNull()
+                }
+
+                if (decideAtomicReplace(target.name, resultingName) == AtomicReplaceOutcome.REPLACED) {
+                    tempUri = null
+                    return ExternalWriteResult(usedFallback = false)
+                }
+
+                // The provider created a duplicate instead of replacing (T-105):
+                // delete the renamed temp document, but never the original one
+                // (and never when its identity is unknown).
+                if (renamedId != null && renamedId != target.documentId) {
+                    deleteDocument(renamedUri)
+                }
                 tempUri = null
-                return ExternalWriteResult(usedFallback = false)
+            } else {
+                deleteDocument(createdTemp)
+                tempUri = null
             }
 
-            deleteDocument(createdTemp)
-            tempUri = null
             writeBytes(documentUri(target.documentId), bytes)
             return ExternalWriteResult(usedFallback = true)
         } catch (cancellation: CancellationException) {
@@ -210,16 +234,35 @@ internal class SafExternalFile(
 
     /**
      * Best-effort atomic replace. Providers that cannot rename over an
-     * existing document throw; the caller then uses the direct-write fallback.
+     * existing document may throw, return `null`, or (DocumentsUI) silently
+     * create a de-duplicated duplicate — [write] verifies the resulting name
+     * with [decideAtomicReplace].
      */
-    private fun tryRenameReplace(tempUri: Uri, originalName: String): Boolean =
+    private fun tryRename(tempUri: Uri, originalName: String): Uri? =
         try {
-            DocumentsContract.renameDocument(resolver, tempUri, originalName) != null
+            DocumentsContract.renameDocument(resolver, tempUri, originalName)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
-            false
+            null
         }
+
+    /** Display name of [documentId] among the children of [parentId], if any. */
+    private fun displayNameOfChild(parentId: String, documentId: String): String? {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
+        val cursor = resolver.query(childrenUri, PROJECTION, null, null, null)
+            ?: return null
+        cursor.use { rows ->
+            val idColumn = rows.getColumnIndexOrThrow(Document.COLUMN_DOCUMENT_ID)
+            val nameColumn = rows.getColumnIndexOrThrow(Document.COLUMN_DISPLAY_NAME)
+            while (rows.moveToNext()) {
+                if (rows.getString(idColumn) == documentId) {
+                    return rows.getString(nameColumn)
+                }
+            }
+        }
+        return null
+    }
 
     private fun deleteDocument(uri: Uri) {
         runCatching { DocumentsContract.deleteDocument(resolver, uri) }
