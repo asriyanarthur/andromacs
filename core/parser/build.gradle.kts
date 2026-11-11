@@ -23,6 +23,20 @@ dependencies {
 tasks.withType<Test>().configureEach {
     // JVM tests read golden fixtures straight from the repo (no copies, ADR-0009).
     systemProperty("andromacs.fixtures.dir", rootProject.file("test-fixtures/org").absolutePath)
+    // The Rust parser core (ADR-0016): the JVM tests load the library that
+    // cargo builds. The parity test skips itself when the library is missing.
+    val nativeLibrary = rootProject
+        .file("rust/target/release")
+        .resolve(
+            if (System.getProperty("os.name").startsWith("Mac")) {
+                "liborg_parser.dylib"
+            } else {
+                "liborg_parser.so"
+            },
+        )
+    if (nativeLibrary.exists()) {
+        systemProperty("andromacs.native.lib", nativeLibrary.absolutePath)
+    }
     // Perf probe (T-078): the real .org file for the before/after measurement.
     // The fixture is personal data and is not committed; the probe skips itself
     // when the file is missing.

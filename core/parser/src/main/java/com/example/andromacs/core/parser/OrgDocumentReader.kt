@@ -112,6 +112,11 @@ class LinesOrgDocumentSource(
 /**
  * Reads Org documents from paths/streams/readers (S-004 FR-9, T-024).
  *
+ * The **engine** decides which parser builds the model (ADR-0016): the Rust
+ * core when its native library is available, the Kotlin parser otherwise. Both
+ * produce the same document — the golden snapshots and the parity test prove
+ * it — so the choice only affects speed and memory, never the result.
+ *
  * All entry points are streaming (`BufferedReader.lineSequence()`): a large
  * file is never loaded as one string. [read] for paths closes the reader it
  * opened; the `InputStream`/`BufferedReader` overloads leave ownership to the
@@ -119,20 +124,52 @@ class LinesOrgDocumentSource(
  */
 object OrgDocumentReader {
 
+    /**
+     * The parser used by the app.
+     *
+     * Defaults to the Rust core when the native library could be loaded and to
+     * the Kotlin parser otherwise (NFR-14 — the app must not fall over when
+     * the library is missing). Tests may replace it.
+     */
+    @Volatile
+    var engine: OrgParserEngine = preferredEngine()
+        set(value) {
+            field = value
+        }
+
+    /** The engine the app starts with: Rust when it is available **and** works. */
+    fun preferredEngine(): OrgParserEngine {
+        if (!RustOrgParserEngine.isAvailable) return KotlinOrgParserEngine
+        // A library that loads but does not answer would break every parse:
+        // probe it once with a tiny document and fall back when it fails
+        // (NFR-14).
+        return try {
+            RustOrgParserEngine.parseText("* probe\n", "<probe>", OrgParseConfig.DEFAULT)
+            RustOrgParserEngine
+        } catch (_: Throwable) {
+            KotlinOrgParserEngine
+        }
+    }
+
     fun read(
         path: Path,
         documentPath: String = path.toString(),
         config: OrgParseConfig = OrgParseConfig.DEFAULT,
-    ): OrgDocument = Files.newBufferedReader(path, StandardCharsets.UTF_8).use { reader ->
-        OrgParser.parse(reader, documentPath, config)
-    }
+    ): OrgDocument = engine.parseFile(path, documentPath, config)
 
     /** The input stream is **not** closed by this call. */
     fun read(
         input: InputStream,
         path: String = "",
         config: OrgParseConfig = OrgParseConfig.DEFAULT,
-    ): OrgDocument = OrgParser.parse(input.bufferedReader(StandardCharsets.UTF_8), path, config)
+    ): OrgDocument = when (val current = engine) {
+        is RustOrgParserEngine -> {
+            val bytes = input.readBytes()
+            current.parseText(String(bytes, StandardCharsets.UTF_8), path, config)
+        }
+
+        else -> OrgParser.parse(input.bufferedReader(StandardCharsets.UTF_8), path, config)
+    }
 
     /** The reader is **not** closed by this call. */
     fun read(

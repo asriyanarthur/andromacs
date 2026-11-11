@@ -1,0 +1,104 @@
+package com.example.andromacs.core.parser
+
+/**
+ * The JNI bridge to the Rust parser core (ADR-0016, S-015 FR-6).
+ *
+ * The native library is `liborg_parser.so` (Android) / `liborg_parser.dylib`
+ * (JVM tests). It is **optional**: when it cannot be loaded, the app keeps
+ * working on the Kotlin parser (NFR-14) and the reason is recorded in the
+ * diagnostics log.
+ *
+ * The document travels as one binary blob (bincode, fixed-width little-endian)
+ * — see [FlatDocumentCodec] for the format. One call, one array: the tree
+ * never crosses the boundary node by node.
+ */
+object NativeOrgParser {
+
+    private const val LIBRARY_NAME = "org_parser"
+
+    /**
+     * The absolute path of the native library, used by the JVM tests (the
+     * library is built by cargo, outside the Gradle build).
+     */
+    const val EXPLICIT_LIBRARY_PROPERTY = "andromacs.native.lib"
+
+    @Volatile
+    private var loaded: Boolean = false
+
+    @Volatile
+    private var failure: String? = null
+
+    /** `true` when the native core is loaded and can be used. */
+    val isAvailable: Boolean
+        get() = load()
+
+    /** The reason the library could not be loaded, if any. */
+    val loadFailure: String?
+        get() {
+            load()
+            return failure
+        }
+
+    /** The version of the native core, or `null` when it is not available. */
+    fun version(): String? = if (load()) nativeVersion() else null
+
+    private fun load(): Boolean {
+        if (loaded) return true
+        failure?.let { return false }
+        synchronized(this) {
+            if (loaded) return true
+            failure?.let { return false }
+            return try {
+                // On Android the library comes from the APK (`jniLibs`); in the
+                // JVM tests it is built by cargo and pointed at by a system
+                // property, because `java.library.path` cannot be changed after
+                // the JVM has started.
+                val explicit = System.getProperty(EXPLICIT_LIBRARY_PROPERTY)
+                if (explicit.isNullOrBlank()) {
+                    System.loadLibrary(LIBRARY_NAME)
+                } else {
+                    System.load(explicit)
+                }
+                loaded = true
+                true
+            } catch (error: UnsatisfiedLinkError) {
+                failure = error.message ?: "the native parser library could not be loaded"
+                false
+            }
+        }
+    }
+
+    /**
+     * Parses UTF-8 [content] and returns the flat document blob.
+     *
+     * @throws UnsatisfiedLinkError when the native core is not available.
+     */
+    fun parseToBlob(content: ByteArray, path: String, todoKeywords: List<String>): ByteArray {
+        check(load()) { "the native parser library is not available" }
+        return nativeParse(content, path, todoKeywords.toTypedArray())
+    }
+
+    /** Parses the file at [filePath] and returns the flat document blob. */
+    fun parseFileToBlob(
+        filePath: String,
+        documentPath: String,
+        todoKeywords: List<String>,
+    ): ByteArray {
+        check(load()) { "the native parser library is not available" }
+        return nativeParseFile(filePath, documentPath, todoKeywords.toTypedArray())
+    }
+
+    private external fun nativeParse(
+        content: ByteArray,
+        path: String,
+        todoKeywords: Array<String>,
+    ): ByteArray
+
+    private external fun nativeParseFile(
+        filePath: String,
+        documentPath: String,
+        todoKeywords: Array<String>,
+    ): ByteArray
+
+    private external fun nativeVersion(): String
+}
