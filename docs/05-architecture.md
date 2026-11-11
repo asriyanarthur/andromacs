@@ -63,6 +63,22 @@
   без Android- и сетевых API.
 - **Причина отдельного модуля:** те же JVM-тесты без Android SDK (ADR-0009).
 
+### Rust-ядро `rust/org-parser` (ADR-0016)
+
+- Cargo-workspace `rust/`: `scanner` (порт построчных правил v1 — источник
+  семантики), `syntax` (вендоренная `tree-sitter-org`: структура и база
+  инкрементальности), `mapping` (CST → факты модели + диагностика),
+  `flat`/`cache` (bincode wire-формат и кэш разбора).
+- Интерфейс ядра описан UniFFI (`api.rs`); транспорт на Android и в JVM —
+  JNI-мост `jni.rs` ↔ `NativeOrgParser` (`:core:parser`): один вызов —
+  bincode-блоб → `OrgDocument`.
+- Используется, когда `liborg_parser.so` загрузилась
+  (`OrgDocumentReader.preferredEngine()`); иначе — прозрачный откат на
+  Kotlin-парсер (NFR-14).
+- Сборка: `scripts/build-rust.sh` (host + NDK ABIs) → Gradle-задача
+  `prepareRustParser` кладёт `liborg_parser.so` в `jniLibs` APK (как
+  emacs-dist; `-PskipRustParser=true` — сборка без Rust).
+
 ### `:app` — Android-приложение
 
 | Пакет | Ответственность | Спека |
