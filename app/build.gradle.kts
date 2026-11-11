@@ -81,6 +81,7 @@ val prepareRustParser = tasks.register<Exec>("prepareRustParser") {
     inputs.file(rootProject.layout.projectDirectory.file("scripts/build-rust.sh"))
     inputs.file(rootProject.layout.projectDirectory.file("rust/Cargo.toml"))
     inputs.file(rootProject.layout.projectDirectory.file("rust/org-parser/Cargo.toml"))
+    inputs.file(rootProject.layout.projectDirectory.file("rust/org-parser/build.rs"))
     inputs.dir(rootProject.layout.projectDirectory.file("rust/org-parser/src"))
     inputs.dir(rootProject.layout.projectDirectory.file("rust/org-parser/vendor"))
     outputs.dir(rustParserDir)

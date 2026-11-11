@@ -19,6 +19,7 @@ import com.example.andromacs.core.emacs.EngineResult
 import com.example.andromacs.core.emacs.MirrorEngineSyncOutcome
 import com.example.andromacs.core.emacs.JvmProcessLauncher
 import com.example.andromacs.core.emacs.NoopEmacsEngine
+import com.example.andromacs.core.parser.RustParseCache
 import com.example.andromacs.core.index.IndexScheduling
 import com.example.andromacs.core.index.IndexScheduler
 import com.example.andromacs.core.index.IndexStatusStore
@@ -359,6 +360,7 @@ class AppContainer(context: Context) {
         MirrorOutlineDocumentRepository(
             settingsRepository = folderSettingsRepository,
             mirrorStore = mirrorStore,
+            parseCache = RustParseCache(File(appContext.cacheDir, "parser-cache")),
         )
     }
 

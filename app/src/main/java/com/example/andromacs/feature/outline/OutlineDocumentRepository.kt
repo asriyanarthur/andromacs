@@ -4,6 +4,7 @@ import com.example.andromacs.core.io.mirror.MirrorStore
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgDocumentReader
+import com.example.andromacs.core.parser.RustParseCache
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import java.io.ByteArrayInputStream
 import java.io.IOException
@@ -40,6 +41,7 @@ interface OutlineDocumentRepository {
 class MirrorOutlineDocumentRepository(
     private val settingsRepository: FolderSettingsRepository,
     private val mirrorStore: MirrorStore,
+    private val parseCache: RustParseCache? = null,
 ) : OutlineDocumentRepository {
 
     override suspend fun load(relativePath: String): OutlineLoadResult {
@@ -72,10 +74,21 @@ class MirrorOutlineDocumentRepository(
         return try {
             OutlineLoadResult.Loaded(
                 AppLog.measureSuspend(PERF_OUTLINE_PARSE) {
-                    OrgDocumentReader.read(
-                        input = ByteArrayInputStream(bytes),
-                        path = relativePath,
-                    )
+                    val cache = parseCache
+                    if (cache != null) {
+                        // The parse cache (S-015 FR-5): a hit skips the parse;
+                        // the content hash invalidates the entry on any edit.
+                        OrgDocumentReader.readCached(
+                            input = ByteArrayInputStream(bytes),
+                            path = relativePath,
+                            cache = cache,
+                        )
+                    } else {
+                        OrgDocumentReader.read(
+                            input = ByteArrayInputStream(bytes),
+                            path = relativePath,
+                        )
+                    }
                 },
             )
         } catch (cancellation: CancellationException) {

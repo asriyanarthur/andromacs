@@ -1,8 +1,10 @@
 package com.example.andromacs.core.parser
 
+import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.MessageDigest
 
 /**
  * The parser implementation behind [OrgDocumentReader] (ADR-0016, S-015 FR-6).
@@ -33,6 +35,47 @@ interface OrgParserEngine {
     /** Parses a file; the engine may read it itself. */
     fun parseFile(file: Path, documentPath: String, config: OrgParseConfig): OrgDocument =
         parseText(Files.readString(file, StandardCharsets.UTF_8), documentPath, config)
+}
+
+/**
+ * The parse cache location (S-015 FR-5).
+ *
+ * The cache holds **derived** data only: deleting it never loses anything
+ * (ADR-0004). Entries are keyed by the content hash, so an edited file simply
+ * misses; the format version invalidates old entries after an update.
+ *
+ * @param directory where the cache files live (the app passes `cacheDir`).
+ */
+class RustParseCache(val directory: File) {
+
+    /** The cache file for a document path. */
+    fun fileFor(path: String): File {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(path.toByteArray(StandardCharsets.UTF_8))
+        val name = digest.joinToString("") { "%02x".format(it) }
+        return File(directory, "$name.bin")
+    }
+
+    companion object {
+        /** SHA-256 of the content bytes, hex-encoded — the cache key. */
+        fun hashOf(content: ByteArray): String =
+            MessageDigest.getInstance("SHA-256").digest(content)
+                .joinToString("") { "%02x".format(it) }
+    }
+}
+
+/**
+ * The syntax facts of a document (T-084/T-085): tables, lists and export
+ * keywords from the `tree-sitter-org` tree. Additive to the document model —
+ * the model (and the golden snapshots) do not change.
+ */
+data class OrgSyntaxFacts(
+    val tables: List<IntRange>,
+    val lists: List<IntRange>,
+    val directives: List<OrgDirective>,
+) {
+    /** An export keyword (`#+TITLE: …`) with its line. */
+    data class OrgDirective(val name: String, val value: String, val startLine: Int)
 }
 
 /** The Kotlin parser (the reference implementation). */
@@ -108,6 +151,55 @@ object RustOrgParserEngine : OrgParserEngine {
         )
         return FlatDocumentCodec.decode(blob).toOrgDocument()
     }
+
+    /**
+     * Parses through the cache (S-015 FR-5): a hit returns the stored
+     * document, a miss parses and stores it.
+     */
+    fun parseCached(
+        cache: RustParseCache,
+        content: ByteArray,
+        path: String,
+        config: OrgParseConfig,
+    ): OrgDocument {
+        val blob = NativeOrgParser.parseCachedToBlob(
+            cacheFile = cache.fileFor(path).absolutePath,
+            content = content,
+            contentHash = RustParseCache.hashOf(content),
+            path = path,
+            todoKeywords = config.todoKeywords,
+        )
+        return FlatDocumentCodec.decode(blob).toOrgDocument()
+    }
+
+    /**
+     * Incrementally re-parses after the inclusive range `[first, last]` of the
+     * **new** document was replaced by [newLines] (S-015 FR-4).
+     */
+    fun reparse(
+        oldBlob: ByteArray,
+        first: Int,
+        last: Int,
+        newLines: List<String>,
+        sourceLines: List<String>,
+        path: String,
+        config: OrgParseConfig,
+    ): OrgDocument {
+        val blob = NativeOrgParser.reparseToBlob(
+            oldBlob = oldBlob,
+            first = first,
+            last = last,
+            newLines = newLines,
+            sourceLines = sourceLines,
+            path = path,
+            todoKeywords = config.todoKeywords,
+        )
+        return FlatDocumentCodec.decode(blob).toOrgDocument()
+    }
+
+    /** The tables/lists/export-keyword facts of a document (T-084/T-085). */
+    fun syntaxFacts(content: ByteArray): OrgSyntaxFacts =
+        FlatDocumentCodec.decodeSyntaxFacts(NativeOrgParser.syntaxFactsToBlob(content))
 }
 
 /**

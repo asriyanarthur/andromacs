@@ -63,6 +63,37 @@ internal object FlatDocumentCodec {
         return FlatDocument(path = path, lines = lines, headlines = headlines, blocks = blocks)
     }
 
+    /** Decodes the syntax-facts blob (T-084/T-085). */
+    internal fun decodeSyntaxFacts(bytes: ByteArray): OrgSyntaxFacts {
+        val reader = BinaryReader(bytes)
+        val tableCount = reader.readUInt64()
+        val tables = ArrayList<IntRange>(tableCount.toInt())
+        repeat(tableCount.toInt()) {
+            val start = reader.readUInt32()
+            val end = reader.readUInt32()
+            tables.add(start until end)
+        }
+        val listCount = reader.readUInt64()
+        val lists = ArrayList<IntRange>(listCount.toInt())
+        repeat(listCount.toInt()) {
+            val start = reader.readUInt32()
+            val end = reader.readUInt32()
+            lists.add(start until end)
+        }
+        val directiveCount = reader.readUInt64()
+        val directives = ArrayList<OrgSyntaxFacts.OrgDirective>(directiveCount.toInt())
+        repeat(directiveCount.toInt()) {
+            directives.add(
+                OrgSyntaxFacts.OrgDirective(
+                    name = reader.readString(),
+                    value = reader.readString(),
+                    startLine = reader.readUInt32(),
+                ),
+            )
+        }
+        return OrgSyntaxFacts(tables = tables, lists = lists, directives = directives)
+    }
+
     /** A headline of the flat model. */
     internal data class FlatHeadline(
         val level: Int,

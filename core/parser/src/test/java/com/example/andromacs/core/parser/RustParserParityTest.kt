@@ -92,6 +92,88 @@ class RustParserParityTest {
     }
 
     @Test
+    fun `the parse cache returns the same document and invalidates on edits`() {
+        requireNativeLibrary()
+        val temporary = kotlin.io.path.createTempDirectory("andromacs-cache")
+        val cache = RustParseCache(temporary.toFile())
+        val fixture = FixturePaths.org("planning.org")
+        val content = Files.readAllBytes(fixture)
+
+        // A miss parses and stores; the result equals a fresh parse.
+        val first = RustOrgParserEngine.parseCached(cache, content, "planning.org", OrgParseConfig.DEFAULT)
+        val fresh = RustOrgParserEngine.parseText(
+            String(content, Charsets.UTF_8),
+            "planning.org",
+            OrgParseConfig.DEFAULT,
+        )
+        assertEquals(fresh, first)
+        assertTrue(cache.fileFor("planning.org").exists(), "the cache file must be written")
+
+        // A hit returns the same document.
+        val second = RustOrgParserEngine.parseCached(cache, content, "planning.org", OrgParseConfig.DEFAULT)
+        assertEquals(first, second)
+
+        // An edited content hashes differently and re-parses.
+        val edited = (String(content, Charsets.UTF_8) + "\n* Appended by the test\n")
+            .toByteArray(Charsets.UTF_8)
+        val third = RustOrgParserEngine.parseCached(cache, edited, "planning.org", OrgParseConfig.DEFAULT)
+        assertTrue(
+            third.roots.any { it.title == "Appended by the test" },
+            "the edited content must be re-parsed, not served from the cache",
+        )
+    }
+
+    @Test
+    fun `the incremental reparse equals a full parse`() {
+        requireNativeLibrary()
+        val fixture = FixturePaths.org("todo.org")
+        val original = Files.readString(fixture)
+        val oldDocument = RustOrgParserEngine.parseText(original, "todo.org", OrgParseConfig.DEFAULT)
+
+        // The old blob is what the engine would hand to a caller that keeps it.
+        val oldBlob = NativeOrgParser.parseToBlob(
+            original.toByteArray(Charsets.UTF_8),
+            "todo.org",
+            OrgParseConfig.DEFAULT.todoKeywords,
+        )
+
+        // Insert a new level-2 headline after the first level-1 section start.
+        // `splitLines` matches the reader's line semantics (`lineSequence()`
+        // keeps the empty tail after the final newline).
+        val lines = KotlinOrgParserEngine.splitLines(original)
+        val insertAt = 4
+        val newLines = listOf("** TODO Inserted :test:")
+        val newSource = lines.subList(0, insertAt) + newLines + lines.subList(insertAt, lines.size)
+
+        val reparsed = RustOrgParserEngine.reparse(
+            oldBlob = oldBlob,
+            first = insertAt,
+            last = insertAt + newLines.size - 1,
+            newLines = newLines,
+            sourceLines = newSource,
+            path = "todo.org",
+            config = OrgParseConfig.DEFAULT,
+        )
+        val full = RustOrgParserEngine.parseText(newSource.joinToString("\n"), "todo.org", OrgParseConfig.DEFAULT)
+
+        assertEquals(full, reparsed)
+        assertEquals(oldDocument.lines + 1, reparsed.lines)
+    }
+
+    @Test
+    fun `the syntax facts expose tables lists and export keywords`() {
+        requireNativeLibrary()
+        val fixture = FixturePaths.org("tables-and-lists.org")
+        val facts = RustOrgParserEngine.syntaxFacts(Files.readAllBytes(fixture))
+
+        assertEquals(1, facts.tables.size, "one table: ${facts.tables}")
+        assertTrue(facts.lists.isNotEmpty(), "the lists must be found: ${facts.lists}")
+        val title = facts.directives.firstOrNull { it.name == "TITLE" }
+        assertEquals("Tables and Lists", title?.value)
+        assertEquals(0, title?.startLine)
+    }
+
+    @Test
     fun `the kotlin engine stays available as a fallback`() {
         // The fallback must work even when the native library is missing —
         // that is the guarantee of NFR-14.

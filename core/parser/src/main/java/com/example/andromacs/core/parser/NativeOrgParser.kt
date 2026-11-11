@@ -88,6 +88,60 @@ object NativeOrgParser {
         return nativeParseFile(filePath, documentPath, todoKeywords.toTypedArray())
     }
 
+    /**
+     * Parses UTF-8 [content] through the parse cache (S-015 FR-5): a hit
+     * returns the stored document, a miss parses and stores it. The cache is
+     * derived data — a failed write never fails the call.
+     */
+    fun parseCachedToBlob(
+        cacheFile: String,
+        content: ByteArray,
+        contentHash: String,
+        path: String,
+        todoKeywords: List<String>,
+    ): ByteArray {
+        check(load()) { "the native parser library is not available" }
+        return nativeParseCached(
+            cacheFile,
+            content,
+            contentHash,
+            path,
+            todoKeywords.toTypedArray(),
+        )
+    }
+
+    /**
+     * Incrementally re-parses after the inclusive range `[first, last]` of the
+     * **new** document was replaced by [newLines]; [sourceLines] is the
+     * complete new document (S-015 FR-4).
+     */
+    fun reparseToBlob(
+        oldBlob: ByteArray,
+        first: Int,
+        last: Int,
+        newLines: List<String>,
+        sourceLines: List<String>,
+        path: String,
+        todoKeywords: List<String>,
+    ): ByteArray {
+        check(load()) { "the native parser library is not available" }
+        return nativeReparse(
+            oldBlob,
+            first,
+            last,
+            newLines.toTypedArray(),
+            sourceLines.toTypedArray(),
+            path,
+            todoKeywords.toTypedArray(),
+        )
+    }
+
+    /** The tables/lists/export-keyword facts of a document (T-084/T-085). */
+    fun syntaxFactsToBlob(content: ByteArray): ByteArray {
+        check(load()) { "the native parser library is not available" }
+        return nativeSyntaxFacts(content)
+    }
+
     private external fun nativeParse(
         content: ByteArray,
         path: String,
@@ -99,6 +153,26 @@ object NativeOrgParser {
         documentPath: String,
         todoKeywords: Array<String>,
     ): ByteArray
+
+    private external fun nativeParseCached(
+        cacheFile: String,
+        content: ByteArray,
+        contentHash: String,
+        path: String,
+        todoKeywords: Array<String>,
+    ): ByteArray
+
+    private external fun nativeReparse(
+        oldBlob: ByteArray,
+        first: Int,
+        last: Int,
+        newLines: Array<String>,
+        sourceLines: Array<String>,
+        path: String,
+        todoKeywords: Array<String>,
+    ): ByteArray
+
+    private external fun nativeSyntaxFacts(content: ByteArray): ByteArray
 
     private external fun nativeVersion(): String
 }

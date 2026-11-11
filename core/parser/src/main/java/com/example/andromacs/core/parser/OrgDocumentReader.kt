@@ -171,6 +171,27 @@ object OrgDocumentReader {
         else -> OrgParser.parse(input.bufferedReader(StandardCharsets.UTF_8), path, config)
     }
 
+    /**
+     * Reads and parses through the parse cache (S-015 FR-5).
+     *
+     * A cache hit skips the parse entirely; a miss parses and stores. The
+     * Kotlin engine ignores the cache (it is fast enough not to need one and
+     * stays the plain reference path).
+     */
+    fun readCached(
+        input: InputStream,
+        path: String,
+        cache: RustParseCache,
+        config: OrgParseConfig = OrgParseConfig.DEFAULT,
+    ): OrgDocument = when (val current = engine) {
+        is RustOrgParserEngine -> {
+            val bytes = input.readBytes()
+            current.parseCached(cache, bytes, path, config)
+        }
+
+        else -> read(input, path, config)
+    }
+
     /** The reader is **not** closed by this call. */
     fun read(
         reader: BufferedReader,
