@@ -13,6 +13,11 @@
   строк нетронутых строк, финальный перевод). Внутри диапазона переводы строк
   приводятся к стилю документа. Покрыто побайтовыми JVM-тестами на фикстурах
   `crlf.org`, `no-final-newline.org`, `unicode.org`, `large.org`.
+- **`:app`: `NarrowingSession`** (T-101, S-017 FR-1) — общепроцессное per-path
+  хранилище состояния сужения (`FileNarrowing`: фильтр + якорь фокуса +
+  разрешённый диапазон строк) в `AppContainer`, `StateFlow`-наблюдаемость,
+  операции `setFilter`/`setFocus`/`clearFocus`/`clear`. Только в памяти
+  процесса (OQ-017), один экземпляр на процесс.
 
 ### Proposed
 
@@ -43,6 +48,16 @@
   S-012); `:app` (`OutlineViewModel`, `OutlineScreen`) переведён на новый API.
 - Тесты: `OutlineNarrowingTest` — кейсы разрешения якоря и паритета `narrow()`;
   `OutlineViewModelTest` — новый API.
+- **T-101 (`:app`):** `OutlineViewModel` читает сужение из `NarrowingSession` и
+  пишет в неё; `load()` больше **не обнуляет** сужение, а пере-разрешает якорь
+  (`resolveFocus`) и обновляет диапазон, неразрешимый якорь сбрасывает фокус
+  (фильтр сохраняется) с пояснением «фокус не найден» в outline. Авто-фокус из
+  `initialStartLine` применяется, если фокус для файла ещё не задан. Сужение
+  переживает переходы экранов (в т.ч. после refile/properties) и пересоздание
+  ViewModel; «Показать весь файл» по-прежнему сбрасывает и фильтр, и фокус.
+- Тесты: `NarrowingSessionTest` (per-path изоляция, set/clear/clearFocus),
+  `OutlineViewModelTest` — переживание перезагрузки/пересоздания VM,
+  пере-разрешение якоря, потеря фокуса, widen сохраняет фильтр.
 
 ### Documentation
 
