@@ -1216,6 +1216,59 @@
 - Подробности и команды повтора — [docs/11-performance.md](../docs/11-performance.md)
   (раздел «Замеры на реальном файле»).
 
+## Что сделано (M15, этапы 0–5 — Rust-ядро разбора Org, T-081…T-086)
+
+- **Спека:** [S-015](specs/S-015-rust-parser-core.md) (accepted). **ADR:** [0016](adr/0016-rust-parser-core.md)
+  (Rust-ядро: tree-sitter-org + сканер с семантикой v1, JNI-мост, bincode-формат,
+  Kotlin-парсер остаётся эталоном и запасным путём). Решение пользователя: Rust заменяет
+  Kotlin-парсер **и** роль Emacs-sidecar (последняя — этап 7/T-088, ещё не сделана).
+- **T-081 (инфраструктура):** cargo-workspace `rust/org-parser` (lib `org_parser` →
+  `liborg_parser.so/.dylib`); грамматика `tree-sitter-org` 1.3.3 (MIT) **вендорится** в
+  `rust/org-parser/vendor/` и перегенерирована tree-sitter CLI 0.25.10; `build.rs` собирает
+  её через `cc`. Сборка: `scripts/build-rust.sh` (host + `aarch64-linux-android` +
+  `x86_64-linux-android` через NDK 27.2; ~531/570 КБ на ABI). Gradle: задача
+  `prepareRustParser` + `jniLibs` в `:app` (`-PskipRustParser=true` — без Rust).
+- **T-082/T-083 (семантика):** `src/scanner.rs` — порт построчных правил v1
+  (`HeadlineParser`/`PlanningParser`/`PropertyParser`/`DrawerParser`/`SrcBlockParser` +
+  `OrgParser`), включая все тонкости: приоритет `[#A]` последним токеном title, теги с
+  Unicode, planning без регистра, непрозрачные drawer/src, незакрытые блоки по EOF,
+  BOM/CRLF. `src/snapshot.rs` — энкодер golden-снапшотов, идентичный Kotlin `SnapshotCodec`.
+  **Оракул:** cargo-тест `golden_snapshots` воспроизводит все 7 снапшотов
+  `core/parser/src/test/resources/snapshots/*.snap` **побайтово** (S-015 AC-1) и все 11
+  фикстур без паник (включая `unicode.org` с кириллицей).
+- **T-086 (мост):** `src/jni.rs` — JNI-символы для
+  `com.example.andromacs.core.parser.NativeOrgParser` (`nativeParse`, `nativeParseFile`,
+  `nativeVersion`), паники перехватываются (NFR-14); документ передаётся **одним**
+  bincode-блобом (`src/flat.rs`, fixed-width LE, формат закреплён тестом
+  `the_wire_format_is_stable`). `src/api.rs` — UniFFI-описание того же интерфейса
+  (Kotlin-биндинги UniFFI — JNA — на Android не используются, ADR-0016 §4).
+  Kotlin: `NativeOrgParser` (загрузка библиотеки, явный путь через
+  `andromacs.native.lib`), `FlatDocumentCodec` (декодер без зависимостей),
+  `OrgParserEngine` (`Kotlin`/`Rust`) и `OrgDocumentReader.engine` — Rust когда
+  библиотека загрузилась **и** отвечает (проба на старте), иначе Kotlin (NFR-14).
+- **Прогрев и диагностика:** `ParserWarmUp` греет активный движок и Kotlin-запасной;
+  `ParserWarmUpRunner` пишет в журнал `lifecycle.parser.engine` (engine=kotlin|rust) и
+  `error.parser.native` при недоступной библиотеке.
+- **Кэш (заготовка T-087):** `src/cache.rs` — bincode-кэш разбора с версией формата и
+  хэшем содержимого (хэш передаёт вызывающая сторона); в приложении ещё не подключён.
+- **Тесты (факт):** JVM — io 219, parser 217, editor 92, emacs 99, logging 26,
+  app unit 188 (23 класса) — 0 failures; Rust — 7 (golden 2, wire 4, lib 1) — 0 failures;
+  `:app:testDebugUnitTest`, `assembleDebug`, `lint` — зелёные; `scripts/check.sh` теперь
+  запускает `cargo test` первым шагом (пропуск без cargo, не провал).
+- **Паритет (AC-2):** `RustParserParityTest` — модель Rust == модель Kotlin на всех
+  фикстурах (чтение текстом и файлом); с библиотекой — выполняется, без —
+  `assumeTrue`-пропуск.
+- **APK:** 44.00 → **44.42 MB** (arm64), 44.25 → **44.69 MB** (x86_64) — +0.42/+0.44 MB
+  (`liborg_parser.so` ~531/570 КБ). Внутри: `lib/arm64-v8a/liborg_parser.so` рядом с
+  `libemacs.so`.
+- **Оговорки:** запуск на эмуляторе/устройстве не выполнялся (эмуляторное окружение
+  демонтировано: нет `emulator`/system-image) — верификация на ART отложена в T-089;
+  этапы T-084 (таблицы/списки), T-085 (полный синтаксис), T-087 (инкрементальность+кэш
+  в приложении), T-088 (роль Emacs-sidecar), T-089 (замеры/закрытие) — не начаты;
+  `tree-sitter-org` пока используется слоем `syntax`/`mapping` для структуры и
+  диагностики (расхождения грамматики и модели фиксируются как Diagnostic, модель
+  строит сканер) — инкрементальный reparse через `Tree::edit` появится в T-087.
+
 ## Чеклист первого прогона с Android SDK (приоритет)
 
 ```bash
