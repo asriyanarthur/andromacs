@@ -11,6 +11,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
 import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.editor.EditorWindow
 import com.example.andromacs.core.io.FileFingerprint
 import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveConflict
@@ -181,8 +182,47 @@ class EditorScreenTest {
     }
 
     @Test
-    fun error_showsRetryAction() {
-        var retried = false
+    fun narrowed_showsBannerAndShowAllAction() {
+        var shownAll = false
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer),
+                    onBackRequested = {},
+                    narrowing = EditorNarrowingState(
+                        window = EditorWindow(startLine = 0, endExclusive = 1),
+                        title = "Task",
+                    ),
+                    onShowWholeFile = { shownAll = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("editor-narrow-banner").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.editor_narrow_banner, "Task"))
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("editor-narrow-show-all").performClick()
+        composeRule.runOnIdle { assertTrue(shownAll) }
+    }
+
+    @Test
+    fun notNarrowed_hasNoBanner() {
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer),
+                    onBackRequested = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("editor-narrow-banner").assertDoesNotExist()
+    }
+
+    @Test
+    fun error_showsRetryAction() {        var retried = false
         composeRule.setContent {
             AndromacsTheme {
                 EditorScreen(

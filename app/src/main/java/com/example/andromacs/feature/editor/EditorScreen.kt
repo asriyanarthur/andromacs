@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,6 +43,7 @@ import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.ui.theme.AndromacsTheme
 
 /**
@@ -58,16 +60,23 @@ fun EditorRoute(
     saveRepository: EditorSaveRepository,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    narrowingSession: NarrowingSession = NarrowingSession(),
 ) {
     val viewModel: EditorViewModel = viewModel(
         key = "editor:$relativePath",
-        factory = EditorViewModel.factory(relativePath, repository, saveRepository),
+        factory = EditorViewModel.factory(
+            relativePath = relativePath,
+            repository = repository,
+            saveRepository = saveRepository,
+            narrowingSession = narrowingSession,
+        ),
     )
     LaunchedEffect(relativePath) { viewModel.load() }
     val state by viewModel.state.collectAsState()
     val confirmDiscard by viewModel.confirmDiscard.collectAsState()
     val saveState by viewModel.saveState.collectAsState()
     val historyState by viewModel.historyState.collectAsState()
+    val narrowing by viewModel.narrowingState.collectAsState()
 
     // A conflict dialog must be resolved explicitly; Back must not open the
     // discard dialog on top of it.
@@ -99,6 +108,8 @@ fun EditorRoute(
         onResolveConflict = viewModel::resolveConflict,
         onSaveCopy = viewModel::saveCopy,
         onRetry = viewModel::retry,
+        narrowing = narrowing,
+        onShowWholeFile = viewModel::showWholeFile,
         modifier = modifier,
     )
 }
@@ -122,6 +133,8 @@ fun EditorScreen(
     onResolveConflict: (ConflictResolution) -> Unit = {},
     onSaveCopy: () -> Unit = {},
     onRetry: () -> Unit = {},
+    narrowing: EditorNarrowingState = EditorNarrowingState(),
+    onShowWholeFile: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val fileName = relativePath.substringAfterLast('/')
@@ -194,8 +207,10 @@ fun EditorScreen(
                 is EditorState.Loaded -> EditorContent(
                     buffer = state.buffer,
                     saveState = saveState,
+                    narrowing = narrowing,
                     onTextChanged = onTextChanged,
                     onSaveCopy = onSaveCopy,
+                    onShowWholeFile = onShowWholeFile,
                 )
                 is EditorState.Error -> EditorErrorContent(state = state, onRetry = onRetry)
             }
@@ -267,13 +282,20 @@ fun EditorScreen(
 private fun EditorContent(
     buffer: EditorBuffer,
     saveState: EditorSaveState,
+    narrowing: EditorNarrowingState,
     onTextChanged: (String) -> Unit,
     onSaveCopy: () -> Unit,
+    onShowWholeFile: () -> Unit,
 ) {
+    // Fall back to the whole document if the window does not fit the buffer
+    // (the VM re-validates, but the screen must never crash on a stale range).
+    val window = narrowing.window?.takeIf { it.endExclusive <= buffer.lineCount }
+    val text = if (window != null) buffer.windowText(window) else buffer.editableText()
     Column(modifier = Modifier.fillMaxSize()) {
+        NarrowBanner(narrowing = narrowing, onShowWholeFile = onShowWholeFile)
         SaveBanner(saveState, onSaveCopy)
         BasicTextField(
-            value = buffer.editableText(),
+            value = text,
             onValueChange = onTextChanged,
             modifier = Modifier
                 .fillMaxWidth()
@@ -286,6 +308,62 @@ private fun EditorContent(
             ),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         )
+    }
+}
+
+/**
+ * Narrowing banner above the text field (S-017 FR-7, T-103).
+ *
+ * Shown only while the editor is narrowed: the focused headline title plus the
+ * "show whole file" action. [EditorNarrowingState.focusLost] explains a stale
+ * session range (the whole file is shown, nothing is lost).
+ */
+@Composable
+private fun NarrowBanner(
+    narrowing: EditorNarrowingState,
+    onShowWholeFile: () -> Unit,
+) {
+    if (!narrowing.isNarrowed && !narrowing.focusLost) return
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (narrowing.window != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("editor-narrow-banner"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.editor_narrow_banner,
+                        narrowing.title.orEmpty(),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 16.dp),
+                )
+                TextButton(
+                    onClick = onShowWholeFile,
+                    modifier = Modifier.testTag("editor-narrow-show-all"),
+                ) {
+                    Text(stringResource(R.string.outline_narrow_show_all))
+                }
+            }
+        }
+        if (narrowing.focusLost) {
+            Text(
+                text = stringResource(R.string.outline_narrow_focus_lost),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("editor-narrow-focus-lost"),
+            )
+        }
     }
 }
 

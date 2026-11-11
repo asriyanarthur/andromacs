@@ -136,6 +136,7 @@
 
     <string name="editor_undo">Отменить</string>
     <string name="editor_redo">Повторить</string>
+    <string name="editor_narrow_banner">Сужено: %1$s</string>
     <string name="editor_unsaved_marker">●</string>
     <string name="editor_error_title">Не удалось открыть файл</string>
     <string name="editor_error_root_id">Зеркало недоступно для выбранной папки: у неё нет стабильного идентификатора.</string>

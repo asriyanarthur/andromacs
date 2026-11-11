@@ -1,7 +1,7 @@
 # T-103: Сужённый режим редактора — VM, экран, баннер
 
 - **ID:** T-103
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-11)
 - **Milestone:** M17
 - **Связь со спецификацией:** S-017 (FR-3…FR-8, FR-10, FR-11, AC-3, AC-5…AC-8,
   TC-6, TC-7)
@@ -113,3 +113,5 @@ M (1–2 дня)
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-11 | Создано (спека S-017 принята) |
+| 2026-11-11 | Реализовано: `EditorViewModel` (+`EditorNarrowingState`, `NarrowingSession`, `showWholeFile`, валидация диапазона, KEEP_THEIRS снимает окно, событие `ui.editor.narrow_widen`), `EditorScreen` (баннер `editor-narrow-banner` / `editor-narrow-show-all`), строка `editor_narrow_banner`, навигация `MainActivity`. Тесты: `EditorViewModelTest` (+9 кейсов), `EditorScreenTest` (+2). Верификация: `:app:testDebugUnitTest` (212 тестов, 0 failures), `:core:editor:test`, `:app:compileDebugAndroidTestKotlin`, `:app:assembleDebug` — зелёные. Отклонение: пояснение о потерянном фокусе переиспользует существующую строку `outline_narrow_focus_lost` (вместо новой). |
+| 2026-11-11 | Исправление интеграции (2 дефекта). (1) `:core:editor`: добавлен `WindowEdit` + `EditorBuffer.replaceWindowEdit` — возвращает новый буфер **и новое окно** (число строк по тем же правилам, что `parseEditedText`; `replaceWindow` теперь тонкая обёртка, старое API/тесты T-102 сохранены); `EditorViewModel.onTextChanged` в сужённом режиме обновляет окно, поэтому добавление строки внутри диапазона не обрезает ввод. (2) `resolveNarrowing` проверяет содержимое без парсера: первая строка окна должна начинаться с `*` и содержать `focus.title`, иначе весь файл + `focusLost`. Undo/redo: окно хранится рядом со снимком (`undoWindows`/`redoWindows`, синхронизация по `EditHistory.undoCount/redoCount`), поэтому отмена добавления строки возвращает прежнее (более узкое) окно; фолбэк — валидация+`focusLost`. Тесты: `EditorWindowTest` (+9), `EditorViewModelTest` (+3, один существующий скорректирован под проверку заголовка). Верификация: `:core:editor:test` 120/0, `:core:parser:test` 170/0, `:app:testDebugUnitTest` 215/0, `:app:assembleDebug` — зелёные. |

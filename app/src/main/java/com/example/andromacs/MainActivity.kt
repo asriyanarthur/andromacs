@@ -240,6 +240,7 @@ class MainActivity : ComponentActivity() {
                         relativePath = path,
                         repository = container.editorRepository,
                         saveRepository = container.editorSaveRepository,
+                        narrowingSession = container.narrowingSession,
                         onBack = { editing = false },
                     )
                 } else {

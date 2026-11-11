@@ -1,6 +1,7 @@
 package com.example.andromacs.feature.editor
 
 import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.editor.EditorWindow
 import com.example.andromacs.core.io.FileFingerprint
 import com.example.andromacs.core.io.save.ConflictOutcome
 import com.example.andromacs.core.io.save.ConflictResolution
@@ -8,6 +9,9 @@ import com.example.andromacs.core.io.save.SaveConflict
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SaveSuccess
+import com.example.andromacs.core.parser.OutlineFilter
+import com.example.andromacs.core.parser.OutlineFocus
+import com.example.andromacs.feature.outline.NarrowingSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -430,14 +434,336 @@ class EditorViewModelTest {
         assertEquals(2, repository.calls)
     }
 
+    // --- Narrowed editor (S-017, T-103) -------------------------------------
+
+    private val narrowBuffer = EditorBuffer.fromText("* A\n* B\nbody\n* C\n")
+
+    private fun narrowedSession(range: IntRange = 1..2): NarrowingSession =
+        NarrowingSession().apply {
+            setFocus("todo.org", OutlineFocus(title = "B", level = 2, startLine = 1), range)
+        }
+
+    @Test
+    fun `narrowed load exposes the focused window and keeps the full buffer`() = runTest {
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(narrowBuffer)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            narrowingSession = narrowedSession(),
+        )
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        val narrowing = viewModel.narrowingState.value
+        assertTrue(narrowing.isNarrowed)
+        assertEquals(EditorWindow(startLine = 1, endExclusive = 3), narrowing.window)
+        assertEquals("B", narrowing.title)
+        val loaded = viewModel.state.value as EditorState.Loaded
+        assertEquals("* B\nbody\n", loaded.buffer.windowText(narrowing.window!!))
+        // The buffer is still the whole document, not a slice.
+        assertEquals(narrowBuffer.editableText(), loaded.buffer.editableText())
+    }
+
+    @Test
+    fun `narrowed edit rewrites only the window and leaves the rest byte-identical`() = runTest {
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(narrowBuffer)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            narrowingSession = narrowedSession(),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.onTextChanged("* B\nedited\n")
+
+        val loaded = viewModel.state.value as EditorState.Loaded
+        val text = loaded.buffer.text()
+        assertEquals("* A\n* B\nedited\n* C\n", text)
+        assertTrue(loaded.buffer.toBytes().contentEquals("* A\n* B\nedited\n* C\n".toByteArray()))
+        assertEquals(EditorWindow(1, 3), viewModel.narrowingState.value.window)
+        assertTrue(viewModel.isDirty)
+    }
+
+    @Test
+    fun `narrowed save writes the whole document`() = runTest {
+        val saveRepository = FakeSaveRepository(
+            SaveOutcome.Saved(
+                SaveSuccess(
+                    relativePath = "todo.org",
+                    fingerprint = FileFingerprint.of("x".toByteArray()),
+                    revision = 4,
+                    usedFallback = false,
+                ),
+            ),
+        )
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(narrowBuffer)),
+            saveRepository = saveRepository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            narrowingSession = narrowedSession(),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        viewModel.onTextChanged("* B\nedited\n")
+
+        viewModel.save()
+        advanceUntilIdle()
+
+        val saved = saveRepository.lastBytes
+        assertTrue(saved != null)
+        assertEquals(
+            "* A\n* B\nedited\n* C\n",
+            saved!!.toString(Charsets.UTF_8),
+        )
+        assertTrue(viewModel.narrowingState.value.isNarrowed)
+    }
+
+    @Test
+    fun `show whole file widens the view and clears the focus but not the filter`() = runTest {
+        val filter = OutlineFilter(tags = setOf("home"))
+        val session = narrowedSession().apply { setFilter("todo.org", filter) }
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(narrowBuffer)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            narrowingSession = session,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        assertTrue(viewModel.narrowingState.value.isNarrowed)
+
+        viewModel.showWholeFile()
+
+        assertFalse(viewModel.narrowingState.value.isNarrowed)
+        assertEquals(null, viewModel.narrowingState.value.window)
+        val state = session.current("todo.org")
+        assertEquals(null, state.focus)
+        assertEquals(null, state.focusRange)
+        assertEquals(filter, state.filter)
+        // The buffer is untouched by widening.
+        assertEquals(
+            narrowBuffer.editableText(),
+            (viewModel.state.value as EditorState.Loaded).buffer.editableText(),
+        )
+    }
+
+    @Test
+    fun `undo and redo restore whole-file snapshots in narrowed mode`() = runTest {
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(narrowBuffer)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            narrowingSession = narrowedSession(),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        viewModel.onTextChanged("* B\nchanged\n")
+
+        viewModel.undo()
+
+        assertEquals(
+            "* A\n* B\nbody\n* C\n",
+            (viewModel.state.value as EditorState.Loaded).buffer.text(),
+        )
+        assertEquals(EditorWindow(1, 3), viewModel.narrowingState.value.window)
+
+        viewModel.redo()
+
+        assertEquals(
+            "* A\n* B\nchanged\n* C\n",
+            (viewModel.state.value as EditorState.Loaded).buffer.text(),
+        )
+        assertTrue(viewModel.narrowingState.value.isNarrowed)
+    }
+
+    @Test
+    fun `keep theirs drops the window and shows the whole external file`() = runTest {
+        val conflict = SaveConflict(
+            relativePath = "todo.org",
+            manifestFingerprint = FileFingerprint.of("old\n".toByteArray()),
+            externalFingerprint = FileFingerprint.of("external\n".toByteArray()),
+        )
+        val externalBytes = "external\n".toByteArray()
+        val saveRepository = FakeSaveRepository(SaveOutcome.Conflict(conflict)).apply {
+            resolveResult = ConflictOutcome.TheirsLoaded(
+                bytes = externalBytes,
+                fingerprint = FileFingerprint.of(externalBytes),
+                revision = 3,
+            )
+        }
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(narrowBuffer)),
+            saveRepository = saveRepository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            narrowingSession = narrowedSession(),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        assertTrue(viewModel.narrowingState.value.isNarrowed)
+        viewModel.onTextChanged("* B\nmine\n")
+        viewModel.save()
+        advanceUntilIdle()
+
+        viewModel.resolveConflict(ConflictResolution.KEEP_THEIRS)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.narrowingState.value.isNarrowed)
+        assertEquals(null, viewModel.narrowingState.value.window)
+        assertEquals(
+            "external\n",
+            (viewModel.state.value as EditorState.Loaded).buffer.text(),
+        )
+    }
+
+    @Test
+    fun `without a focus the editor shows the whole file and no banner`() = runTest {
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(narrowBuffer)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.narrowingState.value.isNarrowed)
+        assertEquals(null, viewModel.narrowingState.value.window)
+        assertEquals(null, viewModel.narrowingState.value.title)
+        assertFalse(viewModel.narrowingState.value.focusLost)
+        assertEquals(
+            narrowBuffer.editableText(),
+            (viewModel.state.value as EditorState.Loaded).buffer.editableText(),
+        )
+    }
+
+    @Test
+    fun `out of bounds focus falls back to the whole file with an explanation`() = runTest {
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(narrowBuffer)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            narrowingSession = narrowedSession(range = 1..99),
+        )
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        val narrowing = viewModel.narrowingState.value
+        assertFalse(narrowing.isNarrowed)
+        assertEquals(null, narrowing.window)
+        assertTrue(narrowing.focusLost)
+        assertEquals("B", narrowing.title)
+    }
+
+    @Test
+    fun `focus covering the whole document is not a narrowing`() = runTest {
+        val session = NarrowingSession().apply {
+            setFocus("todo.org", OutlineFocus(title = "A", level = 1, startLine = 0), 0..3)
+        }
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(narrowBuffer)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            narrowingSession = session,
+        )
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.narrowingState.value.isNarrowed)
+        assertFalse(viewModel.narrowingState.value.focusLost)
+    }
+
+    @Test
+    fun `adding a line in the window grows it and keeps the whole input`() = runTest {
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(narrowBuffer)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            narrowingSession = narrowedSession(),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        assertEquals("* B\nbody\n", viewModel.narrowingState.value.window?.let {
+            (viewModel.state.value as EditorState.Loaded).buffer.windowText(it)
+        })
+
+        // The user appends one line inside the narrowed range.
+        viewModel.onTextChanged("* B\nbody\nextra\n")
+
+        val window = viewModel.narrowingState.value.window
+        assertEquals(EditorWindow(startLine = 1, endExclusive = 4), window)
+        var buffer = (viewModel.state.value as EditorState.Loaded).buffer
+        assertEquals("* B\nbody\nextra\n", buffer.windowText(window!!))
+        assertEquals("* A\n* B\nbody\nextra\n* C\n", buffer.text())
+
+        // A further keystroke (one character) must not lose the new line.
+        viewModel.onTextChanged("* B\nbody\nextraX\n")
+
+        buffer = (viewModel.state.value as EditorState.Loaded).buffer
+        val grown = viewModel.narrowingState.value.window!!
+        assertEquals(EditorWindow(startLine = 1, endExclusive = 4), grown)
+        assertEquals("* B\nbody\nextraX\n", buffer.windowText(grown))
+        assertEquals("* A\n* B\nbody\nextraX\n* C\n", buffer.text())
+        // Bytes outside the window are untouched on every step.
+        assertTrue(buffer.text().startsWith("* A\n"))
+        assertTrue(buffer.text().endsWith("* C\n"))
+    }
+
+    @Test
+    fun `stale range whose first line is not the focus headline is not applied`() = runTest {
+        // The range points at "* A" while the session focuses "B": lines shifted
+        // since the outline resolved the range.
+        val session = NarrowingSession().apply {
+            setFocus("todo.org", OutlineFocus(title = "B", level = 2, startLine = 1), 0..2)
+        }
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(narrowBuffer)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            narrowingSession = session,
+        )
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        val narrowing = viewModel.narrowingState.value
+        assertFalse(narrowing.isNarrowed)
+        assertEquals(null, narrowing.window)
+        assertTrue(narrowing.focusLost)
+    }
+
+    @Test
+    fun `undo of an added line restores the narrower window`() = runTest {
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(narrowBuffer)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            narrowingSession = narrowedSession(),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        viewModel.onTextChanged("* B\nbody\nextra\n")
+        assertEquals(EditorWindow(1, 4), viewModel.narrowingState.value.window)
+
+        viewModel.undo()
+
+        val buffer = (viewModel.state.value as EditorState.Loaded).buffer
+        val window = viewModel.narrowingState.value.window
+        assertEquals(EditorWindow(1, 3), window)
+        assertEquals("* B\nbody\n", buffer.windowText(window!!))
+        assertEquals("* A\n* B\nbody\n* C\n", buffer.text())
+
+        viewModel.redo()
+
+        val redone = (viewModel.state.value as EditorState.Loaded).buffer
+        val redoneWindow = viewModel.narrowingState.value.window
+        assertEquals(EditorWindow(1, 4), redoneWindow)
+        assertEquals("* B\nbody\nextra\n", redone.windowText(redoneWindow!!))
+    }
+
     private fun viewModel(
         repository: EditorDocumentRepository,
         saveRepository: EditorSaveRepository = FakeSaveRepository(),
         ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = mainDispatcher,
+        narrowingSession: NarrowingSession = NarrowingSession(),
     ): EditorViewModel = EditorViewModel(
         relativePath = "todo.org",
         repository = repository,
         saveRepository = saveRepository,
+        narrowingSession = narrowingSession,
         ioDispatcher = ioDispatcher,
     )
 

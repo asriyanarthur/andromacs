@@ -312,4 +312,113 @@ class EditorWindowTest {
         assertContentEquals(bytes, buffer.toBytes())
         assertFalse(buffer.isDirty)
     }
+
+    // --- replaceWindowEdit (T-103 fix) -------------------------------------
+
+    @Test
+    fun `replaceWindowEdit shrinks the window when the text has fewer lines`() {
+        val buffer = EditorBuffer.fromText("a\nb\nc\nd\n")
+
+        val edit = buffer.replaceWindowEdit(EditorWindow(1, 3), "B")
+
+        assertEquals("a\nB\nd\n", edit.buffer.text())
+        assertEquals(EditorWindow(1, 2), edit.window)
+        // A non-EOF window keeps the separator before the next (hidden) line.
+        assertEquals("B", edit.buffer.windowText(edit.window).removeSuffix("\n"))
+        assertBytesOutsideWindowUnchanged(buffer, EditorWindow(1, 3), edit.buffer, "shorter")
+    }
+
+    @Test
+    fun `replaceWindowEdit grows the window when the text has more lines`() {
+        val buffer = EditorBuffer.fromText("a\nb\nc\nd\n")
+
+        val edit = buffer.replaceWindowEdit(EditorWindow(1, 3), "B\nB2\nB3\n")
+
+        assertEquals("a\nB\nB2\nB3\nd\n", edit.buffer.text())
+        assertEquals(EditorWindow(1, 4), edit.window)
+        assertEquals("B\nB2\nB3\n", edit.buffer.windowText(edit.window))
+        assertBytesOutsideWindowUnchanged(buffer, EditorWindow(1, 3), edit.buffer, "longer")
+    }
+
+    @Test
+    fun `replaceWindowEdit counts a trailing newline as no extra empty line`() {
+        val buffer = EditorBuffer.fromText("a\nb\nc\n")
+
+        val edit = buffer.replaceWindowEdit(EditorWindow(1, 2), "B\n")
+
+        assertEquals("a\nB\nc\n", edit.buffer.text())
+        assertEquals(EditorWindow(1, 2), edit.window)
+        assertEquals("B\n", edit.buffer.windowText(edit.window))
+    }
+
+    @Test
+    fun `replaceWindowEdit collapses the window for empty text`() {
+        val buffer = EditorBuffer.fromText("a\nb\nc\n")
+
+        val edit = buffer.replaceWindowEdit(EditorWindow(1, 2), "")
+
+        assertEquals("a\nc\n", edit.buffer.text())
+        assertEquals(EditorWindow(1, 1), edit.window)
+        assertTrue(edit.buffer.windowText(edit.window).isEmpty())
+    }
+
+    @Test
+    fun `replaceWindowEdit reports the whole document as the new window`() {
+        val buffer = EditorBuffer.fromText("a\nb\nc\n")
+
+        val edit = buffer.replaceWindowEdit(EditorWindow(0, 3), "x\ny")
+
+        assertEquals("x\ny", edit.buffer.text())
+        assertEquals(EditorWindow(0, 2), edit.window)
+        assertEquals("x\ny", edit.buffer.windowText(edit.window))
+    }
+
+    @Test
+    fun `replaceWindowEdit of unchanged text returns the same buffer and window`() {
+        val buffer = EditorBuffer.fromText("a\nb\nc\n")
+        val window = EditorWindow(1, 2)
+
+        val edit = buffer.replaceWindowEdit(window, buffer.windowText(window))
+
+        assertTrue(edit.buffer === buffer)
+        assertEquals(window, edit.window)
+    }
+
+    @Test
+    fun `replaceWindowEdit on an empty range inserts and covers the inserted lines`() {
+        val buffer = EditorBuffer.fromText("a\nb\nc\n")
+
+        val edit = buffer.replaceWindowEdit(EditorWindow(1, 1), "X\nY\n")
+
+        assertEquals("a\nX\nY\nb\nc\n", edit.buffer.text())
+        assertEquals(EditorWindow(1, 3), edit.window)
+    }
+
+    @Test
+    fun `replaceWindowEdit keeps the window within the document at EOF`() {
+        val buffer = EditorBuffer.fromText("a\nb")
+        assertFalse(buffer.endsWithNewline)
+
+        val edit = buffer.replaceWindowEdit(EditorWindow(2, 2), "X")
+
+        assertEquals("a\nbX", edit.buffer.text())
+        assertEquals(EditorWindow(2, 2), edit.window)
+    }
+
+    @Test
+    fun `replaceWindowEdit matches replaceWindow buffers on fixtures`() {
+        for (name in listOf("crlf.org", "unicode.org", "no-final-newline.org", "large.org")) {
+            val (buffer, _) = load(name)
+            val window = EditorWindow(1, minOf(3, buffer.lineCount))
+            val text = "one\ntwo\nthree"
+            val viaEdit = buffer.replaceWindowEdit(window, text)
+            val viaWindow = buffer.replaceWindow(window, text)
+            assertContentEquals(viaWindow.toBytes(), viaEdit.buffer.toBytes(), name)
+            assertEquals(
+                text,
+                viaEdit.buffer.windowText(viaEdit.window).removeSuffix("\n"),
+                name,
+            )
+        }
+    }
 }

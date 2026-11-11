@@ -162,12 +162,28 @@ class EditorBuffer private constructor(
      *
      * Normalized [text] equal to [windowText] returns `this` (no-op).
      */
-    fun replaceWindow(window: EditorWindow, text: String): EditorBuffer {
+    fun replaceWindow(window: EditorWindow, text: String): EditorBuffer =
+        replaceWindowEdit(window, text).buffer
+
+    /**
+     * Replaces the lines of [window] with [text] and returns the window that now
+     * covers the typed text (S-017 FR-5, T-103).
+     *
+     * This is the single implementation of the range write: [replaceWindow] is a
+     * thin wrapper returning only the buffer. [WindowEdit.window] starts at the
+     * same line and spans exactly as many lines as [text] unfolds into — so a
+     * UI holding the window keeps showing the whole typed text after it grows or
+     * shrinks. The end is clamped to the new document length (an empty range at
+     * the end of a file without a final newline appends inline).
+     *
+     * Byte semantics are those of [replaceWindow]: only the range is touched.
+     */
+    fun replaceWindowEdit(window: EditorWindow, text: String): WindowEdit {
         require(window.endExclusive <= lines.size) {
             "window end out of range: ${window.endExclusive} (lines=${lines.size})"
         }
         val normalized = normalizeNewlines(text)
-        if (normalized == windowText(window)) return this
+        if (normalized == windowText(window)) return WindowEdit(this, window)
 
         val start = window.startLine
         val end = window.endExclusive
@@ -181,7 +197,8 @@ class EditorBuffer private constructor(
             val encodedBlock = normalized.replace("\n", lineEndingStyle.text)
             val newText = document.substring(0, offset) + encodedBlock + document.substring(offset)
             val parsed = parse(newText)
-            return withState(lines = parsed.lines, endings = parsed.endings)
+            val inserted = withState(lines = parsed.lines, endings = parsed.endings)
+            return WindowEdit(inserted, grownWindow(start, block.lines.size, inserted.lineCount))
         }
 
         val newTexts = ArrayList<String>(start + block.lines.size + (lines.size - end))
@@ -204,8 +221,13 @@ class EditorBuffer private constructor(
         }
         for (index in end until lines.size) newEndings += endings[index]
 
-        return withState(lines = newTexts, endings = newEndings)
+        val updated = withState(lines = newTexts, endings = newEndings)
+        return WindowEdit(updated, grownWindow(start, block.lines.size, updated.lineCount))
     }
+
+    /** Window spanning [lineCount] lines from [start], clamped to the document. */
+    private fun grownWindow(start: Int, lineCount: Int, documentLines: Int): EditorWindow =
+        EditorWindow(start, maxOf(start, minOf(start + lineCount, documentLines)))
 
     private fun lineStartOffset(index: Int): Int {
         var offset = 0
