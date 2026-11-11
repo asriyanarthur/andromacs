@@ -41,6 +41,10 @@ Thumbs.db
 # --- Maestro E2E ---
 .maestro/out/
 
+# --- Rust (ADR-0016) ---
+# Cargo build artifacts; the vendored grammar sources ARE committed.
+rust/target/
+
 # Персональные файлы для замеров производительности (не в git — личные данные).
 # Проба T-077 сама себя пропускает, если файла нет.
 test-fixtures/perf/

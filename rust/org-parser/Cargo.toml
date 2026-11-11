@@ -1,0 +1,31 @@
+[package]
+name = "org-parser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Org document parser core for Andromacs (Rust): tree-sitter-org + Kotlin-compatible scanner"
+
+[lib]
+name = "org_parser"
+# `cdylib` — the JNI/UniFFI bridge for Android and the JVM.
+# `rlib`   — cargo tests and the host toolchain.
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+# Syntactic base: the `tree-sitter-org` grammar (vendored, see `vendor/`).
+tree-sitter = "0.25"
+tree-sitter-language = "0.1"
+# Binary wire format between Rust and Kotlin (also used for the parse cache).
+bincode = { version = "2", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+# Interface description (portable bindings for other platforms).
+uniffi = "0.32"
+# JNI bridge: the transport used on Android and in the JVM tests.
+jni = "0.21"
+
+[build-dependencies]
+cc = "1"
+
+[dev-dependencies]
+serde_json = "1"
