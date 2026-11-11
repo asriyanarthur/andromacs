@@ -2,6 +2,7 @@ package com.example.andromacs
 
 import android.app.Application
 import com.example.andromacs.app.AppContainer
+import com.example.andromacs.app.ParserWarmUpRunner
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
 import com.example.andromacs.core.logging.EventLog
@@ -22,6 +23,27 @@ class AndromacsApplication : Application() {
 
     val container: AppContainer by lazy { AppContainer(this) }
 
+    /**
+     * The diagnostics journal of this process.
+     *
+     * It is also installed into the process-wide [AppLog] facade, so the UI and
+     * the DI container see exactly the same journal.
+     */
+    val eventLog: EventLog = EventLog()
+
+    /**
+     * Warms the parser up in the background (S-014 variant F, T-079).
+     *
+     * The first parse in a process is far slower than the following ones
+     * (class loading and JIT warm-up of ART). Parsing a small synthetic
+     * document at app start loads the parser classes before the user opens
+     * their own file. The work happens on [AppContainer.applicationScope] — off
+     * the main thread and off the UI path — and touches no user data.
+     */
+    val parserWarmUp: ParserWarmUpRunner by lazy {
+        ParserWarmUpRunner(container.applicationScope, eventLog)
+    }
+
     /** Absolute path of the diagnostics file, or `null` when there is no log. */
     var diagnosticsLogPath: String? = null
         private set
@@ -34,6 +56,8 @@ class AndromacsApplication : Application() {
         // Optional engine (ADR-0005): load `emacs_engine_enabled` in the
         // background; the app keeps using Noop until it is turned on (T-046).
         container.applicationScope.launch { container.refreshEmacsEngine() }
+        // Parser warm-up (S-014 variant F, T-079): background, non-blocking.
+        parserWarmUp.start()
     }
 
     /**
@@ -41,7 +65,6 @@ class AndromacsApplication : Application() {
      * [AppLog.log], so UI and DI see exactly the same journal.
      */
     private fun installDiagnostics() {
-        val eventLog = EventLog()
         val logDirectory = getExternalFilesDir(null) ?: filesDir
         val logFile = File(logDirectory, DIAGNOSTICS_LOG_NAME)
         eventLog.addSink(LogcatSink(statOf = eventLog::stat))
