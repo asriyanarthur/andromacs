@@ -99,7 +99,7 @@
 
 ### Verification
 
-- `./scripts/check.sh` — **SUCCESS**: 1064 JVM-теста (io 225, parser 170,
+- `./scripts/check.sh` — **SUCCESS**: 1070 JVM-тестов (io 225, parser 170,
   editor 120, emacs 99, logging 26, app 215 × 2 варианта сборки), 0 failures;
   Rust — 14 cargo-тестов; lint — 0 errors; `assembleDebug` — OK.
 - **E2E на эмуляторе arm64 (API 35), новый флоу `50_narrow_edit.yaml`

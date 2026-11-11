@@ -91,7 +91,7 @@ S (полдня)
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-11 | Создано (спека S-017 принята) |
-| 2026-11-11 | **Выполнено.** Регресс `./scripts/check.sh` — SUCCESS: 1064 JVM-теста
+| 2026-11-11 | **Выполнено.** Регресс `./scripts/check.sh` — SUCCESS: 1070 JVM-тестов
   (io 225, parser 170, editor 120, emacs 99, logging 26, app 215 × 2 варианта
   сборки), 0 failures; Rust — 14 cargo-тестов; lint — 0 errors; `assembleDebug` —
   OK. E2E: новый флоу `.maestro/50_narrow_edit.yaml` (сузить → «Редактировать»

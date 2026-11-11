@@ -550,7 +550,7 @@
 > диапазона не меняются (побайтовые тесты на 4 фикстурах).
 > T-103: сужённый редактор — баннер «Сужено: <заголовок>» + «Показать весь
 > файл»; undo/redo/dirty/save — по всему файлу.
-> T-104: регресс `scripts/check.sh` — SUCCESS (1064 JVM-теста, 0 failures, lint
+> T-104: регресс `scripts/check.sh` — SUCCESS (1070 JVM-тестов, 0 failures, lint
 > 0 errors); E2E Maestro — новый флоу `50_narrow_edit.yaml` (narrow → edit →
 > save) PASS на эмуляторе arm64 + проверка содержимого файла через adb.
 > T-105 (побочная находка E2E): SAF-запись на DocumentsUI не заменяла документ
