@@ -325,6 +325,11 @@
     <string name="emacs_validation_nul">Недопустимый нулевой символ.</string>
     <string name="emacs_validation_invalid_path">Некорректный путь.</string>
 
+    <!-- О приложении (T-106) -->
+    <string name="settings_about_section">О приложении</string>
+    <string name="settings_about_version">Версия: %1$s</string>
+    <string name="settings_about_build">Сборка: %1$s</string>
+
     <!-- Diagnostics (T-073, S-013) -->
     <string name="settings_diagnostics">Диагностика</string>
     <string name="diagnostics_title">Диагностика</string>
@@ -337,6 +342,7 @@
     <string name="diagnostics_empty">Пока нет данных</string>
     <string name="diagnostics_log_path">Файл журнала: %1$s</string>
     <string name="diagnostics_log_path_unavailable">недоступен</string>
+    <string name="diagnostics_app_version">Приложение: %1$s, сборка %2$s</string>
     <string name="diagnostics_stat_line">%1$s — вызовов: %2$d, среднее: %3$d мс, макс: %4$d мс</string>
     <string name="diagnostics_event_line">%1$s · %2$s · %3$s</string>
     <string name="diagnostics_event_line_attributes">%1$s · %2$s · %3$s · %4$s</string>

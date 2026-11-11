@@ -149,6 +149,19 @@ fun DiagnosticsScreen(
             item {
                 Text(
                     text = stringResource(
+                        R.string.diagnostics_app_version,
+                        state.appVersion.release,
+                        state.appVersion.buildLabel,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("diagnostics-app-version"),
+                )
+            }
+
+            item {
+                Text(
+                    text = stringResource(
                         R.string.diagnostics_log_path,
                         state.logPath ?: stringResource(R.string.diagnostics_log_path_unavailable),
                     ),

@@ -1,0 +1,41 @@
+appId: com.example.andromacs
+name: "60 Версия приложения: настройки и диагностика (T-106)"
+
+---
+# Проверяет фичу T-106: приложение показывает свою версию и идентификатор
+# сборки, чтобы пользователь знал, какая сборка стоит на устройстве.
+# Проверяются оба места: «Настройки → О приложении» и «Диагностика».
+- launchApp
+- extendedWaitUntil:
+    visible: "Файлы .org"
+    timeout: 60000
+
+# --- Настройки → О приложении ---
+- tapOn: "Настройки"
+- extendedWaitUntil:
+    visible: "Шаблоны захвата"
+    timeout: 20000
+
+# Секция «О приложении» — внизу экрана, прокручиваем.
+- scrollUntilVisible:
+    element:
+      text: "О приложении"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "Версия:.*"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Сборка:.*"
+    timeout: 10000
+- takeScreenshot: 60_settings_version
+
+# --- Диагностика: та же строка + версия в копируемом отчёте ---
+- scrollUntilVisible:
+    element:
+      text: "Диагностика"
+    timeout: 20000
+- tapOn: "Диагностика"
+- extendedWaitUntil:
+    visible: "Приложение:.*"
+    timeout: 20000
+- takeScreenshot: 60_diagnostics_version

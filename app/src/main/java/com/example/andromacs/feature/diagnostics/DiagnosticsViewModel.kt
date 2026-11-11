@@ -2,6 +2,7 @@ package com.example.andromacs.feature.diagnostics
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import com.example.andromacs.app.AppVersion
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventLog
 import com.example.andromacs.core.logging.LogFormatter
@@ -16,6 +17,7 @@ data class DiagnosticsUiState(
     val stats: List<TimingStat> = emptyList(),
     val recent: List<LogRecord> = emptyList(),
     val logPath: String? = null,
+    val appVersion: AppVersion = AppVersion.current,
 )
 
 /**
@@ -28,9 +30,12 @@ data class DiagnosticsUiState(
 class DiagnosticsViewModel(
     private val eventLog: EventLog = AppLog.log,
     private val logPath: String? = null,
+    private val appVersion: AppVersion = AppVersion.current,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(DiagnosticsUiState(logPath = logPath))
+    private val _state = MutableStateFlow(
+        DiagnosticsUiState(logPath = logPath, appVersion = appVersion),
+    )
 
     val state: StateFlow<DiagnosticsUiState> = _state.asStateFlow()
 
@@ -43,6 +48,7 @@ class DiagnosticsViewModel(
             stats = eventLog.stats().sortedByDescending { it.totalMillis },
             recent = eventLog.recentRecords(),
             logPath = logPath,
+            appVersion = appVersion,
         )
     }
 
@@ -59,6 +65,7 @@ class DiagnosticsViewModel(
         val recent = eventLog.recentRecords()
         return buildString {
             appendLine("Диагностика andromacs")
+            appendLine("Версия: ${appVersion.release}, сборка: ${appVersion.buildLabel}")
             appendLine("Файл журнала: ${logPath ?: "недоступен"}")
             appendLine()
             appendLine("Производительность:")

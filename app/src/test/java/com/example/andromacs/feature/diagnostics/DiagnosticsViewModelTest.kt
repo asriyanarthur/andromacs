@@ -1,5 +1,6 @@
 package com.example.andromacs.feature.diagnostics
 
+import com.example.andromacs.app.AppVersion
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventLog
 import com.example.andromacs.core.logging.LogRecord
@@ -78,5 +79,38 @@ class DiagnosticsViewModelTest {
         assertTrue(report.contains("perf.op"))
         assertTrue(report.contains("ui.saved"))
         assertTrue(report.contains("/tmp/diagnostics.log"))
+    }
+
+    @Test
+    fun `report states the app version and build`() {
+        val version = AppVersion(
+            versionName = "9.9.9",
+            versionCode = 42,
+            buildType = "release",
+            gitCommit = "abc1234",
+        )
+        val viewModel = DiagnosticsViewModel(
+            eventLog = EventLog(),
+            logPath = "/tmp/diagnostics.log",
+            appVersion = version,
+        )
+
+        val report = viewModel.report()
+
+        assertTrue(report.contains("9.9.9 (42)"))
+        assertTrue(report.contains("abc1234"))
+    }
+
+    @Test
+    fun `state carries the app version`() {
+        val version = AppVersion(
+            versionName = "1.2.3",
+            versionCode = 7,
+            buildType = "debug",
+            gitCommit = "deadbee",
+        )
+        val viewModel = DiagnosticsViewModel(eventLog = EventLog(), appVersion = version)
+
+        assertEquals(version, viewModel.state.value.appVersion)
     }
 }

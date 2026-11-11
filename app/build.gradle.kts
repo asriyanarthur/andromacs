@@ -23,6 +23,42 @@ plugins {
 // for CI that only runs JVM tests.
 // ---------------------------------------------------------------------------
 val emacsDistVersion = libs.versions.emacsDist.get()
+
+// ---------------------------------------------------------------------------
+// Build identity (T-106)
+//
+// The user must be able to tell *which* build is installed on the device.
+// `versionName`/`versionCode` alone do not say that (they only change at
+// release time), so the short git commit of the source tree is baked into
+// BuildConfig as well.
+//
+// The commit is read at configuration time and never fails the build: outside
+// a git checkout (source archive, CI without the repo) it is "unknown".
+// A modified working tree is marked "+dirty" — the APK then does not match
+// any commit and the user must be able to see that.
+// ---------------------------------------------------------------------------
+val gitCommit: String = runCatching {
+    fun git(vararg args: String): String {
+        val process = ProcessBuilder(listOf("git") + args)
+            .directory(rootProject.projectDir)
+            .redirectErrorStream(true)
+            .start()
+        val output = process.inputStream.bufferedReader().readText().trim()
+        process.waitFor()
+        return if (process.exitValue() != 0) "" else output
+    }
+
+    val head = git("rev-parse", "--short", "HEAD")
+    if (head.isEmpty()) {
+        "unknown"
+    } else {
+        val dirty = git("status", "--porcelain").isNotEmpty()
+        if (dirty) "$head+dirty" else head
+    }
+}.getOrDefault("unknown")
+
+/** Escapes a value for embedding into a Java string literal (BuildConfig). */
+fun String.escapeForJava(): String = replace("\\", "\\\\").replace("\"", "\\\"")
 // arm64-v8a only (T-099): modern phones and the project emulator
 // (andromacs_test) are arm64; x86_64 is no longer supported.
 val emacsDistAbis = listOf("arm64-v8a")
@@ -109,6 +145,10 @@ android {
         // runtime uses them for the extracted-data stamp and the settings UI.
         buildConfigField("String", "EMACS_DIST_VERSION", "\"$emacsDistVersion\"")
         buildConfigField("boolean", "EMACS_DIST_BUNDLED", "${!emacsDistSkipped}")
+
+        // Short git commit of the source tree (T-106): tells the user which
+        // build is installed — "unknown" outside a git checkout.
+        buildConfigField("String", "GIT_COMMIT", "\"${gitCommit.escapeForJava()}\"")
     }
 
     buildTypes {

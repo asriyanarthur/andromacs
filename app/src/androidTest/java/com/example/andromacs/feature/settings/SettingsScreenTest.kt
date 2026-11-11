@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.andromacs.app.AppVersion
 import com.example.andromacs.core.emacs.EmacsCommandValidation
 import com.example.andromacs.core.emacs.EngineAvailability
 import com.example.andromacs.ui.theme.AndromacsTheme
@@ -108,5 +109,26 @@ class SettingsScreenTest {
 
         composeRule.onNodeWithTag("emacs-save").performClick()
         composeRule.runOnIdle { assertEquals(1, saves) }
+    }
+
+    @Test
+    fun appVersion_isShown() {
+        composeRule.setContent {
+            AndromacsTheme {
+                SettingsScreen(
+                    state = SettingsUiState(loading = false, enabled = false),
+                    version = AppVersion(
+                        versionName = "9.9.9",
+                        versionCode = 42,
+                        buildType = "release",
+                        gitCommit = "abc1234",
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("app-version").assertIsDisplayed()
+        composeRule.onNodeWithText("9.9.9 (42)").assertIsDisplayed()
+        composeRule.onNodeWithText("abc1234, выпускная").assertIsDisplayed()
     }
 }
