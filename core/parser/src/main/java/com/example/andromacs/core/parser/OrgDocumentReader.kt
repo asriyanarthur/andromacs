@@ -9,8 +9,8 @@ import java.nio.file.Path
 /**
  * Random-access view over the **current** lines of an Org document (T-024).
  *
- * The source is used by the outline reader for lazy line ranges and by
- * [OrgParser.reparse] to read only the unchanged context around an edit.
+ * The source is used by the outline reader for lazy line ranges. The document is
+ * always parsed by [OrgDocumentReader.engine] (the Rust core, ADR-0017).
  * Implementations must be backed by the same document version the caller
  * describes with [lineCount].
  */
@@ -29,7 +29,7 @@ interface OrgDocumentSource {
      */
     fun readLines(range: IntRange): List<String>
 
-    /** Parses the whole current document (streaming, does not load one big string). */
+    /** Parses the whole current document. */
     fun readDocument(config: OrgParseConfig = OrgParseConfig.DEFAULT): OrgDocument
 }
 
@@ -106,30 +106,51 @@ class LinesOrgDocumentSource(
     }
 
     override fun readDocument(config: OrgParseConfig): OrgDocument =
-        OrgParser.parse(lines, path, config)
+        OrgDocumentReader.engine.parseText(TextLines.join(lines), path, config)
+}
+
+/**
+ * Преобразование списка строк в текст для Rust-ядра.
+ *
+ * `joinToString("\n")` теряет **завершающую пустую строку**: `[a, b, ""]`
+ * превратилось бы в `"a\nb\n"`, а это по правилам читателя две строки, не три.
+ * Пустой документ (`[]`) остаётся пустым текстом (`0` строк), а документ из
+ * одной пустой строки — это `"\n"` (одна строка).
+ */
+internal object TextLines {
+
+    fun join(lines: List<String>): String {
+        if (lines.isEmpty()) return ""
+        val text = lines.joinToString("\n")
+        return if (lines.last().isEmpty()) "$text\n" else text
+    }
 }
 
 /**
  * Reads Org documents from paths/streams/readers (S-004 FR-9, T-024).
  *
  * The **engine** decides which parser builds the model (ADR-0016): the Rust
- * core when its native library is available, the Kotlin parser otherwise. Both
- * produce the same document — the golden snapshots and the parity test prove
- * it — so the choice only affects speed and memory, never the result.
+ * core when its native library is available, otherwise
+ * [UnavailableOrgParserEngine], which throws [ParserUnavailableException]
+ * (ADR-0017). There is no Kotlin fallback any more: the golden snapshots are
+ * the semantic oracle, and both the cargo test and the JVM
+ * [RustParserEngineTest] check the Rust output against them.
  *
- * All entry points are streaming (`BufferedReader.lineSequence()`): a large
- * file is never loaded as one string. [read] for paths closes the reader it
- * opened; the `InputStream`/`BufferedReader` overloads leave ownership to the
- * caller. Use [source] when lazy line ranges are needed.
+ * All entry points read the complete content into memory and parse it with the
+ * Rust core: a 1 MiB file takes 7–8 ms (ADR-0016), so the streaming Kotlin path
+ * is gone. [read] for paths closes the reader it opened; the
+ * `InputStream`/`BufferedReader` overloads leave ownership to the caller. Use
+ * [source] when lazy line ranges are needed.
  */
 object OrgDocumentReader {
 
     /**
      * The parser used by the app.
      *
-     * Defaults to the Rust core when the native library could be loaded and to
-     * the Kotlin parser otherwise (NFR-14 — the app must not fall over when
-     * the library is missing). Tests may replace it.
+     * Defaults to the Rust core when the native library could be loaded and
+     * answers the probe, and to [UnavailableOrgParserEngine] otherwise (NFR-14 —
+     * the app must not fall over when the library is missing). Tests may
+     * replace it.
      */
     @Volatile
     var engine: OrgParserEngine = preferredEngine()
@@ -139,15 +160,15 @@ object OrgDocumentReader {
 
     /** The engine the app starts with: Rust when it is available **and** works. */
     fun preferredEngine(): OrgParserEngine {
-        if (!RustOrgParserEngine.isAvailable) return KotlinOrgParserEngine
+        if (!RustOrgParserEngine.isAvailable) return UnavailableOrgParserEngine
         // A library that loads but does not answer would break every parse:
-        // probe it once with a tiny document and fall back when it fails
-        // (NFR-14).
+        // probe it once with a tiny document and report unavailability
+        // otherwise (NFR-14).
         return try {
             RustOrgParserEngine.parseText("* probe\n", "<probe>", OrgParseConfig.DEFAULT)
             RustOrgParserEngine
         } catch (_: Throwable) {
-            KotlinOrgParserEngine
+            UnavailableOrgParserEngine
         }
     }
 
@@ -162,34 +183,32 @@ object OrgDocumentReader {
         input: InputStream,
         path: String = "",
         config: OrgParseConfig = OrgParseConfig.DEFAULT,
-    ): OrgDocument = when (val current = engine) {
-        is RustOrgParserEngine -> {
-            val bytes = input.readBytes()
-            current.parseText(String(bytes, StandardCharsets.UTF_8), path, config)
-        }
-
-        else -> OrgParser.parse(input.bufferedReader(StandardCharsets.UTF_8), path, config)
-    }
+    ): OrgDocument = engine.parseText(
+        text = String(input.readBytes(), StandardCharsets.UTF_8),
+        path = path,
+        config = config,
+    )
 
     /**
      * Reads and parses through the parse cache (S-015 FR-5).
      *
-     * A cache hit skips the parse entirely; a miss parses and stores. The
-     * Kotlin engine ignores the cache (it is fast enough not to need one and
-     * stays the plain reference path).
+     * A cache hit skips the parse entirely; a miss parses and stores. When the
+     * engine is unavailable the call throws [ParserUnavailableException] from
+     * the engine itself.
      */
     fun readCached(
         input: InputStream,
         path: String,
         cache: RustParseCache,
         config: OrgParseConfig = OrgParseConfig.DEFAULT,
-    ): OrgDocument = when (val current = engine) {
-        is RustOrgParserEngine -> {
-            val bytes = input.readBytes()
+    ): OrgDocument {
+        val current = engine
+        val bytes = input.readBytes()
+        return if (current is RustOrgParserEngine) {
             current.parseCached(cache, bytes, path, config)
+        } else {
+            current.parseText(String(bytes, StandardCharsets.UTF_8), path, config)
         }
-
-        else -> read(input, path, config)
     }
 
     /** The reader is **not** closed by this call. */
@@ -197,7 +216,7 @@ object OrgDocumentReader {
         reader: BufferedReader,
         path: String = "",
         config: OrgParseConfig = OrgParseConfig.DEFAULT,
-    ): OrgDocument = OrgParser.parse(reader, path, config)
+    ): OrgDocument = engine.parseText(reader.readText(), path, config)
 
     /** Creates a lazy, re-opening source for [path]. */
     fun source(

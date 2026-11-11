@@ -17,7 +17,7 @@ class LargeFixtureTest {
 
     @Test
     fun `large fixture keeps its generated shape`() {
-        val doc = OrgParser.parse(Files.readAllLines(FixturePaths.org(name)), path = name)
+        val doc = TestDocuments.parseFixture(name)
 
         assertEquals(3_403, doc.lines)
         assertEquals(200, doc.roots.size)
@@ -33,7 +33,7 @@ class LargeFixtureTest {
 
     @Test
     fun `large fixture sections and tasks have exact boundaries`() {
-        val doc = OrgParser.parse(Files.readAllLines(FixturePaths.org(name)), path = name)
+        val doc = TestDocuments.parseFixture(name)
 
         doc.roots.forEachIndexed { sectionIndex, section ->
             val expectedStart = 3 + SECTION_STRIDE * sectionIndex

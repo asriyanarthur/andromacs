@@ -58,9 +58,9 @@ permissions:
 
 ## Сохранение APK в «progs» (обязательно после успешной сборки)
 - Папка назначения: `~/all/projects/2021-01-01 progs/` (создай, если нет).
-- Имена файлов: `andromacs-app-debug-arm64.apk` и `andromacs-app-debug-x86_64.apk`
-  для debug; для release — `andromacs-app-release-arm64.apk` / `andromacs-app-release-x86_64.apk`.
-  Маппинг ABI: `arm64-v8a` → `arm64`, `x86_64` → `x86_64`.
+- Имена файлов: `andromacs-app-debug-arm64.apk` для debug; для release —
+  `andromacs-app-release-arm64.apk`. Маппинг ABI: `arm64-v8a` → `arm64`.
+  С 2026-11-11 (T-099) собирается **только arm64-v8a** — x86_64-варианта больше нет.
 - Копировать **все** собранные ABI-варианты, перезаписывая прежние файлы:
   `cp -f app/build/outputs/apk/<variant>/app-<abi>-<variant>.apk "$HOME/all/projects/2021-01-01 progs/andromacs-app-<variant>-<abi>.apk"`
 - Копирование — после успешной сборки и (если была) установки; копируй тот APK, который

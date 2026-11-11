@@ -190,7 +190,7 @@ class OrgIndexerTest {
     )
 
     private fun document(path: String, title: String): OrgDocument =
-        OrgParser.parse(listOf("* $title"), path = path)
+        TestDocuments.parse(listOf("* $title"), path = path)
 
     private class FakeStore(initial: List<OrgFileIndexRow>) : OrgIndexStore {
 
@@ -238,7 +238,7 @@ class OrgIndexerTest {
                 throw IOException("cannot read ${file.relativePath}")
             }
             return docs[file.relativePath]
-                ?: OrgParser.parse(listOf("* ${file.relativePath}"), path = file.relativePath)
+                ?: TestDocuments.parse(listOf("* ${file.relativePath}"), path = file.relativePath)
         }
     }
 }

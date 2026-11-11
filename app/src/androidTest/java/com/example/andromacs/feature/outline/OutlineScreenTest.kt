@@ -15,7 +15,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
 import com.example.andromacs.core.parser.FoldingState
-import com.example.andromacs.core.parser.OrgParser
+import com.example.andromacs.core.parser.OrgDocument
+import com.example.andromacs.core.parser.OrgParseConfig
+import com.example.andromacs.core.parser.RustOrgParserEngine
 import com.example.andromacs.ui.theme.AndromacsTheme
 import java.time.Duration
 import org.junit.Assert.assertTrue
@@ -36,14 +38,24 @@ class OutlineScreenTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
-    private val document = OrgParser.parse(
+    // В instrumented-прогоне нативная библиотека есть в APK — документы
+    // собирает Rust-ядро, единственный парсер после T-098 (ADR-0017).
+    private val document by lazy { parseDocument(
         listOf(
             "* TODO Fix the door handle [#A] :home:chore:",
             "SCHEDULED: <2026-03-01 Sun>",
             "** DONE Measure the screw size :home:",
             "* Проект :работа:",
         ),
-    )
+        "todo.org",
+    ) }
+
+    private fun parseDocument(lines: List<String>, path: String = ""): OrgDocument =
+        RustOrgParserEngine.parseText(
+            text = lines.joinToString("\n"),
+            path = path,
+            config = OrgParseConfig.DEFAULT,
+        )
 
     @Test
     fun externalLinkDialog_offersCopy() {
@@ -129,7 +141,7 @@ class OutlineScreenTest {
 
     @Test
     fun initialStartLine_scrollsToHeadline() {
-        val longDocument = OrgParser.parse((0 until 30).map { index -> "* Task $index" })
+        val longDocument = parseDocument((0 until 30).map { index -> "* Task $index" })
         composeRule.setContent {
             AndromacsTheme {
                 OutlineScreen(
@@ -147,7 +159,7 @@ class OutlineScreenTest {
 
     @Test
     fun emptyDocument_showsEmptyState() {
-        val empty = OrgParser.parse(emptyList<String>())
+        val empty = parseDocument(emptyList())
         composeRule.setContent {
             AndromacsTheme {
                 OutlineScreen(

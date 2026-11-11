@@ -20,6 +20,7 @@ import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgLink
 import com.example.andromacs.core.parser.OutlineFilter
 import com.example.andromacs.core.parser.OutlineNarrowing
+import com.example.andromacs.core.parser.ParserUnavailableException
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockOutcome
 import com.example.andromacs.feature.clock.ClockRepository
@@ -131,6 +132,13 @@ class OutlineViewModel(
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
+            } catch (error: ParserUnavailableException) {
+                // Ядро разбора недоступно (ADR-0017): показываем сообщение,
+                // документ и `.org`-файлы не затронуты.
+                OutlineLoadResult.Failure(
+                    reason = OutlineErrorReason.PARSER_UNAVAILABLE,
+                    message = error.message,
+                )
             } catch (error: Exception) {
                 OutlineLoadResult.Failure(
                     reason = OutlineErrorReason.READ_ERROR,

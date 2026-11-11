@@ -11,15 +11,17 @@ import kotlin.test.assertTrue
  */
 class FoldingStateTest {
 
-    private val document = OrgParser.parse(
-        listOf(
-            "* A",
-            "** B",
-            "*** C",
-            "** D",
-            "* E",
-        ),
-    )
+    private val document by lazy {
+        TestDocuments.parse(
+            listOf(
+                "* A",
+                "** B",
+                "*** C",
+                "** D",
+                "* E",
+            ),
+        )
+    }
 
     @Test
     fun `toggle collapses and expands a subtree`() {
@@ -105,5 +107,5 @@ class FoldingStateTest {
     }
 
     private fun parseFixture(name: String): OrgDocument =
-        OrgParser.parse(Files.readAllLines(FixturePaths.org(name)), path = name)
+        TestDocuments.parseFixture(name)
 }

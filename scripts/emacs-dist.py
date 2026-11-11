@@ -19,7 +19,6 @@ Output layout (consumed by ``app/build.gradle.kts``)::
 
     <out>/jniLibs/arm64-v8a/libemacs.so
     <out>/jniLibs/arm64-v8a/lib*.so
-    <out>/jniLibs/x86_64/...
     <out>/assets/emacs/emacs-<version>-data.zip
 
 The script is idempotent and quiet on rebuilds: a stamp file records the hash of
@@ -30,7 +29,7 @@ network permission (ADR-0010).
 Usage::
 
     python3 scripts/emacs-dist.py --out app/build/emacs-dist \
-        --abi arm64-v8a,x86_64
+        --abi arm64-v8a
 """
 
 from __future__ import annotations
@@ -51,10 +50,11 @@ DEFAULT_MANIFEST = os.path.join(REPO_ROOT, "app", "emacs-dist", "packages.tsv")
 DEFAULT_CACHE = os.path.join(
     os.path.expanduser("~"), ".gradle", "caches", "emacs-dist"
 )
-DEFAULT_ABIS = "arm64-v8a,x86_64"
+DEFAULT_ABIS = "arm64-v8a"
 
 ABI_TO_ARCH = {
     "arm64-v8a": "aarch64",
+    # Not built by default (T-099); kept for reproducible pinning/history.
     "x86_64": "x86_64",
 }
 

@@ -3,7 +3,59 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M11), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
-## [M16] Решения по разбору и Emacs-sidecar (ADR-0017, S-016) — предложено, кода нет
+## [M16] Удалён Kotlin-парсер: Rust-ядро — единственный источник модели (T-098) — сделано
+
+### Removed
+
+- `:core:parser`: `OrgParser`, `HeadlineParser`, `HeadlineSpec`, `PlanningParser`,
+  `PropertyParser`, `BlockParsers` (`DrawerParser`/`SrcBlockParser`),
+  `OrgLineClassifier`, `OrgLineType`, `FastPath` и их тесты. Отката на
+  Kotlin больше нет (ADR-0017).
+- `:app`: `FastPathHeadroomTest` и `FastPathHeadroomInstrumentedTest` (быстрый
+  путь Kotlin больше не существует).
+
+### Changed
+
+- **Деградация без падения (NFR-14):** если `liborg_parser` недоступна,
+  `OrgDocumentReader` использует `UnavailableOrgParserEngine` и бросает понятное
+  `ParserUnavailableException` вместо `UnsatisfiedLinkError`; outline показывает
+  строку `parser_unavailable`, журнал пишет `error.parser.native`.
+- **Оракул семантики** — те же golden-снапшоты `.snap`: их воспроизводит
+  cargo-тест и JVM-тест (`RustParserEngineTest` вместо паритета Rust↔Kotlin).
+- `IncrementalReparseTest` проверяет инвариант `reparse == parse` через
+  `RustOrgParserEngine.reparse` (`NativeOrgParser.parseToBlob` → `reparseToBlob`).
+- `@Preview` outline собирает документ вручную — превью не зависят от нативного
+  кода.
+- JVM-тесты `:core:parser`, `:core:editor` и `:app` собирают host-библиотеку
+  задачей `:core:parser:prepareRustParserHost` (`cargo build --release`); без
+  cargo тесты честно пропускаются через `assumeTrue`. `scripts/check.sh` собирает
+  host-библиотеку и пишет о пропуске явно.
+
+### Fixed
+
+- **Rust incremental reparse (порт из Kotlin):** граница окна теперь ищется по
+  следующему **level-1** заголовку, а не по любому корню. Иначе level-2
+  заголовок, бывший корнем старого документа, оставался корнем и после правки —
+  нарушался инвариант `reparse == parse`. Добавлена регрессия в
+  `rust/org-parser/tests/reparse_invariant.rs`.
+
+## [M16] Сборка только под arm64-v8a (T-099) — сделано
+
+### Changed
+
+- **Один ABI вместо двух:** `:app` собирает только `arm64-v8a`
+  (`emacsDistAbis`, `rustParserAbis`, ABI-splits). x86_64 удалён — решение
+  владельца продукта (2026-11-11): современные телефоны и рабочий эмулятор
+  проекта — arm64. Устройства x86_64/32-битные ARM не поддерживаются.
+- `scripts/build-rust.sh` и `scripts/emacs-dist.py` по умолчанию собирают только
+  `arm64-v8a`; другие ABI доступны только явным `--abi`.
+- `app/emacs-dist/packages.tsv`: строки x86_64 оставлены как история пинов
+  (sha256), но не используются при сборке.
+- Закрыт **OQ-028** («покрытие ABI нативной библиотеки парсера»): в релизе нет
+  устройств без `liborg_parser.so`. Поправки в ADR-0012 (Amendments §5) и
+  ADR-0017.
+
+## [M16] Решения по разбору и Emacs-sidecar (ADR-0017, S-016) — решение; код T-098 выше
 
 ### Decision
 

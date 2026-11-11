@@ -84,16 +84,25 @@ fi
 echo
 
 # ---------------------------------------------------------------------------
-# 3. Rust core (ADR-0016): cargo tests + the host library for the JVM parity
-# test. Skipped (not failed) when cargo is not installed — the Kotlin parser
-# stays the reference and the fallback, so the rest of the suite is valid
-# without it.
+# 3. Rust core (ADR-0016, ADR-0017): cargo tests + the host library for the JVM
+# tests. The Rust core is the only parser, so the JVM parser tests
+# (:core:parser, :app) need `rust/target/release/liborg_parser.{dylib,so}`.
+# Skipped (not failed) when cargo is not installed — the JVM tests then skip
+# themselves via `assumeTrue` and this script says so explicitly.
 # ---------------------------------------------------------------------------
 if ! command -v cargo >/dev/null 2>&1 && [ -x "$HOME/.cargo/bin/cargo" ]; then
     export PATH="$HOME/.cargo/bin:$PATH"
 fi
 
 if command -v cargo >/dev/null 2>&1; then
+    echo "---- cargo build --release (host library for the JVM tests) ----"
+    if (cd rust && cargo build --release); then
+        step_ok "cargo build --release (host)"
+    else
+        step_fail "cargo build --release (host)"
+    fi
+    echo
+
     echo "---- cargo test (rust/org-parser) ----"
     if (cd rust && cargo test --quiet); then
         step_ok "cargo test"
@@ -102,7 +111,7 @@ if command -v cargo >/dev/null 2>&1; then
     fi
     echo
 else
-    step_skip "cargo not found — the Rust core tests and the JVM parity test are skipped"
+    step_skip "cargo not found — cargo tests are skipped and the JVM parser tests will be SKIPPED (no Rust core)"
     echo
 fi
 

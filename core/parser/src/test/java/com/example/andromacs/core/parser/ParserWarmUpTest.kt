@@ -3,6 +3,7 @@ package com.example.andromacs.core.parser
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.junit.Assume.assumeTrue
 
 /**
  * The parser warm-up (S-014 variant F, T-079 TC-4).
@@ -13,8 +14,16 @@ import kotlin.test.assertTrue
  */
 class ParserWarmUpTest {
 
+    private fun requireRustCore() {
+        assumeTrue(
+            "the Rust core is not built — run ./scripts/build-rust.sh --host-only",
+            NativeOrgParser.isAvailable,
+        )
+    }
+
     @Test
     fun `warm up parses the synthetic document without throwing`() {
+        requireRustCore()
         val lines = ParserWarmUp.warmUp()
 
         assertTrue(lines > 0, "warm-up must parse a non-empty document")
@@ -22,6 +31,7 @@ class ParserWarmUpTest {
 
     @Test
     fun `warm up is fast enough to run in the background`() {
+        requireRustCore()
         // Warm the JIT up first, then measure — the first call pays for the
         // class loading, which is exactly what the warm-up is for.
         ParserWarmUp.warmUp()
@@ -40,7 +50,7 @@ class ParserWarmUpTest {
     fun `warm up touches no user data`() {
         // The warm-up document is synthetic and in-memory: parsing it must not
         // reach the file system, the mirror or the settings.
-        val document = OrgParser.parse(
+        val document = TestDocuments.parse(
             lines = listOf(
                 "* Warm-up",
                 "SCHEDULED: <2026-01-01 Thu>",

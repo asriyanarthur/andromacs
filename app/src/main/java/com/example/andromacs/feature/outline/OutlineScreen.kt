@@ -70,7 +70,6 @@ import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgLink
 import com.example.andromacs.core.parser.OrgLinkParser
-import com.example.andromacs.core.parser.OrgParser
 import com.example.andromacs.core.parser.OutlineEntry
 import com.example.andromacs.core.parser.OutlineFilter
 import com.example.andromacs.core.parser.OutlineNarrowing
@@ -1013,6 +1012,7 @@ private fun ErrorContent(state: OutlineState.Error, onRetry: () -> Unit) {
                     when (state.reason) {
                         OutlineErrorReason.ROOT_ID_MISSING -> R.string.outline_error_root_id
                         OutlineErrorReason.NOT_IN_MIRROR -> R.string.outline_error_not_in_mirror
+                        OutlineErrorReason.PARSER_UNAVAILABLE -> R.string.parser_unavailable
                         OutlineErrorReason.READ_ERROR -> R.string.outline_error_read
                     },
                 ),
@@ -1052,13 +1052,43 @@ data class OutlineLinkDialog(
 @Preview(showBackground = true)
 @Composable
 private fun OutlineScreenPreview() {
-    val document = OrgParser.parse(
-        listOf(
-            "* TODO Fix the door handle [#A] :home:chore:",
-            "SCHEDULED: <2026-03-01 Sun>",
-            "DEADLINE: <2026-04-30 Thu>",
-            "** DONE Measure the screw size :home:",
-            "* Проект :работа:",
+    // Документ для превью собирается вручную: нативная библиотека Rust-ядра в
+    // Android Studio Preview недоступна, а превью не должны зависеть от неё
+    // (ADR-0017). Значения повторяют маленький todo.org.
+    val document = OrgDocument(
+        path = "todo.org",
+        lines = 5,
+        roots = listOf(
+            Headline(
+                level = 1,
+                title = "Fix the door handle",
+                todoKeyword = "TODO",
+                priority = 'A',
+                tags = listOf("home", "chore"),
+                planning = Planning(
+                    scheduled = "<2026-03-01 Sun>",
+                    deadline = "<2026-04-30 Thu>",
+                ),
+                startLine = 0,
+                endLine = 4,
+                children = listOf(
+                    Headline(
+                        level = 2,
+                        title = "Measure the screw size",
+                        todoKeyword = "DONE",
+                        tags = listOf("home"),
+                        startLine = 3,
+                        endLine = 4,
+                    ),
+                ),
+            ),
+            Headline(
+                level = 1,
+                title = "Проект",
+                tags = listOf("работа"),
+                startLine = 4,
+                endLine = 5,
+            ),
         ),
     )
     AndromacsTheme {

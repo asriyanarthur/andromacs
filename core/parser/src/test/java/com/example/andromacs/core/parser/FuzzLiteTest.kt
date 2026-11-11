@@ -6,9 +6,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Fuzz-lite (S-004 AC-5, T-021 AC-2): random lines must never make the parser
- * throw and must not break the positional invariants. The seed is fixed, so
- * failures are reproducible.
+ * Fuzz-lite (S-004 AC-5, T-021 AC-2; T-098 — через Rust-ядро).
+ *
+ * Случайные строки не должны приводить к падению разбора и не должны ломать
+ * позиционные инварианты документа (заголовки упорядочены, диапазоны не выходят
+ * за пределы файла). Сид фиксирован, поэтому падения воспроизводимы.
  */
 class FuzzLiteTest {
 
@@ -19,68 +21,55 @@ class FuzzLiteTest {
         ).toCharArray()
 
     @Test
-    fun `random lines never throw and keep positions consistent`() {
+    fun `random documents never throw and keep positions consistent`() {
         val random = Random(seed = 20261029)
 
-        repeat(2_000) { iteration ->
-            val length = random.nextInt(0, 64)
-            val line = buildString(length) {
-                repeat(length) {
-                    append(alphabet[random.nextInt(alphabet.size)])
-                }
-            }
+        repeat(500) { iteration ->
+            val lineCount = random.nextInt(0, 40)
+            val lines = List(lineCount) { randomLine(random) }
 
-            val type = OrgLineClassifier.classify(line)
-            val spec = HeadlineParser.parseHeadline(line)
+            // Разбор не бросает на произвольном вводе…
+            val document = TestDocuments.parse(lines)
 
-            if (type == OrgLineType.HEADLINE) {
-                assertTrue(spec != null, "HEADLINE without spec at iteration $iteration: ${line.quoted()}")
-            }
-            if (spec == null) return@repeat
+            // …и детерминирован.
+            assertEquals(document, TestDocuments.parse(lines), "нестабильный разбор на итерации $iteration")
 
-            assertTrue(spec.level >= 1, "level at iteration $iteration: ${line.quoted()}")
-            val positions = spec.positions
-
-            assertRange(line, positions.stars, "stars", iteration)
-            assertEquals("*".repeat(spec.level), line.substring(positions.stars.start, positions.stars.end))
-            assertRange(line, positions.title, "title", iteration)
-            assertEquals(spec.title, line.substring(positions.title.start, positions.title.end))
-            assertTrue(positions.stars.end <= positions.title.start)
-            assertTrue(spec.title.none { it == '\n' })
-
-            positions.todoKeyword?.let { range ->
-                assertRange(line, range, "todo", iteration)
-                assertEquals(spec.todoKeyword, line.substring(range.start, range.end))
-                assertTrue(range.end <= positions.title.start)
-            }
-            positions.priority?.let { range ->
-                assertRange(line, range, "priority", iteration)
-                assertEquals(4, range.length, "priority length at iteration $iteration")
-                assertTrue(spec.priority in 'A'..'C')
-                // Canonical priority precedes the title; the fixture-compatible
-                // trailing priority follows it.
+            val flat = document.flat()
+            assertEquals(
+                flat.map { it.startLine }.sorted(),
+                flat.map { it.startLine },
+                "итерация $iteration: заголовки вне порядка источника",
+            )
+            for (headline in flat) {
+                assertTrue(headline.startLine >= 0, "итерация $iteration: отрицательный startLine")
+                assertTrue(headline.endLine > headline.startLine, "итерация $iteration: пустой диапазон")
                 assertTrue(
-                    range.end <= positions.title.start || positions.title.end <= range.start,
-                    "priority/title overlap at iteration $iteration: ${line.quoted()}",
+                    headline.endLine <= document.lines,
+                    "итерация $iteration: диапазон за пределами документа",
                 )
+                assertTrue(headline.level >= 1, "итерация $iteration: неположительный уровень")
             }
-            positions.tags?.let { range ->
-                assertRange(line, range, "tags", iteration)
-                assertEquals(
-                    spec.tags,
-                    line.substring(range.start, range.end).split(':').filter { it.isNotEmpty() },
+            for (block in document.blocks) {
+                assertTrue(block.startLine >= 0, "итерация $iteration: отрицательный блок")
+                assertTrue(block.endLine > block.startLine, "итерация $iteration: пустой блок")
+                assertTrue(
+                    block.endLine <= document.lines,
+                    "итерация $iteration: блок за пределами документа",
                 )
-                assertTrue(positions.title.end <= range.start)
-                assertTrue(spec.tags.isNotEmpty())
             }
         }
     }
 
-    private fun assertRange(line: String, range: TextRange, part: String, iteration: Int) {
-        assertTrue(range.start >= 0, "$part start at iteration $iteration")
-        assertTrue(range.end <= line.length, "$part end at iteration $iteration: ${line.quoted()}")
-        assertTrue(range.start <= range.end)
+    private fun randomLine(random: Random): String {
+        val length = random.nextInt(0, 64)
+        return buildString(length) {
+            repeat(length) {
+                append(alphabet[random.nextInt(alphabet.size)])
+            }
+        }
     }
 
-    private fun String.quoted(): String = "\"$this\""
+    private fun OrgDocument.flat(): List<Headline> = roots.flatMap { it.flatten() }
+
+    private fun Headline.flatten(): List<Headline> = listOf(this) + children.flatMap { it.flatten() }
 }

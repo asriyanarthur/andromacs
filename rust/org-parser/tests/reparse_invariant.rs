@@ -210,3 +210,39 @@ fn a_document_without_level1_headings_falls_back_to_a_full_parse() {
     let expected = org_parser::scanner::parse_document(&new_source, "plain.org", &config);
     assert_eq!(reparsed, expected);
 }
+
+/// Регрессия (T-098): окно должно заканчиваться на следующем **level-1**
+/// заголовке, а не на любом корне. Иначе level-2 заголовок, бывший корнем
+/// старого документа, остаётся корнем и после правки, хотя в новом документе
+/// он — ребёнок свежего level-1 заголовка (инвариант `reparse == parse`).
+#[test]
+fn a_level2_root_before_the_next_level1_section_is_reparented() {
+    let config = ParseConfig::default_config();
+    let old_lines = [
+        "SCHEDULED: <2026-03-02 Mon>",
+        "#+END_SRC",
+        "#+BEGIN_SRC kotlin",
+        ":ID: id-1",
+        "* TODO T10",
+        "#+END_SRC",
+        "SCHEDULED: <2026-03-02 Mon>",
+        "",
+        "** H2",
+        "body 11",
+        ":END:",
+        "* TODO T13",
+        "#+BEGIN_SRC kotlin",
+    ];
+    let old: Vec<&str> = old_lines.to_vec();
+    let old_document = org_parser::scanner::parse_document(&old, "case.org", &config);
+
+    let new_lines = ["", "#+END_SRC"];
+    let mut new_source: Vec<&str> = Vec::new();
+    new_source.extend_from_slice(&old_lines[..2]);
+    new_source.extend_from_slice(&new_lines);
+    new_source.extend_from_slice(&old_lines[3..]);
+
+    let reparsed = reparse::reparse(&old_document, 2, 3, &new_lines, &new_source, &config);
+    let expected = org_parser::scanner::parse_document(&new_source, "case.org", &config);
+    assert_eq!(reparsed, expected);
+}

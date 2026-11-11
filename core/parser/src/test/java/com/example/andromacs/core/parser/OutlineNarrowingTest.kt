@@ -22,16 +22,18 @@ import kotlin.test.assertTrue
  */
 class OutlineNarrowingTest {
 
-    private val document = OrgParser.parse(
-        listOf(
-            "* TODO Alpha [#A] :home:",
-            "** DONE Beta :work:",
-            "*** TODO Gamma :home:urgent:",
-            "** Alpha child",
-            "* NEXT Delta [#B] :work:",
-            "** WAITING Epsilon :home:",
-        ),
-    )
+    private val document by lazy {
+        TestDocuments.parse(
+            listOf(
+                "* TODO Alpha [#A] :home:",
+                "** DONE Beta :work:",
+                "*** TODO Gamma :home:urgent:",
+                "** Alpha child",
+                "* NEXT Delta [#B] :work:",
+                "** WAITING Epsilon :home:",
+            ),
+        )
+    }
 
     // --- filter ---------------------------------------------------------
 
@@ -183,7 +185,7 @@ class OutlineNarrowingTest {
 
     @Test
     fun `focus on the only root shows the whole file`() {
-        val single = OrgParser.parse(listOf("* Root", "** Child"))
+        val single = TestDocuments.parse(listOf("* Root", "** Child"))
         val narrowed = OutlineNarrowing(focusStartLine = 0).narrow(single.roots)
 
         assertEquals(single.roots, narrowed)
@@ -259,7 +261,7 @@ class OutlineNarrowingTest {
         document.flat().first { headline -> headline.title == title }
 
     private fun parseFixture(name: String): OrgDocument =
-        OrgParser.parse(Files.readAllLines(FixturePaths.org(name)), path = name)
+        TestDocuments.parseFixture(name)
 
     private fun OrgDocument.flat(): List<Headline> = roots.flat()
 

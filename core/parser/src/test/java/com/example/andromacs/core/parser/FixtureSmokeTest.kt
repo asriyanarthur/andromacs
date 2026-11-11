@@ -1,24 +1,21 @@
 package com.example.andromacs.core.parser
 
-import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Smoke run of [HeadlineParser] over every golden fixture (T-021, docs/08).
+ * Смоук-прогон Rust-ядра по всем golden-фикстурам (T-021 → T-098).
  *
- * The expected numbers are pinned here on purpose: they make regressions in the
- * headline grammar visible until the full golden outline snapshots arrive in
- * T-023. Sources are read from `test-fixtures/org/` via
- * `andromacs.fixtures.dir` (no copies).
+ * Ожидаемые числа зафиксированы здесь намеренно: они делают регрессии
+ * грамматики заголовков видимыми, пока полные golden-снапшоты (T-023) покрывают
+ * лишь часть фикстур. Источники читаются из `test-fixtures/org/` через
+ * `andromacs.fixtures.dir` (без копий).
  */
 class FixtureSmokeTest {
 
-    private fun parse(name: String): List<HeadlineSpec> =
-        Files.readAllLines(FixturePaths.org(name)).mapNotNull { line ->
-            HeadlineParser.parseHeadline(line)
-        }
+    private fun headlines(name: String): List<Headline> =
+        TestDocuments.parseFixture(name).flat()
 
     @Test
     fun `headline counts per fixture`() {
@@ -37,75 +34,75 @@ class FixtureSmokeTest {
         )
 
         for ((name, count) in expected) {
-            assertEquals(count, parse(name).size, "headline count in $name")
+            assertEquals(count, headlines(name).size, "headline count in $name")
         }
     }
 
     @Test
     fun `todo fixture metadata`() {
-        val headlines = parse("todo.org")
+        val todo = headlines("todo.org")
 
         assertEquals(
             listOf(2, 3, 1, 1),
             listOf("TODO", "DONE", "NEXT", "WAITING").map { keyword ->
-                headlines.count { it.todoKeyword == keyword }
+                todo.count { it.todoKeyword == keyword }
             },
         )
-        assertEquals(3, headlines.count { it.priority != null })
-        assertEquals(listOf('A', 'B', 'C'), headlines.mapNotNull { it.priority })
-        assertEquals(9, headlines.sumOf { it.tags.size })
+        assertEquals(3, todo.count { it.priority != null })
+        assertEquals(listOf('A', 'B', 'C'), todo.mapNotNull { it.priority })
+        assertEquals(9, todo.sumOf { it.tags.size })
         assertEquals(
             listOf("home", "chore"),
-            headlines.first().tags,
+            todo.first().tags,
         )
     }
 
     @Test
     fun `unicode fixture keeps cyrillic titles and tags`() {
-        val headlines = parse("unicode.org")
+        val unicode = headlines("unicode.org")
 
-        assertEquals("Привет, мир", headlines.first().title)
-        assertEquals(listOf("работа", "дом"), headlines[2].tags)
-        assertEquals("Задача с тегами", headlines[2].title)
-        assertEquals(1, headlines.count { it.todoKeyword == "TODO" })
+        assertEquals("Привет, мир", unicode.first().title)
+        assertEquals(listOf("работа", "дом"), unicode[2].tags)
+        assertEquals("Задача с тегами", unicode[2].title)
+        assertEquals(1, unicode.count { it.todoKeyword == "TODO" })
     }
 
     @Test
     fun `nested fixture exposes all levels 1 to 8`() {
         assertEquals(
             listOf(1, 2, 3, 4, 5, 6, 7, 8, 3, 2, 1),
-            parse("nested.org").map { it.level },
+            headlines("nested.org").map { it.level },
         )
     }
 
     @Test
     fun `planning fixture keeps todo keywords without priorities`() {
-        val headlines = parse("planning.org")
+        val planning = headlines("planning.org")
 
-        assertEquals(2, headlines.count { it.todoKeyword == "TODO" })
-        assertEquals(1, headlines.count { it.todoKeyword == "DONE" })
-        assertEquals(1, headlines.count { it.todoKeyword == "NEXT" })
-        assertEquals(1, headlines.count { it.todoKeyword == null })
-        assertTrue(headlines.all { it.priority == null })
+        assertEquals(2, planning.count { it.todoKeyword == "TODO" })
+        assertEquals(1, planning.count { it.todoKeyword == "DONE" })
+        assertEquals(1, planning.count { it.todoKeyword == "NEXT" })
+        assertEquals(1, planning.count { it.todoKeyword == null })
+        assertTrue(planning.all { it.priority == null })
     }
 
     @Test
     fun `large fixture aggregates match the generator`() {
-        val headlines = parse("large.org")
+        val large = headlines("large.org")
 
-        assertEquals(1_200, headlines.size)
-        assertEquals(200, headlines.count { it.todoKeyword == null })
-        assertEquals(1_000, headlines.count { it.todoKeyword == "TODO" })
-        assertEquals(1_000, headlines.count { it.priority == 'A' })
-        assertEquals(1_000, headlines.count { it.tags == listOf("work") })
+        assertEquals(1_200, large.size)
+        assertEquals(200, large.count { it.todoKeyword == null })
+        assertEquals(1_000, large.count { it.todoKeyword == "TODO" })
+        assertEquals(1_000, large.count { it.priority == 'A' })
+        assertEquals(1_000, large.count { it.tags == listOf("work") })
     }
 
     @Test
     fun `links and blocks do not produce false headlines`() {
-        val headlines = parse("links-and-blocks.org")
+        val links = headlines("links-and-blocks.org")
 
-        assertEquals(6, headlines.size)
-        assertTrue(headlines.none { it.title.contains("not a headline") })
+        assertEquals(6, links.size)
+        assertTrue(links.none { it.title.contains("not a headline") })
         assertEquals(
             listOf(
                 "Section with links",
@@ -115,29 +112,21 @@ class FixtureSmokeTest {
                 "Section with a drawer",
                 "Unclosed drawer at EOF",
             ),
-            headlines.map { it.title },
+            links.map { it.title },
         )
     }
 
     @Test
     fun `crlf and no-final-newline fixtures are split into normal lines`() {
-        val crlf = parse("crlf.org")
+        val crlf = headlines("crlf.org")
         assertEquals("TODO", crlf.first().todoKeyword)
         assertEquals("Windows-style file", crlf.first().title)
         assertEquals("Second headline", crlf[1].title)
 
-        assertEquals("First headline", parse("no-final-newline.org").single().title)
+        assertEquals("First headline", headlines("no-final-newline.org").single().title)
     }
 
-    @Test
-    fun `classifier counts on the simple fixture`() {
-        val counts = Files.readAllLines(FixturePaths.org("simple.org"))
-            .groupingBy { line -> OrgLineClassifier.classify(line) }
-            .eachCount()
+    private fun OrgDocument.flat(): List<Headline> = roots.flatMap { it.flatten() }
 
-        assertEquals(6, counts[OrgLineType.HEADLINE])
-        assertEquals(2, counts[OrgLineType.KEYWORD])
-        assertEquals(12, counts[OrgLineType.TEXT])
-        assertEquals(20, counts.values.sum())
-    }
+    private fun Headline.flatten(): List<Headline> = listOf(this) + children.flatMap { it.flatten() }
 }

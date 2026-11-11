@@ -8,6 +8,9 @@
 # Usage:
 #   scripts/build-rust.sh [--host-only] [--skip-tests] [--out <dir>] [--abi a,b]
 #
+# The default ABI set is arm64-v8a only (T-099).  Other ABIs are still wired in
+# the `case` below but are built only when passed explicitly via --abi.
+#
 # The Android build needs the NDK ($ANDROID_HOME/ndk/<version>, or $NDK).
 # --host-only skips it entirely (no NDK required) — the app then falls back to
 # the Kotlin parser (NFR-14), which is why the Gradle build never requires this
@@ -20,7 +23,7 @@ cd "$(dirname "$0")/.."
 HOST_ONLY=0
 SKIP_TESTS=0
 OUT_DIR="rust/target/android"
-ABIS="arm64-v8a,x86_64"
+ABIS="arm64-v8a"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -87,7 +90,7 @@ IFS=',' read -ra ABI_LIST <<< "$ABIS"
 for ABI in "${ABI_LIST[@]}"; do
   case "$ABI" in
     arm64-v8a) TARGET=aarch64-linux-android ;;
-    x86_64) TARGET=x86_64-linux-android ;;
+    x86_64) TARGET=x86_64-linux-android ;;  # not built by default (T-099)
     armeabi-v7a) TARGET=armv7-linux-androideabi ;;
     *) echo "unsupported ABI: $ABI" >&2; exit 2 ;;
   esac

@@ -5,14 +5,14 @@ import com.example.andromacs.core.io.FileFingerprint
 import com.example.andromacs.core.logging.EventLog
 import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.Headline
+import com.example.andromacs.core.parser.NativeOrgParser
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgDocumentReader
-import com.example.andromacs.core.parser.OrgLineClassifier
-import com.example.andromacs.core.parser.OrgLineType
-import com.example.andromacs.core.parser.OrgParser
+import com.example.andromacs.core.parser.OrgParseConfig
 import com.example.andromacs.core.parser.OutlineFilter
 import com.example.andromacs.core.parser.OutlineNarrowing
 import com.example.andromacs.core.parser.OutlineTree
+import com.example.andromacs.core.parser.RustOrgParserEngine
 import java.io.ByteArrayInputStream
 import java.nio.file.Files
 import java.nio.file.Path
@@ -51,6 +51,12 @@ class HomeOrgPerfTest {
     fun `home org performance probe`() {
         val fixture = fixtureFile()
         assumeTrue("perf fixture home.org is not available", fixture != null)
+        // Разбор идёт через Rust-ядро (ADR-0017): без нативной библиотеки замер
+        // бессмысленен.
+        assumeTrue(
+            "the Rust core is not built — run ./scripts/build-rust.sh --host-only",
+            NativeOrgParser.isAvailable,
+        )
         val path = fixture!!
         val bytes = Files.readAllBytes(path)
         val sizeKb = bytes.size / 1024
@@ -79,29 +85,31 @@ class HomeOrgPerfTest {
                 .narrow(document.value.roots)
         }
         // 4. Инкрементальный переразбор — правка одной строки в редакторе.
+        //    Blob старого документа берётся из нативного ядра, как в приложении.
         val reparse = measure("perf.reparse.incremental") {
-            val source = OrgDocumentReader.source(path, "home.org")
+            val config = OrgParseConfig.DEFAULT
+            val oldBlob = NativeOrgParser.parseToBlob(
+                content = bytes,
+                path = "home.org",
+                todoKeywords = config.todoKeywords,
+            )
             val edited = Files.readAllLines(path).toMutableList()
             val target = edited.indexOfFirst { it.startsWith("* ") }
             edited[target] = edited[target] + " правка"
-            OrgParser.reparse(
-                doc = document.value,
-                changedRange = target..target,
+            RustOrgParserEngine.reparse(
+                oldBlob = oldBlob,
+                first = target,
+                last = target,
                 newLines = listOf(edited[target]),
-                totalLines = edited.size,
-                source = source,
+                sourceLines = edited,
+                path = "home.org",
+                config = config,
             )
         }
 
         // 5. Редактор: буфер и обратная сериализация.
         val buffer = measure("perf.editor.buffer") { EditorBuffer.fromBytes(bytes) }
         val serialized = measure("perf.editor.serialize") { buffer.value.toBytes() }
-
-        // 6. Классификация строк — самая частая операция парсера (на каждой строке).
-        val lines = Files.readAllLines(path)
-        val classify = measure("perf.classify.lines") {
-            lines.count { OrgLineClassifier.classify(it) != OrgLineType.TEXT }
-        }
 
         // --- Отчёт ------------------------------------------------------------
         val headlines = countHeadlines(document.value)
@@ -120,7 +128,6 @@ class HomeOrgPerfTest {
             |${format("perf.reparse.incremental", reparse, "инкрементальный переразбор")}
             |${format("perf.editor.buffer", buffer, "буфер редактора: ${buffer.value.lineCount} строк")}
             |${format("perf.editor.serialize", serialized, "сериализация буфера (${serialized.value.size} байт)")}
-            |${format("perf.classify.lines", classify, "классификация всех строк (${classify.value} не TEXT)")}
             |${"-".repeat(78)}
             |корневой заголовок: ${document.value.roots.firstOrNull()?.title}
             |""".trimMargin(),

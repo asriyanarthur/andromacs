@@ -146,6 +146,10 @@ Emacs-движок сейчас — опциональный sidecar, котор
 5. **ABI-split:** `arm64-v8a` + `x86_64`, один APK на ABI (universal APK нет);
    lisp-ассет общий. Размер debug-APK (чистая сборка): **14.3 MB → 43.97 MB
    (arm64-v8a)**, x86_64 — 44.22 MB.
+   > **Поправка (2026-11-11, T-099):** собирается **только `arm64-v8a`**
+   > (современные телефоны и рабочий эмулятор проекта — arm64). x86_64 не
+   > собирается; строки x86_64 в `packages.tsv` оставлены как история пинов.
+   > Значения размеров выше — исторические (на момент M10).
 6. **GPLv3:** текст лицензии — [app/emacs-dist/COPYING-GPL-3.0.txt](../../app/emacs-dist/COPYING-GPL-3.0.txt),
    провенанс/NOTICE/offer of source — [app/emacs-dist/MANIFEST.md](../../app/emacs-dist/MANIFEST.md).
    Мост (`andromacs-bridge.el`) загружается внутрь Emacs и поэтому

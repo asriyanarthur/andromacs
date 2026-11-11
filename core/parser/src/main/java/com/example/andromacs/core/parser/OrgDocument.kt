@@ -1,6 +1,6 @@
 package com.example.andromacs.core.parser
 
-/** Kind of an opaque block tracked by [OrgParser] (S-004 FR-4, T-022). */
+/** Kind of an opaque block tracked by the parser (S-004 FR-4, T-022). */
 enum class BlockKind {
     DRAWER,
     SRC,

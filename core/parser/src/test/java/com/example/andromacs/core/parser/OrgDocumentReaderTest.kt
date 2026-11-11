@@ -33,7 +33,7 @@ class OrgDocumentReaderTest {
             val lines = Files.readAllLines(path)
 
             assertEquals(
-                OrgParser.parse(lines, path = name),
+                TestDocuments.parse(lines, path = name),
                 OrgDocumentReader.read(path, documentPath = name),
                 name,
             )
@@ -71,7 +71,7 @@ class OrgDocumentReaderTest {
         assertEquals(lines.subList(10, 11), source.readLines(10..10))
         assertEquals(lines.subList(0, lines.size), source.readLines(0..lines.lastIndex))
         assertEquals(emptyList(), source.readLines(5..4))
-        assertEquals(OrgParser.parse(lines, "nested.org"), source.readDocument())
+        assertEquals(TestDocuments.parse(lines, "nested.org"), source.readDocument())
     }
 
     @Test

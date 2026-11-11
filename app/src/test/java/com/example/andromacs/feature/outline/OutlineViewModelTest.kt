@@ -6,7 +6,7 @@ import com.example.andromacs.core.emacs.OutlineItem
 import com.example.andromacs.core.emacs.OutlineQueryResult
 import com.example.andromacs.core.io.link.ResolvedLink
 import com.example.andromacs.core.parser.OrgLinkParser
-import com.example.andromacs.core.parser.OrgParser
+import com.example.andromacs.TestDocuments
 import com.example.andromacs.core.parser.OutlineFilter
 import com.example.andromacs.core.parser.OutlineNarrowing
 import com.example.andromacs.feature.clock.ClockFailure
@@ -38,14 +38,16 @@ import org.junit.Test
 class OutlineViewModelTest {
 
     private val mainDispatcher = StandardTestDispatcher()
-    private val document = OrgParser.parse(
-        listOf(
-            "* TODO Task [#A] :work:",
-            "SCHEDULED: <2026-03-01 Sun>",
-            "** DONE Child :home:",
-            "* Other",
-        ),
-    )
+    private val document by lazy {
+        TestDocuments.parse(
+            listOf(
+                "* TODO Task [#A] :work:",
+                "SCHEDULED: <2026-03-01 Sun>",
+                "** DONE Child :home:",
+                "* Other",
+            ),
+        )
+    }
 
     @Before
     fun setUp() {
@@ -512,7 +514,7 @@ class OutlineViewModelTest {
 
     private class FakeOutlineRepository(
         var result: OutlineLoadResult = OutlineLoadResult.Loaded(
-            OrgParser.parse(listOf("* Task")),
+            TestDocuments.parse(listOf("* Task")),
         ),
         private val error: Exception? = null,
     ) : OutlineDocumentRepository {

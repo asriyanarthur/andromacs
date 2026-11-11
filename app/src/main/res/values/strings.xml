@@ -62,6 +62,7 @@
     <string name="outline_error_root_id">Зеркало недоступно для выбранной папки: у неё нет стабильного идентификатора.</string>
     <string name="outline_error_not_in_mirror">Файла нет в зеркале. Обновите список файлов, чтобы синхронизировать его, и попробуйте снова.</string>
     <string name="outline_error_read">Не удалось прочитать файл из зеркала.</string>
+    <string name="parser_unavailable">Разбор Org недоступен: не загрузилась нативная библиотека. Файлы .org не повреждены — переустановите приложение или сообщите об ошибке.</string>
     <string name="outline_retry">Повторить</string>
     <string name="outline_properties_show">Свойства (%1$d)</string>
     <string name="outline_properties_hide">Скрыть свойства</string>

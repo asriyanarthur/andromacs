@@ -2,8 +2,10 @@ package com.example.andromacs.feature.outline
 
 import com.example.andromacs.core.io.mirror.MirrorStore
 import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.EventKind
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgDocumentReader
+import com.example.andromacs.core.parser.ParserUnavailableException
 import com.example.andromacs.core.parser.RustParseCache
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import java.io.ByteArrayInputStream
@@ -93,6 +95,15 @@ class MirrorOutlineDocumentRepository(
             )
         } catch (cancellation: CancellationException) {
             throw cancellation
+        } catch (error: ParserUnavailableException) {
+            // Нативное ядро не загрузилось (ADR-0017): не падаем, а показываем
+            // пользователю понятное сообщение и пишем причину в журнал.
+            AppLog.event(
+                name = NATIVE_ERROR_EVENT,
+                kind = EventKind.ERROR,
+                attributes = mapOf("reason" to (error.message ?: "").take(200)),
+            )
+            OutlineLoadResult.Failure(OutlineErrorReason.PARSER_UNAVAILABLE, error.message)
         } catch (error: Exception) {
             OutlineLoadResult.Failure(OutlineErrorReason.READ_ERROR, error.message)
         }
@@ -102,5 +113,8 @@ class MirrorOutlineDocumentRepository(
         /** Чтение байтов из зеркала — отдельно от разбора (S-013: где тормозит). */
         const val PERF_OUTLINE_READ = "perf.outline.read"
         const val PERF_OUTLINE_PARSE = "perf.outline.parse"
+
+        /** Тот же журнал-событие, что пишет прогрев парсера (T-098). */
+        const val NATIVE_ERROR_EVENT = "error.parser.native"
     }
 }

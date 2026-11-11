@@ -55,11 +55,14 @@ class ParserWarmUpRunner(
             attributes = mapOf("engine" to engine.name),
         )
         val failure = NativeOrgParser.loadFailure
-        if (failure != null) {
+        if (!engine.isAvailable || failure != null) {
+            // Ядро разбора недоступно (ADR-0017): приложение работает, но Org-
+            // функции отключены — причина должна быть видна в журнале.
+            val reason = failure ?: "the native parser core did not answer the probe"
             log.event(
                 name = NATIVE_ERROR_EVENT,
                 kind = EventKind.ERROR,
-                attributes = mapOf("reason" to failure.take(200)),
+                attributes = mapOf("reason" to reason.take(200)),
             )
         }
     }

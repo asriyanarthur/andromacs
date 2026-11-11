@@ -12,6 +12,12 @@ enum class OutlineErrorReason {
 
     /** The mirror/read/parse failed for another reason. */
     READ_ERROR,
+
+    /**
+     * Разбор невозможен: не загрузилась нативная библиотека Rust-ядра
+     * (ADR-0017, NFR-14). `.org`-файлы целы — это отказ функции, а не данных.
+     */
+    PARSER_UNAVAILABLE,
 }
 
 /**

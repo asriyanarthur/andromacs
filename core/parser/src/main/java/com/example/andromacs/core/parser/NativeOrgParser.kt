@@ -4,9 +4,9 @@ package com.example.andromacs.core.parser
  * The JNI bridge to the Rust parser core (ADR-0016, S-015 FR-6).
  *
  * The native library is `liborg_parser.so` (Android) / `liborg_parser.dylib`
- * (JVM tests). It is **optional**: when it cannot be loaded, the app keeps
- * working on the Kotlin parser (NFR-14) and the reason is recorded in the
- * diagnostics log.
+ * (JVM tests). There is no Kotlin fallback any more (ADR-0017): when the library
+ * cannot be loaded, [OrgDocumentReader] uses [UnavailableOrgParserEngine] and
+ * the reason is recorded in the diagnostics log (NFR-14).
  *
  * The document travels as one binary blob (bincode, fixed-width little-endian)
  * — see [FlatDocumentCodec] for the format. One call, one array: the tree
@@ -57,7 +57,7 @@ object NativeOrgParser {
                 if (explicit.isNullOrBlank()) {
                     System.loadLibrary(LIBRARY_NAME)
                 } else {
-                    System.load(explicit)
+                    loadExplicit(explicit)
                 }
                 loaded = true
                 true
@@ -65,6 +65,35 @@ object NativeOrgParser {
                 failure = error.message ?: "the native parser library could not be loaded"
                 false
             }
+        }
+    }
+
+    /**
+     * Загружает host-библиотеку по явному пути (JVM-тесты).
+     *
+     * Robolectric запускает тесты в собственном classloader'е: JVM разрешает
+     * загрузить один и тот же файл библиотеки только один раз, поэтому вторая
+     * загрузка падает с «already loaded in another classloader». Для тестов это
+     * лечится копией файла с уникальным именем — у каждого classloader'а свой
+     * экземпляр. В приложении (одна копия класса) конфликта не бывает.
+     */
+    private fun loadExplicit(path: String) {
+        try {
+            System.load(path)
+        } catch (conflict: UnsatisfiedLinkError) {
+            if (conflict.message?.contains("already loaded in another classloader") != true) {
+                throw conflict
+            }
+            val source = java.nio.file.Path.of(path)
+            val suffix = source.fileName.toString().substringAfterLast('.', "tmp")
+            val copy = java.nio.file.Files.createTempFile("liborg_parser-", ".$suffix")
+            java.nio.file.Files.copy(
+                source,
+                copy,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            )
+            copy.toFile().deleteOnExit()
+            System.load(copy.toAbsolutePath().toString())
         }
     }
 

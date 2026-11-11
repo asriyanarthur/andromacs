@@ -4,14 +4,15 @@ import java.nio.file.Files
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 /**
- * Incremental reparse tests (S-004 TC-6, AC-3; T-024).
+ * Инкрементальный переразбор Rust-ядра (S-015 FR-4, T-098).
  *
- * The invariant is strict: `reparse(...)` must be **equal to a full parse** of
- * the new source for every edit/ranges combination, including edits that
- * create unclosed blocks or change top-level heading levels.
+ * Инвариант строгий: `RustOrgParserEngine.reparse(...)` обязан быть **равен**
+ * полному разбору нового источника при любых правках и диапазонах, включая
+ * правки, создающие незакрытые блоки или меняющие уровни заголовков. Blob
+ * старого документа берётся из `NativeOrgParser.parseToBlob` — ровно так его
+ * получил бы вызывающий код, кэширующий разбор.
  */
 class IncrementalReparseTest {
 
@@ -205,18 +206,11 @@ class IncrementalReparseTest {
     fun `deletes everything and rebuilds from an empty document`() {
         val old = lines("* A", "body")
 
-        val emptyDoc = OrgParser.parse(emptyList<String>())
-        val newLines = emptyList<String>()
-        assertEquals(
-            OrgParser.parse(newLines),
-            OrgParser.reparse(
-                doc = emptyDoc,
-                changedRange = 0..-1,
-                newLines = emptyList(),
-                totalLines = 0,
-                source = LinesOrgDocumentSource(newLines),
-            ),
-        )
+        // Пустой документ перепарсивается в пустой — без падений и хвостов.
+        val (full, incremental) = reparsePair(emptyList(), Edit(0, 0, emptyList()))
+        assertEquals(full, incremental)
+        assertEquals(0, incremental.lines)
+
         assertReparseEquals(old, Edit(start = 0, deleteCount = old.size, inserted = emptyList()))
         assertReparseEquals(emptyList(), Edit(start = 0, deleteCount = 0, inserted = listOf("* A", "body")))
     }
@@ -267,6 +261,8 @@ class IncrementalReparseTest {
         )
 
         for (name in fixtures) {
+            // Files.readAllLines already strips the terminators; the Rust core
+            // splits the joined text back into exactly these lines.
             var current = Files.readAllLines(FixturePaths.org(name))
             val rounds = if (name == "large.org") 12 else 60
             repeat(rounds) { round ->
@@ -277,65 +273,46 @@ class IncrementalReparseTest {
         }
     }
 
-    @Test
-    fun `small reparse on large fixture reads only the affected section`() {
-        val lines = Files.readAllLines(FixturePaths.org("large.org"))
-        val doc = OrgParser.parse(lines, path = "large.org")
-
-        // Section 100 starts at 3 + 17*99; its third task body is at +9.
-        val edit = Edit(
-            start = 3 + 17 * 99 + 9,
-            deleteCount = 1,
-            inserted = listOf("Body changed"),
-        )
-        val newLines = edit.apply(lines)
-        val counting = CountingSource(LinesOrgDocumentSource(newLines, "large.org"))
-
-        val reparsed = OrgParser.reparse(
-            doc = doc,
-            changedRange = edit.newRange,
-            newLines = edit.inserted,
-            totalLines = newLines.size,
-            source = counting,
-            config = OrgParseConfig.DEFAULT,
-        )
-
-        assertEquals(OrgParser.parse(newLines, "large.org"), reparsed)
-        assertTrue(
-            counting.linesRead in 1..100,
-            "reparse read ${counting.linesRead} lines; expected only the section",
-        )
-        assertTrue(
-            counting.linesRead < lines.size / 10,
-            "reparse must read far less than ${lines.size} lines",
-        )
-    }
-
     private fun assertReparseEquals(
         oldLines: List<String>,
         edit: Edit,
         label: String = "",
     ) {
-        val oldDoc = OrgParser.parse(oldLines)
-        val newLines = edit.apply(oldLines)
-        val full = OrgParser.parse(newLines)
-
-        val incremental = OrgParser.reparse(
-            doc = oldDoc,
-            changedRange = edit.newRange,
-            newLines = edit.inserted,
-            totalLines = newLines.size,
-            source = LinesOrgDocumentSource(newLines),
-        )
-        assertEquals(full, incremental, "$label edit=$edit")
-
-        // The full-source convenience overload must keep the same guarantee.
-        assertEquals(
-            full,
-            OrgParser.reparse(oldDoc, edit.newRange, newLines.asSequence()),
-            "$label full-source overload, edit=$edit",
-        )
+        val (full, incremental) = reparsePair(oldLines, edit)
+        assertEquals(full, incremental, "$label edit=$edit old=$oldLines")
     }
+
+    /**
+     * Полный разбор нового источника и инкрементальный переразбор из blob
+     * старого документа.
+     */
+    private fun reparsePair(
+        oldLines: List<String>,
+        edit: Edit,
+    ): Pair<OrgDocument, OrgDocument> {
+        val newLines = edit.apply(oldLines)
+        val config = OrgParseConfig.DEFAULT
+
+        val oldBlob = NativeOrgParser.parseToBlob(
+            content = encode(oldLines),
+            path = "",
+            todoKeywords = config.todoKeywords,
+        )
+        val full = TestDocuments.parse(newLines)
+        val incremental = RustOrgParserEngine.reparse(
+            oldBlob = oldBlob,
+            first = edit.newRange.first,
+            last = edit.newRange.last,
+            newLines = edit.inserted,
+            sourceLines = newLines,
+            path = "",
+            config = config,
+        )
+        return full to incremental
+    }
+
+    private fun encode(lines: List<String>): ByteArray =
+        TextLines.join(lines).toByteArray(Charsets.UTF_8)
 
     private fun randomEdit(random: Random, base: List<String>): Edit {
         val start = random.nextInt(0, base.size + 1)
@@ -367,18 +344,4 @@ class IncrementalReparseTest {
     }
 
     private fun lines(vararg values: String): List<String> = values.toList()
-
-    private class CountingSource(
-        private val delegate: OrgDocumentSource,
-    ) : OrgDocumentSource by delegate {
-
-        var linesRead: Int = 0
-            private set
-
-        override fun readLines(range: IntRange): List<String> {
-            val result = delegate.readLines(range)
-            linesRead += result.size
-            return result
-        }
-    }
 }

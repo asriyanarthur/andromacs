@@ -7,34 +7,49 @@ import java.nio.file.Path
 import java.security.MessageDigest
 
 /**
- * The parser implementation behind [OrgDocumentReader] (ADR-0016, S-015 FR-6).
+ * Движок разбора, за которым стоит [OrgDocumentReader] (ADR-0016, ADR-0017, S-015 FR-6).
  *
- * Two implementations exist:
+ * Движок ровно один — Rust-ядро [RustOrgParserEngine] (`liborg_parser`): это
+ * единственный источник модели [OrgDocument] (ADR-0017). Отката на Kotlin-парсер
+ * больше нет: если нативная библиотека не загрузилась, используется
+ * [UnavailableOrgParserEngine], который бросает [ParserUnavailableException]
+ * вместо падения с `UnsatisfiedLinkError` (NFR-14 — приложение не падает и не
+ * теряет данные, `.org`-файлы остаются источником правды, ADR-0003).
  *
- * * [KotlinOrgParserEngine] — the historical Kotlin parser; it stays the
- *   reference implementation and the fallback when the native library is not
- *   available;
- * * [RustOrgParserEngine] — the Rust core (`liborg_parser`): the same
- *   semantics, a fraction of the time and memory on ART.
- *
- * Both produce **the same** document — the golden snapshots and the parity
- * test prove it. The engine is chosen once at startup and can be replaced in
- * tests.
+ * Движок выбирается один раз при старте и может быть подменён в тестах.
  */
 interface OrgParserEngine {
 
-    /** A short name for the diagnostics log (`kotlin`, `rust`). */
+    /** Короткое имя для журнала диагностики (`rust`, `unavailable`). */
     val name: String
 
-    /** `true` when the engine can be used right now. */
+    /** `true`, когда движок можно использовать прямо сейчас. */
     val isAvailable: Boolean get() = true
 
-    /** Parses the whole text of a document. */
+    /** Разбирает весь текст документа. */
     fun parseText(text: String, path: String, config: OrgParseConfig): OrgDocument
 
-    /** Parses a file; the engine may read it itself. */
+    /** Разбирает файл; движок может прочитать его сам. */
     fun parseFile(file: Path, documentPath: String, config: OrgParseConfig): OrgDocument =
         parseText(Files.readString(file, StandardCharsets.UTF_8), documentPath, config)
+}
+
+/**
+ * Разбор Org запрошен, но нативное ядро недоступно.
+ *
+ * Понятное исключение вместо падения с `UnsatisfiedLinkError`: вызывающий код
+ * (UI, индексатор) может перехватить его и показать пользователю сообщение
+ * (NFR-14, ADR-0017 §2).
+ */
+class ParserUnavailableException(
+    message: String = DEFAULT_MESSAGE,
+    cause: Throwable? = null,
+) : Exception(message, cause) {
+
+    companion object {
+        /** Сообщение по умолчанию для пользователя и журнала. */
+        const val DEFAULT_MESSAGE = "Разбор Org недоступен: не загрузилась нативная библиотека"
+    }
 }
 
 /**
@@ -78,55 +93,13 @@ data class OrgSyntaxFacts(
     data class OrgDirective(val name: String, val value: String, val startLine: Int)
 }
 
-/** The Kotlin parser (the reference implementation). */
-object KotlinOrgParserEngine : OrgParserEngine {
-
-    override val name: String = "kotlin"
-
-    override fun parseText(text: String, path: String, config: OrgParseConfig): OrgDocument =
-        OrgParser.parse(splitLines(text), path, config)
-
-    /**
-     * Splits the text into lines the way `BufferedReader.readLine()` does: a
-     * line ends at `\r\n`, `\n` or `\r`, and a trailing terminator does not
-     * produce an extra empty line.
-     *
-     * `String.lineSequence()` cannot be used here: it keeps the empty tail
-     * after the last terminator, so a CRLF file would get one line more than
-     * the file reader sees.
-     */
-    internal fun splitLines(text: String): List<String> {
-        val lines = mutableListOf<String>()
-        var start = 0
-        var index = 0
-        while (index < text.length) {
-            when (text[index]) {
-                '\n' -> {
-                    lines.add(text.substring(start, index))
-                    index++
-                    start = index
-                }
-
-                '\r' -> {
-                    lines.add(text.substring(start, index))
-                    index++
-                    if (index < text.length && text[index] == '\n') index++
-                    start = index
-                }
-
-                else -> index++
-            }
-        }
-        if (start < text.length) lines.add(text.substring(start))
-        return lines
-    }
-}
-
 /**
- * The Rust parser core.
+ * Rust-ядро разбора Org — **единственный** движок (ADR-0016, ADR-0017).
  *
- * The native library is optional: when it is missing, [isAvailable] is `false`
- * and the app falls back to [KotlinOrgParserEngine] (NFR-14).
+ * Нативная библиотека необязательна для запуска приложения: когда её нет,
+ * [isAvailable] равен `false`, и [OrgDocumentReader] подставляет
+ * [UnavailableOrgParserEngine] (NFR-14). Отдельного «запасного» парсера больше
+ * нет — иначе снова появился бы дубликат модели.
  */
 object RustOrgParserEngine : OrgParserEngine {
 
@@ -200,6 +173,36 @@ object RustOrgParserEngine : OrgParserEngine {
     /** The tables/lists/export-keyword facts of a document (T-084/T-085). */
     fun syntaxFacts(content: ByteArray): OrgSyntaxFacts =
         FlatDocumentCodec.decodeSyntaxFacts(NativeOrgParser.syntaxFactsToBlob(content))
+}
+
+/**
+ * Движок-заглушка, когда нативная библиотека недоступна (NFR-14, ADR-0017).
+ *
+ * Ничего не разбирает: любой вызов даёт [ParserUnavailableException] с понятным
+ * сообщением. Приложение обязано перехватить его и показать пользователю
+ * сообщение, а не упасть.
+ */
+object UnavailableOrgParserEngine : OrgParserEngine {
+
+    override val name: String = "unavailable"
+
+    override val isAvailable: Boolean = false
+
+    override fun parseText(text: String, path: String, config: OrgParseConfig): OrgDocument =
+        throw unavailable()
+
+    override fun parseFile(file: Path, documentPath: String, config: OrgParseConfig): OrgDocument =
+        throw unavailable()
+
+    private fun unavailable(): ParserUnavailableException {
+        val reason = NativeOrgParser.loadFailure
+        val message = if (reason.isNullOrBlank()) {
+            ParserUnavailableException.DEFAULT_MESSAGE
+        } else {
+            "${ParserUnavailableException.DEFAULT_MESSAGE} ($reason)"
+        }
+        return ParserUnavailableException(message)
+    }
 }
 
 /**

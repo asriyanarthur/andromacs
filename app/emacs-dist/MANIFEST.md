@@ -10,13 +10,13 @@ readable pins (`packages.tsv`) and the GPL text live in the repository.
 | Item | Value |
 |---|---|
 | Upstream | GNU Emacs 31.1 (`https://www.gnu.org/software/emacs/`) |
-| Distribution | Termux `emacs` package **31.1-3**, Android/bionic aarch64 + x86_64 |
+| Distribution | Termux `emacs` package **31.1-3**, Android/bionic aarch64 (x86_64 rows are kept for pin history only) |
 | Repository | `https://packages.termux.dev/apt/termux-main` (pinned in `packages.tsv`) |
-| Emacs package URL | `https://packages.termux.dev/apt/termux-main/pool/main/e/emacs/emacs_31.1-3_aarch64.deb` (x86_64: `..._x86_64.deb`) |
+| Emacs package URL | `https://packages.termux.dev/apt/termux-main/pool/main/e/emacs/emacs_31.1-3_aarch64.deb` |
 | Emacs package sha256 (aarch64) | `034ee6dc2c4d8663660934700fc4d922061868711fe7c9008f1e292151a61b12` |
-| Emacs package sha256 (x86_64) | `655ceec04b62e1d83d6188fa378e077675f62cb2fec6f0c898dbe736373a976f` |
+| Emacs package sha256 (x86_64) | `655ceec04b62e1d83d6188fa378e077675f62cb2fec6f0c898dbe736373a976f` (not built since 2026-11-11, T-099) |
 | Licence | GNU GPL v3 or later (see `COPYING-GPL-3.0.txt`) |
-| ABIs shipped | `arm64-v8a`, `x86_64` (one APK per ABI) |
+| ABIs shipped | `arm64-v8a` only (one APK; x86_64 dropped in T-099) |
 
 Package metadata (`Version`, `Depends`) is recorded verbatim in `packages.tsv`;
 every downloaded `.deb` is verified against the pinned sha256 before use, and a

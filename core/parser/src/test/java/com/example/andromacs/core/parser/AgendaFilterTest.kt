@@ -150,7 +150,7 @@ class AgendaFilterTest {
         val fromRow = AgendaEntryMapper.fromRow(row, today)
         assertEquals(listOf("work", "home"), fromRow.tags)
 
-        val document = OrgParser.parse(listOf("* TODO Task :alpha:beta:"))
+        val document = TestDocuments.parse(listOf("* TODO Task :alpha:beta:"))
         val fromHeadline = AgendaEntryMapper.fromHeadline(
             headline = document.roots.single(),
             filePath = "notes.org",

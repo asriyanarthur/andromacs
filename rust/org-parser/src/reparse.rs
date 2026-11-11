@@ -77,7 +77,7 @@ pub fn reparse(
     let end_old = document
         .roots
         .iter()
-        .find(|root| (root.start_line as i64) >= old_suffix_start)
+        .find(|root| root.level == 1 && (root.start_line as i64) >= old_suffix_start)
         .map(|root| root.start_line as i64)
         .unwrap_or(document.lines as i64);
     let end_new = end_old + delta;

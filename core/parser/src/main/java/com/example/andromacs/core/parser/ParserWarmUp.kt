@@ -17,9 +17,9 @@ package com.example.andromacs.core.parser
 object ParserWarmUp {
 
     /**
-     * A small synthetic document that exercises every parser the real one
-     * uses: headlines with TODO keywords, priorities and tags, planning lines
-     * in all three flavours, a properties drawer and a src block.
+     * A small synthetic document that exercises the whole Rust core: headlines
+     * with TODO keywords, priorities and tags, planning lines in all three
+     * flavours, a properties drawer and a src block.
      */
     private val WARM_UP_DOCUMENT: List<String> = listOf(
         "* Warm-up",
@@ -39,23 +39,24 @@ object ParserWarmUp {
     )
 
     /**
-     * Parses the synthetic document, warming the parser up.
+     * Parses the synthetic document, warming the active engine up.
      *
-     * The **active** engine is warmed first (the Rust core when its library is
-     * available — that is the hot path of the app), then the Kotlin parser:
-     * it stays the fallback (NFR-14) and must not be cold either.
+     * Активный движок — это Rust-ядро (ADR-0017); отдельного «резервного»
+     * Kotlin-парсера больше нет, поэтому прогревается только он.
      *
      * The result is discarded on purpose — the warm-up is about the code paths
      * being loaded and optimized, not about the document. It never throws: a
      * failed warm-up must not break the app.
      *
-     * @return the number of lines parsed (0 if the warm-up failed)
+     * @return the number of lines parsed (0 if the warm-up failed or the engine
+     *   is unavailable)
      */
     fun warmUp(): Int {
+        val engine = OrgDocumentReader.engine
+        if (!engine.isAvailable) return 0
         val text = WARM_UP_DOCUMENT.joinToString("\n")
         return try {
-            OrgDocumentReader.engine.parseText(text, "<warm-up>", OrgParseConfig.DEFAULT)
-            KotlinOrgParserEngine.parseText(text, "<warm-up>", OrgParseConfig.DEFAULT)
+            engine.parseText(text, "<warm-up>", OrgParseConfig.DEFAULT)
             WARM_UP_DOCUMENT.size
         } catch (_: Exception) {
             0

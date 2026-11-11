@@ -23,7 +23,9 @@ plugins {
 // for CI that only runs JVM tests.
 // ---------------------------------------------------------------------------
 val emacsDistVersion = libs.versions.emacsDist.get()
-val emacsDistAbis = listOf("arm64-v8a", "x86_64")
+// arm64-v8a only (T-099): modern phones and the project emulator
+// (andromacs_test) are arm64; x86_64 is no longer supported.
+val emacsDistAbis = listOf("arm64-v8a")
 val emacsDistSkipped = providers.gradleProperty("skipEmacsDist").orNull == "true"
 val emacsDistDir = layout.buildDirectory.dir("emacs-dist")
 
@@ -53,14 +55,17 @@ val prepareEmacsDist = tasks.register<Exec>("prepareEmacsDist") {
 // Rust parser core (ADR-0016, S-015)
 //
 // The APK ships `liborg_parser.so` for every ABI: the Rust core that builds
-// the Org document model (the Kotlin parser stays as the fallback, NFR-14).
-// The library is built by scripts/build-rust.sh with cargo + the NDK; nothing
-// third-party is downloaded — the grammar is vendored in rust/org-parser.
+// the Org document model and is the **only** parser (ADR-0017; the Kotlin
+// parser was removed in T-098). The library is built by scripts/build-rust.sh
+// with cargo + the NDK; nothing third-party is downloaded — the grammar is
+// vendored in rust/org-parser.
 //
-// `-PskipRustParser=true` builds the app without it (the app then runs on the
-// Kotlin parser); useful when neither cargo nor the NDK is available.
+// `-PskipRustParser=true` builds the app without it; the app then reports the
+// parser as unavailable instead of crashing (NFR-14). Useful when neither cargo
+// nor the NDK is available.
 // ---------------------------------------------------------------------------
-val rustParserAbis = listOf("arm64-v8a", "x86_64")
+// arm64-v8a only (T-099), same as the Emacs distribution.
+val rustParserAbis = listOf("arm64-v8a")
 val rustParserSkipped = providers.gradleProperty("skipRustParser").orNull == "true"
 val rustParserDir = layout.buildDirectory.dir("rust-parser")
 
@@ -117,8 +122,8 @@ android {
     }
 
     // One APK per ABI: Emacs plus its libraries is ~14 MB per architecture and
-    // the Lisp tree is shared.  arm64-v8a is mandatory (devices/emulator);
-    // x86_64 keeps the emulator/CI story working without an arm64 host.
+    // the Lisp tree is shared.  Only arm64-v8a is built (T-099): modern phones
+    // and the project emulator are arm64; x86_64 is no longer supported.
     splits {
         abi {
             isEnable = true
@@ -175,6 +180,19 @@ android {
                 "andromacs.perf.fixtures.dir",
                 rootProject.file("test-fixtures/perf").absolutePath,
             )
+            // The Rust parser core is the only engine (ADR-0017): unit tests
+            // load the host library built by :core:parser's prepareRustParserHost.
+            // When the library is missing the affected tests skip themselves.
+            val hostLibrary = if (System.getProperty("os.name").startsWith("Mac")) {
+                "liborg_parser.dylib"
+            } else {
+                "liborg_parser.so"
+            }
+            it.systemProperty(
+                "andromacs.native.lib",
+                rootProject.file("rust/target/release/$hostLibrary").absolutePath,
+            )
+            it.dependsOn(":core:parser:prepareRustParserHost")
         }
     }
 

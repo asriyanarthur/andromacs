@@ -14,7 +14,7 @@ class EdgeFixtureTest {
 
     @Test
     fun `empty fixture has no outline`() {
-        val doc = OrgParser.parse(Files.readAllLines(FixturePaths.org("empty.org")))
+        val doc = TestDocuments.parseFixture("empty.org")
 
         assertEquals(0, doc.lines)
         assertTrue(doc.roots.isEmpty())
@@ -27,7 +27,7 @@ class EdgeFixtureTest {
         val bytes = Files.readAllBytes(path)
         assertFalse(bytes.last() == '\n'.code.toByte(), "fixture must not end with a newline")
 
-        val doc = OrgParser.parse(Files.readAllLines(path), path = path.fileName.toString())
+        val doc = TestDocuments.parse(Files.readAllLines(path), path = path.fileName.toString())
 
         assertEquals(2, doc.lines)
         val root = doc.roots.single()
@@ -43,7 +43,7 @@ class EdgeFixtureTest {
         assertTrue(text.contains("\r\n"), "fixture must use CRLF")
         assertFalse(text.contains("\n\n"), "CRLF fixture must not contain bare LF sequences")
 
-        val doc = OrgParser.parse(Files.readAllLines(path), path = path.fileName.toString())
+        val doc = TestDocuments.parse(Files.readAllLines(path), path = path.fileName.toString())
 
         assertEquals(7, doc.lines)
         val root = doc.roots.single()

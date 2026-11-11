@@ -27,7 +27,9 @@ class GoldenSnapshotTest {
     @Test
     fun `fixtures match their golden snapshots`() {
         for (fixture in snapshots) {
-            val doc = OrgParser.parse(
+            // Оракул — те же .snap-файлы; их побайтово воспроизводит и cargo-тест
+            // в крейте. Разбор идёт только через Rust-ядро (ADR-0017).
+            val doc = TestDocuments.parse(
                 lines = Files.readAllLines(FixturePaths.org(fixture)),
                 path = fixture,
             )

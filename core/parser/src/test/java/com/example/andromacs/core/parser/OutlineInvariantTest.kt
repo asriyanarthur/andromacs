@@ -127,7 +127,7 @@ class OutlineInvariantTest {
     }
 
     private fun parse(name: String): OrgDocument =
-        OrgParser.parse(Files.readAllLines(FixturePaths.org(name)), path = name)
+        TestDocuments.parseFixture(name)
 
     private fun OrgDocument.flat(): List<Headline> = roots.flatMap { it.flatten() }
 

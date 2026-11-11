@@ -10,15 +10,17 @@ import kotlin.test.assertTrue
  */
 class OutlineTreeTest {
 
-    private val doc = OrgParser.parse(
-        listOf(
-            "* A",
-            "** B",
-            "*** C",
-            "** D",
-            "* E",
-        ),
-    )
+    private val doc by lazy {
+        TestDocuments.parse(
+            listOf(
+                "* A",
+                "** B",
+                "*** C",
+                "** D",
+                "* E",
+            ),
+        )
+    }
 
     @Test
     fun `flattens the tree depth first`() {

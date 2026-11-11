@@ -9,9 +9,10 @@ Android SDK 36. Встроенный Emacs 31.1 (Termux-сборка, ADR-0012) 
 `hello`/`status`, семантические методы `agenda/build` (метка «Agenda: Emacs»),
 `file/index`/`file/changed` и `outline/query` (меню «Emacs-запрос…»). В outline
 есть narrowing и фокус на поддереве (S-012). Остаётся:
-instrumented-тесты и ручной прогон экранов на устройстве, запуск
-x86_64-бинарника, юридический разбор GPLv3 до публикации, write-path через
-движок (только spike). Чеклист — в [docs/STATE.md](docs/STATE.md).
+instrumented-тесты и ручной прогон экранов на устройстве, юридический разбор
+GPLv3 до публикации, write-path через движок (только spike). Сборка — **только
+`arm64-v8a`** (T-099): x86_64 больше не поддерживается. Чеклист — в
+[docs/STATE.md](docs/STATE.md).
 
 ## Идея
 
@@ -73,7 +74,7 @@ Emacs sidecar (опционально, не в MVP)
 JAVA_HOME=/path/to/jdk17 ./gradlew :core:io:test :core:parser:test \
     :core:editor:test :core:emacs:test
 
-# Сборка приложения (требует Android SDK):
+# Сборка приложения (требует Android SDK; один APK arm64-v8a, T-099):
 ./gradlew test
 ./gradlew assembleDebug
 ```
