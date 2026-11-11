@@ -153,6 +153,26 @@ for flow in "${FLOWS[@]}"; do
     fail "Флоу $name — FAIL (лог: $OUT_DIR/$name.log)"
     FAILED=$((FAILED + 1))
   fi
+
+  # Содержимое сохранённого файла (T-105): правка в сужённом поддереве должна
+  # попасть в ИСХОДНЫЙ файл, а рядом не должен появиться дубликат
+  # «demo (1).org» (провайдер DocumentsUI не заменяет документ при rename).
+  if [[ "$name" == 50_* ]]; then
+    SEED_FILE="/sdcard/Documents/$SEED_DIR/demo.org"
+    CONTENT="$(adb -s "$DEVICE" shell cat "$SEED_FILE" 2>/dev/null | tr -d '\r')"
+    if printf '%s' "$CONTENT" | grep -q "MARKER"; then
+      if adb -s "$DEVICE" shell ls "/sdcard/Documents/$SEED_DIR/" 2>/dev/null \
+           | grep -q "demo (1).org"; then
+        fail "Проверка файла: появился дубликат «demo (1).org» — сохранение не заменило исходный файл"
+        FAILED=$((FAILED + 1))
+      else
+        ok "Проверка файла: demo.org обновлён, дубликата нет"
+      fi
+    else
+      fail "Проверка файла: в demo.org нет правки (MARKER)"
+      FAILED=$((FAILED + 1))
+    fi
+  fi
 done
 
 # --- Артефакты ----------------------------------------------------------------

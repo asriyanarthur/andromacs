@@ -95,6 +95,9 @@ data class OutlineNarrowing(
 )
 ```
 
+> В M17 (S-017) `focusStartLine` заменён якорем `OutlineFocus` — см. следующий
+> раздел; поведение outline для пользователя не изменилось.
+
 Правила:
 
 - группы критериев соединяются по **AND**, значения внутри группы — по **OR**;
@@ -104,14 +107,44 @@ data class OutlineNarrowing(
   скрываются; порядок и вложенность сохраняются;
 - сужение применяется **до** folding; ключ строки UI — прежний `startLine`.
 
-> **Предложено (S-017, `draft`/propose).** Сужение становится состоянием
-> сессии: `focusStartLine: Int?` заменяется якорем `OutlineFocus`
-> (заголовок + уровень + строка-подсказка), а само состояние переносится из
-> `OutlineViewModel` в общепроцессное per-path хранилище `:app`. Причина —
-> сужение должно переживать переход outline→editor→outline и повторную
-> загрузку документа. Детали и границы — в
-> [S-017](specs/S-017-narrowing-in-editor.md); до её принятия действует
-> текущая модель выше.
+### Сужение в редакторе (M17, spec S-017)
+
+Фокус стал **якорем** (T-100), а состояние сужения — **состоянием сессии** (T-101):
+
+```kotlin
+data class OutlineFocus(                 // :core:parser
+    val title: String,                    // заголовок как в модели
+    val level: Int,                       // уровень заголовка
+    val startLine: Int,                   // строка-подсказка (где был в прошлый раз)
+)
+
+data class OutlineNarrowing(              // :core:parser
+    val filter: OutlineFilter = OutlineFilter(),
+    val focus: OutlineFocus? = null,      // якорь вместо focusStartLine: Int?
+)
+
+data class FileNarrowing(                 // :app, per-path состояние сессии
+    val filter: OutlineFilter = OutlineFilter(),
+    val focus: OutlineFocus? = null,
+    val focusRange: IntRange? = null,     // разрешённые строки поддерева (включительно)
+)
+```
+
+- `resolveFocus(roots, focus)` — чистое пере-разрешение якоря: точная строка +
+  заголовок + уровень → ближайший заголовок с тем же заголовком/уровнем →
+  `null` (фокус сбрасывается, фильтр сохраняется).
+- `NarrowingSession` (`:app`, в `AppContainer`) — общепроцессное per-path
+  хранилище: переживает переходы outline↔editor и перезагрузку документа; в
+  памяти процесса, не персистится (OQ-017).
+- Редактор работает с **окном** над полным буфером (T-102, `:core:editor`):
+
+```kotlin
+data class EditorWindow(val startLine: Int, val endExclusive: Int)  // полуинтервал строк
+data class WindowEdit(val buffer: EditorBuffer, val window: EditorWindow)
+```
+
+  `replaceWindowEdit(window, text)` переписывает только диапазон и возвращает
+  окно, следующее за текстом; **все байты вне диапазона не меняются**.
 
 ## Room-схема (кэш/индекс, M5; ADR-0004)
 

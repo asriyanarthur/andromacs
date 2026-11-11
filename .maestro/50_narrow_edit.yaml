@@ -1,0 +1,55 @@
+appId: com.example.andromacs
+name: "50 Narrow → edit: правится только поддерево, остальной файл цел"
+
+---
+# Юзкейс S-017 (US-26): сузить outline до поддерева → «Редактировать» →
+# редактор открыт сужённым на это поддерево → правка → «Сохранить» → файл на
+# диске остался полным (проверяется после прогона через adb: в demo.org есть
+# маркер правки и все остальные заголовки).
+- launchApp
+- extendedWaitUntil:
+    visible: "Файлы .org"
+    timeout: 60000
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Задача два.*"
+    timeout: 30000
+
+# Сужаем дерево до поддерева «Задача два» (долгий тап → контекстное меню).
+- longPressOn: ".*Задача два.*"
+- extendedWaitUntil:
+    visible: "Фокус на поддереве"
+    timeout: 15000
+- tapOn: "Фокус на поддереве"
+- extendedWaitUntil:
+    visible: "Фокус: Задача два"
+    timeout: 15000
+- takeScreenshot: 50_narrow_outline
+
+# Переход в редактор — он открывается сужённым на то же поддерево.
+- tapOn: "Редактировать"
+- extendedWaitUntil:
+    visible: "Сужено: Задача два"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: ".*Что-то сделать.*"
+    timeout: 15000
+- takeScreenshot: 50_narrow_editor
+
+# Правим текст внутри сужённого поддерева (ASCII — adb input text не любит
+# кириллицу).
+- tapOn: ".*Что-то сделать.*"
+- inputText: "MARKER"
+- hideKeyboard
+- tapOn: "Сохранить"
+- extendedWaitUntil:
+    visible: ".*Сохранено.*"
+    timeout: 30000
+- takeScreenshot: 50_narrow_saved
+
+# «Показать весь файл» — редактор показывает весь документ.
+- tapOn: "Показать весь файл"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 15000
+- takeScreenshot: 50_narrow_widened
