@@ -212,10 +212,13 @@
     по-прежнему живёт в `NarrowingSession`; добавлен только выход из сужения
     (`OutlineViewModel.cancelNarrowing()`) и новое событие журнала
     `ui.outline.narrow_cancel`.
-  - **Проверено:** unit-тесты `OutlineViewModelTest` (+3) — зелёные;
-    instrumented-тест `OutlineScreenTest` (системный «Назад» снимает сужение и
-    не вызывает `onBack`) добавлен; E2E-флоу
-    `.maestro/36_outline_back_cancels_narrowing.yaml` — PASS.
+  - **Проверено:** unit-тесты `OutlineViewModelTest` (+4) — зелёные, `lint` —
+>    0 errors, `scripts/check.sh` — SUCCESS; instrumented-тест `OutlineScreenTest`
+>    (системный «Назад» снимает сужение и не вызывает `onBack») — **PASS** на
+>    эмуляторе arm64 (три предсуществующих падения в этом классе — не связаны с
+>    изменением, падают и на предыдущем коммите); E2E-флоу
+>    `.maestro/36_outline_back_cancels_narrowing.yaml` — PASS, регресс
+>    00/10/20/30/30a/35/50/60 — PASS (10/10).
   - **Без новых модулей/зависимостей;** Emacs не участвует (ADR-0017 §4).
 - **Emacs-движок:** не требуется; опционален (ADR-0005). M8 — внешняя команда,
   M10 — встроенный бинарник Termux Emacs 31.1 (ADR-0012/S-010), проверен на

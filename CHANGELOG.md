@@ -28,12 +28,16 @@
 
 ### Проверено
 
-- `:app`: unit-тесты `OutlineViewModelTest` (3 новых теста на
-  `cancelNarrowing`) — зелёные; instrumented-тест
-  `OutlineScreenTest.systemBack_cancelsTheNarrowingAndOnlyThenLeavesTheFile`
-  добавлен (androidTest-Kotlin компилируется).
+- `:app`: unit-тесты `OutlineViewModelTest` (4 новых теста на
+  `cancelNarrowing` и одноразовый авто-фокус) — зелёные; `lint` — 0 errors;
+  `scripts/check.sh` — SUCCESS.
+- Instrumented на эмуляторе arm64: `OutlineScreenTest` — новый тест
+  `systemBack_cancelsTheNarrowingAndOnlyThenLeavesTheFile` — **PASS** (12/15 по
+  классу; три предсуществующих падения — `tappingParent_foldsItsSubtree`
+  (устарел после T-109), `clockTotal_isShownInTheRow`,
+  `aLongBody_canBeExpandedInPlace` — падают и без этого изменения).
 - E2E на эмуляторе arm64: новый флоу `.maestro/36_outline_back_cancels_narrowing.yaml`
-  — PASS; регресс 00/10/20/30/30a/35/50/60 — PASS.
+  — PASS; регресс 00/10/20/30/30a/35/50/60 — PASS (10/10).
 
 ## [M20] Narrowing по тапу в outline (T-109) — сделано
 

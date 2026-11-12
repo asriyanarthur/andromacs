@@ -599,11 +599,11 @@
 >   событие журнала `ui.outline.narrow_cancel`.
 > - **Что не менялось.** Модель и семантика сужения (S-012 FR-1…FR-5), перенос
 >   фокуса в редактор (S-017), Emacs не участвует (ADR-0017 §4).
-> - **Тесты.** +3 JVM-теста (`OutlineViewModelTest.cancelNarrowing…`),
->   instrumented-тест экрана outline (системный «Назад» снимает сужение и не
->   вызывает `onBack`), новый E2E-флоу
->   `.maestro/36_outline_back_cancels_narrowing.yaml` — PASS на эмуляторе arm64;
->   регресс 00/10/20/30/30a/35/50/60 — PASS.
+> - **Тесты.** +4 JVM-теста (`OutlineViewModelTest.cancelNarrowing…` и
+>   одноразовый авто-фокус), instrumented-тест экрана outline (системный «Назад»
+>   снимает сужение и не вызывает `onBack») — **PASS** на эмуляторе arm64, новый
+>   E2E-флоу `.maestro/36_outline_back_cancels_narrowing.yaml` — PASS; регресс
+>   00/10/20/30/30a/35/50/60 — PASS (10/10).
 > - Без новых модулей/зависимостей и без ADR.
 
 ## M20 — Narrowing по тапу в outline
