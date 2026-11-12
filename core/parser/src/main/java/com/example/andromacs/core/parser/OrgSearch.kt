@@ -9,19 +9,33 @@ enum class SearchMatchKind {
     SUBSTRING,
 }
 
+/** Search syntax of the query text (S-020 §5.2, T-112). */
+enum class SearchMode {
+    /** All terms must occur, case-insensitively (behaviour of M5/S-006). */
+    TEXT,
+
+    /** One `java.util.regex` pattern, matched as an occurrence. */
+    REGEX,
+}
+
 /**
- * Normalized search request (S-006 FR-4, T-035).
+ * Normalized search request (S-006 FR-4, T-035; S-020 FR-B2, T-112).
  *
  * Text is trimmed, inner whitespace is collapsed and lowercased with
  * [Locale.ROOT]; every term must occur in the headline title. Filters:
  * [todo] is compared case-insensitively, [planned] selects rows with/without a
  * non-null `plannedDate`.
+ *
+ * [mode] defaults to [SearchMode.TEXT], so existing calls and the M5 headline
+ * search keep their behaviour. In [SearchMode.REGEX] mode [pattern] is the raw
+ * trimmed query; the text is not normalized.
  */
 data class SearchQuery(
     val text: String,
     val todo: String? = null,
     val planned: Boolean? = null,
     val limit: Int = DEFAULT_LIMIT,
+    val mode: SearchMode = SearchMode.TEXT,
 ) {
     init {
         require(limit > 0) { "limit must be > 0: $limit" }
@@ -34,6 +48,9 @@ data class SearchQuery(
         .filter { it.isNotEmpty() }
 
     val isEmpty: Boolean get() = terms.isEmpty()
+
+    /** Raw trimmed query text used as the regex pattern in [SearchMode.REGEX]. */
+    val pattern: String = text.trim()
 
     val normalizedTodo: String? = todo?.trim()?.takeUnless { it.isEmpty() }
         ?.uppercase(Locale.ROOT)

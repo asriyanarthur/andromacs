@@ -1,7 +1,7 @@
 # T-112: Чистые функции фильтра файлов и поиска по тексту/regex
 
 - **ID:** T-112
-- **Статус:** `todo`
+- **Статус:** `done`
 - **Milestone:** M22
 - **Связь со спецификацией:** S-020 (FR-A9, FR-B3…FR-B5, AC-3, AC-7…AC-9, TC-1…TC-3)
 
@@ -137,3 +137,27 @@ S (полдня)
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-12 | Создано (спека S-020 принята) |
+| 2026-11-12 | Реализовано (статус `done`): чистые функции и JVM-тесты |
+
+## Ход выполнения
+
+- [x] `:core:parser`: `SearchMode` (`TEXT` | `REGEX`) и `SearchQuery.mode`
+      (по умолчанию `TEXT`); `SearchQuery.pattern` — сырой обрезанный текст.
+- [x] `:core:parser`: `ContentSearch.match(line, query)` → `ContentMatch`
+      (`Found(spans)` | `InvalidRegex(pattern, message)` | `NotFound`);
+      `ContentSearch.matches()` — предикат. Неверное выражение — значение,
+      не исключение.
+- [x] `:core:parser`: `SearchHighlighter.spans()` расширен на `REGEX`
+      (диапазоны `[start, endExclusive)`; неверное выражение — пустой список,
+      ошибку отдаёт `ContentSearch`).
+- [x] `:core:parser`: `HeadlineOwner.ownerOf(document, line)` — самый глубокий
+      заголовок, чей `[startLine, endLine)` содержит строку; иначе `null`.
+- [x] `:core:io`: `FileListFilter.filter(files, query)` — пустой запрос →
+      весь список; иначе имя **или** относительный путь, без учёта регистра;
+      порядок сохраняется.
+- [x] Тесты `:core:parser`: `ContentSearchTest` (14), `HeadlineOwnerTest` (6);
+      `:core:io`: `FileListFilterTest` (5).
+- [x] JVM-прогон: `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew
+      :core:io:test :core:parser:test` — BUILD SUCCESSFUL, failures 0.
+- [ ] Android-часть (`:app`, `scripts/check.sh` с SDK) — в T-113/T-114/T-115;
+      новые функции пока никем не вызываются.
