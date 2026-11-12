@@ -3,11 +3,16 @@ package com.example.andromacs.core.io.mirror
 import com.example.andromacs.core.io.ScanPath
 import com.example.andromacs.core.io.StreamCopy
 import com.example.andromacs.core.io.StreamDigest
+import java.io.BufferedReader
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.InputStreamReader
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.StandardCharsets
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
@@ -78,6 +83,42 @@ class MirrorStore(private val mirrorBaseDir: File) {
         val target = resolve(rootId, relativePath, allowRoot = false)
         if (!target.isFile) throw IOException("Mirror file not found: $target")
         return target.readBytes()
+    }
+
+    /**
+     * Opens a mirrored file as UTF-8 text (T-113), without loading it into
+     * memory (NFR-07). A leading BOM is skipped, as in
+     * `EditorBuffer.fromBytes`; malformed UTF-8 is reported as an
+     * [IOException] instead of being silently replaced.
+     *
+     * The caller owns the reader and must close it (prefer `use { }`).
+     */
+    fun openReader(rootId: String, relativePath: String): BufferedReader {
+        val target = resolve(rootId, relativePath, allowRoot = false)
+        if (!target.isFile) throw IOException("Mirror file not found: $target")
+        val decoder = StandardCharsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+        val reader = BufferedReader(InputStreamReader(FileInputStream(target), decoder))
+        reader.skipBom()
+        return reader
+    }
+
+    /**
+     * Streams the lines of a mirrored file (UTF-8, BOM skipped), mirroring the
+     * streaming write variant (T-113). The reader is closed when the sequence
+     * is exhausted or the consuming loop stops.
+     */
+    fun readLines(rootId: String, relativePath: String): Sequence<String> = sequence {
+        openReader(rootId, relativePath).use { reader ->
+            reader.lineSequence().forEach { line -> yield(line) }
+        }
+    }
+
+    private fun BufferedReader.skipBom() {
+        mark(1)
+        val first = read()
+        if (first != BOM_CODE_POINT) reset()
     }
 
     /**
@@ -307,6 +348,9 @@ class StagedMirrorWrite internal constructor(
         }
     }
 }
+
+/** Unicode byte-order mark (`U+FEFF`); UTF-8 encodes it as `EF BB BF`. */
+private const val BOM_CODE_POINT = 0xFEFF
 
 private fun moveAtomically(temporary: File, target: File) {
     try {

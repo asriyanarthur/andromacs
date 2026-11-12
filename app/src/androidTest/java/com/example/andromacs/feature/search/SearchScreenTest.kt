@@ -11,6 +11,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
 import com.example.andromacs.core.index.IndexStatus
 import com.example.andromacs.core.parser.SearchMatchKind
+import com.example.andromacs.core.parser.SearchMode
 import com.example.andromacs.core.parser.SearchResult
 import com.example.andromacs.ui.theme.AndromacsTheme
 import org.junit.Assert.assertEquals
@@ -108,6 +109,84 @@ class SearchScreenTest {
 
         composeRule.onNodeWithTag("search-input").performTextInput("door")
         composeRule.runOnIdle { assertEquals("door", query) }
+    }
+
+    @Test
+    fun modeAndScopeToggles_areVisible_andReportChanges() {
+        var mode: SearchMode? = null
+        var scope: SearchScope? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                SearchScreen(
+                    state = SearchUiState(),
+                    onModeChanged = { mode = it },
+                    onScopeChanged = { scope = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("search-mode-text").assertIsDisplayed()
+        composeRule.onNodeWithTag("search-mode-regex").assertIsDisplayed()
+        composeRule.onNodeWithTag("search-scope-headlines").assertIsDisplayed()
+        composeRule.onNodeWithTag("search-scope-all-files").assertIsDisplayed()
+        composeRule.onNodeWithTag("search-scope-current-file").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("search-mode-regex").performClick()
+        composeRule.onNodeWithTag("search-scope-all-files").performClick()
+        composeRule.runOnIdle {
+            assertEquals(SearchMode.REGEX, mode)
+            assertEquals(SearchScope.ALL_FILES, scope)
+        }
+    }
+
+    @Test
+    fun regexError_isShownNextToTheInput() {
+        composeRule.setContent {
+            AndromacsTheme {
+                SearchScreen(
+                    state = SearchUiState(
+                        query = "milk[",
+                        mode = SearchMode.REGEX,
+                        regexError = "Unclosed character class",
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("search-regex-error").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            context.getString(R.string.search_regex_error, "Unclosed character class"),
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun contentResult_clickOpensTheOwnerHeadline() {
+        var opened: Pair<String, Int>? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                SearchScreen(
+                    state = SearchUiState(
+                        query = "milk",
+                        scope = SearchScope.ALL_FILES,
+                        contentResults = listOf(
+                            ContentSearchHitUi(
+                                filePath = "a.org",
+                                line = 3,
+                                openAtLine = 1,
+                                text = "buy milk",
+                            ),
+                        ),
+                        matchCount = 1,
+                    ),
+                    onOpen = { file, line -> opened = file to line },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("search-content-result-a.org-3").performClick()
+        composeRule.runOnIdle {
+            assertEquals("a.org" to 1, opened)
+        }
     }
 
     private fun result() = SearchResult(

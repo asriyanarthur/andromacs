@@ -25,6 +25,7 @@ import com.example.andromacs.core.index.IndexScheduler
 import com.example.andromacs.core.index.IndexStatusStore
 import com.example.andromacs.core.index.SafOrgIndexer
 import com.example.andromacs.core.io.FolderAccess
+import com.example.andromacs.core.io.MirrorContentSearch
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventLog
 import com.example.andromacs.core.io.FolderScanner
@@ -57,6 +58,8 @@ import com.example.andromacs.feature.properties.MirrorPropertiesRepository
 import com.example.andromacs.feature.properties.PropertiesRepository
 import com.example.andromacs.feature.refile.MirrorRefileRepository
 import com.example.andromacs.feature.refile.RefileRepository
+import com.example.andromacs.feature.search.ContentSearchRepository
+import com.example.andromacs.feature.search.MirrorContentSearchRepository
 import com.example.andromacs.feature.search.SearchRepository
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
@@ -313,6 +316,17 @@ class AppContainer(context: Context) {
             dao = indexDao,
             mirrorStore = mirrorStore,
             settingsRepository = folderSettingsRepository,
+        )
+    }
+
+    /** Line scan over the mirrored `.org` files («Текст файлов», S-020/T-113). */
+    val contentSearchRepository: ContentSearchRepository by lazy {
+        MirrorContentSearchRepository(
+            settingsRepository = folderSettingsRepository,
+            search = MirrorContentSearch.forMirror(
+                store = mirrorStore,
+                parseCache = RustParseCache(File(appContext.cacheDir, "parser-cache")),
+            ),
         )
     }
 

@@ -2,6 +2,8 @@ package com.example.andromacs.feature.search
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,8 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -23,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -30,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -40,26 +48,39 @@ import com.example.andromacs.R
 import com.example.andromacs.core.index.IndexStatus
 import com.example.andromacs.core.index.IndexStatusStore
 import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.parser.SearchHighlightSpan
 import com.example.andromacs.core.parser.SearchHighlighter
+import com.example.andromacs.core.parser.SearchMode
 import com.example.andromacs.core.parser.SearchQuery
 import com.example.andromacs.core.parser.SearchResult
 
-/** Search route (S-006 FR-4/FR-5, T-036). */
+/** Search route (S-006 FR-4/FR-5, T-036; S-020 T-113). */
 @Composable
 fun SearchRoute(
     repository: SearchRepository,
+    contentRepository: ContentSearchRepository,
     indexStatusStore: IndexStatusStore,
     onReindex: () -> Unit,
     onBack: () -> Unit,
     onOpen: (filePath: String, startLine: Int) -> Unit,
+    currentFilePath: String? = null,
+    onOpenDrawer: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: SearchViewModel = viewModel(
         key = "search",
-        factory = SearchViewModel.factory(repository),
+        factory = SearchViewModel.factory(
+            repository = repository,
+            contentRepository = contentRepository,
+            currentFilePath = currentFilePath,
+        ),
     )
     val state by viewModel.state.collectAsState()
     val indexStatus by indexStatusStore.status.collectAsState()
+
+    LaunchedEffect(currentFilePath) {
+        viewModel.setCurrentFile(currentFilePath)
+    }
 
     val loggedBack = {
         AppLog.event("ui.search.back")
@@ -71,8 +92,11 @@ fun SearchRoute(
         state = state,
         indexStatus = indexStatus,
         onQueryChanged = viewModel::onQueryChanged,
+        onModeChanged = viewModel::onModeChanged,
+        onScopeChanged = viewModel::onScopeChanged,
         onBack = loggedBack,
         onOpen = onOpen,
+        onOpenDrawer = onOpenDrawer,
         onReindex = {
             AppLog.event("ui.search.reindex")
             onReindex()
@@ -92,12 +116,16 @@ fun SearchScreen(
     state: SearchUiState,
     indexStatus: IndexStatus = IndexStatus(),
     onQueryChanged: (String) -> Unit = {},
+    onModeChanged: (SearchMode) -> Unit = {},
+    onScopeChanged: (SearchScope) -> Unit = {},
     onBack: () -> Unit = {},
     onOpen: (filePath: String, startLine: Int) -> Unit = { _, _ -> },
+    onOpenDrawer: (() -> Unit)? = null,
     onReindex: () -> Unit = {},
     onRetry: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val drawerLabel = stringResource(R.string.drawer_open)
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -106,6 +134,18 @@ fun SearchScreen(
                 navigationIcon = {
                     TextButton(onClick = onBack) {
                         Text(stringResource(R.string.search_back))
+                    }
+                },
+                actions = {
+                    onOpenDrawer?.let { open ->
+                        IconButton(
+                            onClick = open,
+                            modifier = Modifier
+                                .testTag("drawer-open")
+                                .semantics { contentDescription = drawerLabel },
+                        ) {
+                            Text("☰")
+                        }
                     }
                 },
             )
@@ -123,29 +163,57 @@ fun SearchScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("search-input"),
-                placeholder = { Text(stringResource(R.string.search_placeholder)) },
+                placeholder = {
+                    Text(
+                        stringResource(
+                            if (state.mode == SearchMode.REGEX) {
+                                R.string.search_placeholder_regex
+                            } else {
+                                R.string.search_placeholder
+                            },
+                        ),
+                    )
+                },
                 leadingIcon = { Text("⌕", style = MaterialTheme.typography.titleLarge) },
                 singleLine = true,
             )
-            IndexStatusLine(indexStatus)
-            if (state.indexStale) {
-                Row(
+            if (state.regexError != null) {
+                Text(
+                    text = stringResource(R.string.search_regex_error, state.regexError),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("search-stale"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.search_stale),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick = onReindex,
-                        modifier = Modifier.testTag("search-reindex"),
+                        .padding(top = 4.dp)
+                        .testTag("search-regex-error"),
+                )
+            }
+            SearchToggles(
+                state = state,
+                onModeChanged = onModeChanged,
+                onScopeChanged = onScopeChanged,
+            )
+            if (!state.isContentScope) {
+                IndexStatusLine(indexStatus)
+                if (state.indexStale) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("search-stale"),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(stringResource(R.string.search_reindex))
+                        Text(
+                            text = stringResource(R.string.search_stale),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = onReindex,
+                            modifier = Modifier.testTag("search-reindex"),
+                        ) {
+                            Text(stringResource(R.string.search_reindex))
+                        }
                     }
                 }
             }
@@ -168,7 +236,18 @@ fun SearchScreen(
 
             when {
                 state.isEmptyQuery -> SearchEmpty(
-                    text = stringResource(R.string.search_empty_query),
+                    text = stringResource(
+                        if (state.isContentScope) {
+                            R.string.search_empty_query_content
+                        } else {
+                            R.string.search_empty_query
+                        },
+                    ),
+                )
+
+                state.isContentScope -> ContentSearchResults(
+                    state = state,
+                    onOpen = onOpen,
                 )
 
                 state.loading && state.results.isEmpty() -> Box(
@@ -198,14 +277,9 @@ fun SearchScreen(
                         SearchResultRow(
                             result = result,
                             query = state.query,
+                            mode = state.mode,
                             onClick = {
-                                AppLog.event(
-                                    "ui.search.open",
-                                    attributes = buildMap {
-                                        put("file", result.filePath)
-                                        put("line", result.startLine.toString())
-                                    },
-                                )
+                                logOpen(result.filePath, result.startLine)
                                 onOpen(result.filePath, result.startLine)
                             },
                         )
@@ -217,9 +291,231 @@ fun SearchScreen(
 }
 
 @Composable
+private fun SearchToggles(
+    state: SearchUiState,
+    onModeChanged: (SearchMode) -> Unit,
+    onScopeChanged: (SearchScope) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+    ) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = state.mode == SearchMode.TEXT,
+                onClick = { onModeChanged(SearchMode.TEXT) },
+                label = { Text(stringResource(R.string.search_mode_text)) },
+                modifier = Modifier.testTag("search-mode-text"),
+            )
+            FilterChip(
+                selected = state.mode == SearchMode.REGEX,
+                onClick = { onModeChanged(SearchMode.REGEX) },
+                label = { Text(stringResource(R.string.search_mode_regex)) },
+                modifier = Modifier.testTag("search-mode-regex"),
+            )
+        }
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = state.scope == SearchScope.HEADLINES,
+                onClick = { onScopeChanged(SearchScope.HEADLINES) },
+                label = { Text(stringResource(R.string.search_scope_headlines)) },
+                modifier = Modifier.testTag("search-scope-headlines"),
+            )
+            FilterChip(
+                selected = state.scope == SearchScope.ALL_FILES,
+                onClick = { onScopeChanged(SearchScope.ALL_FILES) },
+                label = { Text(stringResource(R.string.search_scope_all_files)) },
+                modifier = Modifier.testTag("search-scope-all-files"),
+            )
+            FilterChip(
+                selected = state.scope == SearchScope.CURRENT_FILE,
+                onClick = { onScopeChanged(SearchScope.CURRENT_FILE) },
+                label = { Text(stringResource(R.string.search_scope_current_file)) },
+                modifier = Modifier.testTag("search-scope-current-file"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ContentSearchResults(
+    state: SearchUiState,
+    onOpen: (filePath: String, startLine: Int) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (state.scanning || state.contentResults.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (state.scanning) {
+                    Text(
+                        text = stringResource(R.string.search_scanning),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("search-scanning"),
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                Text(
+                    text = stringResource(R.string.search_matches, state.matchCount),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("search-match-count"),
+                )
+            }
+        }
+        if (state.truncated) {
+            Text(
+                text = stringResource(R.string.search_truncated, state.matchCount),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("search-truncated"),
+            )
+        }
+        if (state.skippedFiles > 0) {
+            Text(
+                text = stringResource(R.string.search_skipped_files, state.skippedFiles),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("search-skipped"),
+            )
+        }
+
+        when {
+            state.contentMessage != null -> SearchEmpty(
+                text = contentMessageText(state.contentMessage),
+                modifier = Modifier.testTag("search-content-message"),
+            )
+
+            state.scanning && state.contentResults.isEmpty() -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("search-scanning-progress"),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator()
+            }
+
+            state.contentResults.isEmpty() -> SearchEmpty(
+                text = stringResource(R.string.search_no_results),
+                modifier = Modifier.testTag("search-empty"),
+            )
+
+            else -> LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("search-content-results"),
+                contentPadding = PaddingValues(vertical = 8.dp),
+            ) {
+                items(
+                    items = state.contentResults,
+                    key = { hit -> "${hit.filePath}:${hit.line}" },
+                ) { hit ->
+                    ContentResultRow(
+                        hit = hit,
+                        onClick = {
+                            logOpen(hit.filePath, hit.openAtLine)
+                            onOpen(hit.filePath, hit.openAtLine)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun contentMessageText(message: ContentSearchMessage): String = stringResource(
+    when (message) {
+        ContentSearchMessage.NO_FOLDER -> R.string.search_no_folder
+        ContentSearchMessage.NO_CURRENT_FILE -> R.string.search_no_current_file
+        ContentSearchMessage.FAILED -> R.string.search_scan_failed
+    },
+)
+
+@Composable
+private fun ContentResultRow(
+    hit: ContentSearchHitUi,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("search-content-result-${hit.filePath}-${hit.line}")
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+    ) {
+        Text(
+            text = highlightedText(hit.text, hit.spans),
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = stringResource(
+                R.string.search_result_position,
+                hit.filePath,
+                hit.line + 1,
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun highlightedText(text: String, spans: List<SearchHighlightSpan>): AnnotatedString {
+    val highlight = SpanStyle(
+        background = MaterialTheme.colorScheme.primaryContainer,
+        color = MaterialTheme.colorScheme.onPrimaryContainer,
+    )
+    return buildAnnotatedString {
+        append(text)
+        for (span in spans) {
+            addStyle(
+                highlight,
+                span.start.coerceIn(0, text.length),
+                span.endExclusive.coerceIn(0, text.length),
+            )
+        }
+    }
+}
+
+private fun logOpen(filePath: String, startLine: Int) {
+    AppLog.event(
+        "ui.search.open",
+        attributes = buildMap {
+            put("file", filePath)
+            put("line", startLine.toString())
+        },
+    )
+}
+
+@Composable
 private fun SearchResultRow(
     result: SearchResult,
     query: String,
+    mode: SearchMode,
     onClick: () -> Unit,
 ) {
     Row(
@@ -245,7 +541,7 @@ private fun SearchResultRow(
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = highlightedTitle(result.headline, query),
+                text = highlightedTitle(result.headline, query, mode),
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -267,9 +563,13 @@ private fun SearchResultRow(
 }
 
 @Composable
-private fun highlightedTitle(title: String, query: String): AnnotatedString {
-    val spans = remember(title, query) {
-        SearchHighlighter.spans(title, SearchQuery(query))
+private fun highlightedTitle(
+    title: String,
+    query: String,
+    mode: SearchMode,
+): AnnotatedString {
+    val spans = remember(title, query, mode) {
+        SearchHighlighter.spans(title, SearchQuery(query, mode = mode))
     }
     val highlight = SpanStyle(
         background = MaterialTheme.colorScheme.primaryContainer,

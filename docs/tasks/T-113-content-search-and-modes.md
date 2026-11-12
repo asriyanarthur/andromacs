@@ -1,7 +1,7 @@
 # T-113: Поиск по тексту файлов (зеркало) и режимы/области в экране поиска
 
 - **ID:** T-113
-- **Статус:** `todo`
+- **Статус:** `done`
 - **Milestone:** M22
 - **Связь со спецификацией:** S-020 (FR-B2…FR-B10, AC-6…AC-12, TC-2…TC-5),
   amend S-006 FR-4
@@ -157,8 +157,32 @@ M (1–2 дня)
 - `app/src/test/java/com/example/andromacs/feature/search/SearchViewModelTest.kt`
 - `app/src/androidTest/java/com/example/andromacs/feature/search/SearchScreenTest.kt`
 
+## Ход выполнения
+
+- [x] `:core:io`: `MirrorStore.openReader()` / `readLines()` — потоковое
+  UTF-8-чтение, BOM пропускается, битый UTF-8 → `IOException`.
+- [x] `:core:io`: `MirrorContentSearch` — построчный проход по `.org` зеркала,
+  лимиты `ContentSearchLimits` (≤ 500 файлов / ≤ 200 совпадений), честный
+  `truncated`, счётчик пропущенных файлов, отмена на границе файлов, ошибка
+  regex как значение (`invalidRegexMessage`), заголовок-владелец через
+  `HeadlineOwner` (в production — `MirrorContentSearch.forMirror` с
+  `OrgDocumentReader` + `RustParseCache`).
+- [x] `:app`: `ContentSearchRepository` + `MirrorContentSearchRepository`,
+  регистрация в `AppContainer` (`contentSearchRepository`); корпус
+  «Заголовки» по-прежнему идёт через `SearchRepository` без правок.
+- [x] `SearchViewModel`: режим/область, ошибка regex, усечение, счётчик,
+  `scanning`, отмена прохода, `perf.search.scan`, `ui.search.mode_change` /
+  `ui.search.regex_error` (текст запроса в журнал не пишется).
+- [x] `SearchScreen`: два ряда `FilterChip`, regex-подсказка, список строк
+  «файл · строка N» с подсветкой, переход к заголовку-владельцу, «Ищем…»,
+  «Показаны первые N», сообщения об отсутствии папки/файла.
+- [x] Тесты: `MirrorContentSearchTest` (`:core:io`), `SearchViewModelTest`
+  (`:app`, 10 кейсов), `SearchScreenTest` (instrumented, новые кейсы).
+- [x] `docs/11-performance.md`: `perf.search.scan` + бюджет прохода.
+
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-12 | Создано (спека S-020 принята) |
+| 2026-11-12 | Реализовано: потоковое чтение зеркала, `MirrorContentSearch`, репозиторий, режим/область в ViewModel и экране, `perf.search.scan`, тесты. Статус `done` |

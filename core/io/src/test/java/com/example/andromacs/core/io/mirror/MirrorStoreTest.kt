@@ -300,6 +300,23 @@ class MirrorStoreTest {
         assertEquals("keep", keep.readText())
     }
 
+    @Test
+    fun `readLines streams UTF-8 lines and skips a leading BOM`() {
+        val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+        store.writeAtomically(ROOT_ID, "bom.org", bom + "первая\nвторая".toByteArray())
+
+        val lines = store.readLines(ROOT_ID, "bom.org").toList()
+
+        assertEquals(listOf("первая", "вторая"), lines)
+    }
+
+    @Test
+    fun `openReader fails on a missing file`() {
+        assertThrows(IOException::class.java) {
+            store.openReader(ROOT_ID, "missing.org")
+        }
+    }
+
     private fun rootDirFor(rootId: String): File =
         File(baseDir, rootIdToDirName(rootId)!!)
 
