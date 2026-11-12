@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
@@ -18,10 +19,12 @@ import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgParseConfig
+import com.example.andromacs.core.parser.OutlineFocus
 import com.example.andromacs.core.parser.RustOrgParserEngine
 import com.example.andromacs.ui.theme.AndromacsTheme
 import java.time.Duration
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -349,5 +352,51 @@ class OutlineScreenTest {
             .assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.outline_retry)).performClick()
         composeRule.runOnIdle { assertTrue(retried) }
+    }
+
+    @Test
+    fun systemBack_cancelsTheNarrowingAndOnlyThenLeavesTheFile() {
+        val session = NarrowingSession()
+        // The narrowing is set before the screen appears: the system Back
+        // cancels it and stays in the file (S-019 FR-7).
+        session.setFocus(
+            "todo.org",
+            OutlineFocus(title = "Fix the door handle", level = 1, startLine = 0),
+            0..2,
+        )
+        var left = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineRoute(
+                    relativePath = "todo.org",
+                    repository = FakeOutlineRepository(document),
+                    narrowingSession = session,
+                    onBack = { left++ },
+                    onEdit = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // First Back: the narrowing is cancelled, the file stays open.
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+
+        assertFalse(session.current("todo.org").isActive)
+        assertEquals(0, left)
+
+        // Second Back: nothing left to cancel — the file is left.
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+
+        assertEquals(1, left)
+    }
+
+    private class FakeOutlineRepository(
+        private val document: OrgDocument,
+    ) : OutlineDocumentRepository {
+
+        override suspend fun load(relativePath: String): OutlineLoadResult =
+            OutlineLoadResult.Loaded(document)
     }
 }

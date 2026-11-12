@@ -189,17 +189,30 @@ fun OutlineRoute(
         }
     }
 
-    // Both the system Back and the top-bar button are the same user action;
-    // log it once per press at the route boundary.
+    // The top-bar button always leaves the file. The system Back unwinds the
+    // narrowing first: with an active narrowing (focus after a tap on a row or
+    // a filter from the menu) it cancels it instead of leaving the file
+    // (S-019 FR-7); the next Back leaves the file.
     val loggedBack = {
         AppLog.event("ui.outline.back")
         onBack()
+    }
+    val systemBack = {
+        if (viewModel.cancelNarrowing()) {
+            AppLog.event(
+                "ui.outline.narrow_cancel",
+                attributes = mapOf("file" to relativePath),
+            )
+        } else {
+            AppLog.event("ui.outline.back")
+            onBack()
+        }
     }
     val loggedEdit = {
         AppLog.event("ui.outline.edit")
         onEdit()
     }
-    BackHandler(onBack = loggedBack)
+    BackHandler(onBack = systemBack)
     OutlineScreen(
         relativePath = relativePath,
         state = state,

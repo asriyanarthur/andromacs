@@ -210,12 +210,22 @@ class OutlineViewModel(
         _focusLost.value = false
     }
 
+    /**
+     * The auto-focus of `initialStartLine` is applied **once** per screen
+     * (S-012 FR-9): it describes how the file was opened, not a permanent
+     * narrowing. After the user cancelled the narrowing («Показать весь файл»,
+     * system Back — T-111), a reload must not silently narrow the file again.
+     */
+    private var initialFocusApplied = false
+
     private fun applyInitialFocus(document: OrgDocument) {
+        if (initialFocusApplied) return
         val startLine = initialStartLine ?: return
         // Only an exact headline line narrows; anything else keeps the full file
         // (S-012 edge cases / FR-9). The anchor is built from the headline so it
         // can be re-resolved after a reload (S-017 FR-2).
         val headline = findHeadline(document.roots, startLine) ?: return
+        initialFocusApplied = true
         narrowingSession.setFocus(relativePath, headline.asFocus(), headline.focusRange())
         _narrowing.value = narrowingSession.current(relativePath).asOutlineNarrowing()
     }
@@ -414,6 +424,19 @@ class OutlineViewModel(
         narrowingSession.clear(relativePath)
         _focusLost.value = false
         syncNarrowing()
+    }
+
+    /**
+     * Cancels the narrowing of this file (focus **and** filter) — the system
+     * Back button does it instead of leaving the file (S-019 FR-7).
+     *
+     * @return `true` when a narrowing was active and got cancelled, `false`
+     *   when there was nothing to cancel (the caller leaves the file).
+     */
+    fun cancelNarrowing(): Boolean {
+        if (!narrowingSession.current(relativePath).isActive) return false
+        clearNarrowing()
+        return true
     }
 
     private fun syncNarrowing() {

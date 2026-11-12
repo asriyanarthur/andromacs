@@ -441,6 +441,87 @@ class OutlineViewModelTest {
     }
 
     @Test
+    fun `cancelNarrowing drops the narrowing and reports that something was cancelled`() = runTest {
+        val session = NarrowingSession()
+        val viewModel = viewModel(
+            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            session = session,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        viewModel.focusTo(document.roots[0])
+        viewModel.setFilter(OutlineFilter(text = "task"))
+        assertTrue(viewModel.narrowing.value.isActive)
+
+        assertTrue(viewModel.cancelNarrowing())
+
+        assertEquals(OutlineNarrowing(), viewModel.narrowing.value)
+        assertEquals(FileNarrowing(), session.current("todo.org"))
+        assertTrue(session.states.value.isEmpty())
+    }
+
+    @Test
+    fun `cancelNarrowing reports nothing to cancel when the file is not narrowed`() = runTest {
+        val session = NarrowingSession()
+        val viewModel = viewModel(
+            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            session = session,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.cancelNarrowing())
+
+        assertFalse(viewModel.narrowing.value.isActive)
+        assertTrue(session.states.value.isEmpty())
+    }
+
+    @Test
+    fun `cancelNarrowing drops the focus of another file only`() = runTest {
+        val session = NarrowingSession()
+        val fileA = viewModel(
+            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            path = "a.org",
+            session = session,
+        )
+        val fileB = viewModel(
+            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            path = "b.org",
+            session = session,
+        )
+        fileA.load()
+        fileB.load()
+        advanceUntilIdle()
+        fileA.focusTo(document.roots[0])
+        fileB.focusTo(document.roots[0])
+
+        assertTrue(fileA.cancelNarrowing())
+
+        assertFalse(fileA.narrowing.value.isActive)
+        assertTrue(fileB.narrowing.value.isActive)
+        assertEquals(0, session.current("b.org").focus?.startLine)
+    }
+
+    @Test
+    fun `cancelled narrowing is not restored by a reload`() = runTest {
+        val repository = FakeOutlineRepository(OutlineLoadResult.Loaded(document))
+        val viewModel = viewModel(
+            repository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            initialStartLine = 2,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        assertTrue(viewModel.narrowing.value.isActive)
+
+        assertTrue(viewModel.cancelNarrowing())
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertFalse("the auto-focus must not come back", viewModel.narrowing.value.isActive)
+    }
+
+    @Test
     fun `initialStartLine focuses the headline on load`() = runTest {
         val viewModel = viewModel(
             FakeOutlineRepository(OutlineLoadResult.Loaded(document)),

@@ -1,0 +1,41 @@
+appId: com.example.andromacs
+name: "36 Outline: кнопка «Назад» отменяет сужение, а не выходит из файла"
+
+---
+# Юзкейс S-019 (FR-7): тап по задаче сужает дерево; системная кнопка «Назад»
+# сначала отменяет сужение (файл остаётся открытым) и только вторым нажатием
+# выходит из файла.
+- launchApp
+- extendedWaitUntil:
+    visible: "Файлы .org"
+    timeout: 60000
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Задача два.*"
+    timeout: 30000
+
+# Тап по задаче → сужение на задаче и всех под ней.
+- tapOn:
+    text: "Задача два"
+    index: 0
+- extendedWaitUntil:
+    visible: "Фокус: Задача два"
+    timeout: 15000
+- assertNotVisible: ".*Заголовок один.*"
+- assertNotVisible: ".*Сделано три.*"
+
+# Кнопка «Назад» → сужение отменено, но файл всё ещё открыт.
+- back
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 15000
+- assertVisible: ".*Сделано три.*"
+- assertNotVisible: "Фокус:.*"
+- assertVisible: "demo.org"
+- takeScreenshot: 36_outline_back_cancels_narrowing
+
+# Второе «Назад» → выход из файла.
+- back
+- extendedWaitUntil:
+    visible: "Файлы .org"
+    timeout: 20000
