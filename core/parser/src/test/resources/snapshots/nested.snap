@@ -11,6 +11,7 @@
       "tags": [],
       "planning": null,
       "properties": {},
+      "body": "Body at level 1.",
       "children": [
         {
           "level": 2,
@@ -22,6 +23,7 @@
           "tags": [],
           "planning": null,
           "properties": {},
+          "body": "Body at level 2.",
           "children": [
             {
               "level": 3,
@@ -33,6 +35,7 @@
               "tags": [],
               "planning": null,
               "properties": {},
+              "body": "Body at level 3.",
               "children": [
                 {
                   "level": 4,
@@ -44,6 +47,7 @@
                   "tags": [],
                   "planning": null,
                   "properties": {},
+                  "body": "Body at level 4.",
                   "children": [
                     {
                       "level": 5,
@@ -55,6 +59,7 @@
                       "tags": [],
                       "planning": null,
                       "properties": {},
+                      "body": "Body at level 5.",
                       "children": [
                         {
                           "level": 6,
@@ -66,6 +71,7 @@
                           "tags": [],
                           "planning": null,
                           "properties": {},
+                          "body": "Body at level 6.",
                           "children": [
                             {
                               "level": 7,
@@ -77,6 +83,7 @@
                               "tags": [],
                               "planning": null,
                               "properties": {},
+                              "body": "Body at level 7.",
                               "children": [
                                 {
                                   "level": 8,
@@ -88,6 +95,7 @@
                                   "tags": [],
                                   "planning": null,
                                   "properties": {},
+                                  "body": "Body at level 8.",
                                   "children": []
                                 }
                               ]
@@ -110,6 +118,7 @@
               "tags": [],
               "planning": null,
               "properties": {},
+              "body": "Sibling of the first level-3 headline.",
               "children": []
             }
           ]
@@ -124,6 +133,7 @@
           "tags": [],
           "planning": null,
           "properties": {},
+          "body": "Sibling of the first level-2 headline.",
           "children": []
         }
       ]
@@ -138,6 +148,7 @@
       "tags": [],
       "planning": null,
       "properties": {},
+      "body": "Top-level sibling.",
       "children": []
     }
   ],

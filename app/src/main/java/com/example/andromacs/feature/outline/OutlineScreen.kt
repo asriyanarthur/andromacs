@@ -779,9 +779,15 @@ private fun OutlineRow(
                 PlanningSummary(planning)
             }
 
-                if (headline.properties.isNotEmpty()) {
-                    PropertiesSection(headline)
-                }
+            if (headline.body.isNotBlank()) {
+                // The body of the headline: its own text, read-only. It lets
+                // the user skim the note in the tree without opening the editor.
+                BodySection(headline)
+            }
+
+            if (headline.properties.isNotEmpty()) {
+                PropertiesSection(headline)
+            }
         }
 
         DropdownMenu(
@@ -977,6 +983,41 @@ private fun PlanningSummary(planning: Planning) {
 }
 
 @Composable
+private fun BodySection(headline: Headline) {
+    var expanded by remember(headline.startLine) { mutableStateOf(false) }
+    val lines = remember(headline.body) { headline.body.lines() }
+    val collapsible = lines.size > BODY_PREVIEW_LINES
+
+    Text(
+        text = headline.body,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .padding(start = 18.dp, top = 4.dp)
+            .testTag("outline-body-${headline.startLine}"),
+        maxLines = if (expanded) Int.MAX_VALUE else BODY_PREVIEW_LINES,
+        overflow = TextOverflow.Ellipsis,
+    )
+
+    if (collapsible) {
+        TextButton(
+            onClick = { expanded = !expanded },
+            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+            modifier = Modifier.padding(start = 12.dp, top = 2.dp),
+        ) {
+            Text(
+                text = if (expanded) {
+                    stringResource(R.string.outline_body_hide)
+                } else {
+                    stringResource(R.string.outline_body_show)
+                },
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+    }
+}
+
+@Composable
 private fun PropertiesSection(headline: Headline) {
     var expanded by remember(headline.startLine) { mutableStateOf(false) }
 
@@ -1053,6 +1094,14 @@ private fun ErrorContent(state: OutlineState.Error, onRetry: () -> Unit) {
 
 private const val UNTITLED = "—"
 
+/**
+ * How many lines of the body a row shows before the ellipsis.
+ *
+ * The body is a preview, not the full note: the editor remains the place
+ * where the text is edited and read in full.
+ */
+private const val BODY_PREVIEW_LINES = 3
+
 /** Timings of the outline presentation steps (S-013: где тормозит на большом файле). */
 private const val PERF_OUTLINE_NARROW = "perf.outline.narrow"
 private const val PERF_OUTLINE_FLATTEN = "perf.outline.flatten"
@@ -1083,6 +1132,7 @@ private fun OutlineScreenPreview() {
                     scheduled = "<2026-03-01 Sun>",
                     deadline = "<2026-04-30 Thu>",
                 ),
+                body = "The handle keeps falling off.",
                 startLine = 0,
                 endLine = 4,
                 children = listOf(
@@ -1091,6 +1141,7 @@ private fun OutlineScreenPreview() {
                         title = "Measure the screw size",
                         todoKeyword = "DONE",
                         tags = listOf("home"),
+                        body = "M4 x 30 mm.",
                         startLine = 3,
                         endLine = 4,
                     ),

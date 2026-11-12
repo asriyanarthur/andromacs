@@ -44,7 +44,9 @@ class OutlineScreenTest {
         listOf(
             "* TODO Fix the door handle [#A] :home:chore:",
             "SCHEDULED: <2026-03-01 Sun>",
+            "The handle keeps falling off.",
             "** DONE Measure the screw size :home:",
+            "M4 x 30 mm.",
             "* Проект :работа:",
         ),
         "todo.org",
@@ -137,6 +139,47 @@ class OutlineScreenTest {
         composeRule.onAllNodesWithText(":home:")[0].assertIsDisplayed()
         composeRule.onNodeWithText(":chore:").assertIsDisplayed()
         composeRule.onNodeWithText("SCHEDULED: <2026-03-01 Sun>").assertIsDisplayed()
+    }
+
+    @Test
+    fun loaded_showsTheBodyNextToTheHeading() {
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineScreen(
+                    relativePath = "todo.org",
+                    state = OutlineState.Loaded(document),
+                    onBack = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("The handle keeps falling off.").assertIsDisplayed()
+    }
+
+    @Test
+    fun aLongBody_canBeExpandedInPlace() {
+        val longDocument = parseDocument(
+            listOf(
+                "* Task",
+                "line one",
+                "line two",
+                "line three",
+                "line four",
+            ),
+        )
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineScreen(
+                    relativePath = "long.org",
+                    state = OutlineState.Loaded(longDocument),
+                    onBack = {},
+                )
+            }
+        }
+
+        // The body is shortened to a preview; the button opens it in full.
+        composeRule.onNodeWithText("Показать целиком").performClick()
+        composeRule.onNodeWithText("line four").assertIsDisplayed()
     }
 
     @Test

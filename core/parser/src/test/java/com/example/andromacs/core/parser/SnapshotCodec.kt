@@ -65,6 +65,8 @@ internal object SnapshotCodec {
         appendProperties(headline.properties, level = level + 1)
         append(",\n")
 
+        appendStringField(level + 1, "body", headline.body)
+
         append(indent(level + 1)).append("\"children\": ")
         appendHeadlines(headline.children, indentLevel = level + 1)
         append("\n").append(indent(level)).append("}")

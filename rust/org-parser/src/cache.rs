@@ -18,7 +18,11 @@ use serde::{Deserialize, Serialize};
 use crate::flat::FlatDocument;
 
 /// The version of the cache format; a mismatch invalidates old files.
-pub const CACHE_FORMAT_VERSION: u32 = 1;
+///
+/// Version 2 adds the `body` field to the flat headline (T-107): the flat
+/// layout changed, so version-1 blobs must not be decoded with the new
+/// decoder — the cache is derived data and is simply re-created (ADR-0004).
+pub const CACHE_FORMAT_VERSION: u32 = 2;
 
 /// The contents of a cache file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

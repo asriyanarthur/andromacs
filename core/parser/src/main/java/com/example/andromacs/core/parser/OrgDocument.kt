@@ -51,6 +51,12 @@ data class Planning(
  *
  * [children] are nested by level; [properties] preserve source order and are
  * read-only.
+ *
+ * [body] is the headline's **own** content: the plain text lines that follow
+ * the headline and belong to it, up to the first sub-headline. Planning lines,
+ * the `:PROPERTIES:` drawer, other drawers and source blocks are metadata or
+ * opaque — they are not part of it. The text of a sub-headline belongs to that
+ * sub-headline.
  */
 data class Headline(
     val level: Int,
@@ -60,6 +66,7 @@ data class Headline(
     val tags: List<String> = emptyList(),
     val planning: Planning? = null,
     val properties: Map<String, String> = emptyMap(),
+    val body: String = "",
     val startLine: Int,
     val endLine: Int,
     val children: List<Headline> = emptyList(),

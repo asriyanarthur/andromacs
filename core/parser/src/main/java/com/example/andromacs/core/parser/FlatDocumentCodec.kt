@@ -11,7 +11,7 @@ package com.example.andromacs.core.parser
  * headline  := level:u8 title:String todoKeyword:Option<String> priority:Option<String>
  *              tags:Vec<String> scheduled:Option<String> deadline:Option<String>
  *              closed:Option<String> properties:Vec<(String,String)>
- *              startLine:u32 endLine:u32 parent:i32
+ *              startLine:u32 endLine:u32 parent:i32 body:String
  * block     := kind:String startLine:u32 endLine:u32
  * ```
  *
@@ -46,6 +46,7 @@ internal object FlatDocumentCodec {
                     startLine = reader.readUInt32(),
                     endLine = reader.readUInt32(),
                     parent = reader.readInt32(),
+                    body = reader.readString(),
                 ),
             )
         }
@@ -108,6 +109,7 @@ internal object FlatDocumentCodec {
         val startLine: Int,
         val endLine: Int,
         val parent: Int,
+        val body: String,
     )
 
     /** An opaque block of the flat model. */

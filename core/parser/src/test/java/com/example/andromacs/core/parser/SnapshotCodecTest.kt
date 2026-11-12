@@ -30,6 +30,7 @@ class SnapshotCodecTest {
         val child = Headline(
             level = 2,
             title = "Child",
+            body = "Тело ребёнка",
             startLine = 2,
             endLine = 4,
         )
@@ -41,6 +42,7 @@ class SnapshotCodecTest {
             tags = listOf("work"),
             planning = Planning(scheduled = "<2026-03-01 Sun>"),
             properties = linkedMapOf("ID" to "x"),
+            body = "Тело родителя",
             startLine = 1,
             endLine = 5,
             children = listOf(child),
@@ -73,6 +75,7 @@ class SnapshotCodecTest {
                   "properties": {
                     "ID": "x"
                   },
+                  "body": "Тело родителя",
                   "children": [
                     {
                       "level": 2,
@@ -84,6 +87,7 @@ class SnapshotCodecTest {
                       "tags": [],
                       "planning": null,
                       "properties": {},
+                      "body": "Тело ребёнка",
                       "children": []
                     }
                   ]

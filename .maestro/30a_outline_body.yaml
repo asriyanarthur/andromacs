@@ -1,0 +1,33 @@
+appId: com.example.andromacs
+name: "30a Outline: содержимое заметки видно рядом с заголовком"
+
+---
+# Юзкейс S-018 (US-32/US-33): открыть .org-файл → под заголовком видно
+# СОДЕРЖИМОЕ заметки (без открытия редактора); длинный текст раскрывается
+# на месте. Проверяем, что метаданные (PROPERTIES) в содержимое не попали.
+- launchApp
+- extendedWaitUntil:
+    visible: "Файлы .org"
+    timeout: 60000
+
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 30000
+
+# Содержимое заметки — рядом с заголовком, без перехода в редактор.
+- extendedWaitUntil:
+    visible: ".*Текст первой заметки.*"
+    timeout: 15000
+
+# Тело вложенной заметки — тоже своё (не тело родителя).
+- extendedWaitUntil:
+    visible: ".*Что-то сделать.*"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: ".*Ещё текст.*"
+    timeout: 15000
+- takeScreenshot: 30a_outline_body
+
+# Режим редактирования не включался: вверху нет кнопки «Сохранить».
+- assertNotVisible: "Сохранить"

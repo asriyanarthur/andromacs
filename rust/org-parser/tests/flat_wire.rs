@@ -24,6 +24,7 @@ fn sample() -> FlatDocument {
             start_line: 1,
             end_line: 3,
             parent: -1,
+            body: "Тело заметки".to_string(),
         }],
         blocks: vec![FlatBlock {
             kind: "DRAWER".to_string(),
@@ -69,6 +70,23 @@ fn the_wire_format_is_stable() {
     // the header and the first fields: u64 string length, UTF-8 bytes, u32
     // line count, u64 list length, u8 level …
     assert!(bytes.starts_with(&expected), "the encoded prefix changed: {bytes:?}");
+}
+
+#[test]
+fn the_body_is_encoded_at_the_end_of_the_headline_record() {
+    let bytes = flat::encode(&sample()).expect("the document must encode");
+    let body = "Тело заметки".as_bytes();
+    let position = bytes
+        .windows(body.len())
+        .position(|window| window == body)
+        .expect("the body must be encoded");
+    // The body is the last field of the headline; the blocks section follows.
+    let tail = &bytes[position + body.len()..];
+    let mut expected = Vec::new();
+    expected.extend_from_slice(&1u64.to_le_bytes()); // one block
+    expected.extend_from_slice(&6u64.to_le_bytes()); // "DRAWER"
+    expected.extend_from_slice(b"DRAWER");
+    assert!(tail.starts_with(&expected), "the body is not the last headline field: {tail:?}");
 }
 
 #[test]

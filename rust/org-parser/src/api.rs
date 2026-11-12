@@ -38,6 +38,8 @@ pub struct HeadlineEntry {
     pub end_line: u32,
     /// The index of the parent headline, `-1` for a root.
     pub parent: i32,
+    /// The headline's own content (plain text lines only).
+    pub body: String,
 }
 
 /// An opaque block of a parsed document.
@@ -86,6 +88,7 @@ impl From<&FlatDocument> for DocumentEntry {
                     start_line: headline.start_line,
                     end_line: headline.end_line,
                     parent: headline.parent,
+                    body: headline.body.clone(),
                 })
                 .collect(),
             blocks: flat

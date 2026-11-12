@@ -11,6 +11,7 @@
       "tags": ["home", "chore"],
       "planning": null,
       "properties": {},
+      "body": "The handle keeps falling off.",
       "children": [
         {
           "level": 2,
@@ -22,6 +23,7 @@
           "tags": ["shopping"],
           "planning": null,
           "properties": {},
+          "body": "Ask in the hardware store.",
           "children": [
             {
               "level": 3,
@@ -33,6 +35,7 @@
               "tags": ["home"],
               "planning": null,
               "properties": {},
+              "body": "M4 x 30 mm.",
               "children": []
             }
           ]
@@ -49,6 +52,7 @@
       "tags": ["work"],
       "planning": null,
       "properties": {},
+      "body": "Outline is ready.",
       "children": [
         {
           "level": 2,
@@ -60,6 +64,7 @@
           "tags": ["work", "review"],
           "planning": null,
           "properties": {},
+          "body": "Sent the draft on Monday.",
           "children": [
             {
               "level": 3,
@@ -71,6 +76,7 @@
               "tags": ["work"],
               "planning": null,
               "properties": {},
+              "body": "Finished on Friday.",
               "children": []
             }
           ]
@@ -87,6 +93,7 @@
       "tags": ["errand"],
       "planning": null,
       "properties": {},
+      "body": "Milk, bread, eggs.",
       "children": []
     }
   ],

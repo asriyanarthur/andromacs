@@ -57,6 +57,7 @@ data class Headline(
     val tags: List<String>,
     val planning: Planning?,      // scheduled/deadline/closed (сырой текст)
     val properties: Map<String, String>,
+    val body: String = "",        // собственный текст заголовка (M19, spec S-018)
     val startLine: Int,           // 0-based, строка заголовка
     val endLine: Int,             // ЭКСКЛЮЗИВНО: следующий заголовок того же/меньшего уровня или EOF
     val children: List<Headline>,
@@ -75,6 +76,13 @@ data class OrgDocument(
 Позиции (`startLine`/`endLine`) — обязательны: на них строится editing, folding, переходы из agenda.
 `endLine` — эксклюзивный (`[startLine, endLine)`); `blocks.endLine` — на единицу после
 закрывающей строки или EOF для незакрытых блоков (T-022).
+
+`body` (M19, [S-018](specs/S-018-body-alongside-headline.md)) — **собственный текст
+заголовка**: обычные текстовые строки, следующие за заголовком, до первого
+подзаголовка. Планинг, `:PROPERTIES:`, прочие drawer'ы, `#+BEGIN_SRC…#+END_SRC`,
+комментарии (`#…`) и ключевые строки (`#+…`) в тело **не входят**; текст
+подзаголовка принадлежит подзаголовку. Поле считает Rust-ядро (ADR-0017) и едет в
+том же плоском блобе, что и остальная модель; версия кэша разбора — 2 (T-107).
 
 ### Narrowing и фокус на поддереве (M12, spec S-012)
 

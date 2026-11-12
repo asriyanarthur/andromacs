@@ -11,6 +11,7 @@
       "tags": [],
       "planning": null,
       "properties": {},
+      "body": "Текст с кириллицей: проверка парсера на Unicode.",
       "children": [
         {
           "level": 2,
@@ -22,6 +23,7 @@
           "tags": [],
           "planning": null,
           "properties": {},
+          "body": "Отчёт о проделанной работе.",
           "children": []
         },
         {
@@ -34,6 +36,7 @@
           "tags": ["работа", "дом"],
           "planning": null,
           "properties": {},
+          "body": "Юникодные теги тоже должны работать.",
           "children": []
         }
       ]
@@ -52,6 +55,7 @@
         "closed": null
       },
       "properties": {},
+      "body": "Понедельник — день тяжёлый.",
       "children": []
     },
     {
@@ -64,6 +68,7 @@
       "tags": [],
       "planning": null,
       "properties": {},
+      "body": "English mixed with русский and 日本語 and emoji 🚀.",
       "children": []
     }
   ],

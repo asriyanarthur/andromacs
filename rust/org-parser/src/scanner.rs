@@ -569,6 +569,17 @@ pub fn classify(line: &str, config: &ParseConfig) -> LineType {
     LineType::Text
 }
 
+/// `true` when the line is a comment (`# …`) or a keyword (`#+NAME: …`).
+///
+/// Such lines are metadata, not entry content, so they never become the body
+/// of a headline.
+fn is_comment_line(line: &str) -> bool {
+    let content = line.trim_end_matches('\r');
+    first_non_whitespace_index(content)
+        .map(|index| content[index..].starts_with('#'))
+        .unwrap_or(false)
+}
+
 /// `true` for `#+TITLE:`-style keyword lines.
 fn is_keyword_line(content: &str) -> bool {
     let Some(index) = first_non_whitespace_index(content) else {
@@ -610,6 +621,8 @@ struct Node {
     deadline: Option<String>,
     closed: Option<String>,
     properties: Vec<(String, String)>,
+    /// The headline's own text lines (plain lines only), see [Headline::body].
+    body: String,
     children: Vec<Node>,
 }
 
@@ -624,6 +637,14 @@ impl Node {
             }
         }
         self.properties.push((key, value));
+    }
+
+    /// Appends one plain text line to the headline's own body.
+    fn push_body(&mut self, line: &str) {
+        if !self.body.is_empty() {
+            self.body.push('\n');
+        }
+        self.body.push_str(line);
     }
 
     fn to_headline(&self) -> Headline {
@@ -645,11 +666,30 @@ impl Node {
             tags: self.spec.tags.clone(),
             planning,
             properties: self.properties.clone(),
+            body: trim_body(&self.body),
             start_line: self.start_line,
             end_line: self.end_line.max(0) as u32,
             children: self.children.iter().map(Node::to_headline).collect(),
         }
     }
+}
+
+/// Trims the body of a headline.
+///
+/// Empty lines at the edges are dropped (a heading is usually followed by a
+/// blank line), the inner ones are kept as they are.
+fn trim_body(body: &str) -> String {
+    let lines: Vec<&str> = body.lines().collect();
+    let start = lines
+        .iter()
+        .position(|line| !line.trim().is_empty())
+        .unwrap_or(lines.len());
+    let end = lines
+        .iter()
+        .rposition(|line| !line.trim().is_empty())
+        .map(|index| index + 1)
+        .unwrap_or(start);
+    lines[start..end].join("\n")
 }
 
 /// Parses a whole document from its lines.
@@ -753,6 +793,13 @@ pub fn parse_document(lines: &[&str], path: &str, config: &ParseConfig) -> OrgDo
                             }
                         }
                     }
+                } else if !is_comment_line(line) {
+                    // Plain text belongs to the innermost open headline: its
+                    // own content ends where the first sub-headline starts
+                    // (Org semantics of an entry body).
+                    if let Some(node) = stack.last_mut() {
+                        node.push_body(line);
+                    }
                 }
             }
         }
@@ -836,6 +883,7 @@ fn open_headline(roots: &mut Vec<Node>, stack: &mut Vec<Node>, spec: HeadlineSpe
         deadline: None,
         closed: None,
         properties: Vec::new(),
+        body: String::new(),
         children: Vec::new(),
     };
     stack.push(node);
@@ -886,5 +934,97 @@ mod tests {
             Some(("Fix".to_string(), 'A'))
         );
         assert_eq!(split_trailing_priority("Fix"), None);
+    }
+
+    /// The body of a headline is the plain text that follows it, up to the
+    /// first sub-headline.
+    #[test]
+    fn the_body_belongs_to_the_headline_it_follows() {
+        let document = parse_document(
+            &[
+                "* First",
+                "text of the first",
+                "",
+                "** Child",
+                "text of the child",
+                "* Second",
+                "text of the second",
+            ],
+            "test.org",
+            &ParseConfig::default_config(),
+        );
+
+        assert_eq!(document.roots[0].body, "text of the first");
+        assert_eq!(document.roots[0].children[0].body, "text of the child");
+        assert_eq!(document.roots[1].body, "text of the second");
+    }
+
+    /// Planning lines and the property drawer are metadata, not content.
+    #[test]
+    fn planning_and_properties_are_not_part_of_the_body() {
+        let document = parse_document(
+            &[
+                "* Task",
+                "SCHEDULED: <2026-03-01 Sun>",
+                ":PROPERTIES:",
+                ":ID: 42",
+                ":END:",
+                "the actual text",
+            ],
+            "test.org",
+            &ParseConfig::default_config(),
+        );
+
+        assert_eq!(document.roots[0].body, "the actual text");
+        assert_eq!(
+            document.roots[0]
+                .planning
+                .as_ref()
+                .and_then(|planning| planning.scheduled.as_deref()),
+            Some("<2026-03-01 Sun>")
+        );
+        assert_eq!(
+            document.roots[0].property("ID"),
+            Some("42"),
+        );
+    }
+
+    /// Drawers and source blocks are opaque: their content is not body text.
+    #[test]
+    fn drawers_and_source_blocks_are_opaque() {
+        let document = parse_document(
+            &[
+                "* Section",
+                "#+BEGIN_SRC kotlin",
+                "println(\"not a headline\")",
+                "#+END_SRC",
+                ":LOGBOOK:",
+                "- note",
+                ":END:",
+                "",
+            ],
+            "test.org",
+            &ParseConfig::default_config(),
+        );
+
+        assert_eq!(document.roots[0].body, "");
+        assert_eq!(document.blocks.len(), 2);
+    }
+
+    /// Comments and keyword lines are not content either.
+    #[test]
+    fn comments_and_keywords_are_not_part_of_the_body() {
+        let document = parse_document(
+            &[
+                "#+TITLE: Example",
+                "* Section",
+                "# a comment",
+                "the actual text",
+            ],
+            "test.org",
+            &ParseConfig::default_config(),
+        );
+
+        assert_eq!(document.roots[0].body, "the actual text");
     }
 }

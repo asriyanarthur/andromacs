@@ -11,6 +11,7 @@
       "tags": [],
       "planning": null,
       "properties": {},
+      "body": "This file exercises the basic org syntax supported by the local parser.",
       "children": []
     },
     {
@@ -23,6 +24,7 @@
       "tags": [],
       "planning": null,
       "properties": {},
+      "body": "Some body text under the first section.",
       "children": [
         {
           "level": 2,
@@ -34,6 +36,7 @@
           "tags": [],
           "planning": null,
           "properties": {},
+          "body": "A level-2 headline.",
           "children": [
             {
               "level": 3,
@@ -45,6 +48,7 @@
               "tags": [],
               "planning": null,
               "properties": {},
+              "body": "Deepest headline in this file.",
               "children": []
             }
           ]
@@ -59,6 +63,7 @@
           "tags": [],
           "planning": null,
           "properties": {},
+          "body": "Body of the second subsection.",
           "children": []
         }
       ]
@@ -73,6 +78,7 @@
       "tags": [],
       "planning": null,
       "properties": {},
+      "body": "Another top-level section.",
       "children": []
     }
   ],

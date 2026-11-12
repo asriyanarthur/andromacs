@@ -39,19 +39,44 @@ name: "20 Переходы: события nav.* в журнале"
     visible: "Последние события"
     timeout: 20000
 
-- extendedWaitUntil:
-    visible: ".*nav.search.*"
-    timeout: 15000
-- extendedWaitUntil:
-    visible: ".*nav.agenda.*"
-    timeout: 15000
+# События в списке «Последние события» идут от новых к старым, а над списком
+# лежит раздел «Производительность» — его высота зависит от длины чисел
+# замеров (например «148 мс» занимает две строки, а «73 мс» — одну). Поэтому
+# старые события могут оказаться за нижним краем экрана: прокручиваем список
+# до каждого события (порядок — от новых к старым, чтобы прокрутка шла вниз).
+- scrollUntilVisible:
+    element:
+      text: ".*nav.settings.*"
+    timeout: 20000
 - extendedWaitUntil:
     visible: ".*nav.settings.*"
     timeout: 15000
+- scrollUntilVisible:
+    element:
+      text: ".*nav.agenda.*"
+    timeout: 20000
 - extendedWaitUntil:
-    visible: ".*ui.files.search.*"
+    visible: ".*nav.agenda.*"
     timeout: 15000
+- scrollUntilVisible:
+    element:
+      text: ".*ui.files.agenda.*"
+    timeout: 20000
 - extendedWaitUntil:
     visible: ".*ui.files.agenda.*"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      text: ".*nav.search.*"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: ".*nav.search.*"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      text: ".*ui.files.search.*"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: ".*ui.files.search.*"
     timeout: 15000
 - takeScreenshot: 20_navigation_events

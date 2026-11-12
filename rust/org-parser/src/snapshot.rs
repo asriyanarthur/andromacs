@@ -84,6 +84,8 @@ fn append_headline(out: &mut String, headline: &Headline, level: usize) {
     append_properties(out, &headline.properties, level + 1);
     out.push_str(",\n");
 
+    append_string_field(out, level + 1, "body", &headline.body);
+
     out.push_str(&indent(level + 1));
     out.push_str("\"children\": ");
     append_headlines(out, &headline.children, level + 1);

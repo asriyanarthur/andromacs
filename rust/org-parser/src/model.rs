@@ -27,7 +27,8 @@ impl BlockKind {
 ///
 /// Positions are 0-based and half-open: `[start_line, end_line)`. `end_line` is
 /// one past the closing `:END:` / `#+END_SRC` line; a block that is not closed
-/// before EOF ends at the document line count.
+/// before EOF ends at the document line count. The opening line is included,
+/// the closing line is included as the last line of the range.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Block {
     pub start_line: u32,
@@ -51,6 +52,12 @@ impl Planning {
 }
 
 /// One headline of an Org document.
+///
+/// The `body` is the headline's **own** content: the plain text lines that
+/// follow the headline line and belong to it — before the first sub-headline.
+/// Planning lines, the `:PROPERTIES:` drawer, other drawers and source blocks
+/// are metadata/opaque and are **not** part of it. The text of a sub-headline
+/// belongs to that sub-headline.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Headline {
     pub level: u8,
@@ -62,6 +69,8 @@ pub struct Headline {
     pub planning: Option<Planning>,
     /// Source order is preserved; a duplicate key keeps the last value.
     pub properties: Vec<(String, String)>,
+    /// The headline's own content (plain text lines only).
+    pub body: String,
     pub start_line: u32,
     /// Exclusive end line.
     pub end_line: u32,

@@ -32,6 +32,8 @@ pub struct FlatHeadline {
     pub end_line: u32,
     /// Index of the parent headline in the flat list, `-1` for a root.
     pub parent: i32,
+    /// The headline's own content (plain text lines only).
+    pub body: String,
 }
 
 /// An opaque block in the flat representation.
@@ -105,6 +107,7 @@ impl FlatDocument {
                     })
                 },
                 properties: flat.properties.clone(),
+                body: flat.body.clone(),
                 start_line: flat.start_line,
                 end_line: flat.end_line,
                 children,
@@ -172,6 +175,7 @@ fn flatten_into(
             start_line: headline.start_line,
             end_line: headline.end_line,
             parent: parent.unwrap_or(-1),
+            body: headline.body.clone(),
         });
         flatten_into(&headline.children, Some(index), out);
     }

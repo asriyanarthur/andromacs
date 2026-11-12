@@ -15,6 +15,7 @@
         "Effort": "2h",
         "ID": "a1b2c3d4-0000-1111-2222-333344445555"
       },
+      "body": "",
       "children": [
         {
           "level": 2,
@@ -29,6 +30,7 @@
             "Effort": "0:30",
             "Location": "Home"
           },
+          "body": "Body text.",
           "children": []
         },
         {
@@ -41,6 +43,7 @@
           "tags": [],
           "planning": null,
           "properties": {},
+          "body": "Nothing special here.",
           "children": []
         }
       ]
@@ -57,6 +60,7 @@
       "properties": {
         "ID": "beta-id"
       },
+      "body": "",
       "children": []
     }
   ],

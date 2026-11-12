@@ -15,6 +15,7 @@
         "closed": null
       },
       "properties": {},
+      "body": "Papers are ready, need to double-check.",
       "children": [
         {
           "level": 2,
@@ -30,6 +31,7 @@
             "closed": "[2026-02-15 Sun]"
           },
           "properties": {},
+          "body": "All documents scanned.",
           "children": []
         }
       ]
@@ -48,6 +50,7 @@
         "closed": null
       },
       "properties": {},
+      "body": "Draft slides.",
       "children": []
     },
     {
@@ -64,6 +67,7 @@
         "closed": null
       },
       "properties": {},
+      "body": "Repeating task.",
       "children": []
     },
     {
@@ -80,6 +84,7 @@
         "closed": null
       },
       "properties": {},
+      "body": "No deadline, just scheduled.",
       "children": []
     }
   ],

@@ -11,6 +11,7 @@
       "tags": [],
       "planning": null,
       "properties": {},
+      "body": "A plain link: [[https://orgmode.org][Org mode homepage]] and a bare URL https://example.org.",
       "children": [
         {
           "level": 2,
@@ -22,6 +23,7 @@
           "tags": [],
           "planning": null,
           "properties": {},
+          "body": "See [[file:todo.org][todo file]].",
           "children": []
         }
       ]
@@ -36,6 +38,7 @@
       "tags": [],
       "planning": null,
       "properties": {},
+      "body": "",
       "children": [
         {
           "level": 2,
@@ -47,6 +50,7 @@
           "tags": [],
           "planning": null,
           "properties": {},
+          "body": "",
           "children": []
         }
       ]
@@ -61,6 +65,7 @@
       "tags": [],
       "planning": null,
       "properties": {},
+      "body": "",
       "children": []
     },
     {
@@ -73,6 +78,7 @@
       "tags": [],
       "planning": null,
       "properties": {},
+      "body": "",
       "children": []
     }
   ],

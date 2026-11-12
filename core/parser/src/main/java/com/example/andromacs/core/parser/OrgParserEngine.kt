@@ -237,6 +237,7 @@ internal fun FlatDocumentCodec.FlatDocument.toOrgDocument(): OrgDocument {
                 )
             },
             properties = flat.properties.toMap(),
+            body = flat.body,
             startLine = flat.startLine,
             endLine = flat.endLine,
             children = children,
