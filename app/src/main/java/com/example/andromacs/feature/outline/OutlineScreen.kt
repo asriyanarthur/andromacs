@@ -29,6 +29,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -100,6 +101,7 @@ fun OutlineRoute(
     narrowingSession: NarrowingSession,
     onBack: () -> Unit,
     onEdit: () -> Unit,
+    onOpenDrawer: (() -> Unit)? = null,
     initialStartLine: Int? = null,
     refreshKey: Int = 0,
     clockRepository: ClockRepository? = null,
@@ -227,6 +229,7 @@ fun OutlineRoute(
         onToggleFocus = viewModel::toggleFocus,
         onBack = loggedBack,
         onEdit = loggedEdit,
+        onOpenDrawer = onOpenDrawer,
         onRetry = viewModel::retry,
         initialStartLine = initialStartLine,
         onRefile = onRefile,
@@ -264,6 +267,7 @@ fun OutlineScreen(
     onClearNarrowing: () -> Unit = {},
     onToggleFocus: (Headline) -> Unit = {},
     onEdit: (() -> Unit)? = null,
+    onOpenDrawer: (() -> Unit)? = null,
     onRetry: () -> Unit = {},
     initialStartLine: Int? = null,
     onRefile: ((Headline) -> Unit)? = null,
@@ -358,6 +362,7 @@ fun OutlineScreen(
     }
     val fileName = relativePath.substringAfterLast('/')
     val onEditAction = onEdit
+    val drawerLabel = stringResource(R.string.drawer_open)
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -375,6 +380,16 @@ fun OutlineScreen(
                     }
                 },
                 actions = {
+                    onOpenDrawer?.let { open ->
+                        IconButton(
+                            onClick = open,
+                            modifier = Modifier
+                                .testTag("drawer-open")
+                                .semantics { contentDescription = drawerLabel },
+                        ) {
+                            Text("☰")
+                        }
+                    }
                     if (onEditAction != null && state is OutlineState.Loaded) {
                         TextButton(onClick = onEditAction) {
                             Text(stringResource(R.string.outline_edit))

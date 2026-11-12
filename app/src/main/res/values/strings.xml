@@ -27,6 +27,13 @@
     <string name="files_empty_explanation">В выбранной папке и её подпапках нет файлов с расширением .org.</string>
     <string name="file_value_unknown">—</string>
 
+    <!-- File drawer (T-114, S-020) -->
+    <string name="drawer_open">Выбор файла</string>
+    <string name="drawer_update">Обновить список</string>
+    <string name="drawer_filter_hint">Фильтр по имени или пути</string>
+    <string name="drawer_filter_empty">Файлов не найдено</string>
+    <string name="drawer_filter_reset">Сбросить фильтр</string>
+
     <!-- Outline (T-025, S-004) -->
     <string name="outline_back">Назад</string>
     <string name="outline_edit">Редактировать</string>

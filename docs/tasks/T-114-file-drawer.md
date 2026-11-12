@@ -1,7 +1,7 @@
 # T-114: Выдвижнаяся панель выбора `.org`-файла (Orgzly-подобная)
 
 - **ID:** T-114
-- **Статус:** `todo`
+- **Статус:** `done`
 - **Milestone:** M22
 - **Связь со спецификацией:** S-020 (FR-A1…FR-A9, AC-1…AC-5, TC-6…TC-8),
   amend S-019 FR-7
@@ -142,8 +142,35 @@ M (1–2 дня)
 - `app/src/test/java/com/example/andromacs/feature/files/` (тест приоритета «Назад»)
 - `app/src/androidTest/java/com/example/andromacs/feature/files/` (тесты панели)
 
+## Ход выполнения
+
+- `:app` — `ui/navigation/DrawerHost.kt`: `DrawerHost` (`ModalNavigationDrawer`
+  на узком экране, `PermanentNavigationDrawer` на ≥ 840 dp), общий
+  `DrawerState`, `BackHandler` панели регистрируется после содержимого экрана
+  (приоритет «Назад»), события `ui.drawer.open`/`ui.drawer.close`.
+- `:app` — `feature/files/DrawerBackPolicy.kt`: чистая политика приоритета
+  «Назад» (`CLOSE_DRAWER` → `CANCEL_NARROWING` → `LEAVE_FILE`), покрыта
+  JVM-тестом (TC-6).
+- `:app` — `feature/files/FileDrawerContent.kt`: заголовок папки и число
+  файлов, фильтр (`FileListFilter`), `LazyColumn` с ключом `relativePath` и
+  `OrgFileSorting`, выделение текущего файла (`NavigationDrawerItem.selected`),
+  «Обновить список», «Поиск»/«Agenda»/«Настройки», состояния без
+  папки/недоступной папки с теми же текстами, что на экране файлов.
+- `MainActivity`: переключение `openedFilePath` из панели (тап по текущему
+  файлу — только закрытие), закрытие панели при переходе на другой экран,
+  `ui.drawer.file_open` (атрибут `file`).
+- Кнопка «☰» (testTag `drawer-open`, подпись «Выбор файла») в шапке outline,
+  agenda и поиска; на широком экране (`expanded`) не показывается.
+- Тесты: `DrawerBackPolicyTest` (JVM, `:app`), `FileDrawerTest` (instrumented —
+  открытие панели, переход по файлу, выделение текущего, фильтр, широкий экран).
+- Проверка: `:core:io:test :core:parser:test :app:testDebugUnitTest` —
+  SUCCESS (242 теста в `:app`, 0 failures); `scripts/check.sh` — SUCCESS;
+  `:app:compileDebugAndroidTestKotlin` — SUCCESS (instrumented не запускались:
+  нет эмулятора).
+
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-12 | Создано (спека S-020 принята) |
+| 2026-11-12 | Реализовано: `DrawerHost`, `FileDrawerContent`, кнопка «☰», приоритет «Назад», тесты; статус `done` |

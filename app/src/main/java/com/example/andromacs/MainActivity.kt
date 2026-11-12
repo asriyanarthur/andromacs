@@ -4,10 +4,15 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelProvider
@@ -20,6 +25,7 @@ import com.example.andromacs.feature.capture.CaptureRoute
 import com.example.andromacs.feature.capture.CaptureTemplatesRoute
 import com.example.andromacs.feature.diagnostics.DiagnosticsRoute
 import com.example.andromacs.feature.editor.EditorRoute
+import com.example.andromacs.feature.files.FileDrawerContent
 import com.example.andromacs.feature.files.FolderSetupRoute
 import com.example.andromacs.feature.files.FolderSetupViewModel
 import com.example.andromacs.feature.outline.OutlineRoute
@@ -27,7 +33,10 @@ import com.example.andromacs.feature.properties.PropertiesRoute
 import com.example.andromacs.feature.refile.RefileRoute
 import com.example.andromacs.feature.search.SearchRoute
 import com.example.andromacs.feature.settings.SettingsRoute
+import com.example.andromacs.ui.navigation.DrawerHost
+import com.example.andromacs.ui.navigation.isExpandedDrawer
 import com.example.andromacs.ui.theme.AndromacsTheme
+import kotlinx.coroutines.launch
 
 /**
  * Single activity (docs/10-ui-flows.md). M1 shows the folder picker and the
@@ -111,6 +120,85 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(screenName) {
                     AppLog.event("nav.$screenName", EventKind.NAVIGATION)
                 }
+
+                // File drawer (S-020, T-114): state is shared by the screens
+                // that expose it; the files screen and the editor never show it.
+                val drawerState = rememberDrawerState(DrawerValue.Closed)
+                val drawerScope = rememberCoroutineScope()
+                val expandedDrawer = isExpandedDrawer()
+                val folderState by filesViewModel.state.collectAsState()
+                val showDrawer = screenName == "outline" ||
+                    screenName == "agenda" ||
+                    screenName == "search"
+                val openDrawer: () -> Unit = {
+                    AppLog.event("ui.drawer.open")
+                    drawerScope.launch { drawerState.open() }
+                    Unit
+                }
+                val closeDrawer: () -> Unit = {
+                    AppLog.event("ui.drawer.close")
+                    drawerScope.launch { drawerState.close() }
+                    Unit
+                }
+                // On wide screens the drawer is permanent and has no hamburger.
+                val drawerOnOpen: (() -> Unit)? = if (expandedDrawer) null else openDrawer
+                val openFileFromDrawer: (String) -> Unit = { filePath ->
+                    if (screenName != "outline" || filePath != openedFilePath) {
+                        AppLog.event(
+                            "ui.drawer.file_open",
+                            attributes = mapOf("file" to filePath),
+                        )
+                        captureResult = 0
+                        openedFromSearch = false
+                        openedFromAgenda = false
+                        openedFilePath = filePath
+                        openAtLine = null
+                        editing = false
+                        searching = false
+                        agenda = false
+                    }
+                    closeDrawer()
+                }
+                val drawerContent: @Composable ColumnScope.() -> Unit = {
+                    FileDrawerContent(
+                        state = folderState,
+                        currentPath = openedFilePath,
+                        onFileClick = openFileFromDrawer,
+                        onRefresh = {
+                            AppLog.event("ui.drawer.refresh")
+                            filesViewModel.refresh()
+                        },
+                        onChooseFolder = {
+                            closeDrawer()
+                            openedFilePath = null
+                            openAtLine = null
+                            editing = false
+                            openedFromSearch = false
+                            openedFromAgenda = false
+                            searching = false
+                            agenda = false
+                        },
+                        onSearch = {
+                            closeDrawer()
+                            captureResult = 0
+                            openedFromAgenda = false
+                            agenda = false
+                            searching = true
+                        },
+                        onAgenda = {
+                            closeDrawer()
+                            captureResult = 0
+                            openedFromSearch = false
+                            searching = false
+                            agenda = true
+                        },
+                        onSettings = {
+                            closeDrawer()
+                            settings = true
+                        },
+                    )
+                }
+                val screenContent: @Composable () -> Unit = {
                 if (captureTemplates) {
                     CaptureTemplatesRoute(
                         repository = container.captureTemplateRepository,
@@ -173,9 +261,12 @@ class MainActivity : ComponentActivity() {
                 } else if (searching) {
                     SearchRoute(
                         repository = container.searchRepository,
+                        contentRepository = container.contentSearchRepository,
                         indexStatusStore = container.indexStatusStore,
                         onReindex = { container.indexScheduling.enqueue() },
                         onBack = { searching = false },
+                        onOpenDrawer = drawerOnOpen,
+                        currentFilePath = path,
                         onOpen = { filePath, startLine ->
                             searching = false
                             openedFromSearch = true
@@ -191,6 +282,7 @@ class MainActivity : ComponentActivity() {
                         mirrorStatusStore = container.mirrorStatusStore,
                         emacsAgendaSource = container.emacsAgendaSource,
                         onBack = { agenda = false },
+                        onOpenDrawer = drawerOnOpen,
                         onOpen = { filePath, startLine ->
                             agenda = false
                             openedFromAgenda = true
@@ -262,6 +354,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onEdit = { editing = true },
+                        onOpenDrawer = drawerOnOpen,
                         initialStartLine = openAtLine,
                         onRefile = { headline ->
                             refileSession += 1
@@ -282,6 +375,17 @@ class MainActivity : ComponentActivity() {
                         },
                         refreshKey = outlineRefresh,
                     )
+                }
+                }
+                if (showDrawer) {
+                    DrawerHost(
+                        drawerState = drawerState,
+                        drawerContent = drawerContent,
+                        content = screenContent,
+                        expanded = expandedDrawer,
+                    )
+                } else {
+                    screenContent()
                 }
             }
         }
