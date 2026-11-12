@@ -15,11 +15,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
 import com.example.andromacs.core.parser.FoldingState
+import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgParseConfig
 import com.example.andromacs.core.parser.RustOrgParserEngine
 import com.example.andromacs.ui.theme.AndromacsTheme
 import java.time.Duration
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -234,6 +237,56 @@ class OutlineScreenTest {
 
         composeRule.onNodeWithText("Measure the screw size").assertIsDisplayed()
         composeRule.onNodeWithTag("outline-row-0").performClick()
+        composeRule.onNodeWithText("Measure the screw size").assertIsNotDisplayed()
+    }
+
+    @Test
+    fun tappingRow_narrowsToThatHeadline() {
+        var focused: Headline? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineScreen(
+                    relativePath = "todo.org",
+                    state = OutlineState.Loaded(document),
+                    onBack = {},
+                    onToggleFocus = { headline -> focused = headline },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("outline-row-0").performClick()
+        composeRule.runOnIdle {
+            assertEquals("Fix the door handle", focused?.title)
+        }
+    }
+
+    @Test
+    fun tappingChevron_foldsTheSubtreeWithoutNarrowing() {
+        var folded: Headline? = null
+        var focused: Headline? = null
+        composeRule.setContent {
+            var folding by remember { mutableStateOf(FoldingState()) }
+            AndromacsTheme {
+                OutlineScreen(
+                    relativePath = "todo.org",
+                    state = OutlineState.Loaded(document),
+                    onBack = {},
+                    folding = folding,
+                    onToggleFolding = { headline ->
+                        folded = headline
+                        folding = folding.toggle(headline)
+                    },
+                    onToggleFocus = { headline -> focused = headline },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("outline-fold-0").performClick()
+        composeRule.runOnIdle {
+            assertEquals("Fix the door handle", folded?.title)
+            // The chevron is its own control: the row must not narrow as well.
+            assertNull(focused)
+        }
         composeRule.onNodeWithText("Measure the screw size").assertIsNotDisplayed()
     }
 

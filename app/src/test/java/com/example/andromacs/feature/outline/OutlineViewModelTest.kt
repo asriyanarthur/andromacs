@@ -224,6 +224,37 @@ class OutlineViewModelTest {
     }
 
     @Test
+    fun `toggleFocus moves the focus to another headline`() = runTest {
+        val viewModel = viewModel(FakeOutlineRepository(OutlineLoadResult.Loaded(document)))
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.toggleFocus(document.roots[0])
+        viewModel.toggleFocus(document.roots[1])
+
+        assertEquals(
+            OutlineFocus(title = "Other", level = 1, startLine = 3),
+            viewModel.narrowing.value.focus,
+        )
+        val visible = viewModel.narrowing.value.narrow(document.roots)
+        assertEquals(listOf("Other"), visible.map { headline -> headline.title })
+    }
+
+    @Test
+    fun `toggleFocus keeps the filter active`() = runTest {
+        val viewModel = viewModel(FakeOutlineRepository(OutlineLoadResult.Loaded(document)))
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.setFilter(OutlineFilter(text = "task"))
+        viewModel.toggleFocus(document.roots[0])
+        viewModel.toggleFocus(document.roots[0])
+
+        assertEquals(null, viewModel.narrowing.value.focus)
+        assertTrue(viewModel.narrowing.value.filter.isActive)
+    }
+
+    @Test
     fun `clearNarrowing drops both the filter and the focus`() = runTest {
         val viewModel = viewModel(FakeOutlineRepository(OutlineLoadResult.Loaded(document)))
         viewModel.load()

@@ -384,6 +384,10 @@ class OutlineViewModel(
     /** Focuses [headline], or clears the focus when it is already focused. */
     fun toggleFocus(headline: Headline) {
         val anchor = headline.asFocus()
+        AppLog.event(
+            "ui.outline.focus",
+            attributes = mapOf("line" to headline.startLine.toString()),
+        )
         if (narrowingSession.current(relativePath).focus == anchor) {
             // Widen: the filter stays active (S-017 FR-7, OQ-031 default).
             narrowingSession.clearFocus(relativePath)

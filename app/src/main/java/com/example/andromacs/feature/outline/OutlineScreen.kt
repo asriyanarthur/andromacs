@@ -2,6 +2,7 @@ package com.example.andromacs.feature.outline
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
@@ -707,14 +710,21 @@ private fun OutlineRow(
     val headline = entry.headline
     val indentSteps = OutlineTree.indentLevel(headline.level)
     var refileMenuOpen by remember { mutableStateOf(false) }
+    // Шеврон — кнопка свёртки/развёртки; подпись нужна для скринридера.
+    val foldDescription = stringResource(
+        if (isCollapsed) R.string.outline_expand_subtree else R.string.outline_collapse_subtree,
+    )
 
     Box {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("outline-row-${headline.startLine}")
+                // Одиночный тап по строке сужает дерево до этого заголовка и всех
+                // его потомков (S-019 FR-1). Повторный тап по тому же заголовку
+                // снимает фокус и возвращает всё дерево (US-12).
                 .combinedClickable(
-                    onClick = { if (entry.hasChildren) onToggle(headline) },
+                    onClick = { onToggleFocus(headline) },
                     onLongClick = { refileMenuOpen = true },
                 )
                 .padding(
@@ -726,9 +736,19 @@ private fun OutlineRow(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (entry.hasChildren) {
+                    // Шеврон — своя кнопка свёртки/развёртки: одиночный тап по
+                    // строке теперь сужает дерево, поэтому folding живёт здесь.
+                    // Вложенный clickable перехватывает жест — строка при этом
+                    // не сужается (S-019 FR-2).
                     Text(
                         text = if (isCollapsed) "▸" else "▾",
-                        modifier = Modifier.width(18.dp),
+                        modifier = Modifier
+                            .width(18.dp)
+                            .clickable { onToggle(headline) }
+                            .semantics {
+                                contentDescription = foldDescription
+                            }
+                            .testTag("outline-fold-${headline.startLine}"),
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -808,14 +828,32 @@ private fun OutlineRow(
                 },
                 onClick = {
                     refileMenuOpen = false
-                    AppLog.event(
-                        "ui.outline.focus",
-                        attributes = mapOf("line" to headline.startLine.toString()),
-                    )
                     onToggleFocus(headline)
                 },
                 modifier = Modifier.testTag("outline-focus-${headline.startLine}"),
             )
+            if (entry.hasChildren) {
+                // Свёртка/развёртка доступна и в меню: шеврон на экране мелкий,
+                // а тап по строке теперь сужает дерево (S-019 FR-3).
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            stringResource(
+                                if (isCollapsed) {
+                                    R.string.outline_expand_subtree
+                                } else {
+                                    R.string.outline_collapse_subtree
+                                },
+                            ),
+                        )
+                    },
+                    onClick = {
+                        refileMenuOpen = false
+                        onToggle(headline)
+                    },
+                    modifier = Modifier.testTag("outline-fold-menu-${headline.startLine}"),
+                )
+            }
             if (onClockIn != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.outline_clock_in)) },

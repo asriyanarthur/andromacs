@@ -56,6 +56,8 @@
     <string name="outline_link_invalid">Ссылка не может быть открыта.</string>
     <string name="outline_collapse_all">Свернуть все</string>
     <string name="outline_expand_all">Развернуть все</string>
+    <string name="outline_collapse_subtree">Свернуть поддерево</string>
+    <string name="outline_expand_subtree">Развернуть поддерево</string>
     <string name="outline_empty_title">Нет заголовков</string>
     <string name="outline_empty_explanation">В этом Org-файле нет заголовков.</string>
     <string name="outline_error_title">Не удалось открыть файл</string>

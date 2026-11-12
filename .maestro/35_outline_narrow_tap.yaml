@@ -1,0 +1,49 @@
+appId: com.example.andromacs
+name: "35 Outline: тап по задаче сужает дерево до задачи и её потомков"
+
+---
+# Юзкейс S-019 (US-35): открыть .org-файл → тап по задаче → видно только
+# задачу и её потомков; повторный тап по той же задаче → снова всё дерево.
+# Дополнительно: тап по шеврону сворачивает поддерево и НЕ сужает дерево.
+- launchApp
+- extendedWaitUntil:
+    visible: "Файлы .org"
+    timeout: 60000
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Задача два.*"
+    timeout: 30000
+- assertVisible: ".*Подзаголовок.*"
+
+# Одиночный тап по задаче → сужение на задаче и всех под ней.
+# Точное совпадение: в сужённом виде есть и баннер «Фокус: Задача два» —
+# по regex тап попал бы в баннер, а не в строку дерева.
+- tapOn:
+    text: "Задача два"
+    index: 0
+- extendedWaitUntil:
+    visible: "Фокус: Задача два"
+    timeout: 15000
+- assertVisible: ".*Подзаголовок.*"
+- assertNotVisible: ".*Заголовок один.*"
+- assertNotVisible: ".*Сделано три.*"
+- takeScreenshot: 35_outline_narrow_tap
+
+# Повторный тап по той же задаче → фокус снят, дерево снова целиком.
+- tapOn:
+    text: "Задача два"
+    index: 0
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 15000
+- assertVisible: ".*Сделано три.*"
+- assertNotVisible: "Фокус:.*"
+
+# Тап по шеврону сворачивает поддерево и не сужает дерево.
+- tapOn: "▾"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 15000
+- assertNotVisible: ".*Подзаголовок.*"
+- assertNotVisible: "Фокус:.*"
+- takeScreenshot: 35_outline_chevron_fold
