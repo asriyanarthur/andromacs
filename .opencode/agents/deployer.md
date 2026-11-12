@@ -46,13 +46,14 @@ permissions:
 ## Порядок
 1. Выполни команды из задания точно как указано (workdir, env, флаги НЕ менять
    и не дополнять). Значения по умолчанию:
-   - debug APK:
+   - debug APK (единственный выпускаемый вариант):
      `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" ./gradlew :app:assembleDebug`
-   - release APK:
-     `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" ./gradlew :app:assembleRelease`
-     (если разрешено заданием)
+     Release НЕ собирать: variant `release` не подписан (в `app/build.gradle.kts`
+     нет `signingConfig`), получается `*-release-unsigned.apk`, который не
+     ставится на устройство штатно. Выпускаем только debug, пока не
+     настроена подпись.
    - установка:
-     `"$HOME/Library/Android/sdk/platform-tools/adb" install -r app/build/outputs/apk/<variant>/app-<abi>-<variant>.apk`
+     `"$HOME/Library/Android/sdk/platform-tools/adb" install -r app/build/outputs/apk/debug/app-arm64-v8a-debug.apk`
      (ABI — `arm64-v8a`, см. T-099; x86_64 не собирается)
    - версия/ID приложения: `app/build.gradle.kts`, `com.example.andromacs.app.BuildInfo`
    - **Окружение:** в репозитории нет `local.properties`, поэтому `ANDROID_HOME`
@@ -69,11 +70,13 @@ permissions:
 
 ## Сохранение APK в «progs» (обязательно после успешной сборки)
 - Папка назначения: `~/all/projects/2021-01-01 progs/` (создай, если нет).
-- Имена файлов: `andromacs-app-debug-arm64.apk` для debug; для release —
-  `andromacs-app-release-arm64.apk`. Маппинг ABI: `arm64-v8a` → `arm64`.
-  С 2026-11-11 (T-099) собирается **только arm64-v8a** — x86_64-варианта больше нет.
-- Копировать **все** собранные ABI-варианты, перезаписывая прежние файлы:
-  `cp -f app/build/outputs/apk/<variant>/app-<abi>-<variant>.apk "$HOME/all/projects/2021-01-01 progs/andromacs-app-<variant>-<abi>.apk"`
+- Имя файла: **только** `andromacs-app-debug-arm64.apk` (маппинг ABI:
+  `arm64-v8a` → `arm64`). С 2026-11-11 (T-099) собирается **только arm64-v8a** —
+  x86_64-варианта больше нет.
+- Release-APK **не выпускается** (пока): variant `release` не подписан, файл
+  получается `*-release-unsigned.apk`. Копировать только debug.
+- Копировать собранный debug-APK, перезаписывая прежний файл:
+  `cp -f app/build/outputs/apk/debug/app-arm64-v8a-debug.apk "$HOME/all/projects/2021-01-01 progs/andromacs-app-debug-arm64.apk"`
 - Копирование — после успешной сборки и (если была) установки; копируй тот APK, который
   реально собран в этом запуске.
 - В репозиторий APK не клади (рабочее дерево должно оставаться чистым).
@@ -81,6 +84,8 @@ permissions:
 
 ## Запреты
 - Не редактируй исходники/тесты/конфиги/спеки (в т.ч. «чтобы заработало»).
+- Не запускай `:app:assembleRelease` и не копируй release-APK (выпускается
+  только debug; release не подписан).
 - Не делай git commit/push/tag.
 - Не отправляй ntfy-push (уведомления шлёт только primary).
 
