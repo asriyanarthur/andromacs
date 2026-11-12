@@ -65,6 +65,19 @@ class SearchViewModelTest {
     }
 
     @Test
+    fun `query length is capped at the OQ-037 bound`() = runTest {
+        val repository = FakeSearchRepository()
+        val viewModel = viewModel(repository, FakeContentSearchRepository(), testScheduler)
+
+        val longQuery = "a".repeat(SearchViewModel.MAX_QUERY_LENGTH + 40)
+        viewModel.onQueryChanged(longQuery)
+        advanceUntilIdle()
+
+        assertEquals(SearchViewModel.MAX_QUERY_LENGTH, viewModel.state.value.query.length)
+        assertEquals(SearchViewModel.MAX_QUERY_LENGTH, repository.lastQuery?.text?.length)
+    }
+
+    @Test
     fun `debounce searches only the latest query`() = runTest {
         val repository = FakeSearchRepository()
         val viewModel = viewModel(repository, FakeContentSearchRepository(), testScheduler)

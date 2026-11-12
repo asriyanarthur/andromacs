@@ -335,6 +335,24 @@ class OutlineScreenTest {
     }
 
     @Test
+    fun searchAction_isInTheHeaderAndCallsBack() {
+        var searched = false
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineScreen(
+                    relativePath = "todo.org",
+                    state = OutlineState.Loaded(document),
+                    onBack = {},
+                    onSearch = { searched = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("outline-search").assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assertTrue(searched) }
+    }
+
+    @Test
     fun error_showsRetryAction() {
         var retried = false
         composeRule.setContent {

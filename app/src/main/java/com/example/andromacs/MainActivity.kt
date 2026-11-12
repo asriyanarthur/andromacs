@@ -84,6 +84,8 @@ class MainActivity : ComponentActivity() {
                 var editing by rememberSaveable { mutableStateOf(false) }
                 var searching by rememberSaveable { mutableStateOf(false) }
                 var openedFromSearch by rememberSaveable { mutableStateOf(false) }
+                var searchReturnAgenda by rememberSaveable { mutableStateOf(false) }
+                var searchReturnPath by rememberSaveable { mutableStateOf<String?>(null) }
                 var agenda by rememberSaveable { mutableStateOf(false) }
                 var openedFromAgenda by rememberSaveable { mutableStateOf(false) }
                 var capturing by rememberSaveable { mutableStateOf(false) }
@@ -151,6 +153,7 @@ class MainActivity : ComponentActivity() {
                         captureResult = 0
                         openedFromSearch = false
                         openedFromAgenda = false
+                        searchReturnAgenda = false
                         openedFilePath = filePath
                         openAtLine = null
                         editing = false
@@ -181,6 +184,12 @@ class MainActivity : ComponentActivity() {
                         onSearch = {
                             closeDrawer()
                             captureResult = 0
+                            // AC-2: «Назад» из поиска возвращает на экран, откуда
+                            // пришли, а не на список файлов. Outline/файлы
+                            // восстанавливаются сами (открытый файл или его
+                            // отсутствие), agenda требует явного флага.
+                            searchReturnAgenda = screenName == "agenda"
+                            searchReturnPath = openedFilePath
                             openedFromAgenda = false
                             agenda = false
                             searching = true
@@ -264,7 +273,21 @@ class MainActivity : ComponentActivity() {
                         contentRepository = container.contentSearchRepository,
                         indexStatusStore = container.indexStatusStore,
                         onReindex = { container.indexScheduling.enqueue() },
-                        onBack = { searching = false },
+                        onBack = {
+                            searching = false
+                            // AC-2: return to the screen the search was opened from.
+                            if (searchReturnAgenda) {
+                                searchReturnAgenda = false
+                                agenda = true
+                            } else {
+                                // null → search was opened from the files screen;
+                                // a result opened meanwhile must not keep the
+                                // file open behind the search.
+                                openedFilePath = searchReturnPath
+                                openAtLine = null
+                            }
+                            searchReturnPath = null
+                        },
                         onOpenDrawer = drawerOnOpen,
                         currentFilePath = path,
                         onOpen = { filePath, startLine ->
@@ -307,6 +330,8 @@ class MainActivity : ComponentActivity() {
                         emacsEngine = emacsEngine,
                         onSearch = {
                             captureResult = 0
+                            searchReturnAgenda = false
+                            searchReturnPath = null
                             openedFromAgenda = false
                             searching = true
                         },
@@ -343,18 +368,31 @@ class MainActivity : ComponentActivity() {
                         clockRepository = container.clockRepository,
                         engine = { container.emacsEngine },
                         onBack = {
-                            openedFilePath = null
                             openAtLine = null
                             if (openedFromAgenda) {
                                 openedFromAgenda = false
+                                openedFilePath = null
                                 agenda = true
                             } else if (openedFromSearch) {
                                 openedFromSearch = false
+                                openedFilePath = null
                                 searching = true
+                            } else {
+                                openedFilePath = null
                             }
                         },
                         onEdit = { editing = true },
                         onOpenDrawer = drawerOnOpen,
+                        // FR-B1: «Поиск» из шапки outline. openedFromSearch is
+                        // reset later by onOpen; «Назад» из поиска вернётся
+                        // сюда же — файл остаётся открытым.
+                        onSearch = {
+                            searchReturnAgenda = false
+                            searchReturnPath = openedFilePath
+                            captureResult = 0
+                            openedFromAgenda = false
+                            searching = true
+                        },
                         initialStartLine = openAtLine,
                         onRefile = { headline ->
                             refileSession += 1

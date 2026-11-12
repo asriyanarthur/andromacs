@@ -10,6 +10,27 @@ import kotlin.test.assertTrue
 class ContentSearchTest {
 
     @Test
+    fun `a reusable matcher gives the same results as the one-shot match`() {
+        val query = SearchQuery("TODO|DONE", mode = SearchMode.REGEX)
+        val matcher = ContentSearch.matcher(query)
+
+        val lines = listOf("TODO fix it", "just text", "DONE already", "")
+        assertEquals(
+            lines.map { ContentSearch.match(it, query) },
+            lines.map { matcher.match(it) },
+        )
+    }
+
+    @Test
+    fun `a reusable matcher keeps the invalid regex as a value`() {
+        val matcher = ContentSearch.matcher(SearchQuery("(", mode = SearchMode.REGEX))
+
+        val match = matcher.match("anything")
+
+        assertIs<ContentMatch.InvalidRegex>(match)
+    }
+
+    @Test
     fun `text mode requires all terms case-insensitively`() {
         val line = "Buy screws and door handle"
 

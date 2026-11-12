@@ -106,8 +106,10 @@ class MirrorContentSearch(
         if (query.isEmpty) return ContentSearchScanResult()
 
         // The regex error is a value (FR-B6): report it once instead of
-        // failing on every line.
-        val probe = ContentSearch.match("", query)
+        // failing on every line. The query is compiled once for the whole pass
+        // (T-115 measurement: per-line compilation dominated the scan on ART).
+        val lineMatcher = ContentSearch.matcher(query)
+        val probe = lineMatcher.match("")
         if (probe is ContentMatch.InvalidRegex) {
             return ContentSearchScanResult(invalidRegexMessage = probe.message)
         }
@@ -132,7 +134,7 @@ class MirrorContentSearch(
                     var lineNumber = 0
                     while (true) {
                         val line = reader.readLine() ?: break
-                        val match = ContentSearch.match(line, query)
+                        val match = lineMatcher.match(line)
                         if (match is ContentMatch.InvalidRegex) {
                             return ContentSearchScanResult(
                                 invalidRegexMessage = match.message,

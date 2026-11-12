@@ -1,0 +1,100 @@
+appId: com.example.andromacs
+name: "37 Панель выбора файла и поиск по regex (S-020)"
+
+---
+# T-115 (S-020): два пользовательских сценария на устройстве.
+#
+# A. Панель выбора файла: «☰» в шапке outline → список файлов → тап по
+#    другому файлу открывает его; «Назад» при открытой панели закрывает
+#    панель, файл остаётся открытым (FR-A4, FR-A5).
+# B. «Поиск» в шапке outline → режим «Регулярное выражение» + область
+#    «Все файлы» → неверное выражение даёт сообщение без падения (FR-B6),
+#    затем совпадение (файл · строка · фрагмент) → тап открывает нужный файл
+#    на заголовке-владельце строки (FR-B5), «Назад» возвращает в поиск.
+- launchApp
+- extendedWaitUntil:
+    visible: "Файлы .org"
+    timeout: 60000
+
+# --- A. Панель: переключение файла и «Назад» --------------------------------
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 30000
+
+- tapOn:
+    text: "☰"
+- extendedWaitUntil:
+    visible: "second.org"
+    timeout: 20000
+- tapOn: "second.org"
+- extendedWaitUntil:
+    visible: ".*Второй заголовок.*"
+    timeout: 30000
+- assertVisible: "second.org"
+- assertNotVisible: ".*Заголовок один.*"
+- takeScreenshot: 37_drawer_file_open
+
+# «Назад» при открытой панели закрывает её, а файл остаётся открытым.
+- tapOn: "☰"
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 15000
+- back
+- extendedWaitUntil:
+    visible: ".*Второй заголовок.*"
+    timeout: 15000
+- assertNotVisible: "Обновить список"
+- takeScreenshot: 37_drawer_back_closed
+
+# --- B. Поиск из шапки outline ----------------------------------------------
+- tapOn: "Поиск"
+- extendedWaitUntil:
+    visible: "Заголовок Org"
+    timeout: 20000
+- tapOn: "Регулярное выражение"
+- tapOn: "Все файлы"
+
+# Неверное регулярное выражение: сообщение, предыдущего падения нет.
+- tapOn: "Регулярное выражение (Java)"
+- inputText: "("
+- extendedWaitUntil:
+    visible: ".*Некорректное регулярное выражение.*"
+    timeout: 15000
+- assertVisible: "Все файлы"
+- takeScreenshot: 37_search_regex_error
+
+# Валидное выражение: строка в second.org, владелец — «Второй заголовок».
+- eraseText: 5
+- inputText: "Второй заголовок"
+- extendedWaitUntil:
+    visible: ".*second.org.*"
+    timeout: 30000
+- hideKeyboard
+- takeScreenshot: 37_search_content_results
+- tapOn: ".*second.org.*"
+
+# Открыт нужный файл, сужение — на заголовке-владельце найденной строки.
+- extendedWaitUntil:
+    visible: "Фокус: Второй заголовок"
+    timeout: 30000
+- assertVisible: "second.org"
+- assertNotVisible: ".*Вторая задача.*"
+- takeScreenshot: 37_search_open_owner
+
+# «Назад» из файла — обратно в поиск (а не на список файлов).
+- tapOn: "Назад"
+- extendedWaitUntil:
+    visible: "Все файлы"
+    timeout: 20000
+- assertVisible: ".*second.org.*"
+- takeScreenshot: 37_search_back_to_search
+
+# «Назад» из поиска — на экран, откуда пришли (outline открытого файла).
+- tapOn: "Назад"
+- extendedWaitUntil:
+    visible: ".*Второй заголовок.*"
+    timeout: 20000
+- assertVisible: "second.org"
+- assertNotVisible: "Заголовок Org"
+- takeScreenshot: 37_search_back_to_outline

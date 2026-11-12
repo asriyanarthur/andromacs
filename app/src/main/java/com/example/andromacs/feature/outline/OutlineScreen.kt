@@ -102,6 +102,7 @@ fun OutlineRoute(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onOpenDrawer: (() -> Unit)? = null,
+    onSearch: (() -> Unit)? = null,
     initialStartLine: Int? = null,
     refreshKey: Int = 0,
     clockRepository: ClockRepository? = null,
@@ -112,7 +113,12 @@ fun OutlineRoute(
     modifier: Modifier = Modifier,
 ) {
     val viewModel: OutlineViewModel = viewModel(
-        key = "outline:$relativePath:$refreshKey",
+        // `initialStartLine` is part of the key: opening the same file again at
+        // a concrete headline (from search/agenda/link) must apply the focus
+        // even if the file was already open in this screen session (S-020
+        // FR-B5, S-012 FR-9). Without it the retained ViewModel keeps its
+        // "focus applied once" state and the file opens unfocused.
+        key = "outline:$relativePath:$refreshKey:${initialStartLine ?: -1}",
         factory = OutlineViewModel.factory(
             relativePath = relativePath,
             repository = repository,
@@ -230,6 +236,7 @@ fun OutlineRoute(
         onBack = loggedBack,
         onEdit = loggedEdit,
         onOpenDrawer = onOpenDrawer,
+        onSearch = onSearch,
         onRetry = viewModel::retry,
         initialStartLine = initialStartLine,
         onRefile = onRefile,
@@ -268,6 +275,7 @@ fun OutlineScreen(
     onToggleFocus: (Headline) -> Unit = {},
     onEdit: (() -> Unit)? = null,
     onOpenDrawer: (() -> Unit)? = null,
+    onSearch: (() -> Unit)? = null,
     onRetry: () -> Unit = {},
     initialStartLine: Int? = null,
     onRefile: ((Headline) -> Unit)? = null,
@@ -362,7 +370,9 @@ fun OutlineScreen(
     }
     val fileName = relativePath.substringAfterLast('/')
     val onEditAction = onEdit
+    val onSearchAction = onSearch
     val drawerLabel = stringResource(R.string.drawer_open)
+    val searchLabel = stringResource(R.string.files_search)
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -388,6 +398,19 @@ fun OutlineScreen(
                                 .semantics { contentDescription = drawerLabel },
                         ) {
                             Text("☰")
+                        }
+                    }
+                    // FR-B1: search is reachable while a file is already open,
+                    // right from the outline header (S-020, T-115). An icon keeps
+                    // the long «Редактировать» action and the title readable.
+                    if (onSearchAction != null) {
+                        IconButton(
+                            onClick = onSearchAction,
+                            modifier = Modifier
+                                .testTag("outline-search")
+                                .semantics { contentDescription = searchLabel },
+                        ) {
+                            Text("⌕", style = MaterialTheme.typography.titleLarge)
                         }
                     }
                     if (onEditAction != null && state is OutlineState.Loaded) {

@@ -96,11 +96,14 @@ class SearchViewModel(
     private var searchJob: Job? = null
 
     fun onQueryChanged(text: String) {
+        // FR-B7/OQ-037: a bound on the query length keeps a catastrophic regex
+        // from receiving unbounded input; the pass itself is cancellable.
+        val limited = if (text.length > MAX_QUERY_LENGTH) text.take(MAX_QUERY_LENGTH) else text
         searchJob?.cancel()
-        if (text.isBlank()) {
+        if (limited.isBlank()) {
             val current = _state.value
             _state.value = SearchUiState(
-                query = text,
+                query = limited,
                 mode = current.mode,
                 scope = current.scope,
                 currentFilePath = current.currentFilePath,
@@ -108,7 +111,7 @@ class SearchViewModel(
             return
         }
 
-        _state.value = _state.value.copy(query = text)
+        _state.value = _state.value.copy(query = limited)
         restart()
     }
 
@@ -307,6 +310,9 @@ class SearchViewModel(
 
     companion object {
         const val DEBOUNCE_MS: Long = 250L
+
+        /** Max query length (S-020 §8 edge cases, OQ-037). */
+        const val MAX_QUERY_LENGTH: Int = 256
 
         fun factory(
             repository: SearchRepository,

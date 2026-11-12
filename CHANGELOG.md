@@ -3,11 +3,75 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M11), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
-## [M22] Панель выбора файла (Orgzly-подобная) и поиск по regex (S-020) — спека принята (accepted)
+## [M22] Панель выбора файла (Orgzly-подобная) и поиск по regex (S-020) — реализован
+
+### Added
+
+- **Чистая логика поиска и фильтра** (T-112, S-020 FR-A9/FR-B2…FR-B6):
+  - `:core:parser` — `SearchMode` (`TEXT` | `REGEX`) и поле `SearchQuery.mode`
+    (по умолчанию `TEXT` — поведение M5 не меняется); `ContentSearch.match()`
+    с ошибкой regex как значением (`ContentMatch.InvalidRegex`), подсветка
+    совпадений в обоих режимах (`SearchHighlighter`), `HeadlineOwner.ownerOf()`
+    — самый глубокий заголовок, чей `[startLine, endLine)` содержит строку;
+  - `:core:io` — `FileListFilter.filter()`: фильтр по имени или
+    относительному пути, без учёта регистра, с сохранением порядка.
+- JVM-тесты: `ContentSearchTest`, `HeadlineOwnerTest`, `FileListFilterTest`.
+- **Поиск по тексту файлов и режимы/области** (T-113, S-020 FR-B2…FR-B10):
+  - `:core:io` — потоковое чтение зеркала (`MirrorStore.openReader()` /
+    `readLines()`, UTF-8, BOM пропускается), `MirrorContentSearch` с лимитами
+    ≤ 500 файлов / ≤ 200 совпадений, отменой на границе файлов, счётчиком
+    пропущенных файлов и заголовком-владельцем строки (`HeadlineOwner`,
+    `RustParseCache`);
+  - `:app` — `ContentSearchRepository` (проход по зеркалу) и регистрация в
+    `AppContainer`; корпус «Заголовки» по-прежнему идёт через
+    `RoomSearchRepository` без изменений (US-13 не сломан);
+  - экран поиска — переключатели режима («Текст» | «Регулярное выражение») и
+    области («Заголовки» | «Все файлы» | «Текущий файл»), понятная ошибка
+    регулярного выражения рядом с полем ввода, «Ищем…», счётчик совпадений,
+    «Показаны первые N», переход к заголовку-владельцу найденной строки;
+  - новый счётчик `perf.search.scan` (поиск по индексу по-прежнему
+    `perf.search.query`).
+- JVM-тесты: `MirrorContentSearchTest` (`:core:io`), расширенный
+  `SearchViewModelTest` (`:app`), instrumented `SearchScreenTest` — новые кейсы.
+- **Выдвижнаяся панель выбора `.org`-файла** (T-114, S-020 FR-A1…FR-A9):
+  - `:app` — `DrawerHost` (`ui/navigation`): `ModalNavigationDrawer` на узком
+    экране, `PermanentNavigationDrawer` на ≥ 840 dp; общий `DrawerState` для
+    outline/agenda/поиска; системная «Назад» при открытой панели закрывает её
+    первой (панель → сужение → выход из файла, FR-A5);
+  - `:app` — `FileDrawerContent` (`feature/files`): заголовок папки и число
+    файлов, фильтр `FileListFilter`, `LazyColumn` с ключом `relativePath` и
+    сортировкой `OrgFileSorting`, выделение текущего файла, «Обновить список»,
+    пункты «Поиск»/«Agenda»/«Настройки», состояния без папки/недоступной папки;
+  - кнопка «☰» (testTag `drawer-open`, подпись «Выбор файла») в шапке outline,
+    agenda и поиска; на экране файлов и в редакторе панели нет; тап по файлу
+    переключает `openedFilePath` и закрывает панель;
+  - события журнала `ui.drawer.open`, `ui.drawer.close`, `ui.drawer.file_open`
+    (ADR-0013 — без содержимого файлов).
+- JVM-тест `DrawerBackPolicyTest` (`:app`), instrumented `FileDrawerTest`
+  (открытие панели, переход по файлу, выделение текущего, фильтр, широкий экран).
+- **Кнопка «Поиск» и закрытие M22** (T-115, S-020 FR-B1/FR-B5):
+  - `:app` — кнопка «Поиск» (`⌕`, подпись «Поиск», testTag `outline-search`) в
+    шапке outline рядом с «☰»; «Назад» из поиска возвращает на экран-источник
+    (открытый файл / agenda / список файлов);
+  - исправлено: `OutlineViewModel` переиспользовался по ключу без
+    `initialStartLine`, из-за чего переход «поиск → файл» не применял фокус на
+    заголовке-владельце строки, если файл уже был открыт;
+  - длина поискового запроса ограничена 256 символами (S-020 §8, OQ-037);
+  - `:core:parser` — `ContentMatcher`: regex компилируется один раз на проход
+    вместо каждой строки; `MirrorContentSearch` использует его. Проход по
+    корпусу на эмуляторе arm64 ускорился примерно вдвое
+    (`perf.search.scan` 3 314–5 027 → 2 383 мс на 412 KiB), поведение не
+    изменилось.
+- JVM-тесты: `ContentSearchTest` (+2 кейса матчера), `SearchViewModelTest`
+  (+1 ограничение длины), instrumented `OutlineScreenTest`
+  (кнопка «Поиск» в шапке); E2E-флоу `.maestro/37_drawer_search.yaml` и
+  фикстура `second.org`.
+- **M22 реализован:** S-020 → `implemented`; OQ-034…OQ-038 решены (S-020 §18);
+  E2E на эмуляторе arm64 — 12/12 PASS; `scripts/check.sh` — SUCCESS.
 
 ### Decision
 
-- **Спека S-020** (`draft`, propose) — две связанные вещи:
+- **Что делаем** — две связанные вещи:
   1. **Выдвижнаяся панель слева со списком `.org`-файлов** — как в Orgzly:
      доступна с экранов outline / agenda / поиск, открывается кнопкой «☰» в
      шапке или свайпом с левого края; выбор файла — **один тап** (сейчас нужно

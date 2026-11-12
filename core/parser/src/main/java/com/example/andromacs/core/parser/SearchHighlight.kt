@@ -36,6 +36,15 @@ internal fun regexMatch(text: String, pattern: String): RegexMatch {
     } catch (error: PatternSyntaxException) {
         return RegexMatch.Invalid(error.description ?: error.message ?: "invalid pattern")
     }
+    return RegexMatch.Found(patternSpans(text, regex))
+}
+
+/**
+ * Spans of every non-empty occurrence of an already compiled [regex]
+ * (S-020 FR-B4): a whole-file scan compiles the pattern once and reuses it for
+ * every line instead of compiling per line.
+ */
+internal fun patternSpans(text: String, regex: Pattern): List<SearchHighlightSpan> {
     val found = mutableListOf<SearchHighlightSpan>()
     val matcher = regex.matcher(text)
     while (matcher.find()) {
@@ -43,7 +52,7 @@ internal fun regexMatch(text: String, pattern: String): RegexMatch {
             found += SearchHighlightSpan(matcher.start(), matcher.end())
         }
     }
-    return RegexMatch.Found(found)
+    return found
 }
 
 /**
