@@ -17,6 +17,7 @@ import com.example.andromacs.core.parser.OrgIndexFingerprintSource
 import com.example.andromacs.core.parser.OrgIndexRows
 import com.example.andromacs.core.parser.OrgIndexStore
 import com.example.andromacs.core.parser.OrgIndexer
+import com.example.andromacs.core.parser.TodoKeywordSpec
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -70,6 +71,10 @@ class SafOrgIndexer(
         val rootId = settings.folderRootId?.takeUnless { it.isBlank() }
             ?: return failure("Folder is not configured")
 
+        // The TODO keyword set of the app (S-021 FR-9): the file's own
+        // `#+TODO:` line wins over it (inside the reader).
+        val keywords = TodoKeywordSpec.fromTextOrDefault(settings.todoKeywords)
+
         val manifest = try {
             FileStateStore(mirrorStore, rootId).load()
         } catch (cancellation: CancellationException) {
@@ -99,6 +104,7 @@ class SafOrgIndexer(
                 OrgDocumentReader.read(
                     input = ByteArrayInputStream(bytes),
                     path = file.relativePath,
+                    keywords = keywords,
                 )
             },
             currentFingerprint = OrgIndexFingerprintSource { relativePath ->
@@ -143,8 +149,17 @@ class SafOrgIndexer(
         return result
     }
 
-    private fun currentMirrorFile(rootId: String, relativePath: String): IndexFile? {
-        val file = File(mirrorStore.rootDir(rootId), relativePath)
+    /**
+     * Drops the cached index rows (S-021 FR-10).
+     *
+     * The index is derived data (ADR-0004): after a change of the TODO keyword
+     * set the stored keywords are stale, so the next pass rebuilds them.
+     */
+    suspend fun reset() {
+        indexDao.clear()
+    }
+
+    private fun currentMirrorFile(rootId: String, relativePath: String): IndexFile? {        val file = File(mirrorStore.rootDir(rootId), relativePath)
         if (!file.isFile) return null
         val fingerprint = FileFingerprint.of(file.toPath())
         return IndexFile(

@@ -26,7 +26,9 @@ val Context.folderSettingsDataStore: DataStore<Preferences> by preferencesDataSt
  *
  * Keys: `folder_uri` (String), `folder_root_id` (String), `last_scan_at` (Long),
  * `mirror_enabled` (Boolean, default true), `emacs_engine_enabled` (Boolean,
- * default false, T-046), `emacs_engine_command` (String, T-046).
+ * default false, T-046), `emacs_engine_command` (String, T-046),
+ * `todo_keywords` (String, S-021 FR-8 — the Emacs keyword set, absent = the
+ * built-in one).
  * See docs/06-data-model.md, "Настройки (DataStore Preferences)".
  */
 class DataStoreFolderSettingsRepository(
@@ -42,6 +44,7 @@ class DataStoreFolderSettingsRepository(
             mirrorEnabled = preferences[Keys.MIRROR_ENABLED] ?: true,
             emacsEngineEnabled = preferences[Keys.EMACS_ENGINE_ENABLED] ?: false,
             emacsEngineCommand = preferences[Keys.EMACS_ENGINE_COMMAND],
+            todoKeywords = preferences[Keys.TODO_KEYWORDS],
         )
     }
 
@@ -87,6 +90,17 @@ class DataStoreFolderSettingsRepository(
         }
     }
 
+    override suspend fun writeTodoKeywords(keywords: String?) {
+        dataStore.edit { preferences ->
+            if (keywords.isNullOrBlank()) {
+                // The built-in set: no key at all (S-021 FR-8).
+                preferences.remove(Keys.TODO_KEYWORDS)
+            } else {
+                preferences[Keys.TODO_KEYWORDS] = keywords
+            }
+        }
+    }
+
     object Keys {
         const val FOLDER_URI_NAME = "folder_uri"
         const val FOLDER_ROOT_ID_NAME = "folder_root_id"
@@ -94,6 +108,7 @@ class DataStoreFolderSettingsRepository(
         const val MIRROR_ENABLED_NAME = "mirror_enabled"
         const val EMACS_ENGINE_ENABLED_NAME = "emacs_engine_enabled"
         const val EMACS_ENGINE_COMMAND_NAME = "emacs_engine_command"
+        const val TODO_KEYWORDS_NAME = "todo_keywords"
 
         val FOLDER_URI: Preferences.Key<String> = stringPreferencesKey(FOLDER_URI_NAME)
         val FOLDER_ROOT_ID: Preferences.Key<String> = stringPreferencesKey(FOLDER_ROOT_ID_NAME)
@@ -103,5 +118,6 @@ class DataStoreFolderSettingsRepository(
             booleanPreferencesKey(EMACS_ENGINE_ENABLED_NAME)
         val EMACS_ENGINE_COMMAND: Preferences.Key<String> =
             stringPreferencesKey(EMACS_ENGINE_COMMAND_NAME)
+        val TODO_KEYWORDS: Preferences.Key<String> = stringPreferencesKey(TODO_KEYWORDS_NAME)
     }
 }

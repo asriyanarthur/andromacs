@@ -7,6 +7,7 @@ import com.example.andromacs.core.emacs.EngineAvailability
 import com.example.andromacs.core.emacs.EngineResult
 import com.example.andromacs.core.emacs.HelloResult
 import com.example.andromacs.core.emacs.NoopEmacsEngine
+import com.example.andromacs.core.parser.TodoKeywordError
 import com.example.andromacs.core.settings.FolderSettings
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import kotlinx.coroutines.Dispatchers
@@ -185,8 +186,102 @@ class SettingsViewModelTest {
         assertEquals(0, repository.emacsWrites)
     }
 
+    @Test
+    fun `the stored todo keyword set is shown`() = runTest {
+        val viewModel = viewModel(
+            FakeSettingsRepository(FolderSettings(todoKeywords = "TODO | DONE CANCELLED")),
+            FakeEngine(),
+        )
+        advanceUntilIdle()
+
+        assertEquals("TODO | DONE CANCELLED", viewModel.state.value.todoKeywordsDraft)
+        assertNull(viewModel.state.value.todoKeywordsError)
+    }
+
+    @Test
+    fun `the built-in todo keyword set is shown when nothing is stored`() = runTest {
+        val viewModel = viewModel(FakeSettingsRepository(), FakeEngine())
+        advanceUntilIdle()
+
+        assertEquals(
+            "TODO NEXT WAITING | DONE CANCELLED",
+            viewModel.state.value.todoKeywordsDraft,
+        )
+    }
+
+    @Test
+    fun `an invalid todo keyword set is not stored and shows the reason`() = runTest {
+        val repository = FakeSettingsRepository()
+        val viewModel = viewModel(repository, FakeEngine())
+        advanceUntilIdle()
+
+        viewModel.onTodoKeywordsChanged("| DONE")
+        assertEquals(
+            TodoKeywordError.NO_ACTIVE_KEYWORDS,
+            viewModel.state.value.todoKeywordsError,
+        )
+
+        viewModel.saveTodoKeywords()
+        advanceUntilIdle()
+
+        assertEquals(0, repository.todoKeywordWrites)
+        assertNull(repository.settings.todoKeywords)
+    }
+
+    @Test
+    fun `a valid todo keyword set is stored and applied`() = runTest {
+        val repository = FakeSettingsRepository()
+        val viewModel = viewModel(repository, FakeEngine())
+        advanceUntilIdle()
+
+        viewModel.onTodoKeywordsChanged("TODO NEXT | DONE SHIPPED")
+        assertNull(viewModel.state.value.todoKeywordsError)
+
+        viewModel.saveTodoKeywords()
+        advanceUntilIdle()
+
+        assertEquals(1, repository.todoKeywordWrites)
+        assertEquals("TODO NEXT | DONE SHIPPED", repository.settings.todoKeywords)
+        assertEquals("TODO NEXT | DONE SHIPPED", appliedKeywords)
+        assertEquals(SettingsNotice.TODO_KEYWORDS_SAVED, viewModel.state.value.notice)
+    }
+
+    @Test
+    fun `reset restores the built-in todo keyword set`() = runTest {
+        val repository = FakeSettingsRepository(
+            FolderSettings(todoKeywords = "TODO NEXT | DONE SHIPPED"),
+        )
+        val viewModel = viewModel(repository, FakeEngine())
+        advanceUntilIdle()
+
+        viewModel.resetTodoKeywords()
+        advanceUntilIdle()
+
+        assertEquals(
+            "TODO NEXT WAITING | DONE CANCELLED",
+            repository.settings.todoKeywords,
+        )
+    }
+
+    @Test
+    fun `an empty todo keyword set means the built-in one`() = runTest {
+        val repository = FakeSettingsRepository()
+        val viewModel = viewModel(repository, FakeEngine())
+        advanceUntilIdle()
+
+        viewModel.onTodoKeywordsChanged("   ")
+        assertNull(viewModel.state.value.todoKeywordsError)
+
+        viewModel.saveTodoKeywords()
+        advanceUntilIdle()
+
+        assertEquals(1, repository.todoKeywordWrites)
+        assertNull(repository.settings.todoKeywords)
+    }
+
     private var refreshCount = 0
     private var restartCount = 0
+    private var appliedKeywords: String? = null
 
     private fun viewModel(
         repository: FolderSettingsRepository,
@@ -201,6 +296,9 @@ class SettingsViewModelTest {
         restartEngine = {
             restartCount++
             true
+        },
+        applyTodoKeywords = { keywords ->
+            appliedKeywords = keywords
         },
         helloTimeout = 50.milliseconds,
         shutdownTimeout = 50.milliseconds,
@@ -238,6 +336,7 @@ class SettingsViewModelTest {
 
         var settings: FolderSettings = initial
         var emacsWrites = 0
+        var todoKeywordWrites = 0
 
         override suspend fun readFolderSettings(): FolderSettings = settings
 
@@ -261,6 +360,11 @@ class SettingsViewModelTest {
         override suspend fun writeEmacsEngineCommand(command: String?) {
             emacsWrites++
             settings = settings.copy(emacsEngineCommand = command)
+        }
+
+        override suspend fun writeTodoKeywords(keywords: String?) {
+            todoKeywordWrites++
+            settings = settings.copy(todoKeywords = keywords)
         }
     }
 }

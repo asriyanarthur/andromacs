@@ -37,6 +37,7 @@ import com.example.andromacs.core.emacs.EmacsCommandValidation
 import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EngineAvailability
 import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.parser.TodoKeywordError
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import kotlinx.coroutines.flow.StateFlow
 
@@ -50,6 +51,7 @@ fun SettingsRoute(
     engines: StateFlow<EmacsEngine>,
     refreshEngine: suspend () -> Boolean,
     restartEngine: suspend () -> Boolean,
+    applyTodoKeywords: suspend (String?) -> Unit = {},
     bundledStatus: () -> com.example.andromacs.core.emacs.BundledEmacsStatus = {
         com.example.andromacs.core.emacs.BundledEmacsStatus()
     },
@@ -65,6 +67,7 @@ fun SettingsRoute(
             engines = engines,
             refreshEngine = refreshEngine,
             restartEngine = restartEngine,
+            applyTodoKeywords = applyTodoKeywords,
             bundledStatus = bundledStatus,
         ),
     )
@@ -83,6 +86,9 @@ fun SettingsRoute(
         onSave = viewModel::save,
         onRetry = viewModel::retry,
         onShutdown = viewModel::shutdown,
+        onTodoKeywordsChange = viewModel::onTodoKeywordsChanged,
+        onSaveTodoKeywords = viewModel::saveTodoKeywords,
+        onResetTodoKeywords = viewModel::resetTodoKeywords,
         onOpenCaptureTemplates = {
             AppLog.event("ui.settings.open_capture_templates")
             onOpenCaptureTemplates()
@@ -106,6 +112,9 @@ fun SettingsScreen(
     onSave: () -> Unit = {},
     onRetry: () -> Unit = {},
     onShutdown: () -> Unit = {},
+    onTodoKeywordsChange: (String) -> Unit = {},
+    onSaveTodoKeywords: () -> Unit = {},
+    onResetTodoKeywords: () -> Unit = {},
     onOpenCaptureTemplates: () -> Unit = {},
     onOpenDiagnostics: () -> Unit = {},
     version: AppVersion = AppVersion.current,
@@ -146,6 +155,53 @@ fun SettingsScreen(
                 modifier = Modifier.testTag("settings-diagnostics"),
             ) {
                 Text(text = stringResource(R.string.settings_diagnostics))
+            }
+            Spacer(Modifier.height(12.dp))
+
+            Text(
+                text = stringResource(R.string.settings_todo_keywords_section),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.settings_todo_keywords_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = state.todoKeywordsDraft,
+                onValueChange = onTodoKeywordsChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings-todo-keywords"),
+                label = { Text(text = stringResource(R.string.settings_todo_keywords_label)) },
+                singleLine = true,
+                isError = state.todoKeywordsError != null,
+                supportingText = {
+                    state.todoKeywordsError?.let { reason ->
+                        Text(text = stringResource(todoKeywordsErrorMessage(reason)))
+                    }
+                },
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = onSaveTodoKeywords,
+                    enabled = state.canSaveTodoKeywords,
+                    modifier = Modifier.testTag("settings-todo-keywords-save"),
+                ) {
+                    Text(text = stringResource(R.string.settings_todo_keywords_save))
+                }
+                TextButton(
+                    onClick = onResetTodoKeywords,
+                    modifier = Modifier.testTag("settings-todo-keywords-reset"),
+                ) {
+                    Text(text = stringResource(R.string.settings_todo_keywords_reset))
+                }
             }
             Spacer(Modifier.height(12.dp))
 
@@ -313,6 +369,8 @@ fun SettingsScreen(
                             SettingsNotice.SAVED -> R.string.emacs_saved
                             SettingsNotice.RESTARTED -> R.string.emacs_restarted
                             SettingsNotice.STOPPED -> R.string.emacs_stopped
+                            SettingsNotice.TODO_KEYWORDS_SAVED ->
+                                R.string.settings_todo_keywords_saved
                         },
                     ),
                     style = MaterialTheme.typography.bodySmall,
@@ -371,4 +429,12 @@ private fun validationMessage(reason: EmacsCommandValidation.Reason): Int = when
     EmacsCommandValidation.Reason.WHITESPACE -> R.string.emacs_validation_whitespace
     EmacsCommandValidation.Reason.NUL -> R.string.emacs_validation_nul
     EmacsCommandValidation.Reason.INVALID_PATH -> R.string.emacs_validation_invalid_path
+}
+
+/** The message of an invalid TODO keyword set (S-021 FR-3). */
+private fun todoKeywordsErrorMessage(reason: TodoKeywordError): Int = when (reason) {
+    TodoKeywordError.EMPTY -> R.string.settings_todo_keywords_error_empty
+    TodoKeywordError.NO_ACTIVE_KEYWORDS -> R.string.settings_todo_keywords_error_no_active
+    TodoKeywordError.DUPLICATE -> R.string.settings_todo_keywords_error_duplicate
+    TodoKeywordError.TOO_LONG -> R.string.settings_todo_keywords_error_too_long
 }

@@ -81,6 +81,7 @@ import com.example.andromacs.core.parser.OutlineTree
 import com.example.andromacs.core.parser.Planning
 import com.example.andromacs.core.parser.TodoBadge
 import com.example.andromacs.core.parser.TodoBadges
+import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.core.parser.resolveFocus
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockRepository
@@ -110,6 +111,8 @@ fun OutlineRoute(
     onRefile: ((Headline) -> Unit)? = null,
     onProperties: ((Headline) -> Unit)? = null,
     onOpenFileLink: (path: String, startLine: Int?) -> Unit = { _, _ -> },
+    /** The TODO keyword set of the app (S-021 FR-7). */
+    todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: OutlineViewModel = viewModel(
@@ -239,6 +242,7 @@ fun OutlineRoute(
         onSearch = onSearch,
         onRetry = viewModel::retry,
         initialStartLine = initialStartLine,
+        todoKeywords = todoKeywords,
         onRefile = onRefile,
         onProperties = onProperties,
         clockTotals = clockTotals,
@@ -278,6 +282,11 @@ fun OutlineScreen(
     onSearch: (() -> Unit)? = null,
     onRetry: () -> Unit = {},
     initialStartLine: Int? = null,
+    /**
+     * The TODO keyword set of the app (S-021 FR-7): the done keywords get the
+     * `DONE` badge, so `CANCELLED` looks like a finished task.
+     */
+    todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
     onRefile: ((Headline) -> Unit)? = null,
     onProperties: ((Headline) -> Unit)? = null,
     clockTotals: Map<Int, Duration> = emptyMap(),
@@ -521,6 +530,7 @@ fun OutlineScreen(
                         onClockIn = onClockIn,
                         onLinkClick = onLinkClick,
                         scrollTarget = scrollTarget,
+                        todoKeywords = todoKeywords,
                     )
                     is OutlineState.Error -> ErrorContent(state = state, onRetry = onRetry)
                 }
@@ -555,6 +565,7 @@ private fun OutlineContent(
     onClockIn: ((Headline) -> Unit)?,
     onLinkClick: (OrgLink) -> Unit,
     scrollTarget: Int?,
+    todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
 ) {
     if (document.roots.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -660,6 +671,7 @@ private fun OutlineContent(
                         onClockIn = onClockIn,
                         clockTotal = clockTotals[entry.headline.startLine],
                         onLinkClick = onLinkClick,
+                        todoKeywords = todoKeywords,
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
@@ -757,6 +769,7 @@ private fun OutlineRow(
     onClockIn: ((Headline) -> Unit)?,
     clockTotal: Duration?,
     onLinkClick: (OrgLink) -> Unit,
+    todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
 ) {
     val headline = entry.headline
     val indentSteps = OutlineTree.indentLevel(headline.level)
@@ -808,7 +821,7 @@ private fun OutlineRow(
                 }
 
                 headline.todoKeyword?.let { keyword ->
-                    TodoBadgeChip(keyword)
+                    TodoBadgeChip(keyword, todoKeywords)
                     Spacer(Modifier.width(6.dp))
                 }
 
@@ -993,8 +1006,8 @@ private fun clockFailureMessage(failure: ClockFailure): String = stringResource(
 )
 
 @Composable
-private fun TodoBadgeChip(keyword: String) {
-    val badge = TodoBadges.badgeOf(keyword) ?: return
+private fun TodoBadgeChip(keyword: String, keywords: TodoKeywordSet) {
+    val badge = TodoBadges.badgeOf(keyword, keywords) ?: return
     val colors = when (badge) {
         TodoBadge.TODO -> MaterialTheme.colorScheme.primaryContainer to
             MaterialTheme.colorScheme.onPrimaryContainer

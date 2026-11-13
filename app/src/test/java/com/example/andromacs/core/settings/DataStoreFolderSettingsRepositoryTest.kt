@@ -126,6 +126,21 @@ class DataStoreFolderSettingsRepositoryTest {
         assertNull(cleared.emacsEngineCommand)
     }
 
+    @Test
+    fun `todo keywords default to none and round-trip`() = runTest {
+        assertNull(repository.readFolderSettings().todoKeywords)
+
+        repository.writeTodoKeywords("TODO NEXT | DONE CANCELLED")
+        assertEquals(
+            "TODO NEXT | DONE CANCELLED",
+            repository.readFolderSettings().todoKeywords,
+        )
+
+        // An empty value restores the built-in set: the key is removed.
+        repository.writeTodoKeywords("  ")
+        assertNull(repository.readFolderSettings().todoKeywords)
+    }
+
     private companion object {
         const val TREE_URI = "content://com.android.externalstorage.documents/tree/primary%3AOrg"
         const val OLD_TREE_URI = "content://com.android.externalstorage.documents/tree/primary%3AOld"

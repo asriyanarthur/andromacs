@@ -318,6 +318,17 @@
     <string name="settings_back">Назад</string>
     <string name="settings_capture_section">Захват</string>
     <string name="settings_capture_templates">Шаблоны захвата</string>
+    <!-- TODO keywords (S-021, T-119) -->
+    <string name="settings_todo_keywords_section">Ключевые слова TODO</string>
+    <string name="settings_todo_keywords_label">Ключевые слова (формат Emacs)</string>
+    <string name="settings_todo_keywords_hint">Активные слова | завершённые. Пример: TODO NEXT WAITING | DONE CANCELLED. Строка «#+TODO:» в самом файле важнее этой настройки.</string>
+    <string name="settings_todo_keywords_save">Сохранить ключевые слова</string>
+    <string name="settings_todo_keywords_reset">Сбросить</string>
+    <string name="settings_todo_keywords_saved">Ключевые слова сохранены</string>
+    <string name="settings_todo_keywords_error_empty">Пустое значение — встроенный набор (TODO NEXT WAITING | DONE CANCELLED)</string>
+    <string name="settings_todo_keywords_error_no_active">Нужно хотя бы одно активное ключевое слово</string>
+    <string name="settings_todo_keywords_error_duplicate">Ключевое слово повторяется</string>
+    <string name="settings_todo_keywords_error_too_long">Слишком длинная строка</string>
     <string name="emacs_settings_section">Emacs-движок</string>
     <string name="emacs_settings_experimental">Экспериментально: приложение полностью работает и без движка. По умолчанию используется встроенный Emacs; внешняя команда нужна только для отладки.</string>
     <string name="emacs_enabled_label">Включить Emacs-движок</string>

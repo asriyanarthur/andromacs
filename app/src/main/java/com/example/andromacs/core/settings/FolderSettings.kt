@@ -18,6 +18,10 @@ package com.example.andromacs.core.settings
  *   default `false`, T-046). When off, the app uses `NoopEmacsEngine`.
  * @property emacsEngineCommand absolute executable path for the Emacs sidecar
  *   (`emacs_engine_command`, default `null` = not configured, T-046).
+ * @property todoKeywords the TODO keyword set of the app in the Emacs format
+ *   (`todo_keywords`, default `null` = the built-in set, S-021 FR-8): the
+ *   keywords before the `|` separator are active, the ones after it are done.
+ *   The file's own `#+TODO:` line wins over this value (S-021 FR-4).
  */
 data class FolderSettings(
     val folderUri: String? = null,
@@ -26,6 +30,7 @@ data class FolderSettings(
     val mirrorEnabled: Boolean = true,
     val emacsEngineEnabled: Boolean = false,
     val emacsEngineCommand: String? = null,
+    val todoKeywords: String? = null,
 ) {
     /** `true` when a folder is selected (the root id may still be `null`). */
     val hasFolder: Boolean

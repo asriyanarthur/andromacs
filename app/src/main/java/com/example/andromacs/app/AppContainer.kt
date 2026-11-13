@@ -20,6 +20,8 @@ import com.example.andromacs.core.emacs.MirrorEngineSyncOutcome
 import com.example.andromacs.core.emacs.JvmProcessLauncher
 import com.example.andromacs.core.emacs.NoopEmacsEngine
 import com.example.andromacs.core.parser.RustParseCache
+import com.example.andromacs.core.parser.TodoKeywordSet
+import com.example.andromacs.core.parser.TodoKeywordSpec
 import com.example.andromacs.core.index.IndexScheduling
 import com.example.andromacs.core.index.IndexScheduler
 import com.example.andromacs.core.index.IndexStatusStore
@@ -307,7 +309,31 @@ class AppContainer(context: Context) {
 
     /** Agenda candidates from the Room index; grouping is pure (T-038). */
     val agendaRepository: AgendaRepository by lazy {
-        RoomAgendaRepository(dao = indexDao)
+        RoomAgendaRepository(
+            dao = indexDao,
+            settingsRepository = folderSettingsRepository,
+        )
+    }
+
+    /**
+     * The TODO keyword set of the app (S-021 FR-9): the built-in set unless
+     * the user configured another one in the settings.
+     */
+    suspend fun todoKeywords(): TodoKeywordSet =
+        TodoKeywordSpec.fromTextOrDefault(
+            folderSettingsRepository.readFolderSettings().todoKeywords,
+        )
+
+    /**
+     * Applies a changed TODO keyword set (S-021 FR-10).
+     *
+     * The index stores the keywords of the headlines, so a changed set makes
+     * the cached rows stale: they are dropped (derived data, ADR-0004) and the
+     * index pass is queued again.
+     */
+    suspend fun applyTodoKeywords(keywords: String?) {
+        orgIndexer.reset()
+        indexScheduling.enqueue()
     }
 
     /** Search over the Room index; marks results stale when mirror differs (T-035). */

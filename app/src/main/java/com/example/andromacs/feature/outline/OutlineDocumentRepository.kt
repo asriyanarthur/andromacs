@@ -7,6 +7,7 @@ import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgDocumentReader
 import com.example.andromacs.core.parser.ParserUnavailableException
 import com.example.andromacs.core.parser.RustParseCache
+import com.example.andromacs.core.parser.TodoKeywordSpec
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import java.io.ByteArrayInputStream
 import java.io.IOException
@@ -59,6 +60,10 @@ class MirrorOutlineDocumentRepository(
             ?.takeUnless { it.isBlank() }
             ?: return OutlineLoadResult.Failure(OutlineErrorReason.ROOT_ID_MISSING)
 
+        // The TODO keyword set of the app (S-021 FR-9): the file's own
+        // `#+TODO:` line wins over it (inside the reader).
+        val keywords = TodoKeywordSpec.fromTextOrDefault(settings.todoKeywords)
+
         val bytes = try {
             AppLog.measureSuspend(PERF_OUTLINE_READ) {
                 mirrorStore.read(rootId, relativePath)
@@ -84,11 +89,13 @@ class MirrorOutlineDocumentRepository(
                             input = ByteArrayInputStream(bytes),
                             path = relativePath,
                             cache = cache,
+                            keywords = keywords,
                         )
                     } else {
                         OrgDocumentReader.read(
                             input = ByteArrayInputStream(bytes),
                             path = relativePath,
+                            keywords = keywords,
                         )
                     }
                 },

@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -19,6 +20,7 @@ import androidx.lifecycle.ViewModelProvider
 import com.example.andromacs.app.AppContainer
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
+import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.feature.agenda.AgendaRoute
 import com.example.andromacs.feature.capture.CaptureCompletion
 import com.example.andromacs.feature.capture.CaptureRoute
@@ -101,7 +103,14 @@ class MainActivity : ComponentActivity() {
                 var outlineRefresh by rememberSaveable { mutableStateOf(0) }
                 var captureTemplates by rememberSaveable { mutableStateOf(false) }
                 var diagnostics by rememberSaveable { mutableStateOf(false) }
+                // The TODO keyword set of the app (S-021 FR-7): the badges in
+                // the outline. Re-read when a file is opened and when the
+                // settings screen is closed.
+                var todoKeywords by remember { mutableStateOf(TodoKeywordSet.DEFAULT) }
                 val path = openedFilePath
+                LaunchedEffect(path, outlineRefresh, settings) {
+                    todoKeywords = container.todoKeywords()
+                }
                 // Derived from the exact same flags that pick the branch below,
                 // so the logged screen always matches what is on screen.
                 val screenName = when {
@@ -249,6 +258,9 @@ class MainActivity : ComponentActivity() {
                         engines = container.emacsEngines,
                         refreshEngine = { container.refreshEmacsEngine() },
                         restartEngine = { container.restartEmacsEngine() },
+                        // A changed keyword set invalidates the cached index
+                        // (S-021 FR-10).
+                        applyTodoKeywords = { container.applyTodoKeywords(it) },
                         bundledStatus = { container.bundledEmacsInstaller.status() },
                         onOpenCaptureTemplates = { captureTemplates = true },
                         onOpenDiagnostics = { diagnostics = true },
@@ -412,6 +424,7 @@ class MainActivity : ComponentActivity() {
                             editing = false
                         },
                         refreshKey = outlineRefresh,
+                        todoKeywords = todoKeywords,
                     )
                 }
                 }

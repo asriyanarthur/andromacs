@@ -61,9 +61,14 @@ abstract class IndexDao {
     )
     abstract suspend fun getPlanned(limit: Int): List<HeadlineEntity>
 
+    /**
+     * The agenda candidates: every row with a TODO keyword.
+     *
+     * The **done** keywords are dropped by the pure selector, which knows the
+     * current keyword set (S-021 FR-5/FR-9) — the SQL cannot filter them.
+     */
     @Query(
         "SELECT * FROM headlines WHERE todoKeyword IS NOT NULL " +
-            "AND UPPER(todoKeyword) != 'DONE' " +
             "ORDER BY plannedDate, filePath, startLine LIMIT :limit",
     )
     abstract suspend fun getAgendaCandidates(limit: Int): List<HeadlineEntity>

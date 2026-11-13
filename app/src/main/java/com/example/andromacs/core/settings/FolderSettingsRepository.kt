@@ -51,4 +51,13 @@ interface FolderSettingsRepository {
      * interpreted by a shell.
      */
     suspend fun writeEmacsEngineCommand(command: String?)
+
+    /**
+     * Stores the TODO keyword set of the app (`todo_keywords`, S-021 FR-8).
+     *
+     * The value is the Emacs format: `TODO NEXT WAITING | DONE CANCELLED` —
+     * the keywords before `|` are active, the ones after it are done. `null`
+     * or an empty string restores the built-in set.
+     */
+    suspend fun writeTodoKeywords(keywords: String?)
 }

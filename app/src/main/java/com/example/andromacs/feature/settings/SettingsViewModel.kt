@@ -11,6 +11,9 @@ import com.example.andromacs.core.emacs.EngineAvailability
 import com.example.andromacs.core.emacs.EngineResult
 import com.example.andromacs.core.emacs.NoopEmacsEngine
 import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.parser.TodoKeywordError
+import com.example.andromacs.core.parser.TodoKeywordParseResult
+import com.example.andromacs.core.parser.TodoKeywordSpec
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +30,7 @@ enum class SettingsNotice {
     SAVED,
     RESTARTED,
     STOPPED,
+    TODO_KEYWORDS_SAVED,
 }
 
 /** UI state of the Emacs engine settings screen (T-047). */
@@ -43,6 +47,15 @@ data class SettingsUiState(
     val notice: SettingsNotice? = null,
     val saving: Boolean = false,
     val bundled: BundledEmacsStatus = BundledEmacsStatus(),
+    /**
+     * The TODO keyword set of the app in the Emacs format (S-021 FR-8):
+     * `TODO NEXT WAITING | DONE CANCELLED`.
+     */
+    val todoKeywordsDraft: String = TodoKeywordSpec.defaultText(),
+    /** Why the draft is invalid; `null` when it can be saved. */
+    val todoKeywordsError: TodoKeywordError? = null,
+    /** The saved keyword set (the stored value, `null` = the built-in one). */
+    val savedTodoKeywords: String? = null,
 ) {
     /** An empty command selects the bundled engine (ADR-0012). */
     val usingBundled: Boolean get() = commandDraft.isBlank()
@@ -56,6 +69,10 @@ data class SettingsUiState(
             (!enabled ||
                 (usingBundled && bundled.bundledInBuild) ||
                 validation is EmacsCommandValidation.Valid)
+
+    /** The keyword set can be saved when it is valid (S-021 FR-3). */
+    val canSaveTodoKeywords: Boolean
+        get() = !loading && todoKeywordsError == null
 }
 
 /**
@@ -71,6 +88,12 @@ class SettingsViewModel(
     private val engines: StateFlow<EmacsEngine>,
     private val refreshEngine: suspend () -> Boolean,
     private val restartEngine: suspend () -> Boolean,
+    /**
+     * Called after the TODO keyword set was stored (S-021 FR-10): the app
+     * resets the derived index and rebuilds it, because the stored keywords
+     * depend on the set.
+     */
+    private val applyTodoKeywords: suspend (String?) -> Unit = {},
     private val bundledStatus: () -> BundledEmacsStatus = { BundledEmacsStatus() },
     private val helloTimeout: Duration = 2.seconds,
     private val shutdownTimeout: Duration = 2.seconds,
@@ -109,6 +132,69 @@ class SettingsViewModel(
                 notice = null,
                 bundled = bundledStatus(),
             )
+        }
+    }
+
+    /**
+     * The TODO keyword set in the Emacs format (S-021 FR-8). An empty draft is
+     * valid: it means "the built-in set".
+     */
+    fun onTodoKeywordsChanged(text: String) {
+        _state.update { current ->
+            current.copy(
+                todoKeywordsDraft = text,
+                todoKeywordsError = errorOf(text),
+                notice = null,
+            )
+        }
+    }
+
+    /**
+     * Stores the keyword set (S-021 FR-8). An invalid draft is **not** stored:
+     * the reason is shown under the field.
+     */
+    fun saveTodoKeywords() {
+        val draft = _state.value.todoKeywordsDraft
+        val error = errorOf(draft)
+        if (error != null) {
+            _state.update { it.copy(todoKeywordsError = error, notice = null) }
+            return
+        }
+        viewModelScope.launch {
+            val value = draft.trim().ifEmpty { null }
+            try {
+                settingsRepository.writeTodoKeywords(value)
+                AppLog.event("ui.settings.todo_keywords_save")
+                applyTodoKeywords(value)
+                _state.update {
+                    it.copy(
+                        savedTodoKeywords = value,
+                        todoKeywordsError = null,
+                        notice = SettingsNotice.TODO_KEYWORDS_SAVED,
+                    )
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(errorMessage = error.message ?: "Cannot save settings")
+                }
+            }
+        }
+    }
+
+    /** Restores the built-in keyword set (S-021 FR-8). */
+    fun resetTodoKeywords() {
+        onTodoKeywordsChanged(TodoKeywordSpec.defaultText())
+        saveTodoKeywords()
+    }
+
+    /** The reason why [text] is not a valid keyword set; `null` when it is. */
+    private fun errorOf(text: String): TodoKeywordError? {
+        if (text.isBlank()) return null
+        return when (val result = TodoKeywordSpec.parse(text)) {
+            is TodoKeywordParseResult.Ok -> null
+            is TodoKeywordParseResult.Error -> result.reason
         }
     }
 
@@ -244,6 +330,13 @@ class SettingsViewModel(
                         .validate(settings.emacsEngineCommand)
                         .takeIf { settings.emacsEngineEnabled },
                     bundled = bundledStatus(),
+                    // The TODO keyword set (S-021 FR-8): the stored value, or
+                    // the built-in one when nothing was stored.
+                    todoKeywordsDraft = settings.todoKeywords
+                        ?.takeIf { text -> text.isNotBlank() }
+                        ?: TodoKeywordSpec.defaultText(),
+                    savedTodoKeywords = settings.todoKeywords,
+                    todoKeywordsError = errorOf(settings.todoKeywords.orEmpty()),
                 )
             }
 
@@ -323,6 +416,7 @@ class SettingsViewModel(
             engines: StateFlow<EmacsEngine>,
             refreshEngine: suspend () -> Boolean,
             restartEngine: suspend () -> Boolean,
+            applyTodoKeywords: suspend (String?) -> Unit = {},
             bundledStatus: () -> BundledEmacsStatus = { BundledEmacsStatus() },
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -335,6 +429,7 @@ class SettingsViewModel(
                     engines = engines,
                     refreshEngine = refreshEngine,
                     restartEngine = restartEngine,
+                    applyTodoKeywords = applyTodoKeywords,
                     bundledStatus = bundledStatus,
                 ) as T
             }

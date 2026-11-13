@@ -1029,6 +1029,11 @@ private class FakeFolderSettingsRepository(
         if (failWrites) error("simulated DataStore write failure")
         settings = settings.copy(emacsEngineCommand = command)
     }
+
+    override suspend fun writeTodoKeywords(keywords: String?) {
+        if (failWrites) error("simulated DataStore write failure")
+        settings = settings.copy(todoKeywords = keywords)
+    }
 }
 
 private class FakeFolderAccess(
