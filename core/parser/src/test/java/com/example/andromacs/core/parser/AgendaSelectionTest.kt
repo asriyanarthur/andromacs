@@ -45,11 +45,12 @@ class AgendaSelectionTest {
     }
 
     @Test
-    fun `DONE and CANCELLED are excluded case-insensitively`() {
+    fun `DONE, CANCELLED and CANCEL are excluded case-insensitively`() {
         val groups = AgendaSelector.select(
             rows = listOf(
                 row("Done", due = "2026-03-10", todo = "done"),
                 row("Cancelled", due = "2026-03-10", todo = "CANCELLED"),
+                row("Cancel", due = "2026-03-10", todo = "CANCEL"),
                 row("Todo", due = "2026-03-10", todo = "TODO"),
             ),
             today = today,

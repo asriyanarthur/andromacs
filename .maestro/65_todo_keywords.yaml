@@ -18,8 +18,8 @@ name: "65 Ключевые слова TODO: настройка сохраняе�
     element:
       text: "Ключевые слова (формат Emacs)"
     timeout: 20000
+# Поле пустое (пустое значение = встроенный набор) — печатаем свой набор.
 - tapOn: "Ключевые слова (формат Emacs)"
-- eraseText
 - inputText: "TODO NEXT | DONE SHIPPED"
 # Слово из введённого набора видно в поле — ввод удался.
 - assertVisible: "SHIPPED"

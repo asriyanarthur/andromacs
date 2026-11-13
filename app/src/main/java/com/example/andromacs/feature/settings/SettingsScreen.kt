@@ -179,8 +179,18 @@ fun SettingsScreen(
                 singleLine = true,
                 isError = state.todoKeywordsError != null,
                 supportingText = {
-                    state.todoKeywordsError?.let { reason ->
-                        Text(text = stringResource(todoKeywordsErrorMessage(reason)))
+                    val error = state.todoKeywordsError
+                    if (error != null) {
+                        Text(text = stringResource(todoKeywordsErrorMessage(error)))
+                    } else if (state.todoKeywordsDraft.isBlank()) {
+                        // Пустое поле = встроенный набор: показываем, что
+                        // сейчас действует (S-021 FR-8).
+                        Text(
+                            text = stringResource(
+                                R.string.settings_todo_keywords_current,
+                                state.currentTodoKeywords,
+                            ),
+                        )
                     }
                 },
             )

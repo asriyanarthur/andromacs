@@ -48,9 +48,12 @@ data class SettingsUiState(
     val bundled: BundledEmacsStatus = BundledEmacsStatus(),
     /**
      * The TODO keyword set of the app in the Emacs format (S-021 FR-8):
-     * `TODO NEXT WAITING | DONE CANCELLED`.
+     * `TODO NEXT WAITING | DONE CANCELLED CANCEL`. Empty means "the built-in
+     * set" — the field shows the current set as a hint.
      */
-    val todoKeywordsDraft: String = TodoKeywordSpec.defaultText(),
+    val todoKeywordsDraft: String = "",
+    /** The effective set (what the app uses right now), for the hint. */
+    val currentTodoKeywords: String = TodoKeywordSpec.defaultText(),
     /** Why the draft is invalid; `null` when it can be saved. */
     val todoKeywordsError: TodoKeywordError? = null,
     /** The saved keyword set (the stored value, `null` = the built-in one). */
@@ -177,6 +180,9 @@ class SettingsViewModel(
                 _state.update {
                     it.copy(
                         savedTodoKeywords = value,
+                        currentTodoKeywords = TodoKeywordSpec.format(
+                            TodoKeywordSpec.fromTextOrDefault(value),
+                        ),
                         todoKeywordsError = null,
                         todoKeywordsSaved = true,
                     )
@@ -191,9 +197,9 @@ class SettingsViewModel(
         }
     }
 
-    /** Restores the built-in keyword set (S-021 FR-8). */
+    /** Restores the built-in keyword set (S-021 FR-8): an empty field. */
     fun resetTodoKeywords() {
-        onTodoKeywordsChanged(TodoKeywordSpec.defaultText())
+        onTodoKeywordsChanged("")
         saveTodoKeywords()
     }
 
@@ -338,11 +344,12 @@ class SettingsViewModel(
                         .validate(settings.emacsEngineCommand)
                         .takeIf { settings.emacsEngineEnabled },
                     bundled = bundledStatus(),
-                    // The TODO keyword set (S-021 FR-8): the stored value, or
-                    // the built-in one when nothing was stored.
-                    todoKeywordsDraft = settings.todoKeywords
-                        ?.takeIf { text -> text.isNotBlank() }
-                        ?: TodoKeywordSpec.defaultText(),
+                    // The TODO keyword set (S-021 FR-8): the stored value, or an
+                    // empty field (the built-in set is shown as a hint).
+                    todoKeywordsDraft = settings.todoKeywords.orEmpty(),
+                    currentTodoKeywords = TodoKeywordSpec.format(
+                        TodoKeywordSpec.fromTextOrDefault(settings.todoKeywords),
+                    ),
                     savedTodoKeywords = settings.todoKeywords,
                     todoKeywordsError = errorOf(settings.todoKeywords.orEmpty()),
                 )

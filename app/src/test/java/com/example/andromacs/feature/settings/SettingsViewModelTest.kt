@@ -203,9 +203,11 @@ class SettingsViewModelTest {
         val viewModel = viewModel(FakeSettingsRepository(), FakeEngine())
         advanceUntilIdle()
 
+        // Пустое поле = встроенный набор; он показан подсказкой.
+        assertEquals("", viewModel.state.value.todoKeywordsDraft)
         assertEquals(
-            "TODO NEXT WAITING | DONE CANCELLED",
-            viewModel.state.value.todoKeywordsDraft,
+            "TODO NEXT WAITING | DONE CANCELLED CANCEL",
+            viewModel.state.value.currentTodoKeywords,
         )
     }
 
@@ -257,9 +259,11 @@ class SettingsViewModelTest {
         viewModel.resetTodoKeywords()
         advanceUntilIdle()
 
+        assertNull(repository.settings.todoKeywords)
+        assertEquals("", viewModel.state.value.todoKeywordsDraft)
         assertEquals(
-            "TODO NEXT WAITING | DONE CANCELLED",
-            repository.settings.todoKeywords,
+            "TODO NEXT WAITING | DONE CANCELLED CANCEL",
+            viewModel.state.value.currentTodoKeywords,
         )
     }
 

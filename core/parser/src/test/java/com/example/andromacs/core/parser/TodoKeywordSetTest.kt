@@ -13,10 +13,11 @@ import kotlin.test.assertTrue
 class TodoKeywordSetTest {
 
     @Test
-    fun `the built-in set treats CANCELLED as one more DONE`() {
+    fun `the built-in set treats CANCELLED and CANCEL as one more DONE`() {
         assertEquals(listOf("TODO", "NEXT", "WAITING"), TodoKeywordSet.DEFAULT.active)
-        assertEquals(listOf("DONE", "CANCELLED"), TodoKeywordSet.DEFAULT.done)
+        assertEquals(listOf("DONE", "CANCELLED", "CANCEL"), TodoKeywordSet.DEFAULT.done)
         assertTrue(TodoKeywordSet.DEFAULT.isDone("CANCELLED"))
+        assertTrue(TodoKeywordSet.DEFAULT.isDone("CANCEL"))
         assertTrue(TodoKeywordSet.DEFAULT.isDone("done"))
         assertFalse(TodoKeywordSet.DEFAULT.isActive("CANCELLED"))
         assertTrue(TodoKeywordSet.DEFAULT.isActive("TODO"))
@@ -112,11 +113,11 @@ class TodoKeywordSetTest {
     @Test
     fun `formats a keyword set back to the canonical text`() {
         assertEquals(
-            "TODO NEXT WAITING | DONE CANCELLED",
+            "TODO NEXT WAITING | DONE CANCELLED CANCEL",
             TodoKeywordSpec.format(TodoKeywordSet.DEFAULT),
         )
         assertEquals(
-            "TODO NEXT WAITING | DONE CANCELLED",
+            "TODO NEXT WAITING | DONE CANCELLED CANCEL",
             TodoKeywordSpec.defaultText(),
         )
         assertEquals(

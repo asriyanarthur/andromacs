@@ -56,6 +56,7 @@ class RoomAgendaRepositoryTest {
                 headline("a.org", 0, 0, "Todo", todo = "TODO", planned = "2026-03-10"),
                 headline("a.org", 1, 2, "Done", todo = "DONE", planned = "2026-03-10"),
                 headline("a.org", 2, 4, "Cancelled", todo = "CANCELLED", planned = "2026-03-10"),
+                headline("a.org", 3, 6, "Cancel", todo = "CANCEL", planned = "2026-03-10"),
             ),
         )
 

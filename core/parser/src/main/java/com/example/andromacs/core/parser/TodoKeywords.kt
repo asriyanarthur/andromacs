@@ -64,11 +64,12 @@ data class TodoKeywordSet(
     companion object {
         /**
          * The built-in set (S-021 FR-1): active `TODO NEXT WAITING`, done
-         * `DONE CANCELLED` — `CANCELLED` is treated as "one more DONE".
+         * `DONE CANCELLED CANCEL` — a cancelled task is "one more DONE"
+         * (both spellings, as the user asked).
          */
         val DEFAULT: TodoKeywordSet = TodoKeywordSet(
             active = listOf("TODO", "NEXT", "WAITING"),
-            done = listOf("DONE", "CANCELLED"),
+            done = listOf("DONE", "CANCELLED", "CANCEL"),
         )
     }
 }
@@ -104,7 +105,7 @@ sealed interface TodoKeywordParseResult {
  * The format is the Emacs one (`org-todo-keywords`):
  *
  * ```
- * TODO NEXT WAITING | DONE CANCELLED
+ * TODO NEXT WAITING | DONE CANCELLED CANCEL
  * ```
  *
  * - `|` separates the active keywords from the done ones (several separators
@@ -163,7 +164,7 @@ object TodoKeywordSpec {
         }
     }
 
-    /** The canonical text of a keyword set: `TODO NEXT | DONE CANCELLED`. */
+    /** The canonical text of a keyword set: `TODO NEXT | DONE CANCELLED CANCEL`. */
     fun format(keywords: TodoKeywordSet): String {
         val active = keywords.active.joinToString(" ")
         val done = keywords.done.joinToString(" ")

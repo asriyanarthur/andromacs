@@ -20,6 +20,7 @@ class TodoBadgesTest {
     @Test
     fun `a done keyword of the set gets the DONE badge`() {
         assertEquals(TodoBadge.DONE, TodoBadges.badgeOf("CANCELLED"))
+        assertEquals(TodoBadge.DONE, TodoBadges.badgeOf("CANCEL"))
         assertEquals(
             TodoBadge.DONE,
             TodoBadges.badgeOf(
