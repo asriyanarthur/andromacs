@@ -121,6 +121,26 @@ class AgendaFilterTest {
     }
 
     @Test
+    fun `done keywords are hidden from the filter chips`() {
+        val groups = AgendaGroups(
+            today = listOf(
+                entry("Todo", todo = "TODO"),
+                entry("Cancelled", todo = "CANCELLED"),
+                entry("Done", todo = "DONE"),
+            ),
+        )
+
+        assertEquals(listOf("TODO"), AgendaFilters.availableTodoKeywords(groups))
+        assertEquals(
+            listOf("CANCELLED", "TODO"),
+            AgendaFilters.availableTodoKeywords(
+                groups,
+                TodoKeywordSet(active = listOf("TODO", "CANCELLED"), done = listOf("DONE")),
+            ),
+        )
+    }
+
+    @Test
     fun `tag json decodes escaped values and rejects corruption`() {
         val tags = listOf("дом", "with space", "quote\"tag", "slash\\tag", "tab\there")
 

@@ -77,15 +77,22 @@ enum class TodoBadge {
  * Matching is exact/case-sensitive, like the parser. `null` means no keyword;
  * unknown keywords are still shown as [TodoBadge.OTHER] (the UI displays the
  * original text, the badge is only a color hint).
+ *
+ * Every **done** keyword of [keywords] (by default `DONE` and `CANCELLED`)
+ * gets the [TodoBadge.DONE] badge — a cancelled task looks like a finished
+ * one (S-021 FR-7).
  */
 object TodoBadges {
 
-    fun badgeOf(keyword: String?): TodoBadge? = when (keyword) {
-        null -> null
-        "TODO" -> TodoBadge.TODO
-        "NEXT" -> TodoBadge.NEXT
-        "WAITING" -> TodoBadge.WAITING
-        "DONE" -> TodoBadge.DONE
+    fun badgeOf(
+        keyword: String?,
+        keywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
+    ): TodoBadge? = when {
+        keyword == null -> null
+        keywords.isDone(keyword) -> TodoBadge.DONE
+        keyword == "TODO" -> TodoBadge.TODO
+        keyword == "NEXT" -> TodoBadge.NEXT
+        keyword == "WAITING" -> TodoBadge.WAITING
         else -> TodoBadge.OTHER
     }
 }

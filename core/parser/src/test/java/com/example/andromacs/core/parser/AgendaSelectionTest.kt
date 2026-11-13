@@ -45,7 +45,7 @@ class AgendaSelectionTest {
     }
 
     @Test
-    fun `DONE is excluded case-insensitively and CANCELLED is kept`() {
+    fun `DONE and CANCELLED are excluded case-insensitively`() {
         val groups = AgendaSelector.select(
             rows = listOf(
                 row("Done", due = "2026-03-10", todo = "done"),
@@ -55,7 +55,36 @@ class AgendaSelectionTest {
             today = today,
         )
 
-        assertEquals(listOf("Cancelled", "Todo"), groups.today.map { it.headline })
+        assertEquals(listOf("Todo"), groups.today.map { it.headline })
+    }
+
+    @Test
+    fun `the done keywords of the keyword set are excluded`() {
+        val groups = AgendaSelector.select(
+            rows = listOf(
+                row("Todo", due = "2026-03-10", todo = "TODO"),
+                row("Shipped", due = "2026-03-10", todo = "SHIPPED"),
+                row("Cancelled", due = "2026-03-10", todo = "CANCELLED"),
+            ),
+            today = today,
+            keywords = TodoKeywordSet(
+                active = listOf("TODO", "NEXT"),
+                done = listOf("SHIPPED"),
+            ),
+        )
+
+        assertEquals(listOf("Todo", "Cancelled"), groups.today.map { it.headline })
+    }
+
+    @Test
+    fun `a keyword unknown to the set stays active`() {
+        val groups = AgendaSelector.select(
+            rows = listOf(row("Project", due = "2026-03-10", todo = "PROJ")),
+            today = today,
+            keywords = TodoKeywordSet(active = listOf("TODO"), done = listOf("DONE")),
+        )
+
+        assertEquals(listOf("Project"), groups.today.map { it.headline })
     }
 
     @Test

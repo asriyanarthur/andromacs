@@ -18,6 +18,25 @@ class TodoBadgesTest {
     }
 
     @Test
+    fun `a done keyword of the set gets the DONE badge`() {
+        assertEquals(TodoBadge.DONE, TodoBadges.badgeOf("CANCELLED"))
+        assertEquals(
+            TodoBadge.DONE,
+            TodoBadges.badgeOf(
+                "SHIPPED",
+                TodoKeywordSet(active = listOf("TODO"), done = listOf("SHIPPED")),
+            ),
+        )
+        assertEquals(
+            TodoBadge.OTHER,
+            TodoBadges.badgeOf(
+                "CANCELLED",
+                TodoKeywordSet(active = listOf("TODO", "CANCELLED"), done = listOf("DONE")),
+            ),
+        )
+    }
+
+    @Test
     fun `no keyword has no badge`() {
         assertNull(TodoBadges.badgeOf(null))
     }

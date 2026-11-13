@@ -73,9 +73,31 @@ class RustParseCache(val directory: File) {
 
     companion object {
         /** SHA-256 of the content bytes, hex-encoded — the cache key. */
-        fun hashOf(content: ByteArray): String =
-            MessageDigest.getInstance("SHA-256").digest(content)
-                .joinToString("") { "%02x".format(it) }
+        fun hashOf(content: ByteArray): String = hashOf(content, emptyList())
+
+        /**
+         * SHA-256 of the content bytes **and** the TODO keyword set, hex-encoded
+         * (S-021 FR-10).
+         *
+         * The keyword set is part of the key: the stored document was parsed
+         * with the keywords of that moment, so a changed set must miss the
+         * cache (the file is simply parsed again).
+         */
+        fun hashOf(content: ByteArray, todoKeywords: List<String>): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            digest.update(content)
+            if (todoKeywords.isNotEmpty()) {
+                digest.update(KEYWORD_SEPARATOR)
+                digest.update(
+                    todoKeywords.joinToString("\u0000")
+                        .toByteArray(StandardCharsets.UTF_8),
+                )
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+
+        /** Separator between the content and the keyword list in the hash. */
+        private val KEYWORD_SEPARATOR = byteArrayOf(0)
     }
 }
 
@@ -138,7 +160,7 @@ object RustOrgParserEngine : OrgParserEngine {
         val blob = NativeOrgParser.parseCachedToBlob(
             cacheFile = cache.fileFor(path).absolutePath,
             content = content,
-            contentHash = RustParseCache.hashOf(content),
+            contentHash = RustParseCache.hashOf(content, config.todoKeywords),
             path = path,
             todoKeywords = config.todoKeywords,
         )

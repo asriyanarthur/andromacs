@@ -30,7 +30,7 @@ interface OrgDocumentSource {
     fun readLines(range: IntRange): List<String>
 
     /** Parses the whole current document. */
-    fun readDocument(config: OrgParseConfig = OrgParseConfig.DEFAULT): OrgDocument
+    fun readDocument(keywords: TodoKeywordSet = TodoKeywordSet.DEFAULT): OrgDocument
 }
 
 /**
@@ -79,8 +79,8 @@ class PathOrgDocumentSource(
         }
     }
 
-    override fun readDocument(config: OrgParseConfig): OrgDocument =
-        OrgDocumentReader.read(file, path, config)
+    override fun readDocument(keywords: TodoKeywordSet): OrgDocument =
+        OrgDocumentReader.read(file, path, keywords)
 }
 
 /**
@@ -105,8 +105,11 @@ class LinesOrgDocumentSource(
         return lines.subList(range.first, range.last + 1).toList()
     }
 
-    override fun readDocument(config: OrgParseConfig): OrgDocument =
-        OrgDocumentReader.engine.parseText(TextLines.join(lines), path, config)
+    override fun readDocument(keywords: TodoKeywordSet): OrgDocument {
+        val text = TextLines.join(lines)
+        val effective = OrgTodoKeywords.effectiveSet(text, keywords)
+        return OrgDocumentReader.engine.parseText(text, path, effective.parseConfig)
+    }
 }
 
 /**
@@ -175,19 +178,23 @@ object OrgDocumentReader {
     fun read(
         path: Path,
         documentPath: String = path.toString(),
-        config: OrgParseConfig = OrgParseConfig.DEFAULT,
-    ): OrgDocument = engine.parseFile(path, documentPath, config)
+        keywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
+    ): OrgDocument {
+        val text = String(Files.readAllBytes(path), StandardCharsets.UTF_8)
+        val effective = OrgTodoKeywords.effectiveSet(text, keywords)
+        return engine.parseText(text, documentPath, effective.parseConfig)
+    }
 
     /** The input stream is **not** closed by this call. */
     fun read(
         input: InputStream,
         path: String = "",
-        config: OrgParseConfig = OrgParseConfig.DEFAULT,
-    ): OrgDocument = engine.parseText(
-        text = String(input.readBytes(), StandardCharsets.UTF_8),
-        path = path,
-        config = config,
-    )
+        keywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
+    ): OrgDocument {
+        val text = String(input.readBytes(), StandardCharsets.UTF_8)
+        val effective = OrgTodoKeywords.effectiveSet(text, keywords)
+        return engine.parseText(text = text, path = path, config = effective.parseConfig)
+    }
 
     /**
      * Reads and parses through the parse cache (S-015 FR-5).
@@ -200,14 +207,16 @@ object OrgDocumentReader {
         input: InputStream,
         path: String,
         cache: RustParseCache,
-        config: OrgParseConfig = OrgParseConfig.DEFAULT,
+        keywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
     ): OrgDocument {
         val current = engine
         val bytes = input.readBytes()
+        val text = String(bytes, StandardCharsets.UTF_8)
+        val effective = OrgTodoKeywords.effectiveSet(text, keywords)
         return if (current is RustOrgParserEngine) {
-            current.parseCached(cache, bytes, path, config)
+            current.parseCached(cache, bytes, path, effective.parseConfig)
         } else {
-            current.parseText(String(bytes, StandardCharsets.UTF_8), path, config)
+            current.parseText(text, path, effective.parseConfig)
         }
     }
 
@@ -215,8 +224,12 @@ object OrgDocumentReader {
     fun read(
         reader: BufferedReader,
         path: String = "",
-        config: OrgParseConfig = OrgParseConfig.DEFAULT,
-    ): OrgDocument = engine.parseText(reader.readText(), path, config)
+        keywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
+    ): OrgDocument {
+        val text = reader.readText()
+        val effective = OrgTodoKeywords.effectiveSet(text, keywords)
+        return engine.parseText(text, path, effective.parseConfig)
+    }
 
     /** Creates a lazy, re-opening source for [path]. */
     fun source(

@@ -32,7 +32,8 @@ data class OrgParseConfig(
 
 /**
  * Reads TODO keyword lists from `#+TODO:` / `#+SEQ_TODO:` / `#+TYP_TODO:` lines
- * (S-004, T-021). Only the list is parsed — no workflow/state semantics.
+ * (S-004, T-021; S-021 FR-4 adds the keyword **set** of a directive).
+ * Only the list is parsed - no workflow/state semantics.
  *
  * Supported extras, all optional and ignored after parsing:
  * - fast-access suffixes `TODO(t)`, `DONE(d!)`, `WAITING(w@/!)`;
@@ -69,6 +70,36 @@ object OrgTodoKeywords {
      */
     fun fromLines(lines: Iterable<String>): List<String>? =
         lines.firstNotNullOfOrNull(::fromLine)
+
+    /**
+     * The keyword set of a TODO keyword directive line (S-021 FR-4).
+     *
+     * The `|` separator splits the active keywords from the done ones; without
+     * it every keyword is active (as in Org). Fast-access suffixes are
+     * dropped.
+     *
+     * @return the set, or `null` when the line is not a directive or the
+     *   directive carries no usable keywords (an empty directive must not
+     *   silently disable the keywords of the file).
+     */
+    fun keywordSetFromLine(line: String): TodoKeywordSet? {
+        val body = TODO_DIRECTIVE.matchEntire(line)?.groupValues?.get(1) ?: return null
+        return when (val parsed = TodoKeywordSpec.parse(body)) {
+            is TodoKeywordParseResult.Ok -> parsed.keywords
+            is TodoKeywordParseResult.Error -> null
+        }
+    }
+
+    /**
+     * The keyword set a document is parsed with (S-021 FR-4): the file's own
+     * `#+TODO:` line wins over the configured set; without a directive the
+     * configured set applies.
+     */
+    fun effectiveSet(text: String, configured: TodoKeywordSet): TodoKeywordSet {
+        val directive = text.lineSequence()
+            .firstNotNullOfOrNull { line -> keywordSetFromLine(line) }
+        return directive ?: configured
+    }
 
     private val WHITESPACE = Regex("""\s+""")
 }

@@ -5,8 +5,9 @@ import java.util.Locale
 /**
  * Agenda filter (S-009 FR-6, T-055).
  *
- * - [todoKeywords]: empty = no restriction (the selector already drops `DONE`);
- *   otherwise any of the keys matches (OR), case-insensitive.
+ * - [todoKeywords]: empty = no restriction (the selector already drops the
+ *   done keywords — `DONE`, `CANCELLED`, …); otherwise any of the keys matches
+ *   (OR), case-insensitive.
  * - [tags]: empty = no restriction; otherwise a row matches when it has **any**
  *   of the tags (OR), case-insensitive.
  * - TODO and tags are combined with AND.
@@ -43,11 +44,14 @@ object AgendaFilters {
         )
     }
 
-    /** Distinct TODO keys present in [groups], without `DONE`, sorted. */
-    fun availableTodoKeywords(groups: AgendaGroups): List<String> =
+    /** Distinct TODO keys present in [groups], without the done ones, sorted. */
+    fun availableTodoKeywords(
+        groups: AgendaGroups,
+        keywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
+    ): List<String> =
         allEntries(groups)
             .mapNotNull { entry -> entry.todoKeyword?.trim()?.takeIf { it.isNotEmpty() } }
-            .filterNot { keyword -> keyword.equals("DONE", ignoreCase = true) }
+            .filterNot { keyword -> keywords.isDone(keyword) }
             .distinct()
             .sorted()
 

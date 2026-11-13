@@ -31,12 +31,13 @@ data class AgendaGroups(
 }
 
 /**
- * Pure agenda selection over index rows (S-007 FR-1/FR-3, T-038).
+ * Pure agenda selection over index rows (S-007 FR-1/FR-3, T-038; S-021 FR-5).
  *
  * Rules:
- * - only headlines with a TODO keyword are candidates; `DONE` is excluded
- *   case-insensitively. Other workflow keywords (NEXT, WAITING, CANCELLED, …)
- *   are kept: Org's default DONE group is the only completed state we assume.
+ * - only headlines with a TODO keyword are candidates; the **done** keywords of
+ *   [TodoKeywordSet] are excluded case-insensitively. The built-in set treats
+ *   `DONE` and `CANCELLED` as done (S-021); other workflow keywords (NEXT,
+ *   WAITING, …) are kept, and keywords unknown to the set stay active.
  * - `Overdue`: due date < [today];
  * - `Today`: due date == [today];
  * - `ThisWeek`: due date > today and < [weekEnd] (default `today + 7`,
@@ -52,11 +53,12 @@ object AgendaSelector {
         rows: List<HeadlineIndexRow>,
         today: LocalDate,
         weekEnd: LocalDate = today.plusDays(7),
+        keywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
     ): AgendaGroups {
         require(!weekEnd.isBefore(today)) { "weekEnd must not be before today" }
 
         val candidates = rows.asSequence()
-            .filter { row -> isActiveTodo(row.todoKeyword) }
+            .filter { row -> isActiveTodo(row.todoKeyword, keywords) }
             .map { row -> AgendaEntryMapper.fromRow(row, today, weekEnd) }
             .toList()
 
@@ -87,9 +89,14 @@ object AgendaSelector {
         )
     }
 
-    private fun isActiveTodo(keyword: String?): Boolean {
+    /**
+     * A headline is an agenda candidate when it has a TODO keyword that is not
+     * a done keyword of [keywords] (S-021 FR-5). Keywords unknown to the set
+     * stay active — the parser only produces keywords it was configured with.
+     */
+    private fun isActiveTodo(keyword: String?, keywords: TodoKeywordSet): Boolean {
         val normalized = keyword?.trim()?.uppercase(Locale.ROOT) ?: return false
-        return normalized.isNotEmpty() && normalized != "DONE"
+        return normalized.isNotEmpty() && !keywords.isDone(normalized)
     }
 
     private val AGENDA_ORDER: Comparator<AgendaEntry> =
