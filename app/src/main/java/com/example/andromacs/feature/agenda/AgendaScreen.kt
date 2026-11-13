@@ -56,11 +56,6 @@ import com.example.andromacs.core.parser.AgendaMode
 import com.example.andromacs.core.parser.AgendaSection
 import com.example.andromacs.core.parser.AgendaSectionData
 import com.example.andromacs.ui.navigation.LocalDrawerOpen
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
 
 /** Agenda route (S-007, T-039; S-022 — повестка как домашний экран). */
 @Composable
@@ -80,17 +75,17 @@ fun AgendaRoute(
 ) {
     val viewModel: AgendaViewModel = viewModel(
         key = "agenda",
-        factory = AgendaViewModel.factory(repository, emacsAgendaSource),
+        factory = AgendaViewModel.factory(
+            repository = repository,
+            emacsAgendaSource = emacsAgendaSource,
+            indexStatusStore = indexStatusStore,
+            mirrorStatusStore = mirrorStatusStore,
+        ),
     )
     LaunchedEffect(Unit) { viewModel.refresh() }
-    LaunchedEffect(indexStatusStore, mirrorStatusStore) {
-        merge(
-            indexStatusStore.status.drop(1)
-                .filter { status -> !status.running }
-                .map { Unit },
-            mirrorStatusStore.status.drop(1).filterNotNull().map { Unit },
-        ).collect { viewModel.scheduleRefresh() }
-    }
+    // T-129: подписка на статус индекса/зеркала живёт в ViewModel
+    // (activity-scoped), а не здесь: проход индекса завершается, пока
+    // повестка закрыта, и это событие не должно теряться.
     val state by viewModel.state.collectAsState()
     val indexStatus by indexStatusStore.status.collectAsState()
 

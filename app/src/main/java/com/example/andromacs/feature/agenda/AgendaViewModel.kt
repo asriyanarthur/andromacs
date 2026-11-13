@@ -8,8 +8,10 @@ import com.example.andromacs.core.emacs.AgendaSource
 import com.example.andromacs.core.emacs.EmacsAgendaSource
 import com.example.andromacs.core.emacs.EmacsAgendaLoad
 import com.example.andromacs.core.emacs.AgendaLoadResult
+import com.example.andromacs.core.index.IndexStatusStore
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
+import com.example.andromacs.core.mirror.MirrorStatusStore
 import com.example.andromacs.core.parser.AgendaFilter
 import com.example.andromacs.core.parser.AgendaFilters
 import com.example.andromacs.core.parser.AgendaGroups
@@ -25,6 +27,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -64,6 +72,11 @@ data class AgendaUiState(
      * Sections collapsed by the user (S-023): the rows are hidden, the header
      * with the count stays. Remembered within the session (like the filters),
      * so a collapsed "Просрочено" stays collapsed while the user works.
+     *
+     * At the start of the session "Просрочено" is collapsed (T-130): the
+     * overdue list is long and it pushes "Сегодня" off the screen — the task
+     * the user has just moved to today is then not visible at all. The user
+     * expands the section with one tap.
      */
     val collapsedSections: Set<AgendaSection> = emptySet(),
 ) {
@@ -82,12 +95,22 @@ data class AgendaUiState(
  *
  * `today` is injected for deterministic tests; the app uses the device-local
  * date. Switching mode is local and does not reload; [refresh] reloads on IO.
+ *
+ * **The refresh trigger lives here, not in the screen** (T-129): the ViewModel
+ * is activity-scoped, so it survives the screen switch. The index pass that
+ * follows a save finishes *while the agenda is off-screen* — the event must
+ * not be lost, otherwise the agenda keeps the old date until the next reload.
+ * The screen still asks for the first load ([refresh] on entry).
  */
 class AgendaViewModel(
     private val repository: AgendaRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val todayProvider: () -> LocalDate = { LocalDate.now() },
     private val emacsAgendaSource: EmacsAgendaSource? = null,
+    /** Completed index passes (T-129); `null` → no subscription (tests). */
+    private val indexStatusStore: IndexStatusStore? = null,
+    /** Mirror syncs (T-040/T-129); `null` → no subscription (tests). */
+    private val mirrorStatusStore: MirrorStatusStore? = null,
 ) : ViewModel() {
 
     private val loader: AgendaLoader = AgendaLoader(
@@ -95,12 +118,37 @@ class AgendaViewModel(
         engine = emacsAgendaSource,
     )
 
-    private val _state = MutableStateFlow(AgendaUiState())
+    private val _state = MutableStateFlow(
+        // T-130: «Просрочено» свёрнуто по умолчанию — иначе длинный список
+        // просроченных выталкивает «Сегодня» за экран.
+        AgendaUiState(collapsedSections = DEFAULT_COLLAPSED_SECTIONS),
+    )
 
     val state: StateFlow<AgendaUiState> = _state.asStateFlow()
 
     private var loadJob: Job? = null
     private var refreshDebounceJob: Job? = null
+
+    init {
+        val indexStatus = indexStatusStore?.status
+        val mirrorStatus = mirrorStatusStore?.status
+        if (indexStatus != null || mirrorStatus != null) {
+            viewModelScope.launch {
+                merge(
+                    indexStatus
+                        ?.drop(1)
+                        ?.filter { status -> !status.running }
+                        ?.map { Unit }
+                        ?: emptyFlow(),
+                    mirrorStatus
+                        ?.drop(1)
+                        ?.filterNotNull()
+                        ?.map { Unit }
+                        ?: emptyFlow(),
+                ).collect { scheduleRefresh() }
+            }
+        }
+    }
 
     private fun Set<String>.toggle(value: String): Set<String> =
         if (contains(value)) this - value else this + value
@@ -278,7 +326,13 @@ class AgendaViewModel(
         refresh()
     }
 
-    /** Debounces index/sync invalidation events into one reload (T-040). */
+    /**
+     * Debounces index/sync invalidation events into one reload (T-040).
+     *
+     * Called by the ViewModel's own subscription to the index/mirror status
+     * (T-129): the event may arrive while the agenda is off-screen, and the
+     * reload must happen anyway — the state is ready when the screen opens.
+     */
     fun scheduleRefresh() {
         refreshDebounceJob?.cancel()
         refreshDebounceJob = viewModelScope.launch {
@@ -296,6 +350,10 @@ class AgendaViewModel(
      * Collapses/expands a section (S-023). The state lives in the ViewModel,
      * so it survives navigation (the agenda is the home screen now, S-022) and
      * refreshes of the data.
+     *
+     * The user's choice wins over the start-up default (T-130): "Просрочено"
+     * starts collapsed, and the tap that expands it stays expanded until the
+     * app is restarted.
      */
     fun toggleSection(section: AgendaSection) {
         AppLog.event(
@@ -325,9 +383,20 @@ class AgendaViewModel(
         const val REFRESH_DEBOUNCE_MS: Long = 350L
         private const val PERF_AGENDA_QUERY = "perf.agenda.query"
 
+        /**
+         * Sections collapsed when the session starts (T-130).
+         *
+         * "Просрочено" is collapsed: with a long overdue list it pushes
+         * "Сегодня" below the fold, and a task the user has just moved to
+         * today is then not visible at all (T-129). One tap expands it.
+         */
+        private val DEFAULT_COLLAPSED_SECTIONS = setOf(AgendaSection.OVERDUE)
+
         fun factory(
             repository: AgendaRepository,
             emacsAgendaSource: EmacsAgendaSource? = null,
+            indexStatusStore: IndexStatusStore? = null,
+            mirrorStatusStore: MirrorStatusStore? = null,
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -338,6 +407,8 @@ class AgendaViewModel(
                     return AgendaViewModel(
                         repository = repository,
                         emacsAgendaSource = emacsAgendaSource,
+                        indexStatusStore = indexStatusStore,
+                        mirrorStatusStore = mirrorStatusStore,
                     ) as T
                 }
             }

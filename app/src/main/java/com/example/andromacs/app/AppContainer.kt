@@ -29,6 +29,7 @@ import com.example.andromacs.core.index.SafOrgIndexer
 import com.example.andromacs.core.io.FolderAccess
 import com.example.andromacs.core.io.MirrorContentSearch
 import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.EventKind
 import com.example.andromacs.core.logging.EventLog
 import com.example.andromacs.core.io.FolderScanner
 import com.example.andromacs.core.io.SafFolderAccess
@@ -396,6 +397,39 @@ class AppContainer(context: Context) {
         )
     }
 
+    /**
+     * The index is stale after a save/capture — rebuild it (T-129).
+     *
+     * Two paths, on purpose:
+     * - **WorkManager** (`indexScheduling.enqueue()`) — the durable path: the
+     *   pass survives the process death and also serves the periodic sync.
+     * - **a direct pass right here** — WorkManager starts the pass with a
+     *   delay (and can skip it entirely when the work is replaced while it
+     *   runs), so the agenda could keep the old date for a long time. The
+     *   direct pass runs in the background and takes the mirror mutex itself:
+     *   the save releases it when it returns, so there is no deadlock.
+     *
+     * Both passes are idempotent: the second one skips the files that are
+     * already indexed.
+     */
+    private fun indexInvalidated() {
+        indexScheduling.enqueue()
+        applicationScope.launch {
+            try {
+                orgIndexer.index()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                // The cache refresh is best-effort: WorkManager retries later.
+                AppLog.event(
+                    "error.index.pass",
+                    EventKind.ERROR,
+                    attributes = mapOf("message" to (error.message ?: error.javaClass.simpleName)),
+                )
+            }
+        }
+    }
+
     /** Serializes mirror sync and editor save-back within the process (T-029). */
     val mirrorMutex: Mutex = Mutex()
 
@@ -443,7 +477,7 @@ class AppContainer(context: Context) {
             settingsRepository = folderSettingsRepository,
             mirrorStore = mirrorStore,
             mirrorMutex = mirrorMutex,
-            onIndexInvalidated = { indexScheduling.enqueue() },
+            onIndexInvalidated = { indexInvalidated() },
             onMirrorChanged = { rootId, _ ->
                 applicationScope.launch {
                     logReconcile("save", emacsMirrorIndexer.onFileSaved(rootId))

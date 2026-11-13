@@ -9,6 +9,9 @@ import com.example.andromacs.core.emacs.EmacsErrorCode
 import com.example.andromacs.core.emacs.EngineAvailability
 import com.example.andromacs.core.emacs.FakeEmacsEngine
 import com.example.andromacs.core.emacs.RpcError
+import com.example.andromacs.core.index.IndexStatus
+import com.example.andromacs.core.index.IndexStatusStore
+import com.example.andromacs.core.mirror.MirrorStatusStore
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaGroups
 import com.example.andromacs.core.parser.AgendaMode
@@ -288,6 +291,54 @@ class AgendaViewModelTest {
         assertEquals(2, repository.calls)
     }
 
+    /**
+     * T-129: the index pass that follows a save finishes while the agenda is
+     * off-screen — the event must not be lost, otherwise the agenda keeps the
+     * old date until the next reload.
+     */
+    @Test
+    fun `a finished index pass refreshes the agenda`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(overdue = listOf(entry("Old", due = today.minusDays(1))))
+        }
+        val indexStatusStore = IndexStatusStore()
+        val viewModel = viewModel(repository, testScheduler, indexStatusStore = indexStatusStore)
+        advanceUntilIdle()
+
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertEquals(1, viewModel.state.value.groups.overdueCount)
+
+        // The task was rescheduled: the index pass finished.
+        repository.groups = AgendaGroups(today = listOf(entry("Rescheduled")))
+        indexStatusStore.publish(
+            IndexStatus(running = false, processed = 1, total = 1, indexed = 1),
+        )
+        advanceUntilIdle()
+
+        assertEquals(0, viewModel.state.value.groups.overdueCount)
+        assertEquals(listOf("Rescheduled"), viewModel.state.value.groups.today.map { it.headline })
+    }
+
+    /** The initial status value must not cause a double load on startup. */
+    @Test
+    fun `the initial index status does not reload the agenda`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Today")))
+        }
+        val indexStatusStore = IndexStatusStore()
+        val viewModel = viewModel(repository, testScheduler, indexStatusStore = indexStatusStore)
+        advanceUntilIdle()
+
+        viewModel.refresh()
+        advanceUntilIdle()
+        val callsAfterLoad = repository.calls
+
+        advanceUntilIdle()
+
+        assertEquals(callsAfterLoad, repository.calls)
+    }
+
     @Test
     fun `repository error is exposed and retry reloads`() = runTest {
         val repository = FakeAgendaRepository().apply {
@@ -434,6 +485,21 @@ class AgendaViewModelTest {
     }
 
     @Test
+    fun `the overdue section is collapsed at the start of the session`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(
+                overdue = listOf(entry("Old", due = today.minusDays(3))),
+                today = listOf(entry("Today")),
+            )
+        }
+        val viewModel = viewModel(repository, testScheduler)
+
+        // T-130: по умолчанию «Просрочено» свёрнуто — иначе длинный список
+        // просроченных выталкивает «Сегодня» за экран.
+        assertEquals(setOf(AgendaSection.OVERDUE), viewModel.state.value.collapsedSections)
+    }
+
+    @Test
     fun `section folding toggles and survives a refresh`() = runTest {
         val repository = FakeAgendaRepository().apply {
             groups = AgendaGroups(
@@ -445,19 +511,19 @@ class AgendaViewModelTest {
         viewModel.refresh()
         advanceUntilIdle()
 
-        assertTrue(viewModel.state.value.collapsedSections.isEmpty())
-
-        // Свёрнутый раздел: строки скрыты, заголовок со счётчиком остаётся.
-        viewModel.toggleSection(AgendaSection.OVERDUE)
+        // По умолчанию «Просрочено» свёрнуто (T-130).
         assertEquals(setOf(AgendaSection.OVERDUE), viewModel.state.value.collapsedSections)
+
+        // Тап — развернуть: раздел появляется со своим заголовком и счётчиком.
+        viewModel.toggleSection(AgendaSection.OVERDUE)
+        assertTrue(viewModel.state.value.collapsedSections.isEmpty())
         assertEquals(1, viewModel.state.value.sections.first { it.section == AgendaSection.OVERDUE }.count)
 
-        // Повторный тап — развернуть.
+        // Повторный тап — свернуть.
         viewModel.toggleSection(AgendaSection.OVERDUE)
-        assertTrue(viewModel.state.value.collapsedSections.isEmpty())
+        assertEquals(setOf(AgendaSection.OVERDUE), viewModel.state.value.collapsedSections)
 
         // Свёрнутое состояние переживает обновление данных.
-        viewModel.toggleSection(AgendaSection.OVERDUE)
         viewModel.refresh()
         advanceUntilIdle()
         assertEquals(setOf(AgendaSection.OVERDUE), viewModel.state.value.collapsedSections)
@@ -468,6 +534,8 @@ class AgendaViewModelTest {
         scheduler: kotlinx.coroutines.test.TestCoroutineScheduler,
         engine: EmacsEngine? = null,
         fresh: Boolean = true,
+        indexStatusStore: IndexStatusStore? = null,
+        mirrorStatusStore: MirrorStatusStore? = null,
     ) = AgendaViewModel(
         repository = repository,
         ioDispatcher = UnconfinedTestDispatcher(scheduler),
@@ -479,6 +547,8 @@ class AgendaViewModelTest {
                 freshness = { fresh },
             )
         },
+        indexStatusStore = indexStatusStore,
+        mirrorStatusStore = mirrorStatusStore,
     )
 
     private fun entry(
