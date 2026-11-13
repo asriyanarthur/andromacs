@@ -27,7 +27,6 @@ name: "60 Версия приложения: настройки и диагно�
 - extendedWaitUntil:
     visible: "Сборка:.*"
     timeout: 10000
-- takeScreenshot: 60_settings_version
 
 # --- Диагностика: та же строка + версия в копируемом отчёте ---
 - scrollUntilVisible:
@@ -38,4 +37,3 @@ name: "60 Версия приложения: настройки и диагно�
 - extendedWaitUntil:
     visible: "Приложение:.*"
     timeout: 20000
-- takeScreenshot: 60_diagnostics_version

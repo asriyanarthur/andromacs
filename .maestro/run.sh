@@ -176,7 +176,13 @@ for flow in "${FLOWS[@]}"; do
 done
 
 # --- Артефакты ----------------------------------------------------------------
-adb -s "$DEVICE" exec-out screencap -p > "$OUT_DIR/last_screen.png" 2>/dev/null
+# Успешному прогону рутинные PNG не нужны: они расходуют время и диск, а при
+# чтении агентом — дополнительные токены. При падении Maestro сам сохраняет
+# снимок упавшего шага; last_screen.png оставляем как общий снимок финального
+# состояния только для неуспешного прогона.
+if [[ "$FAILED" -gt 0 ]]; then
+  adb -s "$DEVICE" exec-out screencap -p > "$OUT_DIR/last_screen.png" 2>/dev/null
+fi
 adb -s "$DEVICE" logcat -d -s AndromacsEvent AndromacsPerf AndromacsCount \
   > "$OUT_DIR/diagnostics.logcat" 2>/dev/null
 

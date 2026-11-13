@@ -21,14 +21,12 @@ name: "40 Производительность: реальный файл home.o
 - extendedWaitUntil:
     visible: "home.org"
     timeout: 60000
-- takeScreenshot: 40_outline_home
 
 # Редактор: ещё одна измеряемая операция (perf.editor.load).
 - tapOn: "Редактировать"
 - extendedWaitUntil:
     visible: "Сохранить"
     timeout: 60000
-- takeScreenshot: 40_editor_home
 - back
 - extendedWaitUntil:
     visible: "Редактировать"
@@ -40,7 +38,6 @@ name: "40 Производительность: реальный файл home.o
     visible: "Свернуть все"
     timeout: 15000
 - tapOn: "Свернуть все"
-- takeScreenshot: 40_collapsed
 - tapOn: "⋮"
 - extendedWaitUntil:
     visible: "Развернуть все"
@@ -66,4 +63,3 @@ name: "40 Производительность: реальный файл home.o
 - extendedWaitUntil:
     visible: ".*perf.editor.load.*"
     timeout: 30000
-- takeScreenshot: 40_diagnostics_home

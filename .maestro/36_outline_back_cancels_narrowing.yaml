@@ -32,7 +32,6 @@ name: "36 Outline: кнопка «Назад» отменяет сужение, 
 - assertVisible: ".*Сделано три.*"
 - assertNotVisible: "Фокус:.*"
 - assertVisible: "demo.org"
-- takeScreenshot: 36_outline_back_cancels_narrowing
 
 # Второе «Назад» → выход из файла.
 - back

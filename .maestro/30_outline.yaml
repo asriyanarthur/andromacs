@@ -16,7 +16,6 @@ name: "30 Outline: файл открывается, замер пишется в
 - extendedWaitUntil:
     visible: ".*Задача два.*"
     timeout: 15000
-- takeScreenshot: 30_outline
 
 - back
 - extendedWaitUntil:
@@ -34,4 +33,3 @@ name: "30 Outline: файл открывается, замер пишется в
 - extendedWaitUntil:
     visible: ".*perf.outline.load.*"
     timeout: 30000
-- takeScreenshot: 30_outline_perf

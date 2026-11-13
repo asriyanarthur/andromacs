@@ -316,6 +316,9 @@
 - **Итог:** реализован (T-112…T-115). E2E Maestro на эмуляторе arm64 —
   **12/12 PASS** (включая новый флоу `37_drawer_search.yaml`); замеры — в
   [docs/11-performance.md](11-performance.md).
+- **Сопровождение E2E (T-116, 2026-11-13):** рутинные PNG успешного прогона
+  удалены; PASS/FAIL остаётся на accessibility-ассертах, failure-артефакты
+  сохраняются. Полный Maestro — **11/11 PASS**, PNG в успешном OUT_DIR = 0.
 
 ---
 

@@ -55,11 +55,8 @@ name: "10 Диагностика: журнал событий и счётчик�
     visible: ".*ui.diagnostics.copy.*"
     timeout: 15000
 
-- takeScreenshot: 10_diagnostics
-
 # Очистка журнала очищает и экран.
 - tapOn: "Очистить"
 - extendedWaitUntil:
     visible: "Пока нет данных"
     timeout: 15000
-- takeScreenshot: 10_diagnostics_cleared

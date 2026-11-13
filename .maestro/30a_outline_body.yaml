@@ -27,7 +27,6 @@ name: "30a Outline: содержимое заметки видно рядом с
 - extendedWaitUntil:
     visible: ".*Ещё текст.*"
     timeout: 15000
-- takeScreenshot: 30a_outline_body
 
 # Режим редактирования не включался: вверху нет кнопки «Сохранить».
 - assertNotVisible: "Сохранить"

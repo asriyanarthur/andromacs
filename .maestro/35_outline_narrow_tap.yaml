@@ -27,7 +27,6 @@ name: "35 Outline: тап по задаче сужает дерево до за�
 - assertVisible: ".*Подзаголовок.*"
 - assertNotVisible: ".*Заголовок один.*"
 - assertNotVisible: ".*Сделано три.*"
-- takeScreenshot: 35_outline_narrow_tap
 
 # Повторный тап по той же задаче → фокус снят, дерево снова целиком.
 - tapOn:
@@ -46,4 +45,3 @@ name: "35 Outline: тап по задаче сужает дерево до за�
     timeout: 15000
 - assertNotVisible: ".*Подзаголовок.*"
 - assertNotVisible: "Фокус:.*"
-- takeScreenshot: 35_outline_chevron_fold

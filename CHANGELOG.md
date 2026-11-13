@@ -3,6 +3,23 @@
 Все заметные изменения проекта фиксируются здесь в формате [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
 Версионирование пока ведётся по майлстоунам (M0–M11), см. [docs/14-roadmap.md](docs/14-roadmap.md).
 
+## [Unreleased]
+
+### Changed
+
+- **Maestro E2E без рутинных скриншотов** (T-116): удалены 27 `takeScreenshot`
+  из всех 11 Maestro-флоу. PASS/FAIL по-прежнему определяется accessibility-ассертами;
+  успешный прогон не создаёт PNG, а при падении сохраняются автоматический снимок
+  упавшего шага и общий финальный экран. Это сокращает время/расход диска и
+  предотвращает лишнее потребление visual-токенов агентом.
+
+### Tests
+
+- `scripts/check.sh` — **SUCCESS**: 1172 теста, 0 failures;
+  Rust — 19/19; lint — 0 errors; `assembleDebug` — OK.
+- Полный Maestro E2E на эмуляторе arm64 — **11/11 PASS**; в успешном OUT_DIR
+  нет PNG, включая `last_screen.png`.
+
 ## [M22] Панель выбора файла (Orgzly-подобная) и поиск по regex (S-020) — реализован
 
 ### Added

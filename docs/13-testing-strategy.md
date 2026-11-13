@@ -79,7 +79,8 @@ UPDATE_SNAPSHOTS=1 ./gradlew :core:parser:test --rerun-tasks
 
 - JUnit 4 (JVM и Robolectric; на JVM-модулях — `kotlin-test`).
 - Robolectric (Android-контекст без эмулятора), `@Config(sdk=[34])` для стабильности.
-- Compose UI tests (androidx compose ui-test) — **instrumented**, не обязательны на старте; заготовка в `app/src/androidTest/`.
+- Compose UI tests (androidx compose ui-test) — **instrumented** проверки семантики UI
+  в `app/src/androidTest/`; они не сравнивают пиксели.
 - Fuzz-lite: простой генератор случайных строк для парсера (детерминированный seed).
 - **Maestro** — E2E на эмуляторе по accessibility-дереву (без распознавания скриншотов), см. ниже.
 
@@ -91,6 +92,17 @@ UPDATE_SNAPSHOTS=1 ./gradlew :core:parser:test --rerun-tasks
 (текст, content-desc, testTag), поэтому не зависят от пикселей, разрешения и оформления
 экрана; тексты в приложении русские, а системный DocumentsUI — на локали эмулятора
 (английский), поэтому в селекторах используются регулярные выражения.
+
+**Политика артефактов:** успешный прогон не создаёт рутинных PNG. В Maestro-флоу нет
+`takeScreenshot`, а раннер сохраняет общий `last_screen.png` только при падении хотя бы
+одного флоу. Сам Maestro при ошибке автоматически сохраняет снимок упавшего шага и
+иерархию accessibility-дерева в debug-артефактах. PASS/FAIL никогда не зависит от
+изображения. Это уменьшает время и расход диска, а при чтении агентом исключает
+лишние visual-токены; при разборе падения достаточно одного снимка упавшего шага.
+Для отдельной ручной визуальной проверки снимок можно получить по требованию:
+`adb exec-out screencap -p > .maestro/out/manual-screen.png`; такой файл не входит
+в автоматический прогон, игнорируется git и не должен читаться агентом без
+необходимости.
 
 ```bash
 export JAVA_HOME=/opt/homebrew/opt/openjdk@17
@@ -107,8 +119,8 @@ export MAESTRO_CLI_NO_ANALYTICS=true
 Раннер: собирает `:app:assembleDebug` (ABI `arm64-v8a`), поднимает AVD, если нет
 устройства, кладёт фикстуры в `/sdcard/Documents/org-e2e`, ставит APK, сбрасывает данные
 приложения (`pm clear` — детерминированный первый запуск), прогоняет флоу по порядку и
-гасит эмулятор и adb-сервер. Артефакты (логи, скриншоты, иерархии, logcat) — в
-`.maestro/out/<timestamp>/` (в git не попадают).
+гасит эмулятор и adb-сервер. Артефакты (логи, иерархии, logcat; при падении — снимок
+упавшего шага и финальный экран) — в `.maestro/out/<timestamp>/` (в git не попадают).
 
 | Флоу | Что проверяет |
 |---|---|
@@ -116,6 +128,18 @@ export MAESTRO_CLI_NO_ANALYTICS=true
 | `10_diagnostics.yaml` | экран «Диагностика»: агрегаты `perf.*`, события `nav.*`/`ui.*`, копирование отчёта, очистка |
 | `20_navigation.yaml` | переходы между экранами пишутся в журнал как `nav.*` |
 | `30_outline.yaml` | открытие `.org`-файла, дерево заголовков, замер `perf.outline.load` |
+| `30a_outline_body.yaml` | содержимое заметки видно в outline, метаданные не попадают в текст, редактор не открыт |
+| `35_outline_narrow_tap.yaml` | тап по задаче сужает дерево, повторный тап снимает фокус, шеврон только сворачивает поддерево |
+| `36_outline_back_cancels_narrowing.yaml` | «Назад» сначала снимает сужение и только затем выходит из файла |
+| `37_drawer_search.yaml` | панель выбора файла, переход между файлами, regex-поиск и возврат назад |
+| `40_perf_home_org.yaml` | открытие большого файла, folding, редактор и счётчики производительности |
+| `50_narrow_edit.yaml` | narrow → edit → save; содержимое исходного файла проверяется через `adb` |
+| `60_app_version.yaml` | версия и идентификатор сборки в настройках и диагностике |
+
+Семантика экранов дополнительно проверяется Compose instrumented-тестами без
+изображений: `OutlineScreenTest` (тело заметки, folding, сужение),
+`EditorScreenTest` (narrow/edit), `SearchScreenTest` (regex и переходы),
+`FileDrawerTest` (панель файлов) и `SettingsScreenTest` (версия сборки).
 
 Особенности, на которые стоит смотреть при правке флоу:
 

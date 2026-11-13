@@ -24,7 +24,6 @@ name: "50 Narrow → edit: правится только поддерево, о�
 - extendedWaitUntil:
     visible: "Фокус: Задача два"
     timeout: 15000
-- takeScreenshot: 50_narrow_outline
 
 # Переход в редактор — он открывается сужённым на то же поддерево.
 - tapOn: "Редактировать"
@@ -34,7 +33,6 @@ name: "50 Narrow → edit: правится только поддерево, о�
 - extendedWaitUntil:
     visible: ".*Что-то сделать.*"
     timeout: 15000
-- takeScreenshot: 50_narrow_editor
 
 # Правим текст внутри сужённого поддерева (ASCII — adb input text не любит
 # кириллицу).
@@ -45,11 +43,9 @@ name: "50 Narrow → edit: правится только поддерево, о�
 - extendedWaitUntil:
     visible: ".*Сохранено.*"
     timeout: 30000
-- takeScreenshot: 50_narrow_saved
 
 # «Показать весь файл» — редактор показывает весь документ.
 - tapOn: "Показать весь файл"
 - extendedWaitUntil:
     visible: ".*Заголовок один.*"
     timeout: 15000
-- takeScreenshot: 50_narrow_widened

@@ -33,7 +33,6 @@ name: "37 Панель выбора файла и поиск по regex (S-020)"
     timeout: 30000
 - assertVisible: "second.org"
 - assertNotVisible: ".*Заголовок один.*"
-- takeScreenshot: 37_drawer_file_open
 
 # «Назад» при открытой панели закрывает её, а файл остаётся открытым.
 - tapOn: "☰"
@@ -45,7 +44,6 @@ name: "37 Панель выбора файла и поиск по regex (S-020)"
     visible: ".*Второй заголовок.*"
     timeout: 15000
 - assertNotVisible: "Обновить список"
-- takeScreenshot: 37_drawer_back_closed
 
 # --- B. Поиск из шапки outline ----------------------------------------------
 - tapOn: "Поиск"
@@ -62,7 +60,6 @@ name: "37 Панель выбора файла и поиск по regex (S-020)"
     visible: ".*Некорректное регулярное выражение.*"
     timeout: 15000
 - assertVisible: "Все файлы"
-- takeScreenshot: 37_search_regex_error
 
 # Валидное выражение: строка в second.org, владелец — «Второй заголовок».
 - eraseText: 5
@@ -71,7 +68,6 @@ name: "37 Панель выбора файла и поиск по regex (S-020)"
     visible: ".*second.org.*"
     timeout: 30000
 - hideKeyboard
-- takeScreenshot: 37_search_content_results
 - tapOn: ".*second.org.*"
 
 # Открыт нужный файл, сужение — на заголовке-владельце найденной строки.
@@ -80,7 +76,6 @@ name: "37 Панель выбора файла и поиск по regex (S-020)"
     timeout: 30000
 - assertVisible: "second.org"
 - assertNotVisible: ".*Вторая задача.*"
-- takeScreenshot: 37_search_open_owner
 
 # «Назад» из файла — обратно в поиск (а не на список файлов).
 - tapOn: "Назад"
@@ -88,7 +83,6 @@ name: "37 Панель выбора файла и поиск по regex (S-020)"
     visible: "Все файлы"
     timeout: 20000
 - assertVisible: ".*second.org.*"
-- takeScreenshot: 37_search_back_to_search
 
 # «Назад» из поиска — на экран, откуда пришли (outline открытого файла).
 - tapOn: "Назад"
@@ -97,4 +91,3 @@ name: "37 Панель выбора файла и поиск по regex (S-020)"
     timeout: 20000
 - assertVisible: "second.org"
 - assertNotVisible: "Заголовок Org"
-- takeScreenshot: 37_search_back_to_outline

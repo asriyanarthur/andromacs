@@ -718,6 +718,7 @@
 | T-113 | Поиск по тексту файлов: потоковое чтение зеркала + `MirrorContentSearch` (`:core:io`) + репозиторий (`:app`), режим/область в `SearchViewModel`, экран: переключатели, ошибка regex, лимиты, `perf.search.scan` | S-020 | done |
 | T-114 | Панель выбора файла: `DrawerHost` + `FileDrawerContent`, список из `FolderSetupViewModel`, фильтр, «Обновить список», пункты «Поиск»/«Agenda»/«Настройки», широкий экран, приоритет «Назад» | S-020 | done |
 | T-115 | Кнопка «Поиск» в панели и в шапке outline, переходы, amend S-006 FR-4 и S-019 FR-7, E2E Maestro, регресс, замеры, обновление STATE/BACKLOG/CHANGELOG/docs | S-020 | done |
+| T-116 | Maestro E2E без рутинных PNG: удаление 27 `takeScreenshot`, снимки только при ошибке, полный регресс | S-013 | done |
 
 > **Реализовано (2026-11-12, T-112…T-115).** Спека:
 > [S-020](specs/S-020-file-drawer-and-regex-search.md) (`implemented`) — две связанные вещи:
@@ -753,6 +754,10 @@
 > Проверено на устройстве (T-115): E2E-флоу `37_drawer_search.yaml` +
 > регресс — **12/12 PASS** на эмуляторе arm64; замеры `perf.search.scan` — в
 > [docs/11-performance.md](11-performance.md).
+>
+> **T-116 (2026-11-13, сопровождение тестов):** удалены 27 рутинных PNG из
+> Maestro-флоу; полный прогон — **11/11 PASS**, в успешном OUT_DIR **0 PNG**;
+> при ошибке снимок упавшего шага и финальный экран сохраняются.
 
 ## Итог
 

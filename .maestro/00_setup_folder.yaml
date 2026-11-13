@@ -61,4 +61,3 @@ name: "00 Подготовка: выбор папки SAF"
 - extendedWaitUntil:
     visible: "demo.org"
     timeout: 60000
-- takeScreenshot: 00_files
