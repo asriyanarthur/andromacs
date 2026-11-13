@@ -12,6 +12,7 @@ import com.example.andromacs.core.emacs.RpcError
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaGroups
 import com.example.andromacs.core.parser.AgendaMode
+import com.example.andromacs.core.parser.AgendaSection
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -432,6 +433,36 @@ class AgendaViewModelTest {
         assertFalse(viewModel.state.value.engineError)
     }
 
+    @Test
+    fun `section folding toggles and survives a refresh`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(
+                overdue = listOf(entry("Old", due = today.minusDays(3))),
+                today = listOf(entry("Today")),
+            )
+        }
+        val viewModel = viewModel(repository, testScheduler)
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.state.value.collapsedSections.isEmpty())
+
+        // Свёрнутый раздел: строки скрыты, заголовок со счётчиком остаётся.
+        viewModel.toggleSection(AgendaSection.OVERDUE)
+        assertEquals(setOf(AgendaSection.OVERDUE), viewModel.state.value.collapsedSections)
+        assertEquals(1, viewModel.state.value.sections.first { it.section == AgendaSection.OVERDUE }.count)
+
+        // Повторный тап — развернуть.
+        viewModel.toggleSection(AgendaSection.OVERDUE)
+        assertTrue(viewModel.state.value.collapsedSections.isEmpty())
+
+        // Свёрнутое состояние переживает обновление данных.
+        viewModel.toggleSection(AgendaSection.OVERDUE)
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertEquals(setOf(AgendaSection.OVERDUE), viewModel.state.value.collapsedSections)
+    }
+
     private fun viewModel(
         repository: AgendaRepository,
         scheduler: kotlinx.coroutines.test.TestCoroutineScheduler,
@@ -454,15 +485,17 @@ class AgendaViewModelTest {
         title: String,
         todo: String = "TODO",
         tags: List<String> = emptyList(),
+        due: LocalDate = today,
+        overdue: Boolean = false,
     ) = AgendaEntry(
         headline = title,
         filePath = "a.org",
         startLine = 1,
-        dueDate = today,
+        dueDate = due,
         todoKeyword = todo,
-        isOverdue = false,
-        isToday = true,
-        isThisWeek = true,
+        isOverdue = overdue,
+        isToday = !overdue,
+        isThisWeek = !overdue,
         tags = tags,
     )
 

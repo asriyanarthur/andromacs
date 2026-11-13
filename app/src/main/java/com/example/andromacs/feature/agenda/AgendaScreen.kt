@@ -111,6 +111,7 @@ fun AgendaRoute(
         onOpenDrawer = onOpenDrawer,
         onToggleTodoKeyword = viewModel::toggleTodoKeyword,
         onToggleTag = viewModel::toggleTag,
+        onToggleSection = viewModel::toggleSection,
         onClearFilters = viewModel::clearFilters,
         onRunQuery = viewModel::runQuery,
         onClearQuery = viewModel::clearQuery,
@@ -131,6 +132,8 @@ fun AgendaScreen(
     onOpenDrawer: (() -> Unit)? = null,
     onToggleTodoKeyword: (String) -> Unit = {},
     onToggleTag: (String) -> Unit = {},
+    /** Свернуть/развернуть раздел повестки (S-023). */
+    onToggleSection: (AgendaSection) -> Unit = {},
     onClearFilters: () -> Unit = {},
     onRunQuery: (String) -> Unit = {},
     onClearQuery: () -> Unit = {},
@@ -388,26 +391,35 @@ fun AgendaScreen(
                     contentPadding = PaddingValues(vertical = 8.dp),
                 ) {
                     for (section in state.sections) {
+                        val collapsed = section.section in state.collapsedSections
                         item(key = "section-${section.section}") {
-                            AgendaSectionHeader(section)
-                        }
-                        items(
-                            items = section.entries,
-                            key = { entry -> "${entry.filePath}:${entry.startLine}" },
-                        ) { entry ->
-                            AgendaRow(
-                                entry = entry,
-                                onClick = {
-                                    AppLog.event(
-                                        "ui.agenda.open",
-                                        attributes = buildMap {
-                                            put("file", entry.filePath)
-                                            put("line", entry.startLine.toString())
-                                        },
-                                    )
-                                    onOpen(entry.filePath, entry.startLine)
-                                },
+                            AgendaSectionHeader(
+                                section = section,
+                                collapsed = collapsed,
+                                onToggle = { onToggleSection(section.section) },
                             )
+                        }
+                        // Свёрнутый раздел показывает только заголовок со
+                        // счётчиком (S-023).
+                        if (!collapsed) {
+                            items(
+                                items = section.entries,
+                                key = { entry -> "${entry.filePath}:${entry.startLine}" },
+                            ) { entry ->
+                                AgendaRow(
+                                    entry = entry,
+                                    onClick = {
+                                        AppLog.event(
+                                            "ui.agenda.open",
+                                            attributes = buildMap {
+                                                put("file", entry.filePath)
+                                                put("line", entry.startLine.toString())
+                                            },
+                                        )
+                                        onOpen(entry.filePath, entry.startLine)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -416,8 +428,19 @@ fun AgendaScreen(
     }
 }
 
+/**
+ * Header of an agenda section (S-007 FR-3; S-023 — сворачиваемый).
+ *
+ * The whole header is a tap target: it collapses/expands the section and
+ * keeps the count visible. The chevron follows the outline's folding
+ * convention ("▸" — свёрнуто, "▾" — развёрнуто).
+ */
 @Composable
-private fun AgendaSectionHeader(section: AgendaSectionData) {
+private fun AgendaSectionHeader(
+    section: AgendaSectionData,
+    collapsed: Boolean,
+    onToggle: () -> Unit,
+) {
     val color = when (section.section) {
         AgendaSection.OVERDUE -> MaterialTheme.colorScheme.error
         AgendaSection.TODAY -> MaterialTheme.colorScheme.primary
@@ -425,15 +448,33 @@ private fun AgendaSectionHeader(section: AgendaSectionData) {
         AgendaSection.NO_DATE -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val title = sectionTitle(section.section)
-    Text(
-        text = "$title (${section.count})",
-        style = MaterialTheme.typography.titleSmall,
-        color = color,
+    val foldDescription = stringResource(
+        if (collapsed) R.string.agenda_expand_section else R.string.agenda_collapse_section,
+    )
+    Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onToggle)
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .testTag("agenda-section-${section.section.name.lowercase()}"),
-    )
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = if (collapsed) "▸" else "▾",
+            modifier = Modifier
+                .width(18.dp)
+                .semantics { contentDescription = foldDescription }
+                .testTag("agenda-section-toggle-${section.section.name.lowercase()}"),
+            style = MaterialTheme.typography.titleSmall,
+            color = color,
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = "$title (${section.count})",
+            style = MaterialTheme.typography.titleSmall,
+            color = color,
+        )
+    }
 }
 
 @Composable

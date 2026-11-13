@@ -14,6 +14,7 @@ import com.example.andromacs.core.parser.AgendaFilter
 import com.example.andromacs.core.parser.AgendaFilters
 import com.example.andromacs.core.parser.AgendaGroups
 import com.example.andromacs.core.parser.AgendaMode
+import com.example.andromacs.core.parser.AgendaSection
 import com.example.andromacs.core.parser.AgendaSectionData
 import com.example.andromacs.core.parser.AgendaView
 import kotlinx.coroutines.CancellationException
@@ -59,6 +60,12 @@ data class AgendaUiState(
     val query: String = "",
     val queryActive: Boolean = false,
     val queryProblem: AgendaQueryProblem? = null,
+    /**
+     * Sections collapsed by the user (S-023): the rows are hidden, the header
+     * with the count stays. Remembered within the session (like the filters),
+     * so a collapsed "Просрочено" stays collapsed while the user works.
+     */
+    val collapsedSections: Set<AgendaSection> = emptySet(),
 ) {
     /** Sections visible in the selected mode; empty sections are omitted. */
     val sections: List<AgendaSectionData>
@@ -283,6 +290,26 @@ class AgendaViewModel(
     fun setMode(mode: AgendaMode) {
         if (_state.value.mode == mode) return
         _state.value = _state.value.copy(mode = mode)
+    }
+
+    /**
+     * Collapses/expands a section (S-023). The state lives in the ViewModel,
+     * so it survives navigation (the agenda is the home screen now, S-022) and
+     * refreshes of the data.
+     */
+    fun toggleSection(section: AgendaSection) {
+        AppLog.event(
+            "ui.agenda.toggle_section",
+            attributes = mapOf("section" to section.name.lowercase()),
+        )
+        val collapsed = _state.value.collapsedSections
+        _state.value = _state.value.copy(
+            collapsedSections = if (section in collapsed) {
+                collapsed - section
+            } else {
+                collapsed + section
+            },
+        )
     }
 
     fun retry() {

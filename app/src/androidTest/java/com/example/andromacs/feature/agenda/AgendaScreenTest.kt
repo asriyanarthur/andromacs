@@ -15,6 +15,7 @@ import com.example.andromacs.core.parser.AgendaFilter
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaGroups
 import com.example.andromacs.core.parser.AgendaMode
+import com.example.andromacs.core.parser.AgendaSection
 import com.example.andromacs.ui.theme.AndromacsTheme
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -263,6 +264,51 @@ class AgendaScreenTest {
         composeRule.onNodeWithText(context.getString(R.string.agenda_back)).assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.agenda_back)).performClick()
         composeRule.runOnIdle { assertEquals(1, backs) }
+    }
+
+    @Test
+    fun sectionHeader_reportsToggle() {
+        var toggled: AgendaSection? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        mode = AgendaMode.TODAY,
+                        groups = groups(),
+                        loading = false,
+                    ),
+                    onToggleSection = { toggled = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-section-overdue").performClick()
+        composeRule.runOnIdle { assertEquals(AgendaSection.OVERDUE, toggled) }
+    }
+
+    @Test
+    fun collapsedSection_hidesRows_butKeepsHeader() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        mode = AgendaMode.TODAY,
+                        groups = groups(),
+                        loading = false,
+                        collapsedSections = setOf(AgendaSection.OVERDUE),
+                    ),
+                )
+            }
+        }
+
+        // Заголовок со счётчиком остаётся, строки раздела скрыты (S-023).
+        composeRule.onNodeWithTag("agenda-section-overdue").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            context.getString(R.string.agenda_overdue) + " (1)",
+        ).assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-row-a.org-0").assertDoesNotExist()
+        // Остальные разделы не тронуты.
+        composeRule.onNodeWithTag("agenda-row-a.org-1").assertIsDisplayed()
     }
 
     private fun groups() = AgendaGroups(

@@ -195,6 +195,8 @@
     <string name="agenda_section_today">Сегодня</string>
     <string name="agenda_this_week">На этой неделе</string>
     <string name="agenda_no_date">Без даты</string>
+    <string name="agenda_collapse_section">Свернуть раздел</string>
+    <string name="agenda_expand_section">Развернуть раздел</string>
     <string name="agenda_empty">Задач нет</string>
     <string name="agenda_error">Не удалось загрузить agenda.</string>
     <string name="agenda_source_emacs">Agenda: Emacs</string>

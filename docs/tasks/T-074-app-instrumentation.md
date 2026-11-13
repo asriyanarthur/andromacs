@@ -43,7 +43,7 @@ AppLog.event("nav.$screen", EventKind.NAVIGATION)
 | outline | `ui.outline.back`, `ui.outline.edit`, `ui.outline.fold`, `ui.outline.collapse_all`, `ui.outline.expand_all`, `ui.outline.narrow`, `ui.outline.focus`, `ui.outline.narrow_cancel`, `ui.outline.refile`, `ui.outline.properties`, `ui.outline.clock_in`, `ui.outline.clock_out`, `ui.outline.query_run`, `ui.outline.link_open` |
 | editor | `ui.editor.back`, `ui.editor.save`, `ui.editor.undo`, `ui.editor.redo`, `ui.editor.conflict_mine`, `ui.editor.conflict_theirs`, `ui.editor.conflict_copy` |
 | search | `ui.search.back`, `ui.search.query`, `ui.search.open`, `ui.search.reindex`, `ui.search.retry` |
-| agenda | `ui.agenda.back`, `ui.agenda.refresh`, `ui.agenda.query`, `ui.agenda.toggle_todo`, `ui.agenda.toggle_tag`, `ui.agenda.clear_filters`, `ui.agenda.open`, `ui.agenda.mode` |
+| agenda | `ui.agenda.back`, `ui.agenda.refresh`, `ui.agenda.query`, `ui.agenda.toggle_todo`, `ui.agenda.toggle_tag`, `ui.agenda.clear_filters`, `ui.agenda.open`, `ui.agenda.mode`, `ui.agenda.toggle_section` (T-126, S-023) |
 | capture | `ui.capture.back`, `ui.capture.save`, `ui.capture.template_select` |
 | capture templates | `ui.capture_templates.back`, `ui.capture_templates.create`, `ui.capture_templates.edit`, `ui.capture_templates.save`, `ui.capture_templates.delete` |
 | refile | `ui.refile.back`, `ui.refile.confirm`, `ui.refile.cancel` |
