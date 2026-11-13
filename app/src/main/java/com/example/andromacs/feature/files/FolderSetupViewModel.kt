@@ -83,6 +83,13 @@ class FolderSetupViewModel(
     @Volatile
     private var scanToken: Int = 0
 
+    /**
+     * When the last scan/sync started (epoch millis): the foreground sync
+     * (T-128) is throttled by it, so switching apps or rotating the screen
+     * does not scan the folder again.
+     */
+    private var lastSyncAtMillis: Long = 0L
+
     init {
         restoreSavedFolder()
     }
@@ -117,6 +124,73 @@ class FolderSetupViewModel(
                     applyScheduling(enabled = settings.mirrorEnabled, hasFolder = true)
                     scanFolder(savedUri, settings.folderRootId)
                 }
+            }
+        }
+    }
+
+    /**
+     * Фоновая сверка папки, когда приложение выходит на передний план (T-128).
+     *
+     * Правка `.org`-файла **вне приложения** (другой редактор, синхронизация с
+     * настольным Org) видна повестке только после `sync`: зеркало и индекс Room
+     * хранят прежние даты, и задача остаётся в «Просрочено», хотя в файле
+     * `SCHEDULED` уже стоит завтра (S-007 FR-5, AC-3).
+     *
+     * Сверка фоновая:
+     * - экран файлов не уходит в «Сканирование…», список файлов обновляется
+     *   на месте;
+     * - статус зеркала публикуется, индекс перестраивается — повестка
+     *   обновляется сама (S-007 FR-5).
+     *
+     * Пауза между сверками — [FOREGROUND_SYNC_THROTTLE_MS]: смена приложения
+     * или поворот экрана не должны приводить к повторному сканированию.
+     */
+    fun syncInBackground() {
+        if (_state.value !is FolderSetupState.Loaded) return
+        val timestamp = now()
+        if (timestamp - lastSyncAtMillis < FOREGROUND_SYNC_THROTTLE_MS) return
+        lastSyncAtMillis = timestamp
+        viewModelScope.launch {
+            val settings = readFolderSettings()
+            val folderUri = settings.folderUri ?: return@launch
+            val rootId = settings.folderRootId ?: return@launch
+            val scan = try {
+                AppLog.measureSuspend(PERF_FOLDER_SCAN) {
+                    folderScanner.scan(folderUri, rootId) { }
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                // Фоновая сверка не должна ломать UI: ошибка — в журнал, экран
+                // остаётся как есть (доступ проверяется отдельно, T-015).
+                AppLog.event("error.folder.scan", EventKind.ERROR)
+                return@launch
+            }
+            val status = try {
+                AppLog.measureSuspend(PERF_FOLDER_SYNC) {
+                    folderSync.sync(
+                        folderUri = folderUri,
+                        rootId = rootId,
+                        files = scan.files,
+                        scanComplete = scan.warnings.isEmpty(),
+                    ).toMirrorStatus()
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                MirrorStatus(errorMessage = error.message ?: error.javaClass.simpleName)
+            }
+            mirrorStatusStore.publish(status)
+            // Индекс перестраивается по новому содержимому — повестка видит
+            // новые даты (S-007 FR-5).
+            indexScheduling.enqueue()
+            val current = _state.value
+            if (current is FolderSetupState.Loaded && current.folderUri == folderUri) {
+                _state.value = current.copy(
+                    files = OrgFileSorting.sorted(scan.files),
+                    lastScanAtEpochMillis = timestamp,
+                    warnings = scan.warnings,
+                )
             }
         }
     }
@@ -329,6 +403,8 @@ class FolderSetupViewModel(
         stateJob?.cancel()
         // Invalidate progress from any superseded scan before the new one runs.
         scanToken++
+        // Сверка уже идёт — фоновая сверка (T-128) сразу после неё не нужна.
+        lastSyncAtMillis = now()
         stateJob = viewModelScope.launch { block() }
     }
 
@@ -395,6 +471,17 @@ class FolderSetupViewModel(
     companion object {
         private const val PERF_FOLDER_SCAN = "perf.folder.scan"
         private const val PERF_FOLDER_SYNC = "perf.folder.sync"
+
+        /**
+         * Пауза между фоновыми сверками папки (T-128).
+         *
+         * Приложение выходит на передний план часто (смена приложения, rotation);
+         * без паузы каждое такое событие сканировало бы папку заново. Пауза
+         * короче, чем обычный интервал фонового sync'а (6 ч), поэтому правка
+         * файла видна в повестке сразу, как только пользователь вернулся в
+         * приложение.
+         */
+        const val FOREGROUND_SYNC_THROTTLE_MS: Long = 30_000L
 
         /** Manual DI (OQ-009): build the ViewModel from an activity-level container. */
         fun factory(

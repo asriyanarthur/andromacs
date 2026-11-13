@@ -537,6 +537,9 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         AppLog.event("lifecycle.app.foreground", EventKind.LIFECYCLE)
+        // T-128: правка .org-файла вне приложения видна повестке только после
+        // sync — при выходе на передний план сверяем папку в фоне.
+        filesViewModel.syncInBackground()
     }
 
     override fun onStop() {

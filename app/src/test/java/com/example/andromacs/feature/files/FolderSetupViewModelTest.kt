@@ -13,6 +13,7 @@ import com.example.andromacs.core.io.mirror.MirrorExternalChange
 import com.example.andromacs.core.io.mirror.MirrorSyncResult
 import com.example.andromacs.core.io.mirror.MirrorSyncWarning
 import com.example.andromacs.core.io.mirror.TrackedFile
+import com.example.andromacs.core.index.IndexScheduling
 import com.example.andromacs.core.mirror.FolderSync
 import com.example.andromacs.core.mirror.MirrorScheduling
 import com.example.andromacs.core.mirror.MirrorStatus
@@ -47,6 +48,9 @@ import org.junit.Test
 class FolderSetupViewModelTest {
 
     private val mainDispatcher = StandardTestDispatcher()
+
+    /** Часы теста: их двигает [clock], чтобы проверить паузу фоновой сверки. */
+    private var clock: Long = 1_700_000_000_000L
 
     @Before
     fun setUp() {
@@ -928,6 +932,86 @@ class FolderSetupViewModelTest {
         assertEquals(listOf("cleared"), scheduling.events)
     }
 
+    /**
+     * T-128: правка .org-файла вне приложения видна повестке только после
+     * sync — при выходе на передний план папка сверяется в фоне.
+     */
+    @Test
+    fun `foreground sync rescans the folder and reindexes without a loading state`() = runTest {
+        val repository = FakeFolderSettingsRepository(
+            FolderSettings(folderUri = TREE_URI, folderRootId = ROOT_ID),
+        )
+        val scanner = FakeFolderScanner(ScanResult(files = listOf(SAMPLE_FILE)))
+        val sync = FakeFolderSync()
+        val indexScheduling = FakeIndexScheduling()
+        val viewModel = viewModel(
+            repository = repository,
+            access = FakeFolderAccess(accessibleUris = mutableSetOf(TREE_URI)),
+            scanner = scanner,
+            sync = sync,
+            indexScheduling = indexScheduling,
+        )
+        advanceUntilIdle()
+        assertEquals(1, scanner.calls.size)
+
+        // Возврат на передний план: папка сверяется заново.
+        clock = SCAN_AT + 120_000L
+        scanner.result = ScanResult(files = listOf(OTHER_FILE))
+        viewModel.syncInBackground()
+        advanceUntilIdle()
+
+        assertEquals(2, scanner.calls.size)
+        assertEquals(2, sync.calls.size)
+        // Переиндексация: при первом сканировании и после фоновой сверки.
+        assertEquals(2, indexScheduling.calls)
+        // Экран не мигает «Сканирование…», список файлов обновлён на месте.
+        assertEquals(
+            FolderSetupState.Loaded(
+                folderUri = TREE_URI,
+                rootId = ROOT_ID,
+                files = listOf(OTHER_FILE),
+                lastScanAtEpochMillis = clock,
+            ),
+            viewModel.state.value,
+        )
+    }
+
+    @Test
+    fun `foreground sync is throttled so app switches do not rescan`() = runTest {
+        val scanner = FakeFolderScanner(ScanResult(files = listOf(SAMPLE_FILE)))
+        val viewModel = viewModel(
+            repository = FakeFolderSettingsRepository(
+                FolderSettings(folderUri = TREE_URI, folderRootId = ROOT_ID),
+            ),
+            access = FakeFolderAccess(accessibleUris = mutableSetOf(TREE_URI)),
+            scanner = scanner,
+        )
+        advanceUntilIdle()
+
+        clock = SCAN_AT + 120_000L
+        viewModel.syncInBackground()
+        advanceUntilIdle()
+        viewModel.syncInBackground()
+        advanceUntilIdle()
+
+        // Первая сверка прошла, вторая — внутри паузы.
+        assertEquals(2, scanner.calls.size)
+    }
+
+    @Test
+    fun `foreground sync does nothing without a loaded folder`() = runTest {
+        val scanner = FakeFolderScanner()
+        val viewModel = viewModel(scanner = scanner)
+        advanceUntilIdle()
+
+        clock = SCAN_AT + 120_000L
+        viewModel.syncInBackground()
+        advanceUntilIdle()
+
+        assertEquals(0, scanner.calls.size)
+        assertEquals(FolderSetupState.NoFolder(), viewModel.state.value)
+    }
+
     private fun viewModel(
         repository: FakeFolderSettingsRepository = FakeFolderSettingsRepository(),
         access: FakeFolderAccess = FakeFolderAccess(),
@@ -935,6 +1019,7 @@ class FolderSetupViewModelTest {
         sync: FakeFolderSync = FakeFolderSync(),
         statusStore: MirrorStatusStore = MirrorStatusStore(),
         scheduling: FakeMirrorScheduling = FakeMirrorScheduling(),
+        indexScheduling: FakeIndexScheduling = FakeIndexScheduling(),
     ): FolderSetupViewModel = FolderSetupViewModel(
         settingsRepository = repository,
         folderAccess = access,
@@ -942,7 +1027,8 @@ class FolderSetupViewModelTest {
         folderSync = sync,
         mirrorStatusStore = statusStore,
         mirrorScheduling = scheduling,
-        now = { SCAN_AT },
+        indexScheduling = indexScheduling,
+        now = { clock },
     )
 
     private companion object {
@@ -950,7 +1036,6 @@ class FolderSetupViewModelTest {
         const val ROOT_ID = "primary:Org"
         const val SCAN_AT = 1_700_000_000_000L
         const val OLD_SCAN_AT = 1_600_000_000_000L
-
         val SAMPLE_FILE = OrgFileSummary(
             relativePath = "projects/todo.org",
             displayName = "todo.org",
@@ -1127,5 +1212,20 @@ private class FakeMirrorScheduling : MirrorScheduling {
 
     override fun enqueueManualSync() {
         events += "manual"
+    }
+}
+
+/** Счётчик постановок переиндексации (T-128). */
+private class FakeIndexScheduling : IndexScheduling {
+
+    var calls: Int = 0
+        private set
+
+    override fun enqueue() {
+        calls++
+    }
+
+    override fun cancel() {
+        Unit
     }
 }
