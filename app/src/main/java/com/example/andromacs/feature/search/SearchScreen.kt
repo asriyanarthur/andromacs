@@ -53,6 +53,7 @@ import com.example.andromacs.core.parser.SearchHighlighter
 import com.example.andromacs.core.parser.SearchMode
 import com.example.andromacs.core.parser.SearchQuery
 import com.example.andromacs.core.parser.SearchResult
+import com.example.andromacs.ui.navigation.LocalDrawerOpen
 
 /** Search route (S-006 FR-4/FR-5, T-036; S-020 T-113). */
 @Composable
@@ -86,7 +87,9 @@ fun SearchRoute(
         AppLog.event("ui.search.back")
         onBack()
     }
-    BackHandler(onBack = loggedBack)
+    // Пока панель слева открыта, «Назад» закрывает её, а не экран
+    // (S-020 FR-A5, см. LocalDrawerOpen).
+    BackHandler(enabled = !LocalDrawerOpen.current) { loggedBack() }
 
     SearchScreen(
         state = state,

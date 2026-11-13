@@ -2,6 +2,7 @@ package com.example.andromacs
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.ColumnScope
@@ -35,27 +36,32 @@ import com.example.andromacs.feature.properties.PropertiesRoute
 import com.example.andromacs.feature.refile.RefileRoute
 import com.example.andromacs.feature.search.SearchRoute
 import com.example.andromacs.feature.settings.SettingsRoute
+import com.example.andromacs.ui.navigation.AgendaBack
 import com.example.andromacs.ui.navigation.DrawerHost
+import com.example.andromacs.ui.navigation.HomeScreen
+import com.example.andromacs.ui.navigation.StartDestination
 import com.example.andromacs.ui.navigation.isExpandedDrawer
 import com.example.andromacs.ui.theme.AndromacsTheme
 import kotlinx.coroutines.launch
 
 /**
- * Single activity (docs/10-ui-flows.md). M1 shows the folder picker and the
- * `.org` file list; T-025 adds the file → outline transition; T-028 adds the
- * outline → editor screen.
+ * Single activity (docs/10-ui-flows.md).
  *
- * Navigation is a minimal in-memory back stack: optional opened file + an
- * `editing` flag on top of the file list. This avoids a new Compose Navigation
- * dependency (and an ADR) for a three-screen flow; M4+ can introduce a real
- * back stack when editor/search/agenda make it worthwhile. `rememberSaveable`
- * keeps the opened path and editor flag across configuration changes/process
- * recreation.
+ * **Домашний экран — повестка** (S-022): приложение открывается на списке
+ * дел («Сегодня»/«Неделя»), а выбор конкретного `.org`-файла делается из
+ * панели слева (свайп с левого края или «☰»). Экран «Файлы .org» (папка,
+ * синхронизация, быстрая заметка) остаётся доступен из той же панели и
+ * показывается сам, когда папка ещё не выбрана или недоступна.
  *
- * The ViewModel is activity-scoped so [onResume] can re-check folder access
- * (T-015) without adding a Compose lifecycle dependency. Files and settings
- * are never deleted when the grant is revoked; the UI switches to
- * "folder unavailable".
+ * Навигация — минимальный in-memory back stack: открытый файл, флаг
+ * редактора и флаги экранов (`rememberSaveable` держит их при повороте
+ * экрана и при пересоздании процесса). Это позволяет не заводить Compose
+ * Navigation (и ADR) ради набора экранов; когда понадобится глубокая
+ * история — вернуться к вопросу.
+ *
+ * ViewModel — activity-scoped, чтобы `onResume` мог перепроверить доступ к
+ * папке (T-015). Файлы и настройки при отзыве разрешения не удаляются: UI
+ * показывает «Папка недоступна».
  */
 class MainActivity : ComponentActivity() {
 
@@ -88,8 +94,16 @@ class MainActivity : ComponentActivity() {
                 var openedFromSearch by rememberSaveable { mutableStateOf(false) }
                 var searchReturnAgenda by rememberSaveable { mutableStateOf(false) }
                 var searchReturnPath by rememberSaveable { mutableStateOf<String?>(null) }
+                // Поиск открыт с экрана «Файлы .org» — «Назад» возвращает туда.
+                var searchReturnFiles by rememberSaveable { mutableStateOf(false) }
+                // Повестка открыта явно (не как домашний экран) — например, из
+                // панели при открытом файле.
                 var agenda by rememberSaveable { mutableStateOf(false) }
+                // Откуда повестка попала в текущий экран: определяет «Назад».
+                var agendaBack by rememberSaveable { mutableStateOf(AgendaBack.HOME) }
                 var openedFromAgenda by rememberSaveable { mutableStateOf(false) }
+                // Экран «Файлы .org» открыт явно (из панели или с повестки).
+                var filesScreen by rememberSaveable { mutableStateOf(false) }
                 var capturing by rememberSaveable { mutableStateOf(false) }
                 var captureSession by rememberSaveable { mutableStateOf(0) }
                 var captureResult by rememberSaveable { mutableStateOf(0) }
@@ -111,6 +125,22 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(path, outlineRefresh, settings) {
                     todoKeywords = container.todoKeywords()
                 }
+                // Домашний экран (S-022): повестка, если с папкой всё в порядке;
+                // экран «Файлы .org» — если папку ещё не выбрали или она
+                // недоступна (там объяснение и действия).
+                val folderState by filesViewModel.state.collectAsState()
+                // Проблема с папкой помнит, что экран файлов уже показывался:
+                // пересканирование после «Повторить» (и первый скан после
+                // выбора папки) не должно переключать экран на пустую
+                // повестку.
+                var folderProblem by remember { mutableStateOf(false) }
+                val homeScreen = StartDestination.home(folderState, folderProblem)
+                LaunchedEffect(homeScreen) {
+                    folderProblem = homeScreen == HomeScreen.FILES
+                }
+                val showFiles = filesScreen ||
+                    (homeScreen == HomeScreen.FILES && openedFilePath == null)
+                val showAgenda = !showFiles && (agenda || openedFilePath == null)
                 // Derived from the exact same flags that pick the branch below,
                 // so the logged screen always matches what is on screen.
                 val screenName = when {
@@ -121,8 +151,8 @@ class MainActivity : ComponentActivity() {
                     settings -> "settings"
                     capturing -> "capture"
                     searching -> "search"
-                    agenda -> "agenda"
-                    path == null -> "files"
+                    showFiles -> "files"
+                    showAgenda -> "agenda"
                     editing -> "editor"
                     else -> "outline"
                 }
@@ -137,7 +167,7 @@ class MainActivity : ComponentActivity() {
                 val drawerState = rememberDrawerState(DrawerValue.Closed)
                 val drawerScope = rememberCoroutineScope()
                 val expandedDrawer = isExpandedDrawer()
-                val folderState by filesViewModel.state.collectAsState()
+                val emacsEngine by container.emacsEngines.collectAsState()
                 val showDrawer = screenName == "outline" ||
                     screenName == "agenda" ||
                     screenName == "search"
@@ -163,11 +193,13 @@ class MainActivity : ComponentActivity() {
                         openedFromSearch = false
                         openedFromAgenda = false
                         searchReturnAgenda = false
+                        searchReturnFiles = false
                         openedFilePath = filePath
                         openAtLine = null
                         editing = false
                         searching = false
                         agenda = false
+                        filesScreen = false
                     }
                     closeDrawer()
                 }
@@ -189,15 +221,23 @@ class MainActivity : ComponentActivity() {
                             openedFromAgenda = false
                             searching = false
                             agenda = false
+                            filesScreen = false
+                        },
+                        onFolderScreen = {
+                            AppLog.event("ui.drawer.folder")
+                            closeDrawer()
+                            filesScreen = true
                         },
                         onSearch = {
                             closeDrawer()
                             captureResult = 0
+                            AppLog.event("ui.drawer.search")
                             // AC-2: «Назад» из поиска возвращает на экран, откуда
                             // пришли, а не на список файлов. Outline/файлы
                             // восстанавливаются сами (открытый файл или его
                             // отсутствие), agenda требует явного флага.
                             searchReturnAgenda = screenName == "agenda"
+                            searchReturnFiles = false
                             searchReturnPath = openedFilePath
                             openedFromAgenda = false
                             agenda = false
@@ -206,13 +246,55 @@ class MainActivity : ComponentActivity() {
                         onAgenda = {
                             closeDrawer()
                             captureResult = 0
+                            AppLog.event("ui.drawer.agenda")
                             openedFromSearch = false
                             searching = false
                             agenda = true
+                            agendaBack = StartDestination.agendaBack(
+                                fileOpen = openedFilePath != null,
+                            )
                         },
                         onSettings = {
                             closeDrawer()
+                            AppLog.event("ui.drawer.settings")
                             settings = true
+                        },
+                    )
+                }
+                // «Назад» из повестки: домашняя повестка — выход из приложения;
+                // повестка с экрана файлов — назад на него; повестка при
+                // открытом файле — назад в outline.
+                val agendaBackAction: (() -> Unit)? = when (agendaBack) {
+                    AgendaBack.HOME -> null
+                    AgendaBack.FILES -> {
+                        {
+                            agenda = false
+                            filesScreen = true
+                        }
+                    }
+
+                    AgendaBack.FILE -> {
+                        {
+                            agenda = false
+                        }
+                    }
+                }
+                val agendaContent: @Composable () -> Unit = {
+                    AgendaRoute(
+                        repository = container.agendaRepository,
+                        indexStatusStore = container.indexStatusStore,
+                        mirrorStatusStore = container.mirrorStatusStore,
+                        emacsAgendaSource = container.emacsAgendaSource,
+                        // null → домашний экран: «Назад» выходит из приложения.
+                        onBack = agendaBackAction,
+                        onOpenDrawer = drawerOnOpen,
+                        onOpen = { filePath, startLine ->
+                            agenda = false
+                            openedFromAgenda = true
+                            openedFromSearch = false
+                            openedFilePath = filePath
+                            openAtLine = startLine
+                            editing = false
                         },
                     )
                 }
@@ -288,15 +370,24 @@ class MainActivity : ComponentActivity() {
                         onBack = {
                             searching = false
                             // AC-2: return to the screen the search was opened from.
-                            if (searchReturnAgenda) {
-                                searchReturnAgenda = false
-                                agenda = true
-                            } else {
-                                // null → search was opened from the files screen;
-                                // a result opened meanwhile must not keep the
-                                // file open behind the search.
-                                openedFilePath = searchReturnPath
-                                openAtLine = null
+                            when {
+                                searchReturnAgenda -> {
+                                    searchReturnAgenda = false
+                                    agenda = true
+                                }
+
+                                searchReturnFiles -> {
+                                    searchReturnFiles = false
+                                    filesScreen = true
+                                }
+
+                                else -> {
+                                    // null → search was opened from the files screen;
+                                    // a result opened meanwhile must not keep the
+                                    // file open behind the search.
+                                    openedFilePath = searchReturnPath
+                                    openAtLine = null
+                                }
                             }
                             searchReturnPath = null
                         },
@@ -310,25 +401,14 @@ class MainActivity : ComponentActivity() {
                             editing = false
                         },
                     )
-                } else if (agenda) {
-                    AgendaRoute(
-                        repository = container.agendaRepository,
-                        indexStatusStore = container.indexStatusStore,
-                        mirrorStatusStore = container.mirrorStatusStore,
-                        emacsAgendaSource = container.emacsAgendaSource,
-                        onBack = { agenda = false },
-                        onOpenDrawer = drawerOnOpen,
-                        onOpen = { filePath, startLine ->
-                            agenda = false
-                            openedFromAgenda = true
-                            openedFromSearch = false
-                            openedFilePath = filePath
-                            openAtLine = startLine
-                            editing = false
-                        },
-                    )
-                } else if (path == null) {
-                    val emacsEngine by container.emacsEngines.collectAsState()
+                } else if (showFiles) {
+                    // Экран «Файлы .org»: точка входа при первом запуске и
+                    // доступ из панели слева. «Назад» возвращает на домашний
+                    // экран (повестку); при первом запуске «Назад» закрывает
+                    // приложение — возвращаться некуда.
+                    BackHandler(enabled = filesScreen) {
+                        filesScreen = false
+                    }
                     FolderSetupRoute(
                         viewModel = filesViewModel,
                         onFileClick = { file ->
@@ -338,19 +418,25 @@ class MainActivity : ComponentActivity() {
                             openedFilePath = file.relativePath
                             openAtLine = null
                             editing = false
+                            agenda = false
+                            filesScreen = false
                         },
                         emacsEngine = emacsEngine,
                         onSearch = {
                             captureResult = 0
                             searchReturnAgenda = false
+                            searchReturnFiles = true
                             searchReturnPath = null
                             openedFromAgenda = false
+                            agenda = false
                             searching = true
                         },
                         onAgenda = {
                             captureResult = 0
                             openedFromSearch = false
                             agenda = true
+                            agendaBack = AgendaBack.FILES
+                            filesScreen = false
                         },
                         onSettings = { settings = true },
                         onCapture = {
@@ -364,7 +450,9 @@ class MainActivity : ComponentActivity() {
                             else -> null
                         },
                     )
-                } else if (editing) {
+                } else if (showAgenda) {
+                    agendaContent()
+                } else if (editing && path != null) {
                     EditorRoute(
                         relativePath = path,
                         repository = container.editorRepository,
@@ -372,7 +460,7 @@ class MainActivity : ComponentActivity() {
                         narrowingSession = container.narrowingSession,
                         onBack = { editing = false },
                     )
-                } else {
+                } else if (path != null) {
                     OutlineRoute(
                         relativePath = path,
                         repository = container.outlineRepository,
@@ -400,6 +488,7 @@ class MainActivity : ComponentActivity() {
                         // сюда же — файл остаётся открытым.
                         onSearch = {
                             searchReturnAgenda = false
+                            searchReturnFiles = false
                             searchReturnPath = openedFilePath
                             captureResult = 0
                             openedFromAgenda = false
@@ -426,6 +515,9 @@ class MainActivity : ComponentActivity() {
                         refreshKey = outlineRefresh,
                         todoKeywords = todoKeywords,
                     )
+                } else {
+                    // Файла нет — домашний экран (повестка, FR-A1).
+                    agendaContent()
                 }
                 }
                 if (showDrawer) {
@@ -448,8 +540,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        AppLog.event("lifecycle.app.background", EventKind.LIFECYCLE)
         super.onStop()
+        AppLog.event("lifecycle.app.background", EventKind.LIFECYCLE)
     }
 
     override fun onResume() {

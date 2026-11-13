@@ -85,6 +85,7 @@ import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.core.parser.resolveFocus
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockRepository
+import com.example.andromacs.ui.navigation.LocalDrawerOpen
 import com.example.andromacs.ui.theme.AndromacsTheme
 import java.time.Duration
 
@@ -223,7 +224,9 @@ fun OutlineRoute(
         AppLog.event("ui.outline.edit")
         onEdit()
     }
-    BackHandler(onBack = systemBack)
+    // Пока панель слева открыта, «Назад» закрывает её, а не экран
+    // (S-020 FR-A5, см. LocalDrawerOpen).
+    BackHandler(enabled = !LocalDrawerOpen.current) { systemBack() }
     OutlineScreen(
         relativePath = relativePath,
         state = state,

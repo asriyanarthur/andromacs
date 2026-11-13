@@ -43,7 +43,7 @@ import com.example.andromacs.core.io.OrgFileSummary
 import com.example.andromacs.core.io.ScanProgress
 
 /**
- * Contents of the file drawer (S-020 FR-A3/FR-A7/FR-A8, T-114).
+ * Contents of the file drawer (S-020 FR-A3/FR-A7/FR-A8, T-114; S-022 FR-C2).
  *
  * The list comes from the activity-scoped [FolderSetupViewModel] — the same
  * source as the files screen (FR-A7), so no second scan is started here.
@@ -53,6 +53,10 @@ import com.example.andromacs.core.io.ScanProgress
  *
  * The current file (if any) is highlighted via [NavigationDrawerItem]'s
  * `selected` state.
+ *
+ * The navigation section has the item «Папка» ([onFolderScreen]): the agenda
+ * is the home screen of the app (S-022), so the full files screen (folder,
+ * sync status, quick note) is reachable from the drawer.
  */
 @Composable
 fun FileDrawerContent(
@@ -61,6 +65,7 @@ fun FileDrawerContent(
     onFileClick: (String) -> Unit,
     onRefresh: () -> Unit,
     onChooseFolder: () -> Unit,
+    onFolderScreen: () -> Unit,
     onSearch: () -> Unit,
     onAgenda: () -> Unit,
     onSettings: () -> Unit,
@@ -108,6 +113,7 @@ fun FileDrawerContent(
         HorizontalDivider()
         DrawerNavigation(
             onRefresh = onRefresh,
+            onFolderScreen = onFolderScreen,
             onSearch = onSearch,
             onAgenda = onAgenda,
             onSettings = onSettings,
@@ -363,6 +369,7 @@ private fun ColumnScope.DrawerFiles(
 @Composable
 private fun DrawerNavigation(
     onRefresh: () -> Unit,
+    onFolderScreen: () -> Unit,
     onSearch: () -> Unit,
     onAgenda: () -> Unit,
     onSettings: () -> Unit,
@@ -373,6 +380,15 @@ private fun DrawerNavigation(
             .padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        NavigationDrawerItem(
+            label = { Text(stringResource(R.string.drawer_folder)) },
+            selected = false,
+            onClick = onFolderScreen,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp)
+                .testTag("drawer-folder"),
+        )
         NavigationDrawerItem(
             label = { Text(stringResource(R.string.drawer_update)) },
             selected = false,

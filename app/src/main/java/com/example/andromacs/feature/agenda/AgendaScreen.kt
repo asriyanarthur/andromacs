@@ -55,19 +55,24 @@ import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaMode
 import com.example.andromacs.core.parser.AgendaSection
 import com.example.andromacs.core.parser.AgendaSectionData
+import com.example.andromacs.ui.navigation.LocalDrawerOpen
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 
-/** Agenda route (S-007, T-039). */
+/** Agenda route (S-007, T-039; S-022 — повестка как домашний экран). */
 @Composable
 fun AgendaRoute(
     repository: AgendaRepository,
     indexStatusStore: IndexStatusStore,
     mirrorStatusStore: MirrorStatusStore,
-    onBack: () -> Unit,
+    /**
+     * `null` → повестка домашний экран (S-022): кнопки «Назад» нет, а
+     * системная «Назад» выходит из приложения.
+     */
+    onBack: (() -> Unit)?,
     onOpen: (filePath: String, startLine: Int) -> Unit,
     onOpenDrawer: (() -> Unit)? = null,
     emacsAgendaSource: EmacsAgendaSource? = null,
@@ -89,16 +94,17 @@ fun AgendaRoute(
     val state by viewModel.state.collectAsState()
     val indexStatus by indexStatusStore.status.collectAsState()
 
-    val loggedBack = {
+    // Пока панель слева открыта, «Назад» закрывает её, а не экран
+    // (S-020 FR-A5, см. LocalDrawerOpen).
+    BackHandler(enabled = onBack != null && !LocalDrawerOpen.current) {
         AppLog.event("ui.agenda.back")
-        onBack()
+        onBack?.invoke()
     }
-    BackHandler(onBack = loggedBack)
 
     AgendaScreen(
         state = state,
         indexStatus = indexStatus,
-        onBack = loggedBack,
+        onBack = onBack,
         onModeChanged = viewModel::setMode,
         onRetry = viewModel::retry,
         onOpen = onOpen,
@@ -117,7 +123,8 @@ fun AgendaRoute(
 fun AgendaScreen(
     state: AgendaUiState,
     indexStatus: IndexStatus = IndexStatus(),
-    onBack: () -> Unit = {},
+    /** `null` → домашний экран: кнопки «Назад» в шапке нет (S-022). */
+    onBack: (() -> Unit)? = null,
     onModeChanged: (AgendaMode) -> Unit = {},
     onRetry: () -> Unit = {},
     onOpen: (filePath: String, startLine: Int) -> Unit = { _, _ -> },
@@ -140,8 +147,10 @@ fun AgendaScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.agenda_title)) },
                 navigationIcon = {
-                    TextButton(onClick = onBack) {
-                        Text(stringResource(R.string.agenda_back))
+                    if (onBack != null) {
+                        TextButton(onClick = onBack) {
+                            Text(stringResource(R.string.agenda_back))
+                        }
                     }
                 },
                 actions = {

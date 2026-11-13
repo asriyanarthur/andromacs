@@ -237,6 +237,34 @@ class AgendaScreenTest {
             .assertIsDisplayed()
     }
 
+    @Test
+    fun homeScreen_hasNoBackButton() {
+        // Повестка — домашний экран (S-022): возвращаться некуда, поэтому
+        // кнопки «Назад» в шапке нет.
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(state = AgendaUiState(loading = false))
+            }
+        }
+        composeRule.onNodeWithText(context.getString(R.string.agenda_back)).assertDoesNotExist()
+    }
+
+    @Test
+    fun nestedScreen_showsBackButton_andReportsIt() {
+        var backs = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(loading = false),
+                    onBack = { backs += 1 },
+                )
+            }
+        }
+        composeRule.onNodeWithText(context.getString(R.string.agenda_back)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_back)).performClick()
+        composeRule.runOnIdle { assertEquals(1, backs) }
+    }
+
     private fun groups() = AgendaGroups(
         overdue = listOf(entry("Overdue", line = 0)),
         today = listOf(entry("Today", line = 1)),
