@@ -767,7 +767,7 @@
 | T-118 | `#+TODO:` файла как набор ключевых слов (`OrgTodoKeywords`), применение в `OrgDocumentReader`, ключ кэша разбора с набором | S-021 | done |
 | T-119 | Настройка «Настройки → Ключевые слова TODO»: DataStore (`todo_keywords`), UI, валидация, сброс (`:app`) | S-021 | done |
 | T-120 | Проводка: разбор (outline), индекс Room, отбор строк повестки, сброс индекса при смене набора, бейджи в outline | S-021 | done |
-| T-121 | Регресс, E2E-флоу `65_todo_keywords.yaml`, документы, закрытие M23 | S-021 | in-progress |
+| T-121 | Регресс, E2E-флоу `65_todo_keywords.yaml`, документы, закрытие M23 | S-021 | done |
 
 > **Реализовано (2026-11-13, T-117…T-120).** Спека:
 > [S-021](specs/S-021-todo-keywords-config.md) (`implemented`).
@@ -788,9 +788,8 @@
 >   сбрасывает индекс Room (производные данные, ADR-0004) и ставит
 >   переиндексацию в очередь.
 > - **Проверено:** `scripts/check.sh` — SUCCESS (1211 тест, 0 failures; Rust
->   19/19; lint 0 errors; `assembleDebug` OK). E2E-флоу
->   `65_todo_keywords.yaml` добавлен, на эмуляторе в этом проходе не
->   прогонялся.
+>   19/19; lint 0 errors; `assembleDebug` OK); полный Maestro на эмуляторе
+>   arm64 — **12/12 PASS** (включая новый флоу `65_todo_keywords.yaml`).
 > - **Ограничения:** «завершённость» в повестке — по **глобальной** настройке
 >   (OQ-039); импорта workflow из файла в настройку нет (OQ-040).
 
@@ -802,8 +801,8 @@ app 506 = 253 × 2 варианта сборки), 0 failures;
 `scripts/check.sh` — SUCCESS
 на машине с Android SDK. `:app`/Compose/Room/WorkManager компилируются и проходят
 unit/Robolectric;
-E2E на эмуляторе (Maestro) — PASS (последний полный прогон: 12/12, T-115;
-флоу `65_todo_keywords.yaml` (M23) добавлен, в этом проходе не прогонялся);
+E2E на эмуляторе (Maestro) — **12/12 PASS** (полный прогон 2026-11-13,
+T-121: 12 флоу, включая новый `65_todo_keywords.yaml`);
 встроенный Emacs 31.1 (`libemacs.so`) проверен на эмуляторе arm64, семантические
 методы (`agenda/build`, `file/index`, `file/changed`, `outline/query`) работают
 через реальный sidecar. Открытые

@@ -63,8 +63,8 @@
   `TodoBadgesTest`, `OrgTodoKeywordsTest` (`:core:parser`),
   `SettingsViewModelTest`, `DataStoreFolderSettingsRepositoryTest`,
   `RoomAgendaRepositoryTest` (`:app`).
-- E2E-флоу `.maestro/65_todo_keywords.yaml` добавлен; на эмуляторе в этом
-  проходе не прогонялся.
+- E2E-флоу `.maestro/65_todo_keywords.yaml` добавлен; полный Maestro на
+  эмуляторе arm64 — **12/12 PASS** (артефакты: `.maestro/out/20261113-081516`).
 
 ## [M22] Панель выбора файла (Orgzly-подобная) и поиск по regex (S-020) — реализован
 
