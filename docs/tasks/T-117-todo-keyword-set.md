@@ -73,7 +73,7 @@
 ## Acceptance criteria
 
 - AC-1: `TodoKeywordSet.DEFAULT` — активные `TODO NEXT WAITING`, завершённые
-  `DONE CANCELLED`.
+  `DONE CANCELLED CANCEL`.
 - AC-2: разбор `TODO NEXT WAITING | DONE CANCELLED` даёт активные
   `TODO NEXT WAITING` и завершённые `DONE CANCELLED`; `format` возвращает ту же
   строку.

@@ -279,12 +279,12 @@
   - **Запрос пользователя:** «CANCEL — как ещё один DONE» + «настройка, какие
     есть TODO и какие DONE, как в Emacs org-mode».
   - **T-117 (сделано):** `:core:parser` — модель `TodoKeywordSet`
-    (активные/завершённые) и Emacs-формат `TODO NEXT WAITING | DONE CANCELLED`
+    (активные/завершённые) и Emacs-формат `TODO NEXT WAITING | DONE CANCELLED CANCEL`
     (`TodoKeywordSpec.parse/format/fromTextOrDefault`; `|` — разделитель,
     fast-access суффиксы `TODO(t)` отбрасываются, ошибки: пусто / нет активных
     / повтор / слишком длинно). `AgendaSelector` исключает **завершённые** слова
-    (по умолчанию `DONE` **и** `CANCELLED` — раньше `CANCELLED` считался
-    активным), чипы фильтра прячут завершённые, `TodoBadges.badgeOf` рисует
+    (по умолчанию `DONE`, `CANCELLED` **и** `CANCEL` — раньше `CANCELLED`
+    считался активным), чипы фильтра прячут завершённые, `TodoBadges.badgeOf` рисует
     любое завершённое слово бейджем «DONE».
   - **T-118 (сделано):** `#+TODO:`/`#+SEQ_TODO:`/`#+TYP_TODO:` в **самом
     файле** задаёт набор ключевых слов этого файла и **важнее** настройки
@@ -302,6 +302,10 @@
     набор); смена набора сбрасывает индекс Room (производные данные,
     ADR-0004) и ставит переиндексацию в очередь; бейджи в outline учитывают
     набор (`CANCELLED` — серый, как `DONE`).
+  - **Проверено на реальном файле пользователя** (`test-fixtures/perf/home.org`,
+    не в git): в нём 261 `TODO`, 631 `DONE` и **88 `CANCEL`** — раньше эти
+    88 отменённых задач попадали в повестку как активные; теперь `CANCEL` и
+    `CANCELLED` входят в завершённые (запрос пользователя — именно «CANCEL»).
   - **Тесты:** `TodoKeywordSetTest`, `AgendaSelectionTest`, `AgendaFilterTest`,
     `TodoBadgesTest`, `OrgTodoKeywordsTest` (`:core:parser`),
     `SettingsViewModelTest`, `DataStoreFolderSettingsRepositoryTest`,

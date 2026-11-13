@@ -776,9 +776,9 @@
 > TODO и какие DONE, как в Emacs org-mode».
 >
 > - **Формат настройки — Emacs** (`org-todo-keywords`):
->   `TODO NEXT WAITING | DONE CANCELLED`; `|` отделяет завершённые;
+>   `TODO NEXT WAITING | DONE CANCELLED CANCEL`; `|` отделяет завершённые;
 >   fast-access суффиксы (`TODO(t)`) отбрасываются.
-> - **По умолчанию завершённые — `DONE` и `CANCELLED`:** отменённая задача
+> - **По умолчанию завершённые — `DONE`, `CANCELLED` и `CANCEL`:** отменённая задача
 >   больше не попадает в повестку и рисуется бейджем «DONE» в outline.
 > - **Приоритет:** `#+TODO:` в самом файле → настройка пользователя →
 >   встроенный набор.

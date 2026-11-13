@@ -41,9 +41,10 @@
      (`TodoKeywordSpec.format(TodoKeywordSet.DEFAULT)`), затем сохранение;
    - UI: раздел «Ключевые слова TODO» — `OutlinedTextField` (одна строка,
      `testTag = "settings-todo-keywords"`), подсказка формата
-     («Формат Emacs: `TODO NEXT | DONE CANCELLED` — `|` отделяет завершённые»),
-     под полем — текст ошибки (если есть), кнопки «Сохранить»
-     (`testTag = "settings-todo-keywords-save"`) и «Сбросить»
+     («Формат Emacs: `TODO NEXT | DONE CANCELLED CANCEL` — `|` отделяет
+     завершённые»), под полем — текст ошибки (если есть) или «Сейчас: …»
+     (действующий набор, когда поле пустое), кнопки «Сохранить ключевые
+     слова» (`testTag = "settings-todo-keywords-save"`) и «Сбросить»
      (`testTag = "settings-todo-keywords-reset"`).
    - строки — в `app/src/main/res/values/strings.xml` (без новых зависимостей).
 3. Разбор/формат берутся из `:core:parser` (`TodoKeywordSpec`), логика
