@@ -165,8 +165,10 @@ Emacs-движок доступен «из коробки»: приложени�
 
 ## 13. Критерии приёмки
 
-- **AC-1.** `./gradlew assembleDebug` собирает `app-arm64-v8a-debug.apk` и
-  `app-x86_64-debug.apk`; в каждом есть `lib/<abi>/libemacs.so` и
+- **AC-1.** `./gradlew assembleDebug` собирает ABI-split APK
+  (`andromacs-app-debug-arm64-v8a.apk` — имя зафиксировано в T-125; до
+  T-125 — `app-arm64-v8a-debug.apk` и `app-x86_64-debug.apk`); в каждом есть
+  `lib/<abi>/libemacs.so` и
   `assets/emacs/emacs-31.1-3-data.zip`. — ✅ (факт)
 - **AC-2.** sha256 всех скачанных пакетов проверяется; при несовпадении сборка
   падает. — ✅ (реализовано; проверено на реальном кэше)

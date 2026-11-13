@@ -309,7 +309,7 @@ Kotlin-парсер с быстрым путём M14 против Rust-ядра 
 ```bash
 ./scripts/build-rust.sh                       # host + Android ABI
 ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
-adb install -r app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+adb install -r app/build/outputs/apk/debug/andromacs-app-debug-arm64-v8a.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb push test-fixtures/perf/home.org /sdcard/Android/data/com.example.andromacs/files/
 ./gradlew :app:connectedDebugAndroidTest \

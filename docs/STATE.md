@@ -1273,7 +1273,8 @@
   ADR-0005) — каталог `files/emacs` не создаётся и процесс не стартует; после
   включения флага — распаковка 1.2 с, затем `hello` за ~0.3 с.
 - **E2E (эмулятор `andromacs_test`, arm64-v8a, API 35):** установка
-  `app-arm64-v8a-debug.apk`; включение флага; распаковка ≈1.2 с (первый раз),
+  `andromacs-app-debug-arm64-v8a.apk` (имя сборки — T-125); включение флага;
+  распаковка ≈1.2 с (первый раз),
   1–12 мс далее; процесс `libemacs.so` под uid приложения; logcat:
   `emacs engine ready: GNU Emacs 31.1 / andromacs-bridge 1 (protocol 1)`;
   настройки: «Режим: встроенный Emacs 31.1-3», «Emacs-движок: доступен»;
@@ -1350,7 +1351,7 @@
 | `./gradlew :core:emacs:test` (JVM) | ✅ 99 тестов, 0 ошибок | T-041…T-049, T-055, T-058/T-059: JSON/NDJSON, engine/fakes, client, транспорт/argv, фабрика, валидация, agenda-маппинг, ревизии, `BundledEmacsTest` (9), регресс фрейминга (1) |
 | `ConflictCopyNameTest` + `MirrorOrphansTest` (JVM) | ✅ 18 тестов, 0 ошибок | имена копий (включая `-N`), orphan-политика с `.conflict-backups`; Android/UI не собирались |
 | Конфигурация билда (`projects`, `:app:tasks`) | ✅ без SDK | AGP 8.13.2 + KSP 2.3.12 конфигурируются; каталог версий валиден |
-| `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:kspDebugKotlin` / `assembleDebug` / lint | ✅ M11: 310 тестов, `assembleDebug` и `lint` зелёные | Android SDK 36 + build-tools 36.0.0, JDK 17; ABI-split APK (`app-arm64-v8a-debug.apk`, `app-x86_64-debug.apk`) |
+| `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:kspDebugKotlin` / `assembleDebug` / lint | ✅ M11: 310 тестов, `assembleDebug` и `lint` зелёные | Android SDK 36 + build-tools 36.0.0, JDK 17; ABI-split APK (`andromacs-app-debug-arm64-v8a.apk` — имя зафиксировано в T-125) |
 | `FolderSetupViewModelTest` (41 тест, `app/src/test`) | ⛔️ НЕ ЗАПУЩЕНЫ | модуль `:app` требует Android SDK; +4 теста T-020 |
 | `OutlineViewModelTest` (14 тестов, `app/src/test`) | ✅ запущены в M10 | T-025/T-026/T-052/T-053; нужен Android SDK |
 | `EditorViewModelTest` (17 тестов, `app/src/test`) | ✅ запущены в M10 | T-028…T-031; нужен Android SDK |

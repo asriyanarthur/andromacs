@@ -241,6 +241,31 @@ android {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Fixed APK file name (T-125)
+//
+// One name for the whole project: the build output, the deploy folder and the
+// E2E runner all use `andromacs-app-<variant>-arm64-v8a.apk`.  Before, the
+// build produced `app-arm64-v8a-debug.apk` while the deploy folder used
+// `andromacs-app-debug-arm64-v8a.apk` (and the deployer agent a third
+// variant) — three names for one artifact.
+//
+// The project builds exactly one ABI (arm64-v8a, T-099), so every variant has
+// exactly one output and the name is unambiguous.
+//
+// The public AGP API has no setter for the file name, so the implementation
+// class is used (the only way to rename the artifact).
+// ---------------------------------------------------------------------------
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            (output as com.android.build.api.variant.impl.VariantOutputImpl)
+                .outputFileName
+                .set("andromacs-app-${variant.name}-arm64-v8a.apk")
+        }
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)

@@ -53,7 +53,7 @@ permissions:
      ставится на устройство штатно. Выпускаем только debug, пока не
      настроена подпись.
    - установка:
-     `"$HOME/Library/Android/sdk/platform-tools/adb" install -r app/build/outputs/apk/debug/app-arm64-v8a-debug.apk`
+     `"$HOME/Library/Android/sdk/platform-tools/adb" install -r app/build/outputs/apk/debug/andromacs-app-debug-arm64-v8a.apk`
      (ABI — `arm64-v8a`, см. T-099; x86_64 не собирается)
    - версия/ID приложения: `app/build.gradle.kts`, `com.example.andromacs.app.BuildInfo`
    - **Окружение:** в репозитории нет `local.properties`, поэтому `ANDROID_HOME`
@@ -70,13 +70,15 @@ permissions:
 
 ## Сохранение APK в «progs» (обязательно после успешной сборки)
 - Папка назначения: `~/all/projects/2021-01-01 progs/` (создай, если нет).
-- Имя файла: **только** `andromacs-app-debug-arm64.apk` (маппинг ABI:
-  `arm64-v8a` → `arm64`). С 2026-11-11 (T-099) собирается **только arm64-v8a** —
+- Имя файла: **только** `andromacs-app-debug-arm64-v8a.apk` — то же имя, что и
+  у файла сборки `app/build/outputs/apk/debug/andromacs-app-debug-arm64-v8a.apk`
+  (имя зафиксировано в T-125: сборка, деплой и E2E используют одно имя).
+  С 2026-11-11 (T-099) собирается **только arm64-v8a** —
   x86_64-варианта больше нет.
 - Release-APK **не выпускается** (пока): variant `release` не подписан, файл
   получается `*-release-unsigned.apk`. Копировать только debug.
 - Копировать собранный debug-APK, перезаписывая прежний файл:
-  `cp -f app/build/outputs/apk/debug/app-arm64-v8a-debug.apk "$HOME/all/projects/2021-01-01 progs/andromacs-app-debug-arm64.apk"`
+  `cp -f app/build/outputs/apk/debug/andromacs-app-debug-arm64-v8a.apk "$HOME/all/projects/2021-01-01 progs/andromacs-app-debug-arm64-v8a.apk"`
 - Копирование — после успешной сборки и (если была) установки; копируй тот APK, который
   реально собран в этом запуске.
 - В репозиторий APK не клади (рабочее дерево должно оставаться чистым).

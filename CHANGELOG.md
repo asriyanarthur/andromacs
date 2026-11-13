@@ -51,6 +51,14 @@
 - **Журнал событий:** добавлены `ui.drawer.folder`, `ui.drawer.search`,
   `ui.drawer.agenda`, `ui.drawer.settings` (ADR-0013).
 
+### Changed
+
+- **Одно фиксированное имя APK** (T-125): сборка сама отдаёт
+  `andromacs-app-debug-arm64-v8a.apk` (`app/build.gradle.kts`,
+  `androidComponents.onVariants`) — раньше сборка давала
+  `app-arm64-v8a-debug.apk`, а папка деплоя — ещё третье имя. Теперь
+  сборка, деплой и E2E-раннер используют одно и то же имя.
+
 ### Tests
 
 - `StartDestinationTest` (`:app`, JVM) — 9 тестов: домашний экран по

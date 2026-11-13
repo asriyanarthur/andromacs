@@ -77,7 +77,8 @@ arm64-v8a; x86_64 не нужны.** Это же закрывает OQ-028 («п
 - **AC-2.** `./gradlew assembleDebug` собирает **один** APK (arm64-v8a) со
   `libemacs.so` и `liborg_parser.so` внутри; x86_64-варианта нет. — ✅
   `output-metadata.json` содержит единственный элемент `arm64-v8a`.
-- **AC-3.** `unzip -l app/build/outputs/apk/debug/app-arm64-v8a-debug.apk` показывает
+- **AC-3.** `unzip -l app/build/outputs/apk/debug/andromacs-app-debug-arm64-v8a.apk`
+  (имя сборки зафиксировано в T-125) показывает
   `lib/arm64-v8a/liborg_parser.so` и `lib/arm64-v8a/libemacs.so`. — ✅
 - **AC-4.** Размер APK arm64 не вырос; ожидается уменьшение (нет второй ABI-сборки). — ✅
   44 598 649 B (arm64-APK не изменился; исчез x86_64-APK 44 872 380 B, экономия ≈42.8 MiB

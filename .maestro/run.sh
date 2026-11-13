@@ -3,7 +3,7 @@
 # E2E-прогон andromacs на эмуляторе через Maestro (S-013, ADR-0013).
 #
 # Что делает:
-#   1. собирает debug-APK (ABI arm64-v8a для Apple Silicon);
+#   1. собирает debug-APK `andromacs-app-debug-arm64-v8a.apk` (ABI arm64-v8a);
 #   2. поднимает эмулятор (если устройство уже есть — использует его);
 #   3. кладёт фикстуры в /sdcard/Documents/org-e2e (папка для SAF-пикера);
 #   4. ставит APK и прогоняет .maestro/*.yaml по порядку;
@@ -31,7 +31,6 @@ export MAESTRO_CLI_NO_ANALYTICS=true
 
 APP_ID="com.example.andromacs"
 AVD="${AVD:-andromacs_test}"
-ABI="${ABI:-arm64-v8a}"
 SEED_DIR="${SEED_DIR:-org-e2e}"
 DEVICE=""
 ONLY=""
@@ -70,7 +69,8 @@ if [[ "$BUILD" == "1" ]]; then
   ok "Сборка успешна"
 fi
 
-APK="$REPO_ROOT/app/build/outputs/apk/debug/app-${ABI}-debug.apk"
+# Фиксированное имя APK (T-125): сборка, деплой и E2E — одно имя.
+APK="$REPO_ROOT/app/build/outputs/apk/debug/andromacs-app-debug-arm64-v8a.apk"
 [[ -f "$APK" ]] || { fail "Нет APK: $APK"; exit 2; }
 
 # --- Устройство ---------------------------------------------------------------
@@ -104,8 +104,19 @@ adb -s "$DEVICE" shell wm dismiss-keyguard >/dev/null 2>&1
 # --- Фикстуры -----------------------------------------------------------------
 log "Фикстуры → /sdcard/Documents/$SEED_DIR"
 adb -s "$DEVICE" shell mkdir -p "/sdcard/Documents/$SEED_DIR" >/dev/null 2>&1
-adb -s "$DEVICE" push "$DIR/fixtures/." "/sdcard/Documents/$SEED_DIR/" > "$OUT_DIR/push.log" 2>&1 \
-  || { fail "Не удалось загрузить фикстуры"; exit 1; }
+# Повтор при ошибке: сразу после старта эмулятора медиахранилище может быть
+# ещё не готов и adb отвечает «Operation not permitted».
+PUSHED=0
+for attempt in 1 2 3 4 5; do
+  if adb -s "$DEVICE" push "$DIR/fixtures/." "/sdcard/Documents/$SEED_DIR/" \
+       > "$OUT_DIR/push.log" 2>&1; then
+    PUSHED=1
+    break
+  fi
+  log "Не удалось загрузить фикстуры (попытка $attempt), повтор через 5 с…"
+  sleep 5
+done
+[[ "$PUSHED" == "1" ]] || { fail "Не удалось загрузить фикстуры"; exit 1; }
 
 # Реальный пользовательский файл для замеров производительности (не в git):
 # если он есть — кладём его рядом с фикстурами, чтобы флоу 40 открыл его.

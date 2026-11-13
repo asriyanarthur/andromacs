@@ -14,7 +14,8 @@
 ## Описание работы
 
 - `./gradlew test` (JVM) + `./scripts/check.sh`.
-- `assembleDebug`, установка `app-arm64-v8a-debug.apk`, запуск.
+- `assembleDebug`, установка `andromacs-app-debug-arm64-v8a.apk` (имя сборки
+  зафиксировано в T-125), запуск.
 - Включение флага `emacs_engine_enabled` (DataStore) и/или через UI настроек;
   проверить распаковку, запуск, `hello`/`status`, режим и версии в настройках.
 - Собрать logcat-выдержки, размеры APK до/после, sha256 deb.
