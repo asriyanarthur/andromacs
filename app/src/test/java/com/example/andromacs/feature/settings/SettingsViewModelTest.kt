@@ -243,7 +243,7 @@ class SettingsViewModelTest {
         assertEquals(1, repository.todoKeywordWrites)
         assertEquals("TODO NEXT | DONE SHIPPED", repository.settings.todoKeywords)
         assertEquals("TODO NEXT | DONE SHIPPED", appliedKeywords)
-        assertEquals(SettingsNotice.TODO_KEYWORDS_SAVED, viewModel.state.value.notice)
+        assertTrue(viewModel.state.value.todoKeywordsSaved)
     }
 
     @Test

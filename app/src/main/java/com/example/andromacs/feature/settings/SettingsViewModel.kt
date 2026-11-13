@@ -30,7 +30,6 @@ enum class SettingsNotice {
     SAVED,
     RESTARTED,
     STOPPED,
-    TODO_KEYWORDS_SAVED,
 }
 
 /** UI state of the Emacs engine settings screen (T-047). */
@@ -56,6 +55,8 @@ data class SettingsUiState(
     val todoKeywordsError: TodoKeywordError? = null,
     /** The saved keyword set (the stored value, `null` = the built-in one). */
     val savedTodoKeywords: String? = null,
+    /** The keyword set was stored (the message shows under the field). */
+    val todoKeywordsSaved: Boolean = false,
 ) {
     /** An empty command selects the bundled engine (ADR-0012). */
     val usingBundled: Boolean get() = commandDraft.isBlank()
@@ -144,6 +145,7 @@ class SettingsViewModel(
             current.copy(
                 todoKeywordsDraft = text,
                 todoKeywordsError = errorOf(text),
+                todoKeywordsSaved = false,
                 notice = null,
             )
         }
@@ -165,12 +167,18 @@ class SettingsViewModel(
             try {
                 settingsRepository.writeTodoKeywords(value)
                 AppLog.event("ui.settings.todo_keywords_save")
-                applyTodoKeywords(value)
+                // The index depends on the effective set (S-021 FR-10): rebuild
+                // it only when the set really changed.
+                if (TodoKeywordSpec.fromTextOrDefault(value) !=
+                    TodoKeywordSpec.fromTextOrDefault(_state.value.savedTodoKeywords)
+                ) {
+                    applyTodoKeywords(value)
+                }
                 _state.update {
                     it.copy(
                         savedTodoKeywords = value,
                         todoKeywordsError = null,
-                        notice = SettingsNotice.TODO_KEYWORDS_SAVED,
+                        todoKeywordsSaved = true,
                     )
                 }
             } catch (cancellation: CancellationException) {

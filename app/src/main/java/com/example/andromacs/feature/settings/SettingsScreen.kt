@@ -203,6 +203,15 @@ fun SettingsScreen(
                     Text(text = stringResource(R.string.settings_todo_keywords_reset))
                 }
             }
+            if (state.todoKeywordsSaved) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.settings_todo_keywords_saved),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("settings-todo-keywords-notice"),
+                )
+            }
             Spacer(Modifier.height(12.dp))
 
             Text(
@@ -369,8 +378,6 @@ fun SettingsScreen(
                             SettingsNotice.SAVED -> R.string.emacs_saved
                             SettingsNotice.RESTARTED -> R.string.emacs_restarted
                             SettingsNotice.STOPPED -> R.string.emacs_stopped
-                            SettingsNotice.TODO_KEYWORDS_SAVED ->
-                                R.string.settings_todo_keywords_saved
                         },
                     ),
                     style = MaterialTheme.typography.bodySmall,

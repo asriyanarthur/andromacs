@@ -1,0 +1,29 @@
+appId: com.example.andromacs
+name: "65 Ключевые слова TODO: настройка сохраняется (S-021)"
+
+---
+# Проверяет фичу S-021: пользователь задаёт свои workflow-ключи в формате Emacs
+# («TODO NEXT | DONE SHIPPED») — приложение принимает и сохраняет их.
+- launchApp
+- extendedWaitUntil:
+    visible: "Файлы .org"
+    timeout: 60000
+
+- tapOn: "Настройки"
+- extendedWaitUntil:
+    visible: "Ключевые слова TODO"
+    timeout: 20000
+
+- scrollUntilVisible:
+    element:
+      text: "Ключевые слова (формат Emacs)"
+    timeout: 20000
+- tapOn: "Ключевые слова (формат Emacs)"
+- eraseText
+- inputText: "TODO NEXT | DONE SHIPPED"
+# Слово из введённого набора видно в поле — ввод удался.
+- assertVisible: "SHIPPED"
+- tapOn: "Сохранить ключевые слова"
+- extendedWaitUntil:
+    visible: "Ключевые слова сохранены"
+    timeout: 15000

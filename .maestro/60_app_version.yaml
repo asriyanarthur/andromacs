@@ -24,6 +24,12 @@ name: "60 Версия приложения: настройки и диагно�
 - extendedWaitUntil:
     visible: "Версия:.*"
     timeout: 10000
+# Строка сборки идёт после версии — прокручиваем к ней явно (не полагаемся
+# на то, что она попала в кадр после прокрутки к заголовку).
+- scrollUntilVisible:
+    element:
+      text: "Сборка:.*"
+    timeout: 20000
 - extendedWaitUntil:
     visible: "Сборка:.*"
     timeout: 10000
