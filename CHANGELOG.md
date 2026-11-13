@@ -20,6 +20,52 @@
 - Полный Maestro E2E на эмуляторе arm64 — **11/11 PASS**; в успешном OUT_DIR
   нет PNG, включая `last_screen.png`.
 
+## [M23] Настраиваемые ключевые слова TODO/DONE в формате Emacs (S-021) — реализован
+
+### Added
+
+- **Модель ключевых слов** (T-117, S-021 FR-1/FR-2/FR-3, `:core:parser`):
+  - `TodoKeywordSet` — упорядоченные списки **активных** и **завершённых**
+    слов (валидация: без пустых, без пробелов внутри, без повторов);
+  - `TodoKeywordSpec.parse/format/fromTextOrDefault` — Emacs-формат
+    `TODO NEXT WAITING | DONE CANCELLED` (`|` — разделитель, fast-access
+    суффиксы `TODO(t)` отбрасываются) с понятными причинами ошибки: пусто,
+    нет активных слов, повтор, слишком длинная строка;
+  - `TodoKeywordError`, `TodoKeywordParseResult`.
+- **`#+TODO:` в самом файле** (T-118, S-021 FR-4): `#+TODO:`/`#+SEQ_TODO:`/
+  `#+TYP_TODO:` задают набор ключевых слов **этого файла** и **важнее**
+  пользовательской настройки (без `|` все слова активны);
+  `OrgTodoKeywords.keywordSetFromLine/effectiveSet`.
+- **Настройка в приложении** (T-119, S-021 FR-8): «Настройки → Ключевые слова
+  TODO» — поле ввода в формате Emacs, причина ошибки под полем, «Сохранить
+  ключевые слова» / «Сбросить»; хранение — DataStore (`todo_keywords`),
+  пустое значение = встроенный набор.
+
+### Changed
+
+- **`CANCELLED` — как ещё один `DONE`** (T-117/T-120, S-021 FR-5/FR-7):
+  отменённая задача **не попадает в повестку** (раньше — попадала), а в outline
+  получает бейдж «DONE» (серый), как и `DONE`; встроенный набор —
+  активные `TODO NEXT WAITING`, завершённые `DONE CANCELLED`.
+- **Повестка** (T-120): SQL-запрос кандидатов больше не фильтрует `DONE` —
+  фильтрует чистая логика `AgendaSelector`, которая знает текущий набор;
+  чипы фильтра прячут завершённые слова.
+- **Ключ кэша разбора** (T-118, S-021 FR-10): включает набор ключевых слов —
+  смена набора даёт промах кэша, а не устаревший документ.
+- **Индекс Room** (T-120): смена набора сбрасывает индекс (производные данные,
+  ADR-0004) и ставит переиндексацию в очередь.
+
+### Tests
+
+- `scripts/check.sh` — **SUCCESS**: 1211 тест, 0 failures; Rust — 19/19;
+  lint — 0 errors; `assembleDebug` — OK.
+- Новые тесты: `TodoKeywordSetTest`, `AgendaSelectionTest`, `AgendaFilterTest`,
+  `TodoBadgesTest`, `OrgTodoKeywordsTest` (`:core:parser`),
+  `SettingsViewModelTest`, `DataStoreFolderSettingsRepositoryTest`,
+  `RoomAgendaRepositoryTest` (`:app`).
+- E2E-флоу `.maestro/65_todo_keywords.yaml` добавлен; на эмуляторе в этом
+  проходе не прогонялся.
+
 ## [M22] Панель выбора файла (Orgzly-подобная) и поиск по regex (S-020) — реализован
 
 ### Added
