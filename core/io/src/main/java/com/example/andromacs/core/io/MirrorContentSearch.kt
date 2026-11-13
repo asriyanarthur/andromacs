@@ -10,6 +10,7 @@ import com.example.andromacs.core.parser.OrgDocumentReader
 import com.example.andromacs.core.parser.RustParseCache
 import com.example.andromacs.core.parser.SearchHighlightSpan
 import com.example.andromacs.core.parser.SearchQuery
+import com.example.andromacs.core.parser.TodoKeywordSet
 import java.io.ByteArrayInputStream
 import java.io.IOException
 
@@ -212,11 +213,15 @@ class MirrorContentSearch(
         /**
          * Production wiring: reads the file a second time (only for files with
          * hits) and parses it through the shared cache (S-015 FR-5, ADR-0017).
+         *
+         * @param keywords the TODO keyword set of the app (S-021 FR-9): the same
+         *   set as in the outline, so both share the entries of the parse cache.
          */
         fun forMirror(
             store: MirrorStore,
             parseCache: RustParseCache? = null,
             limits: ContentSearchLimits = ContentSearchLimits(),
+            keywords: () -> TodoKeywordSet = { TodoKeywordSet.DEFAULT },
         ): MirrorContentSearch = MirrorContentSearch(
             store = store,
             documents = ContentDocumentProvider { rootId, relativePath ->
@@ -226,11 +231,13 @@ class MirrorContentSearch(
                         input = ByteArrayInputStream(bytes),
                         path = relativePath,
                         cache = parseCache,
+                        keywords = keywords(),
                     )
                 } else {
                     OrgDocumentReader.read(
                         input = ByteArrayInputStream(bytes),
                         path = relativePath,
+                        keywords = keywords(),
                     )
                 }
             },

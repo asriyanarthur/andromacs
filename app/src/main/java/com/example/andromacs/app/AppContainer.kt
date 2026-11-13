@@ -319,10 +319,22 @@ class AppContainer(context: Context) {
      * The TODO keyword set of the app (S-021 FR-9): the built-in set unless
      * the user configured another one in the settings.
      */
-    suspend fun todoKeywords(): TodoKeywordSet =
-        TodoKeywordSpec.fromTextOrDefault(
+    suspend fun todoKeywords(): TodoKeywordSet {
+        val keywords = TodoKeywordSpec.fromTextOrDefault(
             folderSettingsRepository.readFolderSettings().todoKeywords,
         )
+        todoKeywordsCache = keywords
+        return keywords
+    }
+
+    /**
+     * The last known TODO keyword set — a cheap, non-suspend view for the
+     * places that cannot read the settings (the content search runs in a
+     * worker thread). Refreshed by [todoKeywords] and [applyTodoKeywords].
+     */
+    @Volatile
+    var todoKeywordsCache: TodoKeywordSet = TodoKeywordSet.DEFAULT
+        private set
 
     /**
      * Applies a changed TODO keyword set (S-021 FR-10).
@@ -332,6 +344,7 @@ class AppContainer(context: Context) {
      * index pass is queued again.
      */
     suspend fun applyTodoKeywords(keywords: String?) {
+        todoKeywordsCache = TodoKeywordSpec.fromTextOrDefault(keywords)
         orgIndexer.reset()
         indexScheduling.enqueue()
     }
@@ -352,6 +365,9 @@ class AppContainer(context: Context) {
             search = MirrorContentSearch.forMirror(
                 store = mirrorStore,
                 parseCache = RustParseCache(File(appContext.cacheDir, "parser-cache")),
+                // The same keyword set as in the outline: both share the
+                // entries of the parse cache (S-021 FR-9).
+                keywords = { todoKeywordsCache },
             ),
         )
     }
