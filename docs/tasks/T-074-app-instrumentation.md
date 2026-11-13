@@ -39,7 +39,7 @@ AppLog.event("nav.$screen", EventKind.NAVIGATION)
 | Экран | События |
 |---|---|
 | files | `ui.files.refresh`, `ui.files.pick_folder`, `ui.files.choose_another`, `ui.files.open`, `ui.files.search`, `ui.files.agenda`, `ui.files.settings`, `ui.files.capture`, `ui.files.toggle_sync` |
-| drawer (панель файлов) | `ui.drawer.open`, `ui.drawer.close`, `ui.drawer.file_open` (атрибут `file`), `ui.drawer.refresh` |
+| drawer (панель файлов) | `ui.drawer.open`, `ui.drawer.close`, `ui.drawer.file_open` (атрибут `file`), `ui.drawer.refresh`, `ui.drawer.folder`, `ui.drawer.search`, `ui.drawer.agenda`, `ui.drawer.settings` (T-123, S-022) |
 | outline | `ui.outline.back`, `ui.outline.edit`, `ui.outline.fold`, `ui.outline.collapse_all`, `ui.outline.expand_all`, `ui.outline.narrow`, `ui.outline.focus`, `ui.outline.narrow_cancel`, `ui.outline.refile`, `ui.outline.properties`, `ui.outline.clock_in`, `ui.outline.clock_out`, `ui.outline.query_run`, `ui.outline.link_open` |
 | editor | `ui.editor.back`, `ui.editor.save`, `ui.editor.undo`, `ui.editor.redo`, `ui.editor.conflict_mine`, `ui.editor.conflict_theirs`, `ui.editor.conflict_copy` |
 | search | `ui.search.back`, `ui.search.query`, `ui.search.open`, `ui.search.reindex`, `ui.search.retry` |
