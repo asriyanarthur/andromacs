@@ -2,13 +2,18 @@ appId: com.example.andromacs
 name: "30 Outline: файл открывается, замер пишется в журнал"
 
 ---
-# Открывает .org-файл из зеркала, проверяет дерево заголовков и то, что
-# разбор файла измерен (perf.outline.load) и попал в журнал.
+# Открывает .org-файл из панели слева (домашний экран — повестка, S-022),
+# проверяет дерево заголовков и то, что разбор файла измерен
+# (perf.outline.load) и попал в журнал.
 - launchApp
 - extendedWaitUntil:
-    visible: "Файлы .org"
+    visible: "Agenda"
     timeout: 60000
 
+- tapOn: "☰"
+- extendedWaitUntil:
+    visible: "demo.org"
+    timeout: 20000
 - tapOn: "demo.org"
 - extendedWaitUntil:
     visible: ".*Заголовок один.*"
@@ -17,11 +22,16 @@ name: "30 Outline: файл открывается, замер пишется в
     visible: ".*Задача два.*"
     timeout: 15000
 
+# «Назад» из файла — домашний экран (повестка).
 - back
 - extendedWaitUntil:
-    visible: "Файлы .org"
+    visible: "Agenda"
     timeout: 20000
 
+- tapOn: "☰"
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
 - tapOn: "Настройки"
 - extendedWaitUntil:
     visible: "Шаблоны захвата"

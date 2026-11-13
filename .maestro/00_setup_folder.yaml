@@ -9,6 +9,9 @@ name: "00 Подготовка: выбор папки SAF"
 # Системный пикер (DocumentsUI) грузит списки асинхронно, поэтому ориентируемся
 # на content-desc заголовка («Files in …») — он однозначно говорит, в какой
 # директории мы находимся.
+#
+# После выбора папки домашний экран — повестка (S-022): список .org-файлов
+# живёт в панели слева.
 - launchApp
 
 - runFlow:
@@ -55,9 +58,13 @@ name: "00 Подготовка: выбор папки SAF"
           timeout: 20000
       - tapOn: "ALLOW"
 
+# Домашний экран — повестка (S-022 FR-A1).
 - extendedWaitUntil:
-    visible: "Файлы .org"
+    visible: "Agenda"
     timeout: 60000
+
+# Список .org-файлов — в панели слева.
+- tapOn: "☰"
 - extendedWaitUntil:
     visible: "demo.org"
-    timeout: 60000
+    timeout: 20000

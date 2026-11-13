@@ -4,11 +4,17 @@ name: "65 Ключевые слова TODO: настройка сохраняе�
 ---
 # Проверяет фичу S-021: пользователь задаёт свои workflow-ключи в формате Emacs
 # («TODO NEXT | DONE SHIPPED») — приложение принимает и сохраняет их.
+#
+# Настройки открываются из панели слева: домашний экран — повестка (S-022).
 - launchApp
 - extendedWaitUntil:
-    visible: "Файлы .org"
+    visible: "Agenda"
     timeout: 60000
 
+- tapOn: "☰"
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
 - tapOn: "Настройки"
 - extendedWaitUntil:
     visible: "Ключевые слова TODO"

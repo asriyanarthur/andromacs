@@ -1,0 +1,56 @@
+appId: com.example.andromacs
+name: "70 Повестка — домашний экран, файлы — из панели (S-022)"
+
+---
+# S-022: первый экран приложения — повестка («Agenda»), а список .org-файлов
+# открывается панелью слева: свайп с левого края (или «☰»). Выбор файла —
+# один тап, без выхода из повестки.
+- launchApp
+- extendedWaitUntil:
+    visible: "Agenda"
+    timeout: 60000
+
+# Списка файлов на домашнем экране нет — он в панели слева.
+- assertNotVisible: "Файлы .org"
+
+# Свайп вправо открывает панель со списком .org-файлов. Начало — не у самого
+# края (≈5%): там системный жест «Назад» (gesture navigation) перехватывает
+# свайп раньше приложения.
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
+- assertVisible: "demo.org"
+
+# Тап по файлу открывает его в outline.
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 30000
+
+# «Назад» из файла — домашний экран (повестка).
+- back
+- extendedWaitUntil:
+    visible: "Agenda"
+    timeout: 20000
+
+# Пункт «Agenda» в панели открывает повестку и при открытом файле.
+- tapOn: "☰"
+- extendedWaitUntil:
+    visible: "second.org"
+    timeout: 20000
+- tapOn: "second.org"
+- extendedWaitUntil:
+    visible: ".*Второй заголовок.*"
+    timeout: 30000
+- tapOn: "☰"
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
+- tapOn: "Agenda"
+- extendedWaitUntil:
+    visible: "Agenda: нативная|Agenda: Emacs"
+    timeout: 20000

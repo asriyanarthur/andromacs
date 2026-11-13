@@ -4,32 +4,32 @@ name: "20 Переходы: события nav.* в журнале"
 ---
 # Проверяет, что переходы между экранами попадают в журнал как nav.* и что
 # экран диагностики показывает их после возврата.
+#
+# Домашний экран — повестка (S-022); поиск и настройки — из панели слева.
 - launchApp
 - extendedWaitUntil:
-    visible: "Файлы .org"
+    visible: "Agenda"
     timeout: 60000
 
-# Поиск.
+# Поиск (из панели).
+- tapOn: "☰"
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
 - tapOn: "Поиск"
 - extendedWaitUntil:
     visible: "Заголовок Org"
     timeout: 20000
 - back
 - extendedWaitUntil:
-    visible: "Файлы .org"
+    visible: "Agenda"
     timeout: 20000
 
-# Agenda.
-- tapOn: "Agenda"
+# Настройки → Диагностика (из панели).
+- tapOn: "☰"
 - extendedWaitUntil:
-    visible: "Agenda: нативная|Agenda: Emacs"
+    visible: "Обновить список"
     timeout: 20000
-- back
-- extendedWaitUntil:
-    visible: "Файлы .org"
-    timeout: 20000
-
-# Настройки → Диагностика.
 - tapOn: "Настройки"
 - extendedWaitUntil:
     visible: "Шаблоны захвата"
@@ -60,10 +60,10 @@ name: "20 Переходы: события nav.* в журнале"
     timeout: 15000
 - scrollUntilVisible:
     element:
-      text: ".*ui.files.agenda.*"
+      text: ".*ui.drawer.search.*"
     timeout: 20000
 - extendedWaitUntil:
-    visible: ".*ui.files.agenda.*"
+    visible: ".*ui.drawer.search.*"
     timeout: 15000
 - scrollUntilVisible:
     element:
@@ -71,11 +71,4 @@ name: "20 Переходы: события nav.* в журнале"
     timeout: 20000
 - extendedWaitUntil:
     visible: ".*nav.search.*"
-    timeout: 15000
-- scrollUntilVisible:
-    element:
-      text: ".*ui.files.search.*"
-    timeout: 20000
-- extendedWaitUntil:
-    visible: ".*ui.files.search.*"
     timeout: 15000

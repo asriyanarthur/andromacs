@@ -8,12 +8,14 @@ name: "40 Производительность: реальный файл home.o
 # «Диагностика».
 #
 # Файл кладёт раннер (test-fixtures/perf/*.org); если его нет — флоу падает.
+# Файл открывается из панели слева: домашний экран — повестка (S-022).
 - launchApp
 - extendedWaitUntil:
-    visible: "Файлы .org"
+    visible: "Agenda"
     timeout: 60000
 
 # Открываем большой файл — это и есть измеряемая операция (perf.outline.load).
+- tapOn: "☰"
 - extendedWaitUntil:
     visible: "home.org"
     timeout: 60000
@@ -47,7 +49,11 @@ name: "40 Производительность: реальный файл home.o
 # Замеры в журнале.
 - back
 - extendedWaitUntil:
-    visible: "Файлы .org"
+    visible: "Agenda"
+    timeout: 20000
+- tapOn: "☰"
+- extendedWaitUntil:
+    visible: "Обновить список"
     timeout: 20000
 - tapOn: "Настройки"
 - extendedWaitUntil:

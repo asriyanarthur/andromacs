@@ -8,11 +8,17 @@ name: "10 Диагностика: журнал событий и счётчик�
 #
 # launchApp перезапускает процесс — журнал в памяти начинается заново, поэтому
 # проверяем только события этого запуска.
+#
+# Домашний экран — повестка (S-022), настройки — из панели слева.
 - launchApp
 - extendedWaitUntil:
-    visible: "Файлы .org"
+    visible: "Agenda"
     timeout: 60000
 
+- tapOn: "☰"
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
 - tapOn: "Настройки"
 - extendedWaitUntil:
     visible: "Шаблоны захвата"
@@ -35,18 +41,24 @@ name: "10 Диагностика: журнал событий и счётчик�
     visible: ".*perf.mirror.sync.*"
     timeout: 30000
 
-# Журнал событий: переход на список файлов и переход в настройки.
+# Журнал: домашний экран — повестка, переход в настройки — из панели.
 - extendedWaitUntil:
     visible: "Последние события"
     timeout: 15000
 - extendedWaitUntil:
-    visible: ".*nav.files.*"
-    timeout: 15000
-- extendedWaitUntil:
-    visible: ".*ui.files.settings.*"
+    visible: ".*ui.drawer.settings.*"
     timeout: 15000
 - extendedWaitUntil:
     visible: ".*nav.settings.*"
+    timeout: 15000
+# События идут от новых к старым, поэтому до самого первого события сессии
+# (переход на домашний экран) нужно доскроллить.
+- scrollUntilVisible:
+    element:
+      text: ".*nav.agenda.*"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: ".*nav.agenda.*"
     timeout: 15000
 
 # Копирование отчёта — действие, оно тоже попадает в журнал.

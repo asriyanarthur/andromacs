@@ -5,11 +5,17 @@ name: "30a Outline: содержимое заметки видно рядом с
 # Юзкейс S-018 (US-32/US-33): открыть .org-файл → под заголовком видно
 # СОДЕРЖИМОЕ заметки (без открытия редактора); длинный текст раскрывается
 # на месте. Проверяем, что метаданные (PROPERTIES) в содержимое не попали.
+#
+# Файл открывается из панели слева: домашний экран — повестка (S-022).
 - launchApp
 - extendedWaitUntil:
-    visible: "Файлы .org"
+    visible: "Agenda"
     timeout: 60000
 
+- tapOn: "☰"
+- extendedWaitUntil:
+    visible: "demo.org"
+    timeout: 20000
 - tapOn: "demo.org"
 - extendedWaitUntil:
     visible: ".*Заголовок один.*"

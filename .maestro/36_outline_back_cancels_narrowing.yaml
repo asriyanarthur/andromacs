@@ -4,11 +4,15 @@ name: "36 Outline: кнопка «Назад» отменяет сужение, 
 ---
 # Юзкейс S-019 (FR-7): тап по задаче сужает дерево; системная кнопка «Назад»
 # сначала отменяет сужение (файл остаётся открытым) и только вторым нажатием
-# выходит из файла.
+# выходит из файла. После выхода из файла — домашний экран (повестка, S-022).
 - launchApp
 - extendedWaitUntil:
-    visible: "Файлы .org"
+    visible: "Agenda"
     timeout: 60000
+- tapOn: "☰"
+- extendedWaitUntil:
+    visible: "demo.org"
+    timeout: 20000
 - tapOn: "demo.org"
 - extendedWaitUntil:
     visible: ".*Задача два.*"
@@ -33,8 +37,8 @@ name: "36 Outline: кнопка «Назад» отменяет сужение, 
 - assertNotVisible: "Фокус:.*"
 - assertVisible: "demo.org"
 
-# Второе «Назад» → выход из файла.
+# Второе «Назад» → выход из файла: домашний экран (повестка).
 - back
 - extendedWaitUntil:
-    visible: "Файлы .org"
+    visible: "Agenda"
     timeout: 20000
