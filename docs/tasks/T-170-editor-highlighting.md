@@ -1,7 +1,15 @@
 # T-170: Редактор — подсветка окна через VisualTransformation
 
 - **ID:** T-170
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-15 — `OrgHighlightTransformation` (data class,
+  AnnotatedString той же длины, OffsetMapping.Identity, клиппинг спанов,
+  guard `MAX_HIGHLIGHT_LINES=20 000` через `isHighlightable`); EditorScreen:
+  spans = remember(fieldValue.text, todoKeywords) c runCatching →
+  `ui.faces.scanner_error`, `visualTransformation` в BasicTextField,
+  `perf.editor.highlight` троттлинг 1/20 (AtomicInteger); todoKeywords
+  проброшен EditorRoute←AppRoot (один ханк); оконная механика не тронута
+  (ревью diff); `:app:testDebugUnitTest` 412/0 (+10), lint 0 errors;
+  AC-2/AC-3 (E2E 90, perf на эмуляторе) — проверяются в T-175)
 - **Milestone:** M38
 - **Связь со спецификацией:** [S-030](../specs/S-030-org-faces-and-highlighting.md) FR-C (§5.3)
 

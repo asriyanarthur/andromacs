@@ -258,6 +258,7 @@ internal fun AppRoot(
                 indexStatusStore = container.indexStatusStore,
                 mirrorStatusStore = container.mirrorStatusStore,
                 emacsAgendaSource = container.emacsAgendaSource,
+                todoKeywords = todoKeywords,
                 // null → домашний экран: «Назад» выходит из приложения.
                 onBack = if (navState.canPop) pop else null,
                 onOpenDrawer = drawerOnOpen,
@@ -388,6 +389,7 @@ internal fun AppRoot(
                 initialStartLine = screen.initialStartLine,
                 backGuard = editorGuard,
                 onBack = pop,
+                todoKeywords = todoKeywords,
             )
 
             is Screen.Outline -> OutlineRoute(

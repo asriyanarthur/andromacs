@@ -69,12 +69,17 @@ import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.parser.OrgFaceScanner
+import com.example.andromacs.core.parser.OrgFaceSpan
+import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AndromacsTheme
+import com.example.andromacs.ui.theme.LocalOrgFaces
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -100,6 +105,11 @@ fun EditorRoute(
      * (S-026 FR-3): dirty-буфер показывает диалог «Отменить изменения».
      */
     backGuard: ScreenBackGuard? = null,
+    /**
+     * TODO keywords of the app (S-030 FR-C2, T-170): the editor paints
+     * `TODO_KEYWORD`/`DONE_KEYWORD` with the same set the parser uses.
+     */
+    todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
 ) {
     val viewModel: EditorViewModel = viewModel(
         key = "editor:$relativePath",
@@ -217,6 +227,7 @@ fun EditorRoute(
             narrowing = narrowing,
             onShowWholeFile = viewModel::showWholeFile,
             knownDirty = dirty,
+            todoKeywords = todoKeywords,
             modifier = modifier,
         )
     }
@@ -256,6 +267,8 @@ fun EditorScreen(
      * (preview/tests) and is resolved from [state] — still cached per buffer.
      */
     knownDirty: Boolean? = null,
+    /** TODO keywords for the `TODO_KEYWORD`/`DONE_KEYWORD` faces (S-030 FR-C2). */
+    todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
     modifier: Modifier = Modifier,
 ) {
     val fileName = relativePath.substringAfterLast('/')
@@ -337,6 +350,7 @@ fun EditorScreen(
                     onWindowScrolledToLine = onWindowScrolledToLine,
                     onSaveCopy = onSaveCopy,
                     onShowWholeFile = onShowWholeFile,
+                    todoKeywords = todoKeywords,
                 )
                 is EditorState.Error -> EditorErrorContent(state = state, onRetry = onRetry)
             }
@@ -417,6 +431,7 @@ private fun EditorContent(
     onWindowScrolledToLine: (Int) -> Unit,
     onSaveCopy: () -> Unit,
     onShowWholeFile: () -> Unit,
+    todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
 ) {
     // Fall back to the whole document if a range does not fit the buffer (the
     // VM re-validates, but the screen must never crash on a stale range).
@@ -489,6 +504,48 @@ private fun EditorContent(
     // The bar only exists while the software keyboard is open (FR-E6).
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val shiftActive = ModKey.SHIFT in activeModifiers
+
+    // S-030 FR-C2/FR-C4 (T-170): the org faces of the window text. Recomputed
+    // once per text change (`remember` key) — the window is bounded by
+    // ADR-0020, the scanner is a linear pass. Two guards:
+    // - a window above `MAX_HIGHLIGHT_LINES` is painted plain (FR-C4);
+    // - any scanner failure degrades to plain text and is journalled (NFR-3:
+    //   highlighting must never break editing).
+    // `perf.editor.highlight` is throttled to one record per
+    // `HIGHLIGHT_MEASURE_EVERY` recomputations, never one per keystroke.
+    val highlightTicks = remember { AtomicInteger(0) }
+    val spans: List<OrgFaceSpan> = remember(fieldValue.text, todoKeywords) {
+        val lines = fieldValue.text.lines()
+        if (!OrgHighlightTransformation.isHighlightable(lines.size)) {
+            emptyList()
+        } else {
+            runCatching {
+                if (highlightTicks.incrementAndGet() % HIGHLIGHT_MEASURE_EVERY == 1) {
+                    // The attributes map is filled inside the block, before the
+                    // timing record is published, so `spans` is reported too.
+                    val attributes = mutableMapOf("lines" to lines.size.toString())
+                    AppLog.measure("perf.editor.highlight", attributes) {
+                        OrgFaceScanner.scanBlock(lines, todoKeywords)
+                            .also { scanned -> attributes["spans"] = scanned.size.toString() }
+                    }
+                } else {
+                    OrgFaceScanner.scanBlock(lines, todoKeywords)
+                }
+            }.getOrElse { error ->
+                AppLog.event(
+                    "ui.faces.scanner_error",
+                    attributes = mapOf(
+                        "error" to (error.message ?: error.javaClass.simpleName),
+                    ),
+                )
+                emptyList()
+            }
+        }
+    }
+    val orgFaces = LocalOrgFaces.current
+    val highlight = remember(spans, orgFaces) {
+        OrgHighlightTransformation(spans, orgFaces)
+    }
 
     /**
      * Maps an absolute selection back to the field's local space. In windowed
@@ -791,6 +848,8 @@ private fun EditorContent(
                 color = MaterialTheme.colorScheme.onSurface,
             ),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            // S-030 FR-C1 (T-170): faces only — identity offsets, same text.
+            visualTransformation = highlight,
             onTextLayout = { result ->
                 layout = result
                 if (result.lineCount > 0) {
@@ -882,6 +941,12 @@ private fun EditorContent(
         )
     }
 }
+
+/**
+ * One `perf.editor.highlight` record per this many span recomputations
+ * (S-030 FR-C4, T-170): a typing session logs ~1 of 20 keystrokes, not all.
+ */
+private const val HIGHLIGHT_MEASURE_EVERY: Int = 20
 
 /**
  * Confirmation before opening a document with a pathological line (T-154,
