@@ -1,7 +1,8 @@
 # T-148: FolderObserver — ContentObserver на папке пользователя
 
 - **ID:** T-148
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-14 — реализовано; 12 новых тестов, `:app:testDebugUnitTest`
+  333/0 failures, `assembleDebug` зелёный; эмулятор/E2E — T-149)
 - **Milestone:** M33
 - **Связь со спецификацией:** [S-027](../specs/S-027-saf-content-observer.md)
   — FR-1…FR-5
@@ -78,3 +79,4 @@ M
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-14 | Создано (S-027 accepted) |
+| 2026-11-14 | Реализовано: `FolderObserver` (+`ContentObserverRegistrar`), проводка `MainActivity`/`AppContainer`, тесты `FolderObserverLifecycleTest` (8) и `FolderObserverDebounceTest` (4); `:app:testDebugUnitTest` 333/0, `assembleDebug` зелёный. Отклонение: `syncInBackground(force = false)` — наблюдатель передаёт `force = true`, чтобы 30-секундная пауза T-128 не теряла внешнюю правку в первые секунды (S-027 AC-1); поллинг-вызовы не изменены (default) |

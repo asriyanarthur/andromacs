@@ -144,11 +144,16 @@ class FolderSetupViewModel(
      *
      * Пауза между сверками — [FOREGROUND_SYNC_THROTTLE_MS]: смена приложения
      * или поворот экрана не должны приводить к повторному сканированию.
+     *
+     * @param force сверка по явному внешнему сигналу (S-027: ContentObserver
+     *   сообщил о правке файла) — пауза не применяется, иначе правка в первые
+     *   30 с после выхода на передний план терялась бы. Остальные вызовы
+     *   (`onStart`, T-128) паузу сохраняют.
      */
-    fun syncInBackground() {
+    fun syncInBackground(force: Boolean = false) {
         if (_state.value !is FolderSetupState.Loaded) return
         val timestamp = now()
-        if (timestamp - lastSyncAtMillis < FOREGROUND_SYNC_THROTTLE_MS) return
+        if (!force && timestamp - lastSyncAtMillis < FOREGROUND_SYNC_THROTTLE_MS) return
         lastSyncAtMillis = timestamp
         viewModelScope.launch {
             val settings = readFolderSettings()

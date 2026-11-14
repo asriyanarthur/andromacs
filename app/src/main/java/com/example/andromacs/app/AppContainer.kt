@@ -37,6 +37,8 @@ import com.example.andromacs.core.io.SafFolderAccess
 import com.example.andromacs.core.io.SafFolderScanner
 import com.example.andromacs.core.io.mirror.MirrorStore
 import com.example.andromacs.core.mirror.AndroidMirrorStore
+import com.example.andromacs.core.mirror.ContentResolverObserverRegistrar
+import com.example.andromacs.core.mirror.FolderObserver
 import com.example.andromacs.core.mirror.MirrorScheduling
 import com.example.andromacs.core.mirror.MirrorStatusStore
 import com.example.andromacs.core.mirror.MirrorSyncScheduler
@@ -72,6 +74,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 
@@ -450,6 +454,29 @@ class AppContainer(context: Context) {
 
     /** WorkManager scheduling for background sync (T-020). */
     val mirrorScheduling: MirrorScheduling by lazy { MirrorSyncScheduler(appContext) }
+
+    /**
+     * ContentObserver on the selected folder (S-027, T-148).
+     *
+     * An accelerator for external edits while the UI is open; the polling
+     * paths (onStart T-128, periodic 6 h, manual refresh) are untouched.
+     * [com.example.andromacs.MainActivity] starts/stops it with its lifecycle
+     * and passes the existing `syncInBackground()` as the change handler.
+     * `folder_uri` is observed so a changed/cleared folder re-registers or
+     * unregisters the observer immediately (S-027 FR-5).
+     */
+    val folderObserver: FolderObserver by lazy {
+        FolderObserver(
+            registrar = ContentResolverObserverRegistrar(appContext.contentResolver),
+            folderAccess = folderAccess,
+            folderChanges = appContext.folderSettingsDataStore.data
+                .map { preferences ->
+                    preferences[DataStoreFolderSettingsRepository.Keys.FOLDER_URI]
+                }
+                .distinctUntilChanged(),
+            scope = applicationScope,
+        )
+    }
 
     /** Outline loading from the private mirror (T-025). */
     val outlineRepository: OutlineDocumentRepository by lazy {

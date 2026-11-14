@@ -68,9 +68,15 @@ class MainActivity : ComponentActivity() {
         // T-128: правка .org-файла вне приложения видна повестке только после
         // sync — при выходе на передний план сверяем папку в фоне.
         filesViewModel.syncInBackground()
+        // S-027 (T-148): пока приложение открыто, ContentObserver на папке
+        // ловит внешние правки раньше поллинга. Наблюдатель — ускоритель:
+        // сверка идёт тем же фоновым путём (T-128), поллинг не меняется.
+        container.folderObserver.start { filesViewModel.syncInBackground(force = true) }
     }
 
     override fun onStop() {
+        // S-027 FR-1/FR-5: без наблюдателя в фоне (WM/onStart-пути остаются).
+        container.folderObserver.stop()
         super.onStop()
         AppLog.event("lifecycle.app.background", EventKind.LIFECYCLE)
     }
