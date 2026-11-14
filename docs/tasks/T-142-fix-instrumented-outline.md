@@ -26,6 +26,33 @@
 4. Локально: `:app:compileDebugAndroidTestKotlin` + целевой прогон класса —
    0 failures (полный connected-сьют и эмулятор — tester в T-144/отдельно).
 
+## Отчёт tester'а (2026-11-14, репродукция на AVD `andromacs_test`, API 35)
+
+Класс: `com.example.andromacs.feature.outline.OutlineScreenTest` — 16 тестов,
+**3 падают детерминированно** (два прогона), 13 PASS. Отчёт:
+`app/build/reports/androidTests/connected/debug/index.html`.
+
+1. **`tappingParent_foldsItsSubtree`** (`OutlineScreenTest.kt:243`) —
+   **тест-сторона**: после S-019/M20 тап по строке (`outline-row-0`) =
+   сужение (`onToggleFocus`), свёртка — только шеврон `outline-fold-0`/меню;
+   тест кликает строку → no-op. **Решение primary:** перенацелить тест на
+   шеврон, ассерты свёртки сохранить без ослабления.
+2. **`clockTotal_isShownInTheRow`** (`OutlineScreenTest.kt:104`) —
+   **продуктовый баг**: `clockTotal` прокидывается в `OutlineRow`, но **нигде
+   не рендерится** (тега `outline-clock-<n>` в UI нет;
+   `outline-clock-in-<line>` — пункт меню; строка `outline_clock_total` не
+   используется). Индикатор «Время: …» из T-052 потерян при переработках
+   строки (предположительно M19/M20 — проверить по истории). **Решение
+   primary: продуктовый фикс санкционирован** — минимально вернуть отрисовку
+   `clockTotal` в строку с тегом и форматом, которых ждёт тест
+   (`outline-clock-0`, ресурс `outline_clock_total`); причину потери записать
+   в историю задачи.
+3. **`aLongBody_canBeExpandedInPlace`** (`OutlineScreenTest.kt:188`) —
+   **тест-сторона**: `onNodeWithText` (exact) не находит узел — тело один
+   `Text` с `"line one\n…\nline four"`. **Решение primary:** матчер через
+   `substring = true` или тег `outline-body-0` + полный текст; семантику
+   «раскрылось на месте» сохранить.
+
 ## Acceptance criteria
 
 - AC-1: `OutlineScreenTest` — 0 failures (проверка tester'ом на эмуляторе).
