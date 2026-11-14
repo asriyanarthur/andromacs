@@ -54,6 +54,33 @@
    `substring = true` или тег `outline-body-0` + полный текст; семантику
    «раскрылось на месте» сохранить.
 
+## Раунд 2 (2026-11-14, по итогам полного гейта tester'а)
+
+Первый раунд (коммит `c840891`) починил fold-тест, но два других падают снова;
+полный connected-сьют (97 тестов) вскрыл ещё 3 хронических падения вне outline.
+Объем задачи расширен primary: **цель — 0 failures во всём connected-сьйте**.
+
+1. **`clockTotal_isShownInTheRow`** — продукт корректен (clockTotal
+   рендерится), но тег `outline-clock-0` лежит внутри `Column` под
+   `combinedClickable` (merge descendants) → в merged-дереве не виден.
+   **Решение:** в тесте `onNodeWithTag(..., useUnmergedTree = true)`.
+2. **`aLongBody_canBeExpandedInPlace`** — тот же root-cause («unmerged tree
+   contains 1 node»). **Решение:** `useUnmergedTree = true` для
+   `outline-body-<startLine>`.
+3. **`SettingsScreenTest::availableEngine_showsVersionsAndSave` и
+   `::appVersion_isShown`** — «29.1» / «9.9.9 (42)» ниже фолда скролла.
+   **Решение:** `performScrollTo()` (или scroll-к секции) перед ассертом;
+   ассерты не ослаблять.
+4. **`FolderSetupScreenTest::mirrorStatus_showsExternalChangeDetails`** —
+   два узла «inbox.org» (файл-лист + external-changes), неоднозначность.
+   **Решение:** дизамбигуация на стороне теста (тег секции/индекс/предок),
+   семантику ассерта сохранить.
+
+Если любой из пп. 3–4 окажется продуктовым багом (не тест-сторона) —
+остановиться и описать в отчёте, продукт без санкции primary не менять.
+Продуктовый код outline (clockTotal) НЕ трогать — он подтверждён гейтом
+(E2E 30/30a/35 PASS).
+
 ## Acceptance criteria
 
 - AC-1: `OutlineScreenTest` — 0 failures (проверка tester'ом на эмуляторе).
