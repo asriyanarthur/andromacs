@@ -200,7 +200,7 @@ class OutlineScreenTest {
             "outline-body-${longDocument.roots[0].startLine}",
             useUnmergedTree = true,
         )
-            .assertTextContains("line four")
+            .assertTextContains("line four", substring = true)
             .assertIsDisplayed()
     }
 

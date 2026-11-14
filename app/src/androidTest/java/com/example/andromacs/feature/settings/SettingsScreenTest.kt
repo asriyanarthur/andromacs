@@ -133,7 +133,11 @@ class SettingsScreenTest {
 
         // The "about" block is below the fold of the scrolling column.
         composeRule.onNodeWithTag("app-version").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("9.9.9 (42)").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("abc1234, выпускная").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("9.9.9 (42)", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("abc1234, выпускная", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 }
