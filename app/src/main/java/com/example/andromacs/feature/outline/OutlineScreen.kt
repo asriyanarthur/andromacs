@@ -866,6 +866,23 @@ private fun OutlineRow(
                 PlanningSummary(planning)
             }
 
+            // Sum of the closed clock intervals inside the subtree (T-052,
+            // T-142). A zero total is not interesting: there is nothing to
+            // show, and the line would only add noise to every row.
+            clockTotal?.takeIf { total -> !total.isZero }?.let { total ->
+                Text(
+                    text = stringResource(
+                        R.string.outline_clock_total,
+                        ClockEngine.formatDuration(total),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(start = 18.dp, top = 4.dp)
+                        .testTag("outline-clock-${headline.startLine}"),
+                )
+            }
+
             if (headline.body.isNotBlank()) {
                 // The body of the headline: its own text, read-only. It lets
                 // the user skim the note in the tree without opening the editor.

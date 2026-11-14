@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -185,7 +186,12 @@ class OutlineScreenTest {
 
         // The body is shortened to a preview; the button opens it in full.
         composeRule.onNodeWithText("Показать целиком").performClick()
-        composeRule.onNodeWithText("line four").assertIsDisplayed()
+        // The whole body is a single Text node (its semantics text contains
+        // newlines), so match it by tag and assert the tail of the note is
+        // present once expanded — the text stays in place in the same row.
+        composeRule.onNodeWithTag("outline-body-${longDocument.roots[0].startLine}")
+            .assertTextContains("line four")
+            .assertIsDisplayed()
     }
 
     @Test
@@ -239,7 +245,8 @@ class OutlineScreenTest {
         }
 
         composeRule.onNodeWithText("Measure the screw size").assertIsDisplayed()
-        composeRule.onNodeWithTag("outline-row-0").performClick()
+        // После S-019 тап по строке сужает дерево; свёртка — только шеврон.
+        composeRule.onNodeWithTag("outline-fold-0").performClick()
         composeRule.onNodeWithText("Measure the screw size").assertIsNotDisplayed()
     }
 

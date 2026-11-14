@@ -1,7 +1,8 @@
 # T-142: Починить три предсуществующих падения instrumented-теста OutlineScreenTest
 
 - **ID:** T-142
-- **Статус:** `todo`
+- **Статус:** `implemented` (2026-11-14 — правки тестов и продуктовый фикс
+  clockTotal; instrumented-прогон на эмуляторе за tester'ом)
 - **Milestone:** M30
 - **Связь со спецификацией:** нет (багфикс тестов/экрана; docs/15 §1 — не
   крупная функциональность). Источник: STATE.md M21 — «три предсуществующих
@@ -102,3 +103,7 @@ S–M (зависит от root-cause)
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-14 | Создано (план архитектурного оздоровления) |
+| 2026-11-14 | Реализовано. **root-cause падения 1** (`tappingParent_foldsItsSubtree`): тест кликал `outline-row-0`; после S-019 (ba795a5, T-109) тап по строке = `onToggleFocus` (сужение), свёртка живёт на шевроне `outline-fold-<line>` (`clickable { onToggle(headline) }`). Тест перенацелен на `outline-fold-0`; ассерты `Measure the screw size` (был показан → скрыт) сохранены как были. |
+| 2026-11-14 | **root-cause падения 2** (`clockTotal_isShownInTheRow`) — продуктовый баг, но **не «потеря при рефакторинге»**: `git log -S'outline_clock_total' -- OutlineScreen.kt` пуст, а параметр `clockTotal` живёт в `OutlineRow` с самого коммита `176e918` (T-052, «clock in/out and time totals»), где одновременно добавлен и тест. В том же коммите `clockTotal` прокинут `OutlineScreen → OutlineContent → OutlineRow`, но **ни разу не отрендерен**: `outline_clock_total` в `strings.xml` и тег `outline-clock-<line>` не использовались (единственный `outline-clock-*` был `-in-…`/`-out`/`-error`). То есть индикатор «Время: …» не был потерян в M19/M20 — он не был реализован изначально; падение теста было предсуществующим с момента его добавления. **Фикс:** в `OutlineRow` (после `PlanningSummary`, перед телом) добавлен `Text` с `stringResource(R.string.outline_clock_total, ClockEngine.formatDuration(total))`, `testTag("outline-clock-${headline.startLine}")`; рендерится только при `clockTotal != null && !isZero` (нулевые суммы не показываем — иначе строка «Время: 0m» появилась бы у всех строк и зашумила бы UI/E2E). |
+| 2026-11-14 | **root-cause падения 3** (`aLongBody_canBeExpandedInPlace`): тело — один `Text` с полным текстом (включая `\n`), `onNodeWithText("line four")` (exact) не матчит подстроку многострочного текста. Матчер заменён на `onNodeWithTag("outline-body-0").assertTextContains("line four").assertIsDisplayed()`; клик по «Показать целиком» и семантика «раскрылось на месте» сохранены. |
+| 2026-11-14 | Проверено: `:app:compileDebugAndroidTestKotlin` + `:app:assembleDebug` — BUILD SUCCESSFUL; `:app:testDebugUnitTest` — 273 теста, 0 failures/0 errors. Connected-тесты не запускались (эмулятор — зона tester, AC-1). |
