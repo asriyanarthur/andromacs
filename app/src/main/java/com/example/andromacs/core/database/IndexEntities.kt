@@ -28,6 +28,9 @@ data class OrgFileEntity(
  * `TagJsonCodec` — tags are not searched in M5, so a separate join table is
  * unnecessary cache complexity. [plannedDate] keeps raw Org planning text
  * (deadline preferred) for M6 agenda; normalization is not part of M5.
+ * [plannedKind] is the kind of that date — `"deadline"`/`"scheduled"`/`null`
+ * (S-031 FR-A1/FR-A3, T-172). It is a derived cache value like the rest of the
+ * table, so a schema change is covered by the destructive fallback + reindex.
  */
 @Entity(
     tableName = "headlines",
@@ -49,4 +52,5 @@ data class HeadlineEntity(
     val startLine: Int,
     val endLine: Int,
     val plannedDate: String?,
+    val plannedKind: String? = null,
 )

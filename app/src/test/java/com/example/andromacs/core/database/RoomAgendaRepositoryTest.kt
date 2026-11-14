@@ -1,12 +1,14 @@
 package com.example.andromacs.core.database
 
 import androidx.room.Room
+import com.example.andromacs.core.parser.AgendaDateKind
 import com.example.andromacs.core.settings.FolderSettings
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import java.time.LocalDate
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -93,6 +95,72 @@ class RoomAgendaRepositoryTest {
         assertEquals(0, repository().load(today).totalCount)
     }
 
+    /** T-172 (S-031 FR-A3/FR-A4): the kind column survives Room → agenda model. */
+    @Test
+    fun `plannedKind reaches AgendaEntry dateKind from the Room row`() = runTest {
+        dao.replaceFile(
+            file("a.org", "sha-a"),
+            listOf(
+                headline(
+                    "a.org",
+                    0,
+                    0,
+                    "Deadline",
+                    todo = "TODO",
+                    planned = "2026-03-10",
+                    kind = "deadline",
+                ),
+                headline(
+                    "a.org",
+                    1,
+                    2,
+                    "Scheduled",
+                    todo = "TODO",
+                    planned = "2026-03-10",
+                    kind = "scheduled",
+                ),
+                headline(
+                    "a.org",
+                    2,
+                    4,
+                    "Unknown",
+                    todo = "TODO",
+                    planned = "2026-03-10",
+                ),
+            ),
+        )
+
+        val kinds = repository().load(today).today.associate { it.headline to it.dateKind }
+
+        assertEquals(AgendaDateKind.DEADLINE, kinds["Deadline"])
+        assertEquals(AgendaDateKind.SCHEDULED, kinds["Scheduled"])
+        assertNull(kinds["Unknown"])
+    }
+
+    /** The DAO must persist and return the new column unchanged (schema v2). */
+    @Test
+    fun `plannedKind is stored by the DAO round-trip`() = runTest {
+        dao.replaceFile(
+            file("a.org", "sha-a"),
+            listOf(
+                headline(
+                    "a.org",
+                    0,
+                    0,
+                    "Scheduled",
+                    todo = "TODO",
+                    planned = "2026-03-10",
+                    kind = "scheduled",
+                ),
+            ),
+        )
+
+        val stored = dao.getHeadlinesByFile("a.org").single()
+
+        assertEquals("scheduled", stored.plannedKind)
+        assertEquals("scheduled", stored.toRow().plannedKind)
+    }
+
     private fun repository(keywords: String? = null) = RoomAgendaRepository(
         dao = dao,
         settingsRepository = FakeSettingsRepository(FolderSettings(todoKeywords = keywords)),
@@ -113,6 +181,7 @@ class RoomAgendaRepositoryTest {
         title: String,
         todo: String? = null,
         planned: String? = null,
+        kind: String? = null,
     ) = HeadlineEntity(
         filePath = filePath,
         headlineIndex = index,
@@ -124,6 +193,7 @@ class RoomAgendaRepositoryTest {
         startLine = startLine,
         endLine = startLine + 1,
         plannedDate = planned,
+        plannedKind = kind,
     )
 }
 

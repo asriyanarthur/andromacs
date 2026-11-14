@@ -28,6 +28,7 @@ internal fun HeadlineIndexRow.toEntity(): HeadlineEntity = HeadlineEntity(
     startLine = startLine,
     endLine = endLine,
     plannedDate = plannedDate,
+    plannedKind = plannedKind,
 )
 
 internal data class IndexEntities(
@@ -59,4 +60,5 @@ internal fun HeadlineEntity.toRow(): HeadlineIndexRow = HeadlineIndexRow(
     startLine = startLine,
     endLine = endLine,
     plannedDate = plannedDate,
+    plannedKind = plannedKind,
 )

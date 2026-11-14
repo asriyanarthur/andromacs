@@ -13,10 +13,14 @@ import androidx.room.RoomDatabase
  * deliberate: there are no hand-written migrations, and schema history is not a
  * product artifact for a disposable cache. An incompatible version falls back
  * to destructive recreation.
+ *
+ * v2 (T-172, S-031 FR-A3) adds `headlines.plannedKind`; no hand-written
+ * migration: the schema change drops the cache and the regular index pass
+ * (S-025) refills it, because the source of truth is the mirrored `.org` files.
  */
 @Database(
     entities = [OrgFileEntity::class, HeadlineEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {

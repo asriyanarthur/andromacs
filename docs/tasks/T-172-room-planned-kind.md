@@ -1,7 +1,13 @@
 # T-172: Room v2 — колонка plannedKind + проброс dateKind в agenda
 
 - **ID:** T-172
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-15 — `HeadlineEntity.plannedKind` (TEXT null,
+  дефолт), mapper toEntity/toRow, `AppDatabase` v2 (destructive fallback уже
+  настроен; автопересборка — существующая цепочка S-025: scanFolder/onStart →
+  indexScheduling.enqueue → IndexWorker → OrgIndexer с пустой БД → полный
+  пасс; новый триггер не потребовался); IndexDao/RoomAgendaRepository без
+  правок (SELECT */entity целиком); Emacs-fallback → dateKind=null;
+  `:app:testDebugUnitTest` 384/0 (+7), lint 0 errors)
 - **Milestone:** M39
 - **Связь со спецификацией:** [S-031](../specs/S-031-emacs-like-agenda.md) FR-A3/FR-A4
 
