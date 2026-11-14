@@ -1162,7 +1162,7 @@
 |---|---|---|---|
 | T-167 | `OrgFaceScanner` — чистый сканер лиц (`:core:parser`) + fuzz-тесты | S-030 | done |
 | T-168 | Палитра `OrgFaces` (light/dark) + `LocalOrgFaces` (`:app/ui/theme`) | S-030 | done |
-| T-169 | Outline: чипы → Emacs-текст, лица заголовков/body/planning | S-030 | todo |
+| T-169 | Outline: чипы → Emacs-текст, лица заголовков/body/planning | S-030 | done |
 | T-170 | Редактор: `VisualTransformation` подсветки окна (identity-оффсеты) | S-030 | todo |
 
 > Решение пользователя: вариант E1 (Kotlin-сканер + VisualTransformation;

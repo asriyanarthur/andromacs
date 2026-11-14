@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -32,7 +31,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -43,6 +41,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,14 +51,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.LinkInteractionListener
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -79,15 +71,15 @@ import com.example.andromacs.core.parser.OutlineFilter
 import com.example.andromacs.core.parser.OutlineNarrowing
 import com.example.andromacs.core.parser.OutlineTree
 import com.example.andromacs.core.parser.Planning
-import com.example.andromacs.core.parser.TodoBadge
-import com.example.andromacs.core.parser.TodoBadges
 import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.core.parser.resolveFocus
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockRepository
 import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AndromacsTheme
+import com.example.andromacs.ui.theme.LocalOrgFaces
 import java.time.Duration
+import java.time.LocalDate
 
 /**
  * Outline screen route (S-004 FR-7/FR-8, T-025).
@@ -795,6 +787,29 @@ private fun OutlineRow(
     val foldDescription = stringResource(
         if (isCollapsed) R.string.outline_expand_subtree else R.string.outline_collapse_subtree,
     )
+    val faces = LocalOrgFaces.current
+    // Done-ness drives the keyword face and the `HEADLINE_DONE` title colour
+    // (S-030 FR-D1); the keyword set is the single source (S-021).
+    val done = headline.todoKeyword?.let { keyword -> todoKeywords.isDone(keyword) } == true
+    val titleLinks = remember(headline.title) {
+        OrgLinkParser.parse(headline.title)
+    }
+    val currentOnLinkClick by rememberUpdatedState(onLinkClick)
+    // S-030 NFR-4: the annotated texts are built only when their content or the
+    // palette changes — no scanner pass on every recomposition.
+    val titleText = remember(headline.title, headline.level, done, titleLinks, faces) {
+        OutlineFaceText.title(
+            title = headline.title,
+            level = headline.level,
+            done = done,
+            links = titleLinks,
+            faces = faces,
+            onLinkClick = { link -> currentOnLinkClick(link) },
+        )
+    }
+    val tagsText = remember(headline.tags, faces) {
+        OutlineFaceText.tags(headline.tags, faces)
+    }
 
     Box {
         Column(
@@ -849,19 +864,15 @@ private fun OutlineRow(
                 }
 
                 headline.todoKeyword?.let { keyword ->
-                    TodoBadgeChip(keyword, todoKeywords)
+                    Text(
+                        text = OutlineFaceText.todoKeyword(keyword, done, faces),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                     Spacer(Modifier.width(6.dp))
                 }
 
-                val titleLinks = remember(headline.title) {
-                    OrgLinkParser.parse(headline.title)
-                }
                 Text(
-                    text = if (titleLinks.isEmpty()) {
-                        AnnotatedString(headline.title.ifEmpty { UNTITLED })
-                    } else {
-                        linkedTitle(headline.title, titleLinks, onLinkClick)
-                    },
+                    text = titleText,
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                     maxLines = 2,
@@ -876,14 +887,15 @@ private fun OutlineRow(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-            }
 
-            if (headline.tags.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier.padding(start = 18.dp, top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    headline.tags.forEach { tag -> TagChip(tag) }
+                if (headline.tags.isNotEmpty()) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = tagsText,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
 
@@ -1010,32 +1022,6 @@ private fun OutlineRow(
 }
 
 @Composable
-private fun linkedTitle(
-    title: String,
-    links: List<OrgLink>,
-    onLinkClick: (OrgLink) -> Unit,
-): AnnotatedString {
-    val style = SpanStyle(
-        color = MaterialTheme.colorScheme.primary,
-        textDecoration = TextDecoration.Underline,
-    )
-    return buildAnnotatedString {
-        var cursor = 0
-        for (link in links) {
-            if (link.start > cursor) append(title.substring(cursor, link.start))
-            val annotation = LinkAnnotation.Clickable(
-                tag = "${link.start}:${link.target}",
-                styles = TextLinkStyles(style = style),
-                linkInteractionListener = LinkInteractionListener { onLinkClick(link) },
-            )
-            withLink(annotation) { append(title.substring(link.start, link.end)) }
-            cursor = link.end
-        }
-        if (cursor < title.length) append(title.substring(cursor))
-    }
-}
-
-@Composable
 private fun clockFailureMessage(failure: ClockFailure): String = stringResource(
     when (failure) {
         ClockFailure.NOT_FOUND -> R.string.clock_error_not_found
@@ -1051,77 +1037,51 @@ private fun clockFailureMessage(failure: ClockFailure): String = stringResource(
 )
 
 @Composable
-private fun TodoBadgeChip(keyword: String, keywords: TodoKeywordSet) {
-    val badge = TodoBadges.badgeOf(keyword, keywords) ?: return
-    val colors = when (badge) {
-        TodoBadge.TODO -> MaterialTheme.colorScheme.primaryContainer to
-            MaterialTheme.colorScheme.onPrimaryContainer
-
-        TodoBadge.NEXT -> MaterialTheme.colorScheme.tertiaryContainer to
-            MaterialTheme.colorScheme.onTertiaryContainer
-
-        TodoBadge.WAITING -> MaterialTheme.colorScheme.secondaryContainer to
-            MaterialTheme.colorScheme.onSecondaryContainer
-
-        TodoBadge.DONE -> MaterialTheme.colorScheme.surfaceVariant to
-            MaterialTheme.colorScheme.onSurfaceVariant
-
-        TodoBadge.OTHER -> MaterialTheme.colorScheme.surfaceVariant to
-            MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-    Surface(
-        color = colors.first,
-        contentColor = colors.second,
-        shape = RoundedCornerShape(50),
-    ) {
-        Text(
-            text = keyword,
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-        )
-    }
-}
-
-@Composable
-private fun TagChip(tag: String) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    ) {
-        Text(
-            text = ":$tag:",
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-        )
-    }
-}
-
-@Composable
-private fun PlanningSummary(planning: Planning) {
+private fun PlanningSummary(planning: Planning, today: LocalDate = LocalDate.now()) {
+    val faces = LocalOrgFaces.current
     val scheduledValue = planning.scheduled
-    val scheduled = if (scheduledValue != null) {
-        stringResource(R.string.outline_planning_scheduled, scheduledValue)
-    } else {
-        null
+    val scheduledLabel = scheduledValue?.let { value ->
+        stringResource(R.string.outline_planning_scheduled, value)
     }
     val deadlineValue = planning.deadline
-    val deadline = if (deadlineValue != null) {
-        stringResource(R.string.outline_planning_deadline, deadlineValue)
-    } else {
-        null
+    val deadlineLabel = deadlineValue?.let { value ->
+        stringResource(R.string.outline_planning_deadline, value)
     }
     val closedValue = planning.closed
-    val closed = if (closedValue != null) {
-        stringResource(R.string.outline_planning_closed, closedValue)
-    } else {
-        null
+    val closedLabel = closedValue?.let { value ->
+        stringResource(R.string.outline_planning_closed, value)
     }
-    val parts = listOfNotNull(scheduled, deadline, closed)
-    if (parts.isNotEmpty()) {
+    // S-030 FR-D5: the keywords stay `SPECIAL_KEYWORD`, the dates `TIMESTAMP`,
+    // and an overdue scheduled/deadline date is `WARNING` (bold red).
+    val text = remember(scheduledLabel, deadlineLabel, closedLabel, today, faces) {
+        val parts = listOfNotNull(
+            scheduledLabel?.let { label ->
+                OutlineFaceText.PlanningPart(
+                    label = label,
+                    value = scheduledValue.orEmpty(),
+                    overdue = OutlineFaceText.isOverdue(scheduledValue.orEmpty(), today),
+                )
+            },
+            deadlineLabel?.let { label ->
+                OutlineFaceText.PlanningPart(
+                    label = label,
+                    value = deadlineValue.orEmpty(),
+                    overdue = OutlineFaceText.isOverdue(deadlineValue.orEmpty(), today),
+                )
+            },
+            closedLabel?.let { label ->
+                OutlineFaceText.PlanningPart(
+                    label = label,
+                    value = closedValue.orEmpty(),
+                    overdue = false,
+                )
+            },
+        )
+        OutlineFaceText.planning(parts, faces)
+    }
+    if (text.isNotEmpty()) {
         Text(
-            text = parts.joinToString(" · "),
+            text = text,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 18.dp, top = 4.dp),
@@ -1134,9 +1094,12 @@ private fun BodySection(headline: Headline) {
     var expanded by remember(headline.startLine) { mutableStateOf(false) }
     val lines = remember(headline.body) { headline.body.lines() }
     val collapsible = lines.size > BODY_PREVIEW_LINES
+    val faces = LocalOrgFaces.current
+    // S-030 FR-D4/NFR-4: inline faces, memoized by content.
+    val body = remember(headline.body, faces) { OutlineFaceText.body(headline.body, faces) }
 
     Text(
-        text = headline.body,
+        text = body,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier
@@ -1186,14 +1149,25 @@ private fun PropertiesSection(headline: Headline) {
     if (expanded) {
         Column(modifier = Modifier.padding(start = 18.dp, bottom = 4.dp)) {
             for ((key, value) in headline.properties) {
-                Text(
-                    text = ":$key: $value",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                PropertyLine(key = key, value = value)
             }
         }
     }
+}
+
+/**
+ * One expanded property pair: the `:KEY:` part in the `DRAWER` face
+ * (S-030 FR-D6), the value inherits the body colour.
+ */
+@Composable
+private fun PropertyLine(key: String, value: String) {
+    val faces = LocalOrgFaces.current
+    val text = remember(key, value, faces) { OutlineFaceText.property(key, value, faces) }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable

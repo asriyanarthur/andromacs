@@ -1,7 +1,17 @@
 # T-169: Outline — Emacs-лица вместо чипов (заголовки/теги/body/planning)
 
 - **ID:** T-169
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-15 — чипы удалены (TodoBadgeChip/TagChip/
+  linkedTitle): ключевик — Text лицом TODO/DONE_KEYWORD, done-заголовок —
+  HEADLINE_DONE, теги — один Text `:a:b:` (TAGS) в конце строки заголовка,
+  title — HEADING(min(level,8)) + inline-спаны, ссылки кликабельны
+  (LinkAnnotation.Clickable + rememberUpdatedState, targets из OrgLinkParser —
+  регресс S-018 закрыт тестом), body/planning/properties — лица
+  (SPECIAL_KEYWORD/TIMESTAMP/WARNING/DRAWER, today-параметр); новый чистый
+  `OutlineFaceText.kt` (единственная точка вызова сканера, guarded → plain +
+  ui.faces.scanner_error); мемоизация remember(контент, faces);
+  `:app:testDebugUnitTest` 402/0 (+18), lint 0 errors; жесты/testTag'и не
+  тронуты; отклонения: ключевик titleMedium вместо labelSmall — как Emacs-текст)
 - **Milestone:** M38
 - **Связь со спецификацией:** [S-030](../specs/S-030-org-faces-and-highlighting.md) FR-D (§5.4)
 
