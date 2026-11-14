@@ -1,7 +1,9 @@
 # T-152: S-028 P1 — dirty из одного места, кэш editableText, дешёвый keystroke
 
 - **ID:** T-152
-- **Статус:** `todo`
+- **Статус:** `implemented` (2026-11-14 — FR-1…FR-3, FR-5 реализованы;
+  `:core:editor` 158/158, `:app` 335/335, `assembleDebug` OK; гейт
+  E2E/эмулятор и doc-закрытие — T-153)
 - **Milestone:** M35
 - **Связь со спецификацией:** [S-028](../specs/S-028-editor-large-file-p1.md)
   (accepted) — FR-1…FR-5
@@ -85,3 +87,80 @@ M
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-14 | Создано (S-028 accepted, решение пользователя — минимальный объём) |
+| 2026-11-14 | Реализовано FR-1…FR-3 + проба FR-5: кэши `editableText`/`isDirty`/
+`serializedSize` в `EditorBuffer`, дешёвый `withEditableText`, `EditHistory` без
+`toBytes`; `knownDirty` из `EditorRoute`, `remember(buffer, window)` в
+`EditorContent`; новые тесты `EditorBufferCachingTest`; отчёт ниже |
+
+## Отчёт (2026-11-14)
+
+### Где считалось повторно (до)
+
+| Место | Что делало |
+|---|---|
+| `EditorScreen.kt:112` (`EditorRoute`) | `buffer.isDirty` → полный `toBytes()` на каждую рекомпозицию |
+| `EditorScreen.kt:180` (`EditorScreen`) | тот же `isDirty` → **второй** `toBytes()` |
+| `EditorScreen.kt:332` (`EditorContent`) | `buffer.editableText()` на каждую рекомпозицию, в т.ч. от состояния keybar (`activeModifiers` — локальный `mutableStateOf` в этом же composable) |
+| `EditorBuffer.withEditableText` | `replace("\r\n","\n")` + `replace('\r','\n')` + сравнение с собранной `editableText()` (полная строка) |
+| `EditHistory.record` / `init` / `reset` | `next.toBytes()` только чтобы узнать размер снапшота |
+
+### Что изменено
+
+- `core/editor/EditorBuffer.kt`
+  - `editableText()` кэшируется на экземпляр (вернулась та же строка);
+  - `isDirty` кэшируется на экземпляр; перед байтовым сравнением —
+    short-circuit по размеру (`serializedSize != savedBytes.size` ⇒ dirty).
+    Content-based семантика сохранена («туда-обратно» → clean);
+  - новый `serializedSize` — точный размер `toBytes()` (BOM + UTF-8 строк и
+    разделителей) без построения строки/массива, кэш на экземпляр;
+  - `withEditableText`: нормализация CRLF только если в тексте есть `\r`;
+    сравнение с текущим буфером — по распарсенным строкам (без второй полной
+    строки), с сохранением «rendered»-равенства (хвостовая пустая строка без
+    финального newline эквивалентна `"a\n"`).
+- `core/editor/EditHistory.kt` — `Snapshot.bytes` берётся из
+  `buffer.serializedSize` (учёт T-151 не тронут: каждый снапшот считается один
+  раз). Undo-семантика/лимиты не менялись.
+- `app/.../feature/editor/EditorScreen.kt` — `EditorRoute` считает dirty один
+  раз и передаёт `knownDirty`; `EditorContent` строит строку поля через
+  `remember(buffer, window)`, keybar-состояние не является ключом.
+
+### Цифры (JVM-проба `EditorLargeFileProbeTest`, best-of-3)
+
+| Метрика на 1 keystroke (слой буфера/VM) | До (T-150) | После (T-152) |
+|---|---|---|
+| large-400k.org (399 КиБ, ASCII) | 8.1 MiB | **1.46 MiB** |
+| home.org (402 КиБ, кириллица) | 19.4 MiB | **2.21 MiB** |
+| полных проходов O(файла) | ~6 | **2** (parse текста + `serializedSize`) |
+| сериализаций документа на символ | 3 (сравнение, record, dirty) | **0** |
+| `editableText`, повторное чтение | полная строка | **0 bytes**, тот же экземпляр |
+| `isDirty`, повторное чтение | `toBytes()` | **0 bytes** |
+| `isDirty` после правки | `toBytes()` | **0 bytes** (размер уже другой) |
+
+`editor.keystroke.withEditableText` — 1.27 мс (синт.) / 1.69 мс (home.org)
+против 1.3/1.9 мс; `EditHistory.record` на keystroke — 0.00 мс (размер из
+кэша). Удержание буфера/снапшотов не выросло (1.28 MiB / 3.40 MiB).
+
+### Тесты
+
+- Новый `core/editor/.../EditorBufferCachingTest.kt` (8): идентичность
+  `editableText` на версию буфера и инвалидация правкой; повторный `isDirty` —
+  0 аллокаций; `isDirty` после правки — 0 аллокаций (short-circuit);
+  content-based dirty после «туда-обратно»; `serializedSize == toBytes().size`
+  на 12 фикстурах (вкл. `large-400k.org`), BOM/CRLF, surrogate pairs и lone
+  surrogates; `withEditableText` не плодит новый буфер для эквивалентного
+  текста.
+- Проба `EditorLargeFileProbeTest` дополнена кейсами T-152 (кэши, keystroke
+  после) — ассерты только на корректность (идентичность/эквивалентность), не
+  на время.
+- `:core:editor:test` — 158 тестов, 0 failures; `:app:testDebugUnitTest` — 335
+  тестов, 0 failures; `:app:assembleDebug` — OK. Существующие ассерты не
+  ослаблены.
+
+### Отклонения / что осталось
+
+- FR-2 проверен на уровне буфера (тот же экземпляр строки) и `remember`-ключом;
+  отдельный Compose-тест «тап модификатора не строит текст» не добавлялся — в
+  `:app` нет JVM Compose-инфраструктуры для unit-тестов (разрешено постановкой:
+  «иначе unit-тест кэша»). Подтверждение на эмуляторе/в коде — T-153.
+- `EditHistory.markSaved` по-прежнему сериализует документ дважды (save-путь,
+  не keystroke) — не в объёме задачи.

@@ -25,6 +25,11 @@ import kotlin.test.assertTrue
  * This is a **probe, not a benchmark**: assertions only check correctness, never
  * wall-clock time (emulator/CI are noisy). Numbers are printed as the
  * `perf.editor.*` table used in the task report and docs/11.
+ *
+ * T-152 adds the cache cases of S-028 (FR-1…FR-3): the editable string is one
+ * instance per buffer, dirty reads after the first hit the per-buffer cache,
+ * and the keystroke row is measured on the post-T-152 path (no per-keystroke
+ * serialisation of the document).
  */
 class EditorLargeFileProbeTest {
 
@@ -120,6 +125,24 @@ class EditorLargeFileProbeTest {
             check(next.isDirty)
         }
 
+        // --- T-152: caches (S-028 TC-2/TC-3, FR-1/FR-2) ----------------------
+        // Same buffer version → the same string instance, zero allocations.
+        val editableFirst = buffer.editableText()
+        check(buffer.editableText() === editableFirst) {
+            "editableText must be cached per buffer instance"
+        }
+        val editableCachedAlloc = allocated { check(buffer.editableText() === editableFirst) }
+        // Dirty: one computation per buffer; repeat reads allocate nothing.
+        check(!buffer.isDirty)
+        val dirtyCachedAlloc = allocated { check(!buffer.isDirty) }
+        // After a keystroke the size already differs, so dirty is decided
+        // without serialising the document.
+        val editedForDirty = buffer.withEditableText(editedText)
+        val dirtyAfterEditAlloc = allocated { check(editedForDirty.isDirty) }
+        check(editedForDirty.serializedSize == editedForDirty.toBytes().size) {
+            "serializedSize must match toBytes()"
+        }
+
         // --- keystroke through the line API (outline/T-028 style) ------------
         var replaced = buffer
         val replaceLine = measure { replaced = buffer.replaceLine(lineCount / 2, "replaced line") }
@@ -170,12 +193,12 @@ class EditorLargeFileProbeTest {
             |файл: ${path.fileName} — $sizeKb KiB, $lineCount строк
             |${"-".repeat(96)}
             |${row("perf.editor.buffer (fromBytes)", fromBytes.millis, "открытие: байты → строки")}
-            |${row("editor.editableText", editableText.millis, "сборка строки для поля (каждая recomposition)")}
+            |${row("editor.editableText (кэш T-152)", editableText.millis, "строка поля: 1 раз на буфер, не на recomposition")}
             |${row("editor.text.equals", textEquals.millis, "сравнение поля с текстом буфера (LaunchedEffect)")}
-            |${row("editor.isDirty (toBytes)", isDirty.millis, "сериализация для dirty-флага (каждая recomposition)")}
+            |${row("editor.isDirty (кэш T-152)", isDirty.millis, "dirty из кэша буфера; сериализация — только при равном размере")}
             |${row("perf.editor.serialize (toBytes)", toBytes.millis, "сохранение / dirty baseline")}
-            |${row("editor.keystroke.withEditableText", withEditableText.millis, "один символ: normalize + compare + split + списки")}
-            |${row("editor.keystroke.history.record", recordOne.millis, "record → toBytes() нового буфера")}
+            |${row("editor.keystroke.withEditableText", withEditableText.millis, "один символ: split + сравнение списков (нормализация только при CR)")}
+            |${row("editor.keystroke.history.record", recordOne.millis, "record → serializedSize (без сериализации)")}
             |${row("editor.edit.replaceLine", replaceLine.millis, "правка одной строки (списки 10k ссылок)")}
             |${row("editor.edit.insertLine", insertLine.millis, "вставка строки (списки 10k ссылок)")}
             |${row("editor.window.windowText", windowText.millis, "narrowed: text() всего файла + substring")}
@@ -186,15 +209,20 @@ class EditorLargeFileProbeTest {
             |${"-".repeat(96)}
             |выделено за вызов (JVM thread allocation counter):
             |${allocRow("perf.editor.buffer (fromBytes)", loadAlloc, "открытие: decode + split + списки + savedBytes")}
-            |${allocRow("editor.editableText", editableAlloc, "одна сборка строки поля")}
-            |${allocRow("editor.isDirty (toBytes)", dirtyAlloc, "один dirty-флаг")}
+            |${allocRow("editor.editableText (кэш T-152)", editableAlloc, "повторная сборка строки поля — 0")}
+            |${allocRow("editor.isDirty (кэш T-152)", dirtyAlloc, "повторный dirty — 0")}
             |${allocRow("perf.editor.serialize (toBytes)", saveAlloc, "одна сериализация")}
             |${allocRow("editor.keystroke (полный путь)", keystrokeAlloc, "withEditableText + record + isDirty")}
+            |${allocRow("editor.keystroke: editableText 2-й раз", editableCachedAlloc, "кэш строки поля (T-152, FR-2)")}
+            |${allocRow("editor.keystroke: isDirty 2-й раз", dirtyCachedAlloc, "кэш dirty без сериализации (TC-3)")}
+            |${allocRow("editor.keystroke: isDirty после правки", dirtyAfterEditAlloc, "short-circuit по размеру (FR-3)")}
             |${allocRow("heap: буфер документа", retainedBuffer, "${"%.2f".format(retainedBuffer.toDouble() / bytes.size)}× файла")}
             |${allocRow("heap: $undoBudgetSteps снапшотов (бюджет 16 MiB)", retainedBudget, "${"%.2f".format(retainedBudget.toDouble() / bytes.size)}× файла")}
             |${"-".repeat(96)}
             |history: undoCount=$undoCount (cap=$HISTORY_RECORDS шагов), логически удерживается ≈ ${retainedBytes / 1024} KiB (${undoCount + 1} × $sizeKb KiB)
             |ожидание по бюджету 16 MiB: ≈ $undoBudgetSteps шагов по $sizeKb KiB — фактически меньше (см. отчёт)
+            |T-152: keystroke в слое буфера = parse [text] (1 проход) + serializedSize (1 проход);
+            |       сериализаций на символ — 0 (dirty решается сравнением размера, EditHistory берёт serializedSize)
             |""".trimMargin(),
         )
     }

@@ -109,6 +109,9 @@ fun EditorRoute(
     val saveState by viewModel.saveState.collectAsState()
     val historyState by viewModel.historyState.collectAsState()
     val narrowing by viewModel.narrowingState.collectAsState()
+    // T-152/S-028 FR-1: dirty is computed once per buffer change (the buffer
+    // caches it) and handed to the screen instead of being read a second time
+    // in composition.
     val dirty = (state as? EditorState.Loaded)?.buffer?.isDirty == true
 
     // A conflict dialog must be resolved explicitly; Back must not open the
@@ -149,6 +152,7 @@ fun EditorRoute(
         onRetry = viewModel::retry,
         narrowing = narrowing,
         onShowWholeFile = viewModel::showWholeFile,
+        knownDirty = dirty,
         modifier = modifier,
     )
 }
@@ -174,10 +178,16 @@ fun EditorScreen(
     onRetry: () -> Unit = {},
     narrowing: EditorNarrowingState = EditorNarrowingState(),
     onShowWholeFile: () -> Unit = {},
+    /**
+     * Dirty flag already computed by the route (T-152, S-028 FR-1): the screen
+     * must not serialise the buffer a second time. `null` means standalone use
+     * (preview/tests) and is resolved from [state] — still cached per buffer.
+     */
+    knownDirty: Boolean? = null,
     modifier: Modifier = Modifier,
 ) {
     val fileName = relativePath.substringAfterLast('/')
-    val dirty = (state as? EditorState.Loaded)?.buffer?.isDirty == true
+    val dirty = knownDirty ?: ((state as? EditorState.Loaded)?.buffer?.isDirty == true)
     val saving = saveState is EditorSaveState.Saving
     val undoLabel = stringResource(R.string.editor_undo)
     val redoLabel = stringResource(R.string.editor_redo)
@@ -328,8 +338,15 @@ private fun EditorContent(
 ) {
     // Fall back to the whole document if the window does not fit the buffer
     // (the VM re-validates, but the screen must never crash on a stale range).
+    //
+    // T-152/S-028 FR-2: the string shown by the field is built once per buffer
+    // instance (and window). Keybar modifier state (S-024) lives in this
+    // composable but is not a key here, so Esc/Ctrl/Alt/Shift taps recompose the
+    // screen without reallocating the document text.
     val window = narrowing.window?.takeIf { it.endExclusive <= buffer.lineCount }
-    val text = if (window != null) buffer.windowText(window) else buffer.editableText()
+    val text = remember(buffer, window) {
+        if (window != null) buffer.windowText(window) else buffer.editableText()
+    }
 
     // TextFieldValue keeps the cursor/selection, which the tap handler needs to
     // map a touch position to a character offset (T-136). External text changes

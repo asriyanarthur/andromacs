@@ -37,7 +37,7 @@ class EditHistory(
 
     private val undoStack = ArrayDeque<Snapshot>()
     private val redoStack = ArrayDeque<Snapshot>()
-    private var current = Snapshot(initial, initial.toBytes().size)
+    private var current = Snapshot(initial, initial.serializedSize)
 
     /**
      * Serialized bytes referenced by every retained snapshot (current + undo +
@@ -79,7 +79,7 @@ class EditHistory(
         undoStack.addLast(current)
         clearRedo()
 
-        current = Snapshot(next, next.toBytes().size)
+        current = Snapshot(next, next.serializedSize)
         totalBytes += current.bytes
         trim()
         return current.buffer
@@ -120,7 +120,7 @@ class EditHistory(
     fun reset(buffer: EditorBuffer) {
         undoStack.clear()
         redoStack.clear()
-        current = Snapshot(buffer, buffer.toBytes().size)
+        current = Snapshot(buffer, buffer.serializedSize)
         totalBytes = current.bytes.toLong()
     }
 

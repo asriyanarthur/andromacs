@@ -36,6 +36,18 @@ class EditorBuffer private constructor(
     val lines: List<String> = lines.toList()
     private val endings: List<LineEnding?> = endings.toList()
 
+    // T-152: per-instance caches; the buffer is immutable, so a computed value
+    // can never go stale. Volatile because composition and the ViewModel may
+    // touch them from different threads; a race only recomputes the same value.
+    @Volatile
+    private var editableTextCache: String? = null
+
+    @Volatile
+    private var serializedSizeCache: Int = -1
+
+    @Volatile
+    private var dirtyCache: Boolean? = null
+
     init {
         require(this.endings.size == this.lines.size) {
             "endings (${this.endings.size}) must match lines (${this.lines.size})"
@@ -57,8 +69,40 @@ class EditorBuffer private constructor(
     /** `true` when the serialized document ends with a line break. */
     val endsWithNewline: Boolean get() = lines.isNotEmpty() && endings.last() != null
 
-    /** Compares current serialized bytes with the last [markSaved] snapshot. */
-    val isDirty: Boolean get() = !toBytes().contentEquals(savedBytes)
+    /**
+     * Number of bytes [toBytes] would produce (BOM + UTF-8 of every line and
+     * its separator), computed without building the serialized document.
+     *
+     * Cached per instance (T-152): the buffer is immutable, so the size never
+     * changes. Used by [isDirty] (a size mismatch already proves a difference,
+     * so the bytes need not be serialized) and by [EditHistory] accounting,
+     * which no longer serialises every snapshot just to learn its size.
+     */
+    val serializedSize: Int
+        get() {
+            val cached = serializedSizeCache
+            if (cached >= 0) return cached
+            val computed = computeSerializedSize()
+            serializedSizeCache = computed
+            return computed
+        }
+
+    /**
+     * Compares current serialized bytes with the last [markSaved] snapshot.
+     *
+     * Content-based (editing back to the saved content is clean), but computed
+     * **once per buffer instance** (T-152): the result is cached, so composition
+     * calling it from two places serialises at most one time, and a size
+     * mismatch (the usual keystroke) is decided without serialising at all.
+     */
+    val isDirty: Boolean
+        get() {
+            dirtyCache?.let { return it }
+            val computed = serializedSize != savedBytes.size ||
+                !toBytes().contentEquals(savedBytes)
+            dirtyCache = computed
+            return computed
+        }
 
     operator fun get(index: Int): String = lines[index]
 
@@ -97,10 +141,17 @@ class EditorBuffer private constructor(
      *
      * The editor UI works with `\n` regardless of the document's line-ending
      * style/BOM; those are metadata restored by [withEditableText]/[toBytes].
+     *
+     * Cached per buffer instance (T-152): the string is rebuilt only when the
+     * content changes (a new instance), not on every recomposition — e.g. a
+     * keybar modifier tap (S-024) no longer allocates a full document string.
      */
     fun editableText(): String {
+        editableTextCache?.let { return it }
         val body = lines.joinToString("\n")
-        return if (endsWithNewline && lines.isNotEmpty()) "$body\n" else body
+        val result = if (endsWithNewline && lines.isNotEmpty()) "$body\n" else body
+        editableTextCache = result
+        return result
     }
 
     /**
@@ -109,12 +160,16 @@ class EditorBuffer private constructor(
      * BOM, [lineEndingStyle] and the dirty baseline are preserved; the final
      * newline follows [text]. Existing mixed line endings are normalized to
      * [lineEndingStyle] on the first edit (unchanged text returns `this`).
+     *
+     * T-152: the unchanged-text check parses [text] once and compares the line
+     * lists, instead of building a second full document string via
+     * [editableText]; CRLF normalization is skipped when the text has no `\r`.
      */
     fun withEditableText(text: String): EditorBuffer {
-        val normalized = text.replace("\r\n", "\n").replace('\r', '\n')
-        if (normalized == editableText()) return this
-
+        val normalized = if (text.indexOf('\r') >= 0) normalizeNewlines(text) else text
         val parsed = parseEditedText(normalized)
+        if (sameEditableText(parsed)) return this
+
         val newEndings = ArrayList<LineEnding?>(parsed.lines.size)
         for (index in parsed.lines.indices) {
             newEndings += when {
@@ -124,6 +179,26 @@ class EditorBuffer private constructor(
             }
         }
         return withState(lines = parsed.lines, endings = newEndings)
+    }
+
+    /**
+     * Compares a parsed editor text with this buffer by **rendered** equality
+     * (as `normalized == editableText()` did), without building the document
+     * string (T-152). A trailing empty line without a final newline renders
+     * exactly like the same line terminated by one (`"a\n"`), so the
+     * representations are compared modulo that ambiguity.
+     */
+    private fun sameEditableText(parsed: EditedText): Boolean {
+        if (parsed.endsWithNewline == endsWithNewline && parsed.lines == lines) return true
+        if (!parsed.endsWithNewline && parsed.lines.lastOrNull() == "") {
+            val shortened = parsed.lines.subList(0, parsed.lines.size - 1)
+            if (endsWithNewline && shortened == lines) return true
+        }
+        if (!endsWithNewline && lines.lastOrNull() == "") {
+            val shortened = lines.subList(0, lines.size - 1)
+            if (parsed.endsWithNewline && parsed.lines == shortened) return true
+        }
+        return false
     }
 
     /**
@@ -239,6 +314,43 @@ class EditorBuffer private constructor(
 
     private fun normalizeNewlines(text: String): String =
         text.replace("\r\n", "\n").replace('\r', '\n')
+
+    /**
+     * Byte length of what [toBytes] would encode, without allocating the
+     * document string or byte array (T-152). Mirrors
+     * `text().toByteArray(UTF_8)` exactly, including the BOM and lone
+     * surrogates (which the JDK UTF-8 encoder replaces with `?`, one byte).
+     */
+    private fun computeSerializedSize(): Int {
+        var total = if (hadBom) BOM.size else 0
+        for (index in lines.indices) {
+            total += utf8Length(lines[index])
+            endings[index]?.let { ending -> total += ending.text.length }
+        }
+        return total
+    }
+
+    private fun utf8Length(text: String): Int {
+        var bytes = 0
+        var index = 0
+        while (index < text.length) {
+            val char = text[index]
+            when {
+                char.code < 0x80 -> bytes += 1
+                char.code < 0x800 -> bytes += 2
+                char.isHighSurrogate() && index + 1 < text.length &&
+                    text[index + 1].isLowSurrogate() -> {
+                    bytes += 4
+                    index++
+                }
+
+                char.isSurrogate() -> bytes += 1 // encoder substitutes '?'
+                else -> bytes += 3
+            }
+            index++
+        }
+        return bytes
+    }
 
     private fun parseEditedText(text: String): EditedText {
         if (text.isEmpty()) return EditedText(emptyList(), endsWithNewline = false)
