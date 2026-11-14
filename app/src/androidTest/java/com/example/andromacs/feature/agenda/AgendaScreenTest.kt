@@ -229,7 +229,7 @@ class AgendaScreenTest {
                         groups = groups(),
                         loading = false,
                     ),
-                    onOpen = { file, line -> opened = file to line },
+                    onOpen = { file, line, _ -> opened = file to line },
                 )
             }
         }
@@ -250,7 +250,7 @@ class AgendaScreenTest {
                         groups = groups(),
                         loading = false,
                     ),
-                    onOpen = { file, line -> opened = file to line },
+                    onOpen = { file, line, _ -> opened = file to line },
                 )
             }
         }
@@ -272,7 +272,7 @@ class AgendaScreenTest {
                         groups = groups(),
                         loading = false,
                     ),
-                    onOpen = { file, line -> opened = file to line },
+                    onOpen = { file, line, _ -> opened = file to line },
                 )
             }
         }

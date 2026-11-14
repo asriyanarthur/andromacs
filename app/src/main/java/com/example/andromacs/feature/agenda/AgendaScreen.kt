@@ -71,7 +71,7 @@ fun AgendaRoute(
      * системная «Назад» выходит из приложения.
      */
     onBack: (() -> Unit)?,
-    onOpen: (filePath: String, startLine: Int) -> Unit,
+    onOpen: (filePath: String, startLine: Int, focus: Boolean) -> Unit,
     onRefile: (filePath: String, startLine: Int) -> Unit = { _, _ -> },
     onProperties: (filePath: String, startLine: Int) -> Unit = { _, _ -> },
     onOpenDrawer: (() -> Unit)? = null,
@@ -128,7 +128,7 @@ fun AgendaScreen(
     onBack: (() -> Unit)? = null,
     onModeChanged: (AgendaMode) -> Unit = {},
     onRetry: () -> Unit = {},
-    onOpen: (filePath: String, startLine: Int) -> Unit = { _, _ -> },
+    onOpen: (filePath: String, startLine: Int, focus: Boolean) -> Unit = { _, _, _ -> },
     onRefile: (filePath: String, startLine: Int) -> Unit = { _, _ -> },
     onProperties: (filePath: String, startLine: Int) -> Unit = { _, _ -> },
     onOpenDrawer: (() -> Unit)? = null,
@@ -419,7 +419,9 @@ fun AgendaScreen(
                             ) { entry ->
                                 AgendaRow(
                                     entry = entry,
-                                    onOpen = { onOpen(entry.filePath, entry.startLine) },
+                                    onOpen = { focus ->
+                                        onOpen(entry.filePath, entry.startLine, focus)
+                                    },
                                     onRefile = { onRefile(entry.filePath, entry.startLine) },
                                     onProperties = { onProperties(entry.filePath, entry.startLine) },
                                 )
@@ -485,7 +487,8 @@ private fun AgendaSectionHeader(
 @Composable
 private fun AgendaRow(
     entry: AgendaEntry,
-    onOpen: () -> Unit,
+    /** `focus = false` — «Открыть» (скролл к строке); `true` — с сужением (S-032 FR-D1). */
+    onOpen: (focus: Boolean) -> Unit,
     onRefile: (() -> Unit)? = null,
     onProperties: (() -> Unit)? = null,
 ) {
@@ -497,6 +500,8 @@ private fun AgendaRow(
                 .testTag("agenda-row-${entry.filePath}-${entry.startLine}")
                 .combinedClickable(
                     onClick = { menuOpen = true },
+                    // Долгий тап — единое движение с outline: сразу открыть
+                    // файл с сужением на задаче (S-032 FR-D1).
                     onLongClick = {
                         AppLog.event(
                             "ui.agenda.row.long_press",
@@ -504,9 +509,10 @@ private fun AgendaRow(
                                 "file" to entry.filePath,
                                 "line" to entry.startLine.toString(),
                                 "gesture" to "long_press",
+                                "action" to "focus",
                             ),
                         )
-                        onOpen()
+                        onOpen(true)
                     },
                 )
                 .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -560,7 +566,7 @@ private fun AgendaRow(
                             "action" to "open",
                         ),
                     )
-                    onOpen()
+                    onOpen(false)
                 },
             )
             DropdownMenuItem(
@@ -575,9 +581,7 @@ private fun AgendaRow(
                             "action" to "focus",
                         ),
                     )
-                    // Пока narrowing-переход не реализован (FR-C4/OQ-044) —
-                    // то же, что «Открыть».
-                    onOpen()
+                    onOpen(true)
                 },
             )
             if (onRefile != null) {

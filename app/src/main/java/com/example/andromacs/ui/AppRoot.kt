@@ -262,8 +262,8 @@ internal fun AppRoot(
                 onBack = if (navState.canPop) pop else null,
                 onOpenDrawer = drawerOnOpen,
                 onOpenHelp = { push(Screen.AgendaHelp) },
-                onOpen = { filePath, startLine ->
-                    push(Screen.Outline(filePath, startLine))
+                onOpen = { filePath, startLine, focus ->
+                    push(Screen.Outline(filePath, startLine, focus))
                 },
                 onRefile = { path, line ->
                     refileSession += 1
@@ -405,6 +405,7 @@ internal fun AppRoot(
                     push(Screen.Search(SearchOrigin.FILE, screen.path))
                 },
                 initialStartLine = screen.initialStartLine,
+                initialFocus = screen.initialFocus,
                 onRefile = { headline ->
                     refileSession += 1
                     push(Screen.Refile(screen.path, headline.startLine, refileSession))

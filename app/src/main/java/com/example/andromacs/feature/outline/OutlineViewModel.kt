@@ -77,6 +77,11 @@ class OutlineViewModel(
     private val engine: (() -> EmacsEngine)? = null,
     private val engineTimeoutMillis: Long = 3_000,
     private val initialStartLine: Int? = null,
+    /**
+     * `true` — [initialStartLine] narrows the tree on open; `false` — only the
+     * UI scrolls to the line, the file opens whole (S-032 FR-B1/FR-B2).
+     */
+    private val initialFocus: Boolean = true,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<OutlineState>(OutlineState.Loading)
@@ -186,12 +191,27 @@ class OutlineViewModel(
 
     /**
      * Re-resolves the stored focus anchor against the freshly loaded document
-     * (S-017 FR-2). A resolved anchor updates the line/range in the session; an
-     * unresolvable one drops only the focus (the filter is kept) and surfaces
-     * the "focus not found" explanation. When the file has no focus yet, the
-     * `initialStartLine` auto-focus (S-012 FR-9) still applies.
+     * (S-017 FR-2). The opening anchor ([initialStartLine] + [initialFocus])
+     * takes priority over the stored one (S-032 FR-B3) and is applied once per
+     * screen. A resolved stored anchor updates the line/range in the session;
+     * an unresolvable one drops only the focus (the filter is kept) and
+     * surfaces the "focus not found" explanation. When the file has no focus
+     * yet and focusing on open is enabled, the `initialStartLine` auto-focus
+     * (S-012 FR-9) still applies.
      */
     private fun reapplyNarrowing(document: OrgDocument) {
+        // FR-B3: opening from agenda by task A must always narrow on A, even
+        // if the file was narrowed on task B earlier in this session.
+        if (initialFocus && !initialFocusApplied) {
+            val headline = initialStartLine?.let { findHeadline(document.roots, it) }
+            if (headline != null) {
+                initialFocusApplied = true
+                narrowingSession.setFocus(relativePath, headline.asFocus(), headline.focusRange())
+                _narrowing.value = narrowingSession.current(relativePath).asOutlineNarrowing()
+                _focusLost.value = false
+                return
+            }
+        }
         val anchor = narrowingSession.current(relativePath).focus
         if (anchor == null) {
             _focusLost.value = false
@@ -215,10 +235,13 @@ class OutlineViewModel(
      * (S-012 FR-9): it describes how the file was opened, not a permanent
      * narrowing. After the user cancelled the narrowing («Показать весь файл»,
      * system Back — T-111), a reload must not silently narrow the file again.
+     * With `initialFocus == false` ("Открыть" from the agenda) the start line
+     * is a scroll target only and never narrows (S-032 FR-B2/FR-B4).
      */
     private var initialFocusApplied = false
 
     private fun applyInitialFocus(document: OrgDocument) {
+        if (!initialFocus) return
         if (initialFocusApplied) return
         val startLine = initialStartLine ?: return
         // Only an exact headline line narrows; anything else keeps the full file
@@ -487,6 +510,7 @@ class OutlineViewModel(
             clockRepository: ClockRepository? = null,
             engine: (() -> EmacsEngine)? = null,
             initialStartLine: Int? = null,
+            initialFocus: Boolean = true,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -500,6 +524,7 @@ class OutlineViewModel(
                     clockRepository = clockRepository,
                     engine = engine,
                     initialStartLine = initialStartLine,
+                    initialFocus = initialFocus,
                 ) as T
             }
         }

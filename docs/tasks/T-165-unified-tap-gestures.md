@@ -1,7 +1,11 @@
 # T-165: Унификация тапов — короткий: меню, долгий: narrowing (код)
 
 - **ID:** T-165
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-15 — жесты/навигация/VM по S-032 FR-A…FR-D;
+  `:app:testDebugUnitTest` 369/0 (NavStateTest 14, OutlineViewModelTest 43),
+  lint 0 errors; отклонения: лямбды `onOpen` в androidTest `AgendaScreenTest`
+  (3 шт., подпись +focus), `initialFocus` включён в ключ ViewModel — иначе
+  «Открыть»/«Открыть с фокусом» делили бы VM. Прогон E2E — T-166/T-175)
 - **Milestone:** M37
 - **Связь со спецификацией:** [S-032](../specs/S-032-unified-tap-gestures.md)
   (FR-A…FR-D); amend S-019 FR-1…FR-3, S-024 FR-C1/C2/C4

@@ -27,6 +27,7 @@ class NavStateTest {
         Screen.Files,
         Screen.Outline("inbox.org", initialStartLine = 12),
         Screen.Outline("plain.org"),
+        Screen.Outline("nofocus.org", initialStartLine = 12, initialFocus = false),
         Screen.Editor("inbox.org"),
         Screen.Editor("inbox.org", initialStartLine = 15),
         Screen.Search(SearchOrigin.AGENDA),
@@ -136,6 +137,34 @@ class NavStateTest {
     @Test
     fun saver_restoresNullForCorruptedData() {
         assertNull(NavStateSaver.restore(listOf("bogus")))
+    }
+
+    @Test
+    fun codec_encodesInitialFocusFlag() {
+        assertEquals(
+            arrayListOf<Any>("outline", "inbox.org", 12, 0),
+            ScreenCodec.encode(Screen.Outline("inbox.org", initialStartLine = 12, initialFocus = false)),
+        )
+        assertEquals(
+            arrayListOf<Any>("outline", "inbox.org", 12, 1),
+            ScreenCodec.encode(Screen.Outline("inbox.org", initialStartLine = 12)),
+        )
+    }
+
+    @Test
+    fun codec_roundTripsOutlineWithoutFocus() {
+        val screen = Screen.Outline("inbox.org", initialStartLine = 12, initialFocus = false)
+
+        assertEquals(screen, ScreenCodec.decode(ScreenCodec.encode(screen)))
+    }
+
+    @Test
+    fun codec_decodesLegacyOutlineAsFocus() {
+        // S-032 FR-A1: старые 3-элементные списки (без флага) всегда сужали.
+        assertEquals(
+            Screen.Outline("inbox.org", initialStartLine = 12, initialFocus = true),
+            ScreenCodec.decode(arrayListOf("outline", "inbox.org", 12)),
+        )
     }
 
     @Test

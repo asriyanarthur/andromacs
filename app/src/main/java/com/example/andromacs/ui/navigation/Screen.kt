@@ -38,10 +38,14 @@ sealed interface Screen {
      * @param path путь файла относительно выбранной папки
      * @param initialStartLine строка автофокуса (открытие из повестки/поиска),
      *   `null` — обычное открытие (S-012 FR-9)
+     * @param initialFocus `true` — стартовый якорь сужает дерево до заголовка;
+     *   `false` — только прокрутка к строке, файл открывается целиком (S-032
+     *   FR-A1)
      */
     data class Outline(
         val path: String,
         val initialStartLine: Int? = null,
+        val initialFocus: Boolean = true,
     ) : Screen
 
     /**
@@ -160,6 +164,7 @@ internal object ScreenCodec {
             OUTLINE,
             screen.path,
             screen.initialStartLine ?: NO_LINE,
+            if (screen.initialFocus) 1 else 0,
         )
         is Screen.Editor -> arrayListOf(
             EDITOR,
@@ -200,7 +205,9 @@ internal object ScreenCodec {
             OUTLINE -> {
                 val path = list.getOrNull(1) as? String ?: return null
                 val line = list.getOrNull(2) as? Int ?: NO_LINE
-                Screen.Outline(path, line.takeIf { it >= 0 })
+                // Legacy 3-element lists (before S-032) always narrowed.
+                val focus = (list.getOrNull(3) as? Int ?: 1) != 0
+                Screen.Outline(path, line.takeIf { it >= 0 }, focus)
             }
             EDITOR -> {
                 val path = list.getOrNull(1) as? String ?: return null

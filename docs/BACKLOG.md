@@ -1148,7 +1148,7 @@
 
 | Задача | Название | Спека | Статус |
 |---|---|---|---|
-| T-165 | Жесты+навигация: `Screen.Outline.initialFocus`, swap outline, focus из agenda | S-032 | todo |
+| T-165 | Жесты+навигация: `Screen.Outline.initialFocus`, swap outline, focus из agenda | S-032 | done |
 | T-166 | Maestro-флоу 35/36/50/80 под новые жесты | S-032 | todo |
 
 > Решение пользователя (2026-11-14): долгий тап — narrowing, короткий — меню,

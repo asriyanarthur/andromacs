@@ -551,6 +551,126 @@ class OutlineViewModelTest {
     }
 
     @Test
+    fun `initialFocus false does not narrow and keeps the stored focus`() = runTest {
+        val session = NarrowingSession()
+        // Файл уже сужен на другом заголовке в этой сессии.
+        session.setFocus(
+            "todo.org",
+            OutlineFocus(title = "Other", level = 1, startLine = 3),
+            3..3,
+        )
+        val viewModel = viewModel(
+            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            initialStartLine = 2,
+            initialFocus = false,
+            session = session,
+        )
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        // S-032 FR-B4: «Открыть» не перезаписывает сохранённый фокус.
+        assertEquals(
+            OutlineFocus(title = "Other", level = 1, startLine = 3),
+            viewModel.narrowing.value.focus,
+        )
+        assertEquals(OutlineFocus(title = "Other", level = 1, startLine = 3), session.current("todo.org").focus)
+    }
+
+    @Test
+    fun `initialFocus false without a stored focus opens the whole file`() = runTest {
+        val viewModel = viewModel(
+            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            initialStartLine = 2,
+            initialFocus = false,
+        )
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertEquals(null, viewModel.narrowing.value.focus)
+        assertFalse(viewModel.narrowing.value.isActive)
+        assertEquals(document.roots, viewModel.narrowing.value.narrow(document.roots))
+    }
+
+    @Test
+    fun `initialFocus true overwrites the stored focus anchor`() = runTest {
+        val session = NarrowingSession()
+        session.setFocus(
+            "todo.org",
+            OutlineFocus(title = "Other", level = 1, startLine = 3),
+            3..3,
+        )
+        val viewModel = viewModel(
+            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            initialStartLine = 2,
+            session = session,
+        )
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        // S-032 FR-B3: стартовый якорь приоритетнее сохранённого.
+        assertEquals(
+            OutlineFocus(title = "Child", level = 2, startLine = 2),
+            viewModel.narrowing.value.focus,
+        )
+        assertEquals(2..2, session.current("todo.org").focusRange)
+        assertFalse(viewModel.focusLost.value)
+    }
+
+    @Test
+    fun `initialFocus true keeps the filter when overwriting the stored anchor`() = runTest {
+        val session = NarrowingSession()
+        session.setFilter("todo.org", OutlineFilter(todoKeywords = setOf("DONE")))
+        session.setFocus(
+            "todo.org",
+            OutlineFocus(title = "Other", level = 1, startLine = 3),
+            3..3,
+        )
+        val viewModel = viewModel(
+            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            initialStartLine = 2,
+            session = session,
+        )
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertEquals(OutlineFilter(todoKeywords = setOf("DONE")), viewModel.narrowing.value.filter)
+        assertEquals(2, viewModel.narrowing.value.focus?.startLine)
+    }
+
+    @Test
+    fun `initial anchor is applied only once so a reload does not override the user`() = runTest {
+        val repository = FakeOutlineRepository(OutlineLoadResult.Loaded(document))
+        val session = NarrowingSession()
+        val viewModel = viewModel(
+            repository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            initialStartLine = 2,
+            session = session,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        assertEquals(2, viewModel.narrowing.value.focus?.startLine)
+
+        // Пользователь снял фокус (долгий тап по тому же заголовку / «Назад»).
+        viewModel.toggleFocus(document.roots[0].children.single())
+        assertFalse(viewModel.narrowing.value.isActive)
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertFalse("the auto-focus must not come back", viewModel.narrowing.value.isActive)
+        assertEquals(null, session.current("todo.org").focus)
+    }
+
+    @Test
     fun `focusToStartLine ignores unknown lines`() = runTest {
         val viewModel = viewModel(FakeOutlineRepository(OutlineLoadResult.Loaded(document)))
         viewModel.load()
@@ -749,6 +869,7 @@ class OutlineViewModelTest {
         clock: ClockRepository? = null,
         engine: EmacsEngine? = null,
         initialStartLine: Int? = null,
+        initialFocus: Boolean = true,
         path: String = "todo.org",
         session: NarrowingSession = NarrowingSession(),
     ): OutlineViewModel = OutlineViewModel(
@@ -759,6 +880,7 @@ class OutlineViewModelTest {
         clockRepository = clock,
         engine = engine?.let { current -> { current } },
         initialStartLine = initialStartLine,
+        initialFocus = initialFocus,
     )
 
     private class FakeClockRepository(

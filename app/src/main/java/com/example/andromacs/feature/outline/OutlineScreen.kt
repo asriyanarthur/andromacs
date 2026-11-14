@@ -106,6 +106,11 @@ fun OutlineRoute(
     onOpenDrawer: (() -> Unit)? = null,
     onSearch: (() -> Unit)? = null,
     initialStartLine: Int? = null,
+    /**
+     * `true` — [initialStartLine] narrows the tree on open; `false` — only a
+     * scroll to the line (`S-032 FR-A1/FR-B2`).
+     */
+    initialFocus: Boolean = true,
     refreshKey: Int = 0,
     clockRepository: ClockRepository? = null,
     engine: (() -> EmacsEngine)? = null,
@@ -127,7 +132,10 @@ fun OutlineRoute(
         // even if the file was already open in this screen session (S-020
         // FR-B5, S-012 FR-9). Without it the retained ViewModel keeps its
         // "focus applied once" state and the file opens unfocused.
-        key = "outline:$relativePath:$refreshKey:${initialStartLine ?: -1}",
+        // `initialFocus` is a part of the key too: "Открыть" (no focus) and
+        // "Открыть с фокусом" of the same line must not share a ViewModel
+        // (S-032 FR-A1).
+        key = "outline:$relativePath:$refreshKey:${initialStartLine ?: -1}:$initialFocus",
         factory = OutlineViewModel.factory(
             relativePath = relativePath,
             repository = repository,
@@ -135,6 +143,7 @@ fun OutlineRoute(
             clockRepository = clockRepository,
             engine = engine,
             initialStartLine = initialStartLine,
+            initialFocus = initialFocus,
         ),
     )
     LaunchedEffect(relativePath, refreshKey) { viewModel.load() }
@@ -207,8 +216,8 @@ fun OutlineRoute(
     }
 
     // The top-bar button always leaves the file. The system Back unwinds the
-    // narrowing first: with an active narrowing (focus after a tap on a row or
-    // a filter from the menu) it cancels it instead of leaving the file
+    // narrowing first: with an active narrowing (focus after a long press on a
+    // row or a filter from the menu) it cancels it instead of leaving the file
     // (S-019 FR-7); the next Back leaves the file.
     val loggedBack = {
         AppLog.event("ui.outline.back")
@@ -792,12 +801,23 @@ private fun OutlineRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("outline-row-${headline.startLine}")
-                // Одиночный тап по строке сужает дерево до этого заголовка и всех
-                // его потомков (S-019 FR-1). Повторный тап по тому же заголовку
-                // снимает фокус и возвращает всё дерево (US-12).
+                // Единая модель жестов (S-032 FR-C1): короткий тап открывает
+                // меню строки, долгий тап сужает дерево до заголовка и его
+                // потомков. Повторный долгий тап по тому же заголовку снимает
+                // фокус и возвращает всё дерево (US-35).
                 .combinedClickable(
-                    onClick = { onToggleFocus(headline) },
-                    onLongClick = { refileMenuOpen = true },
+                    onClick = { refileMenuOpen = true },
+                    onLongClick = {
+                        // state — по фокусу ДО toggle (S-032 FR-C1).
+                        AppLog.event(
+                            "ui.outline.row.focus_toggle",
+                            attributes = mapOf(
+                                "line" to headline.startLine.toString(),
+                                "state" to if (isFocused) "widen" else "narrow",
+                            ),
+                        )
+                        onToggleFocus(headline)
+                    },
                 )
                 .padding(
                     start = 8.dp + (indentSteps * 16).dp,
@@ -808,10 +828,10 @@ private fun OutlineRow(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (entry.hasChildren) {
-                    // Шеврон — своя кнопка свёртки/развёртки: одиночный тап по
-                    // строке теперь сужает дерево, поэтому folding живёт здесь.
-                    // Вложенный clickable перехватывает жест — строка при этом
-                    // не сужается (S-019 FR-2).
+                    // Шеврон — своя кнопка свёртки/развёртки: короткий тап по
+                    // строке открывает меню, долгий сужает дерево, поэтому
+                    // folding живёт здесь. Вложенный clickable перехватывает
+                    // жест — строка при этом не реагирует (S-032 FR-C2).
                     Text(
                         text = if (isCollapsed) "▸" else "▾",
                         modifier = Modifier
@@ -923,7 +943,7 @@ private fun OutlineRow(
             )
             if (entry.hasChildren) {
                 // Свёртка/развёртка доступна и в меню: шеврон на экране мелкий,
-                // а тап по строке теперь сужает дерево (S-019 FR-3).
+                // а долгий тап по строке сужает дерево (S-032 FR-C3).
                 DropdownMenuItem(
                     text = {
                         Text(
