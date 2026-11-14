@@ -1,7 +1,10 @@
 # T-154: Guard редактора на больших файлах (предотвращение потери ввода)
 
 - **ID:** T-154
-- **Статус:** `todo`
+- **Статус:** `implemented` (2026-11-14 — политика + диалог + журнал
+  реализованы; `:core:editor` 163/163, `:app` unit 341/341,
+  `compileDebugAndroidTestKotlin` и `assembleDebug` OK; верификация AC-5 на
+  эмуляторе — tester)
 - **Milestone:** M35
 - **Связь со спецификацией:** нет — защитная мера по итогам T-150/T-151
   (решение пользователя 2026-11-14: «Guard сейчас + фаза 2 планово»);
@@ -99,3 +102,48 @@ S
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-14 | Создано (решение пользователя: guard сейчас, фаза 2 — S-029/M36) |
+| 2026-11-14 | Реализовано: `LargeFileEditPolicy` + `LargeFilePolicyTest` (5), `LargeFileGuard` + `LargeFileGuardTest` (5), диалог в `EditorRoute`, строки, журнал |
+
+## Реализация (2026-11-14)
+
+- **Политика** — `core/editor/.../LargeFileEditPolicy.kt`:
+  `EDITOR_SIZE_WARNING_BYTES = 150 * 1024`, `shouldConfirm(size) = size > порог`
+  (граница ровно 150 КиБ не предупреждается; отрицательный размер = «неизвестен»,
+  не предупреждается). KDoc: краш на посылке 409 388 Б при файле 399 КиБ,
+  запас ×2.7.
+- **Размер файла** — из уже загруженного буфера: `EditorState.Loaded.buffer.serializedSize`
+  (кэшируется в `EditorBuffer`, нового чтения файла нет).
+- **Диалог** — в `EditorRoute` (`EditorScreen.kt`): пока буфер большой и
+  подтверждения нет, показывается только `AlertDialog`
+  (`editor-large-file-warning`), сам `EditorScreen` (и его `BasicTextField`)
+  не композится — именно композиция поля с большим текстом и роняет процесс.
+  «Всё равно редактировать» → `rememberSaveable(relativePath)` подтверждение →
+  обычный редактор; «Отмена» / back-жест / тап вне диалога → `onBack()`
+  (outline уже показывает тело заметки, S-018). Подтверждение переживает
+  поворот.
+- **Чистая логика показа** — `feature/editor/LargeFileGuard.kt`
+  (`shouldShow(sizeBytes: Int?, confirmed)`, `sizeKilobytes`), JVM-тесты по
+  паттерну `StartDestination`.
+- **Журнал** — `ui.editor.large_file_warning` (показ, `LaunchedEffect` по
+  видимости), `ui.editor.large_file_confirmed`, `ui.editor.large_file_cancelled`;
+  атрибут `size` (байты) у всех трёх.
+- **Строки** — `editor_large_file_title/_text/_confirm/_cancel` в `strings.xml`
+  (`~%1$d КиБ`).
+
+### Тесты / проверки
+
+- `:core:editor:test` — 163 теста, 0 failures (новых 5: `LargeFileEditPolicyTest`).
+- `:app:testDebugUnitTest` — 341 тест, 0 failures (новых 5: `LargeFileGuardTest`).
+- `:app:compileDebugAndroidTestKotlin` — OK; `:app:assembleDebug` — OK.
+- Существующие `EditorViewModelTest`/`EditorScreenTest` не менялись: demo.org
+  (318 Б) и `large.org` (87 КиБ) ниже порога, guard в них не срабатывает.
+- check.sh / эмулятор / Maestro / connected — не запускались (AC-5 — tester).
+
+### Отклонения / что осталось
+
+- AC-5 (эмулятор: `large-400k.org` → «Отмена» → снова → «Всё равно
+  редактировать») — за tester'ом; краш после подтверждения — известное
+  ограничение, фиксируется в S-029.
+- Instrumented-тест диалога не добавлялся (в задаче — опционально; Compose-UI
+  тест потребовал бы эмулятор, а он запрещён рамками этой задачи).
+

@@ -38,6 +38,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -114,6 +115,25 @@ fun EditorRoute(
     // in composition.
     val dirty = (state as? EditorState.Loaded)?.buffer?.isDirty == true
 
+    // T-154: guard against losing unsaved input on large files (the autofill
+    // binder crash, T-150/T-151; the real fix is the windowed editor, S-029).
+    // The size comes from the already loaded buffer — `serializedSize` is
+    // cached per buffer — so no extra file read is added. The confirmation is
+    // saved so it survives a rotation, and the dialog does not compose the
+    // real `BasicTextField` underneath it (composing the field is exactly the
+    // step that crashes, so it waits until the user says yes).
+    var largeFileConfirmed by rememberSaveable(relativePath) { mutableStateOf(false) }
+    val loadedSize = (state as? EditorState.Loaded)?.buffer?.serializedSize
+    val showLargeFileWarning = LargeFileGuard.shouldShow(loadedSize, largeFileConfirmed)
+    LaunchedEffect(showLargeFileWarning) {
+        if (showLargeFileWarning && loadedSize != null) {
+            AppLog.event(
+                "ui.editor.large_file_warning",
+                attributes = mapOf("size" to loadedSize.toString()),
+            )
+        }
+    }
+
     // A conflict dialog must be resolved explicitly; Back must not open the
     // discard dialog on top of it.
     val requestBack = {
@@ -130,31 +150,51 @@ fun EditorRoute(
         }
     }
 
-    EditorScreen(
-        relativePath = relativePath,
-        state = state,
-        confirmDiscard = confirmDiscard,
-        saveState = saveState,
-        canUndo = historyState.canUndo,
-        canRedo = historyState.canRedo,
-        onUndo = { viewModel.undo() },
-        onRedo = { viewModel.redo() },
-        onBackRequested = requestBack,
-        onStay = viewModel::cancelExit,
-        onDiscard = {
-            viewModel.cancelExit()
-            onBack()
-        },
-        onTextChanged = viewModel::onTextChanged,
-        onSave = viewModel::save,
-        onResolveConflict = viewModel::resolveConflict,
-        onSaveCopy = viewModel::saveCopy,
-        onRetry = viewModel::retry,
-        narrowing = narrowing,
-        onShowWholeFile = viewModel::showWholeFile,
-        knownDirty = dirty,
-        modifier = modifier,
-    )
+    if (showLargeFileWarning && loadedSize != null) {
+        LargeFileWarningDialog(
+            sizeKilobytes = LargeFileGuard.sizeKilobytes(loadedSize),
+            onConfirm = {
+                largeFileConfirmed = true
+                AppLog.event(
+                    "ui.editor.large_file_confirmed",
+                    attributes = mapOf("size" to loadedSize.toString()),
+                )
+            },
+            onCancel = {
+                AppLog.event(
+                    "ui.editor.large_file_cancelled",
+                    attributes = mapOf("size" to loadedSize.toString()),
+                )
+                onBack()
+            },
+        )
+    } else {
+        EditorScreen(
+            relativePath = relativePath,
+            state = state,
+            confirmDiscard = confirmDiscard,
+            saveState = saveState,
+            canUndo = historyState.canUndo,
+            canRedo = historyState.canRedo,
+            onUndo = { viewModel.undo() },
+            onRedo = { viewModel.redo() },
+            onBackRequested = requestBack,
+            onStay = viewModel::cancelExit,
+            onDiscard = {
+                viewModel.cancelExit()
+                onBack()
+            },
+            onTextChanged = viewModel::onTextChanged,
+            onSave = viewModel::save,
+            onResolveConflict = viewModel::resolveConflict,
+            onSaveCopy = viewModel::saveCopy,
+            onRetry = viewModel::retry,
+            narrowing = narrowing,
+            onShowWholeFile = viewModel::showWholeFile,
+            knownDirty = dirty,
+            modifier = modifier,
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -584,6 +624,39 @@ private fun EditorContent(
             },
         )
     }
+}
+
+/**
+ * Confirmation before opening a large file in the editor (T-154).
+ *
+ * The current whole-file editor can crash in the autofill binder on ~400 KiB
+ * files, losing unsaved input (T-150/T-151). This is a warning, not a block:
+ * "Всё равно редактировать" proceeds, "Отмена" returns to the previous screen
+ * (the outline already shows the note body, S-018). The fix is the windowed
+ * editor (S-029).
+ */
+@Composable
+private fun LargeFileWarningDialog(
+    sizeKilobytes: Long,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(R.string.editor_large_file_title)) },
+        text = { Text(stringResource(R.string.editor_large_file_text, sizeKilobytes)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(stringResource(R.string.editor_large_file_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) {
+                Text(stringResource(R.string.editor_large_file_cancel))
+            }
+        },
+        modifier = Modifier.testTag("editor-large-file-warning"),
+    )
 }
 
 /**

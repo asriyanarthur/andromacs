@@ -249,6 +249,10 @@
     <string name="editor_conflict_save_copy">Сохранить копию</string>
     <string name="editor_theirs_loaded">Загружена внешняя версия</string>
     <string name="editor_copy_saved">Сохранена копия: %1$s</string>
+    <string name="editor_large_file_title">Большой файл</string>
+    <string name="editor_large_file_text">Файл большой (~%1$d КиБ). Редактирование может привести к зависаниям и крашу с потерей несохранённых изменений — это известное ограничение, исправление в работе. Всё равно редактировать?</string>
+    <string name="editor_large_file_confirm">Всё равно редактировать</string>
+    <string name="editor_large_file_cancel">Отмена</string>
 
     <!-- Folder unavailable (T-015) -->
     <string name="folder_unavailable_title">Папка недоступна</string>
