@@ -48,6 +48,15 @@ class EditorBuffer private constructor(
     @Volatile
     private var dirtyCache: Boolean? = null
 
+    // T-156 test seam: window operations are required to be O(window) and must
+    // never serialize the whole document. Counting [text] builds on this
+    // instance lets tests prove that without touching the public API.
+    @Volatile
+    private var textBuilds: Int = 0
+
+    /** Number of [text] builds on this instance (internal test seam, T-156). */
+    internal val textBuildCount: Int get() = textBuilds
+
     init {
         require(this.endings.size == this.lines.size) {
             "endings (${this.endings.size}) must match lines (${this.lines.size})"
@@ -113,10 +122,13 @@ class EditorBuffer private constructor(
     }
 
     /** Serializes lines with their original/BOM-free text. */
-    fun text(): String = buildString {
-        lines.forEachIndexed { index, line ->
-            append(line)
-            endings[index]?.let { ending -> append(ending.text) }
+    fun text(): String {
+        textBuilds++
+        return buildString {
+            lines.forEachIndexed { index, line ->
+                append(line)
+                endings[index]?.let { ending -> append(ending.text) }
+            }
         }
     }
 
@@ -208,15 +220,26 @@ class EditorBuffer private constructor(
      * the document's line-ending style are metadata restored by
      * [replaceWindow]. The range's trailing separator is included when present
      * (always for a range that does not reach the end of the document).
+     *
+     * O(window) (T-156): only the lines of the range are appended, so moving
+     * the window of a large document no longer allocates the whole document
+     * (`text().substring(...)` before). The result is byte-identical to the
+     * previous implementation, including a lone `\r` inside line content.
      */
     fun windowText(window: EditorWindow): String {
         require(window.endExclusive <= lines.size) {
             "window end out of range: ${window.endExclusive} (lines=${lines.size})"
         }
         if (window.startLine == window.endExclusive) return ""
-        val start = lineStartOffset(window.startLine)
-        val end = lineStartOffset(window.endExclusive)
-        return normalizeNewlines(text().substring(start, end))
+        val builder = StringBuilder()
+        for (index in window.startLine until window.endExclusive) {
+            builder.append(lines[index])
+            endings[index]?.let { builder.append('\n') }
+        }
+        val result = builder.toString()
+        // `\n` is rejected by the constructor; a lone `\r` can only live inside
+        // line content and is normalized to `\n` like the rest of the editor text.
+        return if (result.indexOf('\r') >= 0) normalizeNewlines(result) else result
     }
 
     /**
@@ -298,6 +321,160 @@ class EditorBuffer private constructor(
 
         val updated = withState(lines = newTexts, endings = newEndings)
         return WindowEdit(updated, grownWindow(start, block.lines.size, updated.lineCount))
+    }
+
+    /**
+     * Additive range write that keeps the **original separators of unchanged
+     * lines inside the window** (T-156, S-029 FR-2, ADR-0020 §3).
+     *
+     * Byte semantics are those of [replaceWindowEdit] for everything else: only
+     * the lines of the range are touched, every byte outside it (and the BOM)
+     * stays identical, the document's final-newline state is preserved unless
+     * the range reaches EOF, and an empty range inserts [text] at that line
+     * boundary (appending inline to an unterminated last line at EOF).
+     *
+     * The difference is separators: the lines of [text] that are unchanged
+     * relative to [windowText] (a line-level common prefix/suffix of old and
+     * new window content) keep their **original** separators, so mixed line
+     * endings inside the window survive a no-touch edit. Changed and newly
+     * inserted lines, and every separator that has no unchanged owner, use
+     * [lineEndingStyle]. At EOF the final newline follows [text], exactly as in
+     * [replaceWindowEdit].
+     *
+     * [windowText] equal to the normalized [text] returns `this`.
+     */
+    fun replaceWindowEditPreservingEndings(window: EditorWindow, text: String): WindowEdit {
+        require(window.endExclusive <= lines.size) {
+            "window end out of range: ${window.endExclusive} (lines=${lines.size})"
+        }
+        val normalized = normalizeNewlines(text)
+        if (normalized == windowText(window)) return WindowEdit(this, window)
+
+        val start = window.startLine
+        val end = window.endExclusive
+        // Empty range: a pure insertion between lines (T-156 — no `text()`).
+        if (start == end) return insertAtBoundary(start, normalized)
+
+        val block = parseEditedText(normalized)
+        val blockLines = block.lines
+        val blockSize = blockLines.size
+        val oldSize = end - start
+
+        // Line-level alignment: the unchanged leading/trailing lines of the
+        // window keep their separators; everything between them is new content.
+        val limit = minOf(oldSize, blockSize)
+        var prefix = 0
+        while (prefix < limit && lines[start + prefix] == blockLines[prefix]) prefix++
+        var suffix = 0
+        while (prefix + suffix < limit &&
+            lines[end - 1 - suffix] == blockLines[blockSize - 1 - suffix]
+        ) {
+            suffix++
+        }
+
+        val newLines = ArrayList<String>(lines.size - oldSize + blockSize)
+        for (index in 0 until start) newLines += lines[index]
+        newLines += blockLines
+        for (index in end until lines.size) newLines += lines[index]
+
+        val newEndings = ArrayList<LineEnding?>(newLines.size)
+        for (index in 0 until start) newEndings += endings[index]
+        for (index in 0 until blockSize) {
+            newEndings += when {
+                index == blockSize - 1 -> when {
+                    // The range reaches EOF: the final newline follows the text.
+                    end == lines.size -> if (block.endsWithNewline) lineEndingStyle else null
+                    // An unchanged last line keeps its own separator.
+                    index < prefix -> endings[start + index]
+                    suffix > 0 -> endings[end - 1]
+                    else -> lineEndingStyle
+                }
+
+                // Internal separator of an unchanged leading line.
+                index < prefix -> endings[start + index]
+                // Internal separator of an unchanged trailing line.
+                index >= blockSize - suffix -> endings[end - (blockSize - index)]
+                else -> lineEndingStyle
+            }
+        }
+        for (index in end until lines.size) newEndings += endings[index]
+
+        val updated = withState(lines = newLines, endings = newEndings)
+        return WindowEdit(updated, grownWindow(start, blockSize, updated.lineCount))
+    }
+
+    /**
+     * Inserts already-normalized [normalized] at the line boundary [start]
+     * without serializing the document (T-156).
+     *
+     * Mirrors the old empty-range path byte-for-byte: the inserted lines use
+     * [lineEndingStyle], a text without a trailing newline merges inline with
+     * the following line (or with the unterminated last line at EOF), and every
+     * byte of the surrounding lines is untouched.
+     */
+    private fun insertAtBoundary(start: Int, normalized: String): WindowEdit {
+        val block = parseEditedText(normalized)
+        val blockLines = block.lines
+        val blockSize = blockLines.size
+
+        // Appending at EOF onto a line without a final newline continues it
+        // inline (the old implementation concatenated the raw text).
+        val mergeTail = start == lines.size && lines.isNotEmpty() && !endsWithNewline
+        val prefixEnd = if (mergeTail) lines.size - 1 else start
+
+        val newLines = ArrayList<String>(lines.size + blockSize)
+        val newEndings = ArrayList<LineEnding?>(lines.size + blockSize)
+        for (index in 0 until prefixEnd) {
+            newLines += lines[index]
+            newEndings += endings[index]
+        }
+
+        var suffixFrom = start
+        if (blockSize > 0) {
+            if (block.endsWithNewline) {
+                var first = 0
+                if (mergeTail) {
+                    newLines += lines.last() + blockLines[0]
+                    newEndings += lineEndingStyle
+                    first = 1
+                }
+                for (index in first until blockSize) {
+                    newLines += blockLines[index]
+                    newEndings += lineEndingStyle
+                }
+            } else {
+                for (index in 0 until blockSize - 1) {
+                    newLines += blockLines[index]
+                    newEndings += lineEndingStyle
+                }
+                val lastBlock = blockLines[blockSize - 1]
+                when {
+                    mergeTail -> {
+                        newLines += lines.last() + lastBlock
+                        newEndings += null
+                    }
+
+                    start < lines.size -> {
+                        newLines += lastBlock + lines[start]
+                        newEndings += endings[start]
+                        suffixFrom = start + 1
+                    }
+
+                    else -> {
+                        newLines += lastBlock
+                        newEndings += null
+                    }
+                }
+            }
+        }
+
+        for (index in suffixFrom until lines.size) {
+            newLines += lines[index]
+            newEndings += endings[index]
+        }
+
+        val inserted = withState(lines = newLines, endings = newEndings)
+        return WindowEdit(inserted, grownWindow(start, blockSize, inserted.lineCount))
     }
 
     /** Window spanning [lineCount] lines from [start], clamped to the document. */

@@ -5,9 +5,11 @@ package com.example.andromacs.core.editor
  * coordinates (S-017 FR-3/FR-4, T-102).
  *
  * A window is a **view** over a buffer, not a copy: the buffer stays the single
- * source of truth. [EditorBuffer.windowText] reads the range and
- * [EditorBuffer.replaceWindow] writes it back while leaving every byte outside
- * the range untouched (FR-5).
+ * source of truth. [EditorBuffer.windowText] reads the range (O(window) since
+ * T-156) and [EditorBuffer.replaceWindow] writes it back while leaving every
+ * byte outside the range untouched (FR-5). The additive
+ * [EditorBuffer.replaceWindowEditPreservingEndings] additionally keeps the
+ * original separators of unchanged lines inside the range (S-029/ADR-0020).
  */
 data class EditorWindow(
     val startLine: Int,
