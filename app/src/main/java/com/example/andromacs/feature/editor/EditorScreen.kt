@@ -124,13 +124,15 @@ fun EditorRoute(
     // in composition.
     val dirty = (state as? EditorState.Loaded)?.buffer?.isDirty == true
 
-    // T-154: guard against losing unsaved input on large files (the autofill
-    // binder crash, T-150/T-151; the real fix is the windowed editor, S-029).
-    // The size comes from the already loaded buffer — `serializedSize` is
-    // cached per buffer — so no extra file read is added. The confirmation is
-    // saved so it survives a rotation, and the dialog does not compose the
-    // real `BasicTextField` underneath it (composing the field is exactly the
-    // step that crashes, so it waits until the user says yes).
+    // T-154/T-164: guard against losing unsaved input on a pathological line.
+    // Since the windowed editor (S-029, ADR-0020 §9) the field holds only a
+    // line window, so file size is no longer the hazard; a **single** line
+    // > 96 KiB is handed to the field (and autofill/semantics) whole and can
+    // still crash the binder. `maxLineBytes` is computed once per loaded buffer
+    // (cached in `EditorBuffer`, like `serializedSize`), so no extra file read
+    // or per-recomposition pass is added. The confirmation is saved so it
+    // survives a rotation, and the dialog does not compose the real
+    // `BasicTextField` underneath it.
     var largeFileConfirmed by rememberSaveable(relativePath) { mutableStateOf(false) }
     // T-160: one journal record per dialog showing. The load state passes
     // through `Loading` again on a reload/rotation, which restarted the old
@@ -138,16 +140,16 @@ fun EditorRoute(
     // apart. The flag is per file and saved with the screen, so a genuinely
     // new opening of the file logs again.
     var largeFileWarningLogged by rememberSaveable(relativePath) { mutableStateOf(false) }
-    val loadedSize = (state as? EditorState.Loaded)?.buffer?.serializedSize
-    val showLargeFileWarning = LargeFileGuard.shouldShow(loadedSize, largeFileConfirmed)
-    LaunchedEffect(showLargeFileWarning, loadedSize) {
-        if (loadedSize != null &&
+    val loadedMaxLineBytes = (state as? EditorState.Loaded)?.buffer?.maxLineBytes
+    val showLargeFileWarning = LargeFileGuard.shouldShow(loadedMaxLineBytes, largeFileConfirmed)
+    LaunchedEffect(showLargeFileWarning, loadedMaxLineBytes) {
+        if (loadedMaxLineBytes != null &&
             LargeFileGuard.shouldLogWarning(showLargeFileWarning, largeFileWarningLogged)
         ) {
             largeFileWarningLogged = true
             AppLog.event(
                 "ui.editor.large_file_warning",
-                attributes = mapOf("size" to loadedSize.toString()),
+                attributes = mapOf("maxLineBytes" to loadedMaxLineBytes.toString()),
             )
         }
     }
@@ -168,20 +170,20 @@ fun EditorRoute(
         }
     }
 
-    if (showLargeFileWarning && loadedSize != null) {
+    if (showLargeFileWarning && loadedMaxLineBytes != null) {
         LargeFileWarningDialog(
-            sizeKilobytes = LargeFileGuard.sizeKilobytes(loadedSize),
+            lineKilobytes = LargeFileGuard.sizeKilobytes(loadedMaxLineBytes),
             onConfirm = {
                 largeFileConfirmed = true
                 AppLog.event(
                     "ui.editor.large_file_confirmed",
-                    attributes = mapOf("size" to loadedSize.toString()),
+                    attributes = mapOf("maxLineBytes" to loadedMaxLineBytes.toString()),
                 )
             },
             onCancel = {
                 AppLog.event(
                     "ui.editor.large_file_cancelled",
-                    attributes = mapOf("size" to loadedSize.toString()),
+                    attributes = mapOf("maxLineBytes" to loadedMaxLineBytes.toString()),
                 )
                 onBack()
             },
@@ -882,24 +884,25 @@ private fun EditorContent(
 }
 
 /**
- * Confirmation before opening a large file in the editor (T-154).
+ * Confirmation before opening a document with a pathological line (T-154,
+ * switch to the long-line predicate — T-164).
  *
- * The current whole-file editor can crash in the autofill binder on ~400 KiB
- * files, losing unsaved input (T-150/T-151). This is a warning, not a block:
- * "Всё равно редактировать" proceeds, "Отмена" returns to the previous screen
- * (the outline already shows the note body, S-018). The fix is the windowed
- * editor (S-029).
+ * The windowed editor bounds the field by lines, so file size alone is safe;
+ * one line > 96 KiB would still be handed to the platform whole and can crash
+ * the autofill binder, losing unsaved input (T-150/T-151). This is a warning,
+ * not a block: "Всё равно редактировать" proceeds, "Отмена" returns to the
+ * previous screen (the outline already shows the note body, S-018).
  */
 @Composable
 private fun LargeFileWarningDialog(
-    sizeKilobytes: Long,
+    lineKilobytes: Long,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(stringResource(R.string.editor_large_file_title)) },
-        text = { Text(stringResource(R.string.editor_large_file_text, sizeKilobytes)) },
+        text = { Text(stringResource(R.string.editor_large_file_text, lineKilobytes)) },
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text(stringResource(R.string.editor_large_file_confirm))

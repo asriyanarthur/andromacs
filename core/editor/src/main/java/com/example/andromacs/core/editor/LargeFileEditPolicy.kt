@@ -18,9 +18,11 @@ package com.example.andromacs.core.editor
  * string in one text field. The value is a plain constant so S-029/ADR-0020 can
  * revisit it from measurements rather than from guesswork.
  *
- * T-160 adds the long-line predicate ([shouldConfirmLongLine]) that replaces
- * the file-size rule for windowed documents once the T-161 gate is green; the
- * size-based behaviour itself is unchanged until the primary switches it.
+ * T-160 adds the long-line predicate ([shouldConfirmLongLine]) that replaced
+ * the file-size rule for the editor dialog in T-164 (windowed editor is green,
+ * S-029 AC-5); [shouldConfirm] is no longer the dialog rule but the size
+ * threshold constant still selects the windowed mode in the ViewModel
+ * (ADR-0020 §2).
  */
 object LargeFileEditPolicy {
 
@@ -55,12 +57,12 @@ object LargeFileEditPolicy {
      * `true` when the document's longest line exceeds [LONG_LINE_WARNING_BYTES]
      * (S-029 FR-7 residual risk, ADR-0020 §9, T-160).
      *
-     * **Prepared only, not wired yet.** Until the windowed-editor gate (T-161)
-     * is green the screen keeps guarding on the whole-file size
-     * ([shouldConfirm]); the switch from "file size" to "longest line" is made
-     * by the primary on explicit command after T-161. Negative/unknown lengths
-     * never warn, matching [shouldConfirm]. The boundary itself is allowed
-     * (strictly greater-than), like [EDITOR_SIZE_WARNING_BYTES].
+     * **Wired by T-164** (windowed-editor gate T-161 green): the editor dialog
+     * guards on this predicate, not on the whole-file size ([shouldConfirm]).
+     * The window bounds the field by lines, so a normal 400 KiB document is
+     * safe, while one huge line is still handed to the field whole. Negative/
+     * unknown lengths never warn, matching [shouldConfirm]. The boundary itself
+     * is allowed (strictly greater-than), like [EDITOR_SIZE_WARNING_BYTES].
      */
     fun shouldConfirmLongLine(maxLineBytes: Long): Boolean =
         maxLineBytes > LONG_LINE_WARNING_BYTES

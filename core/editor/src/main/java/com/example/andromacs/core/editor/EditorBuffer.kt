@@ -46,6 +46,9 @@ class EditorBuffer private constructor(
     private var serializedSizeCache: Int = -1
 
     @Volatile
+    private var maxLineBytesCache: Int = -1
+
+    @Volatile
     private var dirtyCache: Boolean? = null
 
     // T-156 test seam: window operations are required to be O(window) and must
@@ -94,6 +97,32 @@ class EditorBuffer private constructor(
             val computed = computeSerializedSize()
             serializedSizeCache = computed
             return computed
+        }
+
+    /**
+     * Length in UTF-8 bytes of the longest line (no separators, no BOM).
+     *
+     * The guard switch T-164 (S-029 AC-5, ADR-0020 §9) needs "is there a
+     * pathological line" rather than "is the file big": the windowed editor
+     * bounds the field by lines, but one huge line would still be sent whole
+     * through the autofill binder. Computed in one O(lines) pass and cached per
+     * immutable instance (same rule as [serializedSize]), so composition never
+     * repeats the pass for the same buffer.
+     *
+     * `0` for an empty document; never negative ("unknown" is the caller's
+     * `null`, e.g. before the buffer loads).
+     */
+    val maxLineBytes: Int
+        get() {
+            val cached = maxLineBytesCache
+            if (cached >= 0) return cached
+            var max = 0
+            for (line in lines) {
+                val bytes = utf8Length(line)
+                if (bytes > max) max = bytes
+            }
+            maxLineBytesCache = max
+            return max
         }
 
     /**

@@ -684,7 +684,14 @@ class EditorViewModel(
 
     // --- windowed editor (S-029, ADR-0020, T-159) --------------------------
 
-    /** Windowed mode starts strictly above the T-154 guard threshold (ADR-0020 §2). */
+    /**
+     * Windowed mode starts strictly above the size threshold (ADR-0020 §2).
+     *
+     * The same 150 KiB constant used to be the editor guard's rule; since
+     * T-164 the guard dialogs on the longest line instead (ADR-0020 §9), while
+     * this constant still only selects the windowed path — unchanged (S-029
+     * FR-6: smaller files keep the whole-file path byte-for-byte).
+     */
     private fun isWindowed(buffer: EditorBuffer): Boolean =
         buffer.serializedSize > LargeFileEditPolicy.EDITOR_SIZE_WARNING_BYTES
 

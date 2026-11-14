@@ -191,4 +191,54 @@ class EditorBufferCachingTest {
         edited = edited.insertLine(edited.lineCount, "tail")
         assertEquals(edited.toBytes().size, edited.serializedSize)
     }
+
+    // --- maxLineBytes: long-line guard input (T-164) --------------------------
+
+    @Test
+    fun `maxLineBytes counts UTF-8 bytes of the longest line`() {
+        // "Привет" = 12 bytes, "🙂🙂" = 8 bytes, separators are not counted.
+        val buffer = EditorBuffer.fromText("a\nПривет\n🙂🙂\n")
+        assertEquals(12, buffer.maxLineBytes)
+        assertEquals(0, EditorBuffer.fromText("").maxLineBytes)
+        assertEquals(0, EditorBuffer.fromText("\n\n").maxLineBytes)
+    }
+
+    @Test
+    fun `maxLineBytes matches the encoded lines for all fixtures`() {
+        val fixtures = listOf(
+            "empty.org",
+            "no-final-newline.org",
+            "crlf.org",
+            "simple.org",
+            "todo.org",
+            "unicode.org",
+            "nested.org",
+            "planning.org",
+            "large.org",
+            "large-400k.org",
+        )
+
+        for (name in fixtures) {
+            val buffer = EditorBuffer.fromBytes(Files.readAllBytes(FixturePaths.org(name)))
+            val expected = buffer.lines.maxOfOrNull { it.toByteArray(Charsets.UTF_8).size } ?: 0
+            assertEquals(expected, buffer.maxLineBytes, name)
+        }
+    }
+
+    @Test
+    fun `maxLineBytes is cached and follows edits`() {
+        val buffer = EditorBuffer.fromText("short\n" + "x".repeat(200) + "\n")
+        assertEquals(200, buffer.maxLineBytes)
+
+        // Warm cache: a repeated read must not walk the lines again.
+        val repeated = allocated { check(buffer.maxLineBytes == 200) }
+        if (repeated != null) {
+            assertTrue(repeated < 256, "cached maxLineBytes read allocated $repeated bytes")
+        }
+
+        val edited = buffer.replaceLine(0, "y".repeat(250))
+        assertEquals(250, edited.maxLineBytes)
+        // The original instance keeps its own value.
+        assertEquals(200, buffer.maxLineBytes)
+    }
 }

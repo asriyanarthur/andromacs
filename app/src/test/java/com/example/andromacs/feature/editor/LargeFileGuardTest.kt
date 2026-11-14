@@ -1,5 +1,6 @@
 package com.example.andromacs.feature.editor
 
+import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.editor.LargeFileEditPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -7,15 +8,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Rules for showing the large-file warning (T-154, AC-1…AC-3).
+ * Rules for showing the long-line warning (T-154, switch T-164).
  *
- * The demo/E2E files are small, so the guard must stay invisible for them; it
- * fires only above the `:core:editor` threshold and disappears once the user
- * has confirmed the risk.
+ * Since the windowed editor (S-029, ADR-0020 §9) the dialog guards the
+ * **longest line**, not the file size: the demo/E2E files — even 400 KiB ones —
+ * must stay dialog-free, while a single line above 96 KiB warns. The warning
+ * disappears once the user has confirmed the risk.
  */
 class LargeFileGuardTest {
 
-    private val threshold = LargeFileEditPolicy.EDITOR_SIZE_WARNING_BYTES
+    private val threshold = LargeFileEditPolicy.LONG_LINE_WARNING_BYTES.toInt()
 
     @Test
     fun notLoaded_yet_doesNotShow() {
@@ -23,29 +25,55 @@ class LargeFileGuardTest {
     }
 
     @Test
-    fun smallFile_doesNotShow() {
-        // demo.org and the other E2E fixtures stay below the threshold.
-        assertFalse(LargeFileGuard.shouldShow(12 * 1024, confirmed = false))
-        assertFalse(LargeFileGuard.shouldShow(threshold.toInt(), confirmed = false))
+    fun ordinaryLines_doNotShow() {
+        // demo.org, home.org and large-400k.org have short lines.
+        assertFalse(LargeFileGuard.shouldShow(0, confirmed = false))
+        assertFalse(LargeFileGuard.shouldShow(100, confirmed = false))
+        assertFalse(LargeFileGuard.shouldShow(64 * 1024, confirmed = false))
+        assertFalse(LargeFileGuard.shouldShow(threshold, confirmed = false))
     }
 
     @Test
-    fun largeFile_showsUntilConfirmed() {
-        val large = (threshold + 1024).toInt()
-        assertTrue(LargeFileGuard.shouldShow(large, confirmed = false))
-        assertFalse(LargeFileGuard.shouldShow(large, confirmed = true))
+    fun longLine_showsUntilConfirmed() {
+        val long = threshold + 1
+        assertTrue(LargeFileGuard.shouldShow(long, confirmed = false))
+        assertFalse(LargeFileGuard.shouldShow(long, confirmed = true))
+    }
+
+    @Test
+    fun largeFileWithoutLongLines_doesNotShow() {
+        // T-164 AC-1: a ~402 KiB document of short lines is exactly what the
+        // windowed editor covers — no dialog (the old size rule would warn).
+        val line = "x".repeat(100)
+        val buffer = EditorBuffer.fromText(List(4_200) { line }.joinToString("\n"))
+        assertTrue(
+            "fixture must exceed 402 KiB",
+            buffer.serializedSize > 402 * 1024,
+        )
+        assertEquals(line.length, buffer.maxLineBytes)
+        assertFalse(LargeFileGuard.shouldShow(buffer.maxLineBytes, confirmed = false))
+    }
+
+    @Test
+    fun oneHundredKiBLine_showsWarning() {
+        val buffer = EditorBuffer.fromText(
+            List(10) { "short line" }.joinToString("\n") + "\n" + "y".repeat(100 * 1024),
+        )
+        assertTrue(buffer.maxLineBytes > threshold)
+        assertTrue(LargeFileGuard.shouldShow(buffer.maxLineBytes, confirmed = false))
     }
 
     @Test
     fun measuredCrashSize_showsWarning() {
-        // 409 388 B parcel payload from T-151 (file 399 KiB).
+        // 409 388 B was the autofill parcel payload of T-151; as a single line
+        // it is still handed to the field whole even in windowed mode.
         assertTrue(LargeFileGuard.shouldShow(409_388, confirmed = false))
     }
 
     @Test
     fun sizeKilobytes_floorsPartialKiB() {
-        assertEquals(399L, LargeFileGuard.sizeKilobytes(399 * 1024))
-        assertEquals(399L, LargeFileGuard.sizeKilobytes(399 * 1024 + 1023))
+        assertEquals(100L, LargeFileGuard.sizeKilobytes(100 * 1024))
+        assertEquals(100L, LargeFileGuard.sizeKilobytes(100 * 1024 + 1023))
         assertEquals(0L, LargeFileGuard.sizeKilobytes(1023))
     }
 

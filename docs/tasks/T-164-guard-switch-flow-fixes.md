@@ -1,7 +1,8 @@
 # T-164: Guard-switch (предикат «строка > 96 КиБ») + финальные правки флоу 40/90
 
 - **ID:** T-164
-- **Статус:** `todo`
+- **Статус:** `implemented` (2026-11-14 — guard-switch, тесты, YAML 40/90;
+  эмулятор/Maestro не запускались — AC-2 проверяет tester)
 - **Milestone:** M36
 - **Связь со спецификацией:** [S-029](../specs/S-029-windowed-editor.md) AC-5;
   [ADR-0020](../adr/0020-windowed-editor.md) §9; подготовка — T-160
@@ -89,3 +90,4 @@ S
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-14 | Создано (зелёный раунд 2 гейта T-161) |
+| 2026-11-14 | Реализовано: `EditorBuffer.maxLineBytes` (UTF-8, кэш на инстанс, один O(lines) проход); guard-предикат `shouldConfirmLongLine` подключён в route и `LargeFileGuard`; тексты диалога переформулированы под «очень длинную строку»; журнал сохранён с атрибутом `maxLineBytes`; тесты guard'а/буфера переведены на новый предикат (402 КиБ коротких строк → нет диалога, 100 КиБ строка → диалог); флоу 90 — guard-шаги удалены, после «Сохранено» `hideKeyboard` → `back`; флоу 40 — guard-шаги T-163 удалены. Тесты: `:core:editor:test` 213/0, `:app:testDebugUnitTest` 361/0, `:app:compileDebugAndroidTestKotlin`, `:app:assembleDebug` — OK. AC-2 (эмулятор) — за tester. |
