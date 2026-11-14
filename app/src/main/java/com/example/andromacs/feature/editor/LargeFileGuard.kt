@@ -21,6 +21,21 @@ internal object LargeFileGuard {
     fun shouldShow(sizeBytes: Int?, confirmed: Boolean): Boolean =
         !confirmed && sizeBytes != null && LargeFileEditPolicy.shouldConfirm(sizeBytes.toLong())
 
+    /**
+     * `true` when the `ui.editor.large_file_warning` journal event must be
+     * written (T-160).
+     *
+     * The screen recomposes and the ViewModel load state can pass through
+     * `Loading` again (reload, rotation), which restarted the logging
+     * `LaunchedEffect` and produced a second identical event ~1.3 s after the
+     * first (found by the tester, T-154). [alreadyLogged] is a per-file
+     * `rememberSaveable` flag set before the event is written, so one showing
+     * of the dialog logs exactly once — while opening the file again (fresh
+     * screen state) still logs a new warning.
+     */
+    fun shouldLogWarning(showWarning: Boolean, alreadyLogged: Boolean): Boolean =
+        showWarning && !alreadyLogged
+
     /** Whole KiBs for the warning text ("~N КиБ"); floors partial KiB. */
     fun sizeKilobytes(sizeBytes: Int): Long = sizeBytes.coerceAtLeast(0).toLong() / 1024L
 }

@@ -9,6 +9,7 @@ import com.example.andromacs.core.io.save.SaveConflict
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SaveSuccess
+import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OutlineFilter
 import com.example.andromacs.core.parser.OutlineFocus
 import com.example.andromacs.feature.outline.NarrowingSession
@@ -43,11 +44,14 @@ class EditorViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(mainDispatcher)
+        // The journal is process-wide (T-073): isolate every test.
+        AppLog.reset()
     }
 
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+        AppLog.reset()
     }
 
     @Test
@@ -972,6 +976,53 @@ class EditorViewModelTest {
         assertEquals(expected, loaded.buffer.text())
         assertTrue(loaded.buffer.toBytes().contentEquals(expected.toByteArray()))
     }
+
+    @Test
+    fun `window shift writes perf editor window with lines bytes and shifts`() = runTest {
+        val viewModel = loadedWindowed()
+
+        val initial = windowMetricRecords()
+        assertEquals(1, initial.size)
+        assertEquals("0", initial.single().attributes["shifts"])
+        assertEquals(
+            viewModel.windowState.value.window!!.let { it.endExclusive - it.startLine }.toString(),
+            initial.single().attributes["lines"],
+        )
+
+        viewModel.onWindowScrolledToLine(5000)
+
+        val shifted = windowMetricRecords()
+        assertEquals(2, shifted.size)
+        val window = viewModel.windowState.value.window!!
+        val record = shifted.last()
+        assertEquals("1", record.attributes["shifts"])
+        assertEquals((window.endExclusive - window.startLine).toString(), record.attributes["lines"])
+        assertEquals(window.startLine.toString(), record.attributes["start"])
+        val bytes = record.attributes["bytes"]!!.toInt()
+        assertTrue(bytes > 0)
+        // The window respects the policy byte cap (64 KiB by default).
+        assertTrue(bytes <= 64 * 1024)
+
+        // Re-reporting the same viewport publishes the same range: no duplicate
+        // record (a recomposition/selection update inside the window behaves the
+        // same way).
+        viewModel.onWindowScrolledToLine(5000)
+        assertEquals(2, windowMetricRecords().size)
+    }
+
+    @Test
+    fun `whole-file editing writes no window metric`() = runTest {
+        val viewModel = viewModel(FakeEditorRepository(EditorLoadResult.Loaded(buffer)))
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.onTextChanged("* TODO Task\nChanged\n")
+
+        assertTrue(windowMetricRecords().isEmpty())
+    }
+
+    private fun windowMetricRecords() =
+        AppLog.log.recentRecords().filter { it.name == "perf.editor.window" }
 
     private fun EditorViewModel.buffer(): EditorBuffer =
         (state.value as EditorState.Loaded).buffer

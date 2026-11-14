@@ -45,4 +45,44 @@ class LargeFileEditPolicyTest {
     fun thresholdIs150KiB() {
         assertEquals(153_600L, LargeFileEditPolicy.EDITOR_SIZE_WARNING_BYTES)
     }
+
+    // --- long-line predicate (T-160, prepared for the post-T-161 switch) -----
+
+    @Test
+    fun longLine_thresholdIs96KiB() {
+        assertEquals(98_304L, LargeFileEditPolicy.LONG_LINE_WARNING_BYTES)
+    }
+
+    @Test
+    fun ordinaryLines_doNotConfirmLongLine() {
+        // Even a wide (400 KiB) note's lines are far below 96 KiB.
+        assertFalse(LargeFileEditPolicy.shouldConfirmLongLine(0L))
+        assertFalse(LargeFileEditPolicy.shouldConfirmLongLine(1_024L))
+        assertFalse(LargeFileEditPolicy.shouldConfirmLongLine(64L * 1024L))
+    }
+
+    @Test
+    fun exactlyAtLongLineThreshold_doesNotConfirm() {
+        assertFalse(
+            LargeFileEditPolicy.shouldConfirmLongLine(LargeFileEditPolicy.LONG_LINE_WARNING_BYTES),
+        )
+    }
+
+    @Test
+    fun pathologicalLongLine_confirms() {
+        assertTrue(
+            LargeFileEditPolicy.shouldConfirmLongLine(
+                LargeFileEditPolicy.LONG_LINE_WARNING_BYTES + 1,
+            ),
+        )
+        // The whole parcel of the T-150/T-151 crash was one binder payload; a
+        // single line that big must always be guarded.
+        assertTrue(LargeFileEditPolicy.shouldConfirmLongLine(409_388L))
+    }
+
+    @Test
+    fun unknownOrNegativeLongLine_doesNotConfirm() {
+        assertFalse(LargeFileEditPolicy.shouldConfirmLongLine(-1L))
+        assertFalse(LargeFileEditPolicy.shouldConfirmLongLine(Long.MIN_VALUE))
+    }
 }

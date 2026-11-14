@@ -17,11 +17,28 @@ package com.example.andromacs.core.editor
  * point, and it also stays clear of the ANR cost of laying out a multi-megabyte
  * string in one text field. The value is a plain constant so S-029/ADR-0020 can
  * revisit it from measurements rather than from guesswork.
+ *
+ * T-160 adds the long-line predicate ([shouldConfirmLongLine]) that replaces
+ * the file-size rule for windowed documents once the T-161 gate is green; the
+ * size-based behaviour itself is unchanged until the primary switches it.
  */
 object LargeFileEditPolicy {
 
     /** Files larger than this many bytes trigger a confirmation dialog. */
     const val EDITOR_SIZE_WARNING_BYTES: Long = 150L * 1024L
+
+    /**
+     * A single line longer than this many UTF-8 bytes is a binder hazard even
+     * in the windowed editor (S-029, ADR-0020 §9, T-160).
+     *
+     * The window bounds the text field by **lines**, so a normal 400–1000 line
+     * window is ~15–64 KiB. One pathological line, however, is handed to the
+     * field (and to autofill/semantics) whole: the crash of T-150/T-151 was a
+     * 409 388-byte binder parcel. 96 KiB keeps a wide margin under the ~1 MiB
+     * binder transaction limit even after the UTF-16 string and platform
+     * bookkeeping are added on top of the UTF-8 count.
+     */
+    const val LONG_LINE_WARNING_BYTES: Long = 96L * 1024L
 
     /**
      * `true` when opening a document of [sizeBytes] should first ask the user
@@ -33,4 +50,18 @@ object LargeFileEditPolicy {
      * because a size could not be determined.
      */
     fun shouldConfirm(sizeBytes: Long): Boolean = sizeBytes > EDITOR_SIZE_WARNING_BYTES
+
+    /**
+     * `true` when the document's longest line exceeds [LONG_LINE_WARNING_BYTES]
+     * (S-029 FR-7 residual risk, ADR-0020 §9, T-160).
+     *
+     * **Prepared only, not wired yet.** Until the windowed-editor gate (T-161)
+     * is green the screen keeps guarding on the whole-file size
+     * ([shouldConfirm]); the switch from "file size" to "longest line" is made
+     * by the primary on explicit command after T-161. Negative/unknown lengths
+     * never warn, matching [shouldConfirm]. The boundary itself is allowed
+     * (strictly greater-than), like [EDITOR_SIZE_WARNING_BYTES].
+     */
+    fun shouldConfirmLongLine(maxLineBytes: Long): Boolean =
+        maxLineBytes > LONG_LINE_WARNING_BYTES
 }

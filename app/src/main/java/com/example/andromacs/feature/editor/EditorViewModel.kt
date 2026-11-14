@@ -146,6 +146,13 @@ class EditorViewModel(
     private var windowDocument: BufferWindowDocument? = null
     private var windowController: EditWindowController? = null
     private var currentEditWindow: EditorWindow? = null
+
+    /** Window range of the last `perf.editor.window` record (T-160). */
+    private var loggedWindow: EditorWindow? = null
+
+    /** Window changes since the file was loaded, reported as `shifts` (T-160). */
+    private var windowShiftCount: Int = 0
+
     private var selectionStart: Int = 0
     private var selectionEnd: Int = 0
     private var selectionToken: Int = 0
@@ -171,6 +178,9 @@ class EditorViewModel(
             windowController = null
             currentEditWindow = null
             _windowState.value = EditorWindowState()
+            // Per-file session: the window metric starts counting shifts from 0.
+            loggedWindow = null
+            windowShiftCount = 0
             _selectionRequest.value = null
             publishHistory()
             val result = try {
@@ -691,11 +701,43 @@ class EditorViewModel(
         val window = currentEditWindow
         if (controller == null || window == null) {
             _windowState.value = EditorWindowState()
+            // Whole-file mode (or no document): a later windowed session starts
+            // its metric from a fresh baseline instead of comparing to the old
+            // range.
+            loggedWindow = null
             return
         }
         _windowState.value = EditorWindowState(
             window = window,
             startOffset = controller.toAbsoluteOffset(0) ?: 0,
+        )
+        logWindowMetric(controller, window)
+    }
+
+    /**
+     * Journal record of the edit window (S-029 FR-5, T-160).
+     *
+     * Written whenever the range the text field actually holds changes: the
+     * initial window is reported with `shifts=0`, every later change (a
+     * chunked scroll/selection shift, the window adopted after an edit at the
+     * edge, an undo restoring another window) increments the per-file shift
+     * counter. Re-publishing the same range (selection updates inside the
+     * window, a save, a recomposition) writes nothing, so the journal shows
+     * real window movement only. Attributes are technical numbers by design —
+     * line counts and byte sizes, never note content (docs/11 §Правила).
+     */
+    private fun logWindowMetric(controller: EditWindowController, window: EditorWindow) {
+        if (window == loggedWindow) return
+        if (loggedWindow != null) windowShiftCount++
+        loggedWindow = window
+        AppLog.event(
+            PERF_EDITOR_WINDOW,
+            attributes = mapOf(
+                "lines" to (window.endExclusive - window.startLine).toString(),
+                "bytes" to controller.windowBytes.toString(),
+                "shifts" to windowShiftCount.toString(),
+                "start" to window.startLine.toString(),
+            ),
         )
     }
 
@@ -839,6 +881,12 @@ class EditorViewModel(
     companion object {
         private const val PERF_EDITOR_LOAD = "perf.editor.load"
         private const val PERF_EDITOR_SAVE = "perf.editor.save"
+
+        /**
+         * Window size/shift metric of the windowed editor (S-029 FR-5, T-160):
+         * `lines`, `bytes`, `shifts`, `start`. Shown on the diagnostics screen.
+         */
+        private const val PERF_EDITOR_WINDOW = "perf.editor.window"
 
         fun factory(
             relativePath: String,

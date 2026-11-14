@@ -48,4 +48,20 @@ class LargeFileGuardTest {
         assertEquals(399L, LargeFileGuard.sizeKilobytes(399 * 1024 + 1023))
         assertEquals(0L, LargeFileGuard.sizeKilobytes(1023))
     }
+
+    // --- one journal record per dialog showing (T-160) ----------------------
+
+    @Test
+    fun warningLoggedOncePerShowing() {
+        // First composition of the warning dialog logs.
+        assertTrue(LargeFileGuard.shouldLogWarning(showWarning = true, alreadyLogged = false))
+        // A recomposition / reload that re-shows the same dialog does not.
+        assertFalse(LargeFileGuard.shouldLogWarning(showWarning = true, alreadyLogged = true))
+    }
+
+    @Test
+    fun noWarning_neverLogs() {
+        assertFalse(LargeFileGuard.shouldLogWarning(showWarning = false, alreadyLogged = false))
+        assertFalse(LargeFileGuard.shouldLogWarning(showWarning = false, alreadyLogged = true))
+    }
 }

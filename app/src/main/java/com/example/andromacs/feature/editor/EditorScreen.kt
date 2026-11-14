@@ -135,10 +135,19 @@ fun EditorRoute(
     // real `BasicTextField` underneath it (composing the field is exactly the
     // step that crashes, so it waits until the user says yes).
     var largeFileConfirmed by rememberSaveable(relativePath) { mutableStateOf(false) }
+    // T-160: one journal record per dialog showing. The load state passes
+    // through `Loading` again on a reload/rotation, which restarted the old
+    // `LaunchedEffect(showLargeFileWarning)` and logged the event twice ~1.3 s
+    // apart. The flag is per file and saved with the screen, so a genuinely
+    // new opening of the file logs again.
+    var largeFileWarningLogged by rememberSaveable(relativePath) { mutableStateOf(false) }
     val loadedSize = (state as? EditorState.Loaded)?.buffer?.serializedSize
     val showLargeFileWarning = LargeFileGuard.shouldShow(loadedSize, largeFileConfirmed)
-    LaunchedEffect(showLargeFileWarning) {
-        if (showLargeFileWarning && loadedSize != null) {
+    LaunchedEffect(showLargeFileWarning, loadedSize) {
+        if (loadedSize != null &&
+            LargeFileGuard.shouldLogWarning(showLargeFileWarning, largeFileWarningLogged)
+        ) {
+            largeFileWarningLogged = true
             AppLog.event(
                 "ui.editor.large_file_warning",
                 attributes = mapOf("size" to loadedSize.toString()),

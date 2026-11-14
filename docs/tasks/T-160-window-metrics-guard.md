@@ -1,7 +1,10 @@
 # T-160: Guard-метрика окна, perf.editor.window, docs/11; мелочи T-154
 
 - **ID:** T-160
-- **Статус:** `todo`
+- **Статус:** `implemented` (2026-11-14 — `perf.editor.window`, однократный
+  `large_file_warning`, подготовлен предикат длинной строки, заготовка
+  docs/11; `:core:editor` 210/0, `:app` 357/0, `assembleDebug` — см. отчёт;
+  переключение предиката — после зелёного T-161)
 - **Milestone:** M36
 - **Связь со спецификацией:** [S-029](../specs/S-029-windowed-editor.md) FR-5;
   [ADR-0020](../adr/0020-windowed-editor.md) §8/§9; детали — T-155 §6
@@ -67,8 +70,65 @@ S
 - НЕ снимать guard до зелёного T-161; НЕ запускать check.sh/Maestro/connected;
   НЕ коммитить; docs — только свой task-файл и заготовка раздела docs/11.
 
+## Отчёт о реализации (2026-11-14)
+
+### Что сделано
+
+1. **`perf.editor.window`** (`EditorViewModel`, точка — `publishWindow()`,
+   которая вызывается при каждом реальном изменении окна: стартовое окно,
+   чанковый сдвиг через `onSelectionChanged`/`onWindowScrolledToLine`,
+   принятие окна после правки на границе, undo/redo). Атрибуты: `lines`
+   (строк в окне), `bytes` (UTF-8 байт текста окна, из
+   `EditWindowController.windowBytes`), `shifts` (накопленное число сдвигов за
+   сессию файла; стартовое окно — `shifts=0`, счётчик сбрасывается в `load()`),
+   `start` (первая строка окна). Повторная публикация того же диапазона не
+   пишется — журнал показывает только реальные движения. Для whole-file
+   документов и ниже порога метрики нет.
+2. **Дубль `ui.editor.large_file_warning`** устранён: рядом с
+   `largeFileConfirmed` добавлен `rememberSaveable(relativePath)`-флаг
+   `largeFileWarningLogged`; `LaunchedEffect(showLargeFileWarning, loadedSize)`
+   пишет событие только если `LargeFileGuard.shouldLogWarning(showWarning,
+   alreadyLogged)` — флаг выставляется до записи. Перезагрузка/рекомпозиция
+   (состояние снова проходит `Loading`) больше не даёт второго события; новое
+   открытие файла — новый composable-инстанс → лог снова пишется.
+3. **Предикат длинной строки подготовлен (не включён):**
+   `LargeFileEditPolicy.LONG_LINE_WARNING_BYTES = 96 КиБ` и
+   `shouldConfirmLongLine(maxLineBytes: Long): Boolean` (строго `>`;
+   отрицательные = «неизвестно» → не предупреждать). В KDoc явно: переключение
+   размера→строки выполняет primary после зелёного T-161. Guard T-154
+   (`shouldConfirm`) и его поведение не изменены.
+4. **docs/11** — заготовка раздела «Оконный редактор (S-029)»: таблица
+   «операция | whole-file (T-150/T-153) | оконный (T-161)» с заполненной левой
+   колонкой (открытие 194/115 мс, Skipped ~9.3 с, ANR 1.4 с/символ, PSS
+   149–159 МиБ), правая — «заполняется в T-161»; строка `perf.editor.window`
+   в таблице «Что меряем».
+
+### Тесты
+
+- `LargeFileEditPolicyTest` +5: порог 96 КиБ, обычные строки, граница (не
+  предупреждает), патологическая строка (вкл. 409 388 Б), unknown/negative.
+- `LargeFileGuardTest` +2: `shouldLogWarning` — один лог на показ, без
+  предупреждения не логирует.
+- `EditorViewModelTest` +2: `perf.editor.window` при сдвиге (lines/bytes/
+  shifts/start, повторная публикация не дублируется) и отсутствие метрики на
+  whole-file пути.
+
+### Верификация
+
+`JAVA_HOME=… ANDROID_HOME=… ./gradlew :core:editor:test :app:testDebugUnitTest
+:app:assembleDebug` — BUILD SUCCESSFUL; `:core:editor` 210/0, `:app` unit
+357/0. Эмулятор/`check.sh`/Maestro/connected не запускались (запрет; гейт
+T-161). Демоны сборки оставлены живыми (по указанию primary).
+
+### Отклонения
+
+Нет по поведению. Дополнительно к п.4 (заготовка раздела) добавлена одна
+строка `perf.editor.window` в каноническую таблицу «Что меряем» docs/11 —
+документация самой метрики T-160.
+
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-14 | Создано (спайк T-155, ADR-0020; + замечание tester'а о дубле события) |
+| 2026-11-14 | Реализовано: `perf.editor.window` (publishWindow), однократный лог warning-диалога, `shouldConfirmLongLine` (подготовка к T-161), заготовка раздела docs/11 |
