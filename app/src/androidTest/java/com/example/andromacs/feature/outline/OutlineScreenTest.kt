@@ -101,8 +101,12 @@ class OutlineScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag("outline-clock-${document.roots[0].startLine}")
-            .assertIsDisplayed()
+        // The tag lives inside a Column under the row's combinedClickable, so
+        // it is merged away in the merged tree — look it up unmerged.
+        composeRule.onNodeWithTag(
+            "outline-clock-${document.roots[0].startLine}",
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
         composeRule.onNodeWithText(
             context.getString(R.string.outline_clock_total, "1h 30m"),
         ).assertIsDisplayed()
@@ -189,7 +193,13 @@ class OutlineScreenTest {
         // The whole body is a single Text node (its semantics text contains
         // newlines), so match it by tag and assert the tail of the note is
         // present once expanded — the text stays in place in the same row.
-        composeRule.onNodeWithTag("outline-body-${longDocument.roots[0].startLine}")
+        // Same root-cause as the clock tag: the body Text sits inside the
+        // row's combinedClickable subtree and is merged away in the merged
+        // tree, so use the unmerged tree.
+        composeRule.onNodeWithTag(
+            "outline-body-${longDocument.roots[0].startLine}",
+            useUnmergedTree = true,
+        )
             .assertTextContains("line four")
             .assertIsDisplayed()
     }

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.andromacs.app.AppVersion
 import com.example.andromacs.core.emacs.EmacsCommandValidation
@@ -92,7 +93,10 @@ class SettingsScreenTest {
         }
 
         composeRule.onNodeWithTag("emacs-save").assertIsEnabled()
-        composeRule.onNodeWithText("29.1", substring = true).assertIsDisplayed()
+        // The engine status card sits below the fold of the scrolling column.
+        composeRule.onNodeWithText("29.1", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 
     @Test
@@ -127,8 +131,9 @@ class SettingsScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag("app-version").assertIsDisplayed()
-        composeRule.onNodeWithText("9.9.9 (42)").assertIsDisplayed()
-        composeRule.onNodeWithText("abc1234, выпускная").assertIsDisplayed()
+        // The "about" block is below the fold of the scrolling column.
+        composeRule.onNodeWithTag("app-version").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("9.9.9 (42)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("abc1234, выпускная").performScrollTo().assertIsDisplayed()
     }
 }

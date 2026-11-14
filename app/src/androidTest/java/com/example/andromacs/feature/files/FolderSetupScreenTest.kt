@@ -1,6 +1,8 @@
 package com.example.andromacs.feature.files
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -319,7 +321,12 @@ class FolderSetupScreenTest {
             .assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.mirror_status_external_show, 1))
             .performClick()
-        composeRule.onNodeWithText("inbox.org").assertIsDisplayed()
+        // "inbox.org" appears twice: in the file list (inside the row tagged
+        // "file:inbox.org") and in the external-change details. Scope to the
+        // external-change node — the one without the file-row tag.
+        composeRule.onNode(
+            hasText("inbox.org") and hasTestTag("file:inbox.org").not(),
+        ).assertIsDisplayed()
         composeRule.onNodeWithText(
             context.getString(R.string.mirror_status_external_hide, 1),
         ).assertIsDisplayed()
