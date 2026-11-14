@@ -1149,7 +1149,7 @@
 | Задача | Название | Спека | Статус |
 |---|---|---|---|
 | T-165 | Жесты+навигация: `Screen.Outline.initialFocus`, swap outline, focus из agenda | S-032 | done |
-| T-166 | Maestro-флоу 35/36/50/80 под новые жесты | S-032 | todo |
+| T-166 | Maestro-флоу 35/36/50/80 под новые жесты | S-032 | done |
 
 > Решение пользователя (2026-11-14): долгий тап — narrowing, короткий — меню,
 > единообразно в outline и agenda. Amend S-019 FR-1…FR-3, завершение S-024
@@ -1160,7 +1160,7 @@
 
 | Задача | Название | Спека | Статус |
 |---|---|---|---|
-| T-167 | `OrgFaceScanner` — чистый сканер лиц (`:core:parser`) + fuzz-тесты | S-030 | todo |
+| T-167 | `OrgFaceScanner` — чистый сканер лиц (`:core:parser`) + fuzz-тесты | S-030 | done |
 | T-168 | Палитра `OrgFaces` (light/dark) + `LocalOrgFaces` (`:app/ui/theme`) | S-030 | todo |
 | T-169 | Outline: чипы → Emacs-текст, лица заголовков/body/planning | S-030 | todo |
 | T-170 | Редактор: `VisualTransformation` подсветки окна (identity-оффсеты) | S-030 | todo |
