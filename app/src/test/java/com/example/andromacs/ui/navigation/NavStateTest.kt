@@ -1,0 +1,144 @@
+package com.example.andromacs.ui.navigation
+
+import androidx.compose.runtime.saveable.SaverScope
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Стек навигации и его `Saver` (S-026 FR-2, TC-1/TC-3, AC-6).
+ */
+class NavStateTest {
+
+    private val scope = object : SaverScope {
+        override fun canBeSaved(value: Any): Boolean = true
+    }
+
+    private fun roundTrip(state: NavState): NavState? {
+        val saved = NavStateSaver.run { scope.save(state) } ?: return null
+        @Suppress("UNCHECKED_CAST")
+        return NavStateSaver.restore(saved as List<Any>)
+    }
+
+    private fun allScreens(): List<Screen> = listOf(
+        Screen.Agenda,
+        Screen.Files,
+        Screen.Outline("inbox.org", initialStartLine = 12),
+        Screen.Outline("plain.org"),
+        Screen.Editor("inbox.org"),
+        Screen.Search(SearchOrigin.AGENDA),
+        Screen.Search(SearchOrigin.FILES),
+        Screen.Search(SearchOrigin.FILE, returnPath = "inbox.org"),
+        Screen.Settings,
+        Screen.Diagnostics,
+        Screen.CaptureTemplates,
+        Screen.Capture(session = 3),
+        Screen.Properties("inbox.org", startLine = 7, session = 2),
+        Screen.Refile("inbox.org", startLine = 9, session = 1),
+        Screen.AgendaHelp,
+    )
+
+    @Test
+    fun of_createsSingleRootStack() {
+        val state = NavState.of(Screen.Agenda)
+
+        assertEquals(1, state.size)
+        assertEquals(Screen.Agenda, state.top)
+        assertTrue(!state.canPop)
+    }
+
+    @Test
+    fun push_appendsScreensInOrder() {
+        val state = NavState.of(Screen.Agenda)
+            .push(Screen.Outline("inbox.org"))
+            .push(Screen.Editor("inbox.org"))
+
+        assertEquals(
+            listOf(
+                Screen.Agenda,
+                Screen.Outline("inbox.org"),
+                Screen.Editor("inbox.org"),
+            ),
+            state.stack,
+        )
+        assertEquals(Screen.Editor("inbox.org"), state.top)
+        assertTrue(state.canPop)
+    }
+
+    @Test
+    fun pop_removesTopOnly() {
+        val state = NavState.of(Screen.Agenda)
+            .push(Screen.Outline("inbox.org"))
+            .push(Screen.Editor("inbox.org"))
+
+        val popped = state.pop()
+
+        assertEquals(Screen.Outline("inbox.org"), popped.top)
+        assertEquals(2, popped.size)
+    }
+
+    @Test
+    fun pop_onRoot_isNoOp() {
+        val root = NavState.of(Screen.Agenda)
+
+        assertSame(root, root.pop())
+    }
+
+    @Test
+    fun replace_swapsTopKeepingDepth() {
+        val state = NavState.of(Screen.Agenda)
+            .push(Screen.Search(SearchOrigin.AGENDA))
+
+        val replaced = state.replace(Screen.Settings)
+
+        assertEquals(2, replaced.size)
+        assertEquals(Screen.Settings, replaced.top)
+        assertEquals(Screen.Agenda, replaced.stack.first())
+    }
+
+    @Test
+    fun replaceAll_resetsToSingleScreen() {
+        val state = NavState.of(Screen.Agenda)
+            .push(Screen.Outline("inbox.org"))
+            .push(Screen.Editor("inbox.org"))
+
+        val reset = state.replaceAll(Screen.Files)
+
+        assertEquals(NavState.of(Screen.Files), reset)
+    }
+
+    @Test
+    fun initial_mapsHomeScreenRule() {
+        assertEquals(NavState.of(Screen.Agenda), NavState.initial(HomeScreen.AGENDA))
+        assertEquals(NavState.of(Screen.Files), NavState.initial(HomeScreen.FILES))
+    }
+
+    @Test
+    fun saver_roundTripsEveryScreenType() {
+        val state = NavState(allScreens())
+
+        assertEquals(state, roundTrip(state))
+    }
+
+    @Test
+    fun saver_roundTripsMultiScreenStackWithParameters() {
+        val state = NavState.of(Screen.Agenda)
+            .push(Screen.Outline("2026.org", initialStartLine = 42))
+            .push(Screen.Search(SearchOrigin.FILE, returnPath = "2026.org"))
+            .push(Screen.Properties("2026.org", startLine = 42, session = 5))
+
+        assertEquals(state, roundTrip(state))
+    }
+
+    @Test
+    fun saver_restoresNullForCorruptedData() {
+        assertNull(NavStateSaver.restore(listOf("bogus")))
+    }
+
+    @Test
+    fun saver_restoresNullForEmptyStack() {
+        assertNull(NavStateSaver.restore(emptyList<Any>()))
+    }
+}

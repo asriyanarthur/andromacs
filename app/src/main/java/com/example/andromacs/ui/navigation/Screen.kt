@@ -1,0 +1,227 @@
+package com.example.andromacs.ui.navigation
+
+/**
+ * Typed-цель навигации `:app` (S-026 FR-1, ADR-0019).
+ *
+ * Каждая цель — `data`-класс/`data object` с параметрами-примитивами и
+ * `String`, поэтому цель можно сериализовать штатным [NavStateSaver] и
+ * восстановить после смены конфигурации или смерти процесса.
+ *
+ * Полный перечень инвентаризирован из текущего `MainActivity` (T-145):
+ * - [Agenda] — повестка (домашний экран и явная цель из панели);
+ * - [Files] — экран «Файлы .org» (домашний при проблеме с папкой и явная
+ *   цель из панели/повестки);
+ * - [Outline] — outline открытого `.org`-файла (с автофокусом на строке);
+ * - [Editor] — редактор открытого файла;
+ * - [Search] — поиск с запоминанием экрана-источника;
+ * - [Settings] — настройки;
+ * - [Capture] — быстрая заметка;
+ * - [CaptureTemplates] — шаблоны быстрой заметки;
+ * - [Diagnostics] — диагностика;
+ * - [Properties] — свойства заголовка;
+ * - [Refile] — перенос заголовка;
+ * - [AgendaHelp] — справка повестки.
+ *
+ * Модель чистая: не зависит от Compose/UI и подключается в T-146.
+ */
+sealed interface Screen {
+
+    /** Повестка (S-022). Домашний экран, если с папкой всё в порядке. */
+    data object Agenda : Screen
+
+    /** Экран «Файлы .org»: папка, синхронизация, быстрая заметка. */
+    data object Files : Screen
+
+    /**
+     * Outline файла.
+     *
+     * @param path путь файла относительно выбранной папки
+     * @param initialStartLine строка автофокуса (открытие из повестки/поиска),
+     *   `null` — обычное открытие (S-012 FR-9)
+     */
+    data class Outline(
+        val path: String,
+        val initialStartLine: Int? = null,
+    ) : Screen
+
+    /** Редактор файла. */
+    data class Editor(val path: String) : Screen
+
+    /**
+     * Поиск по файлам/содержимому.
+     *
+     * @param origin экран, с которого открыт поиск: по нему «Назад» и
+     *   открытие результата возвращаются туда же (M22)
+     * @param returnPath путь файла, открытого в момент запуска поиска
+     *   (значим для [SearchOrigin.FILE])
+     */
+    data class Search(
+        val origin: SearchOrigin,
+        val returnPath: String? = null,
+    ) : Screen
+
+    /** Настройки. */
+    data object Settings : Screen
+
+    /** Диагностика (открывается из настроек либо из экрана файлов). */
+    data object Diagnostics : Screen
+
+    /** Шаблоны быстрой заметки (открываются из настроек). */
+    data object CaptureTemplates : Screen
+
+    /**
+     * Быстрая заметка.
+     *
+     * @param session счётчик открытий: уникальный ключ ViewModel
+     *   (в текущем коде `capture:$captureSession`)
+     */
+    data class Capture(val session: Int = 0) : Screen
+
+    /**
+     * Свойства заголовка.
+     *
+     * @param path путь файла
+     * @param startLine строка заголовка
+     * @param session счётчик открытий для ключа ViewModel (`properties:$session`)
+     */
+    data class Properties(
+        val path: String,
+        val startLine: Int = 0,
+        val session: Int = 0,
+    ) : Screen
+
+    /**
+     * Перенос заголовка в другой файл.
+     *
+     * @param path путь файла-источника
+     * @param startLine строка заголовка
+     * @param session счётчик открытий для ключа ViewModel (`refile:$session`)
+     */
+    data class Refile(
+        val path: String,
+        val startLine: Int = 0,
+        val session: Int = 0,
+    ) : Screen
+
+    /** Справка повестки. */
+    data object AgendaHelp : Screen
+}
+
+/** Экран-источник, с которого открыт поиск (S-026 FR-1). */
+enum class SearchOrigin {
+    /** Поиск открыт с повестки. */
+    AGENDA,
+
+    /** Поиск открыт с экрана «Файлы .org». */
+    FILES,
+
+    /** Поиск открыт из outline файла. */
+    FILE,
+}
+
+/**
+ * Сериализация [Screen] в saveable-список (S-026 FR-2/AC-6).
+ *
+ * Формат — `ArrayList<Any>` из примитивов/`String`: это единственный вид,
+ * который `rememberSaveable`/`Bundle` гарантированно сохраняет после смерти
+ * процесса. Кодирование внутреннее: снаружи доступен только [NavStateSaver].
+ */
+internal object ScreenCodec {
+
+    private const val AGENDA = "agenda"
+    private const val FILES = "files"
+    private const val OUTLINE = "outline"
+    private const val EDITOR = "editor"
+    private const val SEARCH = "search"
+    private const val SETTINGS = "settings"
+    private const val DIAGNOSTICS = "diagnostics"
+    private const val CAPTURE_TEMPLATES = "capture_templates"
+    private const val CAPTURE = "capture"
+    private const val PROPERTIES = "properties"
+    private const val REFILE = "refile"
+    private const val AGENDA_HELP = "agenda_help"
+
+    /** Строка автофокуса «нет» — `Bundle` не хранит `null` в списке надёжно. */
+    private const val NO_LINE = -1
+
+    fun encode(screen: Screen): ArrayList<Any> = when (screen) {
+        Screen.Agenda -> arrayListOf(AGENDA)
+        Screen.Files -> arrayListOf(FILES)
+        is Screen.Outline -> arrayListOf(
+            OUTLINE,
+            screen.path,
+            screen.initialStartLine ?: NO_LINE,
+        )
+        is Screen.Editor -> arrayListOf(EDITOR, screen.path)
+        is Screen.Search -> arrayListOf(
+            SEARCH,
+            screen.origin.name,
+            screen.returnPath ?: "",
+        )
+        Screen.Settings -> arrayListOf(SETTINGS)
+        Screen.Diagnostics -> arrayListOf(DIAGNOSTICS)
+        Screen.CaptureTemplates -> arrayListOf(CAPTURE_TEMPLATES)
+        is Screen.Capture -> arrayListOf(CAPTURE, screen.session)
+        is Screen.Properties -> arrayListOf(
+            PROPERTIES,
+            screen.path,
+            screen.startLine,
+            screen.session,
+        )
+        is Screen.Refile -> arrayListOf(
+            REFILE,
+            screen.path,
+            screen.startLine,
+            screen.session,
+        )
+        Screen.AgendaHelp -> arrayListOf(AGENDA_HELP)
+    }
+
+    /** Восстанавливает цель; `null` — повреждённые/неизвестные данные. */
+    fun decode(raw: Any?): Screen? {
+        val list = raw as? List<*> ?: return null
+        val tag = list.getOrNull(0) as? String ?: return null
+        return when (tag) {
+            AGENDA -> Screen.Agenda
+            FILES -> Screen.Files
+            OUTLINE -> {
+                val path = list.getOrNull(1) as? String ?: return null
+                val line = list.getOrNull(2) as? Int ?: NO_LINE
+                Screen.Outline(path, line.takeIf { it >= 0 })
+            }
+            EDITOR -> {
+                val path = list.getOrNull(1) as? String ?: return null
+                Screen.Editor(path)
+            }
+            SEARCH -> {
+                val name = list.getOrNull(1) as? String ?: return null
+                val origin = SearchOrigin.entries.firstOrNull { it.name == name }
+                    ?: return null
+                val returnPath = (list.getOrNull(2) as? String)?.takeIf { it.isNotEmpty() }
+                Screen.Search(origin, returnPath)
+            }
+            SETTINGS -> Screen.Settings
+            DIAGNOSTICS -> Screen.Diagnostics
+            CAPTURE_TEMPLATES -> Screen.CaptureTemplates
+            CAPTURE -> Screen.Capture(list.getOrNull(1) as? Int ?: 0)
+            PROPERTIES -> {
+                val path = list.getOrNull(1) as? String ?: return null
+                Screen.Properties(
+                    path = path,
+                    startLine = list.getOrNull(2) as? Int ?: 0,
+                    session = list.getOrNull(3) as? Int ?: 0,
+                )
+            }
+            REFILE -> {
+                val path = list.getOrNull(1) as? String ?: return null
+                Screen.Refile(
+                    path = path,
+                    startLine = list.getOrNull(2) as? Int ?: 0,
+                    session = list.getOrNull(3) as? Int ?: 0,
+                )
+            }
+            AGENDA_HELP -> Screen.AgendaHelp
+            else -> null
+        }
+    }
+}
