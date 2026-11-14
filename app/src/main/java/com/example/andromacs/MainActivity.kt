@@ -1,7 +1,9 @@
 package com.example.andromacs
 
+import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.view.autofill.AutofillManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -52,23 +54,36 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // T-151: autofill must never touch the editor.
+        // T-151 (round 2): platform autofill must never see the editor.
         //
-        // Compose sends the whole document of a focused text field to the
+        // Compose pushes the whole document of a focused text field into the
         // platform autofill session on every semantics change
-        // (`AndroidAutofillManager.onSemanticsChanged` ->
-        // `AutofillManager.updateSessionLocked`); on a ~400 KiB `.org` file the
-        // resulting Binder transaction exceeds the 1 MiB limit and the process
-        // is killed with TransactionTooLargeException (T-150 audit, 2/2).
+        // (`AndroidAutofillManager.onSemanticsChanged` -> `notifyValueChanged`
+        // -> `AutofillManager.updateSessionLocked`); on a ~400 KiB `.org` file
+        // the resulting Binder transaction exceeds the limit and the process is
+        // killed with TransactionTooLargeException (T-150 audit, 2/2).
         //
+        // Compose talks to the platform AutofillManager directly, with virtual
+        // view ids, bypassing the View hierarchy, so `importantForAutofill` on
+        // the decorView (set below) does NOT stop that path — verified on the
+        // emulator, the round-1 flag alone left the crash. Disabling autofill
+        // services for the app makes the framework ignore
+        // `notifyValueChanged`/open no session at all, so the document parcel
+        // is never built. The app does not use autofill: no login/payment/
+        // credential forms, no `autofillHints`, no network (ADR-0010). IME,
+        // typing, selection and the keybar (S-024) are untouched. Revisit if a
+        // real autofill scenario (login/payment form) ever appears.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            getSystemService(AutofillManager::class.java)?.disableAutofillServices()
+        }
+        // Best effort only (API 26–27, where the call above is skipped): it
+        // covers the classic View-based autofill path, NOT the Compose one.
         // The exclusion is set on the window's decorView with
-        // NO_EXCLUDE_DESCENDANTS: the app has no field that could be autofilled
-        // (no login/payment/credential forms, no `autofillHints`), so nothing
-        // is lost. A per-field opt-out is not expressible: Compose's own root
-        // view hardcodes `getImportantForAutofill() == IMPORTANT_FOR_AUTOFILL_YES`
-        // and `BasicTextField` always publishes `ContentDataType.Text` /
-        // `onFillData` semantics, so only the window root can exclude the
-        // subtree. IME, typing, selection and the keybar (S-024) are untouched.
+        // NO_EXCLUDE_DESCENDANTS. A per-field opt-out is not expressible:
+        // Compose's own root view hardcodes
+        // `getImportantForAutofill() == IMPORTANT_FOR_AUTOFILL_YES` and
+        // `BasicTextField` always publishes `ContentDataType.Text` /
+        // `onFillData` semantics.
         ViewCompat.setImportantForAutofill(
             window.decorView,
             View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS,

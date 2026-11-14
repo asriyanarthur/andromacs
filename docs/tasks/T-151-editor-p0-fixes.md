@@ -1,8 +1,8 @@
 # T-151: P0-фиксы редактора — autofill-краш на больших файлах и двойной учёт EditHistory
 
 - **ID:** T-151
-- **Статус:** `implemented` (2026-11-14 — ждёт проверки AC-1 tester'ом на
-  эмуляторе и ревью primary; AC-2/AC-3/AC-4 — зелёные на JVM)
+- **Статус:** `implemented` (2026-11-14, раунд 2 — ждёт проверки AC-1 tester'ом
+  на эмуляторе и ревью primary; AC-2/AC-3/AC-4 — зелёные на JVM)
 - **Milestone:** M34
 - **Связь со спецификацией:** нет — два точечных багфикса (docs/15 §1: не крупная
   функциональность; прецедент — T-105). Источник: аудит T-150 + замеры tester'а
@@ -225,9 +225,51 @@ totalBytes += current.bytes
   сложениях; взято как требует задача, поведение не меняет.
 - CHANGELOG/STATE/BACKLOG не трогались (консолидирует primary).
 
+### Раунд 2 — реализация (2026-11-14)
+
+1. `MainActivity.onCreate`, до `setContent`:
+   ```kotlin
+   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+       getSystemService(AutofillManager::class.java)?.disableAutofillServices()
+   }
+   ```
+   Импорт `android.view.autofill.AutofillManager`. Комментарий переписан:
+   объясняет, что Compose ходит в платформенный `AutofillManager` напрямую
+   (virtual-view `notifyValueChanged`), минуя View-иерархию, поэтому флаг
+   `importantForAutofill` на decorView этот путь не закрывает (проверено на
+   эмуляторе — раунд 1 не помог); обоснование «autofill в приложении не
+   используется» (нет форм/`autofillHints`, ADR-0010), IME/выделение/keybar не
+   затронуты; условие пересмотра — появление реальных autofill-сценариев.
+2. Флаг `ViewCompat.setImportantForAutofill(decorView,
+   NO_EXCLUDE_DESCENDANTS)` оставлен; комментарий исправлен — теперь он прямо
+   говорит «best effort для API 26–27 / классического View-пути, Compose-путь
+   не покрывает» (прежняя формулировка «until that works only window root»
+   больше не утверждает, что решает краш).
+3. `MainActivityAutofillTest`: 2 существующие проверки (флаг + Compose-host)
+   сохранены без ослаблений; +1 тест `autofill services are disabled for the
+   app on create` — `RecordingAutofillManager`: локальный Robolectric-shadow
+   `@Implements(AutofillManager::class)` с `@Implementation
+   disableAutofillServices()`, считающий вызовы (один вызов на `onCreate`).
+   Почему не stock-shadow: `ShadowAutofillManager` в Robolectric 4.17 не
+   реализует `disableAutofillServices` (только `isEnabled`/`setEnabled`), а
+   реальный метод при отсутствии привязанного autofill-сервиса делает ранний
+   возврат (`hasAutofillFeature() == mService != null`) — на JVM ненаблюдаем.
+   Все прочие методы shadow'а делегируются реальной (instrumented)
+   реализации. Injection seam не вводился.
+4. Прогон: `:app:testDebugUnitTest --tests "*Autofill*"` — 3 теста, 0 failures;
+   `:app:testDebugUnitTest :app:assembleDebug` — 336 тестов, 0 failures, APK
+   собирается. Эмулятор/Maestro/`check.sh` не запускались — AC-1 за tester'ом.
+
+**Остаточный риск:** на API 26–27 `disableAutofillServices` не вызывается
+(guard 28 по решению primary), там работает только флаг раунда 1, т.е.
+Compose-путь на 26–27 не закрыт — риск тот же, что в раунде 1 (краш на ~400 КиБ
+возможен). Зафиксировать в STATE (primary). Уточнение: сам
+`disableAutofillServices()` появился в API 26, guard 28 взят как требует задача.
+
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-14 | Создано по итогам аудита T-150 и замеров на эмуляторе |
 | 2026-11-14 | Реализованы оба фикса (autofill — флаг на `decorView`; `EditHistory.totalBytes` — без двойного учёта, `Long`), тесты +5, прогон JVM/assembleDebug зелёный |
+| 2026-11-14 | Раунд 2 (гейт T-153: флаг раунда 1 не остановил краш на эмуляторе): `AutofillManager.disableAutofillServices()` при `SDK_INT >= 28` до `setContent`; флаг на decorView оставлен как best-effort 26–27 с исправленным комментарием; тест `RecordingAutofillManager`-shadow на вызов disable, `:app` 336 тестов 0 failures, assembleDebug зелёный |
