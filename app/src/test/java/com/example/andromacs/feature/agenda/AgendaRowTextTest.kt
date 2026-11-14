@@ -33,6 +33,7 @@ class AgendaRowTextTest {
         isOverdue: Boolean = false,
         tags: List<String> = emptyList(),
         dateKind: AgendaDateKind? = null,
+        priority: String? = null,
     ) = AgendaEntry(
         headline = headline,
         filePath = filePath,
@@ -44,6 +45,7 @@ class AgendaRowTextTest {
         isThisWeek = false,
         tags = tags,
         dateKind = dateKind,
+        priority = priority,
     )
 
     private fun row(
@@ -184,6 +186,39 @@ class AgendaRowTextTest {
     fun `an overdue entry without a date renders no tag`() {
         val text = row(entry(dueDate = null, isOverdue = true, dateKind = AgendaDateKind.SCHEDULED))
         assertEquals("notes: TODO Task", text.text)
+    }
+
+    // ------------------------------------------------------------------
+    // Priority cookie (FR-C2, T-177)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `priority is rendered as a cookie after the keyword with the PRIORITY face`() {
+        val text = row(entry(headline = "Task", keyword = "TODO", priority = "A"))
+        assertEquals("notes: TODO [#A] Task", text.text)
+        val start = text.text.indexOf("[#A]")
+        text.assertSpan(start, start + "[#A]".length, faces.spanStyle(OrgFace.PRIORITY))
+    }
+
+    @Test
+    fun `an entry without priority has no cookie segment`() {
+        val text = row(entry(headline = "Task", keyword = "TODO", priority = null))
+        assertEquals("notes: TODO Task", text.text)
+        assertTrue(text.text.none { it == '[' })
+    }
+
+    @Test
+    fun `a blank priority is treated as absent`() {
+        val text = row(entry(headline = "Task", keyword = "TODO", priority = "  "))
+        assertEquals("notes: TODO Task", text.text)
+    }
+
+    @Test
+    fun `priority without a keyword follows the category prefix`() {
+        val text = row(entry(headline = "Task", keyword = null, priority = "C"))
+        assertEquals("notes: [#C] Task", text.text)
+        val start = text.text.indexOf("[#C]")
+        text.assertSpan(start, start + "[#C]".length, faces.spanStyle(OrgFace.PRIORITY))
     }
 
     // ------------------------------------------------------------------

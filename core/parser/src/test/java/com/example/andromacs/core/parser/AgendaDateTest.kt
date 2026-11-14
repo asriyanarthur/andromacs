@@ -241,6 +241,62 @@ class AgendaDateTest {
         assertEquals(AgendaDateKind.DEADLINE, entry.dateKind)
     }
 
+    @Test
+    fun `fromRow carries the priority string of the index row (T-177)`() {
+        val today = LocalDate.of(2026, 3, 1)
+        val row = row(plannedKind = null).copy(priority = "A")
+
+        assertEquals("A", AgendaEntryMapper.fromRow(row, today).priority)
+        assertNull(AgendaEntryMapper.fromRow(row(plannedKind = null), today).priority)
+    }
+
+    @Test
+    fun `fromHeadline maps the priority char to a string (T-177)`() {
+        val today = LocalDate.of(2026, 3, 1)
+
+        assertEquals(
+            "B",
+            AgendaEntryMapper.fromHeadline(
+                headline = headline(planning = Planning(scheduled = "<2026-03-02 Mon>"))
+                    .copy(priority = 'B'),
+                filePath = "a.org",
+                today = today,
+            ).priority,
+        )
+        assertNull(
+            AgendaEntryMapper.fromHeadline(
+                headline = headline(planning = Planning(scheduled = "<2026-03-02 Mon>")),
+                filePath = "a.org",
+                today = today,
+            ).priority,
+        )
+    }
+
+    @Test
+    fun `priority round-trips from a parsed document through the index mapper (T-177)`() {
+        val text = """
+            * TODO [#A] Urgent
+            * [#B] Plain with a priority
+            * TODO Without priority
+        """.trimIndent() + "\n"
+        val rows = OrgIndexMapper.map(
+            document = OrgDocumentReader.read(
+                java.io.ByteArrayInputStream(text.toByteArray(Charsets.UTF_8)),
+                path = "priority.org",
+            ),
+            relativePath = "priority.org",
+            sha256Hex = "sha",
+            sizeBytes = 1,
+            mtimeMillis = null,
+            syncedAtMillis = 0,
+        ).headlines
+
+        val entries = rows.map { AgendaEntryMapper.fromRow(it, today = LocalDate.of(2026, 3, 1)) }
+
+        assertEquals(listOf("A", "B", null), rows.map { it.priority })
+        assertEquals(listOf("A", "B", null), entries.map { it.priority })
+    }
+
     private fun row(plannedKind: String?): HeadlineIndexRow = HeadlineIndexRow(
         filePath = "a.org",
         headlineIndex = 0,

@@ -78,8 +78,12 @@ object AgendaRowText {
 
     /**
      * Renders the single-line part of an agenda row (S-031 FR-C2/C3):
-     * category, keyword, title with inline faces and — only for an overdue
-     * entry — the Emacs date tag (S-031 FR-D1).
+     * category, keyword, `[#A]` priority cookie (T-177), title with inline
+     * faces and — only for an overdue entry — the Emacs date tag (S-031 FR-D1).
+     *
+     * The cookie is the raw `entry.priority` wrapped as `[#A]`; it is omitted
+     * when the entry has no priority (or a blank one), including when the row
+     * has no keyword.
      *
      * A done keyword paints the whole title with `HEADLINE_DONE`; the inline
      * faces of the scanner go on top of that base colour.
@@ -110,6 +114,18 @@ object AgendaRowText {
                 append(' ')
                 val face = if (done) OrgFace.DONE_KEYWORD else OrgFace.TODO_KEYWORD
                 addStyle(faces.spanStyle(face), start, start + keyword.length)
+            }
+
+            // `[#A] ` right after the keyword (S-031 FR-C2, T-177). Only the
+            // cookie itself carries the PRIORITY face; the trailing space is
+            // plain text, as in Emacs.
+            val priority = entry.priority?.takeIf { it.isNotBlank() }
+            if (priority != null) {
+                val cookie = "[#" + priority + "]"
+                val start = length
+                append(cookie)
+                addStyle(faces.spanStyle(OrgFace.PRIORITY), start, start + cookie.length)
+                append(' ')
             }
 
             val title = entry.headline

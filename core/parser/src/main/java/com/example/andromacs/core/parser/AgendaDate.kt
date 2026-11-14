@@ -105,6 +105,14 @@ data class AgendaEntry(
     val tags: List<String> = emptyList(),
     /** Whether [dueDate] came from SCHEDULED or DEADLINE (T-171); `null` = unknown. */
     val dateKind: AgendaDateKind? = null,
+    /**
+     * Org priority of the headline (`A`, `B`, `C`, …) without the `[#…]`
+     * cookie (T-177, S-031 FR-C2); `null` when the source has none.
+     *
+     * Kept as [String] to mirror [HeadlineIndexRow.priority] (the index is the
+     * source for [AgendaEntryMapper.fromRow]) — a single character in practice.
+     */
+    val priority: String? = null,
 )
 
 /** Builds [AgendaEntry] values with deterministic date predicates. */
@@ -126,6 +134,7 @@ object AgendaEntryMapper {
         todoKeyword = row.todoKeyword,
         tags = TagJsonCodec.decode(row.tagsJson),
         dateKind = dateKindOf(row.plannedKind),
+        priority = row.priority,
         today = today,
         weekEnd = weekEnd,
     )
@@ -143,6 +152,7 @@ object AgendaEntryMapper {
         todoKeyword = headline.todoKeyword,
         tags = headline.tags,
         dateKind = dateKindOf(headline.planning),
+        priority = headline.priority?.toString(),
         today = today,
         weekEnd = weekEnd,
     )
@@ -169,6 +179,7 @@ object AgendaEntryMapper {
         todoKeyword: String?,
         tags: List<String>,
         dateKind: AgendaDateKind?,
+        priority: String?,
         today: LocalDate,
         weekEnd: LocalDate,
     ): AgendaEntry {
@@ -184,6 +195,7 @@ object AgendaEntryMapper {
             isThisWeek = dueDate != null && !dueDate.isBefore(today) && dueDate.isBefore(weekEnd),
             tags = tags,
             dateKind = dateKind,
+            priority = priority,
         )
     }
 }
