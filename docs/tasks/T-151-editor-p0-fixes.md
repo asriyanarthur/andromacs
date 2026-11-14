@@ -1,7 +1,9 @@
 # T-151: P0-фиксы редактора — autofill-краш на больших файлах и двойной учёт EditHistory
 
 - **ID:** T-151
-- **Статус:** `implemented` (2026-11-14, раунд 2 — ждёт проверки AC-1 tester'ом
+- **Статус:** `blocked` (2026-11-14 — раунд 2 FAIL на эмуляторе; корень краша
+  не лечится точечно; решение по дальнейшему объёму — за пользователем;
+  подробности в «Раунд 2 — результат верификации» ниже) (2026-11-14, раунд 2 — ждёт проверки AC-1 tester'ом
   на эмуляторе и ревью primary; AC-2/AC-3/AC-4 — зелёные на JVM)
 - **Milestone:** M34
 - **Связь со спецификацией:** нет — два точечных багфикса (docs/15 §1: не крупная
@@ -74,6 +76,35 @@ View-иерархию — флаг `importantForAutofill` на decorView на э
 4. Верификация AC-1 — tester на эмуляторе: набор 20 символов на
    `large-400k.org` без FATAL + смоук-флоу 50/80 (редактор/повестка) и
    connected `EditorScreenTest`.
+
+## Раунд 2 — результат верификации (tester, эмулятор arm64 API 35, HEAD 9c0dbe6)
+
+- **AC-1 НЕ выполнен:** набор 20 символов в `large-400k.org` → FATAL
+  `RuntimeException: TransactionTooLargeException: data parcel size 409388
+  bytes`, стек: `AutofillManager.notifyValueChanged → updateSessionLocked ←
+  compose.ui.autofill.PlatformAutofillManagerImpl.notifyValueChanged`;
+  `ActivityManager: Process com.example.andromacs has died: fg TOP`. Смерть на
+  2–3-й порции ввода (в раунде 1 — на 1-м символе) — единственное отличие.
+- `disableAutofillServices()` (API 28+, вызван в `onCreate` до `setContent`)
+  **не блокирует** Compose-путь: `PlatformAutofillManagerImpl` всё равно
+  дёргает `notifyValueChanged` с полным текстом поля, и на API 35 это
+  восстанавливает сессию/строит посылку.
+- ANR: 2 (`Input dispatching timed out` KeyEvent 5004 мс, FocusEvent 5002 мс);
+  набор 20 символов — 27.8 с ≈ **1.4 с/символ** (раскладка всего документа —
+  фаза 2, S-028 §16).
+- Save не выполнен (процесс умер при наборе) ⇒ **краш теряет несохранённые
+  правки** — риск потери пользовательского ввода.
+- Смоук-регресс чист: `50_narrow_edit` PASS (demo.org побайтово, без
+  дубликата), `80_agenda_edit_refresh` PASS, connected `EditorScreenTest`
+  10/10 — фиксы undo (раунд 1) и P1 (T-152) в силе.
+- Вывод: краш **не лечится точечно** (View-исключение и platform-disable
+  эмпирически не работают; публичного opt-out у Compose 1.10.2 нет —
+  `TextFieldDecoratorModifierNode.applySemantics` публикует autofill-семантику
+  безусловно, `LocalAutofill*` удалены). Реальные пути: (а) фазa 2 — оконный/
+  виртуализированный редактор (поле держит только видимый диапазон → посылка
+  autofill мала, ANR уходит); (б) промежуточный guard — не открывать в
+  редакторе файлы выше порога (предупреждение/только чтение), чтобы исключить
+  потерю ввода; (в) хак с гашением исключения — не рекомендуется.
 
 ## Acceptance criteria
 
