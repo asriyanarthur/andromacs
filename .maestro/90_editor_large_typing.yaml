@@ -1,0 +1,71 @@
+appId: com.example.andromacs
+name: "90 Большой файл: набор в оконном редакторе (S-029, T-161)"
+
+---
+# Финальный гейт S-029/T-161: набор текста в файле ~399 КиБ
+# (large-400k.org, 10 831 строка), который до T-158 крашил приложение
+# (autofill TransactionTooLargeException, T-150/T-151).
+#
+# Раннер заранее кладёт КОПИЮ фикстуры под именем
+# /sdcard/Documents/org-e2e/large-edit.org (test-fixtures/org/large-400k.org).
+# Здесь открывается именно копия: исходник на хосте остаётся эталоном для
+# побайтовой проверки после прогона (.maestro/check-90.sh).
+#
+# ВАЖНО — guard T-154 ЕЩЁ АКТИВЕН: диалог «Большой файл» и шаг
+# «Всё равно редактировать» обязательны. После снятия guard'а для оконных
+# документов (финал T-161 / T-160: предикат «max line > 96 КиБ») этот шаг
+# убирается отдельной задачей; остальные шаги не меняются.
+#
+# Рутинных takeScreenshot нет (правило T-116).
+- launchApp
+- extendedWaitUntil:
+    visible: "Agenda"
+    timeout: 60000
+
+# Файл открывается из панели слева: домашний экран — повестка (S-022).
+- tapOn: "☰"
+- extendedWaitUntil:
+    visible: "large-edit.org"
+    timeout: 30000
+- tapOn: "large-edit.org"
+# Outline 10 831 строки: разбор файла и раскладка дерева — десятки секунд.
+- extendedWaitUntil:
+    visible: "Редактировать"
+    timeout: 120000
+
+- tapOn: "Редактировать"
+# Guard T-154 (файл > 150 КиБ): диалог появляется после загрузки буфера,
+# BasicTextField под ним ещё не компонуется.
+- extendedWaitUntil:
+    visible: "Большой файл"
+    timeout: 120000
+- tapOn: "Всё равно редактировать"
+
+# Оконный редактор (T-158): поле держит окно документа. Текст окна
+# (первые ~400 строк, начиная с «#+TITLE:») виден как содержимое
+# BasicTextField — это и есть доказательство, что поле скомпоновалось.
+- extendedWaitUntil:
+    visible: ".*Synthetic Large Org File.*"
+    timeout: 120000
+
+# Тап в поле: фокусирует BasicTextField и ставит курсор в начало окна.
+# Точка у верхнего края поля (строки «#+TITLE:», «#+AUTHOR:», пустая) — в
+# них нет SCHEDULED/DEADLINE, поэтому DatePicker S-024 не откроется (первый
+# SCHEDULED в фикстуре — строка 8, ниже области тапа).
+- tapOn:
+    point: "50%, 15%"
+# Маркер: 21 ASCII-символ (adb input text не любит кириллицу). В фикстуре он
+# не встречается; check-90.sh побайтово доказывает, что сохранённый файл
+# отличается от исходного ТОЛЬКО им.
+- inputText: "T161-MARKER-LARGE-E2E"
+- hideKeyboard
+- tapOn: "Сохранить"
+- extendedWaitUntil:
+    visible: ".*Сохранено.*"
+    timeout: 120000
+
+# Назад: редактор → outline (буфер уже сохранён, dirty-диалога нет).
+- back
+- extendedWaitUntil:
+    visible: "Редактировать"
+    timeout: 30000

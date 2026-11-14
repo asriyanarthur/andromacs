@@ -101,6 +101,15 @@ ok "Устройство готово"
 adb -s "$DEVICE" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1
 adb -s "$DEVICE" shell wm dismiss-keyguard >/dev/null 2>&1
 
+# Чистый logcat: crash-буфер и журнал не должны содержать событий прошлых
+# прогонов — пост-проверки T-161 §7.3 иначе ловят чужие FATAL/TransactionTooLarge.
+adb -s "$DEVICE" logcat -c >/dev/null 2>&1 || true
+adb -s "$DEVICE" logcat -b crash -c >/dev/null 2>&1 || true
+# Снимок последнего ANR до прогона: check-90.sh отличает старый ANR
+# (остаётся в dumpsys между прогонами) от нового во время флоу 90.
+adb -s "$DEVICE" shell dumpsys activity lastanr 2>/dev/null | tr -d '\r' \
+  > "$OUT_DIR/lastanr.before" || true
+
 # --- Фикстуры -----------------------------------------------------------------
 log "Фикстуры → /sdcard/Documents/$SEED_DIR"
 adb -s "$DEVICE" shell mkdir -p "/sdcard/Documents/$SEED_DIR" >/dev/null 2>&1
@@ -125,6 +134,20 @@ if [[ -d "$PERF_DIR" ]] && compgen -G "$PERF_DIR/*.org" > /dev/null; then
   log "Перф-файл → /sdcard/Documents/$SEED_DIR"
   adb -s "$DEVICE" push "$PERF_DIR/." "/sdcard/Documents/$SEED_DIR/" >> "$OUT_DIR/push.log" 2>&1 \
     || fail "Не удалось загрузить перф-файл (продолжаем без него)"
+fi
+
+# Финальный гейт оконного редактора (T-161): копия большой фикстуры под
+# отдельным именем large-edit.org. Исходник test-fixtures/org/large-400k.org
+# остаётся на хосте эталоном для побайтовой проверки после флоу 90
+# (.maestro/check-90.sh); флоу 90 правит только копию на устройстве.
+LARGE_FIXTURE="$REPO_ROOT/test-fixtures/org/large-400k.org"
+if [[ -f "$LARGE_FIXTURE" ]]; then
+  log "Большая фикстура → /sdcard/Documents/$SEED_DIR/large-edit.org"
+  adb -s "$DEVICE" push "$LARGE_FIXTURE" "/sdcard/Documents/$SEED_DIR/large-edit.org" \
+    >> "$OUT_DIR/push.log" 2>&1 \
+    || fail "Не удалось загрузить large-edit.org (флоу 90 упадёт)"
+else
+  fail "Нет $LARGE_FIXTURE — флоу 90 упадёт"
 fi
 
 # --- Установка ---------------------------------------------------------------
@@ -152,8 +175,10 @@ fi
 
 FAILED=0
 PASSED=0
+RAN_90=0
 for flow in "${FLOWS[@]}"; do
   name="$(basename "$flow" .yaml)"
+  [[ "$name" == 90_* ]] && RAN_90=1
   log "Флоу: $name"
   if maestro --device "$DEVICE" test "$flow" \
        --format junit --output "$OUT_DIR/$name.xml" \
@@ -185,6 +210,23 @@ for flow in "${FLOWS[@]}"; do
     fi
   fi
 done
+
+# --- Пост-проверки флоу 90 (T-161 §7.3) --------------------------------------
+# Проверяем обещания S-029 после набора в большом файле: байтовая целостность
+# файла (отличие только маркером), отсутствие краха/ANR, живой процесс и
+# события в журнале. Вывод check-90.sh идёт в отчёт прогона (PASS/FAIL по
+# каждой проверке) и дублируется в $OUT_DIR/check-90.log.
+if [[ "$RAN_90" == "1" ]]; then
+  log "Пост-проверки флоу 90 (T-161)…"
+  "$DIR/check-90.sh" "$DEVICE" "$SEED_DIR" "$OUT_DIR" 2>&1 | tee "$OUT_DIR/check-90.log"
+  CHECK_RC=${PIPESTATUS[0]}
+  if [[ "$CHECK_RC" -eq 0 ]]; then
+    ok "Пост-проверки флоу 90 — PASS"
+  else
+    fail "Пост-проверки флоу 90 — FAIL (лог: $OUT_DIR/check-90.log)"
+    FAILED=$((FAILED + 1))
+  fi
+fi
 
 # --- Артефакты ----------------------------------------------------------------
 # Успешному прогону рутинные PNG не нужны: они расходуют время и диск, а при
