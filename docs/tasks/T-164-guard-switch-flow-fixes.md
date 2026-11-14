@@ -1,8 +1,11 @@
 # T-164: Guard-switch (предикат «строка > 96 КиБ») + финальные правки флоу 40/90
 
 - **ID:** T-164
-- **Статус:** `implemented` (2026-11-14 — guard-switch, тесты, YAML 40/90;
-  эмулятор/Maestro не запускались — AC-2 проверяет tester)
+- **Статус:** `done` (2026-11-14 — guard-switch, тесты, YAML 40/90; AC-2
+  подтверждён финальным гейтом T-161: `large-edit.org` открывается сразу без
+  диалога (0 `large_file_warning`), синтетическая строка 100 000 Б → диалог
+  «Очень длинная строка», «Отмена» → outline, файл не изменён;
+  `:core:editor` 213/0, `:app` 361/0, Maestro 16/16)
 - **Milestone:** M36
 - **Связь со спецификацией:** [S-029](../specs/S-029-windowed-editor.md) AC-5;
   [ADR-0020](../adr/0020-windowed-editor.md) §9; подготовка — T-160
@@ -91,3 +94,4 @@ S
 |---|---|
 | 2026-11-14 | Создано (зелёный раунд 2 гейта T-161) |
 | 2026-11-14 | Реализовано: `EditorBuffer.maxLineBytes` (UTF-8, кэш на инстанс, один O(lines) проход); guard-предикат `shouldConfirmLongLine` подключён в route и `LargeFileGuard`; тексты диалога переформулированы под «очень длинную строку»; журнал сохранён с атрибутом `maxLineBytes`; тесты guard'а/буфера переведены на новый предикат (402 КиБ коротких строк → нет диалога, 100 КиБ строка → диалог); флоу 90 — guard-шаги удалены, после «Сохранено» `hideKeyboard` → `back`; флоу 40 — guard-шаги T-163 удалены. Тесты: `:core:editor:test` 213/0, `:app:testDebugUnitTest` 361/0, `:app:compileDebugAndroidTestKotlin`, `:app:assembleDebug` — OK. AC-2 (эмулятор) — за tester. |
+| 2026-11-14 | AC-2 подтверждён финальным гейтом T-161: `large-edit.org` — редактор сразу, 0 `large_file_warning`; `longline.org` (100 000 Б одной строкой) — диалог «Очень длинная строка», «Отмена» → outline, журнал `maxLineBytes=100000`, файл не изменён (sha256 совпал); Maestro 16/16 — статус `done` |

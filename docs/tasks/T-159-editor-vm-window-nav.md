@@ -1,10 +1,10 @@
 # T-159: ViewModel/навигация — оконная правка, narrowing, undo, initialStartLine
 
 - **ID:** T-159
-- **Статус:** `implemented` (2026-11-14 — оконная правка VM, снапшоты
+- **Статус:** `done` (2026-11-14 — оконная правка VM, снапшоты
   окно/курсор/якорь, narrowing⊇окно, `Screen.Editor(initialStartLine)`;
   JVM 205/0 + `:app` 350/0, compile AndroidTest/assemble — см. отчёт ниже;
-  инстрементальные AC-кейсы T-158 — гейт T-161)
+  инстрементальные AC-кейсы проверены гейтом T-161 — финал зелёный)
 - **Milestone:** M36
 - **Связь со спецификацией:** [S-029](../specs/S-029-windowed-editor.md)
   FR-2…FR-4; [ADR-0020](../adr/0020-windowed-editor.md) §5/§6/§7; детали —
@@ -131,3 +131,4 @@ M
 |---|---|
 | 2026-11-14 | Создано (спайк T-155, ADR-0020) |
 | 2026-11-14 | Реализовано: оконный вход VM, снапшоты с окном/курсором, narrowing⊇окно, `Screen.Editor(initialStartLine)`; аддитивный `EditWindowController.setWindow` |
+| 2026-11-14 | Закрыто `done`: гейт T-161 зелёный (connected 99/0, Maestro 16/16); undo/narrowing/`initialStartLine` — без регрессий |
