@@ -1,7 +1,9 @@
 # T-162: Фикс оконного редактора — десинхронизация координат fieldValue ↔ окно
 
 - **ID:** T-162
-- **Статус:** `todo`
+- **Статус:** `implemented` (2026-11-14 — root-cause: scroll feedback-loop +
+  ложный `changed`; invariant `fieldValueWindow`; scroll→window отчёт отключён
+  (возврат — отдельной задачей); JVM AC-1/AC-2 зелёные, см. отчёт ниже)
 - **Milestone:** M36
 - **Связь со спецификацией:** [S-029](../specs/S-029-windowed-editor.md) AC-2
   (байт-в-байт); [ADR-0020](../adr/0020-windowed-editor.md) §3/§4; данные —
@@ -99,8 +101,76 @@ M
   опиши); НЕ трогать `.maestro/*` (T-163 параллельно); НЕ запускать
   эмулятор/check.sh/Maestro; НЕ коммитить; docs — только свой task-файл.
 
+## Отчёт о фиксе (2026-11-14)
+
+### Root-cause: цепочка (гипотезы 2 + 3, не 1)
+
+1. `EditorScreen`, scroll-коллектор `snapshotFlow { scrollState.value }`:
+   `line = fieldValueWindow.startLine + pixels/lineHeight` →
+   `onWindowScrolledToLine(line)`.
+2. Синхронизирующий `LaunchedEffect` после сдвига переписывает
+   `fieldValue = TextFieldValue(text, …)` и **сразу** корректирует скролл
+   (`scrollState.scrollTo(value − delta×lineHeight)`); Compose вдобавок делает
+   bring-into-view каретки.
+3. `scrollState.value` меняется → коллектор эмитит, но
+   `rememberUpdatedState(fieldValueWindow)` ещё на кадр отстаёт: `line`
+   считается как **новый старт окна + старый/новый scroll** → значение уезжает
+   на ~chunk (200 строк).
+4. `onWindowScrolledToLine` → `ensureVisible` сдвигает окно ещё на chunk →
+   шаг 2 → шаг 3: ratchet по 200 строк (0→200→400→…→EOF; журнал: start 0↔10439,
+   2196 `perf.editor.window`).
+5. Окно ушло от каретки; при переписи `absoluteSelection` клампится в новое окно
+   (`localSelection`), и следующие символы вставляются у края окна. Плюс
+   `onValueChange` сравнивал `value.text != text` с **пропом нового окна** —
+   ложный `changed` и лишние `submitText` в моменты рассинхрона. Итог гейта:
+   «T» на строке 1, хвост на ~400, остаток у EOF.
+
+Гипотеза 1 (правка через чужое окно) не была первичной: `submitText` уже
+использовал `fieldValueWindow`; но без фикса петли `fieldValueWindow` успевал
+разъехаться с кареткой, что и давало «вставку не туда».
+
+### Что изменено (`EditorScreen.kt`, `EditorViewModel.kt`)
+
+- **Scroll→window отчёт отключён** (удалён `snapshotFlow`-коллектор). Окно
+  двигается только кареткой (`reportSelection` → `onSelectionChanged` →
+  `ensureVisible`) чанками, единицы за сеанс набора. Возврат chunked-scroll —
+  отдельной задачей (T-162 §Риски: корректность важнее; UI-регрессия известна).
+- **`changed`** теперь сравнивается с собственным предыдущим текстом поля
+  (`value.text != fieldValue.text`), а не с пропом окна.
+- **Инвариант координат:** `submitText`/`reportSelection`/`PendingDatePick`
+  работают только с `fieldValueWindow`/`fieldValueStartOffset` — окном,
+  которому фактически принадлежит `fieldValue.text`. При сдвиге окна перепись
+  `fieldValue` и `fieldValueWindow` выполняется даже если текст совпал
+  (pathological identical lines).
+- **VM `onWindowTextChanged`:** правка применяется к переданному окну (всегда
+  валидная согласованная пара `(window, text)`), контроллер ре-анкорится на
+  него (`setWindow`) — stale-вызов после публикации нового окна не может
+  записать старый текст в новый диапазон; вызовы вне narrowing-границ
+  отклоняются; undo-снапшот фиксирует переданное (видимое) окно.
+- Стартовая каретка в оконном режиме — начало окна (не конец 400-строчного
+  окна), чтобы первый ввод шёл в видимую область.
+- Composing-guard (T-158 follow-up) сохранён; `pendingScrollLine` удалён вместе
+  с коллектором.
+
+### Тесты (JVM)
+
+- `typing with cursor-driven window shifts keeps the document byte-exact`:
+  21 вставка у каретки с чанк-сдвигом окна → буфер = исходный + ровно маркер
+  (побайтово), `windowShifts <= 5`.
+- `late edit from the previous window re-anchors instead of corrupting the new
+  range`: сдвиг опубликован, поле ещё старое, поздняя правка применяется к
+  старому окну, документ корректен, `windowShifts <= 2`.
+- Существующие VM/UI/навигационные тесты без ослаблений.
+
+### Верификация
+
+`JAVA_HOME=… ./gradlew :core:editor:test :app:testDebugUnitTest
+:app:assembleDebug` — BUILD SUCCESSFUL; `:core:editor` 210/0, `:app` unit 359/0.
+Эмулятор/check.sh/Maestro не запускались (запрет; AC-4 — tester/T-161).
+
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-14 | Создано по итогам гейта T-161 (раунд 1) |
+| 2026-11-14 | Фикс: отключён scroll→window feedback-loop, инвариант `fieldValueWindow`, `changed` по тексту поля, ре-анкор VM; JVM AC-1/AC-2 зелёные |

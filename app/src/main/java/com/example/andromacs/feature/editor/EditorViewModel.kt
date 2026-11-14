@@ -153,6 +153,13 @@ class EditorViewModel(
     /** Window changes since the file was loaded, reported as `shifts` (T-160). */
     private var windowShiftCount: Int = 0
 
+    /**
+     * Number of real window shifts since the file was loaded (T-162 test seam).
+     * A typing session must produce only a few (chunked) shifts, not one per
+     * keystroke — the gate T-161 round 1 regression measured 2196 events.
+     */
+    internal val windowShifts: Int get() = windowShiftCount
+
     private var selectionStart: Int = 0
     private var selectionEnd: Int = 0
     private var selectionToken: Int = 0
@@ -266,6 +273,16 @@ class EditorViewModel(
      * adopts it so a line added/removed at the edge is never dropped from the
      * field. Only the windowed editor calls this; below the threshold the
      * whole-file [onTextChanged] path is used unchanged.
+     *
+     * Coordinates (T-162): [window] and [text] must be a consistent pair — the
+     * text the field showed for that exact range. The UI guarantees this by
+     * submitting against `fieldValueWindow` (the window its `TextFieldValue`
+     * belongs to), never against a newer VM prop. A call arriving after the VM
+     * published a shift (the field has not re-synced yet) is still applied to
+     * the passed range and the controller is re-anchored to it via
+     * `setWindow`; the content is therefore never written into a different
+     * range. Rejecting such a call instead would drop a keystroke. Calls outside
+     * the narrowing bounds are rejected.
      */
     fun onWindowTextChanged(window: EditorWindow, text: String) {
         val loaded = _state.value as? EditorState.Loaded ?: return
@@ -277,12 +294,21 @@ class EditorViewModel(
             return
         }
         if (window.endExclusive > loaded.buffer.lineCount) return
+        // The edit window must stay inside the narrowing bounds (S-017).
+        val outer = _narrowing.value.window
+        if (outer != null &&
+            (window.startLine < outer.startLine || window.endExclusive > outer.endExclusive)
+        ) {
+            return
+        }
         val oldLineCount = loaded.buffer.lineCount
         val edit = loaded.buffer.replaceWindowEditPreservingEndings(window, text)
         if (edit.buffer === loaded.buffer) return
 
         val currentHistory = history ?: EditHistory(loaded.buffer).also { history = it }
-        undoWindows.addLast(currentSnapshot())
+        // The snapshot is the state the user actually saw: the window passed
+        // with the text, not the (possibly newer) VM window (T-162 invariant).
+        undoWindows.addLast(currentSnapshot().copy(editWindow = window))
         redoWindows.clear()
         val updated = currentHistory.record(edit.buffer)
         trimWindowHistory()

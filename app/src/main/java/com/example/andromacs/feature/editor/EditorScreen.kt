@@ -40,10 +40,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -79,7 +77,6 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * Editor screen route (S-005 FR-1, T-028).
@@ -459,7 +456,18 @@ private fun EditorContent(
     // (load, undo/redo, conflict reload) replace the content and clamp the old
     // selection instead of crashing. In windowed mode the selection is tracked
     // as **absolute** offsets so a window shift never loses it (S-029 FR-4).
-    var fieldValue by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    // Starting cursor: windowed mode opens at the **top of the window** (the
+    // file start unless `initialStartLine` moved it). Ending on `text.length`
+    // would put the cursor at the bottom of a 400-line window, so the first
+    // keystroke would land far from the visible top (gate T-161).
+    var fieldValue by remember {
+        mutableStateOf(
+            TextFieldValue(
+                text,
+                TextRange(if (editWindow != null) 0 else text.length),
+            ),
+        )
+    }
     var absoluteSelection by remember { mutableStateOf<TextRange?>(null) }
     var appliedSelectionToken by remember { mutableIntStateOf(-1) }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -472,7 +480,6 @@ private fun EditorContent(
     // the composition commits (`composition == null`).
     var pendingWindowSync by remember { mutableStateOf(false) }
     var pendingSelectionReport by remember { mutableStateOf<TextRange?>(null) }
-    var pendingScrollLine by remember { mutableStateOf<Int?>(null) }
     var pendingDatePick by remember { mutableStateOf<PendingDatePick?>(null) }
     var activeModifiers by remember { mutableStateOf(emptySet<ModKey>()) }
     val scrollState = rememberScrollState()
@@ -556,7 +563,10 @@ private fun EditorContent(
             absoluteSelection = TextRange(newRequest.start, newRequest.end)
         }
         val target = absoluteSelection
-        if (fieldValue.text != text || requestIsNew) {
+        // A shifted window must re-anchor `fieldValueWindow` and remap the
+        // selection even in the pathological case where the new range renders
+        // the same text (e.g. a document of identical lines).
+        if (fieldValue.text != text || requestIsNew || windowShifted) {
             val selection = if (target != null) {
                 localSelection(target)
             } else {
@@ -584,10 +594,6 @@ private fun EditorContent(
         pendingSelectionReport?.let { selection ->
             pendingSelectionReport = null
             onSelectionChanged(selection.start, selection.end)
-        }
-        pendingScrollLine?.let { line ->
-            pendingScrollLine = null
-            onWindowScrolledToLine(line)
         }
     }
 
@@ -680,34 +686,22 @@ private fun EditorContent(
         reportSelection()
     }
 
-    // Tell the VM which document line is at the top of the viewport so it can
-    // shift the window in chunks when the viewport approaches its edge. While
-    // the IME is composing the report is deferred (a shift at that moment would
-    // replace the text under the composition); the last requested line is
-    // flushed by the sync effect on commit.
-    val latestFieldValueWindow by rememberUpdatedState(fieldValueWindow)
-    val latestLineHeight by rememberUpdatedState(lineHeightPx)
-    val latestFieldValue by rememberUpdatedState(fieldValue)
-    LaunchedEffect(windowed) {
-        if (!windowed) return@LaunchedEffect
-        snapshotFlow { scrollState.value }
-            .distinctUntilChanged()
-            .collect { pixels ->
-                val window = latestFieldValueWindow
-                val height = latestLineHeight
-                if (window != null && height > 0f) {
-                    val localTop = (pixels / height).toInt()
-                    val line = window.startLine + localTop
-                    if (latestFieldValue.composition != null) {
-                        pendingScrollLine = line
-                        pendingWindowSync = true
-                    } else {
-                        pendingScrollLine = null
-                        onWindowScrolledToLine(line)
-                    }
-                }
-            }
-    }
+    // Gate T-161 round 1: the scroll→window report (`snapshotFlow {
+    // scrollState.value }` → `onWindowScrolledToLine`) fed back into the same
+    // state it reacted to. The pixel offset is rewritten by the counter-scroll
+    // correction after every window shift and by Compose's bring-into-view,
+    // while `rememberUpdatedState(fieldValueWindow)` lags by a frame; the next
+    // emission then computed a document line from the NEW scroll and the OLD
+    // window and asked the VM to shift again — a chunk-sized ratchet
+    // (start 0 ↔ 10439, 2196 `perf.editor.window` events) that moved the window
+    // away from the cursor and made typing land at the window edge.
+    //
+    // The scroll-driven shift is therefore disabled for now (correctness first,
+    // T-162 §Риски; chunked scroll restoration is a follow-up). The window still
+    // follows the **cursor** (`reportSelection` → `onSelectionChanged` →
+    // `ensureVisible`), in chunks, only when the cursor actually reaches the
+    // margin — a few shifts per typing session, never per keystroke.
+
 
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
         NarrowBanner(narrowing = narrowing, onShowWholeFile = onShowWholeFile)
@@ -715,7 +709,13 @@ private fun EditorContent(
         BasicTextField(
             value = fieldValue,
             onValueChange = { value ->
-                val changed = value.text != text
+                // Compare against the field's OWN previous text, not the VM
+                // `text` prop (which is derived from the possibly newer
+                // `editWindow`). Comparing to the prop produced a false
+                // `changed` after every window publication and re-submitted the
+                // old window text into a new coordinate space (T-162 hypothesis
+                // 3).
+                val changed = value.text != fieldValue.text
                 fieldValue = value
                 if (changed) submitText(value.text)
                 // The VM needs the cursor in document coordinates to shift the

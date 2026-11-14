@@ -1024,6 +1024,86 @@ class EditorViewModelTest {
     private fun windowMetricRecords() =
         AppLog.log.recentRecords().filter { it.name == "perf.editor.window" }
 
+    // --- T-162: window coordinate desync regression ------------------------
+
+    private fun EditorBuffer.offsetOfLine(line: Int): Int =
+        lines.take(line).sumOf { it.length + 1 }
+
+    /**
+     * AC-1/AC-2 (T-162): 21 insertions at a fixed absolute cursor while the
+     * window moves under the cursor (cursor-driven chunk shift). The final
+     * document must be the original plus exactly the typed marker — every byte,
+     * no text pushed into the shifted window — and the number of real window
+     * shifts must stay in the units (the gate saw 2196 events / hundreds of
+     * shifts).
+     */
+    @Test
+    fun `typing with cursor-driven window shifts keeps the document byte-exact`() = runTest {
+        val original = largeBuffer()
+        val viewModel = loadedWindowed(original)
+        val marker = "T161-MARKER-LARGE-E2E"
+        var cursor = original.offsetOfLine(380) + 5
+        val insertedAt = cursor
+
+        for (character in marker) {
+            val window = viewModel.windowState.value.window ?: error("no window")
+            val windowStart = viewModel.windowState.value.startOffset
+            val fieldText = viewModel.buffer().windowText(window)
+            val local = cursor - windowStart
+            assertTrue(
+                "cursor $local outside window text ${fieldText.length}",
+                local in 0..fieldText.length,
+            )
+            val newText = fieldText.substring(0, local) + character + fieldText.substring(local)
+            viewModel.onWindowTextChanged(window, newText)
+            cursor += 1
+            viewModel.onSelectionChanged(cursor, cursor)
+        }
+
+        val expected = original.text().let { text ->
+            text.substring(0, insertedAt) + marker + text.substring(insertedAt)
+        }
+        assertEquals(expected, viewModel.buffer().text())
+        assertTrue(viewModel.buffer().toBytes().contentEquals(expected.toByteArray()))
+        assertTrue(
+            "window shifts per typing session: ${viewModel.windowShifts}",
+            viewModel.windowShifts <= 5,
+        )
+    }
+
+    /**
+     * AC-1 (T-162) race: the VM has already published a shifted window while
+     * the field still shows the previous one. A late keystroke must be applied
+     * to the window the field actually showed (consistent `(window, text)`
+     * pair) and re-anchor the controller — never write the old text into the
+     * new range.
+     */
+    @Test
+    fun `late edit from the previous window re-anchors instead of corrupting the new range`() = runTest {
+        val original = largeBuffer()
+        val viewModel = loadedWindowed(original)
+        val firstWindow = viewModel.windowState.value.window!!
+        val firstText = original.windowText(firstWindow)
+
+        // Cursor reaches the margin: the VM publishes a different window; the
+        // field has not re-synchronised yet.
+        val cursor = original.offsetOfLine(380)
+        viewModel.onSelectionChanged(cursor, cursor)
+        val shifted = viewModel.windowState.value.window!!
+        assertTrue(shifted != firstWindow)
+
+        val edited = firstText.replaceFirst("* line 0 ", "* line 0 STALE ")
+        viewModel.onWindowTextChanged(firstWindow, edited)
+
+        val expected = original.text().replaceFirst("* line 0 ", "* line 0 STALE ")
+        assertEquals(expected, viewModel.buffer().text())
+        assertTrue(viewModel.buffer().toBytes().contentEquals(expected.toByteArray()))
+        // The controller follows the field's window, not the newer one.
+        assertEquals(firstWindow.startLine, viewModel.windowState.value.window!!.startLine)
+        // One shift to the cursor, one re-anchor back to the field's window.
+        assertTrue(viewModel.windowShifts <= 2)
+    }
+
     private fun EditorViewModel.buffer(): EditorBuffer =
         (state.value as EditorState.Loaded).buffer
 
