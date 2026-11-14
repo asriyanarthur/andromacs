@@ -1,6 +1,5 @@
 package com.example.andromacs.feature.agenda
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
@@ -60,7 +59,6 @@ import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaMode
 import com.example.andromacs.core.parser.AgendaSection
 import com.example.andromacs.core.parser.AgendaSectionData
-import com.example.andromacs.ui.navigation.LocalDrawerOpen
 
 /** Agenda route (S-007, T-039; S-022 — повестка как домашний экран). */
 @Composable
@@ -98,13 +96,8 @@ fun AgendaRoute(
     val state by viewModel.state.collectAsState()
     val indexStatus by indexStatusStore.status.collectAsState()
 
-    // Пока панель слева открыта, «Назад» закрывает её, а не экран
-    // (S-020 FR-A5, см. LocalDrawerOpen).
-    BackHandler(enabled = onBack != null && !LocalDrawerOpen.current) {
-        AppLog.event("ui.agenda.back")
-        onBack?.invoke()
-    }
-
+    // Системная «Назад» обрабатывается единственным диспетчером в корне
+    // (S-026 FR-3): повестка отдаёт только действие верхней кнопки.
     AgendaScreen(
         state = state,
         indexStatus = indexStatus,

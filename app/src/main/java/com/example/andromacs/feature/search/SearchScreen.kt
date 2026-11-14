@@ -1,6 +1,5 @@
 package com.example.andromacs.feature.search
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -53,7 +52,6 @@ import com.example.andromacs.core.parser.SearchHighlighter
 import com.example.andromacs.core.parser.SearchMode
 import com.example.andromacs.core.parser.SearchQuery
 import com.example.andromacs.core.parser.SearchResult
-import com.example.andromacs.ui.navigation.LocalDrawerOpen
 
 /** Search route (S-006 FR-4/FR-5, T-036; S-020 T-113). */
 @Composable
@@ -87,9 +85,8 @@ fun SearchRoute(
         AppLog.event("ui.search.back")
         onBack()
     }
-    // Пока панель слева открыта, «Назад» закрывает её, а не экран
-    // (S-020 FR-A5, см. LocalDrawerOpen).
-    BackHandler(enabled = !LocalDrawerOpen.current) { loggedBack() }
+    // Системная «Назад» обрабатывается единственным диспетчером в корне
+    // (S-026 FR-3): экран отдаёт только действие верхней кнопки.
 
     SearchScreen(
         state = state,

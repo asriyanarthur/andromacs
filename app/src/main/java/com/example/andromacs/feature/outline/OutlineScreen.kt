@@ -1,6 +1,5 @@
 package com.example.andromacs.feature.outline
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -39,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,7 +85,7 @@ import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.core.parser.resolveFocus
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockRepository
-import com.example.andromacs.ui.navigation.LocalDrawerOpen
+import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AndromacsTheme
 import java.time.Duration
 
@@ -114,6 +114,11 @@ fun OutlineRoute(
     onOpenFileLink: (path: String, startLine: Int?) -> Unit = { _, _ -> },
     /** The TODO keyword set of the app (S-021 FR-7). */
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
+    /**
+     * Контекстное действие системной «Назад» для диспетчера навигации
+     * (S-026 FR-3): сужение снимает сам экран (M21).
+     */
+    backGuard: ScreenBackGuard? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: OutlineViewModel = viewModel(
@@ -209,24 +214,24 @@ fun OutlineRoute(
         AppLog.event("ui.outline.back")
         onBack()
     }
-    val systemBack = {
-        if (viewModel.cancelNarrowing()) {
-            AppLog.event(
-                "ui.outline.narrow_cancel",
-                attributes = mapOf("file" to relativePath),
-            )
-        } else {
-            AppLog.event("ui.outline.back")
-            onBack()
+    // Системная «Назад» — единственный диспетчер в корне (S-026 FR-3): экран
+    // сообщает, что сужение активно, и снимает его сам (M21); без сужения
+    // диспетчер снимает экран.
+    SideEffect {
+        backGuard?.active = narrowing.isActive
+        backGuard?.requestBack = {
+            if (viewModel.cancelNarrowing()) {
+                AppLog.event(
+                    "ui.outline.narrow_cancel",
+                    attributes = mapOf("file" to relativePath),
+                )
+            }
         }
     }
     val loggedEdit = {
         AppLog.event("ui.outline.edit")
         onEdit()
     }
-    // Пока панель слева открыта, «Назад» закрывает её, а не экран
-    // (S-020 FR-A5, см. LocalDrawerOpen).
-    BackHandler(enabled = !LocalDrawerOpen.current) { systemBack() }
     OutlineScreen(
         relativePath = relativePath,
         state = state,

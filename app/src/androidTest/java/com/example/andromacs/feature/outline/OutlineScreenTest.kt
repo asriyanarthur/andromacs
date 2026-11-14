@@ -22,6 +22,11 @@ import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgParseConfig
 import com.example.andromacs.core.parser.OutlineFocus
 import com.example.andromacs.core.parser.RustOrgParserEngine
+import com.example.andromacs.ui.navigation.BackSignals
+import com.example.andromacs.ui.navigation.NavState
+import com.example.andromacs.ui.navigation.NavigationBackHandler
+import com.example.andromacs.ui.navigation.Screen
+import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AndromacsTheme
 import java.time.Duration
 import org.junit.Assert.assertEquals
@@ -400,12 +405,24 @@ class OutlineScreenTest {
             0..2,
         )
         var left = 0
+        val guard = ScreenBackGuard()
+        val navState = NavState.of(Screen.Agenda).push(Screen.Outline("todo.org"))
         composeRule.setContent {
             AndromacsTheme {
+                // Единственный диспетчер «Назад» — как в MainActivity (S-026
+                // FR-3): сужение экран снимает сам, затем стек снимает экран.
+                NavigationBackHandler(
+                    navState = navState,
+                    signals = BackSignals(outlineNarrowingActive = guard.active),
+                    onCloseDrawer = {},
+                    onHandledByScreen = { guard.requestBack() },
+                    onPop = { left++ },
+                )
                 OutlineRoute(
                     relativePath = "todo.org",
                     repository = FakeOutlineRepository(document),
                     narrowingSession = session,
+                    backGuard = guard,
                     onBack = { left++ },
                     onEdit = {},
                 )

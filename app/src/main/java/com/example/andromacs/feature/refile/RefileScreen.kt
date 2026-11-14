@@ -1,6 +1,5 @@
 package com.example.andromacs.feature.refile
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,11 +56,6 @@ fun RefileRoute(
     LaunchedEffect(state.moved) {
         if (state.moved) onMoved()
     }
-
-    BackHandler(onBack = {
-        AppLog.event("ui.refile.back")
-        onCancel()
-    })
 
     RefileScreen(
         state = state,

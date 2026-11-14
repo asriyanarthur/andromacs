@@ -1,6 +1,5 @@
 package com.example.andromacs.feature.editor
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -34,6 +33,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +66,7 @@ import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.feature.outline.NarrowingSession
+import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AndromacsTheme
 import java.time.Instant
 import java.time.LocalDate
@@ -87,6 +88,11 @@ fun EditorRoute(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     narrowingSession: NarrowingSession = NarrowingSession(),
+    /**
+     * Контекстное действие системной «Назад» для диспетчера навигации
+     * (S-026 FR-3): dirty-буфер показывает диалог «Отменить изменения».
+     */
+    backGuard: ScreenBackGuard? = null,
 ) {
     val viewModel: EditorViewModel = viewModel(
         key = "editor:$relativePath",
@@ -103,6 +109,7 @@ fun EditorRoute(
     val saveState by viewModel.saveState.collectAsState()
     val historyState by viewModel.historyState.collectAsState()
     val narrowing by viewModel.narrowingState.collectAsState()
+    val dirty = (state as? EditorState.Loaded)?.buffer?.isDirty == true
 
     // A conflict dialog must be resolved explicitly; Back must not open the
     // discard dialog on top of it.
@@ -110,8 +117,14 @@ fun EditorRoute(
         AppLog.event("ui.editor.back")
         if (!viewModel.requestExit()) onBack()
     }
-    BackHandler(enabled = saveState !is EditorSaveState.Conflict) {
-        requestBack()
+    // Системная «Назад» — единственный диспетчер в корне (S-026 FR-3): экран
+    // сообщает, что уйдёт только через dirty-диалог (или что выход заблокирован
+    // конфликтом сохранения), и показывает диалог сам.
+    SideEffect {
+        backGuard?.active = dirty || saveState is EditorSaveState.Conflict
+        backGuard?.requestBack = {
+            if (saveState !is EditorSaveState.Conflict) requestBack()
+        }
     }
 
     EditorScreen(

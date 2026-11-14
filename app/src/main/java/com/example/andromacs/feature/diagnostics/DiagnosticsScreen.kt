@@ -1,6 +1,5 @@
 package com.example.andromacs.feature.diagnostics
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,8 +49,6 @@ fun DiagnosticsRoute(
         factory = DiagnosticsViewModel.factory(eventLog = eventLog, logPath = logPath),
     )
     val state by viewModel.state.collectAsState()
-
-    BackHandler(onBack = onBack)
 
     DiagnosticsScreen(
         state = state,
