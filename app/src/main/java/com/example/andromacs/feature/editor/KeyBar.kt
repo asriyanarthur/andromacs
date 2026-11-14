@@ -2,6 +2,7 @@ package com.example.andromacs.feature.editor
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,10 +40,7 @@ enum class ModKey(val label: String, val logValue: String) {
     TAB("Tab", "tab"),
 }
 
-/** Which row of keys the bar shows (S-024 FR-E9, T-139). */
-enum class KeyBarLayer { MODIFIERS, ARROWS }
-
-/** Cursor-movement arrow keys of the second bar layer (FR-E10). */
+/** Cursor-movement arrow keys (FR-E10). */
 enum class ArrowKey(val label: String, val logValue: String) {
     LEFT("←", "left"),
     UP("↑", "up"),
@@ -53,10 +51,10 @@ enum class ArrowKey(val label: String, val logValue: String) {
 /**
  * Compact key bar rendered above the system keyboard (S-024 FR-E1/FR-E2).
  *
- * The bar is two-layered (FR-E9): [KeyBarLayer.MODIFIERS] keeps the original
- * `Esc`/`Ctrl`/`Alt`/`Shift`/`Tab` row, [KeyBarLayer.ARROWS] shows the cursor
- * arrows `← ↑ ↓ →`. The layer toggle sits at the left edge of both layers; the
- * caller owns the layer state so switching never drops sticky modifiers.
+ * The bar is a single 64 dp strip (FR-E9, 2nd revision, T-140): a
+ * `Esc`/`Ctrl`/`Alt`/`Shift` group on the left, `Tab` right before the arrow
+ * cluster, and the cursor arrows `← ↑ ↓ →` always visible at the right edge,
+ * arranged as an inverted T (centered `↑` above `← ↓ →`, FR-E10).
  *
  * `Esc` is always outlined (it only clears modifiers), `Ctrl`/`Alt`/`Shift`
  * are filled while active, `Tab` is a non-sticky filled `secondary` button.
@@ -67,88 +65,93 @@ enum class ArrowKey(val label: String, val logValue: String) {
 @Composable
 fun KeyBar(
     active: Set<ModKey>,
-    layer: KeyBarLayer,
     onKey: (ModKey) -> Unit,
     onArrow: (ArrowKey) -> Unit,
-    onToggleLayer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(64.dp)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .padding(horizontal = 8.dp)
             .testTag("editor-keybar"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        // Toggle glyph shows where the switch leads: arrows on the modifiers
-        // layer, `Ctrl` (back to modifiers) on the arrows layer.
         KeyBarButton(
-            label = if (layer == KeyBarLayer.MODIFIERS) "←→" else ModKey.CTRL.label,
-            width = 48.dp,
+            label = ModKey.ESC.label,
+            width = 36.dp,
             filled = false,
-            tag = "keybar-layer-toggle",
-            onClick = onToggleLayer,
+            tag = "keybar-esc",
+            onClick = { onKey(ModKey.ESC) },
         )
-        when (layer) {
-            KeyBarLayer.MODIFIERS -> {
-                KeyBarButton(
-                    label = ModKey.ESC.label,
-                    width = 40.dp,
-                    filled = false,
-                    tag = "keybar-esc",
-                    onClick = { onKey(ModKey.ESC) },
-                )
-                KeyBarButton(
-                    label = ModKey.CTRL.label,
-                    width = 48.dp,
-                    filled = ModKey.CTRL in active,
-                    tag = "keybar-ctrl",
-                    onClick = { onKey(ModKey.CTRL) },
-                )
-                KeyBarButton(
-                    label = ModKey.ALT.label,
-                    width = 44.dp,
-                    filled = ModKey.ALT in active,
-                    tag = "keybar-alt",
-                    onClick = { onKey(ModKey.ALT) },
-                )
-                KeyBarButton(
-                    label = ModKey.SHIFT.label,
-                    width = 48.dp,
-                    filled = ModKey.SHIFT in active,
-                    tag = "keybar-shift",
-                    onClick = { onKey(ModKey.SHIFT) },
-                )
-                Spacer(Modifier.weight(1f))
-                KeyBarButton(
-                    label = ModKey.TAB.label,
-                    width = 44.dp,
-                    filled = true,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    tag = "keybar-tab",
-                    onClick = { onKey(ModKey.TAB) },
-                )
-            }
+        KeyBarButton(
+            label = ModKey.CTRL.label,
+            width = 44.dp,
+            filled = ModKey.CTRL in active,
+            tag = "keybar-ctrl",
+            onClick = { onKey(ModKey.CTRL) },
+        )
+        KeyBarButton(
+            label = ModKey.ALT.label,
+            width = 38.dp,
+            filled = ModKey.ALT in active,
+            tag = "keybar-alt",
+            onClick = { onKey(ModKey.ALT) },
+        )
+        KeyBarButton(
+            label = ModKey.SHIFT.label,
+            width = 44.dp,
+            filled = ModKey.SHIFT in active,
+            tag = "keybar-shift",
+            onClick = { onKey(ModKey.SHIFT) },
+        )
+        Spacer(Modifier.weight(1f))
+        KeyBarButton(
+            label = ModKey.TAB.label,
+            width = 38.dp,
+            filled = true,
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            tag = "keybar-tab",
+            onClick = { onKey(ModKey.TAB) },
+        )
+        ArrowCluster(onArrow = onArrow)
+    }
+}
 
-            KeyBarLayer.ARROWS -> {
-                // Layout order is the enum order: ← ↑ ↓ → (FR-E9).
-                ArrowKey.entries.forEach { arrow ->
-                    KeyBarButton(
-                        label = arrow.label,
-                        width = 44.dp,
-                        filled = false,
-                        tag = "keybar-${arrow.logValue}",
-                        onClick = { onArrow(arrow) },
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-            }
+/**
+ * Always-visible arrow cluster: a centered `↑` on top of `← ↓ →` below it
+ * ("inverted T", FR-E10).
+ */
+@Composable
+private fun ArrowCluster(onArrow: (ArrowKey) -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row {
+            ArrowButton(ArrowKey.UP, onArrow)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            ArrowButton(ArrowKey.LEFT, onArrow)
+            ArrowButton(ArrowKey.DOWN, onArrow)
+            ArrowButton(ArrowKey.RIGHT, onArrow)
         }
     }
+}
+
+@Composable
+private fun ArrowButton(arrow: ArrowKey, onArrow: (ArrowKey) -> Unit) {
+    KeyBarButton(
+        label = arrow.label,
+        width = 34.dp,
+        height = 28.dp,
+        filled = false,
+        tag = "keybar-${arrow.logValue}",
+        onClick = { onArrow(arrow) },
+    )
 }
 
 @Composable
@@ -158,12 +161,13 @@ private fun KeyBarButton(
     filled: Boolean,
     tag: String,
     onClick: () -> Unit,
+    height: Dp = 34.dp,
     containerColor: Color? = null,
     contentColor: Color? = null,
 ) {
     val buttonModifier = Modifier
         .width(width)
-        .height(34.dp)
+        .height(height)
         .testTag(tag)
         .semantics { contentDescription = label }
     val contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)

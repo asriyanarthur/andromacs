@@ -326,7 +326,6 @@ private fun EditorContent(
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var pendingDatePick by remember { mutableStateOf<PendingDatePick?>(null) }
     var activeModifiers by remember { mutableStateOf(emptySet<ModKey>()) }
-    var keyBarLayer by remember { mutableStateOf(KeyBarLayer.MODIFIERS) }
     val scrollState = rememberScrollState()
 
     // The bar only exists while the software keyboard is open (FR-E6).
@@ -480,24 +479,6 @@ private fun EditorContent(
         if (imeVisible) {
             KeyBar(
                 active = activeModifiers,
-                layer = keyBarLayer,
-                onToggleLayer = {
-                    keyBarLayer = if (keyBarLayer == KeyBarLayer.MODIFIERS) {
-                        KeyBarLayer.ARROWS
-                    } else {
-                        KeyBarLayer.MODIFIERS
-                    }
-                    AppLog.event(
-                        "ui.editor.keybar.layer",
-                        attributes = mapOf(
-                            "layer" to if (keyBarLayer == KeyBarLayer.ARROWS) {
-                                "arrows"
-                            } else {
-                                "modifiers"
-                            },
-                        ),
-                    )
-                },
                 onArrow = { arrow ->
                     when (arrow) {
                         ArrowKey.LEFT -> moveCursorHorizontal(-1)
