@@ -89,6 +89,8 @@ class OrgIndexer(
         files: List<IndexFile>,
         onProgress: (IndexProgress) -> Unit = {},
         isCancelled: () -> Boolean = { false },
+        /** Per-file statistics callback (T-131 diagnostics). */
+        onFileIndexed: (OrgIndexRows) -> Unit = {},
     ): IndexResult {
         val ordered = files.sortedBy { it.relativePath }
         val currentPaths = ordered.mapTo(HashSet()) { it.relativePath }
@@ -168,6 +170,8 @@ class OrgIndexer(
                 errors += IndexError(file.relativePath, error.message ?: error.javaClass.simpleName)
                 continue
             }
+
+            onFileIndexed(rows)
 
             try {
                 store.replaceFile(rows)

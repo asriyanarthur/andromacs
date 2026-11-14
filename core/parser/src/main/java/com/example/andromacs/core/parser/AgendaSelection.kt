@@ -22,12 +22,20 @@ data class AgendaGroups(
     val today: List<AgendaEntry> = emptyList(),
     val thisWeek: List<AgendaEntry> = emptyList(),
     val noDate: List<AgendaEntry> = emptyList(),
+    /** T-131: candidates received from the index. */
+    val candidatesTotal: Int = 0,
+    /** T-131: dropped by [AgendaSelector.isActiveTodo] (done keyword). */
+    val droppedByDoneKeyword: Int = 0,
+    /** T-131: entries with a non-null `dueDate` beyond the week window. */
+    val droppedBeyondWeek: Int = 0,
 ) {
     val overdueCount: Int get() = overdue.size
     val todayCount: Int get() = today.size
     val thisWeekCount: Int get() = thisWeek.size
     val noDateCount: Int get() = noDate.size
     val totalCount: Int get() = overdue.size + today.size + thisWeek.size + noDate.size
+    /** T-131: sum of all groups, for diagnostics. */
+    val groupedTotal: Int get() = totalCount
 }
 
 /**
@@ -62,6 +70,8 @@ object AgendaSelector {
             .map { row -> AgendaEntryMapper.fromRow(row, today, weekEnd) }
             .toList()
 
+        val droppedByDone = rows.size - candidates.size
+
         val overdue = candidates
             .filter { entry -> entry.dueDate?.isBefore(today) == true }
             .sortedWith(AGENDA_ORDER)
@@ -81,11 +91,17 @@ object AgendaSelector {
             .filter { entry -> entry.dueDate == null }
             .sortedWith(AGENDA_ORDER)
 
+        val groupedSum = overdue.size + todayEntries.size + thisWeek.size + noDate.size
+        val droppedBeyondWeek = candidates.size - groupedSum
+
         return AgendaGroups(
             overdue = overdue,
             today = todayEntries,
             thisWeek = thisWeek,
             noDate = noDate,
+            candidatesTotal = rows.size,
+            droppedByDoneKeyword = droppedByDone,
+            droppedBeyondWeek = droppedBeyondWeek,
         )
     }
 

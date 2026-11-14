@@ -159,8 +159,12 @@ class AgendaViewModel(
     /**
      * Reloads the agenda. Tag filters need tags, which the engine does not
      * return, so they force the native path; a refresh also leaves query mode.
+     *
+     * @param forceNative when `true` the engine is skipped even when available
+     *   (T-131: after an in-app edit the native index is known to be fresh while
+     *   the engine may still serve the old content).
      */
-    fun refresh() {
+    fun refresh(forceNative: Boolean = false) {
         loadJob?.cancel()
         _state.value = _state.value.copy(
             loading = true,
@@ -176,7 +180,11 @@ class AgendaViewModel(
             val result = try {
                 AppLog.measureSuspend(PERF_AGENDA_QUERY) {
                     withContext(ioDispatcher) {
-                        if (emacsAgendaSource == null || filter.tags.isNotEmpty()) {
+                        // T-131: after an in-app edit the native index was just
+                        // rebuilt and is definitively fresh — the engine may
+                        // still serve old content (its agenda view is rebuilt
+                        // lazily after fileChanged).
+                        if (forceNative || emacsAgendaSource == null || filter.tags.isNotEmpty()) {
                             AgendaLoadResult(
                                 groups = repository.load(today),
                                 source = AgendaSource.NATIVE,
@@ -200,9 +208,10 @@ class AgendaViewModel(
                 return@launch
             }
             baseGroups = result.groups
+            val filtered = AgendaFilters.apply(result.groups, filter)
             _state.value = _state.value.copy(
                 loading = false,
-                groups = AgendaFilters.apply(result.groups, filter),
+                groups = filtered,
                 errorMessage = null,
                 source = result.source,
                 engineError = result.engineError != null,
@@ -210,6 +219,19 @@ class AgendaViewModel(
                 truncated = result.truncated,
                 availableTodoKeywords = AgendaFilters.availableTodoKeywords(result.groups),
                 availableTags = AgendaFilters.availableTags(result.groups),
+            )
+            // T-131: log what the user actually sees (post-filter section counts).
+            AppLog.event(
+                "perf.agenda.sections",
+                attributes = mapOf(
+                    "mode" to _state.value.mode.name.lowercase(),
+                    "overdue" to filtered.overdueCount.toString(),
+                    "today" to filtered.todayCount.toString(),
+                    "this_week" to filtered.thisWeekCount.toString(),
+                    "no_date" to filtered.noDateCount.toString(),
+                    "total" to filtered.totalCount.toString(),
+                    "filtered" to filter.isActive.toString(),
+                ),
             )
         }
     }
@@ -337,7 +359,13 @@ class AgendaViewModel(
         refreshDebounceJob?.cancel()
         refreshDebounceJob = viewModelScope.launch {
             delay(REFRESH_DEBOUNCE_MS)
-            refresh()
+            AppLog.event("perf.agenda.refresh_trigger", attributes = mapOf("source" to "subscription"))
+            // T-131: the subscription fires after a direct index pass (triggered
+            // by an in-app save). At this moment the native index is fresh, but
+            // the Emacs engine may still return the old content because its
+            // agenda view is rebuilt lazily. Force the native path so the user
+            // sees the edit immediately.
+            refresh(forceNative = true)
         }
     }
 

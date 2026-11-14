@@ -15,6 +15,7 @@ import com.example.andromacs.core.parser.OrgFileIndexRow
 import com.example.andromacs.core.parser.OrgIndexDocumentReader
 import com.example.andromacs.core.parser.OrgIndexFingerprintSource
 import com.example.andromacs.core.parser.OrgIndexRows
+import com.example.andromacs.core.parser.IndexMappingStats
 import com.example.andromacs.core.parser.OrgIndexStore
 import com.example.andromacs.core.parser.OrgIndexer
 import com.example.andromacs.core.parser.TodoKeywordSpec
@@ -97,6 +98,8 @@ class SafOrgIndexer(
         )
 
         val cancellationContext = currentCoroutineContext()
+        // T-131: accumulate per-file mapping stats for the pass summary.
+        var passStats = IndexMappingStats()
         val indexer = OrgIndexer(
             store = RoomOrgIndexStore(indexDao),
             reader = OrgIndexDocumentReader { file ->
@@ -126,12 +129,39 @@ class SafOrgIndexer(
                     )
                 },
                 isCancelled = { !cancellationContext.isActive },
+                onFileIndexed = { rows ->
+                    passStats = passStats.merge(rows.stats)
+                    if (rows.stats.headlinesTotal > 0) {
+                        AppLog.event(
+                            "perf.index.file",
+                            attributes = mapOf(
+                                "file" to rows.file.relativePath,
+                                "headlines" to rows.stats.headlinesTotal.toString(),
+                                "with_date" to rows.stats.withPlannedDate.toString(),
+                                "scheduled" to rows.stats.withScheduled.toString(),
+                                "deadline" to rows.stats.withDeadline.toString(),
+                            ),
+                        )
+                    }
+                },
             )
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
             return failure(error.message ?: error.javaClass.simpleName)
         }
+
+        AppLog.event(
+            "perf.index.pass",
+            attributes = mapOf(
+                "files" to files.size.toString(),
+                "indexed" to result.indexed.toString(),
+                "skipped" to result.skipped.toString(),
+                "headlines" to passStats.headlinesTotal.toString(),
+                "with_date" to passStats.withPlannedDate.toString(),
+                "null_date" to passStats.nullDateCount.toString(),
+            ),
+        )
 
         statusStore.publish(
             IndexStatus(

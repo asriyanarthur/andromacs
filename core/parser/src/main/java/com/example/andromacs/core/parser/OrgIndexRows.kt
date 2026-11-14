@@ -40,9 +40,37 @@ data class HeadlineIndexRow(
     val plannedDate: String?,
 )
 
+/**
+ * Statistics collected during [OrgIndexMapper.map] (T-131 diagnostics).
+ *
+ * - [headlinesTotal]: every headline in the document
+ * - [withPlannedDate]: `plannedDate` is non-blank (deadline or scheduled was present)
+ * - [withScheduled]: `planning.scheduled` was present, regardless of deadline priority
+ * - [withDeadline]: `planning.deadline` was present
+ * - [nullDateWarning]: set when index produced null `plannedDate` even though a
+ *   non-blank planning value was present in at least one headline — signals a
+ *   parser → mapper mismatch
+ */
+data class IndexMappingStats(
+    val headlinesTotal: Int = 0,
+    val withPlannedDate: Int = 0,
+    val withScheduled: Int = 0,
+    val withDeadline: Int = 0,
+) {
+    val nullDateCount: Int get() = headlinesTotal - withPlannedDate
+
+    fun merge(other: IndexMappingStats): IndexMappingStats = IndexMappingStats(
+        headlinesTotal = headlinesTotal + other.headlinesTotal,
+        withPlannedDate = withPlannedDate + other.withPlannedDate,
+        withScheduled = withScheduled + other.withScheduled,
+        withDeadline = withDeadline + other.withDeadline,
+    )
+}
+
 data class OrgIndexRows(
     val file: OrgFileIndexRow,
     val headlines: List<HeadlineIndexRow>,
+    val stats: IndexMappingStats = IndexMappingStats(),
 )
 
 /** Maps a parsed document to pure cache rows (T-033). */
@@ -61,7 +89,7 @@ object OrgIndexMapper {
         require(sizeBytes >= 0) { "sizeBytes must be >= 0: $sizeBytes" }
 
         val rows = ArrayList<HeadlineIndexRow>()
-        flatten(document.roots, relativePath, rows)
+        val stats = flatten(document.roots, relativePath, rows)
 
         return OrgIndexRows(
             file = OrgFileIndexRow(
@@ -72,6 +100,7 @@ object OrgIndexMapper {
                 syncedAtMillis = syncedAtMillis,
             ),
             headlines = rows,
+            stats = stats,
         )
     }
 
@@ -79,8 +108,12 @@ object OrgIndexMapper {
         headlines: List<Headline>,
         filePath: String,
         out: MutableList<HeadlineIndexRow>,
-    ) {
+    ): IndexMappingStats {
+        var stats = IndexMappingStats()
         for (headline in headlines) {
+            val deadline = headline.planning?.deadline
+            val scheduled = headline.planning?.scheduled
+            val plannedDate = deadline ?: scheduled
             out += HeadlineIndexRow(
                 filePath = filePath,
                 headlineIndex = out.size,
@@ -91,10 +124,17 @@ object OrgIndexMapper {
                 tagsJson = TagJsonCodec.encode(headline.tags),
                 startLine = headline.startLine,
                 endLine = headline.endLine,
-                plannedDate = headline.planning?.deadline ?: headline.planning?.scheduled,
+                plannedDate = plannedDate,
             )
-            flatten(headline.children, filePath, out)
+            stats = stats.copy(
+                headlinesTotal = stats.headlinesTotal + 1,
+                withPlannedDate = stats.withPlannedDate + if (!plannedDate.isNullOrBlank()) 1 else 0,
+                withScheduled = stats.withScheduled + if (!scheduled.isNullOrBlank()) 1 else 0,
+                withDeadline = stats.withDeadline + if (!deadline.isNullOrBlank()) 1 else 0,
+            )
+            stats = stats.merge(flatten(headline.children, filePath, out))
         }
+        return stats
     }
 }
 
