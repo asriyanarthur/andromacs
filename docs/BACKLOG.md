@@ -957,16 +957,27 @@
 > «остальные рекомендации делай по процессу»). Хронические падения известны с
 > 2026-11-12 (STATE, M21).
 
-## M31 — Унификация фоновых проходов пересборки индекса (S-025) — план
+## M31 — Унификация фоновых проходов пересборки индекса (S-025) — ✅ реализован (T-143…T-144, 2026-11-14)
 
 | Задача | Название | Спека | Статус |
 |---|---|---|---|
-| T-143 | `StatusStore<T>` + `IndexCoordinator` — единый путь пересборки | S-025 | todo |
-| T-144 | Регресс, E2E, документы, закрытие M31 | S-025 | todo |
+| T-143 | `StatusStore<T>` + `IndexCoordinator` — единый путь пересборки | S-025 | done |
+| T-144 | Регресс, E2E, документы, закрытие M31 | S-025 | done |
 
-> [S-025](specs/S-025-unified-index-pipeline.md) (`accepted`): устраняет
+> [S-025](specs/S-025-unified-index-pipeline.md) (`implemented`): устранена
 > раздвоенность путей индексации (WorkManager + прямая корутина T-129) — класс
-> багов M27; `perf.index.pass` ×2 → ×1 на сохранение.
+> багов M27. `StatusStore<T>` — одна реализация статус-хранилища;
+> `IndexCoordinator` — единственная точка прохода (инвалидация из
+> save/capture/sync/keywords/worker, коалисинг до одного отложенного прохода,
+> общий `mirrorMutex`, `IndexStatus` и `perf.index.pass` только оттуда).
+> **Проверено:** `scripts/check.sh` — SUCCESS (JVM 1300 тестов, 0 failures;
+> Rust 19/19; lint 0 errors; `assembleDebug` OK); E2E на эмуляторе arm64 —
+> **15/15 PASS без правок флоу** (артефакты `.maestro/out/20261114-143528`);
+> в журнале флоу 80 после `ui.editor.save` — ровно один `perf.index.pass`
+> (files=5 indexed=1 skipped=4), `perf.index.pass` ×2 → ×1 на устройстве.
+> **Честно:** connected-сьют — 5 хронических падений (Settings ×2, FolderSetup
+> ×1, `OutlineScreenTest` ×2) на merged-дереве; к S-025 не относятся, чинятся в
+> M30/T-142 (раунд 2). Подробности — [CHANGELOG](../CHANGELOG.md).
 
 ## M32 — Typed-стек навигации (S-026, ADR-0019) — план
 

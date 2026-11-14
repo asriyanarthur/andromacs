@@ -478,6 +478,31 @@
   ([ADR-0018](adr/0018-emacs-stays-org-query-engine.md)):** 35 МБ владельца не
   беспокоят; org-запросы повестки остаются на движке (engine-only), нативный
   MATCH-матчер отложен с критериями пересмотра; flavor-разделение не вводится.
+- **Milestone:** M31 (Унификация фоновых проходов пересборки индекса, S-025) —
+  **реализован** (T-143…T-144, 2026-11-14; спека `implemented`):
+  - **Проблема:** пересборка индекса запускалась двумя путями (WorkManager
+    `IndexWorker` + прямая корутина T-129) — на устройстве одно сохранение давало
+    `perf.index.pass` **×2**, и раздвоенность породила класс багов M27;
+    `MirrorStatusStore`/`IndexStatusStore` были копиями одного шаблона.
+  - **T-143 (сделано):** `StatusStore<T>` (`core/common`) — одна реализация
+    статус-хранилища (`MirrorStatusStore`/`IndexStatusStore` — подклассы с
+    прежним публичным API, подписки ViewModel не менялись); `IndexCoordinator`
+    (`core/index`) — единственная точка индексного прохода: инвалидация из
+    save/capture/sync/keywords/manual/worker, коалисинг (серия вызовов → не более
+    одного отложенного прохода), проход под общим `mirrorMutex`, публикация
+    `IndexStatus` и `perf.index.pass` — только отсюда; `IndexWorker` и
+    `AppContainer.indexInvalidated()` делегируют координатору, дублирующая логика
+    прохода удалена.
+  - **T-144 (сделано):** `scripts/check.sh` — **SUCCESS** (JVM-тесты **1300**,
+    0 failures — app 572, io 243, parser 218, editor 142, emacs 99, logging 26;
+    Rust 19/19; lint 0 errors; `assembleDebug` OK); E2E на эмуляторе arm64 —
+    **15/15 PASS без правок флоу** (артефакты `.maestro/out/20261114-143528`);
+    в журнале флоу 80 после `ui.editor.save` — **ровно один** `perf.index.pass`
+    (files=5 indexed=1 skipped=4), затем `perf.agenda.refresh_trigger
+    source=subscription` — цель S-025 (×2 → ×1) достигнута на устройстве.
+  - **Открыто (честно):** connected-сьют — 5 хронических падений (Settings ×2,
+    FolderSetup ×1, `OutlineScreenTest` ×2) на merged-дереве; к S-025 отношения
+    не имеют, чинятся в M30/T-142 (раунд 2).
 - **Итог:** **M0–M13 завершены**, M14 — в работе (T-078, T-079, T-080 сделаны),
   M16 — в работе (T-098, T-099 сделаны; «хвост» Emacs — по S-016, не начат),
   M17 — реализован, M18 — реализован (T-106), M19 — реализован (T-107),
@@ -495,9 +520,11 @@
   приложения — пересборка индекса сразу после сохранения + подписка в
   activity-scoped ViewModel),
   M28 — **реализован** (T-130: «Просрочено» свёрнуто по умолчанию — «Сегодня»
-  видно сразу, без прокрутки длинного списка просроченных).
-  Тесты — **1251**, 0 failures, 0 skipped (io 243, parser 217, editor 120,
-  emacs 99, logging 26, app 546 = 273 × 2 варианта сборки; в parser —
+  видно сразу, без прокрутки длинного списка просроченных),
+  M31 — **реализован** (T-143…T-144: единый `IndexCoordinator` + `StatusStore<T>`
+  — один проход на сохранение, `perf.index.pass` ×2 → ×1; E2E 15/15 PASS).
+  Тесты — **1300**, 0 failures, 0 skipped (io 243, parser 218, editor 142,
+  emacs 99, logging 26, app 572; в parser —
   golden-снапшоты по
   выводу Rust и инвариант `reparse == parse`; Rust — 19 cargo-тестов);
   `scripts/check.sh` — **SUCCESS** на машине с Android SDK 36;

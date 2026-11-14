@@ -109,7 +109,7 @@
 2. **Open:** запрос → зеркало (быстрый локальный файл) → парсер → модель outline → UI.
 3. **Save:** редактор → проверка ревизии → запись в зеркало → атомарная запись через SAF → обновление fingerprint.
 4. **Capture:** текст заметки → `CaptureFormat` (timestamp-заголовок) → чтение текущего `inbox.org` → `SavePipeline.create/save` → SAF + манифест.
-5. **Index:** WorkManager/sync/save → `OrgIndexer` (mirror manifest + document reader) → Room (кэш) → поиск/agenda; индекс пересоздаваем.
+5. **Index:** любая инвалидация (save/capture, завершённый sync, смена TODO-ключевых слов, ручной запрос, `IndexWorker`) → `IndexCoordinator` — единственная точка исполнения прохода (S-025): коалисинг серии вызовов (не более одного отложенного прохода), проход целиком под общим `mirrorMutex`, публикация `IndexStatus` и `perf.index.pass` — только из координатора → тело прохода `SafOrgIndexer`/`OrgIndexer` (mirror manifest + document reader) → Room (кэш) → поиск/agenda; индекс пересоздаваем.
 6. **Emacs:** только по явному запросу → JSON-RPC → результат → UI. Файлы целиком не передаются (ADR-0006).
 
 ## Ключевые инварианты
