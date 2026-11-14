@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+#
+# pre-push hook (T-141).
+#
+# Runs the repository check suite (scripts/check.sh) before every `git push`.
+# A non-zero exit code blocks the push, so a broken tree cannot leave the
+# machine.
+#
+# Activate once per clone:
+#   scripts/install-hooks.sh          # sets core.hooksPath=.githooks
+#
+# Bypass (intentional, e.g. WIP branch or a run that was just done by hand):
+#   git push --no-verify
+#
+# Note: the full suite takes minutes. If the push must not wait, use
+# --no-verify and run ./scripts/check.sh manually afterwards.
+#
+# This hook only delegates — all checks live in scripts/check.sh.
+#
+set -uo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
+    echo "pre-push: not inside a git working tree" >&2
+    exit 1
+}
+cd "$REPO_ROOT" || {
+    echo "pre-push: cannot cd to $REPO_ROOT" >&2
+    exit 1
+}
+
+# Git feeds the refs being pushed on stdin. Drain it: the check takes a while
+# and a reader must not be left blocked on a pipe that has already been closed.
+cat >/dev/null || true
+
+CHECK="$REPO_ROOT/scripts/check.sh"
+if [ ! -f "$CHECK" ]; then
+    echo "pre-push: $CHECK not found — cannot verify the push" >&2
+    echo "pre-push: fix the tree or bypass with: git push --no-verify" >&2
+    exit 1
+fi
+
+echo "== pre-push: running scripts/check.sh =="
+echo "   (bypass with: git push --no-verify)"
+echo
+
+if bash "$CHECK"; then
+    echo
+    echo "== pre-push: check passed, push allowed =="
+    exit 0
+fi
+
+echo
+echo "== pre-push: check FAILED, push blocked ==" >&2
+echo "   Fix the failures above and retry." >&2
+echo "   To bypass anyway: git push --no-verify" >&2
+exit 1
