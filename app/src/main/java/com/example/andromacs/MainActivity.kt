@@ -22,6 +22,7 @@ import com.example.andromacs.app.AppContainer
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
 import com.example.andromacs.core.parser.TodoKeywordSet
+import com.example.andromacs.feature.agenda.AgendaHelpScreen
 import com.example.andromacs.feature.agenda.AgendaRoute
 import com.example.andromacs.feature.capture.CaptureCompletion
 import com.example.andromacs.feature.capture.CaptureRoute
@@ -117,6 +118,7 @@ class MainActivity : ComponentActivity() {
                 var outlineRefresh by rememberSaveable { mutableStateOf(0) }
                 var captureTemplates by rememberSaveable { mutableStateOf(false) }
                 var diagnostics by rememberSaveable { mutableStateOf(false) }
+                var agendaHelp by rememberSaveable { mutableStateOf(false) }
                 // The TODO keyword set of the app (S-021 FR-7): the badges in
                 // the outline. Re-read when a file is opened and when the
                 // settings screen is closed.
@@ -144,6 +146,7 @@ class MainActivity : ComponentActivity() {
                 // Derived from the exact same flags that pick the branch below,
                 // so the logged screen always matches what is on screen.
                 val screenName = when {
+                    agendaHelp -> "agenda_help"
                     captureTemplates -> "capture_templates"
                     diagnostics -> "diagnostics"
                     propertiesPath != null -> "properties"
@@ -288,6 +291,7 @@ class MainActivity : ComponentActivity() {
                         // null → домашний экран: «Назад» выходит из приложения.
                         onBack = agendaBackAction,
                         onOpenDrawer = drawerOnOpen,
+                        onOpenHelp = { agendaHelp = true },
                         onOpen = { filePath, startLine ->
                             agenda = false
                             openedFromAgenda = true
@@ -296,10 +300,22 @@ class MainActivity : ComponentActivity() {
                             openAtLine = startLine
                             editing = false
                         },
+                        onRefile = { path, line ->
+                            refileSession += 1
+                            refilePath = path
+                            refileStartLine = line
+                        },
+                        onProperties = { path, line ->
+                            propertiesSession += 1
+                            propertiesPath = path
+                            propertiesStartLine = line
+                        },
                     )
                 }
                 val screenContent: @Composable () -> Unit = {
-                if (captureTemplates) {
+                if (agendaHelp) {
+                    AgendaHelpScreen(onBack = { agendaHelp = false })
+                } else if (captureTemplates) {
                     CaptureTemplatesRoute(
                         repository = container.captureTemplateRepository,
                         onBack = { captureTemplates = false },

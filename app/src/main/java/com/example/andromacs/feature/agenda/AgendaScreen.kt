@@ -1,6 +1,8 @@
 package com.example.andromacs.feature.agenda
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +21,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
@@ -33,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,7 +74,11 @@ fun AgendaRoute(
      */
     onBack: (() -> Unit)?,
     onOpen: (filePath: String, startLine: Int) -> Unit,
+    onRefile: (filePath: String, startLine: Int) -> Unit = { _, _ -> },
+    onProperties: (filePath: String, startLine: Int) -> Unit = { _, _ -> },
     onOpenDrawer: (() -> Unit)? = null,
+    /** Открыть справку по синтаксису org-запроса (S-024 FR-F). */
+    onOpenHelp: () -> Unit = {},
     emacsAgendaSource: EmacsAgendaSource? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -103,7 +112,10 @@ fun AgendaRoute(
         onModeChanged = viewModel::setMode,
         onRetry = viewModel::retry,
         onOpen = onOpen,
+        onRefile = onRefile,
+        onProperties = onProperties,
         onOpenDrawer = onOpenDrawer,
+        onOpenHelp = onOpenHelp,
         onToggleTodoKeyword = viewModel::toggleTodoKeyword,
         onToggleTag = viewModel::toggleTag,
         onToggleSection = viewModel::toggleSection,
@@ -124,7 +136,11 @@ fun AgendaScreen(
     onModeChanged: (AgendaMode) -> Unit = {},
     onRetry: () -> Unit = {},
     onOpen: (filePath: String, startLine: Int) -> Unit = { _, _ -> },
+    onRefile: (filePath: String, startLine: Int) -> Unit = { _, _ -> },
+    onProperties: (filePath: String, startLine: Int) -> Unit = { _, _ -> },
     onOpenDrawer: (() -> Unit)? = null,
+    /** Открыть справку по синтаксису org-запроса (S-024 FR-F). */
+    onOpenHelp: () -> Unit = {},
     onToggleTodoKeyword: (String) -> Unit = {},
     onToggleTag: (String) -> Unit = {},
     /** Свернуть/развернуть раздел повестки (S-023). */
@@ -139,6 +155,7 @@ fun AgendaScreen(
         if (state.query != queryText) queryText = state.query
     }
     val drawerLabel = stringResource(R.string.drawer_open)
+    val helpLabel = stringResource(R.string.agenda_help_label)
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -152,6 +169,14 @@ fun AgendaScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = onOpenHelp,
+                        modifier = Modifier
+                            .testTag("agenda-help-button")
+                            .semantics { contentDescription = helpLabel },
+                    ) {
+                        Text("?")
+                    }
                     onOpenDrawer?.let { open ->
                         IconButton(
                             onClick = open,
@@ -200,6 +225,18 @@ fun AgendaScreen(
                     },
                     label = { Text(stringResource(R.string.agenda_week)) },
                     modifier = Modifier.testTag("agenda-mode-week"),
+                )
+                FilterChip(
+                    selected = state.mode == AgendaMode.NO_DATE,
+                    onClick = {
+                        AppLog.event(
+                            "ui.agenda.mode",
+                            attributes = mapOf("mode" to "no_date"),
+                        )
+                        onModeChanged(AgendaMode.NO_DATE)
+                    },
+                    label = { Text(stringResource(R.string.agenda_mode_no_date)) },
+                    modifier = Modifier.testTag("agenda-mode-no_date"),
                 )
             }
             Row(
@@ -272,7 +309,7 @@ fun AgendaScreen(
                         .testTag("agenda-query-message"),
                 )
             }
-            if (state.availableTodoKeywords.isNotEmpty() || state.availableTags.isNotEmpty()) {
+            if (state.availableTodoKeywords.isNotEmpty() || state.filter.isActive) {
                 FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -288,20 +325,6 @@ fun AgendaScreen(
                             },
                             label = { Text(keyword) },
                             modifier = Modifier.testTag("agenda-filter-todo-$keyword"),
-                        )
-                    }
-                    state.availableTags.forEach { tag ->
-                        FilterChip(
-                            selected = tag in state.filter.tags,
-                            onClick = {
-                                AppLog.event(
-                                    "ui.agenda.toggle_tag",
-                                    attributes = mapOf("tag" to tag),
-                                )
-                                onToggleTag(tag)
-                            },
-                            label = { Text(":$tag:") },
-                            modifier = Modifier.testTag("agenda-filter-tag-$tag"),
                         )
                     }
                     if (state.filter.isActive) {
@@ -403,16 +426,9 @@ fun AgendaScreen(
                             ) { entry ->
                                 AgendaRow(
                                     entry = entry,
-                                    onClick = {
-                                        AppLog.event(
-                                            "ui.agenda.open",
-                                            attributes = buildMap {
-                                                put("file", entry.filePath)
-                                                put("line", entry.startLine.toString())
-                                            },
-                                        )
-                                        onOpen(entry.filePath, entry.startLine)
-                                    },
+                                    onOpen = { onOpen(entry.filePath, entry.startLine) },
+                                    onRefile = { onRefile(entry.filePath, entry.startLine) },
+                                    onProperties = { onProperties(entry.filePath, entry.startLine) },
                                 )
                             }
                         }
@@ -472,48 +488,123 @@ private fun AgendaSectionHeader(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AgendaRow(
     entry: AgendaEntry,
-    onClick: () -> Unit,
+    onOpen: () -> Unit,
+    onRefile: (() -> Unit)? = null,
+    onProperties: (() -> Unit)? = null,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("agenda-row-${entry.filePath}-${entry.startLine}")
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Text(
-            text = entry.todoKeyword.orEmpty(),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        Row(
             modifier = Modifier
-                .width(64.dp)
-                .padding(top = 2.dp),
-        )
-        Column(modifier = Modifier.weight(1f)) {
+                .fillMaxWidth()
+                .testTag("agenda-row-${entry.filePath}-${entry.startLine}")
+                .combinedClickable(
+                    onClick = { menuOpen = true },
+                    onLongClick = {
+                        AppLog.event(
+                            "ui.agenda.row.long_press",
+                            attributes = mapOf(
+                                "file" to entry.filePath,
+                                "line" to entry.startLine.toString(),
+                                "gesture" to "long_press",
+                            ),
+                        )
+                        onOpen()
+                    },
+                )
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
             Text(
-                text = entry.headline,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                text = entry.todoKeyword.orEmpty(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .width(64.dp)
+                    .padding(top = 2.dp),
             )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = buildString {
-                    entry.dueDate?.let { date ->
-                        append(date.toString())
-                        append(" · ")
-                    }
-                    append(entry.filePath)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = entry.headline,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = buildString {
+                        entry.dueDate?.let { date ->
+                            append(date.toString())
+                            append(" · ")
+                        }
+                        append(entry.filePath)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.agenda_row_open)) },
+                onClick = {
+                    menuOpen = false
+                    AppLog.event(
+                        "ui.agenda.row.open",
+                        attributes = mapOf(
+                            "file" to entry.filePath,
+                            "line" to entry.startLine.toString(),
+                            "action" to "open",
+                        ),
+                    )
+                    onOpen()
                 },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.agenda_row_open_focus)) },
+                onClick = {
+                    menuOpen = false
+                    AppLog.event(
+                        "ui.agenda.row.open_focus",
+                        attributes = mapOf(
+                            "file" to entry.filePath,
+                            "line" to entry.startLine.toString(),
+                            "action" to "focus",
+                        ),
+                    )
+                    // Пока narrowing-переход не реализован (FR-C4/OQ-044) —
+                    // то же, что «Открыть».
+                    onOpen()
+                },
+            )
+            if (onRefile != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.agenda_row_refile)) },
+                    onClick = {
+                        menuOpen = false
+                        onRefile()
+                    },
+                )
+            }
+            if (onProperties != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.agenda_row_properties)) },
+                    onClick = {
+                        menuOpen = false
+                        onProperties()
+                    },
+                )
+            }
         }
     }
 }

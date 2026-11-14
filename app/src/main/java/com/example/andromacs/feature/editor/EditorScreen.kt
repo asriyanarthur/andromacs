@@ -1,19 +1,27 @@
 package com.example.andromacs.feature.editor
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -21,18 +29,28 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -40,11 +58,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
 import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.ui.theme.AndromacsTheme
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import kotlin.math.abs
 
 /**
  * Editor screen route (S-005 FR-1, T-028).
@@ -291,22 +314,263 @@ private fun EditorContent(
     // (the VM re-validates, but the screen must never crash on a stale range).
     val window = narrowing.window?.takeIf { it.endExclusive <= buffer.lineCount }
     val text = if (window != null) buffer.windowText(window) else buffer.editableText()
-    Column(modifier = Modifier.fillMaxSize()) {
+
+    // TextFieldValue keeps the cursor/selection, which the tap handler needs to
+    // map a touch position to a character offset (T-136). External text changes
+    // (load, undo/redo, conflict reload) replace the content and clamp the old
+    // selection instead of crashing.
+    var fieldValue by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var pendingDatePick by remember { mutableStateOf<PendingDatePick?>(null) }
+    var activeModifiers by remember { mutableStateOf(emptySet<ModKey>()) }
+
+    // The bar only exists while the software keyboard is open (FR-E6).
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val shiftActive = ModKey.SHIFT in activeModifiers
+
+    LaunchedEffect(text) {
+        if (fieldValue.text != text) {
+            val selection = fieldValue.selection.start.coerceIn(0, text.length)
+            fieldValue = TextFieldValue(text, TextRange(selection))
+        }
+    }
+
+    fun logKey(key: ModKey, on: Boolean) {
+        AppLog.event(
+            "ui.editor.keybar.modifier",
+            attributes = mapOf(
+                "key" to key.logValue,
+                "state" to if (on) "on" else "off",
+            ),
+        )
+    }
+
+    fun insertTab() {
+        val start = fieldValue.selection.min
+        val end = fieldValue.selection.max
+        val newText = fieldValue.text.replaceRange(start, end, "\t")
+        fieldValue = TextFieldValue(newText, TextRange(start + 1))
+        onTextChanged(newText)
+    }
+
+    /** Shift+swipe (FR-E3): move the timestamp component under the cursor. */
+    fun shiftTimestamp(delta: Int) {
+        val textLayout = layout ?: return
+        val current = fieldValue.text
+        val offset = fieldValue.selection.start.coerceIn(0, current.length)
+        val lineIndex = textLayout.getLineForOffset(offset)
+        val lineStart = textLayout.getLineStart(lineIndex)
+        val lineEnd = textLayout.getLineEnd(lineIndex, visibleEnd = false)
+        val lineText = current.substring(lineStart, lineEnd)
+        val newLine = PlanningDate.adjustTimestampAt(lineText, offset - lineStart, delta)
+            ?: return
+        if (newLine == lineText) return
+        val newText = current.replaceRange(lineStart, lineEnd, newLine)
+        fieldValue = TextFieldValue(newText, TextRange(offset.coerceIn(0, newText.length)))
+        onTextChanged(newText)
+    }
+
+    Column(modifier = Modifier.fillMaxSize().imePadding()) {
         NarrowBanner(narrowing = narrowing, onShowWholeFile = onShowWholeFile)
         SaveBanner(saveState, onSaveCopy)
         BasicTextField(
-            value = text,
-            onValueChange = onTextChanged,
+            value = fieldValue,
+            onValueChange = { value ->
+                fieldValue = value
+                if (value.text != text) onTextChanged(value.text)
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .padding(16.dp)
+                // Observe gestures in the Initial pass without consuming them:
+                // the text field still moves the cursor. A tap on a planning
+                // line opens the date picker (S-024 FR-D1); with Shift active a
+                // vertical swipe changes the timestamp under the cursor (FR-E3).
+                .pointerInput(shiftActive) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(
+                            requireUnconsumed = false,
+                            pass = PointerEventPass.Initial,
+                        )
+                        val up = waitForUpOrCancellation(pass = PointerEventPass.Initial)
+                            ?: return@awaitEachGesture
+                        val drag = up.position - down.position
+                        if (shiftActive &&
+                            abs(drag.y) > viewConfiguration.touchSlop &&
+                            abs(drag.y) > abs(drag.x)
+                        ) {
+                            shiftTimestamp(if (drag.y < 0) 1 else -1)
+                            return@awaitEachGesture
+                        }
+                        if (drag.getDistance() > viewConfiguration.touchSlop) {
+                            return@awaitEachGesture
+                        }
+                        val textLayout = layout ?: return@awaitEachGesture
+                        val current = fieldValue.text
+                        val offset = textLayout.getOffsetForPosition(up.position)
+                            .coerceIn(0, current.length)
+                        val lineIndex = textLayout.getLineForOffset(offset)
+                        val lineStart = textLayout.getLineStart(lineIndex)
+                        val lineEnd = textLayout.getLineEnd(lineIndex, visibleEnd = false)
+                        val lineText = current.substring(lineStart, lineEnd)
+                        val target = PlanningDate.nearest(
+                            PlanningDate.find(lineText),
+                            offset - lineStart,
+                        ) ?: return@awaitEachGesture
+                        // Only trigger DatePicker when the tap is on the
+                        // timestamp itself, not on the keyword (SCHEDULED: /
+                        // DEADLINE:). A tap on the keyword area places the
+                        // cursor for text editing, while a tap on the
+                        // timestamp opens the date picker (S-024 FR-D1).
+                        val tsStart = target.timestampStart
+                        if (tsStart != null && offset - lineStart < tsStart) {
+                            return@awaitEachGesture
+                        }
+                        pendingDatePick = PendingDatePick(
+                            lineStart = lineStart,
+                            lineEndExclusive = lineEnd,
+                            lineText = lineText,
+                            target = target,
+                        )
+                    }
+                }
                 .testTag("editor-text"),
             textStyle = MaterialTheme.typography.bodyLarge.copy(
                 fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurface,
             ),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            onTextLayout = { layout = it },
+        )
+        if (imeVisible) {
+            KeyBar(
+                active = activeModifiers,
+                onKey = { key ->
+                    when (key) {
+                        ModKey.ESC -> {
+                            activeModifiers = emptySet()
+                            pendingDatePick = null
+                            logKey(ModKey.ESC, false)
+                        }
+
+                        ModKey.TAB -> insertTab()
+
+                        else -> {
+                            val on = key !in activeModifiers
+                            activeModifiers =
+                                if (on) activeModifiers + key else activeModifiers - key
+                            logKey(key, on)
+                        }
+                    }
+                },
+            )
+        }
+    }
+
+    val pending = pendingDatePick
+    if (pending != null) {
+        PlanningDateDialog(
+            pending = pending,
+            onDismiss = { pendingDatePick = null },
+            onDateSelected = { newDate ->
+                val current = fieldValue.text
+                // The buffer may have changed while the dialog was open; only
+                // rewrite the line when it is still exactly what was tapped.
+                if (pending.lineEndExclusive <= current.length &&
+                    current.substring(pending.lineStart, pending.lineEndExclusive) ==
+                    pending.lineText
+                ) {
+                    val newLine = PlanningDate.replaceDate(
+                        pending.lineText,
+                        pending.target,
+                        newDate,
+                    )
+                    val newText = current.replaceRange(
+                        pending.lineStart,
+                        pending.lineEndExclusive,
+                        newLine,
+                    )
+                    fieldValue = TextFieldValue(
+                        newText,
+                        TextRange(pending.lineStart + newLine.length),
+                    )
+                    onTextChanged(newText)
+                }
+                AppLog.event(
+                    "ui.editor.date_picker",
+                    attributes = mapOf(
+                        "planning_type" to pending.target.type.logValue,
+                        "old_date" to (pending.target.date?.toString() ?: "none"),
+                        "new_date" to newDate.toString(),
+                    ),
+                )
+                pendingDatePick = null
+            },
+        )
+    }
+}
+
+/**
+ * A planning line tapped by the user, captured as absolute offsets into the
+ * text currently shown by the editor (T-136).
+ */
+private data class PendingDatePick(
+    val lineStart: Int,
+    val lineEndExclusive: Int,
+    val lineText: String,
+    val target: PlanningDate.Target,
+)
+
+/**
+ * Material 3 date picker for a `SCHEDULED:`/`DEADLINE:` line (S-024 FR-D).
+ *
+ * The initial selection is the parsed timestamp date, or today when the
+ * timestamp is missing/unparseable (FR-D2/FR-D4). Confirm only reports the
+ * date; the caller rewrites the text so the change lands in the undo stack as a
+ * normal edit (FR-D5).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlanningDateDialog(
+    pending: PendingDatePick,
+    onDismiss: () -> Unit,
+    onDateSelected: (LocalDate) -> Unit,
+) {
+    val initialDate = pending.target.date ?: LocalDate.now()
+    val dateState = rememberDatePickerState(
+        initialSelectedDateMillis = initialDate
+            .atStartOfDay(ZoneOffset.UTC)
+            .toInstant()
+            .toEpochMilli(),
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                val millis = dateState.selectedDateMillis
+                if (millis != null) {
+                    onDateSelected(
+                        Instant.ofEpochMilli(millis)
+                            .atZone(ZoneOffset.UTC)
+                            .toLocalDate(),
+                    )
+                } else {
+                    onDismiss()
+                }
+            }) {
+                Text(stringResource(R.string.editor_date_picker_ok))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.editor_date_picker_cancel))
+            }
+        },
+    ) {
+        DatePicker(
+            state = dateState,
+            modifier = Modifier.testTag("editor-date-picker"),
         )
     }
 }

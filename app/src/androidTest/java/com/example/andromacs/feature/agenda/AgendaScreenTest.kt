@@ -3,10 +3,12 @@ package com.example.andromacs.feature.agenda
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
@@ -52,7 +54,8 @@ class AgendaScreenTest {
 
         composeRule.onNodeWithTag("agenda-filter-todo-TODO").performClick()
         composeRule.runOnIdle { assertEquals("TODO", toggled) }
-        composeRule.onNodeWithTag("agenda-filter-tag-work").assertIsDisplayed()
+        // S-024: чипы тегов не рисуются, модель тегов не тронута.
+        composeRule.onNodeWithTag("agenda-filter-tag-work").assertDoesNotExist()
     }
 
     @Test
@@ -191,7 +194,32 @@ class AgendaScreenTest {
     }
 
     @Test
-    fun itemClick_reportsFileAndLine() {
+    fun itemClick_opensContextMenu() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        mode = AgendaMode.TODAY,
+                        groups = groups(),
+                        loading = false,
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-row-a.org-1").performClick()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_row_open))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_row_open_focus))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_row_refile))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_row_properties))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun menuOpen_reportsFileAndLine() {
         var opened: Pair<String, Int>? = null
         composeRule.setContent {
             AndromacsTheme {
@@ -207,7 +235,93 @@ class AgendaScreenTest {
         }
 
         composeRule.onNodeWithTag("agenda-row-a.org-1").performClick()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_row_open)).performClick()
         composeRule.runOnIdle { assertEquals("a.org" to 1, opened) }
+    }
+
+    @Test
+    fun menuOpenFocus_reportsFileAndLine() {
+        var opened: Pair<String, Int>? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        mode = AgendaMode.TODAY,
+                        groups = groups(),
+                        loading = false,
+                    ),
+                    onOpen = { file, line -> opened = file to line },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-row-a.org-1").performClick()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_row_open_focus))
+            .performClick()
+        composeRule.runOnIdle { assertEquals("a.org" to 1, opened) }
+    }
+
+    @Test
+    fun longPress_reportsFileAndLine() {
+        var opened: Pair<String, Int>? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        mode = AgendaMode.TODAY,
+                        groups = groups(),
+                        loading = false,
+                    ),
+                    onOpen = { file, line -> opened = file to line },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-row-a.org-1").performTouchInput { longClick() }
+        composeRule.runOnIdle { assertEquals("a.org" to 1, opened) }
+    }
+
+    @Test
+    fun menuRefile_reportsFileAndLine() {
+        var refiled: Pair<String, Int>? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        mode = AgendaMode.TODAY,
+                        groups = groups(),
+                        loading = false,
+                    ),
+                    onRefile = { file, line -> refiled = file to line },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-row-a.org-1").performClick()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_row_refile)).performClick()
+        composeRule.runOnIdle { assertEquals("a.org" to 1, refiled) }
+    }
+
+    @Test
+    fun menuProperties_reportsFileAndLine() {
+        var props: Pair<String, Int>? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        mode = AgendaMode.TODAY,
+                        groups = groups(),
+                        loading = false,
+                    ),
+                    onProperties = { file, line -> props = file to line },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-row-a.org-1").performClick()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_row_properties))
+            .performClick()
+        composeRule.runOnIdle { assertEquals("a.org" to 1, props) }
     }
 
     @Test
@@ -309,6 +423,40 @@ class AgendaScreenTest {
         composeRule.onNodeWithTag("agenda-row-a.org-0").assertDoesNotExist()
         // Остальные разделы не тронуты.
         composeRule.onNodeWithTag("agenda-row-a.org-1").assertIsDisplayed()
+    }
+
+    @Test
+    fun helpButton_isShown_andReportsClick() {
+        // S-024 FR-F1/F2: кнопка «?» в шапке повестки открывает справку.
+        var opened = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(loading = false),
+                    onOpenHelp = { opened += 1 },
+                )
+            }
+        }
+        composeRule.onNodeWithTag("agenda-help-button").assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assertEquals(1, opened) }
+    }
+
+    @Test
+    fun helpScreen_showsTitleAndSyntax() {
+        // S-024 FR-F3/F4: справка read-only, с заголовком и синтаксисом.
+        var backs = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaHelpScreen(onBack = { backs += 1 })
+            }
+        }
+        composeRule.onNodeWithText(context.getString(R.string.agenda_help_title))
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-help-screen").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_help_keyword_title))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_back)).performClick()
+        composeRule.runOnIdle { assertEquals(1, backs) }
     }
 
     private fun groups() = AgendaGroups(

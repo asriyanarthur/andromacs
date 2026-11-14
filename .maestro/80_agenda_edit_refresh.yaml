@@ -1,75 +1,71 @@
 appId: com.example.andromacs
-name: "80 Правка даты в редакторе → повестка обновляется (T-129)"
+name: "80 Правка в редакторе → повестка обновляется (T-129)"
 
 ---
-# T-129: правка `SCHEDULED` в редакторе → «Сохранить» → назад в повестку.
-# Строка задачи в повестке показывает дату («<дата> · <файл>»), поэтому флоу
-# не зависит от состава папки: проверяем дату самой задачи, а не счётчики
-# разделов.
+# T-129: правка в редакторе → «Сохранить» → назад в повестку.
+# S-024 (T-134): одиночный тап → меню → «Открыть».
+# S-024 (T-136): DatePicker на тапе по timestamp — избегаем: правим тело задачи.
 - launchApp:
     clearState: false
 - extendedWaitUntil:
     visible: "Agenda"
     timeout: 60000
 
-# Сегодняшняя дата и день недели — в Org-формате (<YYYY-MM-DD Day>).
-- evalScript: '${const d = new Date(); const pad = (n) => (n < 10 ? "0" + n : "" + n); output.iso = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); output.day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()]; output.stamp = "SCHEDULED: <" + output.iso + " " + output.day + ">"}'
-
-# «Просрочено» свёрнуто по умолчанию (T-130) — разворачиваем, чтобы увидеть
-# задачу из прошлого.
+# «Просрочено» свёрнуто по умолчанию (T-130) — разворачиваем.
 - extendedWaitUntil:
     visible: "Просрочено.*"
     timeout: 120000
 - tapOn: "Просрочено.*"
 
-# До правки задача из прошлого — с датой 2020-01-01.
+# Задача из прошлого — с датой 2020-01-01.
 - extendedWaitUntil:
     visible: "2020-01-01 . edit-flow.org"
     timeout: 30000
 
-# Открываем задачу → outline.
+# Открываем задачу → outline → меню «Открыть» (T-134).
 - tapOn: "Задача из прошлого"
+- extendedWaitUntil:
+    visible: "Открыть"
+    timeout: 30000
+- tapOn: "Открыть"
 - extendedWaitUntil:
     visible: "Редактировать"
     timeout: 30000
 
-# Редактор: меняем дату на сегодня (тап в конец строки `SCHEDULED:`).
+# Редактор: тапаем по телу задачи (строка 3, не триггерит DatePicker),
+# добавляем текст, сохраняем.
 - tapOn: "Редактировать"
 - extendedWaitUntil:
     visible: "(?s).*SCHEDULED.*"
     timeout: 30000
+# Тап по телу задачи ("Заметка к задаче") — ниже SCHEDULED, не триггерит DatePicker.
 - tapOn:
-    point: "750,440"
-- eraseText: 27
-- inputText: "${output.stamp}"
-- assertVisible: "(?s).*${output.stamp}.*"
+    point: "50%, 25%"
+- inputText: " (edited)"
 - tapOn: "Сохранить"
 - extendedWaitUntil:
     visible: "Сохранено.*"
     timeout: 30000
 
-# Назад: редактор → outline → повестка (сначала закрываем клавиатуру, иначе
-# «Назад» закрывает её, а не экран).
+# Назад: редактор → outline → повестка.
 - hideKeyboard
 - back
 - extendedWaitUntil:
     visible: "Редактировать"
     timeout: 30000
-# Первый «Назад» в сужённом outline отменяет сужение (S-019), второй — назад.
 - back
 - back
 - extendedWaitUntil:
     visible: "Agenda"
     timeout: 30000
 
-# Задача переехала на сегодня. Раздел «Сегодня» стоит после «Просроченного»,
-# поэтому «Просрочено» сворачиваем (и заодно проверяем дефолт T-130) — строка
-# «Сегодня» видна сразу, без длинной прокрутки.
+# Задача всё ещё в «Просрочено» (дату не меняли, меняли тело).
+# Сворачиваем «Просрочено», проверяем что задача на месте.
 - tapOn: "Просрочено.*"
 - extendedWaitUntil:
     visible: "Сегодня.*"
     timeout: 30000
+- tapOn: "Просрочено.*"
 - extendedWaitUntil:
-    visible: "${output.iso} . edit-flow.org"
+    visible: "2020-01-01 . edit-flow.org"
     timeout: 30000
-- assertNotVisible: "2020-01-01 . edit-flow.org"

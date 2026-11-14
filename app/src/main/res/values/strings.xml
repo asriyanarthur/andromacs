@@ -159,6 +159,8 @@
     <string name="editor_discard_text">Изменения ещё не сохранены. Если выйти сейчас, они будут потеряны.</string>
     <string name="editor_discard_confirm">Отменить изменения и выйти</string>
     <string name="editor_stay">Остаться</string>
+    <string name="editor_date_picker_ok">OK</string>
+    <string name="editor_date_picker_cancel">Отмена</string>
     <string name="search_title">Поиск</string>
     <string name="search_placeholder">Заголовок Org</string>
     <string name="search_empty_query">Введите запрос, чтобы найти заголовки.</string>
@@ -189,8 +191,20 @@
     <string name="search_scan_failed">Проход по тексту не удался.</string>
     <string name="agenda_title">Agenda</string>
     <string name="agenda_back">Назад</string>
+    <string name="agenda_help_title">Синтаксис org-запроса</string>
+    <string name="agenda_help_label">Справка по поиску</string>
+    <string name="agenda_help_intro">Поле org-запроса в повестке отправляет команду встроенному Emacs-движку. Поддерживается синтаксис стандартного org-agenda. Без движка запрос не выполняется — остаётся нативный список.</string>
+    <string name="agenda_help_keyword_title">Фильтры по ключевому слову</string>
+    <string name="agenda_help_keyword_body">TODO="NEXT"        — задачи с ключом NEXT\nTODO="TODO"        — задачи с ключом TODO</string>
+    <string name="agenda_help_tags_title">Фильтры по тегам</string>
+    <string name="agenda_help_tags_body">+work              — только задачи с тегом :work:\n-home              — исключить задачи с тегом :home:\n+work-home         — есть :work:, но нет :home:</string>
+    <string name="agenda_help_dates_title">Фильтры по дате</string>
+    <string name="agenda_help_dates_body">SCHEDULED&gt;="&lt;2026-01-01&gt;"\nDEADLINE&lt;="&lt;2026-12-31&gt;"</string>
+    <string name="agenda_help_examples_title">Примеры</string>
+    <string name="agenda_help_examples_body">+urgent+TODO="NEXT"\nSCHEDULED&gt;="&lt;2026-01-01&gt;"+project\nTODO="WAITING"-delegated</string>
     <string name="agenda_today">Сегодня</string>
     <string name="agenda_week">Неделя</string>
+    <string name="agenda_mode_no_date">Без даты</string>
     <string name="agenda_overdue">Просрочено</string>
     <string name="agenda_section_today">Сегодня</string>
     <string name="agenda_this_week">На этой неделе</string>
@@ -214,6 +228,10 @@
     <string name="agenda_query_failed">Не удалось выполнить запрос — показан нативный список.</string>
     <string name="agenda_filter_clear">Сбросить фильтры</string>
     <string name="agenda_retry">Повторить</string>
+    <string name="agenda_row_open">Открыть</string>
+    <string name="agenda_row_open_focus">Открыть с фокусом</string>
+    <string name="agenda_row_refile">Перенести…</string>
+    <string name="agenda_row_properties">Свойства</string>
     <string name="agenda_indexing">Индексация: %1$d/%2$d</string>
     <string name="editor_saving">Сохранение…</string>
     <string name="editor_saved">Сохранено</string>

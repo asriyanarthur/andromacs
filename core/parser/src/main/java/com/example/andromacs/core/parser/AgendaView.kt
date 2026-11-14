@@ -4,6 +4,7 @@ package com.example.andromacs.core.parser
 enum class AgendaMode {
     TODAY,
     WEEK,
+    NO_DATE,
 }
 
 /** Sections rendered by the agenda screen (S-007 FR-3, T-039). */
@@ -45,6 +46,10 @@ object AgendaView {
                 AgendaSectionData(AgendaSection.OVERDUE, groups.overdue),
                 AgendaSectionData(AgendaSection.TODAY, groups.today),
                 AgendaSectionData(AgendaSection.THIS_WEEK, groups.thisWeek),
+                AgendaSectionData(AgendaSection.NO_DATE, groups.noDate),
+            )
+
+            AgendaMode.NO_DATE -> listOf(
                 AgendaSectionData(AgendaSection.NO_DATE, groups.noDate),
             )
         }

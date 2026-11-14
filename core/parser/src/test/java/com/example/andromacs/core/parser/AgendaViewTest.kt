@@ -53,6 +53,17 @@ class AgendaViewTest {
     }
 
     @Test
+    fun `no_date mode shows only no_date section`() {
+        val sections = AgendaView.sections(groups, AgendaMode.NO_DATE)
+
+        assertEquals(
+            listOf(AgendaSection.NO_DATE),
+            sections.map { it.section },
+        )
+        assertEquals(listOf(1), sections.map { it.count })
+    }
+
+    @Test
     fun `empty sections are omitted`() {
         val emptyWeek = AgendaGroups(today = listOf(entry))
 
@@ -66,5 +77,6 @@ class AgendaViewTest {
     fun `empty groups produce no sections`() {
         assertTrue(AgendaView.sections(AgendaGroups(), AgendaMode.TODAY).isEmpty())
         assertTrue(AgendaView.sections(AgendaGroups(), AgendaMode.WEEK).isEmpty())
+        assertTrue(AgendaView.sections(AgendaGroups(), AgendaMode.NO_DATE).isEmpty())
     }
 }
