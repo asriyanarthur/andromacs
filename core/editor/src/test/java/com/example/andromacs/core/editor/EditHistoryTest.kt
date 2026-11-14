@@ -133,5 +133,96 @@ class EditHistoryTest {
         assertEquals("fresh\n", history.buffer.text())
         assertFalse(history.canUndo)
         assertFalse(history.canRedo)
+        assertEquals(reloaded.toBytes().size.toLong(), history.totalBytes)
+    }
+
+    // --- T-151: snapshot accounting on large documents -----------------------
+
+    /**
+     * Document of [lineCount] lines, every line exactly [lineLength] characters
+     * and every line LF-terminated, so its serialized size is
+     * `lineCount * (lineLength + 1)` bytes and stays constant under
+     * [editLine] edits.
+     */
+    private fun uniformBuffer(lineLength: Int, lineCount: Int): EditorBuffer {
+        val text = StringBuilder(lineCount * (lineLength + 1))
+        repeat(lineCount) { index ->
+            text.append(('a' + index % 26).toString().repeat(lineLength)).append('\n')
+        }
+        return EditorBuffer.fromText(text.toString())
+    }
+
+    /** Equal-length replacement for line 0, so the snapshot size never drifts. */
+    private fun editLine(lineLength: Int, index: Int): String =
+        "edit-$index".padEnd(lineLength, 'x')
+
+    @Test
+    fun `totalBytes counts every snapshot exactly once`() {
+        val lineLength = 64
+        val buffer = uniformBuffer(lineLength, 64)
+        val size = buffer.toBytes().size
+        val history = EditHistory(buffer, capacity = 100, maxBytes = Int.MAX_VALUE)
+
+        var current = buffer
+        repeat(5) { index ->
+            current = history.record(current.replaceLine(0, editLine(lineLength, index)))
+        }
+
+        // Five undo steps plus the current buffer, all of the same size.
+        assertEquals(5, history.undoCount)
+        // Compile-time guard: the accumulator is Long (no Int overflow).
+        val total: Long = history.totalBytes
+        assertEquals(6L * size, total)
+
+        // Undo/redo move snapshots between stacks without re-counting them.
+        repeat(3) { assertTrue(history.undo() != null) }
+        assertEquals(6L * size, history.totalBytes)
+        repeat(2) { assertTrue(history.redo() != null) }
+        assertEquals(6L * size, history.totalBytes)
+    }
+
+    @Test
+    fun `forty edits on a 400 KiB buffer keep forty undo steps`() {
+        val lineLength = 63
+        val lineCount = 6_384 // 6 384 × 64 = 408 576 B = 399 KiB, like large-400k.org
+        val buffer = uniformBuffer(lineLength, lineCount)
+        val size = buffer.toBytes().size
+        assertEquals(408_576, size)
+        // 41 snapshots of this size fit the 16 MiB budget.
+        assertTrue(41L * size <= EditHistory.DEFAULT_MAX_BYTES)
+
+        val history = EditHistory(buffer) // defaults: 100 steps / 16 MiB
+        var current = buffer
+        repeat(40) { index ->
+            current = history.record(current.replaceLine(0, editLine(lineLength, index)))
+            assertTrue(history.totalBytes <= EditHistory.DEFAULT_MAX_BYTES)
+        }
+
+        assertEquals(40, history.undoCount)
+        assertEquals(41L * size, history.totalBytes)
+
+        // The depth is real: all 40 steps are reachable, not just counted.
+        repeat(40) { assertTrue(history.undo() != null) }
+        assertFalse(history.canUndo)
+    }
+
+    @Test
+    fun `byte budget caps the depth instead of overflowing`() {
+        val lineLength = 63
+        val buffer = uniformBuffer(lineLength, 6_384)
+        val size = buffer.toBytes().size
+        val history = EditHistory(buffer)
+
+        var current = buffer
+        repeat(60) { index ->
+            current = history.record(current.replaceLine(0, editLine(lineLength, index)))
+        }
+
+        // 16 MiB / 408 576 B = 41 snapshots (current + 40 undo steps).
+        val retained = EditHistory.DEFAULT_MAX_BYTES.toLong() / size
+        assertEquals(41L, retained)
+        assertEquals(retained - 1, history.undoCount.toLong())
+        assertEquals(retained * size, history.totalBytes)
+        assertTrue(history.totalBytes <= EditHistory.DEFAULT_MAX_BYTES)
     }
 }

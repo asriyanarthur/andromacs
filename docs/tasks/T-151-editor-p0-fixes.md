@@ -1,7 +1,8 @@
 # T-151: P0-фиксы редактора — autofill-краш на больших файлах и двойной учёт EditHistory
 
 - **ID:** T-151
-- **Статус:** `todo`
+- **Статус:** `implemented` (2026-11-14 — ждёт проверки AC-1 tester'ом на
+  эмуляторе и ревью primary; AC-2/AC-3/AC-4 — зелёные на JVM)
 - **Milestone:** M34
 - **Связь со спецификацией:** нет — два точечных багфикса (docs/15 §1: не крупная
   функциональность; прецедент — T-105). Источник: аудит T-150 + замеры tester'а
@@ -102,8 +103,103 @@ S–M
   только через S-028); НЕ запускать эмулятор/Maestro/check.sh; НЕ править
   STATE/BACKLOG/CHANGELOG/docs; НЕ коммитить.
 
+## Реализация (2026-11-14)
+
+### 1. Autofill — выбранный способ и обоснование
+
+`ViewCompat.setImportantForAutofill(window.decorView,
+View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS)` в
+`MainActivity.onCreate` **до** `setContent`.
+
+Точечного способа «только для поля редактора» в текущих зависимостях нет, и это
+проверено по байткоду фактических артефактов (Compose UI/foundation 1.10.2):
+
+- `androidx.compose.ui.platform.AndroidComposeView.getImportantForAutofill()`
+  **жёстко возвращает** `IMPORTANT_FOR_AUTOFILL_YES` (не читает значение,
+  выставленное через `setImportantForAutofill`), поэтому любой `View`-флаг ниже
+  по дереву для хоста Compose бесполезен;
+- `TextFieldDecoratorModifierNode.applySemantics` **безусловно** публикует
+  `contentDataType = ContentDataType.Text`, `fillableData` и `onFillData`
+  (а `AndroidAutofillManager.isAutofillable/isRelatedToAutofill` считает узел
+  autofill-целью именно по ним) — отключить autofill у `BasicTextField` через
+  `Modifier.semantics { }`/`clearAndSetSemantics` нельзя без потери
+  a11y-семантики поля;
+- `AutofillManager` Compose берётся из `context.getSystemService(AutofillManager)`
+  (null ⇒ `IllegalStateException`), а `LocalAutofill*` в 1.10 удалены — подменить
+  менеджер дизайном нельзя.
+
+Итог: работает только исключение на корне окна. Оно срабатывает потому, что
+`ComposeView` под `decorView` не выставляет свой режим (raw `AUTO`) и
+`isImportantForAutofill()` для него разрешается по родителю ⇒ всё поддерево
+Compose исключается из `ViewStructure`; `notifyValueChanged` из
+`onSemanticsChanged` приходит по id, которого нет в сессии, и документ больше не
+уходит в Binder-транзакцию. Это закреплено JVM-тестом
+`MainActivityAutofillTest` (decorView = NO_EXCLUDE_DESCENDANTS **и**
+`isImportantForAutofill(host) == false`).
+
+**Почему отключение на всё приложение приемлемо:** в приложении нет ни одной
+формы, которую можно автозаполнить (нет полей логина/пароля/платежей, нет
+`autofillHints` — проверено grep'ом по `app/src/main`), нет аккаунтов и нет сети
+(ADR-0010). IME, ввод, выделение и keybar (S-024) не затрагиваются: флаг влияет
+только на autofill-сессию. При появлении autofill-сценариев (вход, платёжные
+формы) решение пересмотреть: тогда — точечное исключение поля редактора через
+`ComposeView`, переопределяющий `getImportantForAutofill()` для окна редактора.
+
+### 2. EditHistory.totalBytes — дифф
+
+`record()` добавлял `current.bytes` при переносе текущего снапшота в undo-стек,
+хотя эти байты уже были учтены при его создании (в `init`/предыдущем `record`):
+
+```kotlin
+undoStack.addLast(current)
+-totalBytes += current.bytes      // ← двойной учёт
+clearRedo()
+current = Snapshot(next, next.toBytes().size)
+totalBytes += current.bytes
+```
+
+Счётчик стал `Long` (`var totalBytes: Long`, `private set`, доступен только на
+чтение — тест/диагностика); `Snapshot.bytes` остаётся `Int` (размер одного
+документа). Семантика лимитов не изменилась: 100 шагов, 16 МиБ, save-rebase
+(`markSaved`), текущий снапшот не вытесняется, минимум один undo-шаг,
+`undo`/`redo` переносят снапшоты между стеками без пересчёта.
+
+### 3. Тесты и результаты
+
+- `EditHistoryTest` (+3):
+  - `totalBytes counts every snapshot exactly once` — 5 правок, все снапшоты
+    одного размера: `totalBytes == 6 × size` (до фикса было 11 × size), после
+    3 undo / 2 redo — та же сумма; тип счётчика проверяется присваиванием в
+    `Long`;
+  - `forty edits on a 400 KiB buffer keep forty undo steps` — синтетический
+    буфер 408 576 Б (399 КиБ, как `large-400k.org`): после 40 правок
+    `undoCount == 40`, `totalBytes == 41 × size ≤ 16 МиБ`, все 40 шагов
+    реально снимаются (`undo() != null` × 40);
+  - `byte budget caps the depth instead of overflowing` — 60 правок: держится
+    ровно 41 снапшот (40 undo + текущий), `totalBytes == 41 × size`, лимит не
+    превышен.
+  - `reset clears both stacks` дополнен проверкой `totalBytes` после `reset`.
+  - Старые тесты не менялись и не ослаблялись.
+- `MainActivityAutofillTest` (+2, Robolectric): флаг на `decorView` и
+  `isImportantForAutofill(host) == false`.
+- Прогон: `:core:editor:test` — 148 тестов, 0 failures; `:app:testDebugUnitTest`
+  — 335 тестов, 0 failures; `:app:assembleDebug` — успешно.
+- Эмулятор/Maestro/`check.sh` не запускались (запрет задачи): AC-1 целиком
+  (набор на ~400 КиБ без FATAL) — за tester'ом.
+
+### Отклонения и заметки
+
+- Счётчик `totalBytes` сделан публичным read-only: иначе AC-2
+  («`totalBytes` == сумма») ненаблюдаем из теста.
+- Уточнение к формулировке контекста: переполнение `Int` у `totalBytes` не
+  достигается «к ~100 правкам» — после `trim()` сумма всегда ≤ `maxBytes`
+  (`Int`), т.е. ≤ 2 ГиБ. `Long` убирает риск только на промежуточных
+  сложениях; взято как требует задача, поведение не меняет.
+- CHANGELOG/STATE/BACKLOG не трогались (консолидирует primary).
+
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-14 | Создано по итогам аудита T-150 и замеров на эмуляторе |
+| 2026-11-14 | Реализованы оба фикса (autofill — флаг на `decorView`; `EditHistory.totalBytes` — без двойного учёта, `Long`), тесты +5, прогон JVM/assembleDebug зелёный |

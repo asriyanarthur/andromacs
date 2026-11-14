@@ -17,7 +17,9 @@ package com.example.andromacs.core.editor
  * - [markSaved] rebases dirty state of every snapshot to the newly saved
  *   bytes, so undoing back to the saved content is clean and undoing past it
  *   is dirty;
- * - [reset] is used on load / external reload.
+ * - [reset] is used on load / external reload;
+ * - each retained snapshot contributes its serialized size to [totalBytes]
+ *   exactly once, wherever it lives (current, undo or redo) — T-151.
  *
  * Not thread-safe; owned by the editor ViewModel. Selection/cursor positions
  * are not part of the snapshot (documented M4 limitation).
@@ -36,7 +38,18 @@ class EditHistory(
     private val undoStack = ArrayDeque<Snapshot>()
     private val redoStack = ArrayDeque<Snapshot>()
     private var current = Snapshot(initial, initial.toBytes().size)
-    private var totalBytes = current.bytes
+
+    /**
+     * Serialized bytes referenced by every retained snapshot (current + undo +
+     * redo), each snapshot counted **once** (T-151).
+     *
+     * Accumulated as [Long] so a sum of snapshot sizes can never overflow while
+     * snapshots are being added before [trim] runs (`maxBytes` itself is an Int,
+     * so the retained total is bounded by it once trimming has happened).
+     * Public read-only: test/diagnostic aid, not part of the editor contract.
+     */
+    var totalBytes: Long = current.bytes.toLong()
+        private set
 
     /** Current buffer; always the same object the owner put in [record]. */
     val buffer: EditorBuffer get() = current.buffer
@@ -60,8 +73,10 @@ class EditHistory(
     fun record(next: EditorBuffer): EditorBuffer {
         if (next === current.buffer) return current.buffer
 
+        // `current` already contributes its bytes to [totalBytes]; moving it to
+        // the undo stack is byte-neutral (T-151: it used to be added a second
+        // time here, halving the effective undo depth on large files).
         undoStack.addLast(current)
-        totalBytes += current.bytes
         clearRedo()
 
         current = Snapshot(next, next.toBytes().size)
@@ -106,7 +121,7 @@ class EditHistory(
         undoStack.clear()
         redoStack.clear()
         current = Snapshot(buffer, buffer.toBytes().size)
-        totalBytes = current.bytes
+        totalBytes = current.bytes.toLong()
     }
 
     private fun clearRedo() {
