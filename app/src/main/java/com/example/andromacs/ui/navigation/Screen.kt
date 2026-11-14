@@ -44,8 +44,17 @@ sealed interface Screen {
         val initialStartLine: Int? = null,
     ) : Screen
 
-    /** Редактор файла. */
-    data class Editor(val path: String) : Screen
+    /**
+     * Редактор файла.
+     *
+     * @param path путь файла относительно выбранной папки
+     * @param initialStartLine строка, вокруг которой центрируется стартовое
+     *   окно редактора (S-029 §4, S-012 FR-9); `null` — обычное открытие
+     */
+    data class Editor(
+        val path: String,
+        val initialStartLine: Int? = null,
+    ) : Screen
 
     /**
      * Поиск по файлам/содержимому.
@@ -152,7 +161,11 @@ internal object ScreenCodec {
             screen.path,
             screen.initialStartLine ?: NO_LINE,
         )
-        is Screen.Editor -> arrayListOf(EDITOR, screen.path)
+        is Screen.Editor -> arrayListOf(
+            EDITOR,
+            screen.path,
+            screen.initialStartLine ?: NO_LINE,
+        )
         is Screen.Search -> arrayListOf(
             SEARCH,
             screen.origin.name,
@@ -191,7 +204,8 @@ internal object ScreenCodec {
             }
             EDITOR -> {
                 val path = list.getOrNull(1) as? String ?: return null
-                Screen.Editor(path)
+                val line = list.getOrNull(2) as? Int ?: NO_LINE
+                Screen.Editor(path, line.takeIf { it >= 0 })
             }
             SEARCH -> {
                 val name = list.getOrNull(1) as? String ?: return null

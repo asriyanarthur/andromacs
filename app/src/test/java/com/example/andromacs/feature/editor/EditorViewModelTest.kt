@@ -15,6 +15,7 @@ import com.example.andromacs.feature.outline.NarrowingSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -754,18 +755,226 @@ class EditorViewModelTest {
         assertEquals("* B\nbody\nextra\n", redone.windowText(redoneWindow!!))
     }
 
+    // --- Windowed editor (S-029, ADR-0020, T-159) --------------------------
+
+    /** ~260 KiB / 8000 lines — above the 150 KiB windowed-editor threshold. */
+    private fun largeBuffer(
+        lineCount: Int = 8000,
+        ending: String = "\n",
+    ): EditorBuffer {
+        val text = buildString {
+            for (index in 0 until lineCount) {
+                append("* line ")
+                append(index)
+                append(' ')
+                append("x".repeat(20))
+                append(ending)
+            }
+        }
+        return EditorBuffer.fromText(text)
+    }
+
     private fun viewModel(
         repository: EditorDocumentRepository,
         saveRepository: EditorSaveRepository = FakeSaveRepository(),
         ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = mainDispatcher,
         narrowingSession: NarrowingSession = NarrowingSession(),
+        initialStartLine: Int? = null,
     ): EditorViewModel = EditorViewModel(
         relativePath = "todo.org",
         repository = repository,
         saveRepository = saveRepository,
         narrowingSession = narrowingSession,
+        initialStartLine = initialStartLine,
         ioDispatcher = ioDispatcher,
     )
+
+    private suspend fun TestScope.loadedWindowed(
+        buffer: EditorBuffer = largeBuffer(),
+        session: NarrowingSession = NarrowingSession(),
+        initialStartLine: Int? = null,
+    ): EditorViewModel {
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(buffer)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            narrowingSession = session,
+            initialStartLine = initialStartLine,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        return viewModel
+    }
+
+    @Test
+    fun `large documents expose a window, small ones keep the whole-file path`() = runTest {
+        val small = viewModel(FakeEditorRepository(EditorLoadResult.Loaded(buffer)))
+        small.load()
+        advanceUntilIdle()
+        assertEquals(null, small.windowState.value.window)
+        assertFalse(small.windowState.value.isWindowed)
+
+        val large = loadedWindowed()
+        val window = large.windowState.value.window
+        assertTrue(window != null)
+        assertTrue(window!!.endExclusive <= large.buffer().lineCount)
+        assertTrue(window.startLine >= 0)
+    }
+
+    @Test
+    fun `window edit leaves bytes outside the window byte-identical`() = runTest {
+        val original = largeBuffer()
+        val viewModel = loadedWindowed(original)
+        val window = viewModel.windowState.value.window!!
+        val shown = original.windowText(window)
+
+        // Change the very last line held by the window: content outside the
+        // window starts right after it.
+        val edited = shown.replaceFirst("* line 0 ", "* line 0 EDITED ")
+
+        viewModel.onWindowTextChanged(window, edited)
+
+        val loaded = viewModel.state.value as EditorState.Loaded
+        val expected = original.text().replaceFirst("* line 0 ", "* line 0 EDITED ")
+        assertEquals(expected, loaded.buffer.text())
+        assertTrue(loaded.buffer.toBytes().contentEquals(expected.toByteArray()))
+        // Bytes after the window (everything from its end line on) untouched.
+        assertEquals(
+            original.windowText(EditorWindow(window.endExclusive, original.lineCount)),
+            loaded.buffer.windowText(EditorWindow(window.endExclusive, loaded.buffer.lineCount)),
+        )
+        assertTrue(viewModel.isDirty)
+    }
+
+    @Test
+    fun `window edit at the window end keeps the following lines intact`() = runTest {
+        val original = largeBuffer()
+        val viewModel = loadedWindowed(original)
+        val window = viewModel.windowState.value.window!!
+        val lastWindowLine = window.endExclusive - 1
+        val shown = original.windowText(window)
+        val edited = shown.replaceFirst("* line $lastWindowLine ", "* line $lastWindowLine EDITED ")
+
+        viewModel.onWindowTextChanged(window, edited)
+
+        val loaded = viewModel.state.value as EditorState.Loaded
+        val expected = original.text()
+            .replaceFirst("* line $lastWindowLine ", "* line $lastWindowLine EDITED ")
+        assertEquals(expected, loaded.buffer.text())
+        assertTrue(loaded.buffer.toBytes().contentEquals(expected.toByteArray()))
+    }
+
+    @Test
+    fun `undo and redo across a window edit restore text and the window`() = runTest {
+        val original = largeBuffer()
+        val viewModel = loadedWindowed(original)
+        val window = viewModel.windowState.value.window!!
+        val shown = original.windowText(window)
+        val edited = shown.replaceFirst("* line 5 ", "* line 5 EDITED ")
+        viewModel.onWindowTextChanged(window, edited)
+        val editedBuffer = viewModel.buffer()
+
+        viewModel.undo()
+
+        assertEquals(original.text(), viewModel.buffer().text())
+        assertEquals(window, viewModel.windowState.value.window)
+        assertTrue(viewModel.historyState.value.canRedo)
+
+        viewModel.redo()
+
+        assertEquals(editedBuffer.text(), viewModel.buffer().text())
+        assertTrue(viewModel.historyState.value.canUndo)
+    }
+
+    @Test
+    fun `windowed narrowing keeps the window inside the focus range`() = runTest {
+        val lines = MutableList(8000) { index -> "* line $index ${"x".repeat(20)}" }
+        lines[40] = "* Focus Point ${"x".repeat(20)}"
+        val original = EditorBuffer.fromText(lines.joinToString("\n", postfix = "\n"))
+        val session = NarrowingSession().apply {
+            setFocus("todo.org", OutlineFocus(title = "Focus Point", level = 1, startLine = 40), 40..139)
+        }
+        val viewModel = loadedWindowed(original, session)
+
+        val narrowing = viewModel.narrowingState.value
+        assertEquals(EditorWindow(40, 140), narrowing.window)
+        val window = viewModel.windowState.value.window!!
+        assertTrue(window.startLine >= 40)
+        assertTrue(window.endExclusive <= 140)
+
+        val shown = original.windowText(window)
+        val edited = shown.replaceFirst("* Focus Point ", "* Focus Point EDITED ")
+        viewModel.onWindowTextChanged(window, edited)
+
+        val loaded = viewModel.state.value as EditorState.Loaded
+        // Bytes outside the focus range are untouched.
+        assertEquals(
+            original.windowText(EditorWindow(0, 40)),
+            loaded.buffer.windowText(EditorWindow(0, 40)),
+        )
+        assertEquals(
+            original.windowText(EditorWindow(140, original.lineCount)),
+            loaded.buffer.windowText(EditorWindow(140, loaded.buffer.lineCount)),
+        )
+        // The outer focus range is preserved (not replaced by the small window).
+        assertEquals(EditorWindow(40, 140), viewModel.narrowingState.value.window)
+        assertTrue(viewModel.windowState.value.window!!.startLine >= 40)
+        assertTrue(viewModel.windowState.value.window!!.endExclusive <= 140)
+    }
+
+    @Test
+    fun `initial start line centers the window and the cursor`() = runTest {
+        val original = largeBuffer()
+        val viewModel = loadedWindowed(original, initialStartLine = 6000)
+
+        val window = viewModel.windowState.value.window!!
+        assertTrue(6000 in window.startLine until window.endExclusive)
+        val expectedOffset = original.lines.take(6000).sumOf { it.length + 1 }
+        assertEquals(expectedOffset, viewModel.selectionRequest.value?.start)
+        assertEquals(expectedOffset, viewModel.selectionRequest.value?.end)
+    }
+
+    @Test
+    fun `initial start line at the end of the file is clamped into the window`() = runTest {
+        val original = largeBuffer()
+        val viewModel = loadedWindowed(original, initialStartLine = 7999)
+
+        val window = viewModel.windowState.value.window!!
+        assertTrue(7999 in window.startLine until window.endExclusive)
+        assertEquals(original.lineCount, window.endExclusive)
+    }
+
+    @Test
+    fun `windowed offset mapping round trips`() = runTest {
+        val viewModel = loadedWindowed()
+        viewModel.onWindowScrolledToLine(5000)
+        val window = viewModel.windowState.value.window!!
+        assertTrue(5000 in window.startLine until window.endExclusive)
+
+        for (local in listOf(0, 1, 100, 1000)) {
+            val absolute = viewModel.toAbsoluteOffset(local)
+            assertTrue(absolute != null)
+            assertEquals(local, viewModel.toLocalOffset(absolute!!))
+        }
+    }
+
+    @Test
+    fun `window edit preserves CRLF separators of unchanged lines`() = runTest {
+        val original = largeBuffer(ending = "\r\n")
+        val viewModel = loadedWindowed(original)
+        val window = viewModel.windowState.value.window!!
+        val shown = original.windowText(window)
+        val edited = shown.replaceFirst("* line 3 ", "* line 3 EDITED ")
+
+        viewModel.onWindowTextChanged(window, edited)
+
+        val loaded = viewModel.state.value as EditorState.Loaded
+        val expected = original.text().replaceFirst("* line 3 ", "* line 3 EDITED ")
+        assertEquals(expected, loaded.buffer.text())
+        assertTrue(loaded.buffer.toBytes().contentEquals(expected.toByteArray()))
+    }
+
+    private fun EditorViewModel.buffer(): EditorBuffer =
+        (state.value as EditorState.Loaded).buffer
 
     private class FakeEditorRepository(
         var result: EditorLoadResult = EditorLoadResult.Loaded(

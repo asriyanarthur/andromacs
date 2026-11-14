@@ -4,8 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.andromacs.core.editor.EditHistory
+import com.example.andromacs.core.editor.EditWindowController
+import com.example.andromacs.core.editor.EditWindowPolicy
 import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.editor.EditorWindow
+import com.example.andromacs.core.editor.LargeFileEditPolicy
 import com.example.andromacs.core.io.save.ConflictOutcome
 import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveErrorCode
@@ -33,6 +36,37 @@ data class EditorHistoryState(
 )
 
 /**
+ * Which lines the text field holds when the windowed editor is active
+ * (S-029 FR-2, ADR-0020 §1, T-159).
+ *
+ * [window] is `null` for the whole-file path (documents at or below the
+ * 150 KiB threshold, S-029 FR-6): the field then shows the whole (or narrowed)
+ * document exactly as before. [startOffset] is the absolute LF offset of the
+ * window's first character, so the UI can translate window-local offsets that
+ * Compose gives it (tap/selection/keybar/date picker) into document offsets
+ * without rescanning the document.
+ */
+data class EditorWindowState(
+    val window: EditorWindow? = null,
+    val startOffset: Int = 0,
+) {
+    val isWindowed: Boolean get() = window != null
+}
+
+/**
+ * Absolute selection the text field must adopt after a state change that the
+ * user did not cause directly (load with `initialStartLine`, undo/redo).
+ *
+ * [token] makes repeated restores of the same offsets distinct values, so the
+ * UI's `LaunchedEffect` re-applies the selection even when start/end repeat.
+ */
+data class EditorSelectionRequest(
+    val start: Int,
+    val end: Int,
+    val token: Int,
+)
+
+/**
  * Owns the editable buffer of one file (S-005 FR-1, T-028).
  *
  * Editing only mutates [EditorBuffer] (no parser calls per keystroke); the
@@ -48,6 +82,7 @@ class EditorViewModel(
     private val repository: EditorDocumentRepository,
     private val saveRepository: EditorSaveRepository,
     private val narrowingSession: NarrowingSession = NarrowingSession(),
+    private val initialStartLine: Int? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
@@ -86,11 +121,34 @@ class EditorViewModel(
     private var history: EditHistory? = null
 
     /**
-     * Window shown for each undo/redo snapshot (T-103 fix, FR-8 undo/redo).
-     * Kept in lockstep with [EditHistory] stacks by [trimWindowHistory].
+     * Window/cursor state shown for each undo/redo snapshot (T-103 fix, FR-8
+     * undo/redo; extended with the edit window and selection for the windowed
+     * editor, S-029 FR-3, T-159). Kept in lockstep with [EditHistory] stacks by
+     * [trimWindowHistory]; the history limits (100/16 MiB) are untouched — the
+     * extra fields are a few ints per snapshot.
      */
-    private val undoWindows = ArrayDeque<EditorWindow?>()
-    private val redoWindows = ArrayDeque<EditorWindow?>()
+    private val undoWindows = ArrayDeque<WindowSnapshot?>()
+    private val redoWindows = ArrayDeque<WindowSnapshot?>()
+
+    private val _windowState = MutableStateFlow(EditorWindowState())
+
+    /**
+     * Lines currently held by the text field; `window == null` below the
+     * windowed-editor threshold (S-029 FR-6, ADR-0020 §2).
+     */
+    val windowState: StateFlow<EditorWindowState> = _windowState.asStateFlow()
+
+    private val _selectionRequest = MutableStateFlow<EditorSelectionRequest?>(null)
+
+    /** Selection to adopt after load/undo/redo (windowed mode only). */
+    val selectionRequest: StateFlow<EditorSelectionRequest?> = _selectionRequest.asStateFlow()
+
+    private var windowDocument: BufferWindowDocument? = null
+    private var windowController: EditWindowController? = null
+    private var currentEditWindow: EditorWindow? = null
+    private var selectionStart: Int = 0
+    private var selectionEnd: Int = 0
+    private var selectionToken: Int = 0
 
     private var loadJob: Job? = null
     private var saveJob: Job? = null
@@ -109,6 +167,11 @@ class EditorViewModel(
             history = null
             undoWindows.clear()
             redoWindows.clear()
+            windowDocument = null
+            windowController = null
+            currentEditWindow = null
+            _windowState.value = EditorWindowState()
+            _selectionRequest.value = null
             publishHistory()
             val result = try {
                 AppLog.measureSuspend(PERF_EDITOR_LOAD) {
@@ -128,6 +191,7 @@ class EditorViewModel(
                     // invalid range falls back to the whole file with an
                     // explanation instead of failing (FR-8 edge cases).
                     _narrowing.value = resolveNarrowing(result.buffer)
+                    initWindow(result.buffer, initialStartLine)
                     EditorState.Loaded(result.buffer)
                 }
 
@@ -151,6 +215,8 @@ class EditorViewModel(
      */
     fun onTextChanged(text: String) {
         val loaded = _state.value as? EditorState.Loaded ?: return
+        // Captured before the narrowing window follows the typed text below.
+        val previousSnapshot = currentSnapshot()
         val window = _narrowing.value.window
         val next: EditorBuffer
         if (window != null && window.endExclusive <= loaded.buffer.lineCount) {
@@ -167,7 +233,7 @@ class EditorViewModel(
         }
         val currentHistory = history ?: EditHistory(loaded.buffer).also { history = it }
         // The snapshot being replaced was shown with the old window.
-        undoWindows.addLast(window)
+        undoWindows.addLast(previousSnapshot)
         redoWindows.clear()
         val updated = currentHistory.record(next)
         trimWindowHistory()
@@ -180,6 +246,96 @@ class EditorViewModel(
     }
 
     /**
+     * Applies the whole text of [window] from the text field (S-029 FR-2,
+     * ADR-0020 §3, T-159).
+     *
+     * The edit goes through [EditorBuffer.replaceWindowEditPreservingEndings],
+     * so every byte outside [window] and the original separators of unchanged
+     * lines inside it stay identical (T-156). The window then reflects exactly
+     * the range the user typed ([WindowEdit.window]) — [EditWindowController]
+     * adopts it so a line added/removed at the edge is never dropped from the
+     * field. Only the windowed editor calls this; below the threshold the
+     * whole-file [onTextChanged] path is used unchanged.
+     */
+    fun onWindowTextChanged(window: EditorWindow, text: String) {
+        val loaded = _state.value as? EditorState.Loaded ?: return
+        val controller = windowController
+        if (controller == null || currentEditWindow == null) {
+            // Not in windowed mode (or a stale call after load): the local text
+            // is the whole field text, so fall back to the normal path.
+            onTextChanged(text)
+            return
+        }
+        if (window.endExclusive > loaded.buffer.lineCount) return
+        val oldLineCount = loaded.buffer.lineCount
+        val edit = loaded.buffer.replaceWindowEditPreservingEndings(window, text)
+        if (edit.buffer === loaded.buffer) return
+
+        val currentHistory = history ?: EditHistory(loaded.buffer).also { history = it }
+        undoWindows.addLast(currentSnapshot())
+        redoWindows.clear()
+        val updated = currentHistory.record(edit.buffer)
+        trimWindowHistory()
+        _state.value = EditorState.Loaded(updated)
+
+        // Narrowing is the outer bound (ADR-0020 §6): the focus range grows or
+        // shrinks with the lines edited inside it, but is never replaced by the
+        // (smaller) visible window.
+        keepNarrowingCoveringWindow(edit.buffer, oldLineCount)
+        revalidateWindow(updated)
+
+        windowDocument?.update(updated)
+        controller.onDocumentChanged(oldLineCount, updated.lineCount)
+        controller.setOuterBounds(_narrowing.value.window)
+        controller.setWindow(edit.window)
+        currentEditWindow = controller.window
+        publishWindow()
+
+        publishHistory()
+        if (_saveState.value !is EditorSaveState.Saving) {
+            _saveState.value = EditorSaveState.Idle
+        }
+    }
+
+    /** Maps a window-local LF offset to a document offset (windowed mode). */
+    fun toAbsoluteOffset(localOffset: Int): Int? =
+        windowController?.takeIf { currentEditWindow != null }?.toAbsoluteOffset(localOffset)
+
+    /** Maps a document LF offset to a window-local offset (windowed mode). */
+    fun toLocalOffset(absoluteOffset: Int): Int? =
+        windowController?.takeIf { currentEditWindow != null }?.toLocalOffset(absoluteOffset)
+
+    /**
+     * The text field reports its selection (absolute LF offsets) after every
+     * change; it is stored in the undo snapshot and used to bring the cursor
+     * into view, shifting the window when it reaches the edge (ADR-0020 §4).
+     */
+    fun onSelectionChanged(start: Int, end: Int) {
+        selectionStart = start.coerceAtLeast(0)
+        selectionEnd = end.coerceAtLeast(0)
+        val controller = windowController ?: return
+        if (currentEditWindow == null) return
+        val line = windowDocument?.lineOfOffset(maxOf(selectionStart, selectionEnd)) ?: return
+        controller.ensureVisible(EditorWindow(line, line))
+        currentEditWindow = controller.window
+        publishWindow()
+    }
+
+    /**
+     * The viewport was scrolled to document line [absoluteLine]; the window
+     * follows in chunks when the viewport (plus margin) leaves it (ADR-0020 §4).
+     */
+    fun onWindowScrolledToLine(absoluteLine: Int) {
+        val controller = windowController ?: return
+        if (currentEditWindow == null) return
+        val lineCount = _state.value.let { (it as? EditorState.Loaded)?.buffer?.lineCount } ?: return
+        val top = absoluteLine.coerceIn(0, maxOf(0, lineCount - 1))
+        controller.ensureVisible(EditorWindow(top, top + controller.policy.visibleLines))
+        currentEditWindow = controller.window
+        publishWindow()
+    }
+
+    /**
      * "Показать весь файл" (S-017 FR-7): drops the local window and clears the
      * focus in the session, but leaves the outline filter untouched (OQ-031).
      * The buffer is not modified, so unsaved edits are kept.
@@ -189,6 +345,11 @@ class EditorViewModel(
         AppLog.event("ui.editor.narrow_widen")
         narrowingSession.clearFocus(relativePath)
         _narrowing.value = EditorNarrowingState()
+        windowController?.setOuterBounds(null)
+        windowController?.let {
+            currentEditWindow = it.window
+            publishWindow()
+        }
     }
 
     /** Restores the previous buffer (T-031); returns `false` when unavailable. */
@@ -196,8 +357,8 @@ class EditorViewModel(
         AppLog.event("ui.editor.undo")
         return restoreHistory(
             step = { it.undo() },
-            takeWindow = { undoWindows.removeLastOrNull() },
-            pushWindow = { redoWindows.addLast(it) },
+            takeSnapshot = { undoWindows.removeLastOrNull() },
+            pushSnapshot = { redoWindows.addLast(it) },
         )
     }
 
@@ -206,30 +367,88 @@ class EditorViewModel(
         AppLog.event("ui.editor.redo")
         return restoreHistory(
             step = { it.redo() },
-            takeWindow = { redoWindows.removeLastOrNull() },
-            pushWindow = { undoWindows.addLast(it) },
+            takeSnapshot = { redoWindows.removeLastOrNull() },
+            pushSnapshot = { undoWindows.addLast(it) },
         )
     }
 
     private fun restoreHistory(
         step: (EditHistory) -> EditorBuffer?,
-        takeWindow: () -> EditorWindow?,
-        pushWindow: (EditorWindow?) -> Unit,
+        takeSnapshot: () -> WindowSnapshot?,
+        pushSnapshot: (WindowSnapshot?) -> Unit,
     ): Boolean {
         if (_saveState.value is EditorSaveState.Saving) return false
         val history = history ?: return false
+        val previousLineCount = (_state.value as? EditorState.Loaded)?.buffer?.lineCount ?: 0
         val restored = step(history) ?: return false
-        // The window is part of the snapshot: undoing an edit that added lines
-        // must restore the narrower window of that snapshot, not the current
-        // (grown) one.
-        val restoredWindow = takeWindow()
-        pushWindow(_narrowing.value.window)
+        // The window/cursor are part of the snapshot: undoing an edit that added
+        // lines must restore the narrower window of that snapshot, not the
+        // current (grown) one (S-029 FR-3).
+        val restoredSnapshot = takeSnapshot()
+        pushSnapshot(currentSnapshot())
         _state.value = EditorState.Loaded(restored)
-        applyRestoredWindow(restored, restoredWindow)
+        applyRestoredWindow(restored, restoredSnapshot?.narrowing)
+        applyRestoredEditWindow(restored, previousLineCount, restoredSnapshot)
         trimWindowHistory()
         _saveState.value = EditorSaveState.Idle
         publishHistory()
         return true
+    }
+
+    /**
+     * Rebuilds the window/cursor of the restored buffer (T-159).
+     *
+     * The edit window is restored from the snapshot (clamped to the restored
+     * document and the current narrowing bounds) and the cursor is brought into
+     * view. Below the threshold the controller is dropped and the whole-file
+     * path takes over.
+     */
+    private fun applyRestoredEditWindow(
+        buffer: EditorBuffer,
+        previousLineCount: Int,
+        snapshot: WindowSnapshot?,
+    ) {
+        if (!isWindowed(buffer)) {
+            windowDocument = null
+            windowController = null
+            currentEditWindow = null
+            publishWindow()
+            return
+        }
+        val existingDocument = windowDocument
+        val existingController = windowController
+        val document: BufferWindowDocument
+        val controller: EditWindowController
+        if (existingDocument == null || existingController == null) {
+            document = BufferWindowDocument(buffer)
+            controller = EditWindowController(
+                document = document,
+                policy = EditWindowPolicy(),
+                initialStartLine = snapshot?.editWindow?.startLine,
+                outerBounds = _narrowing.value.window,
+            )
+            windowDocument = document
+            windowController = controller
+        } else {
+            document = existingDocument
+            controller = existingController
+            document.update(buffer)
+            controller.onDocumentChanged(previousLineCount, buffer.lineCount)
+            controller.setOuterBounds(_narrowing.value.window)
+        }
+        val target = snapshot?.editWindow
+        if (target != null) controller.setWindow(target)
+        currentEditWindow = controller.window
+
+        val start = snapshot?.selectionStart ?: 0
+        val end = snapshot?.selectionEnd ?: start
+        selectionStart = start
+        selectionEnd = end
+        val line = document.lineOfOffset(maxOf(start, end))
+        controller.ensureVisible(EditorWindow(line, line))
+        currentEditWindow = controller.window
+        publishWindow()
+        publishSelection(start, end)
     }
 
     /**
@@ -400,6 +619,11 @@ class EditorViewModel(
                 redoWindows.clear()
                 _state.value = EditorState.Loaded(externalBuffer)
                 _narrowing.value = EditorNarrowingState()
+                windowDocument = null
+                windowController = null
+                currentEditWindow = null
+                initWindow(externalBuffer, startLine = null)
+                _selectionRequest.value = null
                 _saveState.value = EditorSaveState.TheirsLoaded
                 publishHistory()
             }
@@ -420,6 +644,95 @@ class EditorViewModel(
                 )
             }
         }
+    }
+
+    // --- windowed editor (S-029, ADR-0020, T-159) --------------------------
+
+    /** Windowed mode starts strictly above the T-154 guard threshold (ADR-0020 §2). */
+    private fun isWindowed(buffer: EditorBuffer): Boolean =
+        buffer.serializedSize > LargeFileEditPolicy.EDITOR_SIZE_WARNING_BYTES
+
+    /**
+     * Creates the window controller for a freshly loaded document.
+     *
+     * Below the threshold no controller exists and [EditorWindowState.window]
+     * stays `null`, so the UI keeps the byte-for-byte previous whole-file path
+     * (S-029 FR-6). [startLine] (from `Screen.Editor`) centers the initial
+     * window on that line (S-012 FR-9).
+     */
+    private fun initWindow(buffer: EditorBuffer, startLine: Int?) {
+        currentEditWindow = null
+        if (!isWindowed(buffer)) {
+            windowDocument = null
+            windowController = null
+            publishWindow()
+            return
+        }
+        val document = BufferWindowDocument(buffer)
+        val controller = EditWindowController(
+            document = document,
+            policy = EditWindowPolicy(),
+            initialStartLine = startLine,
+            outerBounds = _narrowing.value.window,
+        )
+        windowDocument = document
+        windowController = controller
+        currentEditWindow = controller.window
+        publishWindow()
+        if (startLine != null) {
+            val line = startLine.coerceIn(0, maxOf(0, buffer.lineCount - 1))
+            val offset = document.lineStartOffset(line)
+            publishSelection(offset, offset)
+        }
+    }
+
+    private fun publishWindow() {
+        val controller = windowController
+        val window = currentEditWindow
+        if (controller == null || window == null) {
+            _windowState.value = EditorWindowState()
+            return
+        }
+        _windowState.value = EditorWindowState(
+            window = window,
+            startOffset = controller.toAbsoluteOffset(0) ?: 0,
+        )
+    }
+
+    private fun publishSelection(start: Int, end: Int) {
+        selectionStart = start
+        selectionEnd = end
+        if (currentEditWindow == null) return
+        selectionToken++
+        _selectionRequest.value = EditorSelectionRequest(start, end, selectionToken)
+    }
+
+    private fun currentSnapshot(): WindowSnapshot = WindowSnapshot(
+        narrowing = _narrowing.value.window,
+        editWindow = currentEditWindow,
+        selectionStart = selectionStart,
+        selectionEnd = selectionEnd,
+    )
+
+    /**
+     * Keeps the narrowed focus range covering the window after an edit inside
+     * it: the range grows/shrinks by the line delta (clamped to the document)
+     * instead of being replaced by the smaller visible window (ADR-0020 §6).
+     */
+    private fun keepNarrowingCoveringWindow(buffer: EditorBuffer, oldLineCount: Int) {
+        val current = _narrowing.value.window ?: return
+        val edited = currentEditWindow ?: return
+        if (edited.startLine < current.startLine || edited.endExclusive > current.endExclusive) {
+            return
+        }
+        val delta = buffer.lineCount - oldLineCount
+        if (delta == 0) return
+        val end = (current.endExclusive + delta)
+            .coerceIn(current.startLine, maxOf(current.startLine, buffer.lineCount))
+        if (end == current.endExclusive) return
+        _narrowing.value = _narrowing.value.copy(
+            window = EditorWindow(current.startLine, end),
+        )
     }
 
     private fun publishHistory() {
@@ -511,6 +824,18 @@ class EditorViewModel(
         _confirmDiscard.value = false
     }
 
+    /**
+     * Window/cursor state recorded with an undo snapshot (T-159): the narrowing
+     * range, the edit window, and the absolute selection. Only a few ints per
+     * snapshot, so the `EditHistory` limits stay untouched.
+     */
+    private data class WindowSnapshot(
+        val narrowing: EditorWindow?,
+        val editWindow: EditorWindow?,
+        val selectionStart: Int,
+        val selectionEnd: Int,
+    )
+
     companion object {
         private const val PERF_EDITOR_LOAD = "perf.editor.load"
         private const val PERF_EDITOR_SAVE = "perf.editor.save"
@@ -520,6 +845,7 @@ class EditorViewModel(
             repository: EditorDocumentRepository,
             saveRepository: EditorSaveRepository,
             narrowingSession: NarrowingSession = NarrowingSession(),
+            initialStartLine: Int? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -531,6 +857,7 @@ class EditorViewModel(
                     repository = repository,
                     saveRepository = saveRepository,
                     narrowingSession = narrowingSession,
+                    initialStartLine = initialStartLine,
                 ) as T
             }
         }

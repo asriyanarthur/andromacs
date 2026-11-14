@@ -303,6 +303,56 @@ class EditWindowControllerTest {
         assertEquals(0, firstLineOffset)
     }
 
+    // --- T-159: adopting the exact range held by the field -----------------
+
+    @Test
+    fun setWindowAdoptsExactRangeIncludingGrowthByOne() {
+        val controller = EditWindowController(document(10_000))
+        val typed = EditorWindow(200, 601)
+
+        controller.setWindow(typed)
+
+        assertEquals(typed, controller.window)
+        // The viewport stays inside the adopted window.
+        assertTrue(controller.visibleRange.startLine >= typed.startLine)
+        assertTrue(controller.visibleRange.endExclusive <= typed.endExclusive)
+    }
+
+    @Test
+    fun setWindowClampsToNarrowingBoundsAndDocument() {
+        val controller = EditWindowController(
+            document(1000),
+            outerBounds = EditorWindow(100, 200),
+        )
+
+        controller.setWindow(EditorWindow(150, 400))
+        assertEquals(EditorWindow(150, 200), controller.window)
+
+        controller.setWindow(EditorWindow(50, 150))
+        assertEquals(EditorWindow(100, 150), controller.window)
+
+        controller.setWindow(EditorWindow(900, 1000))
+        assertTrue(controller.window.startLine >= 100)
+        assertTrue(controller.window.endExclusive <= 200)
+    }
+
+    @Test
+    fun setWindowKeepsOffsetsConsistent() {
+        val controller = EditWindowController(document(1000))
+        controller.ensureVisible(EditorWindow(500, 501))
+        val adopted = EditorWindow(300, 700)
+
+        controller.setWindow(adopted)
+
+        assertEquals(adopted, controller.window)
+        assertEquals(
+            controller.windowLength,
+            controller.toAbsoluteOffset(controller.windowLength)!! -
+                controller.toAbsoluteOffset(0)!!,
+        )
+        assertEquals(controller.window.startLine, controller.toAbsoluteLine(0))
+    }
+
     @Test
     fun sameInputProducesSameWindow() {
         val first = EditWindowController(document(10_000))

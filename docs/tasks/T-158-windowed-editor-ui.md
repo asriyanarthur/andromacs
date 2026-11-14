@@ -1,7 +1,10 @@
 # T-158: UI — BasicTextField в окне (EditorContent)
 
 - **ID:** T-158
-- **Статус:** `todo`
+- **Статус:** `implemented` (2026-11-14 — окно в `EditorContent`: текст поля =
+  `windowText`, сдвиг чанками с пиксельной коррекцией, selection в absolute,
+  T-136/keybar/DatePicker через absolute↔local; ниже порога путь байт-в-байт
+  прежний. Инстрементальные AC-1…AC-3 — гейт T-161; см. отчёт)
 - **Milestone:** M36
 - **Связь со спецификацией:** [S-029](../specs/S-029-windowed-editor.md) FR-2…
   FR-7; [ADR-0020](../adr/0020-windowed-editor.md) §1/§4/§8; детали — T-155 §6
@@ -68,8 +71,62 @@ L
   save-pipeline; НЕ запускать check.sh/Maestro/connected (гейт — T-161);
   НЕ коммитить; docs — только свой task-файл.
 
+## Отчёт о реализации (2026-11-14)
+
+- `EditorContent` показывает `windowText(editWindow)`, если VM отдала окно
+  (`EditorWindowState.window != null`, т.е. >150 КиБ); иначе — прежний
+  whole-file/narrowed текст без изменений.
+- Правка поля уходит в `onWindowTextChanged(window, text)`; `TextFieldValue.text`
+  остаётся локальным.
+- selection/cursor хранятся в **absolute** offset'ах и пересчитываются в
+  локальные при смене окна — сдвиг окна не теряет курсор/выделение (AC-2,
+  инстрементально — T-161).
+- Непрерывность скролла: `verticalScroll` остаётся; top-строка вьюпорта
+  сообщается VM (`onWindowScrolledToLine`), окно двигается чанками; после смены
+  окна скролл корректируется на `deltaLines × lineHeight`, сохраняя absolute-top.
+- IME-composing (фактическая реализация): guard по
+  `TextFieldValue.composition != null` в оконном режиме. Пока композиция
+  активна: (а) внешняя перепись `TextFieldValue` (смена окна/`selectionRequest`/
+  undo) и (б) пиксельная коррекция `scrollState` — ОТКЛАДЫВАЮТСЯ
+  (`pendingWindowSync`); также откладываются VM-уведомления о курсоре
+  (`onSelectionChanged`) и скролле (`onWindowScrolledToLine`), которые могли бы
+  сдвинуть окно под композицией, — они паркуются в `pendingSelectionReport`/
+  `pendingScrollLine`. При завершении композиции (ключ эффекта —
+  `fieldValue.composition == null`) отложенная перепись + коррекция скролла +
+  флаш уведомлений применяются одним прогоном. `onValueChange` по-прежнему
+  выставляет `fieldValue = value` немедленно (композиция живёт в value);
+  ниже порога guard не действует.
+- Инструменты: тап T-136 и DatePicker работают в локальных offset'ах, окно
+  запоминается в `PendingDatePick` (сдвиг инвалидирует выбор); Shift+swipe и
+  стрелки keybar — локальные визуальные строки, absolute-selection репортится в VM.
+- Новый `EditorWindowDocument.kt` — адаптер `WindowDocument` к `EditorBuffer`.
+
+### AC
+
+- AC-1…AC-3 (набор/сдвиг/границы) — инстрементальные, **не запускались** (нет
+  устройства): добавлены `windowedFieldShowsOnlyTheWindowText`,
+  `belowThresholdDocumentKeepsTheWholeFileField` в `EditorScreenTest` (compile
+  проверен). Полный прогон — T-161.
+- AC-4 (autofill payload ≤ окна) — следует из `windowText`-поля; метрика T-160.
+- AC-5 — ниже порога кодовая ветка прежняя; существующие E2E 50/80 не менялись.
+
+### Риски/остаточное
+
+- Маппинг скролл→строки использует высоту моноширинной строки (без учёта переноса
+  длинных строк); при wrap возможен неточный сдвиг — проверка/калибровка на
+  эмуляторе в T-161.
+- Continuous-scroll коррекция проверена только логикой/компиляцией; визуальная
+  проверка — T-161.
+- **Composing-guard проверяется вручную на гейте T-161:** русская раскладка
+  Gboard (composing активен), печать/скролл у нижней границы окна — композиция
+  должна доживать до коммита, окно/скролл сдвигаются после коммита.
+  Robolectric-Compose в проекте нет; unit-проверка покрывает только чистое
+  решение `shouldApplyWindowedSync(composing, hasExternalWork)`
+  (`WindowedEditorSyncTest`).
+
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-14 | Создано (спайк T-155, ADR-0020) |
+| 2026-11-14 | Реализовано окно в `EditorContent`, absolute-selection, сдвиг+коррекция скролла, absolute-перевод инструментов |

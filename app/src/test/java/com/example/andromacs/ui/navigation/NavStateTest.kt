@@ -28,6 +28,7 @@ class NavStateTest {
         Screen.Outline("inbox.org", initialStartLine = 12),
         Screen.Outline("plain.org"),
         Screen.Editor("inbox.org"),
+        Screen.Editor("inbox.org", initialStartLine = 15),
         Screen.Search(SearchOrigin.AGENDA),
         Screen.Search(SearchOrigin.FILES),
         Screen.Search(SearchOrigin.FILE, returnPath = "inbox.org"),

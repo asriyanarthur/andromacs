@@ -36,10 +36,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -62,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
 import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.editor.EditorWindow
 import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveErrorCode
@@ -73,6 +78,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * Editor screen route (S-005 FR-1, T-028).
@@ -89,6 +96,8 @@ fun EditorRoute(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     narrowingSession: NarrowingSession = NarrowingSession(),
+    /** Line to center the initial edit window on (S-029 §4, S-012 FR-9). */
+    initialStartLine: Int? = null,
     /**
      * Контекстное действие системной «Назад» для диспетчера навигации
      * (S-026 FR-3): dirty-буфер показывает диалог «Отменить изменения».
@@ -102,6 +111,7 @@ fun EditorRoute(
             repository = repository,
             saveRepository = saveRepository,
             narrowingSession = narrowingSession,
+            initialStartLine = initialStartLine,
         ),
     )
     LaunchedEffect(relativePath) { viewModel.load() }
@@ -110,6 +120,8 @@ fun EditorRoute(
     val saveState by viewModel.saveState.collectAsState()
     val historyState by viewModel.historyState.collectAsState()
     val narrowing by viewModel.narrowingState.collectAsState()
+    val windowState by viewModel.windowState.collectAsState()
+    val selectionRequest by viewModel.selectionRequest.collectAsState()
     // T-152/S-028 FR-1: dirty is computed once per buffer change (the buffer
     // caches it) and handed to the screen instead of being read a second time
     // in composition.
@@ -185,6 +197,11 @@ fun EditorRoute(
                 onBack()
             },
             onTextChanged = viewModel::onTextChanged,
+            windowState = windowState,
+            selectionRequest = selectionRequest,
+            onWindowTextChanged = viewModel::onWindowTextChanged,
+            onSelectionChanged = viewModel::onSelectionChanged,
+            onWindowScrolledToLine = viewModel::onWindowScrolledToLine,
             onSave = viewModel::save,
             onResolveConflict = viewModel::resolveConflict,
             onSaveCopy = viewModel::saveCopy,
@@ -212,6 +229,13 @@ fun EditorScreen(
     onStay: () -> Unit = {},
     onDiscard: () -> Unit = {},
     onTextChanged: (String) -> Unit = {},
+    /** Windowed editor state (S-029, T-159); `window == null` = whole file. */
+    windowState: EditorWindowState = EditorWindowState(),
+    /** Selection to adopt after load/undo/redo (windowed mode only). */
+    selectionRequest: EditorSelectionRequest? = null,
+    onWindowTextChanged: (EditorWindow, String) -> Unit = { _, _ -> },
+    onSelectionChanged: (Int, Int) -> Unit = { _, _ -> },
+    onWindowScrolledToLine: (Int) -> Unit = {},
     onSave: () -> Unit = {},
     onResolveConflict: (ConflictResolution) -> Unit = {},
     onSaveCopy: () -> Unit = {},
@@ -297,7 +321,12 @@ fun EditorScreen(
                     buffer = state.buffer,
                     saveState = saveState,
                     narrowing = narrowing,
+                    windowState = windowState,
+                    selectionRequest = selectionRequest,
                     onTextChanged = onTextChanged,
+                    onWindowTextChanged = onWindowTextChanged,
+                    onSelectionChanged = onSelectionChanged,
+                    onWindowScrolledToLine = onWindowScrolledToLine,
                     onSaveCopy = onSaveCopy,
                     onShowWholeFile = onShowWholeFile,
                 )
@@ -372,28 +401,69 @@ private fun EditorContent(
     buffer: EditorBuffer,
     saveState: EditorSaveState,
     narrowing: EditorNarrowingState,
+    windowState: EditorWindowState,
+    selectionRequest: EditorSelectionRequest?,
     onTextChanged: (String) -> Unit,
+    onWindowTextChanged: (EditorWindow, String) -> Unit,
+    onSelectionChanged: (Int, Int) -> Unit,
+    onWindowScrolledToLine: (Int) -> Unit,
     onSaveCopy: () -> Unit,
     onShowWholeFile: () -> Unit,
 ) {
-    // Fall back to the whole document if the window does not fit the buffer
-    // (the VM re-validates, but the screen must never crash on a stale range).
+    // Fall back to the whole document if a range does not fit the buffer (the
+    // VM re-validates, but the screen must never crash on a stale range).
     //
     // T-152/S-028 FR-2: the string shown by the field is built once per buffer
     // instance (and window). Keybar modifier state (S-024) lives in this
     // composable but is not a key here, so Esc/Ctrl/Alt/Shift taps recompose the
     // screen without reallocating the document text.
-    val window = narrowing.window?.takeIf { it.endExclusive <= buffer.lineCount }
-    val text = remember(buffer, window) {
-        if (window != null) buffer.windowText(window) else buffer.editableText()
+    //
+    // S-029/T-158: above the 150 KiB threshold the VM publishes a window; the
+    // field then holds only that range. Below it `windowState.window == null`
+    // and the whole-file (or narrowed) text path is byte-for-byte unchanged.
+    val narrowWindow = narrowing.window?.takeIf { it.endExclusive <= buffer.lineCount }
+    val editWindow = windowState.window?.takeIf { it.endExclusive <= buffer.lineCount }
+    val windowed = editWindow != null
+    val windowStartOffset = if (windowed) windowState.startOffset else 0
+    val text = remember(buffer, narrowWindow, editWindow) {
+        when {
+            editWindow != null -> buffer.windowText(editWindow)
+            narrowWindow != null -> buffer.windowText(narrowWindow)
+            else -> buffer.editableText()
+        }
+    }
+
+    // Every edit is submitted in the coordinate space the field shows: whole
+    // document/narrowed range normally, the window in windowed mode. The window
+    // is tracked separately from the VM prop: while a sync is deferred for IME
+    // composing the field still holds the *previous* window, and submitting
+    // against the newer prop would mix two coordinate spaces.
+    var fieldValueWindow by remember { mutableStateOf(editWindow) }
+    var fieldValueStartOffset by remember { mutableIntStateOf(windowStartOffset) }
+    val submitText: (String) -> Unit = { newText ->
+        val target = fieldValueWindow
+        if (target != null) onWindowTextChanged(target, newText) else onTextChanged(newText)
     }
 
     // TextFieldValue keeps the cursor/selection, which the tap handler needs to
     // map a touch position to a character offset (T-136). External text changes
     // (load, undo/redo, conflict reload) replace the content and clamp the old
-    // selection instead of crashing.
+    // selection instead of crashing. In windowed mode the selection is tracked
+    // as **absolute** offsets so a window shift never loses it (S-029 FR-4).
     var fieldValue by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    var absoluteSelection by remember { mutableStateOf<TextRange?>(null) }
+    var appliedSelectionToken by remember { mutableIntStateOf(-1) }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var lineHeightPx by remember { mutableFloatStateOf(0f) }
+    var lastWindowStartLine by remember { mutableIntStateOf(Int.MIN_VALUE) }
+    // IME composing guard (S-029, ADR-0020 §4, T-155 §8.1): while the platform
+    // is composing (Gboard/predictive input, `TextFieldValue.composition != null`)
+    // an external rewrite of the field or a window shift would drop the
+    // composing text. Such work is accumulated here and applied in one run when
+    // the composition commits (`composition == null`).
+    var pendingWindowSync by remember { mutableStateOf(false) }
+    var pendingSelectionReport by remember { mutableStateOf<TextRange?>(null) }
+    var pendingScrollLine by remember { mutableStateOf<Int?>(null) }
     var pendingDatePick by remember { mutableStateOf<PendingDatePick?>(null) }
     var activeModifiers by remember { mutableStateOf(emptySet<ModKey>()) }
     val scrollState = rememberScrollState()
@@ -402,11 +472,138 @@ private fun EditorContent(
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val shiftActive = ModKey.SHIFT in activeModifiers
 
-    LaunchedEffect(text) {
-        if (fieldValue.text != text) {
-            val selection = fieldValue.selection.start.coerceIn(0, text.length)
-            fieldValue = TextFieldValue(text, TextRange(selection))
+    /**
+     * Maps an absolute selection back to the field's local space. In windowed
+     * mode the field shows `[windowStartOffset, windowStartOffset + text.length]`
+     * of the document; a cursor that left the window is clamped to its edge
+     * (the VM then shifts the window to bring it back).
+     */
+    fun localSelection(target: TextRange): TextRange {
+        if (!windowed) return TextRange(target.start.coerceIn(0, text.length))
+        val start = (target.start - windowStartOffset).coerceIn(0, text.length)
+        val end = (target.end - windowStartOffset).coerceIn(0, text.length)
+        return TextRange(minOf(start, end), maxOf(start, end))
+    }
+
+    /**
+     * External synchronisation of the field (window changed / `selectionRequest`
+     * / undo) plus the counter-scroll correction, in one place so the composing
+     * guard can defer both together.
+     *
+     * `fieldValue.composition != null` means the IME is composing; external work
+     * is parked in [pendingWindowSync] and applied when the composition commits.
+     * The user's own keystrokes are not deferred: `onValueChange` keeps
+     * `fieldValue = value` immediately. Below the threshold this effect is the
+     * previous behaviour with no guard (whole-file path untouched).
+     */
+    LaunchedEffect(
+        text,
+        windowStartOffset,
+        windowed,
+        selectionRequest,
+        editWindow?.startLine,
+        lineHeightPx,
+        fieldValue.composition,
+    ) {
+        if (!windowed) {
+            if (fieldValue.text != text) {
+                fieldValue = TextFieldValue(
+                    text,
+                    TextRange(fieldValue.selection.start.coerceIn(0, text.length)),
+                )
+            }
+            lastWindowStartLine = Int.MIN_VALUE
+            fieldValueWindow = null
+            fieldValueStartOffset = 0
+            pendingWindowSync = false
+            return@LaunchedEffect
         }
+
+        val composing = fieldValue.composition != null
+        val startLine = editWindow.startLine
+        val previousStart = lastWindowStartLine
+        val windowShifted = previousStart != Int.MIN_VALUE && startLine != previousStart
+        val request = selectionRequest
+        val requestIsNew = request != null && request.token != appliedSelectionToken
+        val textDiffers = fieldValue.text != text
+        val hasExternalWork = textDiffers || requestIsNew || windowShifted || pendingWindowSync
+
+        if (!shouldApplyWindowedSync(composing, hasExternalWork)) {
+            if (composing) {
+                // Defer: do not touch `fieldValue` (composing lives there) and do
+                // not move the scroll offset yet.
+                pendingWindowSync = pendingWindowSync || hasExternalWork
+                return@LaunchedEffect
+            }
+            // Nothing external to apply; keep the shift marker in sync.
+            lastWindowStartLine = startLine
+            return@LaunchedEffect
+        }
+
+        pendingWindowSync = false
+        val newRequest = request?.takeIf { it.token != appliedSelectionToken }
+        if (newRequest != null) {
+            appliedSelectionToken = newRequest.token
+            absoluteSelection = TextRange(newRequest.start, newRequest.end)
+        }
+        val target = absoluteSelection
+        if (fieldValue.text != text || requestIsNew) {
+            val selection = if (target != null) {
+                localSelection(target)
+            } else {
+                TextRange(fieldValue.selection.start.coerceIn(0, text.length))
+            }
+            fieldValue = TextFieldValue(text, selection)
+            // `fieldValue` now shows this window: subsequent edits/selection
+            // reports must use its coordinates until the next rewrite.
+            fieldValueWindow = editWindow
+            fieldValueStartOffset = windowStartOffset
+        }
+
+        if (previousStart != Int.MIN_VALUE && previousStart != startLine &&
+            lineHeightPx > 0f
+        ) {
+            val delta = startLine - previousStart
+            val targetPx = (scrollState.value - delta * lineHeightPx).roundToInt()
+                .coerceIn(0, maxOf(0, scrollState.maxValue))
+            if (targetPx != scrollState.value) scrollState.scrollTo(targetPx)
+        }
+        lastWindowStartLine = startLine
+
+        // The deferred cursor/scroll notifications are flushed only now, after
+        // the visible text (and the scroll offset) match the VM state.
+        pendingSelectionReport?.let { selection ->
+            pendingSelectionReport = null
+            onSelectionChanged(selection.start, selection.end)
+        }
+        pendingScrollLine?.let { line ->
+            pendingScrollLine = null
+            onWindowScrolledToLine(line)
+        }
+    }
+
+    /**
+     * Records the selection in absolute coordinates and tells the VM.
+     *
+     * While the IME is composing the VM report is deferred: shifting the window
+     * at that moment would replace the text under the composition and cancel it
+     * (ADR-0020 §4, T-155 §8.1). The latest selection is flushed on commit.
+     */
+    fun reportSelection(value: TextFieldValue = fieldValue) {
+        if (!windowed) return
+        // The field's own start offset, not the (possibly newer) VM prop: a
+        // deferred window shift means the visible text still belongs to the
+        // previous window.
+        val start = fieldValueStartOffset + value.selection.start
+        val end = fieldValueStartOffset + value.selection.end
+        absoluteSelection = TextRange(start, end)
+        if (value.composition != null) {
+            pendingSelectionReport = TextRange(start, end)
+            pendingWindowSync = true
+            return
+        }
+        pendingSelectionReport = null
+        onSelectionChanged(start, end)
     }
 
     fun logKey(key: ModKey, on: Boolean) {
@@ -424,7 +621,8 @@ private fun EditorContent(
         val end = fieldValue.selection.max
         val newText = fieldValue.text.replaceRange(start, end, "\t")
         fieldValue = TextFieldValue(newText, TextRange(start + 1))
-        onTextChanged(newText)
+        submitText(newText)
+        reportSelection()
     }
 
     /** Shift+swipe (FR-E3): move the timestamp component under the cursor. */
@@ -441,7 +639,8 @@ private fun EditorContent(
         if (newLine == lineText) return
         val newText = current.replaceRange(lineStart, lineEnd, newLine)
         fieldValue = TextFieldValue(newText, TextRange(offset.coerceIn(0, newText.length)))
-        onTextChanged(newText)
+        submitText(newText)
+        reportSelection()
     }
 
     /** ←/→ (FR-E10): collapse the selection, else move the cursor by one char. */
@@ -453,6 +652,7 @@ private fun EditorContent(
             (selection.start + delta).coerceIn(0, fieldValue.text.length)
         }
         fieldValue = fieldValue.copy(selection = TextRange(newOffset))
+        reportSelection()
     }
 
     /** ↑/↓ (FR-E10): one visual line, keeping the horizontal position. */
@@ -468,6 +668,36 @@ private fun EditorContent(
         val newOffset = textLayout.getOffsetForPosition(Offset(x, y))
             .coerceIn(0, fieldValue.text.length)
         fieldValue = fieldValue.copy(selection = TextRange(newOffset))
+        reportSelection()
+    }
+
+    // Tell the VM which document line is at the top of the viewport so it can
+    // shift the window in chunks when the viewport approaches its edge. While
+    // the IME is composing the report is deferred (a shift at that moment would
+    // replace the text under the composition); the last requested line is
+    // flushed by the sync effect on commit.
+    val latestFieldValueWindow by rememberUpdatedState(fieldValueWindow)
+    val latestLineHeight by rememberUpdatedState(lineHeightPx)
+    val latestFieldValue by rememberUpdatedState(fieldValue)
+    LaunchedEffect(windowed) {
+        if (!windowed) return@LaunchedEffect
+        snapshotFlow { scrollState.value }
+            .distinctUntilChanged()
+            .collect { pixels ->
+                val window = latestFieldValueWindow
+                val height = latestLineHeight
+                if (window != null && height > 0f) {
+                    val localTop = (pixels / height).toInt()
+                    val line = window.startLine + localTop
+                    if (latestFieldValue.composition != null) {
+                        pendingScrollLine = line
+                        pendingWindowSync = true
+                    } else {
+                        pendingScrollLine = null
+                        onWindowScrolledToLine(line)
+                    }
+                }
+            }
     }
 
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
@@ -476,8 +706,13 @@ private fun EditorContent(
         BasicTextField(
             value = fieldValue,
             onValueChange = { value ->
+                val changed = value.text != text
                 fieldValue = value
-                if (value.text != text) onTextChanged(value.text)
+                if (changed) submitText(value.text)
+                // The VM needs the cursor in document coordinates to shift the
+                // window when it reaches the edge (S-029 FR-4). Reported after
+                // the edit so the new buffer is already in place.
+                reportSelection(value)
             },
             modifier = Modifier
                 .fillMaxWidth()
@@ -535,6 +770,7 @@ private fun EditorContent(
                             lineEndExclusive = lineEnd,
                             lineText = lineText,
                             target = target,
+                            window = fieldValueWindow,
                         )
                     }
                 }
@@ -544,7 +780,13 @@ private fun EditorContent(
                 color = MaterialTheme.colorScheme.onSurface,
             ),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            onTextLayout = { layout = it },
+            onTextLayout = { result ->
+                layout = result
+                if (result.lineCount > 0) {
+                    val height = result.getLineBottom(0) - result.getLineTop(0)
+                    if (height > 0f) lineHeightPx = height
+                }
+            },
         )
         if (imeVisible) {
             KeyBar(
@@ -590,9 +832,12 @@ private fun EditorContent(
             onDismiss = { pendingDatePick = null },
             onDateSelected = { newDate ->
                 val current = fieldValue.text
-                // The buffer may have changed while the dialog was open; only
-                // rewrite the line when it is still exactly what was tapped.
-                if (pending.lineEndExclusive <= current.length &&
+                // The buffer/window may have changed while the dialog was open;
+                // only rewrite the line when it is still exactly what was
+                // tapped in the same window (a shifted window invalidates the
+                // local offsets).
+                if (pending.window == fieldValueWindow &&
+                    pending.lineEndExclusive <= current.length &&
                     current.substring(pending.lineStart, pending.lineEndExclusive) ==
                     pending.lineText
                 ) {
@@ -610,7 +855,8 @@ private fun EditorContent(
                         newText,
                         TextRange(pending.lineStart + newLine.length),
                     )
-                    onTextChanged(newText)
+                    submitText(newText)
+                    reportSelection()
                 }
                 AppLog.event(
                     "ui.editor.date_picker",
@@ -660,6 +906,21 @@ private fun LargeFileWarningDialog(
 }
 
 /**
+ * Whether the windowed editor may apply an external sync now (T-158).
+ *
+ * External sync = rewriting `TextFieldValue` after a window shift / selection
+ * restore / undo, plus the matching counter-scroll correction. It must be
+ * deferred while the IME is composing (`TextFieldValue.composition != null`):
+ * replacing the field state cancels the composing text (ADR-0020 §4, risk
+ * T-155 §8.1). Pure decision so it is unit-testable without an emulator.
+ *
+ * @param composing `true` while a composition is active
+ * @param hasExternalWork there is sync work pending (new text, selection, window shift)
+ */
+internal fun shouldApplyWindowedSync(composing: Boolean, hasExternalWork: Boolean): Boolean =
+    hasExternalWork && !composing
+
+/**
  * A planning line tapped by the user, captured as absolute offsets into the
  * text currently shown by the editor (T-136).
  */
@@ -668,6 +929,8 @@ private data class PendingDatePick(
     val lineEndExclusive: Int,
     val lineText: String,
     val target: PlanningDate.Target,
+    /** Window the local offsets refer to; `null` in whole-file/narrowed mode. */
+    val window: EditorWindow? = null,
 )
 
 /**

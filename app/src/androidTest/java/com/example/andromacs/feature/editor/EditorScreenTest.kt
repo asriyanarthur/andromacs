@@ -1,9 +1,12 @@
 package com.example.andromacs.feature.editor
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -219,6 +222,45 @@ class EditorScreenTest {
         }
 
         composeRule.onNodeWithTag("editor-narrow-banner").assertDoesNotExist()
+    }
+
+    @Test
+    fun windowedFieldShowsOnlyTheWindowText() {
+        // T-158/S-029: above the threshold the field holds the window range.
+        val lines = (0 until 8000).map { "* line $it ${"x".repeat(20)}" }
+        val large = EditorBuffer.fromText(lines.joinToString("\n", postfix = "\n"))
+        val window = EditorWindow(startLine = 0, endExclusive = 400)
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "large.org",
+                    state = EditorState.Loaded(large),
+                    onBackRequested = {},
+                    windowState = EditorWindowState(window = window, startOffset = 0),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("editor-text").assertTextContains("* line 0 ", substring = true)
+        composeRule.onNodeWithTag("editor-text").assertTextContains("* line 399 ", substring = true)
+        // A line after the window is not part of the field text.
+        composeRule.onAllNodesWithText("* line 500 ", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun belowThresholdDocumentKeepsTheWholeFileField() {
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer),
+                    onBackRequested = {},
+                    windowState = EditorWindowState(),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("editor-text").assertTextContains("* TODO Task", substring = true)
     }
 
     @Test

@@ -385,6 +385,7 @@ internal fun AppRoot(
                 repository = container.editorRepository,
                 saveRepository = container.editorSaveRepository,
                 narrowingSession = container.narrowingSession,
+                initialStartLine = screen.initialStartLine,
                 backGuard = editorGuard,
                 onBack = pop,
             )

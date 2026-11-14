@@ -228,6 +228,38 @@ class EditWindowController(
     }
 
     /**
+     * Adopts [newWindow] as the lines currently held by the text field (T-159).
+     *
+     * A window edit keeps the field text exactly equal to the range the user
+     * typed ([EditorBuffer.replaceWindowEditPreservingEndings] returns that
+     * range via [WindowEdit.window]): when a keystroke adds/removes a line the
+     * range grows/shrinks by one, while [onDocumentChanged] keeps the previous
+     * window size. Without adopting the exact range the last typed line would
+     * fall outside [window] and disappear from the field.
+     *
+     * The window is clamped to the narrowing bounds and the document; the
+     * viewport is kept inside it. Unlike the policy-driven calls this method
+     * never expands a deliberately adopted (possibly tighter) window, so the
+     * field text stays byte-identical to what the user typed.
+     */
+    fun setWindow(newWindow: EditorWindow) {
+        val start = boundsStart()
+        val end = boundsEnd()
+        if (end <= start) {
+            visibleStartLine = start
+            window = EditorWindow(start, start)
+            return
+        }
+        // Intersect the requested range with the narrowing bounds: the start is
+        // kept when it is inside and the end shrinks/grows to the bounds.
+        val windowStart = clamp(newWindow.startLine, start, end)
+        val adopted = EditorWindow(windowStart, clamp(newWindow.endExclusive, windowStart, end))
+        window = adopted
+        val maxStart = maxOf(adopted.startLine, adopted.endExclusive - policy.visibleLines)
+        visibleStartLine = clamp(visibleStartLine, adopted.startLine, maxStart)
+    }
+
+    /**
      * Sets (or clears with `null`) the narrowing window: [window] and
      * [visibleRange] never leave `[bounds.startLine, bounds.endExclusive)`.
      */
