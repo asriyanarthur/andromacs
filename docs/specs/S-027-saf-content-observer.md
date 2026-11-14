@@ -1,8 +1,10 @@
 # S-027: ContentObserver на папке пользователя — быстрая детекция внешних правок
 
 - **ID:** S-027
-- **Статус:** `accepted` (2026-11-14 — директива пользователя «остальные
-  рекомендации делай по процессу», архитектурное ревью 2026-11-14)
+- **Статус:** `implemented` (2026-11-14, T-148/T-149) — принята `accepted`
+  2026-11-14 (директива пользователя «остальные рекомендации делай по
+  процессу», архитектурное ревью 2026-11-14); реализована и проверена T-148
+  (код + 12 JVM-тестов) и T-149 (сценарий на эмуляторе, закрытие M33)
 - **Связанные ADR:** 0002 (SAF + зеркало), 0011 (DocumentsContract), 0013
   (журнал)
 - **Milestone:** M33
@@ -142,3 +144,43 @@
   наблюдатель включён, поллинг остаётся основой; критерий: замер на эмуляторе
   (T-149) и на устройстве пользователя.
 - OQ-003 закрывается при реализации (решение = «поллинг + observer-ускоритель»).
+
+## 17. Итог реализации (2026-11-14, T-148/T-149)
+
+- **Реализовано (T-148):** `FolderObserver` (регистрация `ContentObserver` на
+  tree URI в `onStart`, unregister в `onStop`, debounce 2 с, журнал
+  `mirror.observer.registered/.unregistered/.changed`, деградация при
+  `SecurityException`); проводка — `AppContainer` + новая `MainActivity`.
+  Покрыто 12 JVM-тестами: `FolderObserverLifecycleTest` (8) —
+  регистрация/unregister/дубли по lifecycle — и `FolderObserverDebounceTest`
+  (4) — debounce/коалисинг серии `onChange`.
+- **Проверено на эмуляторе (T-149, arm64 API 35, провайдер
+  externalstorage):** провайдер **не уведомляет** — после внешней правки файла
+  через adb за 15 с ноль событий `AndromacsEvent` (нет
+  `mirror.observer.changed/sync/index`). Правка при этом реальна — видна после
+  возврата на передний план через onStart-сверку T-128 (overdue 19→18,
+  this_week 4→5). Собственная запись приложения (флоу 80, save через SAF)
+  тоже не дала `.changed`. Искусственная нотификация на API 35 невозможна
+  (`content notify` в shell отсутствует; `service call content` →
+  `IllegalArgumentException`; reflection `IContentService` → `SecurityException`,
+  в т.ч. под root), поэтому живой прогон observer→sync на эмуляторе не
+  воспроизводим — ограничение инструментов, не дефект кода.
+- **Lifecycle OK:** 2 цикла HOME→return — ровно по одному
+  `mirror.observer.unregistered`/`registered`, дублей нет.
+- **Смоук:** `70_agenda_home` PASS, `80_agenda_edit_refresh` PASS — поллинг-путь
+  (onStart-сверка) не сломан.
+- **Итог по AC:** AC-1 выполнен в ветке «непроводящий провайдер» — фиксация в
+  OQ-044 и отсутствие регрессий (поллинг — основа, наблюдатель — ускоритель для
+  совместимых провайдеров). AC-2 (unregister без утечек), AC-3 (шторм → одна
+  сверка), AC-4 (поллинг-пути не изменились) — JVM-тестами; AC-5 — см. ниже.
+- **Регресс (HEAD 5c87798):** `scripts/check.sh` — **SUCCESS**; JVM **1397**
+  тестов, 0 failures, 0 skipped (app 666 = 333×2, editor 145, io 243, parser 218,
+  emacs 99, logging 26); Rust 19/19; lint 0 errors/45 warnings; `assembleDebug`
+  OK. E2E Maestro — **15/15 PASS без правок флоу** (артефакты
+  `.maestro/out/20261114-170031`). Флоу 85 **не добавлялся**: уведомление
+  провайдера на эмуляторе не воспроизводится.
+- **Честное ограничение:** live-цепочка observer→sync не воспроизведена на
+  эмуляторе (ограничение инструментов/API 35): upstream покрыт 12 JVM-тестами,
+  downstream sync→index→agenda подтверждён на устройстве. Проверка
+  live-цепочки на устройстве пользователя (наличие `mirror.observer.changed`
+  в отчёте «Диагностики») остаётся критерием OQ-044.
