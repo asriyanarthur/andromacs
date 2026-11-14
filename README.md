@@ -2,16 +2,16 @@
 
 Android-приложение для работы с файлами [Org-mode](https://orgmode.org/) на телефоне.
 
-**Статус проекта:** **M0–M12 реализованы и закрыты.** Тесты — **934**, 0 failures
-(включая `:app` Compose/Robolectric); `scripts/check.sh` — SUCCESS на машине с
-Android SDK 36. Встроенный Emacs 31.1 (Termux-сборка, ADR-0012) проверен на
-эмуляторе arm64: процесс `libemacs.so` из `nativeLibraryDir`, протокол
-`hello`/`status`, семантические методы `agenda/build` (метка «Agenda: Emacs»),
-`file/index`/`file/changed` и `outline/query` (меню «Emacs-запрос…»). В outline
-есть narrowing и фокус на поддереве (S-012). Остаётся:
-instrumented-тесты и ручной прогон экранов на устройстве, юридический разбор
-GPLv3 до публикации, write-path через движок (только spike). Сборка — **только
-`arm64-v8a`** (T-099): x86_64 больше не поддерживается. Чеклист — в
+**Статус проекта:** **M0–M29 и M31 реализованы**; M30 (CI-хуки + починка
+chronic instrumented-падений) — на финальной верификации; план M32–M34
+(навигационный стек S-026, ContentObserver S-027, аудит редактора) — в
+[docs/BACKLOG.md](docs/BACKLOG.md). Тесты — **1300 JVM**, 0 failures;
+`scripts/check.sh` — SUCCESS; E2E (Maestro, 15 флоу) — 15/15 PASS на эмуляторе
+arm64. Парсер — **Rust-ядро** (единственный источник модели, ADR-0017);
+встроенный Emacs 31.1 остаётся движком org-запросов повестки и `outline/query`
+(ADR-0018; выключен по умолчанию, ADR-0005). Сборка — **только `arm64-v8a`**
+(T-099). Юридический разбор GPLv3 отложен до планов публичного релиза
+(ADR-0018, поправка 2026-11-14). Текущее состояние — в
 [docs/STATE.md](docs/STATE.md).
 
 ## Идея
@@ -79,9 +79,11 @@ JAVA_HOME=/path/to/jdk17 ./gradlew :core:io:test :core:parser:test \
 ./gradlew assembleDebug
 ```
 
-Текущие JVM-наборы: `:core:io` 219, `:core:parser` 196, `:core:editor` 92,
-`:core:emacs` 99, `:app` 164 × 2 варианта сборки — итого 934 теста, 0 failures
-(2026-11-10).
+Текущие JVM-наборы: `:core:io` 243, `:core:parser` 218, `:core:editor` 142,
+`:core:emacs` 99, `:core:logging` 26, `:app` 572 (286 × 2 варианта сборки) —
+итого **1300** тестов, 0 failures (2026-11-14); Rust — 19 cargo-тестов.
+Локальные гейты: `scripts/install-hooks.sh` ставит pre-push хук с
+`scripts/check.sh` (T-141).
 
 > В текущем окружении Android SDK 36 установлен: `scripts/check.sh` (test + lint +
 > assembleDebug) — SUCCESS; instrumented-тесты (`androidTest`) по-прежнему требуют
@@ -91,10 +93,16 @@ JAVA_HOME=/path/to/jdk17 ./gradlew :core:io:test :core:parser:test \
 
 ```
 app/                 — Android-приложение (Compose UI, SAF, Room, WorkManager)
-core/io/             — чистый JVM-модуль: файловые отпечатки и детекция изменений
+core/io/             — чистый JVM: отпечатки файлов, зеркало, save-pipeline, поиск по тексту
+core/parser/         — модель OrgDocument поверх Rust-ядра (JNI/bincode), индекс, agenda-логика
+core/editor/         — чистый JVM: EditorBuffer, undo/redo, clocking, refile, properties
+core/emacs/          — чистый JVM: контракт EmacsEngine, JSON-RPC/NDJSON, транспорт
+core/logging/        — чистый JVM: журнал событий и счётчики производительности
+rust/                — cargo-workspace: org-parser (сканер v1 + tree-sitter-org, JNI-мост)
 docs/                — вся SDD-документация (vision, ADR, specs, tasks)
 emacs/               — заметки по Emacs-sidecar (не код)
-scripts/             — check.sh, maybe-run-tests.sh
+scripts/             — check.sh, build-rust.sh, emacs-dist.py, install-hooks.sh
+.maestro/            — E2E-флоу (15) + run.sh
 test-fixtures/org/   — golden-файлы .org для тестов
 ```
 
