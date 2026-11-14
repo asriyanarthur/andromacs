@@ -55,6 +55,34 @@ class OrgIndexMapperTest {
     }
 
     @Test
+    fun `maps plannedKind with deadline priority (TC-1)`() {
+        val planning = rows("planning.org").headlines
+
+        assertEquals("deadline", planning[0].plannedKind)
+        assertEquals(null, planning[1].plannedKind)
+        assertEquals("deadline", planning[2].plannedKind)
+        assertEquals("scheduled", planning[3].plannedKind)
+        assertEquals("scheduled", planning[4].plannedKind)
+    }
+
+    @Test
+    fun `plannedKind is scheduled when only scheduled parses (TC-2)`() {
+        val row = rows("planning.org").headlines[3]
+
+        assertEquals("Water the plants", row.title)
+        assertEquals("<2026-03-02 Mon +1w>", row.plannedDate)
+        assertEquals("scheduled", row.plannedKind)
+    }
+
+    @Test
+    fun `plannedKind is null when the headline has no planning date`() {
+        val planning = rows("planning.org").headlines
+
+        assertTrue(planning[1].plannedKind == null)
+        assertTrue(planning.none { it.plannedKind != null && it.plannedDate == null })
+    }
+
+    @Test
     fun `unicode titles and tags survive mapping`() {
         val rows = rows("unicode.org")
 

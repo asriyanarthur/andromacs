@@ -1,7 +1,13 @@
 # T-171: Agenda-модель: plannedKind, dateKind, AgendaDays (`:core:parser`)
 
 - **ID:** T-171
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-15 — `plannedKind` (deadline-приоритет,
+  дефолт null), `AgendaDateKind`/`AgendaEntry.dateKind` (строгий маппинг,
+  мусор→null), `AgendaDays` (group ascending/null-last/стабильно, header
+  «Воскресенье, 15 ноября 2026 W46», overdueSuffix Sched. N=days+1 /
+  -Nd. / null-kind→Sched.); `:core:parser:test` 278/0, +19 тестов; AC-2 —
+  все новые поля с дефолтами, call-sites в :app именованные (ревью primary);
+  TC-5 спеки поправлен: 2511x для today=2026-11-15)
 - **Milestone:** M39
 - **Связь со спецификацией:** [S-031](../specs/S-031-emacs-like-agenda.md) FR-A1/FR-A2/FR-B, FR-D (формулы)
 

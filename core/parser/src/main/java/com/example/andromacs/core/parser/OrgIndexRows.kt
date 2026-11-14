@@ -26,6 +26,10 @@ data class OrgFileIndexRow(
  * [plannedDate] is raw Org text (deadline preferred over scheduled) and is
  * intentionally not normalized in M5; agenda parsing/normalization is M6.
  * [tagsJson] is a JSON array string (`[]` for no tags), see [TagJsonCodec].
+ * [plannedKind] is the kind of the date stored raw in [plannedDate]: `"deadline"`,
+ * `"scheduled"` or `null` when no planning date parses (T-171, S-031 FR-A1). It
+ * is a *derived* cache value and defaults to `null`, so older rows (before the
+ * index rebuild) keep working: the UI treats `null` as an unknown kind.
  */
 data class HeadlineIndexRow(
     val filePath: String,
@@ -38,6 +42,7 @@ data class HeadlineIndexRow(
     val startLine: Int,
     val endLine: Int,
     val plannedDate: String?,
+    val plannedKind: String? = null,
 )
 
 /**
@@ -104,6 +109,17 @@ object OrgIndexMapper {
         )
     }
 
+    /**
+     * Kind of the raw planning value kept in [HeadlineIndexRow.plannedDate]
+     * (T-171, S-031 FR-A1). Deadline wins over scheduled, exactly like
+     * [AgendaDateParser.select]; a malformed value is ignored.
+     */
+    private fun plannedKindOf(deadline: String?, scheduled: String?): String? = when {
+        AgendaDateParser.parse(deadline) != null -> "deadline"
+        AgendaDateParser.parse(scheduled) != null -> "scheduled"
+        else -> null
+    }
+
     private fun flatten(
         headlines: List<Headline>,
         filePath: String,
@@ -125,6 +141,7 @@ object OrgIndexMapper {
                 startLine = headline.startLine,
                 endLine = headline.endLine,
                 plannedDate = plannedDate,
+                plannedKind = plannedKindOf(deadline, scheduled),
             )
             stats = stats.copy(
                 headlinesTotal = stats.headlinesTotal + 1,

@@ -172,6 +172,89 @@ class AgendaDateTest {
         )
     }
 
+    @Test
+    fun `fromRow maps plannedKind strictly (TC-1)`() {
+        val today = LocalDate.of(2026, 3, 1)
+
+        assertEquals(
+            AgendaDateKind.DEADLINE,
+            AgendaEntryMapper.fromRow(row(plannedKind = "deadline"), today).dateKind,
+        )
+        assertEquals(
+            AgendaDateKind.SCHEDULED,
+            AgendaEntryMapper.fromRow(row(plannedKind = "scheduled"), today).dateKind,
+        )
+        assertNull(AgendaEntryMapper.fromRow(row(plannedKind = null), today).dateKind)
+        assertNull(AgendaEntryMapper.fromRow(row(plannedKind = "garbage"), today).dateKind)
+        assertNull(AgendaEntryMapper.fromRow(row(plannedKind = "DEADLINE"), today).dateKind)
+    }
+
+    @Test
+    fun `fromHeadline maps kind with deadline priority (TC-1, TC-2)`() {
+        val today = LocalDate.of(2026, 3, 1)
+
+        assertEquals(
+            AgendaDateKind.DEADLINE,
+            AgendaEntryMapper.fromHeadline(
+                headline = headline(planning = Planning(
+                    scheduled = "<2026-03-01 Sun>",
+                    deadline = "<2026-04-30 Thu>",
+                )),
+                filePath = "planning.org",
+                today = today,
+            ).dateKind,
+        )
+        assertEquals(
+            AgendaDateKind.SCHEDULED,
+            AgendaEntryMapper.fromHeadline(
+                headline = headline(planning = Planning(scheduled = "<2026-03-02 Mon>")),
+                filePath = "planning.org",
+                today = today,
+            ).dateKind,
+        )
+        assertNull(
+            AgendaEntryMapper.fromHeadline(
+                headline = headline(planning = Planning(closed = "[2026-02-15 Sun]")),
+                filePath = "planning.org",
+                today = today,
+            ).dateKind,
+        )
+    }
+
+    @Test
+    fun `fromRow of a planning fixture row keeps kind and date`() {
+        val rows = OrgIndexMapper.map(
+            document = OrgDocumentReader.read(
+                FixturePaths.org("planning.org"),
+                documentPath = "planning.org",
+            ),
+            relativePath = "planning.org",
+            sha256Hex = "sha",
+            sizeBytes = 1,
+            mtimeMillis = null,
+            syncedAtMillis = 0,
+        ).headlines
+
+        val entry = AgendaEntryMapper.fromRow(rows[0], today = LocalDate.of(2026, 3, 1))
+
+        assertEquals(LocalDate.of(2026, 4, 30), entry.dueDate)
+        assertEquals(AgendaDateKind.DEADLINE, entry.dateKind)
+    }
+
+    private fun row(plannedKind: String?): HeadlineIndexRow = HeadlineIndexRow(
+        filePath = "a.org",
+        headlineIndex = 0,
+        level = 1,
+        todoKeyword = "TODO",
+        priority = null,
+        title = "Task",
+        tagsJson = "[]",
+        startLine = 0,
+        endLine = 1,
+        plannedDate = "<2026-03-02 Mon>",
+        plannedKind = plannedKind,
+    )
+
     private fun entry(raw: String, today: LocalDate, weekEnd: LocalDate): AgendaEntry =
         AgendaEntryMapper.fromHeadline(
             headline = headline(planning = Planning(deadline = raw)),

@@ -220,10 +220,10 @@ Emacs ожидает: дневные заголовки («Saturday 14 November 
   `dateKind=DEADLINE`.
 - TC-2 (unit): только scheduled → `"scheduled"`.
 - TC-3 (unit): `AgendaDays.group` — 3 даты, порядок ascending, группы.
-- TC-4 (unit): заголовок дня ru: 2026-11-15 → «воскресенье, 15 ноября
+- TC-4 (unit): заголовок дня ru: 2026-11-15 → «Воскресенье, 15 ноября
   2026 W46» (проверить ISO-неделю).
-- TC-5 (unit): N-суффикс: дата 2020-01-01, today 2026-11-14 →
-  `Sched. 2419x:` (формула N = days+1).
+- TC-5 (unit): N-суффикс: дата 2020-01-01, today 2026-11-15 →
+  `Sched. 2511x:` (формула N = days+1).
 - TC-6 (E2E): флоу 80 — «Просрочено» → строка с `Sched.` и `edit-flow:` →
   меню → «Открыть» → редактор.
 - TC-7 (instrumented/скрин): AC-3.

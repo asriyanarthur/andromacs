@@ -74,6 +74,18 @@ object AgendaDateParser {
 }
 
 /**
+ * The kind of planning date an [AgendaEntry] carries (T-171, S-031 FR-A2).
+ *
+ * `null` means "unknown" — an index row written before `plannedKind` existed
+ * or an Emacs-sidecar row; the UI then falls back to the Emacs `Sched.` suffix
+ * (S-031 §8).
+ */
+enum class AgendaDateKind {
+    SCHEDULED,
+    DEADLINE,
+}
+
+/**
  * One agenda row built from the index or a parsed headline (T-037).
  *
  * Predicates are evaluated with the injected [today] (and an exclusive
@@ -91,6 +103,8 @@ data class AgendaEntry(
     val isThisWeek: Boolean,
     /** Org tags of the headline (T-055); empty when the source has none. */
     val tags: List<String> = emptyList(),
+    /** Whether [dueDate] came from SCHEDULED or DEADLINE (T-171); `null` = unknown. */
+    val dateKind: AgendaDateKind? = null,
 )
 
 /** Builds [AgendaEntry] values with deterministic date predicates. */
@@ -111,6 +125,7 @@ object AgendaEntryMapper {
         dueDate = AgendaDateParser.parseDate(row.plannedDate),
         todoKeyword = row.todoKeyword,
         tags = TagJsonCodec.decode(row.tagsJson),
+        dateKind = dateKindOf(row.plannedKind),
         today = today,
         weekEnd = weekEnd,
     )
@@ -127,9 +142,24 @@ object AgendaEntryMapper {
         dueDate = AgendaDateParser.select(headline)?.date,
         todoKeyword = headline.todoKeyword,
         tags = headline.tags,
+        dateKind = dateKindOf(headline.planning),
         today = today,
         weekEnd = weekEnd,
     )
+
+    /** Strict `plannedKind` → enum mapping; anything else (garbage, null) is unknown. */
+    private fun dateKindOf(plannedKind: String?): AgendaDateKind? = when (plannedKind) {
+        "deadline" -> AgendaDateKind.DEADLINE
+        "scheduled" -> AgendaDateKind.SCHEDULED
+        else -> null
+    }
+
+    /** Deadline wins over scheduled, as in [AgendaDateParser.select] (S-031 FR-A2). */
+    private fun dateKindOf(planning: Planning?): AgendaDateKind? = when {
+        AgendaDateParser.parse(planning?.deadline) != null -> AgendaDateKind.DEADLINE
+        AgendaDateParser.parse(planning?.scheduled) != null -> AgendaDateKind.SCHEDULED
+        else -> null
+    }
 
     private fun build(
         headline: String,
@@ -138,6 +168,7 @@ object AgendaEntryMapper {
         dueDate: LocalDate?,
         todoKeyword: String?,
         tags: List<String>,
+        dateKind: AgendaDateKind?,
         today: LocalDate,
         weekEnd: LocalDate,
     ): AgendaEntry {
@@ -152,6 +183,7 @@ object AgendaEntryMapper {
             isToday = dueDate != null && dueDate == today,
             isThisWeek = dueDate != null && !dueDate.isBefore(today) && dueDate.isBefore(weekEnd),
             tags = tags,
+            dateKind = dateKind,
         )
     }
 }
