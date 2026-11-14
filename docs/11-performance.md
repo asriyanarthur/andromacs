@@ -372,6 +372,61 @@ adb logcat -d | grep PROBE
   взаимодействует с экраном во время прохода.
 - Поиск по заголовкам (`perf.search.query`) не менялся — бюджет M5 сохранён.
 
+## Редактор на большом файле (T-150, JVM-проба)
+
+Редактор держит весь документ в одном неизменяемом `EditorBuffer` и показывает
+его одной строкой в `BasicTextField` с `verticalScroll` (без ленивости).
+Проба `EditorLargeFileProbeTest` (`:core:editor`, JVM) измеряет путь текста на
+синтетической фикстуре `test-fixtures/org/large-400k.org` (399 KiB, 10 831
+строка, в git) и на реальном `home.org` (402 KiB; файл вне git, проба сама
+пропускает замер, если его нет). Ассерты — только на корректность: числа ниже
+измерительные, не бюджеты.
+
+### JVM (native, macOS, JDK 17) — best-of-3
+
+| Операция | large-400k (ASCII) | home.org (кириллица) | Аллокация за вызов (синт./home) |
+|---|---|---|---|
+| `perf.editor.buffer` (`fromBytes`) | 0.5 мс | 1.1 мс | 2.0 / 3.7 MiB |
+| `editor.editableText` (сборка строки поля) | 0.7 мс | 1.0 мс | 1.66 / 3.87 MiB |
+| `editor.isDirty` (`toBytes`) | 0.3 мс | 1.7 мс | 1.66 / 4.58 MiB |
+| `perf.editor.serialize` (`toBytes`) | 0.3 мс | 0.8 мс | 1.66 / 4.58 MiB |
+| `editor.keystroke.withEditableText` | 1.3 мс | 1.9 мс | — |
+| `editor.keystroke.history.record` | 0.6 мс | 1.4 мс | — |
+| **`editor.keystroke` (полный путь)** | — | — | **8.1 / 19.4 MiB** |
+| `editor.edit.replaceLine` / `insertLine` | 0.2 мс | 0.2 мс | — |
+| `editor.window.windowText` (окно 200 строк) | 0.5 мс | 0.3 мс | — |
+| `editor.window.replaceWindow` | 1.0 мс | 0.8 мс | — |
+| `editor.history.record ×100` | 27 мс | 60 мс | — |
+| `editor.history.undo` | 0.2 мс | 0.4 мс | — |
+| heap: буфер документа | 1.28 MiB (3.2×) | 1.30 MiB (3.2×) | — |
+| heap: 40 снапшотов (бюджет 16 MiB) | 3.39 MiB | 3.44 MiB | — |
+
+Наблюдения:
+
+- Один keystroke — это **~6 операций O(размера файла)** и 4–6 одновременно
+  живущих полных копий текста: IME-строка, строки буфера, `savedBytes`,
+  `editableText` для сравнения, `text()` внутри `toBytes`, `ByteArray` энкода.
+  Реальное приложение добавляет ещё два `toBytes()` (`isDirty` считается и в
+  `EditorRoute`, и в `EditorScreen`) и одно `editableText` на рекомпозицию, т.е.
+  ~12–25 MiB аллокаций на символ (JVM).
+- Keybar S-024 не меняет буфер, но любой тап Esc/Ctrl/Alt/Shift пересобирает
+  `EditorContent` и заново строит `editableText` (~1.7–3.9 MiB).
+- Замер — JVM; на ART компактных строк нет, поэтому `home.org`-колонка ближе к
+  реальности, а абсолютные времена на устройстве выше (эмулятор — не эталон,
+  ADR-0014). Замеры на эмуляторе — отдельный этап T-150 (tester).
+- **Бюджета на набор текста в docs/11 нет** — по итогам T-150 его стоит завести
+  (кандидат: keystroke на main thread ≤ 16 мс, т.е. без пропуска кадра).
+- Undo: снапшоты структурно разделяют строки, поэтому 40 снапшотов занимают
+  ~3.4 MiB, а не 16 MiB; но в `EditHistory.totalBytes` двойной учёт (бюджет
+  делится примерно на 2), из-за чего на 400 KiB стек схлопывается до 1 шага
+  уже после ~40 правок. Подробности и FR-кандидаты — в
+  [T-150](tasks/T-150-editor-large-file-audit.md).
+
+```bash
+JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew :core:editor:test \
+  --tests "com.example.andromacs.core.editor.EditorLargeFileProbeTest"
+```
+
 ## Анти-паттерны (запрещены)
 
 - Загрузка всех файлов в память при старте.
