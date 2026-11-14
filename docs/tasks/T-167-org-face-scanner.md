@@ -1,7 +1,12 @@
 # T-167: OrgFaceScanner — чистый сканер org-лиц (`:core:parser`)
 
 - **ID:** T-167
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-15 — `OrgFace.kt` (26 лиц) + `OrgFaceScanner.kt`
+  (673 стр., автомат block/drawer/properties, ручной inline-скан без regex —
+  ReDoS исключён, DoS-guard `MAX_EMPHASIS_BODY=2000`) + 41 тест;
+  `:core:parser:test` 259/0; отклонения от Org задокументированы в KDoc:
+  `_underline_` border-правила, emphasis в пределах строки, HEADING-спаны
+  сегментами (инвариант непересечения), LINK покрывает конструкцию целиком)
 - **Milestone:** M38
 - **Связь со спецификацией:** [S-030](../specs/S-030-org-faces-and-highlighting.md) FR-A (§5.1), edge cases §8
 
