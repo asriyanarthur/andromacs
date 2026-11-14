@@ -1,8 +1,16 @@
 # S-026: Typed-стек навигации `:app` (без новых зависимостей)
 
 - **ID:** S-026
-- **Статус:** `accepted` (2026-11-14 — директива пользователя «остальные
-  рекомендации делай по процессу», архитектурное ревью 2026-11-14)
+- **Статус:** `implemented` (2026-11-14, T-145…T-147; принята 2026-11-14 —
+  директива пользователя «остальные рекомендации делай по процессу»,
+  архитектурное ревью 2026-11-14)
+  - **Гейт закрытия (T-147, 2026-11-14):** `scripts/check.sh` — SUCCESS:
+    JVM-тесты **1370**, 0 failures, 0 skipped (app 642 = 321 × 2 варианта, io 243,
+    parser 218, editor 142, emacs 99, logging 26); Rust 19/19; lint 0 errors;
+    `assembleDebug` OK. Connected-сьют: 97 тестов, 0 failures, 1 skipped
+    (штатный assume `RustParserInstrumentedTest`); `OutlineScreenTest` 16/16.
+    Maestro — **15/15 PASS без правок `.maestro/*.yaml`** (AC-1; артефакты
+    `.maestro/out/20261114-160301`).
 - **Связанные ADR:** [0019](../adr/0019-typed-navigation-stack.md) (новая),
   0001, 0008
 - **Milestone:** M32

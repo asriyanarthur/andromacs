@@ -107,6 +107,17 @@
 
 ### Changed
 
+- **Навигация приложения — единый типизированный стек** (T-145…T-147, S-026,
+  ADR-0019): вместо ~20 экранных `rememberSaveable`-флагов и распределённых
+  `BackHandler` — стек целей `Screen`/`NavState` (`push`/`pop`/`replace`,
+  переживает поворот и смерть процесса) и **один** диспетчер «Назад»
+  (`BackRouting`: drawer → контекст экрана → pop → выход). `MainActivity`
+  сократился с 572 до 84 строк (только роутинг), граф экранов — `ui/AppRoot.kt`.
+  Пользовательское поведение не изменилось — E2E **15/15 PASS без правок
+  `.maestro/*.yaml`**; класс багов порядка «Назад» (M24) закрыт структурно,
+  а не костылём `LocalDrawerOpen`. Ключи ViewModel и события `nav.*`/`ui.*.back`
+  сохранены. Новая зависимость (Compose Navigation) не добавлялась.
+
 - **Connected-сьют без хронических падений** (T-142): полный
   `:app:connectedDebugAndroidTest` на эмуляторе arm64 — 97 тестов, 0 failures
   (1 skipped — штатный assume `RustParserInstrumentedTest`). Починено 6

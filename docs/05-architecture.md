@@ -120,9 +120,29 @@
 4. Emacs недоступен ⇒ всё работает; Emacs доступен ⇒ строго через контракт `EmacsEngine`.
 5. Никакого сетевого I/O в MVP.
 
+## Навигация
+
+- Одна Activity: `MainActivity` (~84 строки) — только роутинг, без экран-флагов;
+  корневая композиция и граф экранов — `ui/AppRoot.kt` (S-026).
+- Модель — типизированный стек в `ui/navigation`: `Screen` (12 целей с
+  параметрами: файл + `initialStartLine?`, поиск с экраном-источником и т.д.),
+  `NavState` (push/pop/replace + `Saver` — переживает config change и смерть
+  процесса), `NavTransitions` (`openAgenda`, открытие файла/поиска) — чистые
+  функции над стеком, покрыты JVM-тестами.
+- «Назад» — **единственный** `NavigationBackHandler` в корневой композиции;
+  приоритет считает чистая `BackRouting`: (1) drawer открыта → закрыть;
+  (2) контекстное действие верхнего экрана через `ScreenBackGuard` (editor
+  dirty/conflict → диалог, outline narrowing → снять сужение) → остаться;
+  (3) pop; (4) корень → выход из приложения (OQ-041).
+- Ручных `rememberSaveable`-флагов экранов (`editing`, `searching`, `openFile`,
+  `openAtLine`, …) больше нет — ветвление заменено `when (navState.top)`.
+  `androidx.navigation` не добавлена; ADR-0019.
+
 ## DI
 
 - Пока вручную (Application + фабрики ViewModel). Dagger/Hilt — не раньше, чем возникнет боль; добавление требует ADR.
+- `AppContainer` — DI-корень; `NavState` — activity-scoped (в `MainActivity`),
+  переживает переходы экранов и восстановление после смерти процесса.
 
 ## Ссылки
 

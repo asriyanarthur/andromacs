@@ -988,18 +988,33 @@
 > ×1, `OutlineScreenTest` ×2) на merged-дереве; к S-025 не относятся, чинятся в
 > M30/T-142 (раунд 2). Подробности — [CHANGELOG](../CHANGELOG.md).
 
-## M32 — Typed-стек навигации (S-026, ADR-0019) — план
+## M32 — Typed-стек навигации (S-026, ADR-0019) — ✅ реализован (T-145…T-147, 2026-11-14)
 
 | Задача | Название | Спека | Статус |
 |---|---|---|---|
-| T-145 | Модель `Screen`/`NavState`/`BackRouting` + JVM-тесты матрицы | S-026 | todo |
-| T-146 | Миграция `MainActivity` и экранов на стек | S-026 | todo |
-| T-147 | Регресс, E2E 15/15 без правок флоу, документы, закрытие M32 | S-026 | todo |
+| T-145 | Модель `Screen`/`NavState`/`BackRouting` + JVM-тесты матрицы | S-026 | done |
+| T-146 | Миграция `MainActivity` и экранов на стек | S-026 | done |
+| T-147 | Регресс, E2E 15/15 без правок флоу, документы, закрытие M32 | S-026 | done |
 
-> [S-026](specs/S-026-typed-navigation-stack.md) (`accepted`),
+> [S-026](specs/S-026-typed-navigation-stack.md) (`implemented`),
 > [ADR-0019](adr/0019-typed-navigation-stack.md): единый диспетчер «Назад»
 > вместо ~20 флагов и распределённых BackHandler — класс багов M24 закрывается
 > структурно; без новых зависимостей.
+> **T-145:** `Screen` (12 целей), `NavState` (push/pop/replace + `Saver`),
+> `BackRouting` — 31 JVM-тест матрицы S-026 §8; `NavTransitions.openAgenda`
+> (+8 тестов, push вместо `replaceAll`).
+> **T-146:** `MainActivity` **572 → 84** строки (только роутинг), граф экранов —
+> `ui/AppRoot.kt`, единственный `NavigationBackHandler` + `ScreenBackGuard`;
+> удалены `LocalDrawerOpen`, распределённые `BackHandler` и `DrawerBackPolicy`;
+> ключи ViewModel и события `nav.*`/`ui.*.back` сохранены.
+> **T-147 (гейт):** `scripts/check.sh` — SUCCESS (JVM **1370**, 0 failures,
+> 0 skipped; Rust 19/19; lint 0 errors; `assembleDebug` OK); connected-сьют —
+> 97 тестов, 0 failures, 1 skipped (штатный assume; `OutlineScreenTest` 16/16);
+> E2E на эмуляторе arm64 — **15/15 PASS без правок `.maestro/*.yaml`**
+> (артефакты `.maestro/out/20261114-160301`) — поведение не изменилось.
+> **Отклонение (честно):** редкий edge «папка вылечилась, пока открыта повестка
+> с экрана файлов» — «Назад» ведёт на повестку-корень вместо «Файлы»; матрицей
+> §8 и E2E-флоу не покрыт.
 
 ## M33 — ContentObserver на папке пользователя (S-027) — план
 

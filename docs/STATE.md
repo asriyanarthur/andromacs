@@ -478,6 +478,35 @@
   ([ADR-0018](adr/0018-emacs-stays-org-query-engine.md)):** 35 МБ владельца не
   беспокоят; org-запросы повестки остаются на движке (engine-only), нативный
   MATCH-матчер отложен с критериями пересмотра; flavor-разделение не вводится.
+- **Milestone:** M32 (Typed-стек навигации, S-026, ADR-0019) — **реализован**
+  (T-145…T-147, 2026-11-14; спека `implemented`):
+  - **Проблема:** `MainActivity` (572 строки) держал ~20 `rememberSaveable`-флагов
+    (`editing`, `searching`, `openFile`, `openAtLine`, …) и ветвился `when`;
+    «Назад» был распределён по `BackHandler` экранов, и приоритет зависел от
+    **порядка регистрации** в композиции — регресс M24 («Назад» при открытой
+    панели закрывал файл вместо панели) ловился только E2E и лечился костылём
+    `LocalDrawerOpen`.
+  - **T-145 (сделано):** типизированная модель — `Screen` (12 целей с
+    параметрами), `NavState` (push/pop/replace + `Saver`, переживает config change
+    и смерть процесса), `BackRouting`/`ScreenBackGuard` (чистая матрица §8) —
+    31 JVM-тест; `NavTransitions.openAgenda` (+8 тестов; фикс ревью — `push` с
+    dedup вместо `replaceAll`, матрица M24).
+  - **T-146 (сделано):** миграция UI — `MainActivity` **572 → 84** строки (только
+    роутинг), граф экранов — `ui/AppRoot.kt`, единственный
+    `NavigationBackHandler`; удалены `LocalDrawerOpen`, распределённые
+    `BackHandler` экранов и мёртвый `DrawerBackPolicy`; root-swap с dedup
+    (`[Files, Agenda]` + «папка вылечилась» → `[Agenda]`); ключи ViewModel и
+    события `nav.*`/`ui.*.back` сохранены.
+  - **T-147 (сделано, гейт закрытия):** `scripts/check.sh` — **SUCCESS** (JVM
+    **1370**, 0 failures, 0 skipped — app 642 = 321 × 2 варианта, io 243,
+    parser 218, editor 142, emacs 99, logging 26; Rust 19/19; lint 0 errors;
+    `assembleDebug` OK); connected-сьют — 97 тестов, 0 failures, 1 skipped
+    (штатный assume; `OutlineScreenTest` 16/16, system-back — на
+    `NavigationBackHandler`); E2E Maestro — **15/15 PASS без правок
+    `.maestro/*.yaml`** (артефакты `.maestro/out/20261114-160301`).
+  - **Отклонение (честно, T-146):** редкий edge «папка вылечилась, пока открыта
+    повестка с экрана файлов» — «Назад» ведёт на повестку-корень вместо «Файлы»;
+    матрицей §8 и E2E-флоу не покрыт, задокументирован в спеке/задаче.
 - **Milestone:** M31 (Унификация фоновых проходов пересборки индекса, S-025) —
   **реализован** (T-143…T-144, 2026-11-14; спека `implemented`):
   - **Проблема:** пересборка индекса запускалась двумя путями (WorkManager
@@ -549,9 +578,12 @@
   97/0 failures — индикатор «Время: …» в строке outline, 6 хронических
   instrumented-падений починены),
   M31 — **реализован** (T-143…T-144: единый `IndexCoordinator` + `StatusStore<T>`
-  — один проход на сохранение, `perf.index.pass` ×2 → ×1; E2E 15/15 PASS).
-  Тесты — **1300**, 0 failures, 0 skipped (io 243, parser 218, editor 142,
-  emacs 99, logging 26, app 572; в parser —
+  — один проход на сохранение, `perf.index.pass` ×2 → ×1; E2E 15/15 PASS),
+  M32 — **реализован** (T-145…T-147: типизированный стек `Screen`/`NavState` +
+  единственный диспетчер «Назад» `BackRouting` вместо ~20 флагов `MainActivity`
+  (572 → 84 строки); поведение без изменений — E2E 15/15 без правок флоу).
+  Тесты — **1370**, 0 failures, 0 skipped (app 642 = 321 × 2 варианта, io 243,
+  parser 218, editor 142, emacs 99, logging 26; в parser —
   golden-снапшоты по
   выводу Rust и инвариант `reparse == parse`; Rust — 19 cargo-тестов);
   `scripts/check.sh` — **SUCCESS** на машине с Android SDK 36;
