@@ -1,8 +1,10 @@
 # T-142: Починить три предсуществующих падения instrumented-теста OutlineScreenTest
 
 - **ID:** T-142
-- **Статус:** `implemented` (2026-11-14 — правки тестов и продуктовый фикс
-  clockTotal; instrumented-прогон на эмуляторе за tester'ом)
+- **Статус:** `done` (2026-11-14 — три раунда; верифицировано tester'ом на
+  эмуляторе arm64: `OutlineScreenTest` 16/16, `SettingsScreenTest` 6/6,
+  полный connected-сьют — 97 тестов, 0 failures, 1 skipped (легитимный
+  assume `RustParserInstrumentedTest`))
 - **Milestone:** M30
 - **Связь со спецификацией:** нет (багфикс тестов/экрана; docs/15 §1 — не
   крупная функциональность). Источник: STATE.md M21 — «три предсуществующих

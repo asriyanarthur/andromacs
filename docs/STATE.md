@@ -500,9 +500,33 @@
     в журнале флоу 80 после `ui.editor.save` — **ровно один** `perf.index.pass`
     (files=5 indexed=1 skipped=4), затем `perf.agenda.refresh_trigger
     source=subscription` — цель S-025 (×2 → ×1) достигнута на устройстве.
-  - **Открыто (честно):** connected-сьют — 5 хронических падений (Settings ×2,
-    FolderSetup ×1, `OutlineScreenTest` ×2) на merged-дереве; к S-025 отношения
-    не имеют, чинятся в M30/T-142 (раунд 2).
+  - **Открыто (честно) — закрыто M30:** на момент гейта M31 connected-сьют имел
+    5 хронических падений (Settings ×2, FolderSetup ×1, `OutlineScreenTest` ×2);
+    к S-025 отношения не имели — починены в M30/T-142 (см. блок M30 ниже).
+- **Milestone:** M30 (Инструменты качества, T-141…T-142) — **реализован**
+  (2026-11-14):
+  - **T-141 (сделано):** минимальный CI без remote: `.githooks/pre-push`
+    (прогоняет `scripts/check.sh`, nonzero блокирует push, обход
+    `git push --no-verify`), `scripts/install-hooks.sh` (идемпотентно ставит
+    `core.hooksPath=.githooks`), `.github/workflows/check.yml` (ubuntu-latest,
+    temurin JDK 17, кэш Gradle; инертен до появления remote).
+  - **T-142 (сделано, три раунда):** connected-сьют зелёный — 97 тестов,
+    0 failures (1 skipped — легитимный assume `RustParserInstrumentedTest`).
+    Починено 6 падавших тестов: `OutlineScreenTest` ×3, `SettingsScreenTest`
+    ×2, `FolderSetupScreenTest` ×1. Вскрыт **продуктовый баг**: `clockTotal`
+    с T-052 прокидывался в `OutlineRow`, но **никогда не рендерился** —
+    индикатор «Время: …» (сумма закрытых CLOCK-интервалов поддерева) появился
+    в строке outline (тег `outline-clock-<startLine>`, только ненулевые
+    суммы); тест `clockTotal_isShownInTheRow` падал с рождения (2026-10-29).
+    Тест-сторона root-cause'ы: теги внутри `combinedClickable`-строки не
+    видны в merged-дереве (`useUnmergedTree = true`); ассерты ниже фолда
+    (`performScrollTo()`); многострочный текст и «Версия: …» — точные
+    матчеры (`substring = true`); неоднозначность «inbox.org» —
+    дизамбигуация тегом `file:`.
+  - **Проверено:** полный connected-сьют на эмуляторе arm64 (API 35) — 95
+    зелёных на `9e3bf9c` + 22/22 по двум починенным классам на `d85ff7f`;
+    E2E 15/15 (на `f8530a5`) подтвердил, что новая строка clockTotal не
+    ломает ассерты флоу 30/30a/35.
 - **Итог:** **M0–M13 завершены**, M14 — в работе (T-078, T-079, T-080 сделаны),
   M16 — в работе (T-098, T-099 сделаны; «хвост» Emacs — по S-016, не начат),
   M17 — реализован, M18 — реализован (T-106), M19 — реализован (T-107),
@@ -521,6 +545,9 @@
   activity-scoped ViewModel),
   M28 — **реализован** (T-130: «Просрочено» свёрнуто по умолчанию — «Сегодня»
   видно сразу, без прокрутки длинного списка просроченных),
+  M30 — **реализован** (T-141: pre-push CI-хук + workflow; T-142: connected-сьют
+  97/0 failures — индикатор «Время: …» в строке outline, 6 хронических
+  instrumented-падений починены),
   M31 — **реализован** (T-143…T-144: единый `IndexCoordinator` + `StatusStore<T>`
   — один проход на сохранение, `perf.index.pass` ×2 → ×1; E2E 15/15 PASS).
   Тесты — **1300**, 0 failures, 0 skipped (io 243, parser 218, editor 142,
