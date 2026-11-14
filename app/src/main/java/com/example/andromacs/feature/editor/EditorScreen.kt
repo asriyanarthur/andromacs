@@ -2,6 +2,8 @@ package com.example.andromacs.feature.editor
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
@@ -39,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -323,6 +326,8 @@ private fun EditorContent(
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var pendingDatePick by remember { mutableStateOf<PendingDatePick?>(null) }
     var activeModifiers by remember { mutableStateOf(emptySet<ModKey>()) }
+    var keyBarLayer by remember { mutableStateOf(KeyBarLayer.MODIFIERS) }
+    val scrollState = rememberScrollState()
 
     // The bar only exists while the software keyboard is open (FR-E6).
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -370,6 +375,32 @@ private fun EditorContent(
         onTextChanged(newText)
     }
 
+    /** ←/→ (FR-E10): collapse the selection, else move the cursor by one char. */
+    fun moveCursorHorizontal(delta: Int) {
+        val selection = fieldValue.selection
+        val newOffset = if (!selection.collapsed) {
+            if (delta < 0) selection.min else selection.max
+        } else {
+            (selection.start + delta).coerceIn(0, fieldValue.text.length)
+        }
+        fieldValue = fieldValue.copy(selection = TextRange(newOffset))
+    }
+
+    /** ↑/↓ (FR-E10): one visual line, keeping the horizontal position. */
+    fun moveCursorVertical(delta: Int) {
+        val textLayout = layout ?: return
+        val offset = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+        val line = textLayout.getLineForOffset(offset)
+        val target = line + delta
+        if (target < 0 || target >= textLayout.lineCount) return
+        val box = textLayout.getBoundingBox(offset)
+        val x = box.center.x
+        val y = (textLayout.getLineTop(target) + textLayout.getLineBottom(target)) / 2f
+        val newOffset = textLayout.getOffsetForPosition(Offset(x, y))
+            .coerceIn(0, fieldValue.text.length)
+        fieldValue = fieldValue.copy(selection = TextRange(newOffset))
+    }
+
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
         NarrowBanner(narrowing = narrowing, onShowWholeFile = onShowWholeFile)
         SaveBanner(saveState, onSaveCopy)
@@ -382,6 +413,9 @@ private fun EditorContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
+                // FR-E11 (T-139): the document scrolls; weight caps the height
+                // and padding stays inside the scrollable content.
+                .verticalScroll(scrollState)
                 .padding(16.dp)
                 // Observe gestures in the Initial pass without consuming them:
                 // the text field still moves the cursor. A tap on a planning
@@ -446,6 +480,36 @@ private fun EditorContent(
         if (imeVisible) {
             KeyBar(
                 active = activeModifiers,
+                layer = keyBarLayer,
+                onToggleLayer = {
+                    keyBarLayer = if (keyBarLayer == KeyBarLayer.MODIFIERS) {
+                        KeyBarLayer.ARROWS
+                    } else {
+                        KeyBarLayer.MODIFIERS
+                    }
+                    AppLog.event(
+                        "ui.editor.keybar.layer",
+                        attributes = mapOf(
+                            "layer" to if (keyBarLayer == KeyBarLayer.ARROWS) {
+                                "arrows"
+                            } else {
+                                "modifiers"
+                            },
+                        ),
+                    )
+                },
+                onArrow = { arrow ->
+                    when (arrow) {
+                        ArrowKey.LEFT -> moveCursorHorizontal(-1)
+                        ArrowKey.RIGHT -> moveCursorHorizontal(1)
+                        ArrowKey.UP -> moveCursorVertical(-1)
+                        ArrowKey.DOWN -> moveCursorVertical(1)
+                    }
+                    AppLog.event(
+                        "ui.editor.keybar.arrow",
+                        attributes = mapOf("key" to arrow.logValue),
+                    )
+                },
                 onKey = { key ->
                     when (key) {
                         ModKey.ESC -> {

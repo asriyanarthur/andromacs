@@ -39,18 +39,38 @@ enum class ModKey(val label: String, val logValue: String) {
     TAB("Tab", "tab"),
 }
 
+/** Which row of keys the bar shows (S-024 FR-E9, T-139). */
+enum class KeyBarLayer { MODIFIERS, ARROWS }
+
+/** Cursor-movement arrow keys of the second bar layer (FR-E10). */
+enum class ArrowKey(val label: String, val logValue: String) {
+    LEFT("←", "left"),
+    UP("↑", "up"),
+    DOWN("↓", "down"),
+    RIGHT("→", "right"),
+}
+
 /**
  * Compact key bar rendered above the system keyboard (S-024 FR-E1/FR-E2).
  *
+ * The bar is two-layered (FR-E9): [KeyBarLayer.MODIFIERS] keeps the original
+ * `Esc`/`Ctrl`/`Alt`/`Shift`/`Tab` row, [KeyBarLayer.ARROWS] shows the cursor
+ * arrows `← ↑ ↓ →`. The layer toggle sits at the left edge of both layers; the
+ * caller owns the layer state so switching never drops sticky modifiers.
+ *
  * `Esc` is always outlined (it only clears modifiers), `Ctrl`/`Alt`/`Shift`
  * are filled while active, `Tab` is a non-sticky filled `secondary` button.
- * The bar never handles hardware keyboards by itself — the caller only shows
- * it while the software keyboard is open (FR-E6).
+ * Arrows are non-sticky and do not participate in [active]. The bar never
+ * handles hardware keyboards by itself — the caller only shows it while the
+ * software keyboard is open (FR-E6).
  */
 @Composable
 fun KeyBar(
     active: Set<ModKey>,
+    layer: KeyBarLayer,
     onKey: (ModKey) -> Unit,
+    onArrow: (ArrowKey) -> Unit,
+    onToggleLayer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -63,44 +83,71 @@ fun KeyBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        // Toggle glyph shows where the switch leads: arrows on the modifiers
+        // layer, `Ctrl` (back to modifiers) on the arrows layer.
         KeyBarButton(
-            label = ModKey.ESC.label,
-            width = 40.dp,
+            label = if (layer == KeyBarLayer.MODIFIERS) "←→" else ModKey.CTRL.label,
+            width = 48.dp,
             filled = false,
-            tag = "keybar-esc",
-            onClick = { onKey(ModKey.ESC) },
+            tag = "keybar-layer-toggle",
+            onClick = onToggleLayer,
         )
-        KeyBarButton(
-            label = ModKey.CTRL.label,
-            width = 48.dp,
-            filled = ModKey.CTRL in active,
-            tag = "keybar-ctrl",
-            onClick = { onKey(ModKey.CTRL) },
-        )
-        KeyBarButton(
-            label = ModKey.ALT.label,
-            width = 44.dp,
-            filled = ModKey.ALT in active,
-            tag = "keybar-alt",
-            onClick = { onKey(ModKey.ALT) },
-        )
-        KeyBarButton(
-            label = ModKey.SHIFT.label,
-            width = 48.dp,
-            filled = ModKey.SHIFT in active,
-            tag = "keybar-shift",
-            onClick = { onKey(ModKey.SHIFT) },
-        )
-        Spacer(Modifier.weight(1f))
-        KeyBarButton(
-            label = ModKey.TAB.label,
-            width = 44.dp,
-            filled = true,
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            tag = "keybar-tab",
-            onClick = { onKey(ModKey.TAB) },
-        )
+        when (layer) {
+            KeyBarLayer.MODIFIERS -> {
+                KeyBarButton(
+                    label = ModKey.ESC.label,
+                    width = 40.dp,
+                    filled = false,
+                    tag = "keybar-esc",
+                    onClick = { onKey(ModKey.ESC) },
+                )
+                KeyBarButton(
+                    label = ModKey.CTRL.label,
+                    width = 48.dp,
+                    filled = ModKey.CTRL in active,
+                    tag = "keybar-ctrl",
+                    onClick = { onKey(ModKey.CTRL) },
+                )
+                KeyBarButton(
+                    label = ModKey.ALT.label,
+                    width = 44.dp,
+                    filled = ModKey.ALT in active,
+                    tag = "keybar-alt",
+                    onClick = { onKey(ModKey.ALT) },
+                )
+                KeyBarButton(
+                    label = ModKey.SHIFT.label,
+                    width = 48.dp,
+                    filled = ModKey.SHIFT in active,
+                    tag = "keybar-shift",
+                    onClick = { onKey(ModKey.SHIFT) },
+                )
+                Spacer(Modifier.weight(1f))
+                KeyBarButton(
+                    label = ModKey.TAB.label,
+                    width = 44.dp,
+                    filled = true,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    tag = "keybar-tab",
+                    onClick = { onKey(ModKey.TAB) },
+                )
+            }
+
+            KeyBarLayer.ARROWS -> {
+                // Layout order is the enum order: ← ↑ ↓ → (FR-E9).
+                ArrowKey.entries.forEach { arrow ->
+                    KeyBarButton(
+                        label = arrow.label,
+                        width = 44.dp,
+                        filled = false,
+                        tag = "keybar-${arrow.logValue}",
+                        onClick = { onArrow(arrow) },
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+            }
+        }
     }
 }
 
