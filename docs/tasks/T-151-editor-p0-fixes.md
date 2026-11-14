@@ -47,6 +47,34 @@
 3. Регрессионные тесты (см. ниже). Поведенческих изменений кроме двух фиксов —
    никаких.
 
+## Раунд 2 (2026-11-14, по итогам гейта T-153)
+
+Раунд 1 (коммит `ce31acb`: `ViewCompat.setImportantForAutofill(decorView,
+NO_EXCLUDE_DESCENDANTS)`) **на эмуляторе не сработал**: набор на
+`large-400k.org` воспроизвёл `TransactionTooLargeException` 409 388 Б (1-й
+символ, процесс убит, стек тот же: `AutofillManager.updateSessionLocked ←
+notifyValueChanged ← AndroidAutofillManager.onSemanticsChanged`).
+
+Root-cause (по стеку): Compose-`AndroidAutofillManager` общается с платформенным
+`AutofillManager` **напрямую** (virtual-view `notifyValueChanged`), минуя
+View-иерархию — флаг `importantForAutofill` на decorView на этот путь не
+влияет. Robolectric-тест раунда 1 проверял установку флага, а не поведение, —
+гейт на эмуляторе поймал расхождение (процесс сработал как задуман).
+
+**Решение primary (раунд 2):**
+1. `AutofillManager.disableAutofillServices()` — вызов в `MainActivity.onCreate`
+   (до `setContent`) c guard `Build.VERSION.SDK_INT >= 28` (O+; minSdk 26).
+   После отключения платформенный менеджер игнорирует `notifyValueChanged`/
+   сессии — binder-посылка с документом не строится. Приложение autofill не
+   использует (нет форм/`autofillHints`, ADR-0010 — без сети).
+2. Флаг на decorView (раунд 1) — **оставить** как best-effort для API 26–27
+   (остаточный риск на 26–27 зафиксировать в истории задачи и STATE).
+3. Тест: Robolectric — `disableAutofillServices` вызывается (shadow/verify по
+   возможности), флаг сохраняется; существующие тесты без ослаблений.
+4. Верификация AC-1 — tester на эмуляторе: набор 20 символов на
+   `large-400k.org` без FATAL + смоук-флоу 50/80 (редактор/повестка) и
+   connected `EditorScreenTest`.
+
 ## Acceptance criteria
 
 - AC-1: набор текста в редакторе на документе ~400 КиБ не приводит к
