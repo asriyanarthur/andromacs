@@ -1,7 +1,19 @@
 # T-173: Agenda UI — Emacs-раскладка (дневные заголовки, формат строки, лица)
 
 - **ID:** T-173
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-15 — `AgendaRowText.kt` (чистые построители по
+  образцу OutlineFaceText, guarded-сканер): строка `category: KEYWORD title
+  Sched. Nx: <…>` + теги-хвост; AgendaScreen: дневные заголовки
+  `AgendaDayHeader` (AgendaDays.header, AGENDA_STRUCTURE, testTag
+  agenda-day-<date>, скрыты при свёртке), однострочная monospace-строка
+  (weight/ellipsis + теги отдельным Text), «дата · путь» удалена; VM:
+  today/todoKeywords в AgendaUiState (today — из todayProvider, без wall-clock
+  в UI); AppRoot-проброс todoKeywords (попал в коммит 0c4cc25 из-за гонки
+  add); жесты/меню/agenda-row-* не тронуты; `:app:testDebugUnitTest` 426/0
+  (+14), lint 0, androidTest компилируется; ОТКЛОНЕНИЕ: сегмент `[#A]`
+  пропущен — executor ошибся, priority НЕТ только в AgendaEntry
+  (HeadlineIndexRow.priority и Headline.priority существуют) — закрытие
+  задачей T-177)
 - **Milestone:** M39
 - **Связь со спецификацией:** [S-031](../specs/S-031-emacs-like-agenda.md) FR-C, FR-D; [S-030](../specs/S-030-org-faces-and-highlighting.md) (палитра)
 

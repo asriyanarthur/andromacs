@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -55,10 +56,17 @@ import com.example.andromacs.core.index.IndexStatus
 import com.example.andromacs.core.index.IndexStatusStore
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.mirror.MirrorStatusStore
+import com.example.andromacs.core.parser.AgendaDays
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaMode
 import com.example.andromacs.core.parser.AgendaSection
 import com.example.andromacs.core.parser.AgendaSectionData
+import com.example.andromacs.core.parser.OrgFace
+import com.example.andromacs.core.parser.TodoKeywordSet
+import com.example.andromacs.ui.theme.LocalOrgFaces
+import com.example.andromacs.ui.theme.spanStyle
+import java.time.LocalDate
+import java.util.Locale
 
 /** Agenda route (S-007, T-039; S-022 — повестка как домашний экран). */
 @Composable
@@ -78,6 +86,8 @@ fun AgendaRoute(
     /** Открыть справку по синтаксису org-запроса (S-024 FR-F). */
     onOpenHelp: () -> Unit = {},
     emacsAgendaSource: EmacsAgendaSource? = null,
+    /** TODO keyword set of the palette (S-021, S-031 FR-C2). */
+    todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: AgendaViewModel = viewModel(
@@ -87,6 +97,7 @@ fun AgendaRoute(
             emacsAgendaSource = emacsAgendaSource,
             indexStatusStore = indexStatusStore,
             mirrorStatusStore = mirrorStatusStore,
+            todoKeywords = todoKeywords,
         ),
     )
     LaunchedEffect(Unit) { viewModel.refresh() }
@@ -411,20 +422,34 @@ fun AgendaScreen(
                             )
                         }
                         // Свёрнутый раздел показывает только заголовок со
-                        // счётчиком (S-023).
+                        // счётчиком (S-023) — дневные заголовки тоже скрыты.
                         if (!collapsed) {
-                            items(
-                                items = section.entries,
-                                key = { entry -> "${entry.filePath}:${entry.startLine}" },
-                            ) { entry ->
-                                AgendaRow(
-                                    entry = entry,
-                                    onOpen = { focus ->
-                                        onOpen(entry.filePath, entry.startLine, focus)
-                                    },
-                                    onRefile = { onRefile(entry.filePath, entry.startLine) },
-                                    onProperties = { onProperties(entry.filePath, entry.startLine) },
-                                )
+                            // S-031 FR-C1: дни внутри секции, NO_DATE — без
+                            // заголовков (AgendaDays.group).
+                            for (day in AgendaDays.group(section.entries)) {
+                                val date = day.date
+                                if (date != null) {
+                                    item(key = "day-${section.section}-$date") {
+                                        AgendaDayHeader(date = date)
+                                    }
+                                }
+                                items(
+                                    items = day.entries,
+                                    key = { entry -> "${entry.filePath}:${entry.startLine}" },
+                                ) { entry ->
+                                    AgendaRow(
+                                        entry = entry,
+                                        today = state.today,
+                                        todoKeywords = state.todoKeywords,
+                                        onOpen = { focus ->
+                                            onOpen(entry.filePath, entry.startLine, focus)
+                                        },
+                                        onRefile = { onRefile(entry.filePath, entry.startLine) },
+                                        onProperties = {
+                                            onProperties(entry.filePath, entry.startLine)
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -483,16 +508,52 @@ private fun AgendaSectionHeader(
     }
 }
 
+/**
+ * Day header inside a section (S-031 FR-C1): «Воскресенье, 15 ноября 2026 W46»
+ * from [AgendaDays.header]; painted with the `AGENDA_STRUCTURE` face (bold,
+ * `titleSmall`). Hidden together with the rows when the section is collapsed
+ * (S-023).
+ */
+@Composable
+private fun AgendaDayHeader(date: LocalDate) {
+    val structure = LocalOrgFaces.current.spanStyle(OrgFace.AGENDA_STRUCTURE)
+    Text(
+        text = AgendaDays.header(date, Locale.getDefault()),
+        style = MaterialTheme.typography.titleSmall,
+        color = structure.color,
+        fontWeight = structure.fontWeight,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
+            .testTag("agenda-day-$date"),
+    )
+}
+
+/**
+ * Emacs-like row of the agenda (S-031 FR-C2/C3, T-173): one monospace line —
+ * `category: TODO title  Sched. 3x: <2026-11-12 Thu>` — plus the bold tags
+ * tail. Gestures and the `agenda-row-*` tag are unchanged (S-032, T-165).
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AgendaRow(
     entry: AgendaEntry,
+    /** Reference date of the overdue tag (S-031 FR-D1). */
+    today: LocalDate,
+    /** TODO keyword set that decides `TODO_KEYWORD`/`DONE_KEYWORD`. */
+    todoKeywords: TodoKeywordSet,
     /** `focus = false` — «Открыть» (скролл к строке); `true` — с сужением (S-032 FR-D1). */
     onOpen: (focus: Boolean) -> Unit,
     onRefile: (() -> Unit)? = null,
     onProperties: (() -> Unit)? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    val faces = LocalOrgFaces.current
+    // S-030 NFR-4: the annotated text is memoized per entry/palette.
+    val rowText = remember(entry, today, todoKeywords, faces) {
+        AgendaRowText.row(entry, today, todoKeywords, faces)
+    }
+    val tagsText = remember(entry.tags, faces) { AgendaRowText.tags(entry.tags, faces) }
     Box {
         Row(
             modifier = Modifier
@@ -516,36 +577,21 @@ private fun AgendaRow(
                     },
                 )
                 .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.Top,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = entry.todoKeyword.orEmpty(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .width(64.dp)
-                    .padding(top = 2.dp),
+                text = rowText,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
-            Column(modifier = Modifier.weight(1f)) {
+            if (entry.tags.isNotEmpty()) {
                 Text(
-                    text = entry.headline,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = buildString {
-                        entry.dueDate?.let { date ->
-                            append(date.toString())
-                            append(" · ")
-                        }
-                        append(entry.filePath)
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = tagsText,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 8.dp),
                 )
             }
         }

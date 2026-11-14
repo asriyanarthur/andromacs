@@ -19,6 +19,7 @@ import com.example.andromacs.core.parser.AgendaMode
 import com.example.andromacs.core.parser.AgendaSection
 import com.example.andromacs.core.parser.AgendaSectionData
 import com.example.andromacs.core.parser.AgendaView
+import com.example.andromacs.core.parser.TodoKeywordSet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -79,6 +80,13 @@ data class AgendaUiState(
      * expands the section with one tap.
      */
     val collapsedSections: Set<AgendaSection> = emptySet(),
+    /**
+     * Reference date of the last load (S-031 FR-D1): the overdue tag is
+     * counted from it, so the rows never depend on the wall clock.
+     */
+    val today: LocalDate = LocalDate.now(),
+    /** TODO keyword set used to paint `TODO`/`DONE` (S-021, S-031 FR-C2). */
+    val todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
 ) {
     /** Sections visible in the selected mode; empty sections are omitted. */
     val sections: List<AgendaSectionData>
@@ -111,6 +119,8 @@ class AgendaViewModel(
     private val indexStatusStore: IndexStatusStore? = null,
     /** Mirror syncs (T-040/T-129); `null` → no subscription (tests). */
     private val mirrorStatusStore: MirrorStatusStore? = null,
+    /** TODO keyword set to paint `TODO`/`DONE` (S-021, S-031 FR-C2). */
+    private val todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
 ) : ViewModel() {
 
     private val loader: AgendaLoader = AgendaLoader(
@@ -121,7 +131,10 @@ class AgendaViewModel(
     private val _state = MutableStateFlow(
         // T-130: «Просрочено» свёрнуто по умолчанию — иначе длинный список
         // просроченных выталкивает «Сегодня» за экран.
-        AgendaUiState(collapsedSections = DEFAULT_COLLAPSED_SECTIONS),
+        AgendaUiState(
+            collapsedSections = DEFAULT_COLLAPSED_SECTIONS,
+            todoKeywords = todoKeywords,
+        ),
     )
 
     val state: StateFlow<AgendaUiState> = _state.asStateFlow()
@@ -176,6 +189,8 @@ class AgendaViewModel(
         )
         loadJob = viewModelScope.launch {
             val today = todayProvider()
+            // S-031 FR-D1: the overdue tags count from this very date.
+            _state.value = _state.value.copy(today = today)
             val filter = _state.value.filter
             val result = try {
                 AppLog.measureSuspend(PERF_AGENDA_QUERY) {
@@ -425,6 +440,7 @@ class AgendaViewModel(
             emacsAgendaSource: EmacsAgendaSource? = null,
             indexStatusStore: IndexStatusStore? = null,
             mirrorStatusStore: MirrorStatusStore? = null,
+            todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -437,6 +453,7 @@ class AgendaViewModel(
                         emacsAgendaSource = emacsAgendaSource,
                         indexStatusStore = indexStatusStore,
                         mirrorStatusStore = mirrorStatusStore,
+                        todoKeywords = todoKeywords,
                     ) as T
                 }
             }
