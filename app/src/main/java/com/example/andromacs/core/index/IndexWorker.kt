@@ -10,12 +10,15 @@ import kotlin.coroutines.cancellation.CancellationException
 /**
  * Background incremental index pass (S-006 FR-2, T-034).
  *
- * Triggered after a mirror sync or a successful save/capture via
- * [IndexScheduling.enqueue] (unique one-off work). Uses the shared mirror mutex
- * in [SafOrgIndexer]; per-file failures are reported in [IndexStatus] and do
- * not fail the worker. Setup/provider failures return `retry`.
+ * Triggered after a mirror sync via [IndexScheduling.enqueue] (unique one-off
+ * work). The worker does not run the pass itself (S-025 FR-4): it delegates to
+ * [IndexCoordinator], which serializes/coalesces the pass, takes the shared
+ * mirror mutex and publishes [IndexStatus]. Per-file failures are reported in
+ * the status and do not fail the worker; setup/provider failures return
+ * `retry` (FR-7).
  *
- * WorkManager is not exercised without an SDK; the indexer logic is JVM-tested.
+ * WorkManager is not exercised without an SDK; the coordinator logic is
+ * JVM-tested.
  */
 class IndexWorker(
     appContext: Context,
@@ -24,22 +27,17 @@ class IndexWorker(
 
     override suspend fun doWork(): Result {
         val container = (applicationContext as AndromacsApplication).container
-        return try {
-            val result = container.orgIndexer.index()
-            if (result.cancelled) {
-                throw CancellationException("Indexing was cancelled")
+        return when (
+            val outcome = container.indexCoordinator.run(IndexInvalidateReason.WORKER)
+        ) {
+            is IndexPassOutcome.Success -> {
+                if (outcome.report.result.cancelled) {
+                    throw CancellationException("Indexing was cancelled")
+                }
+                Result.success()
             }
-            Result.success()
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (error: Exception) {
-            container.indexStatusStore.publish(
-                IndexStatus(
-                    running = false,
-                    errorMessage = error.message ?: error.javaClass.simpleName,
-                ),
-            )
-            Result.retry()
+
+            is IndexPassOutcome.Failure -> Result.retry()
         }
     }
 }

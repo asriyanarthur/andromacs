@@ -1,8 +1,7 @@
 package com.example.andromacs.core.mirror
 
-import kotlinx.coroutines.flow.MutableStateFlow
+import com.example.andromacs.core.common.StatusStore
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Process-wide latest mirror sync status (T-020).
@@ -12,18 +11,11 @@ import kotlinx.coroutines.flow.asStateFlow
  * is ephemeral UI information, and a new foreground scan/sync rebuilds it after
  * a process restart. WorkManager and the ViewModel serialize actual syncs via
  * `SafMirrorSyncEngine`'s mutex, so the latest published value is coherent.
+ *
+ * The storage itself is the shared [StatusStore] (S-025 FR-1); [status] and
+ * [publish]/[clear] keep the API the ViewModels subscribe to.
  */
-class MirrorStatusStore {
+class MirrorStatusStore : StatusStore<MirrorStatus?>(null) {
 
-    private val _status = MutableStateFlow<MirrorStatus?>(null)
-
-    val status: StateFlow<MirrorStatus?> = _status.asStateFlow()
-
-    fun publish(status: MirrorStatus) {
-        _status.value = status
-    }
-
-    fun clear() {
-        _status.value = null
-    }
+    val status: StateFlow<MirrorStatus?> get() = flow
 }

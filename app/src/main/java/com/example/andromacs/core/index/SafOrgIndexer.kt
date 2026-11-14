@@ -9,13 +9,13 @@ import com.example.andromacs.core.io.mirror.MirrorStore
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.IndexFile
 import com.example.andromacs.core.parser.IndexError
+import com.example.andromacs.core.parser.IndexMappingStats
 import com.example.andromacs.core.parser.IndexResult
 import com.example.andromacs.core.parser.OrgDocumentReader
 import com.example.andromacs.core.parser.OrgFileIndexRow
 import com.example.andromacs.core.parser.OrgIndexDocumentReader
 import com.example.andromacs.core.parser.OrgIndexFingerprintSource
 import com.example.andromacs.core.parser.OrgIndexRows
-import com.example.andromacs.core.parser.IndexMappingStats
 import com.example.andromacs.core.parser.OrgIndexStore
 import com.example.andromacs.core.parser.OrgIndexer
 import com.example.andromacs.core.parser.TodoKeywordSpec
@@ -28,17 +28,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
  * Android wiring of the pure [OrgIndexer] (S-006 FR-2/FR-3, T-034).
  *
  * Input files/metadata come from the mirror manifest ([FileStateStore]);
- * documents are read from the mirror (never directly from SAF). The shared
- * application mirror mutex serializes indexing with sync/save. The Room DAO is
+ * documents are read from the mirror (never directly from SAF). The Room DAO is
  * the persistent store; the indexer itself is fully JVM-tested.
+ *
+ * This class is the pass **body** only (S-025 FR-2/FR-4): execution, the shared
+ * mirror mutex, coalescing and the publication of [IndexStatus] belong to
+ * [IndexCoordinator]. Progress is reported through the `onStatus` callback the
+ * coordinator supplies.
  *
  * Not verified on a device (no SDK).
  */
@@ -46,21 +48,22 @@ class SafOrgIndexer(
     private val settingsRepository: FolderSettingsRepository,
     private val mirrorStore: MirrorStore,
     private val indexDao: IndexDao,
-    private val statusStore: IndexStatusStore,
-    private val mirrorMutex: Mutex,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = { System.currentTimeMillis() },
-) {
+) : IndexPassRunner {
 
-    suspend fun index(): IndexResult = mirrorMutex.withLock {
-        AppLog.measureSuspend(PERF_INDEX_PASS) {
-            withContext(ioDispatcher) {
-                indexLocked()
-            }
+    override suspend fun run(onStatus: (IndexStatus) -> Unit): IndexPassReport =
+        withContext(ioDispatcher) {
+            indexPass(onStatus)
         }
-    }
 
-    private suspend fun indexLocked(): IndexResult {
+    /**
+     * Convenience entry for tests/diagnostics: the pass result without a
+     * coordinator (no status publication, no coalescing, no mutex).
+     */
+    suspend fun index(): IndexResult = run {}.result
+
+    private suspend fun indexPass(onStatus: (IndexStatus) -> Unit): IndexPassReport {
         val settings = try {
             settingsRepository.readFolderSettings()
         } catch (cancellation: CancellationException) {
@@ -93,9 +96,7 @@ class SafOrgIndexer(
             )
         }
 
-        statusStore.publish(
-            IndexStatus(running = true, total = files.size),
-        )
+        onStatus(IndexStatus(running = true, total = files.size))
 
         val cancellationContext = currentCoroutineContext()
         // T-131: accumulate per-file mapping stats for the pass summary.
@@ -120,7 +121,7 @@ class SafOrgIndexer(
             indexer.index(
                 files = files,
                 onProgress = { progress ->
-                    statusStore.publish(
+                    onStatus(
                         IndexStatus(
                             running = true,
                             processed = progress.processed,
@@ -148,35 +149,17 @@ class SafOrgIndexer(
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
-            return failure(error.message ?: error.javaClass.simpleName)
+            return failure(error.message ?: error.javaClass.simpleName, files.size)
         }
 
-        AppLog.event(
-            "perf.index.pass",
-            attributes = mapOf(
-                "files" to files.size.toString(),
-                "indexed" to result.indexed.toString(),
-                "skipped" to result.skipped.toString(),
-                "headlines" to passStats.headlinesTotal.toString(),
-                "with_date" to passStats.withPlannedDate.toString(),
-                "null_date" to passStats.nullDateCount.toString(),
-            ),
+        return IndexPassReport(
+            result = result,
+            files = files.size,
+            headlines = passStats.headlinesTotal,
+            withDate = passStats.withPlannedDate,
+            nullDate = passStats.nullDateCount,
+            finishedAtMillis = now(),
         )
-
-        statusStore.publish(
-            IndexStatus(
-                running = false,
-                processed = files.size,
-                total = files.size,
-                indexed = result.indexed,
-                skipped = result.skipped,
-                removed = result.removed,
-                errors = result.errors.size,
-                errorMessage = result.errors.firstOrNull()?.message,
-                finishedAtMillis = now(),
-            ),
-        )
-        return result
     }
 
     /**
@@ -189,7 +172,8 @@ class SafOrgIndexer(
         indexDao.clear()
     }
 
-    private fun currentMirrorFile(rootId: String, relativePath: String): IndexFile? {        val file = File(mirrorStore.rootDir(rootId), relativePath)
+    private fun currentMirrorFile(rootId: String, relativePath: String): IndexFile? {
+        val file = File(mirrorStore.rootDir(rootId), relativePath)
         if (!file.isFile) return null
         val fingerprint = FileFingerprint.of(file.toPath())
         return IndexFile(
@@ -200,20 +184,11 @@ class SafOrgIndexer(
         )
     }
 
-    private fun failure(message: String): IndexResult {
-        statusStore.publish(
-            IndexStatus(
-                running = false,
-                errorMessage = message,
-                finishedAtMillis = now(),
-            ),
-        )
-        return IndexResult(errors = listOf(IndexError("", message)))
-    }
-
-    private companion object {
-        const val PERF_INDEX_PASS = "perf.index.pass"
-    }
+    private fun failure(message: String, files: Int = 0): IndexPassReport = IndexPassReport(
+        result = IndexResult(errors = listOf(IndexError("", message))),
+        files = files,
+        finishedAtMillis = now(),
+    )
 }
 
 /** Room-backed [OrgIndexStore]; the DAO transaction is `replaceFile`. */

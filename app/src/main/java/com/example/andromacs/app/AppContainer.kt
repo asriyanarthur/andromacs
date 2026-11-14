@@ -22,6 +22,8 @@ import com.example.andromacs.core.emacs.NoopEmacsEngine
 import com.example.andromacs.core.parser.RustParseCache
 import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.core.parser.TodoKeywordSpec
+import com.example.andromacs.core.index.IndexCoordinator
+import com.example.andromacs.core.index.IndexInvalidateReason
 import com.example.andromacs.core.index.IndexScheduling
 import com.example.andromacs.core.index.IndexScheduler
 import com.example.andromacs.core.index.IndexStatusStore
@@ -29,7 +31,6 @@ import com.example.andromacs.core.index.SafOrgIndexer
 import com.example.andromacs.core.io.FolderAccess
 import com.example.andromacs.core.io.MirrorContentSearch
 import com.example.andromacs.core.logging.AppLog
-import com.example.andromacs.core.logging.EventKind
 import com.example.andromacs.core.logging.EventLog
 import com.example.andromacs.core.io.FolderScanner
 import com.example.andromacs.core.io.SafFolderAccess
@@ -347,7 +348,9 @@ class AppContainer(context: Context) {
     suspend fun applyTodoKeywords(keywords: String?) {
         todoKeywordsCache = TodoKeywordSpec.fromTextOrDefault(keywords)
         orgIndexer.reset()
-        indexScheduling.enqueue()
+        // The stored rows were built with the old keyword set (S-021 FR-10):
+        // one coordinated pass rebuilds them (S-025).
+        indexCoordinator.invalidate(IndexInvalidateReason.KEYWORDS)
     }
 
     /** Search over the Room index; marks results stale when mirror differs (T-035). */
@@ -386,48 +389,43 @@ class AppContainer(context: Context) {
     /** Unique WorkManager scheduling for incremental indexing (T-034). */
     val indexScheduling: IndexScheduling by lazy { IndexScheduler(appContext) }
 
-    /** Android wiring of the pure indexer; shares the mirror mutex. */
+    /** Android wiring of the pure indexer; the pass body (S-025). */
     val orgIndexer: SafOrgIndexer by lazy {
         SafOrgIndexer(
             settingsRepository = folderSettingsRepository,
             mirrorStore = mirrorStore,
             indexDao = indexDao,
+        )
+    }
+
+    /**
+     * The single execution point of the index pass (S-025 FR-2): the save hook,
+     * the TODO keyword reset and `IndexWorker` all invalidate through it. It
+     * takes [mirrorMutex] for the pass and coalesces bursts.
+     */
+    val indexCoordinator: IndexCoordinator by lazy {
+        IndexCoordinator(
+            scope = applicationScope,
             statusStore = indexStatusStore,
             mirrorMutex = mirrorMutex,
+            pass = orgIndexer,
         )
     }
 
     /**
      * The index is stale after a save/capture — rebuild it (T-129).
      *
-     * Two paths, on purpose:
-     * - **WorkManager** (`indexScheduling.enqueue()`) — the durable path: the
-     *   pass survives the process death and also serves the periodic sync.
-     * - **a direct pass right here** — WorkManager starts the pass with a
-     *   delay (and can skip it entirely when the work is replaced while it
-     *   runs), so the agenda could keep the old date for a long time. The
-     *   direct pass runs in the background and takes the mirror mutex itself:
-     *   the save releases it when it returns, so there is no deadlock.
-     *
-     * Both passes are idempotent: the second one skips the files that are
-     * already indexed.
+     * The pass starts immediately through [indexCoordinator] on the application
+     * scope (M27): WorkManager starts work with a delay (and can skip it
+     * entirely when the work is replaced while it runs), so the agenda could
+     * keep the old date for a long time. The coordinator takes the mirror
+     * mutex itself; the save releases it when it returns, so there is no
+     * deadlock. The durable path (process death, periodic sync) remains
+     * `IndexWorker` via [IndexScheduling] — it goes through the same
+     * coordinator, so a burst still produces one pass (S-025 FR-3/FR-5).
      */
     private fun indexInvalidated() {
-        indexScheduling.enqueue()
-        applicationScope.launch {
-            try {
-                orgIndexer.index()
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Exception) {
-                // The cache refresh is best-effort: WorkManager retries later.
-                AppLog.event(
-                    "error.index.pass",
-                    EventKind.ERROR,
-                    attributes = mapOf("message" to (error.message ?: error.javaClass.simpleName)),
-                )
-            }
-        }
+        indexCoordinator.invalidate(IndexInvalidateReason.SAVE)
     }
 
     /** Serializes mirror sync and editor save-back within the process (T-029). */

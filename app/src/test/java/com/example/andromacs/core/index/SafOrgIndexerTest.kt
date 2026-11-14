@@ -150,8 +150,6 @@ class SafOrgIndexerTest {
         settingsRepository = settings(),
         mirrorStore = mirrorStore,
         indexDao = database.indexDao(),
-        statusStore = IndexStatusStore(),
-        mirrorMutex = kotlinx.coroutines.sync.Mutex(),
     )
 
     private fun agendaRepository() = RoomAgendaRepository(

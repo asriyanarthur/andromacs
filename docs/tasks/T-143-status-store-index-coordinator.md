@@ -1,7 +1,8 @@
 # T-143: StatusStore<T> + IndexCoordinator — единый путь пересборки индекса
 
 - **ID:** T-143
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-14 — реализовано; целевые unit-тесты и
+  `assembleDebug` зелёные; полный гейт/E2E — T-144)
 - **Milestone:** M31
 - **Связь со спецификацией:** [S-025](../specs/S-025-unified-index-pipeline.md)
   (accepted) — FR-1…FR-5, FR-7
@@ -69,10 +70,45 @@ M
 ## Затронутые файлы
 
 - `app/src/main/java/com/example/andromacs/core/common/StatusStore.kt` (новый)
-- `app/src/main/java/com/example/andromacs/core/index/{IndexCoordinator.kt (новый), IndexWorker.kt, IndexStatus.kt}`
+- `app/src/main/java/com/example/andromacs/core/index/IndexCoordinator.kt` (новый)
+- `app/src/main/java/com/example/andromacs/core/index/{IndexWorker.kt, IndexStatus.kt}`
+- `app/src/main/java/com/example/andromacs/core/index/SafOrgIndexer.kt` (проход —
+  только тело; mutex/статус/`perf.index.pass` вынесены в координатор)
 - `app/src/main/java/com/example/andromacs/core/mirror/MirrorStatusStore.kt`
 - `app/src/main/java/com/example/andromacs/app/AppContainer.kt`
-- `app/src/test/java/com/example/andromacs/core/{common/IndexCoordinatorTest…}` (новые)
+- `app/src/test/java/com/example/andromacs/core/common/StatusStoreTest.kt` (новый)
+- `app/src/test/java/com/example/andromacs/core/index/IndexCoordinatorTest.kt` (новый)
+- `app/src/test/java/com/example/andromacs/core/index/{SafOrgIndexerTest.kt,
+  AgendaEditChainTest.kt}` (только конструктор `SafOrgIndexer`; ассерты не менялись)
+
+## Реализация (2026-11-14)
+
+- `StatusStore<T>` (`core/common`): `MutableStateFlow` + `flow`/`publish`/`clear`.
+  `MirrorStatusStore`/`IndexStatusStore` — подклассы с прежним публичным API
+  (`status`, `publish`, `clear`); подписки `AgendaViewModel`/
+  `FolderSetupViewModel` не правились.
+- `IndexCoordinator` — единственная точка исполнения прохода:
+  - `invalidate(reason)` — fire-and-forget на `applicationScope` (M27: проход
+    стартует сразу, не дожидаясь WorkManager);
+  - `run(reason)` — путь `IndexWorker`: возвращает `IndexPassOutcome` (worker
+    маппит `Failure` → `retry`);
+  - коалисинг через `stateLock` + `running`/`pending`: во время прохода сколько
+    угодно `invalidate` схлопываются в ≤ 1 отложенный проход; несколько
+    ожидающих делят результат одного pending-прохода;
+  - проход целиком под общим `mirrorMutex` (тем же, что sync/save);
+  - `IndexStatus` и `perf.index.pass` (Timing `measureSuspend` + Event с теми же
+    атрибутами) публикуются только здесь; `error.index.pass` — тоже здесь.
+- `SafOrgIndexer` стал телом прохода: `run(onStatus)`/`index()` без mutex и без
+  публикации статуса/события; прогресс идёт через `onStatus`.
+- `IndexWorker` делегирует `container.indexCoordinator.run(WORKER)`; своя копия
+  логики прохода удалена.
+- `AppContainer`: `indexInvalidated()` → `invalidate(SAVE)` (без
+  `indexScheduling.enqueue()` в save-пути: durable-путь — periodic/manual
+  WorkManager, §8 S-025); `applyTodoKeywords` → `reset()` + `invalidate(KEYWORDS)`.
+- Тесты: `IndexCoordinatorTest` (8: коалисинг серии, ошибка→статус, pending не
+  теряется при ошибке, mutex, отсутствие перекрытия проходов, один
+  `perf.index.pass` Event с прежними атрибутами, `run` success/failure),
+  `StatusStoreTest` (5: publish/clear/flow + API обоих сторов).
 
 ## Запреты
 
@@ -85,3 +121,4 @@ M
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-14 | Создано (S-025 accepted) |
+| 2026-11-14 | Реализовано: `StatusStore<T>`, `IndexCoordinator`, делегирование worker/AppContainer, тесты (13 новых); целевые тесты и `assembleDebug` зелёные |
