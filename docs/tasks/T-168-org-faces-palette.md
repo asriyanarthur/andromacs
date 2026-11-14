@@ -1,7 +1,12 @@
 # T-168: Палитра OrgFaces + LocalOrgFaces (`:app/ui/theme`)
 
 - **ID:** T-168
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-15 — `OrgFaces.kt`: data class (8 уровней + 17
+  цветов), фабрики `light/dark(onSurface)`, `LocalOrgFaces`, чистая
+  `spanStyle(face, level)` (exhaustive when, 25 лиц); `Theme.kt` —
+  CompositionLocalProvider с реальным `colorScheme.onSurface`; цвета —
+  один-в-один S-030 §5.5 (ревью diff); `:app:testDebugUnitTest` 377/0,
+  OrgFacesTest 8/0)
 - **Milestone:** M38
 - **Связь со спецификацией:** [S-030](../specs/S-030-org-faces-and-highlighting.md) FR-B (§5.2), таблица лиц §5.5
 
