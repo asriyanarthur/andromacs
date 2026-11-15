@@ -1,10 +1,10 @@
 package com.example.andromacs.feature.outline
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -20,7 +21,10 @@ import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgParseConfig
+import com.example.andromacs.core.parser.OutlineEntry
 import com.example.andromacs.core.parser.OutlineFocus
+import com.example.andromacs.core.parser.OutlineSelection
+import com.example.andromacs.core.parser.OutlineTree
 import com.example.andromacs.core.parser.RustOrgParserEngine
 import com.example.andromacs.ui.navigation.BackSignals
 import com.example.andromacs.ui.navigation.NavState
@@ -39,6 +43,10 @@ import org.junit.runner.RunWith
 
 /**
  * Instrumented UI tests for the outline screen (T-025).
+ *
+ * S-036 (T-199) moved the visible rows and the selected row into the
+ * ViewModel, so every `OutlineScreen(...)` call of this file supplies `rows`
+ * (the flatten result the VM would compute) and `selection`.
  *
  * Not executed in the current no-SDK environment (no emulator/device).
  */
@@ -66,12 +74,75 @@ class OutlineScreenTest {
     /** The raw file text of [document] (S-033 FR-D1): the rows slice it. */
     private val documentRaw = documentLines.joinToString("\n")
 
+    /** `startLine` of the child of the first headline (`** DONE …`). */
+    private val childLine = 3
+
     private fun parseDocument(lines: List<String>, path: String = ""): OrgDocument =
         RustOrgParserEngine.parseText(
             text = lines.joinToString("\n"),
             path = path,
             config = OrgParseConfig.DEFAULT,
         )
+
+    /**
+     * The rows the ViewModel computes for [document] with [folding]
+     * (S-036 FR-B1/NFR-1): narrowing first, folding second.
+     */
+    @Composable
+    private fun rowsOf(document: OrgDocument, folding: FoldingState = FoldingState()): List<OutlineEntry> =
+        remember(document, folding) { OutlineTree.flatten(document.roots, folding.collapsed) }
+
+    /** The raw text of the row body at [startLine] (S-033 FR-D2). */
+    private fun bodyText(startLine: Int): String =
+        composeRule.onNodeWithTag("outline-body-$startLine", useUnmergedTree = true)
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.Text]
+            .joinToString("\n") { text -> text.text }
+
+    /**
+     * The screen with a loaded [document], the rows of [folding] and only the
+     * callbacks the test cares about (S-036 T-199 wiring).
+     */
+    @Composable
+    private fun LoadedOutline(
+        document: OrgDocument = this@OutlineScreenTest.document,
+        rawText: String = documentRaw,
+        relativePath: String = "todo.org",
+        folding: FoldingState = FoldingState(),
+        selection: Int? = null,
+        onToggleFolding: (Headline) -> Unit = {},
+        onToggleFocus: (Headline) -> Unit = {},
+        onCollapseAll: () -> Unit = {},
+        onExpandAll: () -> Unit = {},
+        onClockOut: (() -> Unit)? = null,
+        clockTotals: Map<Int, Duration> = emptyMap(),
+        onEdit: (() -> Unit)? = null,
+        onSearch: (() -> Unit)? = null,
+        onKeybarMove: (Int) -> Unit = {},
+        onKeybarCycle: () -> Unit = {},
+    ) {
+        AndromacsTheme {
+            OutlineScreen(
+                relativePath = relativePath,
+                state = OutlineState.Loaded(document, rawText),
+                onBack = {},
+                folding = folding,
+                onToggleFolding = onToggleFolding,
+                onCollapseAll = onCollapseAll,
+                onExpandAll = onExpandAll,
+                onToggleFocus = onToggleFocus,
+                onClockOut = onClockOut,
+                clockTotals = clockTotals,
+                onEdit = onEdit,
+                onSearch = onSearch,
+                initialStartLine = null,
+                rows = rowsOf(document, folding),
+                selection = selection,
+                onKeybarMove = onKeybarMove,
+                onKeybarCycle = onKeybarCycle,
+            )
+        }
+    }
 
     @Test
     fun externalLinkDialog_offersCopy() {
@@ -82,6 +153,7 @@ class OutlineScreenTest {
                     relativePath = "todo.org",
                     state = OutlineState.Loaded(document, documentRaw),
                     onBack = {},
+                    rows = rowsOf(document),
                     linkDialog = OutlineLinkDialog(
                         message = context.getString(R.string.outline_link_external),
                         copyText = "https://example.com",
@@ -98,14 +170,9 @@ class OutlineScreenTest {
     @Test
     fun clockTotal_isShownInTheRow() {
         composeRule.setContent {
-            AndromacsTheme {
-                OutlineScreen(
-                    relativePath = "todo.org",
-                    state = OutlineState.Loaded(document, documentRaw),
-                    onBack = {},
-                    clockTotals = mapOf(document.roots[0].startLine to Duration.ofMinutes(90)),
-                )
-            }
+            LoadedOutline(
+                clockTotals = mapOf(document.roots[0].startLine to Duration.ofMinutes(90)),
+            )
         }
 
         // The tag lives inside a Column under the row's combinedClickable, so
@@ -123,14 +190,7 @@ class OutlineScreenTest {
     fun clockOutMenu_reportsClick() {
         var stopped = 0
         composeRule.setContent {
-            AndromacsTheme {
-                OutlineScreen(
-                    relativePath = "todo.org",
-                    state = OutlineState.Loaded(document, documentRaw),
-                    onBack = {},
-                    onClockOut = { stopped++ },
-                )
-            }
+            LoadedOutline(onClockOut = { stopped++ })
         }
 
         composeRule.onNodeWithText("⋮").performClick()
@@ -140,15 +200,7 @@ class OutlineScreenTest {
 
     @Test
     fun loaded_showsTitleTodoPriorityTagsAndPlanning() {
-        composeRule.setContent {
-            AndromacsTheme {
-                OutlineScreen(
-                    relativePath = "todo.org",
-                    state = OutlineState.Loaded(document, documentRaw),
-                    onBack = {},
-                )
-            }
-        }
+        composeRule.setContent { LoadedOutline() }
 
         composeRule.onNodeWithText("todo.org").assertIsDisplayed()
         // S-033 FR-D2: everything is one raw monospaced Text per row, so the
@@ -164,15 +216,7 @@ class OutlineScreenTest {
 
     @Test
     fun loaded_showsTheBodyNextToTheHeading() {
-        composeRule.setContent {
-            AndromacsTheme {
-                OutlineScreen(
-                    relativePath = "todo.org",
-                    state = OutlineState.Loaded(document, documentRaw),
-                    onBack = {},
-                )
-            }
-        }
+        composeRule.setContent { LoadedOutline() }
 
         composeRule.onAllNodesWithText("The handle keeps falling off.", substring = true)[0]
             .assertIsDisplayed()
@@ -189,13 +233,11 @@ class OutlineScreenTest {
         )
         val longDocument = parseDocument(longLines)
         composeRule.setContent {
-            AndromacsTheme {
-                OutlineScreen(
-                    relativePath = "long.org",
-                    state = OutlineState.Loaded(longDocument, longLines.joinToString("\n")),
-                    onBack = {},
-                )
-            }
+            LoadedOutline(
+                document = longDocument,
+                rawText = longLines.joinToString("\n"),
+                relativePath = "long.org",
+            )
         }
 
         // S-033 FR-D2/D4: no preview and no "expand" button — the raw row is
@@ -221,6 +263,7 @@ class OutlineScreenTest {
                     state = OutlineState.Loaded(longDocument, longLines.joinToString("\n")),
                     onBack = {},
                     initialStartLine = 20,
+                    rows = rowsOf(longDocument),
                 )
             }
         }
@@ -238,6 +281,7 @@ class OutlineScreenTest {
                     relativePath = "empty.org",
                     state = OutlineState.Loaded(empty, ""),
                     onBack = {},
+                    rows = remember { emptyList<OutlineEntry>() },
                 )
             }
         }
@@ -246,39 +290,147 @@ class OutlineScreenTest {
             .assertIsDisplayed()
     }
 
+    // ------------------------------------------------------------------
+    // Tab-folding of S-036 (TC-7, TC-8)
+    // ------------------------------------------------------------------
+
     @Test
     fun tappingParent_foldsItsSubtree() {
         composeRule.setContent {
             var folding by remember { mutableStateOf(FoldingState()) }
-            AndromacsTheme {
-                OutlineScreen(
-                    relativePath = "todo.org",
-                    state = OutlineState.Loaded(document, documentRaw),
-                    onBack = {},
-                    folding = folding,
-                    onToggleFolding = { headline -> folding = folding.toggle(headline) },
-                )
-            }
+            LoadedOutline(
+                folding = folding,
+                // FR-B2: the first visible row is selected on open.
+                selection = document.roots[0].startLine,
+                onToggleFolding = { headline -> folding = folding.toggle(headline) },
+                onKeybarCycle = { folding = folding.toggle(document.roots[0]) },
+            )
         }
 
-        composeRule.onAllNodesWithText("Measure the screw size", substring = true)[0].assertIsDisplayed()
-        // После S-019 тап по строке сужает дерево; свёртка — только шеврон.
-        composeRule.onNodeWithTag("outline-fold-0").performClick()
-        composeRule.onAllNodesWithText("Measure the screw size", substring = true)[0].assertIsNotDisplayed()
+        composeRule.onNodeWithTag("outline-body-$childLine", useUnmergedTree = true)
+            .assertIsDisplayed()
+        // S-036 FR-A3: the per-row chevron is gone; Tab folds the selected row.
+        composeRule.onNodeWithTag("outline-keybar-tab").performClick()
+        composeRule.onNodeWithTag("outline-body-$childLine", useUnmergedTree = true)
+            .assertDoesNotExist()
+        composeRule.onNodeWithTag("outline-body-0", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun keybarTab_foldsAndUnfoldsTheSelectedSubtree() {
+        composeRule.setContent {
+            var folding by remember { mutableStateOf(FoldingState()) }
+            LoadedOutline(
+                folding = folding,
+                selection = document.roots[0].startLine,
+                onToggleFolding = { headline -> folding = folding.toggle(headline) },
+                onKeybarCycle = { folding = folding.toggle(document.roots[0]) },
+            )
+        }
+
+        composeRule.onNodeWithTag("outline-body-$childLine", useUnmergedTree = true)
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithTag("outline-keybar-tab").performClick()
+        composeRule.onNodeWithTag("outline-body-$childLine", useUnmergedTree = true)
+            .assertDoesNotExist()
+        // FR-D1: the folded headline carries «…» at the end of its first line.
+        composeRule.onNodeWithTag("outline-body-0", useUnmergedTree = true)
+            .assertTextContains("…", substring = true)
+
+        composeRule.onNodeWithTag("outline-keybar-tab").performClick()
+        composeRule.onNodeWithTag("outline-body-$childLine", useUnmergedTree = true)
+            .assertIsDisplayed()
+        assertFalse("the unfolded headline has no «…»", bodyText(0).contains("…"))
+    }
+
+    @Test
+    fun keybarDown_movesTheSelection() {
+        // Two top-level rows: the first has no children, the second one has —
+        // so «↓ then Tab» folds the SECOND row only when ↓ really moved.
+        val lines = listOf(
+            "* Первый",
+            "* Второй",
+            "** Ребёнок второго",
+        )
+        val doc = parseDocument(lines)
+        composeRule.setContent {
+            var folding by remember { mutableStateOf(FoldingState()) }
+            var selection by remember { mutableStateOf<Int?>(doc.roots[0].startLine) }
+            val rows = rowsOf(doc, folding)
+            LoadedOutline(
+                document = doc,
+                rawText = lines.joinToString("\n"),
+                folding = folding,
+                selection = selection,
+                onToggleFolding = { headline -> folding = folding.toggle(headline) },
+                onKeybarMove = { delta ->
+                    selection = OutlineSelection.move(rows, selection, delta)
+                },
+                // Tab of the panel acts on the selected row, as the VM does.
+                onKeybarCycle = {
+                    val selected = rows.firstOrNull { row -> row.headline.startLine == selection }
+                    if (selected != null && selected.hasChildren) {
+                        folding = folding.toggle(selected.headline)
+                    }
+                },
+            )
+        }
+
+        // TC-7: ↓ moves the highlight to the second row → Tab folds that one.
+        composeRule.onNodeWithTag("outline-keybar-down").performClick()
+        composeRule.onNodeWithTag("outline-keybar-tab").performClick()
+
+        composeRule.onNodeWithTag("outline-body-0", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-body-1", useUnmergedTree = true)
+            .assertTextContains("…", substring = true)
+        composeRule.onNodeWithTag("outline-body-2", useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun foldMenu_foldsTheSubtreeWithoutNarrowing() {
+        var folded: Headline? = null
+        var focused: Headline? = null
+        composeRule.setContent {
+            var folding by remember { mutableStateOf(FoldingState()) }
+            LoadedOutline(
+                folding = folding,
+                selection = document.roots[0].startLine,
+                onToggleFolding = { headline ->
+                    folded = headline
+                    folding = folding.toggle(headline)
+                },
+                onToggleFocus = { headline -> focused = headline },
+            )
+        }
+
+        // S-032 FR-C3 / S-036 FR-A3: the row menu is the touch path.
+        composeRule.onNodeWithTag("outline-row-0").performClick()
+        composeRule.onNodeWithTag("outline-fold-menu-0").performClick()
+
+        composeRule.runOnIdle {
+            assertEquals("Fix the door handle", folded?.title)
+            // The menu item is a control of its own: the row must not narrow.
+            assertNull(focused)
+        }
+        composeRule.onNodeWithTag("outline-body-$childLine").assertDoesNotExist()
+    }
+
+    @Test
+    fun rowHasNoChevron() {
+        composeRule.setContent { LoadedOutline() }
+
+        // FR-A3: the 18 dp chevron column is gone; only the menu item remains.
+        composeRule.onNodeWithTag("outline-fold-0").assertDoesNotExist()
+        composeRule.onNodeWithTag("outline-keybar").assertIsDisplayed()
     }
 
     @Test
     fun tappingRow_narrowsToThatHeadline() {
         var focused: Headline? = null
         composeRule.setContent {
-            AndromacsTheme {
-                OutlineScreen(
-                    relativePath = "todo.org",
-                    state = OutlineState.Loaded(document, documentRaw),
-                    onBack = {},
-                    onToggleFocus = { headline -> focused = headline },
-                )
-            }
+            LoadedOutline(onToggleFocus = { headline -> focused = headline })
         }
 
         composeRule.onNodeWithTag("outline-row-0").performClick()
@@ -288,71 +440,27 @@ class OutlineScreenTest {
     }
 
     @Test
-    fun tappingChevron_foldsTheSubtreeWithoutNarrowing() {
-        var folded: Headline? = null
-        var focused: Headline? = null
-        composeRule.setContent {
-            var folding by remember { mutableStateOf(FoldingState()) }
-            AndromacsTheme {
-                OutlineScreen(
-                    relativePath = "todo.org",
-                    state = OutlineState.Loaded(document, documentRaw),
-                    onBack = {},
-                    folding = folding,
-                    onToggleFolding = { headline ->
-                        folded = headline
-                        folding = folding.toggle(headline)
-                    },
-                    onToggleFocus = { headline -> focused = headline },
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag("outline-fold-0").performClick()
-        composeRule.runOnIdle {
-            assertEquals("Fix the door handle", folded?.title)
-            // The chevron is its own control: the row must not narrow as well.
-            assertNull(focused)
-        }
-        composeRule.onAllNodesWithText("Measure the screw size", substring = true)[0].assertIsNotDisplayed()
-    }
-
-    @Test
     fun collapseAllMenu_hidesAllSubtrees() {
         composeRule.setContent {
             var folding by remember { mutableStateOf(FoldingState()) }
-            AndromacsTheme {
-                OutlineScreen(
-                    relativePath = "todo.org",
-                    state = OutlineState.Loaded(document, documentRaw),
-                    onBack = {},
-                    folding = folding,
-                    onToggleFolding = { headline -> folding = folding.toggle(headline) },
-                    onCollapseAll = { folding = folding.collapseAll(document) },
-                    onExpandAll = { folding = folding.expandAll() },
-                )
-            }
+            LoadedOutline(
+                folding = folding,
+                onToggleFolding = { headline -> folding = folding.toggle(headline) },
+                onCollapseAll = { folding = folding.collapseAll(document) },
+                onExpandAll = { folding = folding.expandAll() },
+            )
         }
 
         composeRule.onNodeWithText("⋮").performClick()
         composeRule.onNodeWithText(context.getString(R.string.outline_collapse_all))
             .performClick()
-        composeRule.onAllNodesWithText("Measure the screw size", substring = true)[0].assertIsNotDisplayed()
+        composeRule.onNodeWithTag("outline-body-$childLine").assertDoesNotExist()
     }
 
     @Test
     fun editAction_callsCallback() {
         var edited = false
-        composeRule.setContent {
-            AndromacsTheme {
-                OutlineScreen(
-                    relativePath = "todo.org",
-                    state = OutlineState.Loaded(document, documentRaw),
-                    onBack = {},
-                    onEdit = { edited = true },
-                )
-            }
-        }
+        composeRule.setContent { LoadedOutline(onEdit = { edited = true }) }
 
         composeRule.onNodeWithText(context.getString(R.string.outline_edit)).performClick()
         composeRule.runOnIdle { assertTrue(edited) }
@@ -361,16 +469,7 @@ class OutlineScreenTest {
     @Test
     fun searchAction_isInTheHeaderAndCallsBack() {
         var searched = false
-        composeRule.setContent {
-            AndromacsTheme {
-                OutlineScreen(
-                    relativePath = "todo.org",
-                    state = OutlineState.Loaded(document, documentRaw),
-                    onBack = {},
-                    onSearch = { searched = true },
-                )
-            }
-        }
+        composeRule.setContent { LoadedOutline(onSearch = { searched = true }) }
 
         composeRule.onNodeWithTag("outline-search").assertIsDisplayed().performClick()
         composeRule.runOnIdle { assertTrue(searched) }
@@ -394,6 +493,8 @@ class OutlineScreenTest {
             .assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.outline_retry)).performClick()
         composeRule.runOnIdle { assertTrue(retried) }
+        // FR-E3: no rows — no key bar in the error state either.
+        composeRule.onNodeWithTag("outline-keybar").assertDoesNotExist()
     }
 
     @Test

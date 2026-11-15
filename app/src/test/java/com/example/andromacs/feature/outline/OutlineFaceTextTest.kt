@@ -3,6 +3,7 @@ package com.example.andromacs.feature.outline
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.graphics.Color
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
 import com.example.andromacs.core.logging.EventLog
@@ -435,4 +436,118 @@ class OutlineFaceTextTest {
         assertNotNull(OutlineFaceText.rawRow(garbage, TodoKeywordSet.DEFAULT, faces) {})
     }
 
+    // ------------------------------------------------------------------
+    // «…» of a folded subtree (S-036 FR-D1/FR-D2, TC-4)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `collapsed ellipsis is inserted at the end of the first line`() {
+        val slice = listOf("* Task", "The handle keeps falling off.")
+        val text = OutlineFaceText.rawRow(
+            slice = slice,
+            todoKeywords = TodoKeywordSet.DEFAULT,
+            faces = faces,
+            collapsedEllipsis = true,
+        ) {}
+        assertEquals("* Task…\nThe handle keeps falling off.", text.text)
+        // The indicator sits right after the headline line, before the break.
+        assertEquals("* Task".length, text.text.indexOf(OutlineFaceText.ELLIPSIS))
+    }
+
+    @Test
+    fun `ellipsis is painted with the given style on top of the heading face`() {
+        val slice = listOf("* Task", "Body")
+        val ellipsisStyle = SpanStyle(color = Color.Red)
+        val text = OutlineFaceText.rawRow(
+            slice = slice,
+            todoKeywords = TodoKeywordSet.DEFAULT,
+            faces = faces,
+            collapsedEllipsis = true,
+            ellipsisStyle = ellipsisStyle,
+        ) {}
+        text.assertSpan("* Task".length, "* Task…".length, ellipsisStyle)
+    }
+
+    @Test
+    fun `ellipsis shifts the faces after the insertion point`() {
+        val slice = listOf("* Task", "SCHEDULED: <2026-03-01 Sun>")
+        val text = OutlineFaceText.rawRow(
+            slice = slice,
+            todoKeywords = TodoKeywordSet.DEFAULT,
+            faces = faces,
+            collapsedEllipsis = true,
+        ) {}
+        // The faces of the first line keep their (unchanged) ranges.
+        text.assertSpan(0, 1, faces.spanStyle(OrgFace.HEADING, 1))
+        text.assertSpan(2, "* Task".length, faces.spanStyle(OrgFace.HEADING, 1))
+        // Everything after the insertion point is shifted by one.
+        val planStart = "* Task…".length + 1
+        text.assertSpan(planStart, planStart + "SCHEDULED:".length, faces.spanStyle(OrgFace.SPECIAL_KEYWORD))
+    }
+
+    @Test
+    fun `ellipsis keeps the links clickable and shifts their offsets`() {
+        val slice = listOf(
+            "* Task",
+            "See [[https://example.com][site]] and <https://example.org>.",
+        )
+        val clicked = mutableListOf<OrgLink>()
+        val text = OutlineFaceText.rawRow(
+            slice = slice,
+            todoKeywords = TodoKeywordSet.DEFAULT,
+            faces = faces,
+            collapsedEllipsis = true,
+            onLinkClick = { link -> clicked += link },
+        )
+
+        val secondStart = "* Task…".length + 1
+        val expectedStart = secondStart + slice[1].indexOf("[[")
+        val expectedEnd = secondStart + slice[1].indexOf("]]") + 2
+
+        val annotations = text.getLinkAnnotations(0, text.length)
+        assertEquals(1, annotations.size)
+        val range = annotations.single()
+        assertEquals(expectedStart, range.start)
+        assertEquals(expectedEnd, range.end)
+        text.assertSpan(expectedStart, expectedEnd, faces.spanStyle(OrgFace.LINK))
+
+        val clickable = range.item as LinkAnnotation.Clickable
+        clickable.linkInteractionListener?.onClick(clickable)
+        val link = clicked.single()
+        assertEquals(OrgLinkParser.parse("[[https://example.com][site]]").single().target, link.target)
+        assertEquals(expectedStart, link.start)
+        assertEquals(expectedEnd, link.end)
+    }
+
+    @Test
+    fun `ellipsis flag off keeps the text and faces byte for byte`() {
+        val slice = rawLines.subList(0, 3)
+        val plain = OutlineFaceText.rawRow(slice, TodoKeywordSet.DEFAULT, faces) {}
+        val withFlagOff = OutlineFaceText.rawRow(
+            slice = slice,
+            todoKeywords = TodoKeywordSet.DEFAULT,
+            faces = faces,
+            collapsedEllipsis = false,
+            ellipsisStyle = SpanStyle(color = Color.Red),
+        ) {}
+
+        assertEquals(plain.text, withFlagOff.text)
+        assertEquals(plain.spanStyles, withFlagOff.spanStyles)
+        assertEquals(
+            plain.getLinkAnnotations(0, plain.length).map { it.start to it.end },
+            withFlagOff.getLinkAnnotations(0, withFlagOff.length).map { it.start to it.end },
+        )
+        assertFalse(withFlagOff.text.contains(OutlineFaceText.ELLIPSIS))
+    }
+
+    @Test
+    fun `ellipsis of an empty first line does not throw`() {
+        val text = OutlineFaceText.rawRow(
+            slice = listOf("", "Body"),
+            todoKeywords = TodoKeywordSet.DEFAULT,
+            faces = faces,
+            collapsedEllipsis = true,
+        ) {}
+        assertEquals("…\nBody", text.text)
+    }
 }

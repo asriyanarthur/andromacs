@@ -48,6 +48,9 @@ object OutlineFaceText {
     /** Journal event: the raw slice of a row does not fit the raw text (S-033 FR-D6). */
     const val RAW_SLICE_ERROR_EVENT: String = "error.outline.raw_slice"
 
+    /** Indicator of a folded subtree at the end of the headline line (FR-D1). */
+    const val ELLIPSIS: String = "…"
+
     /** `YYYY-MM-DD` inside a planning value (`<2026-03-01 Sun>`, `[2026-03-01 …]`). */
     private val DATE_IN_VALUE = Regex("""(\d{4})-(\d{2})-(\d{2})""")
 
@@ -109,27 +112,48 @@ object OutlineFaceText {
      * ranges come from [OrgFaceScanner.links] line by line and are shifted
      * into the slice coordinates; the [OrgLink] passed to [onLinkClick] is the
      * one the unchanged `OrgLinkParser` produces (S-018).
+     *
+     * @param collapsedEllipsis `true` — the subtree of the headline is folded:
+     *   `…` is inserted at the end of the **first** (headline) line, like
+     *   Emacs `org-ellipsis` (S-036 FR-D1). Display-only: [slice] is not
+     *   changed. Every face/link after the insertion point is shifted by one,
+     *   so links stay clickable and faces cover their own ranges (FR-D2).
+     * @param ellipsisStyle colour of the `…`; `null` keeps it unstyled.
      */
     fun rawRow(
         slice: List<String>,
         todoKeywords: TodoKeywordSet,
         faces: OrgFaces,
+        collapsedEllipsis: Boolean = false,
+        ellipsisStyle: SpanStyle? = null,
         onLinkClick: (OrgLink) -> Unit,
     ): AnnotatedString {
-        val text = slice.joinToString("\n")
+        val base = slice.joinToString("\n")
+        val hasEllipsis = collapsedEllipsis && slice.isNotEmpty()
+        val offset = if (hasEllipsis) slice[0].length else -1
+        val text = if (hasEllipsis) base.substring(0, offset) + ELLIPSIS + base.substring(offset) else base
+
+        /** Shift of an offset that lies after the inserted `…`. */
+        fun shiftEnd(value: Int): Int = if (hasEllipsis && value > offset) value + 1 else value
+
+        /** Shift of an offset that starts at or after the inserted `…`. */
+        fun shiftStart(value: Int): Int = if (hasEllipsis && value >= offset) value + 1 else value
+
         val linkStyle = TextLinkStyles(style = faces.spanStyle(OrgFace.LINK))
         return buildAnnotatedString {
             append(text)
             for (span in scanBlockGuarded(slice, todoKeywords)) {
-                val start = span.start.coerceIn(0, text.length)
-                val end = span.end.coerceIn(start, text.length)
+                val start = shiftStart(span.start.coerceIn(0, base.length)).coerceIn(0, text.length)
+                val end = shiftEnd(span.end.coerceIn(0, base.length)).coerceIn(start, text.length)
                 if (end > start) addStyle(faces.spanStyle(span.face, span.level), start, end)
             }
             var lineStart = 0
             for (line in slice) {
                 for (link in linksGuarded(line)) {
-                    val start = (lineStart + link.start).coerceIn(0, text.length)
-                    val end = (lineStart + link.end).coerceIn(start, text.length)
+                    val start = shiftStart((lineStart + link.start).coerceIn(0, base.length))
+                        .coerceIn(0, text.length)
+                    val end = shiftEnd((lineStart + link.end).coerceIn(0, base.length))
+                        .coerceIn(start, text.length)
                     if (end <= start) continue
                     val raw = line.substring(link.start, link.end)
                     val parsed = OrgLinkParser.parse(raw).firstOrNull() ?: continue
@@ -146,6 +170,10 @@ object OutlineFaceText {
                 }
                 // Same line-pointer arithmetic as `scanBlock`.
                 lineStart += line.length + 1
+            }
+            // The `…` goes on top of the heading face (FR-D1 colour).
+            if (hasEllipsis && ellipsisStyle != null) {
+                addStyle(ellipsisStyle, offset, offset + ELLIPSIS.length)
             }
         }
     }

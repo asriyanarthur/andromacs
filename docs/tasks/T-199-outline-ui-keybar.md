@@ -1,7 +1,7 @@
 # T-199: Outline UI — без шеврона, «…», подсветка, панель ↑/↓/Tab, аппаратные клавиши
 
 - **ID:** T-199
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-15)
 - **Milestone:** M43
 - **Связь со спецификацией:** S-036 (FR-A, FR-B4/B6, FR-C4/C5, FR-D, FR-E, TC-4, TC-7…TC-9)
 
@@ -152,3 +152,4 @@ L
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-15 | Создано (primary) |
+| 2026-11-15 | Реализовано (executor). `OutlineScreen`: `rows`/`selection` из VM (remember-блоки narrow/flatten и `PERF_OUTLINE_*` удалены — метрики уже в VM, T-198); шеврон и `Spacer(18.dp)` удалены (у `clockTotal` — только `top = 4.dp`); подсветка выбранной строки `surfaceVariant`; `LaunchedEffect(selection, rows)` → `scrollToItem`; `onPreviewKeyEvent` (Tab/Shift+Tab/↑/↓, `KeyDown` → `true`) + `FocusRequester`/`focusable` на колонке контента, `requestFocus` при `Loaded` и после закрытия меню/диалогов. Новый `OutlineKeyBar.kt` (56 dp, `surfaceVariant`, `AppMono`, `↑ ↓ Tab`, testTag `outline-keybar*`, contentDescription `outline_key_*`); панель под `Box(weight(1f))` только в `Loaded` с непустыми `rows`. `OutlineFaceText.rawRow` — `collapsedEllipsis`/`ellipsisStyle`: «…» в конце первой строки со сдвигом офсетов граней/ссылок (+6 JVM-кейсов, TC-4). `source` различает ввод: роут передаёт `hardware` (клавиши) и `keybar` (кнопки панели). Instrumented `OutlineScreenTest` переписан на новые параметры (шеврон → keybar/menu; TC-7 ↓+Tab, «…»; TC-8 отсутствие `outline-fold-*`); новый Maestro-флоу `38_outline_tab_fold.yaml`; шевронный шаг `35_outline_narrow_tap.yaml` заменён на Tab панели. Проверки: `:app:testDebugUnitTest` (495 тестов, 0 падений), `:app:compileDebugAndroidTestKotlin`, `:app:lintDebug` — зелёные. Статус → `done`. Прогон instrumented/Maestro — T-200. |

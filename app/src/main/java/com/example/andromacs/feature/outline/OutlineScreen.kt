@@ -1,8 +1,9 @@
 package com.example.andromacs.feature.outline
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,12 +46,22 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -147,6 +158,9 @@ fun OutlineRoute(
     val clockTotals by viewModel.clockTotals.collectAsState()
     val clockFailure by viewModel.clockFailure.collectAsState()
     val queryState by viewModel.queryState.collectAsState()
+    // S-036: the visible rows and the selected row live in the VM (T-198).
+    val rows by viewModel.rows.collectAsState()
+    val selection by viewModel.selection.collectAsState()
     // Hoisted out of the click lambda: querying resources via LocalContext inside
     // a composition callback is a lint error (LocalContextGetResourceValueCall).
     val linkNotFound = stringResource(R.string.outline_link_not_found)
@@ -269,6 +283,15 @@ fun OutlineRoute(
         onDismissLinkDialog = { linkDialog = null },
         onCopyLink = { text -> clipboard.setText(AnnotatedString(text)) },
         onOpenVersions = onOpenVersions,
+        rows = rows,
+        selection = selection,
+        // FR-F1: the journal distinguishes the input origin. Hardware keys and
+        // the on-screen key bar call the very same VM methods (FR-E2).
+        onMoveSelection = { delta -> viewModel.moveSelection(delta, SOURCE_HARDWARE) },
+        onCycleSelected = { viewModel.cycleFoldingSelected(SOURCE_HARDWARE) },
+        onCycleGlobal = { viewModel.cycleGlobalFolding(SOURCE_HARDWARE) },
+        onKeybarMove = { delta -> viewModel.moveSelection(delta, SOURCE_KEYBAR) },
+        onKeybarCycle = { viewModel.cycleFoldingSelected(SOURCE_KEYBAR) },
         modifier = modifier,
     )
 }
@@ -315,6 +338,24 @@ fun OutlineScreen(
     onCopyLink: (String) -> Unit = {},
     /** «История версий»: `null` — пункт скрыт (история недоступна, S-035 FR-E). */
     onOpenVersions: (() -> Unit)? = null,
+    /**
+     * Visible rows of the loaded outline (S-036 FR-B1). The list is computed by
+     * the ViewModel (T-198: flatten/narrow measures live there); the screen
+     * only draws it.
+     */
+    rows: List<OutlineEntry> = emptyList(),
+    /** `startLine` of the selected row — the Emacs `point` analogue (FR-B1). */
+    selection: Int? = null,
+    /** ↑/↓ from the hardware keyboard (FR-B3, `source=hardware`). */
+    onMoveSelection: (Int) -> Unit = {},
+    /** `Tab` from the hardware keyboard: fold the selected subtree (FR-C1). */
+    onCycleSelected: () -> Unit = {},
+    /** `Shift+Tab` from the hardware keyboard: the global cycle (FR-C3). */
+    onCycleGlobal: () -> Unit = {},
+    /** ↑/↓ of the on-screen key bar (FR-E2, `source=keybar`). */
+    onKeybarMove: (Int) -> Unit = {},
+    /** `Tab` of the on-screen key bar (FR-E2, `source=keybar`). */
+    onKeybarCycle: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -322,6 +363,17 @@ fun OutlineScreen(
     var narrowDialogOpen by remember { mutableStateOf(false) }
     val loadedDocument = (state as? OutlineState.Loaded)?.document
     val canNarrow = loadedDocument != null && loadedDocument.roots.isNotEmpty()
+    // FR-C5: the outline container owns the keyboard focus, so Tab/↑/↓ reach it
+    // without a preliminary tap, and gets it back after every dialog/menu.
+    val focusRequester = remember { FocusRequester() }
+    val dialogOpen = narrowDialogOpen || engineDialogOpen || linkDialog != null || menuExpanded
+    LaunchedEffect(state, dialogOpen) {
+        if (state is OutlineState.Loaded && !dialogOpen) {
+            // A requester detaches during the transitions above; a failed
+            // request is not fatal — the next state change retries.
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
 
     if (narrowDialogOpen && loadedDocument != null) {
         val availableTodo = remember(loadedDocument) { todoKeywordsOf(loadedDocument) }
@@ -515,7 +567,29 @@ fun OutlineScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                // FR-C4/FR-C5: the keys are consumed before focus navigation or
+                // list scrolling can see them; everything else passes through.
+                .focusRequester(focusRequester)
+                .onPreviewKeyEvent { event ->
+                    when {
+                        event.type != KeyEventType.KeyDown -> false
+                        event.key == Key.Tab -> {
+                            if (event.isShiftPressed) onCycleGlobal() else onCycleSelected()
+                            true
+                        }
+                        event.key == Key.DirectionUp -> {
+                            onMoveSelection(-1)
+                            true
+                        }
+                        event.key == Key.DirectionDown -> {
+                            onMoveSelection(1)
+                            true
+                        }
+                        else -> false
+                    }
+                }
+                .focusable(),
         ) {
             clockFailure?.let { failure ->
                 Text(
@@ -545,6 +619,8 @@ fun OutlineScreen(
                     is OutlineState.Loaded -> OutlineContent(
                         document = state.document,
                         rawText = state.rawText,
+                        rows = rows,
+                        selection = selection,
                         folding = folding,
                         onToggleFolding = onToggleFolding,
                         narrowing = narrowing,
@@ -561,6 +637,15 @@ fun OutlineScreen(
                     )
                     is OutlineState.Error -> ErrorContent(state = state, onRetry = onRetry)
                 }
+            }
+            // FR-E1/FR-E3: the key bar is always visible on a loaded, non-empty
+            // outline (there is no soft keyboard here).
+            if (state is OutlineState.Loaded && rows.isNotEmpty()) {
+                OutlineKeyBar(
+                    onMoveUp = { onKeybarMove(-1) },
+                    onMoveDown = { onKeybarMove(1) },
+                    onToggleSubtree = onKeybarCycle,
+                )
             }
         }
     }
@@ -581,6 +666,8 @@ private fun LoadingContent() {
 private fun OutlineContent(
     document: OrgDocument,
     rawText: String,
+    rows: List<OutlineEntry>,
+    selection: Int?,
     folding: FoldingState,
     onToggleFolding: (Headline) -> Unit,
     narrowing: OutlineNarrowing,
@@ -616,33 +703,32 @@ private fun OutlineContent(
     // S-033 FR-D1: the rows draw the raw file text they were loaded with.
     // `lines()` is one linear pass, so it is done once per loaded text.
     val rawLines = remember(rawText) { rawText.lines() }
-    // S-012 FR-5: narrowing is applied first, folding second; row keys stay
-    // `startLine`, so folding survives inside a narrowed tree.
-    val narrowedRoots = remember(document, narrowing) {
-        AppLog.measure(PERF_OUTLINE_NARROW) { narrowing.narrow(document.roots) }
-    }
-    val entries = remember(narrowedRoots, folding) {
-        AppLog.measure(PERF_OUTLINE_FLATTEN) { OutlineTree.flatten(narrowedRoots, folding.collapsed) }
-    }
+    // S-012 FR-5: narrowing first, folding second — both live in the ViewModel
+    // now (S-036 NFR-1/T-198), the screen only draws [rows].
     // Row highlight follows the re-resolved anchor, not the stale line hint
     // (S-017 FR-2): after a reload the focal headline may have moved.
     val focusedLine = remember(document, narrowing.focus) {
         narrowing.focus?.let { anchor -> resolveFocus(document.roots, anchor)?.startLine }
     }
     val listState = rememberLazyListState()
-    LaunchedEffect(scrollTarget, entries) {
+    LaunchedEffect(scrollTarget, rows) {
         val target = scrollTarget ?: return@LaunchedEffect
-        if (entries.isEmpty()) return@LaunchedEffect
-        val index = entries.indexOfFirst { entry -> entry.headline.startLine >= target }
-            .let { found -> if (found >= 0) found else entries.lastIndex }
+        if (rows.isEmpty()) return@LaunchedEffect
+        val index = rows.indexOfFirst { entry -> entry.headline.startLine >= target }
+            .let { found -> if (found >= 0) found else rows.lastIndex }
         listState.animateScrollToItem(index)
     }
-    LaunchedEffect(entries, initialStartLine) {
-        if (initialStartLine == null || entries.isEmpty()) return@LaunchedEffect
-        val index = entries.indexOfFirst { entry ->
+    LaunchedEffect(rows, initialStartLine) {
+        if (initialStartLine == null || rows.isEmpty()) return@LaunchedEffect
+        val index = rows.indexOfFirst { entry ->
             entry.headline.startLine >= initialStartLine
-        }.let { found -> if (found >= 0) found else entries.lastIndex }
+        }.let { found -> if (found >= 0) found else rows.lastIndex }
         listState.scrollToItem(index)
+    }
+    // FR-B4: the selected row is always on screen — after ↑/↓, Tab and folding.
+    LaunchedEffect(selection, rows) {
+        val index = rows.indexOfFirst { entry -> entry.headline.startLine == selection }
+        if (index >= 0) listState.scrollToItem(index)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -652,7 +738,7 @@ private fun OutlineContent(
                 onClear = onClearNarrowing,
             )
         }
-        if (entries.isEmpty()) {
+        if (rows.isEmpty()) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -688,13 +774,14 @@ private fun OutlineContent(
                 contentPadding = PaddingValues(vertical = 8.dp),
             ) {
                 items(
-                    items = entries,
+                    items = rows,
                     key = { entry -> entry.headline.startLine },
                 ) { entry ->
                     OutlineRow(
                         entry = entry,
                         rawLines = rawLines,
                         isCollapsed = folding.isCollapsed(entry.headline),
+                        isSelected = selection == entry.headline.startLine,
                         isFocused = focusedLine == entry.headline.startLine,
                         onToggle = onToggleFolding,
                         onToggleFocus = onToggleFocus,
@@ -794,6 +881,7 @@ private fun OutlineRow(
     entry: OutlineEntry,
     rawLines: List<String>,
     isCollapsed: Boolean,
+    isSelected: Boolean,
     isFocused: Boolean,
     onToggle: (Headline) -> Unit,
     onToggleFocus: (Headline) -> Unit,
@@ -807,24 +895,39 @@ private fun OutlineRow(
     val headline = entry.headline
     val indentSteps = OutlineTree.indentLevel(headline.level)
     var refileMenuOpen by remember { mutableStateOf(false) }
-    // Шеврон — кнопка свёртки/развёртки; подпись нужна для скринридера.
-    val foldDescription = stringResource(
-        if (isCollapsed) R.string.outline_expand_subtree else R.string.outline_collapse_subtree,
-    )
     val faces = LocalOrgFaces.current
     val currentOnLinkClick by rememberUpdatedState(onLinkClick)
     // S-033 FR-D2/NFR-1: the row is the raw org slice `[startLine, ownEnd)`;
     // the slice and its faces are built only when the text/palette changes —
     // no scanner pass per recomposition (same pattern as S-030 NFR-4).
     val slice = remember(rawLines, headline) { OutlineFaceText.rawSlice(rawLines, headline) }
-    val rawRow = remember(slice, faces, todoKeywords) {
-        OutlineFaceText.rawRow(slice, todoKeywords, faces) { link -> currentOnLinkClick(link) }
+    // FR-D1: a folded subtree is marked by «…» at the end of the headline line.
+    val collapsedEllipsis = isCollapsed && entry.hasChildren
+    // S-036 §7: «…» is drawn in `onSurfaceVariant`, not in the heading colour.
+    val ellipsisStyle = SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val rawRow = remember(slice, faces, todoKeywords, collapsedEllipsis, ellipsisStyle) {
+        OutlineFaceText.rawRow(
+            slice = slice,
+            todoKeywords = todoKeywords,
+            faces = faces,
+            onLinkClick = { link -> currentOnLinkClick(link) },
+            collapsedEllipsis = collapsedEllipsis,
+            ellipsisStyle = ellipsisStyle,
+        )
+    }
+    val selectionBackground = if (isSelected) {
+        MaterialTheme.colorScheme.surfaceVariant
+    } else {
+        Color.Transparent
     }
 
     Box {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // S-036 FR-B6: the selected row is highlighted for the whole
+                // width; the background goes before the clickable indicator.
+                .background(selectionBackground)
                 .testTag("outline-row-${headline.startLine}")
                 // Единая модель жестов (S-032 FR-C1): короткий тап открывает
                 // меню строки, долгий тап сужает дерево до заголовка и его
@@ -851,41 +954,20 @@ private fun OutlineRow(
                     bottom = 8.dp,
                 ),
         ) {
-            Row(verticalAlignment = Alignment.Top) {
-                if (entry.hasChildren) {
-                    // Шеврон — своя кнопка свёртки/развёртки: короткий тап по
-                    // строке открывает меню, долгий сужает дерево, поэтому
-                    // folding живёт здесь. Вложенный clickable перехватывает
-                    // жест — строка при этом не реагирует (S-032 FR-C2).
-                    Text(
-                        text = if (isCollapsed) "▸" else "▾",
-                        modifier = Modifier
-                            .width(18.dp)
-                            .clickable { onToggle(headline) }
-                            .semantics {
-                                contentDescription = foldDescription
-                            }
-                            .testTag("outline-fold-${headline.startLine}"),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    Spacer(Modifier.width(18.dp))
-                }
-
-                // S-033 FR-D2: the raw file lines of the headline — stars,
-                // TODO/priority/tags, planning, drawers, body and tables —
-                // monospaced with the editor palette, exactly as in the editor.
-                // No `maxLines`/ellipsis: the whole note is visible at once.
-                Text(
-                    text = rawRow,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontFamily = AppMono),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("outline-body-${headline.startLine}"),
-                )
-            }
+            // S-033 FR-D2: the raw file lines of the headline — stars,
+            // TODO/priority/tags, planning, drawers, body and tables —
+            // monospaced with the editor palette, exactly as in the editor.
+            // No `maxLines`/ellipsis: the whole note is visible at once.
+            // S-036 FR-A1: no chevron column any more — the text starts at the
+            // level indent and takes the whole row width.
+            Text(
+                text = rawRow,
+                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = AppMono),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("outline-body-${headline.startLine}"),
+            )
 
             // Sum of the closed clock intervals inside the subtree (T-052,
             // T-142). A zero total is not interesting: there is nothing to
@@ -899,7 +981,7 @@ private fun OutlineRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
-                        .padding(start = 18.dp, top = 4.dp)
+                        .padding(top = 4.dp)
                         .testTag("outline-clock-${headline.startLine}"),
                 )
             }
@@ -1055,9 +1137,13 @@ private fun ErrorContent(state: OutlineState.Error, onRetry: () -> Unit) {
 
 private const val UNTITLED = "—"
 
-/** Timings of the outline presentation steps (S-013: где тормозит на большом файле). */
-private const val PERF_OUTLINE_NARROW = "perf.outline.narrow"
-private const val PERF_OUTLINE_FLATTEN = "perf.outline.flatten"
+/**
+ * Input origin of a key press (S-036 FR-F1): the `source` attribute of
+ * `ui.outline.key`. Hardware keys and the on-screen key bar call the same VM
+ * methods; only the journal value differs (FR-E2).
+ */
+private const val SOURCE_HARDWARE = "hardware"
+private const val SOURCE_KEYBAR = "keybar"
 
 /** Payload for the link action dialog shown instead of following a link. */
 data class OutlineLinkDialog(
@@ -1122,6 +1208,8 @@ private fun OutlineScreenPreview() {
             relativePath = "todo.org",
             state = OutlineState.Loaded(document, rawText),
             onBack = {},
+            rows = OutlineTree.flatten(document.roots, emptySet()),
+            selection = document.roots.firstOrNull()?.startLine,
         )
     }
 }

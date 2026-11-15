@@ -7,6 +7,23 @@
 
 ### Added
 
+- **Outline без шеврона: подсветка, «…», панель ↑/↓/Tab и аппаратные клавиши
+  (S-036 FR-A, FR-B4/B6, FR-C4/C5, FR-D, FR-E, T-199):** строки outline больше
+  не отдают 18 dp колонке шеврона — сырой org-текст начинается с отступа
+  уровня и занимает всю ширину (пункт меню «Свернуть/Развернуть поддерево»
+  остаётся touch-путём). Свёрнутое поддерево помечается «…» в конце
+  заголовочной строки (`OutlineFaceText.rawRow(collapsedEllipsis, ellipsisStyle)`,
+  офсеты кликабельных ссылок и граней сдвигаются). Выбранная строка
+  подсвечивается `surfaceVariant`, список докручивается к ней при ↑/↓ и Tab.
+  Новая панель `OutlineKeyBar` (56 dp, `AppMono`, кнопки `↑ ↓ Tab`,
+  contentDescription «Строка выше»/«Строка ниже»/«Свернуть/развернуть
+  поддерево») видна на загруженном непустом outline; аппаратные Tab,
+  Shift+Tab, ↑ и ↓ перехватываются `onPreviewKeyEvent` (фокус удерживает
+  контейнер outline и возвращается после меню/диалогов). Журнал различает
+  источник: `ui.outline.key` с `source=hardware|keybar`. JVM-тесты: +6 кейсов
+  «…» в `OutlineFaceTextTest`; instrumented `OutlineScreenTest` обновлён
+  (TC-7/TC-8), новый Maestro-флоу `38_outline_tab_fold.yaml`.
+
 - **OutlineViewModel: строки, выделение и Tab-циклы свёртки (S-036
   FR-B1/B2/B5/B7, FR-C1…C3, FR-F1/F2, T-198):** VM владеет `rows`
   (`StateFlow<List<OutlineEntry>>` — combine state/narrowing/folding, метрики
