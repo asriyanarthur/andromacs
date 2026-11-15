@@ -7,6 +7,20 @@
 
 ### Added
 
+- **OutlineViewModel: строки, выделение и Tab-циклы свёртки (S-036
+  FR-B1/B2/B5/B7, FR-C1…C3, FR-F1/F2, T-198):** VM владеет `rows`
+  (`StateFlow<List<OutlineEntry>>` — combine state/narrowing/folding, метрики
+  `perf.outline.narrow`/`perf.outline.flatten` сохранены) и `selection`
+  (`StateFlow<Int?>`: `initialStartLine` при загрузке/reload, ближайший видимый
+  предок при скрытии строки, `null` при пустом списке). Новые методы
+  `moveSelection(delta, source)` (границы не циклюются),
+  `cycleFoldingSelected(source)` (Tab: свёртка выбранного поддерева, на строке
+  без детей — no-op с `outcome=no_children`) и `cycleGlobalFolding(source)`
+  (Shift+Tab: collapseAll↔expandAll). Каждое нажатие пишет `ui.outline.key`
+  (`key`, `source`, `line`/`outcome`); существующие `ui.outline.fold`/
+  `collapse_all`/`expand_all` не изменены. UI (T-199) перейдёт на `vm.rows`.
+  JVM-тесты: +11 кейсов в `OutlineViewModelTest`.
+
 - **Чистая модель выделения строк outline (S-036 FR-B3/B5/FR-C3, T-197):**
   новый объект `:core:parser` `OutlineSelection` — `move` (перемещение по
   видимым строкам с остановкой на границах, пустой список → `null`),

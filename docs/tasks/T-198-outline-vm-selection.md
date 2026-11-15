@@ -1,7 +1,7 @@
 # T-198: `OutlineViewModel` — rows, выделение, Tab/Shift+Tab-циклы
 
 - **ID:** T-198
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-15)
 - **Milestone:** M43
 - **Связь со спецификацией:** S-036 (FR-B1/B2/B5/B7, FR-C1…C3, FR-F, TC-5/TC-6)
 
@@ -101,3 +101,4 @@ M
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-15 | Создано (primary) |
+| 2026-11-15 | Реализовано (executor): `rows` (combine state/narrowing/folding → narrow+flatten с `perf.outline.narrow`/`perf.outline.flatten`), `selection` (initial по `initialStartLine`, `resolveVisible` при изменении folding/narrowing, переинициализация при reload), `moveSelection`/`cycleFoldingSelected`/`cycleGlobalFolding` + журнал `ui.outline.key`; 11 новых кейсов в `OutlineViewModelTest`; `:app:testDebugUnitTest` — 489 тестов, 0 падений. Статус → `done`. |
