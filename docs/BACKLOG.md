@@ -1274,15 +1274,16 @@
 > (↑/↓ перемещают, Shift+Tab — глобальный цикл); свёртка пальцем — только
 > меню строки; индикатор свёрнутого — «…» в конце заголовка.
 
-## M44 — Outline: откат выделения/панели, TODO/DONE-цикл, inplace-поиск (S-037) — в работе
+## M44 — Outline: откат выделения/панели, TODO/DONE-цикл, inplace-поиск (S-037) — ✅ реализован (T-202…T-207, 2026-11-15)
 
 | Задача | Название | Спека | Статус |
 |---|---|---|---|
-| T-202 | Откат слоя выделения M43: удалить OutlineKeyBar/selection/аппаратные Tab↑↓/подсветку, `OutlineSelection`+`allParentsCollapsed`; строки без шеврона и «…» сохранить; флоу 38 удалить, 35 — свёртка через меню | S-037 FR-R | todo |
-| T-203 | Ядро: `TodoKeywordSet.nextOf` (цикл org-todo), `TodoKeywordEdit` (:core:editor), `TextFind` (подстрочный поиск) + JVM-тесты | S-037 FR-T2/T3, FR-S2 | todo |
-| T-204 | TODO/DONE в app: `MirrorTodoCycleRepository` (save-pipeline), VM `cycleTodoKeyword`/`todoFailure`, пункт меню «Переключить TODO/DONE», баннер ошибок, флоу 39 | S-037 FR-T1/T4…T6 | todo |
-| T-205 | Inplace-поиск: панель «Найти» из ⋮, подсветка совпадений в видимых строках (rawRow), ‹ ›/счётчик/скролл, флоу 38 | S-037 FR-S1…S6 | todo |
-| T-206 | Гейты M44 — JVM/lint, instrumented, Maestro 20/20, check-90, perf, деплой | S-037 AC-5…AC-7 | todo |
+| T-202 | Откат слоя выделения M43: удалить OutlineKeyBar/selection/аппаратные Tab↑↓/подсветку, `OutlineSelection`+`allParentsCollapsed`; строки без шеврона и «…» сохранить; флоу 38 удалить, 35 — свёртка через меню | S-037 FR-R | done (grep чист, parser 299/0, app 486/0) |
+| T-203 | Ядро: `TodoKeywordSet.nextOf` (цикл org-todo), `TodoKeywordEdit` (:core:editor), `TextFind` (подстрочный поиск) + JVM-тесты | S-037 FR-T2/T3, FR-S2 | done (+23 теста: TextFind 7, nextOf 5, TodoKeywordEdit 11) |
+| T-204 | TODO/DONE в app: `MirrorTodoCycleRepository` (save-pipeline), VM `cycleTodoKeyword`/`todoFailure`, пункт меню «Переключить TODO/DONE», баннер ошибок, флоу 39 | S-037 FR-T1/T4…T6 | done (+4 VM, +6 repo, 496/0) |
+| T-205 | Inplace-поиск: панель «Найти» из ⋮, подсветка совпадений в видимых строках (rawRow), ‹ ›/счётчик/скролл, флоу 38 | S-037 FR-S1…S6 | done (+5 FaceText, +4 instrumented, 501/0) |
+| T-206 | Гейты M44 — JVM/lint, instrumented, Maestro 20/20, check-90, perf, деплой | S-037 AC-5…AC-7 | done (JVM 1939/0 check.sh SUCCESS; connected 107/0; Maestro 20/20 после T-207, OUT `.maestro/out/20261115-222647`; check-90 10/10; perf.load 73–123 мс гейт / 5–14 мс повтор того же кода — средевой разброс, база M40 выполнена; деплой fe03c38; AC-7 ожидается) |
+| T-207 | Фикс флоу 40_perf_home_org — `scrollUntilVisible` к home.org (флоу 39 пересортировал drawer по mtime) | S-037 (гейт) | done (sanity 00/35/39/40 4/4, полный 20/20) |
 
 > Отзыв владельца (2026-11-15, после установки сборки M43 `a0a490b`):
 > «работает, но не нравится» — выделение строки и нижняя панель ↑/↓/Tab —
@@ -1308,6 +1309,9 @@ E2E на эмуляторе (Maestro) — **17/17 PASS** (полный прог�
 (10/10: файл 399 КиБ после набора в оконном редакторе **с подсветкой лиц**
 отличается от исходного только маркером; журнал — снапшот `flow90.logcat`
 сразу после флоу 90, T-187);
+**Деплой M44:** `andromacs-app-debug-arm64-v8a.apk` (v0.1.0, 47 970 195 Б,
+коммит `fe03c38`, sha256 `17a74d1b…`) — в папке тестирования
+«/Users/asriyanarthur/all/projects/2021-01-01 progs/»;
 **Деплой M43:** `andromacs-app-debug-arm64-v8a.apk` (v0.1.0, 47 968 043 Б,
 коммит `a0a490b`, sha256 `9f30afb9…`) — в папке тестирования
 «/Users/asriyanarthur/all/projects/2021-01-01 progs/»; состав полный
