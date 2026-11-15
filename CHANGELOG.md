@@ -7,6 +7,27 @@
 
 ### Added
 
+- **Экран «История версий» файла: список, просмотр и восстановление**
+  (S-035 FR-E/FR-F/FR-G/FR-H, ADR-0019, T-194): в меню «⋮» outline появился
+  пункт «История версий» (testTag `outline-versions`, событие
+  `ui.versions.open`), видимый только когда история доступна (папка + зеркало +
+  `git_history_enabled`; новый лёгкий `GitVersioning.status()` без JGit).
+  Новые роуты `Screen.FileVersions(path)` и `Screen.VersionView(path, hash)`
+  (типизированный стек, `ScreenCodec` + round-trip, drawer не показывается):
+  список версий (дата `dd.MM.yyyy HH:mm` · `#shortHash` + сообщение, новые
+  первыми, лимит 100; состояние Loading/Empty/Disabled/Unavailable/Error с
+  текстами и действиями) и read-only просмотр текста версии моноширинно
+  (`AppMono`, testTag `version-view`). Восстановление (`version-restore` →
+  диалог `version-restore-confirm`) идёт по FR-G: флаш `pre-restore` → байты
+  версии → запись через существующий `SafSavePipeline` (конфликт-детекция
+  сохраняется) → коммит `restore: <path> @ <short>`; успех возвращает в
+  outline, который перечитывает файл (общий счётчик `outlineRefresh`), а
+  сказанное «снаружи» изменение даёт честное сообщение без записи
+  (`ui.versions.restore_conflict`). Corrupt → Error + «Сбросить историю»
+  (`resetHistory`, `ui.versions.reset`). Строки — в `strings.xml` (ru);
+  16 новых JVM-тестов `FileVersionsViewModelTest` (фейки `VersionHistory` /
+  `EditorSaveRepository`) + 3 теста `ScreenCodec` в `NavStateTest`.
+
 - **Автокоммит git-истории при сохранении и после синка + тумблер «История
   версий»** (S-035 FR-B/FR-C/FR-D/FR-H/FR-I, ADR-0022, T-193): `:app` зависит
   от `:core:git`; новый сервис `GitVersioning` (`app/.../core/git/`) держит

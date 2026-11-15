@@ -69,6 +69,8 @@ import com.example.andromacs.feature.refile.RefileRepository
 import com.example.andromacs.feature.search.ContentSearchRepository
 import com.example.andromacs.feature.search.MirrorContentSearchRepository
 import com.example.andromacs.feature.search.SearchRepository
+import com.example.andromacs.feature.versions.GitVersioningHistory
+import com.example.andromacs.feature.versions.VersionHistory
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
@@ -478,6 +480,9 @@ class AppContainer(context: Context) {
 
     /** Exposed for T-194 (versions screen); everything else goes through hooks. */
     val gitVersioning: GitVersioning get() = gitVersioningService
+
+    /** Versions-screen API over [gitVersioning] (S-035 FR-E, T-194). */
+    val versionHistory: VersionHistory by lazy { GitVersioningHistory(gitVersioning) }
 
     /**
      * ContentObserver on the selected folder (S-027, T-148).

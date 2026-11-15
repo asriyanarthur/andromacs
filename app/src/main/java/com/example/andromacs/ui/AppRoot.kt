@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -16,6 +17,7 @@ import com.example.andromacs.app.AppContainer
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
 import com.example.andromacs.core.parser.TodoKeywordSet
+import com.example.andromacs.core.git.HistoryStatus
 import com.example.andromacs.feature.agenda.AgendaHelpScreen
 import com.example.andromacs.feature.agenda.AgendaRoute
 import com.example.andromacs.feature.capture.CaptureCompletion
@@ -31,6 +33,8 @@ import com.example.andromacs.feature.properties.PropertiesRoute
 import com.example.andromacs.feature.refile.RefileRoute
 import com.example.andromacs.feature.search.SearchRoute
 import com.example.andromacs.feature.settings.SettingsRoute
+import com.example.andromacs.feature.versions.FileVersionsRoute
+import com.example.andromacs.feature.versions.VersionViewRoute
 import com.example.andromacs.ui.navigation.BackSignals
 import com.example.andromacs.ui.navigation.DrawerHost
 import com.example.andromacs.ui.navigation.HomeScreen
@@ -114,6 +118,14 @@ internal fun AppRoot(
     val screenName = top.logName()
     LaunchedEffect(screenName) {
         AppLog.event("nav.$screenName", EventKind.NAVIGATION)
+    }
+
+    // The «История версий» entry is shown only when the history is available
+    // (S-035 FR-E/FR-D). It is re-read on every screen change, so a toggle
+    // changed in the settings screen is picked up on returning to the outline.
+    val versionsAvailable by produceState(false, currentFilePath, screenName) {
+        value = currentFilePath != null &&
+            container.versionHistory.status() == HistoryStatus.AVAILABLE
     }
 
     // File drawer (S-020, T-114): state is shared by the screens that expose
@@ -392,6 +404,32 @@ internal fun AppRoot(
                 todoKeywords = todoKeywords,
             )
 
+            is Screen.FileVersions -> FileVersionsRoute(
+                relativePath = screen.path,
+                history = container.versionHistory,
+                saveRepository = container.editorSaveRepository,
+                onBack = pop,
+                onOpenVersion = { hash ->
+                    push(Screen.VersionView(screen.path, hash))
+                },
+                onOpenSettings = { push(Screen.Settings) },
+            )
+
+            is Screen.VersionView -> VersionViewRoute(
+                relativePath = screen.path,
+                hash = screen.hash,
+                history = container.versionHistory,
+                saveRepository = container.editorSaveRepository,
+                onBack = pop,
+                onRestored = {
+                    // Both the version view and the list are closed: the outline
+                    // re-reads the file through the existing refresh mechanism
+                    // (T-129, same as after the editor/properties/refile).
+                    navState = navState.pop().pop()
+                    outlineRefresh += 1
+                },
+            )
+
             is Screen.Outline -> OutlineRoute(
                 relativePath = screen.path,
                 repository = container.outlineRepository,
@@ -418,6 +456,11 @@ internal fun AppRoot(
                 },
                 onOpenFileLink = { filePath, startLine ->
                     navState = navState.replace(Screen.Outline(filePath, startLine))
+                },
+                onOpenVersions = if (versionsAvailable) {
+                    { push(Screen.FileVersions(screen.path)) }
+                } else {
+                    null
                 },
                 refreshKey = outlineRefresh,
                 todoKeywords = todoKeywords,
@@ -451,6 +494,8 @@ private fun Screen.logName(): String = when (this) {
     is Screen.Properties -> "properties"
     is Screen.Refile -> "refile"
     Screen.AgendaHelp -> "agenda_help"
+    is Screen.FileVersions -> "file_versions"
+    is Screen.VersionView -> "version_view"
 }
 
 /** Верхний открытый файл стека (для подсветки панели и поиска). */

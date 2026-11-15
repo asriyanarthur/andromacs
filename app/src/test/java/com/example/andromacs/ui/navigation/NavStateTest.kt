@@ -40,6 +40,8 @@ class NavStateTest {
         Screen.Properties("inbox.org", startLine = 7, session = 2),
         Screen.Refile("inbox.org", startLine = 9, session = 1),
         Screen.AgendaHelp,
+        Screen.FileVersions("inbox.org"),
+        Screen.VersionView("inbox.org", "0123456789abcdef"),
     )
 
     @Test
@@ -170,5 +172,29 @@ class NavStateTest {
     @Test
     fun saver_restoresNullForEmptyStack() {
         assertNull(NavStateSaver.restore(emptyList<Any>()))
+    }
+
+    @Test
+    fun codec_roundTripsFileVersions() {
+        val screen = Screen.FileVersions("2026.org")
+
+        assertEquals(listOf<Any>("file_versions", "2026.org"), ScreenCodec.encode(screen))
+        assertEquals(screen, ScreenCodec.decode(ScreenCodec.encode(screen)))
+    }
+
+    @Test
+    fun codec_roundTripsVersionView() {
+        val screen = Screen.VersionView("2026.org", "deadbeefdeadbeef")
+
+        assertEquals(
+            listOf<Any>("version_view", "2026.org", "deadbeefdeadbeef"),
+            ScreenCodec.encode(screen),
+        )
+        assertEquals(screen, ScreenCodec.decode(ScreenCodec.encode(screen)))
+    }
+
+    @Test
+    fun codec_rejectsVersionViewWithoutHash() {
+        assertNull(ScreenCodec.decode(arrayListOf("version_view", "2026.org")))
     }
 }

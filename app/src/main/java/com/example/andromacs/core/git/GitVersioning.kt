@@ -21,6 +21,21 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
+ * Availability of the org history for the versions screen (S-035 FR-D/FR-E,
+ * T-194).
+ */
+enum class HistoryStatus {
+    /** Folder, mirror and `git_history_enabled` are all in place. */
+    AVAILABLE,
+
+    /** `git_history_enabled` is off: no commits, the screen offers to enable it. */
+    DISABLED,
+
+    /** No folder selected or the mirror is off/missing. */
+    UNAVAILABLE,
+}
+
+/**
  * Auto-commit service for the private org mirror (S-035 FR-B/FR-C/FR-H/FR-I,
  * T-193; ADR-0022).
  *
@@ -136,6 +151,32 @@ class GitVersioning(
             snapshotPending()
         } ?: return
         scope.launch { runCommit(request.rootId, FLUSH_TRIGGER, saveMessage(request.paths)) }
+    }
+
+    /**
+     * Read-only availability check for the versions screen and the outline
+     * menu entry (S-035 FR-D, T-194). No JGit call: only the settings and the
+     * mirror directory are inspected. Never throws.
+     */
+    suspend fun status(): HistoryStatus {
+        return try {
+            val settings = readSettings() ?: return HistoryStatus.UNAVAILABLE
+            if (!settings.mirrorEnabled) return HistoryStatus.UNAVAILABLE
+            if (!settings.gitHistoryEnabled) return HistoryStatus.DISABLED
+            val rootId = settings.folderRootId?.takeUnless { it.isBlank() }
+                ?: return HistoryStatus.UNAVAILABLE
+            val dirName = rootIdToDirName(rootId) ?: return HistoryStatus.UNAVAILABLE
+            if (File(mirrorBaseDir, dirName).isDirectory) {
+                HistoryStatus.AVAILABLE
+            } else {
+                HistoryStatus.UNAVAILABLE
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            logError(OP_SETTINGS, error.message)
+            HistoryStatus.UNAVAILABLE
+        }
     }
 
     /** Commits touching [relativePath], newest first (T-194). */

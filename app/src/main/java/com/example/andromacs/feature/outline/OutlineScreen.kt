@@ -108,6 +108,8 @@ fun OutlineRoute(
     onRefile: ((Headline) -> Unit)? = null,
     onProperties: ((Headline) -> Unit)? = null,
     onOpenFileLink: (path: String, startLine: Int?) -> Unit = { _, _ -> },
+    /** «История версий» (S-035 FR-E): `null` hides the menu entry. */
+    onOpenVersions: (() -> Unit)? = null,
     /** The TODO keyword set of the app (S-021 FR-7). */
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
     /**
@@ -266,6 +268,7 @@ fun OutlineRoute(
         linkDialog = linkDialog,
         onDismissLinkDialog = { linkDialog = null },
         onCopyLink = { text -> clipboard.setText(AnnotatedString(text)) },
+        onOpenVersions = onOpenVersions,
         modifier = modifier,
     )
 }
@@ -310,6 +313,8 @@ fun OutlineScreen(
     linkDialog: OutlineLinkDialog? = null,
     onDismissLinkDialog: () -> Unit = {},
     onCopyLink: (String) -> Unit = {},
+    /** «История версий»: `null` — пункт скрыт (история недоступна, S-035 FR-E). */
+    onOpenVersions: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -486,6 +491,19 @@ fun OutlineScreen(
                                         onClockOut.invoke()
                                     },
                                     modifier = Modifier.testTag("outline-clock-out"),
+                                )
+                            }
+                            if (onOpenVersions != null) {
+                                // S-035 FR-E/FR-I: the entry exists only while the
+                                // history is available for the current folder.
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.outline_versions)) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        AppLog.event("ui.versions.open")
+                                        onOpenVersions.invoke()
+                                    },
+                                    modifier = Modifier.testTag("outline-versions"),
                                 )
                             }
                         }

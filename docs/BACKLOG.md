@@ -1241,7 +1241,7 @@
 |---|---|---|---|
 | T-192 | `:core:git` — JGit-модуль: `GitHistory`/`JGitHistory` (open/commitAll/history/content/reset), info/exclude только `*.org`, JVM-тесты | S-035 FR-A | done (12 тестов, check.sh SUCCESS) |
 | T-193 | Проводка в `:app`: `GitVersioning`, автокоммит при сохранении (дебаунс 30 с + флаш onStop) и после синка, настройка `git_history_enabled` + тумблер, журнал/perf | S-035 FR-B…FR-D, FR-H, FR-I | done (12 тестов, check.sh SUCCESS) |
-| T-194 | Экран «История версий»: `Screen.FileVersions`, пункт меню outline, список/просмотр/восстановление/сброс истории | S-035 FR-E…FR-H | todo |
+| T-194 | Экран «История версий»: `Screen.FileVersions`, пункт меню outline, список/просмотр/восстановление/сброс истории | S-035 FR-E…FR-H | done (19 тестов, check.sh SUCCESS) |
 | T-195 | E2E `95_file_versions` + полный регресс Maestro, дым JGit на эмуляторе, замер APK, закрытие milestone | S-035 AC-2…AC-6 | todo |
 
 > Запрос владельца (2026-11-15): org-папка синхронизируется syncthing; на

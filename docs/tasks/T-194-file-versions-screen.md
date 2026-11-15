@@ -1,7 +1,11 @@
 # T-194: Экран «История версий» — список, просмотр, восстановление
 
 - **ID:** T-194
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-15; check.sh SUCCESS, +16 тестов VM, +3
+  ScreenCodec round-trip в NavStateTest; отклонения: round-trip в
+  NavStateTest вместо отсутствующего ScreenCodecTest; интерфейс
+  `VersionHistory` + `GitVersioning.status()` вместо `isHistoryAvailable`;
+  Robolectric-тест экрана не добавлялся — compose-ui-test только в androidTest)
 - **Milestone:** M42
 - **Связь со спецификацией:** S-035 (FR-E, FR-F, FR-G, FR-H; TC-4; AC-4 частично, AC-7 частично)
 
@@ -171,3 +175,4 @@ L (3+ дня)
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-15 | Создано (primary, по S-035/ADR-0022) |
+| 2026-11-15 | Реализовано executor'ом: Screen.FileVersions/VersionView, экран+VM, пункт меню outline, restore по FR-G; 19 новых тестов; статус done |

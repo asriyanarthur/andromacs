@@ -413,4 +413,34 @@
     <string name="diagnostics_kind_timing_success">замер: успех</string>
     <string name="diagnostics_kind_timing_failure">замер: сбой</string>
     <string name="diagnostics_kind_counter">счётчик</string>
+
+    <!-- File versions (S-035, T-194) -->
+    <string name="outline_versions">История версий</string>
+    <string name="versions_title">История версий</string>
+    <string name="versions_back">Назад</string>
+    <string name="versions_loading">Читаем историю…</string>
+    <string name="versions_loading_version">Читаем версию…</string>
+    <string name="versions_item_line">%1$s · #%2$s</string>
+    <string name="versions_empty">История пока пуста — появится после первого сохранения или синхронизации.</string>
+    <string name="versions_disabled">История версий выключена в настройках.</string>
+    <string name="versions_enable">Включить</string>
+    <string name="versions_unavailable">История недоступна: выберите папку и включите зеркало.</string>
+    <string name="versions_error">Не удалось прочитать историю: %1$s</string>
+    <string name="versions_error_generic">Не удалось прочитать историю версий.</string>
+    <string name="versions_reset">Сбросить историю</string>
+    <string name="versions_restored">Восстановлено</string>
+    <string name="versions_restore_conflict">Файл изменён вне приложения — выполните синхронизацию и повторите.</string>
+    <string name="versions_restore_missing">В этой версии файла нет.</string>
+    <string name="versions_restore_failed">Не удалось восстановить версию.</string>
+    <string name="versions_restore_error_detail">Не удалось восстановить версию: %1$s</string>
+    <string name="versions_reset_failed">Не удалось сбросить историю.</string>
+    <string name="versions_reset_error_detail">Не удалось сбросить историю: %1$s</string>
+    <string name="versions_version_title">Версия от %1$s (#%2$s)</string>
+    <string name="versions_version_title_hash">Версия #%1$s</string>
+    <string name="versions_restore_button">Восстановить эту версию</string>
+    <string name="versions_restore_confirm_text">Заменить текущее содержимое %1$s версией от %2$s?</string>
+    <string name="versions_restore_confirm_text_hash">Заменить текущее содержимое %1$s выбранной версией?</string>
+    <string name="versions_restore_confirm_action">Восстановить</string>
+    <string name="versions_restore_cancel">Отмена</string>
+    <string name="versions_uninstall_hint">История хранится только на этом устройстве и исчезает при удалении приложения.</string>
 </resources>

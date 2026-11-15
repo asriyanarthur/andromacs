@@ -20,7 +20,9 @@ package com.example.andromacs.ui.navigation
  * - [Diagnostics] — диагностика;
  * - [Properties] — свойства заголовка;
  * - [Refile] — перенос заголовка;
- * - [AgendaHelp] — справка повестки.
+ * - [AgendaHelp] — справка повестки;
+ * - [FileVersions] — история версий файла;
+ * - [VersionView] — текст выбранной версии файла.
  *
  * Модель чистая: не зависит от Compose/UI и подключается в T-146.
  */
@@ -118,6 +120,23 @@ sealed interface Screen {
 
     /** Справка повестки. */
     data object AgendaHelp : Screen
+
+    /**
+     * История версий файла (S-035 FR-E, T-194): список коммитов, из которого
+     * открывается [VersionView]. «Назад» возвращает в outline.
+     *
+     * @param path путь файла относительно выбранной папки
+     */
+    data class FileVersions(val path: String) : Screen
+
+    /**
+     * Текст одной версии файла (S-035 FR-F, T-194), read-only. «Назад»
+     * возвращает в [FileVersions].
+     *
+     * @param path путь файла относительно выбранной папки
+     * @param hash полный hash коммита версии
+     */
+    data class VersionView(val path: String, val hash: String) : Screen
 }
 
 /** Экран-источник, с которого открыт поиск (S-026 FR-1). */
@@ -153,6 +172,8 @@ internal object ScreenCodec {
     private const val PROPERTIES = "properties"
     private const val REFILE = "refile"
     private const val AGENDA_HELP = "agenda_help"
+    private const val FILE_VERSIONS = "file_versions"
+    private const val VERSION_VIEW = "version_view"
 
     /** Строка автофокуса «нет» — `Bundle` не хранит `null` в списке надёжно. */
     private const val NO_LINE = -1
@@ -193,6 +214,8 @@ internal object ScreenCodec {
             screen.session,
         )
         Screen.AgendaHelp -> arrayListOf(AGENDA_HELP)
+        is Screen.FileVersions -> arrayListOf(FILE_VERSIONS, screen.path)
+        is Screen.VersionView -> arrayListOf(VERSION_VIEW, screen.path, screen.hash)
     }
 
     /** Восстанавливает цель; `null` — повреждённые/неизвестные данные. */
@@ -242,6 +265,15 @@ internal object ScreenCodec {
                 )
             }
             AGENDA_HELP -> Screen.AgendaHelp
+            FILE_VERSIONS -> {
+                val path = list.getOrNull(1) as? String ?: return null
+                Screen.FileVersions(path)
+            }
+            VERSION_VIEW -> {
+                val path = list.getOrNull(1) as? String ?: return null
+                val hash = list.getOrNull(2) as? String ?: return null
+                Screen.VersionView(path, hash)
+            }
             else -> null
         }
     }
