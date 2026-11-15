@@ -1292,6 +1292,23 @@
 > TODO/DONE (цикл по ключевикам как `org-todo`) и inplace-поиск по
 > открытому/narrowing-разделу (панель + подсветка, как Ctrl+F).
 
+## M45 — Командная панель M-x: fuzzy-палитра org-команд, org-schedule/deadline, поиск вниз (S-038) — в работе
+
+| Задача | Название | Спека | Статус |
+|---|---|---|---|
+| T-208 | Ядро: `FuzzyMatch` (:core:parser), `PlanningEdit` (:core:editor, set/remove SCHEDULED/DEADLINE) + JVM-тесты | S-038 FR-M3, FR-P1 | todo |
+| T-209 | M-x: полоса внизу, палитра ModalBottomSheet (14 команд v1 + fuzzy по id/алиасам), pending-режим «тапни строку» (цель — фокус narrowing иначе тап), панель «Найти» переезжает вниз, журнал ui.mx.*, флоу 39a | S-038 FR-M, FR-T, FR-F | todo |
+| T-210 | org-schedule/org-deadline: `MirrorPlanningRepository` (save-pipeline), VM `setPlanning`/`planningFailure`, DatePickerDialog + «Убрать дату», команды в реестре (итог 16), флоу 39b | S-038 FR-P2…P4 | todo |
+| T-211 | Гейты M45 — JVM/lint, instrumented, Maestro 22/22, check-90, perf, деплой | S-038 AC-6…AC-8 | todo |
+
+> Запрос владельца (2026-11-15): «inplace поиск перенеси вниз экрана.
+> Добавь внизу всегда доступную командную панель M-x. Добавь туда основные
+> команды для работы с orgmode, например org-schedule. Сделай чтобы по этим
+> командам работал fuzzy-search. Попробуем опыт использования emacs перенести
+> таким образом». Решения владельца: 16 команд v1 (полный набор); цель
+> строчных команд — фокус narrowing, иначе режим «тапни строку»; палитра —
+> BottomSheet + fuzzy.
+
 ## Итог
 
 Все задачи **T-001…T-187 — done** (M40 «outline как редактор + org-таблицы»
