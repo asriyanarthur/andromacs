@@ -233,6 +233,14 @@
 
 ### Changed
 
+- **Встроенный моноширинный шрифт — Roboto Mono вместо JetBrains Mono**
+  (T-190, S-034 ред. 2026-11-15, ADR-0021 ревизия; предпочтение владельца):
+  четыре статических TTF `app/src/main/res/font/roboto_mono_*.ttf`
+  (Regular/Bold/Italic/BoldItalic), лицензия Apache-2.0
+  (`third_party/RobotoMono-LICENSE.txt`). Файлы JetBrains Mono и OFL-текст
+  удалены; `AppMono` и 6 точек применения не менялись — метрики и палитра
+  прежние, выравнивание таблиц гарантировано на любом устройстве.
+
 - **Редактор: подсветка org-лиц считается вне keystroke-пути** (T-179, S-030
   FR-C2 рев., NFR-1 рев.): синхронный `remember(text) { scanBlock(…) }` (13–25 мс
   на нажатие на debug-эмуляторе, окно 401 строка) заменён конвейером
