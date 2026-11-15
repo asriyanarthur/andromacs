@@ -1,7 +1,37 @@
 # STATE — текущее состояние проекта
 
 > Обновлять после каждой задачи (правило 7 из [docs/15-agent-workflow.md](15-agent-workflow.md)).
-> Дата последнего обновления: 2026-11-15 (M44 — **реализован**:
+> Дата последнего обновления: 2026-11-16 (M45 — **реализован**:
+> командная панель M-x в outline — перенос опыта Emacs (S-038, T-208…T-214):
+> внизу экрана всегда видимая полоса «M-x» (Loaded) → ModalBottomSheet-палитра
+> **16 org-команд** с fuzzy-поиском по Emacs-id и русским алиасам (чистый
+> `FuzzyMatch` в `:core:parser`); строчные команды (org-todo, org-schedule,
+> org-deadline, org-clock-in, org-refile, org-set-property,
+> org-narrow-to-subtree, org-cycle) действуют на фокус narrowing, а без
+> него — режим «тапни строку» (баннер + «Отмена», Back сбрасывает pending
+> раньше narrowing); файловые — сразу (org-clock-out, hide/show-suball,
+> widen, isearch-forward → панель «Найти», org-match-sparse-tree,
+> org-agenda-list, org-capture); **org-schedule/org-deadline** — новые:
+> чистый `PlanningEdit` (`:core:editor`, вставка/замена/удаление planning-
+> строки с сохранением времени/репитера), `MirrorPlanningRepository`
+> (save-pipeline, автокоммит истории), DatePickerDialog + «Убрать дату»;
+> панель inplace-поиска перенесена ВНИЗ (над полосой M-x, поведение S-037
+> без изменений); журнал `ui.mx.open/command/cancel`, `ui.outline.planning`
+> (запросы не логируются); гейты: JVM **2017/0** (check.sh SUCCESS; app 525×2,
+> parser 314, editor 273), Maestro **22/22** (новые 39a_mx_palette,
+> 39b_mx_schedule; OUT `.maestro/out/20261116-001544`), check-90 10/10,
+> connected **118: 116+2 фикса** (T-213 — fuzzy-фильтр в тестах палитры,
+> T-214 — хойст состояния поля в SearchScreenTest, environmental на Compose
+> BOM 2026.01; после фиксов SearchScreenTest 8/8, M-x-тесты зелёные),
+> perf.outline.load 5 мс (тёплый), flatten 0 мс, error.* 0; деплой:
+> `andromacs-app-debug-arm64-v8a.apk` (47 981 762 Б, коммит `2e5d338`,
+> sha256 `b488b6cd…`) в папке тестирования; **процесс**: решением владельца
+> отменён режим жёсткой экономии RAM — «тёплый контур» внутри milestone +
+> мониторинг (free 67–74% за гейты), в AGENTS.md добавлены правила 8–10
+> (executor прогоняет затронутые instrumented-классы, точечные перезапуски,
+> трассировка Maestro-флоу) — фикс T-214 занял один круг вместо трёх;
+> **AC-8 — подтверждение владельца — ожидается**;
+> M44 — **реализован**:
 > outline по итогам проверки M43 владельцем (S-037, T-202…T-207):
 > слой выделения откачен — нет подсветки строки, нижней панели ↑/↓/Tab и
 > аппаратных Tab/↑/↓ (T-202; строки без шеврона и «…» у свёрнутых
