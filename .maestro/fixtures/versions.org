@@ -1,0 +1,20 @@
+* VERSIONS-BASELINE-MARKER heading
+VERSIONS-BASELINE-MARKER is the original body of the first heading.
+
+** Child heading one
+Child one body.
+
+** Child heading two
+Child two body.
+
+* Second heading
+Body of the second heading.
+
+* Third heading
+Body of the third heading.
+
+* Fourth heading
+Body of the fourth heading.
+
+* Fifth heading
+Body of the fifth heading.

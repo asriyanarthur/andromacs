@@ -1,0 +1,218 @@
+appId: com.example.andromacs
+name: "95 История версий: автокоммит правки, просмотр и восстановление (S-035)"
+
+---
+# Юзкейс S-035 (AC-2…AC-4 спеки; T-195, часть A): правка org-файла в
+# редакторе → сохранение → коммит в локальную git-историю (JGit) → «⋮» →
+# «История версий» → список версий → просмотр исходной версии →
+# «Восстановить эту версию» → подтверждение → текст файла вернулся к исходному.
+#
+# Seed-файл: `.maestro/fixtures/versions.org` (кладёт run.sh). В нём два
+# уникальных ASCII-маркера (adb input text не любит кириллицу):
+#   · VERSIONS-BASELINE-MARKER — исходный текст (заголовок + тело);
+#   · VERSIONS-EDITED-MARKER   — появляется только от правки этого флоу.
+#
+# Триггер коммита — НЕ 30-секундный дебаунс сохранения (FR-B), а синк зеркала
+# (FR-C): экран «Файлы» → «Обновить» = scan + SafMirrorSyncEngine.sync → хук
+# onSynced → немедленный commitAll("sync") (GitVersioning.onSynced). Синк
+# отменяет отложенный save-коммит, поэтому в истории ровно два коммита с
+# сообщением "sync": новый (с правкой) и исходный (снимок зеркала при первом
+# выборе папки). Дебаунс 30 с и flush в MainActivity.onStop покрыты unit-тестами
+# TC-2 (:app) и здесь не ждутся (T-195: 30 с во флоу не тратим).
+#
+# Compose testTag'и (versions-list, versions-item-<i>, version-view,
+# version-restore…) в accessibility не выставляются (testTagsAsResourceId в
+# приложении не включён), поэтому экран версий проверяется по видимым текстам
+# S-035 §7: строка списка — «<dd.MM.yyyy HH:mm> · #<7 hex>» + сообщение
+# коммита (строка — ОДИН merged-узел, поэтому тексты матчатся DOTALL-регэкспом
+# `(?s).*…*`), кнопка «Восстановить эту версию», диалог «Заменить текущее
+# содержимое versions.org версией от …?».
+#
+# Рутинных takeScreenshot нет (правило T-116).
+
+- launchApp
+
+# Папка с фикстурами (S-002): блок самодостаточен — при запуске
+# `.maestro/run.sh --only 95` данные приложения сброшены и папку надо выбрать
+# заново (как в 00_setup_folder); в полном прогоне папка уже выбрана, и блок
+# пропускается.
+- runFlow:
+    when:
+      visible: "Выбрать папку"
+    commands:
+      - tapOn: "Выбрать папку"
+      - extendedWaitUntil:
+          visible: "USE THIS FOLDER"
+          timeout: 30000
+      - extendedWaitUntil:
+          visible: "Files (in|on) .*"
+          timeout: 30000
+      - runFlow:
+          when:
+            visible: "Files in org-e2e"
+          commands:
+            - tapOn: "USE THIS FOLDER"
+      - runFlow:
+          when:
+            visible: "Files (in|on) (?!org-e2e).*"
+          commands:
+            - tapOn:
+                text: "Documents"
+                index: 0
+            - extendedWaitUntil:
+                visible: "Files in Documents"
+                timeout: 30000
+            - tapOn: "org-e2e"
+            - extendedWaitUntil:
+                visible: "Files in org-e2e"
+                timeout: 30000
+            - tapOn: "USE THIS FOLDER"
+      - extendedWaitUntil:
+          visible: "ALLOW"
+          timeout: 20000
+      - tapOn: "ALLOW"
+
+# Домашний экран — повестка (S-022).
+- extendedWaitUntil:
+    visible: "Agenda"
+    timeout: 60000
+
+# 1. Открываем versions.org в outline — через экран «Файлы» (он же понадобится
+# как триггер синка на шаге 3): полный прокручиваемый список вместо drawer'а,
+# где versions.org последний по алфавиту и может уехать за нижний край.
+- tapOn: "☰"
+- extendedWaitUntil:
+    visible: "Папка"
+    timeout: 20000
+- tapOn: "Папка"
+- extendedWaitUntil:
+    visible: "Обновить"
+    timeout: 30000
+# Строка файла — clickable-Row (merged-узел: имя + размер + дата), поэтому
+# матчим регэкспом, а не точным именем (как в drawer'е, где label один).
+- scrollUntilVisible:
+    element:
+      text: '(?s).*versions\.org.*'
+    timeout: 20000
+- tapOn: '(?s).*versions\.org.*'
+- extendedWaitUntil:
+    visible: "Редактировать"
+    timeout: 30000
+# Outline показывает raw-текст строки (S-033 FR-D1) — исходный маркер виден.
+- extendedWaitUntil:
+    visible: '(?s).*VERSIONS-BASELINE-MARKER.*'
+    timeout: 20000
+
+# 2. Правка: маркер правки печатается в НАЧАЛО буфера. Фикстура начинается с
+# заголовка (без `#+`-строк), поэтому точка 50%,20% попадает в первую секцию:
+# и заголовок, и его тело отрисовываются в outline (проверяется ниже).
+# 14% во флоу 92 приходилось вне поля, 18% — подтверждённое попадание (T-186).
+- tapOn: "Редактировать"
+- extendedWaitUntil:
+    visible: '(?s).*VERSIONS-BASELINE-MARKER.*'
+    timeout: 30000
+- tapOn:
+    point: "50%, 20%"
+- inputText: "VERSIONS-EDITED-MARKER"
+- assertVisible: '(?s).*VERSIONS-EDITED-MARKER.*'
+- tapOn: "Сохранить"
+- extendedWaitUntil:
+    visible: ".*Сохранено.*"
+    timeout: 30000
+# hideKeyboard (=BACK) гасит только IME; следующий back — редактор → outline
+# (буфер после save чист, discard-диалога нет; T-164).
+- hideKeyboard
+- back
+- extendedWaitUntil:
+    visible: "⋮"
+    timeout: 30000
+# Outline перечитал файл (LaunchedEffect при возврате) — правка на месте.
+- extendedWaitUntil:
+    visible: '(?s).*VERSIONS-EDITED-MARKER.*'
+    timeout: 20000
+
+# 3. Коммит: экран «Файлы» → «Обновить» = синк зеркала → onSynced →
+# commitAll("sync") (FR-C). Ждём, пока список файлов пересканируется
+# («Файлов .org: N» есть только в состоянии Loaded) и пока приложение
+# перерисует экран — этого времени коммиту (десятки мс) хватает с запасом.
+- tapOn: "☰"
+- extendedWaitUntil:
+    visible: "Папка"
+    timeout: 20000
+- tapOn: "Папка"
+- extendedWaitUntil:
+    visible: "Обновить"
+    timeout: 30000
+- tapOn: "Обновить"
+- extendedWaitUntil:
+    visible: 'Файлов \.org: \d+'
+    timeout: 30000
+# Возврат в outline — открываем файл из списка (новая ветка навигации).
+- scrollUntilVisible:
+    element:
+      text: '(?s).*versions\.org.*'
+    timeout: 20000
+- tapOn: '(?s).*versions\.org.*'
+- extendedWaitUntil:
+    visible: "⋮"
+    timeout: 30000
+
+# 4. «⋮» → «История версий» (S-035 FR-E). Первый заход на экран версий читает
+# историю один раз (load() в LaunchedEffect) — к этому моменту синк и его
+# коммит уже завершены (см. шаг 3).
+- tapOn: "⋮"
+- extendedWaitUntil:
+    visible: "История версий"
+    timeout: 20000
+- tapOn: "История версий"
+- extendedWaitUntil:
+    visible: "История версий"
+    timeout: 30000
+# Список версий загружен: есть строка «<дата> · #<hash>» (JGit-чтение истории).
+- extendedWaitUntil:
+    visible: '(?s).*\d{2}\.\d{2}\.\d{4} \d{2}:\d{2} · #[0-9a-f]{7}.*'
+    timeout: 45000
+# Подсказка об удалении — последний элемент списка (доказательство, что список
+# отрисован целиком, а не остался в Loading).
+- assertVisible: "История хранится только на этом устройстве.*"
+
+# В списке ровно две версии с сообщением "sync": новая (с правкой) и исходная
+# (снимок зеркала при выборе папки, FR-B/FR-C). Реквизит «|| ровно 2» —
+# фиксируем явно: второй коммит (index 1) — исходный, третьего быть не должно.
+- assertVisible:
+    text: '(?s).*sync.*'
+    index: 1
+- assertNotVisible:
+    text: '(?s).*sync.*'
+    index: 2
+
+# 5. Тап по ИСХОДНОЙ (второй, более старой) версии → read-only просмотр
+# (FR-F): текст версии содержит исходный маркер и не содержит правку.
+- tapOn:
+    text: '(?s).*sync.*'
+    index: 1
+- extendedWaitUntil:
+    visible: "Восстановить эту версию"
+    timeout: 30000
+- assertVisible: '.*Версия от .*'
+- assertVisible: '(?s).*VERSIONS-BASELINE-MARKER.*'
+- assertNotVisible: '(?s).*VERSIONS-EDITED-MARKER.*'
+
+# 6. «Восстановить эту версию» → подтверждение (FR-F/FR-G).
+- tapOn: "Восстановить эту версию"
+- extendedWaitUntil:
+    visible: '.*Заменить текущее содержимое versions\.org.*'
+    timeout: 20000
+- tapOn: "Восстановить"
+
+# 7. После успешного восстановления приложение само закрывает экран версии и
+# список и возвращается в outline («⋮» — только в шапке outline), обновляя
+# документ (T-194: pop().pop() + refresh outline).
+- extendedWaitUntil:
+    visible: "⋮"
+    timeout: 45000
+# Текст файла снова исходный: маркер правки исчез, BASELINE на месте.
+- extendedWaitUntil:
+    notVisible: '(?s).*VERSIONS-EDITED-MARKER.*'
+    timeout: 30000
+- assertVisible: '(?s).*VERSIONS-BASELINE-MARKER.*'
