@@ -55,6 +55,29 @@ data class TodoKeywordSet(
     /** `true` when [keyword] is known at all (active or done). */
     fun contains(keyword: String?): Boolean = isActive(keyword) || isDone(keyword)
 
+    /**
+     * The next keyword of the `org-todo` cycle (S-037 FR-T2, T-203).
+     *
+     * The order is [all] (active keywords first, then done ones — the S-021
+     * setting). The current keyword yields the next one, the **last** keyword
+     * yields `null` (the keyword is removed), and an unknown/absent keyword
+     * yields the first keyword ([all]`.first()`, normally `TODO`).
+     *
+     * Matching is case-insensitive, exactly like [isDone]/[isActive]; the
+     * returned keyword is the canonical spelling from this set, not the
+     * caller's casing.
+     */
+    fun nextOf(current: String?): String? {
+        val keywords = all
+        val normalized = current?.trim()?.uppercase(Locale.ROOT)
+        if (normalized.isNullOrEmpty()) return keywords.firstOrNull()
+        val index = keywords.indexOfFirst { keyword ->
+            keyword.trim().uppercase(Locale.ROOT) == normalized
+        }
+        if (index < 0) return keywords.firstOrNull()
+        return keywords.getOrNull(index + 1)
+    }
+
     private fun matches(keyword: String?, keywords: List<String>): Boolean {
         val normalized = keyword?.trim()?.uppercase(Locale.ROOT) ?: return false
         if (normalized.isEmpty()) return false

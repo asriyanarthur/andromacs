@@ -1,7 +1,7 @@
 # T-203: Ядро — цикл TODO-ключевиков, правка заголовка, подстрочный поиск
 
 - **ID:** T-203
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-15)
 - **Milestone:** M44
 - **Связь со спецификацией:** S-037 (FR-T2/FR-T3, FR-S2, TC-1…TC-3)
 
@@ -119,8 +119,33 @@ M
 - Не трогать `:app`, `FoldingState.kt`, `OutlineSelection*` (зона T-202); не менять существующие API.
 - Не запускать эмулятор/instrumented/Maestro; НЕ коммитить; демоны Gradle остановить после проверок.
 
+## Результат (2026-11-15)
+
+- [x] `TodoKeywordSet.nextOf` в `TodoKeywords.kt` (цикл по `all`, регистронезависимо,
+      последний → `null`, null/неизвестный → `all.first()`).
+- [x] `TextFind.matches` (`core/parser/.../TextFind.kt`, новый).
+- [x] `TodoKeywordEdit.apply` + `TodoTarget`/`TodoEditResult`
+      (`core/editor/.../TodoKeywordEdit.kt`, новый); правка только строки заголовка
+      через `EditorBuffer.replaceLine` (остальные байты/терминаторы не меняются).
+- [x] Тесты: `TodoKeywordSetTest` (+5 тестов, всего 15), `TextFindTest` (7),
+      `TodoKeywordEditTest` (11).
+- [x] `./gradlew :core:parser:test :core:editor:test` — зелёные
+      (parser 299/0 fail, editor 258/0 fail).
+- [ ] CHANGELOG — по указанию primary пропущен (запись делает primary).
+
+Отклонения:
+- В задаче пример «aaa»/«aa» → `[0..1, 2..3]`; в 3-символьной строке второй
+  диапазон выходит за её длину, поэтому непересекающийся поиск даёт `[0..1]`.
+  Требуемые диапазоны проверены на `"aaaa"` → `[0..1, 2..3]` (плюс явный тест
+  `"aaa"` → `[0..1]`).
+- `currentKeyword == null` и `nextKeyword == null` — no-op (`Success` с тем же
+  буфером, иначе вставился бы лишний пробел).
+- Удаление сворачивает пробелы вокруг бывшего ключевика до одного
+  (`* TODO  Fix` → `* Fix`), чтобы «двойных пробелов не оставалось».
+
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-15 | Создано (primary) |
+| 2026-11-15 | Реализовано: `nextOf`, `TextFind`, `TodoKeywordEdit` + тесты; статус `done` |
