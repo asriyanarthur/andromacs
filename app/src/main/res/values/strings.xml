@@ -336,6 +336,10 @@
     <string name="settings_back">Назад</string>
     <string name="settings_capture_section">Захват</string>
     <string name="settings_capture_templates">Шаблоны захвата</string>
+    <!-- Git history (S-035, T-193) -->
+    <string name="settings_git_history_section">История версий</string>
+    <string name="settings_git_history_label">История версий</string>
+    <string name="settings_git_history_hint">Локальная git-история org-файлов: автокоммит при сохранении и синхронизации.</string>
     <!-- TODO keywords (S-021, T-119) -->
     <string name="settings_todo_keywords_section">Ключевые слова TODO</string>
     <string name="settings_todo_keywords_label">Ключевые слова (формат Emacs)</string>

@@ -30,12 +30,14 @@ import com.example.andromacs.core.index.IndexStatusStore
 import com.example.andromacs.core.index.SafOrgIndexer
 import com.example.andromacs.core.io.FolderAccess
 import com.example.andromacs.core.io.MirrorContentSearch
-import com.example.andromacs.core.logging.AppLog
-import com.example.andromacs.core.logging.EventLog
 import com.example.andromacs.core.io.FolderScanner
 import com.example.andromacs.core.io.SafFolderAccess
 import com.example.andromacs.core.io.SafFolderScanner
 import com.example.andromacs.core.io.mirror.MirrorStore
+import com.example.andromacs.core.git.GitVersioning
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.EventKind
+import com.example.andromacs.core.logging.EventLog
 import com.example.andromacs.core.mirror.AndroidMirrorStore
 import com.example.andromacs.core.mirror.ContentResolverObserverRegistrar
 import com.example.andromacs.core.mirror.FolderObserver
@@ -448,12 +450,34 @@ class AppContainer(context: Context) {
                 applicationScope.launch {
                     logReconcile("sync", emacsMirrorIndexer.onMirrorSynced(rootId))
                 }
+                // S-035 FR-C (T-193): an immediate `sync` commit of the mirror.
+                // Schedules on its own scope, so the sync caller is not delayed;
+                // it runs outside mirrorMutex (already released here).
+                gitVersioning.onSynced(rootId)
             },
         )
     }
 
     /** WorkManager scheduling for background sync (T-020). */
     val mirrorScheduling: MirrorScheduling by lazy { MirrorSyncScheduler(appContext) }
+
+    /**
+     * Local git history of the org mirror (S-035, T-193; ADR-0022).
+     *
+     * Owns its own git mutex and scope job; the save/sync hooks only feed it.
+     * The versions screen (T-194) reads `history`/`content` through the
+     * public getter below.
+     */
+    private val gitVersioningService: GitVersioning by lazy {
+        GitVersioning(
+            filesDir = appContext.filesDir,
+            settingsRepository = folderSettingsRepository,
+            scope = applicationScope,
+        )
+    }
+
+    /** Exposed for T-194 (versions screen); everything else goes through hooks. */
+    val gitVersioning: GitVersioning get() = gitVersioningService
 
     /**
      * ContentObserver on the selected folder (S-027, T-148).
@@ -503,10 +527,14 @@ class AppContainer(context: Context) {
             mirrorStore = mirrorStore,
             mirrorMutex = mirrorMutex,
             onIndexInvalidated = { indexInvalidated() },
-            onMirrorChanged = { rootId, _ ->
+            onMirrorChanged = { rootId, relativePath ->
                 applicationScope.launch {
                     logReconcile("save", emacsMirrorIndexer.onFileSaved(rootId))
                 }
+                // S-035 FR-B (T-193): only marks the path and (re)starts the
+                // debounce — no git work inside the mirror mutex (NFR-1).
+                runCatching { gitVersioning.onSaved(rootId, relativePath) }
+                    .onFailure { AppLog.event("git.error", EventKind.ERROR) }
             },
         )
     }

@@ -291,6 +291,8 @@ dependencies {
     implementation(project(":core:emacs"))
     // Diagnostics core (S-013/ADR-0013): event log + performance counters.
     implementation(project(":core:logging"))
+    // Local git history of the org mirror (S-035/ADR-0022, T-193).
+    implementation(project(":core:git"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

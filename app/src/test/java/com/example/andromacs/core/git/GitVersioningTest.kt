@@ -1,0 +1,319 @@
+package com.example.andromacs.core.git
+
+import com.example.andromacs.core.io.mirror.rootIdToDirName
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.EventLog
+import com.example.andromacs.core.logging.LogRecord
+import com.example.andromacs.core.settings.FolderSettings
+import com.example.andromacs.core.settings.FolderSettingsRepository
+import java.io.File
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/**
+ * JVM tests for [GitVersioning] (S-035 TC-2, T-193).
+ *
+ * Real JGit repositories in a temp directory, a fake settings repository and
+ * the coroutines test scheduler for the 30 s debounce. No Android types here:
+ * the service takes `filesDir` and the settings interface directly.
+ *
+ * ⚠️ These tests live in `:app`, so they run only with an Android SDK
+ * (`:app:testDebugUnitTest`).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class GitVersioningTest {
+
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
+    private val rootId = "primary:Org"
+
+    private lateinit var filesDir: File
+    private lateinit var mirrorRoot: File
+    private lateinit var settings: FakeSettingsRepository
+    private lateinit var log: EventLog
+
+    @Before
+    fun setUp() {
+        AppLog.reset()
+        log = EventLog()
+        AppLog.install(log)
+
+        filesDir = temporaryFolder.newFolder("files")
+        val dirName = requireNotNull(rootIdToDirName(rootId))
+        mirrorRoot = File(filesDir, "mirror/$dirName")
+        assertTrue(mirrorRoot.mkdirs())
+        settings = FakeSettingsRepository(
+            FolderSettings(folderUri = "content://tree", folderRootId = rootId),
+        )
+    }
+
+    @After
+    fun tearDown() {
+        AppLog.reset()
+    }
+
+    @Test
+    fun `a burst of saves becomes one commit after the debounce`() = runTest {
+        val versioning = gitVersioning()
+
+        write("a.org", "* a\n")
+        versioning.onSaved(rootId, "a.org")
+        write("b.org", "* b\n")
+        versioning.onSaved(rootId, "b.org")
+        write("c.org", "* c\n")
+        versioning.onSaved(rootId, "c.org")
+
+        advanceTimeBy(29_000)
+        runCurrent()
+        assertTrue(commits(versioning, "a.org").isEmpty())
+
+        advanceTimeBy(2_000)
+        runCurrent()
+
+        val saved = commits(versioning, "a.org")
+        assertEquals(1, saved.size)
+        assertEquals("save: a.org, b.org, c.org", saved.single().message)
+        // The perf record carries the trigger (FR-I).
+        val timings = log.recentRecords().filterIsInstance<LogRecord.Timing>()
+            .filter { it.name == "perf.git.commit" }
+        assertEquals("save", timings.single().attributes["trigger"])
+    }
+
+    @Test
+    fun `flush commits a pending save batch immediately`() = runTest {
+        val versioning = gitVersioning()
+
+        write("notes.org", "* v1\n")
+        versioning.onSaved(rootId, "notes.org")
+
+        versioning.flush()
+        runCurrent()
+
+        val saved = commits(versioning, "notes.org")
+        assertEquals(1, saved.size)
+        assertEquals("save: notes.org", saved.single().message)
+
+        // The debounce was consumed: nothing more appears after 30 s.
+        advanceTimeBy(31_000)
+        runCurrent()
+        assertEquals(1, commits(versioning, "notes.org").size)
+    }
+
+    @Test
+    fun `a sync commits immediately and drops the pending debounce`() = runTest {
+        val versioning = gitVersioning()
+
+        write("notes.org", "* v1\n")
+        versioning.onSaved(rootId, "notes.org")
+        versioning.onSynced(rootId)
+        runCurrent()
+
+        val saved = commits(versioning, "notes.org")
+        assertEquals(1, saved.size)
+        assertEquals("sync", saved.single().message)
+
+        advanceTimeBy(31_000)
+        runCurrent()
+        assertEquals(1, commits(versioning, "notes.org").size)
+    }
+
+    @Test
+    fun `a sync without changes creates no commit`() = runTest {
+        val versioning = gitVersioning()
+
+        write("notes.org", "* v1\n")
+        versioning.onSynced(rootId)
+        versioning.onSynced(rootId)
+        runCurrent()
+
+        assertEquals(1, commits(versioning, "notes.org").size)
+    }
+
+    @Test
+    fun `a disabled git history creates no commits`() = runTest {
+        settings.settings = settings.settings.copy(gitHistoryEnabled = false)
+        val versioning = gitVersioning()
+
+        write("notes.org", "* v1\n")
+        versioning.onSaved(rootId, "notes.org")
+        versioning.flush()
+        versioning.onSynced(rootId)
+        runCurrent()
+
+        assertNoCommits(versioning)
+        // Nothing was recorded as a git failure either: the feature is simply off.
+        assertTrue(log.recentRecords().filterIsInstance<LogRecord.Event>().isEmpty())
+    }
+
+    @Test
+    fun `a disabled mirror creates no commits`() = runTest {
+        settings.settings = settings.settings.copy(mirrorEnabled = false)
+        val versioning = gitVersioning()
+
+        write("notes.org", "* v1\n")
+        versioning.onSaved(rootId, "notes.org")
+        versioning.flush()
+        versioning.onSynced(rootId)
+        runCurrent()
+
+        assertNoCommits(versioning)
+    }
+
+    @Test
+    fun `the save message keeps three paths and summarises the rest`() = runTest {
+        val versioning = gitVersioning()
+
+        val paths = listOf("a.org", "b.org", "c.org", "d.org", "e.org")
+        paths.forEach { path ->
+            write(path, "* ${path}\n")
+            versioning.onSaved(rootId, path)
+        }
+        versioning.flush()
+        runCurrent()
+
+        val saved = commits(versioning, "a.org")
+        assertEquals(1, saved.size)
+        assertEquals("save: a.org, b.org, c.org … +2", saved.single().message)
+    }
+
+    @Test
+    fun `a corrupt repository is journaled and never thrown`() = runTest {
+        val versioning = gitVersioning()
+
+        write("notes.org", "* v1\n")
+        val first = versioning.commitNowSync("save", "save: notes.org")
+        assertTrue("expected a commit, got $first", first is CommitResult.Committed)
+
+        val dirName = requireNotNull(rootIdToDirName(rootId))
+        File(filesDir, "git/$dirName/HEAD").writeText("garbage\n")
+
+        val broken = versioning.commitNowSync("sync", "sync")
+        assertTrue("expected Corrupt, got $broken", broken is CommitResult.Corrupt)
+
+        val error = log.recentRecords().filterIsInstance<LogRecord.Event>()
+            .single { it.name == "git.error" }
+        assertEquals("commit", error.attributes["operation"])
+        assertTrue(error.attributes["reason"].orEmpty().isNotBlank())
+
+        // Preparation for T-194: the UI can still ask, and gets a sealed error.
+        assertTrue(versioning.history("notes.org") is HistoryResult.Corrupt)
+
+        // "Сбросить историю" recovers (FR-H).
+        val reset = versioning.resetHistory()
+        assertTrue("expected a baseline commit, got $reset", reset is CommitResult.Committed)
+        val recovered = commits(versioning, "notes.org")
+        assertEquals(1, recovered.size)
+        assertEquals("init: baseline", recovered.single().message)
+    }
+
+    @Test
+    fun `history and content expose previous versions`() = runTest {
+        val versioning = gitVersioning()
+
+        write("notes.org", "* v1\n")
+        versioning.onSynced(rootId)
+        runCurrent()
+        write("notes.org", "* v2\n")
+        versioning.onSynced(rootId)
+        runCurrent()
+
+        val history = commits(versioning, "notes.org")
+        assertEquals(2, history.size)
+        assertEquals("sync", history.first().message)
+
+        val older = history.last()
+        val content = versioning.content("notes.org", older.hash)
+        assertTrue("expected content, got $content", content is ContentResult.Success)
+        assertEquals(
+            "* v1\n",
+            (content as ContentResult.Success).bytes.toString(Charsets.UTF_8),
+        )
+
+        val missing = versioning.content("missing.org", older.hash)
+        assertTrue("expected Missing, got $missing", missing is ContentResult.Missing)
+    }
+
+    private fun TestScope.gitVersioning(): GitVersioning {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        return GitVersioning(
+            filesDir = filesDir,
+            settingsRepository = settings,
+            scope = backgroundScope,
+            ioDispatcher = dispatcher,
+        )
+    }
+
+    private fun write(relativePath: String, text: String) {
+        val target = File(mirrorRoot, relativePath)
+        target.parentFile?.mkdirs()
+        target.writeText(text)
+    }
+
+    private suspend fun commits(versioning: GitVersioning, path: String): List<CommitInfo> {
+        val result = versioning.history(path, 50)
+        assertTrue("expected history, got $result", result is HistoryResult.Success)
+        return (result as HistoryResult.Success).commits
+    }
+
+    /**
+     * History is unavailable (a `Failed` result) or genuinely empty — either
+     * way no commit was created.
+     */
+    private suspend fun assertNoCommits(versioning: GitVersioning) {
+        val result = versioning.history("notes.org", 50)
+        val commits = (result as? HistoryResult.Success)?.commits.orEmpty()
+        assertTrue("unexpected commits: $result", commits.isEmpty())
+        val dirName = requireNotNull(rootIdToDirName(rootId))
+        assertTrue(
+            "the gitdir must not be created",
+            !File(filesDir, "git/$dirName").exists(),
+        )
+    }
+
+    private class FakeSettingsRepository(
+        var settings: FolderSettings = FolderSettings(),
+    ) : FolderSettingsRepository {
+
+        override suspend fun readFolderSettings(): FolderSettings = settings
+
+        override suspend fun saveFolder(uri: String, rootId: String?) {
+            settings = settings.copy(folderUri = uri, folderRootId = rootId, lastScanAt = null)
+        }
+
+        override suspend fun writeLastScanAt(epochMillis: Long) {
+            settings = settings.copy(lastScanAt = epochMillis)
+        }
+
+        override suspend fun writeMirrorEnabled(enabled: Boolean) {
+            settings = settings.copy(mirrorEnabled = enabled)
+        }
+
+        override suspend fun writeEmacsEngineEnabled(enabled: Boolean) {
+            settings = settings.copy(emacsEngineEnabled = enabled)
+        }
+
+        override suspend fun writeEmacsEngineCommand(command: String?) {
+            settings = settings.copy(emacsEngineCommand = command)
+        }
+
+        override suspend fun writeTodoKeywords(keywords: String?) {
+            settings = settings.copy(todoKeywords = keywords)
+        }
+
+        override suspend fun writeGitHistoryEnabled(enabled: Boolean) {
+            settings = settings.copy(gitHistoryEnabled = enabled)
+        }
+    }
+}

@@ -141,6 +141,17 @@ class DataStoreFolderSettingsRepositoryTest {
         assertNull(repository.readFolderSettings().todoKeywords)
     }
 
+    @Test
+    fun `git history flag defaults to true and round-trips`() = runTest {
+        assertTrue(repository.readFolderSettings().gitHistoryEnabled)
+
+        repository.writeGitHistoryEnabled(false)
+        assertFalse(repository.readFolderSettings().gitHistoryEnabled)
+
+        repository.writeGitHistoryEnabled(true)
+        assertTrue(repository.readFolderSettings().gitHistoryEnabled)
+    }
+
     private companion object {
         const val TREE_URI = "content://com.android.externalstorage.documents/tree/primary%3AOrg"
         const val OLD_TREE_URI = "content://com.android.externalstorage.documents/tree/primary%3AOld"

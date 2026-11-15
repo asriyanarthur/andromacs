@@ -86,6 +86,7 @@ fun SettingsRoute(
         onTodoKeywordsChange = viewModel::onTodoKeywordsChanged,
         onSaveTodoKeywords = viewModel::saveTodoKeywords,
         onResetTodoKeywords = viewModel::resetTodoKeywords,
+        onGitHistoryEnabledChange = viewModel::onGitHistoryEnabledChange,
         onOpenCaptureTemplates = {
             AppLog.event("ui.settings.open_capture_templates")
             onOpenCaptureTemplates()
@@ -112,6 +113,7 @@ fun SettingsScreen(
     onTodoKeywordsChange: (String) -> Unit = {},
     onSaveTodoKeywords: () -> Unit = {},
     onResetTodoKeywords: () -> Unit = {},
+    onGitHistoryEnabledChange: (Boolean) -> Unit = {},
     onOpenCaptureTemplates: () -> Unit = {},
     onOpenDiagnostics: () -> Unit = {},
     version: AppVersion = AppVersion.current,
@@ -153,6 +155,36 @@ fun SettingsScreen(
             ) {
                 Text(text = stringResource(R.string.settings_diagnostics))
             }
+            Spacer(Modifier.height(12.dp))
+
+            // Local git history (S-035 FR-D, T-193).
+            Text(
+                text = stringResource(R.string.settings_git_history_section),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_git_history_label),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Spacer(Modifier.weight(1f))
+                Switch(
+                    checked = state.gitHistoryEnabled,
+                    onCheckedChange = onGitHistoryEnabledChange,
+                    enabled = !state.loading,
+                    modifier = Modifier.testTag("git-history-enabled"),
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.settings_git_history_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Spacer(Modifier.height(12.dp))
 
             Text(

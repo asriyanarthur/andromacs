@@ -28,7 +28,7 @@ val Context.folderSettingsDataStore: DataStore<Preferences> by preferencesDataSt
  * `mirror_enabled` (Boolean, default true), `emacs_engine_enabled` (Boolean,
  * default false, T-046), `emacs_engine_command` (String, T-046),
  * `todo_keywords` (String, S-021 FR-8 — the Emacs keyword set, absent = the
- * built-in one).
+ * built-in one), `git_history_enabled` (Boolean, default true, S-035 FR-D).
  * See docs/06-data-model.md, "Настройки (DataStore Preferences)".
  */
 class DataStoreFolderSettingsRepository(
@@ -45,6 +45,7 @@ class DataStoreFolderSettingsRepository(
             emacsEngineEnabled = preferences[Keys.EMACS_ENGINE_ENABLED] ?: false,
             emacsEngineCommand = preferences[Keys.EMACS_ENGINE_COMMAND],
             todoKeywords = preferences[Keys.TODO_KEYWORDS],
+            gitHistoryEnabled = preferences[Keys.GIT_HISTORY_ENABLED] ?: true,
         )
     }
 
@@ -101,6 +102,12 @@ class DataStoreFolderSettingsRepository(
         }
     }
 
+    override suspend fun writeGitHistoryEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[Keys.GIT_HISTORY_ENABLED] = enabled
+        }
+    }
+
     object Keys {
         const val FOLDER_URI_NAME = "folder_uri"
         const val FOLDER_ROOT_ID_NAME = "folder_root_id"
@@ -109,6 +116,7 @@ class DataStoreFolderSettingsRepository(
         const val EMACS_ENGINE_ENABLED_NAME = "emacs_engine_enabled"
         const val EMACS_ENGINE_COMMAND_NAME = "emacs_engine_command"
         const val TODO_KEYWORDS_NAME = "todo_keywords"
+        const val GIT_HISTORY_ENABLED_NAME = "git_history_enabled"
 
         val FOLDER_URI: Preferences.Key<String> = stringPreferencesKey(FOLDER_URI_NAME)
         val FOLDER_ROOT_ID: Preferences.Key<String> = stringPreferencesKey(FOLDER_ROOT_ID_NAME)
@@ -119,5 +127,7 @@ class DataStoreFolderSettingsRepository(
         val EMACS_ENGINE_COMMAND: Preferences.Key<String> =
             stringPreferencesKey(EMACS_ENGINE_COMMAND_NAME)
         val TODO_KEYWORDS: Preferences.Key<String> = stringPreferencesKey(TODO_KEYWORDS_NAME)
+        val GIT_HISTORY_ENABLED: Preferences.Key<Boolean> =
+            booleanPreferencesKey(GIT_HISTORY_ENABLED_NAME)
     }
 }

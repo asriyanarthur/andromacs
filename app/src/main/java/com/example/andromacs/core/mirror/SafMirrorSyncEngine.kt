@@ -46,12 +46,17 @@ class SafMirrorSyncEngine(
         rootId: String,
         files: List<OrgFileSummary>,
         scanComplete: Boolean,
-    ): MirrorSyncResult = syncMutex.withLock {
-        val result = AppLog.measureSuspend(PERF_MIRROR_SYNC) {
-            withContext(Dispatchers.IO) {
-                syncLocked(folderUri, rootId, files, scanComplete)
+    ): MirrorSyncResult {
+        val result = syncMutex.withLock {
+            AppLog.measureSuspend(PERF_MIRROR_SYNC) {
+                withContext(Dispatchers.IO) {
+                    syncLocked(folderUri, rootId, files, scanComplete)
+                }
             }
         }
+        // S-035 FR-C (T-193): the notification runs **outside** the mirror
+        // mutex, so the git history hook never lengthens the sync critical
+        // section (ADR-0022 §5).
         notifySynced(rootId)
         return result
     }
@@ -64,21 +69,23 @@ class SafMirrorSyncEngine(
     suspend fun sync(
         folderUri: String,
         rootId: String,
-    ): MirrorSyncResult = syncMutex.withLock {
-        val result = AppLog.measureSuspend(PERF_MIRROR_SYNC) {
-            withContext(Dispatchers.IO) {
-                val scan = folderScanner.scan(folderUri, rootId)
-                val synced = syncLocked(
-                    folderUri = folderUri,
-                    rootId = rootId,
-                    files = scan.files,
-                    scanComplete = scan.warnings.isEmpty(),
-                )
-                synced.copy(
-                    warnings = scan.warnings.map { warning ->
-                        MirrorSyncWarning(warning.relativePath, warning.reason)
-                    } + synced.warnings,
-                )
+    ): MirrorSyncResult {
+        val result = syncMutex.withLock {
+            AppLog.measureSuspend(PERF_MIRROR_SYNC) {
+                withContext(Dispatchers.IO) {
+                    val scan = folderScanner.scan(folderUri, rootId)
+                    val synced = syncLocked(
+                        folderUri = folderUri,
+                        rootId = rootId,
+                        files = scan.files,
+                        scanComplete = scan.warnings.isEmpty(),
+                    )
+                    synced.copy(
+                        warnings = scan.warnings.map { warning ->
+                            MirrorSyncWarning(warning.relativePath, warning.reason)
+                        } + synced.warnings,
+                    )
+                }
             }
         }
         notifySynced(rootId)

@@ -22,6 +22,9 @@ package com.example.andromacs.core.settings
  *   (`todo_keywords`, default `null` = the built-in set, S-021 FR-8): the
  *   keywords before the `|` separator are active, the ones after it are done.
  *   The file's own `#+TODO:` line wins over this value (S-021 FR-4).
+ * @property gitHistoryEnabled local git history switch (`git_history_enabled`,
+ *   default `true`, S-035 FR-D, T-193). Off means no auto-commits; the history
+ *   is also unavailable while [mirrorEnabled] is off or no folder is selected.
  */
 data class FolderSettings(
     val folderUri: String? = null,
@@ -31,6 +34,7 @@ data class FolderSettings(
     val emacsEngineEnabled: Boolean = false,
     val emacsEngineCommand: String? = null,
     val todoKeywords: String? = null,
+    val gitHistoryEnabled: Boolean = true,
 ) {
     /** `true` when a folder is selected (the root id may still be `null`). */
     val hasFolder: Boolean

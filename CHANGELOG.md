@@ -7,6 +7,29 @@
 
 ### Added
 
+- **Автокоммит git-истории при сохранении и после синка + тумблер «История
+  версий»** (S-035 FR-B/FR-C/FR-D/FR-H/FR-I, ADR-0022, T-193): `:app` зависит
+  от `:core:git`; новый сервис `GitVersioning` (`app/.../core/git/`) держит
+  собственный `gitMutex` (никогда не внутри `mirrorMutex`) и один JGit-репозиторий
+  на текущий root (`filesDir/git/<rootDir>` при worktree
+  `filesDir/mirror/<rootDir>`, тот же `rootIdToDirName`, что у зеркала).
+  Сохранения (`save/saveCopy/resolve/capture/captureTemplate/refile` через
+  `onMirrorChanged`) копятся и схлопываются в один коммит после 30 с тишины
+  (`save: <≤3 путей, далее … +N>`), `MainActivity.onStop` флашит отложенный
+  коммит немедленно, а завершение синка зеркала (хук `onSynced`
+  `SafMirrorSyncEngine` — уже существовал, вызывается вне `mirrorMutex`)
+  отменяет дебаунс и коммитит `sync`. Любая ошибка JGit/настроек уходит в
+  журнал `git.error{operation, reason}` и не влияет на save/sync; перф —
+  `perf.git.commit{trigger=save|sync|flush|reset}`, а для будущего экрана
+  версий готовы `history`/`content` (`perf.git.history`/`perf.git.content`),
+  `commitNowSync` и `resetHistory` (T-194). Настройка `git_history_enabled`
+  (DataStore, дефолт `true`) + переключатель «История версий» в Настройках
+  (testTag `git-history-enabled`); выключение останавливает коммиты без
+  перезапуска (настройки перечитываются перед каждой операцией). 12 новых
+  JVM-тестов (`GitVersioningTest` на настоящем JGit с тест-планировщиком
+  дебаунса, кейсы тумблера в `SettingsViewModelTest`, ключ в
+  `DataStoreFolderSettingsRepositoryTest`).
+
 - **Модуль `:core:git` — git-история org-файлов (JGit)** (S-035 FR-A,
   ADR-0022, T-192): новый чистый JVM-модуль с обёрткой `GitHistory` /
   `JGitHistory` (`open`/`commitAll`/`history`/`content`/`reset`; результаты

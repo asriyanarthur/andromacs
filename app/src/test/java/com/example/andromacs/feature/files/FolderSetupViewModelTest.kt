@@ -1119,6 +1119,11 @@ private class FakeFolderSettingsRepository(
         if (failWrites) error("simulated DataStore write failure")
         settings = settings.copy(todoKeywords = keywords)
     }
+
+    override suspend fun writeGitHistoryEnabled(enabled: Boolean) {
+        if (failWrites) error("simulated DataStore write failure")
+        settings = settings.copy(gitHistoryEnabled = enabled)
+    }
 }
 
 private class FakeFolderAccess(

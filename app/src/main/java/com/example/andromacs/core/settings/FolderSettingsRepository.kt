@@ -60,4 +60,14 @@ interface FolderSettingsRepository {
      * or an empty string restores the built-in set.
      */
     suspend fun writeTodoKeywords(keywords: String?)
+
+    /**
+     * Enables/disables the local git history of org files
+     * (`git_history_enabled`, default `true`, S-035 FR-D, T-193).
+     *
+     * When off, no commits are created; the history screen shows the
+     * "history is off" state. History is additionally unavailable while the
+     * mirror is disabled or no folder is selected.
+     */
+    suspend fun writeGitHistoryEnabled(enabled: Boolean)
 }

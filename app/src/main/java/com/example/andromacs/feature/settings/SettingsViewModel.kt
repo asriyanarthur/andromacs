@@ -60,6 +60,8 @@ data class SettingsUiState(
     val savedTodoKeywords: String? = null,
     /** The keyword set was stored (the message shows under the field). */
     val todoKeywordsSaved: Boolean = false,
+    /** Local git history of org files (S-035 FR-D, T-193; default on). */
+    val gitHistoryEnabled: Boolean = true,
 ) {
     /** An empty command selects the bundled engine (ADR-0012). */
     val usingBundled: Boolean get() = commandDraft.isBlank()
@@ -201,6 +203,33 @@ class SettingsViewModel(
     fun resetTodoKeywords() {
         onTodoKeywordsChanged("")
         saveTodoKeywords()
+    }
+
+    /**
+     * Local git history switch (S-035 FR-D, T-193). Applied immediately — the
+     * service reads the setting before every commit, so no restart is needed.
+     */
+    fun onGitHistoryEnabledChange(enabled: Boolean) {
+        if (_state.value.gitHistoryEnabled == enabled) return
+        _state.update { it.copy(gitHistoryEnabled = enabled, errorMessage = null) }
+        viewModelScope.launch {
+            try {
+                settingsRepository.writeGitHistoryEnabled(enabled)
+                AppLog.event(
+                    "ui.settings.git_history",
+                    attributes = mapOf("enabled" to enabled.toString()),
+                )
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        gitHistoryEnabled = !enabled,
+                        errorMessage = error.message ?: "Cannot save settings",
+                    )
+                }
+            }
+        }
     }
 
     /** The reason why [text] is not a valid keyword set; `null` when it is. */
@@ -352,6 +381,7 @@ class SettingsViewModel(
                     ),
                     savedTodoKeywords = settings.todoKeywords,
                     todoKeywordsError = errorOf(settings.todoKeywords.orEmpty()),
+                    gitHistoryEnabled = settings.gitHistoryEnabled,
                 )
             }
 

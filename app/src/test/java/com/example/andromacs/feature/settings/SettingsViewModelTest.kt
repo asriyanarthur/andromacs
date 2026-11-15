@@ -283,6 +283,37 @@ class SettingsViewModelTest {
         assertNull(repository.settings.todoKeywords)
     }
 
+    @Test
+    fun `git history is on by default and shown in the state`() = runTest {
+        val repository = FakeSettingsRepository()
+        val viewModel = viewModel(repository, FakeEngine())
+        advanceUntilIdle()
+
+        assertTrue(viewModel.state.value.gitHistoryEnabled)
+        assertEquals(0, repository.gitHistoryWrites)
+    }
+
+    @Test
+    fun `turning git history off is stored immediately`() = runTest {
+        val repository = FakeSettingsRepository()
+        val viewModel = viewModel(repository, FakeEngine())
+        advanceUntilIdle()
+
+        viewModel.onGitHistoryEnabledChange(false)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.state.value.gitHistoryEnabled)
+        assertFalse(repository.settings.gitHistoryEnabled)
+        assertEquals(1, repository.gitHistoryWrites)
+
+        viewModel.onGitHistoryEnabledChange(true)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.state.value.gitHistoryEnabled)
+        assertTrue(repository.settings.gitHistoryEnabled)
+        assertEquals(2, repository.gitHistoryWrites)
+    }
+
     private var refreshCount = 0
     private var restartCount = 0
     private var appliedKeywords: String? = null
@@ -341,6 +372,7 @@ class SettingsViewModelTest {
         var settings: FolderSettings = initial
         var emacsWrites = 0
         var todoKeywordWrites = 0
+        var gitHistoryWrites = 0
 
         override suspend fun readFolderSettings(): FolderSettings = settings
 
@@ -369,6 +401,11 @@ class SettingsViewModelTest {
         override suspend fun writeTodoKeywords(keywords: String?) {
             todoKeywordWrites++
             settings = settings.copy(todoKeywords = keywords)
+        }
+
+        override suspend fun writeGitHistoryEnabled(enabled: Boolean) {
+            gitHistoryWrites++
+            settings = settings.copy(gitHistoryEnabled = enabled)
         }
     }
 }

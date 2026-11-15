@@ -115,6 +115,9 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         // S-027 FR-1/FR-5: без наблюдателя в фоне (WM/onStart-пути остаются).
         container.folderObserver.stop()
+        // S-035 FR-B (T-193): уход в фон не должен терять отложенный коммит
+        // истории (дебаунс 30 с) — фиксируем накопленные сохранения сразу.
+        container.gitVersioning.flush()
         super.onStop()
         AppLog.event("lifecycle.app.background", EventKind.LIFECYCLE)
     }
