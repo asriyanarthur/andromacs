@@ -25,6 +25,23 @@
 
 ### Added
 
+- **Inplace-поиск в outline (S-037 FR-S1…FR-S6, T-205):** пункт «Найти»
+  (`outline_find`) в ⋮-меню (testTag `outline-find-open`, как «Сузить…»);
+  панель над списком (`outline-find-bar`): моноширинное поле
+  `outline-find-input` (hint «Искать в открытом файле», imeAction Next),
+  счётчик «n/m» (`outline-find-count`, «0/0» без совпадений), кнопки ‹ › ✕
+  (`outline-find-prev/next/close`). Совпадения — подстрочные,
+  регистронезависимые (`TextFind.matches`), только по ВИДИМЫМ строкам
+  (narrowing/свёртка соблюдаются), пересчитываются в
+  `remember(rows, rawText, query)`; текущее совпадение сбрасывается на первое
+  при смене списка, ‹ › циклически листают и докручивают список к строке.
+  Подсветка — `OutlineFaceText.rawRow` (`highlights`/`currentHighlight`;
+  `primaryContainer`/`tertiaryContainer`), слой поверх граней с учётом сдвига
+  офсетов «…», ссылки остаются кликабельными. Журнал
+  `ui.outline.find_open/find_next/find_prev/find_close` (в `find_next`/
+  `find_prev` — только `matches`, текст запроса не пишется). JVM-тесты
+  `OutlineFaceTextTest` +5 (TC-5); instrumented `OutlineScreenTest` +4
+  (компиляция); Maestro `38_outline_find.yaml` (новый).
 - **TODO/DONE-цикл в outline (S-037 FR-T1/FR-T4…T6, T-204):** пункт меню
   строки «Переключить TODO/DONE» (`outline_todo_cycle`, testTag
   `outline-todo-cycle-<line>`, после пункта свёртки, на всех строках) —

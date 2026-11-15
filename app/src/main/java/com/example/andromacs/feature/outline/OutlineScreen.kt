@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -41,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +73,7 @@ import com.example.andromacs.core.parser.OutlineNarrowing
 import com.example.andromacs.core.parser.OutlineTree
 import com.example.andromacs.core.parser.Planning
 import com.example.andromacs.core.parser.TodoKeywordSet
+import com.example.andromacs.core.parser.TextFind
 import com.example.andromacs.core.parser.resolveFocus
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockRepository
@@ -341,6 +344,11 @@ fun OutlineScreen(
     var menuExpanded by remember { mutableStateOf(false) }
     var engineDialogOpen by remember { mutableStateOf(false) }
     var narrowDialogOpen by remember { mutableStateOf(false) }
+    // S-037 FR-S1/FR-S5: the panel state is the screen's (in-memory). The
+    // query survives a configuration change, the panel does not outlive the
+    // screen. Closing it clears the query, so the highlight disappears.
+    var findOpen by rememberSaveable { mutableStateOf(false) }
+    var findQuery by rememberSaveable { mutableStateOf("") }
     val loadedDocument = (state as? OutlineState.Loaded)?.document
     val canNarrow = loadedDocument != null && loadedDocument.roots.isNotEmpty()
 
@@ -496,6 +504,16 @@ fun OutlineScreen(
                                 modifier = Modifier.testTag("outline-narrow"),
                             )
                             DropdownMenuItem(
+                                text = { Text(stringResource(R.string.outline_find)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    findOpen = true
+                                    AppLog.event("ui.outline.find_open")
+                                },
+                                enabled = canNarrow,
+                                modifier = Modifier.testTag("outline-find-open"),
+                            )
+                            DropdownMenuItem(
                                 text = { Text(stringResource(R.string.outline_engine_query)) },
                                 onClick = {
                                     menuExpanded = false
@@ -593,6 +611,14 @@ fun OutlineScreen(
                         onLinkClick = onLinkClick,
                         scrollTarget = scrollTarget,
                         todoKeywords = todoKeywords,
+                        findOpen = findOpen,
+                        findQuery = findQuery,
+                        onFindQueryChange = { query -> findQuery = query },
+                        onFindClose = {
+                            findOpen = false
+                            findQuery = ""
+                            AppLog.event("ui.outline.find_close")
+                        },
                     )
                     is OutlineState.Error -> ErrorContent(state = state, onRetry = onRetry)
                 }
@@ -631,6 +657,10 @@ private fun OutlineContent(
     onLinkClick: (OrgLink) -> Unit,
     scrollTarget: Int?,
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
+    findOpen: Boolean = false,
+    findQuery: String = "",
+    onFindQueryChange: (String) -> Unit = {},
+    onFindClose: () -> Unit = {},
 ) {
     if (document.roots.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -676,11 +706,69 @@ private fun OutlineContent(
         listState.scrollToItem(index)
     }
 
+    // S-037 FR-S2/S4: the matches live on the VISIBLE rows only (narrowing and
+    // folding are already applied by [rows]); the searched text is the very
+    // `rawSlice` the row draws. A blank query yields nothing (the panel shows
+    // «0/0»). Computed only when the rows/text/query change (NFR-1).
+    val findMatches: List<FindMatch> = remember(rows, rawText, findQuery) {
+        if (findQuery.isBlank()) {
+            emptyList()
+        } else {
+            rows.flatMapIndexed { index, entry ->
+                val slice = OutlineFaceText.rawSlice(rawLines, entry.headline)
+                TextFind.matches(slice.joinToString("\n"), findQuery).map { range ->
+                    FindMatch(
+                        rowIndex = index,
+                        startLine = entry.headline.startLine,
+                        range = range,
+                    )
+                }
+            }
+        }
+    }
+    // Edge case S-037 §8: a new match list restarts at the first match.
+    var currentIndex by remember(findMatches) { mutableStateOf(0) }
+    val currentMatch = findMatches.getOrNull(currentIndex)
+    val matchesByRow = remember(findMatches) { findMatches.groupBy { match -> match.rowIndex } }
+    // FR-S4: the list scrolls to the row of the current match.
+    LaunchedEffect(currentIndex, findMatches) {
+        val match = findMatches.getOrNull(currentIndex) ?: return@LaunchedEffect
+        listState.scrollToItem(match.rowIndex)
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         if (narrowing.isActive) {
             NarrowingBanner(
                 narrowing = narrowing,
                 onClear = onClearNarrowing,
+            )
+        }
+        if (findOpen) {
+            OutlineFindPanel(
+                query = findQuery,
+                matchIndex = currentIndex,
+                matchCount = findMatches.size,
+                onQueryChange = onFindQueryChange,
+                onPrevious = {
+                    if (findMatches.isNotEmpty()) {
+                        currentIndex = (currentIndex - 1 + findMatches.size) % findMatches.size
+                        // FR-S6: the query itself is NEVER logged (privacy).
+                        AppLog.event(
+                            "ui.outline.find_prev",
+                            attributes = mapOf("matches" to findMatches.size.toString()),
+                        )
+                    }
+                },
+                onNext = {
+                    if (findMatches.isNotEmpty()) {
+                        currentIndex = (currentIndex + 1) % findMatches.size
+                        AppLog.event(
+                            "ui.outline.find_next",
+                            attributes = mapOf("matches" to findMatches.size.toString()),
+                        )
+                    }
+                },
+                onClose = onFindClose,
             )
         }
         if (rows.isEmpty()) {
@@ -718,10 +806,10 @@ private fun OutlineContent(
                     .fillMaxWidth(),
                 contentPadding = PaddingValues(vertical = 8.dp),
             ) {
-                items(
+                itemsIndexed(
                     items = rows,
-                    key = { entry -> entry.headline.startLine },
-                ) { entry ->
+                    key = { _, entry -> entry.headline.startLine },
+                ) { index, entry ->
                     OutlineRow(
                         entry = entry,
                         rawLines = rawLines,
@@ -736,6 +824,10 @@ private fun OutlineContent(
                         onCycleTodo = onCycleTodo,
                         onLinkClick = onLinkClick,
                         todoKeywords = todoKeywords,
+                        highlights = matchesByRow[index]?.map { match -> match.range }.orEmpty(),
+                        currentHighlight = currentMatch
+                            ?.takeIf { match -> match.rowIndex == index }
+                            ?.range,
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
@@ -836,6 +928,10 @@ private fun OutlineRow(
     onCycleTodo: ((Headline) -> Unit)?,
     onLinkClick: (OrgLink) -> Unit,
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
+    /** Match ranges of this row in slice coordinates (S-037 FR-S3). */
+    highlights: List<IntRange> = emptyList(),
+    /** The range of the current match when it belongs to this row. */
+    currentHighlight: IntRange? = null,
 ) {
     val headline = entry.headline
     val indentSteps = OutlineTree.indentLevel(headline.level)
@@ -850,7 +946,25 @@ private fun OutlineRow(
     val collapsedEllipsis = isCollapsed && entry.hasChildren
     // S-036 §7: «…» is drawn in `onSurfaceVariant`, not in the heading colour.
     val ellipsisStyle = SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)
-    val rawRow = remember(slice, faces, todoKeywords, collapsedEllipsis, ellipsisStyle) {
+    // S-037 FR-S3: all matches on `primaryContainer`, the current one on
+    // `tertiaryContainer` (both as a background layer over the faces).
+    val highlightColor = MaterialTheme.colorScheme.primaryContainer
+    val currentHighlightColor = MaterialTheme.colorScheme.tertiaryContainer
+    val highlightStyle = remember(highlightColor) { SpanStyle(background = highlightColor) }
+    val currentHighlightStyle = remember(currentHighlightColor) {
+        SpanStyle(background = currentHighlightColor)
+    }
+    val rawRow = remember(
+        slice,
+        faces,
+        todoKeywords,
+        collapsedEllipsis,
+        ellipsisStyle,
+        highlights,
+        currentHighlight,
+        highlightStyle,
+        currentHighlightStyle,
+    ) {
         OutlineFaceText.rawRow(
             slice = slice,
             todoKeywords = todoKeywords,
@@ -858,6 +972,10 @@ private fun OutlineRow(
             onLinkClick = { link -> currentOnLinkClick(link) },
             collapsedEllipsis = collapsedEllipsis,
             ellipsisStyle = ellipsisStyle,
+            highlights = highlights,
+            currentHighlight = currentHighlight,
+            highlightStyle = highlightStyle,
+            currentHighlightStyle = currentHighlightStyle,
         )
     }
     Box {

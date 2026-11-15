@@ -7,12 +7,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.test.espresso.Espresso
@@ -527,6 +529,66 @@ class OutlineScreenTest {
         composeRule.waitForIdle()
 
         assertEquals(1, left)
+    }
+
+    // ------------------------------------------------------------------
+    // Inplace-поиск (S-037 FR-S1/S4, T-205)
+    // ------------------------------------------------------------------
+
+    /** ⋮ → «Найти»: the panel is the screen's state (S-037 FR-S1). */
+    private fun openFindPanel() {
+        composeRule.onNodeWithText("⋮").performClick()
+        composeRule.onNodeWithTag("outline-find-open").performClick()
+    }
+
+    @Test
+    fun findMenu_opensThePanel() {
+        composeRule.setContent { LoadedOutline() }
+
+        composeRule.onNodeWithTag("outline-find-bar").assertDoesNotExist()
+        openFindPanel()
+        composeRule.onNodeWithTag("outline-find-bar").assertIsDisplayed()
+    }
+
+    @Test
+    fun findTyping_showsTheCounterOfMatches() {
+        composeRule.setContent { LoadedOutline() }
+        openFindPanel()
+
+        // «home» meets twice in the visible rows: `:home:chore:` of the first
+        // headline and `:home:` of the child (S-037 TC-6).
+        composeRule.onNodeWithTag("outline-find-input").performTextInput("home")
+        composeRule.onNodeWithTag("outline-find-count")
+            .assertTextEquals("1/2")
+    }
+
+    @Test
+    fun findNext_cyclesToTheNextMatch() {
+        composeRule.setContent { LoadedOutline() }
+        openFindPanel()
+
+        composeRule.onNodeWithTag("outline-find-input").performTextInput("home")
+        composeRule.onNodeWithTag("outline-find-next").performClick()
+        composeRule.onNodeWithTag("outline-find-count")
+            .assertTextEquals("2/2")
+        // Cyclic (S-037 FR-S4): 2/2 → 1/2.
+        composeRule.onNodeWithTag("outline-find-next").performClick()
+        composeRule.onNodeWithTag("outline-find-count")
+            .assertTextEquals("1/2")
+    }
+
+    @Test
+    fun findClose_hidesThePanelAndClearsTheQuery() {
+        composeRule.setContent { LoadedOutline() }
+        openFindPanel()
+
+        composeRule.onNodeWithTag("outline-find-input").performTextInput("home")
+        composeRule.onNodeWithTag("outline-find-close").performClick()
+        composeRule.onNodeWithTag("outline-find-bar").assertDoesNotExist()
+
+        // Reopening starts from an empty query (FR-S5).
+        openFindPanel()
+        composeRule.onNodeWithTag("outline-find-count").assertTextEquals("0/0")
     }
 
     private class FakeOutlineRepository(

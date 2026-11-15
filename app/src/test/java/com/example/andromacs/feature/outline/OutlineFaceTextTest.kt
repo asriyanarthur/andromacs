@@ -550,4 +550,106 @@ class OutlineFaceTextTest {
         ) {}
         assertEquals("…\nBody", text.text)
     }
+
+    // ------------------------------------------------------------------
+    // Inplace-поиск: подсветка (S-037 FR-S3, TC-5)
+    // ------------------------------------------------------------------
+
+    private val highlight = SpanStyle(background = Color.Yellow)
+    private val currentHighlight = SpanStyle(background = Color.Cyan)
+
+    @Test
+    fun `raw row paints the highlight background on every range`() {
+        val slice = listOf("* Task", "Body body")
+        // Slice coordinates: "* Task\nBody body" — "Body" at 7, "body" at 12.
+        val text = OutlineFaceText.rawRow(
+            slice = slice,
+            todoKeywords = TodoKeywordSet.DEFAULT,
+            faces = faces,
+            highlights = listOf(7 until 11, 12 until 16),
+            highlightStyle = highlight,
+        ) {}
+        assertEquals(slice.joinToString("\n"), text.text)
+        text.assertSpan(7, 11, highlight)
+        text.assertSpan(12, 16, highlight)
+    }
+
+    @Test
+    fun `current highlight is painted with its own style on top of the others`() {
+        val slice = listOf("* Task", "Body body")
+        val text = OutlineFaceText.rawRow(
+            slice = slice,
+            todoKeywords = TodoKeywordSet.DEFAULT,
+            faces = faces,
+            highlights = listOf(7 until 11, 12 until 16),
+            currentHighlight = 12 until 16,
+            highlightStyle = highlight,
+            currentHighlightStyle = currentHighlight,
+        ) {}
+        text.assertSpan(7, 11, highlight)
+        text.assertSpan(12, 16, highlight)
+        text.assertSpan(12, 16, currentHighlight)
+    }
+
+    @Test
+    fun `ellipsis shifts the highlight offsets like the faces`() {
+        val slice = listOf("* Task", "Body body")
+        val text = OutlineFaceText.rawRow(
+            slice = slice,
+            todoKeywords = TodoKeywordSet.DEFAULT,
+            faces = faces,
+            collapsedEllipsis = true,
+            highlights = listOf(7 until 11, 12 until 16),
+            highlightStyle = highlight,
+        ) {}
+        // The «…» sits at the end of the first line, everything after shifts +1.
+        assertEquals("* Task…", text.text.substring(0, "* Task…".length))
+        text.assertSpan(8, 12, highlight)
+        text.assertSpan(13, 17, highlight)
+    }
+
+    @Test
+    fun `a highlighted link stays clickable`() {
+        val slice = listOf("* Task", "See [[https://example.com][site]].")
+        val textStart = slice[0].length + 1
+        val siteStart = textStart + slice[1].indexOf("site")
+        val clicked = mutableListOf<OrgLink>()
+        val text = OutlineFaceText.rawRow(
+            slice = slice,
+            todoKeywords = TodoKeywordSet.DEFAULT,
+            faces = faces,
+            highlights = listOf(siteStart until (siteStart + "site".length)),
+            highlightStyle = highlight,
+            onLinkClick = { link -> clicked += link },
+        )
+
+        text.assertSpan(siteStart, siteStart + "site".length, highlight)
+        val annotations = text.getLinkAnnotations(0, text.length)
+        assertEquals(1, annotations.size)
+        val range = annotations.single()
+        assertEquals(textStart + slice[1].indexOf("[["), range.start)
+        assertEquals(textStart + slice[1].indexOf("]]") + 2, range.end)
+        val clickable = range.item as LinkAnnotation.Clickable
+        clickable.linkInteractionListener?.onClick(clickable)
+        assertEquals(
+            OrgLinkParser.parse("[[https://example.com][site]]").single().target,
+            clicked.single().target,
+        )
+    }
+
+    @Test
+    fun `no highlights keeps the row byte for byte`() {
+        val slice = rawLines.subList(0, 3)
+        val plain = OutlineFaceText.rawRow(slice, TodoKeywordSet.DEFAULT, faces) {}
+        val withEmptyHighlights = OutlineFaceText.rawRow(
+            slice = slice,
+            todoKeywords = TodoKeywordSet.DEFAULT,
+            faces = faces,
+            highlights = emptyList(),
+            highlightStyle = highlight,
+            currentHighlightStyle = currentHighlight,
+        ) {}
+        assertEquals(plain.text, withEmptyHighlights.text)
+        assertEquals(plain.spanStyles, withEmptyHighlights.spanStyles)
+    }
 }

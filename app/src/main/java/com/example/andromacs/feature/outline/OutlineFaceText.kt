@@ -119,6 +119,16 @@ object OutlineFaceText {
      *   changed. Every face/link after the insertion point is shifted by one,
      *   so links stay clickable and faces cover their own ranges (FR-D2).
      * @param ellipsisStyle colour of the `…`; `null` keeps it unstyled.
+     * @param highlights find ranges of the inplace search (S-037 FR-S3), in
+     *   **slice coordinates** (`slice.joinToString("\n")`, the text before the
+     *   `…` insertion); each `IntRange` is `first until last + 1` (the shape
+     *   [com.example.andromacs.core.parser.TextFind.matches] returns). The
+     *   ranges are shifted exactly like the faces/links, so a match after the
+     *   `…` keeps covering its text.
+     * @param currentHighlight the range of the current match, painted with
+     *   [currentHighlightStyle] **on top of** [highlightStyle].
+     * @param highlightStyle background of every match; `null` paints nothing.
+     * @param currentHighlightStyle background of the current match.
      */
     fun rawRow(
         slice: List<String>,
@@ -126,6 +136,10 @@ object OutlineFaceText {
         faces: OrgFaces,
         collapsedEllipsis: Boolean = false,
         ellipsisStyle: SpanStyle? = null,
+        highlights: List<IntRange> = emptyList(),
+        currentHighlight: IntRange? = null,
+        highlightStyle: SpanStyle? = null,
+        currentHighlightStyle: SpanStyle? = null,
         onLinkClick: (OrgLink) -> Unit,
     ): AnnotatedString {
         val base = slice.joinToString("\n")
@@ -171,6 +185,16 @@ object OutlineFaceText {
                 // Same line-pointer arithmetic as `scanBlock`.
                 lineStart += line.length + 1
             }
+            // S-037 FR-S3: the find highlight is a background layer on top of the
+            // faces; links stay clickable (link annotations are independent).
+            fun paint(range: IntRange, style: SpanStyle?) {
+                if (style == null || range.isEmpty()) return
+                val start = shiftStart(range.first.coerceIn(0, base.length)).coerceIn(0, text.length)
+                val end = shiftEnd((range.last + 1).coerceIn(0, base.length)).coerceIn(start, text.length)
+                if (end > start) addStyle(style, start, end)
+            }
+            for (range in highlights) paint(range, highlightStyle)
+            currentHighlight?.let { range -> paint(range, currentHighlightStyle ?: highlightStyle) }
             // The `…` goes on top of the heading face (FR-D1 colour).
             if (hasEllipsis && ellipsisStyle != null) {
                 addStyle(ellipsisStyle, offset, offset + ELLIPSIS.length)

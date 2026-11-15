@@ -1,7 +1,7 @@
 # T-205: Inplace-поиск в outline — панель «Найти» + подсветка совпадений
 
 - **ID:** T-205
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-15 — реализовано, проверки зелёные; коммит за primary)
 - **Milestone:** M44
 - **Связь со спецификацией:** S-037 (FR-S1…FR-S6, TC-5, TC-6 частично, TC-8)
 
@@ -133,3 +133,4 @@ M
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-15 | Создано (primary) |
+| 2026-11-15 | Реализовано (executor): `OutlineFindPanel.kt` (новый, +`FindMatch`), пункт «Найти» в ⋮ (testTag `outline-find-open`, enabled = canNarrow), состояние `findOpen`/`findQuery` — `rememberSaveable` в `OutlineScreen`, совпадения `remember(rows, rawText, query)` по `rawSlice` видимых строк, циклические ‹ › с докруткой списка и счётчиком «0/0», подсветка в `OutlineFaceText.rawRow` (`highlights`/`currentHighlight`/`highlightStyle`/`currentHighlightStyle`, диапазоны в координатах среза, сдвиг «…» той же механикой, ссылки кликабельны), 6 строк ресурсов. Тесты: JVM `OutlineFaceTextTest` +5 (38 в классе, всего 501, 0 failures); instrumented `OutlineScreenTest` +4 (только компиляция); Maestro `.maestro/38_outline_find.yaml` (запрос «текст», 2 вхождения). `:app:lintDebug` зелёный. |

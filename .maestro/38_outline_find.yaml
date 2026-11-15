@@ -1,0 +1,60 @@
+appId: com.example.andromacs
+name: "38 Outline: inplace-поиск «Найти» — панель, счётчик, ‹ ›, ✕"
+
+---
+# Юзкейс S-037 (US-64, TC-8): открыть demo.org → ⋮ → «Найти» → панель над
+# списком → ввод подстроки из тела → счётчик «1/2», совпадения подсвечены →
+# › → «2/2» → ✕ → панель и подсветка убраны. Файл, narrowing, свёртка и
+# скролл (кроме докрутки к совпадению) не меняются (FR-S5).
+#
+# Файл открывается из панели слева: домашний экран — повестка (S-022).
+- launchApp
+- extendedWaitUntil:
+    visible: "Agenda"
+    timeout: 60000
+# Drawer: файлов .org теперь 9 (фикстура versions.org, T-195A) — demo.org
+# за нижним краем списка, прокручиваем до него (T-196).
+- tapOn: "☰"
+- scrollUntilVisible:
+    element:
+      text: "demo\\.org"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 30000
+
+# Вход: ⋮ → «Найти» (FR-S1).
+- tapOn: "⋮"
+- extendedWaitUntil:
+    visible: "Найти"
+    timeout: 15000
+- tapOn: "Найти"
+- extendedWaitUntil:
+    visible: "Искать в открытом файле"
+    timeout: 15000
+
+# Подстрока «текст» встречается ровно дважды в ВИДИМЫХ строках demo.org:
+# «Текст первой заметки.» (тело «Заголовок один») и «Ещё текст.» (тело
+# «Подзаголовок»). Поиск регистронезависимый (FR-S2) — счётчик «1/2».
+- tapOn: "Искать в открытом файле"
+- inputText: "текст"
+- extendedWaitUntil:
+    visible: "1/2"
+    timeout: 15000
+
+# › переводит текущее совпадение на следующее (FR-S4).
+- tapOn: "Следующее совпадение"
+- extendedWaitUntil:
+    visible: "2/2"
+    timeout: 15000
+- assertNotVisible: "1/2"
+
+# ✕ закрывает панель и убирает подсветку (FR-S5).
+- tapOn: "Закрыть поиск"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 15000
+- assertNotVisible: "Искать в открытом файле"
+- assertNotVisible: "2/2"
