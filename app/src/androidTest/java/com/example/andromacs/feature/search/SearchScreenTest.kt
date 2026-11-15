@@ -107,6 +107,10 @@ class SearchScreenTest {
             }
         }
 
+        // T-213: tapping the field first guarantees focus/input session on a
+        // headless AVD — `performTextInput` alone sometimes delivers nothing
+        // there (expected:<door> but was:<>). Same order a user follows.
+        composeRule.onNodeWithTag("search-input").performClick()
         composeRule.onNodeWithTag("search-input").performTextInput("door")
         composeRule.runOnIdle { assertEquals("door", query) }
     }

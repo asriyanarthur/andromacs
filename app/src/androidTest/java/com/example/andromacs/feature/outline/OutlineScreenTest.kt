@@ -575,6 +575,10 @@ class OutlineScreenTest {
         // A heading command without a narrowing focus enters the mode.
         composeRule.onNodeWithTag("outline-mx-open").performClick()
         composeRule.waitForIdle()
+        // T-213: the palette list is a 360 dp LazyColumn; `org-todo` is the 8th
+        // command and is composed only after the fuzzy filter (real-use path).
+        composeRule.onNodeWithTag("outline-mx-input").performTextInput("todo")
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("outline-mx-item-org-todo", useUnmergedTree = true)
             .performClick()
         composeRule.waitForIdle()
@@ -708,10 +712,15 @@ class OutlineScreenTest {
 
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("outline-mx-input").assertIsDisplayed()
-        // FR-M3: an empty query lists every command (the navigation ones are
-        // hidden here — the route exposes no callbacks, FR-T5).
-        composeRule.onNodeWithTag("outline-mx-item-org-todo").assertIsDisplayed()
-        composeRule.onNodeWithTag("outline-mx-item-outline-hide-suball", useUnmergedTree = true)
+        // FR-M3: an empty query lists every command in registry order. Only the
+        // first rows fit the 360 dp LazyColumn, so the check stays on the head
+        // of the list (T-213).
+        composeRule.onNodeWithTag("outline-mx-item-org-clock-in", useUnmergedTree = true)
+            .assertIsDisplayed()
+        // T-213: after T-210 `org-todo` is the 8th HEADING command and is not
+        // composed without a query — filter it in as a user would.
+        composeRule.onNodeWithTag("outline-mx-input").performTextInput("todo")
+        composeRule.onNodeWithTag("outline-mx-item-org-todo", useUnmergedTree = true)
             .assertIsDisplayed()
     }
 
@@ -742,6 +751,11 @@ class OutlineScreenTest {
         }
 
         composeRule.onNodeWithTag("outline-mx-open").performClick()
+        composeRule.waitForIdle()
+        // T-213: 16 commands, only the first rows fit the 360 dp LazyColumn and
+        // `org-todo` is the 8th — the fuzzy filter brings it in (a real-use
+        // pattern that does not depend on the registry order).
+        composeRule.onNodeWithTag("outline-mx-input").performTextInput("todo")
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("outline-mx-item-org-todo", useUnmergedTree = true)
             .performClick()
