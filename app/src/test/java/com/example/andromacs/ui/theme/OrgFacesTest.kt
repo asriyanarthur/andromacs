@@ -139,6 +139,27 @@ class OrgFacesTest {
     }
 
     @Test
+    fun `table face has the org-table colour and no decorations`() {
+        assertEquals(Color(0xFF0000CD), LightOrgFaces.table)
+        assertEquals(Color(0xFF87CEFA), DarkOrgFaces.table)
+        for ((name, faces) in palettes) {
+            val style = faces.spanStyle(OrgFace.TABLE)
+            assertEquals("$name/table colour", faces.table, style.color)
+            assertEquals("$name/table weight", null, style.fontWeight)
+            assertEquals("$name/table style", null, style.fontStyle)
+            assertEquals("$name/table decoration", null, style.textDecoration)
+        }
+        assertEquals(
+            LightOrgFaces.table,
+            OrgFaces.light(onSurface = Color(0xFF123456)).spanStyle(OrgFace.TABLE).color,
+        )
+        assertEquals(
+            DarkOrgFaces.table,
+            OrgFaces.dark(onSurface = Color(0xFF123456)).spanStyle(OrgFace.TABLE).color,
+        )
+    }
+
+    @Test
     fun `agenda structure takes the onSurface colour`() {
         val onSurface = Color(0xFF123456)
         assertEquals(

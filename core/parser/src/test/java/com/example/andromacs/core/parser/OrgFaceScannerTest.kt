@@ -453,6 +453,80 @@ class OrgFaceScannerTest {
     }
 
     // ------------------------------------------------------------------
+    // Org tables (S-033 FR-C1, TC-6)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `table row is one TABLE span over the whole line`() {
+        val line = "| x | y |"
+        val spans = OrgFaceScanner.scanBlock(listOf(line))
+
+        assertEquals(listOf(OrgFaceSpan(0, line.length, OrgFace.TABLE)), spans)
+        assertEquals(line, line.substring(spans[0].start, spans[0].end))
+        assertInvariants(line, spans)
+    }
+
+    @Test
+    fun `table row has no inline faces`() {
+        val line = "|  *bold* | =v= | [[https://example.com]] |"
+        val spans = OrgFaceScanner.scanBlock(listOf(line))
+
+        assertEquals(1, spans.size, "inline markup inside a table row must not be split")
+        assertEquals(OrgFace.TABLE, spans[0].face)
+        assertInvariants(line, spans)
+    }
+
+    @Test
+    fun `indented table row covers the leading whitespace`() {
+        val line = "  | a | b |"
+        val spans = OrgFaceScanner.scanBlock(listOf(line))
+
+        assertEquals(listOf(OrgFaceSpan(0, line.length, OrgFace.TABLE)), spans)
+        assertInvariants(line, spans)
+    }
+
+    @Test
+    fun `table row inside an example block stays BLOCK_BODY`() {
+        val lines = listOf("#+BEGIN_EXAMPLE", "| x | y |", "#+END_EXAMPLE")
+        val spans = OrgFaceScanner.scanBlock(lines)
+
+        assertEquals(
+            listOf(OrgFace.BLOCK_DELIM, OrgFace.BLOCK_BODY, OrgFace.BLOCK_DELIM),
+            spans.map { it.face },
+        )
+        assertTrue(spans.none { it.face == OrgFace.TABLE })
+        assertInvariants(lines.joinToString("\n"), spans)
+    }
+
+    @Test
+    fun `table row inside a properties drawer keeps the drawer behaviour`() {
+        val lines = listOf(":PROPERTIES:", "| x |", ":END:")
+        val spans = OrgFaceScanner.scanBlock(lines)
+
+        assertEquals(listOf(OrgFace.DRAWER, OrgFace.DRAWER), spans.map { it.face })
+        assertTrue(spans.none { it.face == OrgFace.TABLE })
+        assertInvariants(lines.joinToString("\n"), spans)
+    }
+
+    @Test
+    fun `table row after a heading does not break the heading scan`() {
+        val lines = listOf("* Title", "|x|")
+        val text = lines.joinToString("\n")
+        val spans = OrgFaceScanner.scanBlock(lines)
+
+        assertEquals(
+            listOf(
+                OrgFaceSpan(0, 1, OrgFace.HEADING, level = 1),
+                OrgFaceSpan(2, 7, OrgFace.HEADING, level = 1),
+                OrgFaceSpan(8, 11, OrgFace.TABLE),
+            ),
+            spans,
+        )
+        assertEquals("|x|", text.substring(8, 11))
+        assertInvariants(text, spans)
+    }
+
+    // ------------------------------------------------------------------
     // Invariants and fuzz (FR-A5, NFR-2)
     // ------------------------------------------------------------------
 

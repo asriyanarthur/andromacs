@@ -54,6 +54,12 @@ enum class OrgFace {
     /** Inline `=verbatim=` content (markers excluded). */
     VERBATIM,
 
+    /**
+     * A whole line of an Org table — a line that starts with `|` after
+     * `trimStart()` (S-033 FR-C1, `org-table`).
+     */
+    TABLE,
+
     /** A list bullet: `-`, `+`, `1.`, `1)` (the marker only, no trailing space). */
     LIST_BULLET,
 

@@ -39,6 +39,7 @@ import com.example.andromacs.core.parser.OrgFace
  * @property blockBodyBackground background of the body of a `#+BEGIN_…` block
  * @property code inline `~code~` (`org-code`)
  * @property verbatim inline `=verbatim=` (`org-verbatim`)
+ * @property table a line of an Org table (`org-table`, S-033)
  * @property sched the `Scheduled:` agenda tag (`org-sched`, S-031)
  * @property upcomingDeadline a deadline coming up soon (S-031)
  * @property warning an overdue scheduled/deadline (`org-warning`)
@@ -61,6 +62,7 @@ data class OrgFaces(
     val blockBodyBackground: Color,
     val code: Color,
     val verbatim: Color,
+    val table: Color,
     val sched: Color,
     val upcomingDeadline: Color,
     val warning: Color,
@@ -112,6 +114,7 @@ data class OrgFaces(
             blockBodyBackground = Color(0xFFF0F0F0),
             code = Color(0xFF595959),
             verbatim = Color(0xFF595959),
+            table = Color(0xFF0000CD),
             sched = Color(0xFFCD00CD),
             upcomingDeadline = Color(0xFFB22222),
             warning = Color(0xFFFF0000),
@@ -148,6 +151,7 @@ data class OrgFaces(
             blockBodyBackground = Color(0xFF26262C),
             code = Color(0xFF9DA5B4),
             verbatim = Color(0xFF9DA5B4),
+            table = Color(0xFF87CEFA),
             sched = Color(0xFFE580E5),
             upcomingDeadline = Color(0xFFFF7B72),
             warning = Color(0xFFFF6B6B),
@@ -228,6 +232,9 @@ fun OrgFaces.spanStyle(face: OrgFace, level: Int = 0): SpanStyle = when (face) {
     OrgFace.CODE -> SpanStyle(color = code)
 
     OrgFace.VERBATIM -> SpanStyle(color = verbatim)
+
+    // Only the colour — no bold/decorations (S-033 FR-C2, org-table).
+    OrgFace.TABLE -> SpanStyle(color = table)
 
     // Inherits fg, bold like Emacs org-list-dt.
     OrgFace.LIST_BULLET -> SpanStyle(fontWeight = FontWeight.Bold)

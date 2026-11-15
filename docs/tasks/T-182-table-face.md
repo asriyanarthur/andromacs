@@ -1,7 +1,7 @@
 # T-182: Грань OrgFace.TABLE — сканер + палитра
 
 - **ID:** T-182
-- **Статус:** `ready`
+- **Статус:** `done` (2026-11-15)
 - **Milestone:** M40
 - **Связь со спецификацией:** [S-033](../specs/S-033-outline-raw-view-and-org-tables.md)
   FR-C1, FR-C2, TC-6, TC-7, edge case 10
@@ -41,14 +41,23 @@
 
 ## Acceptance criteria
 
-- [ ] `./gradlew :core:parser:test :app:testDebugUnitTest --tests '*OrgFace*' --tests '*OrgFaces*'`
+- [x] `./gradlew :core:parser:test :app:testDebugUnitTest --tests '*OrgFace*' --tests '*OrgFaces*'`
       зелёный (JAVA_HOME=/opt/homebrew/opt/openjdk@17,
       ANDROID_HOME="$HOME/Library/Android/sdk"); затем полный `:app:testDebugUnitTest`.
-- [ ] `when` в spanStyle исчерпывающий (компиляция без else).
-- [ ] Сканер остаётся чистым/не бросающим (S-030 NFR-3).
+      Выполнено: `:core:parser:test` 287 тестов, `:app:testDebugUnitTest`
+      432 теста, 0 failures/0 errors — оба набора полные.
+- [x] `when` в spanStyle исчерпывающий (компиляция без else).
+- [x] Сканер остаётся чистым/не бросающим (S-030 NFR-3).
 
 ## Не делать
 
 - Не трогать `OrgTable`/core:editor (T-181), редактор и outline (T-183/T-184).
 - Не менять остальные грани и палитру.
 - Не запускать эмулятор/Maestro; не коммитить.
+
+## История изменений
+
+| Дата | Что изменилось |
+|---|---|
+| 2026-11-15 | Создано |
+| 2026-11-15 | Выполнено: `OrgFace.TABLE` (+KDoc, после `VERBATIM`); `scanBlock` в состоянии «обычная строка» отдаёт одну грань TABLE на строку `|…` без inline-скана (блоки/drawer по-прежнему приоритетнее); `OrgFaces.table` (light `0xFF0000CD`, dark `0xFF87CEFA`) + ветка `spanStyle(TABLE)`; тесты TC-6 в `OrgFaceScannerTest` (6 кейсов) и TC-7 в `OrgFacesTest`. Единственный исчерпывающий `when` по `OrgFace` — `OrgFaces.spanStyle` (grep `when (face)`), обновлён. |

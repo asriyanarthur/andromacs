@@ -110,9 +110,15 @@ object OrgFaceScanner {
                 }
 
                 else -> {
-                    val scan = scanNormalLine(line, todoKeywords)
-                    spans.addAll(shift(scan.spans, lineStart))
-                    drawer = scan.drawer
+                    // A table row (`| a | b |`) is one TABLE face over the whole
+                    // line; inline markup inside cells is not scanned (S-033 FR-C1).
+                    if (isTableRow(line)) {
+                        add(spans, lineStart, 0, line.length, OrgFace.TABLE)
+                    } else {
+                        val scan = scanNormalLine(line, todoKeywords)
+                        spans.addAll(shift(scan.spans, lineStart))
+                        drawer = scan.drawer
+                    }
                 }
             }
             lineStart += line.length + 1
@@ -572,6 +578,17 @@ object OrgFaceScanner {
     private fun isBlockEnd(line: String): Boolean {
         val start = firstNonSpace(line)
         return line.startsWith("#+end_", start, ignoreCase = true)
+    }
+
+    /**
+     * `true` when the line is a table row — starts with `|` after the leading
+     * whitespace (S-033 FR-C1, only this check; the closing `|` is not required
+     * for the face). Called only in the "plain line" state: blocks and drawers
+     * win over it.
+     */
+    private fun isTableRow(line: String): Boolean {
+        val start = firstNonSpace(line)
+        return start < line.length && line[start] == '|'
     }
 
     /** `:NAME:` spanning the whole (trimmed) line, or `null`. */
