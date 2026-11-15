@@ -146,6 +146,10 @@
 - AC-4: `bash -n .maestro/run.sh` — 0 ошибок; флоу `*.yaml`, `check-90.sh`,
   main-код (`app/`, `core/`, `rust/`) НЕ изменены.
 - AC-5: трассировка всех 22 флоу записана в этот файл до реализации.
+- AC-6 (фикс после tester'а): `seed_device()` не пишет в переменные
+  вызывающего контекста; пост-проверки оркестрации (срабатывание `RAN_90` →
+  `check-90.sh` + снапшот `flow90.logcat`, имена JUnit-XML на каждый флоу,
+  MARKER-проверка после флоу 50) верифицируются повторным прогоном tester'а.
 
 ## Definition of done
 
@@ -193,3 +197,4 @@ S — укороченный контракт (см. docs/tasks/TEMPLATE-S.md) �
 | 2026-11-16 | Создано (primary) по итогам ревью флоу разработки |
 | 2026-11-16 | Трассировка всех 22 флоу записана (subagent) — таблица + mtime-push + риски, ДО правок `run.sh` |
 | 2026-11-16 | Реализовано (subagent): `seed_device() full\|reseed` в `.maestro/run.sh` (initial-seed — `full` на прежнем месте), `reseed` перед каждым флоу кроме первого + `sleep 2` + лог; `large-edit.org` в reseed не входит; флаг `--no-per-flow-reseed` (`PER_FLOW_RESEED=0`), usage обновлён; post-проверка флоу 50 осталась сразу после флоу 50. `bash -n` — 0 ошибок, `--bogus` → rc=2. Статус оставлен `in-progress` до гейта tester'а |
+| 2026-11-16 | Фикс по отчёту tester'а (subagent): все внутренние переменные `seed_device()` объявлены `local` (`mode PERF_DIR SEED_ABS REMOVED rname keep k f PUSHED attempt LARGE_FIXTURE remote`, `local -a KEEP_ORG`), `name` → `rname` — утечка затирала `name` цикла флоу (RAN_90/check-90 не запускался, flow90.logcat не снимался, MARKER-проверка 50 пропускалась, JUnit-XML перезаписывались) |

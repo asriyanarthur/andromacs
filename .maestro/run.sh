@@ -140,7 +140,12 @@ adb -s "$DEVICE" shell dumpsys activity lastanr 2>/dev/null | tr -d '\r' \
 #            файла к исходнику между флоу сломал бы check-90, поэтому в reseed
 #            он не входит (изоляция флоу 90 не нужна — он единственный мутатор).
 seed_device() {
+  # Все внутренние переменные — local (T-215 фикс): иначе hygiene-цикл затирал
+  # `name` вызывающего контекста (цикл флоу) — RAN_90/XML/MARKER-проверка 50
+  # ломались после первого reseed.
   local mode="${1:-full}"
+  local PERF_DIR SEED_ABS REMOVED rname keep k f PUSHED attempt LARGE_FIXTURE remote
+  local -a KEEP_ORG
 
   log "Фикстуры → /sdcard/Documents/$SEED_DIR"
   adb -s "$DEVICE" shell mkdir -p "/sdcard/Documents/$SEED_DIR" >/dev/null 2>&1
@@ -164,10 +169,10 @@ seed_device() {
   REMOVED=0
   while IFS= read -r remote; do
     [[ -n "$remote" ]] || continue
-    name="${remote##*/}"
+    rname="${remote##*/}"
     keep=0
     for k in "${KEEP_ORG[@]}"; do
-      [[ "$name" == "$k" ]] && { keep=1; break; }
+      [[ "$rname" == "$k" ]] && { keep=1; break; }
     done
     [[ "$keep" == "1" ]] && continue
     adb -s "$DEVICE" shell rm -f "$remote" >/dev/null 2>&1 || true
