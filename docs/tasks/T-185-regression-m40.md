@@ -1,7 +1,19 @@
 # T-185: Регресс-гейт M40 (S-033: сырой outline + org-таблицы)
 
 - **ID:** T-185
-- **Статус:** `ready`
+- **Статус:** `done` (2026-11-15, 3 раунда. Раунд 1 (HEAD 2c23152): check.sh
+  SUCCESS — JVM 1813/0 (parser 287, editor 247, io 243, emacs 99, logging 26,
+  app 447×2), Rust 19, lint 0, APK 68 415 949 Б; Maestro 13/17 — 35/36/50
+  (точные матчи многострочных raw-узлов), 92 (ассерты без DOTALL, точка 14 %
+  не фокусировала поле), check-90 2/10 (вытеснение событий) — всё харнесс,
+  не приложение; скриншоты t185-shots/ (outline≈редактор, TABLE light/dark);
+  perf.outline.load 275–287 мс (−50 % к базе); журнал чист. Раунд 2 (HEAD
+  771a336, фиксы T-186): **17/17 флоу**, check-90 8/10 — root-cause уточнён:
+  не размер буфера (`-G 16M` применился), а обрезка читаемого окна logd на
+  старте каждого флоу. Раунд 3 (HEAD 1cb3635, снапшот T-187): **17/17 +
+  check-90 10/10**, источник журнала `snapshot` (flow90.logcat 8240 Б:
+  perf.editor.window ×1, ui.editor.save ×1); ui.editor.table.align/move_column
+  result=ok после флоу 92; PSS 96 204 КБ; OUT_DIR `.maestro/out/20261115-124457`)
 - **Milestone:** M40 (финальный гейт)
 - **Связь со спецификацией:** [S-033](../specs/S-033-outline-raw-view-and-org-tables.md)
   AC-1…AC-8
