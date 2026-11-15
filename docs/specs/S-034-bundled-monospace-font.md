@@ -1,9 +1,11 @@
 # S-034: Гарантированно моноширинный текст — встроенный шрифт JetBrains Mono
 
 - **ID:** S-034
-- **Статус:** `implemented` (2026-11-15; T-188/T-189: дым 5/5 + check-90 10/10,
-  скриншоты `.maestro/out/20261115-141941/`; AC-4 — подтверждение владельца
-  на устройстве — ожидается после деплоя)
+- **Статус:** `implemented` (2026-11-15; T-188/T-189: дым 5/5 + check-90 10/10;
+  **AC-4 подтверждён владельцем 2026-11-15** на устройстве — таблицы ровные.
+  **Ревизия 2026-11-15 (T-190):** семейство заменено JetBrains Mono →
+  **Roboto Mono** (Apache-2.0) по предпочтению владельца; FR-A/FR-B
+  amended ниже, подход и остальные FR без изменений)
 - **Связанные ADR:** [ADR-0021](../adr/0021-bundled-monospace-font.md)
 - **Milestone:** M41
 - **Автор/дата:** primary (agent)/2026-11-15
@@ -41,16 +43,17 @@ JetBrains Mono (Regular/Bold/Italic/BoldItalic) — выравнивание org
 
 ## 5. Функциональные требования
 
-- **FR-A (ресурсы).** Четыре статических TTF JetBrains Mono v2.304 в
-  `app/src/main/res/font/`: `jetbrains_mono_regular.ttf`,
-  `jetbrains_mono_bold.ttf`, `jetbrains_mono_italic.ttf`,
-  `jetbrains_mono_bold_italic.ttf`. Текст лицензии OFL-1.1 —
-  `third_party/JetBrainsMono-OFL.txt`; упоминание шрифта и лицензии в README
-  (раздел лицензий/благодарностей) и CHANGELOG.
-- **FR-B (семейство).** `app/.../ui/theme/AppMono.kt`:
-  `val AppMono = FontFamily(Font(R.font.jetbrains_mono_regular, FontWeight.Normal, FontStyle.Normal), Font(…bold, Bold, Normal), Font(…italic, Normal, Italic), Font(…bold_italic, Bold, Italic))`
+- **FR-A (ресурсы, ред. 2026-11-15).** Четыре статических TTF **Roboto Mono**
+  в `app/src/main/res/font/`: `roboto_mono_regular.ttf`,
+  `roboto_mono_bold.ttf`, `roboto_mono_italic.ttf`,
+  `roboto_mono_bold_italic.ttf` (TTF JetBrains Mono v2.304 удалены).
+  Текст лицензии Apache-2.0 — `third_party/RobotoMono-LICENSE.txt`
+  (`third_party/JetBrainsMono-OFL.txt` удалён); упоминание шрифта и лицензии
+  в README (раздел «Сторонние компоненты») и CHANGELOG.
+- **FR-B (семейство, ред. 2026-11-15).** `app/.../ui/theme/AppMono.kt`:
+  `val AppMono = FontFamily(Font(R.font.roboto_mono_regular, FontWeight.Normal, FontStyle.Normal), Font(…bold, Bold, Normal), Font(…italic, Normal, Italic), Font(…bold_italic, Bold, Italic))`
   — все четыре комбинации weight×style, чтобы ни один спан лиц не фолбэчил
-  на системный шрифт.
+  на системный шрифт. Имя `AppMono` сохранено — 6 точек применения не меняются.
 - **FR-C (замена).** Все вхождения `FontFamily.Monospace` в
   `app/src/main` заменены на `AppMono` (6 шт. на момент спеки):
   EditorScreen (текстовое поле), OutlineScreen (сырая строка),
