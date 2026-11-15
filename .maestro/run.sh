@@ -18,6 +18,12 @@
 #   .maestro/run.sh --only 10,20          # только указанные флоу
 #   .maestro/run.sh --keep-emulator       # не гасить эмулятор в конце
 #   .maestro/run.sh --no-build            # не пересобирать APK
+#   .maestro/run.sh --no-per-flow-reseed  # без reseed фикстур перед каждым флоу
+#
+# Reseed (T-215): перед КАЖДЫМ флоу, кроме первого, seed-папка возвращается к
+# исходному состоянию (fixtures + perf; large-edit.org не трогается — см.
+# seed_device()), чтобы флоу не зависели от мутаций предыдущих. `pm clear`
+# при этом остаётся ОДНОКРАТНЫМ: выбор папки и настройки живут весь сьют.
 # =============================================================================
 set -uo pipefail
 
@@ -36,6 +42,7 @@ DEVICE=""
 ONLY=""
 KEEP_EMULATOR=0
 BUILD=1
+PER_FLOW_RESEED=1
 
 OUT_DIR="$DIR/out/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT_DIR"
@@ -51,6 +58,7 @@ while [[ $# -gt 0 ]]; do
     --only) ONLY="$2"; shift 2 ;;
     --keep-emulator) KEEP_EMULATOR=1; shift ;;
     --no-build) BUILD=0; shift ;;
+    --no-per-flow-reseed) PER_FLOW_RESEED=0; shift ;;
     *) echo "Неизвестный аргумент: $1"; exit 2 ;;
   esac
 done
@@ -122,73 +130,93 @@ adb -s "$DEVICE" shell dumpsys activity lastanr 2>/dev/null | tr -d '\r' \
   > "$OUT_DIR/lastanr.before" || true
 
 # --- Фикстуры -----------------------------------------------------------------
-log "Фикстуры → /sdcard/Documents/$SEED_DIR"
-adb -s "$DEVICE" shell mkdir -p "/sdcard/Documents/$SEED_DIR" >/dev/null 2>&1
+# Сидинг seed-папки вынесен в функцию (T-215). $1 = full | reseed:
+#   full   — seed-гигиена + push fixtures + push perf + large-edit.org —
+#            initial-вызов перед установкой APK (и единственный при
+#            --no-per-flow-reseed);
+#   reseed — то же, БЕЗ large-edit.org: его единственный мутатор — флоу 90, а
+#            пост-проверки .maestro/check-90.sh идут ПОСЛЕ всего сьюта и
+#            ожидают MARKER, оставленный флоу 90 в large-edit.org. Возврат
+#            файла к исходнику между флоу сломал бы check-90, поэтому в reseed
+#            он не входит (изоляция флоу 90 не нужна — он единственный мутатор).
+seed_device() {
+  local mode="${1:-full}"
 
-# Seed-гигиена (T-178): после ручных прогонов в seed-папке остаются посторонние
-# *.org (large-manual.org, longline.org, …) — в панели файлов появляются лишние
-# строки и demo.org уезжает за экран. Перед копированием фикстур удаляем все
-# *.org, кроме штатных: файлы из .maestro/fixtures/ + те, что кладёт этот скрипт
-# (перф-файлы, large-edit.org). Идемпотентно: rm -f по несуществующему — не ошибка.
-PERF_DIR="$REPO_ROOT/test-fixtures/perf"
-SEED_ABS="/sdcard/Documents/$SEED_DIR"
-KEEP_ORG=()
-for f in "$DIR"/fixtures/*.org; do
-  [[ -e "$f" ]] && KEEP_ORG+=("$(basename "$f")")
-done
-KEEP_ORG+=("large-edit.org")
-for f in "$PERF_DIR"/*.org; do
-  [[ -e "$f" ]] && KEEP_ORG+=("$(basename "$f")")
-done
-REMOVED=0
-while IFS= read -r remote; do
-  [[ -n "$remote" ]] || continue
-  name="${remote##*/}"
-  keep=0
-  for k in "${KEEP_ORG[@]}"; do
-    [[ "$name" == "$k" ]] && { keep=1; break; }
+  log "Фикстуры → /sdcard/Documents/$SEED_DIR"
+  adb -s "$DEVICE" shell mkdir -p "/sdcard/Documents/$SEED_DIR" >/dev/null 2>&1
+
+  # Seed-гигиена (T-178): после ручных прогонов в seed-папке остаются
+  # посторонние *.org (large-manual.org, longline.org, …) — в панели файлов
+  # появляются лишние строки и demo.org уезжает за экран. Перед копированием
+  # фикстур удаляем все *.org, кроме штатных: файлы из .maestro/fixtures/ + те,
+  # что кладёт этот скрипт (перф-файлы, large-edit.org). Идемпотентно: rm -f по
+  # несуществующему — не ошибка.
+  PERF_DIR="$REPO_ROOT/test-fixtures/perf"
+  SEED_ABS="/sdcard/Documents/$SEED_DIR"
+  KEEP_ORG=()
+  for f in "$DIR"/fixtures/*.org; do
+    [[ -e "$f" ]] && KEEP_ORG+=("$(basename "$f")")
   done
-  [[ "$keep" == "1" ]] && continue
-  adb -s "$DEVICE" shell rm -f "$remote" >/dev/null 2>&1 || true
-  REMOVED=$((REMOVED + 1))
-done < <(adb -s "$DEVICE" shell ls "$SEED_ABS" 2>/dev/null | tr -d '\r' | grep '\.org$' || true)
-[[ "$REMOVED" -gt 0 ]] && log "Seed-гигиена: удалено посторонних .org — $REMOVED"
+  KEEP_ORG+=("large-edit.org")
+  for f in "$PERF_DIR"/*.org; do
+    [[ -e "$f" ]] && KEEP_ORG+=("$(basename "$f")")
+  done
+  REMOVED=0
+  while IFS= read -r remote; do
+    [[ -n "$remote" ]] || continue
+    name="${remote##*/}"
+    keep=0
+    for k in "${KEEP_ORG[@]}"; do
+      [[ "$name" == "$k" ]] && { keep=1; break; }
+    done
+    [[ "$keep" == "1" ]] && continue
+    adb -s "$DEVICE" shell rm -f "$remote" >/dev/null 2>&1 || true
+    REMOVED=$((REMOVED + 1))
+  done < <(adb -s "$DEVICE" shell ls "$SEED_ABS" 2>/dev/null | tr -d '\r' | grep '\.org$' || true)
+  [[ "$REMOVED" -gt 0 ]] && log "Seed-гигиена: удалено посторонних .org — $REMOVED"
 
-# Повтор при ошибке: сразу после старта эмулятора медиахранилище может быть
-# ещё не готов и adb отвечает «Operation not permitted».
-PUSHED=0
-for attempt in 1 2 3 4 5; do
-  if adb -s "$DEVICE" push "$DIR/fixtures/." "/sdcard/Documents/$SEED_DIR/" \
-       > "$OUT_DIR/push.log" 2>&1; then
-    PUSHED=1
-    break
+  # Повтор при ошибке: сразу после старта эмулятора медиахранилище может быть
+  # ещё не готов и adb отвечает «Operation not permitted».
+  PUSHED=0
+  for attempt in 1 2 3 4 5; do
+    if adb -s "$DEVICE" push "$DIR/fixtures/." "/sdcard/Documents/$SEED_DIR/" \
+         > "$OUT_DIR/push.log" 2>&1; then
+      PUSHED=1
+      break
+    fi
+    log "Не удалось загрузить фикстуры (попытка $attempt), повтор через 5 с…"
+    sleep 5
+  done
+  [[ "$PUSHED" == "1" ]] || { fail "Не удалось загрузить фикстуры"; exit 1; }
+
+  # Реальный пользовательский файл для замеров производительности (не в git):
+  # если он есть — кладём его рядом с фикстурами, чтобы флоу 40 открыл его.
+  if [[ -d "$PERF_DIR" ]] && compgen -G "$PERF_DIR/*.org" > /dev/null; then
+    log "Перф-файл → /sdcard/Documents/$SEED_DIR"
+    adb -s "$DEVICE" push "$PERF_DIR/." "/sdcard/Documents/$SEED_DIR/" >> "$OUT_DIR/push.log" 2>&1 \
+      || fail "Не удалось загрузить перф-файл (продолжаем без него)"
   fi
-  log "Не удалось загрузить фикстуры (попытка $attempt), повтор через 5 с…"
-  sleep 5
-done
-[[ "$PUSHED" == "1" ]] || { fail "Не удалось загрузить фикстуры"; exit 1; }
 
-# Реальный пользовательский файл для замеров производительности (не в git):
-# если он есть — кладём его рядом с фикстурами, чтобы флоу 40 открыл его.
-if [[ -d "$PERF_DIR" ]] && compgen -G "$PERF_DIR/*.org" > /dev/null; then
-  log "Перф-файл → /sdcard/Documents/$SEED_DIR"
-  adb -s "$DEVICE" push "$PERF_DIR/." "/sdcard/Documents/$SEED_DIR/" >> "$OUT_DIR/push.log" 2>&1 \
-    || fail "Не удалось загрузить перф-файл (продолжаем без него)"
-fi
+  # large-edit.org — только в full (см. комментарий к функции).
+  [[ "$mode" == "full" ]] || return 0
 
-# Финальный гейт оконного редактора (T-161): копия большой фикстуры под
-# отдельным именем large-edit.org. Исходник test-fixtures/org/large-400k.org
-# остаётся на хосте эталоном для побайтовой проверки после флоу 90
-# (.maestro/check-90.sh); флоу 90 правит только копию на устройстве.
-LARGE_FIXTURE="$REPO_ROOT/test-fixtures/org/large-400k.org"
-if [[ -f "$LARGE_FIXTURE" ]]; then
-  log "Большая фикстура → /sdcard/Documents/$SEED_DIR/large-edit.org"
-  adb -s "$DEVICE" push "$LARGE_FIXTURE" "/sdcard/Documents/$SEED_DIR/large-edit.org" \
-    >> "$OUT_DIR/push.log" 2>&1 \
-    || fail "Не удалось загрузить large-edit.org (флоу 90 упадёт)"
-else
-  fail "Нет $LARGE_FIXTURE — флоу 90 упадёт"
-fi
+  # Финальный гейт оконного редактора (T-161): копия большой фикстуры под
+  # отдельным именем large-edit.org. Исходник test-fixtures/org/large-400k.org
+  # остаётся на хосте эталоном для побайтовой проверки после флоу 90
+  # (.maestro/check-90.sh); флоу 90 правит только копию на устройстве.
+  LARGE_FIXTURE="$REPO_ROOT/test-fixtures/org/large-400k.org"
+  if [[ -f "$LARGE_FIXTURE" ]]; then
+    log "Большая фикстура → /sdcard/Documents/$SEED_DIR/large-edit.org"
+    adb -s "$DEVICE" push "$LARGE_FIXTURE" "/sdcard/Documents/$SEED_DIR/large-edit.org" \
+      >> "$OUT_DIR/push.log" 2>&1 \
+      || fail "Не удалось загрузить large-edit.org (флоу 90 упадёт)"
+  else
+    fail "Нет $LARGE_FIXTURE — флоу 90 упадёт"
+  fi
+}
+
+# Initial-seed — полный набор, до установки APK и pm clear (как и раньше).
+seed_device full
 
 # --- Установка ---------------------------------------------------------------
 log "Установка APK…"
@@ -216,8 +244,18 @@ fi
 FAILED=0
 PASSED=0
 RAN_90=0
+FLOW_IDX=0
 for flow in "${FLOWS[@]}"; do
   name="$(basename "$flow" .yaml)"
+  # Per-flow reseed (T-215): перед каждым флоу, КРОМЕ первого (перед ним только
+  # что отработал initial-seed). sleep 2 — дать MediaProvider/FUSE и
+  # ContentObserver увидеть восстановленные файлы до старта флоу.
+  if [[ "$FLOW_IDX" -gt 0 && "$PER_FLOW_RESEED" == "1" ]]; then
+    log "reseed фикстур перед флоу $name"
+    seed_device reseed
+    sleep 2
+  fi
+  FLOW_IDX=$((FLOW_IDX + 1))
   [[ "$name" == 90_* ]] && RAN_90=1
   log "Флоу: $name"
   if maestro --device "$DEVICE" test "$flow" \

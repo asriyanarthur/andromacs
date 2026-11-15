@@ -464,6 +464,15 @@
 
 ### Changed
 
+- **E2E: reseed фикстур перед каждым флоу** (T-215): `.maestro/run.sh` —
+  сидинг вынесен в `seed_device() full|reseed`; `reseed` (фикстуры + перф,
+  БЕЗ `large-edit.org` — его MARKER нужен пост-проверкам `check-90.sh` после
+  сьюта) вызывается перед каждым флоу, кроме первого, + `sleep 2` на
+  sync-гонку. Флоу стали независимы от порядка: снят класс падений
+  T-207/T-212 (demo.org после 39/39b/50, tables.org после 92, edit-flow.org
+  после 80). Новый флаг `--no-per-flow-reseed` (`PER_FLOW_RESEED=0`) —
+  прежнее поведение. `pm clear` остаётся однократным.
+
 - **Встроенный моноширинный шрифт — Roboto Mono вместо JetBrains Mono**
   (T-190, S-034 ред. 2026-11-15, ADR-0021 ревизия; предпочтение владельца):
   четыре статических TTF `app/src/main/res/font/roboto_mono_*.ttf`
