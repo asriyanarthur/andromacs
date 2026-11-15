@@ -27,6 +27,13 @@ name: "70 Повестка — домашний экран, файлы — из 
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000
+# Drawer: файлов .org теперь 9 (фикстура versions.org, T-195A) — demo.org
+# за нижним краем списка, прокручиваем до него (T-196).
+- scrollUntilVisible:
+    element:
+      text: "demo\\.org"
+    direction: DOWN
+    timeout: 20000
 - assertVisible: "demo.org"
 
 # Тап по файлу открывает его в outline.

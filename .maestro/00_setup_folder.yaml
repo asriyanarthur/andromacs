@@ -65,8 +65,14 @@ name: "00 Подготовка: выбор папки SAF"
     visible: "Agenda"
     timeout: 60000
 
-# Список .org-файлов — в панели слева.
+# Список .org-файлов — в панели слева. Файлов .org теперь 9 (фикстура
+# versions.org, T-195A), а LazyColumn панели показывает ~7 строк — demo.org
+# уходит за нижний край. Прокручиваем список файлов до него (T-196);
+# паттерн — точный: полное совпадение с меткой строки, чужие имена
+# (second.org и т.п.) не матчатся.
 - tapOn: "☰"
-- extendedWaitUntil:
-    visible: "demo.org"
+- scrollUntilVisible:
+    element:
+      text: "demo\\.org"
+    direction: DOWN
     timeout: 20000
