@@ -7,8 +7,9 @@ name: "00 Подготовка: выбор папки SAF"
 # /sdcard/Documents/org-e2e), поэтому в пикере всегда есть «Documents → org-e2e».
 #
 # Системный пикер (DocumentsUI) грузит списки асинхронно, поэтому ориентируемся
-# на content-desc заголовка («Files in …») — он однозначно говорит, в какой
-# директории мы находимся.
+# на content-desc заголовка («Files in <папка>» внутри директории, «Files on
+# <том>» в корне тома) — он однозначно говорит, где мы находимся.
+# T-178: заголовок корня тома — «Files on …», поэтому шаблоны допускают оба.
 #
 # После выбора папки домашний экран — повестка (S-022): список .org-файлов
 # живёт в панели слева.
@@ -23,7 +24,7 @@ name: "00 Подготовка: выбор папки SAF"
           visible: "USE THIS FOLDER"
           timeout: 30000
       - extendedWaitUntil:
-          visible: "Files in .*"
+          visible: "Files (in|on) .*"
           timeout: 30000
 
       # Пикер помнит последнюю папку — если мы уже внутри org-e2e, выбираем её.
@@ -35,10 +36,11 @@ name: "00 Подготовка: выбор папки SAF"
           commands:
             - tapOn: "USE THIS FOLDER"
 
-      # Иначе: корень тома «Documents» → org-e2e.
+      # Иначе: корень тома (заголовок «Files on …») или другая папка →
+      # «Documents» → org-e2e.
       - runFlow:
           when:
-            visible: "Files in (?!org-e2e).*"
+            visible: "Files (in|on) (?!org-e2e).*"
           commands:
             - tapOn:
                 text: "Documents"

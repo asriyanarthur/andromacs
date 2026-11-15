@@ -113,6 +113,36 @@ adb -s "$DEVICE" shell dumpsys activity lastanr 2>/dev/null | tr -d '\r' \
 # --- Фикстуры -----------------------------------------------------------------
 log "Фикстуры → /sdcard/Documents/$SEED_DIR"
 adb -s "$DEVICE" shell mkdir -p "/sdcard/Documents/$SEED_DIR" >/dev/null 2>&1
+
+# Seed-гигиена (T-178): после ручных прогонов в seed-папке остаются посторонние
+# *.org (large-manual.org, longline.org, …) — в панели файлов появляются лишние
+# строки и demo.org уезжает за экран. Перед копированием фикстур удаляем все
+# *.org, кроме штатных: файлы из .maestro/fixtures/ + те, что кладёт этот скрипт
+# (перф-файлы, large-edit.org). Идемпотентно: rm -f по несуществующему — не ошибка.
+PERF_DIR="$REPO_ROOT/test-fixtures/perf"
+SEED_ABS="/sdcard/Documents/$SEED_DIR"
+KEEP_ORG=()
+for f in "$DIR"/fixtures/*.org; do
+  [[ -e "$f" ]] && KEEP_ORG+=("$(basename "$f")")
+done
+KEEP_ORG+=("large-edit.org")
+for f in "$PERF_DIR"/*.org; do
+  [[ -e "$f" ]] && KEEP_ORG+=("$(basename "$f")")
+done
+REMOVED=0
+while IFS= read -r remote; do
+  [[ -n "$remote" ]] || continue
+  name="${remote##*/}"
+  keep=0
+  for k in "${KEEP_ORG[@]}"; do
+    [[ "$name" == "$k" ]] && { keep=1; break; }
+  done
+  [[ "$keep" == "1" ]] && continue
+  adb -s "$DEVICE" shell rm -f "$remote" >/dev/null 2>&1 || true
+  REMOVED=$((REMOVED + 1))
+done < <(adb -s "$DEVICE" shell ls "$SEED_ABS" 2>/dev/null | tr -d '\r' | grep '\.org$' || true)
+[[ "$REMOVED" -gt 0 ]] && log "Seed-гигиена: удалено посторонних .org — $REMOVED"
+
 # Повтор при ошибке: сразу после старта эмулятора медиахранилище может быть
 # ещё не готов и adb отвечает «Operation not permitted».
 PUSHED=0
@@ -129,7 +159,6 @@ done
 
 # Реальный пользовательский файл для замеров производительности (не в git):
 # если он есть — кладём его рядом с фикстурами, чтобы флоу 40 открыл его.
-PERF_DIR="$REPO_ROOT/test-fixtures/perf"
 if [[ -d "$PERF_DIR" ]] && compgen -G "$PERF_DIR/*.org" > /dev/null; then
   log "Перф-файл → /sdcard/Documents/$SEED_DIR"
   adb -s "$DEVICE" push "$PERF_DIR/." "/sdcard/Documents/$SEED_DIR/" >> "$OUT_DIR/push.log" 2>&1 \

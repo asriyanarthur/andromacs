@@ -64,12 +64,14 @@ name: "80 Правка в редакторе → повестка обновля
     timeout: 30000
 
 # Назад: редактор → outline → повестка.
+# С S-032 «Открыть» не сужает (focus=false), поэтому цепочка короче на один
+# уровень: первый back — редактор → outline, второй — outline → повестка.
+# Третий back (отмена сужения) больше не нужен: он выводил в лаунчер (T-178).
 - hideKeyboard
 - back
 - extendedWaitUntil:
     visible: "Редактировать"
     timeout: 30000
-- back
 - back
 - extendedWaitUntil:
     visible: "Agenda"
