@@ -3,6 +3,7 @@ package com.example.andromacs.feature.outline
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EmacsErrorCode
 import com.example.andromacs.core.emacs.EngineAvailability
@@ -28,10 +29,14 @@ import com.example.andromacs.core.parser.resolveFocus
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockOutcome
 import com.example.andromacs.feature.clock.ClockRepository
+import com.example.andromacs.feature.planning.PlanningFailure
+import com.example.andromacs.feature.planning.PlanningOutcome
+import com.example.andromacs.feature.planning.PlanningRepository
 import com.example.andromacs.feature.todo.TodoCycleOutcome
 import com.example.andromacs.feature.todo.TodoCycleRepository
 import com.example.andromacs.feature.todo.TodoFailure
 import java.time.Duration
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +88,7 @@ class OutlineViewModel(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clockRepository: ClockRepository? = null,
     private val todoCycleRepository: TodoCycleRepository? = null,
+    private val planningRepository: PlanningRepository? = null,
     private val engine: (() -> EmacsEngine)? = null,
     private val engineTimeoutMillis: Long = 3_000,
     private val initialStartLine: Int? = null,
@@ -180,6 +186,14 @@ class OutlineViewModel(
      * cleared on the next cycle.
      */
     val todoFailure: StateFlow<TodoFailure?> = _todoFailure.asStateFlow()
+
+    private val _planningFailure = MutableStateFlow<PlanningFailure?>(null)
+
+    /**
+     * Last `org-schedule`/`org-deadline` failure for the banner (S-038 FR-P3,
+     * T-210); cleared on the next planning edit.
+     */
+    val planningFailure: StateFlow<PlanningFailure?> = _planningFailure.asStateFlow()
 
     private val _pendingCommandId = MutableStateFlow<String?>(null)
 
@@ -406,6 +420,50 @@ class OutlineViewModel(
     }
 
     /**
+     * Sets (`date != null`) or removes (`date == null`) the planning date of
+     * [headline] like `org-schedule`/`org-deadline` (S-038 FR-P3, T-210). The
+     * repository writes the file through the save pipeline; after a success the
+     * outline is reloaded so the row shows the new planning line.
+     */
+    fun setPlanning(
+        headline: Headline,
+        type: PlanningDate.Type,
+        date: LocalDate?,
+    ) {
+        val repository = planningRepository ?: return
+        _planningFailure.value = null
+        viewModelScope.launch {
+            val outcome = try {
+                withContext(ioDispatcher) {
+                    repository.setPlanning(relativePath, headline.startLine, type, date)
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                PlanningOutcome.Failed(PlanningFailure.SAVE_ERROR)
+            }
+            when (outcome) {
+                is PlanningOutcome.Saved -> {
+                    AppLog.event(
+                        "ui.outline.planning",
+                        attributes = buildMap {
+                            put("type", type.keyword)
+                            put("line", headline.startLine.toString())
+                            if (date == null) {
+                                put("removed", "true")
+                            } else {
+                                put("date", date.toString())
+                            }
+                        },
+                    )
+                    load()
+                }
+                is PlanningOutcome.Failed -> _planningFailure.value = outcome.failure
+            }
+        }
+    }
+
+    /**
      * Runs an org MATCH query through the engine for this file (S-011 FR-7).
      * The query string is passed verbatim; the engine interprets it.
      */
@@ -626,6 +684,7 @@ class OutlineViewModel(
             narrowingSession: NarrowingSession,
             clockRepository: ClockRepository? = null,
             todoCycleRepository: TodoCycleRepository? = null,
+            planningRepository: PlanningRepository? = null,
             engine: (() -> EmacsEngine)? = null,
             initialStartLine: Int? = null,
             initialFocus: Boolean = true,
@@ -641,6 +700,7 @@ class OutlineViewModel(
                     narrowingSession = narrowingSession,
                     clockRepository = clockRepository,
                     todoCycleRepository = todoCycleRepository,
+                    planningRepository = planningRepository,
                     engine = engine,
                     initialStartLine = initialStartLine,
                     initialFocus = initialFocus,

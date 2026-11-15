@@ -120,6 +120,12 @@
     <string name="mx_desc_org_set_property">Свойства заголовка</string>
     <string name="mx_desc_org_narrow_to_subtree">Сузить до поддерева</string>
     <string name="mx_desc_org_cycle">Свернуть/развернуть поддерево</string>
+    <!-- S-038 FR-P4 (T-210): org-schedule / org-deadline. -->
+    <string name="mx_desc_org_schedule">Запланировать выполнение (SCHEDULED)</string>
+    <string name="mx_desc_org_deadline">Установить срок (DEADLINE)</string>
+    <string name="outline_schedule_title">Запланировать (SCHEDULED)</string>
+    <string name="outline_deadline_title">Срок (DEADLINE)</string>
+    <string name="outline_planning_remove">Убрать дату</string>
     <string name="mx_desc_outline_hide_suball">Свернуть все поддеревья</string>
     <string name="mx_desc_org_show_suball">Развернуть все поддеревья</string>
     <string name="mx_desc_widen">Показать весь файл</string>
@@ -323,6 +329,8 @@
     <string name="clock_error_load">Не удалось загрузить файл.</string>
     <!-- S-037 FR-T5: only NOT_FOUND is new; the rest reuse clock_error_*. -->
     <string name="todo_error_not_found">Заголовок не найден — файл изменился?</string>
+    <!-- S-038 FR-P3: planning errors reuse clock_error_*; only NOT_FOUND is new. -->
+    <string name="planning_error_not_found">Заголовок не найден — файл изменился?</string>
 
     <!-- Properties editor (T-051, S-009) -->
     <string name="properties_title">Свойства</string>

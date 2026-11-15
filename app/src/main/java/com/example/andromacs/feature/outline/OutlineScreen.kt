@@ -23,6 +23,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,6 +37,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -61,7 +64,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
 import com.example.andromacs.core.editor.ClockEngine
+import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.emacs.EmacsEngine
+import com.example.andromacs.core.parser.AgendaDateParser
 import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.io.link.ResolvedLink
@@ -82,6 +87,8 @@ import com.example.andromacs.feature.mx.MxBar
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.mx.MxPaletteSheet
+import com.example.andromacs.feature.planning.PlanningFailure
+import com.example.andromacs.feature.planning.PlanningRepository
 import com.example.andromacs.feature.todo.TodoCycleRepository
 import com.example.andromacs.feature.todo.TodoFailure
 import com.example.andromacs.ui.navigation.ScreenBackGuard
@@ -89,6 +96,9 @@ import com.example.andromacs.ui.theme.AppMono
 import com.example.andromacs.ui.theme.AndromacsTheme
 import com.example.andromacs.ui.theme.LocalOrgFaces
 import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 /**
  * Outline screen route (S-004 FR-7/FR-8, T-025).
@@ -116,6 +126,8 @@ fun OutlineRoute(
     clockRepository: ClockRepository? = null,
     /** TODO/DONE cycle of the rows (S-037 FR-T1/T4, T-204). */
     todoCycleRepository: TodoCycleRepository? = null,
+    /** SCHEDULED/DEADLINE editing of the rows (S-038 FR-P2, T-210). */
+    planningRepository: PlanningRepository? = null,
     engine: (() -> EmacsEngine)? = null,
     onRefile: ((Headline) -> Unit)? = null,
     onProperties: ((Headline) -> Unit)? = null,
@@ -157,6 +169,7 @@ fun OutlineRoute(
             narrowingSession = narrowingSession,
             clockRepository = clockRepository,
             todoCycleRepository = todoCycleRepository,
+            planningRepository = planningRepository,
             engine = engine,
             initialStartLine = initialStartLine,
             initialFocus = initialFocus,
@@ -170,6 +183,7 @@ fun OutlineRoute(
     val clockTotals by viewModel.clockTotals.collectAsState()
     val clockFailure by viewModel.clockFailure.collectAsState()
     val todoFailure by viewModel.todoFailure.collectAsState()
+    val planningFailure by viewModel.planningFailure.collectAsState()
     val queryState by viewModel.queryState.collectAsState()
     // S-036: the visible rows live in the VM (T-198).
     val rows by viewModel.rows.collectAsState()
@@ -296,6 +310,8 @@ fun OutlineRoute(
         onClockOut = viewModel::clockOut,
         todoFailure = todoFailure,
         onCycleTodo = viewModel::cycleTodoKeyword,
+        planningFailure = planningFailure,
+        onSetPlanning = viewModel::setPlanning,
         onLinkClick = onLinkClick,
         engineQuery = queryState,
         onRunEngineQuery = viewModel::runEngineQuery,
@@ -350,6 +366,13 @@ fun OutlineScreen(
     todoFailure: TodoFailure? = null,
     /** Пункт «Переключить TODO/DONE» в меню строки (S-037 FR-T1); `null` — скрыт. */
     onCycleTodo: ((Headline) -> Unit)? = null,
+    /** Последняя ошибка SCHEDULED/DEADLINE-правки (S-038 FR-P3). */
+    planningFailure: PlanningFailure? = null,
+    /**
+     * Applies `org-schedule`/`org-deadline` to a headline: a `null` date removes
+     * the entry (S-038 FR-P3; `null` callback — the commands are no-ops).
+     */
+    onSetPlanning: ((Headline, PlanningDate.Type, LocalDate?) -> Unit)? = null,
     onLinkClick: (OrgLink) -> Unit = {},
     engineQuery: OutlineQueryState = OutlineQueryState.Idle,
     onRunEngineQuery: (String) -> Unit = {},
@@ -406,6 +429,13 @@ fun OutlineScreen(
         }
     }
     var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
+    // S-038 FR-P4 (T-210): the headline and the planning type of the open
+    // DatePicker. A plain `remember` on purpose — the parsed [Headline] carries
+    // live rows, so it is re-taken from the tapped row each time; a rotation
+    // closes the dialog instead of showing a stale headline.
+    var planningTarget by remember {
+        mutableStateOf<Pair<Headline, PlanningDate.Type>?>(null)
+    }
     // FR-T1: the target of a heading command is the re-resolved narrowing
     // focus — the very headline the rows highlight. A focus that no longer
     // resolves is no target at all (S-038 §8): the «tap a row» mode is used.
@@ -443,6 +473,10 @@ fun OutlineScreen(
             MxCommands.ORG_NARROW_TO_SUBTREE ->
                 if (mxFocusTarget?.startLine != headline.startLine) onToggleFocus(headline)
             MxCommands.ORG_CYCLE -> onToggleFolding(headline)
+            // FR-P4 (T-210): the dialog is opened by this screen; the actual
+            // write happens only on OK / «Убрать дату».
+            MxCommands.ORG_SCHEDULE -> planningTarget = headline to PlanningDate.Type.SCHEDULED
+            MxCommands.ORG_DEADLINE -> planningTarget = headline to PlanningDate.Type.DEADLINE
         }
     }
     val logMxCommand: (String, String) -> Unit = { id, target ->
@@ -558,6 +592,26 @@ fun OutlineScreen(
             onCommand = { command ->
                 mxSheetOpen = false
                 runMxCommand(command)
+            },
+        )
+    }
+    planningTarget?.let { (headline, type) ->
+        // FR-P4: the initial date is the existing entry of this very type
+        // (parsed defensively, `null` → today); «Убрать дату» exists only when
+        // the entry is there.
+        val existing = remember(headline, type) { planningDateOf(headline, type) }
+        OutlinePlanningDialog(
+            type = type,
+            initialDate = existing ?: LocalDate.now(),
+            removable = existing != null,
+            onDismiss = { planningTarget = null },
+            onConfirm = { date ->
+                planningTarget = null
+                onSetPlanning?.invoke(headline, type, date)
+            },
+            onRemove = {
+                planningTarget = null
+                onSetPlanning?.invoke(headline, type, null)
             },
         )
     }
@@ -726,6 +780,18 @@ fun OutlineScreen(
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = 4.dp)
                         .testTag("outline-todo-error"),
+                )
+            }
+            planningFailure?.let { failure ->
+                // S-038 FR-P3: planning errors reuse the clock texts where the
+                // meaning is the same; only NOT_FOUND has its own wording.
+                Text(
+                    text = planningFailureMessage(failure),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .testTag("outline-planning-error"),
                 )
             }
             if (focusLost) {
@@ -1392,6 +1458,108 @@ private fun todoFailureMessage(failure: TodoFailure): String = stringResource(
         TodoFailure.LOAD_FAILED -> R.string.clock_error_load
     },
 )
+
+@Composable
+private fun planningFailureMessage(failure: PlanningFailure): String = stringResource(
+    when (failure) {
+        PlanningFailure.NOT_FOUND -> R.string.planning_error_not_found
+        // S-038 FR-P3: the rest reuse the clock texts (same meaning).
+        PlanningFailure.FILE_MISSING -> R.string.clock_error_missing
+        PlanningFailure.MIRROR_STALE -> R.string.clock_error_stale
+        PlanningFailure.CONFLICT -> R.string.clock_error_conflict
+        PlanningFailure.SAVE_ERROR -> R.string.clock_error_save
+        PlanningFailure.LOAD_FAILED -> R.string.clock_error_load
+    },
+)
+
+/** The current planning date of [type] of [headline], parsed defensively. */
+private fun planningDateOf(headline: Headline, type: PlanningDate.Type): LocalDate? {
+    val planning = headline.planning ?: return null
+    val raw = when (type) {
+        PlanningDate.Type.SCHEDULED -> planning.scheduled
+        PlanningDate.Type.DEADLINE -> planning.deadline
+    }
+    return AgendaDateParser.parseDate(raw)
+}
+
+/**
+ * Material 3 date picker for `org-schedule`/`org-deadline` (S-038 FR-P4).
+ *
+ * The initial selection is the existing date of this very type, or today when
+ * there is none (the same rule as the editor's S-024 FR-D dialog). «Убрать
+ * дату» removes the entry (prefix-arg `C-u org-schedule`) and is shown only
+ * when the entry exists.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OutlinePlanningDialog(
+    type: PlanningDate.Type,
+    initialDate: LocalDate,
+    removable: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (LocalDate) -> Unit,
+    onRemove: () -> Unit,
+) {
+    val dateState = rememberDatePickerState(
+        initialSelectedDateMillis = initialDate
+            .atStartOfDay(ZoneOffset.UTC)
+            .toInstant()
+            .toEpochMilli(),
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                val millis = dateState.selectedDateMillis
+                if (millis != null) {
+                    onConfirm(
+                        Instant.ofEpochMilli(millis)
+                            .atZone(ZoneOffset.UTC)
+                            .toLocalDate(),
+                    )
+                } else {
+                    onDismiss()
+                }
+            }) {
+                Text(stringResource(R.string.editor_date_picker_ok))
+            }
+        },
+        dismissButton = {
+            Row {
+                if (removable) {
+                    TextButton(
+                        onClick = onRemove,
+                        modifier = Modifier.testTag("outline-planning-remove"),
+                    ) {
+                        Text(stringResource(R.string.outline_planning_remove))
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.editor_date_picker_cancel))
+                }
+            }
+        },
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+        ) {
+            Text(
+                text = stringResource(
+                    if (type == PlanningDate.Type.SCHEDULED) {
+                        R.string.outline_schedule_title
+                    } else {
+                        R.string.outline_deadline_title
+                    },
+                ),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            DatePicker(
+                state = dateState,
+                modifier = Modifier.testTag("outline-planning-dialog"),
+            )
+        }
+    }
+}
 
 @Composable
 private fun ErrorContent(state: OutlineState.Error, onRetry: () -> Unit) {

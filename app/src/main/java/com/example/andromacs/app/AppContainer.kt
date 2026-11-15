@@ -56,6 +56,8 @@ import com.example.andromacs.feature.capture.DataStoreCaptureTemplateRepository
 import com.example.andromacs.feature.clock.ClockRepository
 import com.example.andromacs.feature.clock.MirrorClockRepository
 import com.example.andromacs.feature.todo.MirrorTodoCycleRepository
+import com.example.andromacs.feature.planning.MirrorPlanningRepository
+import com.example.andromacs.feature.planning.PlanningRepository
 import com.example.andromacs.feature.todo.TodoCycleRepository
 import com.example.andromacs.feature.agenda.AgendaRepository
 import com.example.andromacs.feature.editor.EditorDocumentRepository
@@ -572,6 +574,16 @@ class AppContainer(context: Context) {
             mirrorStore = mirrorStore,
             saveRepository = safSavePipeline,
             // The app-wide S-021 set; a changed setting applies immediately.
+            keywords = { todoKeywordsCache },
+        )
+    }
+
+    /** SCHEDULED/DEADLINE editing over the mirror + save pipeline (S-038, T-210). */
+    val planningRepository: PlanningRepository by lazy {
+        MirrorPlanningRepository(
+            settingsRepository = folderSettingsRepository,
+            mirrorStore = mirrorStore,
+            saveRepository = safSavePipeline,
             keywords = { todoKeywordsCache },
         )
     }

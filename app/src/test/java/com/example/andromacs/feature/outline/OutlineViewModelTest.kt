@@ -1,6 +1,7 @@
 package com.example.andromacs.feature.outline
 
 import com.example.andromacs.core.emacs.EmacsEngine
+import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.emacs.FakeEmacsEngine
 import com.example.andromacs.core.emacs.OutlineItem
 import com.example.andromacs.core.emacs.OutlineQueryResult
@@ -14,10 +15,14 @@ import com.example.andromacs.core.parser.OutlineNarrowing
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockOutcome
 import com.example.andromacs.feature.clock.ClockRepository
+import com.example.andromacs.feature.planning.PlanningFailure
+import com.example.andromacs.feature.planning.PlanningOutcome
+import com.example.andromacs.feature.planning.PlanningRepository
 import com.example.andromacs.feature.todo.TodoCycleOutcome
 import com.example.andromacs.feature.todo.TodoCycleRepository
 import com.example.andromacs.feature.todo.TodoFailure
 import java.time.Duration
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -921,6 +926,88 @@ class OutlineViewModelTest {
         assertEquals(null, viewModel.todoFailure.value)
     }
 
+    // ---- S-038 (T-210): org-schedule / org-deadline ------------------------
+
+    @Test
+    fun `planning success reloads the document and clears the failure`() = runTest {
+        val date = LocalDate.of(2026, 11, 20)
+        val planning = FakePlanningRepository(outcome = PlanningOutcome.Saved(date))
+        val repository = FakeOutlineRepository(result = loaded(document))
+        val viewModel = viewModel(
+            repository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            planning = planning,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.setPlanning(document.roots[0], PlanningDate.Type.SCHEDULED, date)
+        advanceUntilIdle()
+
+        assertEquals("todo.org", planning.lastCall?.first)
+        assertEquals(PlanningDate.Type.SCHEDULED, planning.lastCall?.second)
+        assertEquals(date, planning.lastCall?.third)
+        assertTrue("the outline reloads after the save", repository.calls >= 2)
+        assertEquals(null, viewModel.planningFailure.value)
+    }
+
+    @Test
+    fun `planning failure is surfaced in the banner state`() = runTest {
+        val planning = FakePlanningRepository(
+            outcome = PlanningOutcome.Failed(PlanningFailure.MIRROR_STALE),
+        )
+        val repository = FakeOutlineRepository(result = loaded(document))
+        val viewModel = viewModel(
+            repository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            planning = planning,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        val loadsBefore = repository.calls
+
+        viewModel.setPlanning(document.roots[0], PlanningDate.Type.DEADLINE, LocalDate.now())
+        advanceUntilIdle()
+
+        assertEquals(PlanningFailure.MIRROR_STALE, viewModel.planningFailure.value)
+        assertEquals("the file is not reloaded on failure", loadsBefore, repository.calls)
+    }
+
+    @Test
+    fun `planning exception becomes a save error`() = runTest {
+        val planning = FakePlanningRepository(error = IllegalStateException("boom"))
+        val viewModel = viewModel(
+            FakeOutlineRepository(result = loaded(document)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            planning = planning,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.setPlanning(document.roots[0], PlanningDate.Type.SCHEDULED, LocalDate.now())
+        advanceUntilIdle()
+
+        assertEquals(PlanningFailure.SAVE_ERROR, viewModel.planningFailure.value)
+    }
+
+    @Test
+    fun `a null planning date removes the entry`() = runTest {
+        val planning = FakePlanningRepository(outcome = PlanningOutcome.Saved(null))
+        val viewModel = viewModel(
+            FakeOutlineRepository(result = loaded(document)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            planning = planning,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.setPlanning(document.roots[0], PlanningDate.Type.DEADLINE, null)
+        advanceUntilIdle()
+
+        assertEquals(null, planning.lastCall?.third)
+        assertEquals(null, viewModel.planningFailure.value)
+    }
+
     @Test
     fun `engine query maps results and keeps the native document`() = runTest {        val engine = FakeEmacsEngine()
         engine.enqueueSuccess(
@@ -1021,6 +1108,7 @@ class OutlineViewModelTest {
         ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = mainDispatcher,
         clock: ClockRepository? = null,
         todo: TodoCycleRepository? = null,
+        planning: PlanningRepository? = null,
         engine: EmacsEngine? = null,
         initialStartLine: Int? = null,
         initialFocus: Boolean = true,
@@ -1033,6 +1121,7 @@ class OutlineViewModelTest {
         ioDispatcher = ioDispatcher,
         clockRepository = clock,
         todoCycleRepository = todo,
+        planningRepository = planning,
         engine = engine?.let { current -> { current } },
         initialStartLine = initialStartLine,
         initialFocus = initialFocus,
@@ -1047,6 +1136,25 @@ class OutlineViewModelTest {
 
         override suspend fun cycle(relativePath: String, headlineStartLine: Int): TodoCycleOutcome {
             lastCycle = relativePath to headlineStartLine
+            error?.let { throw it }
+            return outcome
+        }
+    }
+
+    private class FakePlanningRepository(
+        var outcome: PlanningOutcome = PlanningOutcome.Saved(null),
+        private val error: Exception? = null,
+    ) : PlanningRepository {
+
+        var lastCall: Triple<String, PlanningDate.Type, LocalDate?>? = null
+
+        override suspend fun setPlanning(
+            relativePath: String,
+            headlineStartLine: Int,
+            type: PlanningDate.Type,
+            date: LocalDate?,
+        ): PlanningOutcome {
+            lastCall = Triple(relativePath, type, date)
             error?.let { throw it }
             return outcome
         }

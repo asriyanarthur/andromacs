@@ -10,7 +10,7 @@ import com.example.andromacs.core.parser.FuzzyMatch
  * commands, each group by id» (FR-M3): an empty query returns it untouched, so
  * the palette shows a stable order. New commands are appended by putting them
  * into [HEADING]/[FILE] — the dispatch in the outline screen already matches on
- * the id (`org-schedule`/`org-deadline` arrive in T-210).
+ * the id (`org-schedule`/`org-deadline` arrived with T-210).
  *
  * The ids are the Emacs names; the Russian aliases of FR-M5 make the palette
  * searchable by meaning, not only by the `org-` spell.
@@ -24,6 +24,8 @@ object MxCommands {
     const val ORG_SET_PROPERTY = "org-set-property"
     const val ORG_NARROW_TO_SUBTREE = "org-narrow-to-subtree"
     const val ORG_CYCLE = "org-cycle"
+    const val ORG_DEADLINE = "org-deadline"
+    const val ORG_SCHEDULE = "org-schedule"
     const val OUTLINE_HIDE_SUBALL = "outline-hide-suball"
     const val ORG_SHOW_SUBALL = "org-show-suball"
     const val WIDEN = "widen"
@@ -47,6 +49,12 @@ object MxCommands {
             aliases = listOf("свернуть поддерево"),
         ),
         MxCommand(
+            id = ORG_DEADLINE,
+            kind = MxCommand.Kind.HEADING,
+            descriptionRes = R.string.mx_desc_org_deadline,
+            aliases = listOf("срок", "дедлайн"),
+        ),
+        MxCommand(
             id = ORG_NARROW_TO_SUBTREE,
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_narrow_to_subtree,
@@ -57,6 +65,12 @@ object MxCommands {
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_refile,
             aliases = listOf("перенести"),
+        ),
+        MxCommand(
+            id = ORG_SCHEDULE,
+            kind = MxCommand.Kind.HEADING,
+            descriptionRes = R.string.mx_desc_org_schedule,
+            aliases = listOf("запланировать", "расписание"),
         ),
         MxCommand(
             id = ORG_SET_PROPERTY,
@@ -124,7 +138,7 @@ object MxCommands {
         ),
     )
 
-    /** The 14 commands of v1: heading first, then file/navigation (FR-M3). */
+    /** The 16 commands of v1: heading first, then file/navigation (FR-M3). */
     val ALL: List<MxCommand> = HEADING + FILE
 
     /**

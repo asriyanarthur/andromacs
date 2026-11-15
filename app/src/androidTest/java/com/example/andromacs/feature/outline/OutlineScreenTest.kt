@@ -21,6 +21,7 @@ import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
+import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgDocument
@@ -122,6 +123,7 @@ class OutlineScreenTest {
         clockTotals: Map<Int, Duration> = emptyMap(),
         todoFailure: TodoFailure? = null,
         onCycleTodo: ((Headline) -> Unit)? = null,
+        onSetPlanning: ((Headline, PlanningDate.Type, java.time.LocalDate?) -> Unit)? = null,
         onEdit: (() -> Unit)? = null,
         onSearch: (() -> Unit)? = null,
         pendingCommandId: String? = null,
@@ -143,6 +145,7 @@ class OutlineScreenTest {
                 clockTotals = clockTotals,
                 todoFailure = todoFailure,
                 onCycleTodo = onCycleTodo,
+                onSetPlanning = onSetPlanning,
                 onEdit = onEdit,
                 onSearch = onSearch,
                 initialStartLine = null,
@@ -782,6 +785,49 @@ class OutlineScreenTest {
         composeRule.waitForIdle()
 
         composeRule.runOnIdle { assertNull(pending.value) }
+        composeRule.onNodeWithTag("outline-mx-target-banner").assertDoesNotExist()
+    }
+
+    @Test
+    fun mxPalette_listsTheScheduleCommand() {
+        composeRule.setContent { LoadedOutline() }
+
+        composeRule.onNodeWithTag("outline-mx-open").performClick()
+        composeRule.waitForIdle()
+
+        // S-038 FR-M3 (T-210): the 16-command registry includes org-schedule.
+        composeRule.onNodeWithTag("outline-mx-item-org-schedule", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-mx-item-org-deadline", useUnmergedTree = true)
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun scheduleCommandWithoutAFocus_opensTheDatePickerForTheTappedRow() {
+        val pending = mutableStateOf<String?>(null)
+        composeRule.setContent {
+            LoadedOutline(
+                pendingCommandId = pending.value,
+                onSetPendingCommand = { id -> pending.value = id },
+                onSetPlanning = { _, _, _ -> },
+            )
+        }
+
+        composeRule.onNodeWithTag("outline-mx-open").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-mx-item-org-schedule", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+
+        // FR-T2: no focus → the «tap a row» banner, no dialog yet.
+        composeRule.onNodeWithTag("outline-mx-target-banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-planning-dialog").assertDoesNotExist()
+
+        // FR-P4: the tapped row opens the planning DatePicker.
+        composeRule.onNodeWithTag("outline-row-0").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("outline-planning-dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("outline-mx-target-banner").assertDoesNotExist()
     }
 

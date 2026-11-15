@@ -25,6 +25,26 @@
 
 ### Added
 
+- **org-schedule/org-deadline через M-x (S-038 FR-P2…P4/FR-M3/FR-M5, T-210):**
+  новый пакет `feature/planning` — `PlanningRepository` +
+  `MirrorPlanningRepository` (`PlanningFailure` NOT_FOUND/FILE_MISSING/
+  MIRROR_STALE/CONFLICT/SAVE_ERROR/LOAD_FAILED, `PlanningOutcome.Saved(date?)`/
+  `Failed`; паттерн `MirrorTodoCycleRepository`: settings→mirror→freshness→
+  parse→`PlanningEdit.set/remove`→один save, `null` — удаление; wiring в
+  `AppContainer` и `OutlineRoute`/`AppRoot`). VM: `planningFailure: StateFlow`
+  + `setPlanning(headline, type, date?)` (сброс ошибки, `ui.outline.planning`
+  с type/line/date|removed, `load()` на успехе). `OutlineScreen`: ветки
+  диспетчера M-x `org-schedule`/`org-deadline` (цель — фокус narrowing или
+  «тапните строку») открывают `DatePickerDialog` (`outline-planning-dialog`,
+  начальная дата — существующая дата этого типа через `AgendaDateParser`,
+  иначе сегодня; заголовки `outline_schedule_title`/`outline_deadline_title`;
+  OK/Отмена + «Убрать дату» `outline-planning-remove` при наличии даты).
+  Баннер `outline-planning-error` (reuse `clock_error_*` +
+  `planning_error_not_found`). Реестр M-x — 16 команд (`org-schedule`
+  «запланировать,расписание», `org-deadline` «срок,дедлайн», по id внутри
+  группы). Тесты: `MirrorPlanningRepositoryTest` 6, `OutlineViewModelTest` +4,
+  `MxCommandsTest` (16, «sched»/«срок»), instrumented `OutlineScreenTest` +2
+  (компиляция), Maestro `.maestro/39b_mx_schedule.yaml` (прогон — T-211).
 - **Командная панель M-x в outline (S-038 FR-M1…M5/FR-T/FR-F1, T-209):**
   новый пакет `feature/mx` — `MxCommand`(id, kind HEADING/FILE, описание,
   алиасы), реестр `MxCommands.ALL` из 14 команд v1 (org-schedule/org-deadline

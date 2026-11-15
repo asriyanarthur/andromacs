@@ -436,6 +436,7 @@ internal fun AppRoot(
                 narrowingSession = container.narrowingSession,
                 clockRepository = container.clockRepository,
                 todoCycleRepository = container.todoCycleRepository,
+                planningRepository = container.planningRepository,
                 engine = { container.emacsEngine },
                 backGuard = outlineGuard,
                 onBack = pop,

@@ -1,0 +1,67 @@
+appId: com.example.andromacs
+name: "39b Outline: org-schedule через M-x — DatePicker, SCHEDULED в строке"
+ 
+---
+ 
+# Юзкейс S-038 (TC-7, T-210): demo.org → M-x → «sched» → org-schedule → баннер
+# «тапните строку» (фокуса narrowing нет) → тап «Задача два» → DatePicker
+# («Запланировать (SCHEDULED)») → OK → строка задачи содержит `SCHEDULED: <`.
+#
+# Флоу мутирует демо-фикстуру (добавляет planning-строку к «Задача два»),
+# поэтому он идёт ПОСЛЕ 39a_mx_palette (сортировка 39a < 39b). Матч по строке —
+# без ключевика: флоу 39 оставляет «Задачу два» в WAITING, а planning-правка
+# работает по заголовку независимо от ключевика. Повестка (70+) работает с
+# agenda.org, так что demo.org здесь никому не мешает.
+#
+# Файл открывается из панели слева: домашний экран — повестка (S-022).
+- launchApp
+- extendedWaitUntil:
+    visible: "Agenda"
+    timeout: 60000
+# Drawer: файлов .org больше девяти — demo.org за нижним краем, прокручиваем.
+- tapOn: "☰"
+- scrollUntilVisible:
+    element:
+      text: "demo\\.org"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 30000
+
+# FR-M1: полоса M-x внизу экрана видна в Loaded.
+- assertVisible: "команды org-mode"
+
+# Шаг 1 (FR-M2/M3, FR-P4): M-x → «sched» → org-schedule. Фокуса narrowing нет —
+# экран входит в режим «тапните строку».
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "sched"
+- extendedWaitUntil:
+    visible: ".*org-schedule.*"
+    timeout: 15000
+- tapOn: ".*org-schedule.*"
+- extendedWaitUntil:
+    visible: ".*org-schedule.*тапните строку.*"
+    timeout: 15000
+- assertNotVisible: "Переключить TODO/DONE"
+
+# Шаг 2 (FR-P4): тап по строке открывает DatePicker с заголовком диалога.
+- tapOn:
+    text: ".*Задача два.*"
+    index: 0
+- extendedWaitUntil:
+    visible: "Запланировать \\(SCHEDULED\\)"
+    timeout: 15000
+
+# Шаг 3: OK — дата (по умолчанию «сегодня») записывается через save-pipeline,
+# outline перезагружается, и в строке задачи появляется SCHEDULED.
+- tapOn: "OK"
+- extendedWaitUntil:
+    visible: ".*SCHEDULED: <.*"
+    timeout: 20000
+- assertNotVisible: ".*тапните строку.*"

@@ -1,7 +1,6 @@
 package com.example.andromacs.feature.mx
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,9 +13,9 @@ import org.junit.Test
 class MxCommandsTest {
 
     @Test
-    fun `v1 has fourteen commands, all ids unique`() {
-        assertEquals(14, MxCommands.ALL.size)
-        assertEquals(6, MxCommands.HEADING.size)
+    fun `v1 has sixteen commands, all ids unique`() {
+        assertEquals(16, MxCommands.ALL.size)
+        assertEquals(8, MxCommands.HEADING.size)
         assertEquals(8, MxCommands.FILE.size)
         assertEquals(
             MxCommands.ALL.size,
@@ -35,10 +34,17 @@ class MxCommandsTest {
     }
 
     @Test
-    fun `the schedule and deadline commands are not part of v1`() {
-        // T-210 appends them; T-209 must not ship them half-done.
-        assertNull(MxCommands.byId("org-schedule"))
-        assertNull(MxCommands.byId("org-deadline"))
+    fun `the schedule and deadline commands are heading commands of v1`() {
+        assertEquals(MxCommand.Kind.HEADING, MxCommands.byId("org-schedule")?.kind)
+        assertEquals(MxCommand.Kind.HEADING, MxCommands.byId("org-deadline")?.kind)
+        assertEquals(
+            MxCommands.ORG_SCHEDULE,
+            MxCommands.filter(MxCommands.ALL, "sched").first().id,
+        )
+        assertEquals(
+            MxCommands.ORG_DEADLINE,
+            MxCommands.filter(MxCommands.ALL, "срок").first().id,
+        )
     }
 
     @Test
@@ -80,7 +86,7 @@ class MxCommandsTest {
             command.id != MxCommands.ORG_AGENDA_LIST && command.id != MxCommands.ORG_CAPTURE
         }
 
-        assertEquals(12, withoutNavigation.size)
+        assertEquals(14, withoutNavigation.size)
         assertTrue(MxCommands.filter(withoutNavigation, "повестка").isEmpty())
         assertEquals(
             listOf(MxCommands.ORG_CAPTURE),

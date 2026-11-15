@@ -1,7 +1,7 @@
 # T-210: org-schedule/org-deadline — planning-repo, VM, DatePicker, команды в M-x
 
 - **ID:** T-210
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-16; реализация — subagent, прогон instrumented/Maestro — T-211)
 - **Milestone:** M45
 - **Связь со спецификацией:** S-038 (FR-P2…P4, FR-M3 состав 16; TC-4, TC-7)
 
@@ -142,3 +142,4 @@ M
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-15 | Создано (primary) |
+| 2026-11-16 | Реализовано (subagent): `feature/planning` (`PlanningRepository`/`MirrorPlanningRepository`/`PlanningFailure`/`PlanningOutcome`), VM `planningFailure`/`setPlanning`, DatePicker в outline (`outline-planning-dialog`, «Убрать дату», заголовки, баннер `outline-planning-error`), реестр 16 команд, wiring `AppContainer`/`AppRoot`; тесты `MirrorPlanningRepositoryTest` 6, VM +4, `MxCommandsTest` 10 (16 команд), instrumented +2 (компиляция), Maestro `39b_mx_schedule.yaml` (не запускался); проверки `:app:testDebugUnitTest` (525), `:app:compileDebugAndroidTestKotlin`, `:app:lintDebug` — зелёные |
