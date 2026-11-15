@@ -1252,6 +1252,9 @@ E2E на эмуляторе (Maestro) — **17/17 PASS** (полный прог�
 (10/10: файл 399 КиБ после набора в оконном редакторе **с подсветкой лиц**
 отличается от исходного только маркером; журнал — снапшот `flow90.logcat`
 сразу после флоу 90, T-187);
+**Деплой M41 (ревизия Roboto Mono):** `andromacs-app-debug-arm64-v8a.apk`
+(v0.1.0, 68 416 261 Б, коммит `265dc6a`, sha256 `5a651abe…`) — в папке
+тестирования «/Users/asriyanarthur/all/projects/2021-01-01 progs/»;
 **Деплой M41:** `andromacs-app-debug-arm64-v8a.apk` (v0.1.0, 68 416 273 Б,
 коммит `26ff1cb`, sha256 `20c87b82…`, встроенный JetBrains Mono) — в папке
 тестирования «/Users/asriyanarthur/all/projects/2021-01-01 progs/»;
