@@ -28,6 +28,9 @@ import com.example.andromacs.core.parser.resolveFocus
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockOutcome
 import com.example.andromacs.feature.clock.ClockRepository
+import com.example.andromacs.feature.todo.TodoCycleOutcome
+import com.example.andromacs.feature.todo.TodoCycleRepository
+import com.example.andromacs.feature.todo.TodoFailure
 import java.time.Duration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -79,6 +82,7 @@ class OutlineViewModel(
     private val narrowingSession: NarrowingSession,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clockRepository: ClockRepository? = null,
+    private val todoCycleRepository: TodoCycleRepository? = null,
     private val engine: (() -> EmacsEngine)? = null,
     private val engineTimeoutMillis: Long = 3_000,
     private val initialStartLine: Int? = null,
@@ -168,6 +172,14 @@ class OutlineViewModel(
 
     /** Last clock action failure for the UI (cleared on the next action). */
     val clockFailure: StateFlow<ClockFailure?> = _clockFailure.asStateFlow()
+
+    private val _todoFailure = MutableStateFlow<TodoFailure?>(null)
+
+    /**
+     * Last TODO/DONE cycle failure for the banner (S-037 FR-T5, T-204);
+     * cleared on the next cycle.
+     */
+    val todoFailure: StateFlow<TodoFailure?> = _todoFailure.asStateFlow()
 
     private val _queryState = MutableStateFlow<OutlineQueryState>(OutlineQueryState.Idle)
 
@@ -332,6 +344,42 @@ class OutlineViewModel(
                 ClockOutcome.Saved -> load()
                 ClockOutcome.Unchanged -> Unit
                 is ClockOutcome.Failed -> _clockFailure.value = outcome.failure
+            }
+        }
+    }
+
+    /**
+     * Cycles the TODO keyword of [headline] like `org-todo` (S-037 FR-T1/T2,
+     * T-204). The repository writes the file through the save pipeline; after
+     * a success the outline is reloaded so the row shows the new keyword and
+     * its face (FR-T6).
+     */
+    fun cycleTodoKeyword(headline: Headline) {
+        val repository = todoCycleRepository ?: return
+        _todoFailure.value = null
+        viewModelScope.launch {
+            val outcome = try {
+                withContext(ioDispatcher) {
+                    repository.cycle(relativePath, headline.startLine)
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                TodoCycleOutcome.Failed(TodoFailure.SAVE_ERROR)
+            }
+            when (outcome) {
+                is TodoCycleOutcome.Saved -> {
+                    AppLog.event(
+                        "ui.outline.todo_cycle",
+                        attributes = mapOf(
+                            "line" to headline.startLine.toString(),
+                            "from" to (outcome.from ?: NONE),
+                            "to" to (outcome.to ?: NONE),
+                        ),
+                    )
+                    load()
+                }
+                is TodoCycleOutcome.Failed -> _todoFailure.value = outcome.failure
             }
         }
     }
@@ -542,12 +590,16 @@ class OutlineViewModel(
         private const val PERF_OUTLINE_NARROW = "perf.outline.narrow"
         private const val PERF_OUTLINE_FLATTEN = "perf.outline.flatten"
 
+        /** Journal value for an absent TODO keyword (FR-T1: `from`/`to`). */
+        private const val NONE = "none"
+
         /** Manual DI (OQ-009): the route supplies the path and repository. */
         fun factory(
             relativePath: String,
             repository: OutlineDocumentRepository,
             narrowingSession: NarrowingSession,
             clockRepository: ClockRepository? = null,
+            todoCycleRepository: TodoCycleRepository? = null,
             engine: (() -> EmacsEngine)? = null,
             initialStartLine: Int? = null,
             initialFocus: Boolean = true,
@@ -562,6 +614,7 @@ class OutlineViewModel(
                     repository = repository,
                     narrowingSession = narrowingSession,
                     clockRepository = clockRepository,
+                    todoCycleRepository = todoCycleRepository,
                     engine = engine,
                     initialStartLine = initialStartLine,
                     initialFocus = initialFocus,

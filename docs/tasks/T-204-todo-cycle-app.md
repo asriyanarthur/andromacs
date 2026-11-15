@@ -1,7 +1,7 @@
 # T-204: TODO/DONE-цикл в outline — repository, VM, пункт меню, баннер ошибок
 
 - **ID:** T-204
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-15, проверки зелёные; коммит — primary)
 - **Milestone:** M44
 - **Связь со спецификацией:** S-037 (FR-T1, FR-T4…FR-T6, TC-4, TC-6 частично, TC-7)
 
@@ -134,3 +134,4 @@ M
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-15 | Создано (primary) |
+| 2026-11-15 | Реализовано (executor): новые `feature/todo/{TodoCycleRepository,MirrorTodoCycleRepository}.kt`; wiring `AppContainer.todoCycleRepository` + `OutlineRoute`/`OutlineViewModel.factory`; VM `cycleTodoKeyword`/`todoFailure`, событие `ui.outline.todo_cycle` (line/from/to, отсутствующий ключевик — `none`); пункт меню `outline-todo-cycle-<line>` после fold-пункта; баннер `outline-todo-error`; строки: новая `todo_error_not_found`, остальные — `clock_error_missing/stale/conflict/save/load`. Тесты: JVM `OutlineViewModelTest` +4, новый `MirrorTodoCycleRepositoryTest` 6 (успех TODO→NEXT, вставка TODO, удаление CANCEL, NOT_FOUND, MIRROR_STALE, CONFLICT); instrumented `OutlineScreenTest` +2 (только компиляция); Maestro `39_outline_todo_cycle.yaml` (не запускался). Проверки: `:app:testDebugUnitTest` 496 тестов/0 failures (Rust-ядро host собрано, пропусков 0), `:app:compileDebugAndroidTestKotlin`, `:app:lintDebug` — BUILD SUCCESSFUL. Отклонение: конструктор repo принимает `EditorSaveRepository` (интерфейс) вместо конкретного `SafSavePipeline` — контракт вызова тот же, но паттерн становится тестируемым на JVM. |

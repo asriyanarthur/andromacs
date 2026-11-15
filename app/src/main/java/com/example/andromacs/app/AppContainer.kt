@@ -55,6 +55,8 @@ import com.example.andromacs.feature.capture.CaptureTemplateWriter
 import com.example.andromacs.feature.capture.DataStoreCaptureTemplateRepository
 import com.example.andromacs.feature.clock.ClockRepository
 import com.example.andromacs.feature.clock.MirrorClockRepository
+import com.example.andromacs.feature.todo.MirrorTodoCycleRepository
+import com.example.andromacs.feature.todo.TodoCycleRepository
 import com.example.andromacs.feature.agenda.AgendaRepository
 import com.example.andromacs.feature.editor.EditorDocumentRepository
 import com.example.andromacs.feature.editor.EditorSaveRepository
@@ -560,6 +562,17 @@ class AppContainer(context: Context) {
             settingsRepository = folderSettingsRepository,
             mirrorStore = mirrorStore,
             saveRepository = safSavePipeline,
+        )
+    }
+
+    /** TODO/DONE cycle over the mirror + save pipeline (S-037, T-204). */
+    val todoCycleRepository: TodoCycleRepository by lazy {
+        MirrorTodoCycleRepository(
+            settingsRepository = folderSettingsRepository,
+            mirrorStore = mirrorStore,
+            saveRepository = safSavePipeline,
+            // The app-wide S-021 set; a changed setting applies immediately.
+            keywords = { todoKeywordsCache },
         )
     }
 

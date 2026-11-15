@@ -14,6 +14,9 @@ import com.example.andromacs.core.parser.OutlineNarrowing
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockOutcome
 import com.example.andromacs.feature.clock.ClockRepository
+import com.example.andromacs.feature.todo.TodoCycleOutcome
+import com.example.andromacs.feature.todo.TodoCycleRepository
+import com.example.andromacs.feature.todo.TodoFailure
 import java.time.Duration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -832,9 +835,94 @@ class OutlineViewModelTest {
         assertTrue(repository.calls >= 2)
     }
 
+    // ---- S-037 (T-204): TODO/DONE cycle ------------------------------------
+
     @Test
-    fun `engine query maps results and keeps the native document`() = runTest {
-        val engine = FakeEmacsEngine()
+    fun `todo cycle success reloads the document and clears the failure`() = runTest {
+        val todo = FakeTodoCycleRepository(
+            outcome = TodoCycleOutcome.Saved(from = "TODO", to = "NEXT"),
+        )
+        val repository = FakeOutlineRepository(result = loaded(document))
+        val viewModel = viewModel(
+            repository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            todo = todo,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.cycleTodoKeyword(document.roots[0])
+        advanceUntilIdle()
+
+        assertEquals("todo.org" to 0, todo.lastCycle)
+        assertTrue("the outline reloads after the save", repository.calls >= 2)
+        assertEquals(null, viewModel.todoFailure.value)
+    }
+
+    @Test
+    fun `todo cycle failure is surfaced in the banner state`() = runTest {
+        val todo = FakeTodoCycleRepository(
+            outcome = TodoCycleOutcome.Failed(TodoFailure.MIRROR_STALE),
+        )
+        val repository = FakeOutlineRepository(result = loaded(document))
+        val viewModel = viewModel(
+            repository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            todo = todo,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        val loadsBefore = repository.calls
+
+        viewModel.cycleTodoKeyword(document.roots[0])
+        advanceUntilIdle()
+
+        assertEquals(TodoFailure.MIRROR_STALE, viewModel.todoFailure.value)
+        assertEquals("the file is not reloaded on failure", loadsBefore, repository.calls)
+    }
+
+    @Test
+    fun `todo cycle exception becomes a save error`() = runTest {
+        val todo = FakeTodoCycleRepository(error = IllegalStateException("boom"))
+        val viewModel = viewModel(
+            FakeOutlineRepository(result = loaded(document)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            todo = todo,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.cycleTodoKeyword(document.roots[0])
+        advanceUntilIdle()
+
+        assertEquals(TodoFailure.SAVE_ERROR, viewModel.todoFailure.value)
+    }
+
+    @Test
+    fun `a successful todo cycle clears the previous failure`() = runTest {
+        val todo = FakeTodoCycleRepository(
+            outcome = TodoCycleOutcome.Failed(TodoFailure.CONFLICT),
+        )
+        val viewModel = viewModel(
+            FakeOutlineRepository(result = loaded(document)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            todo = todo,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        viewModel.cycleTodoKeyword(document.roots[0])
+        advanceUntilIdle()
+        assertEquals(TodoFailure.CONFLICT, viewModel.todoFailure.value)
+
+        todo.outcome = TodoCycleOutcome.Saved(from = "TODO", to = "NEXT")
+        viewModel.cycleTodoKeyword(document.roots[0])
+        advanceUntilIdle()
+
+        assertEquals(null, viewModel.todoFailure.value)
+    }
+
+    @Test
+    fun `engine query maps results and keeps the native document`() = runTest {        val engine = FakeEmacsEngine()
         engine.enqueueSuccess(
             OutlineQueryResult(
                 items = listOf(OutlineItem(startLine = 3, level = 2, title = "Child")),
@@ -932,6 +1020,7 @@ class OutlineViewModelTest {
         repository: OutlineDocumentRepository,
         ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = mainDispatcher,
         clock: ClockRepository? = null,
+        todo: TodoCycleRepository? = null,
         engine: EmacsEngine? = null,
         initialStartLine: Int? = null,
         initialFocus: Boolean = true,
@@ -943,10 +1032,25 @@ class OutlineViewModelTest {
         narrowingSession = session,
         ioDispatcher = ioDispatcher,
         clockRepository = clock,
+        todoCycleRepository = todo,
         engine = engine?.let { current -> { current } },
         initialStartLine = initialStartLine,
         initialFocus = initialFocus,
     )
+
+    private class FakeTodoCycleRepository(
+        var outcome: TodoCycleOutcome = TodoCycleOutcome.Saved(from = "TODO", to = "NEXT"),
+        private val error: Exception? = null,
+    ) : TodoCycleRepository {
+
+        var lastCycle: Pair<String, Int>? = null
+
+        override suspend fun cycle(relativePath: String, headlineStartLine: Int): TodoCycleOutcome {
+            lastCycle = relativePath to headlineStartLine
+            error?.let { throw it }
+            return outcome
+        }
+    }
 
     private class FakeClockRepository(
         private val clockIn: ClockOutcome = ClockOutcome.Saved,

@@ -25,6 +25,19 @@
 
 ### Added
 
+- **TODO/DONE-цикл в outline (S-037 FR-T1/FR-T4…T6, T-204):** пункт меню
+  строки «Переключить TODO/DONE» (`outline_todo_cycle`, testTag
+  `outline-todo-cycle-<line>`, после пункта свёртки, на всех строках) —
+  `TodoCycleRepository`/`MirrorTodoCycleRepository` (`feature/todo`, паттерн
+  clock-in: settings → зеркало + freshness → `TodoKeywordEdit` →
+  `SafSavePipeline.save`, набор ключевиков — `keywords: () -> TodoKeywordSet`
+  из `todoKeywordsCache`), VM `cycleTodoKeyword`/`todoFailure` и журнал
+  `ui.outline.todo_cycle` (`line`, `from`, `to`), баннер `outline-todo-error`
+  (новая строка только `todo_error_not_found`, остальные тексты —
+  `clock_error_*`), reload outline после успеха (грань S-030 — существующая).
+  JVM-тесты: +10 (VM 4, `MirrorTodoCycleRepositoryTest` 6); instrumented
+  `OutlineScreenTest` +2 (компиляция); Maestro `39_outline_todo_cycle.yaml`.
+
 - **Ядро S-037 (T-203):** `TodoKeywordSet.nextOf` — цикл ключевиков
   `org-todo` по настроенному набору (S-021): текущий → следующий, последний →
   удаление, неизвестный/отсутствующий → первый active; `TodoKeywordEdit`

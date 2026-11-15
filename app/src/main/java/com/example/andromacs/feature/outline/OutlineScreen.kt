@@ -74,6 +74,8 @@ import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.core.parser.resolveFocus
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockRepository
+import com.example.andromacs.feature.todo.TodoCycleRepository
+import com.example.andromacs.feature.todo.TodoFailure
 import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AppMono
 import com.example.andromacs.ui.theme.AndromacsTheme
@@ -104,6 +106,8 @@ fun OutlineRoute(
     initialFocus: Boolean = true,
     refreshKey: Int = 0,
     clockRepository: ClockRepository? = null,
+    /** TODO/DONE cycle of the rows (S-037 FR-T1/T4, T-204). */
+    todoCycleRepository: TodoCycleRepository? = null,
     engine: (() -> EmacsEngine)? = null,
     onRefile: ((Headline) -> Unit)? = null,
     onProperties: ((Headline) -> Unit)? = null,
@@ -134,6 +138,7 @@ fun OutlineRoute(
             repository = repository,
             narrowingSession = narrowingSession,
             clockRepository = clockRepository,
+            todoCycleRepository = todoCycleRepository,
             engine = engine,
             initialStartLine = initialStartLine,
             initialFocus = initialFocus,
@@ -146,6 +151,7 @@ fun OutlineRoute(
     val focusLost by viewModel.focusLost.collectAsState()
     val clockTotals by viewModel.clockTotals.collectAsState()
     val clockFailure by viewModel.clockFailure.collectAsState()
+    val todoFailure by viewModel.todoFailure.collectAsState()
     val queryState by viewModel.queryState.collectAsState()
     // S-036: the visible rows live in the VM (T-198).
     val rows by viewModel.rows.collectAsState()
@@ -261,6 +267,8 @@ fun OutlineRoute(
         clockFailure = clockFailure,
         onClockIn = viewModel::clockIn,
         onClockOut = viewModel::clockOut,
+        todoFailure = todoFailure,
+        onCycleTodo = viewModel::cycleTodoKeyword,
         onLinkClick = onLinkClick,
         engineQuery = queryState,
         onRunEngineQuery = viewModel::runEngineQuery,
@@ -307,6 +315,10 @@ fun OutlineScreen(
     clockFailure: ClockFailure? = null,
     onClockIn: ((Headline) -> Unit)? = null,
     onClockOut: (() -> Unit)? = null,
+    /** Последняя ошибка TODO/DONE-цикла (S-037 FR-T5). */
+    todoFailure: TodoFailure? = null,
+    /** Пункт «Переключить TODO/DONE» в меню строки (S-037 FR-T1); `null` — скрыт. */
+    onCycleTodo: ((Headline) -> Unit)? = null,
     onLinkClick: (OrgLink) -> Unit = {},
     engineQuery: OutlineQueryState = OutlineQueryState.Idle,
     onRunEngineQuery: (String) -> Unit = {},
@@ -536,6 +548,18 @@ fun OutlineScreen(
                         .testTag("outline-clock-error"),
                 )
             }
+            todoFailure?.let { failure ->
+                // S-037 FR-T5: the TODO/DONE errors reuse the clock texts where
+                // the meaning is the same; only NOT_FOUND has its own wording.
+                Text(
+                    text = todoFailureMessage(failure),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .testTag("outline-todo-error"),
+                )
+            }
             if (focusLost) {
                 // S-017 FR-9/US-30: the anchor did not survive the reload; the
                 // filter (if any) is kept and the whole file is shown again.
@@ -565,6 +589,7 @@ fun OutlineScreen(
                         onProperties = onProperties,
                         clockTotals = clockTotals,
                         onClockIn = onClockIn,
+                        onCycleTodo = onCycleTodo,
                         onLinkClick = onLinkClick,
                         scrollTarget = scrollTarget,
                         todoKeywords = todoKeywords,
@@ -602,6 +627,7 @@ private fun OutlineContent(
     onProperties: ((Headline) -> Unit)?,
     clockTotals: Map<Int, Duration>,
     onClockIn: ((Headline) -> Unit)?,
+    onCycleTodo: ((Headline) -> Unit)?,
     onLinkClick: (OrgLink) -> Unit,
     scrollTarget: Int?,
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
@@ -707,6 +733,7 @@ private fun OutlineContent(
                         onProperties = onProperties,
                         onClockIn = onClockIn,
                         clockTotal = clockTotals[entry.headline.startLine],
+                        onCycleTodo = onCycleTodo,
                         onLinkClick = onLinkClick,
                         todoKeywords = todoKeywords,
                     )
@@ -806,6 +833,7 @@ private fun OutlineRow(
     onProperties: ((Headline) -> Unit)?,
     onClockIn: ((Headline) -> Unit)?,
     clockTotal: Duration?,
+    onCycleTodo: ((Headline) -> Unit)?,
     onLinkClick: (OrgLink) -> Unit,
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
 ) {
@@ -939,6 +967,18 @@ private fun OutlineRow(
                     modifier = Modifier.testTag("outline-fold-menu-${headline.startLine}"),
                 )
             }
+            if (onCycleTodo != null) {
+                // S-037 FR-T1: `org-todo` cycle on every row, right after the
+                // fold toggle (S-037 §7 menu order). The VM writes the journal.
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.outline_todo_cycle)) },
+                    onClick = {
+                        refileMenuOpen = false
+                        onCycleTodo.invoke(headline)
+                    },
+                    modifier = Modifier.testTag("outline-todo-cycle-${headline.startLine}"),
+                )
+            }
             if (onClockIn != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.outline_clock_in)) },
@@ -997,6 +1037,19 @@ private fun clockFailureMessage(failure: ClockFailure): String = stringResource(
         ClockFailure.FILE_MISSING -> R.string.clock_error_missing
         ClockFailure.SAVE_ERROR -> R.string.clock_error_save
         ClockFailure.LOAD_FAILED -> R.string.clock_error_load
+    },
+)
+
+@Composable
+private fun todoFailureMessage(failure: TodoFailure): String = stringResource(
+    when (failure) {
+        TodoFailure.NOT_FOUND -> R.string.todo_error_not_found
+        // S-037 FR-T5: the rest reuse the clock texts (same meaning).
+        TodoFailure.FILE_MISSING -> R.string.clock_error_missing
+        TodoFailure.MIRROR_STALE -> R.string.clock_error_stale
+        TodoFailure.CONFLICT -> R.string.clock_error_conflict
+        TodoFailure.SAVE_ERROR -> R.string.clock_error_save
+        TodoFailure.LOAD_FAILED -> R.string.clock_error_load
     },
 )
 

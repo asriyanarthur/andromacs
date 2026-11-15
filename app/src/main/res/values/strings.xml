@@ -43,6 +43,7 @@
     <string name="outline_properties">Свойства…</string>
     <string name="outline_clock_in">Начать отсчёт</string>
     <string name="outline_clock_out">Остановить отсчёт</string>
+    <string name="outline_todo_cycle">Переключить TODO/DONE</string>
     <string name="outline_engine_query">Emacs-запрос…</string>
     <string name="outline_query_title">Запрос к Emacs</string>
     <string name="outline_query_hint">Org-запрос: TODO=«WAITING», +work, LEVEL=2</string>
@@ -289,6 +290,8 @@
     <string name="clock_error_missing">Файл не найден.</string>
     <string name="clock_error_save">Не удалось сохранить отсчёт.</string>
     <string name="clock_error_load">Не удалось загрузить файл.</string>
+    <!-- S-037 FR-T5: only NOT_FOUND is new; the rest reuse clock_error_*. -->
+    <string name="todo_error_not_found">Заголовок не найден — файл изменился?</string>
 
     <!-- Properties editor (T-051, S-009) -->
     <string name="properties_title">Свойства</string>

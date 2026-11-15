@@ -1,0 +1,59 @@
+appId: com.example.andromacs
+name: "39 Outline: «Переключить TODO/DONE» циклит ключевик строки"
+
+---
+
+# Юзкейс S-037 (US-63, TC-7): открыть demo.org → тап по строке «TODO Задача
+# два» → меню строки → «Переключить TODO/DONE» → строка показывает NEXT →
+# повтор → WAITING. Цикл идёт по настроенному набору S-021 (по умолчанию
+# TODO → NEXT → WAITING → DONE → …), файл пишется через save-pipeline, outline
+# перезагружается (FR-T4/FR-T6).
+#
+# Файл открывается из панели слева: домашний экран — повестка (S-022).
+- launchApp
+- extendedWaitUntil:
+    visible: "Agenda"
+    timeout: 60000
+# Drawer: файлов .org теперь 9 (фикстура versions.org, T-195A) — demo.org
+# за нижним краем списка, прокручиваем до него (T-196).
+- tapOn: "☰"
+- scrollUntilVisible:
+    element:
+      text: "demo\\.org"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Задача два.*"
+    timeout: 30000
+# Исходное состояние задачи — TODO (фикстура demo.org).
+- assertVisible: ".*TODO Задача два.*"
+
+# Короткий тап по строке → меню строки (S-032 FR-C1). Строка outline —
+# многострочный raw-узел (T-186), поэтому матчим regex; index 0 безопасен:
+# баннера «Фокус: …» здесь нет.
+- tapOn:
+    text: ".*Задача два.*"
+    index: 0
+- extendedWaitUntil:
+    visible: "Переключить TODO/DONE"
+    timeout: 15000
+- tapOn: "Переключить TODO/DONE"
+# FR-T6: outline перезагружается, строка показывает следующий ключевик.
+- extendedWaitUntil:
+    visible: ".*NEXT Задача два.*"
+    timeout: 30000
+- assertNotVisible: ".*TODO Задача два.*"
+
+# Ещё один цикл: NEXT → WAITING.
+- tapOn:
+    text: ".*Задача два.*"
+    index: 0
+- extendedWaitUntil:
+    visible: "Переключить TODO/DONE"
+    timeout: 15000
+- tapOn: "Переключить TODO/DONE"
+- extendedWaitUntil:
+    visible: ".*WAITING Задача два.*"
+    timeout: 30000
+- assertNotVisible: ".*NEXT Задача два.*"

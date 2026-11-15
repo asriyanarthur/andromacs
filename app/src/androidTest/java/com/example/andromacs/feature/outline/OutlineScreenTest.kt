@@ -27,6 +27,7 @@ import com.example.andromacs.core.parser.OutlineEntry
 import com.example.andromacs.core.parser.OutlineFocus
 import com.example.andromacs.core.parser.OutlineTree
 import com.example.andromacs.core.parser.RustOrgParserEngine
+import com.example.andromacs.feature.todo.TodoFailure
 import com.example.andromacs.ui.navigation.BackSignals
 import com.example.andromacs.ui.navigation.NavState
 import com.example.andromacs.ui.navigation.NavigationBackHandler
@@ -117,6 +118,8 @@ class OutlineScreenTest {
         onExpandAll: () -> Unit = {},
         onClockOut: (() -> Unit)? = null,
         clockTotals: Map<Int, Duration> = emptyMap(),
+        todoFailure: TodoFailure? = null,
+        onCycleTodo: ((Headline) -> Unit)? = null,
         onEdit: (() -> Unit)? = null,
         onSearch: (() -> Unit)? = null,
     ) {
@@ -132,6 +135,8 @@ class OutlineScreenTest {
                 onToggleFocus = onToggleFocus,
                 onClockOut = onClockOut,
                 clockTotals = clockTotals,
+                todoFailure = todoFailure,
+                onCycleTodo = onCycleTodo,
                 onEdit = onEdit,
                 onSearch = onSearch,
                 initialStartLine = null,
@@ -411,6 +416,47 @@ class OutlineScreenTest {
 
         composeRule.onNodeWithTag("outline-search").assertIsDisplayed().performClick()
         composeRule.runOnIdle { assertTrue(searched) }
+    }
+
+    // ------------------------------------------------------------------
+    // TODO/DONE cycle (S-037 FR-T1/FR-T5, T-204)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun todoCycleMenu_isOnEveryRowAndCallsBackWithTheHeadline() {
+        var cycled: Headline? = null
+        composeRule.setContent {
+            LoadedOutline(onCycleTodo = { headline -> cycled = headline })
+        }
+
+        // FR-T1: the item is after the fold toggle and always visible — even on
+        // a row without children and without a keyword.
+        composeRule.onNodeWithTag("outline-row-0").performClick()
+        composeRule.onNodeWithTag("outline-todo-cycle-0").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-todo-cycle-0").performClick()
+
+        composeRule.runOnIdle {
+            assertEquals("Fix the door handle", cycled?.title)
+            assertEquals(0, cycled?.startLine)
+        }
+
+        composeRule.onNodeWithTag("outline-row-${document.roots[1].startLine}").performClick()
+        composeRule.onNodeWithTag("outline-todo-cycle-${document.roots[1].startLine}")
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun todoError_isShownInTheBanner() {
+        composeRule.setContent {
+            LoadedOutline(todoFailure = TodoFailure.NOT_FOUND)
+        }
+
+        composeRule.onNodeWithTag("outline-todo-error", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(
+            context.getString(R.string.todo_error_not_found),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
     }
 
     @Test
