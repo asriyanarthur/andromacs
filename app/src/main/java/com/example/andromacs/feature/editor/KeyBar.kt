@@ -22,8 +22,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
+import com.example.andromacs.ui.theme.AppMono
 import androidx.compose.ui.unit.dp
 
 /**
@@ -174,7 +174,7 @@ private fun KeyBarButton(
     val text = @Composable {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+            style = MaterialTheme.typography.labelMedium.copy(fontFamily = AppMono),
             maxLines = 1,
         )
     }

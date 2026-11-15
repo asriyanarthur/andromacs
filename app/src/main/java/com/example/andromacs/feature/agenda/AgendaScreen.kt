@@ -45,7 +45,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -63,6 +62,7 @@ import com.example.andromacs.core.parser.AgendaSection
 import com.example.andromacs.core.parser.AgendaSectionData
 import com.example.andromacs.core.parser.OrgFace
 import com.example.andromacs.core.parser.TodoKeywordSet
+import com.example.andromacs.ui.theme.AppMono
 import com.example.andromacs.ui.theme.LocalOrgFaces
 import com.example.andromacs.ui.theme.spanStyle
 import java.time.LocalDate
@@ -581,7 +581,7 @@ private fun AgendaRow(
         ) {
             Text(
                 text = rowText,
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -589,7 +589,7 @@ private fun AgendaRow(
             if (entry.tags.isNotEmpty()) {
                 Text(
                     text = tagsText,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono),
                     maxLines = 1,
                     modifier = Modifier.padding(start = 8.dp),
                 )

@@ -55,7 +55,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,6 +73,7 @@ import com.example.andromacs.core.parser.OrgFaceSpan
 import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.ui.navigation.ScreenBackGuard
+import com.example.andromacs.ui.theme.AppMono
 import com.example.andromacs.ui.theme.AndromacsTheme
 import com.example.andromacs.ui.theme.LocalOrgFaces
 import kotlinx.coroutines.Dispatchers
@@ -940,7 +940,7 @@ private fun EditorContent(
                 }
                 .testTag("editor-text"),
             textStyle = MaterialTheme.typography.bodyLarge.copy(
-                fontFamily = FontFamily.Monospace,
+                fontFamily = AppMono,
                 color = MaterialTheme.colorScheme.onSurface,
             ),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),

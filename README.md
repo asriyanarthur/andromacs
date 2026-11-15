@@ -109,3 +109,11 @@ test-fixtures/org/   — golden-файлы .org для тестов
 ## Лицензия
 
 [Apache License 2.0](LICENSE).
+
+## Сторонние компоненты
+
+- **JetBrains Mono** (v2.304, Regular/Bold/Italic/BoldItalic) — встроенный
+  моноширинный шрифт приложения (S-034, ADR-0021): ресурсы
+  `app/src/main/res/font/jetbrains_mono_*.ttf`. Лицензия —
+  [SIL Open Font License 1.1](third_party/JetBrainsMono-OFL.txt)
+  (`third_party/JetBrainsMono-OFL.txt`).

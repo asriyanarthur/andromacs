@@ -1,7 +1,8 @@
 # T-188: Встроенный моноширинный шрифт JetBrains Mono (ресурсы + AppMono + замена)
 
 - **ID:** T-188
-- **Статус:** `ready`
+- **Статус:** `done` (2026-11-15; JVM-тесты `:app` — 447/447, lint 0 errors,
+  APK 68 416 273 Б, прирост ≤ 1.1 МБ несжатого шрифта)
 - **Milestone:** M41
 - **Связь со спецификацией:** [S-034](../specs/S-034-bundled-monospace-font.md)
   FR-A…FR-D, NFR-1/3, TC-1/TC-2; [ADR-0021](../adr/0021-bundled-monospace-font.md)
@@ -79,3 +80,27 @@ ls -l app/build/outputs/apk/debug/andromacs-app-debug-arm64-v8a.apk  # до/по
 
 Список файлов (включая размеры 4 TTF), дельта размера APK, grep-результат
 (0 вхождений), числа тестов/lint, куда добавлены упоминания лицензии.
+
+## История изменений
+
+- 2026-11-15: реализовано. Шрифт JetBrainsMono-2.304.zip (GitHub releases)
+  распакован, взяты статические TTF из `fonts/ttf/`
+  (Regular 273 900 Б, Bold 277 828 Б, Italic 276 840 Б,
+  BoldItalic 279 832 Б; variable `[wght]` не брались) →
+  `app/src/main/res/font/jetbrains_mono_{regular,bold,italic,bold_italic}.ttf`;
+  `OFL.txt` → `third_party/JetBrainsMono-OFL.txt` (4 399 Б). Новый
+  `app/.../ui/theme/AppMono.kt` — `FontFamily` из 4 начертаний (все
+  комбинации weight×style). `FontFamily.Monospace` → `AppMono` в 6 точках:
+  EditorScreen:943, OutlineScreen:864, AgendaScreen:584/592,
+  AgendaHelpScreen:103, KeyBar:177; импорт `FontFamily` удалён (больше не
+  используется), добавлен импорт `AppMono`. Метрики поверхностей не менялись
+  (FR-D). README — новый раздел «Сторонние компоненты» (JetBrains Mono,
+  OFL-1.1, ссылка на текст лицензии); CHANGELOG — запись в
+  `[Unreleased] → Fixed`.
+  Проверки: `:app:testDebugUnitTest` 447/447 PASS, `:app:lintDebug` 0 errors
+  (39 warnings / 5 hints — без font-замечаний), `:app:assembleDebug` зелёный;
+  `grep -rn "FontFamily.Monospace" app/src/main` — 0. APK 68 416 273 Б против
+  «до» 68 415 949 Б (сборка без шрифта — ровно 68 415 949 Б, т.е. эталон
+  воспроизведён): шрифт в APK занимает 527 КБ в сжатом виде (1 108 400 Б
+  несжатых), NFR-1 (≤ 3.5 МБ) выполнен. APK подписан, `unzip -t` — без
+  ошибок. Эмулятор/Maestro не запускались (T-189); коммит не делался.
