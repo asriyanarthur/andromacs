@@ -105,10 +105,14 @@ adb -s "$DEVICE" shell wm dismiss-keyguard >/dev/null 2>&1
 # прогонов — пост-проверки T-161 §7.3 иначе ловят чужие FATAL/TransactionTooLarge.
 adb -s "$DEVICE" logcat -c >/dev/null 2>&1 || true
 adb -s "$DEVICE" logcat -b crash -c >/dev/null 2>&1 || true
-# Размер main-буфера logcat (T-186): дефолтных 2 МиБ не хватало — шум флоу 92,
-# идущего ПОСЛЕ 90, вытеснял события perf.editor.window / ui.editor.save, и
-# пост-проверки check-90 давали ложный FAIL (при `--only 00,90` — 10/10 PASS).
-# 16 МиБ покрывают прогон с запасом.
+# Размер main-буфера logcat (T-186). Правка раунда 2 (T-187): размер буфера
+# проблему НЕ решает — вытеснения по объёму нет (в конце прогона readable
+# 0.2–0.6 МиБ при темпе ~1.5–8 КБ/с). Фактический root-cause: читаемое окно
+# журнала обрезается на СТАРТЕ каждого флоу (Maestro/logd продвигают
+# read-head), поэтому `logcat -d` после сьюта физически не видит события
+# флоу 90. Лечится снапшотом $OUT_DIR/flow90.logcat сразу после флоу 90
+# (см. ветку `90_*` в цикле). `-G 16M` оставлен как безвредная страховка от
+# шумных прогонов.
 if ! adb -s "$DEVICE" logcat -G 16M >/dev/null 2>&1; then
   fail "Не удалось увеличить буфер logcat (продолжаем: check-90 может ложно падать)"
 fi
@@ -224,6 +228,15 @@ for flow in "${FLOWS[@]}"; do
   else
     fail "Флоу $name — FAIL (лог: $OUT_DIR/$name.log)"
     FAILED=$((FAILED + 1))
+  fi
+
+  # Снапшот журнала сразу после флоу 90 (T-187): читаемое окно logcat
+  # обрезается на старте каждого следующего флоу, поэтому `logcat -d` после
+  # сьюта событий флоу 90 уже не содержит. Теги — как в check-90.sh §5.
+  if [[ "$name" == 90_* ]]; then
+    adb -s "$DEVICE" logcat -d -s AndromacsEvent AndromacsPerf AndromacsCount \
+      > "$OUT_DIR/flow90.logcat" 2>/dev/null || true
+    log "Журнал флоу 90 → $OUT_DIR/flow90.logcat"
   fi
 
   # Содержимое сохранённого файла (T-105): правка в сужённом поддереве должна

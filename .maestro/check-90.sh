@@ -131,9 +131,21 @@ else
 fi
 
 # --- 5. Журнал -----------------------------------------------------------------
-JOURNAL="$OUT_DIR/check-90.logcat"
-adb -s "$DEVICE" logcat -d -s AndromacsEvent AndromacsPerf AndromacsCount \
-  > "$JOURNAL" 2>/dev/null
+# Источник — снапшот $OUT_DIR/flow90.logcat, снятый run.sh сразу после флоу 90
+# (T-187): читаемое окно logcat обрезается на старте каждого следующего флоу,
+# поэтому живой `logcat -d` после сьюта событий 90 не содержит. Fallback на
+# живой logcat — ручной запуск check-90.sh без run.sh (снапшота нет).
+SNAPSHOT="$OUT_DIR/flow90.logcat"
+if [[ -s "$SNAPSHOT" ]]; then
+  JOURNAL="$SNAPSHOT"
+  JOURNAL_SRC="snapshot"
+else
+  JOURNAL="$OUT_DIR/check-90.logcat"
+  adb -s "$DEVICE" logcat -d -s AndromacsEvent AndromacsPerf AndromacsCount \
+    > "$JOURNAL" 2>/dev/null
+  JOURNAL_SRC="live"
+fi
+info "журнал: источник $JOURNAL_SRC ($JOURNAL)"
 if grep -q "perf.editor.window" "$JOURNAL"; then
   pass "в журнале есть perf.editor.window"
 else
