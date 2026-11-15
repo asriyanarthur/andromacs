@@ -176,7 +176,10 @@ class OutlineViewModel(
             }
 
             _state.value = when (result) {
-                is OutlineLoadResult.Loaded -> OutlineState.Loaded(result.document)
+                is OutlineLoadResult.Loaded -> OutlineState.Loaded(
+                    document = result.document,
+                    rawText = result.rawText,
+                )
                 is OutlineLoadResult.Failure -> {
                     AppLog.event("error.outline.load", EventKind.ERROR)
                     OutlineState.Error(result.reason, result.message)

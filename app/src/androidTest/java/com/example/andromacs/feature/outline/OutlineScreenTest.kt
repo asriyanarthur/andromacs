@@ -52,17 +52,19 @@ class OutlineScreenTest {
 
     // В instrumented-прогоне нативная библиотека есть в APK — документы
     // собирает Rust-ядро, единственный парсер после T-098 (ADR-0017).
-    private val document by lazy { parseDocument(
-        listOf(
-            "* TODO Fix the door handle [#A] :home:chore:",
-            "SCHEDULED: <2026-03-01 Sun>",
-            "The handle keeps falling off.",
-            "** DONE Measure the screw size :home:",
-            "M4 x 30 mm.",
-            "* Проект :работа:",
-        ),
-        "todo.org",
-    ) }
+    private val documentLines = listOf(
+        "* TODO Fix the door handle [#A] :home:chore:",
+        "SCHEDULED: <2026-03-01 Sun>",
+        "The handle keeps falling off.",
+        "** DONE Measure the screw size :home:",
+        "M4 x 30 mm.",
+        "* Проект :работа:",
+    )
+
+    private val document by lazy { parseDocument(documentLines, "todo.org") }
+
+    /** The raw file text of [document] (S-033 FR-D1): the rows slice it. */
+    private val documentRaw = documentLines.joinToString("\n")
 
     private fun parseDocument(lines: List<String>, path: String = ""): OrgDocument =
         RustOrgParserEngine.parseText(
@@ -78,7 +80,7 @@ class OutlineScreenTest {
             AndromacsTheme {
                 OutlineScreen(
                     relativePath = "todo.org",
-                    state = OutlineState.Loaded(document),
+                    state = OutlineState.Loaded(document, documentRaw),
                     onBack = {},
                     linkDialog = OutlineLinkDialog(
                         message = context.getString(R.string.outline_link_external),
@@ -99,7 +101,7 @@ class OutlineScreenTest {
             AndromacsTheme {
                 OutlineScreen(
                     relativePath = "todo.org",
-                    state = OutlineState.Loaded(document),
+                    state = OutlineState.Loaded(document, documentRaw),
                     onBack = {},
                     clockTotals = mapOf(document.roots[0].startLine to Duration.ofMinutes(90)),
                 )
@@ -124,7 +126,7 @@ class OutlineScreenTest {
             AndromacsTheme {
                 OutlineScreen(
                     relativePath = "todo.org",
-                    state = OutlineState.Loaded(document),
+                    state = OutlineState.Loaded(document, documentRaw),
                     onBack = {},
                     onClockOut = { stopped++ },
                 )
@@ -142,19 +144,22 @@ class OutlineScreenTest {
             AndromacsTheme {
                 OutlineScreen(
                     relativePath = "todo.org",
-                    state = OutlineState.Loaded(document),
+                    state = OutlineState.Loaded(document, documentRaw),
                     onBack = {},
                 )
             }
         }
 
         composeRule.onNodeWithText("todo.org").assertIsDisplayed()
-        composeRule.onNodeWithText("TODO").assertIsDisplayed()
-        composeRule.onNodeWithText("Fix the door handle").assertIsDisplayed()
-        composeRule.onNodeWithText("[#A]").assertIsDisplayed()
-        composeRule.onAllNodesWithText(":home:")[0].assertIsDisplayed()
-        composeRule.onNodeWithText(":chore:").assertIsDisplayed()
-        composeRule.onNodeWithText("SCHEDULED: <2026-03-01 Sun>").assertIsDisplayed()
+        // S-033 FR-D2: everything is one raw monospaced Text per row, so the
+        // parts are matched as substrings of that text.
+        composeRule.onAllNodesWithText("TODO", substring = true)[0].assertIsDisplayed()
+        composeRule.onAllNodesWithText("Fix the door handle", substring = true)[0].assertIsDisplayed()
+        composeRule.onAllNodesWithText("[#A]", substring = true)[0].assertIsDisplayed()
+        composeRule.onAllNodesWithText(":home:", substring = true)[0].assertIsDisplayed()
+        composeRule.onAllNodesWithText(":chore:", substring = true)[0].assertIsDisplayed()
+        composeRule.onAllNodesWithText("SCHEDULED: <2026-03-01 Sun>", substring = true)[0]
+            .assertIsDisplayed()
     }
 
     @Test
@@ -163,44 +168,40 @@ class OutlineScreenTest {
             AndromacsTheme {
                 OutlineScreen(
                     relativePath = "todo.org",
-                    state = OutlineState.Loaded(document),
+                    state = OutlineState.Loaded(document, documentRaw),
                     onBack = {},
                 )
             }
         }
 
-        composeRule.onNodeWithText("The handle keeps falling off.").assertIsDisplayed()
+        composeRule.onAllNodesWithText("The handle keeps falling off.", substring = true)[0]
+            .assertIsDisplayed()
     }
 
     @Test
-    fun aLongBody_canBeExpandedInPlace() {
-        val longDocument = parseDocument(
-            listOf(
-                "* Task",
-                "line one",
-                "line two",
-                "line three",
-                "line four",
-            ),
+    fun aLongBody_isShownInFullWithoutAnExpandButton() {
+        val longLines = listOf(
+            "* Task",
+            "line one",
+            "line two",
+            "line three",
+            "line four",
         )
+        val longDocument = parseDocument(longLines)
         composeRule.setContent {
             AndromacsTheme {
                 OutlineScreen(
                     relativePath = "long.org",
-                    state = OutlineState.Loaded(longDocument),
+                    state = OutlineState.Loaded(longDocument, longLines.joinToString("\n")),
                     onBack = {},
                 )
             }
         }
 
-        // The body is shortened to a preview; the button opens it in full.
-        composeRule.onNodeWithText("Показать целиком").performClick()
-        // The whole body is a single Text node (its semantics text contains
-        // newlines), so match it by tag and assert the tail of the note is
-        // present once expanded — the text stays in place in the same row.
-        // Same root-cause as the clock tag: the body Text sits inside the
-        // row's combinedClickable subtree and is merged away in the merged
-        // tree, so use the unmerged tree.
+        // S-033 FR-D2/D4: no preview and no "expand" button — the raw row is
+        // the whole note at once. The body is part of a single Text node, so
+        // match it by tag; the row's combinedClickable merges it away in the
+        // merged tree, hence the unmerged one (same as the clock tag).
         composeRule.onNodeWithTag(
             "outline-body-${longDocument.roots[0].startLine}",
             useUnmergedTree = true,
@@ -211,12 +212,13 @@ class OutlineScreenTest {
 
     @Test
     fun initialStartLine_scrollsToHeadline() {
-        val longDocument = parseDocument((0 until 30).map { index -> "* Task $index" })
+        val longLines = (0 until 30).map { index -> "* Task $index" }
+        val longDocument = parseDocument(longLines)
         composeRule.setContent {
             AndromacsTheme {
                 OutlineScreen(
                     relativePath = "long.org",
-                    state = OutlineState.Loaded(longDocument),
+                    state = OutlineState.Loaded(longDocument, longLines.joinToString("\n")),
                     onBack = {},
                     initialStartLine = 20,
                 )
@@ -234,7 +236,7 @@ class OutlineScreenTest {
             AndromacsTheme {
                 OutlineScreen(
                     relativePath = "empty.org",
-                    state = OutlineState.Loaded(empty),
+                    state = OutlineState.Loaded(empty, ""),
                     onBack = {},
                 )
             }
@@ -251,7 +253,7 @@ class OutlineScreenTest {
             AndromacsTheme {
                 OutlineScreen(
                     relativePath = "todo.org",
-                    state = OutlineState.Loaded(document),
+                    state = OutlineState.Loaded(document, documentRaw),
                     onBack = {},
                     folding = folding,
                     onToggleFolding = { headline -> folding = folding.toggle(headline) },
@@ -259,10 +261,10 @@ class OutlineScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Measure the screw size").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Measure the screw size", substring = true)[0].assertIsDisplayed()
         // После S-019 тап по строке сужает дерево; свёртка — только шеврон.
         composeRule.onNodeWithTag("outline-fold-0").performClick()
-        composeRule.onNodeWithText("Measure the screw size").assertIsNotDisplayed()
+        composeRule.onAllNodesWithText("Measure the screw size", substring = true)[0].assertIsNotDisplayed()
     }
 
     @Test
@@ -272,7 +274,7 @@ class OutlineScreenTest {
             AndromacsTheme {
                 OutlineScreen(
                     relativePath = "todo.org",
-                    state = OutlineState.Loaded(document),
+                    state = OutlineState.Loaded(document, documentRaw),
                     onBack = {},
                     onToggleFocus = { headline -> focused = headline },
                 )
@@ -294,7 +296,7 @@ class OutlineScreenTest {
             AndromacsTheme {
                 OutlineScreen(
                     relativePath = "todo.org",
-                    state = OutlineState.Loaded(document),
+                    state = OutlineState.Loaded(document, documentRaw),
                     onBack = {},
                     folding = folding,
                     onToggleFolding = { headline ->
@@ -312,7 +314,7 @@ class OutlineScreenTest {
             // The chevron is its own control: the row must not narrow as well.
             assertNull(focused)
         }
-        composeRule.onNodeWithText("Measure the screw size").assertIsNotDisplayed()
+        composeRule.onAllNodesWithText("Measure the screw size", substring = true)[0].assertIsNotDisplayed()
     }
 
     @Test
@@ -322,7 +324,7 @@ class OutlineScreenTest {
             AndromacsTheme {
                 OutlineScreen(
                     relativePath = "todo.org",
-                    state = OutlineState.Loaded(document),
+                    state = OutlineState.Loaded(document, documentRaw),
                     onBack = {},
                     folding = folding,
                     onToggleFolding = { headline -> folding = folding.toggle(headline) },
@@ -335,7 +337,7 @@ class OutlineScreenTest {
         composeRule.onNodeWithText("⋮").performClick()
         composeRule.onNodeWithText(context.getString(R.string.outline_collapse_all))
             .performClick()
-        composeRule.onNodeWithText("Measure the screw size").assertIsNotDisplayed()
+        composeRule.onAllNodesWithText("Measure the screw size", substring = true)[0].assertIsNotDisplayed()
     }
 
     @Test
@@ -345,7 +347,7 @@ class OutlineScreenTest {
             AndromacsTheme {
                 OutlineScreen(
                     relativePath = "todo.org",
-                    state = OutlineState.Loaded(document),
+                    state = OutlineState.Loaded(document, documentRaw),
                     onBack = {},
                     onEdit = { edited = true },
                 )
@@ -363,7 +365,7 @@ class OutlineScreenTest {
             AndromacsTheme {
                 OutlineScreen(
                     relativePath = "todo.org",
-                    state = OutlineState.Loaded(document),
+                    state = OutlineState.Loaded(document, documentRaw),
                     onBack = {},
                     onSearch = { searched = true },
                 )
@@ -420,7 +422,7 @@ class OutlineScreenTest {
                 )
                 OutlineRoute(
                     relativePath = "todo.org",
-                    repository = FakeOutlineRepository(document),
+                    repository = FakeOutlineRepository(document, documentRaw),
                     narrowingSession = session,
                     backGuard = guard,
                     onBack = { left++ },
@@ -446,9 +448,10 @@ class OutlineScreenTest {
 
     private class FakeOutlineRepository(
         private val document: OrgDocument,
+        private val rawText: String,
     ) : OutlineDocumentRepository {
 
         override suspend fun load(relativePath: String): OutlineLoadResult =
-            OutlineLoadResult.Loaded(document)
+            OutlineLoadResult.Loaded(document, rawText)
     }
 }

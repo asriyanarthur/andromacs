@@ -16,7 +16,15 @@ import kotlinx.coroutines.CancellationException
 /** Result of loading an outline, kept separate from UI state for testability. */
 sealed interface OutlineLoadResult {
 
-    data class Loaded(val document: OrgDocument) : OutlineLoadResult
+    /**
+     * @property document the parsed tree
+     * @property rawText the very same bytes decoded as UTF-8 (BOM stripped);
+     *   the outline rows draw their raw slices from it (S-033 FR-D1)
+     */
+    data class Loaded(
+        val document: OrgDocument,
+        val rawText: String,
+    ) : OutlineLoadResult
 
     data class Failure(
         val reason: OutlineErrorReason,
@@ -79,8 +87,12 @@ class MirrorOutlineDocumentRepository(
         }
 
         return try {
+            // S-033 FR-D1: the outline rows draw the raw org lines, so the
+            // very same bytes go to the reader and to the UI. A UTF-8 BOM is
+            // not part of the first line.
+            val rawText = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
             OutlineLoadResult.Loaded(
-                AppLog.measureSuspend(PERF_OUTLINE_PARSE) {
+                document = AppLog.measureSuspend(PERF_OUTLINE_PARSE) {
                     val cache = parseCache
                     if (cache != null) {
                         // The parse cache (S-015 FR-5): a hit skips the parse;
@@ -99,6 +111,7 @@ class MirrorOutlineDocumentRepository(
                         )
                     }
                 },
+                rawText = rawText,
             )
         } catch (cancellation: CancellationException) {
             throw cancellation

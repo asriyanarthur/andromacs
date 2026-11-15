@@ -3,9 +3,15 @@ package com.example.andromacs.feature.outline
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.EventKind
+import com.example.andromacs.core.logging.EventLog
+import com.example.andromacs.core.logging.LogRecord
+import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgFace
 import com.example.andromacs.core.parser.OrgLink
 import com.example.andromacs.core.parser.OrgLinkParser
+import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.ui.theme.LightOrgFaces
 import com.example.andromacs.ui.theme.spanStyle
 import org.junit.Assert.assertEquals
@@ -273,4 +279,160 @@ class OutlineFaceTextTest {
         assertNotNull(OutlineFaceText.title(garbage, 1, false, emptyList(), faces) {})
         assertTrue(OutlineFaceText.scanInlineGuarded("").isEmpty())
     }
+
+    // ------------------------------------------------------------------
+    // Raw row of the outline (S-033 FR-D2/FR-D3, TC-9)
+    // ------------------------------------------------------------------
+
+    private val rawLines = listOf(
+        "* TODO [#A] Task :work:",
+        "SCHEDULED: <2026-03-01 Sun>",
+        "The handle keeps falling off.",
+        "** DONE Child :home:",
+        "M4 x 30 mm.",
+        "* Other",
+    )
+
+    private fun headline(
+        startLine: Int,
+        endLine: Int,
+        children: List<Headline> = emptyList(),
+        level: Int = 1,
+        title: String = "Task",
+    ) = Headline(
+        level = level,
+        title = title,
+        startLine = startLine,
+        endLine = endLine,
+        children = children,
+    )
+
+    @Test
+    fun `raw slice stops at the first child`() {
+        val child = headline(startLine = 3, endLine = 5, level = 2, title = "Child")
+        val parent = headline(startLine = 0, endLine = 5, children = listOf(child))
+
+        assertEquals(
+            listOf(
+                "* TODO [#A] Task :work:",
+                "SCHEDULED: <2026-03-01 Sun>",
+                "The handle keeps falling off.",
+            ),
+            OutlineFaceText.rawSlice(rawLines, parent),
+        )
+    }
+
+    @Test
+    fun `raw slice of a leaf runs to the end line`() {
+        val child = headline(startLine = 3, endLine = 5, level = 2, title = "Child")
+        assertEquals(
+            listOf("** DONE Child :home:", "M4 x 30 mm."),
+            OutlineFaceText.rawSlice(rawLines, child),
+        )
+    }
+
+    @Test
+    fun `raw slice of the last headline ends at end of file`() {
+        val last = headline(startLine = 5, endLine = 6, title = "Other")
+        assertEquals(listOf("* Other"), OutlineFaceText.rawSlice(rawLines, last))
+    }
+
+    @Test
+    fun `raw slice out of range is empty and logs an error`() {
+        val log = EventLog()
+        AppLog.install(log)
+        try {
+            val beyond = headline(startLine = 9, endLine = 10)
+
+            assertEquals(emptyList<String>(), OutlineFaceText.rawSlice(rawLines, beyond))
+            val event = log.recentRecords()
+                .filterIsInstance<LogRecord.Event>()
+                .single { record -> record.name == OutlineFaceText.RAW_SLICE_ERROR_EVENT }
+            assertEquals(EventKind.ERROR, event.kind)
+            assertEquals("9", event.attributes["start"])
+            assertEquals("10", event.attributes["end"])
+            assertEquals("6", event.attributes["lines"])
+        } finally {
+            AppLog.reset()
+        }
+    }
+
+    @Test
+    fun `raw row text is the joined slice`() {
+        val slice = rawLines.subList(0, 3)
+        val text = OutlineFaceText.rawRow(slice, TodoKeywordSet.DEFAULT, faces) {}
+
+        assertEquals(slice.joinToString("\n"), text.text)
+    }
+
+    @Test
+    fun `raw row paints the scanBlock faces of the slice`() {
+        val text = OutlineFaceText.rawRow(rawLines.subList(0, 3), TodoKeywordSet.DEFAULT, faces) {}
+        val headingLine = rawLines[0]
+
+        // `* ` + `TODO` + title of the heading line (scanBlock faces).
+        text.assertSpan(0, 1, faces.spanStyle(OrgFace.HEADING, 1))
+        text.assertSpan(2, 6, faces.spanStyle(OrgFace.TODO_KEYWORD))
+        // The priority cookie is its own face.
+        text.assertSpan(
+            headingLine.indexOf("[#A]"),
+            headingLine.indexOf("[#A]") + 4,
+            faces.spanStyle(OrgFace.PRIORITY),
+        )
+        // The planning keyword is `SPECIAL_KEYWORD` on the next line.
+        val planStart = headingLine.length + 1
+        text.assertSpan(planStart, planStart + "SCHEDULED:".length, faces.spanStyle(OrgFace.SPECIAL_KEYWORD))
+    }
+
+    @Test
+    fun `raw row paints a table row with the TABLE face`() {
+        val slice = listOf("* Task", "| a | bb |", "|---|---|", "| ccc | d   |")
+        val text = OutlineFaceText.rawRow(slice, TodoKeywordSet.DEFAULT, faces) {}
+
+        var lineStart = 0
+        for (line in slice.drop(1)) {
+            lineStart = text.text.indexOf(line, lineStart)
+            text.assertSpan(lineStart, lineStart + line.length, faces.spanStyle(OrgFace.TABLE))
+            lineStart += line.length
+        }
+    }
+
+    @Test
+    fun `raw row keeps links clickable at slice offsets`() {
+        val slice = listOf(
+            "* Task",
+            "See [[https://example.com][site]] and <https://example.org>.",
+        )
+        val clicked = mutableListOf<OrgLink>()
+        val text = OutlineFaceText.rawRow(slice, TodoKeywordSet.DEFAULT, faces) { link -> clicked += link }
+
+        val secondStart = slice[0].length + 1
+        val expectedStart = secondStart + slice[1].indexOf("[[")
+        val expectedEnd = secondStart + slice[1].indexOf("]]") + 2
+
+        val annotations = text.getLinkAnnotations(0, text.length)
+        assertEquals(1, annotations.size)
+        val range = annotations.single()
+        assertEquals(expectedStart, range.start)
+        assertEquals(expectedEnd, range.end)
+        text.assertSpan(expectedStart, expectedEnd, faces.spanStyle(OrgFace.LINK))
+
+        val clickable = range.item as LinkAnnotation.Clickable
+        clickable.linkInteractionListener?.onClick(clickable)
+        val link = clicked.single()
+        assertEquals(OrgLinkParser.parse("[[https://example.com][site]]").single().target, link.target)
+        assertEquals(expectedStart, link.start)
+        assertEquals(expectedEnd, link.end)
+    }
+
+    @Test
+    fun `raw row of an empty slice is empty and never throws`() {
+        val text = OutlineFaceText.rawRow(emptyList(), TodoKeywordSet.DEFAULT, faces) {}
+        assertEquals("", text.text)
+        assertTrue(text.spanStyles.isEmpty())
+
+        val garbage = listOf("* broken [[ <2026-<> #+ :KEY:", "| a | b", "~~~")
+        assertNotNull(OutlineFaceText.rawRow(garbage, TodoKeywordSet.DEFAULT, faces) {})
+    }
+
 }

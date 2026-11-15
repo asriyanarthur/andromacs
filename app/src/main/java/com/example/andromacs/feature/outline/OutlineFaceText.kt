@@ -7,10 +7,15 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.EventKind
+import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgFace
 import com.example.andromacs.core.parser.OrgFaceScanner
 import com.example.andromacs.core.parser.OrgFaceSpan
+import com.example.andromacs.core.parser.OrgInlineLink
 import com.example.andromacs.core.parser.OrgLink
+import com.example.andromacs.core.parser.OrgLinkParser
+import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.ui.theme.OrgFaces
 import com.example.andromacs.ui.theme.spanStyle
 import java.time.LocalDate
@@ -40,6 +45,9 @@ object OutlineFaceText {
     /** Journal event emitted when the face scanner throws (S-030 NFR-3). */
     const val SCANNER_ERROR_EVENT: String = "ui.faces.scanner_error"
 
+    /** Journal event: the raw slice of a row does not fit the raw text (S-033 FR-D6). */
+    const val RAW_SLICE_ERROR_EVENT: String = "error.outline.raw_slice"
+
     /** `YYYY-MM-DD` inside a planning value (`<2026-03-01 Sun>`, `[2026-03-01 …]`). */
     private val DATE_IN_VALUE = Regex("""(\d{4})-(\d{2})-(\d{2})""")
 
@@ -58,6 +66,114 @@ object OutlineFaceText {
             attributes = mapOf("error" to (error::class.simpleName ?: "unknown")),
         )
         emptyList()
+    }
+
+    /**
+     * The raw lines of one outline row (S-033 FR-D2): `[startLine, ownEnd)`
+     * where `ownEnd = min(firstChild.startLine, endLine)` — the headline with
+     * its planning, drawers and body, **without** the child headlines (they
+     * are rows of their own).
+     *
+     * A slice outside [rawLines] (the raw text is shorter than the parsed
+     * model — a race between the file and its mirror) yields an empty slice
+     * and logs `error.outline.raw_slice`; the screen stays alive (FR-D6).
+     */
+    fun rawSlice(rawLines: List<String>, headline: Headline): List<String> {
+        val start = headline.startLine
+        val ownEnd = minOf(
+            headline.children.firstOrNull()?.startLine ?: Int.MAX_VALUE,
+            headline.endLine,
+        )
+        if (start < 0 || start >= rawLines.size || ownEnd < start || ownEnd > rawLines.size) {
+            AppLog.event(
+                RAW_SLICE_ERROR_EVENT,
+                EventKind.ERROR,
+                attributes = mapOf(
+                    "start" to start.toString(),
+                    "end" to ownEnd.toString(),
+                    "lines" to rawLines.size.toString(),
+                ),
+            )
+            return emptyList()
+        }
+        return rawLines.subList(start, ownEnd)
+    }
+
+    /**
+     * Renders the raw slice of a row as the editor does (S-033 FR-D2/FR-D3):
+     * the lines joined with `\n`, the block faces of [OrgFaceScanner.scanBlock]
+     * (headings, planning, drawers, tables …) and clickable links.
+     *
+     * The scanner is guarded like [scanInlineGuarded]: a failure falls back to
+     * plain monospace text and logs `ui.faces.scanner_error` (FR-D6). Link
+     * ranges come from [OrgFaceScanner.links] line by line and are shifted
+     * into the slice coordinates; the [OrgLink] passed to [onLinkClick] is the
+     * one the unchanged `OrgLinkParser` produces (S-018).
+     */
+    fun rawRow(
+        slice: List<String>,
+        todoKeywords: TodoKeywordSet,
+        faces: OrgFaces,
+        onLinkClick: (OrgLink) -> Unit,
+    ): AnnotatedString {
+        val text = slice.joinToString("\n")
+        val linkStyle = TextLinkStyles(style = faces.spanStyle(OrgFace.LINK))
+        return buildAnnotatedString {
+            append(text)
+            for (span in scanBlockGuarded(slice, todoKeywords)) {
+                val start = span.start.coerceIn(0, text.length)
+                val end = span.end.coerceIn(start, text.length)
+                if (end > start) addStyle(faces.spanStyle(span.face, span.level), start, end)
+            }
+            var lineStart = 0
+            for (line in slice) {
+                for (link in linksGuarded(line)) {
+                    val start = (lineStart + link.start).coerceIn(0, text.length)
+                    val end = (lineStart + link.end).coerceIn(start, text.length)
+                    if (end <= start) continue
+                    val raw = line.substring(link.start, link.end)
+                    val parsed = OrgLinkParser.parse(raw).firstOrNull() ?: continue
+                    val target = parsed.copy(start = start, end = end)
+                    addLink(
+                        LinkAnnotation.Clickable(
+                            tag = "${target.start}:${target.target}",
+                            styles = linkStyle,
+                            linkInteractionListener = LinkInteractionListener { onLinkClick(target) },
+                        ),
+                        start,
+                        end,
+                    )
+                }
+                // Same line-pointer arithmetic as `scanBlock`.
+                lineStart += line.length + 1
+            }
+        }
+    }
+
+    /** Block faces of [slice]; a scanner failure yields no faces (S-033 FR-D6). */
+    fun scanBlockGuarded(
+        slice: List<String>,
+        todoKeywords: TodoKeywordSet,
+    ): List<OrgFaceSpan> = try {
+        OrgFaceScanner.scanBlock(slice, todoKeywords)
+    } catch (error: Throwable) {
+        logScannerError(error)
+        emptyList()
+    }
+
+    /** Links of one line; a scanner failure yields no links (S-033 FR-D6). */
+    private fun linksGuarded(line: String): List<OrgInlineLink> = try {
+        OrgFaceScanner.links(line)
+    } catch (error: Throwable) {
+        logScannerError(error)
+        emptyList()
+    }
+
+    private fun logScannerError(error: Throwable) {
+        AppLog.event(
+            SCANNER_ERROR_EVENT,
+            attributes = mapOf("error" to (error::class.simpleName ?: "unknown")),
+        )
     }
 
     /**

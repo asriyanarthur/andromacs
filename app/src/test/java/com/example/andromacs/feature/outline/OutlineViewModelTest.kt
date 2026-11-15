@@ -5,6 +5,7 @@ import com.example.andromacs.core.emacs.FakeEmacsEngine
 import com.example.andromacs.core.emacs.OutlineItem
 import com.example.andromacs.core.emacs.OutlineQueryResult
 import com.example.andromacs.core.io.link.ResolvedLink
+import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgLinkParser
 import com.example.andromacs.TestDocuments
 import com.example.andromacs.core.parser.OutlineFilter
@@ -50,6 +51,17 @@ class OutlineViewModelTest {
         )
     }
 
+    /** The raw text [document] was parsed from (S-033 FR-D1). */
+    private val rawText = listOf(
+        "* TODO Task [#A] :work:",
+        "SCHEDULED: <2026-03-01 Sun>",
+        "** DONE Child :home:",
+        "* Other",
+    ).joinToString("\n")
+
+    private fun loaded(document: OrgDocument): OutlineLoadResult.Loaded =
+        OutlineLoadResult.Loaded(document = document, rawText = rawText)
+
     @Before
     fun setUp() {
         Dispatchers.setMain(mainDispatcher)
@@ -69,15 +81,30 @@ class OutlineViewModelTest {
 
     @Test
     fun `loads the document`() = runTest {
-        val repository = FakeOutlineRepository(OutlineLoadResult.Loaded(document))
+        val repository = FakeOutlineRepository(loaded(document))
         val viewModel = viewModel(repository, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
 
         viewModel.load()
         advanceUntilIdle()
 
-        assertEquals(OutlineState.Loaded(document), viewModel.state.value)
+        assertEquals(OutlineState.Loaded(document, rawText), viewModel.state.value)
         assertEquals(1, repository.calls)
         assertEquals("todo.org", repository.lastPath)
+    }
+
+    @Test
+    fun `loaded state carries the raw text of the file`() = runTest {
+        val repository = FakeOutlineRepository(loaded(document))
+        val viewModel = viewModel(repository, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        // S-033 FR-D1/TC-9: the rows draw this text, so the state must carry it.
+        val state = viewModel.state.value as OutlineState.Loaded
+        assertEquals(document, state.document)
+        assertEquals(rawText, state.rawText)
+        assertEquals(rawText.lines(), state.rawText.lines())
     }
 
     @Test
@@ -121,17 +148,17 @@ class OutlineViewModelTest {
         advanceUntilIdle()
         assertTrue(viewModel.state.value is OutlineState.Error)
 
-        repository.result = OutlineLoadResult.Loaded(document)
+        repository.result = loaded(document)
         viewModel.retry()
         advanceUntilIdle()
 
-        assertEquals(OutlineState.Loaded(document), viewModel.state.value)
+        assertEquals(OutlineState.Loaded(document, rawText), viewModel.state.value)
         assertEquals(2, repository.calls)
     }
 
     @Test
     fun `folding toggles, collapseAll and expandAll update visibility state`() = runTest {
-        val repository = FakeOutlineRepository(OutlineLoadResult.Loaded(document))
+        val repository = FakeOutlineRepository(loaded(document))
         val viewModel = viewModel(repository, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
         viewModel.load()
         advanceUntilIdle()
@@ -151,7 +178,7 @@ class OutlineViewModelTest {
 
     @Test
     fun `reload resets the in-memory folding state`() = runTest {
-        val repository = FakeOutlineRepository(OutlineLoadResult.Loaded(document))
+        val repository = FakeOutlineRepository(loaded(document))
         val viewModel = viewModel(repository, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
         viewModel.load()
         advanceUntilIdle()
@@ -168,7 +195,7 @@ class OutlineViewModelTest {
 
     @Test
     fun `setFilter hides non-matching headlines and their ancestors stay`() = runTest {
-        val viewModel = viewModel(FakeOutlineRepository(OutlineLoadResult.Loaded(document)))
+        val viewModel = viewModel(FakeOutlineRepository(loaded(document)))
         viewModel.load()
         advanceUntilIdle()
 
@@ -182,7 +209,7 @@ class OutlineViewModelTest {
 
     @Test
     fun `focusTo keeps only the focused subtree`() = runTest {
-        val viewModel = viewModel(FakeOutlineRepository(OutlineLoadResult.Loaded(document)))
+        val viewModel = viewModel(FakeOutlineRepository(loaded(document)))
         viewModel.load()
         advanceUntilIdle()
 
@@ -196,7 +223,7 @@ class OutlineViewModelTest {
 
     @Test
     fun `setFilter preserves an active focus`() = runTest {
-        val viewModel = viewModel(FakeOutlineRepository(OutlineLoadResult.Loaded(document)))
+        val viewModel = viewModel(FakeOutlineRepository(loaded(document)))
         viewModel.load()
         advanceUntilIdle()
 
@@ -211,7 +238,7 @@ class OutlineViewModelTest {
 
     @Test
     fun `toggleFocus removes an already focused headline`() = runTest {
-        val viewModel = viewModel(FakeOutlineRepository(OutlineLoadResult.Loaded(document)))
+        val viewModel = viewModel(FakeOutlineRepository(loaded(document)))
         viewModel.load()
         advanceUntilIdle()
 
@@ -225,7 +252,7 @@ class OutlineViewModelTest {
 
     @Test
     fun `toggleFocus moves the focus to another headline`() = runTest {
-        val viewModel = viewModel(FakeOutlineRepository(OutlineLoadResult.Loaded(document)))
+        val viewModel = viewModel(FakeOutlineRepository(loaded(document)))
         viewModel.load()
         advanceUntilIdle()
 
@@ -242,7 +269,7 @@ class OutlineViewModelTest {
 
     @Test
     fun `toggleFocus keeps the filter active`() = runTest {
-        val viewModel = viewModel(FakeOutlineRepository(OutlineLoadResult.Loaded(document)))
+        val viewModel = viewModel(FakeOutlineRepository(loaded(document)))
         viewModel.load()
         advanceUntilIdle()
 
@@ -256,7 +283,7 @@ class OutlineViewModelTest {
 
     @Test
     fun `clearNarrowing drops both the filter and the focus`() = runTest {
-        val viewModel = viewModel(FakeOutlineRepository(OutlineLoadResult.Loaded(document)))
+        val viewModel = viewModel(FakeOutlineRepository(loaded(document)))
         viewModel.load()
         advanceUntilIdle()
 
@@ -271,7 +298,7 @@ class OutlineViewModelTest {
 
     @Test
     fun `reload keeps the narrowing state instead of resetting it`() = runTest {
-        val repository = FakeOutlineRepository(OutlineLoadResult.Loaded(document))
+        val repository = FakeOutlineRepository(loaded(document))
         val viewModel = viewModel(repository)
         viewModel.load()
         advanceUntilIdle()
@@ -292,7 +319,7 @@ class OutlineViewModelTest {
 
     @Test
     fun `load re-resolves the anchor and updates the focus range when lines shift`() = runTest {
-        val repository = FakeOutlineRepository(OutlineLoadResult.Loaded(document))
+        val repository = FakeOutlineRepository(loaded(document))
         val session = NarrowingSession()
         val viewModel = viewModel(repository, session = session)
         viewModel.load()
@@ -303,7 +330,7 @@ class OutlineViewModelTest {
         assertEquals(2, session.current("todo.org").focus?.startLine)
         assertEquals(2..2, session.current("todo.org").focusRange)
 
-        repository.result = OutlineLoadResult.Loaded(
+        repository.result = loaded(
             TestDocuments.parse(
                 listOf(
                     "",
@@ -326,7 +353,7 @@ class OutlineViewModelTest {
 
     @Test
     fun `lost focus is dropped with an explanation while the filter is kept`() = runTest {
-        val repository = FakeOutlineRepository(OutlineLoadResult.Loaded(document))
+        val repository = FakeOutlineRepository(loaded(document))
         val session = NarrowingSession()
         val viewModel = viewModel(repository, session = session)
         viewModel.load()
@@ -336,7 +363,7 @@ class OutlineViewModelTest {
         viewModel.focusTo(child)
         viewModel.setFilter(OutlineFilter(todoKeywords = setOf("DONE")))
 
-        repository.result = OutlineLoadResult.Loaded(TestDocuments.parse(listOf("* Other")))
+        repository.result = loaded(TestDocuments.parse(listOf("* Other")))
         viewModel.load()
         advanceUntilIdle()
 
@@ -351,7 +378,7 @@ class OutlineViewModelTest {
     fun `widen drops only the focus and keeps the filter`() = runTest {
         val session = NarrowingSession()
         val viewModel = viewModel(
-            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            FakeOutlineRepository(loaded(document)),
             session = session,
         )
         viewModel.load()
@@ -373,7 +400,7 @@ class OutlineViewModelTest {
     fun `narrowing survives ViewModel recreation`() = runTest {
         val session = NarrowingSession()
         val first = viewModel(
-            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            FakeOutlineRepository(loaded(document)),
             session = session,
         )
         first.load()
@@ -382,7 +409,7 @@ class OutlineViewModelTest {
         first.setFilter(OutlineFilter(text = "task"))
 
         val second = viewModel(
-            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            FakeOutlineRepository(loaded(document)),
             session = session,
         )
 
@@ -399,12 +426,12 @@ class OutlineViewModelTest {
     fun `narrowing is isolated per path`() = runTest {
         val session = NarrowingSession()
         val fileA = viewModel(
-            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            FakeOutlineRepository(loaded(document)),
             path = "a.org",
             session = session,
         )
         val fileB = viewModel(
-            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            FakeOutlineRepository(loaded(document)),
             path = "b.org",
             session = session,
         )
@@ -425,7 +452,7 @@ class OutlineViewModelTest {
     fun `clearNarrowing drops the session state of the file`() = runTest {
         val session = NarrowingSession()
         val viewModel = viewModel(
-            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            FakeOutlineRepository(loaded(document)),
             session = session,
         )
         viewModel.load()
@@ -444,7 +471,7 @@ class OutlineViewModelTest {
     fun `cancelNarrowing drops the narrowing and reports that something was cancelled`() = runTest {
         val session = NarrowingSession()
         val viewModel = viewModel(
-            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            FakeOutlineRepository(loaded(document)),
             session = session,
         )
         viewModel.load()
@@ -464,7 +491,7 @@ class OutlineViewModelTest {
     fun `cancelNarrowing reports nothing to cancel when the file is not narrowed`() = runTest {
         val session = NarrowingSession()
         val viewModel = viewModel(
-            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            FakeOutlineRepository(loaded(document)),
             session = session,
         )
         viewModel.load()
@@ -480,12 +507,12 @@ class OutlineViewModelTest {
     fun `cancelNarrowing drops the focus of another file only`() = runTest {
         val session = NarrowingSession()
         val fileA = viewModel(
-            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            FakeOutlineRepository(loaded(document)),
             path = "a.org",
             session = session,
         )
         val fileB = viewModel(
-            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            FakeOutlineRepository(loaded(document)),
             path = "b.org",
             session = session,
         )
@@ -504,7 +531,7 @@ class OutlineViewModelTest {
 
     @Test
     fun `cancelled narrowing is not restored by a reload`() = runTest {
-        val repository = FakeOutlineRepository(OutlineLoadResult.Loaded(document))
+        val repository = FakeOutlineRepository(loaded(document))
         val viewModel = viewModel(
             repository,
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
@@ -524,7 +551,7 @@ class OutlineViewModelTest {
     @Test
     fun `initialStartLine focuses the headline on load`() = runTest {
         val viewModel = viewModel(
-            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            FakeOutlineRepository(loaded(document)),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
             initialStartLine = 2,
         )
@@ -539,7 +566,7 @@ class OutlineViewModelTest {
     @Test
     fun `initialStartLine that is not a headline does not focus`() = runTest {
         val viewModel = viewModel(
-            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            FakeOutlineRepository(loaded(document)),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
             initialStartLine = 1,
         )
@@ -560,7 +587,7 @@ class OutlineViewModelTest {
             3..3,
         )
         val viewModel = viewModel(
-            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            FakeOutlineRepository(loaded(document)),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
             initialStartLine = 2,
             initialFocus = false,
@@ -581,7 +608,7 @@ class OutlineViewModelTest {
     @Test
     fun `initialFocus false without a stored focus opens the whole file`() = runTest {
         val viewModel = viewModel(
-            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            FakeOutlineRepository(loaded(document)),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
             initialStartLine = 2,
             initialFocus = false,
@@ -604,7 +631,7 @@ class OutlineViewModelTest {
             3..3,
         )
         val viewModel = viewModel(
-            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            FakeOutlineRepository(loaded(document)),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
             initialStartLine = 2,
             session = session,
@@ -632,7 +659,7 @@ class OutlineViewModelTest {
             3..3,
         )
         val viewModel = viewModel(
-            FakeOutlineRepository(OutlineLoadResult.Loaded(document)),
+            FakeOutlineRepository(loaded(document)),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
             initialStartLine = 2,
             session = session,
@@ -647,7 +674,7 @@ class OutlineViewModelTest {
 
     @Test
     fun `initial anchor is applied only once so a reload does not override the user`() = runTest {
-        val repository = FakeOutlineRepository(OutlineLoadResult.Loaded(document))
+        val repository = FakeOutlineRepository(loaded(document))
         val session = NarrowingSession()
         val viewModel = viewModel(
             repository,
@@ -672,7 +699,7 @@ class OutlineViewModelTest {
 
     @Test
     fun `focusToStartLine ignores unknown lines`() = runTest {
-        val viewModel = viewModel(FakeOutlineRepository(OutlineLoadResult.Loaded(document)))
+        val viewModel = viewModel(FakeOutlineRepository(loaded(document)))
         viewModel.load()
         advanceUntilIdle()
 
@@ -704,7 +731,7 @@ class OutlineViewModelTest {
     @Test
     fun `resolves internal links to a headline line`() = runTest {
         val viewModel = viewModel(
-            FakeOutlineRepository(result = OutlineLoadResult.Loaded(document)),
+            FakeOutlineRepository(result = loaded(document)),
         )
         viewModel.load()
         advanceUntilIdle()
@@ -736,7 +763,7 @@ class OutlineViewModelTest {
             totals = mapOf(0 to Duration.ofMinutes(90))
         }
         val viewModel = viewModel(
-            FakeOutlineRepository(result = OutlineLoadResult.Loaded(document)),
+            FakeOutlineRepository(result = loaded(document)),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
             clock = clock,
         )
@@ -750,7 +777,7 @@ class OutlineViewModelTest {
     @Test
     fun `clock in success reloads the document and totals`() = runTest {
         val clock = FakeClockRepository(clockIn = ClockOutcome.Saved)
-        val repository = FakeOutlineRepository(result = OutlineLoadResult.Loaded(document))
+        val repository = FakeOutlineRepository(result = loaded(document))
         val viewModel = viewModel(
             repository,
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
@@ -773,7 +800,7 @@ class OutlineViewModelTest {
             clockIn = ClockOutcome.Failed(ClockFailure.ALREADY_CLOCKED),
         )
         val viewModel = viewModel(
-            FakeOutlineRepository(result = OutlineLoadResult.Loaded(document)),
+            FakeOutlineRepository(result = loaded(document)),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
             clock = clock,
         )
@@ -789,7 +816,7 @@ class OutlineViewModelTest {
     @Test
     fun `clock out success reloads`() = runTest {
         val clock = FakeClockRepository(clockOut = ClockOutcome.Saved)
-        val repository = FakeOutlineRepository(result = OutlineLoadResult.Loaded(document))
+        val repository = FakeOutlineRepository(result = loaded(document))
         val viewModel = viewModel(
             repository,
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
@@ -908,6 +935,7 @@ class OutlineViewModelTest {
     private class FakeOutlineRepository(
         var result: OutlineLoadResult = OutlineLoadResult.Loaded(
             TestDocuments.parse(listOf("* Task")),
+            rawText = "",
         ),
         private val error: Exception? = null,
     ) : OutlineDocumentRepository {

@@ -51,6 +51,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -65,7 +66,6 @@ import com.example.andromacs.core.io.link.ResolvedLink
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgLink
-import com.example.andromacs.core.parser.OrgLinkParser
 import com.example.andromacs.core.parser.OutlineEntry
 import com.example.andromacs.core.parser.OutlineFilter
 import com.example.andromacs.core.parser.OutlineNarrowing
@@ -79,7 +79,6 @@ import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AndromacsTheme
 import com.example.andromacs.ui.theme.LocalOrgFaces
 import java.time.Duration
-import java.time.LocalDate
 
 /**
  * Outline screen route (S-004 FR-7/FR-8, T-025).
@@ -527,6 +526,7 @@ fun OutlineScreen(
                     OutlineState.Loading -> LoadingContent()
                     is OutlineState.Loaded -> OutlineContent(
                         document = state.document,
+                        rawText = state.rawText,
                         folding = folding,
                         onToggleFolding = onToggleFolding,
                         narrowing = narrowing,
@@ -562,6 +562,7 @@ private fun LoadingContent() {
 @Composable
 private fun OutlineContent(
     document: OrgDocument,
+    rawText: String,
     folding: FoldingState,
     onToggleFolding: (Headline) -> Unit,
     narrowing: OutlineNarrowing,
@@ -594,6 +595,9 @@ private fun OutlineContent(
         return
     }
 
+    // S-033 FR-D1: the rows draw the raw file text they were loaded with.
+    // `lines()` is one linear pass, so it is done once per loaded text.
+    val rawLines = remember(rawText) { rawText.lines() }
     // S-012 FR-5: narrowing is applied first, folding second; row keys stay
     // `startLine`, so folding survives inside a narrowed tree.
     val narrowedRoots = remember(document, narrowing) {
@@ -671,6 +675,7 @@ private fun OutlineContent(
                 ) { entry ->
                     OutlineRow(
                         entry = entry,
+                        rawLines = rawLines,
                         isCollapsed = folding.isCollapsed(entry.headline),
                         isFocused = focusedLine == entry.headline.startLine,
                         onToggle = onToggleFolding,
@@ -769,6 +774,7 @@ private fun Headline.flattenAll(): List<Headline> = listOf(this) + children.flat
 @Composable
 private fun OutlineRow(
     entry: OutlineEntry,
+    rawLines: List<String>,
     isCollapsed: Boolean,
     isFocused: Boolean,
     onToggle: (Headline) -> Unit,
@@ -788,27 +794,13 @@ private fun OutlineRow(
         if (isCollapsed) R.string.outline_expand_subtree else R.string.outline_collapse_subtree,
     )
     val faces = LocalOrgFaces.current
-    // Done-ness drives the keyword face and the `HEADLINE_DONE` title colour
-    // (S-030 FR-D1); the keyword set is the single source (S-021).
-    val done = headline.todoKeyword?.let { keyword -> todoKeywords.isDone(keyword) } == true
-    val titleLinks = remember(headline.title) {
-        OrgLinkParser.parse(headline.title)
-    }
     val currentOnLinkClick by rememberUpdatedState(onLinkClick)
-    // S-030 NFR-4: the annotated texts are built only when their content or the
-    // palette changes — no scanner pass on every recomposition.
-    val titleText = remember(headline.title, headline.level, done, titleLinks, faces) {
-        OutlineFaceText.title(
-            title = headline.title,
-            level = headline.level,
-            done = done,
-            links = titleLinks,
-            faces = faces,
-            onLinkClick = { link -> currentOnLinkClick(link) },
-        )
-    }
-    val tagsText = remember(headline.tags, faces) {
-        OutlineFaceText.tags(headline.tags, faces)
+    // S-033 FR-D2/NFR-1: the row is the raw org slice `[startLine, ownEnd)`;
+    // the slice and its faces are built only when the text/palette changes —
+    // no scanner pass per recomposition (same pattern as S-030 NFR-4).
+    val slice = remember(rawLines, headline) { OutlineFaceText.rawSlice(rawLines, headline) }
+    val rawRow = remember(slice, faces, todoKeywords) {
+        OutlineFaceText.rawRow(slice, todoKeywords, faces) { link -> currentOnLinkClick(link) }
     }
 
     Box {
@@ -841,7 +833,7 @@ private fun OutlineRow(
                     bottom = 8.dp,
                 ),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.Top) {
                 if (entry.hasChildren) {
                     // Шеврон — своя кнопка свёртки/развёртки: короткий тап по
                     // строке открывает меню, долгий сужает дерево, поэтому
@@ -863,44 +855,18 @@ private fun OutlineRow(
                     Spacer(Modifier.width(18.dp))
                 }
 
-                headline.todoKeyword?.let { keyword ->
-                    Text(
-                        text = OutlineFaceText.todoKeyword(keyword, done, faces),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                }
-
+                // S-033 FR-D2: the raw file lines of the headline — stars,
+                // TODO/priority/tags, planning, drawers, body and tables —
+                // monospaced with the editor palette, exactly as in the editor.
+                // No `maxLines`/ellipsis: the whole note is visible at once.
                 Text(
-                    text = titleText,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    text = rawRow,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("outline-body-${headline.startLine}"),
                 )
-
-                headline.priority?.let { priority ->
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.outline_priority, priority.toString()),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-
-                if (headline.tags.isNotEmpty()) {
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = tagsText,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            headline.planning?.let { planning ->
-                PlanningSummary(planning)
             }
 
             // Sum of the closed clock intervals inside the subtree (T-052,
@@ -918,16 +884,6 @@ private fun OutlineRow(
                         .padding(start = 18.dp, top = 4.dp)
                         .testTag("outline-clock-${headline.startLine}"),
                 )
-            }
-
-            if (headline.body.isNotBlank()) {
-                // The body of the headline: its own text, read-only. It lets
-                // the user skim the note in the tree without opening the editor.
-                BodySection(headline)
-            }
-
-            if (headline.properties.isNotEmpty()) {
-                PropertiesSection(headline)
             }
         }
 
@@ -1037,140 +993,6 @@ private fun clockFailureMessage(failure: ClockFailure): String = stringResource(
 )
 
 @Composable
-private fun PlanningSummary(planning: Planning, today: LocalDate = LocalDate.now()) {
-    val faces = LocalOrgFaces.current
-    val scheduledValue = planning.scheduled
-    val scheduledLabel = scheduledValue?.let { value ->
-        stringResource(R.string.outline_planning_scheduled, value)
-    }
-    val deadlineValue = planning.deadline
-    val deadlineLabel = deadlineValue?.let { value ->
-        stringResource(R.string.outline_planning_deadline, value)
-    }
-    val closedValue = planning.closed
-    val closedLabel = closedValue?.let { value ->
-        stringResource(R.string.outline_planning_closed, value)
-    }
-    // S-030 FR-D5: the keywords stay `SPECIAL_KEYWORD`, the dates `TIMESTAMP`,
-    // and an overdue scheduled/deadline date is `WARNING` (bold red).
-    val text = remember(scheduledLabel, deadlineLabel, closedLabel, today, faces) {
-        val parts = listOfNotNull(
-            scheduledLabel?.let { label ->
-                OutlineFaceText.PlanningPart(
-                    label = label,
-                    value = scheduledValue.orEmpty(),
-                    overdue = OutlineFaceText.isOverdue(scheduledValue.orEmpty(), today),
-                )
-            },
-            deadlineLabel?.let { label ->
-                OutlineFaceText.PlanningPart(
-                    label = label,
-                    value = deadlineValue.orEmpty(),
-                    overdue = OutlineFaceText.isOverdue(deadlineValue.orEmpty(), today),
-                )
-            },
-            closedLabel?.let { label ->
-                OutlineFaceText.PlanningPart(
-                    label = label,
-                    value = closedValue.orEmpty(),
-                    overdue = false,
-                )
-            },
-        )
-        OutlineFaceText.planning(parts, faces)
-    }
-    if (text.isNotEmpty()) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 18.dp, top = 4.dp),
-        )
-    }
-}
-
-@Composable
-private fun BodySection(headline: Headline) {
-    var expanded by remember(headline.startLine) { mutableStateOf(false) }
-    val lines = remember(headline.body) { headline.body.lines() }
-    val collapsible = lines.size > BODY_PREVIEW_LINES
-    val faces = LocalOrgFaces.current
-    // S-030 FR-D4/NFR-4: inline faces, memoized by content.
-    val body = remember(headline.body, faces) { OutlineFaceText.body(headline.body, faces) }
-
-    Text(
-        text = body,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier
-            .padding(start = 18.dp, top = 4.dp)
-            .testTag("outline-body-${headline.startLine}"),
-        maxLines = if (expanded) Int.MAX_VALUE else BODY_PREVIEW_LINES,
-        overflow = TextOverflow.Ellipsis,
-    )
-
-    if (collapsible) {
-        TextButton(
-            onClick = { expanded = !expanded },
-            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
-            modifier = Modifier.padding(start = 12.dp, top = 2.dp),
-        ) {
-            Text(
-                text = if (expanded) {
-                    stringResource(R.string.outline_body_hide)
-                } else {
-                    stringResource(R.string.outline_body_show)
-                },
-                style = MaterialTheme.typography.labelMedium,
-            )
-        }
-    }
-}
-
-@Composable
-private fun PropertiesSection(headline: Headline) {
-    var expanded by remember(headline.startLine) { mutableStateOf(false) }
-
-    TextButton(
-        onClick = { expanded = !expanded },
-        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
-        modifier = Modifier.padding(start = 12.dp, top = 2.dp),
-    ) {
-        Text(
-            text = if (expanded) {
-                stringResource(R.string.outline_properties_hide)
-            } else {
-                stringResource(R.string.outline_properties_show, headline.properties.size)
-            },
-            style = MaterialTheme.typography.labelMedium,
-        )
-    }
-
-    if (expanded) {
-        Column(modifier = Modifier.padding(start = 18.dp, bottom = 4.dp)) {
-            for ((key, value) in headline.properties) {
-                PropertyLine(key = key, value = value)
-            }
-        }
-    }
-}
-
-/**
- * One expanded property pair: the `:KEY:` part in the `DRAWER` face
- * (S-030 FR-D6), the value inherits the body colour.
- */
-@Composable
-private fun PropertyLine(key: String, value: String) {
-    val faces = LocalOrgFaces.current
-    val text = remember(key, value, faces) { OutlineFaceText.property(key, value, faces) }
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
-@Composable
 private fun ErrorContent(state: OutlineState.Error, onRetry: () -> Unit) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
@@ -1214,14 +1036,6 @@ private fun ErrorContent(state: OutlineState.Error, onRetry: () -> Unit) {
 }
 
 private const val UNTITLED = "—"
-
-/**
- * How many lines of the body a row shows before the ellipsis.
- *
- * The body is a preview, not the full note: the editor remains the place
- * where the text is edited and read in full.
- */
-private const val BODY_PREVIEW_LINES = 3
 
 /** Timings of the outline presentation steps (S-013: где тормозит на большом файле). */
 private const val PERF_OUTLINE_NARROW = "perf.outline.narrow"
@@ -1277,10 +1091,18 @@ private fun OutlineScreenPreview() {
             ),
         ),
     )
+    // S-033 FR-D1: the preview shows the raw lines the model was parsed from.
+    val rawText = listOf(
+        "* TODO [#A] Fix the door handle :home:chore:",
+        "SCHEDULED: <2026-03-01 Sun>",
+        "DEADLINE: <2026-04-30 Thu>",
+        "The handle keeps falling off.",
+        "* Проект :работа:",
+    ).joinToString("\n")
     AndromacsTheme {
         OutlineScreen(
             relativePath = "todo.org",
-            state = OutlineState.Loaded(document),
+            state = OutlineState.Loaded(document, rawText),
             onBack = {},
         )
     }

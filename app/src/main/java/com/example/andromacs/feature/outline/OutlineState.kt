@@ -27,7 +27,15 @@ sealed interface OutlineState {
 
     data object Loading : OutlineState
 
-    data class Loaded(val document: OrgDocument) : OutlineState
+    /**
+     * @property document parsed tree
+     * @property rawText the raw file text the rows draw their slices from
+     *   (S-033 FR-D1); the model and the text come from the same bytes
+     */
+    data class Loaded(
+        val document: OrgDocument,
+        val rawText: String,
+    ) : OutlineState
 
     /**
      * @property message technical detail for diagnostics; the UI shows a

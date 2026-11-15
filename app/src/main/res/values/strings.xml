@@ -74,13 +74,6 @@
     <string name="outline_error_read">Не удалось прочитать файл из зеркала.</string>
     <string name="parser_unavailable">Разбор Org недоступен: не загрузилась нативная библиотека. Файлы .org не повреждены — переустановите приложение или сообщите об ошибке.</string>
     <string name="outline_retry">Повторить</string>
-    <string name="outline_properties_show">Свойства (%1$d)</string>
-    <string name="outline_properties_hide">Скрыть свойства</string>
-    <string name="outline_body_show">Показать целиком</string>
-    <string name="outline_body_hide">Свернуть</string>
-    <string name="outline_planning_scheduled">SCHEDULED: %1$s</string>
-    <string name="outline_planning_deadline">DEADLINE: %1$s</string>
-    <string name="outline_planning_closed">CLOSED: %1$s</string>
     <string name="outline_priority">[#%1$s]</string>
 
     <!-- Outline narrowing (T-070, S-012) -->
