@@ -1,7 +1,7 @@
 # T-191: Дым M41-ревизии (Roboto Mono) + деплой
 
 - **ID:** T-191
-- **Статус:** `ready`
+- **Статус:** `done` (дым; деплой — отдельным шагом deployer)
 - **Milestone:** M41 (гейт ревизии шрифта)
 - **Связь со спецификацией:** [S-034](../specs/S-034-bundled-monospace-font.md)
   ред. 2026-11-15 (TC-3/TC-4 для Roboto Mono)
@@ -31,6 +31,24 @@
 
 ## Acceptance criteria
 
-- [ ] 5/5 флоу + check-90 10/10; OUT_DIR в отчёте.
-- [ ] 2 скриншота: таблица ровная, кириллица без tofu, bold-спаны ровные.
-- [ ] Журнал чист; отчёт компактный (PASS/FAIL, числа, пути).
+- [x] 5/5 флоу + check-90 10/10; OUT_DIR в отчёте.
+- [x] 2 скриншота: таблица ровная, кириллица без tofu, bold-спаны ровные.
+- [x] Журнал чист; отчёт компактный (PASS/FAIL, числа, пути).
+
+## Результат (2026-11-15, HEAD 98e8fc2, дерево чистое)
+
+- Сборка `:app:assembleDebug` — BUILD SUCCESSFUL (инкрементальная, 2 с).
+- Дым `--only 00,30a,50,90,92 --no-build`: **PASS 5/5** (00, 30a, 50, 90, 92);
+  «demo.org обновлён, дубликата нет». check-90: **PASS 10/10** (409237 + 21 =
+  409258 Б, байт-в-байт, crash-буфер/ANR чист, pid жив). PSS 96193 КБ.
+- OUT_DIR: `.maestro/out/20261115-144745`
+- Скриншоты: `a_editor_tables.png` (редактор tables.org, таблица выровнена,
+  моноширинный Roboto Mono), `b_outline_cyrillic.png` (outline demo.org —
+  кириллица без tofu: «Заголовок один», «TODO Задача два», «Подзаголовок»,
+  «Сделано три»; bold TODO/DONE той же ширины глифа) — в OUT_DIR.
+- Журнал: 0 `ui.faces.scanner_error`, 0 `error.outline.raw_slice`.
+  perf.outline.load 210 мс (demo) / 608 мс (large), perf.editor.highlight
+  44–67 мс (401 строка, 561 span), perf.editor.window lines=400 shifts=0.
+- Память: эмулятор погашен, adb-server остановлен; Gradle/Kotlin-демоны
+  ОСТАВЛЕНЫ для деплоя. free 76% → 63%.
+- Деплой (deployer) — не выполнялся в этой задаче.
