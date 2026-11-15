@@ -25,6 +25,17 @@
 
 ### Added
 
+- **Ядро M-x: fuzzy-поиск и planning-правки (S-038 FR-M3/FR-P1, T-208):**
+  чистый `FuzzyMatch` в `:core:parser` — `score(text, query): Int?`
+  (регистронезависимая подпоследовательность, Locale.ROOT; бонусы за префикс,
+  начало слова и подряд идущие совпадения, штраф за длину, пустой запрос → 0)
+  и `rank(candidates, query, textOf)` (лучший скор по id/алиасам, стабильный
+  порядок равных, пустой запрос — входной порядок); чистый `PlanningEdit` в
+  `:core:editor` — `set`/`remove` `SCHEDULED:`/`DEADLINE:` по заголовку
+  (planning-строка сразу после заголовка, замена даты с сохранением времени,
+  дописывание второго типа в ту же строку, вставка/удаление строки, `CLOSED`
+  не трогается, остальной файл байт-в-байт); JVM-тесты `FuzzyMatchTest` 15 +
+  `PlanningEditTest` 15.
 - **Inplace-поиск в outline (S-037 FR-S1…FR-S6, T-205):** пункт «Найти»
   (`outline_find`) в ⋮-меню (testTag `outline-find-open`, как «Сузить…»);
   панель над списком (`outline-find-bar`): моноширинное поле

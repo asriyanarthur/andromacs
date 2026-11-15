@@ -1,7 +1,8 @@
 # T-208: Ядро M-x — `FuzzyMatch` (:core:parser) + `PlanningEdit` (:core:editor)
 
 - **ID:** T-208
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-15 — реализовано, JVM `:core:parser:test`
+  314/0 + `:core:editor:test` 273/0; коммит — primary)
 - **Milestone:** M45
 - **Связь со спецификацией:** S-038 (FR-M3 fuzzy, FR-P1 planning; TC-1, TC-2)
 
@@ -123,3 +124,4 @@ M
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-15 | Создано (primary) |
+| 2026-11-15 | Реализовано (executor): `FuzzyMatch` (+`FuzzyMatchTest`, 15 тестов), `PlanningEdit` (+`PlanningEditTest`, 15 тестов), CHANGELOG. Веса скоринга: base 1/символ, начало слова +8, подряд +4, префикс +20, штраф −длина text. День недели в тестах — фактический (2026-11-20 = Fri; в спеке/задаче было указано «Thu» ошибочно). `PlanningDate.kt`/`TextFind.kt`/`:app` не менялись, существующие API не тронуты. Проверка: `:core:parser:test` 314/0, `:core:editor:test` 273/0. |
