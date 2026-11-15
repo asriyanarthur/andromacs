@@ -63,9 +63,13 @@ syncthing уже развёз его по устройствам. Приложе
   `gradle/libs.versions.toml`. Публичный API (интерфейс `GitHistory` +
   реализация `JGitHistory`):
   - `open(gitDir: Path, workTree: Path): GitHistory` — создаёт репозиторий
-    при отсутствии, выставляет identity `Andromacs <andromacs@localhost>`,
-    пишет `<gitDir>/info/exclude` = `*` / `!*/` / `!*.org` (отслеживаются
-    только `.org`, worktree не загрязняется);
+    при отсутствии (идемпотентно), выставляет identity
+    `Andromacs <andromacs@localhost>`, пишет `<gitDir>/info/exclude` =
+    `*` / `!*/` / `!*.org` (worktree не загрязняется). **Уточнение
+    реализации (T-192, 2026-11-15):** одного exclude недостаточно — `!*/`
+    ре-инклюдит org-файлы внутри `.conflict-backups/`, поэтому метаданные
+    (`state.tsv`, `.conflict-backups/*`, `*.tmp-*`, не-`.org`) дополнительно
+    явно фильтруются из индекса перед коммитом (`pruneIndex`);
   - `commitAll(message: String): CommitResult(committed: Boolean, hash: String?, changed: List<String>)`
     — стейджит добавления/изменения/**удаления** `.org` относительно HEAD;
     нет изменений → `committed=false`, пустой коммит не создаётся;

@@ -5,7 +5,8 @@
 # Runs as much of the verification suite as the environment allows:
 #   - with an Android SDK: gradlew --version, tasks, test, lint, assembleDebug
 #   - without an Android SDK: JVM-only tests (:core:io:test, :core:parser:test,
-#     :core:editor:test, :core:emacs:test) and a clear, actionable report for the skipped Android part.
+#     :core:editor:test, :core:emacs:test, :core:logging:test, :core:git:test)
+#     and a clear, actionable report for the skipped Android part.
 #
 # The script never fakes success: skipped or failed steps are reported and
 # reflected in the exit code.
@@ -164,8 +165,8 @@ else
     echo "    3. Re-run: ./scripts/check.sh"
     echo
     echo "  Running the JVM-only test suite instead (no SDK required):"
-    echo "---- ./gradlew :core:io:test :core:parser:test :core:editor:test :core:emacs:test :core:logging:test ----"
-    ./gradlew :core:io:test :core:parser:test :core:editor:test :core:emacs:test :core:logging:test || step_fail ":core:io:test :core:parser:test :core:editor:test :core:emacs:test :core:logging:test"
+    echo "---- ./gradlew :core:io:test :core:parser:test :core:editor:test :core:emacs:test :core:logging:test :core:git:test ----"
+    ./gradlew :core:io:test :core:parser:test :core:editor:test :core:emacs:test :core:logging:test :core:git:test || step_fail ":core:io:test :core:parser:test :core:editor:test :core:emacs:test :core:logging:test :core:git:test"
     echo
 fi
 

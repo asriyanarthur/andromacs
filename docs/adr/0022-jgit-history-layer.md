@@ -44,6 +44,9 @@
 4. **Отслеживаются только `*.org`**; `state.tsv`, `.conflict-backups/`,
    `*.tmp-*` и любой не-org контент исключаются через `<gitdir>/info/exclude`
    (worktree не загрязняется — важно для orphan-cleanup и syncthing-стороны).
+   Уточнение реализации (T-192): `!*/` в exclude ре-инклюдит org-файлы
+   внутри `.conflict-backups/`, поэтому индекс перед коммитом дополнительно
+   фильтруется явно (`pruneIndex`); exclude остаётся защитой worktree.
 5. **Триггеры автокоммита** — существующие централизованные ворота:
    (а) успешные save/saveCopy/resolve/capture/captureTemplate/refile
    (коллбэк `onMirrorChanged` в `SafSavePipeline`) — с дебаунсом ~30 с и

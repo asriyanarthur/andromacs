@@ -15,6 +15,13 @@ coroutines = "1.11.0"
 work = "2.12.0"
 datastore = "1.1.7"
 
+# Git history layer (ADR-0022, S-035). JGit 6.10.x = Java 11 baseline, works on
+# minSdk 26 (java.nio.file/java.time are platform APIs). Do NOT jump to 7.x:
+# it needs Java 17 runtime APIs (HexFormat) that API 26 lacks.
+# slf4j must match the transitive slf4j-api of JGit (1.7.x line).
+jgit = "6.10.1.202505221210-r"
+slf4j = "1.7.36"
+
 # Bundled Emacs distribution (ADR-0012). Changing this requires a new
 # app/emacs-dist/packages.tsv + MANIFEST.md revision and an emulator handshake.
 emacsDist = "31.1-3"
@@ -58,6 +65,10 @@ kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-cor
 # WorkManager, DataStore
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
+
+# Git (JGit) + slf4j binding (S-035, ADR-0022)
+jgit = { group = "org.eclipse.jgit", name = "org.eclipse.jgit", version.ref = "jgit" }
+slf4j-nop = { group = "org.slf4j", name = "slf4j-nop", version.ref = "slf4j" }
 
 # Testing (JVM)
 junit = { group = "junit", name = "junit", version.ref = "junit" }

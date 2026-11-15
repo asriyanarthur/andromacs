@@ -7,6 +7,22 @@
 
 ### Added
 
+- **Модуль `:core:git` — git-история org-файлов (JGit)** (S-035 FR-A,
+  ADR-0022, T-192): новый чистый JVM-модуль с обёрткой `GitHistory` /
+  `JGitHistory` (`open`/`commitAll`/`history`/`content`/`reset`; результаты
+  sealed — `Committed`/`NothingToCommit`/`Corrupt`/`Failed`/`Missing`,
+  исключения наружу не бросаются). Gitdir живёт отдельно от worktree
+  (`filesDir/git/<rootDir>` vs `filesDir/mirror/<rootDir>`), поэтому пересборка
+  зеркала и orphan-cleanup историю не стирают. Отслеживаются только `*.org`:
+  `<gitDir>/info/exclude` (`*`, `!*/`, `!*.org`) плюс фильтр индекса —
+  `state.tsv`, `.conflict-backups/`, `*.tmp-*` и прочее не попадают в коммиты;
+  пустые коммиты не создаются (в т.ч. для первого коммита на unborn-ветке —
+  `DiffCommand` там бросает `NoHeadException`, поэтому дельта считается через
+  `status()`). Зависимости: JGit 6.10.1 + `slf4j-nop` 1.7.36 (в каталоге
+  версий). 12 JVM-тестов на настоящем JGit во временных каталогах (TC-1),
+  включая `Corrupt`-путь и восстановление через `reset()`. Проводка в
+  приложение — T-193.
+
 - **Грань `TABLE`: строки org-таблиц подсвечиваются как в Emacs** (S-033
   FR-C, T-182): строка, начинающаяся с `|` (после отступа), получает один
   span `org-table`-цвета на всю строку в редакторе и в outline (light
