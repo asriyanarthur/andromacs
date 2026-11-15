@@ -16,6 +16,14 @@ name: "40 Производительность: реальный файл home.o
 
 # Открываем большой файл — это и есть измеряемая операция (perf.outline.load).
 - tapOn: "☰"
+# Drawer сортирует файлы по mtime desc: после флоу 39 (save-pipeline
+# перезаписывает demo.org) home.org уезжает за нижний край списка —
+# прокручиваем до него (T-196, T-207).
+- scrollUntilVisible:
+    element:
+      text: "home\\.org"
+    direction: DOWN
+    timeout: 20000
 - extendedWaitUntil:
     visible: "home.org"
     timeout: 60000
