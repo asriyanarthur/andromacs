@@ -1242,7 +1242,7 @@
 | T-192 | `:core:git` — JGit-модуль: `GitHistory`/`JGitHistory` (open/commitAll/history/content/reset), info/exclude только `*.org`, JVM-тесты | S-035 FR-A | done (12 тестов, check.sh SUCCESS) |
 | T-193 | Проводка в `:app`: `GitVersioning`, автокоммит при сохранении (дебаунс 30 с + флаш onStop) и после синка, настройка `git_history_enabled` + тумблер, журнал/perf | S-035 FR-B…FR-D, FR-H, FR-I | done (12 тестов, check.sh SUCCESS) |
 | T-194 | Экран «История версий»: `Screen.FileVersions`, пункт меню outline, список/просмотр/восстановление/сброс истории | S-035 FR-E…FR-H | done (19 тестов, check.sh SUCCESS) |
-| T-195 | E2E `95_file_versions` + полный регресс Maestro, дым JGit на эмуляторе, замер APK, закрытие milestone | S-035 AC-2…AC-6 | in-progress (95 PASS; регресс 18/18 после T-196; остались деплой и AC-8) |
+| T-195 | E2E `95_file_versions` + полный регресс Maestro, дым JGit на эмуляторе, замер APK, закрытие milestone | S-035 AC-2…AC-6 | in-progress (95 PASS; регресс 19/19 в прогоне M43; деплой выполнен в составе M43 — `a0a490b`; остался AC-8) |
 | T-196 | Регресс E2E после M42: scroll drawer в 8 флоу (фикстура versions.org), геометрия «Настроек» в 60/65 | S-035 (гейт) | done (18/18 PASS, `.maestro/out/20261115-175359`) |
 
 > Follow-up (не блокирует M42): включить `testTagsAsResourceId` для
@@ -1257,14 +1257,15 @@
 > gitdir отдельно (`filesDir/git/<rootDir>`) — пересборка зеркала историю
 > не стирает; история per-device, без сети (ADR-0022).
 
-## M43 — Outline без шеврона: выделение ↑/↓ и свёртка по Tab как в Emacs (S-036) — в работе
+## M43 — Outline без шеврона: выделение ↑/↓ и свёртка по Tab как в Emacs (S-036) — ✅ реализован (T-197…T-201, 2026-11-15)
 
 | Задача | Название | Спека | Статус |
 |---|---|---|---|
-| T-197 | `:core:parser` — чистая модель выделения `OutlineSelection` (move/resolveVisible/initial) + `FoldingState.allParentsCollapsed`, JVM-тесты | S-036 FR-B3/B5, FR-C3 | todo |
-| T-198 | `OutlineViewModel` — `rows`/`selection` StateFlow, `moveSelection`, `cycleFoldingSelected`, `cycleGlobalFolding`, журнал `ui.outline.key`, тесты | S-036 FR-B1/B2/B7, FR-C1…C3, FR-F | todo |
-| T-199 | UI — убрать шеврон (18 dp), «…» у свёрнутых (`rawRow`), подсветка выбранной строки, панель `outline-keybar` (↑/↓/Tab), аппаратные клавиши (`onPreviewKeyEvent`+фокус), инструментальные тесты, флоу 38 | S-036 FR-A, FR-B4/B6, FR-C4/C5, FR-D, FR-E | todo |
-| T-200 | Гейты M43 — JVM/lint, instrumented, Maestro 19/19, check-90, perf, деплой debug-APK | S-036 AC-6…AC-8 | todo |
+| T-197 | `:core:parser` — чистая модель выделения `OutlineSelection` (move/resolveVisible/initial) + `FoldingState.allParentsCollapsed`, JVM-тесты | S-036 FR-B3/B5, FR-C3 | done (parser 304/0, +17 тестов) |
+| T-198 | `OutlineViewModel` — `rows`/`selection` StateFlow, `moveSelection`, `cycleFoldingSelected`, `cycleGlobalFolding`, журнал `ui.outline.key`, тесты | S-036 FR-B1/B2/B7, FR-C1…C3, FR-F | done (+11 тестов VM) |
+| T-199 | UI — убрать шеврон (18 dp), «…» у свёрнутых (`rawRow`), подсветка выбранной строки, панель `outline-keybar` (↑/↓/Tab), аппаратные клавиши (`onPreviewKeyEvent`+фокус), инструментальные тесты, флоу 38 | S-036 FR-A, FR-B4/B6, FR-C4/C5, FR-D, FR-E | done (495/0 debug, lint OK, +6 FaceText) |
+| T-200 | Гейты M43 — JVM/lint, instrumented, Maestro 19/19, check-90, perf, деплой debug-APK | S-036 AC-6…AC-8 | done (JVM 1921/0, Maestro 19/19, check-90 10/10, perf.load 34–72 мс; деплой a0a490b; AC-8 ожидается) |
+| T-201 | Фикс устаревшего instrumented-теста `tappingRow_narrowsToThatHeadline` (короткий тап ≠ narrowing с S-032) — всплыл на гейте T-200 | S-036 (гейт), S-032 | done (OutlineScreenTest 19/19 на эмуляторе) |
 
 > Запрос владельца (2026-11-15): в режиме просмотра 18 dp каждой строки
 > уходят под стрелочку свёртки — убрать; управление как в Emacs: `Tab`
@@ -1290,6 +1291,12 @@ E2E на эмуляторе (Maestro) — **17/17 PASS** (полный прог�
 (10/10: файл 399 КиБ после набора в оконном редакторе **с подсветкой лиц**
 отличается от исходного только маркером; журнал — снапшот `flow90.logcat`
 сразу после флоу 90, T-187);
+**Деплой M43:** `andromacs-app-debug-arm64-v8a.apk` (v0.1.0, 47 968 043 Б,
+коммит `a0a490b`, sha256 `9f30afb9…`) — в папке тестирования
+«/Users/asriyanarthur/all/projects/2021-01-01 progs/»; состав полный
+(libemacs.so, emacs-31.1-3-data.zip 23 МБ, 26 dex) — размер меньше записей
+M41 (68,4 МБ) не из-за M43 (diff milestone — только kt/xml/yaml/md; M42 не
+деплоился, последняя запись размера — M41-эпоха), подтверждён Maestro 19/19;
 **Деплой M41 (ревизия Roboto Mono):** `andromacs-app-debug-arm64-v8a.apk`
 (v0.1.0, 68 416 261 Б, коммит `265dc6a`, sha256 `5a651abe…`) — в папке
 тестирования «/Users/asriyanarthur/all/projects/2021-01-01 progs/»;

@@ -1,7 +1,28 @@
 # STATE — текущее состояние проекта
 
 > Обновлять после каждой задачи (правило 7 из [docs/15-agent-workflow.md](15-agent-workflow.md)).
-> Дата последнего обновления: 2026-11-15 (M42 — **реализован**:
+> Дата последнего обновления: 2026-11-15 (M43 — **реализован**:
+> outline без шеврона — свёртка по Tab как в Emacs (S-036, T-197…T-201):
+> колонка шеврона 18 dp удалена из строк (FR-A); «выбранная строка»
+> (аналог point) — ↑/↓ аппаратными клавишами (`onPreviewKeyEvent` +
+> FocusRequester) и экранной панелью `outline-keybar` ↑/↓/Tab; `Tab` —
+> org-cycle выбранного поддерева, `Shift+Tab` — глобальный цикл
+> collapseAll↔expandAll (FR-B/C/E); у свёрнутого заголовка «…» в конце
+> строки (org-ellipsis, FR-D, офсеты ссылок/граней сдвинуты); touch-свёртка —
+> меню строки (S-032 FR-C3 сохранено); чистая модель `OutlineSelection` в
+> `:core:parser` + `FoldingState.allParentsCollapsed`, `rows`/`selection` в
+> `OutlineViewModel` (ADR-0009); метрики narrow/flatten переехали из UI в VM;
+> гейты: Maestro **19/19** (новый флоу 38_outline_tab_fold, обновлён 35),
+> check-90 10/10, JVM **1921/0** (+51 к базе M42: parser 304, app 990),
+> instrumented OutlineScreenTest **19/19** (T-201 — фикс устаревшего с S-032
+> теста «короткий тап = narrowing»), perf.outline.load 34–72 мс (лучше базы
+> M40 275–287), perf.outline.flatten ≤ 2 мс; деплой:
+> `andromacs-app-debug-arm64-v8a.apk` (47 968 043 Б, коммит `a0a490b`,
+> sha256 `9f30afb9…`) в папке тестирования; состав APK полный (libemacs.so,
+> emacs-31.1-3-data.zip 23 МБ) — отличие размера от записи M41 (68,4 МБ)
+> не связано с M43 (diff — только kt/xml/yaml/md), M42 не деплоился;
+> **AC-8 — подтверждение владельца — ожидается**;
+> M42 — **реализован**:
 > git-история org-файлов на устройстве — JGit 6.10.1 в новом чистом модуле
 > `:core:git`, репозиторий на root с gitdir `filesDir/git/<rootDir>`
 > отдельно от worktree-зеркала (ADR-0022); автокоммит при сохранении
