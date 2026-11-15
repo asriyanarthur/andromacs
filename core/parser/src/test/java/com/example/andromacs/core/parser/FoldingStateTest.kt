@@ -106,6 +106,30 @@ class FoldingStateTest {
         assertEquals(1_195, oneSection.visible(large).size)
     }
 
+    @Test
+    fun `allParentsCollapsed is true only when every parent is collapsed`() {
+        assertFalse(FoldingState().allParentsCollapsed(document))
+
+        val oneParent = FoldingState().toggle(document.roots[0])
+        assertFalse(oneParent.allParentsCollapsed(document)) // B is still expanded
+
+        assertTrue(FoldingState().collapseAll(document).allParentsCollapsed(document))
+
+        val nested = parseFixture("nested.org")
+        val collapsed = FoldingState().collapseAll(nested)
+        assertTrue(collapsed.allParentsCollapsed(nested))
+
+        val reopened = collapsed.toggle(nested.roots[0])
+        assertFalse(reopened.allParentsCollapsed(nested))
+    }
+
+    @Test
+    fun `allParentsCollapsed is true when there are no parents`() {
+        val leaves = TestDocuments.parse(listOf("* A", "* B"))
+        assertTrue(FoldingState().allParentsCollapsed(leaves))
+        assertTrue(FoldingState().collapseAll(leaves).allParentsCollapsed(leaves))
+    }
+
     private fun parseFixture(name: String): OrgDocument =
         TestDocuments.parseFixture(name)
 }

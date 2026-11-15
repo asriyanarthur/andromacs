@@ -7,6 +7,15 @@
 
 ### Added
 
+- **Чистая модель выделения строк outline (S-036 FR-B3/B5/FR-C3, T-197):**
+  новый объект `:core:parser` `OutlineSelection` — `move` (перемещение по
+  видимым строкам с остановкой на границах, пустой список → `null`),
+  `resolveVisible` (скрытая свёрткой строка → ближайший видимый предок, иначе
+  первая видимая) и `initial` (точный `initialStartLine` → первое `>=` →
+  первая строка). В `FoldingState` добавлен `allParentsCollapsed(document)` для
+  глобального цикла `Shift+Tab` (FR-C3). JVM-тесты: `OutlineSelectionTest` (15)
+  и +2 кейса в `FoldingStateTest`.
+
 - **E2E-флоу «История версий»: правка → коммит → просмотр → восстановление**
   (S-035 AC-4/TC-5, T-195): новый флоу `.maestro/95_file_versions.yaml` и
   фикстура `.maestro/fixtures/versions.org` с уникальными маркерами
