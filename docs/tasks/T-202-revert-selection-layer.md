@@ -1,7 +1,7 @@
 # T-202: Откат слоя выделения M43 (подсветка, панель, аппаратные Tab/↑/↓)
 
 - **ID:** T-202
-- **Статус:** `todo`
+- **Статус:** `done`
 - **Milestone:** M44
 - **Связь со спецификацией:** S-037 (FR-R1…FR-R6)
 
@@ -92,8 +92,20 @@ M
   `TodoKeywords.kt`/`core:editor` (T-203); не добавлять новые фичи.
 - Не запускать эмулятор/instrumented/Maestro; НЕ коммитить; демоны Gradle остановить после проверок.
 
+## Результат (executor)
+
+- [x] AC-1: grep по `OutlineSelection|outline-keybar|allParentsCollapsed|ui.outline.key`
+      в `app core .maestro` (`*.kt`/`*.yaml`) — пусто.
+- [x] AC-2: строки без шеврона и «…» у свёрнутых сохранены (`OutlineFaceText.rawRow`,
+      `OutlineRow`); `rows: StateFlow` в VM с метриками `perf.outline.narrow/flatten`;
+      toggle-пункт меню строки не тронут. Instrumented-кейсы не запускались
+      (запрет задачи, эмулятор не поднимался) — только компиляция androidTest.
+- [x] AC-3: `:core:parser:test` (299, 0 fail), `:app:testDebugUnitTest`
+      (486, 0 fail), `:app:compileDebugAndroidTestKotlin` — зелёные.
+
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-15 | Создано (primary) |
+| 2026-11-15 | Реализовано (executor). Удалены `OutlineKeyBar.kt`, `OutlineSelection.kt` (+`OutlineSelectionTest.kt`), `.maestro/38_outline_tab_fold.yaml`, `FoldingState.allParentsCollapsed` (+2 теста). `OutlineViewModel`: убраны `selection`, коллектор выделения, сброс выделения в `load()`, `moveSelection`/`cycleFoldingSelected`/`cycleGlobalFolding`, логи `ui.outline.key`; `rows`+`perf.outline.narrow/flatten` сохранены. `OutlineScreen`: убраны параметры `selection`/`onMoveSelection`/`onCycleSelected`/`onCycleGlobal`/`onKeybarMove`/`onKeybarCycle`, `FocusRequester`/`focusable`/`onPreviewKeyEvent`/`LaunchedEffect(state, dialogOpen)`, `LaunchedEffect(selection, rows)`, `isSelected`/фон строки, вызов `OutlineKeyBar`, константы `SOURCE_*`, лишние импорты, `selection` в Preview. `strings.xml`: `outline_key_up/_down/_tab` удалены. Тесты: в `OutlineViewModelTest` удалены selection/cycle-кейсы (rows-кейсы оставлены), в `OutlineScreenTest` — keybar-кейсы (`tappingParent_*`, `keybarTab_*`, `keybarDown_*`) и параметры `selection`/`onKeybar*` хелпера; `keybarTab_*` заменён меню-кейсом `foldMenu_togglesTheEllipsisOfACollapsedSubtree` (проверка «…» по FR-R6), `rowHasNoChevron`/`foldMenu_*`/`longTappingRow_*` сохранены (из них убраны selection/keybar-ассерты). Флоу 35: шаг свёртки через панель заменён на «тап по «Задача два» → «Свернуть поддерево»», assert-ы сохранены. Проверки: `:core:parser:test` (299, 0 failures), `:app:testDebugUnitTest` (486, 0 failures), `:app:compileDebugAndroidTestKotlin` — зелёные; grep AC-1 пуст. Instrumented/Maestro не запускались (запрет задачи). |

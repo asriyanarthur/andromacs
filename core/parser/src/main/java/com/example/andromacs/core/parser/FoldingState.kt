@@ -57,18 +57,6 @@ data class FoldingState(
             .toSet(),
     )
 
-    /**
-     * `true` when every headline with children is collapsed (S-036 FR-C3/T-197).
-     *
-     * The global `Shift+Tab` cycle collapses everything while at least one
-     * parent is expanded and expands everything otherwise. A document without
-     * parents (empty or leaf-only) is trivially "all collapsed".
-     */
-    fun allParentsCollapsed(document: OrgDocument): Boolean =
-        document.roots
-            .flatMap { headline -> headline.flattenParents() }
-            .all { headline -> FoldingKey.of(headline) in collapsed }
-
     fun expandAll(): FoldingState = FoldingState()
 
     /** Visible headlines in source order, without re-parsing. */

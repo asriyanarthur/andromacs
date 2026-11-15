@@ -890,7 +890,7 @@ class OutlineViewModelTest {
         assertEquals(OutlineQueryState.Idle, viewModel.queryState.value)
     }
 
-    // ---- S-036 (T-198): rows, selection, Tab/Shift+Tab cycles --------------
+    // ---- S-036 (T-198): rows of the loaded outline -------------------------
 
     @Test
     fun `rows are empty while loading and on error`() = runTest {
@@ -899,7 +899,6 @@ class OutlineViewModelTest {
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
         )
         assertTrue("no rows before the load", viewModel.rows.value.isEmpty())
-        assertEquals(null, viewModel.selection.value)
 
         val failing = viewModel(
             FakeOutlineRepository(OutlineLoadResult.Failure(OutlineErrorReason.NOT_IN_MIRROR)),
@@ -909,7 +908,6 @@ class OutlineViewModelTest {
         advanceUntilIdle()
 
         assertTrue(failing.rows.value.isEmpty())
-        assertEquals(null, failing.selection.value)
     }
 
     @Test
@@ -928,175 +926,6 @@ class OutlineViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf(2), viewModel.rows.value.map { entry -> entry.headline.startLine })
-    }
-
-    @Test
-    fun `the first visible row is selected after the load`() = runTest {
-        val viewModel = viewModel(
-            FakeOutlineRepository(loaded(document)),
-            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
-        )
-        viewModel.load()
-        advanceUntilIdle()
-
-        assertEquals(0, viewModel.selection.value)
-    }
-
-    @Test
-    fun `initialStartLine is selected when it is a visible row`() = runTest {
-        val viewModel = viewModel(
-            FakeOutlineRepository(loaded(document)),
-            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
-            initialStartLine = 2,
-            initialFocus = false,
-        )
-        viewModel.load()
-        advanceUntilIdle()
-
-        assertEquals(listOf(0, 2, 3), viewModel.rows.value.map { entry -> entry.headline.startLine })
-        assertEquals(2, viewModel.selection.value)
-    }
-
-    @Test
-    fun `initialStartLine between rows selects the next visible row`() = runTest {
-        val viewModel = viewModel(
-            FakeOutlineRepository(loaded(document)),
-            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
-            initialStartLine = 1,
-            initialFocus = false,
-        )
-        viewModel.load()
-        advanceUntilIdle()
-
-        // Line 1 is the SCHEDULED body line, not a headline (FR-B2).
-        assertEquals(2, viewModel.selection.value)
-    }
-
-    @Test
-    fun `moveSelection walks visible rows and does not wrap around`() = runTest {
-        val viewModel = viewModel(
-            FakeOutlineRepository(loaded(document)),
-            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
-        )
-        viewModel.load()
-        advanceUntilIdle()
-
-        viewModel.moveSelection(-1, "hardware")
-        assertEquals(0, viewModel.selection.value)
-
-        viewModel.moveSelection(1, "keybar")
-        assertEquals(2, viewModel.selection.value)
-
-        viewModel.moveSelection(1, "hardware")
-        assertEquals(3, viewModel.selection.value)
-
-        viewModel.moveSelection(1, "keybar")
-        assertEquals("the last row is not left", 3, viewModel.selection.value)
-    }
-
-    @Test
-    fun `cycleFoldingSelected folds and unfolds only the selected subtree`() = runTest {
-        val viewModel = viewModel(
-            FakeOutlineRepository(loaded(document)),
-            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
-        )
-        viewModel.load()
-        advanceUntilIdle()
-        assertEquals(0, viewModel.selection.value)
-
-        viewModel.cycleFoldingSelected("hardware")
-        advanceUntilIdle()
-
-        assertTrue(viewModel.folding.value.isCollapsed(document.roots[0]))
-        assertEquals(listOf(0, 3), viewModel.rows.value.map { entry -> entry.headline.startLine })
-        assertEquals(0, viewModel.selection.value)
-
-        viewModel.cycleFoldingSelected("keybar")
-        advanceUntilIdle()
-
-        assertTrue(viewModel.folding.value.collapsed.isEmpty())
-        assertEquals(listOf(0, 2, 3), viewModel.rows.value.map { entry -> entry.headline.startLine })
-    }
-
-    @Test
-    fun `cycleFoldingSelected is a no-op on a row without children`() = runTest {
-        val viewModel = viewModel(
-            FakeOutlineRepository(loaded(document)),
-            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
-        )
-        viewModel.load()
-        advanceUntilIdle()
-
-        viewModel.moveSelection(1, "hardware")
-        viewModel.moveSelection(1, "hardware")
-        assertEquals(3, viewModel.selection.value)
-
-        viewModel.cycleFoldingSelected("hardware")
-        advanceUntilIdle()
-
-        assertTrue("Other has no children", viewModel.folding.value.collapsed.isEmpty())
-        assertEquals(listOf(0, 2, 3), viewModel.rows.value.map { entry -> entry.headline.startLine })
-        assertEquals(3, viewModel.selection.value)
-    }
-
-    @Test
-    fun `cycleGlobalFolding collapses all and then expands all`() = runTest {
-        val viewModel = viewModel(
-            FakeOutlineRepository(loaded(document)),
-            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
-        )
-        viewModel.load()
-        advanceUntilIdle()
-
-        viewModel.cycleGlobalFolding("hardware")
-        advanceUntilIdle()
-
-        assertTrue(viewModel.folding.value.isCollapsed(document.roots[0]))
-        assertTrue(viewModel.folding.value.allParentsCollapsed(document))
-        assertEquals(listOf(0, 3), viewModel.rows.value.map { entry -> entry.headline.startLine })
-
-        viewModel.cycleGlobalFolding("keybar")
-        advanceUntilIdle()
-
-        assertTrue(viewModel.folding.value.collapsed.isEmpty())
-        assertEquals(listOf(0, 2, 3), viewModel.rows.value.map { entry -> entry.headline.startLine })
-    }
-
-    @Test
-    fun `collapsing an ancestor re-resolves the selection to the visible parent`() = runTest {
-        val viewModel = viewModel(
-            FakeOutlineRepository(loaded(document)),
-            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
-        )
-        viewModel.load()
-        advanceUntilIdle()
-
-        viewModel.moveSelection(1, "hardware")
-        assertEquals(2, viewModel.selection.value)
-
-        viewModel.toggleFolding(document.roots[0])
-        advanceUntilIdle()
-
-        assertEquals(listOf(0, 3), viewModel.rows.value.map { entry -> entry.headline.startLine })
-        assertEquals("nearest visible ancestor (FR-B5)", 0, viewModel.selection.value)
-    }
-
-    @Test
-    fun `reload re-initializes the selection`() = runTest {
-        val repository = FakeOutlineRepository(loaded(document))
-        val viewModel = viewModel(
-            repository,
-            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
-        )
-        viewModel.load()
-        advanceUntilIdle()
-        viewModel.moveSelection(1, "hardware")
-        assertEquals(2, viewModel.selection.value)
-
-        viewModel.load()
-        advanceUntilIdle()
-
-        assertEquals(0, viewModel.selection.value)
     }
 
     private fun viewModel(

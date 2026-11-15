@@ -25,7 +25,6 @@ import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgParseConfig
 import com.example.andromacs.core.parser.OutlineEntry
 import com.example.andromacs.core.parser.OutlineFocus
-import com.example.andromacs.core.parser.OutlineSelection
 import com.example.andromacs.core.parser.OutlineTree
 import com.example.andromacs.core.parser.RustOrgParserEngine
 import com.example.andromacs.ui.navigation.BackSignals
@@ -46,9 +45,10 @@ import org.junit.runner.RunWith
 /**
  * Instrumented UI tests for the outline screen (T-025).
  *
- * S-036 (T-199) moved the visible rows and the selected row into the
- * ViewModel, so every `OutlineScreen(...)` call of this file supplies `rows`
- * (the flatten result the VM would compute) and `selection`.
+ * S-036 (T-199) moved the visible rows into the ViewModel, so every
+ * `OutlineScreen(...)` call of this file supplies `rows` (the flatten result
+ * the VM would compute). The selection layer of M43 is reverted (S-037 FR-R,
+ * T-202): no key bar, no selected row, no hardware keys.
  *
  * Not executed in the current no-SDK environment (no emulator/device).
  */
@@ -111,7 +111,6 @@ class OutlineScreenTest {
         rawText: String = documentRaw,
         relativePath: String = "todo.org",
         folding: FoldingState = FoldingState(),
-        selection: Int? = null,
         onToggleFolding: (Headline) -> Unit = {},
         onToggleFocus: (Headline) -> Unit = {},
         onCollapseAll: () -> Unit = {},
@@ -120,8 +119,6 @@ class OutlineScreenTest {
         clockTotals: Map<Int, Duration> = emptyMap(),
         onEdit: (() -> Unit)? = null,
         onSearch: (() -> Unit)? = null,
-        onKeybarMove: (Int) -> Unit = {},
-        onKeybarCycle: () -> Unit = {},
     ) {
         AndromacsTheme {
             OutlineScreen(
@@ -139,9 +136,6 @@ class OutlineScreenTest {
                 onSearch = onSearch,
                 initialStartLine = null,
                 rows = rowsOf(document, folding),
-                selection = selection,
-                onKeybarMove = onKeybarMove,
-                onKeybarCycle = onKeybarCycle,
             )
         }
     }
@@ -293,101 +287,37 @@ class OutlineScreenTest {
     }
 
     // ------------------------------------------------------------------
-    // Tab-folding of S-036 (TC-7, TC-8)
+    // Folding through the row menu (S-032 FR-C3, S-037 FR-R6)
     // ------------------------------------------------------------------
 
     @Test
-    fun tappingParent_foldsItsSubtree() {
+    fun foldMenu_togglesTheEllipsisOfACollapsedSubtree() {
         composeRule.setContent {
             var folding by remember { mutableStateOf(FoldingState()) }
             LoadedOutline(
                 folding = folding,
-                // FR-B2: the first visible row is selected on open.
-                selection = document.roots[0].startLine,
                 onToggleFolding = { headline -> folding = folding.toggle(headline) },
-                onKeybarCycle = { folding = folding.toggle(document.roots[0]) },
-            )
-        }
-
-        composeRule.onNodeWithTag("outline-body-$childLine", useUnmergedTree = true)
-            .assertIsDisplayed()
-        // S-036 FR-A3: the per-row chevron is gone; Tab folds the selected row.
-        composeRule.onNodeWithTag("outline-keybar-tab").performClick()
-        composeRule.onNodeWithTag("outline-body-$childLine", useUnmergedTree = true)
-            .assertDoesNotExist()
-        composeRule.onNodeWithTag("outline-body-0", useUnmergedTree = true).assertIsDisplayed()
-    }
-
-    @Test
-    fun keybarTab_foldsAndUnfoldsTheSelectedSubtree() {
-        composeRule.setContent {
-            var folding by remember { mutableStateOf(FoldingState()) }
-            LoadedOutline(
-                folding = folding,
-                selection = document.roots[0].startLine,
-                onToggleFolding = { headline -> folding = folding.toggle(headline) },
-                onKeybarCycle = { folding = folding.toggle(document.roots[0]) },
             )
         }
 
         composeRule.onNodeWithTag("outline-body-$childLine", useUnmergedTree = true)
             .assertIsDisplayed()
 
-        composeRule.onNodeWithTag("outline-keybar-tab").performClick()
+        // S-037 FR-R6: folding stays reachable through the row menu (the M43
+        // key bar is gone).
+        composeRule.onNodeWithTag("outline-row-0").performClick()
+        composeRule.onNodeWithTag("outline-fold-menu-0").performClick()
         composeRule.onNodeWithTag("outline-body-$childLine", useUnmergedTree = true)
             .assertDoesNotExist()
         // FR-D1: the folded headline carries «…» at the end of its first line.
         composeRule.onNodeWithTag("outline-body-0", useUnmergedTree = true)
             .assertTextContains("…", substring = true)
 
-        composeRule.onNodeWithTag("outline-keybar-tab").performClick()
+        composeRule.onNodeWithTag("outline-row-0").performClick()
+        composeRule.onNodeWithTag("outline-fold-menu-0").performClick()
         composeRule.onNodeWithTag("outline-body-$childLine", useUnmergedTree = true)
             .assertIsDisplayed()
         assertFalse("the unfolded headline has no «…»", bodyText(0).contains("…"))
-    }
-
-    @Test
-    fun keybarDown_movesTheSelection() {
-        // Two top-level rows: the first has no children, the second one has —
-        // so «↓ then Tab» folds the SECOND row only when ↓ really moved.
-        val lines = listOf(
-            "* Первый",
-            "* Второй",
-            "** Ребёнок второго",
-        )
-        val doc = parseDocument(lines)
-        composeRule.setContent {
-            var folding by remember { mutableStateOf(FoldingState()) }
-            var selection by remember { mutableStateOf<Int?>(doc.roots[0].startLine) }
-            val rows = rowsOf(doc, folding)
-            LoadedOutline(
-                document = doc,
-                rawText = lines.joinToString("\n"),
-                folding = folding,
-                selection = selection,
-                onToggleFolding = { headline -> folding = folding.toggle(headline) },
-                onKeybarMove = { delta ->
-                    selection = OutlineSelection.move(rows, selection, delta)
-                },
-                // Tab of the panel acts on the selected row, as the VM does.
-                onKeybarCycle = {
-                    val selected = rows.firstOrNull { row -> row.headline.startLine == selection }
-                    if (selected != null && selected.hasChildren) {
-                        folding = folding.toggle(selected.headline)
-                    }
-                },
-            )
-        }
-
-        // TC-7: ↓ moves the highlight to the second row → Tab folds that one.
-        composeRule.onNodeWithTag("outline-keybar-down").performClick()
-        composeRule.onNodeWithTag("outline-keybar-tab").performClick()
-
-        composeRule.onNodeWithTag("outline-body-0", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("outline-body-1", useUnmergedTree = true)
-            .assertTextContains("…", substring = true)
-        composeRule.onNodeWithTag("outline-body-2", useUnmergedTree = true)
-            .assertDoesNotExist()
     }
 
     @Test
@@ -398,7 +328,6 @@ class OutlineScreenTest {
             var folding by remember { mutableStateOf(FoldingState()) }
             LoadedOutline(
                 folding = folding,
-                selection = document.roots[0].startLine,
                 onToggleFolding = { headline ->
                     folded = headline
                     folding = folding.toggle(headline)
@@ -423,9 +352,11 @@ class OutlineScreenTest {
     fun rowHasNoChevron() {
         composeRule.setContent { LoadedOutline() }
 
-        // FR-A3: the 18 dp chevron column is gone; only the menu item remains.
+        // FR-A3/FR-R6: the 18 dp chevron column is gone; folding lives in the
+        // row menu only (S-037 FR-R1 removed the M43 key bar as well).
         composeRule.onNodeWithTag("outline-fold-0").assertDoesNotExist()
-        composeRule.onNodeWithTag("outline-keybar").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-body-0", useUnmergedTree = true)
+            .assertIsDisplayed()
     }
 
     @Test
@@ -500,8 +431,6 @@ class OutlineScreenTest {
             .assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.outline_retry)).performClick()
         composeRule.runOnIdle { assertTrue(retried) }
-        // FR-E3: no rows — no key bar in the error state either.
-        composeRule.onNodeWithTag("outline-keybar").assertDoesNotExist()
     }
 
     @Test

@@ -5,7 +5,34 @@
 
 ## [Unreleased]
 
+### Removed
+
+- **Слой выделения outline откатён — без подсветки, панели и аппаратных Tab/↑/↓
+  (S-037 FR-R1…R6, T-202):** убраны `OutlineKeyBar` (нижняя панель ↑/↓/Tab),
+  подсветка выбранной строки (`isSelected`/`surfaceVariant`), скролл к
+  выделению, `onPreviewKeyEvent` с `FocusRequester`/`focusable` на контейнере,
+  параметры `selection`/`onMoveSelection`/`onCycleSelected`/`onCycleGlobal`/
+  `onKeybarMove`/`onKeybarCycle` у `OutlineScreen`, строки ресурсов
+  `outline_key_up/_down/_tab` и событие журнала `ui.outline.key`. Из
+  `OutlineViewModel` удалены `selection`, `moveSelection`,
+  `cycleFoldingSelected`, `cycleGlobalFolding`; из `:core:parser` —
+  `OutlineSelection` (+тесты) и `FoldingState.allParentsCollapsed` (+2 теста).
+  Maestro-флоу `38_outline_tab_fold.yaml` удалён, шаг свёртки в
+  `35_outline_narrow_tap.yaml` переведён на меню строки (тап по «Задача два» →
+  «Свернуть поддерево»). **Сохранены:** строки без шеврона, «…» у свёрнутых
+  заголовков, `rows: StateFlow` в VM с метриками `perf.outline.*`, toggle-пункт
+  «Свернуть/Развернуть поддерево» в меню строки и «Свернуть/Развернуть все» в ⋮.
+
 ### Added
+
+- **Ядро S-037 (T-203):** `TodoKeywordSet.nextOf` — цикл ключевиков
+  `org-todo` по настроенному набору (S-021): текущий → следующий, последний →
+  удаление, неизвестный/отсутствующий → первый active; `TodoKeywordEdit`
+  (`:core:editor`) — чистая правка строки заголовка «звёзды → ключевик →
+  priority → заголовок» (замена/вставка/удаление, остальной файл байт-в-байт);
+  `TextFind` (`:core:parser`) — непересекающиеся регистронезависимые
+  вхождения подстроки для inplace-поиска. JVM-тесты: +23 (parser
+  TextFindTest 7, TodoKeywordSetTest +5; editor TodoKeywordEditTest 11).
 
 - **Outline без шеврона: подсветка, «…», панель ↑/↓/Tab и аппаратные клавиши
   (S-036 FR-A, FR-B4/B6, FR-C4/C5, FR-D, FR-E, T-199):** строки outline больше

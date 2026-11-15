@@ -22,7 +22,6 @@ import com.example.andromacs.core.parser.OutlineEntry
 import com.example.andromacs.core.parser.OutlineFilter
 import com.example.andromacs.core.parser.OutlineFocus
 import com.example.andromacs.core.parser.OutlineNarrowing
-import com.example.andromacs.core.parser.OutlineSelection
 import com.example.andromacs.core.parser.OutlineTree
 import com.example.andromacs.core.parser.ParserUnavailableException
 import com.example.andromacs.core.parser.resolveFocus
@@ -121,19 +120,11 @@ class OutlineViewModel(
     /** `true` when the last [load] could not re-resolve the focus anchor (S-017 FR-9). */
     val focusLost: StateFlow<Boolean> = _focusLost.asStateFlow()
 
-    private val _selection = MutableStateFlow<Int?>(null)
-
-    /**
-     * 0-based `startLine` of the selected outline row — the Emacs `point`
-     * analogue (S-036 FR-B1/FR-B7). Not persisted (OQ-006).
-     */
-    val selection: StateFlow<Int?> = _selection.asStateFlow()
-
     /**
      * Visible rows of the loaded outline: narrowing first, folding second
-     * (S-012 FR-5, S-036 FR-B1). Recomputed only when the state, narrowing or
-     * folding change (NFR-2); the measures stay as they were in the UI
-     * (NFR-1/T-198 AC-1). Empty outside `Loaded` (FR-B7).
+     * (S-012 FR-5). Recomputed only when the state, narrowing or folding
+     * change (NFR-2); the measures stay as they were in the UI
+     * (NFR-1/T-198 AC-1). Empty outside `Loaded`.
      */
     val rows: StateFlow<List<OutlineEntry>> =
         combine(_state, _narrowing, _folding) { state, narrowing, folding ->
@@ -141,8 +132,7 @@ class OutlineViewModel(
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /**
-     * Flattened rows of a state (measure-only duplicates are avoided: [load]
-     * reuses this for the initial selection).
+     * Flattened rows of a state.
      */
     private fun visibleRows(
         state: OutlineState,
@@ -165,23 +155,6 @@ class OutlineViewModel(
             narrowingSession.states.collect { states ->
                 _narrowing.value =
                     (states[relativePath] ?: FileNarrowing()).asOutlineNarrowing()
-            }
-        }
-        // All selection mutations go through this one collector, so a fast
-        // toggle/move cannot race (T-198 risks). `rows` conflates equal
-        // recomputations, so [load] re-initializes the selection explicitly.
-        viewModelScope.launch {
-            rows.collect { entries ->
-                val document = (state.value as? OutlineState.Loaded)?.document
-                _selection.value = when {
-                    entries.isEmpty() || document == null -> null
-                    _selection.value == null -> OutlineSelection.initial(entries, initialStartLine)
-                    else -> OutlineSelection.resolveVisible(
-                        document.roots,
-                        entries,
-                        _selection.value,
-                    )
-                }
             }
         }
     }
@@ -215,8 +188,6 @@ class OutlineViewModel(
         loadJob = viewModelScope.launch {
             _state.value = OutlineState.Loading
             _folding.value = FoldingState()
-            // A reload re-initializes the selection (S-036 FR-B2/TC-6).
-            _selection.value = null
             val result = try {
                 AppLog.measureSuspend(PERF_OUTLINE_LOAD) {
                     withContext(ioDispatcher) { repository.load(relativePath) }
@@ -250,14 +221,6 @@ class OutlineViewModel(
             if (result is OutlineLoadResult.Loaded) {
                 refreshClockTotals()
                 reapplyNarrowing(result.document)
-                // S-036 FR-B2/TC-6: the initial selection is re-applied on
-                // every load. It cannot rely on the `rows` collector alone —
-                // a reload often recomputes an equal list, which the flow
-                // conflates, so the collector would never re-run.
-                _selection.value = OutlineSelection.initial(
-                    visibleRows(_state.value, _narrowing.value, _folding.value),
-                    initialStartLine,
-                )
             }
         }
     }
@@ -470,78 +433,6 @@ class OutlineViewModel(
     fun expandAll() {
         AppLog.measure(PERF_OUTLINE_EXPAND_ALL) {
             _folding.value = _folding.value.expandAll()
-        }
-    }
-
-    /**
-     * Moves the selection by [delta] visible rows (S-036 FR-B3): it never wraps
-     * around and stays put on the first/last row. [source] is the input origin
-     * (`hardware`/`keybar`, FR-F1).
-     */
-    fun moveSelection(delta: Int, source: String) {
-        if (delta == 0) return
-        val next = OutlineSelection.move(rows.value, _selection.value, delta)
-        _selection.value = next
-        AppLog.event(
-            "ui.outline.key",
-            attributes = mapOf(
-                "key" to if (delta < 0) "up" else "down",
-                "source" to source,
-            ),
-        )
-    }
-
-    /**
-     * `Tab` on the selected row (S-036 FR-C1/FR-C2): toggles the selected
-     * subtree when the headline has children; otherwise it is a no-op logged
-     * with `outcome=no_children`.
-     */
-    fun cycleFoldingSelected(source: String) {
-        val selectedLine = _selection.value ?: return
-        val entry = rows.value.firstOrNull { row ->
-            row.headline.startLine == selectedLine
-        } ?: return
-        if (!entry.hasChildren) {
-            AppLog.event(
-                "ui.outline.key",
-                attributes = mapOf(
-                    "key" to "tab",
-                    "source" to source,
-                    "outcome" to "no_children",
-                ),
-            )
-            return
-        }
-        toggleFolding(entry.headline)
-        AppLog.event(
-            "ui.outline.key",
-            attributes = mapOf(
-                "key" to "tab",
-                "source" to source,
-                "line" to selectedLine.toString(),
-            ),
-        )
-    }
-
-    /**
-     * `Shift+Tab` — the global two-stage cycle (S-036 FR-C3): collapse all
-     * when at least one parent is expanded, otherwise expand all. The menu
-     * events (`ui.outline.collapse_all`/`expand_all`) stay where they are
-     * (FR-F2), so only the key press is logged here.
-     */
-    fun cycleGlobalFolding(source: String) {
-        val document = (state.value as? OutlineState.Loaded)?.document ?: return
-        AppLog.event(
-            "ui.outline.key",
-            attributes = mapOf(
-                "key" to "shift_tab",
-                "source" to source,
-            ),
-        )
-        if (folding.value.allParentsCollapsed(document)) {
-            expandAll()
-        } else {
-            collapseAll()
         }
     }
 

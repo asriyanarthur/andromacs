@@ -66,10 +66,6 @@
     <string name="outline_expand_all">Развернуть все</string>
     <string name="outline_collapse_subtree">Свернуть поддерево</string>
     <string name="outline_expand_subtree">Развернуть поддерево</string>
-    <!-- Панель клавиш outline (S-036 FR-E1): подписи для скринридера. -->
-    <string name="outline_key_up">Строка выше</string>
-    <string name="outline_key_down">Строка ниже</string>
-    <string name="outline_key_tab">Свернуть/развернуть поддерево</string>
     <string name="outline_empty_title">Нет заголовков</string>
     <string name="outline_empty_explanation">В этом Org-файле нет заголовков.</string>
     <string name="outline_error_title">Не удалось открыть файл</string>
