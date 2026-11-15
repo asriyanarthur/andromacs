@@ -25,6 +25,8 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -1102,6 +1104,197 @@ class EditorViewModelTest {
         assertEquals(firstWindow.startLine, viewModel.windowState.value.window!!.startLine)
         // One shift to the cursor, one re-anchor back to the field's window.
         assertTrue(viewModel.windowShifts <= 2)
+    }
+
+    // --- Org tables (S-033 FR-B, T-183) ------------------------------------
+
+    /** Unaligned 3-column table under a headline. */
+    private val tableText = "* TODO Table\n" +
+        "| a | bb | c |\n" +
+        "| dddd | e | ff |\n" +
+        "| g | hh | i |\n"
+
+    /** The same table after `OrgTable.alignAt` (widths 4 / 2 / 2). */
+    private val alignedTableText = "* TODO Table\n" +
+        "| a    | bb | c  |\n" +
+        "| dddd | e  | ff |\n" +
+        "| g    | hh | i  |\n"
+
+    private fun tableRecords(event: String) =
+        AppLog.log.recentRecords().filter { it.name == event }
+
+    @Test
+    fun `table tab aligns the whole buffer publishes the next cell and undoes in one step`() = runTest {
+        val original = EditorBuffer.fromText(tableText)
+        val viewModel = viewModel(FakeEditorRepository(EditorLoadResult.Loaded(original)))
+        viewModel.load()
+        advanceUntilIdle()
+
+        // Cursor in the first cell of the first table line (line 1).
+        val offset = original.offsetOfLine(1) + 2
+        assertTrue(viewModel.onTableTab(offset))
+
+        val loaded = viewModel.state.value as EditorState.Loaded
+        assertEquals(alignedTableText, loaded.buffer.text())
+        assertTrue(viewModel.isDirty)
+        assertEquals(EditorSaveState.Idle, viewModel.saveState.value)
+
+        // Cursor: start of the content of the next cell (second column, row one).
+        val expectedCursor = original.offsetOfLine(1) + "| a    | ".length
+        val request = viewModel.selectionRequest.value
+        assertEquals(expectedCursor, request?.start)
+        assertEquals(expectedCursor, request?.end)
+
+        val journal = tableRecords(EditorViewModel.TABLE_ALIGN_EVENT).single()
+        assertEquals("ok", journal.attributes["result"])
+        assertEquals("3", journal.attributes["columns"])
+        assertEquals("3", journal.attributes["lines"])
+
+        // One history entry for the whole alignment (TC-8, edge case 7).
+        assertTrue(viewModel.undo())
+        assertEquals(tableText, viewModel.buffer().text())
+        assertFalse(viewModel.historyState.value.canUndo)
+    }
+
+    @Test
+    fun `table tab aligns a table crossing the window edge and keeps the window`() = runTest {
+        val lines = MutableList(8000) { index -> "* line $index ${"x".repeat(20)}" }
+        // The initial window holds 400 lines; the table starts just before its
+        // end and runs past it (edge case 6).
+        val tableStart = 397
+        lines[tableStart] = "| a | bb | c |"
+        lines[tableStart + 1] = "| dddd | e | ff |"
+        lines[tableStart + 2] = "| g | hh | i |"
+        lines[tableStart + 3] = "| j | kk | l |"
+        lines[tableStart + 4] = "| m | nn | o |"
+        val original = EditorBuffer.fromText(lines.joinToString("\n", postfix = "\n"))
+        val viewModel = loadedWindowed(original)
+        val window = viewModel.windowState.value.window!!
+        assertTrue("table must cross the window end: $window", window.endExclusive in tableStart until tableStart + 5)
+
+        val offset = original.offsetOfLine(tableStart) + 2
+        assertTrue(viewModel.onTableTab(offset))
+
+        val loaded = viewModel.state.value as EditorState.Loaded
+        assertEquals("| a    | bb | c  |", loaded.buffer[tableStart])
+        assertEquals("| dddd | e  | ff |", loaded.buffer[tableStart + 1])
+        // Rows past the window end are realigned too: the edit is whole-buffer.
+        assertEquals("| g    | hh | i  |", loaded.buffer[tableStart + 2])
+        assertEquals("| j    | kk | l  |", loaded.buffer[tableStart + 3])
+        assertEquals("| m    | nn | o  |", loaded.buffer[tableStart + 4])
+        assertEquals(original.lineCount, loaded.buffer.lineCount)
+        assertEquals(window, viewModel.windowState.value.window)
+
+        val expectedCursor = loaded.buffer.lines.take(tableStart).sumOf { it.length + 1 } + 9
+        assertEquals(expectedCursor, viewModel.selectionRequest.value?.start)
+    }
+
+    @Test
+    fun `table move column swaps the column and the edge is a consumed no-op`() = runTest {
+        val original = EditorBuffer.fromText(tableText)
+        val viewModel = viewModel(FakeEditorRepository(EditorLoadResult.Loaded(original)))
+        viewModel.load()
+        advanceUntilIdle()
+
+        val firstCell = original.offsetOfLine(1) + 2
+        // First column + right: swaps the first and the second column.
+        assertTrue(viewModel.onTableMoveColumn(firstCell, 1))
+
+        val swapped = "* TODO Table\n" +
+            "| bb | a    | c  |\n" +
+            "| e  | dddd | ff |\n" +
+            "| hh | g    | i  |\n"
+        assertEquals(swapped, viewModel.buffer().text())
+        // Cursor stays in the moved cell (now the second column, row one).
+        assertEquals(
+            viewModel.buffer().offsetOfLine(1) + "| bb | ".length,
+            viewModel.selectionRequest.value?.start,
+        )
+        val journal = tableRecords(EditorViewModel.TABLE_MOVE_COLUMN_EVENT).single()
+        assertEquals("ok", journal.attributes["result"])
+        assertEquals("right", journal.attributes["delta"])
+        assertEquals("3", journal.attributes["columns"])
+        assertEquals("3", journal.attributes["lines"])
+
+        // Last column + right: consumed (in a table) but a no-op — the buffer
+        // object is not even replaced.
+        val aligned = viewModel.buffer()
+        val lastCell = aligned.offsetOfLine(1) + "| bb | a    | ".length
+        assertTrue(viewModel.onTableMoveColumn(lastCell, 1))
+        assertSame(aligned, viewModel.buffer())
+        // First column + left: mirrored no-op.
+        assertTrue(viewModel.onTableMoveColumn(aligned.offsetOfLine(1) + 2, -1))
+        assertSame(aligned, viewModel.buffer())
+
+        val noops = tableRecords(EditorViewModel.TABLE_MOVE_COLUMN_EVENT)
+        assertEquals(3, noops.size)
+        assertEquals(listOf("ok", "noop", "noop"), noops.map { it.attributes["result"] })
+        assertEquals(listOf("right", "right", "left"), noops.map { it.attributes["delta"] })
+    }
+
+    @Test
+    fun `table keys outside a table are not consumed`() = runTest {
+        val original = EditorBuffer.fromText("* TODO Task\nBody\n")
+        val viewModel = viewModel(FakeEditorRepository(EditorLoadResult.Loaded(original)))
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.onTableTab(0))
+        assertFalse(viewModel.onTableMoveColumn(original.offsetOfLine(1), 1))
+        assertEquals("* TODO Task\nBody\n", viewModel.buffer().text())
+        assertNull(viewModel.selectionRequest.value)
+        assertTrue(AppLog.log.recentRecords().none { it.name.startsWith("ui.editor.table.") })
+        // The insertTab path stays untouched: nothing was recorded in history.
+        assertFalse(viewModel.historyState.value.canUndo)
+
+        // A line that starts with `|` but has no closing bar is plain text
+        // (edge case 9): Tab stays a literal tab.
+        val unclosed = EditorBuffer.fromText("| a | b\n")
+        val unclosedViewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(unclosed)),
+        )
+        unclosedViewModel.load()
+        advanceUntilIdle()
+        assertFalse(unclosedViewModel.onTableTab(0))
+        assertEquals("| a | b\n", unclosedViewModel.buffer().text())
+    }
+
+    @Test
+    fun `repeated tab in an aligned table moves the cursor without a second edit`() = runTest {
+        val original = EditorBuffer.fromText(tableText)
+        val viewModel = viewModel(FakeEditorRepository(EditorLoadResult.Loaded(original)))
+        viewModel.load()
+        advanceUntilIdle()
+
+        val firstCell = original.offsetOfLine(1) + 2
+        assertTrue(viewModel.onTableTab(firstCell))
+        val aligned = viewModel.buffer()
+        val firstToken = viewModel.selectionRequest.value!!.token
+        val firstCursor = viewModel.selectionRequest.value!!.start
+
+        // Already aligned: `changed = false`, but the key is consumed and the
+        // cursor must jump to the next cell — otherwise the screen would insert
+        // a literal tab into the table.
+        assertTrue(viewModel.onTableTab(firstCursor))
+        assertSame(aligned, viewModel.buffer())
+        val secondRequest = viewModel.selectionRequest.value!!
+        assertTrue(secondRequest.token != firstToken)
+        // Second cell → third cell of the same row.
+        assertEquals(aligned.offsetOfLine(1) + "| a    | bb | ".length, secondRequest.start)
+
+        // Last cell of a row → first cell of the next data row.
+        assertTrue(viewModel.onTableTab(secondRequest.start))
+        assertSame(aligned, viewModel.buffer())
+        assertEquals(aligned.offsetOfLine(2) + 2, viewModel.selectionRequest.value!!.start)
+        assertEquals(EditorSaveState.Idle, viewModel.saveState.value)
+
+        val journal = tableRecords(EditorViewModel.TABLE_ALIGN_EVENT)
+        assertEquals(listOf("ok", "noop", "noop"), journal.map { it.attributes["result"] })
+
+        // Still exactly one history entry: a single undo restores the table.
+        assertTrue(viewModel.undo())
+        assertEquals(tableText, viewModel.buffer().text())
+        assertFalse(viewModel.historyState.value.canUndo)
     }
 
     private fun EditorViewModel.buffer(): EditorBuffer =

@@ -1,7 +1,7 @@
 # T-183: Редактор — Tab/Alt-стрелки выполняют операции над org-таблицами
 
 - **ID:** T-183
-- **Статус:** `ready`
+- **Статус:** `done` (2026-11-15; JVM-тесты `:app` — 447/447, Maestro 92 добавлен, не запускался)
 - **Milestone:** M40
 - **Связь со спецификацией:** [S-033](../specs/S-033-outline-raw-view-and-org-tables.md)
   FR-B1…FR-B4, TC-8, TC-10, edge cases 1, 4–7
@@ -83,16 +83,19 @@ fun onTableMoveColumn(absoluteOffset: Int, delta: Int): Boolean
 
 ## Acceptance criteria
 
-- [ ] JVM-тесты (TC-8): (а) не-windowed: Tab в таблице → буфер выровнен,
+- [x] JVM-тесты (TC-8): (а) не-windowed: Tab в таблице → буфер выровнен,
       `selectionRequest` с новым курсором, undo возвращает прежнее;
       (б) windowed: таблица частично за окном — выравнивается вся, окно не
-      сдвинулось (lineCount тот же); (в) moveColumn ±1 и край → false, буфер
-      не тронут; (г) вне таблицы → false, `insertTab`-путь не затронут;
-      (д) `saveState` → Idle, история: одна запись на операцию.
-- [ ] `./gradlew :app:testDebugUnitTest` зелёный (JAVA_HOME=/opt/homebrew/opt/openjdk@17,
-      ANDROID_HOME="$HOME/Library/Android/sdk").
-- [ ] `.maestro/92_table_edit.yaml` + seed-файл добавлены (синтаксис по образцу
-      соседних флоу; НЕ запускать — нет эмулятора у executor).
+      сдвинулось (lineCount тот же); (в) moveColumn ±1 и край → true без
+      правки буфера; (г) вне таблицы → false, `insertTab`-путь не затронут;
+      (д) повторный Tab в выровненной таблице → true, курсор в следующей
+      ячейке, буфер без изменений; `saveState` → Idle, история: одна запись на
+      операцию.
+- [x] `./gradlew :app:testDebugUnitTest` зелёный (JAVA_HOME=/opt/homebrew/opt/openjdk@17,
+      ANDROID_HOME="$HOME/Library/Android/sdk") — 447 тестов, 0 падений.
+- [x] `.maestro/92_table_edit.yaml` + seed-файл `.maestro/fixtures/tables.org`
+      добавлены (синтаксис по образцу соседних флоу; НЕ запускались — нет
+      эмулятора у executor).
 
 ## Не делать
 
@@ -100,3 +103,43 @@ fun onTableMoveColumn(absoluteOffset: Int, delta: Int): Boolean
 - Не трогать outline (T-184), подсветку S-030 (debounce-контур), оконную
   механику T-162, KeyBar-вёрстку.
 - Не запускать Maestro/эмулятор, не собирать APK, не коммитить.
+
+## История изменений
+
+- 2026-11-15: реализовано. `EditorViewModel`: `onTableTab(absoluteOffset)` /
+  `onTableMoveColumn(absoluteOffset, delta)` + общая приватная
+  `applyTableAction` (движок `OrgTable` как есть, буфер — дифф-полоса через
+  `EditorBuffer.replaceRange`, поэтому разделители строк вне таблицы
+  сохраняются), журнал `ui.editor.table.align` / `…move_column`
+  (`result=ok|noop`, `columns`, `lines`, `delta=left|right`).
+  `EditorScreen`: параметры-lambdas `onTableTab`/`onTableMoveColumn` с
+  дефолтами `{ false }`, проброс `viewModel::…`, `ModKey.TAB` и `LEFT/RIGHT`
+  при `ModKey.ALT in activeModifiers`; абсолютный оффсет =
+  `fieldOrigin() + selection.start`.
+- 2026-11-15: уточнения семантики, принятые на ревью (и реализованные):
+  - `TableResult.columns > 0` = «курсор в таблице, операция применима» →
+    VM возвращает `true` и публикует `selectionRequest` даже при
+    `changed = false` (иначе `Tab` в уже выровненной таблице вставил бы
+    табуляцию в текст, а не перевёл курсор);
+  - `changed = true` = «строки изменились» → только тогда трогаются буфер,
+    история (`undoWindows.addLast(previousSnapshot)`, `redoWindows.clear()`,
+    `history.record`, `trimWindowHistory`), `saveState = Idle` и
+    `windowDocument.update` (число строк не меняется — окно не двигается);
+  - край колонки: `columns > 0`, `changed = false`, курсор не меняется →
+    `true`, журнал `result=noop`, буфер не трогается.
+- 2026-11-15: одно отклонение/расширение по ходу — `selectionRequest` теперь
+  применяется и в **не-windowed** ветке `LaunchedEffect` в `EditorContent`
+  (раньше `publishSelection` публиковал запрос только при наличии окна, и
+  `Tab` в файле < 150 КиБ выровнял бы таблицу, но не сдвинул курсор).
+  Запрос применяется только при новом `token`, поэтому поведение загрузки,
+  undo/redo и набора не меняется; для сужённого (не-windowed) документа
+  оффсеты пересчитываются через `fieldOrigin()` (начало фокуса), что
+  выполняет FR-B3 «работает в narrowing».
+- 2026-11-15: журнал пишется только когда курсор в таблице (`columns > 0`);
+  вне таблицы событий нет (иначе каждое нажатие `Tab`/стрелки засоряло бы
+  журнал). Ошибка движка (число строк изменилось при `changed = true`) —
+  событие `result=error` с `EventKind.ERROR`, буфер не меняется.
+- 2026-11-15: Maestro 92 — тапы по KeyBar сделаны по подписи
+  (`contentDescription`: `Tab`, `Alt`, `←`): привязки `testTag` →
+  resource-id (`testTagsAsResourceId`) в приложении нет, `id:` в Maestro для
+  Compose-элементов не работает. Флоу не запускался (нет эмулятора).

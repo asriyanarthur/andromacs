@@ -9,6 +9,7 @@ import com.example.andromacs.core.editor.EditWindowPolicy
 import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.editor.EditorWindow
 import com.example.andromacs.core.editor.LargeFileEditPolicy
+import com.example.andromacs.core.editor.OrgTable
 import com.example.andromacs.core.io.save.ConflictOutcome
 import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveErrorCode
@@ -331,6 +332,163 @@ class EditorViewModel(
         if (_saveState.value !is EditorSaveState.Saving) {
             _saveState.value = EditorSaveState.Idle
         }
+    }
+
+    // --- org tables (S-033 FR-B, T-183) ------------------------------------
+
+    /**
+     * `Tab` in the KeyBar on an org-table line (S-033 FR-B1, T-183): aligns the
+     * table around [absoluteOffset] in the **whole** buffer and moves the cursor
+     * to the next cell.
+     *
+     * @return `true` when the cursor sits in a table — the key is consumed and
+     *   the screen must not insert a tab (an already aligned table consumes the
+     *   key too: only the cursor moves); `false` outside tables, where the
+     *   pre-S-033 `insertTab` path applies unchanged.
+     */
+    fun onTableTab(absoluteOffset: Int): Boolean = applyTableAction(absoluteOffset, delta = null)
+
+    /**
+     * `Alt`+`←`/`→` in the KeyBar on an org-table line (S-033 FR-B2, T-183):
+     * swaps the cursor column with its neighbour ([delta] `-1`/`+1`) in every
+     * row of the table and realigns.
+     *
+     * @return `true` when the cursor sits in a table — the key is consumed and
+     *   the screen must not move the cursor. An edge column (first + `-1`, last
+     *   + `+1`) consumes the key as well: the operation applies, it is just a
+     *   no-op (`result=noop` in the journal, buffer untouched).
+     */
+    fun onTableMoveColumn(absoluteOffset: Int, delta: Int): Boolean =
+        applyTableAction(absoluteOffset, delta = delta)
+
+    /**
+     * Shared body of the table actions (S-033 FR-B3/FR-B4).
+     *
+     * The operation always runs over the whole buffer, never over the visible
+     * window: `OrgTable` works on `List<String>` lines, so a table crossing the
+     * window edge is aligned in full while the number of lines — and therefore
+     * the window and the narrowing bounds — stays the same.
+     *
+     * The two engine flags are deliberately kept apart:
+     * - `TableResult.columns > 0` — "the cursor was in a table, the operation
+     *   applies": the key is consumed and the cursor is published, even when
+     *   nothing was rewritten (a `Tab` in an already aligned table must still
+     *   jump to the next cell, otherwise the screen inserts a literal tab into
+     *   the table);
+     * - `TableResult.changed` — "the lines differ": only then are the buffer,
+     *   the history and `saveState` touched (one history entry per real edit).
+     */
+    private fun applyTableAction(absoluteOffset: Int, delta: Int?): Boolean {
+        val loaded = _state.value as? EditorState.Loaded ?: return false
+        val buffer = loaded.buffer
+        val lines = List(buffer.lineCount) { buffer[it] }
+        val result = if (delta == null) {
+            OrgTable.alignAt(lines, absoluteOffset)
+        } else {
+            OrgTable.moveColumnAt(lines, absoluteOffset, delta)
+        }
+        if (result.columns <= 0) return false
+
+        if (!result.changed) {
+            journalTableAction(result, delta, changed = false)
+            publishTableCursor(result.cursor)
+            return true
+        }
+
+        val next = applyTableLines(buffer, result)
+        if (next == null) {
+            // Defensive: the engine keeps the line count and `changed = true`
+            // guarantees a diff. Anything else is an engine bug — report it
+            // instead of writing an inconsistent buffer.
+            AppLog.event(
+                "ui.editor.table.align",
+                attributes = mapOf(
+                    "result" to "error",
+                    "columns" to result.columns.toString(),
+                    "lines" to result.tableLines.toString(),
+                ),
+                kind = EventKind.ERROR,
+            )
+            return false
+        }
+
+        // Same history pattern as `onTextChanged` (T-031): the snapshot the user
+        // saw, a new history entry, redo dropped, window stacks trimmed.
+        val previousSnapshot = currentSnapshot()
+        undoWindows.addLast(previousSnapshot)
+        redoWindows.clear()
+        val currentHistory = history ?: EditHistory(buffer).also { history = it }
+        val updated = currentHistory.record(next)
+        trimWindowHistory()
+        _state.value = EditorState.Loaded(updated)
+        revalidateWindow(updated)
+        // Line count never changes, so the window itself stays; only the cached
+        // line lengths of the offset helper have to follow the new content.
+        windowDocument?.update(updated)
+        publishHistory()
+        if (_saveState.value !is EditorSaveState.Saving) {
+            _saveState.value = EditorSaveState.Idle
+        }
+        journalTableAction(result, delta, changed = true)
+        publishTableCursor(result.cursor)
+        return true
+    }
+
+    /**
+     * Writes the engine result back into [buffer] through
+     * [EditorBuffer.replaceRange] over the single run of lines that actually
+     * changed, so every untouched line keeps its original separator (CRLF mix,
+     * final newline, BOM). `null` when the result does not fit the buffer.
+     */
+    private fun applyTableLines(
+        buffer: EditorBuffer,
+        result: OrgTable.TableResult,
+    ): EditorBuffer? {
+        if (result.lines.size != buffer.lineCount) return null
+        var first = 0
+        while (first < buffer.lineCount && buffer[first] == result.lines[first]) first++
+        if (first == buffer.lineCount) return null
+        var oldEnd = buffer.lineCount - 1
+        var newEnd = result.lines.lastIndex
+        while (oldEnd > first && newEnd > first && buffer[oldEnd] == result.lines[newEnd]) {
+            oldEnd--
+            newEnd--
+        }
+        return buffer.replaceRange(first, oldEnd + 1, result.lines.subList(first, newEnd + 1))
+    }
+
+    /**
+     * Publishes the cursor computed by the table engine (S-033 FR-B3).
+     *
+     * Unlike [publishSelection] this is not limited to the windowed editor: a
+     * whole-file `Tab` has to move the cursor too. The token is bumped the same
+     * way, so the screen's `LaunchedEffect` re-applies repeated requests with
+     * identical offsets.
+     */
+    private fun publishTableCursor(cursor: Int) {
+        val offset = cursor.coerceAtLeast(0)
+        selectionStart = offset
+        selectionEnd = offset
+        selectionToken++
+        _selectionRequest.value = EditorSelectionRequest(offset, offset, selectionToken)
+    }
+
+    /** Journal record of a table operation (S-033 FR-B4): numbers only. */
+    private fun journalTableAction(
+        result: OrgTable.TableResult,
+        delta: Int?,
+        changed: Boolean,
+    ) {
+        val attributes = mutableMapOf(
+            "result" to if (changed) "ok" else "noop",
+            "columns" to result.columns.toString(),
+            "lines" to result.tableLines.toString(),
+        )
+        if (delta != null) attributes["delta"] = if (delta < 0) "left" else "right"
+        AppLog.event(
+            if (delta == null) TABLE_ALIGN_EVENT else TABLE_MOVE_COLUMN_EVENT,
+            attributes = attributes,
+        )
     }
 
     /** Maps a window-local LF offset to a document offset (windowed mode). */
@@ -920,6 +1078,10 @@ class EditorViewModel(
          * `lines`, `bytes`, `shifts`, `start`. Shown on the diagnostics screen.
          */
         private const val PERF_EDITOR_WINDOW = "perf.editor.window"
+
+        /** Org-table operations (S-033 FR-B4, T-183). */
+        internal const val TABLE_ALIGN_EVENT = "ui.editor.table.align"
+        internal const val TABLE_MOVE_COLUMN_EVENT = "ui.editor.table.move_column"
 
         fun factory(
             relativePath: String,

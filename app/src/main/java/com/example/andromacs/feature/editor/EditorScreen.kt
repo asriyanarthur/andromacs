@@ -223,6 +223,8 @@ fun EditorRoute(
             onWindowTextChanged = viewModel::onWindowTextChanged,
             onSelectionChanged = viewModel::onSelectionChanged,
             onWindowScrolledToLine = viewModel::onWindowScrolledToLine,
+            onTableTab = viewModel::onTableTab,
+            onTableMoveColumn = viewModel::onTableMoveColumn,
             onSave = viewModel::save,
             onResolveConflict = viewModel::resolveConflict,
             onSaveCopy = viewModel::saveCopy,
@@ -258,6 +260,16 @@ fun EditorScreen(
     onWindowTextChanged: (EditorWindow, String) -> Unit = { _, _ -> },
     onSelectionChanged: (Int, Int) -> Unit = { _, _ -> },
     onWindowScrolledToLine: (Int) -> Unit = {},
+    /**
+     * `Tab` in the KeyBar over an org table (S-033 FR-B1, T-183): returns
+     * `true` when the key was consumed by a table operation.
+     */
+    onTableTab: (Int) -> Boolean = { false },
+    /**
+     * `Alt`+`←`/`→` in the KeyBar over an org table (S-033 FR-B2, T-183):
+     * returns `true` when the key was consumed by a table operation.
+     */
+    onTableMoveColumn: (Int, Int) -> Boolean = { _, _ -> false },
     onSave: () -> Unit = {},
     onResolveConflict: (ConflictResolution) -> Unit = {},
     onSaveCopy: () -> Unit = {},
@@ -351,6 +363,8 @@ fun EditorScreen(
                     onWindowTextChanged = onWindowTextChanged,
                     onSelectionChanged = onSelectionChanged,
                     onWindowScrolledToLine = onWindowScrolledToLine,
+                    onTableTab = onTableTab,
+                    onTableMoveColumn = onTableMoveColumn,
                     onSaveCopy = onSaveCopy,
                     onShowWholeFile = onShowWholeFile,
                     todoKeywords = todoKeywords,
@@ -432,6 +446,8 @@ private fun EditorContent(
     onWindowTextChanged: (EditorWindow, String) -> Unit,
     onSelectionChanged: (Int, Int) -> Unit,
     onWindowScrolledToLine: (Int) -> Unit,
+    onTableTab: (Int) -> Boolean = { false },
+    onTableMoveColumn: (Int, Int) -> Boolean = { _, _ -> false },
     onSaveCopy: () -> Unit,
     onShowWholeFile: () -> Unit,
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
@@ -602,6 +618,27 @@ private fun EditorContent(
     }
 
     /**
+     * Absolute document offset of the field's first character (S-033 FR-B3):
+     * the tracked window origin in windowed mode, the start of the narrowed
+     * focus range in the narrowed whole-file path, `0` for the whole document.
+     */
+    fun fieldOrigin(): Int {
+        if (windowed) return fieldValueStartOffset
+        val narrow = narrowWindow ?: return 0
+        var base = 0
+        for (index in 0 until narrow.startLine) base += buffer[index].length + 1
+        return base
+    }
+
+    /**
+     * Absolute document offset of the field's cursor, the coordinate space the
+     * table operations of `EditorViewModel` expect (`onTableTab` /
+     * `onTableMoveColumn`, S-033 FR-B3).
+     */
+    fun absoluteCursorOffset(): Int =
+        fieldOrigin() + fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+
+    /**
      * External synchronisation of the field (window changed / `selectionRequest`
      * / undo) plus the counter-scroll correction, in one place so the composing
      * guard can defer both together.
@@ -622,11 +659,29 @@ private fun EditorContent(
         fieldValue.composition,
     ) {
         if (!windowed) {
-            if (fieldValue.text != text) {
-                fieldValue = TextFieldValue(
-                    text,
-                    TextRange(fieldValue.selection.start.coerceIn(0, text.length)),
-                )
+            // Whole-file / narrowed path: `selectionRequest` is honoured here as
+            // well (S-033 FR-B3, T-183). Before the table operations the request
+            // was only ever published in windowed mode; a whole-file `Tab` on a
+            // table must move the cursor too.
+            val request = selectionRequest
+            val requestIsNew = request != null && request.token != appliedSelectionToken
+            if (requestIsNew) {
+                appliedSelectionToken = request.token
+                absoluteSelection = TextRange(request.start, request.end)
+            }
+            val target = absoluteSelection
+            if (fieldValue.text != text || requestIsNew) {
+                val selection = if (target != null) {
+                    // Absolute offsets → field-local: the field holds the whole
+                    // document or the narrowed slice.
+                    val origin = fieldOrigin()
+                    val start = (target.start - origin).coerceIn(0, text.length)
+                    val end = (target.end - origin).coerceIn(0, text.length)
+                    TextRange(minOf(start, end), maxOf(start, end))
+                } else {
+                    TextRange(fieldValue.selection.start.coerceIn(0, text.length))
+                }
+                fieldValue = TextFieldValue(text, selection)
             }
             lastWindowStartLine = Int.MIN_VALUE
             fieldValueWindow = null
@@ -903,11 +958,23 @@ private fun EditorContent(
             KeyBar(
                 active = activeModifiers,
                 onArrow = { arrow ->
-                    when (arrow) {
-                        ArrowKey.LEFT -> moveCursorHorizontal(-1)
-                        ArrowKey.RIGHT -> moveCursorHorizontal(1)
-                        ArrowKey.UP -> moveCursorVertical(-1)
-                        ArrowKey.DOWN -> moveCursorVertical(1)
+                    // S-033 FR-B2 (T-183): Alt+←/→ moves the table column when
+                    // the cursor sits in an org table; every other case keeps the
+                    // pre-S-033 cursor movement.
+                    val alt = ModKey.ALT in activeModifiers
+                    val consumedByTable =
+                        when (arrow) {
+                            ArrowKey.LEFT -> alt && onTableMoveColumn(absoluteCursorOffset(), -1)
+                            ArrowKey.RIGHT -> alt && onTableMoveColumn(absoluteCursorOffset(), 1)
+                            ArrowKey.UP, ArrowKey.DOWN -> false
+                        }
+                    if (!consumedByTable) {
+                        when (arrow) {
+                            ArrowKey.LEFT -> moveCursorHorizontal(-1)
+                            ArrowKey.RIGHT -> moveCursorHorizontal(1)
+                            ArrowKey.UP -> moveCursorVertical(-1)
+                            ArrowKey.DOWN -> moveCursorVertical(1)
+                        }
                     }
                     AppLog.event(
                         "ui.editor.keybar.arrow",
@@ -922,7 +989,10 @@ private fun EditorContent(
                             logKey(ModKey.ESC, false)
                         }
 
-                        ModKey.TAB -> insertTab()
+                        // S-033 FR-B1 (T-183): inside an org table Tab aligns the
+                        // table and jumps to the next cell; outside it stays the
+                        // literal-tab insertion of S-024 FR-E5.
+                        ModKey.TAB -> if (!onTableTab(absoluteCursorOffset())) insertTab()
 
                         else -> {
                             val on = key !in activeModifiers
