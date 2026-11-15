@@ -76,6 +76,9 @@ import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AndromacsTheme
 import com.example.andromacs.ui.theme.LocalOrgFaces
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -505,25 +508,55 @@ private fun EditorContent(
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val shiftActive = ModKey.SHIFT in activeModifiers
 
-    // S-030 FR-C2/FR-C4 (T-170): the org faces of the window text. Recomputed
-    // once per text change (`remember` key) — the window is bounded by
-    // ADR-0020, the scanner is a linear pass. Two guards:
-    // - a window above `MAX_HIGHLIGHT_LINES` is painted plain (FR-C4);
-    // - any scanner failure degrades to plain text and is journalled (NFR-3:
-    //   highlighting must never break editing).
-    // `perf.editor.highlight` is throttled to one record per
-    // `HIGHLIGHT_MEASURE_EVERY` recomputations, never one per keystroke.
+    // S-030 FR-C2 (revision 2026-11-15, T-179): the org faces of the window
+    // text are computed **off** the keystroke path. The `LaunchedEffect` keyed
+    // by the field text doubles as the debounce: every keystroke cancels the
+    // previous wait, so only a pause of `HIGHLIGHT_DEBOUNCE_MS` reaches the
+    // scanner, which then runs on `Dispatchers.Default`. Meanwhile the field
+    // keeps painting the last *ready* spans — stale-safe, because the
+    // transformation keeps `OffsetMapping.Identity` and clips the ranges of an
+    // older (longer) text; only the colour lags, like font-lock in Emacs.
+    //
+    // A shifted window (S-029/T-162) is a different document range, so its
+    // spans live in other coordinates: `readyHighlight` is keyed by the window
+    // identity and starts empty on a shift — a frame of plain text, never the
+    // colours of the previous window.
+    //
+    // Two guards survive from T-170: a window above `MAX_HIGHLIGHT_LINES` is
+    // painted plain (FR-C4) and any scanner failure degrades to plain text and
+    // is journalled (NFR-3: highlighting must never break editing).
+    // `perf.editor.highlight` measures the background pass (plus `debounce_ms`),
+    // throttled to one record per `HIGHLIGHT_MEASURE_EVERY` recomputations.
     val highlightTicks = remember { AtomicInteger(0) }
-    val spans: List<OrgFaceSpan> = remember(fieldValue.text, todoKeywords) {
-        val lines = fieldValue.text.lines()
-        if (!OrgHighlightTransformation.isHighlightable(lines.size)) {
-            emptyList()
-        } else {
+    // Last *ready* highlight: the text the spans were scanned from (to reject a
+    // raced pass) and the spans themselves.
+    var readyHighlight: Pair<String, List<OrgFaceSpan>>? by remember(
+        fieldValueStartOffset,
+        fieldValueWindow,
+    ) { mutableStateOf(null) }
+    LaunchedEffect(fieldValue.text, todoKeywords) {
+        val sourceText = fieldValue.text
+        delay(HIGHLIGHT_DEBOUNCE_MS.toLong())
+        // Cheap guard first: counting newlines allocates nothing, while
+        // `lines()` for a pathological fragment would already build 20k strings.
+        val lineCount = sourceText.count { it == '\n' } + 1
+        if (!OrgHighlightTransformation.isHighlightable(lineCount)) {
+            readyHighlight = null
+            return@LaunchedEffect
+        }
+        // `runCatching` stays *inside* `withContext`: a cancelled effect (the
+        // next keystroke) then propagates as cancellation instead of being
+        // reported as a scanner failure.
+        val outcome = withContext(Dispatchers.Default) {
             runCatching {
+                val lines = sourceText.lines()
                 if (highlightTicks.incrementAndGet() % HIGHLIGHT_MEASURE_EVERY == 1) {
                     // The attributes map is filled inside the block, before the
                     // timing record is published, so `spans` is reported too.
-                    val attributes = mutableMapOf("lines" to lines.size.toString())
+                    val attributes = mutableMapOf(
+                        "lines" to lineCount.toString(),
+                        "debounce_ms" to HIGHLIGHT_DEBOUNCE_MS.toString(),
+                    )
                     AppLog.measure("perf.editor.highlight", attributes) {
                         OrgFaceScanner.scanBlock(lines, todoKeywords)
                             .also { scanned -> attributes["spans"] = scanned.size.toString() }
@@ -531,20 +564,28 @@ private fun EditorContent(
                 } else {
                     OrgFaceScanner.scanBlock(lines, todoKeywords)
                 }
-            }.getOrElse { error ->
+            }
+        }
+        outcome.fold(
+            onSuccess = { spans ->
+                // Publish only if the field still shows the scanned text: a
+                // keystroke that raced the background pass must never receive
+                // the spans of an older document.
+                if (fieldValue.text == sourceText) readyHighlight = sourceText to spans
+            },
+            onFailure = { error ->
                 AppLog.event(
                     "ui.faces.scanner_error",
                     attributes = mapOf(
                         "error" to (error.message ?: error.javaClass.simpleName),
                     ),
                 )
-                emptyList()
-            }
-        }
+            },
+        )
     }
     val orgFaces = LocalOrgFaces.current
-    val highlight = remember(spans, orgFaces) {
-        OrgHighlightTransformation(spans, orgFaces)
+    val highlight = remember(readyHighlight, orgFaces) {
+        OrgHighlightTransformation(readyHighlight?.second ?: emptyList(), orgFaces)
     }
 
     /**
@@ -947,6 +988,13 @@ private fun EditorContent(
  * (S-030 FR-C4, T-170): a typing session logs ~1 of 20 keystrokes, not all.
  */
 private const val HIGHLIGHT_MEASURE_EVERY: Int = 20
+
+/**
+ * Quiet period after the last keystroke before the background span scan runs
+ * (S-030 FR-C2 rev., T-179): a burst of typing restarts the effect, so the
+ * scanner sees one text per pause instead of one per keystroke.
+ */
+private const val HIGHLIGHT_DEBOUNCE_MS: Int = 40
 
 /**
  * Confirmation before opening a document with a pathological line (T-154,

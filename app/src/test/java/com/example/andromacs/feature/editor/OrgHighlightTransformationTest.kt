@@ -145,6 +145,23 @@ class OrgHighlightTransformationTest {
     }
 
     @Test
+    fun `spans of a previous longer window are clipped away, never thrown`() {
+        // T-179: a window shift swaps the field text while the *previous* span
+        // list may still be painted for one debounce. All its ranges are keys
+        // of another window, so they must be dropped by the clipping.
+        val stale = (1..50).map { "* TODO Task $it :work:" }.let { lines ->
+            OrgFaceScanner.scanBlock(lines, TodoKeywordSet.DEFAULT)
+        }
+        val text = "* TODO"
+        val transformed = OrgHighlightTransformation(stale, faces).filter(AnnotatedString(text))
+        assertEquals(text, transformed.text.text)
+        assertEquals(text.length, transformed.text.length)
+        assertTrue(transformed.text.spanStyles.all { it.start in 0..text.length })
+        assertTrue(transformed.text.spanStyles.all { it.end in 0..text.length })
+        assertEquals(OffsetMapping.Identity, transformed.offsetMapping)
+    }
+
+    @Test
     fun `highlight guard disables windows above 20 000 lines`() {
         assertEquals(20_000, OrgHighlightTransformation.MAX_HIGHLIGHT_LINES)
         assertTrue(OrgHighlightTransformation.isHighlightable(400))

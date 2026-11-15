@@ -1,7 +1,18 @@
 # T-179: Подсветка редактора — расчёт спанов вне keystroke-пути (async + debounce)
 
 - **ID:** T-179
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-15 — async-конвейер: LaunchedEffect(text,
+  todoKeywords) = debounce (отмена предыдущего ожидания) → delay 40 мс →
+  guard по count('\n') (без аллокаций lines()) → withContext(Default) c
+  runCatching ВНУТРИ (отмена ≠ scanner_error) → публикация только если
+  fieldValue.text == sourceText (race-guard); readyHighlight keyed by
+  (fieldValueStartOffset, fieldValueWindow) — сброс при сдвиге окна (T-162);
+  stale-спаны клиппятся (identity — запаздывает только цвет);
+  perf.editor.highlight — фоновый, +debounce_ms, троттлинг 1/20; JVM-профиль
+  scanBlock 400 строк/754 спана: avg 0.72 мс (0.55–1.10, 10 прогонов) —
+  сканер не менялся; AC-3 подтверждён полным diff (оконная механика пуста);
+  :app 431/0 (+1 stale-клиппинг), :core:parser зелёный, lint 0; CHANGELOG
+  Unreleased-запись; эмуляторные числа — T-180)
 - **Milestone:** M38 (фикс по итогам T-175 раунд 1)
 - **Связь со спецификацией:** [S-030](../specs/S-030-org-faces-and-highlighting.md)
   FR-C2 (ревизия 2026-11-15), NFR-1 (ревизия), AC-2
