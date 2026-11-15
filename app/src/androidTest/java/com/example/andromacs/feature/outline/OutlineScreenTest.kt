@@ -9,9 +9,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -427,13 +429,18 @@ class OutlineScreenTest {
     }
 
     @Test
-    fun tappingRow_narrowsToThatHeadline() {
+    fun longTappingRow_narrowsToThatHeadline() {
         var focused: Headline? = null
         composeRule.setContent {
             LoadedOutline(onToggleFocus = { headline -> focused = headline })
         }
 
-        composeRule.onNodeWithTag("outline-row-0").performClick()
+        // S-032 FR-C1: a long tap (not a short one) is the narrowing gesture —
+        // the row's combinedClickable.onLongClick calls onToggleFocus, while a
+        // short tap opens the row menu. Stale short-tap expectation fixed in
+        // T-201 (T-200 gate report). Same pattern as AgendaScreenTest's
+        // longPress test.
+        composeRule.onNodeWithTag("outline-row-0").performTouchInput { longClick() }
         composeRule.runOnIdle {
             assertEquals("Fix the door handle", focused?.title)
         }

@@ -291,6 +291,14 @@
 
 ### Fixed
 
+- **Устаревший instrumented-тест narrowing в outline** (T-201, гейт T-200,
+  S-032 FR-C1): `OutlineScreenTest::tappingRow_narrowsToThatHeadline` ждал
+  сужения от **короткого** тапа (S-019) — после S-032 короткий тап открывает
+  меню строки, а narrowing делает долгий. Тест переименован в
+  `longTappingRow_narrowsToThatHeadline` и жмёт
+  `performTouchInput { longClick() }` по `outline-row-0` (паттерн
+  `AgendaScreenTest`); продуктовый код не менялся.
+
 - **Неровные org-таблицы на устройствах с подменённым системным
   моноширинным шрифтом** (S-034, ADR-0021, T-188): все моноширинные
   поверхности (редактор, сырая строка outline, повестка и справка, подписи
