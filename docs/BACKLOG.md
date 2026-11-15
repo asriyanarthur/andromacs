@@ -31,13 +31,6 @@
 > строчных команд — фокус narrowing, иначе режим «тапни строку»; палитра —
 > BottomSheet + fuzzy.
 
-## Сопровождение процесса (2026-11-16, по итогам ревью флоу разработки)
-
-| Задача | Название | Статус |
-|---|---|---|
-| T-215 | Per-flow reseed фикстур в `.maestro/run.sh` — изоляция флоу от мутаций предыдущих (корень классов T-207/T-212) | in-progress (executor; верификация — tester, полный сьют) |
-| T-216 | Гигиена документов и процесса: архив STATE/BACKLOG (docs/history/), синхронизация docs/15 ↔ AGENTS.md, реестр [testing-flaky](testing-flaky.md), TEMPLATE-S, правило лимита AC-долга | in-progress (primary) |
-
 ## Правила ведения
 
 - Новая задача → файл по [docs/tasks/TEMPLATE.md](tasks/TEMPLATE.md); для

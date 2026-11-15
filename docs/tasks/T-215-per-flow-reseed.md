@@ -1,7 +1,16 @@
 # T-215: Per-flow reseed фикстур в `.maestro/run.sh` — изоляция флоу
 
 - **ID:** T-215
-- **Статус:** `in-progress` (2026-11-16, executor)
+- **Статус:** `done` (2026-11-16 — гейт tester'а: полный прогон **22/22 PASS**
+  (OUT `.maestro/out/20261116-012522`, ~21 мин), но обнаружен блокирующий
+  дефект оркестрации: `name` без `local` в `seed_device()` затирал имя флоу →
+  check-90 не запускался, XML перезаписывались, MARKER-проверка 50 пропускалась;
+  фикс `345b94f` (local-переменные, name→rname, в той же сессии executor'а) →
+  точечный перепрогон `--only 00,50,90 --no-build`: **3/3 PASS**, check-90
+  **10/10** (включая perf.editor.window из снапшота), `flow90.logcat` 54 строки,
+  XML-имена корректны (OUT `.maestro/out/20261116-015501`); перф флоу 40 в
+  полном прогоне: load 108/108/100/17 мс (гейт 73–123 ✓), flatten тёплый 0 мс,
+  error.* = 0; память free 73→75%, эмулятор и демоны остановлены)
 - **Milestone:** сопровождение процесса (без спеки: инфраструктура E2E, не продукт)
 - **Связь со спецификацией:** — (рекомендация ревью флоу 2026-11-16; устраняет
   корень классов багов T-207/T-212 и сужает правило 10 AGENTS.md до genuinely-
@@ -198,3 +207,4 @@ S — укороченный контракт (см. docs/tasks/TEMPLATE-S.md) �
 | 2026-11-16 | Трассировка всех 22 флоу записана (subagent) — таблица + mtime-push + риски, ДО правок `run.sh` |
 | 2026-11-16 | Реализовано (subagent): `seed_device() full\|reseed` в `.maestro/run.sh` (initial-seed — `full` на прежнем месте), `reseed` перед каждым флоу кроме первого + `sleep 2` + лог; `large-edit.org` в reseed не входит; флаг `--no-per-flow-reseed` (`PER_FLOW_RESEED=0`), usage обновлён; post-проверка флоу 50 осталась сразу после флоу 50. `bash -n` — 0 ошибок, `--bogus` → rc=2. Статус оставлен `in-progress` до гейта tester'а |
 | 2026-11-16 | Фикс по отчёту tester'а (subagent): все внутренние переменные `seed_device()` объявлены `local` (`mode PERF_DIR SEED_ABS REMOVED rname keep k f PUSHED attempt LARGE_FIXTURE remote`, `local -a KEEP_ORG`), `name` → `rname` — утечка затирала `name` цикла флоу (RAN_90/check-90 не запускался, flow90.logcat не снимался, MARKER-проверка 50 пропускалась, JUnit-XML перезаписывались) |
+| 2026-11-16 | Гейт закрыт (tester, primary): 22/22 PASS + дефект оркестрации → фикс `345b94f` → перепрогон `--only 00,50,90` 3/3 PASS, check-90 10/10, XML/имена/RAN_90/MARKER-50 в норме. Урок: в `--only` обязательно включать `00` (pm clear стирает выбор папки) — внесён в docs/testing-flaky.md. Статус **done** |
