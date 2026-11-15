@@ -1,5 +1,9 @@
 package com.example.andromacs.feature.search
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -99,18 +103,23 @@ class SearchScreenTest {
     fun typing_sendsQuery() {
         var query = ""
         composeRule.setContent {
+            // T-214: the field is fully controlled, so the value has to come
+            // back into the state (SearchRoute does the same through the VM).
+            // A constant `SearchUiState()` drops the typed text on the next
+            // recomposition with the TextFieldState-based field of the current
+            // Compose BOM.
+            var state by remember { mutableStateOf(SearchUiState()) }
             AndromacsTheme {
                 SearchScreen(
-                    state = SearchUiState(),
-                    onQueryChanged = { query = it },
+                    state = state,
+                    onQueryChanged = { text ->
+                        query = text
+                        state = state.copy(query = text)
+                    },
                 )
             }
         }
 
-        // T-213: tapping the field first guarantees focus/input session on a
-        // headless AVD — `performTextInput` alone sometimes delivers nothing
-        // there (expected:<door> but was:<>). Same order a user follows.
-        composeRule.onNodeWithTag("search-input").performClick()
         composeRule.onNodeWithTag("search-input").performTextInput("door")
         composeRule.runOnIdle { assertEquals("door", query) }
     }
