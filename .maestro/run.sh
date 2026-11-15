@@ -105,6 +105,13 @@ adb -s "$DEVICE" shell wm dismiss-keyguard >/dev/null 2>&1
 # прогонов — пост-проверки T-161 §7.3 иначе ловят чужие FATAL/TransactionTooLarge.
 adb -s "$DEVICE" logcat -c >/dev/null 2>&1 || true
 adb -s "$DEVICE" logcat -b crash -c >/dev/null 2>&1 || true
+# Размер main-буфера logcat (T-186): дефолтных 2 МиБ не хватало — шум флоу 92,
+# идущего ПОСЛЕ 90, вытеснял события perf.editor.window / ui.editor.save, и
+# пост-проверки check-90 давали ложный FAIL (при `--only 00,90` — 10/10 PASS).
+# 16 МиБ покрывают прогон с запасом.
+if ! adb -s "$DEVICE" logcat -G 16M >/dev/null 2>&1; then
+  fail "Не удалось увеличить буфер logcat (продолжаем: check-90 может ложно падать)"
+fi
 # Снимок последнего ANR до прогона: check-90.sh отличает старый ANR
 # (остаётся в dumpsys между прогонами) от нового во время флоу 90.
 adb -s "$DEVICE" shell dumpsys activity lastanr 2>/dev/null | tr -d '\r' \
