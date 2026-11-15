@@ -1,0 +1,141 @@
+package com.example.andromacs.feature.mx
+
+import com.example.andromacs.R
+import com.example.andromacs.core.parser.FuzzyMatch
+
+/**
+ * The command registry of the M-x palette (S-038 FR-M3/FR-M5, T-209).
+ *
+ * `ALL` is a plain list in the order «heading commands, then file/navigation
+ * commands, each group by id» (FR-M3): an empty query returns it untouched, so
+ * the palette shows a stable order. New commands are appended by putting them
+ * into [HEADING]/[FILE] — the dispatch in the outline screen already matches on
+ * the id (`org-schedule`/`org-deadline` arrive in T-210).
+ *
+ * The ids are the Emacs names; the Russian aliases of FR-M5 make the palette
+ * searchable by meaning, not only by the `org-` spell.
+ */
+object MxCommands {
+
+    const val ORG_TODO = "org-todo"
+    const val ORG_CLOCK_IN = "org-clock-in"
+    const val ORG_CLOCK_OUT = "org-clock-out"
+    const val ORG_REFILE = "org-refile"
+    const val ORG_SET_PROPERTY = "org-set-property"
+    const val ORG_NARROW_TO_SUBTREE = "org-narrow-to-subtree"
+    const val ORG_CYCLE = "org-cycle"
+    const val OUTLINE_HIDE_SUBALL = "outline-hide-suball"
+    const val ORG_SHOW_SUBALL = "org-show-suball"
+    const val WIDEN = "widen"
+    const val ISEARCH_FORWARD = "isearch-forward"
+    const val ORG_MATCH_SPARSE_TREE = "org-match-sparse-tree"
+    const val ORG_AGENDA_LIST = "org-agenda-list"
+    const val ORG_CAPTURE = "org-capture"
+
+    /** Commands that need a target headline (FR-T1/FR-T2), by id. */
+    val HEADING: List<MxCommand> = listOf(
+        MxCommand(
+            id = ORG_CLOCK_IN,
+            kind = MxCommand.Kind.HEADING,
+            descriptionRes = R.string.mx_desc_org_clock_in,
+            aliases = listOf("отсчёт", "таймер"),
+        ),
+        MxCommand(
+            id = ORG_CYCLE,
+            kind = MxCommand.Kind.HEADING,
+            descriptionRes = R.string.mx_desc_org_cycle,
+            aliases = listOf("свернуть поддерево"),
+        ),
+        MxCommand(
+            id = ORG_NARROW_TO_SUBTREE,
+            kind = MxCommand.Kind.HEADING,
+            descriptionRes = R.string.mx_desc_org_narrow_to_subtree,
+            aliases = listOf("сузить", "фокус"),
+        ),
+        MxCommand(
+            id = ORG_REFILE,
+            kind = MxCommand.Kind.HEADING,
+            descriptionRes = R.string.mx_desc_org_refile,
+            aliases = listOf("перенести"),
+        ),
+        MxCommand(
+            id = ORG_SET_PROPERTY,
+            kind = MxCommand.Kind.HEADING,
+            descriptionRes = R.string.mx_desc_org_set_property,
+            aliases = listOf("свойства"),
+        ),
+        MxCommand(
+            id = ORG_TODO,
+            kind = MxCommand.Kind.HEADING,
+            descriptionRes = R.string.mx_desc_org_todo,
+            aliases = listOf("статус", "пометить"),
+        ),
+    )
+
+    /** Commands that act on the whole file or navigate, by id. */
+    val FILE: List<MxCommand> = listOf(
+        MxCommand(
+            id = ISEARCH_FORWARD,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_isearch_forward,
+            aliases = listOf("найти", "поиск"),
+        ),
+        MxCommand(
+            id = ORG_AGENDA_LIST,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_org_agenda_list,
+            aliases = listOf("повестка", "агенда"),
+        ),
+        MxCommand(
+            id = ORG_CAPTURE,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_org_capture,
+            aliases = listOf("захват", "заметка"),
+        ),
+        MxCommand(
+            id = ORG_CLOCK_OUT,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_org_clock_out,
+            aliases = listOf("отсчёт", "таймер"),
+        ),
+        MxCommand(
+            id = ORG_MATCH_SPARSE_TREE,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_org_match_sparse_tree,
+            aliases = listOf("фильтр"),
+        ),
+        MxCommand(
+            id = ORG_SHOW_SUBALL,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_org_show_suball,
+            aliases = listOf("развернуть все"),
+        ),
+        MxCommand(
+            id = OUTLINE_HIDE_SUBALL,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_outline_hide_suball,
+            aliases = listOf("свернуть все"),
+        ),
+        MxCommand(
+            id = WIDEN,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_widen,
+            aliases = listOf("весь файл", "расширить"),
+        ),
+    )
+
+    /** The 14 commands of v1: heading first, then file/navigation (FR-M3). */
+    val ALL: List<MxCommand> = HEADING + FILE
+
+    /**
+     * Commands of [all] matching [query] (FR-M3): fuzzy over the id **and** the
+     * aliases, best score first. An empty query returns [all] in its order.
+     */
+    fun filter(all: List<MxCommand>, query: String): List<MxCommand> =
+        FuzzyMatch.rank(all, query.trim()) { command ->
+            listOf(command.id) + command.aliases
+        }
+
+    /** The command with [id], or `null` for an unknown id. */
+    fun byId(id: String): MxCommand? = ALL.firstOrNull { command -> command.id == id }
+}

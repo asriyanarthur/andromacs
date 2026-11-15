@@ -1,6 +1,7 @@
 package com.example.andromacs.feature.outline
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,6 +78,10 @@ import com.example.andromacs.core.parser.TextFind
 import com.example.andromacs.core.parser.resolveFocus
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockRepository
+import com.example.andromacs.feature.mx.MxBar
+import com.example.andromacs.feature.mx.MxCommand
+import com.example.andromacs.feature.mx.MxCommands
+import com.example.andromacs.feature.mx.MxPaletteSheet
 import com.example.andromacs.feature.todo.TodoCycleRepository
 import com.example.andromacs.feature.todo.TodoFailure
 import com.example.andromacs.ui.navigation.ScreenBackGuard
@@ -117,6 +122,16 @@ fun OutlineRoute(
     onOpenFileLink: (path: String, startLine: Int?) -> Unit = { _, _ -> },
     /** «История версий» (S-035 FR-E): `null` hides the menu entry. */
     onOpenVersions: (() -> Unit)? = null,
+    /**
+     * «Повестка дня» (S-038 FR-T5): `null` hides the `org-agenda-list` command
+     * from the M-x palette.
+     */
+    onOpenAgenda: (() -> Unit)? = null,
+    /**
+     * «Быстрая заметка» (S-038 FR-T5): `null` hides the `org-capture` command
+     * from the M-x palette.
+     */
+    onOpenCapture: (() -> Unit)? = null,
     /** The TODO keyword set of the app (S-021 FR-7). */
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
     /**
@@ -158,6 +173,8 @@ fun OutlineRoute(
     val queryState by viewModel.queryState.collectAsState()
     // S-036: the visible rows live in the VM (T-198).
     val rows by viewModel.rows.collectAsState()
+    // S-038 FR-T2 (T-209): the heading command waiting for a tapped row.
+    val pendingCommandId by viewModel.pendingCommandId.collectAsState()
     // Hoisted out of the click lambda: querying resources via LocalContext inside
     // a composition callback is a lint error (LocalContextGetResourceValueCall).
     val linkNotFound = stringResource(R.string.outline_link_not_found)
@@ -231,9 +248,16 @@ fun OutlineRoute(
     // сообщает, что сужение активно, и снимает его сам (M21); без сужения
     // диспетчер снимает экран.
     SideEffect {
-        backGuard?.active = narrowing.isActive
+        // S-038 FR-T3/§8: an active «tap a row» mode is also handled by the
+        // screen — Back clears the pending command first, then the narrowing,
+        // and only the third press leaves the file.
+        backGuard?.active = narrowing.isActive || pendingCommandId != null
         backGuard?.requestBack = {
-            if (viewModel.cancelNarrowing()) {
+            // S-038 FR-T3 (T-209): the «tap a row» mode is left before the
+            // narrowing is cancelled; the next Back widens the file as before.
+            if (viewModel.pendingCommandId.value != null) {
+                viewModel.setPendingCommand(null)
+            } else if (viewModel.cancelNarrowing()) {
                 AppLog.event(
                     "ui.outline.narrow_cancel",
                     attributes = mapOf("file" to relativePath),
@@ -283,6 +307,10 @@ fun OutlineRoute(
         onCopyLink = { text -> clipboard.setText(AnnotatedString(text)) },
         onOpenVersions = onOpenVersions,
         rows = rows,
+        pendingCommandId = pendingCommandId,
+        onSetPendingCommand = viewModel::setPendingCommand,
+        onOpenAgenda = onOpenAgenda,
+        onOpenCapture = onOpenCapture,
         modifier = modifier,
     )
 }
@@ -339,6 +367,17 @@ fun OutlineScreen(
      * only draws it.
      */
     rows: List<OutlineEntry> = emptyList(),
+    /**
+     * The M-x heading command waiting for a tapped row (S-038 FR-T2, T-209);
+     * `null` — the outline is not in the «tap a row» mode.
+     */
+    pendingCommandId: String? = null,
+    /** Enters/leaves the «tap a row» mode of [pendingCommandId]. */
+    onSetPendingCommand: (String?) -> Unit = {},
+    /** `org-agenda-list` (S-038 FR-T5): `null` — the command is not shown. */
+    onOpenAgenda: (() -> Unit)? = null,
+    /** `org-capture` (S-038 FR-T5): `null` — the command is not shown. */
+    onOpenCapture: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -351,6 +390,99 @@ fun OutlineScreen(
     var findQuery by rememberSaveable { mutableStateOf("") }
     val loadedDocument = (state as? OutlineState.Loaded)?.document
     val canNarrow = loadedDocument != null && loadedDocument.roots.isNotEmpty()
+
+    // ------------------------------------------------------------------
+    // M-x palette (S-038, T-209)
+    // ------------------------------------------------------------------
+    // FR-T5: a navigation command exists only while the route exposes its
+    // callback (same rule as «История версий» in S-035 FR-E).
+    val mxCommands = remember(onOpenAgenda, onOpenCapture) {
+        MxCommands.ALL.filter { command ->
+            when (command.id) {
+                MxCommands.ORG_AGENDA_LIST -> onOpenAgenda != null
+                MxCommands.ORG_CAPTURE -> onOpenCapture != null
+                else -> true
+            }
+        }
+    }
+    var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
+    // FR-T1: the target of a heading command is the re-resolved narrowing
+    // focus — the very headline the rows highlight. A focus that no longer
+    // resolves is no target at all (S-038 §8): the «tap a row» mode is used.
+    val mxFocusTarget: Headline? = remember(loadedDocument, narrowing.focus) {
+        val document = loadedDocument
+        val focus = narrowing.focus
+        if (document != null && focus != null) {
+            resolveFocus(document.roots, focus)
+        } else {
+            null
+        }
+    }
+    val mxFileCommand: (String) -> Unit = { id ->
+        when (id) {
+            MxCommands.ORG_CLOCK_OUT -> onClockOut?.invoke()
+            MxCommands.OUTLINE_HIDE_SUBALL -> onCollapseAll()
+            MxCommands.ORG_SHOW_SUBALL -> onExpandAll()
+            // FR-T4: without a narrowing `clearNarrowing` is a no-op.
+            MxCommands.WIDEN -> onClearNarrowing()
+            MxCommands.ISEARCH_FORWARD -> findOpen = true
+            MxCommands.ORG_MATCH_SPARSE_TREE -> narrowDialogOpen = true
+            MxCommands.ORG_AGENDA_LIST -> onOpenAgenda?.invoke()
+            MxCommands.ORG_CAPTURE -> onOpenCapture?.invoke()
+        }
+    }
+    val mxHeadingCommand: (String, Headline) -> Unit = { id, headline ->
+        when (id) {
+            MxCommands.ORG_TODO -> onCycleTodo?.invoke(headline)
+            MxCommands.ORG_CLOCK_IN -> onClockIn?.invoke(headline)
+            MxCommands.ORG_REFILE -> onRefile?.invoke(headline)
+            MxCommands.ORG_SET_PROPERTY -> onProperties?.invoke(headline)
+            // FR-T4: the focus is already on this headline → no-op; the
+            // command never widens the file (`toggleFocus` only when it is not
+            // the focused headline).
+            MxCommands.ORG_NARROW_TO_SUBTREE ->
+                if (mxFocusTarget?.startLine != headline.startLine) onToggleFocus(headline)
+            MxCommands.ORG_CYCLE -> onToggleFolding(headline)
+        }
+    }
+    val logMxCommand: (String, String) -> Unit = { id, target ->
+        AppLog.event(
+            "ui.mx.command",
+            attributes = mapOf("id" to id, "target" to target),
+        )
+    }
+    // One dispatcher for the whole palette (S-038 FR-M4/FR-T1/T2): file
+    // commands run at once, heading commands run on the narrowing focus or put
+    // the outline into the «tap a row» mode when there is no usable focus.
+    val runMxCommand: (MxCommand) -> Unit = { command ->
+        when (command.kind) {
+            MxCommand.Kind.FILE -> {
+                onSetPendingCommand(null)
+                mxFileCommand(command.id)
+                logMxCommand(command.id, MX_TARGET_FILE)
+            }
+            MxCommand.Kind.HEADING -> {
+                val target = mxFocusTarget
+                if (target != null) {
+                    mxHeadingCommand(command.id, target)
+                    onSetPendingCommand(null)
+                    logMxCommand(command.id, MX_TARGET_NARROW_FOCUS)
+                } else {
+                    onSetPendingCommand(command.id)
+                }
+            }
+        }
+    }
+    // FR-T2: in the «tap a row» mode a short tap on a row runs the waiting
+    // command on its headline instead of opening the row menu.
+    val runPendingOnRow: (Headline) -> Unit = { headline ->
+        val id = pendingCommandId
+        if (id != null) {
+            mxHeadingCommand(id, headline)
+            onSetPendingCommand(null)
+            logMxCommand(id, MX_TARGET_ROW)
+        }
+    }
 
     if (narrowDialogOpen && loadedDocument != null) {
         val availableTodo = remember(loadedDocument) { todoKeywordsOf(loadedDocument) }
@@ -416,6 +548,16 @@ fun OutlineScreen(
                 }
             } else {
                 null
+            },
+        )
+    }
+    if (mxSheetOpen) {
+        MxPaletteSheet(
+            commands = mxCommands,
+            onDismiss = { mxSheetOpen = false },
+            onCommand = { command ->
+                mxSheetOpen = false
+                runMxCommand(command)
             },
         )
     }
@@ -556,6 +698,14 @@ fun OutlineScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            // S-038 FR-T2: the «tap a row» banner sits right under the top bar,
+            // above the error banners — it is the most transient state.
+            pendingCommandId?.let { id ->
+                MxTargetBanner(
+                    commandId = id,
+                    onCancel = { onSetPendingCommand(null) },
+                )
+            }
             clockFailure?.let { failure ->
                 Text(
                     text = clockFailureMessage(failure),
@@ -619,9 +769,21 @@ fun OutlineScreen(
                             findQuery = ""
                             AppLog.event("ui.outline.find_close")
                         },
+                        pendingCommandId = pendingCommandId,
+                        onCommandTarget = runPendingOnRow,
                     )
                     is OutlineState.Error -> ErrorContent(state = state, onRetry = onRetry)
                 }
+            }
+            // S-038 FR-M1: the M-x strip is the bottom-most element of a loaded
+            // outline; hidden while loading/error and for an empty file.
+            if (state is OutlineState.Loaded && rows.isNotEmpty()) {
+                MxBar(
+                    onOpen = {
+                        mxSheetOpen = true
+                        AppLog.event("ui.mx.open")
+                    },
+                )
             }
         }
     }
@@ -661,6 +823,10 @@ private fun OutlineContent(
     findQuery: String = "",
     onFindQueryChange: (String) -> Unit = {},
     onFindClose: () -> Unit = {},
+    /** S-038 FR-T2: heading command waiting for a row (`null` — no mode). */
+    pendingCommandId: String? = null,
+    /** Runs the waiting command on the tapped row's headline. */
+    onCommandTarget: (Headline) -> Unit = {},
 ) {
     if (document.roots.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -743,34 +909,6 @@ private fun OutlineContent(
                 onClear = onClearNarrowing,
             )
         }
-        if (findOpen) {
-            OutlineFindPanel(
-                query = findQuery,
-                matchIndex = currentIndex,
-                matchCount = findMatches.size,
-                onQueryChange = onFindQueryChange,
-                onPrevious = {
-                    if (findMatches.isNotEmpty()) {
-                        currentIndex = (currentIndex - 1 + findMatches.size) % findMatches.size
-                        // FR-S6: the query itself is NEVER logged (privacy).
-                        AppLog.event(
-                            "ui.outline.find_prev",
-                            attributes = mapOf("matches" to findMatches.size.toString()),
-                        )
-                    }
-                },
-                onNext = {
-                    if (findMatches.isNotEmpty()) {
-                        currentIndex = (currentIndex + 1) % findMatches.size
-                        AppLog.event(
-                            "ui.outline.find_next",
-                            attributes = mapOf("matches" to findMatches.size.toString()),
-                        )
-                    }
-                },
-                onClose = onFindClose,
-            )
-        }
         if (rows.isEmpty()) {
             Box(
                 modifier = Modifier
@@ -828,10 +966,80 @@ private fun OutlineContent(
                         currentHighlight = currentMatch
                             ?.takeIf { match -> match.rowIndex == index }
                             ?.range,
+                        onPendingTap = if (pendingCommandId != null) {
+                            { entry -> onCommandTarget(entry.headline) }
+                        } else {
+                            null
+                        },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
+        }
+        // S-038 FR-F1 (T-209): the «Найти» panel moved BELOW the list — it is
+        // the element right above the M-x strip now. Its content, tags and
+        // behaviour (S-037) are unchanged.
+        if (findOpen) {
+            OutlineFindPanel(
+                query = findQuery,
+                matchIndex = currentIndex,
+                matchCount = findMatches.size,
+                onQueryChange = onFindQueryChange,
+                onPrevious = {
+                    if (findMatches.isNotEmpty()) {
+                        currentIndex = (currentIndex - 1 + findMatches.size) % findMatches.size
+                        // FR-S6: the query itself is NEVER logged (privacy).
+                        AppLog.event(
+                            "ui.outline.find_prev",
+                            attributes = mapOf("matches" to findMatches.size.toString()),
+                        )
+                    }
+                },
+                onNext = {
+                    if (findMatches.isNotEmpty()) {
+                        currentIndex = (currentIndex + 1) % findMatches.size
+                        AppLog.event(
+                            "ui.outline.find_next",
+                            attributes = mapOf("matches" to findMatches.size.toString()),
+                        )
+                    }
+                },
+                onClose = onFindClose,
+            )
+        }
+    }
+}
+
+/**
+ * The «tap a row» banner of the M-x palette (S-038 FR-T2, T-209).
+ *
+ * It names the waiting command and offers «Отмена»; it is journalled by the
+ * caller (`ui.mx.cancel`), the banner itself only reports the tap.
+ */
+@Composable
+private fun MxTargetBanner(
+    commandId: String,
+    onCancel: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .testTag("outline-mx-target-banner"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.mx_target_banner, commandId),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(
+            onClick = onCancel,
+            modifier = Modifier.testTag("outline-mx-target-cancel"),
+        ) {
+            Text(stringResource(R.string.mx_cancel))
         }
     }
 }
@@ -932,6 +1140,11 @@ private fun OutlineRow(
     highlights: List<IntRange> = emptyList(),
     /** The range of the current match when it belongs to this row. */
     currentHighlight: IntRange? = null,
+    /**
+     * S-038 FR-T2 (T-209): while the outline is in the «tap a row» mode the
+     * short tap runs the waiting command instead of opening the row menu.
+     */
+    onPendingTap: ((OutlineEntry) -> Unit)? = null,
 ) {
     val headline = entry.headline
     val indentSteps = OutlineTree.indentLevel(headline.level)
@@ -988,7 +1201,16 @@ private fun OutlineRow(
                 // потомков. Повторный долгий тап по тому же заголовку снимает
                 // фокус и возвращает всё дерево (US-35).
                 .combinedClickable(
-                    onClick = { refileMenuOpen = true },
+                    onClick = {
+                        // S-038 FR-T2: in the «tap a row» mode the short tap is
+                        // the target choice, not the row menu (long tap keeps
+                        // its narrowing gesture below).
+                        if (onPendingTap != null) {
+                            onPendingTap.invoke(entry)
+                        } else {
+                            refileMenuOpen = true
+                        }
+                    },
                     onLongClick = {
                         // state — по фокусу ДО toggle (S-032 FR-C1).
                         AppLog.event(
@@ -1215,6 +1437,11 @@ private fun ErrorContent(state: OutlineState.Error, onRetry: () -> Unit) {
 }
 
 private const val UNTITLED = "—"
+
+/** Journal `target` values of `ui.mx.command` (S-038 FR-M4, T-209). */
+private const val MX_TARGET_FILE = "file"
+private const val MX_TARGET_NARROW_FOCUS = "narrow-focus"
+private const val MX_TARGET_ROW = "row"
 
 /** Payload for the link action dialog shown instead of following a link. */
 data class OutlineLinkDialog(

@@ -25,6 +25,28 @@
 
 ### Added
 
+- **Командная панель M-x в outline (S-038 FR-M1…M5/FR-T/FR-F1, T-209):**
+  новый пакет `feature/mx` — `MxCommand`(id, kind HEADING/FILE, описание,
+  алиасы), реестр `MxCommands.ALL` из 14 команд v1 (org-schedule/org-deadline
+  придут в T-210; `HEADING`/`FILE` — обычные списки), `MxCommands.filter`
+  (fuzzy по id+алиасам через `FuzzyMatch`), полоса `MxBar` (48 dp,
+  `surfaceVariant`, «M-x» + «команды org-mode», теги `outline-mx-bar`/
+  `outline-mx-open`) и палитра `MxPaletteSheet` (`ModalBottomSheet`, поле
+  `outline-mx-input` с автофокусом, список id+описание с тегами
+  `outline-mx-item-<id>`, «Нет такой команды» — `outline-mx-empty`).
+  Диспетчер в `OutlineScreen`: файловые команды выполняются сразу
+  (`ui.mx.command`, target=`file`), строчные — на переразрешённый фокус
+  narrowing (`target=narrow-focus`) либо через режим «тапните строку»
+  (`OutlineViewModel.pendingCommandId`/`setPendingCommand`, баннер
+  `outline-mx-target-banner` + «Отмена» `outline-mx-target-cancel`, короткий
+  тап по строке выполняет команду, `target=row`); системная «Назад» снимает
+  pending раньше narrowing. Панель «Найти» переехала ПОД список (над полосой
+  M-x, поведение/теги S-037 без изменений). Навигация `org-agenda-list`/
+  `org-capture` — через новые опциональные `onOpenAgenda`/`onOpenCapture`
+  роута (`null` — команда скрыта). Журнал `ui.mx.open/command/cancel`, запрос
+  не логируется. Тесты: `MxCommandsTest` 10, `OutlinePendingCommandTest` 4,
+  instrumented `OutlineScreenTest` +7 (только компиляция), Maestro
+  `.maestro/39a_mx_palette.yaml` (прогон — T-211).
 - **Ядро M-x: fuzzy-поиск и planning-правки (S-038 FR-M3/FR-P1, T-208):**
   чистый `FuzzyMatch` в `:core:parser` — `score(text, query): Int?`
   (регистронезависимая подпоследовательность, Locale.ROOT; бонусы за префикс,

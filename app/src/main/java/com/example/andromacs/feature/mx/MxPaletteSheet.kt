@@ -1,0 +1,124 @@
+package com.example.andromacs.feature.mx
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.andromacs.R
+import com.example.andromacs.ui.theme.AppMono
+
+/**
+ * The M-x palette (S-038 FR-M2/FR-M3, T-209): a [ModalBottomSheet] with the
+ * `M-x` input on top and the fuzzy-filtered command list below.
+ *
+ * The sheet owns only its query ([rememberSaveable], so a configuration change
+ * keeps what the user typed); the command list and the execution belong to the
+ * outline screen. A tap on a command calls [onCommand] and the caller closes
+ * the sheet (FR-M4).
+ *
+ * The query itself is never logged (FR-M4, privacy).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MxPaletteSheet(
+    commands: List<MxCommand>,
+    onDismiss: () -> Unit,
+    onCommand: (MxCommand) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val filtered = remember(commands, query) { MxCommands.filter(commands, query) }
+    val focusRequester = remember { FocusRequester() }
+    val inputDescription = stringResource(R.string.mx_input_description)
+    // The field is focused once the sheet is laid out; the failure must not
+    // crash the screen (a modal sheet may appear a frame later, M43 pattern).
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = modifier.testTag("outline-mx-sheet"),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { text -> query = text },
+                singleLine = true,
+                label = { Text(text = stringResource(R.string.mx_prefix)) },
+                placeholder = { Text(text = stringResource(R.string.mx_input_hint)) },
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = AppMono),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .focusRequester(focusRequester)
+                    .semantics { contentDescription = inputDescription }
+                    .testTag("outline-mx-input"),
+            )
+            if (filtered.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.mx_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .testTag("outline-mx-empty"),
+                )
+            } else {
+                // ~60% of a phone screen (S-038 §7): the sheet still wraps its
+                // content on a short list.
+                LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                    items(items = filtered, key = { command -> command.id }) { command ->
+                        MxPaletteItem(command = command, onClick = { onCommand(command) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MxPaletteItem(command: MxCommand, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .testTag("outline-mx-item-${command.id}"),
+    ) {
+        Text(
+            text = command.id,
+            style = MaterialTheme.typography.bodyLarge.copy(fontFamily = AppMono),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = stringResource(command.descriptionRes),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}

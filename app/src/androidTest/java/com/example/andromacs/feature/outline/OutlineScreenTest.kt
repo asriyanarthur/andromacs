@@ -124,6 +124,10 @@ class OutlineScreenTest {
         onCycleTodo: ((Headline) -> Unit)? = null,
         onEdit: (() -> Unit)? = null,
         onSearch: (() -> Unit)? = null,
+        pendingCommandId: String? = null,
+        onSetPendingCommand: (String?) -> Unit = {},
+        onOpenAgenda: (() -> Unit)? = null,
+        onOpenCapture: (() -> Unit)? = null,
     ) {
         AndromacsTheme {
             OutlineScreen(
@@ -143,6 +147,10 @@ class OutlineScreenTest {
                 onSearch = onSearch,
                 initialStartLine = null,
                 rows = rowsOf(document, folding),
+                pendingCommandId = pendingCommandId,
+                onSetPendingCommand = onSetPendingCommand,
+                onOpenAgenda = onOpenAgenda,
+                onOpenCapture = onOpenCapture,
             )
         }
     }
@@ -531,6 +539,59 @@ class OutlineScreenTest {
         assertEquals(1, left)
     }
 
+    @Test
+    fun systemBack_cancelsTheTapARowModeBeforeLeavingTheFile() {
+        // S-038 FR-T3/§8 (T-209): with an active «tap a row» mode and no
+        // narrowing, Back clears the pending command instead of leaving the
+        // file — the second Back leaves.
+        val session = NarrowingSession()
+        var left = 0
+        val guard = ScreenBackGuard()
+        val navState = NavState.of(Screen.Agenda).push(Screen.Outline("todo.org"))
+        composeRule.setContent {
+            AndromacsTheme {
+                NavigationBackHandler(
+                    navState = navState,
+                    signals = BackSignals(outlineNarrowingActive = guard.active),
+                    onCloseDrawer = {},
+                    onHandledByScreen = { guard.requestBack() },
+                    onPop = { left++ },
+                )
+                OutlineRoute(
+                    relativePath = "todo.org",
+                    repository = FakeOutlineRepository(document, documentRaw),
+                    narrowingSession = session,
+                    backGuard = guard,
+                    onBack = { left++ },
+                    onEdit = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // A heading command without a narrowing focus enters the mode.
+        composeRule.onNodeWithTag("outline-mx-open").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-mx-item-org-todo", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-mx-target-banner").assertIsDisplayed()
+
+        // First Back: the pending command is dropped, the file stays open.
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("outline-mx-target-banner").assertDoesNotExist()
+        assertFalse(session.current("todo.org").isActive)
+        assertEquals(0, left)
+
+        // Second Back: nothing left to cancel — the file is left.
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+
+        assertEquals(1, left)
+    }
+
     // ------------------------------------------------------------------
     // Inplace-поиск (S-037 FR-S1/S4, T-205)
     // ------------------------------------------------------------------
@@ -589,6 +650,156 @@ class OutlineScreenTest {
         // Reopening starts from an empty query (FR-S5).
         openFindPanel()
         composeRule.onNodeWithTag("outline-find-count").assertTextEquals("0/0")
+    }
+
+    // ------------------------------------------------------------------
+    // Командная панель M-x (S-038 FR-M1/FR-M2/FR-T2, T-209)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun mxBar_isShownInTheLoadedOutline() {
+        composeRule.setContent { LoadedOutline() }
+
+        composeRule.onNodeWithTag("outline-mx-bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-mx-open").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.mx_bar_hint)).assertIsDisplayed()
+    }
+
+    @Test
+    fun mxBar_isHiddenOnError() {
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineScreen(
+                    relativePath = "missing.org",
+                    state = OutlineState.Error(OutlineErrorReason.NOT_IN_MIRROR),
+                    onBack = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("outline-mx-bar").assertDoesNotExist()
+    }
+
+    @Test
+    fun mxBar_isHiddenForAnEmptyDocument() {
+        val empty = parseDocument(emptyList())
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineScreen(
+                    relativePath = "empty.org",
+                    state = OutlineState.Loaded(empty, ""),
+                    onBack = {},
+                    rows = remember { emptyList<OutlineEntry>() },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("outline-mx-bar").assertDoesNotExist()
+    }
+
+    @Test
+    fun tappingTheMxBar_opensThePalette() {
+        composeRule.setContent { LoadedOutline() }
+
+        composeRule.onNodeWithTag("outline-mx-open").performClick()
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-mx-input").assertIsDisplayed()
+        // FR-M3: an empty query lists every command (the navigation ones are
+        // hidden here — the route exposes no callbacks, FR-T5).
+        composeRule.onNodeWithTag("outline-mx-item-org-todo").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-mx-item-outline-hide-suball", useUnmergedTree = true)
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun typingInThePalette_findsTheTodoCommand() {
+        composeRule.setContent { LoadedOutline() }
+
+        composeRule.onNodeWithTag("outline-mx-open").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-mx-input").performTextInput("todo")
+
+        composeRule.onNodeWithTag("outline-mx-item-org-todo", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-mx-item-outline-hide-suball", useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun headingCommandWithoutAFocus_waitsForARowAndRunsThere() {
+        val pending = mutableStateOf<String?>(null)
+        var cycled: Headline? = null
+        composeRule.setContent {
+            LoadedOutline(
+                pendingCommandId = pending.value,
+                onSetPendingCommand = { id -> pending.value = id },
+                onCycleTodo = { headline -> cycled = headline },
+            )
+        }
+
+        composeRule.onNodeWithTag("outline-mx-open").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-mx-item-org-todo", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+
+        // FR-T2: no focus → the «tap a row» banner, no command yet.
+        composeRule.onNodeWithTag("outline-mx-target-banner").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            context.getString(R.string.mx_target_banner, "org-todo"),
+        ).assertIsDisplayed()
+        composeRule.runOnIdle {
+            assertEquals("org-todo", pending.value)
+            assertNull(cycled)
+        }
+
+        // A short tap on the row runs the command instead of the row menu.
+        composeRule.onNodeWithTag("outline-row-0").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.runOnIdle {
+            assertEquals("Fix the door handle", cycled?.title)
+            assertNull(pending.value)
+        }
+        composeRule.onNodeWithTag("outline-mx-target-banner").assertDoesNotExist()
+        composeRule.onNodeWithTag("outline-todo-cycle-0").assertDoesNotExist()
+    }
+
+    @Test
+    fun cancelButton_leavesTheTapARowMode() {
+        val pending = mutableStateOf<String?>("org-todo")
+        composeRule.setContent {
+            LoadedOutline(
+                pendingCommandId = pending.value,
+                onSetPendingCommand = { id -> pending.value = id },
+                onCycleTodo = {},
+            )
+        }
+
+        composeRule.onNodeWithTag("outline-mx-target-banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-mx-target-cancel").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.runOnIdle { assertNull(pending.value) }
+        composeRule.onNodeWithTag("outline-mx-target-banner").assertDoesNotExist()
+    }
+
+    @Test
+    fun findPanel_isRenderedBelowTheList() {
+        composeRule.setContent { LoadedOutline() }
+        openFindPanel()
+
+        val findTop = composeRule.onNodeWithTag("outline-find-bar")
+            .fetchSemanticsNode().boundsInRoot.top
+        val rowTop = composeRule.onNodeWithTag("outline-row-0")
+            .fetchSemanticsNode().boundsInRoot.top
+        val barTop = composeRule.onNodeWithTag("outline-mx-bar")
+            .fetchSemanticsNode().boundsInRoot.top
+
+        // S-038 FR-F1: [список] → [панель «Найти»] → [полоса M-x].
+        assertTrue("the find panel is below the list", findTop > rowTop)
+        assertTrue("the find panel is above the M-x bar", findTop < barTop)
     }
 
     private class FakeOutlineRepository(

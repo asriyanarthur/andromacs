@@ -1,7 +1,7 @@
 # T-209: M-x в outline — полоса, палитра BottomSheet, pending-цель, поиск вниз
 
 - **ID:** T-209
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-15; реализация — subagent, прогон instrumented/Maestro — T-211)
 - **Milestone:** M45
 - **Связь со спецификацией:** S-038 (FR-M1…M5, FR-T, FR-F, TC-3, TC-5, TC-6)
 
@@ -154,3 +154,20 @@ L
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-15 | Создано (primary) |
+| 2026-11-15 | Реализовано: `feature/mx` (`MxCommand`, `MxCommands` 14 команд, `MxBar`, `MxPaletteSheet`), диспетчер + pending в `OutlineScreen`/`OutlineViewModel`, панель «Найти» внизу, `onOpenAgenda`/`onOpenCapture` в `OutlineRoute`/`AppRoot`, строки `mx_*`, тесты `MxCommandsTest` (10) / `OutlinePendingCommandTest` (4) / instrumented `OutlineScreenTest` (+7, компиляция), Maestro `39a_mx_palette.yaml`. Гейты: `:app:testDebugUnitTest` 515/0, `:app:compileDebugAndroidTestKotlin`, `:app:lintDebug` — зелёные |
+| 2026-11-15 | Отклонения (в отчёте): добавлены строки `mx_prefix` (M-x, non-translatable), `mx_input_hint` (плейсхолдер) и `mx_input_description` (contentDescription поля для E2E). По ревью: `backGuard.active = narrowing.isActive \|\| pendingCommandId != null` (FR-T3/§8 — Back снимает pending раньше narrowing и выхода) + instrumented-тест `systemBack_cancelsTheTapARowModeBeforeLeavingTheFile` |
+| 2026-11-15 | Фикс порядка шагов в `.maestro/39a_mx_palette.yaml` по ревью: блок `org-cycle` (toggle) перенесён сразу после `org-show-suball` — иначе после `outline-hide-suball` он РАЗВОРАЧИВАЛ «Задачу два» и финальные assertNotVisible падали; нумерация/комментарии блоков и intro-заголовок приведены к новому порядку |
+
+## Чеклист реализации
+
+- [x] 1. `feature/mx/MxCommand.kt` + `MxCommands.kt` (14 команд, открытый `ALL`, `filter`)
+- [x] 2. `MxBar.kt` + `MxPaletteSheet.kt` (48 dp, `surfaceVariant`, sheet с автофокусом)
+- [x] 3. Раскладка OutlineScreen: баннеры → список → «Найти» → MxBar
+- [x] 4. Pending-режим: VM + баннер + «Отмена» + короткий тап строки + Back-приоритет
+      (pending → narrowing → выход; `backGuard.active` учитывает pending)
+- [x] 5. Навигация `onOpenAgenda`/`onOpenCapture` (+ фильтрация при `null`)
+- [x] 6. Маппинг HEADING/FILE-команд (narrow-to-subtree — не toggle)
+- [x] 7. Строки ru (`mx_*`, 14 описаний)
+- [x] 8. Журнал `ui.mx.open/command/cancel` (запрос не пишется)
+- [x] 9. Тесты JVM + instrumented (компиляция) + Maestro `39a` (прогон — T-211)
+- [x] 10. CHANGELOG + этот файл

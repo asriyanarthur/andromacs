@@ -463,6 +463,18 @@ internal fun AppRoot(
                 } else {
                     null
                 },
+                // S-038 FR-T5 (T-209): the M-x palette reaches the agenda and
+                // the quick note through the same typed navigation as the
+                // drawer/файлы screens (S-026).
+                onOpenAgenda = {
+                    captureResult = 0
+                    navState = navState.openAgenda()
+                },
+                onOpenCapture = {
+                    captureResult = 0
+                    captureSession += 1
+                    push(Screen.Capture(captureSession))
+                },
                 refreshKey = outlineRefresh,
                 todoKeywords = todoKeywords,
             )

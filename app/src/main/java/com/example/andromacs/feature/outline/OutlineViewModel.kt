@@ -181,6 +181,16 @@ class OutlineViewModel(
      */
     val todoFailure: StateFlow<TodoFailure?> = _todoFailure.asStateFlow()
 
+    private val _pendingCommandId = MutableStateFlow<String?>(null)
+
+    /**
+     * The M-x command waiting for a target row (S-038 FR-T2, T-209): while it
+     * is not `null` the outline is in the «tap a row» mode and a short tap on a
+     * row runs the command instead of opening the row menu. A heading command
+     * with an active narrowing focus never enters the mode (FR-T1).
+     */
+    val pendingCommandId: StateFlow<String?> = _pendingCommandId.asStateFlow()
+
     private val _queryState = MutableStateFlow<OutlineQueryState>(OutlineQueryState.Idle)
 
     /**
@@ -454,6 +464,22 @@ class OutlineViewModel(
     fun clearEngineQuery() {
         queryJob?.cancel()
         _queryState.value = OutlineQueryState.Idle
+    }
+
+    /**
+     * Enters (`id != null`) or leaves (`null`) the «tap a row» target mode of
+     * the M-x palette (S-038 FR-T2/FR-T3, T-209).
+     *
+     * Leaving the mode — «Отмена», system Back, a row tap that ran the command
+     * or another command — is journalled as `ui.mx.cancel` with the command id
+     * that was waiting (the query of the palette is never logged, FR-M4).
+     */
+    fun setPendingCommand(id: String?) {
+        val previous = _pendingCommandId.value
+        if (previous != null && previous != id) {
+            AppLog.event("ui.mx.cancel", attributes = mapOf("id" to previous))
+        }
+        _pendingCommandId.value = id
     }
 
     fun retry() {
