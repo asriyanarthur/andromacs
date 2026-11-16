@@ -1258,14 +1258,14 @@
 > gitdir отдельно (`filesDir/git/<rootDir>`) — пересборка зеркала историю
 > не стирает; история per-device, без сети (ADR-0022).
 
-## M43 — Outline без шеврона: выделение ↑/↓ и свёртка по Tab как в Emacs (S-036) — ✅ реализован (T-197…T-201, 2026-11-15)
+## M43 — Outline без шеврона: выделение ↑/↓ и свёртка по Tab как в Emacs (S-036) — ✅ реализован и подтверждён владельцем (T-197…T-201, 2026-11-15; AC-8 подтверждён 2026-11-16 по составу после отката M44)
 
 | Задача | Название | Спека | Статус |
 |---|---|---|---|
 | T-197 | `:core:parser` — чистая модель выделения `OutlineSelection` (move/resolveVisible/initial) + `FoldingState.allParentsCollapsed`, JVM-тесты | S-036 FR-B3/B5, FR-C3 | done (parser 304/0, +17 тестов) |
 | T-198 | `OutlineViewModel` — `rows`/`selection` StateFlow, `moveSelection`, `cycleFoldingSelected`, `cycleGlobalFolding`, журнал `ui.outline.key`, тесты | S-036 FR-B1/B2/B7, FR-C1…C3, FR-F | done (+11 тестов VM) |
 | T-199 | UI — убрать шеврон (18 dp), «…» у свёрнутых (`rawRow`), подсветка выбранной строки, панель `outline-keybar` (↑/↓/Tab), аппаратные клавиши (`onPreviewKeyEvent`+фокус), инструментальные тесты, флоу 38 | S-036 FR-A, FR-B4/B6, FR-C4/C5, FR-D, FR-E | done (495/0 debug, lint OK, +6 FaceText) |
-| T-200 | Гейты M43 — JVM/lint, instrumented, Maestro 19/19, check-90, perf, деплой debug-APK | S-036 AC-6…AC-8 | done (JVM 1921/0, Maestro 19/19, check-90 10/10, perf.load 34–72 мс; деплой a0a490b; AC-8 ожидается) |
+| T-200 | Гейты M43 — JVM/lint, instrumented, Maestro 19/19, check-90, perf, деплой debug-APK | S-036 AC-6…AC-8 | done (JVM 1921/0, Maestro 19/19, check-90 10/10, perf.load 34–72 мс; деплой a0a490b; AC-8 подтверждён владельцем 2026-11-16) |
 | T-201 | Фикс устаревшего instrumented-теста `tappingRow_narrowsToThatHeadline` (короткий тап ≠ narrowing с S-032) — всплыл на гейте T-200 | S-036 (гейт), S-032 | done (OutlineScreenTest 19/19 на эмуляторе) |
 
 > Запрос владельца (2026-11-15): в режиме просмотра 18 dp каждой строки
