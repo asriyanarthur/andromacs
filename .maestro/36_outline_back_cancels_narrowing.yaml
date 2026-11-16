@@ -9,7 +9,7 @@ name: "36 Outline: кнопка «Назад» отменяет сужение, 
 # из файла — домашний экран (повестка, S-022).
 - launchApp
 - extendedWaitUntil:
-    visible: "Agenda"
+    visible: "Agenda: .*"
     timeout: 60000
 # Drawer: файлов .org теперь 9 (фикстура versions.org, T-195A) — demo.org
 # за нижним краем списка, прокручиваем до него (T-196).
@@ -47,5 +47,5 @@ name: "36 Outline: кнопка «Назад» отменяет сужение, 
 # Второе «Назад» → выход из файла: домашний экран (повестка).
 - back
 - extendedWaitUntil:
-    visible: "Agenda"
+    visible: "Agenda: .*"
     timeout: 20000

@@ -11,7 +11,7 @@ name: "40 Производительность: реальный файл home.o
 # Файл открывается из панели слева: домашний экран — повестка (S-022).
 - launchApp
 - extendedWaitUntil:
-    visible: "Agenda"
+    visible: "Agenda: .*"
     timeout: 60000
 
 # Открываем большой файл — это и есть измеряемая операция (perf.outline.load).
@@ -60,7 +60,7 @@ name: "40 Производительность: реальный файл home.o
 # Замеры в журнале.
 - back
 - extendedWaitUntil:
-    visible: "Agenda"
+    visible: "Agenda: .*"
     timeout: 20000
 - tapOn: "☰"
 - extendedWaitUntil:

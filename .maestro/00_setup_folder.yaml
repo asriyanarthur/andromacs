@@ -60,9 +60,10 @@ name: "00 Подготовка: выбор папки SAF"
           timeout: 20000
       - tapOn: "ALLOW"
 
-# Домашний экран — повестка (S-022 FR-A1).
+# Домашний экран — повестка (S-022 FR-A1). T-220: TopAppBar «Agenda» убран в
+# T-219 — узнаём экран по строке состояния (полное совпадение regex).
 - extendedWaitUntil:
-    visible: "Agenda"
+    visible: "Agenda: .*"
     timeout: 60000
 
 # Список .org-файлов — в панели слева. Файлов .org теперь 9 (фикстура

@@ -9,7 +9,7 @@ name: "30a Outline: содержимое заметки видно рядом с
 # Файл открывается из панели слева: домашний экран — повестка (S-022).
 - launchApp
 - extendedWaitUntil:
-    visible: "Agenda"
+    visible: "Agenda: .*"
     timeout: 60000
 
 # Drawer: файлов .org теперь 9 (фикстура versions.org, T-195A) — demo.org

@@ -7,7 +7,7 @@ name: "30 Outline: файл открывается, замер пишется в
 # (perf.outline.load) и попал в журнал.
 - launchApp
 - extendedWaitUntil:
-    visible: "Agenda"
+    visible: "Agenda: .*"
     timeout: 60000
 
 # Drawer: файлов .org теперь 9 (фикстура versions.org, T-195A) — demo.org
@@ -29,7 +29,7 @@ name: "30 Outline: файл открывается, замер пишется в
 # «Назад» из файла — домашний экран (повестка).
 - back
 - extendedWaitUntil:
-    visible: "Agenda"
+    visible: "Agenda: .*"
     timeout: 20000
 
 - tapOn: "☰"

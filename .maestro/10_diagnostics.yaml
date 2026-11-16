@@ -12,7 +12,7 @@ name: "10 Диагностика: журнал событий и счётчик�
 # Домашний экран — повестка (S-022), настройки — из панели слева.
 - launchApp
 - extendedWaitUntil:
-    visible: "Agenda"
+    visible: "Agenda: .*"
     timeout: 60000
 
 - tapOn: "☰"

@@ -5,7 +5,8 @@
 # Что делает:
 #   1. собирает debug-APK `andromacs-app-debug-arm64-v8a.apk` (ABI arm64-v8a);
 #   2. поднимает эмулятор (если устройство уже есть — использует его);
-#   3. кладёт фикстуры в /sdcard/Documents/org-e2e (папка для SAF-пикера);
+#   3. кладёт фикстуры в /sdcard/Documents/org-e2e (папка для SAF-пикера),
+#      подставляя в них динамические даты (`__TODAY__`/`__TODAY_DOW__`, T-220);
 #   4. ставит APK и прогоняет .maestro/*.yaml по порядку;
 #   5. гасит эмулятор и adb-сервер (если поднимал сам).
 #
@@ -132,6 +133,33 @@ fi
 adb -s "$DEVICE" shell dumpsys activity lastanr 2>/dev/null | tr -d '\r' \
   > "$OUT_DIR/lastanr.before" || true
 
+# --- Динамические даты фикстур (T-220, S-039) ---------------------------------
+# Фикстуры статичны, а секциям TODAY/временной сетке нужны задачи «на сегодня».
+# Перед push копируем fixtures/*.org в staging-каталог прогона и подставляем
+# плейсхолдеры: `__TODAY__` → `YYYY-MM-DD`, `__TODAY_DOW__` → англ. 3-буквенный
+# день недели (Org печатает `<2026-11-16 Mon>`; LC_ALL=C — стабильный `%a` на
+# macOS, иначе русская локаль даёт «Пн»). Исходники в `.maestro/fixtures`
+# остаются статичными — в git лежат плейсхолдеры. Staging — в $OUT_DIR (вне git,
+# пересоздаётся на каждый seed, т.е. работает и в full, и в reseed).
+FIXTURES_STAGE="$OUT_DIR/fixtures"
+stage_fixtures() {
+  local f tmp today dow
+  today="$(LC_ALL=C date +%F)"
+  dow="$(LC_ALL=C date +%a)"
+  rm -rf "$FIXTURES_STAGE"
+  mkdir -p "$FIXTURES_STAGE"
+  cp -R "$DIR/fixtures/." "$FIXTURES_STAGE/" \
+    || { fail "Не удалось скопировать фикстуры в staging"; exit 1; }
+  for f in "$FIXTURES_STAGE"/*.org; do
+    [[ -e "$f" ]] || continue
+    tmp="$f.tmp"
+    # Без `sed -i`: портируемо между BSD/GNU, файл заменяется через mv.
+    sed -e "s/__TODAY__/$today/g" -e "s/__TODAY_DOW__/$dow/g" "$f" > "$tmp" \
+      && mv "$tmp" "$f"
+  done
+  log "Даты фикстур: __TODAY__=$today, __TODAY_DOW__=$dow"
+}
+
 # --- Фикстуры -----------------------------------------------------------------
 # Сидинг seed-папки вынесен в функцию (T-215). $1 = full | reseed:
 #   full   — seed-гигиена + push fixtures + push perf + large-edit.org —
@@ -149,6 +177,10 @@ seed_device() {
   local mode="${1:-full}"
   local PERF_DIR SEED_ABS REMOVED rname keep k f PUSHED attempt LARGE_FIXTURE remote
   local -a KEEP_ORG
+
+  # Динамические даты (T-220): pushим staging-копию фикстур с подставленными
+  # __TODAY__/__TODAY_DOW__ — исходники остаются статичными.
+  stage_fixtures
 
   log "Фикстуры → /sdcard/Documents/$SEED_DIR"
   adb -s "$DEVICE" shell mkdir -p "/sdcard/Documents/$SEED_DIR" >/dev/null 2>&1
@@ -187,7 +219,7 @@ seed_device() {
   # ещё не готов и adb отвечает «Operation not permitted».
   PUSHED=0
   for attempt in 1 2 3 4 5; do
-    if adb -s "$DEVICE" push "$DIR/fixtures/." "/sdcard/Documents/$SEED_DIR/" \
+    if adb -s "$DEVICE" push "$FIXTURES_STAGE/." "/sdcard/Documents/$SEED_DIR/" \
          > "$OUT_DIR/push.log" 2>&1; then
       PUSHED=1
       break

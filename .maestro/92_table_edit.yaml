@@ -22,7 +22,7 @@ name: "92 Таблицы: Tab выравнивает таблицу, Alt+← п�
 # Рутинных takeScreenshot нет (правило T-116). Флоу запускает гейт T-185.
 - launchApp
 - extendedWaitUntil:
-    visible: "Agenda"
+    visible: "Agenda: .*"
     timeout: 60000
 
 # Файл открывается из панели слева: домашний экран — повестка (S-022).

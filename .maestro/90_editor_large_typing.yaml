@@ -19,7 +19,7 @@ name: "90 Большой файл: набор в оконном редактор
 # Рутинных takeScreenshot нет (правило T-116).
 - launchApp
 - extendedWaitUntil:
-    visible: "Agenda"
+    visible: "Agenda: .*"
     timeout: 60000
 
 # Файл открывается из панели слева: домашний экран — повестка (S-022).

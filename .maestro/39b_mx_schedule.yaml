@@ -16,7 +16,7 @@ name: "39b Outline: org-schedule через M-x — DatePicker, SCHEDULED в с�
 # Файл открывается из панели слева: домашний экран — повестка (S-022).
 - launchApp
 - extendedWaitUntil:
-    visible: "Agenda"
+    visible: "Agenda: .*"
     timeout: 60000
 # Drawer: файлов .org больше девяти — demo.org за нижним краем, прокручиваем.
 - tapOn: "☰"

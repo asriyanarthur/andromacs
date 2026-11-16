@@ -8,7 +8,7 @@ name: "65 Ключевые слова TODO: настройка сохраняе�
 # Настройки открываются из панели слева: домашний экран — повестка (S-022).
 - launchApp
 - extendedWaitUntil:
-    visible: "Agenda"
+    visible: "Agenda: .*"
     timeout: 60000
 
 - tapOn: "☰"

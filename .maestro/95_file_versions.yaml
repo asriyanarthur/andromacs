@@ -74,7 +74,7 @@ name: "95 История версий: автокоммит правки, про
 
 # Домашний экран — повестка (S-022).
 - extendedWaitUntil:
-    visible: "Agenda"
+    visible: "Agenda: .*"
     timeout: 60000
 
 # 1. Открываем versions.org в outline — через экран «Файлы» (он же понадобится
