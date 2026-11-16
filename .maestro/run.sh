@@ -15,7 +15,10 @@
 # Запуск:
 #   .maestro/run.sh                       # все флоу, свой эмулятор
 #   .maestro/run.sh --device emulator-5554
-#   .maestro/run.sh --only 10,20          # только указанные флоу
+#   .maestro/run.sh --only 10,20          # только указанные флоу (ТОЧНОЕ совпадение:
+#                                         #   имя без .yaml или номер до первого '_';
+#                                         #   `--only 30` НЕ берёт 30a, `--only 39`
+#                                         #   НЕ берёт 39a/39b)
 #   .maestro/run.sh --keep-emulator       # не гасить эмулятор в конце
 #   .maestro/run.sh --no-build            # не пересобирать APK
 #   .maestro/run.sh --no-per-flow-reseed  # без reseed фикстур перед каждым флоу
@@ -239,7 +242,14 @@ if [[ -n "$ONLY" ]]; then
   SELECTED=()
   for n in ${ONLY//,/ }; do
     for f in "${FLOWS[@]}"; do
-      [[ "$(basename "$f")" == "$n"* ]] && SELECTED+=("$f")
+      b="$(basename "$f" .yaml)"
+      # Точное совпадение (T-217): полное имя без `.yaml` ИЛИ номерный префикс до
+      # первого `_`. Префиксный матч (`"$n"*`) давал дубли: `--only 30` выбирал и
+      # 30_outline, и 30a_outline_body. Теперь `--only 30` → только 30_outline,
+      # `--only 30a` → только 30a_outline_body, `--only 39,39a,39b` → три флоу.
+      if [[ "$b" == "$n" || "${b%%_*}" == "$n" ]]; then
+        SELECTED+=("$f")
+      fi
     done
   done
   FLOWS=("${SELECTED[@]}")
