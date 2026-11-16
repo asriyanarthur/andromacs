@@ -1,7 +1,7 @@
 ---
 description: Use for M/L-sized tasks from docs/tasks/ in the andromacs repo (Kotlin/Android, Gradle multi-module) — Compose UI, navigation/state, Rust core semantics, multi-file refactors — and as escalation after two failed rounds of the flash executor. Strong model, strict contract. Never plans, never rewrites specs/ADR, never commits.
 mode: subagent
-model: alibaba-token-plan/kimi-k2.7-code#high
+model: alibaba-token-plan/qwen4-max-preview
 request:
   body:
     temperature: 0.1
