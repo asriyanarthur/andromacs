@@ -51,8 +51,8 @@
   emacs 99, logging 26, git 12), Rust 19/19, instrumented 133 (132 PASS +
   1 ABI-skip), Maestro 23 флоу + check-90.
 - **Последний деплой:** `andromacs-app-debug-arm64-v8a.apk` (v0.1.0,
-  47 981 762 Б, коммит `2e5d338`, sha256 `b488b6cd…`) в папке тестирования
-  «/Users/asriyanarthur/all/projects/2021-01-01 progs/».
+  47 984 690 Б, коммит `f0d39b0`, sha256 `7c674ec3…`) в папке тестирования
+  «/Users/asriyanarthur/all/projects/2021-01-01 progs/» (M46, S-039).
 
 ## Milestones (сводка)
 
