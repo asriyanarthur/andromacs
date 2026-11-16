@@ -264,6 +264,14 @@
     <string name="agenda_row_refile">Перенести…</string>
     <string name="agenda_row_properties">Свойства</string>
     <string name="agenda_indexing">Индексация: %1$d/%2$d</string>
+    <!-- Полноэкранная agenda: правая панель фильтров, шапка/modeline (S-039, T-219) -->
+    <string name="agenda_filter_panel_title">Фильтры</string>
+    <string name="agenda_filter_panel_label">Фильтры</string>
+    <string name="agenda_filter_panel_close">Закрыть фильтры</string>
+    <string name="agenda_filter_panel_active">Активны фильтры или запрос</string>
+    <string name="agenda_week_header">Неделя W%1$d</string>
+    <string name="agenda_list_title">Список</string>
+    <string name="agenda_filters_count">filters: %1$d</string>
     <string name="editor_saving">Сохранение…</string>
     <string name="editor_saved">Сохранено</string>
     <string name="editor_saved_fallback">Сохранено (провайдер без атомарной замены)</string>

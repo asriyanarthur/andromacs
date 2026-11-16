@@ -1,31 +1,53 @@
 package com.example.andromacs.feature.agenda
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
 import com.example.andromacs.core.emacs.AgendaSource
 import com.example.andromacs.core.parser.AgendaFilter
+import com.example.andromacs.core.parser.AgendaDays
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaGroups
 import com.example.andromacs.core.parser.AgendaMode
 import com.example.andromacs.core.parser.AgendaSection
+import com.example.andromacs.ui.navigation.BackSignals
+import com.example.andromacs.ui.navigation.NavState
+import com.example.andromacs.ui.navigation.NavigationBackHandler
+import com.example.andromacs.ui.navigation.Screen
 import com.example.andromacs.ui.theme.AndromacsTheme
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.temporal.IsoFields
+import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Instrumented UI tests for agenda (T-039); not run without a device. */
+/**
+ * Instrumented UI tests for agenda (T-039); not run without a device.
+ *
+ * S-039 (T-219): управляющие контролы живут в правой панели — взаимодействия
+ * с ними начинаются с открытия панели (`agenda-filter-panel-button`);
+ * добавлены тесты панели, колонки времени и строки состояния.
+ */
 @RunWith(AndroidJUnit4::class)
 class AgendaScreenTest {
 
@@ -35,61 +57,88 @@ class AgendaScreenTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val today = LocalDate.of(2026, 3, 10)
 
-    @Test
-    fun filters_areShownAndClickable() {
-        var toggled: String? = null
+    /**
+     * Контент с hoisted-состоянием панели (как в AppRoot, S-039 FR-C5):
+     * открытие/закрытие реально меняет композицию, а не просто колбэки.
+     */
+    private fun setPanelContent(
+        state: AgendaUiState,
+        initiallyOpen: Boolean = false,
+        onToggleTodoKeyword: (String) -> Unit = {},
+        onModeChanged: (AgendaMode) -> Unit = {},
+        onRunQuery: (String) -> Unit = {},
+    ) {
         composeRule.setContent {
             AndromacsTheme {
+                var open by remember { mutableStateOf(initiallyOpen) }
                 AgendaScreen(
-                    state = AgendaUiState(
-                        groups = groups(),
-                        loading = false,
-                        availableTodoKeywords = listOf("NEXT", "TODO"),
-                        availableTags = listOf("work"),
-                    ),
-                    onToggleTodoKeyword = { toggled = it },
+                    state = state,
+                    filterPanelOpen = open,
+                    onOpenFilterPanel = { open = true },
+                    onCloseFilterPanel = { open = false },
+                    onToggleTodoKeyword = onToggleTodoKeyword,
+                    onModeChanged = onModeChanged,
+                    onRunQuery = onRunQuery,
                 )
             }
         }
+    }
 
+    private fun openPanel() {
+        composeRule.onNodeWithTag("agenda-filter-panel-button").performClick()
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun filters_areShownAndClickable() {
+        var toggled: String? = null
+        setPanelContent(
+            state = AgendaUiState(
+                groups = groups(),
+                loading = false,
+                availableTodoKeywords = listOf("NEXT", "TODO"),
+                availableTags = listOf("work"),
+            ),
+            onToggleTodoKeyword = { toggled = it },
+        )
+
+        openPanel()
         composeRule.onNodeWithTag("agenda-filter-todo-TODO").performClick()
         composeRule.runOnIdle { assertEquals("TODO", toggled) }
-        // S-024: чипы тегов не рисуются, модель тегов не тронута.
+        // S-024: чипы тегов не рисуются, модель тегов не тронута (OQ-S039-5).
         composeRule.onNodeWithTag("agenda-filter-tag-work").assertDoesNotExist()
     }
 
     @Test
     fun activeFilter_showsClearButton() {
-        composeRule.setContent {
-            AndromacsTheme {
-                AgendaScreen(
-                    state = AgendaUiState(
-                        groups = groups(),
-                        loading = false,
-                        filter = AgendaFilter(todoKeywords = setOf("TODO")),
-                        availableTodoKeywords = listOf("TODO"),
-                    ),
-                )
-            }
-        }
+        setPanelContent(
+            state = AgendaUiState(
+                groups = groups(),
+                loading = false,
+                filter = AgendaFilter(todoKeywords = setOf("TODO")),
+                availableTodoKeywords = listOf("TODO"),
+            ),
+            initiallyOpen = true,
+        )
 
         composeRule.onNodeWithTag("agenda-filter-clear").assertIsDisplayed()
+        // S-039 FR-B3: счётчик фильтров в строке состояния.
+        composeRule.onNodeWithTag("agenda-filter-count").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_filters_count, 1))
+            .assertIsDisplayed()
     }
 
     @Test
     fun queryProblem_isExplained() {
-        composeRule.setContent {
-            AndromacsTheme {
-                AgendaScreen(
-                    state = AgendaUiState(
-                        groups = groups(),
-                        loading = false,
-                        query = "TODO=\"x\"",
-                        queryProblem = AgendaQueryProblem.ENGINE_UNAVAILABLE,
-                    ),
-                )
-            }
-        }
+        setPanelContent(
+            state = AgendaUiState(
+                groups = groups(),
+                loading = false,
+                query = "TODO=\"x\"",
+                queryProblem = AgendaQueryProblem.ENGINE_UNAVAILABLE,
+            ),
+            initiallyOpen = true,
+        )
 
         composeRule.onNodeWithTag("agenda-query-message").assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.agenda_query_unavailable))
@@ -99,15 +148,14 @@ class AgendaScreenTest {
     @Test
     fun queryRun_passesTheText() {
         var submitted: String? = null
-        composeRule.setContent {
-            AndromacsTheme {
-                AgendaScreen(
-                    state = AgendaUiState(groups = groups(), loading = false),
-                    onRunQuery = { submitted = it },
-                )
-            }
-        }
+        setPanelContent(
+            state = AgendaUiState(groups = groups(), loading = false),
+            onRunQuery = { submitted = it },
+        )
 
+        openPanel()
+        // T-214: фокус полю перед вводом (headless-AVD input-session).
+        composeRule.onNodeWithTag("agenda-query-input").performClick()
         composeRule.onNodeWithTag("agenda-query-input").performTextInput("TODO=\"x\"")
         composeRule.onNodeWithTag("agenda-query-run").performClick()
         composeRule.runOnIdle { assertEquals("TODO=\"x\"", submitted) }
@@ -327,15 +375,12 @@ class AgendaScreenTest {
     @Test
     fun modeButtons_reportSelection() {
         var selected: AgendaMode? = null
-        composeRule.setContent {
-            AndromacsTheme {
-                AgendaScreen(
-                    state = AgendaUiState(loading = false),
-                    onModeChanged = { selected = it },
-                )
-            }
-        }
+        setPanelContent(
+            state = AgendaUiState(loading = false),
+            onModeChanged = { selected = it },
+        )
 
+        openPanel()
         composeRule.onNodeWithTag("agenda-mode-week").performClick()
         composeRule.runOnIdle { assertEquals(AgendaMode.WEEK, selected) }
     }
@@ -349,6 +394,10 @@ class AgendaScreenTest {
         }
         composeRule.onNodeWithTag("agenda-empty").assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.agenda_empty))
+            .assertIsDisplayed()
+        // S-039 FR-B3: строка состояния видна и в empty-состоянии.
+        composeRule.onNodeWithTag("agenda-source").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_source_native))
             .assertIsDisplayed()
     }
 
@@ -375,7 +424,7 @@ class AgendaScreenTest {
                 )
             }
         }
-        composeRule.onNodeWithText(context.getString(R.string.agenda_back)).assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-back").assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.agenda_back)).performClick()
         composeRule.runOnIdle { assertEquals(1, backs) }
     }
@@ -459,6 +508,407 @@ class AgendaScreenTest {
         composeRule.runOnIdle { assertEquals(1, backs) }
     }
 
+    // --- S-039 (T-219): правая панель фильтров -----------------------------
+
+    @Test
+    fun filterPanel_opensByHeaderButton_andClosesByScrim() {
+        setPanelContent(
+            state = AgendaUiState(
+                groups = groups(),
+                loading = false,
+                availableTodoKeywords = listOf("TODO"),
+            ),
+        )
+
+        // Закрытая панель не компонует контролы; маркера активности нет.
+        composeRule.onNodeWithTag("agenda-mode-today").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(
+            context.getString(R.string.agenda_filter_panel_active),
+        ).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(
+            context.getString(R.string.agenda_filter_panel_label),
+        ).assertIsDisplayed()
+
+        openPanel()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_filter_panel_title))
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-mode-today").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-query-input").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-filter-todo-TODO").assertIsDisplayed()
+
+        // Тап по scrim слева от листа закрывает панель (FR-C4). Лист занимает
+        // правые 320 dp, поэтому тап в 5% ширины — заведомо по scrim
+        // (percentOffset принимает доли 0..1).
+        composeRule.onNodeWithTag("agenda-filter-panel-scrim")
+            .performTouchInput { click(percentOffset(0.05f, 0.5f)) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-mode-today").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
+    }
+
+    @Test
+    fun filterPanel_closesByCloseButton() {
+        setPanelContent(
+            state = AgendaUiState(groups = groups(), loading = false),
+            initiallyOpen = true,
+        )
+
+        composeRule.onNodeWithTag("agenda-filter-panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-filter-panel-close").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
+    }
+
+    @Test
+    fun filterPanel_modeSelection_closesPanel() {
+        var selected: AgendaMode? = null
+        setPanelContent(
+            state = AgendaUiState(groups = groups(), loading = false),
+            initiallyOpen = true,
+            onModeChanged = { selected = it },
+        )
+
+        composeRule.onNodeWithTag("agenda-mode-week").performClick()
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals(AgendaMode.WEEK, selected) }
+        // FR-C3: выбор режима закрывает панель.
+        composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
+    }
+
+    @Test
+    fun filterPanel_filtersAndQuery_doNotClosePanel() {
+        setPanelContent(
+            state = AgendaUiState(
+                groups = groups(),
+                loading = false,
+                availableTodoKeywords = listOf("TODO"),
+            ),
+            initiallyOpen = true,
+        )
+
+        // FR-C3: фильтры и запрос применяются без закрытия панели.
+        composeRule.onNodeWithTag("agenda-filter-todo-TODO").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-filter-panel").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("agenda-query-input").performClick()
+        composeRule.onNodeWithTag("agenda-query-input").performTextInput("TODO=\"x\"")
+        composeRule.onNodeWithTag("agenda-query-run").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-filter-panel").assertIsDisplayed()
+    }
+
+    @Test
+    fun filterPanelButton_badgeWhenFilterActive() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        groups = groups(),
+                        loading = false,
+                        filter = AgendaFilter(todoKeywords = setOf("TODO")),
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-filter-panel-button").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(
+            context.getString(R.string.agenda_filter_panel_active),
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun systemBack_closesFilterPanel_andDoesNotLeaveAgenda() {
+        // S-039 US-62/AC-2: единственный диспетчер корня (как в AppRoot)
+        // закрывает панель системной «Назад»; повестка остаётся на месте.
+        var popped = 0
+        val navState = NavState.of(Screen.Agenda)
+        composeRule.setContent {
+            AndromacsTheme {
+                var open by remember { mutableStateOf(true) }
+                NavigationBackHandler(
+                    navState = navState,
+                    signals = BackSignals(filterPanelOpen = open),
+                    onCloseDrawer = {},
+                    onHandledByScreen = {},
+                    onPop = { popped += 1 },
+                    onCloseFilterPanel = { open = false },
+                )
+                AgendaScreen(
+                    state = AgendaUiState(groups = groups(), loading = false),
+                    filterPanelOpen = open,
+                    onOpenFilterPanel = { open = true },
+                    onCloseFilterPanel = { open = false },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-filter-panel").assertIsDisplayed()
+
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-list").assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(0, popped) }
+    }
+
+    // --- S-039 (T-219): колонка времени и порядок внутри дня ---------------
+
+    @Test
+    fun timeColumn_timedFirst_untimedBelow() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        mode = AgendaMode.TODAY,
+                        loading = false,
+                        today = today,
+                        groups = AgendaGroups(
+                            today = listOf(
+                                entry("Untimed", line = 10),
+                                entry("Timed10", line = 11, start = LocalTime.of(10, 0)),
+                                entry("Timed9", line = 12, start = LocalTime.of(9, 0)),
+                            ),
+                        ),
+                    ),
+                )
+            }
+        }
+
+        // FR-A3/FR-D2: timed по времени ascending, untimed — под ними.
+        val y9 = composeRule.onNodeWithTag("agenda-row-a.org-12")
+            .fetchSemanticsNode().positionInRoot.y
+        val y10 = composeRule.onNodeWithTag("agenda-row-a.org-11")
+            .fetchSemanticsNode().positionInRoot.y
+        val yUntimed = composeRule.onNodeWithTag("agenda-row-a.org-10")
+            .fetchSemanticsNode().positionInRoot.y
+        assertTrue("9:00 row must be above 10:00 row", y9 < y10)
+        assertTrue("10:00 row must be above untimed row", y10 < yUntimed)
+        // Колонка выравнивается вправо пробелами (padStart) — substring.
+        composeRule.onNodeWithText("9:00", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("10:00", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun timeColumn_rangeFormat() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        mode = AgendaMode.TODAY,
+                        loading = false,
+                        today = today,
+                        groups = AgendaGroups(
+                            today = listOf(
+                                entry(
+                                    "Range",
+                                    line = 10,
+                                    start = LocalTime.of(9, 0),
+                                    end = LocalTime.of(10, 30),
+                                ),
+                            ),
+                        ),
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("9:00-10:30", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun timeColumn_untimedHasEmptyColumnOfSameWidth() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        mode = AgendaMode.TODAY,
+                        loading = false,
+                        today = today,
+                        groups = AgendaGroups(
+                            today = listOf(
+                                entry("Untimed", line = 10),
+                                entry("Timed9", line = 11, start = LocalTime.of(9, 0)),
+                            ),
+                        ),
+                    ),
+                )
+            }
+        }
+
+        // FR-D1: untimed-строка получает пустую колонку той же ширины —
+        // текст обеих строк начинается на одной x-координате.
+        val xTimed = composeRule.onNodeWithText("Timed9", substring = true)
+            .fetchSemanticsNode().positionInRoot.x
+        val xUntimed = composeRule.onNodeWithText("Untimed", substring = true)
+            .fetchSemanticsNode().positionInRoot.x
+        assertEquals(xTimed, xUntimed, 0.5f)
+    }
+
+    @Test
+    fun timeColumn_absentWhenNoTimed() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        mode = AgendaMode.TODAY,
+                        loading = false,
+                        today = today,
+                        groups = AgendaGroups(
+                            overdue = listOf(entry("Overdue", line = 0)),
+                            today = listOf(entry("Untimed", line = 10)),
+                        ),
+                    ),
+                )
+            }
+        }
+
+        // FR-D1: нет timed в группе — колонки нет; текст строки начинается
+        // там же, где строка OVERDUE (колонки не бывает никогда).
+        val xToday = composeRule.onNodeWithText("Untimed", substring = true)
+            .fetchSemanticsNode().positionInRoot.x
+        val xOverdue = composeRule.onNodeWithText("Overdue", substring = true)
+            .fetchSemanticsNode().positionInRoot.x
+        assertEquals(xOverdue, xToday, 0.5f)
+    }
+
+    @Test
+    fun timeColumn_overdueKeepsInputOrderAndHasNoColumn() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        mode = AgendaMode.TODAY,
+                        loading = false,
+                        today = today,
+                        groups = AgendaGroups(
+                            overdue = listOf(
+                                entry("OverdueUntimed", line = 0),
+                                entry("OverdueTimed", line = 1, start = LocalTime.of(7, 15)),
+                            ),
+                            today = listOf(entry("Today", line = 10)),
+                        ),
+                    ),
+                )
+            }
+        }
+
+        // FR-D3: OVERDUE — порядок как сейчас (без сортировки по времени)
+        // и без колонки времени.
+        val yFirst = composeRule.onNodeWithTag("agenda-row-a.org-0")
+            .fetchSemanticsNode().positionInRoot.y
+        val ySecond = composeRule.onNodeWithTag("agenda-row-a.org-1")
+            .fetchSemanticsNode().positionInRoot.y
+        assertTrue("overdue input order must be kept", yFirst < ySecond)
+        composeRule.onNodeWithText("7:15", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun timeColumn_weekMode_thisWeekOrdered() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        mode = AgendaMode.WEEK,
+                        loading = false,
+                        today = today,
+                        groups = AgendaGroups(
+                            thisWeek = listOf(
+                                entry("WeekUntimed", line = 2),
+                                entry("WeekTimed", line = 4, start = LocalTime.of(8, 0)),
+                            ),
+                            noDate = listOf(entry("No date", line = 3, due = null)),
+                        ),
+                    ),
+                )
+            }
+        }
+
+        // FR-A3 применяется и к THIS_WEEK: timed раньше untimed.
+        val yTimed = composeRule.onNodeWithTag("agenda-row-a.org-4")
+            .fetchSemanticsNode().positionInRoot.y
+        val yUntimed = composeRule.onNodeWithTag("agenda-row-a.org-2")
+            .fetchSemanticsNode().positionInRoot.y
+        assertTrue("timed week row must be above untimed", yTimed < yUntimed)
+        composeRule.onNodeWithText("8:00", substring = true).assertIsDisplayed()
+    }
+
+    // --- S-039 (T-219): шапка и строка состояния ---------------------------
+
+    @Test
+    fun header_showsModeTitle() {
+        // Один setContent на тест (Android-правило): режим hoisted-состоянием.
+        lateinit var modeState: androidx.compose.runtime.MutableState<AgendaMode>
+        composeRule.setContent {
+            AndromacsTheme {
+                val mode = remember { mutableStateOf(AgendaMode.TODAY) }
+                modeState = mode
+                AgendaScreen(
+                    state = AgendaUiState(mode = mode.value, loading = false, today = today),
+                )
+            }
+        }
+        composeRule.onNodeWithText(AgendaDays.header(today, Locale.getDefault()))
+            .assertIsDisplayed()
+
+        composeRule.runOnIdle { modeState.value = AgendaMode.WEEK }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(
+            context.getString(
+                R.string.agenda_week_header,
+                today.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR),
+            ),
+        ).assertIsDisplayed()
+
+        composeRule.runOnIdle { modeState.value = AgendaMode.NO_DATE }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_list_title))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun modeline_visibleWhileLoading() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(state = AgendaUiState(loading = true))
+            }
+        }
+
+        // FR-B3: строка состояния рендерится всегда — Maestro ждёт «Agenda»
+        // сразу после запуска, ещё до конца загрузки.
+        composeRule.onNodeWithTag("agenda-loading").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-source").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_source_native))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun modeline_showsQueryAndFilterCount() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        groups = groups(),
+                        loading = false,
+                        query = "TODO=\"x\"",
+                        queryActive = true,
+                        filter = AgendaFilter(todoKeywords = setOf("TODO")),
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-query-active").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            context.getString(R.string.agenda_query_active, "TODO=\"x\""),
+        ).assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-filter-count").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_filters_count, 1))
+            .assertIsDisplayed()
+    }
+
     private fun groups() = AgendaGroups(
         overdue = listOf(entry("Overdue", line = 0)),
         today = listOf(entry("Today", line = 1)),
@@ -466,7 +916,13 @@ class AgendaScreenTest {
         noDate = listOf(entry("No date", line = 3, due = null)),
     )
 
-    private fun entry(title: String, line: Int, due: LocalDate? = today) = AgendaEntry(
+    private fun entry(
+        title: String,
+        line: Int,
+        due: LocalDate? = today,
+        start: LocalTime? = null,
+        end: LocalTime? = null,
+    ) = AgendaEntry(
         headline = title,
         filePath = "a.org",
         startLine = line,
@@ -475,5 +931,7 @@ class AgendaScreenTest {
         isOverdue = false,
         isToday = due == today,
         isThisWeek = due == today,
+        startTime = start,
+        endTime = end,
     )
 }

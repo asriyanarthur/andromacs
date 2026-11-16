@@ -1,13 +1,12 @@
 package com.example.andromacs.feature.agenda
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,22 +14,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -44,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,12 +56,14 @@ import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaMode
 import com.example.andromacs.core.parser.AgendaSection
 import com.example.andromacs.core.parser.AgendaSectionData
+import com.example.andromacs.core.parser.AgendaTimeOrder
 import com.example.andromacs.core.parser.OrgFace
 import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.ui.theme.AppMono
 import com.example.andromacs.ui.theme.LocalOrgFaces
 import com.example.andromacs.ui.theme.spanStyle
 import java.time.LocalDate
+import java.time.temporal.IsoFields
 import java.util.Locale
 
 /** Agenda route (S-007, T-039; S-022 — повестка как домашний экран). */
@@ -88,6 +86,10 @@ fun AgendaRoute(
     emacsAgendaSource: EmacsAgendaSource? = null,
     /** TODO keyword set of the palette (S-021, S-031 FR-C2). */
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
+    /** Открыта ли правая панель фильтров (S-039 FR-C5; hoisted в AppRoot). */
+    filterPanelOpen: Boolean = false,
+    onOpenFilterPanel: () -> Unit = {},
+    onCloseFilterPanel: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val viewModel: AgendaViewModel = viewModel(
@@ -126,11 +128,19 @@ fun AgendaRoute(
         onClearFilters = viewModel::clearFilters,
         onRunQuery = viewModel::runQuery,
         onClearQuery = viewModel::clearQuery,
+        filterPanelOpen = filterPanelOpen,
+        onOpenFilterPanel = onOpenFilterPanel,
+        onCloseFilterPanel = onCloseFilterPanel,
         modifier = modifier,
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/**
+ * Полноэкранная повестка (S-039 FR-B, T-219): тонкая monospace-шапка →
+ * список на всё оставшееся пространство → тонкая строка состояния внизу
+ * (modeline-стиль). Управляющие контролы (режимы, org-запрос, TODO-фильтры)
+ * живут в правой выдвижной панели ([AgendaFilterPanel] + [RightDrawerHost]).
+ */
 @Composable
 fun AgendaScreen(
     state: AgendaUiState,
@@ -152,311 +162,324 @@ fun AgendaScreen(
     onClearFilters: () -> Unit = {},
     onRunQuery: (String) -> Unit = {},
     onClearQuery: () -> Unit = {},
+    /** Открыта ли правая панель фильтров (S-039 FR-C5; hoisted в AppRoot). */
+    filterPanelOpen: Boolean = false,
+    onOpenFilterPanel: () -> Unit = {},
+    onCloseFilterPanel: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var queryText by rememberSaveable { mutableStateOf(state.query) }
     LaunchedEffect(state.query) {
         if (state.query != queryText) queryText = state.query
     }
-    val drawerLabel = stringResource(R.string.drawer_open)
-    val helpLabel = stringResource(R.string.agenda_help_label)
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.agenda_title)) },
-                navigationIcon = {
-                    if (onBack != null) {
-                        TextButton(onClick = onBack) {
-                            Text(stringResource(R.string.agenda_back))
-                        }
-                    }
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            AgendaHeader(
+                state = state,
+                onBack = onBack,
+                filterPanelActive = state.filter.isActive || state.queryActive,
+                onToggleFilterPanel = {
+                    if (filterPanelOpen) onCloseFilterPanel() else onOpenFilterPanel()
                 },
-                actions = {
-                    IconButton(
-                        onClick = onOpenHelp,
-                        modifier = Modifier
-                            .testTag("agenda-help-button")
-                            .semantics { contentDescription = helpLabel },
-                    ) {
-                        Text("?")
-                    }
-                    onOpenDrawer?.let { open ->
-                        IconButton(
-                            onClick = open,
+                onOpenHelp = onOpenHelp,
+                onOpenDrawer = onOpenDrawer,
+            )
+            Box(modifier = Modifier.weight(1f)) {
+                when {
+                    state.loading && state.sections.isEmpty() -> {
+                        Box(
                             modifier = Modifier
-                                .testTag("drawer-open")
-                                .semantics { contentDescription = drawerLabel },
+                                .fillMaxSize()
+                                .testTag("agenda-loading"),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text("☰")
+                            CircularProgressIndicator()
                         }
                     }
-                },
-            )
-        },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilterChip(
-                    selected = state.mode == AgendaMode.TODAY,
-                    onClick = {
-                        AppLog.event(
-                            "ui.agenda.mode",
-                            attributes = mapOf("mode" to "today"),
-                        )
-                        onModeChanged(AgendaMode.TODAY)
-                    },
-                    label = { Text(stringResource(R.string.agenda_today)) },
-                    modifier = Modifier.testTag("agenda-mode-today"),
-                )
-                FilterChip(
-                    selected = state.mode == AgendaMode.WEEK,
-                    onClick = {
-                        AppLog.event(
-                            "ui.agenda.mode",
-                            attributes = mapOf("mode" to "week"),
-                        )
-                        onModeChanged(AgendaMode.WEEK)
-                    },
-                    label = { Text(stringResource(R.string.agenda_week)) },
-                    modifier = Modifier.testTag("agenda-mode-week"),
-                )
-                FilterChip(
-                    selected = state.mode == AgendaMode.NO_DATE,
-                    onClick = {
-                        AppLog.event(
-                            "ui.agenda.mode",
-                            attributes = mapOf("mode" to "no_date"),
-                        )
-                        onModeChanged(AgendaMode.NO_DATE)
-                    },
-                    label = { Text(stringResource(R.string.agenda_mode_no_date)) },
-                    modifier = Modifier.testTag("agenda-mode-no_date"),
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedTextField(
-                    value = queryText,
-                    onValueChange = { queryText = it },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("agenda-query-input"),
-                    label = { Text(stringResource(R.string.agenda_query_label)) },
-                    singleLine = true,
-                )
-                Button(
-                    onClick = {
-                        AppLog.event("ui.agenda.query")
-                        onRunQuery(queryText)
-                    },
-                    modifier = Modifier.testTag("agenda-query-run"),
-                ) {
-                    Text(stringResource(R.string.agenda_query_run))
-                }
-            }
-            if (state.queryActive) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.agenda_query_active, state.query),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("agenda-query-active"),
-                    )
-                    TextButton(
-                        onClick = onClearQuery,
-                        modifier = Modifier.testTag("agenda-query-clear"),
-                    ) {
-                        Text(stringResource(R.string.agenda_query_clear))
-                    }
-                }
-            }
-            state.queryProblem?.let { problem ->
-                Text(
-                    text = stringResource(
-                        when (problem) {
-                            AgendaQueryProblem.ENGINE_REQUIRED ->
-                                R.string.agenda_query_engine_required
 
-                            AgendaQueryProblem.ENGINE_UNAVAILABLE ->
-                                R.string.agenda_query_unavailable
-
-                            AgendaQueryProblem.MIRROR_STALE -> R.string.agenda_query_stale
-                            AgendaQueryProblem.QUERY_FAILED -> R.string.agenda_query_failed
+                    state.errorMessage != null -> AgendaError(
+                        onRetry = {
+                            AppLog.event("ui.agenda.refresh")
+                            onRetry()
                         },
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 2.dp)
-                        .testTag("agenda-query-message"),
-                )
-            }
-            if (state.availableTodoKeywords.isNotEmpty() || state.filter.isActive) {
-                FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    state.availableTodoKeywords.forEach { keyword ->
-                        FilterChip(
-                            selected = keyword in state.filter.todoKeywords,
-                            onClick = {
-                                AppLog.event("ui.agenda.toggle_todo")
-                                onToggleTodoKeyword(keyword)
-                            },
-                            label = { Text(keyword) },
-                            modifier = Modifier.testTag("agenda-filter-todo-$keyword"),
-                        )
-                    }
-                    if (state.filter.isActive) {
-                        TextButton(
-                            onClick = {
-                                AppLog.event("ui.agenda.clear_filters")
-                                onClearFilters()
-                            },
-                            modifier = Modifier.testTag("agenda-filter-clear"),
-                        ) {
-                            Text(stringResource(R.string.agenda_filter_clear))
-                        }
-                    }
-                }
-            }
-            Text(
-                text = stringResource(
-                    when {
-                        state.engineError -> R.string.agenda_source_native_fallback
-                        state.engineStale -> R.string.agenda_source_native_stale
-                        state.source == AgendaSource.EMACS -> R.string.agenda_source_emacs
-                        else -> R.string.agenda_source_native
-                    },
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .testTag("agenda-source"),
-            )
-            if (state.truncated) {
-                Text(
-                    text = stringResource(R.string.agenda_source_truncated),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp)
-                        .testTag("agenda-truncated"),
-                )
-            }
-            if (indexStatus.running) {
-                Text(
-                    text = stringResource(
-                        R.string.agenda_indexing,
-                        indexStatus.processed,
-                        indexStatus.total,
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .testTag("agenda-index-status"),
-                )
-            }
+                    )
 
-            when {
-                state.loading && state.sections.isEmpty() -> {
-                    Box(
+                    state.sections.isEmpty() -> AgendaEmpty()
+
+                    else -> LazyColumn(
                         modifier = Modifier
                             .fillMaxSize()
-                            .testTag("agenda-loading"),
-                        contentAlignment = Alignment.Center,
+                            .testTag("agenda-list"),
+                        contentPadding = PaddingValues(vertical = 8.dp),
                     ) {
-                        CircularProgressIndicator()
-                    }
-                }
-
-                state.errorMessage != null -> AgendaError(
-                    onRetry = {
-                        AppLog.event("ui.agenda.refresh")
-                        onRetry()
-                    },
-                )
-
-                state.sections.isEmpty() -> AgendaEmpty()
-
-                else -> LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("agenda-list"),
-                    contentPadding = PaddingValues(vertical = 8.dp),
-                ) {
-                    for (section in state.sections) {
-                        val collapsed = section.section in state.collapsedSections
-                        item(key = "section-${section.section}") {
-                            AgendaSectionHeader(
-                                section = section,
-                                collapsed = collapsed,
-                                onToggle = { onToggleSection(section.section) },
-                            )
-                        }
-                        // Свёрнутый раздел показывает только заголовок со
-                        // счётчиком (S-023) — дневные заголовки тоже скрыты.
-                        if (!collapsed) {
-                            // S-031 FR-C1: дни внутри секции, NO_DATE — без
-                            // заголовков (AgendaDays.group).
-                            for (day in AgendaDays.group(section.entries)) {
-                                val date = day.date
-                                if (date != null) {
-                                    item(key = "day-${section.section}-$date") {
-                                        AgendaDayHeader(date = date)
+                        for (section in state.sections) {
+                            val collapsed = section.section in state.collapsedSections
+                            item(key = "section-${section.section}") {
+                                AgendaSectionHeader(
+                                    section = section,
+                                    collapsed = collapsed,
+                                    onToggle = { onToggleSection(section.section) },
+                                )
+                            }
+                            // Свёрнутый раздел показывает только заголовок со
+                            // счётчиком (S-023) — дневные заголовки тоже скрыты.
+                            if (!collapsed) {
+                                // S-039 FR-A3/FR-D: порядок времени и колонка
+                                // времени — только в дневных группах TODAY и
+                                // THIS_WEEK; OVERDUE/NO_DATE — как раньше.
+                                val timedSection = section.section == AgendaSection.TODAY ||
+                                    section.section == AgendaSection.THIS_WEEK
+                                // S-031 FR-C1: дни внутри секции, NO_DATE — без
+                                // заголовков (AgendaDays.group).
+                                for (day in AgendaDays.group(section.entries)) {
+                                    val entries = if (timedSection) {
+                                        AgendaTimeOrder.orderDay(day.entries)
+                                    } else {
+                                        day.entries
                                     }
-                                }
-                                items(
-                                    items = day.entries,
-                                    key = { entry -> "${entry.filePath}:${entry.startLine}" },
-                                ) { entry ->
-                                    AgendaRow(
-                                        entry = entry,
-                                        today = state.today,
-                                        todoKeywords = state.todoKeywords,
-                                        onOpen = { focus ->
-                                            onOpen(entry.filePath, entry.startLine, focus)
-                                        },
-                                        onRefile = { onRefile(entry.filePath, entry.startLine) },
-                                        onProperties = {
-                                            onProperties(entry.filePath, entry.startLine)
-                                        },
-                                    )
+                                    val timeColumnChars = if (timedSection) {
+                                        entries.maxOfOrNull { timeTextOf(it).length } ?: 0
+                                    } else {
+                                        0
+                                    }
+                                    val date = day.date
+                                    if (date != null) {
+                                        item(key = "day-${section.section}-$date") {
+                                            AgendaDayHeader(date = date)
+                                        }
+                                    }
+                                    items(
+                                        items = entries,
+                                        key = { entry -> "${entry.filePath}:${entry.startLine}" },
+                                    ) { entry ->
+                                        AgendaRow(
+                                            entry = entry,
+                                            today = state.today,
+                                            todoKeywords = state.todoKeywords,
+                                            timeText = timeTextOf(entry),
+                                            timeColumnChars = timeColumnChars,
+                                            onOpen = { focus ->
+                                                onOpen(entry.filePath, entry.startLine, focus)
+                                            },
+                                            onRefile = { onRefile(entry.filePath, entry.startLine) },
+                                            onProperties = {
+                                                onProperties(entry.filePath, entry.startLine)
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+            // Строка состояния рендерится всегда — в том числе в
+            // loading/empty/error: по тексту «Agenda: …» Maestro ждёт
+            // домашний экран сразу после запуска (S-039 FR-B3).
+            AgendaModeline(state = state, indexStatus = indexStatus)
+        }
+        RightDrawerHost(open = filterPanelOpen, onClose = onCloseFilterPanel) {
+            AgendaFilterPanel(
+                state = state,
+                queryText = queryText,
+                onQueryTextChanged = { queryText = it },
+                onModeChanged = onModeChanged,
+                onRunQuery = onRunQuery,
+                onClearQuery = onClearQuery,
+                onToggleTodoKeyword = onToggleTodoKeyword,
+                onClearFilters = onClearFilters,
+                onOpenHelp = onOpenHelp,
+                onClose = onCloseFilterPanel,
+            )
         }
     }
+}
+
+/**
+ * Тонкая шапка повестки (S-039 FR-B2): monospace-заголовок режима слева и
+ * текстовые глифы-кнопки справа — панель фильтров («/»), справка («?»),
+ * файловый drawer («☰»). При [onBack] != null слева добавляется «Назад».
+ * Маркер-точка на кнопке фильтров — активный фильтр или запрос.
+ */
+@Composable
+private fun AgendaHeader(
+    state: AgendaUiState,
+    onBack: (() -> Unit)?,
+    filterPanelActive: Boolean,
+    onToggleFilterPanel: () -> Unit,
+    onOpenHelp: () -> Unit,
+    onOpenDrawer: (() -> Unit)?,
+) {
+    val drawerLabel = stringResource(R.string.drawer_open)
+    val helpLabel = stringResource(R.string.agenda_help_label)
+    val filterLabel = stringResource(R.string.agenda_filter_panel_label)
+    val filterActiveLabel = stringResource(R.string.agenda_filter_panel_active)
+    val title = when (state.mode) {
+        AgendaMode.TODAY -> AgendaDays.header(state.today, Locale.getDefault())
+        AgendaMode.WEEK -> stringResource(
+            R.string.agenda_week_header,
+            state.today.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR),
+        )
+
+        AgendaMode.NO_DATE -> stringResource(R.string.agenda_list_title)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) {
+            TextButton(
+                onClick = onBack,
+                modifier = Modifier.testTag("agenda-back"),
+            ) {
+                Text(stringResource(R.string.agenda_back))
+            }
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall.copy(fontFamily = AppMono),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp),
+        )
+        Box {
+            IconButton(
+                onClick = onToggleFilterPanel,
+                modifier = Modifier
+                    .testTag("agenda-filter-panel-button")
+                    .semantics { contentDescription = filterLabel },
+            ) {
+                Text("/")
+            }
+            if (filterPanelActive) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 8.dp, end = 8.dp)
+                        .size(6.dp)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                        .semantics { contentDescription = filterActiveLabel },
+                )
+            }
+        }
+        IconButton(
+            onClick = onOpenHelp,
+            modifier = Modifier
+                .testTag("agenda-help-button")
+                .semantics { contentDescription = helpLabel },
+        ) {
+            Text("?")
+        }
+        onOpenDrawer?.let { open ->
+            IconButton(
+                onClick = open,
+                modifier = Modifier
+                    .testTag("drawer-open")
+                    .semantics { contentDescription = drawerLabel },
+            ) {
+                Text("☰")
+            }
+        }
+    }
+}
+
+/**
+ * Нижняя строка состояния в modeline-стиле (S-039 FR-B3): monospace
+ * `bodySmall`, одна строка с ellipsis. Источник показывается всегда (по нему
+ * Maestro ждёт домашний экран); пустые сегменты не рендерятся.
+ */
+@Composable
+private fun AgendaModeline(state: AgendaUiState, indexStatus: IndexStatus) {
+    val style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono)
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(
+                when {
+                    state.engineError -> R.string.agenda_source_native_fallback
+                    state.engineStale -> R.string.agenda_source_native_stale
+                    state.source == AgendaSource.EMACS -> R.string.agenda_source_emacs
+                    else -> R.string.agenda_source_native
+                },
+            ),
+            style = style,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .testTag("agenda-source"),
+        )
+        if (state.truncated) {
+            Text(
+                text = stringResource(R.string.agenda_source_truncated),
+                style = style,
+                color = color,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .testTag("agenda-truncated"),
+            )
+        }
+        if (indexStatus.running) {
+            Text(
+                text = stringResource(
+                    R.string.agenda_indexing,
+                    indexStatus.processed,
+                    indexStatus.total,
+                ),
+                style = style,
+                color = color,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("agenda-index-status"),
+            )
+        }
+        if (state.queryActive) {
+            Text(
+                text = stringResource(R.string.agenda_query_active, state.query),
+                style = style,
+                color = color,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .testTag("agenda-query-active"),
+            )
+        }
+        val filterCount = state.filter.todoKeywords.size + state.filter.tags.size
+        if (filterCount > 0) {
+            Text(
+                text = stringResource(R.string.agenda_filters_count, filterCount),
+                style = style,
+                color = color,
+                maxLines = 1,
+                modifier = Modifier.testTag("agenda-filter-count"),
+            )
+        }
+    }
+}
+
+/**
+ * Колонка времени строки (S-039 FR-D1): `H:MM` (час без ведущего нуля),
+ * при диапазоне — `H:MM-H:MM`; пустая строка для untimed-записи.
+ */
+private fun timeTextOf(entry: AgendaEntry): String {
+    val start = entry.startTime ?: return ""
+    val text = start.hour.toString() + ":" + start.minute.toString().padStart(2, '0')
+    val end = entry.endTime ?: return text
+    return text + "-" + end.hour.toString() + ":" + end.minute.toString().padStart(2, '0')
 }
 
 /**
@@ -533,6 +556,12 @@ private fun AgendaDayHeader(date: LocalDate) {
  * Emacs-like row of the agenda (S-031 FR-C2/C3, T-173): one monospace line —
  * `category: TODO title  Sched. 3x: <2026-11-12 Thu>` — plus the bold tags
  * tail. Gestures and the `agenda-row-*` tag are unchanged (S-032, T-165).
+ *
+ * В дневных группах TODAY/THIS_WEEK строка начинается с колонки времени
+ * (S-039 FR-D): [timeText] (`H:MM`/`H:MM-H:MM`), выровненный вправо пробелами
+ * до [timeColumnChars] — ширины самой длинной формы в группе (monospace).
+ * Untimed-строки получают пустую колонку той же ширины; [timeColumnChars] = 0
+ * — колонки нет. Колонка — часть единой зоны `combinedClickable` (FR-D5).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -546,6 +575,10 @@ private fun AgendaRow(
     onOpen: (focus: Boolean) -> Unit,
     onRefile: (() -> Unit)? = null,
     onProperties: (() -> Unit)? = null,
+    /** Время строки (`H:MM`/диапазон); пусто для untimed (S-039 FR-D1). */
+    timeText: String = "",
+    /** Ширина колонки времени в символах; 0 — колонка не рендерится. */
+    timeColumnChars: Int = 0,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val faces = LocalOrgFaces.current
@@ -579,6 +612,26 @@ private fun AgendaRow(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (timeColumnChars > 0) {
+                // Monospace + padStart = выравнивание вправо, как Emacs
+                // `%2d:%02d` (S-039 FR-D1). Пустая колонка untimed-строки —
+                // пробелы той же ширины, невидимые для accessibility/тестов.
+                Text(
+                    text = timeText.padStart(timeColumnChars),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .padding(end = 8.dp)
+                        .then(
+                            if (timeText.isEmpty()) {
+                                Modifier.semantics { hideFromAccessibility() }
+                            } else {
+                                Modifier
+                            },
+                        ),
+                )
+            }
             Text(
                 text = rowText,
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono),

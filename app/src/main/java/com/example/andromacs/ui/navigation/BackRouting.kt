@@ -4,9 +4,15 @@ package com.example.andromacs.ui.navigation
  * Что должен сделать единственный `BackHandler` (S-026 FR-3).
  *
  * Возможные исходы упорядочены по приоритету роутинга:
- * [CloseDrawer] → [HandledByScreen] → [Pop] → [ExitApp].
+ * [CloseFilterPanel] → [CloseDrawer] → [HandledByScreen] → [Pop] → [ExitApp].
  */
 enum class BackOutcome {
+
+    /**
+     * Открыта правая панель фильтров повестки — сначала закрыть её
+     * (S-039 FR-C5, M46): «Назад» не выходит из приложения и не трогает стек.
+     */
+    CloseFilterPanel,
 
     /** Открыта панель слева — сначала закрыть её (S-020 FR-A5, M24). */
     CloseDrawer,
@@ -27,11 +33,13 @@ enum class BackOutcome {
 /**
  * Данные о текущем контексте «Назад» (не Compose-объекты, S-026 FR-3).
  *
+ * @param filterPanelOpen открыта ли правая панель фильтров повестки (S-039)
  * @param drawerOpen открыта ли панель слева
  * @param editorDirty есть ли в редакторе несохранённые изменения
  * @param outlineNarrowingActive активно ли сужение в outline
  */
 data class BackSignals(
+    val filterPanelOpen: Boolean = false,
     val drawerOpen: Boolean = false,
     val editorDirty: Boolean = false,
     val outlineNarrowingActive: Boolean = false,
@@ -41,17 +49,19 @@ data class BackSignals(
  * Чистая функция приоритета системной «Назад» (S-026 FR-3/§8).
  *
  * Порядок — как в текущем поведении приложения:
- * 1. открытая панель → [BackOutcome.CloseDrawer] (M24);
- * 2. контекстное действие верхнего экрана → [BackOutcome.HandledByScreen]:
+ * 1. открытая правая панель фильтров → [BackOutcome.CloseFilterPanel] (M46);
+ * 2. открытая панель слева → [BackOutcome.CloseDrawer] (M24);
+ * 3. контекстное действие верхнего экрана → [BackOutcome.HandledByScreen]:
  *    editor с несохранёнными изменениями, outline с активным сужением (M21);
- * 3. стек глубже одной цели → [BackOutcome.Pop];
- * 4. корень → [BackOutcome.ExitApp] (OQ-041).
+ * 4. стек глубже одной цели → [BackOutcome.Pop];
+ * 5. корень → [BackOutcome.ExitApp] (OQ-041).
  *
  * Проверяется JVM-тестом на всей матрице S-026 §8 — без Compose и Android.
  */
 object BackRouting {
 
     fun route(state: NavState, signals: BackSignals = BackSignals()): BackOutcome {
+        if (signals.filterPanelOpen) return BackOutcome.CloseFilterPanel
         if (signals.drawerOpen) return BackOutcome.CloseDrawer
 
         when (state.top) {

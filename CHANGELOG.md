@@ -25,6 +25,28 @@
 
 ### Added
 
+- **Полноэкранная agenda: правая панель фильтров, шапка/modeline, колонка
+  времени (S-039 FR-B/FR-C/FR-D, T-219):** главный экран повестки — без
+  TopAppBar/чипов/поля запроса: тонкая monospace-шапка (заголовок режима:
+  дата TODAY, «Неделя W##», «Список»; кнопки «/» панель фильтров с
+  маркером активности, «?», «☰», «Назад» `agenda-back`) → список на всё
+  пространство → нижняя modeline-строка (monospace `bodySmall`, рендерится
+  всегда, включая loading/empty: источник `agenda-source`, усечение,
+  индексация, активный запрос, счётчик «filters: N»). Фильтры переехали в
+  правую выдвижную панель (`AgendaFilterPanel` + кастомный `RightDrawerHost`:
+  overlay, ширина min(320 dp, экран−48 dp), slide 250 мс, scrim тап-закрытие;
+  swipe от правого края нет — OQ-S039-1): режимы (выбор закрывает панель),
+  org-запрос, TODO-чипы; все testTags сохранены, чипы тегов не возвращены.
+  Состояние открытости hoisted в `AppRoot` (`rememberSaveable`); «Назад»
+  закрывает сначала панель (`BackOutcome.CloseFilterPanel` перед
+  `CloseDrawer`, матрица BackRoutingTest +5), два drawer не открыты
+  одновременно. Колонка времени в дневных группах TODAY/THIS_WEEK
+  (`AgendaTimeOrder.orderDay` из T-218): timed по времени с колонкой
+  `H:MM`/`H:MM-H:MM` (monospace, вправо, ширина по макс. формату группы),
+  untimed под ними с пустой колонкой; OVERDUE/NO_DATE — без колонки; жесты
+  S-032 и мемоизация строк сохранены. Тесты: app unit 530/0, connected
+  `AgendaScreenTest` 37/37. ViewModel/Room/Rust не тронуты (время — из raw
+  индекса, без пересборки).
 - **org-schedule/org-deadline через M-x (S-038 FR-P2…P4/FR-M3/FR-M5, T-210):**
   новый пакет `feature/planning` — `PlanningRepository` +
   `MirrorPlanningRepository` (`PlanningFailure` NOT_FOUND/FILE_MISSING/

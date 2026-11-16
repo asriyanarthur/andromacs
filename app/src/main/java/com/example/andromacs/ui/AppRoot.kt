@@ -134,12 +134,17 @@ internal fun AppRoot(
     val drawerScope = rememberCoroutineScope()
     val expandedDrawer = isExpandedDrawer()
     val drawerOpen = drawerState.targetValue == DrawerValue.Open
+    // Правая панель фильтров повестки (S-039 FR-C5/FR-C6): открытость hoisted
+    // здесь, переживает поворот, но не смерть процесса. Одновременно открыт
+    // только один drawer: открытие левого закрывает правый и наоборот.
+    var filterPanelOpen by rememberSaveable { mutableStateOf(false) }
     val emacsEngine by container.emacsEngines.collectAsState()
     val showDrawer = top is Screen.Outline ||
         top is Screen.Agenda ||
         top is Screen.Search
     val openDrawer: () -> Unit = {
         AppLog.event("ui.drawer.open")
+        filterPanelOpen = false
         drawerScope.launch { drawerState.open() }
         Unit
     }
@@ -147,6 +152,15 @@ internal fun AppRoot(
         AppLog.event("ui.drawer.close")
         drawerScope.launch { drawerState.close() }
         Unit
+    }
+    val openFilterPanel: () -> Unit = {
+        AppLog.event("ui.agenda.filter_panel.open")
+        if (drawerOpen) closeDrawer()
+        filterPanelOpen = true
+    }
+    val closeFilterPanel: () -> Unit = {
+        AppLog.event("ui.agenda.filter_panel.close")
+        filterPanelOpen = false
     }
     // On wide screens the drawer is permanent and has no hamburger.
     val drawerOnOpen: (() -> Unit)? = if (expandedDrawer) null else openDrawer
@@ -235,10 +249,12 @@ internal fun AppRoot(
     NavigationBackHandler(
         navState = navState,
         signals = BackSignals(
+            filterPanelOpen = filterPanelOpen,
             drawerOpen = drawerOpen,
             editorDirty = editorGuard.active,
             outlineNarrowingActive = outlineGuard.active,
         ),
+        onCloseFilterPanel = closeFilterPanel,
         onCloseDrawer = closeDrawer,
         onHandledByScreen = {
             when (navState.top) {
@@ -274,7 +290,15 @@ internal fun AppRoot(
                 // null → домашний экран: «Назад» выходит из приложения.
                 onBack = if (navState.canPop) pop else null,
                 onOpenDrawer = drawerOnOpen,
-                onOpenHelp = { push(Screen.AgendaHelp) },
+                // Справка открывается поверх повестки: панель закрывается,
+                // чтобы «Назад» из справки снимал экран, а не панель под ним.
+                onOpenHelp = {
+                    filterPanelOpen = false
+                    push(Screen.AgendaHelp)
+                },
+                filterPanelOpen = filterPanelOpen,
+                onOpenFilterPanel = openFilterPanel,
+                onCloseFilterPanel = closeFilterPanel,
                 onOpen = { filePath, startLine, focus ->
                     push(Screen.Outline(filePath, startLine, focus))
                 },

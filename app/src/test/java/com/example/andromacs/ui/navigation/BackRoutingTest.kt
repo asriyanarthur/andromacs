@@ -4,7 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Матрица приоритета «Назад» S-026 §8 (FR-3, TC-2).
+ * Матрица приоритета «Назад» S-026 §8 (FR-3, TC-2) + правая панель фильтров
+ * S-039 FR-C5 (T-219): панель > drawer > экран > pop > exit.
  */
 class BackRoutingTest {
 
@@ -29,6 +30,70 @@ class BackRoutingTest {
                 ),
             ),
         )
+    }
+
+    // S-039 FR-C5 (M46): правая панель фильтров приоритетнее левого drawer,
+    // контекста экрана, pop и выхода — даже когда открыто всё сразу.
+    @Test
+    fun filterPanelOpen_closesPanelBeforeEverything() {
+        val state = state(Screen.Agenda, Screen.Outline("inbox.org"), Screen.Editor("inbox.org"))
+
+        assertEquals(
+            BackOutcome.CloseFilterPanel,
+            BackRouting.route(
+                state,
+                BackSignals(
+                    filterPanelOpen = true,
+                    drawerOpen = true,
+                    editorDirty = true,
+                    outlineNarrowingActive = true,
+                ),
+            ),
+        )
+    }
+
+    // S-039 US-62: «Назад» при открытой панели на домашней повестке закрывает
+    // панель, а не выходит из приложения (S-022).
+    @Test
+    fun filterPanelOpen_onRootAgenda_closesPanelNotExit() {
+        assertEquals(
+            BackOutcome.CloseFilterPanel,
+            BackRouting.route(NavState.of(Screen.Agenda), BackSignals(filterPanelOpen = true)),
+        )
+    }
+
+    // Панель закрыта — приоритет снова у левого drawer (M24).
+    @Test
+    fun filterPanelClosed_drawerOpen_closesDrawer() {
+        assertEquals(
+            BackOutcome.CloseDrawer,
+            BackRouting.route(
+                NavState.of(Screen.Agenda),
+                BackSignals(filterPanelOpen = false, drawerOpen = true),
+            ),
+        )
+    }
+
+    // Оба drawer закрыты на корне — выход (OQ-041), панель не перехватывает.
+    @Test
+    fun filterPanelClosed_onRootAgenda_exitsApp() {
+        assertEquals(
+            BackOutcome.ExitApp,
+            BackRouting.route(NavState.of(Screen.Agenda), BackSignals(filterPanelOpen = false)),
+        )
+    }
+
+    // Панель фильтров глобальна (не экранный сигнал): закрывается и при
+    // верхнем экране выше повестки — стек не трогается.
+    @Test
+    fun filterPanelOpen_withDeepStack_doesNotPop() {
+        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+
+        assertEquals(
+            BackOutcome.CloseFilterPanel,
+            BackRouting.route(state, BackSignals(filterPanelOpen = true)),
+        )
+        assertEquals(Screen.Outline("inbox.org"), state.top)
     }
 
     // §8, строка 2 — «Назад» на домашней повестке выходит из приложения.
