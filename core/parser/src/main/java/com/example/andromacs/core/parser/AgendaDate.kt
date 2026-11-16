@@ -1,35 +1,48 @@
 package com.example.andromacs.core.parser
 
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 /**
- * A parsed agenda date and the source text it came from (T-037).
+ * A parsed agenda date and the source text it came from (T-037, T-218).
  *
- * `date` is a calendar date only; time-of-day/repeaters are intentionally not
- * represented in M6 (OQ-002). [raw] keeps the original planning value for the
+ * `date` is a calendar date only. [time]/[endTime] carry the optional
+ * time-of-day (and a range end) extracted for display/sorting only — the date
+ * selection semantics never depend on them (S-039 FR-A1). Repeaters are still
+ * not represented. [raw] keeps the original planning value for the
  * UI/diagnostics.
  */
 data class AgendaDate(
     val date: LocalDate,
     val raw: String,
+    val time: LocalTime? = null,
+    val endTime: LocalTime? = null,
 )
 
 /**
- * v1 Org date parser (S-007 FR-2, OQ-002).
+ * v1 Org date parser (S-007 FR-2, S-039 FR-A1).
  *
  * Supported:
  * - ISO `YYYY-MM-DD`;
- * - active `<YYYY-MM-DD [Day] [HH:MM] [repeater]>`;
- * - inactive `[YYYY-MM-DD [Day] [HH:MM] [repeater]]`.
+ * - active `<YYYY-MM-DD [Day] [HH:MM[-HH:MM]] [repeater]>`;
+ * - inactive `[YYYY-MM-DD [Day] [HH:MM[-HH:MM]] [repeater]]`.
  *
- * The date is validated by [LocalDate.parse]; weekday, time and repeater are
- * ignored for semantics. Anything else returns `null` instead of throwing.
+ * The date is validated by [LocalDate.parse] from the first ten characters
+ * (unchanged semantics, OQ-002). Weekday and repeater stay ignored; the time
+ * token after the date is extracted for display only — an invalid time leaves
+ * the date valid and `time = null`. Anything else returns `null` instead of
+ * throwing.
  */
 object AgendaDateParser {
 
     private val ISO_DATE = DateTimeFormatter.ISO_LOCAL_DATE
     private val DATE_TEXT = Regex("""\d{4}-\d{2}-\d{2}""")
+
+    /** `H:MM`, `HH:MM` or a range `H:MM-H:MM` (whole token only, S-039 FR-A1). */
+    private val TIME_TOKEN = Regex("""^(\d{1,2}):(\d{2})(?:-(\d{1,2}):(\d{2}))?$""")
+
+    private val WHITESPACE = Regex("""\s+""")
 
     /** Parses [raw], returning the date and trimmed source text. */
     fun parse(raw: String?): AgendaDate? {
@@ -57,7 +70,36 @@ object AgendaDateParser {
         } catch (error: Exception) {
             return null
         }
-        return AgendaDate(date = date, raw = text)
+        val (time, endTime) = parseTime(inner)
+        return AgendaDate(date = date, raw = text, time = time, endTime = endTime)
+    }
+
+    /**
+     * Extracts the time token that follows the date (and the optional weekday).
+     *
+     * Only whole whitespace-separated tokens are considered, so a repeater
+     * (`+1w`) or any other trailing text is skipped. The first structurally
+     * time-like token wins: if its values are out of range the entry is simply
+     * untimed (S-039 FR-A1). An end time not after the start is dropped.
+     */
+    private fun parseTime(inner: String): Pair<LocalTime?, LocalTime?> {
+        if (inner.length <= 10) return null to null
+        for (token in inner.substring(10).trim().split(WHITESPACE)) {
+            val match = TIME_TOKEN.matchEntire(token) ?: continue
+            val groups = match.groupValues
+            val start = timeOf(groups[1], groups[2]) ?: return null to null
+            val end = if (groups[3].isEmpty()) null else timeOf(groups[3], groups[4])
+            return start to end?.takeIf { it.isAfter(start) }
+        }
+        return null to null
+    }
+
+    /** `H:MM` → [LocalTime], `null` when out of the 0–23 / 0–59 range. */
+    private fun timeOf(hour: String, minute: String): LocalTime? {
+        val hours = hour.toIntOrNull() ?: return null
+        val minutes = minute.toIntOrNull() ?: return null
+        if (hours !in 0..23 || minutes !in 0..59) return null
+        return LocalTime.of(hours, minutes)
     }
 
     /** Convenience for callers that only need the date. */
@@ -113,6 +155,13 @@ data class AgendaEntry(
      * source for [AgendaEntryMapper.fromRow]) — a single character in practice.
      */
     val priority: String? = null,
+    /**
+     * Start time of the day (`H:MM` of the raw planning value, T-218/S-039
+     * FR-A2); `null` = untimed row (Emacs-sidecar rows, old indexes, no time).
+     */
+    val startTime: LocalTime? = null,
+    /** End time of an `H:MM-H:MM` range; `null` when absent or not after [startTime]. */
+    val endTime: LocalTime? = null,
 )
 
 /** Builds [AgendaEntry] values with deterministic date predicates. */
@@ -126,36 +175,46 @@ object AgendaEntryMapper {
         row: HeadlineIndexRow,
         today: LocalDate,
         weekEnd: LocalDate = today.plusDays(7),
-    ): AgendaEntry = build(
-        headline = row.title,
-        filePath = row.filePath,
-        startLine = row.startLine,
-        dueDate = AgendaDateParser.parseDate(row.plannedDate),
-        todoKeyword = row.todoKeyword,
-        tags = TagJsonCodec.decode(row.tagsJson),
-        dateKind = dateKindOf(row.plannedKind),
-        priority = row.priority,
-        today = today,
-        weekEnd = weekEnd,
-    )
+    ): AgendaEntry {
+        val planned = AgendaDateParser.parse(row.plannedDate)
+        return build(
+            headline = row.title,
+            filePath = row.filePath,
+            startLine = row.startLine,
+            dueDate = planned?.date,
+            todoKeyword = row.todoKeyword,
+            tags = TagJsonCodec.decode(row.tagsJson),
+            dateKind = dateKindOf(row.plannedKind),
+            priority = row.priority,
+            startTime = planned?.time,
+            endTime = planned?.endTime,
+            today = today,
+            weekEnd = weekEnd,
+        )
+    }
 
     fun fromHeadline(
         headline: Headline,
         filePath: String,
         today: LocalDate,
         weekEnd: LocalDate = today.plusDays(7),
-    ): AgendaEntry = build(
-        headline = headline.title,
-        filePath = filePath,
-        startLine = headline.startLine,
-        dueDate = AgendaDateParser.select(headline)?.date,
-        todoKeyword = headline.todoKeyword,
-        tags = headline.tags,
-        dateKind = dateKindOf(headline.planning),
-        priority = headline.priority?.toString(),
-        today = today,
-        weekEnd = weekEnd,
-    )
+    ): AgendaEntry {
+        val selected = AgendaDateParser.select(headline)
+        return build(
+            headline = headline.title,
+            filePath = filePath,
+            startLine = headline.startLine,
+            dueDate = selected?.date,
+            todoKeyword = headline.todoKeyword,
+            tags = headline.tags,
+            dateKind = dateKindOf(headline.planning),
+            priority = headline.priority?.toString(),
+            startTime = selected?.time,
+            endTime = selected?.endTime,
+            today = today,
+            weekEnd = weekEnd,
+        )
+    }
 
     /** Strict `plannedKind` → enum mapping; anything else (garbage, null) is unknown. */
     private fun dateKindOf(plannedKind: String?): AgendaDateKind? = when (plannedKind) {
@@ -180,6 +239,8 @@ object AgendaEntryMapper {
         tags: List<String>,
         dateKind: AgendaDateKind?,
         priority: String?,
+        startTime: LocalTime?,
+        endTime: LocalTime?,
         today: LocalDate,
         weekEnd: LocalDate,
     ): AgendaEntry {
@@ -196,6 +257,8 @@ object AgendaEntryMapper {
             tags = tags,
             dateKind = dateKind,
             priority = priority,
+            startTime = startTime,
+            endTime = endTime,
         )
     }
 }

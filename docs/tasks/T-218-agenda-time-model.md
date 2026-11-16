@@ -1,7 +1,9 @@
 # T-218: Время в модели agenda — парсер HH:MM, поля entry, порядок timed→untimed
 
 - **ID:** T-218
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-16 — реализовано executor'ом (flash, круг 1);
+  `:core:parser:test` 329/0, `:core:emacs:test`/`:core:editor:test` зелёные;
+  коммит — primary)
 - **Milestone:** M46
 - **Связь со спецификацией:** S-039 FR-A (FR-A1…FR-A4)
 - **Исполнитель:** executor (flash, S-задача с жёстким контрактом)
@@ -92,3 +94,4 @@ S (полдня)
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-16 | Создано (S-039 accepted) |
+| 2026-11-16 | Реализовано (executor flash, круг 1). `AgendaDate` + `time`/`endTime`, `AgendaDateParser.parse` извлекает `H:MM`/`H:MM-H:MM` из whitespace-токенов после даты (первый структурно подходящий токен; вне 0–23/0–59 → `time=null`; `end <= start` или невалидный конец → `endTime=null`, старт остаётся); первые 10 символов/`select` не менялись. `AgendaEntry` + `startTime`/`endTime` (дефолты `null`), проброс в `fromRow`/`fromHeadline`. Новый `AgendaTimeOrder.orderDay` (timed ascending стабильно → untimed в порядке входа); `AgendaDays` не тронут. Тесты: `AgendaDateTest` +7 (TC-1…TC-4, формы `<…>`/`[…]`/ISO, диапазоны, невалидное, repeater), новый `AgendaTimeOrderTest` 7 (TC-5, TC-6). Проверки: `:core:parser:test` 329/0, `:core:emacs:test`+`:core:editor:test` SUCCESS. Отклонений от контракта нет. **Круги: 1; executor flash** |

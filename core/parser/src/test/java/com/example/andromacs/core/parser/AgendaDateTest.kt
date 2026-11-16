@@ -1,6 +1,7 @@
 package com.example.andromacs.core.parser
 
 import java.time.LocalDate
+import java.time.LocalTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -110,6 +111,153 @@ class AgendaDateTest {
 
         val afterWeek = entry("<2026-03-08 Sun>", today, weekEnd)
         assertFalse(afterWeek.isThisWeek)
+    }
+
+    @Test
+    fun `parses time of day from every timestamp form (S-039 TC-1)`() {
+        val active = AgendaDateParser.parse("<2026-11-16 Mon 9:00>")!!
+        assertEquals(LocalDate.of(2026, 11, 16), active.date)
+        assertEquals(LocalTime.of(9, 0), active.time)
+        assertNull(active.endTime)
+
+        val padded = AgendaDateParser.parse("<2026-11-16 Mon 09:00>")!!
+        assertEquals(LocalTime.of(9, 0), padded.time)
+
+        val inactive = AgendaDateParser.parse("[2026-11-16 Mon 9:00]")!!
+        assertEquals(LocalDate.of(2026, 11, 16), inactive.date)
+        assertEquals(LocalTime.of(9, 0), inactive.time)
+
+        val bare = AgendaDateParser.parse("2026-11-16 9:00")!!
+        assertEquals(LocalTime.of(9, 0), bare.time)
+
+        // No time at all → untimed, date still valid.
+        assertNull(AgendaDateParser.parse("<2026-11-16 Mon>")!!.time)
+        assertNull(AgendaDateParser.parse("2026-11-16")!!.time)
+        assertNull(AgendaDateParser.parse("[2026-11-16 Mon]")!!.time)
+    }
+
+    @Test
+    fun `parses a time range into start and end (S-039 TC-2)`() {
+        val active = AgendaDateParser.parse("<2026-11-16 Mon 9:00-10:30>")!!
+        assertEquals(LocalTime.of(9, 0), active.time)
+        assertEquals(LocalTime.of(10, 30), active.endTime)
+
+        val inactive = AgendaDateParser.parse("[2026-11-16 Mon 22:15-23:59]")!!
+        assertEquals(LocalTime.of(22, 15), inactive.time)
+        assertEquals(LocalTime.of(23, 59), inactive.endTime)
+
+        val bare = AgendaDateParser.parse("2026-11-16 9:00-10:30")!!
+        assertEquals(LocalTime.of(9, 0), bare.time)
+        assertEquals(LocalTime.of(10, 30), bare.endTime)
+    }
+
+    @Test
+    fun `invalid time keeps the date but drops the time (S-039 TC-3)`() {
+        for (raw in listOf(
+            "<2026-11-16 Mon 25:99>",
+            "<2026-11-16 Mon 24:00>",
+            "<2026-11-16 Mon 9:60>",
+            "<2026-11-16 Mon 9:7>",
+            "<2026-11-16 Mon 9:00-9:7>",
+        )) {
+            val parsed = AgendaDateParser.parse(raw)
+            assertEquals(LocalDate.of(2026, 11, 16), parsed?.date, raw)
+            assertNull(parsed?.time, raw)
+            assertNull(parsed?.endTime, raw)
+        }
+    }
+
+    @Test
+    fun `invalid range end keeps the start and drops the end (S-039 TC-3)`() {
+        for (raw in listOf(
+            "<2026-11-16 Mon 9:00-25:00>",
+            "<2026-11-16 Mon 9:00-24:00>",
+        )) {
+            val parsed = AgendaDateParser.parse(raw)
+            assertEquals(LocalTime.of(9, 0), parsed?.time, raw)
+            assertNull(parsed?.endTime, raw)
+        }
+    }
+
+    @Test
+    fun `range end not after the start is dropped (S-039 TC-3)`() {
+        val backwards = AgendaDateParser.parse("<2026-11-16 Mon 9:00-8:00>")!!
+        assertEquals(LocalTime.of(9, 0), backwards.time)
+        assertNull(backwards.endTime)
+
+        val equal = AgendaDateParser.parse("<2026-11-16 Mon 9:00-9:00>")!!
+        assertEquals(LocalTime.of(9, 0), equal.time)
+        assertNull(equal.endTime)
+    }
+
+    @Test
+    fun `repeater and other trailing text are ignored around the time (S-039)`() {
+        val before = AgendaDateParser.parse("<2026-11-02 Mon 9:00 +1w>")!!
+        assertEquals(LocalDate.of(2026, 11, 2), before.date)
+        assertEquals(LocalTime.of(9, 0), before.time)
+        assertNull(before.endTime)
+
+        val range = AgendaDateParser.parse("<2026-11-02 Mon 9:00-10:30 +1w>")!!
+        assertEquals(LocalTime.of(9, 0), range.time)
+        assertEquals(LocalTime.of(10, 30), range.endTime)
+
+        val after = AgendaDateParser.parse("<2026-11-02 Mon +1w 9:00>")!!
+        assertEquals(LocalTime.of(9, 0), after.time)
+
+        assertNull(AgendaDateParser.parse("<2026-11-02 Mon +1w>")!!.time)
+    }
+
+    @Test
+    fun `fromRow carries the raw time of the index row (S-039 TC-4)`() {
+        val today = LocalDate.of(2026, 11, 16)
+        val timed = row(plannedKind = "scheduled")
+            .copy(plannedDate = "<2026-11-16 Mon 9:00-10:30>")
+        val entry = AgendaEntryMapper.fromRow(timed, today)
+
+        assertEquals(LocalTime.of(9, 0), entry.startTime)
+        assertEquals(LocalTime.of(10, 30), entry.endTime)
+
+        val untimed = AgendaEntryMapper.fromRow(row(plannedKind = "scheduled"), today)
+        assertNull(untimed.startTime)
+        assertNull(untimed.endTime)
+    }
+
+    @Test
+    fun `fromHeadline takes the time from the deadline-first selection (S-039 TC-4)`() {
+        val today = LocalDate.of(2026, 11, 16)
+
+        val deadlineWins = AgendaEntryMapper.fromHeadline(
+            headline = headline(planning = Planning(
+                scheduled = "<2026-11-16 Mon 8:00>",
+                deadline = "<2026-11-20 Fri 9:00-10:30>",
+            )),
+            filePath = "a.org",
+            today = today,
+        )
+        assertEquals(LocalDate.of(2026, 11, 20), deadlineWins.dueDate)
+        assertEquals(LocalTime.of(9, 0), deadlineWins.startTime)
+        assertEquals(LocalTime.of(10, 30), deadlineWins.endTime)
+
+        val fallback = AgendaEntryMapper.fromHeadline(
+            headline = headline(planning = Planning(
+                scheduled = "<2026-11-16 Mon 8:00>",
+                deadline = "not-a-date",
+            )),
+            filePath = "a.org",
+            today = today,
+        )
+        assertEquals(LocalDate.of(2026, 11, 16), fallback.dueDate)
+        assertEquals(LocalTime.of(8, 0), fallback.startTime)
+        assertNull(fallback.endTime)
+
+        val closed = AgendaEntryMapper.fromHeadline(
+            headline = headline(planning = Planning(closed = "[2026-11-15 Sun 9:00]")),
+            filePath = "a.org",
+            today = today,
+        )
+        assertNull(closed.dueDate)
+        assertNull(closed.startTime)
+        assertNull(closed.endTime)
     }
 
     @Test
