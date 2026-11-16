@@ -79,8 +79,10 @@ Rust-семантика, многофайловые правки) и **эска�
   классы — `./gradlew :app:connectedDebugAndroidTest
   -Pandroid.testInstrumentationRunnerArguments.class=<FQCN>` на эмуляторе.
 - Нет JDK/Android SDK — НЕ имитировать тесты, написать «тесты не запускались: <причина>».
-- Память (16 ГБ): после ЗАВЕРШЁННОГО блока сборки — `./gradlew --stop` и убить демонов:
-  `/opt/homebrew/opt/openjdk@17/bin/jps -l | grep -E 'GradleDaemon|KotlinCompileDaemon' | awk '{print $1}' | xargs kill`.
+- Память (16 ГБ, режим наблюдения с 2026-11-16): Gradle/Kotlin-демоны и эмулятор
+  НЕ останавливать между задачами — тёплый контур живёт до конца гейтов milestone.
+  Остановка — только по явной команде primary в конце рабочего блока
+  (`./gradlew --stop` + jps-kill демонов, `adb emu kill`).
 - Gradle требует явного JDK: всегда `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew ...`
   (без `JAVA_HOME` — «Unable to locate a Java Runtime»).
 - Gradle требует `ANDROID_HOME` для Android-модулей: в репозитории нет
@@ -92,15 +94,17 @@ Rust-семантика, многофайловые правки) и **эска�
 
 ## Документация после реализации
 - Обнови `docs/tasks/<T-NNN-*.md>`: статус, чеклист, история изменений
-  (включая число кругов: «Круги: N»).
+  (включая «Круги: N» и модель исполнителя каждого круга, например:
+  «Круги: 2; executor flash → executor-pro qwen4-max-preview»).
 - Обнови `CHANGELOG.md`, если изменение заметное.
 - `docs/STATE.md` и `docs/BACKLOG.md` обновляет primary — не трогать без явной просьбы.
 
 ## Запреты
 - Не делать `git commit` / `git push` — это делает primary/пользователь.
 - Не отправляй ntfy-push (уведомления шлёт только primary).
-- Не запускать эмуляторы без надобности; если запустил — погасить
-  `"$HOME/Library/Android/sdk/platform-tools/adb" emu kill <avd>`.
+- Эмулятор поднимать только если задача требует instrumented-прогона; после
+  прогона НЕ гасить — он переиспользуется в рамках milestone (остановка —
+  по команде primary в конце блока).
 - Не трогать пользовательские сервисы (VPN, postgres, colima, syncthing) без разрешения.
 
 ## Отчёт (финальное сообщение, ≤40 строк)

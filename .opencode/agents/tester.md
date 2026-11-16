@@ -55,10 +55,15 @@ permissions:
 - Нет JDK/Android SDK/эмулятора — НЕ имитируй тесты, напиши об этом прямо.
 - Не запускай instrumented-тесты (androidTest) без явного указания: они требуют эмулятора.
 
-## Память (машина — 16 ГБ, демоны сборки ~5.5 ГБ)
-После завершённого прогона:
-`./gradlew --stop` и
-`/opt/homebrew/opt/openjdk@17/bin/jps -l | grep -E 'GradleDaemon|KotlinCompileDaemon' | awk '{print $1}' | xargs kill`
+## Память (машина — 16 ГБ, режим наблюдения с 2026-11-16)
+- Демоны сборки и эмулятор НЕ останавливать между прогонами: тёплый контур
+  живёт до конца гейтов milestone. Остановка — только по явной команде primary
+  в конце рабочего блока.
+- В КАЖДОМ отчёте — `memory_pressure -Q` (free %). Если free устойчиво <15% —
+  остановить эмулятор и демоны ВНЕ очереди и сообщить primary (что остановлено
+  и почему): `adb emu kill` + `emulator -kill-all`, `adb kill-server`,
+  `./gradlew --stop` +
+  `/opt/homebrew/opt/openjdk@17/bin/jps -l | grep -E 'GradleDaemon|KotlinCompileDaemon' | awk '{print $1}' | xargs kill`.
 Gradle требует явного JDK: `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew ...` (без `JAVA_HOME` — «Unable to locate a Java Runtime»).
 Gradle требует `ANDROID_HOME` для Android-модулей: в репозитории нет `local.properties`,
 а переменная в окружении не задана ⇒ без неё Gradle падает с «SDK location not found».
@@ -69,5 +74,6 @@ Gradle требует `ANDROID_HOME` для Android-модулей: в репо�
 
 ## Отчёт (финальное сообщение, ≤30 строк)
 - Команды + итог (ok/fail) + время выполнения.
+- Память: free % (`memory_pressure -Q`).
 - Падения: тест → причина (1 строка) → путь к отчёту.
 - Предупреждения, которые стоит показать primary (необязательно).

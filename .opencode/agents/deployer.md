@@ -91,20 +91,27 @@ permissions:
 - Не делай git commit/push/tag.
 - Не отправляй ntfy-push (уведомления шлёт только primary).
 
-## Память и окружение (машина — 16 ГБ)
-- После сборки погасить демонов: `./gradlew --stop` и
-  `/opt/homebrew/opt/openjdk@17/bin/jps -l | grep -E 'GradleDaemon|KotlinCompileDaemon' | awk '{print $1}' | xargs kill`
+## Память и окружение (машина — 16 ГБ, режим наблюдения с 2026-11-16)
+- Демоны сборки НЕ останавливать между задачами: тёплый контур живёт до конца
+  гейтов milestone. Остановка — только по явной команде primary в конце
+  рабочего блока.
+- В КАЖДОМ отчёте — `memory_pressure -Q` (free %). Если free устойчиво <15% —
+  остановить эмулятор и демоны ВНЕ очереди и сообщить primary (что остановлено
+  и почему): `adb emu kill` + `emulator -kill-all`, `adb kill-server`,
+  `./gradlew --stop` +
+  `/opt/homebrew/opt/openjdk@17/bin/jps -l | grep -E 'GradleDaemon|KotlinCompileDaemon' | awk '{print $1}' | xargs kill`.
 - Gradle требует явного JDK: `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew ...` (без `JAVA_HOME` — «Unable to locate a Java Runtime»).
 - Gradle требует `ANDROID_HOME` (в репозитории нет `local.properties`): без него — «SDK location not found». Задавай `ANDROID_HOME="$HOME/Library/Android/sdk"`, если он не задан в окружении.
 - `adb`/`emulator` — не в PATH: `$HOME/Library/Android/sdk/platform-tools/adb`,
   `$HOME/Library/Android/sdk/emulator/emulator`.
-- Если ты сам поднимал эмулятор — погаси его: `"$HOME/Library/Android/sdk/platform-tools/adb" emu kill <avd>`; если adb больше
-  не нужен — `"$HOME/Library/Android/sdk/platform-tools/adb" kill-server`.
+- Эмулятор после установки НЕ гасить — он переиспользуется в рамках milestone;
+  остановка (`adb emu kill`, `adb kill-server`) — по команде primary в конце блока.
 - Не трогай пользовательские сервисы (VPN, postgres, colima, syncthing) без разрешения.
 - Соблюдай лимит: эмулятор запускать только когда задание требует установки/проверки.
 
 ## Отчёт (финальное сообщение, ≤30 строк)
 - Команды + итог (ok/fail) + время выполнения.
+- Память: free % (`memory_pressure -Q`).
 - APK: путь, versionName/versionCode, размер.
 - Копия в `~/all/projects/2021-01-01 progs/`: имя файла, размер, sha256 (16 символов).
 - Установка: устройство/эмулятор, ok/fail.

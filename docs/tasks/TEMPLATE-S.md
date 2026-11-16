@@ -8,7 +8,7 @@
 - **ID:** T-XXX
 - **Статус:** `todo` | `in-progress` | `done` | `blocked`
 - **Milestone / связь:** M? / S-XXX (или «сопровождение»)
-- **Исполнитель:** executor | tester | deployer | primary
+- **Исполнитель:** executor | executor-pro | tester | deployer | primary
 
 ## Цель
 
@@ -37,5 +37,6 @@
 |---|---|
 | 2026-11-16 | Создано |
 
-> В истории/статусе фиксировать число кругов исполнения: «Круги: N»
+> В истории/статусе фиксировать число кругов исполнения и модель каждого круга:
+> «Круги: N; executor flash / executor-pro qwen4-max-preview»
 > (N>1 — сигнал к эскалации на `executor-pro`, docs/15 § «Роли и делегирование» п.11).
