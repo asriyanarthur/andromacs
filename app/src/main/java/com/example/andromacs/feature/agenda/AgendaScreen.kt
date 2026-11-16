@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -173,7 +174,10 @@ fun AgendaScreen(
         if (state.query != queryText) queryText = state.query
     }
     Box(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        // T-219 (круг 2): экран без Scaffold при enableEdgeToEdge — шапка
+        // иначе рисуется под статус-баром, а modeline под gesture-баром
+        // (блокер T-220). systemBarsPadding: статус-бар сверху + навбар снизу.
+        Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
             AgendaHeader(
                 state = state,
                 onBack = onBack,

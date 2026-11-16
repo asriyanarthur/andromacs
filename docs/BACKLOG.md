@@ -16,8 +16,8 @@
 | Задача | Название | Статус |
 |---|---|---|
 | T-218 | Время в модели agenda: парсер HH:MM, поля entry, порядок timed→untimed (`:core:parser`) | done (329/0; Круги: 1; executor flash) |
-| T-219 | Полноэкранная agenda: правая панель, шапка/modeline, колонка времени (UI) | done (530/0 + connected 37/37; Круги: 1; executor-pro qwen4-max-preview) |
-| T-220 | Maestro: панель/время, динамические даты фикстур (`__TODAY__`), флоу 85 | in-progress (от T-219) |
+| T-219 | Полноэкранная agenda: правая панель, шапка/modeline, колонка времени (UI) | done (530/0 + connected 37/37; Круги: 2 — круг 2: фикс systemBarsPadding по блок-отчёту T-220; executor-pro qwen4-max-preview) |
+| T-220 | Maestro: панель/время, динамические даты фикстур (`__TODAY__`), флоу 85 + замена `Agenda`→`Agenda: .*` во всех флоу | blocked → in-progress после фикса insets (Круги: 1; executor flash) |
 | T-221 | Гейт M46: полный регресс + деплой | todo (от T-218…T-220) |
 
 ## Сопровождение процесса (2026-11-16, по итогам ревью флоу — продолжение)

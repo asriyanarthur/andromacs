@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -63,7 +64,9 @@ fun RightDrawerHost(
     }
     if (!visible) return
 
-    Box(modifier = modifier.fillMaxSize()) {
+    // T-219 (круг 2): overlay не залезает под системные бары — scrim и лист
+    // начинаются ниже статус-бара; fillMaxHeight листа остаётся внутри insets.
+    Box(modifier = modifier.fillMaxSize().systemBarsPadding()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
