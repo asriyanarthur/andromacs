@@ -173,7 +173,15 @@ fun AgendaScreen(
     LaunchedEffect(state.query) {
         if (state.query != queryText) queryText = state.query
     }
-    Box(modifier = modifier.fillMaxSize()) {
+    // T-219 (круг 3): без Scaffold фон экрана не закрашивался — в системной
+    // night-теме окно (android:Theme.Material.Light.NoActionBar без values-night)
+    // давало белый фон при тексте из тёмной схемы. Фон — из colorScheme темы,
+    // как раньше закрашивал Scaffold; fillMaxSize покрывает и область статус-бара.
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
         // T-219 (круг 2): экран без Scaffold при enableEdgeToEdge — шапка
         // иначе рисуется под статус-баром, а modeline под gesture-баром
         // (блокер T-220). systemBarsPadding: статус-бар сверху + навбар снизу.
