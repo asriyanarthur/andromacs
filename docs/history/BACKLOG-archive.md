@@ -1293,14 +1293,14 @@
 > TODO/DONE (цикл по ключевикам как `org-todo`) и inplace-поиск по
 > открытому/narrowing-разделу (панель + подсветка, как Ctrl+F).
 
-## M45 — Командная панель M-x: fuzzy-палитра org-команд, org-schedule/deadline, поиск вниз (S-038) — ✅ реализован (T-208…T-214, 2026-11-16)
+## M45 — Командная панель M-x: fuzzy-палитра org-команд, org-schedule/deadline, поиск вниз (S-038) — ✅ реализован и подтверждён владельцем (T-208…T-214, 2026-11-16; AC-8 подтверждён 2026-11-16)
 
 | Задача | Название | Спека | Статус |
 |---|---|---|---|
 | T-208 | Ядро: `FuzzyMatch` (:core:parser), `PlanningEdit` (:core:editor, set/remove SCHEDULED/DEADLINE) + JVM-тесты | S-038 FR-M3, FR-P1 | done (parser 314/0, editor 273/0; +30 тестов) |
 | T-209 | M-x: полоса внизу, палитра ModalBottomSheet (14 команд v1 + fuzzy по id/алиасам), pending-режим «тапни строку» (цель — фокус narrowing иначе тап), панель «Найти» переезжает вниз, журнал ui.mx.*, флоу 39a | S-038 FR-M, FR-T, FR-F | done (app 515/0; фикс ревью: Back сбрасывает pending; порядок шагов 39a) |
 | T-210 | org-schedule/org-deadline: `MirrorPlanningRepository` (save-pipeline), VM `setPlanning`/`planningFailure`, DatePickerDialog + «Убрать дату», команды в реестре (итог 16), флоу 39b | S-038 FR-P2…P4 | done (app 525/0, +6 repo, +4 VM) |
-| T-211 | Гейты M45 — JVM/lint, instrumented, Maestro 22/22, check-90, perf, деплой | S-038 AC-6…AC-8 | done (JVM 2017/0; Maestro 22/22, OUT `.maestro/out/20261116-001544`; check-90 10/10; perf.load 5 мс тёплый; connected закрыт после T-213/T-214; деплой 2e5d338; AC-8 ожидается) |
+| T-211 | Гейты M45 — JVM/lint, instrumented, Maestro 22/22, check-90, perf, деплой | S-038 AC-6…AC-8 | done (JVM 2017/0; Maestro 22/22, OUT `.maestro/out/20261116-001544`; check-90 10/10; perf.load 5 мс тёплый; connected закрыт после T-213/T-214; деплой 2e5d338; AC-8 подтверждён владельцем 2026-11-16) |
 | T-212 | Фикс флоу 39a/39b — тапы по «Задача два» без ключевика (флоу 39 оставляет WAITING) | S-038 (гейт) | done (пойман на ревью primary до прогона) |
 | T-213 | Фикс connected-падений гейта: fuzzy-фильтр «todo» в 3 M-x тестах (org-todo — 8-й, не компонуется в LazyColumn 360dp) + performClick в search-тесте | S-038 (гейт) | done (3 теста M-x зелёные; search-фикс не помог → T-214) |
 | T-214 | Фикс `typing_sendsQuery` — хойст состояния поля (константный SearchUiState отбрасывал ввод на Compose BOM 2026.01) | S-038 (гейт) | done (SearchScreenTest 8/8 на эмуляторе; первый прогон по новому «быстрому контуру» AGENTS.md п.8 — один круг вместо трёх) |
