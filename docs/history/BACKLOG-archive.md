@@ -1236,14 +1236,14 @@
 > Mono (OFL-1.1, 4 начертания — единый advance, bold/italic-спаны лиц не
 > фолбэчат на систему).
 
-## M42 — Git-история org-файлов: автокоммит + экран «Версии файла» (S-035, ADR-0022) — в работе
+## M42 — Git-история org-файлов: автокоммит + экран «Версии файла» (S-035, ADR-0022) — ✅ реализован и подтверждён владельцем (T-192…T-196, 2026-11-15; AC-8 подтверждён 2026-11-16)
 
 | Задача | Название | Спека | Статус |
 |---|---|---|---|
 | T-192 | `:core:git` — JGit-модуль: `GitHistory`/`JGitHistory` (open/commitAll/history/content/reset), info/exclude только `*.org`, JVM-тесты | S-035 FR-A | done (12 тестов, check.sh SUCCESS) |
 | T-193 | Проводка в `:app`: `GitVersioning`, автокоммит при сохранении (дебаунс 30 с + флаш onStop) и после синка, настройка `git_history_enabled` + тумблер, журнал/perf | S-035 FR-B…FR-D, FR-H, FR-I | done (12 тестов, check.sh SUCCESS) |
 | T-194 | Экран «История версий»: `Screen.FileVersions`, пункт меню outline, список/просмотр/восстановление/сброс истории | S-035 FR-E…FR-H | done (19 тестов, check.sh SUCCESS) |
-| T-195 | E2E `95_file_versions` + полный регресс Maestro, дым JGit на эмуляторе, замер APK, закрытие milestone | S-035 AC-2…AC-6 | in-progress (95 PASS; регресс 19/19 в прогоне M43; деплой выполнен в составе M43 — `a0a490b`; остался AC-8) |
+| T-195 | E2E `95_file_versions` + полный регресс Maestro, дым JGit на эмуляторе, замер APK, закрытие milestone | S-035 AC-2…AC-6 | done (95 PASS; регресс 19/19 в прогоне M43; деплой выполнен в составе M43 — `a0a490b`; AC-8 подтверждён владельцем 2026-11-16) |
 | T-196 | Регресс E2E после M42: scroll drawer в 8 флоу (фикстура versions.org), геометрия «Настроек» в 60/65 | S-035 (гейт) | done (18/18 PASS, `.maestro/out/20261115-175359`) |
 
 > Follow-up (не блокирует M42): включить `testTagsAsResourceId` для
