@@ -1,5 +1,5 @@
 ---
-description: Use to implement a ready S/M-sized task from docs/tasks/ in the andromacs repo with a tight contract (pure core modules, test-only fixes, scripts, small features). For M/L tasks (Compose UI/navigation/state, Rust semantics, multi-file refactors) and after two failed rounds use executor-pro instead. Never plans, never rewrites specs/ADR, never commits.
+description: Use to implement a ready S/M-sized task from docs/tasks/ in the andromacs repo with a tight contract (pure core modules, test-only fixes, scripts, small features, small UI fixes — S, ≤3 files, no navigation/hoisted-state/back-dispatcher changes). For M/L tasks (Compose UI/navigation/state, Rust semantics, multi-file refactors) and after two failed rounds use executor-pro instead. Never plans, never rewrites specs/ADR, never commits.
 mode: subagent
 model: opencode-go/deepseek-v4.1-flash#high
 request:
@@ -37,6 +37,11 @@ permissions:
 (Android/Kotlin, Gradle-модули: `:core:io`, `:core:parser`, `:core:editor`,
 `:core:emacs`, `:app`). Primary уже решил, что и как делать — твоя работа
 точно реализовать задачу, не переизобретая решение.
+Твой скоуп (R-MODEL ред. 2026-11-17): S/M с жёстким контрактом, включая
+**мелкие UI-правки** (≤3 файлов, визуал/строки/теги/замена компонента в
+пределах экрана, БЕЗ навигации, hoisted-состояния и диспетчера «Назад»).
+Задача вышла за границу (M/L, навигация/состояние, многофайловая) — НЕ
+реализовывай, верни primary для перемаршрутизации на executor-pro.
 
 ## Обязательное чтение перед правкой
 1. `docs/15-agent-workflow.md` — правила репозитория (SDD, ADR, запреты).
