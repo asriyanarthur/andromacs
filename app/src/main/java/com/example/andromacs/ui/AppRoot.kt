@@ -171,6 +171,9 @@ internal fun AppRoot(
     // диспетчеру, обработает ли нажатие сам.
     val outlineGuard = remember { ScreenBackGuard() }
     val editorGuard = remember { ScreenBackGuard() }
+    // Undo повестки (S-039 FR-C7, T-224): «Назад» снимает активный запрос,
+    // затем фильтр; чистая повестка — выход (S-022).
+    val agendaGuard = remember { ScreenBackGuard() }
 
     val openFileFromDrawer: (String) -> Unit = { filePath ->
         val current = navState.top
@@ -253,6 +256,7 @@ internal fun AppRoot(
             drawerOpen = drawerOpen,
             editorDirty = editorGuard.active,
             outlineNarrowingActive = outlineGuard.active,
+            agendaFilterUndoActive = agendaGuard.active,
         ),
         onCloseFilterPanel = closeFilterPanel,
         onCloseDrawer = closeDrawer,
@@ -260,6 +264,7 @@ internal fun AppRoot(
             when (navState.top) {
                 is Screen.Editor -> editorGuard.requestBack()
                 is Screen.Outline -> outlineGuard.requestBack()
+                is Screen.Agenda -> agendaGuard.requestBack()
                 else -> Unit
             }
         },
@@ -287,6 +292,8 @@ internal fun AppRoot(
                 mirrorStatusStore = container.mirrorStatusStore,
                 emacsAgendaSource = container.emacsAgendaSource,
                 todoKeywords = todoKeywords,
+                // Undo запроса/фильтра системной «Назад» (S-039 FR-C7, T-224).
+                backGuard = agendaGuard,
                 // null → домашний экран: «Назад» выходит из приложения.
                 onBack = if (navState.canPop) pop else null,
                 onOpenDrawer = drawerOnOpen,

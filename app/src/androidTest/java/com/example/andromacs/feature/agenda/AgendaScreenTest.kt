@@ -7,9 +7,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -25,16 +28,21 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
 import com.example.andromacs.core.emacs.AgendaSource
+import com.example.andromacs.core.index.IndexStatusStore
+import com.example.andromacs.core.mirror.MirrorStatusStore
 import com.example.andromacs.core.parser.AgendaFilter
 import com.example.andromacs.core.parser.AgendaDays
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaGroups
 import com.example.andromacs.core.parser.AgendaMode
 import com.example.andromacs.core.parser.AgendaSection
+import com.example.andromacs.ui.navigation.BackOutcome
+import com.example.andromacs.ui.navigation.BackRouting
 import com.example.andromacs.ui.navigation.BackSignals
 import com.example.andromacs.ui.navigation.NavState
 import com.example.andromacs.ui.navigation.NavigationBackHandler
 import com.example.andromacs.ui.navigation.Screen
+import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AndromacsTheme
 import java.time.LocalDate
 import java.time.LocalTime
@@ -52,6 +60,8 @@ import org.junit.runner.RunWith
  * S-039 (T-219): управляющие контролы живут в правой панели — взаимодействия
  * с ними начинаются с открытия панели (`agenda-filter-panel-button`);
  * добавлены тесты панели, колонки времени и строки состояния.
+ * T-224: запуск запроса закрывает панель (FR-C3), проблема запроса видна в
+ * modeline, «Назад» отменяет фильтр повестки (FR-C7, guard + диспетчер).
  */
 @RunWith(AndroidJUnit4::class)
 class AgendaScreenTest {
@@ -148,8 +158,13 @@ class AgendaScreenTest {
         )
 
         composeRule.onNodeWithTag("agenda-query-message").assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.agenda_query_unavailable))
-            .assertIsDisplayed()
+        // T-224: та же строка теперь и в modeline (панель открыта не скрывает
+        // строку состояния) — ассерт текста скоупится тегом панели.
+        composeRule.onNode(
+            hasTestTag("agenda-query-message") and
+                hasText(context.getString(R.string.agenda_query_unavailable)),
+        ).assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-query-problem-line").assertIsDisplayed()
     }
 
     @Test
@@ -583,26 +598,52 @@ class AgendaScreenTest {
     }
 
     @Test
-    fun filterPanel_filtersAndQuery_doNotClosePanel() {
+    fun filterPanel_todoToggleAndClears_doNotClosePanel() {
         setPanelContent(
             state = AgendaUiState(
                 groups = groups(),
                 loading = false,
                 availableTodoKeywords = listOf("TODO"),
+                filter = AgendaFilter(todoKeywords = setOf("TODO")),
+                query = "TODO=\"x\"",
+                queryActive = true,
             ),
             initiallyOpen = true,
         )
 
-        // FR-C3: фильтры и запрос применяются без закрытия панели.
+        // FR-C3 (T-224): TODO-фильтры и сброс запроса/фильтров панель НЕ
+        // закрывают (закрытие после запуска запроса — отдельный тест ниже).
         composeRule.onNodeWithTag("agenda-filter-todo-TODO").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("agenda-filter-panel").assertIsDisplayed()
 
+        composeRule.onNodeWithTag("agenda-query-clear").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-filter-panel").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("agenda-filter-clear").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-filter-panel").assertIsDisplayed()
+    }
+
+    @Test
+    fun filterPanel_queryRun_closesPanel() {
+        // FR-C3 (T-224, решение владельца): запуск org-запроса закрывает
+        // панель — результат/проблема видны сразу; текст доходит до колбэка.
+        var submitted: String? = null
+        setPanelContent(
+            state = AgendaUiState(groups = groups(), loading = false),
+            initiallyOpen = true,
+            onRunQuery = { submitted = it },
+        )
+
+        // T-214: фокус полю перед вводом (headless-AVD input-session).
         composeRule.onNodeWithTag("agenda-query-input").performClick()
         composeRule.onNodeWithTag("agenda-query-input").performTextInput("TODO=\"x\"")
         composeRule.onNodeWithTag("agenda-query-run").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("agenda-filter-panel").assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals("TODO=\"x\"", submitted) }
+        composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
     }
 
     @Test
@@ -1039,6 +1080,112 @@ class AgendaScreenTest {
         composeRule.onNodeWithTag("agenda-filter-count").assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.agenda_filters_count, 1))
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun modeline_showsQueryProblem_whenPanelClosed() {
+        // FR-C3 (T-224): после запуска панель закрыта — проблема запроса
+        // видна в строке состояния (error-сегмент), а не только в панели.
+        lateinit var problemState: androidx.compose.runtime.MutableState<AgendaQueryProblem?>
+        composeRule.setContent {
+            AndromacsTheme {
+                val problem = remember { mutableStateOf<AgendaQueryProblem?>(null) }
+                problemState = problem
+                AgendaScreen(
+                    state = AgendaUiState(
+                        groups = groups(),
+                        loading = false,
+                        query = "TODO=\"x\"",
+                        queryProblem = problem.value,
+                    ),
+                )
+            }
+        }
+
+        // Нет проблемы — сегмента нет; панель закрыта — дубля сообщения нет.
+        composeRule.onNodeWithTag("agenda-query-problem-line").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-query-message").assertDoesNotExist()
+
+        val cases = listOf(
+            AgendaQueryProblem.ENGINE_REQUIRED to R.string.agenda_query_engine_required,
+            AgendaQueryProblem.ENGINE_UNAVAILABLE to R.string.agenda_query_unavailable,
+            AgendaQueryProblem.MIRROR_STALE to R.string.agenda_query_stale,
+            AgendaQueryProblem.QUERY_FAILED to R.string.agenda_query_failed,
+        )
+        for ((problem, res) in cases) {
+            composeRule.runOnIdle { problemState.value = problem }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("agenda-query-problem-line").assertIsDisplayed()
+            composeRule.onNodeWithText(context.getString(res)).assertIsDisplayed()
+            composeRule.onNodeWithTag("agenda-query-message").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun systemBack_undoTodoFilter_keepsAgendaAlive() {
+        // S-039 FR-C7 (T-224): диспетчер корня + guard повестки (как в
+        // AppRoot): «Назад» с активным TODO-фильтром снимает его, повестка
+        // остаётся; чистая повестка — выход (ExitApp, матрица BackRoutingTest).
+        var popped = 0
+        val guard = ScreenBackGuard()
+        val navState = NavState.of(Screen.Agenda)
+        val repository = object : AgendaRepository {
+            override suspend fun load(today: LocalDate): AgendaGroups = groups()
+        }
+        composeRule.setContent {
+            AndromacsTheme {
+                var open by remember { mutableStateOf(false) }
+                NavigationBackHandler(
+                    navState = navState,
+                    signals = BackSignals(
+                        filterPanelOpen = open,
+                        agendaFilterUndoActive = guard.active,
+                    ),
+                    onCloseDrawer = {},
+                    onHandledByScreen = { guard.requestBack() },
+                    onPop = { popped += 1 },
+                    onCloseFilterPanel = { open = false },
+                )
+                AgendaRoute(
+                    repository = repository,
+                    indexStatusStore = IndexStatusStore(),
+                    mirrorStatusStore = MirrorStatusStore(),
+                    onBack = null,
+                    onOpen = { _, _, _ -> },
+                    filterPanelOpen = open,
+                    onOpenFilterPanel = { open = true },
+                    onCloseFilterPanel = { open = false },
+                    backGuard = guard,
+                )
+            }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("agenda-list").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Включаем TODO-фильтр из панели и закрываем панель кнопкой.
+        openPanel()
+        composeRule.onNodeWithTag("agenda-filter-todo-TODO").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-filter-count").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-filter-panel-close").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
+
+        // «Назад» — undo фильтра, не выход и не pop.
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-filter-count").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-list").assertIsDisplayed()
+        composeRule.runOnIdle {
+            assertEquals(0, popped)
+            assertEquals(false, guard.active)
+            // Следующее «Назад» на чистой повестке — выход (S-022).
+            assertEquals(
+                BackOutcome.ExitApp,
+                BackRouting.route(navState, BackSignals(agendaFilterUndoActive = guard.active)),
+            )
+        }
     }
 
     private fun groups() = AgendaGroups(

@@ -5,7 +5,8 @@ import org.junit.Test
 
 /**
  * Матрица приоритета «Назад» S-026 §8 (FR-3, TC-2) + правая панель фильтров
- * S-039 FR-C5 (T-219): панель > drawer > экран > pop > exit.
+ * S-039 FR-C5 (T-219) + undo повестки S-039 FR-C7 (T-224):
+ * панель > drawer > экран (undo/dirty/сужение) > pop > exit.
  */
 class BackRoutingTest {
 
@@ -275,6 +276,99 @@ class BackRoutingTest {
         assertEquals(
             BackOutcome.ExitApp,
             BackRouting.route(NavState.of(Screen.Agenda), BackSignals(drawerOpen = false)),
+        )
+    }
+
+    // --- S-039 FR-C7 (T-224): undo запроса/фильтра повестки ----------------
+
+    // Активный запрос/фильтр на домашней повестке: «Назад» обрабатывает экран
+    // (undo), а не выход (S-022).
+    @Test
+    fun agendaUndoActive_onRootAgenda_isHandledByScreen() {
+        assertEquals(
+            BackOutcome.HandledByScreen,
+            BackRouting.route(
+                NavState.of(Screen.Agenda),
+                BackSignals(agendaFilterUndoActive = true),
+            ),
+        )
+    }
+
+    // Undo приоритетнее pop: повестка поверх глубокого стека остаётся на месте.
+    @Test
+    fun agendaUndoActive_withDeepStack_isHandledByScreenNotPop() {
+        val state = state(Screen.Agenda, Screen.Outline("inbox.org"), Screen.Agenda)
+
+        assertEquals(
+            BackOutcome.HandledByScreen,
+            BackRouting.route(state, BackSignals(agendaFilterUndoActive = true)),
+        )
+        assertEquals(Screen.Agenda, state.top)
+    }
+
+    // Правая панель приоритетнее undo (FR-C5 → FR-C7).
+    @Test
+    fun filterPanelOpen_beatsAgendaUndo() {
+        assertEquals(
+            BackOutcome.CloseFilterPanel,
+            BackRouting.route(
+                NavState.of(Screen.Agenda),
+                BackSignals(filterPanelOpen = true, agendaFilterUndoActive = true),
+            ),
+        )
+    }
+
+    // Левый drawer приоритетнее undo.
+    @Test
+    fun drawerOpen_beatsAgendaUndo() {
+        assertEquals(
+            BackOutcome.CloseDrawer,
+            BackRouting.route(
+                NavState.of(Screen.Agenda),
+                BackSignals(drawerOpen = true, agendaFilterUndoActive = true),
+            ),
+        )
+    }
+
+    // Чистая повестка (undo не активен) — выход (OQ-041).
+    @Test
+    fun agendaUndoInactive_onRootAgenda_exitsApp() {
+        assertEquals(
+            BackOutcome.ExitApp,
+            BackRouting.route(
+                NavState.of(Screen.Agenda),
+                BackSignals(agendaFilterUndoActive = false),
+            ),
+        )
+    }
+
+    // Сигнал undo не применяется к чужому верхнему экрану.
+    @Test
+    fun agendaUndoSignal_ignoredWhenTopIsNotAgenda() {
+        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+
+        assertEquals(
+            BackOutcome.Pop,
+            BackRouting.route(state, BackSignals(agendaFilterUndoActive = true)),
+        )
+    }
+
+    @Test
+    fun agendaUndoSignal_onEditorTop_doesNotInterceptEditorContext() {
+        val state = state(Screen.Agenda, Screen.Outline("inbox.org"), Screen.Editor("inbox.org"))
+
+        // Dirty-guard редактора срабатывает как раньше.
+        assertEquals(
+            BackOutcome.HandledByScreen,
+            BackRouting.route(
+                state,
+                BackSignals(agendaFilterUndoActive = true, editorDirty = true),
+            ),
+        )
+        // Без dirty редактор снимается со стека, undo повестки не мешает.
+        assertEquals(
+            BackOutcome.Pop,
+            BackRouting.route(state, BackSignals(agendaFilterUndoActive = true)),
         )
     }
 }

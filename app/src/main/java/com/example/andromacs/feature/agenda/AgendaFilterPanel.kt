@@ -38,8 +38,10 @@ import com.example.andromacs.core.parser.AgendaMode
  * возвращаются (OQ-S039-5 = нет). Источник/усечение живут только в нижней
  * строке состояния — testTags не дублируются (FR-C2.5).
  *
- * Выбор режима применяется сразу и закрывает панель (FR-C3); запуск/сброс
- * запроса и фильтры панель не закрывают. Скролл при переполнении.
+ * Выбор режима применяется сразу и закрывает панель (FR-C3). Запуск запроса
+ * тоже закрывает панель — через wiring [AgendaScreen] (T-224); сам компонент
+ * остаётся dumb. TODO-фильтры и сброс запроса/фильтров панель не закрывают.
+ * Скролл при переполнении.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -125,7 +127,8 @@ fun AgendaFilterPanel(
             )
         }
 
-        // Org-запрос (FR-C2.3): запуск по кнопке, панель не закрывается.
+        // Org-запрос (FR-C2.3): запуск по кнопке; закрытие панели после
+        // запуска — wiring AgendaScreen (FR-C3, T-224), не здесь.
         OutlinedTextField(
             value = queryText,
             onValueChange = onQueryTextChanged,

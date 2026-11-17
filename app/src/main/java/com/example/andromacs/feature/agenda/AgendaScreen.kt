@@ -64,6 +64,7 @@ import com.example.andromacs.core.parser.AgendaSectionData
 import com.example.andromacs.core.parser.AgendaTimeOrder
 import com.example.andromacs.core.parser.OrgFace
 import com.example.andromacs.core.parser.TodoKeywordSet
+import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AppMono
 import com.example.andromacs.ui.theme.LocalOrgFaces
 import com.example.andromacs.ui.theme.spanStyle
@@ -95,6 +96,12 @@ fun AgendaRoute(
     filterPanelOpen: Boolean = false,
     onOpenFilterPanel: () -> Unit = {},
     onCloseFilterPanel: () -> Unit = {},
+    /**
+     * Контекстное действие системной «Назад» для диспетчера корня
+     * (S-026 FR-3, S-039 FR-C7): undo активного запроса/фильтра повестки.
+     * `null` → локальный guard (прямые вызовы/тесты без диспетчера).
+     */
+    backGuard: ScreenBackGuard? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: AgendaViewModel = viewModel(
@@ -114,8 +121,24 @@ fun AgendaRoute(
     val state by viewModel.state.collectAsState()
     val indexStatus by indexStatusStore.status.collectAsState()
 
+    // Системная «Назад» — единственный диспетчер в корне (S-026 FR-3):
+    // повестка сообщает об активном запросе/фильтре и отменяет его сама
+    // (S-039 FR-C7, T-224): сначала запрос, следующим «Назад» — фильтр,
+    // чистая повестка — выход (S-022). Ключи queryActive/filter.isActive
+    // ресинхронизируют guard после смены состояния и при возврате на
+    // повестку (ViewModel activity-scoped, фильтры переживают навигацию).
+    // requestBack читает state через делегат — всегда актуальное значение.
+    val agendaGuard = backGuard ?: remember { ScreenBackGuard() }
+    LaunchedEffect(state.queryActive, state.filter.isActive) {
+        agendaGuard.active = state.queryActive || state.filter.isActive
+        agendaGuard.requestBack = {
+            if (state.queryActive) viewModel.clearQuery() else viewModel.clearFilters()
+        }
+    }
+
     // Системная «Назад» обрабатывается единственным диспетчером в корне
-    // (S-026 FR-3): повестка отдаёт только действие верхней кнопки.
+    // (S-026 FR-3): повестка отдаёт действие верхней кнопки и undo-контекст
+    // (guard выше).
     AgendaScreen(
         state = state,
         indexStatus = indexStatus,
@@ -338,7 +361,13 @@ fun AgendaScreen(
                 queryText = queryText,
                 onQueryTextChanged = { queryText = it },
                 onModeChanged = onModeChanged,
-                onRunQuery = onRunQuery,
+                // FR-C3 (T-224): запуск запроса закрывает панель — результат
+                // или проблема видны сразу (modeline). Панель-компонент
+                // остаётся dumb: закрытие — здесь, не в AgendaFilterPanel.
+                onRunQuery = {
+                    onRunQuery(it)
+                    onCloseFilterPanel()
+                },
                 onClearQuery = onClearQuery,
                 onToggleTodoKeyword = onToggleTodoKeyword,
                 onClearFilters = onClearFilters,
@@ -510,6 +539,32 @@ private fun AgendaModeline(state: AgendaUiState, indexStatus: IndexStatus) {
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .testTag("agenda-query-active"),
+            )
+        }
+        // Проблема запроса (S-039 FR-C3, T-224): после запуска панель закрыта,
+        // поэтому ENGINE_REQUIRED/UNAVAILABLE/STALE/FAILED видны здесь —
+        // error-сегмент строки состояния (строки agenda_query_*).
+        state.queryProblem?.let { problem ->
+            Text(
+                text = stringResource(
+                    when (problem) {
+                        AgendaQueryProblem.ENGINE_REQUIRED ->
+                            R.string.agenda_query_engine_required
+
+                        AgendaQueryProblem.ENGINE_UNAVAILABLE ->
+                            R.string.agenda_query_unavailable
+
+                        AgendaQueryProblem.MIRROR_STALE -> R.string.agenda_query_stale
+                        AgendaQueryProblem.QUERY_FAILED -> R.string.agenda_query_failed
+                    },
+                ),
+                style = style,
+                color = MaterialTheme.colorScheme.error,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .testTag("agenda-query-problem-line"),
             )
         }
         val filterCount = state.filter.todoKeywords.size + state.filter.tags.size

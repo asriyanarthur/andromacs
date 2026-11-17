@@ -20,7 +20,8 @@
 | T-220 | Maestro: панель/время, динамические даты фикстур (`__TODAY__`), флоу 85 + замена `Agenda`→`Agenda: .*` во всех флоу | done (smoke 7/7; Круги: 2; executor flash) |
 | T-221 | Гейт M46: полный регресс + деплой | done — гейт зелёный (круг 2: check.sh 1512/0, connected 132/0+1skip, Maestro 23/23, check-90 10/10, AC-7 ✓, dark/light ✓); деплой — deployer |
 | T-222 | Dogfood-фиксы: dark-текст (LocalContentColor/Surface) + свайп справа налево открывает панель | done (unit 530/0, connected 41/41, visual sanity ✓; Круги: 1; executor-pro) |
-| T-223 | Dogfood-фиксы: левый drawer свайпом (детектор T-222 перехватывает) + «Назад» из поиска в agenda | in-progress (быстрый режим; executor-pro) |
+| T-223 | Dogfood-фиксы: левый drawer свайпом (детектор T-222 перехватывает) + «Назад» из поиска в agenda | done (свайп исправлен; «поиск» оказался org-запросом панели → T-224; Круги: 1; executor-pro) |
+| T-224 | Org-запрос закрывает панель + «Назад» снимает фильтр повестки (FR-C3 правка, FR-C7) | done (unit 537/0, connected 46/46, sanity undo-цепочки ✓; Круги: 1; executor-pro) |
 
 ## Сопровождение процесса (2026-11-16, по итогам ревью флоу — продолжение)
 

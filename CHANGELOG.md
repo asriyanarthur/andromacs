@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Org-запрос закрывает панель фильтров, «Назад» отменяет фильтр повестки
+  (S-039 FR-C3/FR-C7, T-224, dogfood владельца):** запуск org-запроса из
+  правой панели теперь закрывает панель — результат виден сразу; проблема
+  запроса (ENGINE_REQUIRED/UNAVAILABLE/STALE/FAILED) показывается в строке
+  состояния error-сегментом (testTag `agenda-query-problem-line`, строки
+  `agenda_query_*`), так как панель после запуска закрыта. TODO-чипы и сброс
+  панель по-прежнему не закрывают. Системная «Назад» на повестке с активным
+  запросом/фильтром — undo (сначала запрос, следующим «Назад» — TODO-фильтр,
+  чистая повестка — выход, S-022): паттерн `ScreenBackGuard` —
+  `BackSignals.agendaFilterUndoActive`, ветка `Screen.Agenda` в
+  `BackRouting.route` (приоритет: панель → drawer → undo → контекст → pop →
+  выход), `agendaGuard` в `AppRoot` → `AgendaRoute(backGuard)`.
+  `AgendaViewModel`/Room/Rust не тронуты. Тесты: BackRoutingTest +7
+  (undo-матрица, 32), AgendaScreenTest 46/46 (закрытие панели по запросу,
+  modeline проблемы, undo-цепочка через диспетчер); unit 537/0. Комментарий
+  Maestro-флоу 85 обновлён (ассерты не менялись).
+
 ### Fixed
 
 - **Левый файловый drawer снова открывается свайпом слева направо (S-020
