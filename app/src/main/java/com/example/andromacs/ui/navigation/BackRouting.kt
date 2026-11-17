@@ -4,7 +4,8 @@ package com.example.andromacs.ui.navigation
  * Что должен сделать единственный `BackHandler` (S-026 FR-3).
  *
  * Возможные исходы упорядочены по приоритету роутинга:
- * [CloseFilterPanel] → [CloseDrawer] → [HandledByScreen] → [Pop] → [ExitApp].
+ * [CloseFilterPanel] → [CloseQuickPanel] → [CloseDrawer] → [HandledByScreen] →
+ * [Pop] → [ExitApp].
  */
 enum class BackOutcome {
 
@@ -13,6 +14,14 @@ enum class BackOutcome {
      * (S-039 FR-C5, M46): «Назад» не выходит из приложения и не трогает стек.
      */
     CloseFilterPanel,
+
+    /**
+     * Открыта правая быстрая панель-меню outline — сначала закрыть её
+     * (S-038 FR-G3 ред. T-228, M47): приоритет после панели фильтров и до
+     * левого drawer/контекста экрана (панели разных экранов, одновременно
+     * не открыты).
+     */
+    CloseQuickPanel,
 
     /** Открыта панель слева — сначала закрыть её (S-020 FR-A5, M24). */
     CloseDrawer,
@@ -35,6 +44,8 @@ enum class BackOutcome {
  * Данные о текущем контексте «Назад» (не Compose-объекты, S-026 FR-3).
  *
  * @param filterPanelOpen открыта ли правая панель фильтров повестки (S-039)
+ * @param outlineQuickPanelOpen открыта ли правая быстрая панель-меню outline
+ *   (S-038 FR-G3 ред. T-228); AppRoot скоупит сигнал `top is Screen.Outline`
  * @param drawerOpen открыта ли панель слева
  * @param editorDirty есть ли в редакторе несохранённые изменения
  * @param outlineNarrowingActive активно ли сужение в outline
@@ -43,6 +54,7 @@ enum class BackOutcome {
  */
 data class BackSignals(
     val filterPanelOpen: Boolean = false,
+    val outlineQuickPanelOpen: Boolean = false,
     val drawerOpen: Boolean = false,
     val editorDirty: Boolean = false,
     val outlineNarrowingActive: Boolean = false,
@@ -54,12 +66,14 @@ data class BackSignals(
  *
  * Порядок — как в текущем поведении приложения:
  * 1. открытая правая панель фильтров → [BackOutcome.CloseFilterPanel] (M46);
- * 2. открытая панель слева → [BackOutcome.CloseDrawer] (M24);
- * 3. контекстное действие верхнего экрана → [BackOutcome.HandledByScreen]:
+ * 2. открытая правая быстрая панель-меню outline → [BackOutcome.CloseQuickPanel]
+ *    (S-038 FR-G3 ред. T-228, M47; сигнал скоуплен AppRoot на верхний outline);
+ * 3. открытая панель слева → [BackOutcome.CloseDrawer] (M24);
+ * 4. контекстное действие верхнего экрана → [BackOutcome.HandledByScreen]:
  *    editor с несохранёнными изменениями, outline с активным сужением (M21),
  *    повестка с активным запросом/фильтром — undo (S-039 FR-C7, M46);
- * 4. стек глубже одной цели → [BackOutcome.Pop];
- * 5. корень → [BackOutcome.ExitApp] (OQ-041).
+ * 5. стек глубже одной цели → [BackOutcome.Pop];
+ * 6. корень → [BackOutcome.ExitApp] (OQ-041).
  *
  * Проверяется JVM-тестом на всей матрице S-026 §8 — без Compose и Android.
  */
@@ -67,6 +81,7 @@ object BackRouting {
 
     fun route(state: NavState, signals: BackSignals = BackSignals()): BackOutcome {
         if (signals.filterPanelOpen) return BackOutcome.CloseFilterPanel
+        if (signals.outlineQuickPanelOpen) return BackOutcome.CloseQuickPanel
         if (signals.drawerOpen) return BackOutcome.CloseDrawer
 
         when (state.top) {

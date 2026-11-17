@@ -138,6 +138,9 @@ internal fun AppRoot(
     // здесь, переживает поворот, но не смерть процесса. Одновременно открыт
     // только один drawer: открытие левого закрывает правый и наоборот.
     var filterPanelOpen by rememberSaveable { mutableStateOf(false) }
+    // Правая быстрая панель-меню outline (S-038 FR-G3 ред. T-228): открытость
+    // hoisted здесь (паттерн filterPanelOpen), переживает поворот.
+    var quickPanelOpen by rememberSaveable { mutableStateOf(false) }
     val emacsEngine by container.emacsEngines.collectAsState()
     val showDrawer = top is Screen.Outline ||
         top is Screen.Agenda ||
@@ -145,6 +148,7 @@ internal fun AppRoot(
     val openDrawer: () -> Unit = {
         AppLog.event("ui.drawer.open")
         filterPanelOpen = false
+        quickPanelOpen = false
         drawerScope.launch { drawerState.open() }
         Unit
     }
@@ -161,6 +165,19 @@ internal fun AppRoot(
     val closeFilterPanel: () -> Unit = {
         AppLog.event("ui.agenda.filter_panel.close")
         filterPanelOpen = false
+    }
+    // Быстрая панель-меню outline (S-038 FR-G3 ред. T-228): одновременно открыт
+    // только один drawer — открытие левого закрывает правый и наоборот.
+    val openQuickPanel: () -> Unit = {
+        // ui.mx.quick_open пишет сам жест (FR-G6) — здесь не дублируем.
+        // drawerState читается в момент вызова: детектор outline ключуется
+        // quickPanelOpen и мог захватить лямбду до открытия левого drawer.
+        if (drawerState.targetValue == DrawerValue.Open) closeDrawer()
+        quickPanelOpen = true
+    }
+    val closeQuickPanel: () -> Unit = {
+        AppLog.event("ui.outline.quick_panel.close")
+        quickPanelOpen = false
     }
     // On wide screens the drawer is permanent and has no hamburger.
     val drawerOnOpen: (() -> Unit)? = if (expandedDrawer) null else openDrawer
@@ -253,12 +270,16 @@ internal fun AppRoot(
         navState = navState,
         signals = BackSignals(
             filterPanelOpen = filterPanelOpen,
+            // Сигнал скоуплен верхним outline: hoisted-флаг переживает
+            // навигацию, чужие экраны «Назад» не перехватываются (T-228).
+            outlineQuickPanelOpen = quickPanelOpen && top is Screen.Outline,
             drawerOpen = drawerOpen,
             editorDirty = editorGuard.active,
             outlineNarrowingActive = outlineGuard.active,
             agendaFilterUndoActive = agendaGuard.active,
         ),
         onCloseFilterPanel = closeFilterPanel,
+        onCloseQuickPanel = closeQuickPanel,
         onCloseDrawer = closeDrawer,
         onHandledByScreen = {
             when (navState.top) {
@@ -480,6 +501,11 @@ internal fun AppRoot(
                 onBack = pop,
                 onEdit = { push(Screen.Editor(screen.path)) },
                 onOpenDrawer = drawerOnOpen,
+                // Быстрая панель-меню левого свайпа (S-038 FR-G3 ред. T-228):
+                // состояние hoisted в AppRoot, как filterPanelOpen повестки.
+                quickPanelOpen = quickPanelOpen,
+                onOpenQuickPanel = openQuickPanel,
+                onCloseQuickPanel = closeQuickPanel,
                 onSearch = {
                     captureResult = 0
                     push(Screen.Search(SearchOrigin.FILE, screen.path))

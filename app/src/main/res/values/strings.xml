@@ -113,6 +113,8 @@
     <string name="mx_empty">Нет такой команды</string>
     <string name="mx_target_banner">%1$s: тапните строку</string>
     <string name="mx_cancel">Отмена</string>
+    <string name="mx_quick_panel_title">Команды</string>
+    <string name="mx_quick_panel_close">Закрыть меню</string>
     <string name="mx_desc_org_todo">Цикл состояния TODO/DONE</string>
     <string name="mx_desc_org_clock_in">Начать отсчёт времени</string>
     <string name="mx_desc_org_clock_out">Остановить отсчёт</string>

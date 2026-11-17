@@ -5,8 +5,10 @@ import org.junit.Test
 
 /**
  * Матрица приоритета «Назад» S-026 §8 (FR-3, TC-2) + правая панель фильтров
- * S-039 FR-C5 (T-219) + undo повестки S-039 FR-C7 (T-224):
- * панель > drawer > экран (undo/dirty/сужение) > pop > exit.
+ * S-039 FR-C5 (T-219) + undo повестки S-039 FR-C7 (T-224) + правая быстрая
+ * панель-меню outline S-038 FR-G3 ред. T-228 (M47):
+ * панель фильтров > быстрая панель > drawer > экран (undo/dirty/сужение) >
+ * pop > exit.
  */
 class BackRoutingTest {
 
@@ -369,6 +371,118 @@ class BackRoutingTest {
         assertEquals(
             BackOutcome.Pop,
             BackRouting.route(state, BackSignals(agendaFilterUndoActive = true)),
+        )
+    }
+
+    // --- S-038 FR-G3 ред. T-228 (M47): правая быстрая панель-меню outline ----
+
+    // Матрица «всё открыто»: быстрая панель приоритетнее левого drawer,
+    // контекста экрана (pending/narrowing), pop и выхода.
+    @Test
+    fun quickPanelOpen_closesPanelBeforeDrawerContextPopExit() {
+        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+
+        assertEquals(
+            BackOutcome.CloseQuickPanel,
+            BackRouting.route(
+                state,
+                BackSignals(
+                    outlineQuickPanelOpen = true,
+                    drawerOpen = true,
+                    outlineNarrowingActive = true,
+                ),
+            ),
+        )
+    }
+
+    // Панель фильтров повестки выше быстрой панели (приоритет FR-C5 → FR-G3);
+    // одновременно они не открыты — панели разных экранов.
+    @Test
+    fun filterPanelOpen_beatsQuickPanel() {
+        assertEquals(
+            BackOutcome.CloseFilterPanel,
+            BackRouting.route(
+                NavState.of(Screen.Outline("inbox.org")),
+                BackSignals(filterPanelOpen = true, outlineQuickPanelOpen = true),
+            ),
+        )
+    }
+
+    // «Назад» при открытой панели на корне outline закрывает панель, а не
+    // выходит из приложения (S-022-паттерн filterPanelOpen_onRootAgenda).
+    @Test
+    fun quickPanelOpen_onRootOutline_closesPanelNotExit() {
+        assertEquals(
+            BackOutcome.CloseQuickPanel,
+            BackRouting.route(
+                NavState.of(Screen.Outline("inbox.org")),
+                BackSignals(outlineQuickPanelOpen = true),
+            ),
+        )
+    }
+
+    // Панель приоритетнее сужения/pending (guard экрана не тронут).
+    @Test
+    fun quickPanelOpen_beatsOutlineNarrowing() {
+        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+
+        assertEquals(
+            BackOutcome.CloseQuickPanel,
+            BackRouting.route(
+                state,
+                BackSignals(outlineQuickPanelOpen = true, outlineNarrowingActive = true),
+            ),
+        )
+    }
+
+    // Панель глобальна как hoisted-флаг (скоупинг на outline делает AppRoot):
+    // закрывается и при глубоком стеке — стек не трогается.
+    @Test
+    fun quickPanelOpen_withDeepStack_doesNotPop() {
+        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+
+        assertEquals(
+            BackOutcome.CloseQuickPanel,
+            BackRouting.route(state, BackSignals(outlineQuickPanelOpen = true)),
+        )
+        assertEquals(Screen.Outline("inbox.org"), state.top)
+    }
+
+    // Панель закрыта — обычный приоритет: сужение обрабатывает экран.
+    @Test
+    fun quickPanelClosed_outlineWithNarrowing_isHandledByScreen() {
+        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+
+        assertEquals(
+            BackOutcome.HandledByScreen,
+            BackRouting.route(
+                state,
+                BackSignals(outlineQuickPanelOpen = false, outlineNarrowingActive = true),
+            ),
+        )
+    }
+
+    // Панель закрыта — приоритет снова у левого drawer (M24).
+    @Test
+    fun quickPanelClosed_drawerOpen_closesDrawer() {
+        assertEquals(
+            BackOutcome.CloseDrawer,
+            BackRouting.route(
+                NavState.of(Screen.Outline("inbox.org")),
+                BackSignals(outlineQuickPanelOpen = false, drawerOpen = true),
+            ),
+        )
+    }
+
+    // Панель закрыта, контекста нет — обычный pop/exit.
+    @Test
+    fun quickPanelClosed_onRootOutline_exitsApp() {
+        assertEquals(
+            BackOutcome.ExitApp,
+            BackRouting.route(
+                NavState.of(Screen.Outline("inbox.org")),
+                BackSignals(outlineQuickPanelOpen = false),
+            ),
         )
     }
 }

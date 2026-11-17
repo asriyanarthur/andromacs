@@ -1,18 +1,21 @@
 appId: com.example.andromacs
-name: "39c M-x жестами: agenda-палитра (org-capture), левый свайп outline → меню «Найти», правый → drawer"
+name: "39c M-x жестами: agenda-палитра (org-capture), левый свайп outline → правая панель «Команды», правый → drawer"
 
 ---
 
-# Юзкейс S-038 (ред. M47, T-227, FR-G1…FR-G4, AC-10/AC-11):
+# Юзкейс S-038 (ред. M47, T-227; ред. T-228 dogfood — FR-G1…FR-G4, AC-10/AC-11):
 #   1) agenda: свайп вверх по полосе-ручке → палитра с единственным org-capture →
 #      закрыть тапом вне (scrim);
-#   2) outline (demo.org через drawer): свайп справа налево → быстрое меню
-#      (outline-quick-menu) с isearch-forward → тап → панель «Искать в открытом
-#      файле» внизу → ✕ закрывает;
+#   2) outline (demo.org через drawer): свайп справа налево → ПРАВАЯ панель-меню
+#      (outline-quick-panel, выезжает справа как панель фильтров повестки;
+#      scrim outline-quick-panel-scrim затемняет контент) с заголовком «Команды»
+#      и пунктом isearch-forward → тап → панель «Искать в открытом файле»
+#      внизу → ✕ закрывает;
 #   3) outline: свайп слева направо → файловый drawer виден.
 # Горизонтальные жесты agenda (фильтры) этим флоу НЕ проверяются — они в 21/70
 # (семантика не менялась, FR-G5). Координаты свайпов подобраны по uiautomator
-# dump из visual sanity T-227: полоса-ручка [0,2263][1080,2337], экран 1080x2400.
+# dump из visual sanity T-227/T-228: полоса-ручка [0,2263][1080,2337], экран
+# 1080x2400; лист правой панели — правые min(320 dp, экран−48 dp).
 # Трассировка состояния после каждого шага — комментариями (R-TRACE).
 
 - launchApp
@@ -63,26 +66,33 @@ name: "39c M-x жестами: agenda-палитра (org-capture), левый �
     timeout: 30000
 - assertVisible: "⌃"
 
-# --- Шаг 3: левый свайп outline → быстрое меню (FR-G3) -----------------------
+# --- Шаг 3: левый свайп outline → правая панель-меню (FR-G3 ред. T-228) ------
 # Свайп справа налево по содержимому (80%→20% ширины, середина экрана): корневой
 # детектор ловит горизонталь (строки её не консюмят), порог ≈56 dp.
-# Состояние после шага: outline-quick-menu открыт, пункт isearch-forward виден.
+# Состояние после шага: ПРАВАЯ панель outline-quick-panel открыта (slide ~250 мс,
+# лист справа, scrim затемняет контент слева), заголовок «Команды», пункт
+# isearch-forward виден.
 - swipe:
     start: "80%, 50%"
     end: "20%, 50%"
     duration: 400
 - extendedWaitUntil:
+    visible: "Команды"
+    timeout: 15000
+- extendedWaitUntil:
     visible: "isearch-forward"
     timeout: 15000
 - assertVisible: "Найти в открытом файле"
 
-# Тап по пункту → меню закрыто, панель «Найти» открыта внизу (FR-G3/FR-F1).
-# Состояние после шага: outline-quick-menu снят, панель inplace-поиска внизу.
+# Тап по пункту → панель закрыта, панель «Найти» открыта внизу (FR-G3/FR-F1).
+# Состояние после шага: outline-quick-panel снят (scrim исчез), панель
+# inplace-поиска внизу; журнал ui.outline.quick_panel.close + ui.mx.command.
 - tapOn: "isearch-forward"
 - extendedWaitUntil:
     visible: "Искать в открытом файле"
     timeout: 15000
 - assertNotVisible: "isearch-forward"
+- assertNotVisible: "Команды"
 
 # ✕ закрывает панель поиска (S-037 FR-S5). Состояние: панели нет, outline цел.
 - tapOn: "Закрыть поиск"

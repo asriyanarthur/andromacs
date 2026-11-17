@@ -34,7 +34,8 @@ class ScreenBackGuard {
  * Единственный обработчик системной «Назад» (S-026 FR-3, ADR-0019).
  *
  * Приоритет — чистая функция [BackRouting]: правая панель фильтров (S-039) →
- * файловая панель → контекст экрана → pop → выход. Выход не перехватывается:
+ * правая быстрая панель-меню outline (S-038 ред. T-228) → файловая панель →
+ * контекст экрана → pop → выход. Выход не перехватывается:
  * при [BackOutcome.ExitApp] обработчик выключен, и «Назад» уходит системе
  * (OQ-041).
  */
@@ -47,11 +48,14 @@ fun NavigationBackHandler(
     onPop: () -> Unit,
     /** Закрыть правую панель фильтров повестки (S-039 FR-C5). */
     onCloseFilterPanel: () -> Unit = {},
+    /** Закрыть правую быструю панель-меню outline (S-038 FR-G3 ред. T-228). */
+    onCloseQuickPanel: () -> Unit = {},
 ) {
     val outcome = BackRouting.route(navState, signals)
     BackHandler(enabled = outcome != BackOutcome.ExitApp) {
         when (outcome) {
             BackOutcome.CloseFilterPanel -> onCloseFilterPanel()
+            BackOutcome.CloseQuickPanel -> onCloseQuickPanel()
             BackOutcome.CloseDrawer -> onCloseDrawer()
             BackOutcome.HandledByScreen -> onHandledByScreen(navState.top)
             BackOutcome.Pop -> onPop()

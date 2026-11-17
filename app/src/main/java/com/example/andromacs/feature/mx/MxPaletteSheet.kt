@@ -108,8 +108,8 @@ fun MxPaletteSheet(
 /**
  * One command row of a palette-like sheet (S-038 FR-M2/FR-G3): the Emacs id in
  * monospace (primary) and the Russian description (secondary). Shared by the
- * M-x palette ([MxPaletteSheet]) and the outline quick menu
- * ([MxQuickMenuSheet]); [testTag] differs per sheet (`mx-item-<id>` vs
+ * M-x palette ([MxPaletteSheet]) and the outline quick panel
+ * ([MxQuickPanel]); [testTag] differs per surface (`mx-item-<id>` vs
  * `outline-quick-item-<id>`).
  */
 @Composable

@@ -9,11 +9,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -135,6 +137,9 @@ class OutlineScreenTest {
         onOpenAgenda: (() -> Unit)? = null,
         onOpenCapture: (() -> Unit)? = null,
         onOpenDrawer: (() -> Unit)? = null,
+        quickPanelOpen: Boolean = false,
+        onOpenQuickPanel: () -> Unit = {},
+        onCloseQuickPanel: () -> Unit = {},
     ) {
         AndromacsTheme {
             OutlineScreen(
@@ -160,6 +165,9 @@ class OutlineScreenTest {
                 onOpenAgenda = onOpenAgenda,
                 onOpenCapture = onOpenCapture,
                 onOpenDrawer = onOpenDrawer,
+                quickPanelOpen = quickPanelOpen,
+                onOpenQuickPanel = onOpenQuickPanel,
+                onCloseQuickPanel = onCloseQuickPanel,
             )
         }
     }
@@ -870,7 +878,7 @@ class OutlineScreenTest {
     }
 
     // ------------------------------------------------------------------
-    // Жесты M-x (S-038 FR-G, ред. M47, T-227)
+    // Жесты M-x (S-038 FR-G, ред. M47, T-227; правая панель — ред. T-228)
     // ------------------------------------------------------------------
 
     /** Свайп вверх по полосе-ручке: drag за порог ≈24 dp (FR-G1). */
@@ -899,25 +907,80 @@ class OutlineScreenTest {
     }
 
     @Test
-    fun leftSwipe_opensQuickMenu_tapIsearch_opensFindPanel() {
-        composeRule.setContent { LoadedOutline() }
+    fun leftSwipe_opensQuickPanel_tapIsearch_opensFindPanel() {
+        // T-228: открытость панели hoisted (паттерн AppRoot/filterPanelOpen).
+        composeRule.setContent {
+            val panelOpen = remember { mutableStateOf(false) }
+            LoadedOutline(
+                quickPanelOpen = panelOpen.value,
+                onOpenQuickPanel = { panelOpen.value = true },
+                onCloseQuickPanel = { panelOpen.value = false },
+            )
+        }
         composeRule.onNodeWithTag("outline-find-bar").assertDoesNotExist()
 
         // Свайп справа налево по строке: корневой детектор ловит горизонталь
-        // (строка её не консюмит) и открывает быстрое меню (FR-G3).
+        // (строка её не консюмит) и открывает ПРАВУЮ панель (FR-G3 ред. T-228).
         composeRule.onNodeWithTag("outline-row-0").performTouchInput { swipeLeft() }
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-quick-panel").assertIsDisplayed()
         composeRule.onNodeWithTag("outline-quick-item-isearch-forward", useUnmergedTree = true)
+            .assertIsDisplayed()
+        // AC-1: панель СПРАВА — лист прижат к правому краю и начинается сверху
+        // (не bottom-sheet). Левый край листа НЕ правее центра экрана: ширина
+        // min(320 dp, экран−48 dp) больше половины телефонного экрана (411 dp
+        // на AVD) — механика agenda «один в один» (T-228: буквальное
+        // left > centerX несовместимо с ней, проверяем якорь справа).
+        val rootBounds = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+        val panelBounds = composeRule.onNodeWithTag("outline-quick-panel")
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals(rootBounds.right, panelBounds.right, 1f)
+        assertTrue("the panel does not span the whole screen", panelBounds.left > rootBounds.left)
+        assertTrue("the panel starts at the top, not the bottom", panelBounds.top < rootBounds.height / 2f)
+        composeRule.onNodeWithText(context.getString(R.string.mx_quick_panel_title))
             .assertIsDisplayed()
 
         composeRule.onNodeWithTag("outline-quick-item-isearch-forward", useUnmergedTree = true)
             .performClick()
         composeRule.waitForIdle()
 
-        // Меню закрыто, панель «Найти» открыта внизу (FR-G3/FR-F1).
-        composeRule.onNodeWithTag("outline-quick-item-isearch-forward", useUnmergedTree = true)
-            .assertDoesNotExist()
+        // Панель закрыта, панель «Найти» открыта внизу (FR-G3/FR-F1).
+        composeRule.onNodeWithTag("outline-quick-panel").assertDoesNotExist()
         composeRule.onNodeWithTag("outline-find-bar").assertIsDisplayed()
+    }
+
+    @Test
+    fun quickPanel_closesByScrimTap() {
+        composeRule.setContent {
+            val panelOpen = remember { mutableStateOf(true) }
+            LoadedOutline(
+                quickPanelOpen = panelOpen.value,
+                onCloseQuickPanel = { panelOpen.value = false },
+            )
+        }
+        composeRule.onNodeWithTag("outline-quick-panel").assertIsDisplayed()
+
+        // Тап по scrim слева от листа закрывает панель (FR-G3, паттерн
+        // agenda FR-C4): лист занимает правые min(320 dp, экран−48 dp).
+        composeRule.onNodeWithTag("outline-quick-panel-scrim")
+            .performTouchInput { click(percentOffset(0.05f, 0.5f)) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-quick-panel").assertDoesNotExist()
+    }
+
+    @Test
+    fun quickPanel_closesByCloseButton() {
+        composeRule.setContent {
+            val panelOpen = remember { mutableStateOf(true) }
+            LoadedOutline(
+                quickPanelOpen = panelOpen.value,
+                onCloseQuickPanel = { panelOpen.value = false },
+            )
+        }
+        composeRule.onNodeWithTag("outline-quick-panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-quick-panel-close").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-quick-panel").assertDoesNotExist()
     }
 
     @Test
@@ -929,29 +992,126 @@ class OutlineScreenTest {
         composeRule.waitForIdle()
 
         composeRule.runOnIdle { assertEquals(1, drawerOpens) }
-        // Быстрое меню правым свайпом не открывается.
-        composeRule.onNodeWithTag("outline-quick-item-isearch-forward", useUnmergedTree = true)
-            .assertDoesNotExist()
+        // Быстрая панель правым свайпом не открывается.
+        composeRule.onNodeWithTag("outline-quick-panel").assertDoesNotExist()
+    }
+
+    @Test
+    fun rightSwipe_withOpenQuickPanel_closesPanel_notDrawer() {
+        // FR-G4 ред. T-228 (паттерн agenda T-223): открытая панель + свайп
+        // вправо закрывает панель, а не открывает левый drawer.
+        var drawerOpens = 0
+        composeRule.setContent {
+            val panelOpen = remember { mutableStateOf(true) }
+            LoadedOutline(
+                quickPanelOpen = panelOpen.value,
+                onCloseQuickPanel = { panelOpen.value = false },
+                onOpenDrawer = { drawerOpens += 1 },
+            )
+        }
+        composeRule.onNodeWithTag("outline-quick-panel").assertIsDisplayed()
+
+        // Жест попадает на scrim поверх строки, но детектор корневого Box его
+        // обрабатывает (дочерние узлы не консюмят горизонталь).
+        composeRule.onNodeWithTag("outline-row-0").performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-quick-panel").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(0, drawerOpens) }
     }
 
     @Test
     fun rowTap_stillOpensRowMenu_afterHorizontalSwipes() {
         // Регресс: горизонтальный детектор не консюмит тапы — после свайпов
-        // короткий тап по строке по-прежнему открывает меню строки.
-        composeRule.setContent { LoadedOutline() }
+        // короткий тап по строке по-прежнему открывает меню строки. «Назад»
+        // закрывает панель через единственный диспетчер корня (S-026 FR-3,
+        // прецедент обёртки NavigationBackHandler выше).
+        composeRule.setContent {
+            val panelOpen = remember { mutableStateOf(false) }
+            NavigationBackHandler(
+                navState = NavState.of(Screen.Agenda).push(Screen.Outline("todo.org")),
+                signals = BackSignals(outlineQuickPanelOpen = panelOpen.value),
+                onCloseDrawer = {},
+                onHandledByScreen = {},
+                onPop = {},
+                onCloseQuickPanel = { panelOpen.value = false },
+            )
+            LoadedOutline(
+                quickPanelOpen = panelOpen.value,
+                onOpenQuickPanel = { panelOpen.value = true },
+                onCloseQuickPanel = { panelOpen.value = false },
+            )
+        }
         composeRule.onNodeWithTag("outline-row-0").performTouchInput { swipeLeft() }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("outline-quick-item-isearch-forward", useUnmergedTree = true)
-            .assertIsDisplayed()
-        // «Назад» закрывает быстрое меню (sheet), экран остаётся.
+        composeRule.onNodeWithTag("outline-quick-panel").assertIsDisplayed()
+        // «Назад» закрывает быструю панель первой (CloseQuickPanel), экран остаётся.
         Espresso.pressBack()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-quick-panel").assertDoesNotExist()
         composeRule.onNodeWithTag("outline-row-0").performTouchInput { swipeRight() }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("outline-row-0").performClick()
         // Пункт фокуса есть в меню каждой строки — меню открылось.
         composeRule.onNodeWithTag("outline-focus-0").assertIsDisplayed()
+    }
+
+    @Test
+    fun systemBack_closesQuickPanelBeforeTheNarrowing() {
+        // S-038 FR-G3 ред. T-228: панель открыта И сужение активно — «Назад»
+        // сначала закрывает панель (CloseQuickPanel), второй снимает сужение
+        // (guard экрана не тронут), файл остаётся.
+        val session = NarrowingSession()
+        session.setFocus(
+            "todo.org",
+            OutlineFocus(title = "Fix the door handle", level = 1, startLine = 0),
+            0..2,
+        )
+        var left = 0
+        val guard = ScreenBackGuard()
+        val navState = NavState.of(Screen.Agenda).push(Screen.Outline("todo.org"))
+        composeRule.setContent {
+            val panelOpen = remember { mutableStateOf(true) }
+            AndromacsTheme {
+                NavigationBackHandler(
+                    navState = navState,
+                    signals = BackSignals(
+                        outlineQuickPanelOpen = panelOpen.value,
+                        outlineNarrowingActive = guard.active,
+                    ),
+                    onCloseDrawer = {},
+                    onHandledByScreen = { guard.requestBack() },
+                    onPop = { left++ },
+                    onCloseQuickPanel = { panelOpen.value = false },
+                )
+                OutlineRoute(
+                    relativePath = "todo.org",
+                    repository = FakeOutlineRepository(document, documentRaw),
+                    narrowingSession = session,
+                    backGuard = guard,
+                    onBack = { left++ },
+                    onEdit = {},
+                    quickPanelOpen = panelOpen.value,
+                    onOpenQuickPanel = { panelOpen.value = true },
+                    onCloseQuickPanel = { panelOpen.value = false },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-quick-panel").assertIsDisplayed()
+
+        // Первый «Назад»: панель закрыта, сужение и файл остались.
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-quick-panel").assertDoesNotExist()
+        assertTrue(session.current("todo.org").isActive)
+        assertEquals(0, left)
+
+        // Второй «Назад»: сужение снято (guard экрана), файл остался.
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+        assertFalse(session.current("todo.org").isActive)
+        assertEquals(0, left)
     }
 
     @Test

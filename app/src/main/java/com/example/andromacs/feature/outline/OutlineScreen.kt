@@ -90,11 +90,12 @@ import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.mx.MxHandle
 import com.example.andromacs.feature.mx.MxPaletteSheet
-import com.example.andromacs.feature.mx.MxQuickMenuSheet
+import com.example.andromacs.feature.mx.MxQuickPanel
 import com.example.andromacs.feature.planning.PlanningFailure
 import com.example.andromacs.feature.planning.PlanningRepository
 import com.example.andromacs.feature.todo.TodoCycleRepository
 import com.example.andromacs.feature.todo.TodoFailure
+import com.example.andromacs.ui.navigation.RightDrawerHost
 import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AppMono
 import com.example.andromacs.ui.theme.AndromacsTheme
@@ -119,6 +120,13 @@ fun OutlineRoute(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onOpenDrawer: (() -> Unit)? = null,
+    /**
+     * Быстрая панель-меню левого свайпа (S-038 FR-G3 ред. T-228): открытость
+     * hoisted в AppRoot (паттерн S-039 FR-C5); дефолты — прямые вызовы/тесты.
+     */
+    quickPanelOpen: Boolean = false,
+    onOpenQuickPanel: () -> Unit = {},
+    onCloseQuickPanel: () -> Unit = {},
     onSearch: (() -> Unit)? = null,
     initialStartLine: Int? = null,
     /**
@@ -302,6 +310,9 @@ fun OutlineRoute(
         onBack = loggedBack,
         onEdit = loggedEdit,
         onOpenDrawer = onOpenDrawer,
+        quickPanelOpen = quickPanelOpen,
+        onOpenQuickPanel = onOpenQuickPanel,
+        onCloseQuickPanel = onCloseQuickPanel,
         onSearch = onSearch,
         onRetry = viewModel::retry,
         initialStartLine = initialStartLine,
@@ -352,6 +363,13 @@ fun OutlineScreen(
     onToggleFocus: (Headline) -> Unit = {},
     onEdit: (() -> Unit)? = null,
     onOpenDrawer: (() -> Unit)? = null,
+    /**
+     * Быстрая панель-меню левого свайпа (S-038 FR-G3 ред. T-228): открытость
+     * hoisted в AppRoot (паттерн S-039 FR-C5); дефолты — прямые вызовы/тесты.
+     */
+    quickPanelOpen: Boolean = false,
+    onOpenQuickPanel: () -> Unit = {},
+    onCloseQuickPanel: () -> Unit = {},
     onSearch: (() -> Unit)? = null,
     onRetry: () -> Unit = {},
     initialStartLine: Int? = null,
@@ -433,9 +451,6 @@ fun OutlineScreen(
         }
     }
     var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
-    // S-038 FR-G3 (ред. M47, T-227): the quick menu opened by a right-to-left
-    // swipe on the outline. rememberSaveable so a rotation keeps it open.
-    var quickMenuOpen by rememberSaveable { mutableStateOf(false) }
     // S-038 FR-P4 (T-210): the headline and the planning type of the open
     // DatePicker. A plain `remember` on purpose — the parsed [Headline] carries
     // live rows, so it is re-taken from the tapped row each time; a rotation
@@ -602,18 +617,9 @@ fun OutlineScreen(
             },
         )
     }
-    // S-038 FR-G3 (ред. M47, T-227): the left-swipe quick menu dispatches through
-    // the same runMxCommand as the palette (isearch-forward → the find panel).
-    if (quickMenuOpen) {
-        MxQuickMenuSheet(
-            commands = MxCommands.QUICK_OUTLINE,
-            onDismiss = { quickMenuOpen = false },
-            onCommand = { command ->
-                quickMenuOpen = false
-                runMxCommand(command)
-            },
-        )
-    }
+    // S-038 FR-G3 (ред. T-228): the quick panel lives in the RightDrawerHost
+    // overlay at the screen root (below); its items dispatch through the same
+    // runMxCommand as the palette (isearch-forward → the find panel).
     planningTarget?.let { (headline, type) ->
         // FR-P4: the initial date is the existing entry of this very type
         // (parsed defensively, `null` → today); «Убрать дату» exists only when
@@ -639,273 +645,300 @@ fun OutlineScreen(
     val onSearchAction = onSearch
     val drawerLabel = stringResource(R.string.drawer_open)
     val searchLabel = stringResource(R.string.files_search)
-    // S-038 FR-G3/FR-G4 (ред. M47, T-227): horizontal swipe on the outline root,
+    // S-038 FR-G3/FR-G4 (ред. T-228): horizontal swipe on the outline root,
     // the AgendaScreen pattern (T-222/T-223, порог ≈56.dp). Right-to-left opens
-    // the quick menu; left-to-right opens the file drawer via onOpenDrawer.
-    // Child gestures consume vertical/taps earlier (Main pass) and do not
-    // consume horizontal, so the list scroll and row taps are untouched. The
-    // detector consumes horizontal before the parent DrawerHost's
-    // anchoredDraggable. Keyed by onOpenDrawer identity (semantically stable
-    // callback from AppRoot); quickMenuOpen's setter is a stable saveable state.
+    // the quick RIGHT panel; left-to-right closes it when open, otherwise opens
+    // the file drawer via onOpenDrawer. Child gestures consume vertical/taps
+    // earlier (Main pass) and do not consume horizontal, so the list scroll and
+    // row taps are untouched; the swipe also works over the open panel's scrim.
+    // The detector consumes horizontal before the parent DrawerHost's
+    // anchoredDraggable. Keyed by quickPanelOpen (as agenda by filterPanelOpen)
+    // so the branches see the fresh panel state; the AppRoot callbacks read
+    // stable state holders only (no stale captures).
     val swipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
-    Scaffold(
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(onOpenDrawer) {
+            .pointerInput(quickPanelOpen) {
                 var totalDrag = 0f
                 detectHorizontalDragGestures(
                     onDragStart = { totalDrag = 0f },
                     onDragCancel = { totalDrag = 0f },
                     onDragEnd = {
                         if (totalDrag < -swipeThresholdPx) {
-                            quickMenuOpen = true
-                            AppLog.event(
-                                "ui.mx.quick_open",
-                                attributes = mapOf("screen" to "outline"),
-                            )
+                            if (!quickPanelOpen) {
+                                onOpenQuickPanel()
+                                AppLog.event(
+                                    "ui.mx.quick_open",
+                                    attributes = mapOf("screen" to "outline"),
+                                )
+                            }
                         } else if (totalDrag > swipeThresholdPx) {
-                            onOpenDrawer?.invoke()
+                            if (quickPanelOpen) onCloseQuickPanel() else onOpenDrawer?.invoke()
                         }
                         totalDrag = 0f
                     },
                     onHorizontalDrag = { _, dragAmount -> totalDrag += dragAmount },
                 )
             },
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = fileName,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                navigationIcon = {
-                    TextButton(onClick = onBack) {
-                        Text(stringResource(R.string.outline_back))
-                    }
-                },
-                actions = {
-                    onOpenDrawer?.let { open ->
-                        IconButton(
-                            onClick = open,
-                            modifier = Modifier
-                                .testTag("drawer-open")
-                                .semantics { contentDescription = drawerLabel },
-                        ) {
-                            Text("☰")
-                        }
-                    }
-                    // FR-B1: search is reachable while a file is already open,
-                    // right from the outline header (S-020, T-115). An icon keeps
-                    // the long «Редактировать» action and the title readable.
-                    if (onSearchAction != null) {
-                        IconButton(
-                            onClick = onSearchAction,
-                            modifier = Modifier
-                                .testTag("outline-search")
-                                .semantics { contentDescription = searchLabel },
-                        ) {
-                            Text("⌕", style = MaterialTheme.typography.titleLarge)
-                        }
-                    }
-                    if (onEditAction != null && state is OutlineState.Loaded) {
-                        TextButton(onClick = onEditAction) {
-                            Text(stringResource(R.string.outline_edit))
-                        }
-                    }
-                    Box {
-                        TextButton(onClick = { menuExpanded = true }) {
-                            Text("⋮")
-                        }
-                        DropdownMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.outline_collapse_all)) },
-                                onClick = {
-                                    menuExpanded = false
-                                    AppLog.event("ui.outline.collapse_all")
-                                    onCollapseAll()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.outline_expand_all)) },
-                                onClick = {
-                                    menuExpanded = false
-                                    AppLog.event("ui.outline.expand_all")
-                                    onExpandAll()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.outline_narrow)) },
-                                onClick = {
-                                    menuExpanded = false
-                                    AppLog.event("ui.outline.narrow")
-                                    narrowDialogOpen = true
-                                },
-                                enabled = canNarrow,
-                                modifier = Modifier.testTag("outline-narrow"),
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.outline_find)) },
-                                onClick = {
-                                    menuExpanded = false
-                                    findOpen = true
-                                    AppLog.event("ui.outline.find_open")
-                                },
-                                enabled = canNarrow,
-                                modifier = Modifier.testTag("outline-find-open"),
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.outline_engine_query)) },
-                                onClick = {
-                                    menuExpanded = false
-                                    engineDialogOpen = true
-                                },
-                                modifier = Modifier.testTag("outline-engine-query"),
-                            )
-                            if (onClockOut != null) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.outline_clock_out)) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        AppLog.event("ui.outline.clock_out")
-                                        onClockOut.invoke()
-                                    },
-                                    modifier = Modifier.testTag("outline-clock-out"),
-                                )
-                            }
-                            if (onOpenVersions != null) {
-                                // S-035 FR-E/FR-I: the entry exists only while the
-                                // history is available for the current folder.
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.outline_versions)) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        AppLog.event("ui.versions.open")
-                                        onOpenVersions.invoke()
-                                    },
-                                    modifier = Modifier.testTag("outline-versions"),
-                                )
-                            }
-                        }
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            // S-038 FR-T2: the «tap a row» banner sits right under the top bar,
-            // above the error banners — it is the most transient state.
-            pendingCommandId?.let { id ->
-                MxTargetBanner(
-                    commandId = id,
-                    onCancel = { onSetPendingCommand(null) },
-                )
-            }
-            clockFailure?.let { failure ->
-                Text(
-                    text = clockFailureMessage(failure),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .testTag("outline-clock-error"),
-                )
-            }
-            todoFailure?.let { failure ->
-                // S-037 FR-T5: the TODO/DONE errors reuse the clock texts where
-                // the meaning is the same; only NOT_FOUND has its own wording.
-                Text(
-                    text = todoFailureMessage(failure),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .testTag("outline-todo-error"),
-                )
-            }
-            planningFailure?.let { failure ->
-                // S-038 FR-P3: planning errors reuse the clock texts where the
-                // meaning is the same; only NOT_FOUND has its own wording.
-                Text(
-                    text = planningFailureMessage(failure),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .testTag("outline-planning-error"),
-                )
-            }
-            if (focusLost) {
-                // S-017 FR-9/US-30: the anchor did not survive the reload; the
-                // filter (if any) is kept and the whole file is shown again.
-                Text(
-                    text = stringResource(R.string.outline_narrow_focus_lost),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .testTag("outline-focus-lost"),
-                )
-            }
-            Box(modifier = Modifier.weight(1f)) {
-                when (state) {
-                    OutlineState.Loading -> LoadingContent()
-                    is OutlineState.Loaded -> OutlineContent(
-                        document = state.document,
-                        rawText = state.rawText,
-                        rows = rows,
-                        folding = folding,
-                        onToggleFolding = onToggleFolding,
-                        narrowing = narrowing,
-                        onClearNarrowing = onClearNarrowing,
-                        onToggleFocus = onToggleFocus,
-                        initialStartLine = initialStartLine,
-                        onRefile = onRefile,
-                        onProperties = onProperties,
-                        clockTotals = clockTotals,
-                        onClockIn = onClockIn,
-                        onCycleTodo = onCycleTodo,
-                        onLinkClick = onLinkClick,
-                        scrollTarget = scrollTarget,
-                        todoKeywords = todoKeywords,
-                        findOpen = findOpen,
-                        findQuery = findQuery,
-                        onFindQueryChange = { query -> findQuery = query },
-                        onFindClose = {
-                            findOpen = false
-                            findQuery = ""
-                            AppLog.event("ui.outline.find_close")
-                        },
-                        pendingCommandId = pendingCommandId,
-                        onCommandTarget = runPendingOnRow,
-                    )
-                    is OutlineState.Error -> ErrorContent(state = state, onRetry = onRetry)
-                }
-            }
-            // S-038 FR-M1 (ред. M47, T-227): the M-x handle strip is the
-            // bottom-most element of a loaded outline; hidden while
-            // loading/error and for an empty file. Swipe up (or tap) opens the
-            // palette; the find panel (FR-F1) sits above it.
-            if (state is OutlineState.Loaded && rows.isNotEmpty()) {
-                MxHandle(
-                    testTag = "outline-mx-handle",
-                    onOpen = {
-                        mxSheetOpen = true
-                        AppLog.event(
-                            "ui.mx.open",
-                            attributes = mapOf("screen" to "outline"),
+    ) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = fileName,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     },
+                    navigationIcon = {
+                        TextButton(onClick = onBack) {
+                            Text(stringResource(R.string.outline_back))
+                        }
+                    },
+                    actions = {
+                        onOpenDrawer?.let { open ->
+                            IconButton(
+                                onClick = open,
+                                modifier = Modifier
+                                    .testTag("drawer-open")
+                                    .semantics { contentDescription = drawerLabel },
+                            ) {
+                                Text("☰")
+                            }
+                        }
+                        // FR-B1: search is reachable while a file is already open,
+                        // right from the outline header (S-020, T-115). An icon keeps
+                        // the long «Редактировать» action and the title readable.
+                        if (onSearchAction != null) {
+                            IconButton(
+                                onClick = onSearchAction,
+                                modifier = Modifier
+                                    .testTag("outline-search")
+                                    .semantics { contentDescription = searchLabel },
+                            ) {
+                                Text("⌕", style = MaterialTheme.typography.titleLarge)
+                            }
+                        }
+                        if (onEditAction != null && state is OutlineState.Loaded) {
+                            TextButton(onClick = onEditAction) {
+                                Text(stringResource(R.string.outline_edit))
+                            }
+                        }
+                        Box {
+                            TextButton(onClick = { menuExpanded = true }) {
+                                Text("⋮")
+                            }
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.outline_collapse_all)) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        AppLog.event("ui.outline.collapse_all")
+                                        onCollapseAll()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.outline_expand_all)) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        AppLog.event("ui.outline.expand_all")
+                                        onExpandAll()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.outline_narrow)) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        AppLog.event("ui.outline.narrow")
+                                        narrowDialogOpen = true
+                                    },
+                                    enabled = canNarrow,
+                                    modifier = Modifier.testTag("outline-narrow"),
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.outline_find)) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        findOpen = true
+                                        AppLog.event("ui.outline.find_open")
+                                    },
+                                    enabled = canNarrow,
+                                    modifier = Modifier.testTag("outline-find-open"),
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.outline_engine_query)) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        engineDialogOpen = true
+                                    },
+                                    modifier = Modifier.testTag("outline-engine-query"),
+                                )
+                                if (onClockOut != null) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.outline_clock_out)) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            AppLog.event("ui.outline.clock_out")
+                                            onClockOut.invoke()
+                                        },
+                                        modifier = Modifier.testTag("outline-clock-out"),
+                                    )
+                                }
+                                if (onOpenVersions != null) {
+                                    // S-035 FR-E/FR-I: the entry exists only while the
+                                    // history is available for the current folder.
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.outline_versions)) },
+                                        onClick = {
+                                            menuExpanded = false
+                                            AppLog.event("ui.versions.open")
+                                            onOpenVersions.invoke()
+                                        },
+                                        modifier = Modifier.testTag("outline-versions"),
+                                    )
+                                }
+                            }
+                        }
+                    },
                 )
+            },
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                // S-038 FR-T2: the «tap a row» banner sits right under the top bar,
+                // above the error banners — it is the most transient state.
+                pendingCommandId?.let { id ->
+                    MxTargetBanner(
+                        commandId = id,
+                        onCancel = { onSetPendingCommand(null) },
+                    )
+                }
+                clockFailure?.let { failure ->
+                    Text(
+                        text = clockFailureMessage(failure),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .testTag("outline-clock-error"),
+                    )
+                }
+                todoFailure?.let { failure ->
+                    // S-037 FR-T5: the TODO/DONE errors reuse the clock texts where
+                    // the meaning is the same; only NOT_FOUND has its own wording.
+                    Text(
+                        text = todoFailureMessage(failure),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .testTag("outline-todo-error"),
+                    )
+                }
+                planningFailure?.let { failure ->
+                    // S-038 FR-P3: planning errors reuse the clock texts where the
+                    // meaning is the same; only NOT_FOUND has its own wording.
+                    Text(
+                        text = planningFailureMessage(failure),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .testTag("outline-planning-error"),
+                    )
+                }
+                if (focusLost) {
+                    // S-017 FR-9/US-30: the anchor did not survive the reload; the
+                    // filter (if any) is kept and the whole file is shown again.
+                    Text(
+                        text = stringResource(R.string.outline_narrow_focus_lost),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .testTag("outline-focus-lost"),
+                    )
+                }
+                Box(modifier = Modifier.weight(1f)) {
+                    when (state) {
+                        OutlineState.Loading -> LoadingContent()
+                        is OutlineState.Loaded -> OutlineContent(
+                            document = state.document,
+                            rawText = state.rawText,
+                            rows = rows,
+                            folding = folding,
+                            onToggleFolding = onToggleFolding,
+                            narrowing = narrowing,
+                            onClearNarrowing = onClearNarrowing,
+                            onToggleFocus = onToggleFocus,
+                            initialStartLine = initialStartLine,
+                            onRefile = onRefile,
+                            onProperties = onProperties,
+                            clockTotals = clockTotals,
+                            onClockIn = onClockIn,
+                            onCycleTodo = onCycleTodo,
+                            onLinkClick = onLinkClick,
+                            scrollTarget = scrollTarget,
+                            todoKeywords = todoKeywords,
+                            findOpen = findOpen,
+                            findQuery = findQuery,
+                            onFindQueryChange = { query -> findQuery = query },
+                            onFindClose = {
+                                findOpen = false
+                                findQuery = ""
+                                AppLog.event("ui.outline.find_close")
+                            },
+                            pendingCommandId = pendingCommandId,
+                            onCommandTarget = runPendingOnRow,
+                        )
+                        is OutlineState.Error -> ErrorContent(state = state, onRetry = onRetry)
+                    }
+                }
+                // S-038 FR-M1 (ред. M47, T-227): the M-x handle strip is the
+                // bottom-most element of a loaded outline; hidden while
+                // loading/error and for an empty file. Swipe up (or tap) opens the
+                // palette; the find panel (FR-F1) sits above it.
+                if (state is OutlineState.Loaded && rows.isNotEmpty()) {
+                    MxHandle(
+                        testTag = "outline-mx-handle",
+                        onOpen = {
+                            mxSheetOpen = true
+                            AppLog.event(
+                                "ui.mx.open",
+                                attributes = mapOf("screen" to "outline"),
+                            )
+                        },
+                    )
+                }
             }
+        }
+        // S-038 FR-G3 (ред. T-228): overlay правой быстрой панели поверх
+        // контента — как панель фильтров повестки (паттерн AgendaScreen).
+        // Открытость hoisted в AppRoot; «Назад» закрывает панель первой
+        // (BackOutcome.CloseQuickPanel единственного диспетчера, S-026 FR-3).
+        RightDrawerHost(
+            open = quickPanelOpen,
+            onClose = onCloseQuickPanel,
+            scrimTag = "outline-quick-panel-scrim",
+            panelTag = "outline-quick-panel",
+        ) {
+            MxQuickPanel(
+                commands = MxCommands.QUICK_OUTLINE,
+                onClose = onCloseQuickPanel,
+                onCommand = { command ->
+                    onCloseQuickPanel()
+                    runMxCommand(command)
+                },
+            )
         }
     }
 }
