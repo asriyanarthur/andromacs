@@ -398,8 +398,7 @@
 ## Статусы
 
 Сводная таблица статусов milestone — [docs/STATE.md](STATE.md) § «Milestones»;
-детали закрытых — [docs/history/STATE-archive.md](history/STATE-archive.md) и
-[docs/history/BACKLOG-archive.md](history/BACKLOG-archive.md). Прежняя
+детали закрытых — [единый архив milestone](history/milestones/README.md). Прежняя
 «итоговая таблица статусов» этого файла удалена при гигиене A–G (2026-11-17):
 она дублировала STATE и устаревала (последняя правка — эпоха M14/M25).
 

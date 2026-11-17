@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+#
+# andromacs documentation lint (T-226, гигиена I; docs/15 п.7б).
+#
+# Дешёвые проверки согласованности документов (без сборки/тестов):
+#   1. битые относительные md-ссылки (docs/ + CHANGELOG.md);
+#   2. STATE.md ≤ 120 строк («≈1 экран», docs/15 п.7a);
+#   3. деплой-факты (коммиты/sha из реестра) не копируются в живые документы
+#      (STATE/BACKLOG/спеки/CHANGELOG/docs 00–14) — только ссылки;
+#   4. все spec-локальные OQ-Sxxx есть в реестре OPEN-QUESTIONS.md;
+#   5. в живых документах нет ссылок на правила делегирования по номерам
+#      (только R-ID; исторические task-файлы не проверяются).
+#
+# Скрипт никогда не фальсифицирует успех: проваленные проверки дают exit 1.
+# Не входит в check.sh (docs-гейт не блокирует сборку); запуск — вручную
+# или primary после правок docs/.
+#
+# Usage: ./scripts/docs-lint.sh
+
+set -uo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT" || exit 1
+
+STATUS=0
+FAILED_STEPS=()
+SKIPPED_STEPS=()
+
+step_ok()   { echo "[ OK ] $1"; }
+step_fail() { echo "[FAIL] $1"; FAILED_STEPS+=("$1"); STATUS=1; }
+step_skip() { echo "[SKIP] $1"; SKIPPED_STEPS+=("$1"); }
+
+echo "== andromacs docs-lint =="
+
+# Живые документы (не архивы/задачи): для проверок 3 и 5.
+LIVE_FILES=(docs/STATE.md docs/BACKLOG.md docs/OPEN-QUESTIONS.md docs/DECISIONS.md
+            docs/testing-flaky.md docs/14-roadmap.md docs/15-agent-workflow.md
+            CHANGELOG.md)
+while IFS= read -r f; do LIVE_FILES+=("$f"); done < <(find docs/specs -name 'S-*.md' | sort)
+while IFS= read -r f; do LIVE_FILES+=("$f"); done < <(find docs -maxdepth 1 -name '[0-9][0-9]-*.md' ! -name '15-*' | sort)
+
+# --- 1. Ссылки -----------------------------------------------------------
+if command -v python3 >/dev/null 2>&1; then
+  LINK_OUT="$(python3 - << 'PYEOF'
+import re, os
+bad = []
+targets = ['CHANGELOG.md']
+if os.path.exists('README.md'): targets.append('README.md')
+for root, _, files in os.walk('docs'):
+    for f in files:
+        if f.endswith('.md'): targets.append(os.path.join(root, f))
+for p in targets:
+    for m in re.finditer(r'\[[^\]]*\]\(([^)]+)\)', open(p).read()):
+        link = m.group(1).split('#')[0]
+        if not link or link.startswith(('http', 'mailto:')): continue
+        if not os.path.exists(os.path.normpath(os.path.join(os.path.dirname(p), link))):
+            bad.append(f'{p}: {link}')
+print('\n'.join(bad))
+PYEOF
+)"
+  if [ -z "$LINK_OUT" ]; then
+    step_ok "md-ссылки: битых нет"
+  else
+    step_fail "md-ссылки: битые"
+    echo "$LINK_OUT" | sed 's/^/       /'
+  fi
+else
+  step_skip "md-ссылки (нет python3)"
+fi
+
+# --- 2. Размер STATE -----------------------------------------------------
+STATE_LINES=$(wc -l < docs/STATE.md | tr -d ' ')
+if [ "$STATE_LINES" -le 120 ]; then
+  step_ok "STATE.md: $STATE_LINES строк (≤120)"
+else
+  step_fail "STATE.md: $STATE_LINES строк (>120 — «≈1 экран», docs/15 п.7a)"
+fi
+
+# --- 3. Деплой-факты только в реестре ------------------------------------
+DEPLOY_HITS=""
+if [ -f docs/history/deployments.md ]; then
+  # sha256-префиксы (≥8 hex) — деплой-специфичные факты; короткие коммит-хеши
+  # могут легитимно встречаться как provenance замеров (docs/11, OQ) — не флагуются.
+  TOKENS="$(grep -oE '`[0-9a-f]{8,40}(…)?`' docs/history/deployments.md | tr -d '\`' | sed 's/…$//' | sort -u)"
+  for t in $TOKENS; do
+    for f in "${LIVE_FILES[@]}"; do
+      if grep -q "$t" "$f" 2>/dev/null; then
+        DEPLOY_HITS+="       $f: $t"$'\n'
+      fi
+    done
+  done
+  if [ -z "$DEPLOY_HITS" ]; then
+    step_ok "деплой-факты: в живых документах копий нет (реестр + архивы)"
+  else
+    step_fail "деплой-факты скопированы в живые документы (docs/15 п.7б — ссылки, не копии)"
+    printf '%s' "$DEPLOY_HITS"
+  fi
+else
+  step_skip "деплой-факты (нет docs/history/deployments.md)"
+fi
+
+# --- 4. Реестр OQ-Sxxx ---------------------------------------------------
+OQ_MISSING=""
+for id in $(grep -hoE 'OQ-S[0-9]{3}-[0-9]+' docs/specs/S-*.md | sort -u); do
+  if ! grep -q "$id" docs/OPEN-QUESTIONS.md; then
+    OQ_MISSING+="       $id"$'\n'
+  fi
+done
+if [ -z "$OQ_MISSING" ]; then
+  step_ok "OQ-Sxxx: все spec-локальные вопросы в реестре OPEN-QUESTIONS"
+else
+  step_fail "OQ-Sxxx нет в реестре OPEN-QUESTIONS.md (docs/15 п.14)"
+  printf '%s' "$OQ_MISSING"
+fi
+
+# --- 5. Ссылки на правила делегирования по номерам -----------------------
+# Ловим только delegation-контекст (старая нумерация AGENTS.md):
+# «правило N делегирования», «правило N AGENTS», «п.N AGENTS».
+# Ссылки на верхнеуровневые пункты docs/15 (правило 4/5/8/9/14 — ADR,
+# запреты, неопределённость) стабильны и не флагуются.
+RULE_HITS=""
+for f in "${LIVE_FILES[@]}"; do
+  case "$f" in docs/15-agent-workflow.md) continue ;; esac  # там таблица старой нумерации
+  HITS="$(grep -nE 'правил[ао] [0-9]+ делегирования|правило [0-9]+ AGENTS|п\.[0-9]+ AGENTS' "$f" 2>/dev/null)"
+  if [ -n "$HITS" ]; then
+    RULE_HITS+="       $f:"$'\n'"$(echo "$HITS" | sed 's/^/         /')"$'\n'
+  fi
+done
+if [ -z "$RULE_HITS" ]; then
+  step_ok "правила делегирования: ссылки по R-ID, не по номерам"
+else
+  step_fail "ссылки на правила делегирования по номерам (docs/15 — только R-ID)"
+  printf '%s' "$RULE_HITS"
+fi
+
+# --- Итог ----------------------------------------------------------------
+echo
+if [ "$STATUS" -eq 0 ]; then
+  echo "docs-lint: SUCCESS (${#SKIPPED_STEPS[@]} skip)"
+else
+  echo "docs-lint: FAILED (${#FAILED_STEPS[@]}): ${FAILED_STEPS[*]}"
+fi
+exit "$STATUS"

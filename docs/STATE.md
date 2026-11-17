@@ -3,7 +3,7 @@
 > Обновлять после каждой задачи ([docs/15-agent-workflow.md](15-agent-workflow.md) п.7).
 > Этот файл — только **текущее** состояние (≈1 экран): статусные строки и
 > ссылки, без пересказа фактов (п.7б). Детали milestone M0…M46 —
-> [docs/history/STATE-archive.md](history/STATE-archive.md); активные задачи —
+> [единый архив milestone](history/milestones/README.md); активные задачи —
 > [docs/BACKLOG.md](BACKLOG.md); деплои — [реестр](history/deployments.md);
 > environmental-падения — [docs/testing-flaky.md](testing-flaky.md).
 > Дата последнего обновления: 2026-11-17 (гигиена A–G: факты деплоев/гейтов —
@@ -15,7 +15,7 @@
   2026-11-16, **AC-8 подтверждён владельцем 2026-11-17** («принимаю»):
   повестка на весь экран, фильтры/режимы/org-запрос в правой панели,
   время дня как в Emacs. Гейт и dogfood-фиксы — T-221…T-224; деплой —
-  [реестр](history/deployments.md). Детали — [архив](history/STATE-archive.md).
+  [реестр](history/deployments.md). Детали — [M46](history/milestones/M46.md).
 - **Долг подтверждения владельца:** отсутствует — M0–M46 приняты владельцем;
   R-DEBT (лимит ≤2) соблюдён.
 - **Процесс:** быстрый режим разработки — DEFAULT (docs/15 § «Режимы
@@ -29,7 +29,8 @@
 
 ## Milestones (сводка)
 
-Детали каждого milestone — в [архиве](history/STATE-archive.md) (поиск по «Milestone:** M<N>»).
+Детали каждого milestone — в [едином архиве](history/milestones/README.md)
+(один milestone — один файл: задачи/статусы + нарративы STATE).
 
 | Milestone | Суть | Спека/ADR | Статус |
 |---|---|---|---|

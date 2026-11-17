@@ -34,9 +34,10 @@
    7a. **STATE/BACKLOG — живые документы, не архив** (с 2026-11-16, T-216):
    STATE.md — только текущее состояние (≈1 экран) и сводная таблица milestone;
    BACKLOG.md — только активные/запланированные задачи. Milestone закрыт
-   подтверждением владельца (AC) → детали переносятся в
-   [docs/history/STATE-archive.md](history/STATE-archive.md) и
-   [docs/history/BACKLOG-archive.md](history/BACKLOG-archive.md).
+   подтверждением владельца (AC) → детали переносятся в единый архив
+   [docs/history/milestones/](history/milestones/README.md) (один milestone —
+   один файл: задачи/статусы + нарративы STATE; T-226). Legacy-осадок STATE
+   вне milestone — [docs/history/STATE-archive.md](history/STATE-archive.md).
    В STATE не держать процессный нарратив («сопровождение процесса»,
    истории решений) — это архив и docs/15; в STATE — только текущее
    состояние и ссылки.
@@ -226,6 +227,11 @@ APK + копия в папку тестирования, код не прави�
 
 ## Инфраструктура проверок
 
+- `scripts/docs-lint.sh` (T-226) — дешёвые проверки согласованности docs/:
+  битые md-ссылки, STATE ≤120 строк, деплой-факты не копируются в живые
+  документы, реестр OQ-Sxxx полон, ссылки на правила делегирования — по
+  R-ID. Запуск — вручную/primary после правок docs/; в check.sh не входит
+  (docs-гейт не блокирует сборку).
 - Реестр деплоев: [docs/history/deployments.md](history/deployments.md) —
   единственный источник фактов о сборках в папке тестирования (R-DEPLOY, п.7б).
 - `scripts/check.sh` — JVM-тесты + lint + `assembleDebug` (с SDK); никогда не
