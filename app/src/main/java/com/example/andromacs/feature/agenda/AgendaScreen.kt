@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,6 +39,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -173,122 +177,151 @@ fun AgendaScreen(
     LaunchedEffect(state.query) {
         if (state.query != queryText) queryText = state.query
     }
-    // T-219 (круг 3): без Scaffold фон экрана не закрашивался — в системной
-    // night-теме окно (android:Theme.Material.Light.NoActionBar без values-night)
-    // давало белый фон при тексте из тёмной схемы. Фон — из colorScheme темы,
-    // как раньше закрашивал Scaffold; fillMaxSize покрывает и область статус-бара.
+    // T-219 (круг 3) / T-222: без Scaffold фон и контент-цвет экрана даёт
+    // Surface(color = background): LocalContentColor = onBackground — Text без
+    // явного color читается и в dark-теме (догфид T-222: после удаления
+    // Scaffold чёрный текст на тёмном фоне). fillMaxSize покрывает и область
+    // статус-бара. Корневой Box остаётся ради overlay панели (RightDrawerHost
+    // рисуется поверх Surface).
+    // T-222 (S-039 FR-C4): свайп по содержимому открывает/закрывает панель.
+    // Горизонтальный детектор на корневом Box не ломает вертикальный скролл
+    // списка и тапы/long-press строк: дочерние жесты консюмят свои события
+    // раньше (Main-pass), горизонталь они не консюмят; свайп проходит и по
+    // scrim/листу открытой панели. Ключ filterPanelOpen перезапускает детектор
+    // с актуальным состоянием панели. Порог ≈56.dp в px текущей плотности.
+    val swipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .pointerInput(filterPanelOpen) {
+                var totalDrag = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { totalDrag = 0f },
+                    onDragCancel = { totalDrag = 0f },
+                    onDragEnd = {
+                        if (totalDrag < -swipeThresholdPx && !filterPanelOpen) {
+                            onOpenFilterPanel()
+                        } else if (totalDrag > swipeThresholdPx && filterPanelOpen) {
+                            onCloseFilterPanel()
+                        }
+                        totalDrag = 0f
+                    },
+                    onHorizontalDrag = { _, dragAmount -> totalDrag += dragAmount },
+                )
+            },
     ) {
-        // T-219 (круг 2): экран без Scaffold при enableEdgeToEdge — шапка
-        // иначе рисуется под статус-баром, а modeline под gesture-баром
-        // (блокер T-220). systemBarsPadding: статус-бар сверху + навбар снизу.
-        Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
-            AgendaHeader(
-                state = state,
-                onBack = onBack,
-                filterPanelActive = state.filter.isActive || state.queryActive,
-                onToggleFilterPanel = {
-                    if (filterPanelOpen) onCloseFilterPanel() else onOpenFilterPanel()
-                },
-                onOpenHelp = onOpenHelp,
-                onOpenDrawer = onOpenDrawer,
-            )
-            Box(modifier = Modifier.weight(1f)) {
-                when {
-                    state.loading && state.sections.isEmpty() -> {
-                        Box(
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+        ) {
+            // T-219 (круг 2): экран без Scaffold при enableEdgeToEdge — шапка
+            // иначе рисуется под статус-баром, а modeline под gesture-баром
+            // (блокер T-220). systemBarsPadding: статус-бар сверху + навбар снизу.
+            Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
+                AgendaHeader(
+                    state = state,
+                    onBack = onBack,
+                    filterPanelActive = state.filter.isActive || state.queryActive,
+                    onToggleFilterPanel = {
+                        if (filterPanelOpen) onCloseFilterPanel() else onOpenFilterPanel()
+                    },
+                    onOpenHelp = onOpenHelp,
+                    onOpenDrawer = onOpenDrawer,
+                )
+                Box(modifier = Modifier.weight(1f)) {
+                    when {
+                        state.loading && state.sections.isEmpty() -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("agenda-loading"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator()
+                            }
+                        }
+
+                        state.errorMessage != null -> AgendaError(
+                            onRetry = {
+                                AppLog.event("ui.agenda.refresh")
+                                onRetry()
+                            },
+                        )
+
+                        state.sections.isEmpty() -> AgendaEmpty()
+
+                        else -> LazyColumn(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .testTag("agenda-loading"),
-                            contentAlignment = Alignment.Center,
+                                .testTag("agenda-list"),
+                            contentPadding = PaddingValues(vertical = 8.dp),
                         ) {
-                            CircularProgressIndicator()
-                        }
-                    }
-
-                    state.errorMessage != null -> AgendaError(
-                        onRetry = {
-                            AppLog.event("ui.agenda.refresh")
-                            onRetry()
-                        },
-                    )
-
-                    state.sections.isEmpty() -> AgendaEmpty()
-
-                    else -> LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("agenda-list"),
-                        contentPadding = PaddingValues(vertical = 8.dp),
-                    ) {
-                        for (section in state.sections) {
-                            val collapsed = section.section in state.collapsedSections
-                            item(key = "section-${section.section}") {
-                                AgendaSectionHeader(
-                                    section = section,
-                                    collapsed = collapsed,
-                                    onToggle = { onToggleSection(section.section) },
-                                )
-                            }
-                            // Свёрнутый раздел показывает только заголовок со
-                            // счётчиком (S-023) — дневные заголовки тоже скрыты.
-                            if (!collapsed) {
-                                // S-039 FR-A3/FR-D: порядок времени и колонка
-                                // времени — только в дневных группах TODAY и
-                                // THIS_WEEK; OVERDUE/NO_DATE — как раньше.
-                                val timedSection = section.section == AgendaSection.TODAY ||
-                                    section.section == AgendaSection.THIS_WEEK
-                                // S-031 FR-C1: дни внутри секции, NO_DATE — без
-                                // заголовков (AgendaDays.group).
-                                for (day in AgendaDays.group(section.entries)) {
-                                    val entries = if (timedSection) {
-                                        AgendaTimeOrder.orderDay(day.entries)
-                                    } else {
-                                        day.entries
-                                    }
-                                    val timeColumnChars = if (timedSection) {
-                                        entries.maxOfOrNull { timeTextOf(it).length } ?: 0
-                                    } else {
-                                        0
-                                    }
-                                    val date = day.date
-                                    if (date != null) {
-                                        item(key = "day-${section.section}-$date") {
-                                            AgendaDayHeader(date = date)
+                            for (section in state.sections) {
+                                val collapsed = section.section in state.collapsedSections
+                                item(key = "section-${section.section}") {
+                                    AgendaSectionHeader(
+                                        section = section,
+                                        collapsed = collapsed,
+                                        onToggle = { onToggleSection(section.section) },
+                                    )
+                                }
+                                // Свёрнутый раздел показывает только заголовок со
+                                // счётчиком (S-023) — дневные заголовки тоже скрыты.
+                                if (!collapsed) {
+                                    // S-039 FR-A3/FR-D: порядок времени и колонка
+                                    // времени — только в дневных группах TODAY и
+                                    // THIS_WEEK; OVERDUE/NO_DATE — как раньше.
+                                    val timedSection = section.section == AgendaSection.TODAY ||
+                                        section.section == AgendaSection.THIS_WEEK
+                                    // S-031 FR-C1: дни внутри секции, NO_DATE — без
+                                    // заголовков (AgendaDays.group).
+                                    for (day in AgendaDays.group(section.entries)) {
+                                        val entries = if (timedSection) {
+                                            AgendaTimeOrder.orderDay(day.entries)
+                                        } else {
+                                            day.entries
                                         }
-                                    }
-                                    items(
-                                        items = entries,
-                                        key = { entry -> "${entry.filePath}:${entry.startLine}" },
-                                    ) { entry ->
-                                        AgendaRow(
-                                            entry = entry,
-                                            today = state.today,
-                                            todoKeywords = state.todoKeywords,
-                                            timeText = timeTextOf(entry),
-                                            timeColumnChars = timeColumnChars,
-                                            onOpen = { focus ->
-                                                onOpen(entry.filePath, entry.startLine, focus)
-                                            },
-                                            onRefile = { onRefile(entry.filePath, entry.startLine) },
-                                            onProperties = {
-                                                onProperties(entry.filePath, entry.startLine)
-                                            },
-                                        )
+                                        val timeColumnChars = if (timedSection) {
+                                            entries.maxOfOrNull { timeTextOf(it).length } ?: 0
+                                        } else {
+                                            0
+                                        }
+                                        val date = day.date
+                                        if (date != null) {
+                                            item(key = "day-${section.section}-$date") {
+                                                AgendaDayHeader(date = date)
+                                            }
+                                        }
+                                        items(
+                                            items = entries,
+                                            key = { entry -> "${entry.filePath}:${entry.startLine}" },
+                                        ) { entry ->
+                                            AgendaRow(
+                                                entry = entry,
+                                                today = state.today,
+                                                todoKeywords = state.todoKeywords,
+                                                timeText = timeTextOf(entry),
+                                                timeColumnChars = timeColumnChars,
+                                                onOpen = { focus ->
+                                                    onOpen(entry.filePath, entry.startLine, focus)
+                                                },
+                                                onRefile = { onRefile(entry.filePath, entry.startLine) },
+                                                onProperties = {
+                                                    onProperties(entry.filePath, entry.startLine)
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
+                // Строка состояния рендерится всегда — в том числе в
+                // loading/empty/error: по тексту «Agenda: …» Maestro ждёт
+                // домашний экран сразу после запуска (S-039 FR-B3).
+                AgendaModeline(state = state, indexStatus = indexStatus)
             }
-            // Строка состояния рендерится всегда — в том числе в
-            // loading/empty/error: по тексту «Agenda: …» Maestro ждёт
-            // домашний экран сразу после запуска (S-039 FR-B3).
-            AgendaModeline(state = state, indexStatus = indexStatus)
         }
         RightDrawerHost(open = filterPanelOpen, onClose = onCloseFilterPanel) {
             AgendaFilterPanel(

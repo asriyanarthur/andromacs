@@ -436,6 +436,20 @@
 
 ### Fixed
 
+- **Чёрный текст повестки в dark-теме + свайп открытия панели фильтров**
+  (S-039 FR-C4/§7, T-222, догфид владельца): после удаления Scaffold (T-219)
+  корневой Box закрашивал фон, но не предоставлял `LocalContentColor` — Text
+  без явного color (заголовок шапки, title строк, колонка времени) рендерился
+  чёрным на тёмном. Контент обёрнут в `Surface(color = background)` →
+  `LocalContentColor = onBackground` (семантика Scaffold); Box остался ради
+  overlay панели. Добавлен свайп по содержимому: справа налево открывает
+  панель фильтров, слева направо закрывает (порог ≈56.dp,
+  `detectHorizontalDragGestures` на корневом Box с ключом `filterPanelOpen`);
+  вертикальный скролл списка, тапы/long-press строк и кнопка «/» не затронуты.
+  Instrumented `AgendaScreenTest` +4 теста (свайпы, тап после свайпов,
+  вертикальный скролл, dark-рендер): 41/41; unit 530/0; visual sanity
+  light/dark на эмуляторе — текст читается в обеих темах.
+
 - **Устаревший instrumented-тест narrowing в outline** (T-201, гейт T-200,
   S-032 FR-C1): `OutlineScreenTest::tappingRow_narrowsToThatHeadline` ждал
   сужения от **короткого** тапа (S-019) — после S-032 короткий тап открывает

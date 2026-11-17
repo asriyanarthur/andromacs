@@ -9,12 +9,17 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -652,6 +657,94 @@ class AgendaScreenTest {
         composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
         composeRule.onNodeWithTag("agenda-list").assertIsDisplayed()
         composeRule.runOnIdle { assertEquals(0, popped) }
+    }
+
+    // --- T-222: свайп по содержимому (S-039 FR-C4) + dark-рендер ------------
+
+    @Test
+    fun swipeLeft_opensFilterPanel_swipeRight_closesIt() {
+        setPanelContent(state = AgendaUiState(groups = groups(), loading = false))
+        composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
+
+        // Свайп справа налево по списку открывает панель (порог ≈56.dp).
+        composeRule.onNodeWithTag("agenda-list").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-filter-panel").assertIsDisplayed()
+
+        // Обратный свайп закрывает: жест попадает на scrim поверх списка,
+        // но детектор корневого Box его обрабатывает (дочерние узлы не
+        // консюмят горизонталь).
+        composeRule.onNodeWithTag("agenda-list").performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
+    }
+
+    @Test
+    fun rowTap_opensMenu_afterSwipeGestures() {
+        // Регресс жестов S-032: горизонтальный детектор не консюмит тапы —
+        // после свайпов тап по строке по-прежнему открывает меню.
+        setPanelContent(
+            state = AgendaUiState(mode = AgendaMode.TODAY, groups = groups(), loading = false),
+        )
+        composeRule.onNodeWithTag("agenda-list").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-list").performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("agenda-row-a.org-1").performClick()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_row_open))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun verticalScroll_notBrokenBySwipeDetector() {
+        val many = AgendaGroups(today = (10 until 40).map { entry("Task$it", line = it) })
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        mode = AgendaMode.TODAY,
+                        groups = many,
+                        loading = false,
+                        today = today,
+                    ),
+                )
+            }
+        }
+        composeRule.onNodeWithTag("agenda-row-a.org-10").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("agenda-list").performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
+
+        // Вертикальный скролл консюмит жест раньше горизонтального детектора:
+        // первая строка ушла за экран (LazyColumn убрал её из композиции),
+        // панель не открылась.
+        composeRule.onNodeWithTag("agenda-row-a.org-10").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
+    }
+
+    @Test
+    fun darkTheme_headerAndRows_areDisplayed() {
+        // T-222: Surface даёт LocalContentColor = onBackground — Text без
+        // явного color рендерится на тёмном фоне (читаемость — visual sanity).
+        composeRule.setContent {
+            AndromacsTheme(darkTheme = true) {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        mode = AgendaMode.TODAY,
+                        groups = groups(),
+                        loading = false,
+                        today = today,
+                    ),
+                )
+            }
+        }
+        // Заголовок шапки — первый узел с текстом даты: дневные заголовки
+        // секций рисуют ту же строку (AgendaDays.header).
+        composeRule.onAllNodesWithText(AgendaDays.header(today, Locale.getDefault()))
+            .onFirst()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-row-a.org-1").assertIsDisplayed()
     }
 
     // --- S-039 (T-219): колонка времени и порядок внутри дня ---------------
