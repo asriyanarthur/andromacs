@@ -14,10 +14,11 @@
      поля не хойстилось).
    - Фикс (T-214): хойст состояния поля в composable + `performClick()` по
      `search-input` перед вводом. При повторе — проверить оба.
-2. **M-x-палитра: `TestTag='outline-mx-item-…' is not displayed` / узла нет**
+2. **M-x-палитра: `TestTag='mx-item-…' is not displayed` / узла нет**
+   (теги `outline-mx-*` → `mx-*` с M47/T-227)
    - Причина: `LazyColumn(heightIn(max=360.dp))` компонирует ≈6 первых
      пунктов; элемент ниже не существует в дереве без скролла.
-   - Обход (T-213): в тестах вводить fuzzy-запрос в `outline-mx-input`
+   - Обход (T-213): в тестах вводить fuzzy-запрос в `mx-input`
      (например `todo`) или `performScrollToNode(hasTestTag(…))` — фильтр
      предпочтителен (паттерн реального использования).
 3. **1 skip в connected-сьйте — норма**: сборка только arm64-v8a (T-099),

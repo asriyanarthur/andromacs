@@ -37,8 +37,9 @@ import com.example.andromacs.ui.theme.AppMono
  *
  * The sheet owns only its query ([rememberSaveable], so a configuration change
  * keeps what the user typed); the command list and the execution belong to the
- * outline screen. A tap on a command calls [onCommand] and the caller closes
- * the sheet (FR-M4).
+ * calling screen. Shared by the outline and the agenda (S-038 ред. M47, T-227):
+ * the tags are `mx-*` (not `outline-mx-*`). A tap on a command calls [onCommand]
+ * and the caller closes the sheet (FR-M4).
  *
  * The query itself is never logged (FR-M4, privacy).
  */
@@ -61,7 +62,7 @@ fun MxPaletteSheet(
     }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        modifier = modifier.testTag("outline-mx-sheet"),
+        modifier = modifier.testTag("mx-sheet"),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             OutlinedTextField(
@@ -76,7 +77,7 @@ fun MxPaletteSheet(
                     .padding(horizontal = 16.dp)
                     .focusRequester(focusRequester)
                     .semantics { contentDescription = inputDescription }
-                    .testTag("outline-mx-input"),
+                    .testTag("mx-input"),
             )
             if (filtered.isEmpty()) {
                 Text(
@@ -85,14 +86,18 @@ fun MxPaletteSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .testTag("outline-mx-empty"),
+                        .testTag("mx-empty"),
                 )
             } else {
                 // ~60% of a phone screen (S-038 §7): the sheet still wraps its
                 // content on a short list.
                 LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
                     items(items = filtered, key = { command -> command.id }) { command ->
-                        MxPaletteItem(command = command, onClick = { onCommand(command) })
+                        MxPaletteItem(
+                            command = command,
+                            onClick = { onCommand(command) },
+                            testTag = "mx-item-${command.id}",
+                        )
                     }
                 }
             }
@@ -100,14 +105,21 @@ fun MxPaletteSheet(
     }
 }
 
+/**
+ * One command row of a palette-like sheet (S-038 FR-M2/FR-G3): the Emacs id in
+ * monospace (primary) and the Russian description (secondary). Shared by the
+ * M-x palette ([MxPaletteSheet]) and the outline quick menu
+ * ([MxQuickMenuSheet]); [testTag] differs per sheet (`mx-item-<id>` vs
+ * `outline-quick-item-<id>`).
+ */
 @Composable
-private fun MxPaletteItem(command: MxCommand, onClick: () -> Unit) {
+internal fun MxPaletteItem(command: MxCommand, onClick: () -> Unit, testTag: String) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp)
-            .testTag("outline-mx-item-${command.id}"),
+            .testTag(testTag),
     ) {
         Text(
             text = command.id,

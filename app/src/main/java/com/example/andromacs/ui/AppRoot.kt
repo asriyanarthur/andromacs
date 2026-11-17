@@ -303,6 +303,13 @@ internal fun AppRoot(
                     filterPanelOpen = false
                     push(Screen.AgendaHelp)
                 },
+                // S-038 FR-G2 (ред. M47, T-227): палитра M-x на повестке открывает
+                // capture той же typed-навигацией, что и outline-роут (FR-T5).
+                onOpenCapture = {
+                    captureResult = 0
+                    captureSession += 1
+                    push(Screen.Capture(captureSession))
+                },
                 filterPanelOpen = filterPanelOpen,
                 onOpenFilterPanel = openFilterPanel,
                 onCloseFilterPanel = closeFilterPanel,

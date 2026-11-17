@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -16,6 +17,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -130,6 +134,7 @@ class OutlineScreenTest {
         onSetPendingCommand: (String?) -> Unit = {},
         onOpenAgenda: (() -> Unit)? = null,
         onOpenCapture: (() -> Unit)? = null,
+        onOpenDrawer: (() -> Unit)? = null,
     ) {
         AndromacsTheme {
             OutlineScreen(
@@ -154,6 +159,7 @@ class OutlineScreenTest {
                 onSetPendingCommand = onSetPendingCommand,
                 onOpenAgenda = onOpenAgenda,
                 onOpenCapture = onOpenCapture,
+                onOpenDrawer = onOpenDrawer,
             )
         }
     }
@@ -573,13 +579,13 @@ class OutlineScreenTest {
         composeRule.waitForIdle()
 
         // A heading command without a narrowing focus enters the mode.
-        composeRule.onNodeWithTag("outline-mx-open").performClick()
+        composeRule.onNodeWithTag("outline-mx-handle").performClick()
         composeRule.waitForIdle()
         // T-213: the palette list is a 360 dp LazyColumn; `org-todo` is the 8th
         // command and is composed only after the fuzzy filter (real-use path).
-        composeRule.onNodeWithTag("outline-mx-input").performTextInput("todo")
+        composeRule.onNodeWithTag("mx-input").performTextInput("todo")
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("outline-mx-item-org-todo", useUnmergedTree = true)
+        composeRule.onNodeWithTag("mx-item-org-todo", useUnmergedTree = true)
             .performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("outline-mx-target-banner").assertIsDisplayed()
@@ -664,16 +670,17 @@ class OutlineScreenTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun mxBar_isShownInTheLoadedOutline() {
+    fun mxHandle_isShownInTheLoadedOutline() {
         composeRule.setContent { LoadedOutline() }
 
-        composeRule.onNodeWithTag("outline-mx-bar").assertIsDisplayed()
-        composeRule.onNodeWithTag("outline-mx-open").assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.mx_bar_hint)).assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-mx-handle").assertIsDisplayed()
+        // The old 48 dp «M-x» button strip is gone (ред. M47, T-227).
+        composeRule.onNodeWithTag("outline-mx-bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("outline-mx-open").assertDoesNotExist()
     }
 
     @Test
-    fun mxBar_isHiddenOnError() {
+    fun mxHandle_isHiddenOnError() {
         composeRule.setContent {
             AndromacsTheme {
                 OutlineScreen(
@@ -684,11 +691,11 @@ class OutlineScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag("outline-mx-bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("outline-mx-handle").assertDoesNotExist()
     }
 
     @Test
-    fun mxBar_isHiddenForAnEmptyDocument() {
+    fun mxHandle_isHiddenForAnEmptyDocument() {
         val empty = parseDocument(emptyList())
         composeRule.setContent {
             AndromacsTheme {
@@ -701,26 +708,26 @@ class OutlineScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag("outline-mx-bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("outline-mx-handle").assertDoesNotExist()
     }
 
     @Test
-    fun tappingTheMxBar_opensThePalette() {
+    fun tappingTheMxHandle_opensThePalette() {
         composeRule.setContent { LoadedOutline() }
 
-        composeRule.onNodeWithTag("outline-mx-open").performClick()
+        composeRule.onNodeWithTag("outline-mx-handle").performClick()
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("outline-mx-input").assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-input").assertIsDisplayed()
         // FR-M3: an empty query lists every command in registry order. Only the
         // first rows fit the 360 dp LazyColumn, so the check stays on the head
         // of the list (T-213).
-        composeRule.onNodeWithTag("outline-mx-item-org-clock-in", useUnmergedTree = true)
+        composeRule.onNodeWithTag("mx-item-org-clock-in", useUnmergedTree = true)
             .assertIsDisplayed()
         // T-213: after T-210 `org-todo` is the 8th HEADING command and is not
         // composed without a query — filter it in as a user would.
-        composeRule.onNodeWithTag("outline-mx-input").performTextInput("todo")
-        composeRule.onNodeWithTag("outline-mx-item-org-todo", useUnmergedTree = true)
+        composeRule.onNodeWithTag("mx-input").performTextInput("todo")
+        composeRule.onNodeWithTag("mx-item-org-todo", useUnmergedTree = true)
             .assertIsDisplayed()
     }
 
@@ -728,13 +735,13 @@ class OutlineScreenTest {
     fun typingInThePalette_findsTheTodoCommand() {
         composeRule.setContent { LoadedOutline() }
 
-        composeRule.onNodeWithTag("outline-mx-open").performClick()
+        composeRule.onNodeWithTag("outline-mx-handle").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("outline-mx-input").performTextInput("todo")
+        composeRule.onNodeWithTag("mx-input").performTextInput("todo")
 
-        composeRule.onNodeWithTag("outline-mx-item-org-todo", useUnmergedTree = true)
+        composeRule.onNodeWithTag("mx-item-org-todo", useUnmergedTree = true)
             .assertIsDisplayed()
-        composeRule.onNodeWithTag("outline-mx-item-outline-hide-suball", useUnmergedTree = true)
+        composeRule.onNodeWithTag("mx-item-outline-hide-suball", useUnmergedTree = true)
             .assertDoesNotExist()
     }
 
@@ -750,14 +757,14 @@ class OutlineScreenTest {
             )
         }
 
-        composeRule.onNodeWithTag("outline-mx-open").performClick()
+        composeRule.onNodeWithTag("outline-mx-handle").performClick()
         composeRule.waitForIdle()
         // T-213: 16 commands, only the first rows fit the 360 dp LazyColumn and
         // `org-todo` is the 8th — the fuzzy filter brings it in (a real-use
         // pattern that does not depend on the registry order).
-        composeRule.onNodeWithTag("outline-mx-input").performTextInput("todo")
+        composeRule.onNodeWithTag("mx-input").performTextInput("todo")
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("outline-mx-item-org-todo", useUnmergedTree = true)
+        composeRule.onNodeWithTag("mx-item-org-todo", useUnmergedTree = true)
             .performClick()
         composeRule.waitForIdle()
 
@@ -806,13 +813,13 @@ class OutlineScreenTest {
     fun mxPalette_listsTheScheduleCommand() {
         composeRule.setContent { LoadedOutline() }
 
-        composeRule.onNodeWithTag("outline-mx-open").performClick()
+        composeRule.onNodeWithTag("outline-mx-handle").performClick()
         composeRule.waitForIdle()
 
         // S-038 FR-M3 (T-210): the 16-command registry includes org-schedule.
-        composeRule.onNodeWithTag("outline-mx-item-org-schedule", useUnmergedTree = true)
+        composeRule.onNodeWithTag("mx-item-org-schedule", useUnmergedTree = true)
             .assertIsDisplayed()
-        composeRule.onNodeWithTag("outline-mx-item-org-deadline", useUnmergedTree = true)
+        composeRule.onNodeWithTag("mx-item-org-deadline", useUnmergedTree = true)
             .assertIsDisplayed()
     }
 
@@ -827,9 +834,9 @@ class OutlineScreenTest {
             )
         }
 
-        composeRule.onNodeWithTag("outline-mx-open").performClick()
+        composeRule.onNodeWithTag("outline-mx-handle").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("outline-mx-item-org-schedule", useUnmergedTree = true)
+        composeRule.onNodeWithTag("mx-item-org-schedule", useUnmergedTree = true)
             .performClick()
         composeRule.waitForIdle()
 
@@ -854,12 +861,126 @@ class OutlineScreenTest {
             .fetchSemanticsNode().boundsInRoot.top
         val rowTop = composeRule.onNodeWithTag("outline-row-0")
             .fetchSemanticsNode().boundsInRoot.top
-        val barTop = composeRule.onNodeWithTag("outline-mx-bar")
+        val handleTop = composeRule.onNodeWithTag("outline-mx-handle")
             .fetchSemanticsNode().boundsInRoot.top
 
-        // S-038 FR-F1: [список] → [панель «Найти»] → [полоса M-x].
+        // S-038 FR-F1 (ред. M47): [список] → [панель «Найти»] → [полоса-ручка].
         assertTrue("the find panel is below the list", findTop > rowTop)
-        assertTrue("the find panel is above the M-x bar", findTop < barTop)
+        assertTrue("the find panel is above the M-x handle", findTop < handleTop)
+    }
+
+    // ------------------------------------------------------------------
+    // Жесты M-x (S-038 FR-G, ред. M47, T-227)
+    // ------------------------------------------------------------------
+
+    /** Свайп вверх по полосе-ручке: drag за порог ≈24 dp (FR-G1). */
+    private fun swipeUpOnHandle() {
+        composeRule.onNodeWithTag("outline-mx-handle").performTouchInput {
+            // Старт у нижнего края полосы и уход далеко вверх: палец захвачен
+            // узлом, события идут и за пределами 28 dp полосы (риск T-227).
+            swipe(
+                start = Offset(centerX, height - 2f),
+                end = Offset(centerX, -200f),
+                durationMillis = 300,
+            )
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun swipingUpOnTheHandle_opensThePalette() {
+        composeRule.setContent { LoadedOutline() }
+
+        swipeUpOnHandle()
+
+        composeRule.onNodeWithTag("mx-input").assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-org-clock-in", useUnmergedTree = true)
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun leftSwipe_opensQuickMenu_tapIsearch_opensFindPanel() {
+        composeRule.setContent { LoadedOutline() }
+        composeRule.onNodeWithTag("outline-find-bar").assertDoesNotExist()
+
+        // Свайп справа налево по строке: корневой детектор ловит горизонталь
+        // (строка её не консюмит) и открывает быстрое меню (FR-G3).
+        composeRule.onNodeWithTag("outline-row-0").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-quick-item-isearch-forward", useUnmergedTree = true)
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithTag("outline-quick-item-isearch-forward", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+
+        // Меню закрыто, панель «Найти» открыта внизу (FR-G3/FR-F1).
+        composeRule.onNodeWithTag("outline-quick-item-isearch-forward", useUnmergedTree = true)
+            .assertDoesNotExist()
+        composeRule.onNodeWithTag("outline-find-bar").assertIsDisplayed()
+    }
+
+    @Test
+    fun rightSwipe_opensTheFileDrawer() {
+        var drawerOpens = 0
+        composeRule.setContent { LoadedOutline(onOpenDrawer = { drawerOpens += 1 }) }
+
+        composeRule.onNodeWithTag("outline-row-0").performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+
+        composeRule.runOnIdle { assertEquals(1, drawerOpens) }
+        // Быстрое меню правым свайпом не открывается.
+        composeRule.onNodeWithTag("outline-quick-item-isearch-forward", useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun rowTap_stillOpensRowMenu_afterHorizontalSwipes() {
+        // Регресс: горизонтальный детектор не консюмит тапы — после свайпов
+        // короткий тап по строке по-прежнему открывает меню строки.
+        composeRule.setContent { LoadedOutline() }
+        composeRule.onNodeWithTag("outline-row-0").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-quick-item-isearch-forward", useUnmergedTree = true)
+            .assertIsDisplayed()
+        // «Назад» закрывает быстрое меню (sheet), экран остаётся.
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-row-0").performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("outline-row-0").performClick()
+        // Пункт фокуса есть в меню каждой строки — меню открылось.
+        composeRule.onNodeWithTag("outline-focus-0").assertIsDisplayed()
+    }
+
+    @Test
+    fun verticalScroll_notBrokenByHorizontalSwipeDetector() {
+        // AC-1: горизонтальный детектор на корне не перехватывает вертикальный
+        // скролл списка (паттерн agenda, T-222). Длинный документ — список скроллится.
+        val manyLines = (0 until 40).map { "* Task $it" }
+        val manyDoc = parseDocument(manyLines, "many.org")
+        composeRule.setContent {
+            LoadedOutline(
+                document = manyDoc,
+                rawText = manyLines.joinToString("\n"),
+                relativePath = "many.org",
+            )
+        }
+        composeRule.onNodeWithTag("outline-row-0").assertIsDisplayed()
+
+        // Вертикальный свайп по списку: LazyColumn консюмит vertical раньше
+        // горизонтального детектора (тот копит только horizontal dragAmount).
+        composeRule.onNodeWithTag("outline-row-0").performTouchInput {
+            swipe(start = Offset(centerX, height - 2f), end = Offset(centerX, -600f), durationMillis = 400)
+        }
+        composeRule.waitForIdle()
+
+        // Первая строка ушла за экран (LazyColumn убрал её из композиции),
+        // быстрое меню НЕ открылось.
+        composeRule.onNodeWithTag("outline-row-0").assertDoesNotExist()
+        composeRule.onNodeWithTag("outline-quick-item-isearch-forward", useUnmergedTree = true)
+            .assertDoesNotExist()
     }
 
     private class FakeOutlineRepository(

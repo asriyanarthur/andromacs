@@ -64,6 +64,10 @@ import com.example.andromacs.core.parser.AgendaSectionData
 import com.example.andromacs.core.parser.AgendaTimeOrder
 import com.example.andromacs.core.parser.OrgFace
 import com.example.andromacs.core.parser.TodoKeywordSet
+import com.example.andromacs.feature.mx.MxCommand
+import com.example.andromacs.feature.mx.MxCommands
+import com.example.andromacs.feature.mx.MxHandle
+import com.example.andromacs.feature.mx.MxPaletteSheet
 import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AppMono
 import com.example.andromacs.ui.theme.LocalOrgFaces
@@ -89,6 +93,11 @@ fun AgendaRoute(
     onOpenDrawer: (() -> Unit)? = null,
     /** Открыть справку по синтаксису org-запроса (S-024 FR-F). */
     onOpenHelp: () -> Unit = {},
+    /**
+     * `org-capture` палитры M-x (S-038 FR-G2, ред. M47, T-227): `null` — палитра
+     * agenda пуста (полоса-ручка остаётся).
+     */
+    onOpenCapture: (() -> Unit)? = null,
     emacsAgendaSource: EmacsAgendaSource? = null,
     /** TODO keyword set of the palette (S-021, S-031 FR-C2). */
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
@@ -150,6 +159,7 @@ fun AgendaRoute(
         onProperties = onProperties,
         onOpenDrawer = onOpenDrawer,
         onOpenHelp = onOpenHelp,
+        onOpenCapture = onOpenCapture,
         onToggleTodoKeyword = viewModel::toggleTodoKeyword,
         onToggleTag = viewModel::toggleTag,
         onToggleSection = viewModel::toggleSection,
@@ -183,6 +193,11 @@ fun AgendaScreen(
     onOpenDrawer: (() -> Unit)? = null,
     /** Открыть справку по синтаксису org-запроса (S-024 FR-F). */
     onOpenHelp: () -> Unit = {},
+    /**
+     * `org-capture` палитры M-x (S-038 FR-G2, ред. M47, T-227): `null` — палитра
+     * пуста, полоса-ручка остаётся.
+     */
+    onOpenCapture: (() -> Unit)? = null,
     onToggleTodoKeyword: (String) -> Unit = {},
     onToggleTag: (String) -> Unit = {},
     /** Свернуть/развернуть раздел повестки (S-023). */
@@ -200,6 +215,9 @@ fun AgendaScreen(
     LaunchedEffect(state.query) {
         if (state.query != queryText) queryText = state.query
     }
+    // S-038 FR-G2 (ред. M47, T-227): палитра M-x на повестке — только применимые
+    // команды (org-capture). rememberSaveable: поворот экрана сохраняет sheet.
+    var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
     // T-219 (круг 3) / T-222: без Scaffold фон и контент-цвет экрана даёт
     // Surface(color = background): LocalContentColor = onBackground — Text без
     // явного color читается и в dark-теме (догфид T-222: после удаления
@@ -218,6 +236,23 @@ fun AgendaScreen(
     // (на широких экранах onOpenDrawer = null — no-op). Колбэк семантически
     // стабилен (drawerState/scope — remember в AppRoot), перезапуск детектора
     // по его идентичности не нужен.
+    // Палитра M-x (S-038 FR-G2): состав — чистая функция реестра; выполнение
+    // org-capture — typed-навигация через колбэк роута, журнал target=file.
+    // Запрос палитры не логируется (приватность, §9).
+    if (mxSheetOpen) {
+        MxPaletteSheet(
+            commands = MxCommands.forAgenda(onOpenCapture != null),
+            onDismiss = { mxSheetOpen = false },
+            onCommand = { command ->
+                mxSheetOpen = false
+                AppLog.event(
+                    "ui.mx.command",
+                    attributes = mapOf("id" to command.id, "target" to "file"),
+                )
+                onOpenCapture?.invoke()
+            },
+        )
+    }
     val swipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
     Box(
         modifier = modifier
@@ -353,6 +388,19 @@ fun AgendaScreen(
                 // loading/empty/error: по тексту «Agenda: …» Maestro ждёт
                 // домашний экран сразу после запуска (S-039 FR-B3).
                 AgendaModeline(state = state, indexStatus = indexStatus)
+                // S-038 FR-G2 (ред. M47, T-227): полоса-ручка M-x под modeline,
+                // видна во всех состояниях (внутри systemBarsPadding — выше
+                // gesture-бара). Свайп вверх (или тап) открывает палитру.
+                MxHandle(
+                    testTag = "agenda-mx-handle",
+                    onOpen = {
+                        mxSheetOpen = true
+                        AppLog.event(
+                            "ui.mx.open",
+                            attributes = mapOf("screen" to "agenda"),
+                        )
+                    },
+                )
             }
         }
         RightDrawerHost(open = filterPanelOpen, onClose = onCloseFilterPanel) {

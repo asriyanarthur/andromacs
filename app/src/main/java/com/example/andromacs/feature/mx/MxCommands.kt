@@ -152,4 +152,22 @@ object MxCommands {
 
     /** The command with [id], or `null` for an unknown id. */
     fun byId(id: String): MxCommand? = ALL.firstOrNull { command -> command.id == id }
+
+    /**
+     * The agenda palette (S-038 FR-G2, ред. M47, T-227): only the commands that
+     * apply to the agenda. From the v1 registry that is `org-capture`, and only
+     * while the route exposes its callback ([captureAvailable]); otherwise the
+     * palette is empty (the handle strip stays). `org-agenda-list` is hidden
+     * (the agenda is already open) and the outline heading/file commands do not
+     * apply. Pure, JVM-testable.
+     */
+    fun forAgenda(captureAvailable: Boolean): List<MxCommand> =
+        if (captureAvailable) listOfNotNull(byId(ORG_CAPTURE)) else emptyList()
+
+    /**
+     * The outline quick menu of the right-to-left swipe (S-038 FR-G3, ред. M47,
+     * T-227): v1 is the single `isearch-forward` FILE command. Extensible — new
+     * commands are appended here without a UI change.
+     */
+    val QUICK_OUTLINE: List<MxCommand> = listOfNotNull(byId(ISEARCH_FORWARD))
 }

@@ -1,0 +1,106 @@
+appId: com.example.andromacs
+name: "39c M-x жестами: agenda-палитра (org-capture), левый свайп outline → меню «Найти», правый → drawer"
+
+---
+
+# Юзкейс S-038 (ред. M47, T-227, FR-G1…FR-G4, AC-10/AC-11):
+#   1) agenda: свайп вверх по полосе-ручке → палитра с единственным org-capture →
+#      закрыть тапом вне (scrim);
+#   2) outline (demo.org через drawer): свайп справа налево → быстрое меню
+#      (outline-quick-menu) с isearch-forward → тап → панель «Искать в открытом
+#      файле» внизу → ✕ закрывает;
+#   3) outline: свайп слева направо → файловый drawer виден.
+# Горизонтальные жесты agenda (фильтры) этим флоу НЕ проверяются — они в 21/70
+# (семантика не менялась, FR-G5). Координаты свайпов подобраны по uiautomator
+# dump из visual sanity T-227: полоса-ручка [0,2263][1080,2337], экран 1080x2400.
+# Трассировка состояния после каждого шага — комментариями (R-TRACE).
+
+- launchApp
+# Состояние: домашний экран — повестка (S-022), папка выбрана (флоу 00).
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+
+# --- Шаг 1: agenda — полоса-ручка видна всегда (FR-G2) -----------------------
+# Состояние: повестка (loading/list — полоса видна в обоих), modeline «Agenda: …».
+- assertVisible: "⌃"
+
+# Свайп вверх по полосе-ручке agenda (FR-G1): старт 50%/96% (на полосе, выше
+# gesture-бара), конец 50%/79%, 500 мс — vertical drag за порог ≈24 dp.
+# Состояние после шага: палитра (mx-sheet) открыта, в списке ТОЛЬКО org-capture.
+- swipe:
+    start: "50%, 96%"
+    end: "50%, 79%"
+    duration: 500
+- extendedWaitUntil:
+    visible: "org-capture"
+    timeout: 15000
+# org-agenda-list скрыт (повестка уже открыта), строчные команды outline — нет.
+- assertNotVisible: "org-agenda-list"
+- assertNotVisible: "org-todo"
+
+# Закрыть палитру тапом вне (scrim сверху, 50%/20%) — sheet снят, повестка осталась.
+# Состояние после шага: палитры нет, повестка как до свайпа.
+- tapOn:
+    point: "50%, 20%"
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 15000
+- assertNotVisible: "org-capture"
+
+# --- Шаг 2: открыть demo.org через drawer (паттерн 39a) ----------------------
+# Состояние: drawer открыт, список .org (9 файлов), demo.org за нижним краем.
+- tapOn: "☰"
+- scrollUntilVisible:
+    element:
+      text: "demo\\.org"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "demo.org"
+# Состояние: outline demo.org загружен (Loaded), внизу полоса-ручка «⌃».
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 30000
+- assertVisible: "⌃"
+
+# --- Шаг 3: левый свайп outline → быстрое меню (FR-G3) -----------------------
+# Свайп справа налево по содержимому (80%→20% ширины, середина экрана): корневой
+# детектор ловит горизонталь (строки её не консюмят), порог ≈56 dp.
+# Состояние после шага: outline-quick-menu открыт, пункт isearch-forward виден.
+- swipe:
+    start: "80%, 50%"
+    end: "20%, 50%"
+    duration: 400
+- extendedWaitUntil:
+    visible: "isearch-forward"
+    timeout: 15000
+- assertVisible: "Найти в открытом файле"
+
+# Тап по пункту → меню закрыто, панель «Найти» открыта внизу (FR-G3/FR-F1).
+# Состояние после шага: outline-quick-menu снят, панель inplace-поиска внизу.
+- tapOn: "isearch-forward"
+- extendedWaitUntil:
+    visible: "Искать в открытом файле"
+    timeout: 15000
+- assertNotVisible: "isearch-forward"
+
+# ✕ закрывает панель поиска (S-037 FR-S5). Состояние: панели нет, outline цел.
+- tapOn: "Закрыть поиск"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 15000
+- assertNotVisible: "Искать в открытом файле"
+
+# --- Шаг 4: правый свайп outline → файловый drawer (FR-G4) -------------------
+# Свайп слева направо: старт 10% (НЕ у самого края — там системный жест «Назад»,
+# паттерн флоу 70), конец 90%, 500 мс. Детектор консюмит горизонталь раньше
+# anchoredDraggable drawer и вызывает onOpenDrawer явно.
+# Состояние после шага: файловый drawer открыт (список .org, «Обновить список»).
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
+- assertVisible: "demo.org"

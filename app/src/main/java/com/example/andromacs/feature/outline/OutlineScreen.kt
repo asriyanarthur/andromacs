@@ -3,6 +3,7 @@ package com.example.andromacs.feature.outline
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,7 +51,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -83,10 +86,11 @@ import com.example.andromacs.core.parser.TextFind
 import com.example.andromacs.core.parser.resolveFocus
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockRepository
-import com.example.andromacs.feature.mx.MxBar
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
+import com.example.andromacs.feature.mx.MxHandle
 import com.example.andromacs.feature.mx.MxPaletteSheet
+import com.example.andromacs.feature.mx.MxQuickMenuSheet
 import com.example.andromacs.feature.planning.PlanningFailure
 import com.example.andromacs.feature.planning.PlanningRepository
 import com.example.andromacs.feature.todo.TodoCycleRepository
@@ -429,6 +433,9 @@ fun OutlineScreen(
         }
     }
     var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
+    // S-038 FR-G3 (ред. M47, T-227): the quick menu opened by a right-to-left
+    // swipe on the outline. rememberSaveable so a rotation keeps it open.
+    var quickMenuOpen by rememberSaveable { mutableStateOf(false) }
     // S-038 FR-P4 (T-210): the headline and the planning type of the open
     // DatePicker. A plain `remember` on purpose — the parsed [Headline] carries
     // live rows, so it is re-taken from the tapped row each time; a rotation
@@ -595,6 +602,18 @@ fun OutlineScreen(
             },
         )
     }
+    // S-038 FR-G3 (ред. M47, T-227): the left-swipe quick menu dispatches through
+    // the same runMxCommand as the palette (isearch-forward → the find panel).
+    if (quickMenuOpen) {
+        MxQuickMenuSheet(
+            commands = MxCommands.QUICK_OUTLINE,
+            onDismiss = { quickMenuOpen = false },
+            onCommand = { command ->
+                quickMenuOpen = false
+                runMxCommand(command)
+            },
+        )
+    }
     planningTarget?.let { (headline, type) ->
         // FR-P4: the initial date is the existing entry of this very type
         // (parsed defensively, `null` → today); «Убрать дату» exists only when
@@ -620,8 +639,38 @@ fun OutlineScreen(
     val onSearchAction = onSearch
     val drawerLabel = stringResource(R.string.drawer_open)
     val searchLabel = stringResource(R.string.files_search)
+    // S-038 FR-G3/FR-G4 (ред. M47, T-227): horizontal swipe on the outline root,
+    // the AgendaScreen pattern (T-222/T-223, порог ≈56.dp). Right-to-left opens
+    // the quick menu; left-to-right opens the file drawer via onOpenDrawer.
+    // Child gestures consume vertical/taps earlier (Main pass) and do not
+    // consume horizontal, so the list scroll and row taps are untouched. The
+    // detector consumes horizontal before the parent DrawerHost's
+    // anchoredDraggable. Keyed by onOpenDrawer identity (semantically stable
+    // callback from AppRoot); quickMenuOpen's setter is a stable saveable state.
+    val swipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .pointerInput(onOpenDrawer) {
+                var totalDrag = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { totalDrag = 0f },
+                    onDragCancel = { totalDrag = 0f },
+                    onDragEnd = {
+                        if (totalDrag < -swipeThresholdPx) {
+                            quickMenuOpen = true
+                            AppLog.event(
+                                "ui.mx.quick_open",
+                                attributes = mapOf("screen" to "outline"),
+                            )
+                        } else if (totalDrag > swipeThresholdPx) {
+                            onOpenDrawer?.invoke()
+                        }
+                        totalDrag = 0f
+                    },
+                    onHorizontalDrag = { _, dragAmount -> totalDrag += dragAmount },
+                )
+            },
         topBar = {
             TopAppBar(
                 title = {
@@ -841,13 +890,19 @@ fun OutlineScreen(
                     is OutlineState.Error -> ErrorContent(state = state, onRetry = onRetry)
                 }
             }
-            // S-038 FR-M1: the M-x strip is the bottom-most element of a loaded
-            // outline; hidden while loading/error and for an empty file.
+            // S-038 FR-M1 (ред. M47, T-227): the M-x handle strip is the
+            // bottom-most element of a loaded outline; hidden while
+            // loading/error and for an empty file. Swipe up (or tap) opens the
+            // palette; the find panel (FR-F1) sits above it.
             if (state is OutlineState.Loaded && rows.isNotEmpty()) {
-                MxBar(
+                MxHandle(
+                    testTag = "outline-mx-handle",
                     onOpen = {
                         mxSheetOpen = true
-                        AppLog.event("ui.mx.open")
+                        AppLog.event(
+                            "ui.mx.open",
+                            attributes = mapOf("screen" to "outline"),
+                        )
                     },
                 )
             }

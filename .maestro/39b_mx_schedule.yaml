@@ -3,7 +3,8 @@ name: "39b Outline: org-schedule через M-x — DatePicker, SCHEDULED в с�
  
 ---
  
-# Юзкейс S-038 (TC-7, T-210): demo.org → M-x → «sched» → org-schedule → баннер
+# Юзкейс S-038 (TC-7, T-210; ред. M47, T-227): demo.org → свайп вверх по
+# полосе-ручке M-x → палитра → «sched» → org-schedule → баннер
 # «тапните строку» (фокуса narrowing нет) → тап «Задача два» → DatePicker
 # («Запланировать (SCHEDULED)») → OK → строка задачи содержит `SCHEDULED: <`.
 #
@@ -30,12 +31,19 @@ name: "39b Outline: org-schedule через M-x — DatePicker, SCHEDULED в с�
     visible: ".*Заголовок один.*"
     timeout: 30000
 
-# FR-M1: полоса M-x внизу экрана видна в Loaded.
-- assertVisible: "команды org-mode"
+# FR-M1 (ред. M47, T-227): полоса-ручка M-x (глиф «⌃») внизу видна в Loaded.
+# Состояние: outline demo.org загружен (фикстура восстановлена per-flow reseed).
+- assertVisible: "⌃"
 
-# Шаг 1 (FR-M2/M3, FR-P4): M-x → «sched» → org-schedule. Фокуса narrowing нет —
-# экран входит в режим «тапните строку».
-- tapOn: "M-x"
+# Шаг 1 (FR-M2/M3, FR-P4, FR-G1): свайп вверх по полосе-ручке открывает палитру →
+# «sched» → org-schedule. Фокуса narrowing нет — экран входит в режим «тапните
+# строку». Координаты свайпа — по uiautomator dump (visual sanity T-227): полоса
+# [0,2263][1080,2337], экран 1080x2400; старт 50%/96%, конец 50%/79%, 500 мс.
+# Состояние после шага: палитра (mx-sheet) открыта, фокус в поле M-x.
+- swipe:
+    start: "50%, 96%"
+    end: "50%, 79%"
+    duration: 500
 - extendedWaitUntil:
     visible: "Найти команду…"
     timeout: 15000

@@ -101,4 +101,32 @@ class MxCommandsTest {
         val aliased = MxCommands.ALL.filter { command -> command.aliases.isNotEmpty() }
         assertEquals(MxCommands.ALL.size, aliased.size)
     }
+
+    // ------------------------------------------------------------------
+    // Ред. M47 (T-227): палитра agenda и быстрое меню outline (FR-G2/FR-G3)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `forAgenda with capture available is only org-capture`() {
+        val commands = MxCommands.forAgenda(captureAvailable = true)
+
+        assertEquals(listOf(MxCommands.ORG_CAPTURE), commands.map { it.id })
+        assertEquals(MxCommand.Kind.FILE, commands.single().kind)
+        // org-agenda-list скрыт (повестка уже открыта), строчные/файловые outline — нет.
+        assertTrue(commands.none { it.id == MxCommands.ORG_AGENDA_LIST })
+        assertTrue(commands.all { it.kind == MxCommand.Kind.FILE })
+    }
+
+    @Test
+    fun `forAgenda without capture is empty`() {
+        assertEquals(emptyList<MxCommand>(), MxCommands.forAgenda(captureAvailable = false))
+    }
+
+    @Test
+    fun `quick outline menu is the single isearch-forward command`() {
+        assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
+        assertEquals(MxCommand.Kind.FILE, MxCommands.QUICK_OUTLINE.single().kind)
+        // Пункт берётся из реестра (тот же объект, что в палитре).
+        assertEquals(MxCommands.byId(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.single())
+    }
 }

@@ -107,7 +107,7 @@
 
     <!-- Командная панель M-x в outline (T-209, S-038) -->
     <string name="mx_prefix" translatable="false">M-x</string>
-    <string name="mx_bar_hint">команды org-mode</string>
+    <string name="mx_handle_description">Командная панель M-x — свайп вверх</string>
     <string name="mx_input_hint">Найти команду…</string>
     <string name="mx_input_description">Поле команды M-x</string>
     <string name="mx_empty">Нет такой команды</string>
