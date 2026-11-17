@@ -11,18 +11,6 @@
 > архив, в [STATE.md](STATE.md) остаётся строка сводной таблицы (правило —
 > docs/15 п.7a).
 
-## M46 — Полноэкранная agenda (S-039 accepted 2026-11-16)
-
-| Задача | Название | Статус |
-|---|---|---|
-| T-218 | Время в модели agenda: парсер HH:MM, поля entry, порядок timed→untimed (`:core:parser`) | done (329/0; Круги: 1; executor flash) |
-| T-219 | Полноэкранная agenda: правая панель, шапка/modeline, колонка времени (UI) | done (530/0 + connected 37/37; Круги: 2 — круг 2: фикс systemBarsPadding по блок-отчёту T-220; executor-pro qwen4-max-preview) |
-| T-220 | Maestro: панель/время, динамические даты фикстур (`__TODAY__`), флоу 85 + замена `Agenda`→`Agenda: .*` во всех флоу | done (smoke 7/7; Круги: 2; executor flash) |
-| T-221 | Гейт M46: полный регресс + деплой | done — гейт зелёный (круг 2: check.sh 1512/0, connected 132/0+1skip, Maestro 23/23, check-90 10/10, AC-7 ✓, dark/light ✓); деплой — deployer |
-| T-222 | Dogfood-фиксы: dark-текст (LocalContentColor/Surface) + свайп справа налево открывает панель | done (unit 530/0, connected 41/41, visual sanity ✓; Круги: 1; executor-pro) |
-| T-223 | Dogfood-фиксы: левый drawer свайпом (детектор T-222 перехватывает) + «Назад» из поиска в agenda | done (свайп исправлен; «поиск» оказался org-запросом панели → T-224; Круги: 1; executor-pro) |
-| T-224 | Org-запрос закрывает панель + «Назад» снимает фильтр повестки (FR-C3 правка, FR-C7) | done (unit 537/0, connected 46/46, sanity undo-цепочки ✓; Круги: 1; executor-pro) |
-
 ## Сопровождение процесса (2026-11-16, по итогам ревью флоу — продолжение)
 
 | Задача | Название | Статус |

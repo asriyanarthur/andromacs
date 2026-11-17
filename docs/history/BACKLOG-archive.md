@@ -1376,3 +1376,19 @@ M37+ (чеклист в [STATE](STATE.md)); ограничения org-табл�
 |---|---|---|
 | T-215 | Per-flow reseed фикстур в `.maestro/run.sh` — изоляция флоу от мутаций предыдущих (корень классов T-207/T-212) | done (22/22 PASS OUT `.maestro/out/20261116-012522`; дефект оркестрации `name`-утечка → фикс `345b94f` → перепрогон `--only 00,50,90` 3/3, check-90 10/10, OUT `.maestro/out/20261116-015501`) |
 | T-216 | Гигиена документов и процесса: архив STATE/BACKLOG (docs/history/), синхронизация docs/15 ↔ AGENTS.md, реестр testing-flaky.md, TEMPLATE-S, правило лимита AC-долга | done (STATE 2561→115 строк, BACKLOG 1370→~45; коммиты `27255f8`, `9eaf6bb`) |
+
+## M46 — Полноэкранная agenda (S-039) — ✅ закрыт 2026-11-17 (AC-8 «принимаю»)
+
+| Задача | Название | Статус |
+|---|---|---|
+| T-218 | Время в модели agenda: парсер HH:MM/диапазонов, `AgendaEntry.startTime/endTime`, `AgendaTimeOrder.orderDay` (`:core:parser`; Room/Rust не тронуты) | done (parser 329/0; Круги: 1; executor flash; коммит `d9ccb96`) |
+| T-219 | Полноэкранная agenda: правая панель (`RightDrawerHost`/`AgendaFilterPanel`), шапка/modeline, колонка времени, `BackOutcome.CloseFilterPanel` | done (Круги: 3 — к2 insets `8b489e3`, к3 dark-фон `eefd9d2`; executor-pro qwen4-max-preview; коммит `7617a11`) |
+| T-220 | Maestro: флоу 85 (панель/время), `__TODAY__`/`__TODAY_DOW__` staging в run.sh, sweep `Agenda`→`Agenda: .*` в 18 флоу | done (smoke 7/7; Круги: 2 — к1 блокер insets; executor flash; коммит `0d883de`) |
+| T-221 | Гейт M46: полный регресс + деплой | done (к2: check.sh 1512/0, connected 132/0+1skip, Maestro 23/23, check-90 10/10, AC-7 ✓, light/dark ✓; к1 блокер dark; tester) |
+| T-222 | Dogfood: dark-текст (Surface/LocalContentColor) + свайп справа налево открывает панель | done (unit 530/0, connected 41/41; Круги: 1; executor-pro; коммит `2014d8d`) |
+| T-223 | Dogfood: свайп слева направо открывает левый drawer; «Назад из поиска» — не воспроизведено (org-запрос панели → T-224) | done (connected 43/43; Круги: 1; executor-pro; коммит `955a800`) |
+| T-224 | «Запуск» org-запроса закрывает панель (FR-C3 правка) + «Назад» = undo запроса/фильтра (FR-C7, agendaGuard) | done (unit 537/0, connected 46/46; Круги: 1; executor-pro; коммит `098a9ce`) |
+
+> Деплой: `098a9ce` (47 984 690 Б, sha256 `3216d628…`). Процессное решение
+> по итогам M46: **быстрый режим разработки — default** (docs/15 § «Режимы
+> разработки», AGENTS.md п.13); регресс — по запросу владельца пакетом.

@@ -1,10 +1,60 @@
-# STATE — АРХИВ: детали milestone M0…M45
+# STATE — АРХИВ: детали milestone M0…M46
 
 > Это архив (создан 2026-11-16, T-216). Текущее состояние — [docs/STATE.md](../STATE.md);
 > активные задачи — [docs/BACKLOG.md](../BACKLOG.md).
 > Ниже — дословное содержимое docs/STATE.md до разделения (кроме шапки).
 
-> Дата последнего обновления: 2026-11-16 (M45 — **реализован**:
+> Дата последнего обновления: 2026-11-17 (M46 — **реализован и подтверждён
+> владельцем 2026-11-17** («принимаю»): полноэкранная agenda (S-039,
+> T-218…T-224): monospace-шапка режима (дата TODAY / «Неделя W##» /
+> «Список») → список на всё пространство → modeline-строка состояния
+> (источник/усечение/индексация/запрос/счётчик фильтров, рендерится всегда);
+> фильтры/режимы/org-запрос — в правой выдвижной панели (`RightDrawerHost`
+> overlay min(320dp, экран−48dp), slide 250 мс, scrim; `AgendaFilterPanel`;
+> кнопка «/» contentDescription «Фильтры», маркер активности; все testTags
+> S-024 сохранены); время дня как в Emacs: `AgendaDateParser` извлекает
+> `HH:MM`/диапазоны из raw-таймстампа (T-218: `AgendaDate.time/endTime`,
+> `AgendaEntry.startTime/endTime`, `AgendaTimeOrder.orderDay` — timed
+> ascending стабильно → untimed; Room/Rust НЕ тронуты — `plannedDate` уже
+> raw, обновление без пересборки индекса, AC-7 ✓ indexed=0); колонка
+> времени `H:MM`/`H:MM-H:MM` (monospace, вправо, ширина по макс. формату
+> группы, untimed — пустая колонка) только в дневных группах
+> TODAY/THIS_WEEK; OVERDUE/NO_DATE — как раньше; «Назад»: правая панель →
+> левый drawer → undo запроса/фильтра повестки (FR-C7, `ScreenBackGuard`
+> agendaGuard) → контекст экрана → pop → exit; жесты (dogfood): свайп
+> справа налево открывает правую панель, слева направо — левый drawer
+> (детектор на корневом Box, порог 56dp; T-222/T-223); «Запуск» org-запроса
+> закрывает панель (FR-C3 правка решением владельца), проблема запроса —
+> error-сегмент modeline (`agenda-query-problem-line`); T-224.
+> Гейт (T-221 круг 2, HEAD eefd9d2): check.sh SUCCESS JVM **1512/0**,
+> connected **132/0+1skip** (AgendaScreenTest 37/37), Maestro **23/23**
+> (новый 85_agenda_time_panel; OUT `.maestro/out/20261116-225723`),
+> check-90 10/10 (PSS 114 239 КБ), перф без регресса (agenda.query cold
+> 964 мс / warm 283–332, sections today=53 week=290 overdue=727
+> no_date=305), скриншоты light/dark ✓ (`.maestro/out/t221-c2/shots/`).
+> Фиксы по ходу гейта: T-219 круг 2 — systemBarsPadding шапки/панели
+> (8b489e3, блокер T-220: без Scaffold шапка под статус-баром); круг 3 —
+> background colorScheme.background (eefd9d2, блокер AC-2 dark).
+> Dogfood-фиксы: T-222 — чёрный текст в dark: Surface(color=background)
+> вместо .background — LocalContentColor=onBackground (2014d8d; unit
+> 530/0, connected 41/41); T-223 — свайп слева направо открывает левый
+> drawer (955a800; «Назад из поиска» не воспроизведено — матрица a–d
+> корректна, журналы в task-файле; «поиск» владельца оказался org-запросом
+> панели → T-224); T-224 — запрос закрывает панель + back-undo (098a9ce;
+> unit 537/0, connected 46/46, sanity undo-цепочки ✓). T-220: флоу 85,
+> динамические даты фикстур `__TODAY__`/`__TODAY_DOW__` (staging в
+> run.sh, LC_ALL=C), sweep `Agenda`→`Agenda: .*` в 18 флоу (Maestro матчит
+> regex целиком; TopAppBar «Agenda» убран), smoke 7/7. Деплой M46:
+> `andromacs-app-debug-arm64-v8a.apk` (47 984 690 Б, коммит `098a9ce`,
+> sha256 `3216d628…`) в папке тестирования. **Процесс**: по разбору
+> таймингов M46 (≈3.5 ч: ≈75 мин два полных гейта + ≈60 мин поздние
+> визуальные баги) владелец перевёл проект на **быстрый режим разработки**
+> (default; регресс — по запросу «проведи регресс» пакетом): docs/15
+> § «Режимы разработки», AGENTS.md п.13; visual sanity обязателен для UI;
+> деплой каждую итерацию; testing-flaky п.14 (connected стирает SAF-grant).
+> Замечание в долг: 3 refresh повестки при старте (2 outcome=failure —
+> отмена, первый экран ~1 с) — кандидат на оптимизацию;
+> M45 — **реализован**:
 > командная панель M-x в outline — перенос опыта Emacs (S-038, T-208…T-214):
 > внизу экрана всегда видимая полоса «M-x» (Loaded) → ModalBottomSheet-палитра
 > **16 org-команд** с fuzzy-поиском по Emacs-id и русским алиасам (чистый
