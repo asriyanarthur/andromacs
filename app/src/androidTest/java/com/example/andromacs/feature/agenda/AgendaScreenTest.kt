@@ -72,6 +72,7 @@ class AgendaScreenTest {
         onToggleTodoKeyword: (String) -> Unit = {},
         onModeChanged: (AgendaMode) -> Unit = {},
         onRunQuery: (String) -> Unit = {},
+        onOpenDrawer: (() -> Unit)? = null,
     ) {
         composeRule.setContent {
             AndromacsTheme {
@@ -84,6 +85,7 @@ class AgendaScreenTest {
                     onToggleTodoKeyword = onToggleTodoKeyword,
                     onModeChanged = onModeChanged,
                     onRunQuery = onRunQuery,
+                    onOpenDrawer = onOpenDrawer,
                 )
             }
         }
@@ -677,6 +679,43 @@ class AgendaScreenTest {
         composeRule.onNodeWithTag("agenda-list").performTouchInput { swipeRight() }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
+    }
+
+    @Test
+    fun swipeRight_opensLeftDrawer_whenPanelClosed() {
+        // T-223 (S-020 FR-A1): детектор консюмит горизонталь раньше
+        // anchoredDraggable ModalNavigationDrawer, поэтому свайп слева
+        // направо при закрытой панели вызывает onOpenDrawer явно.
+        var drawerOpens = 0
+        setPanelContent(
+            state = AgendaUiState(groups = groups(), loading = false),
+            onOpenDrawer = { drawerOpens += 1 },
+        )
+        composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("agenda-list").performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals(1, drawerOpens) }
+        // Правая панель при этом не открывается.
+        composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
+    }
+
+    @Test
+    fun swipeRight_withOpenPanel_closesPanel_notDrawer() {
+        // T-223: приоритет веток — открытая панель + свайп вправо закрывает
+        // панель, а не открывает левый drawer.
+        var drawerOpens = 0
+        setPanelContent(
+            state = AgendaUiState(groups = groups(), loading = false),
+            initiallyOpen = true,
+            onOpenDrawer = { drawerOpens += 1 },
+        )
+        composeRule.onNodeWithTag("agenda-filter-panel").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("agenda-list").performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(0, drawerOpens) }
     }
 
     @Test

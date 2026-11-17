@@ -189,6 +189,12 @@ fun AgendaScreen(
     // раньше (Main-pass), горизонталь они не консюмят; свайп проходит и по
     // scrim/листу открытой панели. Ключ filterPanelOpen перезапускает детектор
     // с актуальным состоянием панели. Порог ≈56.dp в px текущей плотности.
+    // T-223 (S-020 FR-A1): детектор консюмит горизонталь раньше
+    // anchoredDraggable ModalNavigationDrawer, поэтому свайп слева направо
+    // при закрытой панели открывает левый drawer ЯВНЫМ вызовом onOpenDrawer
+    // (на широких экранах onOpenDrawer = null — no-op). Колбэк семантически
+    // стабилен (drawerState/scope — remember в AppRoot), перезапуск детектора
+    // по его идентичности не нужен.
     val swipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
     Box(
         modifier = modifier
@@ -199,10 +205,13 @@ fun AgendaScreen(
                     onDragStart = { totalDrag = 0f },
                     onDragCancel = { totalDrag = 0f },
                     onDragEnd = {
-                        if (totalDrag < -swipeThresholdPx && !filterPanelOpen) {
+                        if (totalDrag > swipeThresholdPx) {
+                            // Панель открыта + вправо → закрыть панель;
+                            // панель закрыта + вправо → левый файловый drawer.
+                            if (filterPanelOpen) onCloseFilterPanel() else onOpenDrawer?.invoke()
+                        } else if (totalDrag < -swipeThresholdPx && !filterPanelOpen) {
+                            // Панель закрыта + влево → правая панель фильтров.
                             onOpenFilterPanel()
-                        } else if (totalDrag > swipeThresholdPx && filterPanelOpen) {
-                            onCloseFilterPanel()
                         }
                         totalDrag = 0f
                     },
