@@ -2,8 +2,8 @@ package com.example.andromacs.feature.mx
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +43,11 @@ import com.example.andromacs.ui.theme.AppMono
  * and the caller closes the sheet (FR-M4).
  *
  * The query itself is never logged (FR-M4, privacy).
+ *
+ * S-038 FR-M2 ред. T-229 (dogfood M47): the sheet has no half state
+ * ([rememberModalBottomSheetState] with `skipPartiallyExpanded`) and the
+ * command list takes all the height left over (`weight(1f)`), so an open
+ * keyboard (IME) still leaves several rows visible.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,6 +61,9 @@ fun MxPaletteSheet(
     val filtered = remember(commands, query) { MxCommands.filter(commands, query) }
     val focusRequester = remember { FocusRequester() }
     val inputDescription = stringResource(R.string.mx_input_description)
+    // FR-M2 (T-229): the sheet comes up to full height straight away — no
+    // intermediate half-height state.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // The field is focused once the sheet is laid out; the failure must not
     // crash the screen (a modal sheet may appear a frame later, M43 pattern).
     LaunchedEffect(Unit) {
@@ -62,9 +71,10 @@ fun MxPaletteSheet(
     }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         modifier = modifier.testTag("mx-sheet"),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { text -> query = text },
@@ -89,9 +99,9 @@ fun MxPaletteSheet(
                         .testTag("mx-empty"),
                 )
             } else {
-                // ~60% of a phone screen (S-038 §7): the sheet still wraps its
-                // content on a short list.
-                LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                // T-229 (FR-M2/§7): the list fills everything left under the
+                // field (weight(1f)), so it stays usable above the IME too.
+                LazyColumn(modifier = Modifier.weight(1f)) {
                     items(items = filtered, key = { command -> command.id }) { command ->
                         MxPaletteItem(
                             command = command,

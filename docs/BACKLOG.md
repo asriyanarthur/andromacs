@@ -38,7 +38,7 @@
 |---|---|---|---|
 | T-227 | Полоса-ручка вместо кнопки M-x (свайп вверх, outline+agenda); палитра agenda (org-capture); левый свайп outline → быстрое меню «Найти», правый → drawer | S-038 (поправка M47, FR-G) | done (2026-11-17; JVM 540/0, затронутые instrumented 90/0, Maestro 5/0 точечно, visual sanity; Круги: 1, executor-pro qwen4-max-preview; AC-13 dogfood ожидается) |
 | T-228 | Dogfood-фикс: быстрое меню левого свайпа — правая панель (RightDrawerHost) вместо bottom-sheet; «Назад» закрывает первой | S-038 (FR-G3 ред. T-228) | done (2026-11-17; JVM 548/0, Outline 43/43 + Agenda 51/51 без правок, Maestro 2/2 точечно, visual sanity; Круги: 2, executor-pro + executor flash (newline); AC-13 dogfood ожидается) |
-| T-229 | Dogfood-фикс: палитра M-x сразу на всю высоту (skipPartiallyExpanded + weight-список) — место при открытой клавиатуре | S-038 (FR-M2 ред. T-229) | in-progress |
+| T-229 | Dogfood-фикс: палитра M-x сразу на всю высоту (skipPartiallyExpanded + weight-список) — место при открытой клавиатуре | S-038 (FR-M2 ред. T-229) | done (2026-11-17; JVM 548/0, instrumented 94/0, Maestro 4/0 точечно, visual sanity с клавиатурой; Круги: 1, executor flash; AC-13 dogfood ожидается) |
 
 > Решение владельца 2026-11-17 (запрос + 3 ответа): быстрое меню отдельное
 > (только «Найти», команды позже); свайп вверх — по тонкой полосе-ручке

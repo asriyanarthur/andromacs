@@ -97,11 +97,14 @@ Primary уже решил, что и как делать — твоя работ
   `$HOME/Library/Android/sdk/emulator/emulator`.
 
 ## Документация после реализации
-- Обнови `docs/tasks/<T-NNN-*.md>`: статус, чеклист, история изменений
-  (включая «Круги: N» и модель исполнителя каждого круга, например:
-  «Круги: 2; executor flash → executor-pro qwen4-max-preview»).
-- Обнови `CHANGELOG.md`, если изменение заметное.
-- `docs/STATE.md` и `docs/BACKLOG.md` обновляет primary — не трогать без явной просьбы.
+- Обнови `docs/tasks/<T-NNN-*.md>`: статус `done` (не `implemented`),
+  чеклист, история изменений (включая «Круги: N» и модель исполнителя
+  каждого круга, например: «Круги: 2; executor flash → executor-pro
+  qwen4-max-preview»). Файл заканчивай переводом строки (trailing newline).
+- Обнови `CHANGELOG.md`, если изменение заметное (запись ≤3 строк).
+- `docs/STATE.md`, `docs/BACKLOG.md`, спеки и реестр деплоев — зона
+  primary: не трогать (task-файл и CHANGELOG — твой отчёт, обновляй даже
+  если контракт запрещает docs/ целиком).
 
 ## Запреты
 - Не делать `git commit` / `git push` — это делает primary/пользователь.

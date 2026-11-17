@@ -42,10 +42,14 @@ name: "39c M-x жестами: agenda-палитра (org-capture), левый �
 - assertNotVisible: "org-agenda-list"
 - assertNotVisible: "org-todo"
 
-# Закрыть палитру тапом вне (scrim сверху, 50%/20%) — sheet снят, повестка осталась.
+# Закрыть палитру свайпом вниз по shetу (T-229: sheet занимает всю высоту, scrim
+# больше не виден — тап «вне» невозможен; закрытие = свайп вниз или «Назад»).
+# Свайп начинается на списке в самом верху (scroll=0, жест уходит в sheet).
 # Состояние после шага: палитры нет, повестка как до свайпа.
-- tapOn:
-    point: "50%, 20%"
+- swipe:
+    start: "50%, 20%"
+    end: "50%, 85%"
+    duration: 500
 - extendedWaitUntil:
     visible: "Agenda: .*"
     timeout: 15000

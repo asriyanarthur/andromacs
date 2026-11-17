@@ -1,7 +1,7 @@
 # T-229: Палитра M-x — сразу на всю высоту (место при открытой клавиатуре)
 
 - **ID:** T-229
-- **Статус:** `in-progress`
+- **Статус:** `done` (2026-11-17; AC-13 M47 — dogfood владельца ожидается)
 - **Milestone / связь:** M47 (dogfood) / S-038 (FR-M2/§7 ред. T-229)
 - **Исполнитель:** executor (flash) — мелкая UI-правка: 1 main-файл, без
   навигации/hoisted-состояния/диспетчера «Назад» (R-MODEL ред. 2026-11-17)
@@ -63,8 +63,32 @@
   панель-меню и полосу-ручку; не останавливать демоны/эмулятор;
   `--keep-emulator`.
 
+## Чек-лист
+
+- [x] AC-1: `rememberModalBottomSheetState(skipPartiallyExpanded = true)` →
+      `ModalBottomSheet(sheetState = sheetState)`; контент `fillMaxHeight()`
+      (визуально: sheet от верха экрана, видны все 16 команд).
+- [x] AC-2: `LazyColumn(Modifier.weight(1f))` вместо `heightIn(max = 360.dp)`;
+      при открытой клавиатуре видно 7 пунктов над IME, скролл работает
+      (light+dark скриншоты ниже).
+- [x] AC-3: теги/автофокус/fuzzy/приватность не тронуты;
+      `:app:testDebugUnitTest` 548/548; instrumented OutlineScreenTest +
+      AgendaScreenTest 94/94; Maestro 00/39a/39b/39c 4/4.
+
+Артефакты visual sanity (emulator-5554, 1080×2400, клавиатура открыта):
+
+- `.maestro/out/20261117-220405/t229-palette-keyboard-light.png`
+- `.maestro/out/20261117-220405/t229-palette-keyboard-dark.png`
+- `.maestro/out/20261117-220405/t229-palette-dark-nokbd.png` (клавиатура
+  скрыта — sheet на всю высоту)
+- `uiautomator dump`:
+  `.maestro/out/20261117-220405/t229-dump-light-keyboard.xml`
+  (поле `mx-input` [42,263][1038,431], drag handle sheet [498,194][582,205],
+  пункты с y=479; полоса-ручка outline [0,2263][1080,2337] — под sheet).
+
 ## История
 
 | Дата | Что |
 |---|---|
 | 2026-11-17 | Создано (dogfood-замечание владельца: мало места при клавиатуре) |
+| 2026-11-17 | Реализовано. Круги: 1; executor flash. Файлы: `MxPaletteSheet.kt` (skipPartiallyExpanded + fillMaxHeight + weight(1f)); `OutlineScreenTest.kt` (освежены комментарии про 360 dp, логика T-213 без правок); `.maestro/39c_mx_gestures.yaml` (закрытие палитры agenda: полный sheet закрывает scrim, «тап вне» заменён свайпом вниз, трассировка обновлена). Проверки: `:app:testDebugUnitTest` 548/548, `:app:assembleDebug` PASS, instrumented OutlineScreenTest+AgendaScreenTest 94/94, Maestro `--only 00,39a,39b,39c` 4/4 (первый прогон 39c FAIL: «тап вне» попадал в список → org-capture; фикс флоу в том же круге), visual sanity light+dark с клавиатурой + uiautomator dump. Отклонения: (1) правка флоу 39c — 4-й файл: без неё шаг «тап вне» невозможен при полном sheet (принято ревью); (2) `CHANGELOG.md` — строка в «Changed» (принято; зона docs уточнена в executor.md). Ревью primary: diff по контракту, скриншот с клавиатурой проверен (7 пунктов над IME, dark читается); статус/хвост файла нормализованы primary. Память free 74→68%, тёплый контур сохранён. Деплой — реестр |
