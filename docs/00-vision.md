@@ -64,6 +64,6 @@ Emacs никогда не должен:
 
 ## Как принимаются решения
 
-- Всё существенное — через ADR ([docs/adr/](../adr/)).
+- Всё существенное — через ADR ([docs/adr/](adr/)).
 - Неопределённость — в [docs/OPEN-QUESTIONS.md](OPEN-QUESTIONS.md) + безопасный дефолт.
 - См. [docs/15-agent-workflow.md](15-agent-workflow.md).

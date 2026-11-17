@@ -3,7 +3,7 @@
 > Это архив (создан 2026-11-16, T-216). Активные задачи — [docs/BACKLOG.md](../BACKLOG.md).
 > Ниже — дословное содержимое docs/BACKLOG.md до разделения (кроме шапки).
 
-Детали задач: [docs/tasks/](tasks/).
+Детали задач: [docs/tasks/](../tasks/).
 
 ## M0 — Repository bootstrap
 
@@ -286,7 +286,7 @@
 | T-055 | Фильтры agenda и произвольный запрос | done |
 | T-056 | Интеграция, QA и закрытие M9 | done |
 
-> Спека: [S-009](specs/S-009-advanced-org-features.md) (accepted) — сначала спека,
+> Спека: [S-009](../specs/S-009-advanced-org-features.md) (accepted) — сначала спека,
 > затем задачи (SDD). Открытые вопросы: OQ-013/OQ-014.
 > T-050: `RefileEngine` (сдвиг уровней/same-file/CRLF/BOM/пустые строки),
 > `SavePipeline.preflight` + `RefileCommit` (preflight обоих файлов, rollback),
@@ -320,11 +320,11 @@
 | T-060 | Мост `andromacs-bridge.el` (NDJSON/JSON-RPC: hello/status) | done |
 | T-061 | E2E на эмуляторе arm64, размеры, закрытие M10 | done |
 
-> Спека: [S-010](specs/S-010-bundled-emacs-engine.md); решение —
-> [ADR-0012](adr/0012-bundle-emacs-binary.md) (accepted). Источник бинарника —
+> Спека: [S-010](../specs/S-010-bundled-emacs-engine.md); решение —
+> [ADR-0012](../adr/0012-bundle-emacs-binary.md) (accepted). Источник бинарника —
 > Termux `emacs` 31.1-3 (aarch64/x86_64), пиннинг и sha256 —
-> [app/emacs-dist/packages.tsv](../app/emacs-dist/packages.tsv), провенанс и
-> GPLv3-обязательства — [app/emacs-dist/MANIFEST.md](../app/emacs-dist/MANIFEST.md).
+> [app/emacs-dist/packages.tsv](../../app/emacs-dist/packages.tsv), провенанс и
+> GPLv3-обязательства — [app/emacs-dist/MANIFEST.md](../../app/emacs-dist/MANIFEST.md).
 > Флаг `emacs_engine_enabled` по-прежнему `false` по умолчанию (ADR-0005).
 > T-058: `scripts/emacs-dist.py` (скачивание + sha256 + ELF `DT_NEEDED`-замыкание
 > + `DT_RUNPATH=$ORIGIN` + имена `lib*.so` + zip lisp), `app/emacs-dist/*`
@@ -351,7 +351,7 @@
 | T-067 | Spike: `capture/run`/`refile/run` — только анализ рисков | done |
 | T-068 | Закрытие M11 (регресс, STATE/BACKLOG/CHANGELOG) | done |
 
-> Спека: [S-011](specs/S-011-engine-semantic-methods.md). Мост реализует
+> Спека: [S-011](../specs/S-011-engine-semantic-methods.md). Мост реализует
 > `agenda/build`, `file/index`, `file/changed`, `outline/query`; query — org
 > MATCH. OQ-016 закрыт: таймаут 3 s, лимит 2000 entries/60 KB, `truncated`.
 > E2E: «Agenda: Emacs» + записи движка; `file/index=3`, `file/changed=1`;
@@ -371,7 +371,7 @@
 | T-070 | ViewModel + UI: «Сузить…», баннер, фокус на поддереве | done |
 | T-071 | Регресс, документация, закрытие M12 | done |
 
-> Спека: [S-012](specs/S-012-narrowing-and-subtree-focus.md) (accepted → implemented).
+> Спека: [S-012](../specs/S-012-narrowing-and-subtree-focus.md) (accepted → implemented).
 > T-069: `OutlineFilter`/`OutlineNarrowing` + чистая `narrow(roots)` (фокус → поддерево,
 > фильтр → совпавшие + предки, как `org-sparse-tree`); +20 JVM-тестов (parser 176 → 196).
 > T-070: `OutlineViewModel.narrowing` (`setFilter`/`focusTo`/`toggleFocus`/
@@ -395,8 +395,8 @@
 | T-076 | E2E на эмуляторе через Maestro (4 флоу + раннер) | done |
 | T-077 | Проба производительности на реальном `.org`-файле | done |
 
-> Спека: [S-013](specs/S-013-event-log-and-performance-counters.md) (accepted → implemented).
-> ADR: [0013](adr/0013-event-log-and-performance-counters.md).
+> Спека: [S-013](../specs/S-013-event-log-and-performance-counters.md) (accepted → implemented).
+> ADR: [0013](../adr/0013-event-log-and-performance-counters.md).
 > T-072: новый чистый JVM-модуль `:core:logging` — `LogRecord` (событие/тайминг/счётчик),
 > `LogSink`, `PerformanceCounters` (count/total/min/max/average), `EventLog` (фасад:
 > события, `measure`/`measureSuspend`, кольцо последних 500 записей), `LogFormatter`;
@@ -441,8 +441,8 @@
 | T-079 | Прогрев парсера в фоне при старте приложения | done |
 | T-080 | Замеры, регресс и закрытие | done |
 
-> Спека: [S-014](specs/S-014-fast-outline-open.md) (`accepted` → `implemented`).
-> ADR: [0015](adr/0015-fast-org-parse.md) (в объёме — быстрый путь + прогрев;
+> Спека: [S-014](../specs/S-014-fast-outline-open.md) (`accepted` → `implemented`).
+> ADR: [0015](../adr/0015-fast-org-parse.md) (в объёме — быстрый путь + прогрев;
 > кэш разбора и прогрессивный разбор отложены с критериями пересмотра).
 > T-078: в `:core:parser` добавлен диспетчер `FastPath` — строка классифицируется по
 > первому непробельному символу, и зовётся только парсер, который может сработать
@@ -485,8 +485,8 @@
 | T-088 | Замена роли Emacs-sidecar: agenda/index/update, конфликты | S-015 | done |
 | T-089 | Замеры, E2E, закрытие M15 | S-015 | in-progress |
 
-> Спека: [S-015](specs/S-015-rust-parser-core.md) (accepted), решение —
-> [ADR-0016](adr/0016-rust-parser-core.md). Этапы 0–2 и 5 реализованы: крейт
+> Спека: [S-015](../specs/S-015-rust-parser-core.md) (accepted), решение —
+> [ADR-0016](../adr/0016-rust-parser-core.md). Этапы 0–2 и 5 реализованы: крейт
 > `rust/org-parser` (сканер v1 + tree-sitter-org вендором + JNI-мост +
 > bincode-формат), 7 golden-снапшотов воспроизведены **побайтово**, паритет
 > Rust == Kotlin на всех 11 фикстурах (`RustParserParityTest`), suite
@@ -510,10 +510,10 @@
 | T-098 | Удаление Kotlin-парсера (`:core:parser`): Rust — единственный источник модели | ADR-0017 | done |
 | T-099 | Сборка только под arm64-v8a (x86_64 убираем) | ADR-0017 §2 (OQ-028), ADR-0012 | done |
 
-> **Решения (2026-11-11):** [ADR-0017](adr/0017-rust-only-parser-emacs-for-the-tail.md)
+> **Решения (2026-11-11):** [ADR-0017](../adr/0017-rust-only-parser-emacs-for-the-tail.md)
 > (accepted) — Rust-ядро единственный парсер, Emacs остаётся в APK для сценариев
 > вне модели, правило выбора движка обязательно. Спека
-> [S-016](specs/S-016-emacs-sidecar-for-unsupported-org-semantics.md) —
+> [S-016](../specs/S-016-emacs-sidecar-for-unsupported-org-semantics.md) —
 > **propose (`draft`)**, ждёт решения пользователя.
 > **Порядок:** T-090 → T-091/T-092 (read-only) → T-093 (протокол записи) →
 > T-094…T-096 (write-path) → T-097. T-098 (удаление Kotlin-парсера) — **done**:
@@ -533,7 +533,7 @@
 | T-105 | SAF-запись: переименование не должно оставлять дубликат файла | S-017, S-005 | done |
 
 > **Принято и реализовано (2026-11-11).** Спека:
-> [S-017](specs/S-017-narrowing-in-editor.md) (`implemented`) — «narrow работает и
+> [S-017](../specs/S-017-narrowing-in-editor.md) (`implemented`) — «narrow работает и
 > в режиме редактирования»: сжатый сценарий «сузил → нажал „Редактировать“ →
 > правлю только поддерево, остальной файл сохраняется байт-в-байт». Ключевые
 > решения пользователя: (1) в редакторе сужается именно **поддерево** (как
@@ -587,7 +587,7 @@
 
 > **T-111 (2026-11-12).** После сужения по тапу кнопка «Назад» (стандартная
 > андроидовская) **отменяет сужение**, а не выходит из файла (M21,
-> [S-019](specs/S-019-narrowing-on-tap.md) FR-7).
+> [S-019](../specs/S-019-narrowing-on-tap.md) FR-7).
 >
 > - **Зачем.** «Назад» сразу закрывал файл, а сужение оставалось в
 >   `NarrowingSession` — при следующем открытии того же файла дерево снова было
@@ -615,7 +615,7 @@
 
 > **T-109 (2026-11-12).** Одиночный тап по строке outline **сужает дерево** до
 > этого заголовка и всех его потомков (M20,
-> [S-019](specs/S-019-narrowing-on-tap.md)).
+> [S-019](../specs/S-019-narrowing-on-tap.md)).
 >
 > - **Зачем.** Добраться до фокуса на поддереве можно было только долгим тапом
 >   → меню → «Фокус на поддереве» — три действия ради одного намерения. Одиночный
@@ -644,7 +644,7 @@
 
 > **T-107 (2026-11-12).** Содержимое заметки видно **под заголовком** прямо в
 > outline — без открытия файла и без режима редактирования (M19,
-> [S-018](specs/S-018-body-alongside-headline.md)).
+> [S-018](../specs/S-018-body-alongside-headline.md)).
 >
 > - **Где считается тело.** Rust-ядро (ADR-0017 — единственный источник модели
 >   OrgDocument): обычные текстовые строки приписываются ближайшему открытому
@@ -687,20 +687,20 @@
 - M10: не декомпозирован; возможные направления — в OPEN-QUESTIONS и этом разделе.
 - M10: контур после M9 (см. roadmap).
 - **M10 (2026-10-29):** встроенный бинарник Emacs в APK —
-  [ADR-0012](adr/0012-bundle-emacs-binary.md) accepted, спека S-010,
+  [ADR-0012](../adr/0012-bundle-emacs-binary.md) accepted, спека S-010,
   задачи T-057…T-061 (см. раздел M10 выше).
-- **M11 (2026-10-29):** семантические методы движка — [S-011](specs/S-011-engine-semantic-methods.md)
+- **M11 (2026-10-29):** семантические методы движка — [S-011](../specs/S-011-engine-semantic-methods.md)
   accepted/implemented, задачи T-062…T-068 (см. раздел M11 выше). Write-path
   (`capture/run`/`refile/run`) — только spike T-067.
-- **M12 (2026-11-10):** narrowing и фокус на поддереве — [S-012](specs/S-012-narrowing-and-subtree-focus.md)
+- **M12 (2026-11-10):** narrowing и фокус на поддереве — [S-012](../specs/S-012-narrowing-and-subtree-focus.md)
   accepted/implemented, задачи T-069…T-071 (см. раздел M12 выше).
-- **M13 (2026-11-10):** диагностика — [S-013](specs/S-013-event-log-and-performance-counters.md)
-  accepted/implemented, [ADR-0013](adr/0013-event-log-and-performance-counters.md),
+- **M13 (2026-11-10):** диагностика — [S-013](../specs/S-013-event-log-and-performance-counters.md)
+  accepted/implemented, [ADR-0013](../adr/0013-event-log-and-performance-counters.md),
   задачи T-072…T-077 (см. раздел M13 выше).
 - **M14 (2026-11-11):** производительность «не тормозить» — цель №1 продукта
-  ([ADR-0014](adr/0014-performance-as-a-product-goal.md), NFR-08…NFR-13).
-  **Спека:** [S-014](specs/S-014-fast-outline-open.md) (**accepted** → **implemented**),
-  решение — [ADR-0015](adr/0015-fast-org-parse.md). Ускорение разбора Org-документа:
+  ([ADR-0014](../adr/0014-performance-as-a-product-goal.md), NFR-08…NFR-13).
+  **Спека:** [S-014](../specs/S-014-fast-outline-open.md) (**accepted** → **implemented**),
+  решение — [ADR-0015](../adr/0015-fast-org-parse.md). Ускорение разбора Org-документа:
   **в объёме** A (быстрый путь: отбраковка по первому символу строки, regex только
   там, где возможен) + F (прогрев парсера в фоне при старте); **отложено** B (кэш
   разбора) и D (прогрессивный разбор) — с критериями пересмотра; **отклонено** C
@@ -722,7 +722,7 @@
 | T-116 | Maestro E2E без рутинных PNG: удаление 27 `takeScreenshot`, снимки только при ошибке, полный регресс | S-013 | done |
 
 > **Реализовано (2026-11-12, T-112…T-115).** Спека:
-> [S-020](specs/S-020-file-drawer-and-regex-search.md) (`implemented`) — две связанные вещи:
+> [S-020](../specs/S-020-file-drawer-and-regex-search.md) (`implemented`) — две связанные вещи:
 >
 > 1. **Выдвижнаяся панель слева со списком `.org`-файлов** — как в Orgzly.
 >    Доступна с экранов outline / agenda / поиск; открывается «☰» в шапке или
@@ -754,7 +754,7 @@
 >
 > Проверено на устройстве (T-115): E2E-флоу `37_drawer_search.yaml` +
 > регресс — **12/12 PASS** на эмуляторе arm64; замеры `perf.search.scan` — в
-> [docs/11-performance.md](11-performance.md).
+> [docs/11-performance.md](../11-performance.md).
 >
 > **T-116 (2026-11-13, сопровождение тестов):** удалены 27 рутинных PNG из
 > Maestro-флоу; полный прогон — **11/11 PASS**, в успешном OUT_DIR **0 PNG**;
@@ -771,7 +771,7 @@
 | T-121 | Регресс, E2E-флоу `65_todo_keywords.yaml`, документы, закрытие M23 | S-021 | done |
 
 > **Реализовано (2026-11-13, T-117…T-120).** Спека:
-> [S-021](specs/S-021-todo-keywords-config.md) (`implemented`).
+> [S-021](../specs/S-021-todo-keywords-config.md) (`implemented`).
 >
 > **Запрос пользователя:** «CANCEL — как ещё один DONE» + «настройка, какие есть
 > TODO и какие DONE, как в Emacs org-mode».
@@ -944,8 +944,8 @@
 | T-140 | 2-я ревизия keybar: стрелки всегда видны, кластер в два ряда | S-024 (рев. 2) | done |
 
 > Раздел синхронизирован 2026-11-14 (отставал от CHANGELOG/спеки). Детали —
-> [S-024](specs/S-024-agenda-and-editor-improvements.md) (`implemented`) и
-> [CHANGELOG](../CHANGELOG.md). E2E — 15/15 PASS на эмуляторе arm64.
+> [S-024](../specs/S-024-agenda-and-editor-improvements.md) (`implemented`) и
+> [CHANGELOG](../../CHANGELOG.md). E2E — 15/15 PASS на эмуляторе arm64.
 
 ## M30 — Инструменты качества: CI-хук + instrumented-тесты — ✅ реализован (T-141…T-142, 2026-11-14)
 
@@ -974,7 +974,7 @@
 | T-143 | `StatusStore<T>` + `IndexCoordinator` — единый путь пересборки | S-025 | done |
 | T-144 | Регресс, E2E, документы, закрытие M31 | S-025 | done |
 
-> [S-025](specs/S-025-unified-index-pipeline.md) (`implemented`): устранена
+> [S-025](../specs/S-025-unified-index-pipeline.md) (`implemented`): устранена
 > раздвоенность путей индексации (WorkManager + прямая корутина T-129) — класс
 > багов M27. `StatusStore<T>` — одна реализация статус-хранилища;
 > `IndexCoordinator` — единственная точка прохода (инвалидация из
@@ -987,7 +987,7 @@
 > (files=5 indexed=1 skipped=4), `perf.index.pass` ×2 → ×1 на устройстве.
 > **Честно:** connected-сьют — 5 хронических падений (Settings ×2, FolderSetup
 > ×1, `OutlineScreenTest` ×2) на merged-дереве; к S-025 не относятся, чинятся в
-> M30/T-142 (раунд 2). Подробности — [CHANGELOG](../CHANGELOG.md).
+> M30/T-142 (раунд 2). Подробности — [CHANGELOG](../../CHANGELOG.md).
 
 ## M32 — Typed-стек навигации (S-026, ADR-0019) — ✅ реализован (T-145…T-147, 2026-11-14)
 
@@ -997,8 +997,8 @@
 | T-146 | Миграция `MainActivity` и экранов на стек | S-026 | done |
 | T-147 | Регресс, E2E 15/15 без правок флоу, документы, закрытие M32 | S-026 | done |
 
-> [S-026](specs/S-026-typed-navigation-stack.md) (`implemented`),
-> [ADR-0019](adr/0019-typed-navigation-stack.md): единый диспетчер «Назад»
+> [S-026](../specs/S-026-typed-navigation-stack.md) (`implemented`),
+> [ADR-0019](../adr/0019-typed-navigation-stack.md): единый диспетчер «Назад»
 > вместо ~20 флагов и распределённых BackHandler — класс багов M24 закрывается
 > структурно; без новых зависимостей.
 > **T-145:** `Screen` (12 целей), `NavState` (push/pop/replace + `Saver`),
@@ -1024,7 +1024,7 @@
 | T-148 | `FolderObserver` + проводка в lifecycle + тесты | S-027 | done |
 | T-149 | Проверка на эмуляторе, OQ-003/OQ-044, закрытие M33 | S-027 | done |
 
-> [S-027](specs/S-027-saf-content-observer.md) (`implemented`): `FolderObserver`
+> [S-027](../specs/S-027-saf-content-observer.md) (`implemented`): `FolderObserver`
 > — `ContentObserver` на tree URI в `onStart`/unregister в `onStop`, debounce
 > 2 с, журнал `mirror.observer.registered/.unregistered/.changed`, деградация
 > при `SecurityException`; 12 JVM-тестов. Поллинг сохранён целиком —
@@ -1076,7 +1076,7 @@
 | T-153 | Гейт: check.sh + connected + E2E 15/15 + замеры | S-028 | done (числа собраны; AC-5 S-028 — FAIL по крашу, передан S-029) |
 | T-154 | Guard: диалог подтверждения при редактировании файлов > 150 КиБ (после T-164 — только для строки > 96 КиБ) | — (защита ввода) | done (верифицирован на эмуляторе) |
 
-> [S-028](specs/S-028-editor-large-file-p1.md) (`implemented` с ревизией):
+> [S-028](../specs/S-028-editor-large-file-p1.md) (`implemented` с ревизией):
 > P1-цели достигнуты — мусор на keystroke **19.4 → 2.21 МиБ** (home.org),
 > ~6 → 2 прохода O(файла), editor.load 20–22 → 16 мс, Java heap −3 МиБ; гейт:
 > JVM **1414**/0, connected **97/0**, Maestro **15/15 без правок флоу**.
@@ -1101,8 +1101,8 @@
 | T-163 | Починка E2E-артефактов: флоу 40 под guard, флоу 90 без `hideKeyboard`-ловушки | S-029 | done |
 | T-164 | Guard-switch («строка > 96 КиБ») + финальные правки флоу 40/90 | S-029 | done (проверен вручную) |
 
-> [S-029](specs/S-029-windowed-editor.md) (`implemented`) +
-> [ADR-0020](adr/0020-windowed-editor.md) (`accepted` 2026-11-14): поле держит
+> [S-029](../specs/S-029-windowed-editor.md) (`implemented`) +
+> [ADR-0020](../adr/0020-windowed-editor.md) (`accepted` 2026-11-14): поле держит
 > окно строк (для документов > 150 КиБ) → autofill-посылка ~15 КиБ вместо
 > 409 388 Б и раскладка пропорциональны окну; буфер — источник истины
 > (preserve-endings правка); файлы ≤ 150 КиБ — прежний путь. Спайк T-155
@@ -1361,12 +1361,12 @@ M41 (68,4 МБ) не из-за M43 (diff milestone — только kt/xml/yaml/
 скорости, ADR-0014; OQ-018 — включая финальные числа оконного редактора и
 composing-guard); юридический разбор GPLv3 — отложен до планов публичного
 релиза (поправка ADR-0018); chunked-scroll polish оконного режима — контур
-M37+ (чеклист в [STATE](STATE.md)); ограничения org-таблиц v1 —
+M37+ (чеклист в [STATE](../STATE.md)); ограничения org-таблиц v1 —
 `\|` в ячейках и display-width CJK (OQ-S033-1).
 
 ## Правила ведения
 
-- Новая задача → файл по [docs/tasks/TEMPLATE.md](tasks/TEMPLATE.md) + строка в этом документе.
+- Новая задача → файл по [docs/tasks/TEMPLATE.md](../tasks/TEMPLATE.md) + строка в этом документе.
 - Смена статуса → обновить здесь, в файле задачи и в STATE.md (в одном коммите).
 - Задача без спецификации не планируется (SDD).
 

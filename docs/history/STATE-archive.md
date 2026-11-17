@@ -249,8 +249,8 @@
 - **Milestone:** M14 (Производительность: «не тормозить», ADR-0014) — **в работе**:
   цель №1 продукта (docs/00-vision.md), требования NFR-08…NFR-13, узкое место
   зафиксировано замерами T-077 (разбор на ART) и **найдена причина** (≈ 4 регулярки на
-  каждую строку). **Спека реализована:** [S-014](specs/S-014-fast-outline-open.md)
-  (`implemented`), решение — [ADR-0015](adr/0015-fast-org-parse.md): в объёме A (быстрый
+  каждую строку). **Спека реализована:** [S-014](../specs/S-014-fast-outline-open.md)
+  (`implemented`), решение — [ADR-0015](../adr/0015-fast-org-parse.md): в объёме A (быстрый
   путь по первому символу) + F (прогрев парсера в фоне); B (кэш) и D (прогрессивный
   разбор) — отложены с критериями пересмотра.
   - **T-078 (быстрый путь, сделано):** парсер зовёт на строке только тот парсер,
@@ -311,7 +311,7 @@
     **закрыт T-099 (2026-11-11):** сборка только под `arm64-v8a`, x86_64 удалён.
 - **Milestone:** M17 (Narrowing в режиме редактирования, S-017) — **реализован**
   (спека принята 2026-11-11; T-100…T-105 — done):
-  - Спека: [S-017](specs/S-017-narrowing-in-editor.md) (`implemented`) — «narrow
+  - Спека: [S-017](../specs/S-017-narrowing-in-editor.md) (`implemented`) — «narrow
     работает и в режиме редактирования»: после сужения в outline кнопка
     «Редактировать» открывает редактор **сужённым на поддерево** (как
     `org-narrow-to-subtree`); правка меняет только поддерево, остальной файл
@@ -429,7 +429,7 @@
   - **E2E:** новый флоу `.maestro/37_drawer_search.yaml` + фикстура
     `second.org`; `--only 00,30,30a,35,36,37` — PASS, полный регресс
     `00,10,20,30,30a,35,36,37,40,50,60` — **12/12 PASS** на эмуляторе arm64;
-  - **замеры** `perf.search.scan` — в [docs/11-performance.md](11-performance.md);
+  - **замеры** `perf.search.scan` — в [docs/11-performance.md](../11-performance.md);
   - открытые вопросы OQ-034…OQ-038 **решены** (2026-11-12, S-020 §18).
   - **Исходный план был:**
   - **Что делаем.** (1) **Выдвижнаяся панель слева со списком `.org`-файлов**
@@ -504,7 +504,7 @@
   - **Запрос пользователя:** «сделай чтобы первый экран был agenda. а выбор
     конкретных файлов был доступен через свайп влево (как сейчас)».
   - **T-122 (сделано):** спека
-    [S-022](specs/S-022-agenda-first-screen.md) + чистое правило домашнего
+    [S-022](../specs/S-022-agenda-first-screen.md) + чистое правило домашнего
     экрана (`StartDestination.home`: `Loaded`/`Loading` → повестка;
     `NoFolder`/`FolderUnavailable`/`Error` → экран «Файлы .org»; пересканирование
     после проблемы с папкой удерживает экран файлов) и цели «Назад»
@@ -640,7 +640,7 @@
   M10 — встроенный бинарник Termux Emacs 31.1 (ADR-0012/S-010), проверен на
   эмуляторе arm64. M16: остаётся в APK как путь для сценариев вне модели
   (ADR-0017, спека S-016). **Подтверждён 2026-11-14
-  ([ADR-0018](adr/0018-emacs-stays-org-query-engine.md)):** 35 МБ владельца не
+  ([ADR-0018](../adr/0018-emacs-stays-org-query-engine.md)):** 35 МБ владельца не
   беспокоят; org-запросы повестки остаются на движке (engine-only), нативный
   MATCH-матчер отложен с критериями пересмотра; flavor-разделение не вводится.
 - **Milestone:** M42 (Git-история org-файлов; S-035, ADR-0022) —
@@ -828,7 +828,7 @@
     посылка 409 388 Б), ANR набора (~1.4 с/символ) и PSS ~90× файла.
   - **T-155 (спайк, сделано):** байткод-факт Compose 1.10.2 — посылка autofill
     равна тексту поля, `TextFieldState` ленивости не даёт; матрица 4 подходов,
-    рекомендация «окно в `BasicTextField`» → **[ADR-0020](adr/0020-windowed-editor.md)**
+    рекомендация «окно в `BasicTextField`» → **[ADR-0020](../adr/0020-windowed-editor.md)**
     (`accepted`) и декомпозиция T-156…T-161.
   - **T-156/T-157 (примитивы + контроллер, сделано):** `EditorBuffer.windowText`
     O(window) и `replaceWindowEditPreservingEndings` (байты вне окна целы,
@@ -909,8 +909,8 @@
     `parse` 566 мс расходится с 69–70 мс в M14 — требует перепроверки
     warm/cold, причина не установлена. Заведены **T-151** (P0: undo-фикс —
     done; autofill — 2 раунда FAIL, передан T-154/S-029) и
-    **[S-028](specs/S-028-editor-large-file-p1.md)** (`implemented` с ревизией:
-    P1 достигнут; краш — **[S-029](specs/S-029-windowed-editor.md)**/M36 +
+    **[S-028](../specs/S-028-editor-large-file-p1.md)** (`implemented` с ревизией:
+    P1 достигнут; краш — **[S-029](../specs/S-029-windowed-editor.md)**/M36 +
     guard T-154, решение пользователя 2026-11-14).
 - **Milestone:** M33 (ContentObserver на папке пользователя, S-027) —
   **реализован** (T-148…T-149, 2026-11-14; спека `implemented`):
@@ -1094,18 +1094,18 @@
 Директива пользователя: рекомендации архитектурного ревью 2026-11-14 — «делай
 по процессу» (спеки → задачи → executor/tester). Решения и план:
 
-- **[ADR-0018](adr/0018-emacs-stays-org-query-engine.md)** (accepted):
+- **[ADR-0018](../adr/0018-emacs-stays-org-query-engine.md)** (accepted):
   Emacs остаётся в APK — движок org-запросов (query-режим повестки engine-only,
   `outline/query`); нативный MATCH-матчер отклонён с критериями пересмотра;
   35 МБ приняты владельцем. GPLv3-разбор отложен: публичный релиз пока не
   планируется (поправка 2026-11-14 в ADR-0018).
-- **[ADR-0019](adr/0019-typed-navigation-stack.md)** (accepted) +
-  **[S-026](specs/S-026-typed-navigation-stack.md)**: typed-стек навигации без
+- **[ADR-0019](../adr/0019-typed-navigation-stack.md)** (accepted) +
+  **[S-026](../specs/S-026-typed-navigation-stack.md)**: typed-стек навигации без
   новых зависимостей — единый диспетчер «Назад» вместо ~20 флагов MainActivity.
-- **[S-025](specs/S-025-unified-index-pipeline.md)**: `IndexCoordinator` +
+- **[S-025](../specs/S-025-unified-index-pipeline.md)**: `IndexCoordinator` +
   `StatusStore<T>` — единый путь пересборки индекса (устраняет класс багов M27,
   `perf.index.pass` ×2 → ×1).
-- **[S-027](specs/S-027-saf-content-observer.md)**: ContentObserver на папке —
+- **[S-027](../specs/S-027-saf-content-observer.md)**: ContentObserver на папке —
   внешняя правка видна при открытом приложении; поллинг сохраняется (закрывает
   OQ-003; новый OQ-044 — надёжность провайдеров).
 - **Майлстоуны:** M30 (T-141 CI-хуки, T-142 починка 3 хронических падений
@@ -1121,7 +1121,7 @@
 
 - git-репозиторий инициализирован; коммиты в формате Conventional Commits (см. `git log`).
 - Полный каркас документации: vision…agent-workflow, STATE, BACKLOG, OPEN-QUESTIONS, DECISIONS, CHANGELOG.
-- 11 ADR: [docs/adr/](adr/) (0001–0011).
+- 11 ADR: [docs/adr/](../adr/) (0001–0011).
 - Спецификации: S-001 ✅ implemented; S-002 ✅ implemented (с оговоркой: сборка/устройство
   не проверены); S-003 ✅ implemented (с той же оговоркой); S-004 ✅ implemented (с
   оговоркой: `:app`/UI не проверены); S-005 implemented (T-027…T-032 done; Android-часть
@@ -1133,12 +1133,12 @@
   T-021…T-026 (M3, done), T-027…T-032 (M4, done), T-033…T-036 (M5, done),
   T-037…T-040 (M6, done), T-041…T-044 (M7, done), T-045…T-049 (M8, done),
   T-050…T-056 (M9, done) — **все T-001…T-056 done**, см.
-  [docs/BACKLOG.md](BACKLOG.md).
-- Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
+  [docs/BACKLOG.md](../BACKLOG.md).
+- Gradle-проект: Kotlin DSL, Version Catalog ([gradle/libs.versions.toml](../../gradle/libs.versions.toml)), wrapper Gradle 8.14.6.
 - Модуль `:app`: Compose-скелет, тема, иконка, манифест без разрешений.
 - Модуль `:core:io` (чистый JVM): `FileFingerprint`, `FileChangeDetector` + unit-тесты.
-- Фикстуры: 11 файлов в [test-fixtures/org/](../test-fixtures/org/).
-- Скрипты: [scripts/check.sh](../scripts/check.sh), [scripts/maybe-run-tests.sh](../scripts/maybe-run-tests.sh).
+- Фикстуры: 11 файлов в [test-fixtures/org/](../../test-fixtures/org/).
+- Скрипты: [scripts/check.sh](../../scripts/check.sh), [scripts/maybe-run-tests.sh](../../scripts/maybe-run-tests.sh).
 - 2026-10-29: проект переименован **OrgDroid → andromacs** (см. CHANGELOG).
 
 ## Что сделано (M1, T-011…T-015)
@@ -1953,7 +1953,7 @@
 
 - **Решение:** ADR-0012 → `accepted` (Amendments с фактическими решениями),
   DECISIONS, OQ-001 закрыт (внешняя команда остаётся override); спека
-  [S-010](specs/S-010-bundled-emacs-engine.md).
+  [S-010](../specs/S-010-bundled-emacs-engine.md).
 - **Сборка (`scripts/emacs-dist.py`, `app/emacs-dist/`):**
   - пиннинг 20 Termux-пакетов × 2 ABI в `packages.tsv` (URL/версия/sha256/size);
   - скачивание в `~/.gradle/caches/emacs-dist/` с проверкой sha256 (несовпадение
@@ -2005,7 +2005,7 @@
   1–12 мс далее; процесс `libemacs.so` под uid приложения; logcat:
   `emacs engine ready: GNU Emacs 31.1 / andromacs-bridge 1 (protocol 1)`;
   настройки: «Режим: встроенный Emacs 31.1-3», «Emacs-движок: доступен»;
-  транскрипт hello/status/-32601 — в [docs/09](09-emacs-bridge.md).
+  транскрипт hello/status/-32601 — в [docs/09](../09-emacs-bridge.md).
 - **Размеры:** APK 14.3 MB → **43.97 MB** (arm64-v8a) / 44.22 MB (x86_64);
   zip lisp ≈22.5 MB, jniLibs ≈13.5 MB на ABI, распакованные данные ≈85 MB.
 - **Оговорки:** x86_64-бинарник собран, но не запускался (нет x86_64-эмулятора);
@@ -2060,7 +2060,7 @@
   `file/changed=1` после правки файла в SAF-папке; outline-запрос `LEVEL=2` в
   `todo.org` → «Buy replacement screws · строка 6», «Review by colleague ·
   строка 15»; после kill движка — «Agenda: нативная · Emacs не ответил» с
-  нативными записями. Сырые транскрипты — в [docs/09](09-emacs-bridge.md).
+  нативными записями. Сырые транскрипты — в [docs/09](../09-emacs-bridge.md).
 - **Оговорки:** instrumented-тесты Compose-диалога не запускались; x86_64
   по-прежнему не исполнялся; query — org MATCH (не произвольный
   org-agenda-командный язык); пагинация не реализована (усечение с пометкой).
@@ -2116,7 +2116,7 @@
 
 ## Что сделано (M12, T-069…T-071 — narrowing и фокус на поддереве)
 
-- **Спека:** [S-012](specs/S-012-narrowing-and-subtree-focus.md) (accepted → implemented).
+- **Спека:** [S-012](../specs/S-012-narrowing-and-subtree-focus.md) (accepted → implemented).
   Задачи: T-069 (чистая модель), T-070 (ViewModel + UI), T-071 (закрытие).
 - **T-069:** в `:core:parser` — `OutlineFilter` (TODO/теги/приоритет/текст; AND между
   группами, OR внутри) и `OutlineNarrowing` (`filter` + `focusStartLine`) с чистой
@@ -2141,8 +2141,8 @@
 
 ## Что сделано (M13, T-072…T-075 — журнал событий и счётчики производительности)
 
-- **Спека:** [S-013](specs/S-013-event-log-and-performance-counters.md) (accepted → implemented).
-  **ADR:** [0013](adr/0013-event-log-and-performance-counters.md).
+- **Спека:** [S-013](../specs/S-013-event-log-and-performance-counters.md) (accepted → implemented).
+  **ADR:** [0013](../adr/0013-event-log-and-performance-counters.md).
   Задачи: T-072 (чистое ядро), T-073 (Android-обвязка + экран), T-074 (инструментация),
   T-075 (закрытие).
 - **T-072:** новый чистый JVM-модуль `:core:logging` (ADR-0009 — тесты без Android SDK):
@@ -2192,7 +2192,7 @@
 
 ## Что сделано (M13, T-076 — E2E на эмуляторе через Maestro)
 
-- **Задача:** [T-076](tasks/T-076-maestro-e2e.md). Подход — как в соседнем проекте
+- **Задача:** [T-076](../tasks/T-076-maestro-e2e.md). Подход — как в соседнем проекте
   `zaluka`: **Maestro CLI**, ассерты по accessibility-дереву (текст/content-desc),
   без распознавания скриншотов.
 - **Флоу** в `.maestro/` (прогоняются по порядку):
@@ -2223,7 +2223,7 @@
 
 ## Что сделано (M13, T-077 — проба производительности на реальном файле)
 
-- **Задача:** [T-077](tasks/T-077-perf-probe-real-file.md). Файл — настоящий рабочий
+- **Задача:** [T-077](../tasks/T-077-perf-probe-real-file.md). Файл — настоящий рабочий
   файл пользователя: `home.org` (412 KiB, 10 831 строка, 1 005 заголовков, уровни 1–7,
   892 TODO/DONE, 684 planning, 854 `:PROPERTIES:`). Лежит в `test-fixtures/perf/`,
   **в git не попадает** (персональные данные) — пробы сами себя пропускают без него.
@@ -2245,12 +2245,12 @@
   представление дерева; первый разбор медленнее второго (холодный JIT). Бюджет
   «открытие 1 МБ → outline ≤ 300 мс» на эмуляторе не выполняется — замер на реальном
   устройстве и, возможно, пересмотр бюджета/ленивый разбор.
-- Подробности и команды повтора — [docs/11-performance.md](../docs/11-performance.md)
+- Подробности и команды повтора — [docs/11-performance.md](../../docs/11-performance.md)
   (раздел «Замеры на реальном файле»).
 
 ## Что сделано (M15, этапы 0–5 — Rust-ядро разбора Org, T-081…T-086)
 
-- **Спека:** [S-015](specs/S-015-rust-parser-core.md) (accepted). **ADR:** [0016](adr/0016-rust-parser-core.md)
+- **Спека:** [S-015](../specs/S-015-rust-parser-core.md) (accepted). **ADR:** [0016](../adr/0016-rust-parser-core.md)
   (Rust-ядро: tree-sitter-org + сканер с семантикой v1, JNI-мост, bincode-формат,
   Kotlin-парсер остаётся эталоном и запасным путём). Решение пользователя: Rust заменяет
   Kotlin-парсер **и** роль Emacs-sidecar (последняя — этап 7/T-088, ещё не сделана).
@@ -2331,7 +2331,7 @@
   (×3.5–4.4 к Kotlin с M14-быстрым путём), первый в процессе 49 → 13 мс, кэш
   8 → **5 мс**; `lifecycle.parser.engine engine=rust` в журнале, приложение
   стартует без ошибок, прогрев 20 мс. NFR-10 на этом файле выполняется с
-  большим запасом. Подробности и команды повтора — [docs/11](11-performance.md).
+  большим запасом. Подробности и команды повтора — [docs/11](../11-performance.md).
 - **Найдено на ART (и починено):** C++-сканер грамматики линковался с
   динамическим `libc++_shared.so` → `dlopen` падал; теперь на Android
   рантайм статический (`build.rs`: `c++_static` + `c++abi`), библиотека
@@ -2425,7 +2425,7 @@ M8 закрыт с оговоркой; реальный Android-процесс/E
 
 ## Известные ограничения и открытые вопросы
 
-См. [docs/OPEN-QUESTIONS.md](OPEN-QUESTIONS.md). Ключевые:
+См. [docs/OPEN-QUESTIONS.md](../OPEN-QUESTIONS.md). Ключевые:
 
 - Способ запуска Emacs-sidecar на Android (M8) — частично: флаг/команда/фабрика и
   `ProcessBuilder`-launcher реализованы, реальный запуск на устройстве не проверен;
@@ -2612,3 +2612,23 @@ M8 закрыт с оговоркой; реальный Android-процесс/E
 - `targetSdk/compileSdk = 36`, `minSdk = 26` — см. ADR-0008.
 - Фикстуры дублируются: канон в `test-fixtures/org/`, JVM-тесты читают их через `andromacs.fixtures.dir` (без копий) — пересмотреть при появлении instrumented-тестов.
 - DI вручную; Dagger/Hilt — только с ADR, когда возникнет боль (OQ-009).
+
+## Процессные решения (2026-11-16; перенесено из STATE.md при гигиене A–G, 2026-11-17)
+
+- **T-215/T-216 (сопровождение процесса по итогам ревью флоу):** T-215 —
+  per-flow reseed фикстур в `.maestro/run.sh` (гейт 22/22 PASS + фикс
+  оркестрации `345b94f`, перепрогон 00/50/90 3/3, check-90 10/10); T-216 —
+  гигиена документов (STATE/BACKLOG разделены на живые и архив, docs/15
+  получил проектную копию правил делегирования, создан testing-flaky.md,
+  форма TEMPLATE-S, введён лимит долга подтверждения).
+- **Модели executor'ов:** executor-pro переведён на `qwen4-max-preview`
+  (замена kimi-k2.7-code); в истории задач фиксируется модель каждого круга
+  («Круги: N; модель»); RAM-политика agent-файлов синхронизирована с режимом
+  наблюдения (тёплый контур до конца гейтов milestone, `memory_pressure -Q`
+  в отчётах tester/deployer).
+- **Быстрый режим разработки — default (вечер M46):** цикл executor + unit +
+  visual sanity → ревью → коммит → деплой каждую итерацию → dogfood
+  владельца; полный регресс-гейт — только по запросу «проведи регресс» или
+  перед релизом, пакетом. Причина: M46 ≈3.5 ч, из них ≈75 мин — два полных
+  гейта, ≈60 мин — поздние визуальные баги (insets, dark) с повторными
+  прогонами. Правила: docs/15 § «Режимы разработки».

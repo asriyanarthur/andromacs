@@ -2,11 +2,7 @@
 
 - **ID:** S-038
 - **Статус:** `implemented` (2026-11-16 — T-208…T-210, фиксы T-212…T-214;
-  гейт T-211: JVM 2017/0 (check.sh SUCCESS), Maestro **22/22** (новые
-  39a_mx_palette, 39b_mx_schedule; OUT `.maestro/out/20261116-001544`),
-  check-90 10/10, connected 116/118→после T-213/T-214 все целевые классы
-  зелёные (SearchScreenTest 8/8), perf.outline.load 5 мс тёплый / flatten
-  0 мс, error.* 0; деплой `2e5d338`, 47 981 762 Б, sha256 `b488b6cd…`.
+  гейт T-211 — отчёт в задаче; деплой — [реестр](../history/deployments.md).
   Решения владельца — в шапке; **AC-8 — подтверждён владельцем 2026-11-16**
   (чек-лист 6/6 на устройстве: полоса/палитра, fuzzy (в т.ч. русские алиасы),
   org-todo pending-режим, org-schedule/deadline + DatePicker, файловые команды

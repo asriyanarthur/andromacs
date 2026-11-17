@@ -75,7 +75,7 @@ Rust-семантика, многофайловые правки) и **эска�
 - Полная проверка: `./scripts/check.sh` (сама определяет доступность SDK).
 - Наборы с Android-модулями (`:app:test`, `assembleDebug`, `lint`):
   `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" ./gradlew :app:testDebugUnitTest :app:assembleDebug`
-- Быстрый контур instrumented (AGENTS.md п.8): затронутые тобой instrumented-
+- Быстрый контур instrumented (R-INSTR): затронутые тобой instrumented-
   классы — `./gradlew :app:connectedDebugAndroidTest
   -Pandroid.testInstrumentationRunnerArguments.class=<FQCN>` на эмуляторе.
 - Нет JDK/Android SDK — НЕ имитировать тесты, написать «тесты не запускались: <причина>».

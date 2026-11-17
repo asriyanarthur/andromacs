@@ -112,7 +112,8 @@ permissions:
 ## Отчёт (финальное сообщение, ≤30 строк)
 - Команды + итог (ok/fail) + время выполнения.
 - Память: free % (`memory_pressure -Q`).
-- APK: путь, versionName/versionCode, размер.
+- APK: путь, versionName/versionCode, размер, коммит сборки (`git rev-parse HEAD`).
 - Копия в `~/all/projects/2021-01-01 progs/`: имя файла, размер, sha256 (16 символов).
+  Primary по этому отчёту пишет строку в реестр `docs/history/deployments.md`.
 - Установка: устройство/эмулятор, ok/fail.
 - Падения: шаг → причина (1 строка).
