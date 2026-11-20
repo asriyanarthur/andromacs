@@ -587,7 +587,7 @@ class OutlineScreenTest {
         composeRule.waitForIdle()
 
         // A heading command without a narrowing focus enters the mode.
-        composeRule.onNodeWithTag("outline-mx-handle").performClick()
+        composeRule.onNodeWithTag("outline-mx-fab").performClick()
         composeRule.waitForIdle()
         // T-213: the palette list is long (16 commands) and `org-todo` is the
         // 8th, so it is reached through the fuzzy filter (real-use path;
@@ -675,21 +675,22 @@ class OutlineScreenTest {
     }
 
     // ------------------------------------------------------------------
-    // Командная панель M-x (S-038 FR-M1/FR-M2/FR-T2, T-209)
+    // Командная панель M-x (S-038 FR-M1/FR-M2/FR-T2, ред. 2026-11-20, T-230)
     // ------------------------------------------------------------------
 
     @Test
-    fun mxHandle_isShownInTheLoadedOutline() {
+    fun mxFab_isShownInTheLoadedOutline() {
         composeRule.setContent { LoadedOutline() }
 
-        composeRule.onNodeWithTag("outline-mx-handle").assertIsDisplayed()
-        // The old 48 dp «M-x» button strip is gone (ред. M47, T-227).
+        composeRule.onNodeWithTag("outline-mx-fab").assertIsDisplayed()
+        // The old handle strip (ред. M47) and the 48 dp «M-x» button strip
+        // are gone (ред. 2026-11-20, T-230).
         composeRule.onNodeWithTag("outline-mx-bar").assertDoesNotExist()
         composeRule.onNodeWithTag("outline-mx-open").assertDoesNotExist()
     }
 
     @Test
-    fun mxHandle_isHiddenOnError() {
+    fun mxFab_isHiddenOnError() {
         composeRule.setContent {
             AndromacsTheme {
                 OutlineScreen(
@@ -700,11 +701,11 @@ class OutlineScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag("outline-mx-handle").assertDoesNotExist()
+        composeRule.onNodeWithTag("outline-mx-fab").assertDoesNotExist()
     }
 
     @Test
-    fun mxHandle_isHiddenForAnEmptyDocument() {
+    fun mxFab_isHiddenForAnEmptyDocument() {
         val empty = parseDocument(emptyList())
         composeRule.setContent {
             AndromacsTheme {
@@ -717,14 +718,14 @@ class OutlineScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag("outline-mx-handle").assertDoesNotExist()
+        composeRule.onNodeWithTag("outline-mx-fab").assertDoesNotExist()
     }
 
     @Test
-    fun tappingTheMxHandle_opensThePalette() {
+    fun tappingTheMxFab_opensThePalette() {
         composeRule.setContent { LoadedOutline() }
 
-        composeRule.onNodeWithTag("outline-mx-handle").performClick()
+        composeRule.onNodeWithTag("outline-mx-fab").performClick()
 
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("mx-input").assertIsDisplayed()
@@ -744,7 +745,7 @@ class OutlineScreenTest {
     fun typingInThePalette_findsTheTodoCommand() {
         composeRule.setContent { LoadedOutline() }
 
-        composeRule.onNodeWithTag("outline-mx-handle").performClick()
+        composeRule.onNodeWithTag("outline-mx-fab").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("mx-input").performTextInput("todo")
 
@@ -766,7 +767,7 @@ class OutlineScreenTest {
             )
         }
 
-        composeRule.onNodeWithTag("outline-mx-handle").performClick()
+        composeRule.onNodeWithTag("outline-mx-fab").performClick()
         composeRule.waitForIdle()
         // T-213: 16 commands and `org-todo` is the 8th — the fuzzy filter brings
         // it in (a real-use pattern that does not depend on the registry order;
@@ -823,7 +824,7 @@ class OutlineScreenTest {
     fun mxPalette_listsTheScheduleCommand() {
         composeRule.setContent { LoadedOutline() }
 
-        composeRule.onNodeWithTag("outline-mx-handle").performClick()
+        composeRule.onNodeWithTag("outline-mx-fab").performClick()
         composeRule.waitForIdle()
 
         // S-038 FR-M3 (T-210): the 16-command registry includes org-schedule.
@@ -844,7 +845,7 @@ class OutlineScreenTest {
             )
         }
 
-        composeRule.onNodeWithTag("outline-mx-handle").performClick()
+        composeRule.onNodeWithTag("outline-mx-fab").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("mx-item-org-schedule", useUnmergedTree = true)
             .performClick()
@@ -871,42 +872,26 @@ class OutlineScreenTest {
             .fetchSemanticsNode().boundsInRoot.top
         val rowTop = composeRule.onNodeWithTag("outline-row-0")
             .fetchSemanticsNode().boundsInRoot.top
-        val handleTop = composeRule.onNodeWithTag("outline-mx-handle")
-            .fetchSemanticsNode().boundsInRoot.top
+        val fabBounds = composeRule.onNodeWithTag("outline-mx-fab")
+            .fetchSemanticsNode().boundsInRoot
+        val rootBounds = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
 
-        // S-038 FR-F1 (ред. M47): [список] → [панель «Найти»] → [полоса-ручка].
+        // S-038 FR-F1 (ред. 2026-11-20, T-230): [список (в его области —
+        // overlay FAB)] → [панель «Найти»]. Кнопка целиком выше панели
+        // (FR-M1) и прижата к правому краю с отступом 16 dp.
         assertTrue("the find panel is below the list", findTop > rowTop)
-        assertTrue("the find panel is above the M-x handle", findTop < handleTop)
+        assertTrue("the M-x FAB is entirely above the find panel", fabBounds.bottom <= findTop)
+        assertEquals(
+            "the FAB right edge is 16 dp from the screen right edge",
+            16f * composeRule.density.density,
+            rootBounds.right - fabBounds.right,
+            2f,
+        )
     }
 
     // ------------------------------------------------------------------
-    // Жесты M-x (S-038 FR-G, ред. M47, T-227; правая панель — ред. T-228)
+    // Жесты M-x (S-038 FR-G, ред. 2026-11-20, T-230; правая панель — ред. T-228)
     // ------------------------------------------------------------------
-
-    /** Свайп вверх по полосе-ручке: drag за порог ≈24 dp (FR-G1). */
-    private fun swipeUpOnHandle() {
-        composeRule.onNodeWithTag("outline-mx-handle").performTouchInput {
-            // Старт у нижнего края полосы и уход далеко вверх: палец захвачен
-            // узлом, события идут и за пределами 28 dp полосы (риск T-227).
-            swipe(
-                start = Offset(centerX, height - 2f),
-                end = Offset(centerX, -200f),
-                durationMillis = 300,
-            )
-        }
-        composeRule.waitForIdle()
-    }
-
-    @Test
-    fun swipingUpOnTheHandle_opensThePalette() {
-        composeRule.setContent { LoadedOutline() }
-
-        swipeUpOnHandle()
-
-        composeRule.onNodeWithTag("mx-input").assertIsDisplayed()
-        composeRule.onNodeWithTag("mx-item-org-clock-in", useUnmergedTree = true)
-            .assertIsDisplayed()
-    }
 
     @Test
     fun leftSwipe_opensQuickPanel_tapIsearch_opensFindPanel() {

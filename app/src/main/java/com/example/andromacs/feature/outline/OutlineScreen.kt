@@ -88,7 +88,7 @@ import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockRepository
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
-import com.example.andromacs.feature.mx.MxHandle
+import com.example.andromacs.feature.mx.MxFab
 import com.example.andromacs.feature.mx.MxPaletteSheet
 import com.example.andromacs.feature.mx.MxQuickPanel
 import com.example.andromacs.feature.planning.PlanningFailure
@@ -868,7 +868,7 @@ fun OutlineScreen(
                             .testTag("outline-focus-lost"),
                     )
                 }
-                Box(modifier = Modifier.weight(1f)) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     when (state) {
                         OutlineState.Loading -> LoadingContent()
                         is OutlineState.Loaded -> OutlineContent(
@@ -899,25 +899,16 @@ fun OutlineScreen(
                             },
                             pendingCommandId = pendingCommandId,
                             onCommandTarget = runPendingOnRow,
+                            // S-038 FR-M1 (ред. 2026-11-20, T-230): the FAB is an
+                            // overlay of the LIST AREA inside OutlineContent, so the
+                            // find panel below it is never covered (FR-F1).
+                            onOpenMx = {
+                                mxSheetOpen = true
+                                AppLog.event("ui.mx.open", attributes = mapOf("screen" to "outline"))
+                            },
                         )
                         is OutlineState.Error -> ErrorContent(state = state, onRetry = onRetry)
                     }
-                }
-                // S-038 FR-M1 (ред. M47, T-227): the M-x handle strip is the
-                // bottom-most element of a loaded outline; hidden while
-                // loading/error and for an empty file. Swipe up (or tap) opens the
-                // palette; the find panel (FR-F1) sits above it.
-                if (state is OutlineState.Loaded && rows.isNotEmpty()) {
-                    MxHandle(
-                        testTag = "outline-mx-handle",
-                        onOpen = {
-                            mxSheetOpen = true
-                            AppLog.event(
-                                "ui.mx.open",
-                                attributes = mapOf("screen" to "outline"),
-                            )
-                        },
-                    )
                 }
             }
         }
@@ -981,6 +972,8 @@ private fun OutlineContent(
     pendingCommandId: String? = null,
     /** Runs the waiting command on the tapped row's headline. */
     onCommandTarget: (Headline) -> Unit = {},
+    /** Opens the M-x palette (S-038 FR-M1, ред. 2026-11-20, T-230). */
+    onOpenMx: () -> Unit = {},
 ) {
     if (document.roots.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1091,48 +1084,59 @@ private fun OutlineContent(
                 }
             }
         } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(vertical = 8.dp),
-            ) {
-                itemsIndexed(
-                    items = rows,
-                    key = { _, entry -> entry.headline.startLine },
-                ) { index, entry ->
-                    OutlineRow(
-                        entry = entry,
-                        rawLines = rawLines,
-                        isCollapsed = folding.isCollapsed(entry.headline),
-                        isFocused = focusedLine == entry.headline.startLine,
-                        onToggle = onToggleFolding,
-                        onToggleFocus = onToggleFocus,
-                        onRefile = onRefile,
-                        onProperties = onProperties,
-                        onClockIn = onClockIn,
-                        clockTotal = clockTotals[entry.headline.startLine],
-                        onCycleTodo = onCycleTodo,
-                        onLinkClick = onLinkClick,
-                        todoKeywords = todoKeywords,
-                        highlights = matchesByRow[index]?.map { match -> match.range }.orEmpty(),
-                        currentHighlight = currentMatch
-                            ?.takeIf { match -> match.rowIndex == index }
-                            ?.range,
-                        onPendingTap = if (pendingCommandId != null) {
-                            { entry -> onCommandTarget(entry.headline) }
-                        } else {
-                            null
-                        },
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            // S-038 FR-M1/FR-F1 (ред. 2026-11-20, T-230): the list area is a Box;
+            // the M-x FAB is its bottom-end overlay (16 dp, outside the
+            // LazyColumn — scroll is never intercepted). The «Найти» panel
+            // below shrinks this area, so the button stays above the panel.
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(vertical = 8.dp),
+                ) {
+                    itemsIndexed(
+                        items = rows,
+                        key = { _, entry -> entry.headline.startLine },
+                    ) { index, entry ->
+                        OutlineRow(
+                            entry = entry,
+                            rawLines = rawLines,
+                            isCollapsed = folding.isCollapsed(entry.headline),
+                            isFocused = focusedLine == entry.headline.startLine,
+                            onToggle = onToggleFolding,
+                            onToggleFocus = onToggleFocus,
+                            onRefile = onRefile,
+                            onProperties = onProperties,
+                            onClockIn = onClockIn,
+                            clockTotal = clockTotals[entry.headline.startLine],
+                            onCycleTodo = onCycleTodo,
+                            onLinkClick = onLinkClick,
+                            todoKeywords = todoKeywords,
+                            highlights = matchesByRow[index]?.map { match -> match.range }.orEmpty(),
+                            currentHighlight = currentMatch
+                                ?.takeIf { match -> match.rowIndex == index }
+                                ?.range,
+                            onPendingTap = if (pendingCommandId != null) {
+                                { entry -> onCommandTarget(entry.headline) }
+                            } else {
+                                null
+                            },
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
                 }
+                MxFab(
+                    testTag = "outline-mx-fab",
+                    onOpen = onOpenMx,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                )
             }
         }
-        // S-038 FR-F1 (T-209): the «Найти» panel moved BELOW the list — it is
-        // the element right above the M-x strip now. Its content, tags and
-        // behaviour (S-037) are unchanged.
+        // S-038 FR-F1 (ред. 2026-11-20, T-230): the «Найти» panel is the
+        // bottom-most element of the content — below the list area, whose
+        // bottom-end corner carries the M-x FAB overlay (FR-M1); the button
+        // never covers the panel. Its content, tags and behaviour (S-037)
+        // are unchanged.
         if (findOpen) {
             OutlineFindPanel(
                 query = findQuery,

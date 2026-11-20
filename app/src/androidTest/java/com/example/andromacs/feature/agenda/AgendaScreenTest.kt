@@ -4,7 +4,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
@@ -21,7 +20,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
@@ -805,32 +803,38 @@ class AgendaScreenTest {
         composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
     }
 
-    // --- T-227: полоса-ручка M-x и палитра на повестке (S-038 FR-G2) ---------
+    // --- T-230: FAB M-x и палитра на повестке (S-038 FR-G2, ред. 2026-11-20) --
 
     @Test
-    fun mxHandle_isVisible_inList() {
+    fun mxFab_isVisible_inList() {
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(state = AgendaUiState(groups = groups(), loading = false))
             }
         }
-        composeRule.onNodeWithTag("agenda-mx-handle").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-mx-fab").assertIsDisplayed()
+        // FR-G2 (ред. 2026-11-20, T-230): кнопка целиком выше modeline.
+        val fabBounds = composeRule.onNodeWithTag("agenda-mx-fab")
+            .fetchSemanticsNode().boundsInRoot
+        val modelineTop = composeRule.onNodeWithTag("agenda-source")
+            .fetchSemanticsNode().boundsInRoot.top
+        assertTrue("the M-x FAB is above the modeline", fabBounds.bottom <= modelineTop)
     }
 
     @Test
-    fun mxHandle_isVisible_whileLoading() {
+    fun mxFab_isVisible_whileLoading() {
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(state = AgendaUiState(loading = true))
             }
         }
-        // FR-G2: полоса видна во всех состояниях, в том числе loading.
+        // FR-G2: кнопка видна во всех состояниях, в том числе loading.
         composeRule.onNodeWithTag("agenda-loading").assertIsDisplayed()
-        composeRule.onNodeWithTag("agenda-mx-handle").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-mx-fab").assertIsDisplayed()
     }
 
     @Test
-    fun mxHandle_isVisible_inEmptyAndError() {
+    fun mxFab_isVisible_inEmptyAndError() {
         lateinit var stateHolder: androidx.compose.runtime.MutableState<AgendaUiState>
         composeRule.setContent {
             AndromacsTheme {
@@ -840,18 +844,18 @@ class AgendaScreenTest {
             }
         }
         // Пустая повестка.
-        composeRule.onNodeWithTag("agenda-mx-handle").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-mx-fab").assertIsDisplayed()
 
         // Ошибка.
         composeRule.runOnIdle {
             stateHolder.value = AgendaUiState(loading = false, errorMessage = "нет папки")
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("agenda-mx-handle").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-mx-fab").assertIsDisplayed()
     }
 
     @Test
-    fun swipeUpOnHandle_opensPalette_tapOrgCapture_callsCallback() {
+    fun tappingTheFab_opensPalette_tapOrgCapture_callsCallback() {
         var captured = 0
         composeRule.setContent {
             AndromacsTheme {
@@ -862,14 +866,8 @@ class AgendaScreenTest {
             }
         }
 
-        // Свайп вверх по полосе-ручке (drag за порог ≈24 dp, FR-G1).
-        composeRule.onNodeWithTag("agenda-mx-handle").performTouchInput {
-            swipe(
-                start = Offset(centerX, height - 2f),
-                end = Offset(centerX, -200f),
-                durationMillis = 300,
-            )
-        }
+        // Тап по FAB открывает палитру (FR-G1 ред. 2026-11-20, T-230).
+        composeRule.onNodeWithTag("agenda-mx-fab").performClick()
         composeRule.waitForIdle()
 
         // Палитра открыта, единственный пункт — org-capture (FR-G2).
@@ -887,7 +885,7 @@ class AgendaScreenTest {
     }
 
     @Test
-    fun tappingTheHandle_opensPalette() {
+    fun tappingTheFab_opensPalette() {
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
@@ -897,8 +895,8 @@ class AgendaScreenTest {
             }
         }
 
-        // Тап по полосе тоже открывает палитру (fallback/accessibility, FR-M1).
-        composeRule.onNodeWithTag("agenda-mx-handle").performClick()
+        // Тап по кнопке открывает палитру (FR-M1 ред. 2026-11-20, T-230).
+        composeRule.onNodeWithTag("agenda-mx-fab").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("mx-item-org-capture", useUnmergedTree = true)
             .assertIsDisplayed()

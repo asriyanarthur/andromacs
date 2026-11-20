@@ -1,7 +1,7 @@
 # T-230: M-x — плавающая кнопка (FAB) вместо полосы-ручки «⌃»
 
 - **ID:** T-230
-- **Статус:** `in-progress`
+- **Статус:** `done`
 - **Milestone:** M48
 - **Связь со спецификацией:** S-038 (ред. 2026-11-20: FR-M1/M2, FR-F1,
   FR-G1/G2, §7/§8, AC-14…AC-17, TC-5/TC-8)
@@ -194,8 +194,45 @@ M (≈9 файлов: 3 main + strings + 2 androidTest + 3 флоу; ≈1–2 ч
 - `.maestro/39a_mx_palette.yaml`, `.maestro/39b_mx_schedule.yaml`,
   `.maestro/39c_mx_gestures.yaml`
 
+## Результат реализации (executor-pro, 2026-11-20)
+
+Круги: 1; executor-pro qwen4-max-preview.
+
+- Шаги 1–7 выполнены: `MxHandle.kt` удалён, `MxFab.kt` создан (M3 FAB 56 dp,
+  `primaryContainer`, «M-x» labelLarge/AppMono, semantics+testTag, без
+  жестовых детекторов); теги `outline-mx-fab`/`agenda-mx-fab`; строка
+  `mx_fab_description`; тесты и флоу 39a/39b/39c обновлены (свайп → тап,
+  трассировка R-TRACE сохранена, устаревшие координаты полосы убраны).
+- **Отклонение от шага 2 (обоснованное):** FAB outline размещён не во внешнем
+  Box области контента, а в Box ОБЛАСТИ СПИСКА внутри `OutlineContent`
+  (LazyColumn обёрнут в `Box(weight(1f).fillMaxWidth())`, FAB — его overlay;
+  колбэк `onOpenMx` передаётся из `OutlineScreen`, `mxSheetOpen`/журнал не
+  тронуты). Причина: панель «Найти» рендерится ВНУТРИ `OutlineContent` (низ
+  той же области контента), а не под внешним Box, как предполагал контракт;
+  FAB во внешнем Box перекрывал ✕/› панели — 2 падения instrumented
+  (`findPanel_isRenderedBelowTheList`, `findClose_hidesThePanelAndClearsTheQuery`).
+  Размещение в области списка соответствует FR-F1 («кнопка живёт в области
+  списка») и AC-14: при открытой панели область списка сжимается, кнопка
+  целиком выше панели. Agenda — размещение по контракту (modeline действительно
+  под областью контента).
+- Проверки: `:app:testDebugUnitTest` — 548 тестов, 0 failures (повторно после
+  фикса); R-INSTR `OutlineScreenTest`+`AgendaScreenTest` — 93 теста, 0 failures
+  (первый прогон 91/93 → фикс размещения → 93/93); visual sanity: скриншоты
+  light+dark agenda/outline, палитра по тапу FAB на обоих экранах (agenda —
+  только org-capture), панель «Найти» не перекрыта (FAB bottom 2085 < ✕ top
+  2180 px), ✕ закрывает панель, вертикальный скролл не открывает палитру;
+  uiautomator: FAB 147×147 px (56 dp), правый край 1080−1038=42 px=16 dp,
+  выше gesture-бара, ниже статус-бара; agenda FAB bottom 2231 < modeline top
+  2284. Память: free 74% → 56%. Эмулятор/демоны не гасились (тёплый контур).
+- Осталось (зона primary/tester/deployer): ревью, коммит, деплой (AC-17),
+  точечный Maestro 00,39a,39b,39c — tester после ревью; dogfood владельца.
+- Наблюдение (вне скоупа, pre-existing): `#+STARTUP: overview` фикстуры
+  demo.org приложением не применяется (обработки STARTUP нет в коде) — дерево
+  открывается развёрнутым; на флоу 39a не влияет (шаг 1 — org-show-suball).
+
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-20 | Создано (primary): запрос владельца, спека S-038 ред. 2026-11-20, контракт executor-pro |
+| 2026-11-20 | Реализовано (executor-pro qwen4-max-preview, круги: 1): шаги 1–7, фикс размещения FAB outline в области списка (2 падения instrumented → 93/93), проверки зелёные, статус `done` |

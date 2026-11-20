@@ -66,7 +66,7 @@ import com.example.andromacs.core.parser.OrgFace
 import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
-import com.example.andromacs.feature.mx.MxHandle
+import com.example.andromacs.feature.mx.MxFab
 import com.example.andromacs.feature.mx.MxPaletteSheet
 import com.example.andromacs.ui.navigation.RightDrawerHost
 import com.example.andromacs.ui.navigation.ScreenBackGuard
@@ -95,8 +95,8 @@ fun AgendaRoute(
     /** Открыть справку по синтаксису org-запроса (S-024 FR-F). */
     onOpenHelp: () -> Unit = {},
     /**
-     * `org-capture` палитры M-x (S-038 FR-G2, ред. M47, T-227): `null` — палитра
-     * agenda пуста (полоса-ручка остаётся).
+     * `org-capture` палитры M-x (S-038 FR-G2, ред. 2026-11-20, T-230): `null` —
+     * палитра agenda пуста (кнопка M-x остаётся).
      */
     onOpenCapture: (() -> Unit)? = null,
     emacsAgendaSource: EmacsAgendaSource? = null,
@@ -195,8 +195,8 @@ fun AgendaScreen(
     /** Открыть справку по синтаксису org-запроса (S-024 FR-F). */
     onOpenHelp: () -> Unit = {},
     /**
-     * `org-capture` палитры M-x (S-038 FR-G2, ред. M47, T-227): `null` — палитра
-     * пуста, полоса-ручка остаётся.
+     * `org-capture` палитры M-x (S-038 FR-G2, ред. 2026-11-20, T-230): `null` —
+     * палитра пуста, кнопка M-x остаётся.
      */
     onOpenCapture: (() -> Unit)? = null,
     onToggleTodoKeyword: (String) -> Unit = {},
@@ -296,7 +296,7 @@ fun AgendaScreen(
                     onOpenHelp = onOpenHelp,
                     onOpenDrawer = onOpenDrawer,
                 )
-                Box(modifier = Modifier.weight(1f)) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     when {
                         state.loading && state.sections.isEmpty() -> {
                             Box(
@@ -384,24 +384,22 @@ fun AgendaScreen(
                             }
                         }
                     }
+                    // S-038 FR-G2 (ред. 2026-11-20, T-230): FAB — overlay в правом
+                    // нижнем углу области контента, НАД modeline (modeline не
+                    // перекрывает); видна во всех состояниях (loading/empty/error/list).
+                    MxFab(
+                        testTag = "agenda-mx-fab",
+                        onOpen = {
+                            mxSheetOpen = true
+                            AppLog.event("ui.mx.open", attributes = mapOf("screen" to "agenda"))
+                        },
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                    )
                 }
                 // Строка состояния рендерится всегда — в том числе в
                 // loading/empty/error: по тексту «Agenda: …» Maestro ждёт
                 // домашний экран сразу после запуска (S-039 FR-B3).
                 AgendaModeline(state = state, indexStatus = indexStatus)
-                // S-038 FR-G2 (ред. M47, T-227): полоса-ручка M-x под modeline,
-                // видна во всех состояниях (внутри systemBarsPadding — выше
-                // gesture-бара). Свайп вверх (или тап) открывает палитру.
-                MxHandle(
-                    testTag = "agenda-mx-handle",
-                    onOpen = {
-                        mxSheetOpen = true
-                        AppLog.event(
-                            "ui.mx.open",
-                            attributes = mapOf("screen" to "agenda"),
-                        )
-                    },
-                )
             }
         }
         RightDrawerHost(open = filterPanelOpen, onClose = onCloseFilterPanel) {
