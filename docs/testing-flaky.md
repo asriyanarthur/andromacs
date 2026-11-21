@@ -87,3 +87,16 @@
     Решение владельца 2026-11-16: **пока без remote** (бэкапа/CI нет
     осознанно). Гейт-проверка остаётся за tester'ом; hook заработает, если
     remote когда-нибудь появится.
+15. **`adb install -r` вернул Success, но commit пакета ещё не завершён** —
+    запуск флоу сразу после установки убивает приложение посреди шага
+    (T-231, 2026-11-21: `install -r` Success 13:43:46, `lastUpdateTime`
+    13:44:02, `Force stopping … installPackageLI` / `app died` после
+    `launchApp` флоу 00 → SAF-пикер вернул результат в мёртвый процесс →
+    launcher; все 7 флоу точечного прогона упали на одном ассерте
+    «Agenda: …»). Причина: медленный commit install на тёплом эмуляторе
+    (contention installPackagesLI), не код. Обход: после `install -r`
+    дождаться реального завершения установки (`adb shell dumpsys package
+    com.example.andromacs | grep lastUpdateTime` сменился / `pm path` +
+    пауза) и только затем запускать флоу; при подозрении на эту гонку —
+    повторный прогон (он прошёл 7/7). деплой+тесты в одном окне: сначала
+    deployer/install, затем tester.

@@ -42,7 +42,7 @@
 
 | Задача | Название | Статус |
 |---|---|---|
-| T-231 | Разбор #+STARTUP (overview/content/showall/showeverything/show2…5levels) + применение при загрузке outline (reveal фокуса/скролла, expandAll при фильтре); фикстуры/флоу Maestro; спека S-040, AC-1…AC-4 | in-progress |
+| T-231 | Разбор #+STARTUP (overview/content/showall/showeverything/show2…5levels) + применение при загрузке outline (reveal фокуса/скролла, expandAll при фильтре); фикстуры/флоу Maestro; спека S-040, AC-1…AC-4 | done (2026-11-21; parser 350/0, app 558/0, OutlineScreenTest 44/0, Maestro 00/30/30b/35/39a/40/80 — 7/7, visual sanity; деплой — реестр; AC-4 dogfood ожидается; Круги: 1, executor-pro) |
 
 ## Правила ведения
 
