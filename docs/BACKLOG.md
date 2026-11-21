@@ -38,6 +38,12 @@
 |---|---|---|
 | T-230 | FAB «M-x» в правом нижнем углу области контента (outline/agenda) вместо полосы-ручки «⌃»; тап открывает палитру; спека S-038 ред. 2026-11-20, AC-14…AC-17 | done (2026-11-20; JVM 548/0, instrumented 93/0, Maestro 00/39a-c 4/4, visual sanity light+dark; деплой — реестр; AC-17 dogfood ожидается; Круги: 1, executor-pro) |
 
+## M49 — #+STARTUP: начальная свёртка outline (S-040)
+
+| Задача | Название | Статус |
+|---|---|---|
+| T-231 | Разбор #+STARTUP (overview/content/showall/showeverything/show2…5levels) + применение при загрузке outline (reveal фокуса/скролла, expandAll при фильтре); фикстуры/флоу Maestro; спека S-040, AC-1…AC-4 | in-progress |
+
 ## Правила ведения
 
 - Новая задача → файл по [docs/tasks/TEMPLATE.md](tasks/TEMPLATE.md); для
