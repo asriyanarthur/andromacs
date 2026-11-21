@@ -1,7 +1,7 @@
 # T-231: #+STARTUP — начальная свёртка outline (S-040)
 
 - **ID:** T-231
-- **Статус:** `in-progress`
+- **Статус:** `done`
 - **Milestone:** M49
 - **Связь со спецификацией:** S-040 (FR-1…FR-6, AC-1…AC-4, TC-1…TC-5)
 - **Исполнитель:** executor-pro (M/L: core+VM+тесты+фикстуры/флоу; R-MODEL)
@@ -198,8 +198,58 @@ M (≈13 файлов: 2 core main + 2 core test + VM + VM test + instrumented +
   `.maestro/00_setup_folder.yaml`, `.maestro/37_drawer_search.yaml`,
   `.maestro/39b_mx_schedule.yaml`, `.maestro/39c_mx_gestures.yaml` (комментарии)
 
+## Самопроверка по AC (executor-pro, 2026-11-21)
+
+- [x] AC-1: TC-1 `OrgStartupTest` 13 тестов, TC-2 `StartupFoldingTest` 8 —
+  `:core:parser:test` 350/0 (было 329). Последний токен/регистр имени/
+  неизвестные токены/show6levels — по спеке; overview/show2levels подтверждены
+  на эмуляторе (скриншоты 01, 08).
+- [x] AC-2: TC-3 — 10 новых тестов в `OutlineViewModelTest` (64 всего):
+  reveal строгих предков (фокус и скролл), фильтр при загрузке, setFilter,
+  reload, журнал; TC-4 — 2 новых instrumented-теста. `:app:testDebugUnitTest`
+  558/0 (было 548); R-INSTR `OutlineScreenTest` 44/0 (было 42).
+- [x] AC-3: JVM+R-INSTR зелёные (команды ниже); visual sanity light+dark
+  выполнен (8 скриншотов прочитаны); флоу 30b создан, 39a/00/37/39b/39c —
+  только комментарии (diff проверен: шагов не менялось); сьют НЕ гонялся
+  (точечный 00,30,30b,35,39a,40,80 — tester после ревью).
+- [x] AC-4 (частично, до dogfood): grep — `OrgStartup.fromText`/
+  `StartupFolding.initial` используются в `OutlineViewModel.initialFolding`;
+  `FoldingState.kt`/`OutlineTree`/`OutlineScreen`/`AgendaScreen`/палитра/
+  навигация не тронуты (git status). Деплой+dogfood владельца — за primary/
+  deployer (вне скоупа executor).
+
+Проверки (факт):
+1. `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME=… ./gradlew
+   :core:parser:test :app:testDebugUnitTest` — BUILD SUCCESSFUL, 350/0 + 558/0.
+2. R-INSTR `:app:connectedDebugAndroidTest -P…class=…OutlineScreenTest` —
+   44 теста, 0 failures, 0 skipped (новые: startupOverview_hidesChildrenAndKeepsTheMxFab,
+   startupOverview_showSuballThroughThePaletteExpandsTheTree).
+3. Visual sanity: `:app:assembleDebug` + `adb install -r`; фикстуры запушены в
+   `/sdcard/Documents/org-e2e`; после connected SAF-grant стёрт (testing-flaky
+   п.14) — папка перевыбрана через пикер adb-тапами. Скриншоты (прочитаны):
+   `/private/var/folders/ff/wygk2lmj7_j30q0d0l4qbd6w0000gn/T/opencode/t231-visual/`
+   01-light-startup-overview-collapsed, 02-light-palette-open,
+   03-light-startup-overview-expanded, 04-light-demo-expanded,
+   05-dark-startup-overview-collapsed, 06-dark-startup-overview-expanded,
+   07-dark-demo-expanded, 08-light-startup-levels. FAB bounds
+   [891,2148][1038,2295] (1080x2400): ниже статус-бара (136), выше
+   gesture-бара (2337), правый отступ 42 px = 16 dp; тап открывает палитру;
+   M-x → org-show-suball разворачивает; demo.org развёрнут (регресс).
+4. `memory_pressure -Q`: free 79% до / 73% после.
+
+Отклонения: (1) кириллический запрос «развернуть» в visual sanity набрать
+нельзя (`adb input text` — только ASCII, ADB-IME/clipboard на AVD нет) —
+скриншоты раскрытия сделаны латинским fuzzy-запросом `show-suball` (тот же
+путь палитра→org-show-suball); алиас «развернуть» проверен instrumented
+TC-4 (`performTextInput("развернуть")`, зелёный) и зашит во флоу 30b.
+(2) Журнал `ui.outline.startup` пишется в обеих ветках (фильтр активен и
+обычная): visibility — директива файла, collapsed — итоговый счётчик.
+(3) Счётчик «9» в комментариях прочих флоу (30/30a/35/36/38/39/50/70) не
+трогал — контракт ограничил правку 00/37/39a/39b/39c.
+
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-21 | Создано (primary): запрос владельца, спека S-040, контракт executor-pro |
+| 2026-11-21 | Реализовано: core OrgStartup/StartupFolding + тесты, VM initialFolding/reveal/setFilter + журнал, instrumented TC-4, фикстуры/флоу 30b + комментарии. Круги: 1; executor-pro qwen4-max-preview |

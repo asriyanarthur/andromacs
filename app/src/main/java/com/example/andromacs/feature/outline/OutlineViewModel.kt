@@ -15,16 +15,20 @@ import com.example.andromacs.core.io.link.LinkResolver
 import com.example.andromacs.core.io.link.ResolvedLink
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
+import com.example.andromacs.core.parser.FoldingKey
 import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgLink
+import com.example.andromacs.core.parser.OrgStartup
 import com.example.andromacs.core.parser.OutlineEntry
 import com.example.andromacs.core.parser.OutlineFilter
 import com.example.andromacs.core.parser.OutlineFocus
 import com.example.andromacs.core.parser.OutlineNarrowing
 import com.example.andromacs.core.parser.OutlineTree
 import com.example.andromacs.core.parser.ParserUnavailableException
+import com.example.andromacs.core.parser.StartupFolding
+import com.example.andromacs.core.parser.StartupVisibility
 import com.example.andromacs.core.parser.resolveFocus
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockOutcome
@@ -107,7 +111,8 @@ class OutlineViewModel(
 
     /**
      * In-memory folding state (OQ-006 default: not persisted; persistence is
-     * M4+). It is reset whenever the document is (re)loaded.
+     * M4+). It is reset whenever the document is (re)loaded; the file's
+     * `#+STARTUP:` visibility is then replayed (S-040 FR-5, T-231).
      */
     val folding: StateFlow<FoldingState> = _folding.asStateFlow()
 
@@ -257,8 +262,72 @@ class OutlineViewModel(
             if (result is OutlineLoadResult.Loaded) {
                 refreshClockTotals()
                 reapplyNarrowing(result.document)
+                // S-040 FR-3/FR-5 (T-231): STARTUP is replayed on every load,
+                // after the narrowing/focus of this load is known.
+                _folding.value = initialFolding(result.document, result.rawText)
             }
         }
+    }
+
+    /**
+     * Initial folding of a freshly loaded document (S-040 FR-3, T-231).
+     *
+     * An active sparse filter wins over the directive: its matches must stay
+     * visible, so the tree opens expanded. Otherwise the file's `#+STARTUP:`
+     * visibility maps to a [FoldingState] and the **strict ancestors** of the
+     * reveal target are expanded (pattern `org-reveal`): the target is the
+     * resolved narrowing focus, or the [initialStartLine] headline when the
+     * file was opened without focusing (scroll-only, S-032 FR-B2). The target
+     * itself keeps the state the directive gives it. The reset-per-load
+     * semantics (OQ-006) is unchanged: manual folding lives until a reload.
+     */
+    private fun initialFolding(document: OrgDocument, rawText: String): FoldingState {
+        val visibility = OrgStartup.fromText(rawText)
+        val folding = if (_narrowing.value.filter.isActive) {
+            FoldingState()
+        } else {
+            val base = StartupFolding.initial(document, visibility)
+            val target = _narrowing.value.focus?.let { anchor -> resolveFocus(document.roots, anchor) }
+                ?: initialStartLine?.let { line -> findHeadline(document.roots, line) }
+            if (target == null) {
+                base
+            } else {
+                val ancestors = findPath(document.roots, target.startLine)?.dropLast(1).orEmpty()
+                if (ancestors.isEmpty()) {
+                    base
+                } else {
+                    base.copy(collapsed = base.collapsed - ancestors.map(FoldingKey::of).toSet())
+                }
+            }
+        }
+        AppLog.event(
+            "ui.outline.startup",
+            attributes = mapOf(
+                "visibility" to startupVisibilityName(visibility),
+                "collapsed" to folding.collapsed.size.toString(),
+            ),
+        )
+        return folding
+    }
+
+    /** Journal name of a STARTUP visibility (S-040 FR-3: no file content). */
+    private fun startupVisibilityName(visibility: StartupVisibility?): String = when (visibility) {
+        null -> "none"
+        StartupVisibility.Overview -> "overview"
+        StartupVisibility.Content -> "content"
+        StartupVisibility.ShowAll -> "showall"
+        is StartupVisibility.ShowLevels -> "showlevels-${visibility.levels}"
+    }
+
+    /** Root-to-headline path of [startLine], or `null` when no headline matches. */
+    private fun findPath(headlines: List<Headline>, startLine: Int): List<Headline>? {
+        for (headline in headlines) {
+            if (headline.startLine == startLine) return listOf(headline)
+            findPath(headline.children, startLine)?.let { subPath ->
+                return listOf(headline) + subPath
+            }
+        }
+        return null
     }
 
     /**
@@ -571,6 +640,12 @@ class OutlineViewModel(
     /** Replaces the sparse-tree filter; the focus (if any) is preserved. */
     fun setFilter(filter: OutlineFilter) {
         narrowingSession.setFilter(relativePath, filter)
+        // S-040 FR-4 (T-231): an active sparse filter shows its matches —
+        // expand the tree (pattern org-sparse-tree/org-show-branches).
+        // Clearing the filter does not replay STARTUP (folding stays as is).
+        if (filter.isActive) {
+            _folding.value = FoldingState()
+        }
         _focusLost.value = false
         syncNarrowing()
     }

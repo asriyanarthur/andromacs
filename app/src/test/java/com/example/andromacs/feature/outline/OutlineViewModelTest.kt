@@ -6,6 +6,8 @@ import com.example.andromacs.core.emacs.FakeEmacsEngine
 import com.example.andromacs.core.emacs.OutlineItem
 import com.example.andromacs.core.emacs.OutlineQueryResult
 import com.example.andromacs.core.io.link.ResolvedLink
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.EventLog
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgLinkParser
 import com.example.andromacs.TestDocuments
@@ -67,7 +69,23 @@ class OutlineViewModelTest {
         "* Other",
     ).joinToString("\n")
 
+    /** Deep tree with `#+STARTUP: overview` (S-040 TC-3, T-231). */
+    private val startupLines = listOf(
+        "#+STARTUP: overview",
+        "* Проект",
+        "** Раздел",
+        "*** TODO Глубокая задача",
+        "**** Подзадача",
+        "* Другое",
+    )
+    private val startupDocument by lazy { TestDocuments.parse(startupLines) }
+    private val startupRaw = startupLines.joinToString("\n")
+
     private fun loaded(document: OrgDocument): OutlineLoadResult.Loaded =
+        loaded(document, rawText)
+
+    /** Variant with an explicit raw text (S-040 TC-3: `#+STARTUP:` varies). */
+    private fun loaded(document: OrgDocument, rawText: String): OutlineLoadResult.Loaded =
         OutlineLoadResult.Loaded(document = document, rawText = rawText)
 
     @Before
@@ -1101,6 +1119,191 @@ class OutlineViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf(2), viewModel.rows.value.map { entry -> entry.headline.startLine })
+    }
+
+    // ---- S-040 (T-231): #+STARTUP initial folding (TC-3) -------------------
+
+    @Test
+    fun `startup overview collapses the tree on load`() = runTest {
+        val viewModel = viewModel(
+            FakeOutlineRepository(loaded(startupDocument, startupRaw)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        // Every parent is collapsed: only the top-level headlines stay.
+        assertEquals(3, viewModel.folding.value.collapsed.size)
+        assertEquals(listOf(1, 5), viewModel.rows.value.map { entry -> entry.headline.startLine })
+    }
+
+    @Test
+    fun `file without a startup directive opens expanded`() = runTest {
+        val viewModel = viewModel(
+            FakeOutlineRepository(loaded(document)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.folding.value.collapsed.isEmpty())
+        assertEquals(listOf(0, 2, 3), viewModel.rows.value.map { entry -> entry.headline.startLine })
+    }
+
+    @Test
+    fun `reload replays the startup folding`() = runTest {
+        val repository = FakeOutlineRepository(loaded(startupDocument, startupRaw))
+        val viewModel = viewModel(repository, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+        viewModel.load()
+        advanceUntilIdle()
+        assertEquals(3, viewModel.folding.value.collapsed.size)
+
+        // Manual expansion lives until the next load (FR-5, OQ-006).
+        viewModel.expandAll()
+        assertTrue(viewModel.folding.value.collapsed.isEmpty())
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertEquals(2, repository.calls)
+        assertEquals(3, viewModel.folding.value.collapsed.size)
+    }
+
+    @Test
+    fun `initialStartLine of a deep child reveals strict ancestors only`() = runTest {
+        val viewModel = viewModel(
+            FakeOutlineRepository(loaded(startupDocument, startupRaw)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            initialStartLine = 3,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        val project = startupDocument.roots[0]
+        val section = project.children[0]
+        val target = section.children[0]
+        // The focus target is the deep child; its ancestors are revealed,
+        // the target itself stays collapsed per the directive (FR-3).
+        assertEquals(3, viewModel.narrowing.value.focus?.startLine)
+        assertFalse(viewModel.folding.value.isCollapsed(project))
+        assertFalse(viewModel.folding.value.isCollapsed(section))
+        assertTrue(viewModel.folding.value.isCollapsed(target))
+        // Narrowed to the target: its own child stays hidden.
+        assertEquals(listOf(3), viewModel.rows.value.map { entry -> entry.headline.startLine })
+    }
+
+    @Test
+    fun `initialFocus false reveals the scroll target ancestors`() = runTest {
+        val viewModel = viewModel(
+            FakeOutlineRepository(loaded(startupDocument, startupRaw)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            initialStartLine = 3,
+            initialFocus = false,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        // «Открыть» does not narrow (S-032 FR-B2), but the scroll target must
+        // be visible: strict ancestors expanded, the target itself collapsed.
+        assertFalse(viewModel.narrowing.value.isActive)
+        val project = startupDocument.roots[0]
+        val section = project.children[0]
+        val target = section.children[0]
+        assertFalse(viewModel.folding.value.isCollapsed(project))
+        assertFalse(viewModel.folding.value.isCollapsed(section))
+        assertTrue(viewModel.folding.value.isCollapsed(target))
+        assertEquals(listOf(1, 2, 3, 5), viewModel.rows.value.map { entry -> entry.headline.startLine })
+    }
+
+    @Test
+    fun `initialStartLine off a headline applies the directive without reveal`() = runTest {
+        val viewModel = viewModel(
+            FakeOutlineRepository(loaded(startupDocument, startupRaw)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            initialStartLine = 0,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.narrowing.value.isActive)
+        assertEquals(3, viewModel.folding.value.collapsed.size)
+        assertEquals(listOf(1, 5), viewModel.rows.value.map { entry -> entry.headline.startLine })
+    }
+
+    @Test
+    fun `active filter at load opens the tree expanded`() = runTest {
+        val session = NarrowingSession()
+        session.setFilter("todo.org", OutlineFilter(text = "Глубокая"))
+        val viewModel = viewModel(
+            FakeOutlineRepository(loaded(startupDocument, startupRaw)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            session = session,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        // FR-3: the sparse filter wins over overview — matches stay visible.
+        assertTrue(viewModel.folding.value.collapsed.isEmpty())
+        assertEquals(listOf(1, 2, 3), viewModel.rows.value.map { entry -> entry.headline.startLine })
+    }
+
+    @Test
+    fun `setFilter with an active filter expands the collapsed tree`() = runTest {
+        val viewModel = viewModel(
+            FakeOutlineRepository(loaded(startupDocument, startupRaw)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        assertEquals(3, viewModel.folding.value.collapsed.size)
+
+        viewModel.setFilter(OutlineFilter(text = "задача"))
+
+        // FR-4: an active filter expands; clearing it does not replay STARTUP.
+        assertTrue(viewModel.folding.value.collapsed.isEmpty())
+        viewModel.setFilter(OutlineFilter())
+        assertTrue(viewModel.folding.value.collapsed.isEmpty())
+    }
+
+    @Test
+    fun `startup show2levels opens two levels`() = runTest {
+        val levelsRaw = startupRaw.replace("#+STARTUP: overview", "#+STARTUP: show2levels")
+        val viewModel = viewModel(
+            FakeOutlineRepository(loaded(startupDocument, levelsRaw)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        // Parents of level >= 2 collapsed: levels 1–2 visible, level 3+ hidden.
+        assertEquals(2, viewModel.folding.value.collapsed.size)
+        assertEquals(listOf(1, 2, 5), viewModel.rows.value.map { entry -> entry.headline.startLine })
+    }
+
+    @Test
+    fun `startup journal records visibility and collapsed count`() = runTest {
+        val log = EventLog()
+        AppLog.install(log)
+        try {
+            val repository = FakeOutlineRepository(loaded(startupDocument, startupRaw))
+            val viewModel = viewModel(repository, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+            viewModel.load()
+            advanceUntilIdle()
+
+            val overview = log.recentRecords().single { it.name == "ui.outline.startup" }
+            assertEquals("overview", overview.attributes["visibility"])
+            assertEquals("3", overview.attributes["collapsed"])
+
+            repository.result = loaded(document)
+            viewModel.load()
+            advanceUntilIdle()
+
+            val none = log.recentRecords().last { it.name == "ui.outline.startup" }
+            assertEquals("none", none.attributes["visibility"])
+            assertEquals("0", none.attributes["collapsed"])
+        } finally {
+            AppLog.reset()
+        }
     }
 
     private fun viewModel(

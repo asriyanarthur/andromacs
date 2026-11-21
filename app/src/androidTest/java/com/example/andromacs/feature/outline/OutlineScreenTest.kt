@@ -1130,6 +1130,83 @@ class OutlineScreenTest {
             .assertDoesNotExist()
     }
 
+    // ------------------------------------------------------------------
+    // #+STARTUP: начальная свёртка при открытии (S-040 TC-4, T-231)
+    // ------------------------------------------------------------------
+
+    /** Файл с `#+STARTUP: overview` и вложенностью 1–3 (S-040 FR-1…FR-3). */
+    private val startupLines = listOf(
+        "#+STARTUP: overview",
+        "* Проект :работа:",
+        "Тело проекта.",
+        "** Задача проекта",
+        "*** Подзадача",
+        "* Второй раздел",
+    )
+
+    @Test
+    fun startupOverview_hidesChildrenAndKeepsTheMxFab() {
+        val startupDocument = parseDocument(startupLines, "startup.org")
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineRoute(
+                    relativePath = "startup.org",
+                    repository = FakeOutlineRepository(startupDocument, startupLines.joinToString("\n")),
+                    narrowingSession = NarrowingSession(),
+                    onBack = {},
+                    onEdit = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // FR-2/FR-3: родители видимы, дети скрыты свёрткой overview.
+        composeRule.onNodeWithTag("outline-row-1").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-row-5").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-row-3").assertDoesNotExist()
+        composeRule.onNodeWithTag("outline-row-4").assertDoesNotExist()
+        // S-036 FR-D1: свёрнутый родитель несёт «…» в конце первой строки.
+        composeRule.onNodeWithTag("outline-body-1", useUnmergedTree = true)
+            .assertTextContains("…", substring = true)
+
+        // Регресс T-230: FAB на месте в свёрнутом дереве, тап открывает палитру.
+        composeRule.onNodeWithTag("outline-mx-fab").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-input").assertIsDisplayed()
+    }
+
+    @Test
+    fun startupOverview_showSuballThroughThePaletteExpandsTheTree() {
+        val startupDocument = parseDocument(startupLines, "startup.org")
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineRoute(
+                    relativePath = "startup.org",
+                    repository = FakeOutlineRepository(startupDocument, startupLines.joinToString("\n")),
+                    narrowingSession = NarrowingSession(),
+                    onBack = {},
+                    onEdit = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-row-3").assertDoesNotExist()
+
+        // Палитра → fuzzy «развернуть» → org-show-suball (паттерн флоу 39a).
+        composeRule.onNodeWithTag("outline-mx-fab").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-input").performTextInput("развернуть")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-item-org-show-suball", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+
+        // FR-6: команды свёртки не менялись — дерево развёрнуто полностью.
+        composeRule.onNodeWithTag("outline-row-3").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-row-4").assertIsDisplayed()
+    }
+
     private class FakeOutlineRepository(
         private val document: OrgDocument,
         private val rawText: String,

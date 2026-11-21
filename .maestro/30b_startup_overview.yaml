@@ -1,0 +1,97 @@
+appId: com.example.andromacs
+name: "30b Outline: #+STARTUP — overview свёрнут при открытии, show2levels показывает два уровня"
+
+---
+
+# Юзкейс S-040 (US-69/US-70, TC-5; T-231): startup-overview.org открывается
+# свёрнутым (видны только заголовки верхнего уровня) → M-x «развернуть» →
+# org-show-suball разворачивает дерево → «Назад» → startup-levels.org
+# (show2levels) открывает уровни 1–2, уровень 3 скрыт.
+#
+# Фикстуры восстановлены per-flow reseed (T-215): demo.org без STARTUP
+# (механика-флоу 30–50 требуют развёрнутого дерева, T-231), startup-*.org
+# несут директивы. Файлы открываются из панели слева (паттерн 39a):
+# домашний экран — повестка (S-022).
+# Трассировка состояния после каждого шага — комментариями (R-TRACE).
+
+- launchApp
+# Состояние: домашний экран — повестка, папка выбрана (флоу 00).
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+
+# --- Шаг 1: открыть startup-overview.org через drawer (паттерн 39a) ---------
+# Drawer: файлов .org теперь 11 (startup-фикстуры, T-231) — файл за нижним
+# краем списка, прокручиваем до него (T-196).
+- tapOn: "☰"
+# Состояние: drawer открыт, список .org (11 файлов).
+- scrollUntilVisible:
+    element:
+      text: "startup-overview\\.org"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "startup-overview.org"
+# Состояние: outline startup-overview.org загружен (Loaded); STARTUP overview
+# применён при загрузке (S-040 FR-3): все родители свёрнуты, журнал
+# ui.outline.startup (visibility=overview).
+- extendedWaitUntil:
+    visible: ".*Проект ремонт.*"
+    timeout: 30000
+
+# Шаг 2 (FR-2/FR-3): видны только заголовки верхнего уровня, дети скрыты.
+# Состояние: «Проект ремонт» и «Домашние дела» видимы (с «…»), «Купить
+# материалы» и «Уборка» НЕ видимы; FAB «M-x» на месте (регресс T-230).
+- assertVisible: ".*Домашние дела.*"
+- assertNotVisible: ".*Купить материалы.*"
+- assertNotVisible: ".*Уборка.*"
+- assertVisible: "M-x"
+
+# Шаг 3 (FR-6, US-69): тап по FAB «M-x» → палитра → «развернуть» →
+# org-show-suball. Матч текста точный: sheet закрыт, лейбл поля палитры
+# «M-x» появится только после открытия (паттерн 39a).
+# Состояние после шага: палитра (mx-sheet) открыта, фокус в поле M-x.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "развернуть"
+- extendedWaitUntil:
+    visible: ".*org-show-suball.*"
+    timeout: 15000
+- tapOn: ".*org-show-suball.*"
+# Состояние: палитра закрыта (FILE-команда выполнена), дерево полностью
+# развёрнуто — дети и внуки видимы.
+- extendedWaitUntil:
+    visible: ".*Купить материалы.*"
+    timeout: 15000
+- assertVisible: ".*Саморезы.*"
+
+# Шаг 4: «Назад» — сужения/панелей нет, диспетчер снимает экран → повестка.
+- back
+# Состояние: повестка (Agenda), outline закрыт.
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 15000
+
+# --- Шаг 5: открыть startup-levels.org (show2levels) ------------------------
+- tapOn: "☰"
+# Состояние: drawer открыт, список .org.
+- scrollUntilVisible:
+    element:
+      text: "startup-levels\\.org"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "startup-levels.org"
+# Состояние: outline startup-levels.org загружен; STARTUP show2levels:
+# родители уровня >= 2 свёрнуты — уровни 1–2 видимы, уровень 3 скрыт.
+- extendedWaitUntil:
+    visible: ".*Первый раздел.*"
+    timeout: 30000
+
+# Шаг 6 (FR-2, US-70): заголовок уровня 2 видим, уровня 3 — нет.
+# Состояние: «Подраздел один»/«Подраздел два» видимы, «Глубокая заметка»
+# (уровень 3) скрыта свёрнутым родителем.
+- assertVisible: ".*Подраздел один.*"
+- assertVisible: ".*Подраздел два.*"
+- assertNotVisible: ".*Глубокая заметка.*"
