@@ -1,0 +1,11 @@
+#+TITLE: Id links target
+
+* Вводный раздел
+Текст перед целевым заголовком.
+
+* TODO Цель id-ссылки
+SCHEDULED: <__TODAY__ __TODAY_DOW__>
+:PROPERTIES:
+:ID:       7c9e6679-7425-40de-944b-e07fc1f90ae7
+:END:
+Тело целевого заголовка.
