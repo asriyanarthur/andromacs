@@ -36,7 +36,7 @@
 
 | Задача | Название | Статус |
 |---|---|---|
-| T-232 | Done/workflow из #+TODO: файла (настройка — fallback): per-row isDone в индексе Room v3, повестка/чипы/фейсы outline+editor/TODO-цикл per-file; фикстура keywords.org + флоу 65b; AC-7…AC-11 | in-progress |
+| T-232 | Done/workflow из #+TODO: файла (настройка — fallback): per-row isDone в индексе Room v3, повестка/чипы/фейсы outline+editor/TODO-цикл per-file; фикстура keywords.org + флоу 65b; AC-7…AC-11 | done (2026-11-22; parser 359/0, emacs 99/0, app 569/0, instrumented 4 класса 113/0, Maestro 00/65/65b/70/80 — 5/5, Room v3 rebuild на устройстве, visual sanity; деплой — реестр; AC-11 dogfood ожидается; Круги: 1, executor-pro) |
 
 ## Правила ведения
 
