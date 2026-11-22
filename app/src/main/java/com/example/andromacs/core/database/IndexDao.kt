@@ -77,6 +77,14 @@ abstract class IndexDao {
     @Query("SELECT COUNT(*) FROM headlines")
     abstract suspend fun countHeadlines(): Int
 
+    /**
+     * Headlines carrying the given `:ID:` property, in the deterministic
+     * order (filePath, headlineIndex) — the first row is the id-link target
+     * when the corpus has duplicates (S-009 §18 FR-ID1/FR-ID4, T-234).
+     */
+    @Query("SELECT * FROM headlines WHERE orgId = :orgId ORDER BY filePath, headlineIndex")
+    abstract suspend fun findByOrgId(orgId: String): List<HeadlineEntity>
+
     @Query("DELETE FROM headlines")
     abstract suspend fun clearHeadlines()
 

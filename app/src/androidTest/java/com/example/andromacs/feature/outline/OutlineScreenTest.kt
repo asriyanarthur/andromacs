@@ -22,7 +22,10 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -36,6 +39,8 @@ import com.example.andromacs.core.parser.OutlineEntry
 import com.example.andromacs.core.parser.OutlineFocus
 import com.example.andromacs.core.parser.OutlineTree
 import com.example.andromacs.core.parser.RustOrgParserEngine
+import com.example.andromacs.feature.links.IdLinkRepository
+import com.example.andromacs.feature.links.IdResolution
 import com.example.andromacs.feature.todo.TodoFailure
 import com.example.andromacs.ui.navigation.BackSignals
 import com.example.andromacs.ui.navigation.NavState
@@ -1205,6 +1210,171 @@ class OutlineScreenTest {
         // FR-6: команды свёртки не менялись — дерево развёрнуто полностью.
         composeRule.onNodeWithTag("outline-row-3").assertIsDisplayed()
         composeRule.onNodeWithTag("outline-row-4").assertIsDisplayed()
+    }
+
+    // ------------------------------------------------------------------
+    // id-ссылки: резолв через индекс (S-009 §18 FR-ID5, TC-9, T-234)
+    // ------------------------------------------------------------------
+
+    /** The id-link source: a link in the BODY of the first headline. */
+    private val idBodyLines = listOf(
+        "* Источник",
+        "Ссылка: [[id:abc-123][на цель]].",
+    )
+
+    /** The id-link source: a link in the HEADLINE line itself. */
+    private val idTitleLines = listOf(
+        "* Заголовок [[id:abc-123][на цель]]",
+        "Тело.",
+    )
+
+    private class FakeIdLinkRepository(
+        var resolution: IdResolution = IdResolution.NotFound,
+    ) : IdLinkRepository {
+
+        override suspend fun resolve(id: String): IdResolution = resolution
+    }
+
+    /**
+     * Clicks the link whose annotation tag carries [targetPart] inside the
+     * raw-row Text [bodyTag]: the exact glyph box comes from the text layout,
+     * so the tap lands on the link annotation, not on the row around it.
+     */
+    private fun clickBodyLink(bodyTag: String, targetPart: String) {
+        val node = composeRule.onNodeWithTag(bodyTag, useUnmergedTree = true)
+        val results = mutableListOf<TextLayoutResult>()
+        node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!
+            .invoke(results)
+        val layout = results.first()
+        val text = layout.layoutInput.text
+        // Compose 1.7+: links are LinkAnnotations, not plain string annotations.
+        val annotation = text.getLinkAnnotations(0, text.length)
+            .first { range ->
+                val link = range.item
+                link is LinkAnnotation.Clickable && link.tag.contains(targetPart)
+            }
+        val box = layout.getBoundingBox((annotation.start + annotation.end) / 2)
+        node.performTouchInput { click(box.center) }
+    }
+
+    @Composable
+    private fun IdLinkOutline(
+        lines: List<String>,
+        resolution: IdResolution,
+        relativePath: String = "id-source.org",
+        onOpenFileLink: (String, Int?) -> Unit = { _, _ -> },
+    ) {
+        val document = parseDocument(lines, relativePath)
+        OutlineRoute(
+            relativePath = relativePath,
+            repository = FakeOutlineRepository(document, lines.joinToString("\n")),
+            narrowingSession = NarrowingSession(),
+            idLinkRepository = FakeIdLinkRepository(resolution),
+            onBack = {},
+            onEdit = {},
+            onOpenFileLink = onOpenFileLink,
+        )
+    }
+
+    @Test
+    fun idLink_inBody_opensTheTargetFileAtTheHeadlineLine() {
+        var opened: Pair<String, Int?>? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                IdLinkOutline(
+                    lines = idBodyLines,
+                    resolution = IdResolution.Found("id-target.org", 3),
+                    onOpenFileLink = { path, line -> opened = path to line },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        clickBodyLink("outline-body-0", "abc-123")
+        composeRule.waitUntil(5_000) { opened != null }
+
+        // FR-ID5: another file — the existing typed-navigation callback with
+        // the headline line from the index (no navigation change, T-234).
+        composeRule.runOnIdle { assertEquals("id-target.org" to 3, opened) }
+    }
+
+    @Test
+    fun idLink_inHeadline_opensTheTargetFileAtTheHeadlineLine() {
+        var opened: Pair<String, Int?>? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                IdLinkOutline(
+                    lines = idTitleLines,
+                    resolution = IdResolution.Found("id-target.org", 3),
+                    onOpenFileLink = { path, line -> opened = path to line },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // AC-5: the headline surface is clickable too (the raw row draws it).
+        clickBodyLink("outline-body-0", "abc-123")
+        composeRule.waitUntil(5_000) { opened != null }
+
+        composeRule.runOnIdle { assertEquals("id-target.org" to 3, opened) }
+    }
+
+    @Test
+    fun idLink_inTheCurrentFile_scrollsToTheHeadline() {
+        val lines = listOf(
+            "* Task 0",
+            "Ссылка: [[id:abc-123][на цель]].",
+        ) + (1 until 30).map { "* Task $it" }
+        composeRule.setContent {
+            AndromacsTheme {
+                IdLinkOutline(
+                    lines = lines,
+                    resolution = IdResolution.Found("todo.org", 25),
+                    relativePath = "todo.org",
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-row-25").assertDoesNotExist()
+
+        clickBodyLink("outline-body-0", "abc-123")
+        composeRule.waitForIdle()
+
+        // FR-ID5: the current file — the existing scroll mechanism.
+        composeRule.onNodeWithTag("outline-row-25").assertIsDisplayed()
+    }
+
+    @Test
+    fun idLink_notFound_showsTheDialogAndStaysInTheFile() {
+        var opened = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                IdLinkOutline(
+                    lines = idBodyLines,
+                    resolution = IdResolution.NotFound,
+                    onOpenFileLink = { _, _ -> opened++ },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        clickBodyLink("outline-body-0", "abc-123")
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText(
+                context.getString(R.string.outline_link_id_not_found),
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // FR-ID5: the explanation dialog, no navigation, no crash.
+        composeRule.onNodeWithText(context.getString(R.string.outline_link_id_not_found))
+            .assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(0, opened) }
+
+        composeRule.onNodeWithText(context.getString(R.string.outline_link_close)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(context.getString(R.string.outline_link_id_not_found))
+            .assertDoesNotExist()
+        composeRule.onNodeWithTag("outline-row-0").assertIsDisplayed()
     }
 
     private class FakeOutlineRepository(

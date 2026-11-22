@@ -6,6 +6,7 @@ import com.example.andromacs.BuildConfig
 import com.example.andromacs.core.database.AppDatabase
 import com.example.andromacs.core.database.IndexDao
 import com.example.andromacs.core.database.RoomAgendaRepository
+import com.example.andromacs.core.database.RoomIdLinkRepository
 import com.example.andromacs.core.database.RoomSearchRepository
 import com.example.andromacs.core.emacs.BundledEmacsInstall
 import com.example.andromacs.core.emacs.BundledEmacsInstaller
@@ -69,6 +70,7 @@ import com.example.andromacs.feature.agenda.AgendaRepository
 import com.example.andromacs.feature.editor.EditorDocumentRepository
 import com.example.andromacs.feature.editor.EditorSaveRepository
 import com.example.andromacs.feature.editor.MirrorEditorDocumentRepository
+import com.example.andromacs.feature.links.IdLinkRepository
 import com.example.andromacs.feature.outline.MirrorOutlineDocumentRepository
 import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.feature.outline.OutlineDocumentRepository
@@ -367,6 +369,15 @@ class AppContainer(context: Context) {
      */
     val agendaRepository: AgendaRepository by lazy {
         RoomAgendaRepository(dao = indexDao)
+    }
+
+    /**
+     * `[[id:…]]` link resolution through the Room index (S-009 §18 FR-ID3,
+     * T-234): the first row with the `:ID:` in (filePath, headlineIndex)
+     * order; the query runs on the IO dispatcher inside the repository.
+     */
+    val idLinkRepository: IdLinkRepository by lazy {
+        RoomIdLinkRepository(dao = indexDao)
     }
 
     /**

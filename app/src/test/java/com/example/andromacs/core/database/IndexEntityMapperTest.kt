@@ -64,6 +64,18 @@ class IndexEntityMapperTest {
         assertEquals(active, active.toEntity().toRow())
     }
 
+    /** T-234 (S-009 §18 FR-ID1): the id property survives both directions. */
+    @Test
+    fun `headline round-trip keeps orgId`() {
+        val withId = row(plannedDate = null, plannedKind = null, orgId = "uuid-1")
+        assertEquals("uuid-1", withId.toEntity().orgId)
+        assertEquals(withId, withId.toEntity().toRow())
+
+        val withoutId = row(plannedDate = null, plannedKind = null)
+        assertNull(withoutId.toEntity().orgId)
+        assertEquals(withoutId, withoutId.toEntity().toRow())
+    }
+
     @Test
     fun `file round-trip keeps every field`() {
         val row = OrgFileIndexRow(
@@ -81,6 +93,7 @@ class IndexEntityMapperTest {
         plannedDate: String?,
         plannedKind: String?,
         isDone: Boolean = false,
+        orgId: String? = null,
     ): HeadlineIndexRow =
         HeadlineIndexRow(
             filePath = "work/a.org",
@@ -95,5 +108,6 @@ class IndexEntityMapperTest {
             plannedDate = plannedDate,
             plannedKind = plannedKind,
             isDone = isDone,
+            orgId = orgId,
         )
 }

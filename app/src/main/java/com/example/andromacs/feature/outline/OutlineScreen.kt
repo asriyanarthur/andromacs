@@ -48,6 +48,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -93,6 +94,8 @@ import com.example.andromacs.feature.export.EmacsExportDialogs
 import com.example.andromacs.feature.export.EmacsExportPhase
 import com.example.andromacs.feature.export.EmacsExportRepository
 import com.example.andromacs.feature.export.EmacsExportViewModel
+import com.example.andromacs.feature.links.IdLinkRepository
+import com.example.andromacs.feature.links.IdResolution
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.mx.MxFab
@@ -111,6 +114,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlinx.coroutines.launch
 
 /**
  * Outline screen route (S-004 FR-7/FR-8, T-025).
@@ -147,6 +151,11 @@ fun OutlineRoute(
     todoCycleRepository: TodoCycleRepository? = null,
     /** SCHEDULED/DEADLINE editing of the rows (S-038 FR-P2, T-210). */
     planningRepository: PlanningRepository? = null,
+    /**
+     * `[[id:…]]` link resolution through the Room index (S-009 §18 FR-ID3/ID5,
+     * T-234); `null` — every id resolves to «не найден» (direct calls/tests).
+     */
+    idLinkRepository: IdLinkRepository? = null,
     engine: (() -> EmacsEngine)? = null,
     onRefile: ((Headline) -> Unit)? = null,
     onProperties: ((Headline) -> Unit)? = null,
@@ -200,6 +209,7 @@ fun OutlineRoute(
             clockRepository = clockRepository,
             todoCycleRepository = todoCycleRepository,
             planningRepository = planningRepository,
+            idLinkRepository = idLinkRepository,
             engine = engine,
             initialStartLine = initialStartLine,
             initialFocus = initialFocus,
@@ -238,11 +248,14 @@ fun OutlineRoute(
     // a composition callback is a lint error (LocalContextGetResourceValueCall).
     val linkNotFound = stringResource(R.string.outline_link_not_found)
     val linkExternal = stringResource(R.string.outline_link_external)
-    val linkIdUnsupported = stringResource(R.string.outline_link_id_unsupported)
+    val linkIdNotFound = stringResource(R.string.outline_link_id_not_found)
     val linkInvalid = stringResource(R.string.outline_link_invalid)
     val clipboard = LocalClipboardManager.current
     var linkDialog by remember { mutableStateOf<OutlineLinkDialog?>(null) }
     var scrollTarget by remember { mutableStateOf<Int?>(null) }
+    // T-234 (S-009 §18 FR-ID5): the id lookup is a suspend index query — it
+    // runs in the screen's scope, the click lambda stays non-suspending.
+    val linkScope = rememberCoroutineScope()
 
     val onLinkClick: (OrgLink) -> Unit = { link ->
         when (val resolved = viewModel.resolveLink(link)) {
@@ -285,9 +298,25 @@ fun OutlineRoute(
                 copyText = resolved.url,
             )
 
-            is ResolvedLink.UnsupportedId -> linkDialog = OutlineLinkDialog(
-                linkIdUnsupported,
-            )
+            is ResolvedLink.Id -> linkScope.launch {
+                // T-234 (S-009 §18 FR-ID5): Found in the current file — the
+                // existing scroll mechanism; another file — the existing
+                // typed-navigation callback; NotFound (unknown id or a stale
+                // index) — the explanation dialog, never a crash.
+                when (val resolution = viewModel.resolveIdLink(resolved.id)) {
+                    is IdResolution.Found -> {
+                        if (resolution.filePath == relativePath) {
+                            scrollTarget = resolution.startLine
+                        } else {
+                            onOpenFileLink(resolution.filePath, resolution.startLine)
+                        }
+                    }
+
+                    IdResolution.NotFound -> linkDialog = OutlineLinkDialog(
+                        linkIdNotFound,
+                    )
+                }
+            }
 
             is ResolvedLink.Invalid -> linkDialog = OutlineLinkDialog(
                 linkInvalid,

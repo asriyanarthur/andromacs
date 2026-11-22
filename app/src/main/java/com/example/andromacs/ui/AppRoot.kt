@@ -502,6 +502,9 @@ internal fun AppRoot(
                 clockRepository = container.clockRepository,
                 todoCycleRepository = container.todoCycleRepository,
                 planningRepository = container.planningRepository,
+                // T-234 (S-009 §18): id-ссылки резолвятся через индекс Room;
+                // переход — существующий onOpenFileLink ниже (навигация не меняется).
+                idLinkRepository = container.idLinkRepository,
                 engine = { container.emacsEngine },
                 backGuard = outlineGuard,
                 onBack = pop,

@@ -34,6 +34,9 @@ data class OrgFileEntity(
  * [isDone] is whether [todoKeyword] is done in the effective keyword set of
  * the row's file (T-232, S-021 FR-5 ред. M50) — derived the same way, schema
  * v3, destructive fallback + reindex.
+ * [orgId] is the headline's `:ID:` property for `[[id:…]]` link resolution
+ * (T-234, S-009 §18 FR-ID1) — derived the same way, schema v4, destructive
+ * fallback + reindex; the column is indexed for the id lookup.
  */
 @Entity(
     tableName = "headlines",
@@ -41,6 +44,7 @@ data class OrgFileEntity(
         Index(value = ["filePath", "startLine"], unique = true),
         Index(value = ["todoKeyword"]),
         Index(value = ["plannedDate"]),
+        Index(value = ["orgId"]),
     ],
 )
 data class HeadlineEntity(
@@ -57,4 +61,5 @@ data class HeadlineEntity(
     val plannedDate: String?,
     val plannedKind: String? = null,
     val isDone: Boolean = false,
+    val orgId: String? = null,
 )

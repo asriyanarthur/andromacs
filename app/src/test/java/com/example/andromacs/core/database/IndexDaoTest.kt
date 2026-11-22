@@ -146,6 +146,58 @@ class IndexDaoTest {
         assertEquals(2, dao.getAgendaCandidates(limit = 10).size)
     }
 
+    /**
+     * T-234 (S-009 §18 FR-ID1/FR-ID4, schema v4): the id lookup is ordered by
+     * (filePath, headlineIndex) — the first row is the deterministic target
+     * when the corpus has duplicate `:ID:` values.
+     */
+    @Test
+    fun `findByOrgId orders duplicates by filePath then headlineIndex`() = runTest {
+        // Inserted b.org FIRST: the order must come from the query, not inserts.
+        dao.replaceFile(
+            file("b.org", "sha-b"),
+            listOf(
+                headline("b.org", 0, 0, "B first", orgId = "dup"),
+                headline("b.org", 1, 2, "B second", orgId = "dup"),
+            ),
+        )
+        dao.replaceFile(
+            file("a.org", "sha-a"),
+            listOf(
+                headline("a.org", 0, 0, "A no id"),
+                headline("a.org", 1, 4, "A target", orgId = "dup"),
+                headline("a.org", 2, 8, "A other", orgId = "other"),
+            ),
+        )
+
+        assertEquals(
+            listOf("a.org" to 1, "b.org" to 0, "b.org" to 1),
+            dao.findByOrgId("dup").map { it.filePath to it.headlineIndex },
+        )
+        assertEquals(listOf("A other"), dao.findByOrgId("other").map { it.title })
+        assertTrue(dao.findByOrgId("missing").isEmpty())
+        // Rows without an id (null) never match — not even an empty lookup.
+        assertTrue(dao.findByOrgId("").isEmpty())
+    }
+
+    /** T-234 (FR-ID1): orgId survives the round-trip and a reindex drops it. */
+    @Test
+    fun `orgId survives the DAO round-trip and replaceFile`() = runTest {
+        dao.replaceFile(
+            file("a.org", "sha-a"),
+            listOf(headline("a.org", 0, 0, "A", orgId = "uuid-1")),
+        )
+
+        val stored = dao.getHeadlinesByFile("a.org").single()
+        assertEquals("uuid-1", stored.orgId)
+        assertEquals("uuid-1", stored.toRow().orgId)
+
+        // Reindex without the property: the derived value disappears.
+        dao.replaceFile(file("a.org", "sha-a"), listOf(headline("a.org", 0, 0, "A")))
+        assertNull(dao.getHeadlinesByFile("a.org").single().orgId)
+        assertTrue(dao.findByOrgId("uuid-1").isEmpty())
+    }
+
     @Test
     fun `replaceFile rejects headlines from another file`() = runTest {
         val failure = try {
@@ -179,6 +231,7 @@ class IndexDaoTest {
         todo: String? = null,
         planned: String? = null,
         done: Boolean = false,
+        orgId: String? = null,
     ) = HeadlineEntity(
         filePath = filePath,
         headlineIndex = index,
@@ -191,5 +244,6 @@ class IndexDaoTest {
         endLine = startLine + 1,
         plannedDate = planned,
         isDone = done,
+        orgId = orgId,
     )
 }

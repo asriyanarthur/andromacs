@@ -26,8 +26,12 @@ sealed interface ResolvedLink {
     /** `http(s):`, `mailto:` and any unknown scheme; shown/copied, never opened. */
     data class External(val url: String) : ResolvedLink
 
-    /** `id:` links are not resolved in v1 (OQ-015). */
-    data class UnsupportedId(val id: String) : ResolvedLink
+    /**
+     * `id:UUID` — a headline identified by its `:ID:` property (S-009 §18
+     * FR-ID2, T-234). The pure resolver has no index access: the app layer
+     * looks the id up in the Room index (`IdLinkRepository`).
+     */
+    data class Id(val id: String) : ResolvedLink
 
     data class Invalid(val reason: Reason) : ResolvedLink
 
@@ -48,8 +52,11 @@ sealed interface ResolvedLink {
  * - `file:x.org::*Heading` → [ResolvedLink.File.heading] (v1: opens the file at
  *   the top; searching the heading in another file is deferred);
  * - a link without a scheme is an internal headline reference;
- * - `id:` is reported as unsupported (OQ-015), external schemes as
- *   [ResolvedLink.External] — no network/intent is ever created (ADR-0010).
+ * - `id:UUID` is reported as [ResolvedLink.Id] for the app-layer index lookup
+ *   (S-009 §18 FR-ID2, T-234); an empty id is [ResolvedLink.Invalid] and a
+ *   `::search` suffix is dropped (v1 does not search by it);
+ * - external schemes are reported as [ResolvedLink.External] — no
+ *   network/intent is ever created (ADR-0010).
  */
 object LinkResolver {
 
@@ -65,9 +72,23 @@ object LinkResolver {
             }
 
             "file" -> resolveFile(link.target, currentFilePath)
-            "id" -> ResolvedLink.UnsupportedId(link.target.trim())
+            "id" -> resolveId(link.target)
             else -> ResolvedLink.External("${link.scheme}:${link.target}")
         }
+
+    /**
+     * `id:UUID::search` → [ResolvedLink.Id] of the UUID alone: the `::search`
+     * suffix is dropped (v1, S-009 §18 FR-ID2 — like `::*Heading` in another
+     * file, the suffix search is deferred). An empty id is invalid.
+     */
+    private fun resolveId(target: String): ResolvedLink {
+        val id = target.substringBefore("::").trim()
+        return if (id.isEmpty()) {
+            ResolvedLink.Invalid(ResolvedLink.Reason.EMPTY)
+        } else {
+            ResolvedLink.Id(id)
+        }
+    }
 
     private fun resolveFile(target: String, currentFilePath: String): ResolvedLink {
         // The parser removed `scheme:`, so `file::42` arrives as ":42": the

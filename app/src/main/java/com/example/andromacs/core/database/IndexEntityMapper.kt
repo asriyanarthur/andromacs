@@ -30,6 +30,7 @@ internal fun HeadlineIndexRow.toEntity(): HeadlineEntity = HeadlineEntity(
     plannedDate = plannedDate,
     plannedKind = plannedKind,
     isDone = isDone,
+    orgId = orgId,
 )
 
 internal data class IndexEntities(
@@ -63,4 +64,5 @@ internal fun HeadlineEntity.toRow(): HeadlineIndexRow = HeadlineIndexRow(
     plannedDate = plannedDate,
     plannedKind = plannedKind,
     isDone = isDone,
+    orgId = orgId,
 )

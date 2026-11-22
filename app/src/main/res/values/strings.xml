@@ -63,7 +63,7 @@
     <string name="outline_link_copy">Копировать</string>
     <string name="outline_link_close">Закрыть</string>
     <string name="outline_link_not_found">Ссылка не найдена в этом файле.</string>
-    <string name="outline_link_id_unsupported">Ссылки id: пока не поддерживаются.</string>
+    <string name="outline_link_id_not_found">Заголовок с таким ID не найден.</string>
     <string name="outline_link_invalid">Ссылка не может быть открыта.</string>
     <string name="outline_collapse_all">Свернуть все</string>
     <string name="outline_expand_all">Развернуть все</string>

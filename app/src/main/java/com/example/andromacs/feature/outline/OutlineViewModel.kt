@@ -35,6 +35,8 @@ import com.example.andromacs.core.parser.resolveFocus
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockOutcome
 import com.example.andromacs.feature.clock.ClockRepository
+import com.example.andromacs.feature.links.IdLinkRepository
+import com.example.andromacs.feature.links.IdResolution
 import com.example.andromacs.feature.planning.PlanningFailure
 import com.example.andromacs.feature.planning.PlanningOutcome
 import com.example.andromacs.feature.planning.PlanningRepository
@@ -96,6 +98,12 @@ class OutlineViewModel(
     private val clockRepository: ClockRepository? = null,
     private val todoCycleRepository: TodoCycleRepository? = null,
     private val planningRepository: PlanningRepository? = null,
+    /**
+     * `[[id:…]]` link resolution through the Room index (S-009 §18 FR-ID3/ID5,
+     * T-234). `null` (direct calls/tests without the index) resolves every id
+     * to [IdResolution.NotFound] — the «не найден» dialog, never a crash.
+     */
+    private val idLinkRepository: IdLinkRepository? = null,
     private val engine: (() -> EmacsEngine)? = null,
     private val engineTimeoutMillis: Long = 3_000,
     private val initialStartLine: Int? = null,
@@ -737,6 +745,23 @@ class OutlineViewModel(
     fun resolveLink(link: OrgLink): ResolvedLink =
         LinkResolver.resolve(link, relativePath)
 
+    /**
+     * Resolves an `id:` link through the Room index (S-009 §18 FR-ID5/ID6,
+     * T-234). The repository runs the query on the IO dispatcher; the outcome
+     * is journalled as `ui.link.id` — the UUID and the target path are NEVER
+     * part of the journal (privacy, the S-038 §9 pattern).
+     */
+    suspend fun resolveIdLink(id: String): IdResolution {
+        val resolution = idLinkRepository?.resolve(id) ?: IdResolution.NotFound
+        AppLog.event(
+            "ui.link.id",
+            attributes = mapOf(
+                "outcome" to if (resolution is IdResolution.Found) "found" else "not_found",
+            ),
+        )
+        return resolution
+    }
+
     /** 0-based line of a headline title in the loaded document, or `null`. */
     fun headlineLine(title: String): Int? {
         val document = (state.value as? OutlineState.Loaded)?.document ?: return null
@@ -784,6 +809,7 @@ class OutlineViewModel(
             clockRepository: ClockRepository? = null,
             todoCycleRepository: TodoCycleRepository? = null,
             planningRepository: PlanningRepository? = null,
+            idLinkRepository: IdLinkRepository? = null,
             engine: (() -> EmacsEngine)? = null,
             initialStartLine: Int? = null,
             initialFocus: Boolean = true,
@@ -801,6 +827,7 @@ class OutlineViewModel(
                     clockRepository = clockRepository,
                     todoCycleRepository = todoCycleRepository,
                     planningRepository = planningRepository,
+                    idLinkRepository = idLinkRepository,
                     engine = engine,
                     initialStartLine = initialStartLine,
                     initialFocus = initialFocus,

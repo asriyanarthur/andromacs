@@ -129,11 +129,50 @@ class LinkResolverTest {
         )
     }
 
+    /** T-234 (S-009 §18 FR-ID2, TC-8): id links resolve to Id for the index lookup. */
     @Test
-    fun `id links are unsupported in v1`() {
+    fun `id links resolve to Id`() {
         assertEquals(
-            ResolvedLink.UnsupportedId("abc-123"),
+            ResolvedLink.Id("abc-123"),
             resolve("[[id:abc-123]]"),
+        )
+        assertEquals(
+            ResolvedLink.Id("7c9e6679-7425-40de-944b-e07fc1f90ae7"),
+            resolve("[[id:7c9e6679-7425-40de-944b-e07fc1f90ae7][описание]]"),
+        )
+        // The scheme is case-insensitive (the parser lower-cases it).
+        assertEquals(ResolvedLink.Id("abc-123"), resolve("[[ID:abc-123]]"))
+    }
+
+    /** T-234 (FR-ID2): an empty id is invalid, whitespace around it is trimmed. */
+    @Test
+    fun `empty id links are invalid`() {
+        assertEquals(
+            ResolvedLink.Invalid(ResolvedLink.Reason.EMPTY),
+            resolve("[[id:]]"),
+        )
+        assertEquals(
+            ResolvedLink.Invalid(ResolvedLink.Reason.EMPTY),
+            resolve("[[id:   ]]"),
+        )
+        assertEquals(ResolvedLink.Id("abc-123"), resolve("[[id: abc-123 ]]"))
+    }
+
+    /** T-234 (FR-ID2): the `::search` suffix is dropped, not searched (v1). */
+    @Test
+    fun `id search suffix is dropped`() {
+        assertEquals(
+            ResolvedLink.Id("abc-123"),
+            resolve("[[id:abc-123::*Heading]]"),
+        )
+        assertEquals(
+            ResolvedLink.Id("abc-123"),
+            resolve("[[id:abc-123::42]]"),
+        )
+        // A suffix without an id leaves nothing to look up.
+        assertEquals(
+            ResolvedLink.Invalid(ResolvedLink.Reason.EMPTY),
+            resolve("[[id:::Heading]]"),
         )
     }
 }

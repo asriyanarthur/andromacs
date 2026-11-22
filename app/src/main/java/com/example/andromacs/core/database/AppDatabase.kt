@@ -22,10 +22,16 @@ import androidx.room.RoomDatabase
  * flag. Same destructive fallback: the recreated cache is empty, so the next
  * index pass (onStart sync → `IndexScheduling`, S-025) reindexes every file
  * with its effective keyword set; no row without `isDone` survives (AC-9).
+ *
+ * v4 (T-234, S-009 §18 FR-ID1) adds `headlines.orgId` (+ its index) — the
+ * `:ID:` property for `[[id:…]]` link resolution. Same destructive fallback:
+ * the recreated cache is empty until the next index pass refills it with
+ * `orgId` populated; id lookups find nothing before that (the «не найден»
+ * dialog, FR-ID5), never stale rows without the column.
  */
 @Database(
     entities = [OrgFileEntity::class, HeadlineEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
