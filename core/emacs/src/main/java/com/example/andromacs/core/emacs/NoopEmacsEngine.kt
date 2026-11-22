@@ -48,10 +48,10 @@ class NoopEmacsEngine : EmacsEngine {
         timeout: Duration,
     ): EngineResult<CaptureRenderResult> = unavailable()
 
-    override suspend fun refileRun(
-        request: RefileRunParams,
+    override suspend fun refilePlan(
+        request: RefilePlanParams,
         timeout: Duration,
-    ): EngineResult<RefileRunResult> = unavailable()
+    ): EngineResult<RefilePlanResult> = unavailable()
 
     override suspend fun exportRun(
         request: ExportRunParams,

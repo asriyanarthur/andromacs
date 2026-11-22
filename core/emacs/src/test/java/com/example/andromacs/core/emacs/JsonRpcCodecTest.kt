@@ -27,7 +27,9 @@ class JsonRpcCodecTest {
             EmacsCall.CaptureRender(
                 CaptureRenderParams("inbox.org", "* %?", revision = 7, hash = "sha256:abc", title = "Note"),
             ),
-            EmacsCall.RefileRun(RefileRunParams("a.org", 1, "b.org", 2)),
+            EmacsCall.RefilePlan(
+                RefilePlanParams("a.org", 1, "b.org", 2, 5, "sha256:a", 7, "sha256:b"),
+            ),
             EmacsCall.ExportRun(ExportRunParams("a.org", "html", "out/a.html")),
             EmacsCall.Cancel(CancelParams(42)),
             EmacsCall.Shutdown(ShutdownParams(force = true)),

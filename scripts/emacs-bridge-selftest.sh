@@ -44,7 +44,9 @@ FIXTURES="test-fixtures/org"
 # scan that whole directory, and this file is only for the bridge self-test.
 CAPTURE_FIXTURES="emacs/tests/fixtures"
 
-for file in "$ADB" "$BRIDGE" "$SELFTEST" "$CAPTURE_FIXTURES/capture-olp.org"; do
+for file in "$ADB" "$BRIDGE" "$SELFTEST" "$CAPTURE_FIXTURES/capture-olp.org" \
+            "$CAPTURE_FIXTURES/refile-source.org" "$CAPTURE_FIXTURES/refile-target.org" \
+            "$CAPTURE_FIXTURES/refile-last.org" "$CAPTURE_FIXTURES/refile-empty.org"; do
     [ -e "$file" ] || { echo "missing $file" >&2; exit 2; }
 done
 
@@ -81,6 +83,10 @@ trap 'rm -rf "$STAGE_LOCAL"' EXIT
 mkdir -p "$STAGE_LOCAL/mirror/root/sub" "$STAGE_LOCAL/mirror/root/.conflict-backups"
 cp "$FIXTURES"/*.org "$STAGE_LOCAL/mirror/root/"
 cp "$CAPTURE_FIXTURES/capture-olp.org" "$STAGE_LOCAL/mirror/root/"
+cp "$CAPTURE_FIXTURES/refile-source.org" "$STAGE_LOCAL/mirror/root/"
+cp "$CAPTURE_FIXTURES/refile-target.org" "$STAGE_LOCAL/mirror/root/"
+cp "$CAPTURE_FIXTURES/refile-last.org" "$STAGE_LOCAL/mirror/root/"
+cp "$CAPTURE_FIXTURES/refile-empty.org" "$STAGE_LOCAL/mirror/root/"
 cp "$FIXTURES/nested.org" "$STAGE_LOCAL/mirror/root/sub/copy.org"
 cp "$FIXTURES/simple.org" "$STAGE_LOCAL/mirror/root/.conflict-backups/ignored.org"
 : >"$STAGE_LOCAL/mirror/root/state.tsv"

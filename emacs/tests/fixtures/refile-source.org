@@ -1,0 +1,17 @@
+#+TITLE: Refile source
+
+* Keep
+keep body
+
+* Moved
+SCHEDULED: <2026-11-22 Sun>
+:PROPERTIES:
+:ID: refile-moved
+:END:
+moved body
+
+** Child
+child body
+
+* Tail
+tail body

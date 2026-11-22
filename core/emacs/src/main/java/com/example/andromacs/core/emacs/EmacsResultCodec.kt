@@ -76,11 +76,23 @@ object EmacsResultCodec {
         return CaptureRenderResult(insert = insert, line = line)
     }
 
-    fun refileRun(result: JsonValue?): RefileRunResult? {
+    fun refilePlan(result: JsonValue?): RefilePlanResult? {
         val obj = result as? JsonValue.Obj ?: return null
-        return RefileRunResult(
-            sourcePath = obj.string("sourcePath") ?: return null,
-            targetPath = obj.string("targetPath") ?: return null,
+        val source = obj.obj("source") ?: return null
+        val target = obj.obj("target") ?: return null
+        val rangeStart = source.number("rangeStart")?.toInt() ?: return null
+        val rangeEnd = source.number("rangeEnd")?.toInt() ?: return null
+        val line = target.number("line")?.toInt() ?: return null
+        val text = target.string("text") ?: return null
+        if (rangeStart < 0 || rangeEnd <= rangeStart || line < 0 || text.isBlank()) return null
+        // The plan text shares the 16 KiB patch budget (OQ-046); an oversized
+        // proposal is malformed rather than applied (the bridge guards too).
+        if (text.toByteArray(Charsets.UTF_8).size > PayloadLimits.MAX_PATCH_BYTES) return null
+        return RefilePlanResult(
+            rangeStart = rangeStart,
+            rangeEnd = rangeEnd,
+            line = line,
+            text = text,
         )
     }
 

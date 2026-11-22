@@ -413,6 +413,8 @@ internal fun AppRoot(
                     pop()
                     outlineRefresh += 1
                 },
+                emacsEngine = emacsEngine,
+                emacsWriter = container.emacsRefileWriter,
             )
 
             Screen.Settings -> SettingsRoute(

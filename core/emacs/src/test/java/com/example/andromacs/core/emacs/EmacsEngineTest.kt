@@ -23,7 +23,7 @@ class EmacsEngineTest {
             engine.outlineQuery(OutlineQueryParams("a.org", "TODO")),
             engine.agendaBuild(AgendaBuildParams("TODO")),
             engine.captureRender(CaptureRenderParams("inbox.org", "* %?", revision = 1, hash = "sha")),
-            engine.refileRun(RefileRunParams("a.org", 1, "b.org", 2)),
+            engine.refilePlan(RefilePlanParams("a.org", 1, "b.org", 2, 5, "sha", 7, "sha")),
             engine.exportRun(ExportRunParams("a.org", "html")),
             engine.cancel(7),
             engine.shutdown(),

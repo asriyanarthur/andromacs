@@ -88,10 +88,10 @@ class FakeEmacsEngine(
         timeout: Duration,
     ): EngineResult<CaptureRenderResult> = next(timeout)
 
-    override suspend fun refileRun(
-        request: RefileRunParams,
+    override suspend fun refilePlan(
+        request: RefilePlanParams,
         timeout: Duration,
-    ): EngineResult<RefileRunResult> = next(timeout)
+    ): EngineResult<RefilePlanResult> = next(timeout)
 
     override suspend fun exportRun(
         request: ExportRunParams,

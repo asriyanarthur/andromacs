@@ -95,11 +95,11 @@ class EmacsEngineClient(
     ): EngineResult<CaptureRenderResult> =
         call(EmacsCall.CaptureRender(request), timeout, false, EmacsResultCodec::captureRender)
 
-    override suspend fun refileRun(
-        request: RefileRunParams,
+    override suspend fun refilePlan(
+        request: RefilePlanParams,
         timeout: Duration,
-    ): EngineResult<RefileRunResult> =
-        call(EmacsCall.RefileRun(request), timeout, false, EmacsResultCodec::refileRun)
+    ): EngineResult<RefilePlanResult> =
+        call(EmacsCall.RefilePlan(request), timeout, false, EmacsResultCodec::refilePlan)
 
     override suspend fun exportRun(
         request: ExportRunParams,

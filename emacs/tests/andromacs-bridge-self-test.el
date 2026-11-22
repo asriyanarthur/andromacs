@@ -167,6 +167,120 @@ The proposal's insert text and line must equal org's inserted region."
     (ast--equal (concat description " (line == real org-capture)")
                 (plist-get org :line) (plist-get proposal :line))))
 
+(defun ast--refile-json (params)
+  "Serialized refile/plan request for PARAMS (a plist)."
+  (json-serialize (list :jsonrpc "2.0" :id 50 :method "refile/plan" :params params)))
+
+(defun ast--refile (params)
+  "Result object of a refile/plan response, or nil on error."
+  (ast--result (ast--refile-json params)))
+
+(defun ast--refile-error (params)
+  "JSON-RPC error code of a refile/plan response, or nil."
+  (ast--error-code (ast--refile-json params)))
+
+(defun ast--refile-error-reason (params)
+  "The error.data.reason string of a refile/plan response, or nil."
+  (let* ((resp (ast--request (ast--refile-json params)))
+         (data (plist-get (plist-get resp :error) :data)))
+    (plist-get data :reason)))
+
+(defun ast--refile-params (source-path source-line target-path target-line source-hash target-hash)
+  "refile/plan params plist at revision 5 for both files (selftest baseline)."
+  (list :sourcePath source-path :sourceLine source-line
+        :targetPath target-path :targetLine target-line
+        :sourceRevision 5 :sourceHash source-hash
+        :targetRevision 5 :targetHash target-hash))
+
+(defun ast--line-pos (file line)
+  "1-based char position where 0-based LINE starts in FILE."
+  (with-temp-buffer (insert-file-contents file)
+                    (goto-char (point-min)) (forward-line line) (point)))
+
+(defun ast--line-offset (text line)
+  "Char offset where 0-based LINE starts in TEXT (after the LINE-th newline)."
+  (if (= line 0) 0
+    (let ((seen 0) (i 0) (n (length text)) (off (length text)))
+      (while (< i n)
+        (when (= (aref text i) ?\n)
+          (setq seen (1+ seen))
+          (when (= seen line) (setq off (1+ i)) (setq i n)))
+        (setq i (1+ i)))
+      off)))
+
+(defun ast--refile-trial (source-file source-line target-file target-line)
+  "Run REAL org-refile on the fixtures; return (:source-after :target-after).
+org-refile modifies only the visiting buffers, never saves them, so the
+fixtures on disk stay byte-unchanged (asserted here).  TARGET-LINE -1 means
+the file root (pos nil).  This is the ground truth the bridge plan is
+cross-checked against (T-095)."
+  (let* ((before-src (ast--file-string source-file))
+         (before-tgt (ast--file-string target-file))
+         (org-inhibit-startup t)
+         (org-startup-folded nil)
+         (enable-local-variables nil)
+         (create-lockfiles nil)
+         (org-id-track-globally nil)
+         (org-refile-use-cache nil)
+         (org-log-refile nil)
+         (org-reverse-note-order nil)
+         (org-odd-levels-only nil)
+         (org-refile-allow-creating-parent-nodes nil)
+         (org-after-refile-insert-hook nil)
+         (inhibit-message t)
+         (target-pos (if (< target-line 0) nil (ast--line-pos target-file target-line)))
+         (src (find-file-noselect source-file 'nowarn))
+         result)
+    (cl-letf (((symbol-function 'bookmark-set) (lambda (&rest _))))
+      (with-current-buffer src
+        (goto-char (point-min))
+        (forward-line source-line)
+        (org-refile nil nil (list "selftest" target-file nil target-pos)))
+      (setq result
+            (list :source-after (with-current-buffer src (buffer-string))
+                  :target-after (with-current-buffer
+                                    (find-file-noselect target-file 'nowarn)
+                                  (buffer-string))))
+      (kill-buffer src)
+      (kill-buffer (find-file-noselect target-file 'nowarn)))
+    (unless (equal before-src (ast--file-string source-file))
+      (error "org-refile trial wrote the source fixture: %s" source-file))
+    (unless (equal before-tgt (ast--file-string target-file))
+      (error "org-refile trial wrote the target fixture: %s" target-file))
+    result))
+
+(defun ast--refile-apply (source-file target-file plan)
+  "Apply a bridge PLAN to the fixture bytes in memory (the app's pure function).
+Return (:source :target) strings: delete source lines [rangeStart,rangeEnd),
+insert target text at line (terminator added for an unterminated last line)."
+  (let* ((rs (plist-get (plist-get plan :source) :rangeStart))
+         (re (plist-get (plist-get plan :source) :rangeEnd))
+         (line (plist-get (plist-get plan :target) :line))
+         (text (plist-get (plist-get plan :target) :text))
+         (sraw (ast--file-string source-file))
+         (traw (ast--file-string target-file))
+         (src (concat (substring sraw 0 (ast--line-offset sraw rs))
+                      (substring sraw (ast--line-offset sraw re))))
+         (n (with-temp-buffer (insert-file-contents-literally target-file)
+                              (count-lines (point-min) (point-max))))
+         (at (min line n))
+         (toff (ast--line-offset traw at))
+         (sep (if (and (= at n) (> n 0) (not (string-suffix-p "\n" traw))) "\n" ""))
+         (tgt (concat (substring traw 0 toff) sep text (substring traw toff))))
+    (list :source src :target tgt)))
+
+(defun ast--refile-cross-check (desc source-file source-line target-file target-line params)
+  "Compare a refile/plan proposal with real org-refile on the fixtures.
+Applying the plan in memory must reproduce org's resulting source AND target."
+  (let* ((proposal (ast--refile params))
+         (real (ast--refile-trial source-file source-line target-file target-line))
+         (applied (and proposal (ast--refile-apply source-file target-file proposal))))
+    (ast--check (concat desc " (proposal returned)") proposal)
+    (ast--equal (concat desc " (source == real org-refile)")
+                (plist-get real :source-after) (plist-get applied :source))
+    (ast--equal (concat desc " (target == real org-refile)")
+                (plist-get real :target-after) (plist-get applied :target))))
+
 (defun ast--file-string (file)
   "Literal contents of FILE as a string (for byte-unchanged assertions)."
   (with-temp-buffer (insert-file-contents-literally file) (buffer-string)))
@@ -211,8 +325,8 @@ The proposal's insert text and line must equal org's inserted region."
       (ast--equal "hello protocol version" "1" (plist-get hello :protocolVersion))
       (ast--check "hello engine version mentions Emacs"
                   (string-match-p "GNU Emacs" (plist-get hello :engineVersion)))
-      (ast--check "hello reports bridge version 3 (capture/render)"
-                  (string-match-p "andromacs-bridge 3" (plist-get hello :engineVersion)))
+      (ast--check "hello reports bridge version 4 (capture/render + refile/plan)"
+                  (string-match-p "andromacs-bridge 4" (plist-get hello :engineVersion)))
       (ast--equal "status is available" t (plist-get status :available))
       (ast--equal "status is not busy" :false (plist-get status :busy)))
 
@@ -412,7 +526,19 @@ The proposal's insert text and line must equal org's inserted region."
         (insert "nextRevision\t6\n")
         (insert (format "file\tsimple.org\t%s\t%d\t-\t5\t1700000000000\n" sha size))
         (insert (format "file\tcapture-olp.org\t%s\t%d\t-\t5\t1700000000000\n"
-                        olp-sha olp-size)))
+                        olp-sha olp-size))
+        (insert (format "file\trefile-source.org\t%s\t%d\t-\t5\t1700000000000\n"
+                        (ast--file-sha (expand-file-name "refile-source.org" root))
+                        (nth 7 (file-attributes (expand-file-name "refile-source.org" root)))))
+        (insert (format "file\trefile-target.org\t%s\t%d\t-\t5\t1700000000000\n"
+                        (ast--file-sha (expand-file-name "refile-target.org" root))
+                        (nth 7 (file-attributes (expand-file-name "refile-target.org" root)))))
+        (insert (format "file\trefile-last.org\t%s\t%d\t-\t5\t1700000000000\n"
+                        (ast--file-sha (expand-file-name "refile-last.org" root))
+                        (nth 7 (file-attributes (expand-file-name "refile-last.org" root)))))
+        (insert (format "file\trefile-empty.org\t%s\t%d\t-\t5\t1700000000000\n"
+                        (ast--file-sha (expand-file-name "refile-empty.org" root))
+                        (nth 7 (file-attributes (expand-file-name "refile-empty.org" root))))))
 
       ;; Success: end of file, %t/%u expand, title becomes the headline.
       ;; Org parity (T-094 round 3): simple.org separates headings with blank
@@ -729,6 +855,142 @@ The proposal's insert text and line must equal org's inserted region."
       (ast--equal "capture/render blank template is -32602" -32602
                   (ast--capture-error (list :path "simple.org" :template ""
                                             :title "T" :revision 5 :hash sha))))
+
+    ;; --- refile/plan (T-095, ADR-0023, S-016 US-22/FR-6) ------------------
+    ;; The engine returns a move plan {source:{rangeStart,rangeEnd},
+    ;; target:{line,text}}; it never writes either file.  CAS guards BOTH
+    ;; files against state.tsv.  Cross-checks apply the plan in memory and
+    ;; require the result to equal REAL org-refile on the same fixtures.
+    (let* ((root (andromacs-bridge--mirror-root))
+           (rf-source (expand-file-name "refile-source.org" root))
+           (rf-source-sha (ast--file-sha rf-source))
+           (rf-source-before (ast--file-string rf-source))
+           (rf-target (expand-file-name "refile-target.org" root))
+           (rf-target-sha (ast--file-sha rf-target))
+           (rf-target-before (ast--file-string rf-target))
+           (rf-last (expand-file-name "refile-last.org" root))
+           (rf-last-sha (ast--file-sha rf-last))
+           (rf-last-before (ast--file-string rf-last))
+           (rf-empty (expand-file-name "refile-empty.org" root))
+           (rf-empty-sha (ast--file-sha rf-empty))
+           (simple (expand-file-name "simple.org" root))
+           (sha (ast--file-sha simple))
+           (before (ast--file-string simple))
+           (base (ast--refile-params "refile-source.org" 5 "refile-target.org" 2
+                                     rf-source-sha rf-target-sha)))
+      ;; Basic plan: "* Moved" (line 5, L2 subtree) -> "* Target" (line 2, L1).
+      (let ((plan (ast--refile base)))
+        (ast--check "refile/plan returns a plan" plan)
+        (ast--equal "refile/plan source range covers subtree + trailing blanks"
+                    '(5 15) (list (plist-get (plist-get plan :source) :rangeStart)
+                                  (plist-get (plist-get plan :source) :rangeEnd)))
+        (ast--equal "refile/plan inserts before the target's next sibling"
+                    14 (plist-get (plist-get plan :target) :line))
+        (ast--check "refile/plan moved root stays at target level + 1 (L2)"
+                    (string-prefix-p "** Moved\n"
+                                     (plist-get (plist-get plan :target) :text)))
+        (ast--check "refile/plan keeps the child nested (L3)"
+                    (string-match-p "\n\\*\\*\\* Child\nchild body\n"
+                                    (plist-get (plist-get plan :target) :text))))
+      ;; Applying the plan keeps the target's planning/drawer in place and the
+      ;; sibling after the moved subtree (byte simulation, no file write).
+      (let* ((plan (ast--refile base))
+             (merged (plist-get (ast--refile-apply rf-source rf-target plan) :target)))
+        (ast--check "refile/plan target planning+drawer stay after the headline"
+                    (string-match-p
+                     "\\* Target\nSCHEDULED:[^\n]*\n:PROPERTIES:\n:ID:[^\n]*\n:Effort:[^\n]*\n:END:\n"
+                     merged))
+        (ast--check "refile/plan moved subtree lands after the target child body"
+                    (string-match-p "Child body\\.\n\n\\*\\* Moved\n" merged))
+        (ast--check "refile/plan target sibling still follows the moved subtree"
+                    (string-match-p "child body\n\n\\* Sibling" merged)))
+
+      ;; Cross-checks vs REAL org-refile (ground truth, T-095).
+      (ast--refile-cross-check "refile/plan vs org: L2 subtree -> L1 target"
+                               rf-source 5 rf-target 2 base)
+      (ast--refile-cross-check "refile/plan vs org: L1 -> L1 target (demote)"
+                               rf-source 2 rf-target 2
+                               (ast--refile-params "refile-source.org" 2
+                                                   "refile-target.org" 2
+                                                   rf-source-sha rf-target-sha))
+      (ast--refile-cross-check "refile/plan vs org: -> L2 target (simple.org)"
+                               rf-source 5 simple 9
+                               (ast--refile-params "refile-source.org" 5
+                                                   "simple.org" 9
+                                                   rf-source-sha sha))
+      (ast--refile-cross-check "refile/plan vs org: -> L3 target (simple.org)"
+                               rf-source 5 simple 12
+                               (ast--refile-params "refile-source.org" 5
+                                                   "simple.org" 12
+                                                   rf-source-sha sha))
+      (ast--refile-cross-check "refile/plan vs org: -> file root (level 1)"
+                               rf-source 5 rf-target -1
+                               (ast--refile-params "refile-source.org" 5
+                                                   "refile-target.org" -1
+                                                   rf-source-sha rf-target-sha))
+      (ast--refile-cross-check "refile/plan vs org: last subtree -> L1 target"
+                               rf-source 15 rf-target 2
+                               (ast--refile-params "refile-source.org" 15
+                                                   "refile-target.org" 2
+                                                   rf-source-sha rf-target-sha))
+      (ast--refile-cross-check "refile/plan vs org: no-final-newline source"
+                               rf-last 5 rf-target 2
+                               (ast--refile-params "refile-last.org" 5
+                                                   "refile-target.org" 2
+                                                   rf-last-sha rf-target-sha))
+      (ast--refile-cross-check "refile/plan vs org: -> empty file root"
+                               rf-source 2 rf-empty -1
+                               (ast--refile-params "refile-source.org" 2
+                                                   "refile-empty.org" -1
+                                                   rf-source-sha rf-empty-sha))
+
+      ;; CAS refusals on EITHER file (no plan, no write).
+      (ast--equal "refile/plan wrong source revision is -32604" -32604
+                  (ast--refile-error (plist-put (copy-sequence base) :sourceRevision 4)))
+      (ast--equal "refile/plan wrong target hash is -32604" -32604
+                  (ast--refile-error (plist-put (copy-sequence base) :targetHash "deadbeef")))
+      (ast--equal "refile/plan untracked target is -32604" -32604
+                  (ast--refile-error
+                   (ast--refile-params "refile-source.org" 5 "unicode.org" 0
+                                       rf-source-sha sha)))
+      ;; Same-file refusal (AC-7): honest -32602 with a native-refile hint.
+      (ast--equal "refile/plan same file is -32602" -32602
+                  (ast--refile-error
+                   (ast--refile-params "refile-source.org" 5 "refile-source.org" 2
+                                       rf-source-sha rf-source-sha)))
+      (ast--equal "refile/plan same file carries reason same-file" "same-file"
+                  (ast--refile-error-reason
+                   (ast--refile-params "refile-source.org" 5 "refile-source.org" 2
+                                       rf-source-sha rf-source-sha)))
+      ;; Not-a-headline source/target lines.
+      (ast--equal "refile/plan source body line is -32602" -32602
+                  (ast--refile-error (plist-put (copy-sequence base) :sourceLine 6)))
+      (ast--equal "refile/plan target body line is -32602" -32602
+                  (ast--refile-error (plist-put (copy-sequence base) :targetLine 3)))
+      ;; Path / missing-file validation.
+      (ast--equal "refile/plan unsafe path is -32001" -32001
+                  (ast--refile-error (plist-put (copy-sequence base) :sourcePath "../etc/passwd")))
+      (ast--equal "refile/plan missing file is -32602" -32602
+                  (ast--refile-error (plist-put (copy-sequence base) :sourcePath "absent.org")))
+      ;; Payload guard (OQ-046): bind the budget low to trip it on a normal
+      ;; subtree; the refusal carries reason too-large and a native hint.
+      (let ((andromacs-bridge-max-plan-bytes 10))
+        (ast--equal "refile/plan oversized subtree is -32602" -32602
+                    (ast--refile-error base))
+        (ast--equal "refile/plan oversized carries reason too-large" "too-large"
+                    (ast--refile-error-reason base)))
+
+      ;; The engine must NOT write any file.
+      (ast--equal "refile/plan leaves source byte-unchanged"
+                  rf-source-before (ast--file-string rf-source))
+      (ast--equal "refile/plan leaves target byte-unchanged"
+                  rf-target-before (ast--file-string rf-target))
+      (ast--equal "refile/plan leaves no-final-newline source byte-unchanged"
+                  rf-last-before (ast--file-string rf-last))
+      (ast--equal "refile/plan leaves simple.org byte-unchanged"
+                  before (ast--file-string simple))
+      (ast--check "refile/plan leaves no lockfile in the mirror"
+                  (null (directory-files root nil "\\`\\.#"))))
 
     (ast--say (format "1..%d\n" andromacs-bridge-self-test--checks))
     (ast--say (format "# %d checks, %d failures\n"

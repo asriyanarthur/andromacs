@@ -1,0 +1,150 @@
+appId: com.example.andromacs
+name: "87 Emacs-refile: план двух файлов → предпросмотр → отмена/запись (T-095, S-016 US-22)"
+
+---
+# T-095 (S-016 US-22, ADR-0023 «движок считает — приложение пишет»):
+# включить Emacs-движок → открыть demo.org → M-x org-refile (режим «тапните
+# строку» T-209) → тапнуть заголовок-источник «Заголовок один» → экран переноса
+# → чип «Emacs» → цель second.org / «Второй заголовок» → «Предпросмотр» (план
+# ДВУХ файлов: что уйдёт из demo.org / что придёт в second.org) → «Отмена»
+# (ничего не записано) → снова предпросмотр → «Записать» → двухфайловый commit
+# (RefileCommit) → заголовок появился в second.org и исчез из demo.org.
+#
+# Трассировка состояния (R-TRACE) — в docs/tasks/T-095-emacs-refile.md.
+# Номер 87: префикс 86 занят 86_emacs_capture, run.sh --only матчит по номеру
+# до первого '_' (T-217). testTag-и доступны как resource-id (MainActivity:
+# testTagsAsResourceId, T-094).
+#
+# Источник/цель — demo.org и second.org (существуют в сиде, отслежены в
+# state.tsv после sync). per-flow reseed (T-215) восстанавливает фикстуры.
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+
+# --- Шаг 1: включить Emacs-движок в настройках ------------------------------
+# Состояние: повестка. Открываем панель → Настройки.
+- tapOn: "☰"
+- tapOn: "Настройки"
+- extendedWaitUntil:
+    visible: "Emacs-движок"
+    timeout: 20000
+- tapOn:
+    id: "emacs-enabled"
+- swipe:
+    start: 540, 1800
+    end: 540, 900
+- tapOn:
+    id: "emacs-save"
+- extendedWaitUntil:
+    visible: "Emacs-движок: доступен"
+    timeout: 90000
+# Состояние: движок AVAILABLE (bridge 4). Возвращаемся на повестку.
+- back
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 30000
+
+# --- Шаг 2: открыть demo.org ------------------------------------------------
+# Состояние: повестка. Панель → demo.org (за нижним краем списка, T-196).
+- tapOn: "☰"
+- scrollUntilVisible:
+    element:
+      text: "demo\\.org"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 30000
+
+# --- Шаг 3: M-x org-refile → источник «Заголовок один» ----------------------
+# Состояние: outline demo.org. M-x → org-refile без фокуса narrowing переводит
+# экран в режим «тапните строку» (T-209); тап по строке выбирает источник и
+# открывает экран переноса.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "refile"
+- extendedWaitUntil:
+    visible: ".*org-refile.*"
+    timeout: 15000
+- tapOn: ".*org-refile.*"
+- extendedWaitUntil:
+    visible: ".*org-refile.*тапните строку.*"
+    timeout: 15000
+- tapOn:
+    text: ".*Заголовок один.*"
+    index: 0
+# Состояние: экран переноса, источник demo.org / «Заголовок один» (строка 2).
+- extendedWaitUntil:
+    visible: "Перенести заголовок"
+    timeout: 15000
+
+# --- Шаг 4: режим Emacs → цель second.org / «Второй заголовок» --------------
+# Чип Emacs-режима доступен (движок включён). Переключаемся.
+- tapOn:
+    id: "refile-mode-emacs"
+- extendedWaitUntil:
+    visible: "Перенести (Emacs)"
+    timeout: 15000
+# Выбираем целевой файл second.org.
+- tapOn:
+    id: "refile-file-second.org"
+- extendedWaitUntil:
+    visible: ".*Второй заголовок.*"
+    timeout: 15000
+# Цель — заголовок «Второй заголовок» (строка 2): перенос ребёнком (уровень 2).
+- tapOn:
+    id: "refile-target-2"
+# Предпросмотр: движок возвращает план двух файлов.
+- tapOn:
+    id: "refile-plan"
+- extendedWaitUntil:
+    visible: "Предпросмотр двух файлов (источник: Emacs)"
+    timeout: 30000
+- assertVisible: "Из demo\\.org уйдёт.*"
+- assertVisible: "В second\\.org придёт.*"
+- assertVisible: ".*Заголовок один.*"
+
+# --- Шаг 5: «Отмена» — ничего не записано ----------------------------------
+# Состояние: предпросмотр показан. Отмена возвращает к выбору цели.
+- tapOn:
+    id: "refile-emacs-cancel"
+- extendedWaitUntil:
+    visible: "Перенести (Emacs)"
+    timeout: 15000
+- assertNotVisible: "Предпросмотр двух файлов (источник: Emacs)"
+
+# --- Шаг 6: повторный предпросмотр → «Записать» ----------------------------
+# Состояние: выбор цели (цель сохранена). Снова план и запись.
+- tapOn:
+    id: "refile-plan"
+- extendedWaitUntil:
+    visible: "Предпросмотр двух файлов (источник: Emacs)"
+    timeout: 30000
+- tapOn:
+    id: "refile-emacs-write"
+# Состояние: двухфайловый commit выполнен, экран закрыт → outline demo.org.
+- extendedWaitUntil:
+    visible: ".*TODO Задача два.*"
+    timeout: 30000
+# Источник исчез из demo.org (перенос удалил поддерево).
+- assertNotVisible: ".*Заголовок один.*"
+
+# --- Шаг 7: заголовок появился в second.org --------------------------------
+# Состояние: outline demo.org. Открываем second.org из панели и проверяем
+# перенесённый заголовок (запись дошла через зеркало/SAF, уровень 2).
+- tapOn: "☰"
+- scrollUntilVisible:
+    element:
+      text: "second\\.org"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "second.org"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 30000

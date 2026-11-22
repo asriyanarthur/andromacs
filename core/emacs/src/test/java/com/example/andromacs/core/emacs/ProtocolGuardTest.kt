@@ -49,7 +49,7 @@ class ProtocolGuardTest {
             FileIndexParams("../x.org", "hash", 1)
         }
         assertFailsWith<EmacsProtocolException> {
-            RefileRunParams("a.org", 1, "/abs.org")
+            RefilePlanParams("a.org", 1, "/abs.org", 2, 5, "sha", 7, "sha")
         }
     }
 
@@ -70,6 +70,29 @@ class ProtocolGuardTest {
         assertFailsWith<IllegalArgumentException> {
             CaptureRenderParams("a.org", "%t", 1, "hash", olp = listOf(" "))
         }
+    }
+
+    @Test
+    fun `refile plan params validate paths lines revisions and hashes`() {
+        assertFailsWith<EmacsProtocolException> {
+            RefilePlanParams("../x.org", 1, "b.org", 2, 5, "sha", 7, "sha")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            RefilePlanParams("a.org", -1, "b.org", 2, 5, "sha", 7, "sha")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            RefilePlanParams("a.org", 1, "b.org", -2, 5, "sha", 7, "sha")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            RefilePlanParams("a.org", 1, "b.org", 2, -1, "sha", 7, "sha")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            RefilePlanParams("a.org", 1, "b.org", 2, 5, " ", 7, "sha")
+        }
+        // targetLine -1 (file root) and equal paths are allowed at the params
+        // layer; the source/bridge map same-file to a distinct refusal.
+        RefilePlanParams("a.org", 1, "b.org", -1, 5, "sha", 7, "sha")
+        RefilePlanParams("a.org", 1, "a.org", 2, 5, "sha", 5, "sha")
     }
 
     @Test

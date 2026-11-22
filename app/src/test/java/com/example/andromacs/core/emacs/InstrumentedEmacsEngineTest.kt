@@ -177,7 +177,7 @@ class InstrumentedEmacsEngineTest {
         val outline = OutlineQueryResult(items = listOf(OutlineItem(1, 1, "Task")))
         val agenda = AgendaBuildResult(entries = emptyList())
         val capture = CaptureRenderResult("* Note\n", 2)
-        val refile = RefileRunResult("a.org", "b.org")
+        val refile = RefilePlanResult(0, 3, 5, "** Moved\nbody\n")
         val export = ExportRunResult(".exports/a.html")
         listOf(hello, status, index, ack, outline, agenda, capture, refile, export, ack, ack)
             .forEach(fake::enqueueSuccess)
@@ -190,7 +190,7 @@ class InstrumentedEmacsEngineTest {
         assertSame(outline, assertSuccess(engine.outlineQuery(OutlineQueryParams("a.org", "TODO"))))
         assertSame(agenda, assertSuccess(engine.agendaBuild(AgendaBuildParams("TODO"))))
         assertSame(capture, assertSuccess(engine.captureRender(CaptureRenderParams("inbox.org", "* %?", revision = 1, hash = "sha"))))
-        assertSame(refile, assertSuccess(engine.refileRun(RefileRunParams("a.org", 1, "b.org", 2))))
+        assertSame(refile, assertSuccess(engine.refilePlan(RefilePlanParams("a.org", 1, "b.org", 2, 5, "sha", 7, "sha"))))
         assertSame(export, assertSuccess(engine.exportRun(ExportRunParams("a.org", "html"))))
         assertSame(ack, assertSuccess(engine.cancel(7)))
         assertSame(ack, assertSuccess(engine.shutdown()))
@@ -205,7 +205,7 @@ class InstrumentedEmacsEngineTest {
                 EmacsMethods.OUTLINE_QUERY,
                 EmacsMethods.AGENDA_BUILD,
                 EmacsMethods.CAPTURE_RENDER,
-                EmacsMethods.REFILE_RUN,
+                EmacsMethods.REFILE_PLAN,
                 EmacsMethods.EXPORT_RUN,
                 EmacsMethods.CANCEL,
                 EmacsMethods.SHUTDOWN,

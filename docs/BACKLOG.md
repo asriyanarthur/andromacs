@@ -49,7 +49,7 @@
 | T-092 | Outline-query паритет FR-8/FR-9 + selftest match/planning | done (2026-11-22; app 581/0, selftest 44/44; Круги: 1; executor-pro qwen4-max-preview) |
 | T-093 | Протокол записи: ADR-0023 + amend S-016 §11 + OQ-045/046 | done (2026-11-22; primary; Круги: 1) |
 | T-094 | Emacs-capture: `capture/render` + предпросмотр + save-pipeline | done (2026-11-22; emacs 119/0, editor 288/0, app 596/0, selftest 110/0, instr 6/0; Круги: 3; executor-pro qwen4-max-preview) |
-| T-095 | Emacs-refile: `refile/plan` + RefileCommit (двухфайловый, rollback) | todo |
+| T-095 | Emacs-refile: `refile/plan` + RefileCommit (двухфайловый, rollback) | done (2026-11-22; emacs 130/0, editor 299/0, app 608/0, selftest 158/0, instr 7/0; Круги: 1; executor-pro qwen4-max-preview) |
 | T-096 | Emacs-export: html/txt → `.exports/` temp → SAF | todo |
 | T-097 | Гейт M51: полный прогон (обоснован write-path) + замеры + деплой + AC владельца | todo |
 

@@ -78,11 +78,11 @@ class InstrumentedEmacsEngine(
     ): EngineResult<CaptureRenderResult> =
         logged(EmacsMethods.CAPTURE_RENDER) { delegate.captureRender(request, timeout) }
 
-    override suspend fun refileRun(
-        request: RefileRunParams,
+    override suspend fun refilePlan(
+        request: RefilePlanParams,
         timeout: Duration,
-    ): EngineResult<RefileRunResult> =
-        logged(EmacsMethods.REFILE_RUN) { delegate.refileRun(request, timeout) }
+    ): EngineResult<RefilePlanResult> =
+        logged(EmacsMethods.REFILE_PLAN) { delegate.refilePlan(request, timeout) }
 
     override suspend fun exportRun(
         request: ExportRunParams,

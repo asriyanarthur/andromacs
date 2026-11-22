@@ -41,6 +41,9 @@
 ;;   capture/render fill an org-capture template + simulate its placement
 ;;                  (position and headline levels; a write *proposal*;
 ;;                  the engine never writes, ADR-0023)
+;;   refile/plan    extract a subtree by Org rules + simulate org-refile's
+;;                  cut/paste (removal range, insertion line/text, levels;
+;;                  a write *proposal* for TWO files; never writes, ADR-0023)
 ;;   cancel         no-op (everything is synchronous)
 ;;   shutdown       reply, then exit
 ;;
@@ -72,11 +75,13 @@
 (defconst andromacs-bridge-protocol-version "1"
   "Protocol version implemented by this bridge (S-008).")
 
-(defconst andromacs-bridge-version "3"
+(defconst andromacs-bridge-version "4"
   "Bridge implementation version, reported by `hello'/`status'.
 2 = semantic methods from S-011 (agenda/index/outline).
 3 = capture/render write-proposal (ADR-0023, T-094): the engine fills an
-org-capture template and computes an insertion position, but never writes.")
+org-capture template and computes an insertion position, but never writes.
+4 = refile/plan write-proposal (ADR-0023, T-095): the engine extracts a subtree
+and simulates org-refile's cut/paste for two files, but never writes.")
 
 (defconst andromacs-bridge-entry-limit 2000
   "Upper bound on entries built for one response (S-011 FR-3).
@@ -86,6 +91,11 @@ rejected by the client.  Truncation is reported via the `truncated' field.")
 
 (defconst andromacs-bridge-max-response-bytes 60000
   "Byte budget for one JSON-RPC result (protocol cap is 64 KiB).")
+
+(defconst andromacs-bridge-max-plan-bytes 16384
+  "Byte budget for a refile/plan's moved text (16 KiB, OQ-046 / T-095).
+A larger subtree is refused with -32602 (reason `too-large') and a hint to use
+the native refile; the app's PayloadGuard shares this budget.")
 
 (defvar andromacs-bridge-autostart t
   "When nil, loading this file does not start the request loop.
@@ -128,12 +138,15 @@ Keys are plain symbols (as produced by `json-parse-string' with `alist');
   (send-string-to-terminal
    (concat (json-serialize object) "\n")))
 
-(defun andromacs-bridge--error (id code message)
-  "Send a JSON-RPC error response for request ID."
+(defun andromacs-bridge--error (id code message &optional data)
+  "Send a JSON-RPC error response for request ID.
+Optional DATA is a plist serialized as the error's `data' member (additive;
+used by refile/plan to mark `same-file'/`too-large' refusals, T-095)."
   (andromacs-bridge--write
    (list :jsonrpc "2.0"
          :id id
-         :error (list :code code :message message))))
+         :error (append (list :code code :message message)
+                        (when data (list :data data))))))
 
 (defun andromacs-bridge--result (id result)
   "Send a JSON-RPC success response for request ID with RESULT."
@@ -645,6 +658,181 @@ applied to the fragment.  The target file is only read, never written."
              (placement (andromacs-bridge--capture-placement file olp-list insert)))
         placement))))
 
+;;; Refile plan (write proposal, ADR-0023 / T-095) --------------------------
+;;
+;; `refile/plan' extracts the subtree at a source headline and simulates
+;; org-refile's cut/paste into a target headline (or the file root), returning
+;; {source:{rangeStart,rangeEnd}, target:{line,text}}.  It NEVER writes either
+;; file: the app applies the plan through SafSavePipeline.refile (RefileCommit,
+;; rollback).  A compare-and-swap against state.tsv guards BOTH files.
+;;
+;; Parity with real org-refile (org 9.8.7, verified on GNU Emacs 31.1, T-095):
+;; - the cut region is the headline plus its whole subtree INCLUDING trailing
+;;   blank lines, up to the next heading (`org-end-of-subtree' t t);
+;; - the target position is the next sibling heading, else the end of the
+;;   target subtree (`org-get-next-sibling' / `org-end-of-subtree'), else EOF;
+;;   a file-root target (targetLine -1) appends at EOF;
+;; - the moved tree is pasted via `org-paste-subtree' at target level + 1
+;;   (`org-get-valid-level'), or level 1 at the file root — the WHOLE tree
+;;   shifts (org-demote/org-promote), children stay nested;
+;; - `org-align-tags' runs on the pasted headline (org-auto-align-tags), so a
+;;   moved headline's tags align exactly as org-refile would;
+;; - the subtree's trailing blank lines travel into the target; an unterminated
+;;   target last line gets a terminator (the app's insertion adds it too).
+
+(defun andromacs-bridge--refile-plan (source-file source-line target-file target-line)
+  "Simulate org-refile of the subtree at 0-based SOURCE-LINE in SOURCE-FILE
+into TARGET-FILE at 0-based TARGET-LINE (-1 = file root); return a plan plist
+\(:range-start N :range-end N :line N :text S).  Read-only: both simulations run
+in temp buffers holding copies of the files; neither file is written.
+SOURCE-LINE/TARGET-LINE must be headline lines (else -32602)."
+  (andromacs-bridge--org)
+  (require 'org-refile)
+  ;; org-id must be loaded BEFORE binding `org-id-track-globally' (a defvar
+  ;; loading under an active lexical binding of the same name errors).
+  (require 'org-id)
+  (let (tree range-start range-end)
+    ;; Source: the cut region (headline + subtree + trailing blank lines).
+    (with-temp-buffer
+      (insert-file-contents source-file)
+      (let ((org-inhibit-startup t)
+            (org-startup-folded nil)
+            (enable-local-variables nil)
+            (org-id-track-globally nil)
+            (org-odd-levels-only nil)
+            (inhibit-message t))
+        (org-mode)
+        (goto-char (point-min))
+        (forward-line source-line)
+        (unless (org-at-heading-p)
+          (signal 'andromacs-bridge-invalid-params
+                  '("source line is not a headline")))
+        (let ((beg (point)))
+          (org-end-of-subtree t t)
+          (let ((end (point)))
+            (setq tree (buffer-substring-no-properties beg end))
+            (setq range-start (1- (line-number-at-pos beg)))
+            ;; Whole-line removal range: an unterminated last line is included.
+            (setq range-end (if (save-excursion (goto-char end) (bolp))
+                                (1- (line-number-at-pos end))
+                              (line-number-at-pos end)))))))
+    ;; Target: org-refile's placement (position + level + paste + tag align).
+    (with-temp-buffer
+      (insert-file-contents target-file)
+      (let ((org-inhibit-startup t)
+            (org-startup-folded nil)
+            (enable-local-variables nil)
+            (org-id-track-globally nil)
+            (org-odd-levels-only nil)
+            (org-reverse-note-order nil)
+            (org-log-refile nil)
+            (org-auto-align-tags t)
+            (org-after-refile-insert-hook nil)
+            (inhibit-message t)
+            (level 1))
+        (org-mode)
+        (if (< target-line 0)
+            (goto-char (point-max))
+          (goto-char (point-min))
+          (forward-line target-line)
+          (unless (org-at-heading-p)
+            (signal 'andromacs-bridge-invalid-params
+                    '("target line is not a headline")))
+          ;; Level is taken ON the target headline (org-refile order).
+          (setq level (org-get-valid-level (org-outline-level) 1))
+          (goto-char (or (save-excursion (org-get-next-sibling))
+                         (org-end-of-subtree t t)
+                         (point-max))))
+        (let ((origin-pos (point))
+              (origin-bolp (bolp)))
+          (unless (bolp) (insert "\n"))
+          (let ((size-before (buffer-size)))
+            (condition-case err
+                (org-paste-subtree level tree nil t)
+              (user-error
+               (signal 'andromacs-bridge-invalid-params
+                       (list (format "subtree is not a valid org tree: %s"
+                                     (error-message-string err))))))
+            ;; org-paste-subtree leaves point at the insertion start (beg).
+            (let ((beg (point)))
+              (when org-auto-align-tags
+                (let ((org-loop-over-headlines-in-active-region nil))
+                  (org-align-tags)))
+              ;; Everything added/changed is inside the pasted region, so the
+              ;; size delta is exactly the inserted text (levels + tag align).
+              (let* ((delta (- (buffer-size) size-before))
+                     (text (buffer-substring-no-properties beg (+ beg delta)))
+                     (line (if origin-bolp
+                               (1- (line-number-at-pos beg))
+                             ;; Unterminated last line: the app adds the
+                             ;; terminator itself; line = original line count.
+                             (line-number-at-pos origin-pos))))
+                (list :range-start range-start :range-end range-end
+                      :line line :text text)))))))))
+
+(defun andromacs-bridge--handle-refile-plan (params)
+  "Handle `refile/plan': validate, refuse same-file, CAS both files, simulate.
+Returns (:source (:rangeStart N :rangeEnd N) :target (:line N :text S)).
+Both files are only read, never written."
+  (let* ((source-path (alist-get 'sourcePath params))
+         (source-line (alist-get 'sourceLine params))
+         (target-path (alist-get 'targetPath params))
+         (target-line (alist-get 'targetLine params))
+         (source-revision (alist-get 'sourceRevision params))
+         (source-hash (alist-get 'sourceHash params))
+         (target-revision (alist-get 'targetRevision params))
+         (target-hash (alist-get 'targetHash params))
+         (create-lockfiles nil))
+    (unless (and (integerp source-line) (>= source-line 0))
+      (signal 'andromacs-bridge-invalid-params
+              '("sourceLine must be a non-negative integer")))
+    (unless (and (integerp target-line) (>= target-line -1))
+      (signal 'andromacs-bridge-invalid-params
+              '("targetLine must be an integer >= -1")))
+    (unless (and (integerp source-revision) (>= source-revision 0))
+      (signal 'andromacs-bridge-invalid-params
+              '("sourceRevision must be a non-negative integer")))
+    (unless (and (integerp target-revision) (>= target-revision 0))
+      (signal 'andromacs-bridge-invalid-params
+              '("targetRevision must be a non-negative integer")))
+    (unless (and (stringp source-hash) (not (string-empty-p source-hash)))
+      (signal 'andromacs-bridge-invalid-params
+              '("sourceHash must be a non-empty string")))
+    (unless (and (stringp target-hash) (not (string-empty-p target-hash)))
+      (signal 'andromacs-bridge-invalid-params
+              '("targetHash must be a non-empty string")))
+    ;; Same-file moves are out of v1 scope (AC-7): the native RefileEngine
+    ;; handles them; refuse honestly with a hint instead of a two-file commit
+    ;; on one path.
+    (when (and (stringp source-path) (stringp target-path)
+               (string= source-path target-path))
+      (signal 'andromacs-bridge-invalid-params
+              (list "source and target are the same file; use the native refile for in-file moves"
+                    (list :reason "same-file"))))
+    (let ((source-file (andromacs-bridge--file-name source-path))
+          (target-file (andromacs-bridge--file-name target-path)))
+      (unless (file-regular-p source-file)
+        (signal 'andromacs-bridge-invalid-params
+                (list (format "no such file in mirror: %s" source-path))))
+      (unless (file-regular-p target-file)
+        (signal 'andromacs-bridge-invalid-params
+                (list (format "no such file in mirror: %s" target-path))))
+      ;; Compare-and-swap BOTH files BEFORE planning (ADR-0023 §2, FR-6).
+      (andromacs-bridge--check-cas source-path source-revision source-hash)
+      (andromacs-bridge--check-cas target-path target-revision target-hash)
+      (let ((plan (andromacs-bridge--refile-plan
+                   source-file source-line target-file target-line)))
+        ;; Payload guard (OQ-046): an oversized subtree is refused, not sent.
+        (when (> (string-bytes (plist-get plan :text))
+                 andromacs-bridge-max-plan-bytes)
+          (signal 'andromacs-bridge-invalid-params
+                  (list "subtree is too large for Emacs refile (16 KiB limit); use the native refile"
+                        (list :reason "too-large"))))
+        (list :source (list :rangeStart (plist-get plan :range-start)
+                            :rangeEnd (plist-get plan :range-end))
+              :target (list :line (plist-get plan :line)
+                            :text (plist-get plan :text)))))))
+
 ;;; Handlers -----------------------------------------------------------------
 
 (defun andromacs-bridge--handle-hello (_params)
@@ -746,6 +934,9 @@ Empty QUERY means \"all active TODO entries\", like the native agenda."
        ((string= method "capture/render")
         (andromacs-bridge--result
          id (andromacs-bridge--handle-capture-render params)))
+       ((string= method "refile/plan")
+        (andromacs-bridge--result
+         id (andromacs-bridge--handle-refile-plan params)))
        (t (signal 'andromacs-bridge-unsupported (list method))))
     (andromacs-bridge-unsupported
      (andromacs-bridge--error id -32601
@@ -754,7 +945,8 @@ Empty QUERY means \"all active TODO entries\", like the native agenda."
     (andromacs-bridge-invalid-path
      (andromacs-bridge--error id -32001 (format "%s" (car (cdr error)))))
     (andromacs-bridge-invalid-params
-     (andromacs-bridge--error id -32602 (format "%s" (car (cdr error)))))
+     (andromacs-bridge--error id -32602 (format "%s" (car (cdr error)))
+                              (nth 2 error)))
     (andromacs-bridge-conflict
      (andromacs-bridge--error id -32604 (format "%s" (car (cdr error)))))
     (error

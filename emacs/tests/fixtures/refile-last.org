@@ -1,0 +1,7 @@
+#+TITLE: Refile last-line source (no final newline)
+
+* Keep
+keep body
+
+* Last
+last body

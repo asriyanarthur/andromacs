@@ -110,6 +110,24 @@ class RefileScreenTest {
             .assertIsDisplayed()
     }
 
+    @Test
+    fun emacsChip_isDisabledWithExplanationWhenEngineOff() {
+        composeRule.setContent {
+            AndromacsTheme {
+                RefileScreen(
+                    state = RefileUiState(loadingFiles = false, files = listOf("notes/b.org")),
+                    sourcePath = "notes/source.org",
+                    emacsModeAvailable = false,
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("refile-mode-emacs").assertIsNotEnabled()
+        composeRule.onNodeWithTag("refile-emacs-required").assertIsDisplayed()
+        // The native path stays usable.
+        composeRule.onNodeWithTag("refile-mode-native").assertIsEnabled()
+    }
+
     private fun document(): OrgDocument = OrgDocument(
         path = "notes/b.org",
         lines = 3,

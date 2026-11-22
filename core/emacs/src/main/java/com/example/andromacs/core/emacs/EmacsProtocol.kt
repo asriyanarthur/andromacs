@@ -15,7 +15,14 @@ object EmacsMethods {
      * the file. Replaces the unused v1 `capture/run`. Additive to protocol v1.
      */
     const val CAPTURE_RENDER = "capture/render"
-    const val REFILE_RUN = "refile/run"
+
+    /**
+     * Refile write-proposal (ADR-0023 §1, T-095): the engine extracts a subtree
+     * by Org rules and returns a move *plan* (source removal range + target
+     * insertion line/text); it never writes either file. Replaces the unused
+     * v1 `refile/run`. Additive to protocol v1.
+     */
+    const val REFILE_PLAN = "refile/plan"
     const val EXPORT_RUN = "export/run"
     const val CANCEL = "cancel"
     const val SHUTDOWN = "shutdown"
@@ -172,26 +179,64 @@ data class CaptureRenderResult(
     }
 }
 
-data class RefileRunParams(
+/**
+ * Params of `refile/plan` (ADR-0023 §1/§2, S-016 FR-6, T-095).
+ *
+ * The engine only computes a move plan; it never writes either file.
+ * [sourceLine] is the 0-based headline line to move; [targetLine] is the 0-based
+ * target headline line, or `-1` for the file root (top level). The
+ * revision/hash pairs are the caller's compare-and-swap baselines for BOTH
+ * files, checked by the bridge against the mirror manifest before planning
+ * (FR-6). No file content travels over the wire.
+ *
+ * Same-file moves ([sourcePath] == [targetPath]) are not supported in v1; the
+ * bridge answers -32602 with a hint to use the native refile (AC-7). The
+ * params allow equal paths so [EmacsRefileSource] can map that to a distinct
+ * outcome before sending.
+ */
+data class RefilePlanParams(
     val sourcePath: String,
     val sourceLine: Int,
     val targetPath: String,
-    val targetLine: Int? = null,
+    val targetLine: Int,
+    val sourceRevision: Long,
+    val sourceHash: String,
+    val targetRevision: Long,
+    val targetHash: String,
 ) {
     init {
         MirrorPath.validate(sourcePath)
         MirrorPath.validate(targetPath)
         require(sourceLine >= 0) { "sourceLine must be >= 0: $sourceLine" }
-        require(targetLine == null || targetLine >= 0) {
-            "targetLine must be >= 0: $targetLine"
-        }
+        require(targetLine >= -1) { "targetLine must be >= -1: $targetLine" }
+        require(sourceRevision >= 0) { "sourceRevision must be >= 0: $sourceRevision" }
+        require(targetRevision >= 0) { "targetRevision must be >= 0: $targetRevision" }
+        require(sourceHash.isNotBlank()) { "sourceHash must not be blank" }
+        require(targetHash.isNotBlank()) { "targetHash must not be blank" }
     }
 }
 
-data class RefileRunResult(
-    val sourcePath: String,
-    val targetPath: String,
-)
+/**
+ * Result of `refile/plan`: the source removal range `[rangeStart, rangeEnd)`
+ * (0-based, half-open lines) and the target insertion [line] (0-based;
+ * `line == line-count` appends) plus the exact [text] to insert there (headline
+ * levels already adapted by Org, trailing blank lines of the subtree included).
+ * The engine writes nothing; the app applies this through `SafSavePipeline.refile`
+ * (`RefileCommit`, rollback).
+ */
+data class RefilePlanResult(
+    val rangeStart: Int,
+    val rangeEnd: Int,
+    val line: Int,
+    val text: String,
+) {
+    init {
+        require(rangeStart >= 0) { "rangeStart must be >= 0: $rangeStart" }
+        require(rangeEnd > rangeStart) { "rangeEnd must be > rangeStart: $rangeEnd" }
+        require(line >= 0) { "line must be >= 0: $line" }
+        require(text.isNotBlank()) { "refile text must not be blank" }
+    }
+}
 
 data class ExportRunParams(
     val path: String,
@@ -287,13 +332,17 @@ sealed interface EmacsCall {
         )
     }
 
-    data class RefileRun(val params: RefileRunParams) : EmacsCall {
-        override val method: String = EmacsMethods.REFILE_RUN
+    data class RefilePlan(val params: RefilePlanParams) : EmacsCall {
+        override val method: String = EmacsMethods.REFILE_PLAN
         override fun paramsJson(): JsonValue = jsonObject(
             "sourcePath" to JsonValue.Str(params.sourcePath),
             "sourceLine" to JsonValue.Num(params.sourceLine.toLong()),
             "targetPath" to JsonValue.Str(params.targetPath),
-            "targetLine" to (params.targetLine?.let { JsonValue.Num(it.toLong()) } ?: JsonValue.Null),
+            "targetLine" to JsonValue.Num(params.targetLine.toLong()),
+            "sourceRevision" to JsonValue.Num(params.sourceRevision),
+            "sourceHash" to JsonValue.Str(params.sourceHash),
+            "targetRevision" to JsonValue.Num(params.targetRevision),
+            "targetHash" to JsonValue.Str(params.targetHash),
         )
     }
 

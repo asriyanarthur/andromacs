@@ -575,6 +575,10 @@ class AppContainer(context: Context) {
     /** Applies Emacs capture proposals through the save pipeline (T-094). */
     val emacsCaptureWriter: EmacsCaptureWriter get() = safSavePipeline
 
+    /** Applies Emacs refile plans through the two-file save pipeline (T-095). */
+    val emacsRefileWriter: com.example.andromacs.feature.refile.EmacsRefileWriter
+        get() = safSavePipeline
+
     /** Clocking over the mirror + save pipeline (T-052). */
     val clockRepository: ClockRepository by lazy {
         MirrorClockRepository(

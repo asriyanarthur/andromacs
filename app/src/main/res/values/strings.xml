@@ -351,6 +351,26 @@
     <string name="refile_error_save">Не удалось сохранить перенос.</string>
     <string name="refile_error_load">Не удалось загрузить файлы.</string>
 
+    <!-- Emacs refile (T-095, S-016 US-22, ADR-0023) -->
+    <string name="refile_emacs_title">Перенести (Emacs)</string>
+    <string name="refile_mode_native">Нативный</string>
+    <string name="refile_mode_emacs">Emacs</string>
+    <string name="refile_emacs_plan">Предпросмотр</string>
+    <string name="refile_emacs_preview_label">Предпросмотр двух файлов (источник: Emacs)</string>
+    <string name="refile_emacs_leaving">Из %1$s уйдёт (строки %2$d–%3$d):</string>
+    <string name="refile_emacs_arriving">В %1$s придёт (строка %2$d):</string>
+    <string name="refile_emacs_write">Записать</string>
+    <string name="refile_emacs_cancel">Отмена</string>
+    <string name="refile_emacs_stale">Предпросмотр устарел: файл изменился. Обновите предпросмотр.</string>
+    <string name="refile_emacs_replan">Обновить</string>
+    <string name="refile_emacs_not_synced">Файл не найден в зеркале. Обновите папку и повторите.</string>
+    <string name="refile_emacs_unavailable">Emacs-движок недоступен. Включите его в настройках.</string>
+    <string name="refile_emacs_timeout">Emacs не ответил. Попробуйте ещё раз.</string>
+    <string name="refile_emacs_engine_error">Ошибка Emacs-движка.</string>
+    <string name="refile_emacs_invalid">Некорректный заголовок-источник или цель.</string>
+    <string name="refile_emacs_same_file">Перенос внутри одного файла через Emacs не поддерживается — используйте нативный перенос.</string>
+    <string name="refile_emacs_too_large">Поддерево слишком велико для Emacs-переноса (лимит 16 КиБ) — используйте нативный перенос.</string>
+
     <!-- Clocking (T-052, S-009) -->
     <string name="clock_error_not_found">Заголовок не найден — обновите файл.</string>
     <string name="clock_error_already">Уже идёт отсчёт — сначала остановите его.</string>

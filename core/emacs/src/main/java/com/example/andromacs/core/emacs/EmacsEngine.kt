@@ -61,10 +61,10 @@ interface EmacsEngine {
         timeout: Duration = DEFAULT_TIMEOUT,
     ): EngineResult<CaptureRenderResult>
 
-    suspend fun refileRun(
-        request: RefileRunParams,
+    suspend fun refilePlan(
+        request: RefilePlanParams,
         timeout: Duration = DEFAULT_TIMEOUT,
-    ): EngineResult<RefileRunResult>
+    ): EngineResult<RefilePlanResult>
 
     suspend fun exportRun(
         request: ExportRunParams,
