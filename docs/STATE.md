@@ -15,9 +15,9 @@
   Детали — [M51](history/milestones/M51.md); деплой — [реестр](history/deployments.md).
   Открытые хвосты — ниже и [OPEN-QUESTIONS](OPEN-QUESTIONS.md).
 - **Активные milestone: M52/M53** — `id:`-ссылки (S-009 §18,
-  [T-234](tasks/T-234-id-link-resolve.md), OQ-015): реализован+деплой
-  ([реестр](history/deployments.md)), dogfood ожидается; M-x в редакторе
-  (S-038 §5.6, [T-235](tasks/T-235-mx-editor.md)): реализован, деплой/dogfood ожидаются.
+  [T-234](tasks/T-234-id-link-resolve.md), OQ-015) и M-x в редакторе
+  (S-038 §5.6, [T-235](tasks/T-235-mx-editor.md)): реализованы+деплой
+  ([реестр](history/deployments.md)), dogfood ожидается («принимаю»).
 - **M48–M50 закрыты 2026-11-22** («принимаю»): FAB «M-x» (T-230), #+STARTUP-
   свёртка (T-231), done/workflow из `#+TODO:` файла (T-232) —
   [архив](history/milestones/README.md), деплой — [реестр](history/deployments.md).
@@ -30,7 +30,7 @@
   emacs 143, logging 26, git 12), Rust 19/19, instrumented: гейт T-097 166/0
   + точечно T-234 (OutlineScreenTest 48/0) и T-235 (EditorScreenTest 23/0);
   Maestro 31 флоу (96/97 — точечно PASS) + check-90 11/11, selftest 190/0.
-- **Последний деплой:** M51 dogfood (T-096, весь «хвост», 2026-11-22) — коммит,
+- **Последний деплой:** M53 dogfood (T-235, включает M52, 2026-11-23) — коммит,
   размер, sha256: [реестр деплоев](history/deployments.md).
 
 ## Milestones (сводка)
@@ -85,7 +85,7 @@
 | M50 | TODO-семантика из файла: #+TODO: определяет done/workflow, настройка — fallback | S-021 (ред. 2026-11-22) | закрыт 2026-11-22 (T-232); **AC-11 подтверждён владельцем 2026-11-22** |
 | M51 | «Хвост» Emacs-семантики: org-query agenda, outline/query, capture/refile/export (html/txt) через sidecar | S-016, ADR-0017/0023 | закрыт 2026-11-22 (T-090…T-097+T-233, гейт T-097); **«принимаю» владельца 2026-11-22** |
 | M52 | Резолв `id:`-ссылок через индекс Room v4 | S-009 §18 (ред. M52) | реализован+деплой 2026-11-22 (T-234); dogfood ожидается |
-| M53 | M-x в редакторе: FAB + 7 команд | S-038 §5.6 (ред. M53) | реализован 2026-11-23 (T-235); коммиты/деплой/dogfood ожидаются |
+| M53 | M-x в редакторе: FAB + 7 команд | S-038 §5.6 (ред. M53) | реализован+деплой 2026-11-23 (T-235); dogfood ожидается |
 
 ## Инфраструктура и процесс (текущее)
 
