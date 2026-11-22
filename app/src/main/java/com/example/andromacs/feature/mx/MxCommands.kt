@@ -35,6 +35,13 @@ object MxCommands {
     const val ORG_CAPTURE = "org-capture"
     const val ORG_EXPORT = "org-export"
 
+    // Editor-only commands (S-038 FR-E2, ред. M53, T-235): they act on the
+    // editor buffer/ViewModel, not on the outline, so they live OUTSIDE
+    // `ALL` — the outline palette (17) and the agenda palette (1) are unchanged.
+    const val SAVE_BUFFER = "save-buffer"
+    const val UNDO = "undo"
+    const val UNDO_REDO = "undo-redo"
+
     /** Commands that need a target headline (FR-T1/FR-T2), by id. */
     val HEADING: List<MxCommand> = listOf(
         MxCommand(
@@ -151,6 +158,33 @@ object MxCommands {
     val ALL: List<MxCommand> = HEADING + FILE
 
     /**
+     * Editor-only FILE commands (S-038 FR-E2, ред. M53, T-235), by id. They
+     * map to [com.example.andromacs.feature.editor.EditorViewModel] actions
+     * (`save`/`undo`/`redo`) and are deliberately NOT part of [ALL]: the
+     * outline palette does not show them.
+     */
+    val EDITOR_FILE: List<MxCommand> = listOf(
+        MxCommand(
+            id = SAVE_BUFFER,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_save_buffer,
+            aliases = listOf("сохранить"),
+        ),
+        MxCommand(
+            id = UNDO,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_undo,
+            aliases = listOf("отменить", "отмена"),
+        ),
+        MxCommand(
+            id = UNDO_REDO,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_undo_redo,
+            aliases = listOf("повторить", "вернуть"),
+        ),
+    )
+
+    /**
      * Commands of [all] matching [query] (FR-M3): fuzzy over the id **and** the
      * aliases, best score first. An empty query returns [all] in its order.
      */
@@ -172,6 +206,21 @@ object MxCommands {
      */
     fun forAgenda(captureAvailable: Boolean): List<MxCommand> =
         if (captureAvailable) listOfNotNull(byId(ORG_CAPTURE)) else emptyList()
+
+    /**
+     * The editor palette (S-038 FR-E2, ред. M53, T-235): **7 commands** —
+     * the heading commands that apply to the headline under the cursor
+     * (`org-todo`, `org-schedule`, `org-deadline`) and the buffer actions
+     * (`save-buffer`, `undo`, `undo-redo`, `widen`). Order follows FR-M3:
+     * heading group first, then file group, each by id. The editor-only
+     * entries come from [EDITOR_FILE] (they are not in [ALL]); `widen` is the
+     * shared registry entry. Pure, JVM-testable; [ALL] and [forAgenda] are
+     * untouched.
+     */
+    fun forEditor(): List<MxCommand> =
+        listOfNotNull(byId(ORG_DEADLINE), byId(ORG_SCHEDULE), byId(ORG_TODO)) +
+            EDITOR_FILE +
+            listOfNotNull(byId(WIDEN))
 
     /**
      * The outline quick menu of the right-to-left swipe (S-038 FR-G3, ред. M47,

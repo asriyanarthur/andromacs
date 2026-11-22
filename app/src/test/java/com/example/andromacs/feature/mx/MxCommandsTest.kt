@@ -140,4 +140,80 @@ class MxCommandsTest {
         // Пункт берётся из реестра (тот же объект, что в палитре).
         assertEquals(MxCommands.byId(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.single())
     }
+
+    // ------------------------------------------------------------------
+    // Ред. M53 (T-235): палитра редактора (FR-E2) — ALL/forAgenda не меняются
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `forEditor is the seven commands of FR-E2 in stable order`() {
+        val commands = MxCommands.forEditor()
+
+        assertEquals(
+            listOf(
+                MxCommands.ORG_DEADLINE,
+                MxCommands.ORG_SCHEDULE,
+                MxCommands.ORG_TODO,
+                MxCommands.SAVE_BUFFER,
+                MxCommands.UNDO,
+                MxCommands.UNDO_REDO,
+                MxCommands.WIDEN,
+            ),
+            commands.map { it.id },
+        )
+        assertEquals(7, commands.size)
+        // Строчные — из реестра outline (те же объекты), файловые editor-only
+        // и widen — kind FILE.
+        assertEquals(
+            listOf(MxCommand.Kind.HEADING, MxCommand.Kind.HEADING, MxCommand.Kind.HEADING),
+            commands.take(3).map { it.kind },
+        )
+        assertTrue(commands.drop(3).all { it.kind == MxCommand.Kind.FILE })
+        assertEquals(MxCommands.byId(MxCommands.ORG_TODO), commands[2])
+        assertEquals(MxCommands.byId(MxCommands.WIDEN), commands.last())
+    }
+
+    @Test
+    fun `editor-only entries do not change ALL or forAgenda`() {
+        // FR-E2: состав outline (17) и agenda (1) зафиксирован.
+        assertEquals(17, MxCommands.ALL.size)
+        assertEquals(8, MxCommands.HEADING.size)
+        assertEquals(9, MxCommands.FILE.size)
+        assertEquals(
+            listOf(MxCommands.ORG_CAPTURE),
+            MxCommands.forAgenda(captureAvailable = true).map { it.id },
+        )
+        val editorOnly = listOf(MxCommands.SAVE_BUFFER, MxCommands.UNDO, MxCommands.UNDO_REDO)
+        assertTrue(MxCommands.ALL.none { it.id in editorOnly })
+        assertTrue(MxCommands.forAgenda(true).none { it.id in editorOnly })
+        // editor-only записи — kind FILE с описаниями и алиасами FR-E2.
+        assertEquals(3, MxCommands.EDITOR_FILE.size)
+        assertTrue(MxCommands.EDITOR_FILE.all { it.kind == MxCommand.Kind.FILE })
+        assertTrue(MxCommands.EDITOR_FILE.all { it.descriptionRes != 0 && it.aliases.isNotEmpty() })
+        assertEquals(listOf("сохранить"), MxCommands.EDITOR_FILE[0].aliases)
+        assertEquals(listOf("отменить", "отмена"), MxCommands.EDITOR_FILE[1].aliases)
+        assertEquals(listOf("повторить", "вернуть"), MxCommands.EDITOR_FILE[2].aliases)
+    }
+
+    @Test
+    fun `fuzzy finds the editor commands by id and russian aliases`() {
+        val editor = MxCommands.forEditor()
+
+        assertEquals(MxCommands.ORG_TODO, MxCommands.filter(editor, "todo").first().id)
+        assertEquals(MxCommands.ORG_SCHEDULE, MxCommands.filter(editor, "sched").first().id)
+        assertEquals(MxCommands.SAVE_BUFFER, MxCommands.filter(editor, "сохр").first().id)
+        assertEquals(MxCommands.UNDO, MxCommands.filter(editor, "отмен").first().id)
+        assertEquals(MxCommands.UNDO_REDO, MxCommands.filter(editor, "повтор").first().id)
+        assertEquals(MxCommands.WIDEN, MxCommands.filter(editor, "widen").first().id)
+        // Пустой запрос — весь состав в стабильном порядке.
+        assertEquals(editor, MxCommands.filter(editor, ""))
+        assertTrue(MxCommands.filter(editor, "неттакой").isEmpty())
+    }
+
+    @Test
+    fun `the outline palette does not leak editor-only commands`() {
+        // «сохр» в outline не должен находить save-buffer (его там нет).
+        assertTrue(MxCommands.filter(MxCommands.ALL, "save-buffer").isEmpty())
+        assertTrue(MxCommands.filter(MxCommands.ALL, "undo").isEmpty())
+    }
 }

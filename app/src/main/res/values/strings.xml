@@ -139,6 +139,11 @@
     <string name="mx_desc_org_capture">Быстрая заметка (capture)</string>
     <!-- T-096 (S-016 US-23): нативного экспорта нет — команда движковая. -->
     <string name="mx_desc_org_export">Экспорт файла в HTML/TXT (Emacs)</string>
+    <!-- M-x в редакторе (T-235, S-038 §5.6, ред. M53): editor-only команды. -->
+    <string name="mx_desc_save_buffer">Сохранить файл</string>
+    <string name="mx_desc_undo">Отменить правку</string>
+    <string name="mx_desc_undo_redo">Повторить правку</string>
+    <string name="editor_mx_no_headline">Под курсором нет заголовка</string>
 
     <!-- Editor (T-028, S-005) -->
     <string name="editor_back">Назад</string>
