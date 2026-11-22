@@ -32,6 +32,12 @@
 > навигации/hoisted-состояния/диспетчера «Назад») — executor flash
 > (R-MODEL ред. 2026-11-17).
 
+## M50 — TODO-семантика из файла (S-021 ред. 2026-11-22, OQ-039/040)
+
+| Задача | Название | Статус |
+|---|---|---|
+| T-232 | Done/workflow из #+TODO: файла (настройка — fallback): per-row isDone в индексе Room v3, повестка/чипы/фейсы outline+editor/TODO-цикл per-file; фикстура keywords.org + флоу 65b; AC-7…AC-11 | in-progress |
+
 ## Правила ведения
 
 - Новая задача → файл по [docs/tasks/TEMPLATE.md](tasks/TEMPLATE.md); для

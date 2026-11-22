@@ -107,10 +107,11 @@
   TODO/DONE» (`outline_todo_cycle`), виден на всех строках, testTag
   `outline-todo-cycle-<line>`; журнал `ui.outline.todo_cycle`
   (`line`, `from`, `to`).
-- **FR-T2.** Цикл как `org-todo`: порядок = `TodoKeywordSet.all`
-  (active, затем done — настройка S-021); текущий ключевик → следующий;
-  последний (`CANCEL`) → ключевик **удаляется**; отсутствует или не из
-  набора → ставится первый active (`TODO`). Чистая функция
+- **FR-T2 (ред. M50, S-021 ред. 2026-11-22).** Цикл как `org-todo`:
+  порядок = `TodoKeywordSet.all` **эффективного набора файла** (`#+TODO:`
+  файла → настройка-fallback → умолчание; S-021 FR-11); текущий ключевик →
+  следующий; последний → ключевик **удаляется**; отсутствует или не из
+  набора → ставится первый active. Чистая функция
   `TodoKeywordSet.nextOf(current: String?): String?` в `:core:parser`.
 - **FR-T3.** Правка текста — чистый движок `TodoKeywordEdit` в `:core:editor`
   (паттерн `ClockEngine`/`PropertiesEditor`): замена/вставка/удаление
