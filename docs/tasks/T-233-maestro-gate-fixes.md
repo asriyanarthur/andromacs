@@ -47,7 +47,7 @@
 | Файл | Правка |
 |---|---|
 | `.maestro/87_emacs_refile.yaml` | шаг 1: условное включение движка (`runFlow` по `emacs-enabled` + `checked`), общий `swipe` + wait AVAILABLE 90 с, `assertVisible emacs-mode`; ожидание outline demo.org 30 → 60 с |
-| `.maestro/88_emacs_export.yaml` | тот же условный шаг 1; ожидание «Заголовок один» на открытии demo.org 30 → 90 с (холодный движок); круг 2: 3 литерала `"Заголовок один"` → `".*Заголовок один.*"` (полносовпадающий `text` против многострочного `outline-body-2`) |
+| `.maestro/88_emacs_export.yaml` | тот же условный шаг 1; ожидание «Заголовок один» на открытии demo.org 30 → 90 с (холодный движок); круг 2: 3 литерала `"Заголовок один"` → `".*Заголовок один.*"` (полносовпадающий `text` против многострочного `outline-body-2`); круг 3: перед ОБОИМИ тапами `mx-item-org-export` — фильтр палитры (`tapOn "Поле команды M-x"` + `inputText "export"` + wait `visible: {id: mx-item-org-export}`) |
 | `.maestro/90_editor_large_typing.yaml` | `extendedWaitUntil visible large-edit.org` → `scrollUntilVisible` (T-196) |
 | `.maestro/92_table_edit.yaml` | `extendedWaitUntil visible tables.org` → `scrollUntilVisible` (T-196) |
 
@@ -124,6 +124,39 @@ is visible`, `.maestro/out/20261122-210646/88_emacs_export.log`). Причина
 `mx_input_hint`, `SAVE`, `export_emacs_saved`), multiline там нет; единственный
 многострочный (текст txt-экспорта) уже был под `.*`.
 
+### Круг 3 — фильтр палитры M-x в 88 (замечание tester'а → фикс)
+
+**Замечание tester'а (R-RERUN, `.maestro/out/20261122-212118/`):** матчер круга 2
+подтверждён (`.*Заголовок один.*` в шаге 2 прошёл), но 88 красный уже на шаге 3:
+`tapOn id: mx-item-org-export` → `Element not found: Id matching regex:
+mx-item-org-export` (PNG `step-020-tapOnElement-mx-item-org-export.png`).
+Root-cause — не таймаут и не матчер, а **ленивая композиция списка**: `org-export`
+в палитре ~13-й (последний в группе FILE после 9 heading, `MxCommands.FILE`),
+`LazyColumn` с `weight(1f)` при открытом IME компонит только ~7 первых строк ⇒
+узла с этим testTag в иерархии нет. В 87 та же проблема решена вводом запроса
+(`tapOn "Поле команды M-x"` → `inputText "refile"`, 87:93–98), в 88 ввода не было.
+
+**Фикс (test-only):** в оба шага с палитрой (шаг 3 — txt, шаг 4 — html) добавлен
+фильтр ПЕРЕД тапом: `tapOn: "Поле команды M-x"` → `inputText: "export"` →
+`extendedWaitUntil: visible: {id: "mx-item-org-export"}` → `tapOn id`.
+Фильтр нужен оба раза: лист выходит из композиции при закрытии (query в
+`rememberSaveable` не сохраняется) → палитра открывается с пустым полем.
+
+**Проверка фильтра (offline):** `MxCommands.filter` = `FuzzyMatch.rank` по id +
+алиасам; для запроса `export` из 17 команд матчится РОВНО одна — `org-export`
+(латинская `x` есть только в её id; алиасы `экспорт`/`html`/`сохранить как` —
+кириллица/без `x`). Прогнано реальным `FuzzyMatch` из `core/parser`
+(скомпилированные классы, `rank`): `matches=1 → org-export`. Значит после ввода
+в списке одна строка — она компонится при любой высоте IME, скролл не нужен.
+
+**Валидность YAML (offline, Maestro 2.10.0 парсер, без устройства):**
+`MaestroFlowParser.parseFlow(path, content)` → `commands=41` (было 35 в кругах
+1–2; +6 = 2 × три команды), обе пары десериализуются как
+`tapOnElement {textRegex=Поле команды M-x}` + `inputText export` +
+`assertCondition visible=ElementSelector(idRegex=mx-item-org-export)`; далее
+`tapOnElement {idRegex=mx-item-org-export}`. `YAML.load_stream` (Ruby): 2
+документа, во втором 40 команд — OK.
+
 ## Трассировка (R-TRACE)
 
 Состояние фикстур на входе каждого флоу — после per-flow reseed (T-215):
@@ -157,9 +190,9 @@ seed-папка = `.maestro/fixtures/*` + перф-файлы; `large-edit.org` 
 | 1 | `launchApp clearState:false` → wait `Agenda: .*` | повестка; demo.org reseed-нут (исходный) |
 | 2 | шаг 1 идентичен 87 (условный `runFlow` + `swipe` + wait AVAILABLE 90 с + `assertVisible emacs-mode`) | движок ON/AVAILABLE; в полном прогоне — без перезапуска (после 87 он уже ON), в изоляции — холодный старт, покрыт wait'ом |
 | 3 | `back` → «Agenda: .*» → `☰` → `scrollUntilVisible demo\\.org` → tap | outline demo.org; wait `.*Заголовок один.*` 90 с (полносовпадающий `text` + многострочный `outline-body-2` ⇒ нужен regex, круг 2) — холодный первый разбор после включения движка (прежние 30 с не хватало, T-097 №2) |
-| 4 | `M-x` → `mx-item-org-export` → «Экспорт (Emacs)» → `export-format-txt` | «Экспорт: текст (Emacs)», текст содержит demo.org |
+| 4 | `M-x` → `Поле команды M-x` + `export` → wait `{id: mx-item-org-export}` → tap `mx-item-org-export` → «Экспорт (Emacs)» → `export-format-txt` | палитра отфильтрована запросом (круг 3: без фильтра `org-export` ~13-й и не компонится `LazyColumn` при IME — «Element not found»); после `export`: одна строка `org-export` (fuzzy-матч единственный) → «Экспорт: текст (Emacs)», текст содержит demo.org |
 | 5 | `export-text-close` → wait `.*Заголовок один.*` | temp удалён, исходный .org не менялся, снова outline (regex — тот же матчер, круг 2) |
-| 6 | `M-x` → org-export → `export-format-html` → wait «SAVE» → tap | системный SAF (create, demo.html) → «Файл сохранён.» |
+| 6 | `M-x` → `Поле команды M-x` + `export` → wait `{id: mx-item-org-export}` → tap `mx-item-org-export` → «Экспорт (Emacs)» → `export-format-html` → wait «SAVE» → tap | палитра открыта заново ⇒ поле пустое, фильтр введён ВТОРОЙ раз (круг 3); далее системный SAF (create, demo.html) → «Файл сохранён.» |
 | 7 | `export-done-ok` → wait `.*Заголовок один.*` | outline demo.org, файл не изменён (экспорт read-only); regex — тот же матчер, круг 2 |
 
 ### 90_editor_large_typing.yaml
@@ -194,3 +227,4 @@ seed-папка = `.maestro/fixtures/*` + перф-файлы; `large-edit.org` 
 | 2026-11-22 | Реализовано (executor flash, Круги: 1): 87/88 — условный `runFlow` по `emacs-enabled.checked` + wait AVAILABLE 90 с + `assertVisible emacs-mode`, таймауты первого открытия файла 60/90 с; 90/92 — `scrollUntilVisible` до строки файла (T-196). `run.sh`/main-код/фикстуры не тронуты. Maestro не запускался (запрет задачи) — подтверждение: `MaestroFlowParser` 4/4 OK, артефакты иерархии гейта. Статус `done` |
 | 2026-11-22 | Подтверждено фактическим прогоном (tester, R-RERUN, коммит 6674a64): AC-1 — 87 PASS в полном порядке 00,86,87,88 (`runFlow … checked` → SKIPPED, тумблер не тронут); AC-2 — 90/92 PASS через `scrollUntilVisible`; check-90 FAIL=0. 88 остаётся красным по другой причине (литерал vs полносовпадающий `Regex.matches`), см. T-097 |
 | 2026-11-22 | Круги: 2; executor flash. Test-only фикс 88 по замечанию tester'а: `text` в Maestro — полное совпадение `Regex.matches` (+ фолбэк `\n`→пробел), узел `outline-body-2` многострочный ⇒ 3 литерала `"Заголовок один"` → `".*Заголовок один.*"` (строки 85/111/141); прочие text-матчеры 88 — однострочные литералы, не тронуты. Валидация offline: `MaestroFlowParser.parseFlow` OK, `commands=35` (как в круге 1), все 4 ожидания `.*Заголовок один.*`; `YAML.load_stream` OK. Maestro/эмулятор не запускались (перезапуск — tester), демоны не тронуты, не коммичено |
+| 2026-11-22 | Круги: 3; executor flash. Test-only фикс 88 по замечанию tester'а (прогон `.maestro/out/20261122-212118`): матчер круга 2 подтверждён, но шаг 3 падал `Element not found: mx-item-org-export` — `org-export` ~13-й пункт (группа FILE после 9 heading) и не компонится `LazyColumn` при открытом IME (~7 строк). В оба шага палитры (3 — txt, 4 — html) добавлен фильтр `tapOn "Поле команды M-x"` + `inputText "export"` + `extendedWaitUntil visible: {id: mx-item-org-export}` (2 тапа `mx-item-org-export` закрыты, других `mx-item-*` в 88 нет). Проверено реальным `FuzzyMatch.rank`: по `export` матчится ровно `org-export` ⇒ одна строка, скролл не нужен. YAML offline: `MaestroFlowParser` `commands=41` (+6), `YAML.load_stream` OK. Maestro/эмулятор не запускались (перезапуск — tester), демоны не тронуты, не коммичено |

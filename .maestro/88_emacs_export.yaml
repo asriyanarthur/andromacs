@@ -91,6 +91,16 @@ name: "88 Emacs-export: html/txt через temp-файл зеркала → SAF
 - extendedWaitUntil:
     visible: "Найти команду…"
     timeout: 15000
+# T-233 круг 3: без фильтра `org-export` (~13-й пункт, группа FILE после 9
+# heading) не компонится LazyColumn при открытом IME — только ~7 видимых строк,
+# `tapOn id: mx-item-org-export` падал «Element not found» (T-097). Вводим
+# запрос в поле палитры (паттерн 87:94): список сужается до одной строки.
+- tapOn: "Поле команды M-x"
+- inputText: "export"
+- extendedWaitUntil:
+    visible:
+      id: "mx-item-org-export"
+    timeout: 15000
 - tapOn:
     id: "mx-item-org-export"
 - extendedWaitUntil:
@@ -116,6 +126,14 @@ name: "88 Emacs-export: html/txt через temp-файл зеркала → SAF
 - tapOn: "M-x"
 - extendedWaitUntil:
     visible: "Найти команду…"
+    timeout: 15000
+# T-233 круг 3: палитра открывается заново (query в `rememberSaveable` листа
+# не сохраняет — лист выходит из композиции), поэтому фильтр нужен ВТОРОЙ раз.
+- tapOn: "Поле команды M-x"
+- inputText: "export"
+- extendedWaitUntil:
+    visible:
+      id: "mx-item-org-export"
     timeout: 15000
 - tapOn:
     id: "mx-item-org-export"
