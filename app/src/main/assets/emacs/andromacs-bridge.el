@@ -50,8 +50,10 @@
 ;; Query syntax is org's own MATCH language (`org-map-entries'), e.g.
 ;; `TODO="WAITING"', `+work-home', `LEVEL=2'.  An empty query means "every
 ;; heading"; `agenda/build' then keeps active TODO entries only, matching the
-;; native agenda (S-007/T-048).  A malformed query is answered with -32602 so
-;; the app can fall back to its native path and say so.
+;; native agenda (S-007/T-048).  "Active" is per the file's own `#+TODO:'
+;; workflow: a state done in that file is dropped (T-232, S-021 FR-5).  A
+;; malformed query is answered with -32602 so the app can fall back to its
+;; native path and say so.
 
 ;;; Code:
 
@@ -247,16 +249,29 @@ The app's native parser also accepts a trailing `[#A]' marker as priority
     (replace-regexp-in-string " \\[#[A-Za-z0-9]+\\]\\'" "" title)))
 
 (defun andromacs-bridge--heading-at-point ()
-  "Describe the headline at point as a plist (called by `org-map-entries')."
-  (list :line (1- (line-number-at-pos))
-        :level (org-outline-level)
-        :title (andromacs-bridge--title-at-point)
-        :todo (let ((todo (org-get-todo-state)))
-                (and todo (substring-no-properties (format "%s" todo))))
-        :tags (mapcar #'substring-no-properties (org-get-tags nil t))
-        ;; DEADLINE wins over SCHEDULED, like the native parser (T-037).
-        :date (or (andromacs-bridge--planning-date "DEADLINE")
-                  (andromacs-bridge--planning-date "SCHEDULED"))))
+  "Describe the headline at point as a plist (called by `org-map-entries').
+The `:done' flag is captured HERE, inside the file buffer: `org-done-keywords'
+holds the done words of the file's own workflow (its `#+TODO:' directive wins
+over the default sequence), so `agenda/build' can keep active entries only
+per file (T-232, S-021 FR-5).  The flag is internal to the bridge index; the
+wire entry format is unchanged."
+  (let ((todo (let ((raw (org-get-todo-state)))
+                (and raw (substring-no-properties (format "%s" raw))))))
+    (list :line (1- (line-number-at-pos))
+          :level (org-outline-level)
+          :title (andromacs-bridge--title-at-point)
+          :todo todo
+          :done (and todo
+                     (if (bound-and-true-p org-done-keywords)
+                         (and (member (upcase todo)
+                                      (mapcar #'upcase org-done-keywords))
+                              t)
+                       ;; Defensive fallback: the classic DONE-only check.
+                       (string= (upcase todo) "DONE")))
+          :tags (mapcar #'substring-no-properties (org-get-tags nil t))
+          ;; DEADLINE wins over SCHEDULED, like the native parser (T-037).
+          :date (or (andromacs-bridge--planning-date "DEADLINE")
+                    (andromacs-bridge--planning-date "SCHEDULED")))))
 
 (defun andromacs-bridge--headlines (file &optional match)
   "Headlines of FILE as plists, optionally filtered by org MATCH.
@@ -288,9 +303,14 @@ with their own `#+TODO:' directive still win."
                              match (error-message-string error))))))))
 
 (defun andromacs-bridge--active-p (headline)
-  "Non-nil when HEADLINE is an active TODO, mirroring the native agenda."
+  "Non-nil when HEADLINE is an active TODO, mirroring the native agenda.
+Done-ness is per the file's own `#+TODO:' workflow (T-232): the `:done' flag
+was captured inside the org buffer (`org-done-keywords').  The literal DONE
+check stays as a backstop for index entries captured before the flag existed."
   (let ((todo (plist-get headline :todo)))
-    (and todo (not (string= (upcase todo) "DONE")))))
+    (and todo
+         (not (plist-get headline :done))
+         (not (string= (upcase todo) "DONE")))))
 
 (defun andromacs-bridge--index-file (path hash revision)
   "Parse mirror file PATH into the index and return (:headlines :elapsed-ms).

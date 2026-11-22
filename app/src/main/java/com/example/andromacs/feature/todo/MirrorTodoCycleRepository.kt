@@ -13,6 +13,7 @@ import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgDocumentReader
+import com.example.andromacs.core.parser.OrgTodoKeywords
 import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import com.example.andromacs.feature.editor.EditorSaveRepository
@@ -29,8 +30,10 @@ import kotlinx.coroutines.withContext
  * folder settings → mirror root, freshness (S-003 manifest) → [MIRROR_STALE],
  * parse ([LOAD_FAILED]), the pure [TodoKeywordEdit] engine on the raw bytes and
  * one [EditorSaveRepository.save] call (NFR-2: exactly one write). The keyword
- * order comes from [keywords] — a lambda over the app-wide cache, so a changed
- * S-021 setting applies without rebuilding the repository.
+ * order is the `all` of the **effective set of the file** (S-037 FR-T2 ред.
+ * M50, S-021 FR-11, T-232): its `#+TODO:` directive wins; [keywords] — a lambda
+ * over the app-wide cache — is only the fallback for files without a directive,
+ * so a changed S-021 setting applies without rebuilding the repository.
  *
  * **Not verified:** Android/SAF path has no SDK/device here.
  */
@@ -62,7 +65,9 @@ class MirrorTodoCycleRepository(
         val headline = findHeadline(loaded.document, headlineStartLine)
             ?: return TodoCycleOutcome.Failed(TodoFailure.NOT_FOUND)
         val from = headline.todoKeyword
-        val next = keywords().nextOf(from)
+        // T-232: the cycle order is the effective set of THIS file (S-037
+        // FR-T2 ред. M50) — resolved from its text at load time.
+        val next = loaded.keywords.nextOf(from)
         val result = TodoKeywordEdit.apply(
             buffer = EditorBuffer.fromBytes(loaded.bytes),
             target = TodoTarget(startLine = headline.startLine, currentKeyword = from),
@@ -91,7 +96,12 @@ class MirrorTodoCycleRepository(
     }
 
     private sealed interface LoadResult {
-        data class Loaded(val bytes: ByteArray, val document: OrgDocument) : LoadResult
+        data class Loaded(
+            val bytes: ByteArray,
+            val document: OrgDocument,
+            /** Effective TODO keyword set of the file (T-232). */
+            val keywords: TodoKeywordSet,
+        ) : LoadResult
         data object Missing : LoadResult
         data object Stale : LoadResult
 
@@ -104,18 +114,24 @@ class MirrorTodoCycleRepository(
         val bytes = readBytes(rootId, relativePath) ?: return LoadResult.Missing
         val manifest = FileStateStore(mirrorStore, rootId).load()
         if (!isCurrent(manifest, relativePath, bytes)) return LoadResult.Stale
+        // T-232 (S-021 FR-11): the file's own #+TODO: directive wins over the
+        // app fallback; the reader parses with the same effective set.
+        val effective = OrgTodoKeywords.effectiveSet(
+            text = String(bytes, Charsets.UTF_8),
+            configured = keywords(),
+        )
         val document = try {
             OrgDocumentReader.read(
                 input = bytes.inputStream(),
                 path = relativePath,
-                keywords = keywords(),
+                keywords = effective,
             )
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Exception) {
             return LoadResult.Malformed
         }
-        return LoadResult.Loaded(bytes, document)
+        return LoadResult.Loaded(bytes, document, effective)
     }
 
     private fun isCurrent(manifest: FileState, path: String, bytes: ByteArray): Boolean {

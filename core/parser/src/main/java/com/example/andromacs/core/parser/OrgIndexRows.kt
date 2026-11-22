@@ -30,6 +30,11 @@ data class OrgFileIndexRow(
  * `"scheduled"` or `null` when no planning date parses (T-171, S-031 FR-A1). It
  * is a *derived* cache value and defaults to `null`, so older rows (before the
  * index rebuild) keep working: the UI treats `null` as an unknown kind.
+ * [isDone] is whether [todoKeyword] is a **done** keyword of the effective set
+ * of the row's file (`#+TODO:` of the file → setting fallback → default;
+ * T-232, S-021 FR-5 ред. M50). It is a *derived* cache value like [plannedKind]
+ * and defaults to `false`, so older rows (before the index rebuild) keep
+ * working: the UI treats `false` as an active task.
  */
 data class HeadlineIndexRow(
     val filePath: String,
@@ -43,6 +48,7 @@ data class HeadlineIndexRow(
     val endLine: Int,
     val plannedDate: String?,
     val plannedKind: String? = null,
+    val isDone: Boolean = false,
 )
 
 /**
@@ -81,6 +87,13 @@ data class OrgIndexRows(
 /** Maps a parsed document to pure cache rows (T-033). */
 object OrgIndexMapper {
 
+    /**
+     * @param keywords the **effective keyword set of the file** (T-232, S-021
+     *   FR-5/FR-9 ред. M50): its `#+TODO:` directive, else the configured
+     *   fallback, else [TodoKeywordSet.DEFAULT]. It decides [HeadlineIndexRow.isDone]
+     *   per row — the agenda mixes files with different workflows, so the
+     *   done flag travels with the row, not with a global set.
+     */
     fun map(
         document: OrgDocument,
         relativePath: String = document.path,
@@ -88,13 +101,14 @@ object OrgIndexMapper {
         sizeBytes: Long,
         mtimeMillis: Long?,
         syncedAtMillis: Long,
+        keywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
     ): OrgIndexRows {
         require(relativePath.isNotBlank()) { "relativePath must not be blank" }
         require(sha256Hex.isNotBlank()) { "sha256Hex must not be blank" }
         require(sizeBytes >= 0) { "sizeBytes must be >= 0: $sizeBytes" }
 
         val rows = ArrayList<HeadlineIndexRow>()
-        val stats = flatten(document.roots, relativePath, rows)
+        val stats = flatten(document.roots, relativePath, rows, keywords)
 
         return OrgIndexRows(
             file = OrgFileIndexRow(
@@ -124,6 +138,7 @@ object OrgIndexMapper {
         headlines: List<Headline>,
         filePath: String,
         out: MutableList<HeadlineIndexRow>,
+        keywords: TodoKeywordSet,
     ): IndexMappingStats {
         var stats = IndexMappingStats()
         for (headline in headlines) {
@@ -142,6 +157,9 @@ object OrgIndexMapper {
                 endLine = headline.endLine,
                 plannedDate = plannedDate,
                 plannedKind = plannedKindOf(deadline, scheduled),
+                // T-232: done per the file's set; a null keyword is never done
+                // (isDone matches case-insensitively, like AgendaSelector did).
+                isDone = keywords.isDone(headline.todoKeyword),
             )
             stats = stats.copy(
                 headlinesTotal = stats.headlinesTotal + 1,
@@ -149,7 +167,7 @@ object OrgIndexMapper {
                 withScheduled = stats.withScheduled + if (!scheduled.isNullOrBlank()) 1 else 0,
                 withDeadline = stats.withDeadline + if (!deadline.isNullOrBlank()) 1 else 0,
             )
-            stats = stats.merge(flatten(headline.children, filePath, out))
+            stats = stats.merge(flatten(headline.children, filePath, out, keywords))
         }
         return stats
     }

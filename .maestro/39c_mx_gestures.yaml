@@ -56,7 +56,7 @@ name: "39c M-x жестами: agenda-палитра (org-capture), левый �
 - assertNotVisible: "org-capture"
 
 # --- Шаг 2: открыть demo.org через drawer (паттерн 39a) ----------------------
-# Состояние: drawer открыт, список .org (11 файлов, T-231), demo.org за нижним краем.
+# Состояние: drawer открыт, список .org (12 файлов: keywords.org T-232 + 11 T-231), demo.org за нижним краем.
 - tapOn: "☰"
 - scrollUntilVisible:
     element:

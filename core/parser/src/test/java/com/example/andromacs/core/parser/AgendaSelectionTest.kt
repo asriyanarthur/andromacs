@@ -44,48 +44,83 @@ class AgendaSelectionTest {
         assertEquals(0, groups.overdue.size + groups.today.size + groups.noDate.size)
     }
 
+    /**
+     * T-232 (S-021 FR-5 ред. M50): the selector drops rows by their per-file
+     * done flag. With the built-in set the index marks DONE/CANCELLED/CANCEL
+     * done (case-insensitively, at mapping time) — those rows never appear.
+     */
     @Test
-    fun `DONE, CANCELLED and CANCEL are excluded case-insensitively`() {
+    fun `rows done per the built-in set are excluded`() {
         val groups = AgendaSelector.select(
             rows = listOf(
-                row("Done", due = "2026-03-10", todo = "done"),
-                row("Cancelled", due = "2026-03-10", todo = "CANCELLED"),
-                row("Cancel", due = "2026-03-10", todo = "CANCEL"),
+                row("Done", due = "2026-03-10", todo = "done", done = true),
+                row("Cancelled", due = "2026-03-10", todo = "CANCELLED", done = true),
+                row("Cancel", due = "2026-03-10", todo = "CANCEL", done = true),
                 row("Todo", due = "2026-03-10", todo = "TODO"),
             ),
             today = today,
         )
 
         assertEquals(listOf("Todo"), groups.today.map { it.headline })
+        assertEquals(3, groups.droppedByDoneKeyword)
     }
 
+    /**
+     * AC-7: the agenda mixes files with different workflows — a CANCEL task
+     * done per its file is dropped while a CANCELLED task active per its file
+     * stays, even though the built-in set calls CANCELLED done.
+     */
     @Test
-    fun `the done keywords of the keyword set are excluded`() {
+    fun `files with different workflows are mixed by their per-row done flag`() {
+        val fileSet = TodoKeywordSet(active = listOf("TODO", "NEXT", "CANCELLED"), done = listOf("DONE", "CANCEL"))
         val groups = AgendaSelector.select(
             rows = listOf(
-                row("Todo", due = "2026-03-10", todo = "TODO"),
-                row("Shipped", due = "2026-03-10", todo = "SHIPPED"),
-                row("Cancelled", due = "2026-03-10", todo = "CANCELLED"),
+                row("Cancel per file", due = "2026-03-10", todo = "CANCEL", file = "keywords.org", done = fileSet.isDone("CANCEL")),
+                row("Cancelled per file", due = "2026-03-10", todo = "CANCELLED", file = "keywords.org", start = 1, done = fileSet.isDone("CANCELLED")),
+                row("Cancelled per default", due = "2026-03-10", todo = "CANCELLED", file = "plain.org", done = TodoKeywordSet.DEFAULT.isDone("CANCELLED")),
+                row("Todo", due = "2026-03-10", todo = "TODO", file = "plain.org", start = 1),
             ),
             today = today,
-            keywords = TodoKeywordSet(
-                active = listOf("TODO", "NEXT"),
-                done = listOf("SHIPPED"),
-            ),
         )
 
-        assertEquals(listOf("Todo", "Cancelled"), groups.today.map { it.headline })
+        assertEquals(listOf("Cancelled per file", "Todo"), groups.today.map { it.headline })
+        assertEquals(2, groups.droppedByDoneKeyword)
     }
 
+    /** A keyword unknown to the file's set keeps isDone=false → active. */
     @Test
     fun `a keyword unknown to the set stays active`() {
         val groups = AgendaSelector.select(
-            rows = listOf(row("Project", due = "2026-03-10", todo = "PROJ")),
+            rows = listOf(row("Project", due = "2026-03-10", todo = "PROJ", done = false)),
             today = today,
-            keywords = TodoKeywordSet(active = listOf("TODO"), done = listOf("DONE")),
         )
 
         assertEquals(listOf("Project"), groups.today.map { it.headline })
+    }
+
+    /** The flag is the source of truth: a done row is dropped whatever its keyword looks like. */
+    @Test
+    fun `the per-row done flag alone decides exclusion`() {
+        val groups = AgendaSelector.select(
+            rows = listOf(
+                row("Looks active", due = "2026-03-10", todo = "TODO", done = true),
+                row("Looks done", due = "2026-03-10", todo = "DONE", start = 1, done = false),
+            ),
+            today = today,
+        )
+
+        assertEquals(listOf("Looks done"), groups.today.map { it.headline })
+    }
+
+    /** Entries carry the flag for the row style (S-021 FR-5/FR-7). */
+    @Test
+    fun `entries carry isDone from their row`() {
+        val groups = AgendaSelector.select(
+            rows = listOf(row("Active", due = "2026-03-10", todo = "NEXT", done = false)),
+            today = today,
+        )
+
+        assertEquals(false, groups.today.single().isDone)
     }
 
     @Test
@@ -160,7 +195,13 @@ class AgendaSelectionTest {
     }
 
     private fun fixtureRows(name: String): List<HeadlineIndexRow> {
-        val document = OrgDocumentReader.read(FixturePaths.org(name), documentPath = name)
+        val path = FixturePaths.org(name)
+        val document = OrgDocumentReader.read(path, documentPath = name)
+        // T-232: the indexer maps with the effective set of the file.
+        val effective = OrgTodoKeywords.effectiveSet(
+            String(java.nio.file.Files.readAllBytes(path), Charsets.UTF_8),
+            TodoKeywordSet.DEFAULT,
+        )
         return OrgIndexMapper.map(
             document = document,
             relativePath = name,
@@ -168,6 +209,7 @@ class AgendaSelectionTest {
             sizeBytes = 1,
             mtimeMillis = null,
             syncedAtMillis = 0,
+            keywords = effective,
         ).headlines
     }
 
@@ -177,6 +219,7 @@ class AgendaSelectionTest {
         todo: String? = "TODO",
         file: String = "a.org",
         start: Int = 0,
+        done: Boolean = false,
     ) = HeadlineIndexRow(
         filePath = file,
         headlineIndex = start,
@@ -188,5 +231,6 @@ class AgendaSelectionTest {
         startLine = start,
         endLine = start + 1,
         plannedDate = due,
+        isDone = done,
     )
 }

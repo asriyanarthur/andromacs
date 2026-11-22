@@ -36,7 +36,9 @@ class SettingsScreenTest {
         }
 
         composeRule.onNodeWithTag("emacs-enabled").assertIsDisplayed()
-        composeRule.onNodeWithTag("emacs-status-detail").assertIsDisplayed()
+        // T-232: the TODO-keywords fallback hint (S-021 FR-12) made the column
+        // taller — the status detail sits below the fold now; scroll to it.
+        composeRule.onNodeWithTag("emacs-status-detail").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("emacs-command").assertIsNotDisplayed()
     }
 

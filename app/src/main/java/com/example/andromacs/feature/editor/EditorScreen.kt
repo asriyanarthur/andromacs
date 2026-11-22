@@ -70,6 +70,7 @@ import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OrgFaceScanner
 import com.example.andromacs.core.parser.OrgFaceSpan
+import com.example.andromacs.core.parser.OrgTodoKeywords
 import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.ui.navigation.ScreenBackGuard
@@ -109,8 +110,9 @@ fun EditorRoute(
      */
     backGuard: ScreenBackGuard? = null,
     /**
-     * TODO keywords of the app (S-030 FR-C2, T-170): the editor paints
-     * `TODO_KEYWORD`/`DONE_KEYWORD` with the same set the parser uses.
+     * TODO keyword FALLBACK of the app (S-030 FR-C2, T-170; S-021 FR-7
+     * ред. M50, T-232): the faces use the effective set of the buffer — its
+     * own `#+TODO:` directive wins over this fallback.
      */
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
 ) {
@@ -282,7 +284,10 @@ fun EditorScreen(
      * (preview/tests) and is resolved from [state] — still cached per buffer.
      */
     knownDirty: Boolean? = null,
-    /** TODO keywords for the `TODO_KEYWORD`/`DONE_KEYWORD` faces (S-030 FR-C2). */
+    /**
+     * TODO keyword fallback for the `TODO_KEYWORD`/`DONE_KEYWORD` faces
+     * (S-030 FR-C2; T-232): the buffer's own `#+TODO:` directive wins.
+     */
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
     modifier: Modifier = Modifier,
 ) {
@@ -435,6 +440,21 @@ fun EditorScreen(
     }
 }
 
+/**
+ * The effective TODO keyword set of the editor buffer (T-232, S-021 FR-7
+ * ред. M50): the first `#+TODO:`/`#+SEQ_TODO:`/`#+TYP_TODO:` directive line
+ * wins over the app [fallback]. Reads the buffer lines directly — no document
+ * serialization: the directive may sit outside the visible window (S-029),
+ * and the windowed editor must not build the whole text for the faces.
+ */
+private fun effectiveTodoKeywords(buffer: EditorBuffer, fallback: TodoKeywordSet): TodoKeywordSet {
+    for (index in 0 until buffer.lineCount) {
+        val set = OrgTodoKeywords.keywordSetFromLine(buffer[index])
+        if (set != null) return set
+    }
+    return fallback
+}
+
 @Composable
 private fun EditorContent(
     buffer: EditorBuffer,
@@ -550,7 +570,10 @@ private fun EditorContent(
         fieldValueStartOffset,
         fieldValueWindow,
     ) { mutableStateOf(null) }
-    LaunchedEffect(fieldValue.text, todoKeywords) {
+    // T-232 (S-021 FR-7): `buffer` is a key too — an edit outside the visible
+    // window (e.g. of the `#+TODO:` directive) changes the effective keyword
+    // set even when the window text stays the same.
+    LaunchedEffect(fieldValue.text, buffer, todoKeywords) {
         val sourceText = fieldValue.text
         delay(HIGHLIGHT_DEBOUNCE_MS.toLong())
         // Cheap guard first: counting newlines allocates nothing, while
@@ -565,6 +588,10 @@ private fun EditorContent(
         // reported as a scanner failure.
         val outcome = withContext(Dispatchers.Default) {
             runCatching {
+                // T-232: the faces use the effective set of the BUFFER — its
+                // first `#+TODO:` directive, else the app fallback — resolved
+                // here, off the keystroke path, together with the scan.
+                val effectiveKeywords = effectiveTodoKeywords(buffer, todoKeywords)
                 val lines = sourceText.lines()
                 if (highlightTicks.incrementAndGet() % HIGHLIGHT_MEASURE_EVERY == 1) {
                     // The attributes map is filled inside the block, before the
@@ -574,11 +601,11 @@ private fun EditorContent(
                         "debounce_ms" to HIGHLIGHT_DEBOUNCE_MS.toString(),
                     )
                     AppLog.measure("perf.editor.highlight", attributes) {
-                        OrgFaceScanner.scanBlock(lines, todoKeywords)
+                        OrgFaceScanner.scanBlock(lines, effectiveKeywords)
                             .also { scanned -> attributes["spans"] = scanned.size.toString() }
                     }
                 } else {
-                    OrgFaceScanner.scanBlock(lines, todoKeywords)
+                    OrgFaceScanner.scanBlock(lines, effectiveKeywords)
                 }
             }
         }

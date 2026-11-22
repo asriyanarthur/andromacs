@@ -21,6 +21,7 @@ import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgLink
 import com.example.andromacs.core.parser.OrgStartup
+import com.example.andromacs.core.parser.OrgTodoKeywords
 import com.example.andromacs.core.parser.OutlineEntry
 import com.example.andromacs.core.parser.OutlineFilter
 import com.example.andromacs.core.parser.OutlineFocus
@@ -29,6 +30,7 @@ import com.example.andromacs.core.parser.OutlineTree
 import com.example.andromacs.core.parser.ParserUnavailableException
 import com.example.andromacs.core.parser.StartupFolding
 import com.example.andromacs.core.parser.StartupVisibility
+import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.core.parser.resolveFocus
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockOutcome
@@ -52,6 +54,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -101,11 +104,32 @@ class OutlineViewModel(
      * UI scrolls to the line, the file opens whole (S-032 FR-B1/FR-B2).
      */
     private val initialFocus: Boolean = true,
+    /**
+     * The app-wide TODO keyword FALLBACK (S-021 FR-7/FR-9 ред. M50, T-232):
+     * it applies while the file is loading/failed and to files without their
+     * own `#+TODO:` directive; a loaded file's directive wins ([todoKeywords]).
+     */
+    private val fallbackTodoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<OutlineState>(OutlineState.Loading)
 
     val state: StateFlow<OutlineState> = _state.asStateFlow()
+
+    /**
+     * The effective TODO keyword set of the open file (T-232, S-021 FR-7):
+     * its `#+TODO:` directive resolved against [fallbackTodoKeywords] once per
+     * load — the faces of the outline rows are painted with it, not with a
+     * global set. Loading/Error keep the fallback.
+     */
+    val todoKeywords: StateFlow<TodoKeywordSet> =
+        _state.map { state ->
+            when (state) {
+                is OutlineState.Loaded ->
+                    OrgTodoKeywords.effectiveSet(state.rawText, fallbackTodoKeywords)
+                else -> fallbackTodoKeywords
+            }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, fallbackTodoKeywords)
 
     private val _folding = MutableStateFlow(FoldingState())
 
@@ -763,6 +787,7 @@ class OutlineViewModel(
             engine: (() -> EmacsEngine)? = null,
             initialStartLine: Int? = null,
             initialFocus: Boolean = true,
+            fallbackTodoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -779,6 +804,7 @@ class OutlineViewModel(
                     engine = engine,
                     initialStartLine = initialStartLine,
                     initialFocus = initialFocus,
+                    fallbackTodoKeywords = fallbackTodoKeywords,
                 ) as T
             }
         }

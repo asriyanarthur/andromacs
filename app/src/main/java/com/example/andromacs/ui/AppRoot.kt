@@ -103,8 +103,11 @@ internal fun AppRoot(
     var captureSession by rememberSaveable { mutableStateOf(0) }
     var propertiesSession by rememberSaveable { mutableStateOf(0) }
     var refileSession by rememberSaveable { mutableStateOf(0) }
-    // The TODO keyword set of the app (S-021 FR-7): the badges in the outline.
-    // Re-read when a file is opened and when the settings screen is closed.
+    // The TODO keyword FALLBACK of the app (S-021 FR-7/FR-9 ред. M50, T-232):
+    // outline/editor faces use the effective set of the open file, this set
+    // applies to files without a `#+TODO:` directive. The agenda needs no set
+    // at all (per-row done flag from the index). Re-read when a file is opened
+    // and when the settings screen is closed.
     var todoKeywords by remember { mutableStateOf(TodoKeywordSet.DEFAULT) }
 
     val top = navState.top
@@ -312,7 +315,6 @@ internal fun AppRoot(
                 indexStatusStore = container.indexStatusStore,
                 mirrorStatusStore = container.mirrorStatusStore,
                 emacsAgendaSource = container.emacsAgendaSource,
-                todoKeywords = todoKeywords,
                 // Undo запроса/фильтра системной «Назад» (S-039 FR-C7, T-224).
                 backGuard = agendaGuard,
                 // null → домашний экран: «Назад» выходит из приложения.

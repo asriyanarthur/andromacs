@@ -31,6 +31,9 @@ data class OrgFileEntity(
  * [plannedKind] is the kind of that date — `"deadline"`/`"scheduled"`/`null`
  * (S-031 FR-A1/FR-A3, T-172). It is a derived cache value like the rest of the
  * table, so a schema change is covered by the destructive fallback + reindex.
+ * [isDone] is whether [todoKeyword] is done in the effective keyword set of
+ * the row's file (T-232, S-021 FR-5 ред. M50) — derived the same way, schema
+ * v3, destructive fallback + reindex.
  */
 @Entity(
     tableName = "headlines",
@@ -53,4 +56,5 @@ data class HeadlineEntity(
     val endLine: Int,
     val plannedDate: String?,
     val plannedKind: String? = null,
+    val isDone: Boolean = false,
 )

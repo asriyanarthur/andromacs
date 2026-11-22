@@ -197,6 +197,15 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Spacer(Modifier.height(4.dp))
+            // T-232 (S-021 FR-12): настройка — fallback для файлов без своей
+            // директивы; лейбл поля не меняется (Maestro 65).
+            Text(
+                text = stringResource(R.string.settings_todo_keywords_fallback_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("settings-todo-keywords-fallback-hint"),
+            )
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = state.todoKeywordsDraft,

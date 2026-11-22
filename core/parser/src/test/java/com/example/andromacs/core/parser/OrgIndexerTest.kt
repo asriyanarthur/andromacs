@@ -55,6 +55,33 @@ class OrgIndexerTest {
         assertEquals("B", store.headlines.getValue("b.org").single().title)
     }
 
+    /** T-232 (S-021 FR-9): the reader's per-file set drives the stored done flag. */
+    @Test
+    fun `the effective set of the reader reaches the stored isDone flag`() {
+        org.junit.Assume.assumeTrue(
+            "the Rust core is not built",
+            NativeOrgParser.isAvailable,
+        )
+        val file = indexFile("keywords.org", "sha-k")
+        val store = FakeStore(emptyList())
+        val set = TodoKeywordSet(active = listOf("TODO", "CANCELLED"), done = listOf("DONE", "CANCEL"))
+        // Recognition uses the same set (the reader does this in production).
+        val document = RustOrgParserEngine.parseText(
+            text = "* CANCEL Отменено\n* CANCELLED Активно\n",
+            path = "keywords.org",
+            config = set.parseConfig,
+        )
+        val reader = FakeReader(
+            docs = mapOf("keywords.org" to document),
+            keywords = mapOf("keywords.org" to set),
+        )
+
+        indexer(store, reader, fingerprints = fingerprints(file)).index(listOf(file))
+
+        val rows = store.headlines.getValue("keywords.org")
+        assertEquals(listOf(true, false), rows.map { it.isDone })
+    }
+
     @Test
     fun `files missing from the mirror are removed from the index`() {
         val stale = indexFile("stale.org", "sha-stale")
@@ -226,19 +253,24 @@ class OrgIndexerTest {
     private class FakeReader(
         private val docs: Map<String, OrgDocument> = emptyMap(),
         private val errors: Set<String> = emptySet(),
+        private val keywords: Map<String, TodoKeywordSet> = emptyMap(),
     ) : OrgIndexDocumentReader {
 
         val reads = mutableListOf<String>()
         var onRead: ((IndexFile) -> Unit)? = null
 
-        override fun read(file: IndexFile): OrgDocument {
+        override fun read(file: IndexFile): OrgIndexDocument {
             reads += file.relativePath
             onRead?.invoke(file)
             if (file.relativePath in errors) {
                 throw IOException("cannot read ${file.relativePath}")
             }
-            return docs[file.relativePath]
+            val document = docs[file.relativePath]
                 ?: TestDocuments.parse(listOf("* ${file.relativePath}"), path = file.relativePath)
+            return OrgIndexDocument(
+                document = document,
+                keywords = keywords[file.relativePath] ?: TodoKeywordSet.DEFAULT,
+            )
         }
     }
 }

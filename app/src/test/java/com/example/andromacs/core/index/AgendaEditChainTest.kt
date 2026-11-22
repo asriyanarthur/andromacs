@@ -165,10 +165,7 @@ class AgendaEditChainTest {
         indexDao = database.indexDao(),
     )
 
-    private fun agendaRepository() = RoomAgendaRepository(
-        dao = database.indexDao(),
-        settingsRepository = settings(),
-    )
+    private fun agendaRepository() = RoomAgendaRepository(dao = database.indexDao())
 
     private fun settings() = object : FolderSettingsRepository {
         override suspend fun readFolderSettings(): FolderSettings = FolderSettings(

@@ -396,6 +396,7 @@
     <string name="settings_todo_keywords_section">Ключевые слова TODO</string>
     <string name="settings_todo_keywords_label">Ключевые слова (формат Emacs)</string>
     <string name="settings_todo_keywords_hint">Активные слова | завершённые. Пример: TODO NEXT WAITING | DONE CANCELLED CANCEL. Строка «#+TODO:» в самом файле важнее этой настройки.</string>
+    <string name="settings_todo_keywords_fallback_hint">Для файлов без «#+TODO:»; файл со своей директивой использует её.</string>
     <string name="settings_todo_keywords_save">Сохранить ключевые слова</string>
     <string name="settings_todo_keywords_reset">Сбросить</string>
     <string name="settings_todo_keywords_saved">Ключевые слова сохранены</string>

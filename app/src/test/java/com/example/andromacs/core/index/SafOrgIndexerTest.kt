@@ -89,6 +89,67 @@ class SafOrgIndexerTest {
     }
 
     /**
+     * T-232 (S-021 FR-5/FR-9, AC-7): the indexer computes isDone with the
+     * effective set of EACH file — a directive file and a fallback file mixed
+     * in one agenda. `keywords.org` declares `TODO NEXT CANCELLED | DONE
+     * CANCEL`: CANCEL is done per file, CANCELLED stays active even though the
+     * built-in fallback calls it done; `plain.org` has no directive, so its
+     * CANCELLED task is done per the fallback.
+     */
+    @Test
+    fun `isDone is indexed per file and the agenda mixes the workflows`() = runTest {
+        writeMirrorFile(
+            "keywords.org",
+            (
+                "#+TODO: TODO NEXT CANCELLED | DONE CANCEL\n" +
+                    "* TODO Активная файловая\nSCHEDULED: <2026-03-10 Tue>\n" +
+                    "* CANCEL Отменённая по-файловому\nSCHEDULED: <2026-03-10 Tue>\n" +
+                    "* CANCELLED Отменённая глобально\nSCHEDULED: <2026-03-10 Tue>\n"
+                ).toByteArray(),
+        )
+        writeMirrorFile(
+            "plain.org",
+            (
+                "* TODO Обычная задача\nSCHEDULED: <2026-03-10 Tue>\n" +
+                    "* CANCELLED Отменённая по умолчанию\nSCHEDULED: <2026-03-10 Tue>\n"
+                ).toByteArray(),
+        )
+
+        indexer().index()
+
+        val keywordsRows = database.indexDao().getHeadlinesByFile("keywords.org")
+        assertEquals(listOf(false, true, false), keywordsRows.map { it.isDone })
+        val plainRows = database.indexDao().getHeadlinesByFile("plain.org")
+        assertEquals(listOf(false, true), plainRows.map { it.isDone })
+
+        val groups = agendaRepository().load(today)
+        assertEquals(
+            listOf("Активная файловая", "Отменённая глобально", "Обычная задача"),
+            groups.today.map { it.headline },
+        )
+    }
+
+    /** T-232 (AC-9): a changed fallback setting reindexes the directive-less file. */
+    @Test
+    fun `a changed fallback setting changes isDone of files without a directive`() = runTest {
+        writeMirrorFile(
+            "plain.org",
+            "* SHIPPED Отгружено\nSCHEDULED: <2026-03-10 Tue>\n".toByteArray(),
+        )
+
+        indexer().index()
+        // The built-in fallback does not know SHIPPED → active.
+        assertEquals(false, database.indexDao().getHeadlinesByFile("plain.org").single().isDone)
+
+        settingsRepository.todoKeywordsSetting = "TODO NEXT | DONE SHIPPED"
+        indexer().reset()
+        indexer().index()
+
+        assertEquals(true, database.indexDao().getHeadlinesByFile("plain.org").single().isDone)
+        assertEquals(0, agendaRepository().load(today).totalCount)
+    }
+
+    /**
      * The real user file: a changed SCHEDULED must move the task out of
      * «просрочено» — the case the user reported (T-128).
      */
@@ -146,21 +207,24 @@ class SafOrgIndexerTest {
         )
     }
 
+    private val settingsRepository = FakeSettings()
+
     private fun indexer() = SafOrgIndexer(
-        settingsRepository = settings(),
+        settingsRepository = settingsRepository,
         mirrorStore = mirrorStore,
         indexDao = database.indexDao(),
     )
 
-    private fun agendaRepository() = RoomAgendaRepository(
-        dao = database.indexDao(),
-        settingsRepository = settings(),
-    )
+    private fun agendaRepository() = RoomAgendaRepository(dao = database.indexDao())
 
-    private fun settings() = object : FolderSettingsRepository {
+    private class FakeSettings : FolderSettingsRepository {
+        /** The S-021 fallback setting; `null` = the built-in set. */
+        var todoKeywordsSetting: String? = null
+
         override suspend fun readFolderSettings(): FolderSettings = FolderSettings(
             folderUri = "content://tree/test",
-            folderRootId = rootId,
+            folderRootId = "primary:Org",
+            todoKeywords = todoKeywordsSetting,
         )
 
         override suspend fun saveFolder(uri: String, rootId: String?) = Unit

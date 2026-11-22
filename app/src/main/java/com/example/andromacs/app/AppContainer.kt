@@ -321,17 +321,19 @@ class AppContainer(context: Context) {
 
     val indexDao: IndexDao get() = appDatabase.indexDao()
 
-    /** Agenda candidates from the Room index; grouping is pure (T-038). */
+    /**
+     * Agenda candidates from the Room index; grouping is pure (T-038). The
+     * per-file done flag lives in the index rows (T-232) — no keyword setting
+     * is read here.
+     */
     val agendaRepository: AgendaRepository by lazy {
-        RoomAgendaRepository(
-            dao = indexDao,
-            settingsRepository = folderSettingsRepository,
-        )
+        RoomAgendaRepository(dao = indexDao)
     }
 
     /**
-     * The TODO keyword set of the app (S-021 FR-9): the built-in set unless
-     * the user configured another one in the settings.
+     * The TODO keyword FALLBACK of the app (S-021 FR-9 ред. M50, T-232): the
+     * built-in set unless the user configured another one in the settings.
+     * Files with their own `#+TODO:` directive use that instead.
      */
     suspend fun todoKeywords(): TodoKeywordSet {
         val keywords = TodoKeywordSpec.fromTextOrDefault(

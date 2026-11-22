@@ -63,7 +63,6 @@ import com.example.andromacs.core.parser.AgendaSection
 import com.example.andromacs.core.parser.AgendaSectionData
 import com.example.andromacs.core.parser.AgendaTimeOrder
 import com.example.andromacs.core.parser.OrgFace
-import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.mx.MxFab
@@ -100,8 +99,6 @@ fun AgendaRoute(
      */
     onOpenCapture: (() -> Unit)? = null,
     emacsAgendaSource: EmacsAgendaSource? = null,
-    /** TODO keyword set of the palette (S-021, S-031 FR-C2). */
-    todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
     /** Открыта ли правая панель фильтров (S-039 FR-C5; hoisted в AppRoot). */
     filterPanelOpen: Boolean = false,
     onOpenFilterPanel: () -> Unit = {},
@@ -121,7 +118,6 @@ fun AgendaRoute(
             emacsAgendaSource = emacsAgendaSource,
             indexStatusStore = indexStatusStore,
             mirrorStatusStore = mirrorStatusStore,
-            todoKeywords = todoKeywords,
         ),
     )
     LaunchedEffect(Unit) { viewModel.refresh() }
@@ -367,7 +363,6 @@ fun AgendaScreen(
                                             AgendaRow(
                                                 entry = entry,
                                                 today = state.today,
-                                                todoKeywords = state.todoKeywords,
                                                 timeText = timeTextOf(entry),
                                                 timeColumnChars = timeColumnChars,
                                                 onOpen = { focus ->
@@ -725,8 +720,6 @@ private fun AgendaRow(
     entry: AgendaEntry,
     /** Reference date of the overdue tag (S-031 FR-D1). */
     today: LocalDate,
-    /** TODO keyword set that decides `TODO_KEYWORD`/`DONE_KEYWORD`. */
-    todoKeywords: TodoKeywordSet,
     /** `focus = false` — «Открыть» (скролл к строке); `true` — с сужением (S-032 FR-D1). */
     onOpen: (focus: Boolean) -> Unit,
     onRefile: (() -> Unit)? = null,
@@ -738,9 +731,10 @@ private fun AgendaRow(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val faces = LocalOrgFaces.current
-    // S-030 NFR-4: the annotated text is memoized per entry/palette.
-    val rowText = remember(entry, today, todoKeywords, faces) {
-        AgendaRowText.row(entry, today, todoKeywords, faces)
+    // S-030 NFR-4: the annotated text is memoized per entry/palette. The
+    // done style comes from entry.isDone (per-file, T-232) — part of entry.
+    val rowText = remember(entry, today, faces) {
+        AgendaRowText.row(entry, today, faces)
     }
     val tagsText = remember(entry.tags, faces) { AgendaRowText.tags(entry.tags, faces) }
     Box {

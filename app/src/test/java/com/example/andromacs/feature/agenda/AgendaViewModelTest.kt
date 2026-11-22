@@ -129,8 +129,29 @@ class AgendaViewModelTest {
         viewModel.refresh()
         advanceUntilIdle()
 
-        assertEquals(listOf("NEXT", "TODO"), viewModel.state.value.availableTodoKeywords)
+        // T-232 (S-021 FR-6): chips are the keywords of the visible rows in
+        // first-appearance order — no global set sorts or filters them.
+        assertEquals(listOf("TODO", "NEXT"), viewModel.state.value.availableTodoKeywords)
         assertEquals(listOf("a", "z"), viewModel.state.value.availableTags)
+    }
+
+    /** T-232 (FR-6): a keyword outside the setting gets a chip when a file's
+     * workflow keeps it active — the chips come from the data. */
+    @Test
+    fun `chips include per-file keywords outside the global setting`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(
+                today = listOf(
+                    entry("Todo", todo = "TODO"),
+                    entry("Cancelled per file", todo = "CANCELLED"),
+                ),
+            )
+        }
+        val viewModel = viewModel(repository, testScheduler)
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(listOf("TODO", "CANCELLED"), viewModel.state.value.availableTodoKeywords)
     }
 
     @Test

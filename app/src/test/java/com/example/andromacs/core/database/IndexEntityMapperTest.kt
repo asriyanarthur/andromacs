@@ -52,6 +52,18 @@ class IndexEntityMapperTest {
         assertEquals(row, row.toEntity().toRow())
     }
 
+    /** T-232 (S-021 FR-5): the per-file done flag survives both directions. */
+    @Test
+    fun `headline round-trip keeps isDone`() {
+        val done = row(plannedDate = null, plannedKind = null, isDone = true)
+        assertEquals(true, done.toEntity().isDone)
+        assertEquals(done, done.toEntity().toRow())
+
+        val active = row(plannedDate = null, plannedKind = null, isDone = false)
+        assertEquals(false, active.toEntity().isDone)
+        assertEquals(active, active.toEntity().toRow())
+    }
+
     @Test
     fun `file round-trip keeps every field`() {
         val row = OrgFileIndexRow(
@@ -65,7 +77,11 @@ class IndexEntityMapperTest {
         assertEquals(row, row.toEntity().toRow())
     }
 
-    private fun row(plannedDate: String?, plannedKind: String?): HeadlineIndexRow =
+    private fun row(
+        plannedDate: String?,
+        plannedKind: String?,
+        isDone: Boolean = false,
+    ): HeadlineIndexRow =
         HeadlineIndexRow(
             filePath = "work/a.org",
             headlineIndex = 3,
@@ -78,5 +94,6 @@ class IndexEntityMapperTest {
             endLine = 14,
             plannedDate = plannedDate,
             plannedKind = plannedKind,
+            isDone = isDone,
         )
 }

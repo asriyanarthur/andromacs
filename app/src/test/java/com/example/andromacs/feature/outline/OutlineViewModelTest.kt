@@ -133,6 +133,61 @@ class OutlineViewModelTest {
         assertEquals(rawText.lines(), state.rawText.lines())
     }
 
+    /** T-232 (S-021 FR-7): the faces use the effective set of the open file. */
+    @Test
+    fun `todoKeywords is the effective set of the loaded file`() = runTest {
+        val lines = listOf(
+            "#+TODO: TODO NEXT CANCELLED | DONE CANCEL",
+            "* TODO Задача",
+            "* CANCEL Отменено",
+        )
+        val fileDocument = TestDocuments.parse(lines)
+        val repository = FakeOutlineRepository(loaded(fileDocument, lines.joinToString("\n")))
+        val viewModel = viewModel(repository, ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertEquals(
+            com.example.andromacs.core.parser.TodoKeywordSet(
+                active = listOf("TODO", "NEXT", "CANCELLED"),
+                done = listOf("DONE", "CANCEL"),
+            ),
+            viewModel.todoKeywords.value,
+        )
+    }
+
+    /** Without a directive the fallback applies; Loading/Error keep it too. */
+    @Test
+    fun `todoKeywords falls back to the configured set without a directive`() = runTest {
+        val fallback = com.example.andromacs.core.parser.TodoKeywordSet(
+            active = listOf("TODO", "NEXT"),
+            done = listOf("DONE", "SHIPPED"),
+        )
+        val repository = FakeOutlineRepository(loaded(document))
+        val viewModel = viewModel(
+            repository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            fallbackTodoKeywords = fallback,
+        )
+
+        // Loading keeps the fallback.
+        assertEquals(fallback, viewModel.todoKeywords.value)
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        // rawText has no #+TODO: directive → the fallback wins.
+        assertEquals(fallback, viewModel.todoKeywords.value)
+
+        repository.result = OutlineLoadResult.Failure(OutlineErrorReason.READ_ERROR, "boom")
+        viewModel.retry()
+        advanceUntilIdle()
+
+        // Error keeps the fallback as well.
+        assertEquals(fallback, viewModel.todoKeywords.value)
+    }
+
     @Test
     fun `missing mirror file becomes an actionable error`() = runTest {
         val repository = FakeOutlineRepository(
@@ -1317,6 +1372,8 @@ class OutlineViewModelTest {
         initialFocus: Boolean = true,
         path: String = "todo.org",
         session: NarrowingSession = NarrowingSession(),
+        fallbackTodoKeywords: com.example.andromacs.core.parser.TodoKeywordSet =
+            com.example.andromacs.core.parser.TodoKeywordSet.DEFAULT,
     ): OutlineViewModel = OutlineViewModel(
         relativePath = path,
         repository = repository,
@@ -1328,6 +1385,7 @@ class OutlineViewModelTest {
         engine = engine?.let { current -> { current } },
         initialStartLine = initialStartLine,
         initialFocus = initialFocus,
+        fallbackTodoKeywords = fallbackTodoKeywords,
     )
 
     private class FakeTodoCycleRepository(

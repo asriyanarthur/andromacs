@@ -2,8 +2,6 @@ package com.example.andromacs.core.database
 
 import androidx.room.Room
 import com.example.andromacs.core.parser.AgendaDateKind
-import com.example.andromacs.core.settings.FolderSettings
-import com.example.andromacs.core.settings.FolderSettingsRepository
 import java.time.LocalDate
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -17,10 +15,12 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
- * Robolectric tests for the Room-backed agenda (T-038; S-021 FR-9).
+ * Robolectric tests for the Room-backed agenda (T-038; S-021 FR-9 ред. M50,
+ * T-232).
  *
- * The agenda drops the **done** keywords of the current keyword set:
- * `CANCELLED` is treated like `DONE`.
+ * The agenda drops the rows whose **per-file** done flag is set: the index
+ * computed it with the effective keyword set of each file, so the repository
+ * reads no setting at all.
  *
  * ⚠️ These tests live in `:app` and therefore require an Android SDK
  * (`:app:testDebugUnitTest`).
@@ -51,14 +51,14 @@ class RoomAgendaRepositoryTest {
     }
 
     @Test
-    fun `cancelled and done tasks are not agenda candidates`() = runTest {
+    fun `rows done per the built-in set are not agenda candidates`() = runTest {
         dao.replaceFile(
             file("a.org", "sha-a"),
             listOf(
                 headline("a.org", 0, 0, "Todo", todo = "TODO", planned = "2026-03-10"),
-                headline("a.org", 1, 2, "Done", todo = "DONE", planned = "2026-03-10"),
-                headline("a.org", 2, 4, "Cancelled", todo = "CANCELLED", planned = "2026-03-10"),
-                headline("a.org", 3, 6, "Cancel", todo = "CANCEL", planned = "2026-03-10"),
+                headline("a.org", 1, 2, "Done", todo = "DONE", planned = "2026-03-10", done = true),
+                headline("a.org", 2, 4, "Cancelled", todo = "CANCELLED", planned = "2026-03-10", done = true),
+                headline("a.org", 3, 6, "Cancel", todo = "CANCEL", planned = "2026-03-10", done = true),
             ),
         )
 
@@ -67,22 +67,34 @@ class RoomAgendaRepositoryTest {
         assertEquals(listOf("Todo"), groups.today.map { it.headline })
     }
 
+    /**
+     * AC-7: the agenda mixes files with different workflows. a.org uses
+     * `TODO NEXT | DONE SHIPPED` (SHIPPED done, CANCELLED active), b.org the
+     * built-in set (CANCELLED done) — the per-row flag decides, no setting.
+     */
     @Test
-    fun `the configured keyword set decides what is done`() = runTest {
+    fun `the per-file done flag decides what is done across mixed files`() = runTest {
         dao.replaceFile(
             file("a.org", "sha-a"),
             listOf(
                 headline("a.org", 0, 0, "Todo", todo = "TODO", planned = "2026-03-10"),
-                headline("a.org", 1, 2, "Shipped", todo = "SHIPPED", planned = "2026-03-10"),
-                headline("a.org", 2, 4, "Cancelled", todo = "CANCELLED", planned = "2026-03-10"),
+                headline("a.org", 1, 2, "Shipped", todo = "SHIPPED", planned = "2026-03-10", done = true),
+                headline("a.org", 2, 4, "Cancelled per file", todo = "CANCELLED", planned = "2026-03-10"),
+            ),
+        )
+        dao.replaceFile(
+            file("b.org", "sha-b"),
+            listOf(
+                headline("b.org", 0, 0, "Cancelled per default", todo = "CANCELLED", planned = "2026-03-10", done = true),
             ),
         )
 
-        val groups = repository(keywords = "TODO | DONE SHIPPED").load(today)
+        val groups = repository().load(today)
 
         // The order follows the index (planned date, file, line): the shipped
-        // task is dropped, the cancelled one stays (it is not done here).
-        assertEquals(listOf("Todo", "Cancelled"), groups.today.map { it.headline })
+        // task and b.org's cancelled one are dropped, a.org's cancelled stays.
+        assertEquals(listOf("Todo", "Cancelled per file"), groups.today.map { it.headline })
+        assertEquals(2, groups.droppedByDoneKeyword)
     }
 
     @Test
@@ -161,10 +173,7 @@ class RoomAgendaRepositoryTest {
         assertEquals("scheduled", stored.toRow().plannedKind)
     }
 
-    private fun repository(keywords: String? = null) = RoomAgendaRepository(
-        dao = dao,
-        settingsRepository = FakeSettingsRepository(FolderSettings(todoKeywords = keywords)),
-    )
+    private fun repository() = RoomAgendaRepository(dao = dao)
 
     private fun file(path: String, sha: String) = OrgFileEntity(
         relativePath = path,
@@ -182,6 +191,7 @@ class RoomAgendaRepositoryTest {
         todo: String? = null,
         planned: String? = null,
         kind: String? = null,
+        done: Boolean = false,
     ) = HeadlineEntity(
         filePath = filePath,
         headlineIndex = index,
@@ -194,27 +204,6 @@ class RoomAgendaRepositoryTest {
         endLine = startLine + 1,
         plannedDate = planned,
         plannedKind = kind,
+        isDone = done,
     )
-}
-
-/** The settings the agenda reads the keyword set from. */
-private class FakeSettingsRepository(
-    private val settings: FolderSettings,
-) : FolderSettingsRepository {
-
-    override suspend fun readFolderSettings(): FolderSettings = settings
-
-    override suspend fun saveFolder(uri: String, rootId: String?) = Unit
-
-    override suspend fun writeLastScanAt(epochMillis: Long) = Unit
-
-    override suspend fun writeMirrorEnabled(enabled: Boolean) = Unit
-
-    override suspend fun writeEmacsEngineEnabled(enabled: Boolean) = Unit
-
-    override suspend fun writeEmacsEngineCommand(command: String?) = Unit
-
-    override suspend fun writeTodoKeywords(keywords: String?) = Unit
-
-    override suspend fun writeGitHistoryEnabled(enabled: Boolean) = Unit
 }

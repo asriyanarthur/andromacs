@@ -1,11 +1,13 @@
 package com.example.andromacs.core.parser
 
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** Pure OrgDocument → index-row mapping tests (T-033). */
+/** Pure OrgDocument → index-row mapping tests (T-033; T-232 per-file isDone). */
 class OrgIndexMapperTest {
 
     @Test
@@ -132,8 +134,122 @@ class OrgIndexMapperTest {
         }
     }
 
+    /** T-232 (S-021 FR-5): isDone comes from the effective set of the file. */
+    @Test
+    fun `isDone follows the file directive - CANCEL done, CANCELLED active`() {
+        val text = "#+TODO: TODO NEXT CANCELLED | DONE CANCEL\n" +
+            "* TODO Активная\n" +
+            "* CANCEL Отменённая по-файловому\n" +
+            "* CANCELLED Вне done-набора файла\n" +
+            "* DONE Завершённая\n"
+        val rows = mapText(text, configured = TodoKeywordSet.DEFAULT)
+
+        assertEquals(listOf("TODO", "CANCEL", "CANCELLED", "DONE"), rows.map { it.todoKeyword })
+        assertEquals(listOf(false, true, false, true), rows.map { it.isDone })
+    }
+
+    /** The directive without `|` has no done words — every row stays active. */
+    @Test
+    fun `a directive without separator keeps every keyword active`() {
+        val text = "#+TODO: TODO NEXT DONE\n* DONE Задача\n"
+        val rows = mapText(text, configured = TodoKeywordSet.DEFAULT)
+
+        assertEquals(listOf(false), rows.map { it.isDone })
+    }
+
+    /** Without a directive the configured fallback decides done. */
+    @Test
+    fun `without a directive the configured fallback decides isDone`() {
+        val configured = TodoKeywordSet(active = listOf("TODO", "NEXT"), done = listOf("DONE", "SHIPPED"))
+        val text = "* TODO Задача\n* SHIPPED Отгружено\n* CANCEL Отменено\n"
+        val rows = mapText(text, configured = configured)
+
+        // SHIPPED is done per the fallback; CANCEL is unknown to it → active.
+        assertEquals(listOf(false, true, false), rows.map { it.isDone })
+    }
+
+    /** The mapper is pure over the model: unknown/null keywords are never done. */
+    @Test
+    fun `isDone uses the given set, unknown and null keywords stay active`() {
+        val document = OrgDocument(
+            path = "x.org",
+            lines = 3,
+            roots = listOf(
+                Headline(level = 1, title = "A", todoKeyword = "CANCEL", startLine = 0, endLine = 1),
+                Headline(level = 1, title = "B", todoKeyword = "CANCELLED", startLine = 1, endLine = 2),
+                Headline(level = 1, title = "C", todoKeyword = null, startLine = 2, endLine = 3),
+            ),
+        )
+        val set = TodoKeywordSet(active = listOf("TODO", "NEXT"), done = listOf("DONE", "CANCEL"))
+
+        val rows = OrgIndexMapper.map(
+            document = document,
+            relativePath = "x.org",
+            sha256Hex = "sha",
+            sizeBytes = 1,
+            mtimeMillis = null,
+            syncedAtMillis = 0,
+            keywords = set,
+        ).headlines
+
+        assertTrue(rows[0].isDone)
+        assertFalse(rows[1].isDone)
+        assertFalse(rows[2].isDone)
+    }
+
+    /** The default parameter keeps the built-in set (DONE/CANCELLED/CANCEL). */
+    @Test
+    fun `the default keyword set is the built-in one`() {
+        val document = OrgDocument(
+            path = "x.org",
+            lines = 2,
+            roots = listOf(
+                Headline(level = 1, title = "A", todoKeyword = "CANCELLED", startLine = 0, endLine = 1),
+                Headline(level = 1, title = "B", todoKeyword = "TODO", startLine = 1, endLine = 2),
+            ),
+        )
+
+        val rows = OrgIndexMapper.map(
+            document = document,
+            relativePath = "x.org",
+            sha256Hex = "sha",
+            sizeBytes = 1,
+            mtimeMillis = null,
+            syncedAtMillis = 0,
+        ).headlines
+
+        assertTrue(rows[0].isDone)
+        assertFalse(rows[1].isDone)
+    }
+
+    /** Maps [text] the way the indexer does: recognition and isDone share the effective set. */
+    private fun mapText(text: String, configured: TodoKeywordSet): List<HeadlineIndexRow> {
+        val effective = OrgTodoKeywords.effectiveSet(text, configured)
+        val document = OrgDocumentReader.read(
+            input = text.byteInputStream(),
+            path = "keywords.org",
+            keywords = effective,
+        )
+        return OrgIndexMapper.map(
+            document = document,
+            relativePath = "keywords.org",
+            sha256Hex = "sha",
+            sizeBytes = 1,
+            mtimeMillis = null,
+            syncedAtMillis = 0,
+            keywords = effective,
+        ).headlines
+    }
+
     private fun rows(name: String): OrgIndexRows {
-        val document = OrgDocumentReader.read(FixturePaths.org(name), documentPath = name)
+        val path = FixturePaths.org(name)
+        val document = OrgDocumentReader.read(path, documentPath = name)
+        // Production wiring (SafOrgIndexer, T-232): the effective set of the
+        // file drives the per-row done flag.
+        val effective = OrgTodoKeywords.effectiveSet(
+            String(Files.readAllBytes(path), Charsets.UTF_8),
+            TodoKeywordSet.DEFAULT,
+        )
         return OrgIndexMapper.map(
             document = document,
             relativePath = name,
@@ -141,6 +257,7 @@ class OrgIndexMapperTest {
             sizeBytes = 123,
             mtimeMillis = 456,
             syncedAtMillis = 789,
+            keywords = effective,
         )
     }
 }

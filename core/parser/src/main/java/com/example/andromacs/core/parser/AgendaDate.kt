@@ -162,6 +162,13 @@ data class AgendaEntry(
     val startTime: LocalTime? = null,
     /** End time of an `H:MM-H:MM` range; `null` when absent or not after [startTime]. */
     val endTime: LocalTime? = null,
+    /**
+     * Whether [todoKeyword] is done **in the effective set of the entry's file**
+     * (T-232, S-021 FR-5/FR-7 ред. M50). Carried from [HeadlineIndexRow.isDone]
+     * so the agenda row style never needs a global keyword set; `false` for
+     * sources without the flag (Emacs-sidecar rows are active by contract).
+     */
+    val isDone: Boolean = false,
 )
 
 /** Builds [AgendaEntry] values with deterministic date predicates. */
@@ -190,6 +197,7 @@ object AgendaEntryMapper {
             endTime = planned?.endTime,
             today = today,
             weekEnd = weekEnd,
+            isDone = row.isDone,
         )
     }
 
@@ -243,6 +251,7 @@ object AgendaEntryMapper {
         endTime: LocalTime?,
         today: LocalDate,
         weekEnd: LocalDate,
+        isDone: Boolean = false,
     ): AgendaEntry {
         require(!weekEnd.isBefore(today)) { "weekEnd must not be before today" }
         return AgendaEntry(
@@ -259,6 +268,7 @@ object AgendaEntryMapper {
             priority = priority,
             startTime = startTime,
             endTime = endTime,
+            isDone = isDone,
         )
     }
 }

@@ -74,21 +74,28 @@ class EmacsAgendaTest {
         assertEquals(listOf(1, 3, 7, 9), groups.overdue.map { it.startLine })
     }
 
+    /**
+     * T-232 (S-021 FR-5 ред. M50): `agenda/build` returns **active entries
+     * only** — the bridge drops done states per the file's own `#+TODO:`
+     * workflow (`andromacs-bridge--active-p`). The mapper therefore keeps every
+     * entry that has a keyword (no global set here) and maps it as active;
+     * keyword-less/blank entries are no agenda candidates.
+     */
     @Test
-    fun `done and keyword-less entries are excluded`() {
+    fun `keyword-less entries are excluded, engine entries are active by contract`() {
         val result = AgendaBuildResult(
             entries = listOf(
-                item("Done", "2026-10-29", todo = "DONE"),
-                item("Done lowercase", "2026-10-29", todo = "done"),
                 item("No keyword", "2026-10-29", todo = null),
                 item("Blank keyword", "2026-10-29", todo = "  "),
                 item("Active", "2026-10-29", todo = "TODO"),
+                item("Custom workflow", "2026-10-29", todo = "CANCELLED"),
             ),
         )
 
         val groups = EmacsAgendaMapper.toGroups(result, today, weekEnd)
 
-        assertEquals(listOf("Active"), groups.today.map { it.headline })
+        assertEquals(listOf("Active", "Custom workflow"), groups.today.map { it.headline })
+        assertTrue(groups.today.all { !it.isDone })
     }
 
     @Test

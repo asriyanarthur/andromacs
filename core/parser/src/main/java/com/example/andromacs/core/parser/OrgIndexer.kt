@@ -18,9 +18,20 @@ data class IndexFile(
         sha256Hex == other.sha256Hex && sizeBytes == other.sizeBytes
 }
 
+/**
+ * A document read for indexing together with the **effective TODO keyword set
+ * of its file** (T-232, S-021 FR-9 ред. M50): the reader owns the file text, so
+ * it resolves `#+TODO:` → configured fallback once and hands the set to the
+ * mapper ([OrgIndexMapper.map] computes the per-row done flag with it).
+ */
+data class OrgIndexDocument(
+    val document: OrgDocument,
+    val keywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
+)
+
 /** Reads a document from the mirror (or a fake in tests). */
 fun interface OrgIndexDocumentReader {
-    fun read(file: IndexFile): OrgDocument
+    fun read(file: IndexFile): OrgIndexDocument
 }
 
 /** Re-reads the current fingerprint before committing an index write. */
@@ -117,7 +128,7 @@ class OrgIndexer(
                 continue
             }
 
-            val document = try {
+            val source = try {
                 reader.read(file)
             } catch (error: Exception) {
                 errors += IndexError(file.relativePath, error.message ?: error.javaClass.simpleName)
@@ -159,12 +170,13 @@ class OrgIndexer(
 
             val rows = try {
                 OrgIndexMapper.map(
-                    document = document,
+                    document = source.document,
                     relativePath = file.relativePath,
                     sha256Hex = file.sha256Hex,
                     sizeBytes = file.sizeBytes,
                     mtimeMillis = file.mtimeMillis,
                     syncedAtMillis = now(),
+                    keywords = source.keywords,
                 )
             } catch (error: Exception) {
                 errors += IndexError(file.relativePath, error.message ?: error.javaClass.simpleName)

@@ -1,7 +1,7 @@
 # T-232: TODO-семантика из файла — #+TODO: определяет done/workflow (S-021 ред. M50)
 
 - **ID:** T-232
-- **Статус:** `in-progress`
+- **Статус:** `done`
 - **Milestone:** M50
 - **Связь со спецификацией:** S-021 (ред. 2026-11-22: FR-4…FR-12, AC-7…AC-11),
   S-037 FR-T2 (ред. M50); OQ-039/040 закрыты решением владельца
@@ -228,8 +228,47 @@ EditorScreen, MirrorTodoCycleRepository, SettingsScreen/strings, AppRoot/
 AppContainer (проводка fallback), тесты (~16 классов), .maestro
 (keywords.org, 65b, комментарии 65/00/37/39a/39b/39c/30b).
 
+## Результат реализации (executor-pro + ревью primary, 2026-11-22)
+
+Круги: 1; executor-pro qwen4-max-preview. Diff: 48 файлов, +871/−228.
+
+- Шаги 1–11 выполнены. JVM: `:core:parser:test` **359/0**, `:core:emacs:test`
+  **99/0**, `:app:testDebugUnitTest` **569/0**. R-INSTR 4 класса
+  (Agenda/Outline/Editor/SettingsScreenTest): 113 тестов, 1 падение
+  (SettingsScreenTest — высота колонки после новой подсказки) → фикс
+  `performScrollTo()` → повтор 6/0; итого зелёные.
+- **Room v3 на устройстве (AC-9):** старый M49-APK (user_version=2, 3857
+  строк) → установка нового → user_version=3, isDone есть, 3886 строк
+  перестроены; keywords.org: TODO isDone=0, CANCEL=1, CANCELLED=0.
+- **Bridge (`agenda/build`):** движок возвращал done-записи (active-p
+  исключал только литерал DONE) → per-file done-фильтрация в bridge:
+  `:done` захватывается в org-буфере из `org-done-keywords` (файловый
+  `#+TODO:`), wire-формат не изменён; host-Emacs probe подтвердил
+  исключение CANCEL/DONE per-file. EmacsAgendaMapper: isDone=false.
+- **Visual sanity (light+dark, прочитаны):** повестка — CANCELLED-задача
+  видна (активный фейс), CANCEL-задачи нет; outline — CANCEL done-фейс,
+  CANCELLED активный; настройки — подсказка fallback, лейбл прежний;
+  FAB на месте (регресс M48), drawer «Файлов .org: 12». Память free 48→59%.
+- **Отклонения (приняты ревью):** (1) фикстура keywords.org — директива
+  `TODO NEXT CANCELLED | DONE CANCEL` вместо литеральной `TODO NEXT | DONE
+  CANCEL`: probe доказал, что слово вне effectiveSet не распознаётся
+  (todoKeyword=null → не кандидат повестки), ожидание контракта было
+  недостижимо без смены распознавания (запрещено); спека уточнена
+  (AC-7/edge case/FR-5, история 2026-11-22). (2) bridge.el — per-file
+  done-фильтрация (шаг 2 предписывал маппить состояние движка).
+  (3) SettingsScreenTest — performScrollTo к emacs-status-detail.
+- **Наблюдение (не блокер):** `effectiveTodoKeywords` в редакторе сканирует
+  строки буфера при каждом highlight-debounce; при директиве в начале файла
+  — ранний выход, без директивы — O(строк) на фоне (Dispatchers.Default).
+  Кандидат в оптимизацию: кэш набора на ревизию буфера.
+- Ревью primary: diff ядра/bridge/app-проводки/фикстур/флоу проверен
+  read-only; CJK/whitespace чисто; спека уточнена под отклонение 1.
+- Осталось: коммит, деплой (deployer), точечный Maestro 00,65,65b,70,80
+  (tester), dogfood владельца (AC-11).
+
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-22 | Создано (primary): решение владельца по OQ-039/040, спека S-021 ред. 2026-11-22, разведка explore, контракт executor-pro |
+| 2026-11-22 | Реализовано (executor-pro, круги: 1): шаги 1–11, 3 обоснованных отклонения (фикстура/bridge/scroll-тест), JVM 359+99+569/0, R-INSTR 113/0 после фикса, Room v3 rebuild на устройстве, visual sanity; ревью primary принято, спека уточнена, статус done |

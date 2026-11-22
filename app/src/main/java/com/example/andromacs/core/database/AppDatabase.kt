@@ -17,10 +17,15 @@ import androidx.room.RoomDatabase
  * v2 (T-172, S-031 FR-A3) adds `headlines.plannedKind`; no hand-written
  * migration: the schema change drops the cache and the regular index pass
  * (S-025) refills it, because the source of truth is the mirrored `.org` files.
+ *
+ * v3 (T-232, S-021 FR-5 ред. M50) adds `headlines.isDone` — the per-file done
+ * flag. Same destructive fallback: the recreated cache is empty, so the next
+ * index pass (onStart sync → `IndexScheduling`, S-025) reindexes every file
+ * with its effective keyword set; no row without `isDone` survives (AC-9).
  */
 @Database(
     entities = [OrgFileEntity::class, HeadlineEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {

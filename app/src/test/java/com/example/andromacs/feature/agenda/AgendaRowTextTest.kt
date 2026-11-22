@@ -5,7 +5,6 @@ import androidx.compose.ui.text.SpanStyle
 import com.example.andromacs.core.parser.AgendaDateKind
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.OrgFace
-import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.ui.theme.LightOrgFaces
 import com.example.andromacs.ui.theme.spanStyle
 import org.junit.Assert.assertEquals
@@ -23,7 +22,6 @@ class AgendaRowTextTest {
 
     private val faces = LightOrgFaces
     private val today = LocalDate.of(2026, 11, 15)
-    private val keywords = TodoKeywordSet.DEFAULT
 
     private fun entry(
         headline: String = "Task",
@@ -34,6 +32,7 @@ class AgendaRowTextTest {
         tags: List<String> = emptyList(),
         dateKind: AgendaDateKind? = null,
         priority: String? = null,
+        isDone: Boolean = false,
     ) = AgendaEntry(
         headline = headline,
         filePath = filePath,
@@ -46,12 +45,10 @@ class AgendaRowTextTest {
         tags = tags,
         dateKind = dateKind,
         priority = priority,
+        isDone = isDone,
     )
 
-    private fun row(
-        entry: AgendaEntry,
-        keywordSet: TodoKeywordSet = keywords,
-    ): AnnotatedString = AgendaRowText.row(entry, today, keywordSet, faces)
+    private fun row(entry: AgendaEntry): AnnotatedString = AgendaRowText.row(entry, today, faces)
 
     private fun AnnotatedString.assertSpan(start: Int, end: Int, style: SpanStyle) {
         val found = spanStyles.any { range ->
@@ -91,18 +88,39 @@ class AgendaRowTextTest {
 
     @Test
     fun `active keyword is painted with TODO_KEYWORD`() {
-        val text = row(entry(headline = "Task", keyword = "NEXT"), keywords)
+        val text = row(entry(headline = "Task", keyword = "NEXT"))
         val start = text.text.indexOf("NEXT")
         text.assertSpan(start, start + "NEXT".length, faces.spanStyle(OrgFace.TODO_KEYWORD))
     }
 
     @Test
     fun `done keyword and its title are painted with the done faces`() {
-        val text = row(entry(headline = "Task", keyword = "DONE"))
+        val text = row(entry(headline = "Task", keyword = "DONE", isDone = true))
         val keywordStart = text.text.indexOf("DONE")
         text.assertSpan(keywordStart, keywordStart + 4, faces.spanStyle(OrgFace.DONE_KEYWORD))
         val titleStart = text.text.indexOf("Task")
         text.assertSpan(titleStart, titleStart + 4, faces.spanStyle(OrgFace.HEADLINE_DONE))
+    }
+
+    /**
+     * T-232 (S-021 FR-5/FR-7 ред. M50): the done style is the per-file flag of
+     * the entry, not a global keyword set — CANCEL done per its file is grey,
+     * CANCELLED active per its file keeps the TODO face.
+     */
+    @Test
+    fun `the done style follows the per-file isDone flag of the entry`() {
+        val cancel = row(entry(headline = "Task", keyword = "CANCEL", isDone = true))
+        val cancelStart = cancel.text.indexOf("CANCEL")
+        cancel.assertSpan(cancelStart, cancelStart + 6, faces.spanStyle(OrgFace.DONE_KEYWORD))
+
+        val cancelled = row(entry(headline = "Task", keyword = "CANCELLED", isDone = false))
+        val cancelledStart = cancelled.text.indexOf("CANCELLED")
+        cancelled.assertSpan(cancelledStart, cancelledStart + 9, faces.spanStyle(OrgFace.TODO_KEYWORD))
+        val titleStart = cancelled.text.indexOf("Task")
+        assertTrue(
+            "an active CANCELLED task must not get the done title colour",
+            cancelled.spanStyles.none { it.start == titleStart && it.end == titleStart + 4 },
+        )
     }
 
     @Test

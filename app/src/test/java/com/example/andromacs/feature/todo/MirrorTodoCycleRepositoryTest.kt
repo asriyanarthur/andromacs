@@ -108,6 +108,74 @@ class MirrorTodoCycleRepositoryTest {
         assertEquals("* Задача", save.lastBytes!!.decodeToString())
     }
 
+    /**
+     * T-232 (S-037 FR-T2 ред. M50, S-021 FR-11): the cycle order is the `all`
+     * of the effective set of the FILE — `#+TODO: TODO NEXT | DONE CANCEL`
+     * gives TODO→NEXT→DONE→CANCEL→removal, not the built-in order.
+     */
+    @Test
+    fun `the cycle order comes from the file directive`() = runTest {
+        val directive = "#+TODO: TODO NEXT | DONE CANCEL"
+        writeMirror(directive, "* TODO Задача")
+        assertEquals(
+            TodoCycleOutcome.Saved(from = "TODO", to = "NEXT"),
+            repository.cycle(relativePath, headlineStartLine = 1),
+        )
+
+        writeMirror(directive, "* NEXT Задача")
+        assertEquals(
+            TodoCycleOutcome.Saved(from = "NEXT", to = "DONE"),
+            repository.cycle(relativePath, headlineStartLine = 1),
+        )
+
+        writeMirror(directive, "* DONE Задача")
+        assertEquals(
+            TodoCycleOutcome.Saved(from = "DONE", to = "CANCEL"),
+            repository.cycle(relativePath, headlineStartLine = 1),
+        )
+
+        writeMirror(directive, "* CANCEL Задача")
+        assertEquals(
+            TodoCycleOutcome.Saved(from = "CANCEL", to = null),
+            repository.cycle(relativePath, headlineStartLine = 1),
+        )
+        assertEquals("$directive\n* Задача", save.lastBytes!!.decodeToString())
+    }
+
+    /** A keyword outside the file's set is no keyword: the first active is set. */
+    @Test
+    fun `a keyword outside the file set gets the first active one`() = runTest {
+        writeMirror("#+TODO: TODO NEXT | DONE CANCEL", "* CANCELLED Задача")
+
+        val outcome = repository.cycle(relativePath, headlineStartLine = 1)
+
+        // CANCELLED is not recognized by the file's set → part of the title.
+        assertEquals(TodoCycleOutcome.Saved(from = null, to = "TODO"), outcome)
+        assertEquals(
+            "#+TODO: TODO NEXT | DONE CANCEL\n* TODO CANCELLED Задача",
+            save.lastBytes!!.decodeToString(),
+        )
+    }
+
+    /** Without a directive the configured fallback supplies the order. */
+    @Test
+    fun `without a directive the fallback set supplies the cycle order`() = runTest {
+        val fallback = TodoKeywordSet(active = listOf("TODO", "NEXT"), done = listOf("DONE", "SHIPPED"))
+        val custom = MirrorTodoCycleRepository(
+            settingsRepository = settings,
+            mirrorStore = mirrorStore,
+            saveRepository = save,
+            keywords = { fallback },
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+        writeMirror("* SHIPPED Задача")
+
+        val outcome = custom.cycle(relativePath, headlineStartLine = 0)
+
+        assertEquals(TodoCycleOutcome.Saved(from = "SHIPPED", to = null), outcome)
+        assertEquals("* Задача", save.lastBytes!!.decodeToString())
+    }
+
     @Test
     fun `unknown line is NOT_FOUND and nothing is written`() = runTest {
         writeMirror("* TODO Task")

@@ -36,9 +36,16 @@ data class AgendaLoadResult(
  * The engine returns flat entries; grouping/sorting must stay identical to the
  * native `:core:parser` path, so entries are projected onto [HeadlineIndexRow]
  * and run through [AgendaSelector]. That reuses the single source of truth for
- * DONE filtering, date parsing (ISO/active/inactive), section boundaries and
- * ordering. Entries with an unsafe mirror path are dropped: they cannot be
- * navigated and must not leak outside the mirror (ADR-0006).
+ * date parsing (ISO/active/inactive), section boundaries and ordering. Entries
+ * with an unsafe mirror path are dropped: they cannot be navigated and must
+ * not leak outside the mirror (ADR-0006).
+ *
+ * Done filtering is **the engine's own** (T-232, S-021 FR-5 ред. M50):
+ * `agenda/build` returns active TODO entries only — the bridge drops a
+ * headline whose state is done in the file's own `#+TODO:` workflow
+ * (`andromacs-bridge--active-p`, per-file `org-done-keywords`). No global
+ * keyword set participates in this path, so every mapped row is active
+ * (`isDone = false`).
  */
 object EmacsAgendaMapper {
 
@@ -66,6 +73,10 @@ object EmacsAgendaMapper {
                     startLine = item.startLine,
                     endLine = item.startLine,
                     plannedDate = item.date,
+                    // T-232: agenda/build yields active entries only (the
+                    // bridge filters done per the file's #+TODO: workflow),
+                    // so the selector must keep every row that has a keyword.
+                    isDone = false,
                 )
             }
         return AgendaSelector.select(rows = rows, today = today, weekEnd = weekEnd)

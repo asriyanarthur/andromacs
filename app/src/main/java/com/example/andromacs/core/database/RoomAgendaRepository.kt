@@ -3,17 +3,16 @@ package com.example.andromacs.core.database
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.AgendaGroups
 import com.example.andromacs.core.parser.AgendaSelector
-import com.example.andromacs.core.parser.TodoKeywordSpec
-import com.example.andromacs.core.settings.FolderSettingsRepository
 import com.example.andromacs.feature.agenda.AgendaRepository
 import java.time.LocalDate
 
 /**
- * Room-backed agenda candidates (T-038; S-021 FR-9).
+ * Room-backed agenda candidates (T-038; S-021 FR-9 ред. M50, T-232).
  *
  * SQL selects the rows with a TODO keyword (including no-date rows); the pure
  * [AgendaSelector] does date parsing, grouping, ordering, the week boundary and
- * drops the **done** keywords of the current keyword set (`DONE`, `CANCELLED`).
+ * drops the rows whose per-file `isDone` flag is set (the effective keyword set
+ * of each file was applied at index time — no global set is read here).
  * The raw `plannedDate` column is Org text, so a SQL date range would be
  * unreliable; the candidate limit is a safety bound.
  *
@@ -21,18 +20,13 @@ import java.time.LocalDate
  */
 class RoomAgendaRepository(
     private val dao: IndexDao,
-    private val settingsRepository: FolderSettingsRepository,
 ) : AgendaRepository {
 
     override suspend fun load(today: LocalDate): AgendaGroups {
-        val keywords = TodoKeywordSpec.fromTextOrDefault(
-            settingsRepository.readFolderSettings().todoKeywords,
-        )
         val rows = dao.getAgendaCandidates(CANDIDATE_LIMIT).map { it.toRow() }
         val groups = AgendaSelector.select(
             rows = rows,
             today = today,
-            keywords = keywords,
         )
         AppLog.event(
             "perf.agenda.select",

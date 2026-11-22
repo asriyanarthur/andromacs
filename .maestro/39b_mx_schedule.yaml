@@ -19,8 +19,8 @@ name: "39b Outline: org-schedule через M-x — DatePicker, SCHEDULED в с�
 - extendedWaitUntil:
     visible: "Agenda: .*"
     timeout: 60000
-# Drawer: файлов .org теперь 11 (startup-фикстуры, T-231) — demo.org за
-# нижним краем, прокручиваем.
+# Drawer: файлов .org теперь 12 (keywords.org, T-232; до этого 11 —
+# startup-фикстуры, T-231) — demo.org за нижним краем, прокручиваем.
 - tapOn: "☰"
 - scrollUntilVisible:
     element:

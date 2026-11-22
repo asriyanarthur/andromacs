@@ -13,11 +13,13 @@ import com.example.andromacs.core.parser.IndexMappingStats
 import com.example.andromacs.core.parser.IndexResult
 import com.example.andromacs.core.parser.OrgDocumentReader
 import com.example.andromacs.core.parser.OrgFileIndexRow
+import com.example.andromacs.core.parser.OrgIndexDocument
 import com.example.andromacs.core.parser.OrgIndexDocumentReader
 import com.example.andromacs.core.parser.OrgIndexFingerprintSource
 import com.example.andromacs.core.parser.OrgIndexRows
 import com.example.andromacs.core.parser.OrgIndexStore
 import com.example.andromacs.core.parser.OrgIndexer
+import com.example.andromacs.core.parser.OrgTodoKeywords
 import com.example.andromacs.core.parser.TodoKeywordSpec
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import java.io.ByteArrayInputStream
@@ -75,8 +77,9 @@ class SafOrgIndexer(
         val rootId = settings.folderRootId?.takeUnless { it.isBlank() }
             ?: return failure("Folder is not configured")
 
-        // The TODO keyword set of the app (S-021 FR-9): the file's own
-        // `#+TODO:` line wins over it (inside the reader).
+        // The TODO keyword fallback of the app (S-021 FR-9 ред. M50, T-232):
+        // each file's own `#+TODO:` directive wins over it; the effective set
+        // is resolved per file below and drives the per-row done flag.
         val keywords = TodoKeywordSpec.fromTextOrDefault(settings.todoKeywords)
 
         val manifest = try {
@@ -105,10 +108,20 @@ class SafOrgIndexer(
             store = RoomOrgIndexStore(indexDao),
             reader = OrgIndexDocumentReader { file ->
                 val bytes = mirrorStore.read(rootId, file.relativePath)
-                OrgDocumentReader.read(
-                    input = ByteArrayInputStream(bytes),
-                    path = file.relativePath,
-                    keywords = keywords,
+                // T-232 (S-021 FR-9): the effective set of THIS file — its own
+                // `#+TODO:` directive, else the configured fallback — decides
+                // the per-row done flag; the reader parses with the same set.
+                val effective = OrgTodoKeywords.effectiveSet(
+                    text = String(bytes, Charsets.UTF_8),
+                    configured = keywords,
+                )
+                OrgIndexDocument(
+                    document = OrgDocumentReader.read(
+                        input = ByteArrayInputStream(bytes),
+                        path = file.relativePath,
+                        keywords = effective,
+                    ),
+                    keywords = effective,
                 )
             },
             currentFingerprint = OrgIndexFingerprintSource { relativePath ->

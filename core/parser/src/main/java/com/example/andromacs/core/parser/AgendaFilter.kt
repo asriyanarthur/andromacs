@@ -6,8 +6,8 @@ import java.util.Locale
  * Agenda filter (S-009 FR-6, T-055).
  *
  * - [todoKeywords]: empty = no restriction (the selector already drops the
- *   done keywords — `DONE`, `CANCELLED`, …); otherwise any of the keys matches
- *   (OR), case-insensitive.
+ *   rows done per their file's workflow — T-232); otherwise any of the keys
+ *   matches (OR), case-insensitive.
  * - [tags]: empty = no restriction; otherwise a row matches when it has **any**
  *   of the tags (OR), case-insensitive.
  * - TODO and tags are combined with AND.
@@ -44,16 +44,19 @@ object AgendaFilters {
         )
     }
 
-    /** Distinct TODO keys present in [groups], without the done ones, sorted. */
-    fun availableTodoKeywords(
-        groups: AgendaGroups,
-        keywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
-    ): List<String> =
+    /**
+     * The TODO filter chips: distinct keywords of the **visible** agenda rows
+     * (T-232, S-021 FR-6 ред. M50). The selector already dropped the done rows
+     * per their file's set, so no global keyword set participates here — a
+     * keyword outside the setting still gets a chip when a file's workflow
+     * keeps it active. Order is first appearance across the groups
+     * (overdue → today → thisWeek → noDate), deduplicated; stable because the
+     * groups themselves are deterministically ordered.
+     */
+    fun availableTodoKeywords(groups: AgendaGroups): List<String> =
         allEntries(groups)
             .mapNotNull { entry -> entry.todoKeyword?.trim()?.takeIf { it.isNotEmpty() } }
-            .filterNot { keyword -> keywords.isDone(keyword) }
             .distinct()
-            .sorted()
 
     /** Distinct tags present in [groups], sorted. */
     fun availableTags(groups: AgendaGroups): List<String> =

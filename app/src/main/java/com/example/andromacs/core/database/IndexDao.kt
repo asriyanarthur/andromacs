@@ -64,8 +64,9 @@ abstract class IndexDao {
     /**
      * The agenda candidates: every row with a TODO keyword.
      *
-     * The **done** keywords are dropped by the pure selector, which knows the
-     * current keyword set (S-021 FR-5/FR-9) — the SQL cannot filter them.
+     * The rows done per their file's workflow are dropped by the pure selector
+     * via the per-row `isDone` flag (S-021 FR-5 ред. M50, T-232). The SQL keeps
+     * them so the selector's `droppedByDoneKeyword` diagnostics stay honest.
      */
     @Query(
         "SELECT * FROM headlines WHERE todoKeyword IS NOT NULL " +

@@ -156,7 +156,11 @@ fun OutlineRoute(
      * from the M-x palette.
      */
     onOpenCapture: (() -> Unit)? = null,
-    /** The TODO keyword set of the app (S-021 FR-7). */
+    /**
+     * The TODO keyword FALLBACK of the app (S-021 FR-7/FR-9 ред. M50, T-232):
+     * the faces use the effective set of the open file (the VM resolves the
+     * file's `#+TODO:` against this fallback); Loading/Error keep it.
+     */
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
     /**
      * Контекстное действие системной «Назад» для диспетчера навигации
@@ -185,10 +189,14 @@ fun OutlineRoute(
             engine = engine,
             initialStartLine = initialStartLine,
             initialFocus = initialFocus,
+            fallbackTodoKeywords = todoKeywords,
         ),
     )
     LaunchedEffect(relativePath, refreshKey) { viewModel.load() }
     val state by viewModel.state.collectAsState()
+    // T-232 (S-021 FR-7): the faces are painted with the effective set of the
+    // open file (its #+TODO: → the route fallback), not the global setting.
+    val fileTodoKeywords by viewModel.todoKeywords.collectAsState()
     val folding by viewModel.folding.collectAsState()
     val narrowing by viewModel.narrowing.collectAsState()
     val focusLost by viewModel.focusLost.collectAsState()
@@ -316,7 +324,7 @@ fun OutlineRoute(
         onSearch = onSearch,
         onRetry = viewModel::retry,
         initialStartLine = initialStartLine,
-        todoKeywords = todoKeywords,
+        todoKeywords = fileTodoKeywords,
         onRefile = onRefile,
         onProperties = onProperties,
         clockTotals = clockTotals,
@@ -374,8 +382,10 @@ fun OutlineScreen(
     onRetry: () -> Unit = {},
     initialStartLine: Int? = null,
     /**
-     * The TODO keyword set of the app (S-021 FR-7): the done keywords get the
-     * `DONE` badge, so `CANCELLED` looks like a finished task.
+     * The effective TODO keyword set of the open file (S-021 FR-7 ред. M50,
+     * T-232): its done keywords get the `DONE` face. The route supplies the
+     * VM-resolved set (file `#+TODO:` → app fallback); direct calls/tests may
+     * pass any set.
      */
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
     onRefile: ((Headline) -> Unit)? = null,

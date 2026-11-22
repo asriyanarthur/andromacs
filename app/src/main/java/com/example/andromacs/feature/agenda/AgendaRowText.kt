@@ -9,7 +9,6 @@ import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.OrgFace
 import com.example.andromacs.core.parser.OrgFaceScanner
 import com.example.andromacs.core.parser.OrgFaceSpan
-import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.ui.theme.OrgFaces
 import com.example.andromacs.ui.theme.spanStyle
 import java.time.LocalDate
@@ -86,22 +85,22 @@ object AgendaRowText {
      * has no keyword.
      *
      * A done keyword paints the whole title with `HEADLINE_DONE`; the inline
-     * faces of the scanner go on top of that base colour.
+     * faces of the scanner go on top of that base colour. Done-ness is the
+     * per-file flag of the entry (T-232, S-021 FR-5/FR-7 ред. M50) — no global
+     * keyword set is consulted.
      *
      * @param entry the agenda row
      * @param today the reference date of the overdue tag (injected by the VM)
-     * @param todoKeywords the keyword set the app currently uses (S-021)
      * @param faces the palette of the active theme (S-030)
      */
     fun row(
         entry: AgendaEntry,
         today: LocalDate,
-        todoKeywords: TodoKeywordSet,
         faces: OrgFaces,
     ): AnnotatedString {
         val category = categoryOf(entry.filePath)
         val keyword = entry.todoKeyword?.takeIf { it.isNotBlank() }
-        val done = todoKeywords.isDone(keyword)
+        val done = entry.isDone
         val suffix = if (entry.isOverdue) AgendaDays.overdueSuffix(entry, today) else null
         return buildAnnotatedString {
             val prefix = category + CATEGORY_SEPARATOR

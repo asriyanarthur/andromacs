@@ -21,10 +21,11 @@ name: "30b Outline: #+STARTUP — overview свёрнут при открыти�
     timeout: 60000
 
 # --- Шаг 1: открыть startup-overview.org через drawer (паттерн 39a) ---------
-# Drawer: файлов .org теперь 11 (startup-фикстуры, T-231) — файл за нижним
-# краем списка, прокручиваем до него (T-196).
+# Drawer: файлов .org теперь 12 (keywords.org, T-232; до этого 11 —
+# startup-фикстуры, T-231) — файл за нижним краем списка, прокручиваем до
+# него (T-196).
 - tapOn: "☰"
-# Состояние: drawer открыт, список .org (11 файлов).
+# Состояние: drawer открыт, список .org (12 файлов).
 - scrollUntilVisible:
     element:
       text: "startup-overview\\.org"

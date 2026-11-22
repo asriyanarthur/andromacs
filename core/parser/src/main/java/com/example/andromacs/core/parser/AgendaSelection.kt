@@ -1,7 +1,6 @@
 package com.example.andromacs.core.parser
 
 import java.time.LocalDate
-import java.util.Locale
 
 /** Agenda group for UI rendering (S-007 FR-3, T-038). */
 enum class AgendaGroup {
@@ -24,7 +23,7 @@ data class AgendaGroups(
     val noDate: List<AgendaEntry> = emptyList(),
     /** T-131: candidates received from the index. */
     val candidatesTotal: Int = 0,
-    /** T-131: dropped by [AgendaSelector.isActiveTodo] (done keyword). */
+    /** T-131: dropped by [AgendaSelector.isActiveTodo] (per-file done flag or no keyword). */
     val droppedByDoneKeyword: Int = 0,
     /** T-131: entries with a non-null `dueDate` beyond the week window. */
     val droppedBeyondWeek: Int = 0,
@@ -39,13 +38,16 @@ data class AgendaGroups(
 }
 
 /**
- * Pure agenda selection over index rows (S-007 FR-1/FR-3, T-038; S-021 FR-5).
+ * Pure agenda selection over index rows (S-007 FR-1/FR-3, T-038; S-021 FR-5
+ * ред. M50, T-232).
  *
  * Rules:
- * - only headlines with a TODO keyword are candidates; the **done** keywords of
- *   [TodoKeywordSet] are excluded case-insensitively. The built-in set treats
- *   `DONE` and `CANCELLED` as done (S-021); other workflow keywords (NEXT,
- *   WAITING, …) are kept, and keywords unknown to the set stay active.
+ * - only headlines with a TODO keyword are candidates; a row is dropped when
+ *   its [HeadlineIndexRow.isDone] flag is set. The flag is computed **per file**
+ *   at index time with the effective set of that file (`#+TODO:` of the file →
+ *   setting fallback → default), so the agenda mixes files with different
+ *   workflows correctly — no global keyword set participates here. Keywords
+ *   unknown to the file's set stay active (the flag is `false` for them).
  * - `Overdue`: due date < [today];
  * - `Today`: due date == [today];
  * - `ThisWeek`: due date > today and < [weekEnd] (default `today + 7`,
@@ -61,12 +63,11 @@ object AgendaSelector {
         rows: List<HeadlineIndexRow>,
         today: LocalDate,
         weekEnd: LocalDate = today.plusDays(7),
-        keywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
     ): AgendaGroups {
         require(!weekEnd.isBefore(today)) { "weekEnd must not be before today" }
 
         val candidates = rows.asSequence()
-            .filter { row -> isActiveTodo(row.todoKeyword, keywords) }
+            .filter { row -> isActiveTodo(row) }
             .map { row -> AgendaEntryMapper.fromRow(row, today, weekEnd) }
             .toList()
 
@@ -106,13 +107,14 @@ object AgendaSelector {
     }
 
     /**
-     * A headline is an agenda candidate when it has a TODO keyword that is not
-     * a done keyword of [keywords] (S-021 FR-5). Keywords unknown to the set
-     * stay active — the parser only produces keywords it was configured with.
+     * A headline is an agenda candidate when it has a non-blank TODO keyword
+     * and its per-file done flag is not set (S-021 FR-5 ред. M50, T-232).
+     * The flag already encodes the effective set of the row's file, so no
+     * global keyword set is consulted here.
      */
-    private fun isActiveTodo(keyword: String?, keywords: TodoKeywordSet): Boolean {
-        val normalized = keyword?.trim()?.uppercase(Locale.ROOT) ?: return false
-        return normalized.isNotEmpty() && !keywords.isDone(normalized)
+    private fun isActiveTodo(row: HeadlineIndexRow): Boolean {
+        val keyword = row.todoKeyword?.trim() ?: return false
+        return keyword.isNotEmpty() && !row.isDone
     }
 
     private val AGENDA_ORDER: Comparator<AgendaEntry> =

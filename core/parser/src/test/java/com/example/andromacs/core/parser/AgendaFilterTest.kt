@@ -108,36 +108,46 @@ class AgendaFilterTest {
         assertEquals(0, AgendaFilters.apply(groups, AgendaFilter(todoKeywords = setOf("DONE"))).totalCount)
     }
 
+    /** T-232 (S-021 FR-6): chips are the distinct keywords of the visible rows,
+     * in first-appearance order overdue → today → thisWeek → noDate. */
     @Test
-    fun `available keywords and tags are distinct and sorted`() {
+    fun `available keywords are distinct in first-appearance order`() {
         val groups = AgendaGroups(
             overdue = listOf(entry("A", todo = "NEXT", tags = listOf("z", "a"))),
             today = listOf(entry("B", todo = "TODO", tags = listOf("a", "m"))),
-            noDate = listOf(entry("C", todo = null)),
+            thisWeek = listOf(entry("D", todo = "NEXT")),
+            noDate = listOf(entry("C", todo = null), entry("E", todo = "WAITING")),
         )
 
-        assertEquals(listOf("NEXT", "TODO"), AgendaFilters.availableTodoKeywords(groups))
+        assertEquals(listOf("NEXT", "TODO", "WAITING"), AgendaFilters.availableTodoKeywords(groups))
         assertEquals(listOf("a", "m", "z"), AgendaFilters.availableTags(groups))
     }
 
+    /**
+     * The chips come from the data, not from a global set: the selector already
+     * dropped the done rows per their file, and a keyword the setting calls done
+     * still gets a chip when a file's workflow keeps it active (FR-6).
+     */
     @Test
-    fun `done keywords are hidden from the filter chips`() {
+    fun `chips include keywords outside the global setting when rows are active`() {
         val groups = AgendaGroups(
             today = listOf(
                 entry("Todo", todo = "TODO"),
-                entry("Cancelled", todo = "CANCELLED"),
-                entry("Done", todo = "DONE"),
+                entry("Cancelled per file", todo = "CANCELLED"),
             ),
         )
 
-        assertEquals(listOf("TODO"), AgendaFilters.availableTodoKeywords(groups))
-        assertEquals(
-            listOf("CANCELLED", "TODO"),
-            AgendaFilters.availableTodoKeywords(
-                groups,
-                TodoKeywordSet(active = listOf("TODO", "CANCELLED"), done = listOf("DONE")),
-            ),
+        assertEquals(listOf("TODO", "CANCELLED"), AgendaFilters.availableTodoKeywords(groups))
+    }
+
+    /** Blank/absent keywords never become chips. */
+    @Test
+    fun `blank keywords are not chips`() {
+        val groups = AgendaGroups(
+            today = listOf(entry("A", todo = "  "), entry("B", todo = null), entry("C", todo = "TODO")),
         )
+
+        assertEquals(listOf("TODO"), AgendaFilters.availableTodoKeywords(groups))
     }
 
     @Test

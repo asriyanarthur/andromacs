@@ -128,6 +128,24 @@ class IndexDaoTest {
         assertEquals(listOf("Scheduled"), dao.getPlanned(limit = 10).map { it.title })
     }
 
+    /** T-232 (S-021 FR-5, schema v3): the per-file done flag survives the DAO. */
+    @Test
+    fun `isDone is stored and returned by the DAO round-trip`() = runTest {
+        dao.replaceFile(
+            file("a.org", "sha-a"),
+            listOf(
+                headline("a.org", 0, 0, "Active", todo = "TODO"),
+                headline("a.org", 1, 2, "Done per file", todo = "CANCEL", done = true),
+            ),
+        )
+
+        val stored = dao.getHeadlinesByFile("a.org")
+        assertEquals(listOf(false, true), stored.map { it.isDone })
+        assertEquals(listOf(false, true), stored.map { it.toRow().isDone })
+        // The agenda candidates keep done rows — the selector drops them.
+        assertEquals(2, dao.getAgendaCandidates(limit = 10).size)
+    }
+
     @Test
     fun `replaceFile rejects headlines from another file`() = runTest {
         val failure = try {
@@ -160,6 +178,7 @@ class IndexDaoTest {
         title: String,
         todo: String? = null,
         planned: String? = null,
+        done: Boolean = false,
     ) = HeadlineEntity(
         filePath = filePath,
         headlineIndex = index,
@@ -171,5 +190,6 @@ class IndexDaoTest {
         startLine = startLine,
         endLine = startLine + 1,
         plannedDate = planned,
+        isDone = done,
     )
 }
