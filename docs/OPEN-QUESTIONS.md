@@ -246,7 +246,7 @@
 | OQ-S035-3 | Diff между версиями | открыт (следующий этап экрана версий) | [S-035](specs/S-035-git-version-history.md) |
 | OQ-S035-4 | Вход в версии из drawer/экрана файлов | открыт (отдельная UX-задача) | [S-035](specs/S-035-git-version-history.md) |
 | OQ-S035-5 | Fallback JGit 5.13.x | открыт (если проблемы 6.10.x на API 26–28) | [S-035](specs/S-035-git-version-history.md) |
-| OQ-S038-1 | Обобщение M-x на agenda/редактор | **agenda закрыт 2026-11-17** (поправка M47, FR-G, T-227); редактор — открыт (вне скоупа M47) | [S-038](specs/S-038-mx-command-palette.md) |
+| OQ-S038-1 | Обобщение M-x на agenda/редактор | **agenda закрыт 2026-11-17** (поправка M47, FR-G, T-227); редактор — **M53 в работе** (ред. M53, §5.6, T-235; решение владельца 2026-11-22: FAB всегда над KeyBar, 7 команд) | [S-038](specs/S-038-mx-command-palette.md) |
 | OQ-S039-1 | Swipe открытия панели фильтров | **закрыт 2026-11-17**: свайп по содержимому (T-222), не от края | [S-039](specs/S-039-fullscreen-agenda-right-panel-time.md) |
 | OQ-S039-2 | Пропорциональная часовая сетка Emacs | отклонено для телефона; пересмотр — планшет/запрос | [S-039](specs/S-039-fullscreen-agenda-right-panel-time.md) |
 | OQ-S039-3 | Колонка времени в OVERDUE | открыт (по умолчанию нет; пересмотр — dogfood) | [S-039](specs/S-039-fullscreen-agenda-right-panel-time.md) |
