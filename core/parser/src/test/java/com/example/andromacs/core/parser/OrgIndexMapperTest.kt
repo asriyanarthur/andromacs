@@ -222,6 +222,64 @@ class OrgIndexMapperTest {
         assertFalse(rows[1].isDone)
     }
 
+    /** T-234 (S-009 §18 FR-ID1, TC-8): orgId is the exact `:ID:` property. */
+    @Test
+    fun `orgId comes from the ID property of the headline`() {
+        val rows = rows("properties.org").headlines
+
+        assertEquals("a1b2c3d4-0000-1111-2222-333344445555", rows[0].orgId)
+        // No :ID: in the drawer (only Effort/Location) → null.
+        assertEquals(null, rows[1].orgId)
+        // No drawer at all → null.
+        assertEquals(null, rows[2].orgId)
+        assertEquals("beta-id", rows[3].orgId)
+    }
+
+    /** T-234: the id-link target fixture carries its UUID into the index. */
+    @Test
+    fun `orgId is mapped for the id-link target fixture`() {
+        val rows = rows("id-target.org").headlines
+
+        val target = rows.single { it.title == "Цель id-ссылки" }
+        assertEquals("7c9e6679-7425-40de-944b-e07fc1f90ae7", target.orgId)
+        assertTrue(rows.filter { it.title != "Цель id-ссылки" }.all { it.orgId == null })
+    }
+
+    /** T-234 (TC-8): missing/blank values are null; the key is case-sensitive. */
+    @Test
+    fun `orgId is null for missing blank and lowercase-key properties`() {
+        fun rowWith(properties: Map<String, String>): HeadlineIndexRow =
+            OrgIndexMapper.map(
+                document = OrgDocument(
+                    path = "x.org",
+                    lines = 1,
+                    roots = listOf(
+                        Headline(
+                            level = 1,
+                            title = "A",
+                            properties = properties,
+                            startLine = 0,
+                            endLine = 1,
+                        ),
+                    ),
+                ),
+                relativePath = "x.org",
+                sha256Hex = "sha",
+                sizeBytes = 1,
+                mtimeMillis = null,
+                syncedAtMillis = 0,
+            ).headlines.single()
+
+        assertEquals("uuid-1", rowWith(mapOf("ID" to "uuid-1")).orgId)
+        assertEquals(null, rowWith(emptyMap()).orgId)
+        assertEquals(null, rowWith(mapOf("ID" to "")).orgId)
+        assertEquals(null, rowWith(mapOf("ID" to "   ")).orgId)
+        // The key is exact: a lowercase `:id:` is not the Org `:ID:` property.
+        assertEquals(null, rowWith(mapOf("id" to "uuid-2")).orgId)
+        // Other properties never leak into orgId.
+        assertEquals(null, rowWith(mapOf("CUSTOM_ID" to "uuid-3")).orgId)
+    }
+
     /** Maps [text] the way the indexer does: recognition and isDone share the effective set. */
     private fun mapText(text: String, configured: TodoKeywordSet): List<HeadlineIndexRow> {
         val effective = OrgTodoKeywords.effectiveSet(text, configured)
