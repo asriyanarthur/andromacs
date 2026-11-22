@@ -28,11 +28,14 @@ ADR-0023: движок возвращает предложение `{insert, lin
    `captureRender` в `EmacsEngine` (заменяет `captureRun` — удалить, вызовов нет),
    Noop/Fake/client (без retry), PayloadGuard. `EmacsCaptureSource` — получение
    предложения + маппинг ошибок (конфликт CAS → отдельный тип).
-3. **UI**: M-x команда `org-capture` (FILE, «(Emacs)» в описании) → диалог:
-   шаблон (текст), title, целевой файл (текущий/из панели), опциональный
-   OLP-заголовок → предпросмотр фрагмента и позиции → «Записать»/«Отмена».
-   Движок выключен → команда недоступна с пояснением (FR-7). Запись — через
-   `SafSavePipeline` (конфликт-диалог штатный). Отмена ничего не пишет.
+3. **UI**: точка входа — СУЩЕСТВУЮЩИЙ capture-экран (M-x `org-capture` уже есть,
+   `MxCommands.ORG_CAPTURE`; нативный путь не ломать). По US-21 добавить режим
+   «Emacs-шаблон»: шаблон (текст), title, целевой файл (текущий/из панели/inbox),
+   опциональный OLP-заголовок → предпросмотр фрагмента и позиции →
+   «Записать»/«Отмена». Режим доступен только при включённом движке; выключен →
+   недоступен с пояснением (FR-7, строка `agenda_query_engine_required`).
+   Запись — через `SafSavePipeline` (конфликт-диалог штатный). Отмена ничего не
+   пишет. Новую M-x команду НЕ плодить (если решишь иначе — обоснуй в отчёте).
 4. **Тесты**: JVM — source с FakeEmacsEngine (success/CAS-conflict/timeout/
    unavailable), чистая функция вставки по строке (byte-exact вне вставки),
    TC-5 (CAS-отказ → файл не тронут); instrumented — TC-6 (preview→cancel→файл
@@ -70,9 +73,9 @@ ADR-0023: движок возвращает предложение `{insert, lin
 - `app/src/main/assets/emacs/andromacs-bridge.el`, `emacs/tests/andromacs-bridge-self-test.el`;
 - `core/emacs/.../EmacsEngine.kt`, `EmacsProtocol.kt`, `NoopEmacsEngine.kt`,
   `FakeEmacsEngine.kt`, `EmacsEngineClient.kt` + новый `EmacsCapture.kt`;
-- `app/.../feature/mx/MxCommands.kt`, `feature/outline/OutlineScreen.kt`
-  (ветка команды), UI предпросмотра (новый файл в `feature/capture/`),
-  `SafSavePipeline.kt` (аддитивно), `strings.xml`, `.maestro/85_emacs_capture.yaml`.
+- `app/.../feature/capture/` (режим «Emacs-шаблон» существующего capture-экрана),
+  `SafSavePipeline.kt` (аддитивно), `strings.xml`, `.maestro/85_emacs_capture.yaml`;
+  `feature/mx/MxCommands.kt`/`OutlineScreen.kt` — только если потребуется проводка.
 
 ## Зависимости
 
