@@ -47,7 +47,7 @@
 | Файл | Правка |
 |---|---|
 | `.maestro/87_emacs_refile.yaml` | шаг 1: условное включение движка (`runFlow` по `emacs-enabled` + `checked`), общий `swipe` + wait AVAILABLE 90 с, `assertVisible emacs-mode`; ожидание outline demo.org 30 → 60 с |
-| `.maestro/88_emacs_export.yaml` | тот же условный шаг 1; ожидание «Заголовок один» на открытии demo.org 30 → 90 с (холодный движок) |
+| `.maestro/88_emacs_export.yaml` | тот же условный шаг 1; ожидание «Заголовок один» на открытии demo.org 30 → 90 с (холодный движок); круг 2: 3 литерала `"Заголовок один"` → `".*Заголовок один.*"` (полносовпадающий `text` против многострочного `outline-body-2`) |
 | `.maestro/90_editor_large_typing.yaml` | `extendedWaitUntil visible large-edit.org` → `scrollUntilVisible` (T-196) |
 | `.maestro/92_table_edit.yaml` | `extendedWaitUntil visible tables.org` → `scrollUntilVisible` (T-196) |
 
@@ -100,6 +100,30 @@ seed в изоляции тоже полный (`seed_device full` до уста
 перезапуск делает tester, R-RERUN/R-E2E). Поэтому AC-1/AC-2 подтверждены
 статически (парсер + артефакты иерархии), а не зелёным прогоном.
 
+### Круг 2 — матчер 88 (замечание tester'а → фикс)
+
+**Замечание tester'а (R-RERUN):** точечный перезапуск гейта подтвердил 87/90/92
+зелёными, но 88 остался красным на шаге 3 (`Assertion is false: "Заголовок один"
+is visible`, `.maestro/out/20261122-210646/88_emacs_export.log`). Причина — не
+таймаут и не движок, а **селектор**.
+
+**Root-cause (проверено javap, `maestro.Filters.textMatches`):** `text` в Maestro —
+это ПОЛНОЕ совпадение `Regex.matches` (плюс фолбэк на сравнение с pattern и на
+текст с заменой `\n`→пробел). Узел в иерархии упавшего шага
+(`…/88_emacs_export.debug.log/…/step-017-assertCondition-Заголовок_один.json`):
+`outline-body-2` с текстом `'* Заголовок один\n  Текст первой заметки.\n'` —
+многострочный, с префиксом `* `. Литерал `"Заголовок один"` не совпадает ни с
+ним, ни с вариантом «одна строка». В 87 тот же шаг написан `".*Заголовок один.*"`
+и зелёный.
+
+**Фикс (test-only):** в `.maestro/88_emacs_export.yaml` три ожидания
+`visible: "Заголовок один"` (открытие demo.org, после `export-text-close`, после
+`export-done-ok`) заменены на `visible: ".*Заголовок один.*"` + комментарий.
+Остальные text-матчеры 88 проверены — все бьют по однострочным узлам-литералам
+(`emacs_status_available`, `export_emacs_title`, `export_emacs_text_title`,
+`mx_input_hint`, `SAVE`, `export_emacs_saved`), multiline там нет; единственный
+многострочный (текст txt-экспорта) уже был под `.*`.
+
 ## Трассировка (R-TRACE)
 
 Состояние фикстур на входе каждого флоу — после per-flow reseed (T-215):
@@ -132,11 +156,11 @@ seed-папка = `.maestro/fixtures/*` + перф-файлы; `large-edit.org` 
 |---|---|---|
 | 1 | `launchApp clearState:false` → wait `Agenda: .*` | повестка; demo.org reseed-нут (исходный) |
 | 2 | шаг 1 идентичен 87 (условный `runFlow` + `swipe` + wait AVAILABLE 90 с + `assertVisible emacs-mode`) | движок ON/AVAILABLE; в полном прогоне — без перезапуска (после 87 он уже ON), в изоляции — холодный старт, покрыт wait'ом |
-| 3 | `back` → «Agenda: .*» → `☰` → `scrollUntilVisible demo\\.org` → tap | outline demo.org; wait «Заголовок один» 90 с — холодный первый разбор после включения движка (прежние 30 с не хватало, T-097 №2) |
+| 3 | `back` → «Agenda: .*» → `☰` → `scrollUntilVisible demo\\.org` → tap | outline demo.org; wait `.*Заголовок один.*` 90 с (полносовпадающий `text` + многострочный `outline-body-2` ⇒ нужен regex, круг 2) — холодный первый разбор после включения движка (прежние 30 с не хватало, T-097 №2) |
 | 4 | `M-x` → `mx-item-org-export` → «Экспорт (Emacs)» → `export-format-txt` | «Экспорт: текст (Emacs)», текст содержит demo.org |
-| 5 | `export-text-close` → wait «Заголовок один» | temp удалён, исходный .org не менялся, снова outline |
+| 5 | `export-text-close` → wait `.*Заголовок один.*` | temp удалён, исходный .org не менялся, снова outline (regex — тот же матчер, круг 2) |
 | 6 | `M-x` → org-export → `export-format-html` → wait «SAVE» → tap | системный SAF (create, demo.html) → «Файл сохранён.» |
-| 7 | `export-done-ok` → wait «Заголовок один» | outline demo.org, файл не изменён (экспорт read-only) |
+| 7 | `export-done-ok` → wait `.*Заголовок один.*` | outline demo.org, файл не изменён (экспорт read-only); regex — тот же матчер, круг 2 |
 
 ### 90_editor_large_typing.yaml
 
@@ -168,3 +192,5 @@ seed-папка = `.maestro/fixtures/*` + перф-файлы; `large-edit.org` 
 |---|---|
 | 2026-11-22 | Создано (primary) по отчёту гейта T-097: 87/88 — order dependency тумблера; 90/92 — файл ниже fold, нет scrollUntilVisible (92 подтверждён изолированно) |
 | 2026-11-22 | Реализовано (executor flash, Круги: 1): 87/88 — условный `runFlow` по `emacs-enabled.checked` + wait AVAILABLE 90 с + `assertVisible emacs-mode`, таймауты первого открытия файла 60/90 с; 90/92 — `scrollUntilVisible` до строки файла (T-196). `run.sh`/main-код/фикстуры не тронуты. Maestro не запускался (запрет задачи) — подтверждение: `MaestroFlowParser` 4/4 OK, артефакты иерархии гейта. Статус `done` |
+| 2026-11-22 | Подтверждено фактическим прогоном (tester, R-RERUN, коммит 6674a64): AC-1 — 87 PASS в полном порядке 00,86,87,88 (`runFlow … checked` → SKIPPED, тумблер не тронут); AC-2 — 90/92 PASS через `scrollUntilVisible`; check-90 FAIL=0. 88 остаётся красным по другой причине (литерал vs полносовпадающий `Regex.matches`), см. T-097 |
+| 2026-11-22 | Круги: 2; executor flash. Test-only фикс 88 по замечанию tester'а: `text` в Maestro — полное совпадение `Regex.matches` (+ фолбэк `\n`→пробел), узел `outline-body-2` многострочный ⇒ 3 литерала `"Заголовок один"` → `".*Заголовок один.*"` (строки 85/111/141); прочие text-матчеры 88 — однострочные литералы, не тронуты. Валидация offline: `MaestroFlowParser.parseFlow` OK, `commands=35` (как в круге 1), все 4 ожидания `.*Заголовок один.*`; `YAML.load_stream` OK. Maestro/эмулятор не запускались (перезапуск — tester), демоны не тронуты, не коммичено |
