@@ -84,6 +84,24 @@
   "Entries of an agenda/build response."
   (append (plist-get (ast--result json) :entries) nil))
 
+(defun ast--outline-items (path query)
+  "Items of an outline/query response for PATH/QUERY as a list.
+The request is built with `json-serialize' so match strings with quotes
+need no manual JSON escaping."
+  (append
+   (plist-get
+    (ast--result
+     (json-serialize
+      (list :jsonrpc "2.0" :id 16 :method "outline/query"
+            :params (list :path path :query query))))
+    :items)
+   nil))
+
+(defun ast--outline-lines (path query)
+  "startLine values (0-based, wire format) of an outline/query response."
+  (mapcar (lambda (item) (plist-get item :startLine))
+          (ast--outline-items path query)))
+
 (defun ast--find (entries path line)
   "Entry of ENTRIES for PATH at LINE, or nil."
   (seq-find (lambda (entry)
@@ -123,9 +141,12 @@
       (ast--equal "status is not busy" :false (plist-get status :busy)))
 
     ;; --- agenda/build ----------------------------------------------------
-    ;; Goldens need every entry, so the byte budget is lifted here; the budget
-    ;; itself is checked separately below.
-    (let ((andromacs-bridge-max-response-bytes 10000000))
+    ;; Goldens need every entry, so the byte budget AND the entry limit are
+    ;; lifted here; both knobs are checked separately below. (The limit became
+    ;; necessary when T-150 added large-400k.org: with the default 2000 the
+    ;; alphabetical scan truncates inside large.org, before planning.org.)
+    (let ((andromacs-bridge-max-response-bytes 10000000)
+          (andromacs-bridge-entry-limit 100000))
       (let* ((json "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"agenda/build\",\"params\":{\"query\":\"\"}}")
              (agenda (ast--result json))
              (entries (ast--entries json))
@@ -215,6 +236,33 @@
       (ast--equal "outline/query keeps the first headline"
                   "Привет, мир" (plist-get (aref items 0) :title))
       (ast--equal "outline/query honours LEVEL" 2 (length levels)))
+
+    ;; --- outline/query match expressions (T-092, S-016 FR-2) -------------
+    ;; The bridge passes org MATCH verbatim to `org-map-entries'; these cases
+    ;; pin the TODO-keyword, tag, property and planning semantics on the
+    ;; shared fixtures (startLine is 0-based, like the wire format).
+    (let ((waiting (ast--outline-items "todo.org" "TODO=\"WAITING\"")))
+      (ast--equal "outline/query TODO keyword matches one headline"
+                  '(14) (mapcar (lambda (item) (plist-get item :startLine))
+                                waiting))
+      (ast--equal "outline/query TODO keyword keeps the title"
+                  "Review by colleague" (plist-get (car waiting) :title)))
+    (ast--equal "outline/query tag match inherits to children"
+                '(11 14 17) (ast--outline-lines "todo.org" "+work"))
+    (ast--equal "outline/query property match (Effort)"
+                '(2) (ast--outline-lines "properties.org" "Effort=\"2h\""))
+    (ast--equal "outline/query property match (Location)"
+                '(9) (ast--outline-lines "properties.org" "Location=\"Home\""))
+    (ast--equal "outline/query DEADLINE filter"
+                '(11) (ast--outline-lines
+                       "planning.org" "DEADLINE<=\"<2026-03-31>\""))
+    (ast--equal "outline/query SCHEDULED filter"
+                '(15 19) (ast--outline-lines
+                          "planning.org" "SCHEDULED>=\"<2026-03-02>\""))
+    (ast--equal "outline/query planning + TODO combine"
+                '(15) (ast--outline-lines
+                       "planning.org"
+                       "SCHEDULED>=\"<2026-03-02>\"+TODO=\"NEXT\""))
 
     ;; --- limits and errors ----------------------------------------------
     (let ((saved andromacs-bridge-entry-limit))

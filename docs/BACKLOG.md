@@ -46,7 +46,7 @@
 |---|---|---|
 | T-090 | Правило выбора движка: шаблоны + R-ENGINE в docs/15 | done (2026-11-22; primary; Круги: 1) |
 | T-091 | EngineChoice (TC-4) + InstrumentedEmacsEngine (FR-12, `perf.emacs.call`/`error.emacs.*`) | done (2026-11-22; emacs 111/0, app 581/0; Круги: 1; executor-pro qwen4-max-preview) |
-| T-092 | Outline-query паритет FR-8/FR-9 + selftest match/planning | todo |
+| T-092 | Outline-query паритет FR-8/FR-9 + selftest match/planning | done (2026-11-22; app 581/0, selftest 44/44; Круги: 1; executor-pro qwen4-max-preview) |
 | T-093 | Протокол записи: ADR-0023 + amend S-016 §11 + OQ-045/046 | done (2026-11-22; primary; Круги: 1) |
 | T-094 | Emacs-capture: `capture/render` + предпросмотр + save-pipeline | todo |
 | T-095 | Emacs-refile: `refile/plan` + RefileCommit (двухфайловый, rollback) | todo |

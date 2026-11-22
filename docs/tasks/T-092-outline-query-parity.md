@@ -1,7 +1,7 @@
 # T-092: Outline-query тракт — паритет с S-016 (FR-8/FR-9) + selftest match-выражений
 
 - **ID:** T-092
-- **Статус:** `todo`
+- **Статус:** `done`
 - **Milestone:** M51
 - **Связь со спецификацией:** S-016 (FR-2, FR-8, FR-9; AC-2…AC-4; этап 3 плана §12)
 - **Обоснование выбора движка:** Emacs-sidecar (org-match вне модели v1;
@@ -35,13 +35,59 @@ Gaps против S-016: (1) FR-8 — результат outline-запроса 
 ## Acceptance criteria
 
 - AC-1: результат outline-запроса помечен «Emacs»; нативный outline не смешан
-  с движковым (FR-8).
+  с движковым (FR-8). ✅ Метка «Результаты (Emacs)» (`outline_query_source`,
+  testTag `outline-query-source`) в секции Results диалога, включая пустой
+  результат; нативный список остаётся за диалогом нетронутым. Проверено
+  скриншотами light+dark (`T/opencode/t092-visual/`) и uiautomator-dump
+  (метка [183,1010][497,1052], ниже статус-бара).
 - AC-2: таймаут/ошибка → понятное сообщение, приложение живо (FR-9);
-  выключенный движок → Unavailable с пояснением (FR-7).
+  выключенный движок → Unavailable с пояснением (FR-7). ✅ Строки
+  `outline_query_failed[_detail]` → «Emacs не ответил… Перезапустите движок
+  в настройках.» (сообщение Emacs сохраняется в detail-варианте); Unavailable
+  переиспользует `agenda_query_engine_required` («Нужен Emacs-движок:
+  включите его в настройках.») — проверено вживую с выключенным движком
+  (скриншот `t092-dark-unavailable.png`, приложение живо, outline на месте).
+  Loading → «Emacs отвечает…» (§7 UX). Семантика VM/таймаута не менялась;
+  живой таймаут не воспроизводился (движок отвечает <3 с) — текст проверен
+  по коду/строкам. Сброс: новая кнопка «Сбросить запрос» (testTag
+  `outline-query-clear`, строка `agenda_query_clear`) чистит состояние и поле,
+  не закрывая диалог (тап проверен: Results → Idle); «Закрыть» по-прежнему
+  сбрасывает запрос.
 - AC-3: selftest моста зелёный, включая новые match/planning кейсы
-  (`scripts/emacs-bridge-selftest.sh`, эмулятор с установленным APK).
+  (`scripts/emacs-bridge-selftest.sh`, эмулятор с установленным APK). ✅
+  44/44 PASS на встроенном Emacs 31.1 через adb run-as (+8 новых кейсов:
+  TODO-ключ, тег с наследованием, 2 property, DEADLINE, SCHEDULED,
+  planning+TODO). Предварительно кейсы сверены с локальным Emacs 31.1.
+  Попутно закрыт ПРЕ-СУЩЕСТВОВАВШИЙ дефект harness'а: agenda-голшены ломались
+  с T-150 (large-400k.org + large.org ≈ 2310 активных TODO > лимита 2000,
+  алфавитный скан обрывался до planning.org) — в golden-блоке поднят
+  `andromacs-bridge-entry-limit` (только тест, по образцу уже поднятого там
+  байтового бюджета); оригинальный selftest на HEAD давал те же 7 падений
+  локально — регресса от T-092 нет.
 - AC-4: unit затронутых модулей зелёные; visual sanity (light+dark скриншоты
-  секции запроса, bounds ниже статус-бара) — ДО отчёта.
+  секции запроса, bounds ниже статус-бара) — ДО отчёта. ✅
+  `:app:testDebugUnitTest` 581/0; `:app:assembleDebug` PASS; скриншоты
+  `T/opencode/t092-visual/t092-{light-results,dark-results,dark-unavailable}.png`
+  прочитаны (фон/читаемость в обеих темах, диалог ниже статус-бара); тапы
+  «Выполнить», «Сбросить запрос», строки результата (закрытие диалога и
+  возврат к нативному outline) проверены. `:core:emacs` не затронут.
+
+## Ключевые решения
+
+- **Только UI-слой и строки**: `OutlineViewModel.runEngineQuery`, мост,
+  протокол, agenda-тракт, InstrumentedEmacsEngine/EngineChoice не тронуты.
+  Failed-тексты меняются на уровне строк (detail сохраняет сообщение Emacs —
+  edge case S-016 §8 «код и текст ошибки от Emacs — пользователю»).
+- **Сброс без закрытия**: `EngineQueryDialog` получил `onReset` →
+  `clearEngineQuery` (отменяет и выполняющийся запрос); кнопка видна во всех
+  состояниях кроме Idle, диалог остаётся открытым.
+- **Maestro-флоу не правились**: ни один флоу не обращается к диалогу
+  engine-запроса и его тегам (grep по `.maestro/`); новые теги
+  `outline-query-source`/`outline-query-clear` добавлены, существующие не
+  менялись → R-TRACE-трассировка не требуется (правок флоу нет).
+- **Selftest-кейсы на существующих фикстурах** (`todo.org`, `properties.org`,
+  `planning.org`), ожидания сверены с реальным Emacs до записи в тест;
+  невалидные match org tolerates (ошибки нет) — error-кейс не добавлялся.
 
 ## Проверки
 
@@ -73,3 +119,4 @@ M.
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-22 | Создано (primary): match-выражения мост уже поддерживает, задача — паритет UX/диагностики и selftest |
+| 2026-11-22 | Реализовано: метка «Результаты (Emacs)» (testTag `outline-query-source`), FR-9-строки «Emacs не ответил… перезапустите движок в настройках», Unavailable через `agenda_query_engine_required`, Loading «Emacs отвечает…», кнопка «Сбросить запрос» (`outline-query-clear`, сброс без закрытия диалога); +8 selftest-кейсов outline/query (TODO-ключ/тег/property×2/DEADLINE/SCHEDULED/planning+TODO) на существующих фикстурах; поднят entry-limit в golden-блоке selftest (пре-существ. поломка от T-150, 7 падений оригинала подтверждены локально). Проверки: `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" ./gradlew :app:testDebugUnitTest :app:assembleDebug` — BUILD SUCCESSFUL, app 581/0; `scripts/emacs-bridge-selftest.sh` — 44/44 PASS (эмулятор andromacs_test, встроенный Emacs 31.1, adb run-as); visual sanity light+dark+unavailable: `T/opencode/t092-visual/` (скриншоты прочитаны, bounds ниже статус-бара, тапы Выполнить/Сброс/строка результата проверены). Maestro-флоу не правились (диалог не покрыт флоу; R-TRACE не требуется). Отклонения: entry-limit в golden-блоке selftest — тест-онли фикс пре-существ. дефекта harness'а (AC-3 иначе недостижим); живой таймаут не воспроизводился (движок <3 с), FR-9-текст проверен по строкам/коду. Память free 43%, тёплый контур сохранён (демоны/эмулятор не останавливались). Круги: 1; executor-pro qwen4-max-preview |

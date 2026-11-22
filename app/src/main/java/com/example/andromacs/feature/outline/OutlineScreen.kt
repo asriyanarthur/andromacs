@@ -577,6 +577,7 @@ fun OutlineScreen(
                 engineDialogOpen = false
                 onClearEngineQuery()
             },
+            onReset = onClearEngineQuery,
             onOpenResult = { line ->
                 engineDialogOpen = false
                 onClearEngineQuery()
@@ -1786,12 +1787,19 @@ private fun OutlineScreenPreview() {
  * through `outline/query` and jumps to a matching headline. The document itself
  * stays native, so an unavailable or failing engine never hides the outline
  * (ADR-0005).
+ *
+ * S-016 parity (T-092): results carry an explicit «(Emacs)» source label
+ * (FR-8), a timeout/error reads «Emacs не ответил» with a restart hint (FR-9),
+ * an unavailable engine points at the settings toggle (FR-7, the agenda
+ * string is reused), and «Сбросить запрос» clears the state without closing
+ * the dialog ([onReset] → `clearEngineQuery`).
  */
 @Composable
 private fun EngineQueryDialog(
     state: OutlineQueryState,
     onRun: (String) -> Unit,
     onClose: () -> Unit,
+    onReset: () -> Unit,
     onOpenResult: (Int) -> Unit,
 ) {
     var text by remember { mutableStateOf("") }
@@ -1818,7 +1826,9 @@ private fun EngineQueryDialog(
                     )
 
                     OutlineQueryState.Unavailable -> Text(
-                        text = stringResource(R.string.outline_query_unavailable),
+                        // T-092 (S-016 FR-7): the agenda wording is reused —
+                        // «Включите Emacs-движок в настройках».
+                        text = stringResource(R.string.agenda_query_engine_required),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -1832,6 +1842,15 @@ private fun EngineQueryDialog(
                     )
 
                     is OutlineQueryState.Results -> {
+                        // T-092 (S-016 FR-8): the engine source is explicit —
+                        // the native outline behind the dialog is never mixed
+                        // with these items.
+                        Text(
+                            text = stringResource(R.string.outline_query_source),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("outline-query-source"),
+                        )
                         if (current.items.isEmpty()) {
                             Text(
                                 text = stringResource(R.string.outline_query_empty),
@@ -1878,8 +1897,24 @@ private fun EngineQueryDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onClose) {
-                Text(text = stringResource(R.string.outline_query_close))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // T-092: an explicit reset clears the query state (and the
+                // input) while the dialog stays open — `clearEngineQuery`
+                // also cancels a running request. Closing clears as well.
+                if (state !is OutlineQueryState.Idle) {
+                    TextButton(
+                        onClick = {
+                            text = ""
+                            onReset()
+                        },
+                        modifier = Modifier.testTag("outline-query-clear"),
+                    ) {
+                        Text(text = stringResource(R.string.agenda_query_clear))
+                    }
+                }
+                TextButton(onClick = onClose) {
+                    Text(text = stringResource(R.string.outline_query_close))
+                }
             }
         },
     )

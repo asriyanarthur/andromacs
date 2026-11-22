@@ -49,11 +49,13 @@
     <string name="outline_query_hint">Org-запрос: TODO=«WAITING», +work, LEVEL=2</string>
     <string name="outline_query_run">Выполнить</string>
     <string name="outline_query_close">Закрыть</string>
-    <string name="outline_query_loading">Запрос выполняется…</string>
+    <string name="outline_query_loading">Emacs отвечает…</string>
     <string name="outline_query_empty">Ничего не найдено.</string>
-    <string name="outline_query_unavailable">Emacs-движок недоступен — включите его в настройках.</string>
-    <string name="outline_query_failed">Запрос не выполнен.</string>
-    <string name="outline_query_failed_detail">Запрос не выполнен: %1$s</string>
+    <!-- T-092 (S-016 FR-8): явная метка источника движковых результатов. -->
+    <string name="outline_query_source">Результаты (Emacs)</string>
+    <!-- T-092 (S-016 FR-9): таймаут/ошибка — «Emacs не ответил» + намёк на перезапуск. -->
+    <string name="outline_query_failed">Emacs не ответил — запрос не выполнен. Перезапустите движок в настройках.</string>
+    <string name="outline_query_failed_detail">Emacs не ответил: %1$s. Перезапустите движок в настройках.</string>
     <string name="outline_query_truncated">Показаны первые результаты (лимит ответа).</string>
     <string name="outline_query_result_line">строка %1$d</string>
     <string name="outline_clock_total">Время: %1$s</string>
