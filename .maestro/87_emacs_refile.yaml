@@ -30,17 +30,37 @@ name: "87 Emacs-refile: план двух файлов → предпросмо�
 - extendedWaitUntil:
     visible: "Emacs-движок"
     timeout: 20000
-- tapOn:
-    id: "emacs-enabled"
+# T-233: состояние тумблера задаётся ДЕТЕРМИНИРОВАННО. После флоу 86 движок уже
+# включён, а слепой тап `emacs-enabled` выключал его (красный 87 гейта T-097).
+# testTag доступен как resource-id (testTagsAsResourceId, T-094), состояние
+# тумблера читается атрибутом `checked` (Compose Switch → checkable/checked
+# в uiautomator-иерархии): включаем ТОЛЬКО если он выключен.
+- runFlow:
+    when:
+      notVisible:
+        id: "emacs-enabled"
+        checked: true
+    commands:
+      - tapOn:
+          id: "emacs-enabled"
+      - swipe:
+          start: 540, 1800
+          end: 540, 900
+      - tapOn:
+          id: "emacs-save"
+# Карточка статуса ниже кнопки «Сохранить» — прокручиваем к ней. Если движок уже
+# AVAILABLE (полный прогон после 86), ожидание мгновенное; если только что
+# включён — холодная распаковка: явный запас до 90 с.
 - swipe:
     start: 540, 1800
     end: 540, 900
-- tapOn:
-    id: "emacs-save"
 - extendedWaitUntil:
     visible: "Emacs-движок: доступен"
     timeout: 90000
-# Состояние: движок AVAILABLE (bridge 4). Возвращаемся на повестку.
+# Тумблер точно ON: текст режима рендерится только при state.enabled.
+- assertVisible:
+    id: "emacs-mode"
+# Состояние: движок AVAILABLE. Возвращаемся на повестку.
 - back
 - extendedWaitUntil:
     visible: "Agenda: .*"
@@ -55,9 +75,12 @@ name: "87 Emacs-refile: план двух файлов → предпросмо�
     direction: DOWN
     timeout: 20000
 - tapOn: "demo.org"
+# T-233: при изолированном прогоне (`--only 00,87`) движок включился здесь же —
+# первый разбор/индекс файла после холодного старта медленный (T-097 №2),
+# поэтому запас по времени больше прежних 30 с.
 - extendedWaitUntil:
     visible: ".*Заголовок один.*"
-    timeout: 30000
+    timeout: 60000
 
 # --- Шаг 3: M-x org-refile → источник «Заголовок один» ----------------------
 # Состояние: outline demo.org. M-x → org-refile без фокуса narrowing переводит

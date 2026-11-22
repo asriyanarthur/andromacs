@@ -1,7 +1,7 @@
 # T-233: Фикс Maestro-флоу M51-гейта — детерминированный движок (87/88) + scroll drawer (90/92)
 
 - **ID:** T-233
-- **Статус:** `todo`
+- **Статус:** `done`
 - **Milestone:** M51 (гейт T-097)
 - **Связь со спецификацией:** S-016 (AC-9); сопровождение E2E
 - **Движок:** не применимо (test-only фикс флоу).
@@ -42,8 +42,129 @@
 
 - Не коммитить; не менять код приложения/фикстуры; демоны/эмулятор не трогать.
 
+## Что сделано (diff)
+
+| Файл | Правка |
+|---|---|
+| `.maestro/87_emacs_refile.yaml` | шаг 1: условное включение движка (`runFlow` по `emacs-enabled` + `checked`), общий `swipe` + wait AVAILABLE 90 с, `assertVisible emacs-mode`; ожидание outline demo.org 30 → 60 с |
+| `.maestro/88_emacs_export.yaml` | тот же условный шаг 1; ожидание «Заголовок один» на открытии demo.org 30 → 90 с (холодный движок) |
+| `.maestro/90_editor_large_typing.yaml` | `extendedWaitUntil visible large-edit.org` → `scrollUntilVisible` (T-196) |
+| `.maestro/92_table_edit.yaml` | `extendedWaitUntil visible tables.org` → `scrollUntilVisible` (T-196) |
+
+`run.sh` и фикстуры НЕ правились: mtime-сортировка лечится скроллом во флоу
+(AC-2), а состояние движка — условным шагом внутри флоу (AC-1).
+
+## Доказательства AC
+
+**AC-1.** Механизм детерминизма — не «угадывание по тексту», а чтение
+состояния самого тумблера: `id: emacs-enabled` (testTag → resource-id,
+`MainActivity.testTagsAsResourceId`, T-094) + `checked: true`.
+
+- В иерархии упавшего прогона
+  (`…/87_emacs_refile.debug.log/…/screen-hierarchy/step-011-assertCondition-Emacs-движок_доступен.json`)
+  узел тумблера: `resource-id='emacs-enabled'`, `class='android.view.View'`,
+  `clickable='true'`, `checked='false'` — атрибут присутствует и отражает
+  состояние (Compose `Switch` → `checkable/checked` в uiautomator-дампе).
+- Поддержка селектора в условии проверена по установленному Maestro 2.10.0
+  (`/opt/homebrew/opt/maestro/libexec/lib`): `YamlCondition.visible/notVisible`
+  имеют тип `YamlElementSelectorUnion` (строка ИЛИ полный селектор),
+  `YamlElementSelector` содержит поле `checked`, у `maestro.Filters` есть
+  фильтр `checked(boolean)`.
+- Наш файл разобран **собственным парсером Maestro** (offline, без устройства):
+  `MaestroFlowParser.parseFlow` вернул `commands=47`, условие десериализовано как
+  `notVisible=ElementSelector(idRegex=emacs-enabled, checked=true)`. То же для 88
+  (`commands=35`).
+- Порядок после 86: тумблер `checked=true` → ветка `runFlow` пропускается,
+  движок остаётся AVAILABLE (в 86 он включён и сохранён), слепого toggle больше нет.
+- Изоляция (`--only 00,87` / `00,88`): после `pm clear` тумблер `checked=false`
+  → ветка выполняется (tap → swipe → save) ровно как в зелёном контрольном
+  прогоне гейта; холодный старт покрыт явным `extendedWaitUntil`
+  «Emacs-движок: доступен» 90 с, а первое открытие файла — 60/90 с.
+
+**AC-2.** В иерархии упавшего 92
+(`…/20261122-205433/92_table_edit.debug.log/…/step-006-assertCondition-tables.org.json`)
+панель: 15 файлов, видимых строк 7 (`agenda.org … startup-overview.org`), сам
+список — `scrollable='true'`, bounds `[0,557][945,1557]`; `tables.org` вне
+кадра. Оба флоу теперь скроллят тот же список тем же паттерном, что 00/87/88
+(`scrollUntilVisible` + `text: "<имя>\\.org"`, `direction: DOWN`) — результат
+не зависит от позиции в mtime-сортировке. `large-edit.org` и `tables.org`
+прокручиваются одинаково и в полном порядке, и в изоляции (`--only 00,90/92`):
+seed в изоляции тоже полный (`seed_device full` до установки APK).
+
+**AC-4.** YAML: все 4 файла проходят `MaestroFlowParser.parseFlow` (см. AC-1) и
+`YAML.load_stream` (Ruby) без ошибок. `run.sh` не правился → `bash -n` не
+требуется. `git status` — изменены только 4 файла флоу (+ этот task-файл);
+другие флоу, main-код и фикстуры не тронуты.
+
+**Прогоны:** Maestro/эмулятор НЕ запускались — запрет задачи (точечный
+перезапуск делает tester, R-RERUN/R-E2E). Поэтому AC-1/AC-2 подтверждены
+статически (парсер + артефакты иерархии), а не зелёным прогоном.
+
+## Трассировка (R-TRACE)
+
+Состояние фикстур на входе каждого флоу — после per-flow reseed (T-215):
+seed-папка = `.maestro/fixtures/*` + перф-файлы; `large-edit.org` reseed НЕ
+возвращает (единственный мутатор — флоу 90, его читает `check-90.sh`); настройки
+приложения и выбранная SAF-папка живут весь сьют (reseed их не сбрасывает).
+
+### 87_emacs_refile.yaml
+
+| # | Шаг | Состояние после шага |
+|---|---|---|
+| 1 | `launchApp clearState:false` → wait `Agenda: .*` | повестка; фикстуры reseed-нуты (demo.org и second.org исходные); движок — как оставил предыдущий флоу (после 86: ON/AVAILABLE; в изоляции: OFF) |
+| 2 | `☰` → «Настройки» → wait «Emacs-движок» | SettingsScreen, секция Emacs в кадре |
+| 3 | `runFlow when notVisible {id: emacs-enabled, checked:true}` | полный прогон: тумблер `checked=true` → ветка пропущена, движок не тронут. Изоляция: `checked=false` → tap тумблера (ON: появляются текст режима и поле команды) → `swipe` → tap `emacs-save` (кнопка активна: черновик отличается) → движок стартует, холодная распаковка |
+| 4 | `swipe` 540,1800→540,900 | прокрутка к карточке статуса (в ON-состоянии она ниже кнопок) |
+| 5 | wait «Emacs-движок: доступен» (90 с) | движок AVAILABLE (ветка-пропуск — мгновенно, ветка-включение — после распаковки) |
+| 6 | `assertVisible {id: emacs-mode}` | текст режима есть ⇒ `state.enabled=true` (страховка от «выключили по ошибке») |
+| 7 | `back` → wait «Agenda: .*» | повестка |
+| 8 | `☰` → `scrollUntilVisible demo\\.org` → tap | outline demo.org, wait `.*Заголовок один.*` 60 с (в изоляции движок только что поднялся) |
+| 9 | `M-x` → «Поле команды M-x» + `refile` → «org-refile» | палитра → лента «org-refile… тапните строку» |
+| 10 | tap «Заголовок один» (index 0) | экран «Перенести заголовок», источник demo.org/строка 2 |
+| 11 | `refile-mode-emacs` → `refile-file-second.org` → `refile-target-2` → `refile-plan` | «Перенести (Emacs)» → цели second.org → «Предпросмотр двух файлов (источник: Emacs)»; asserts «Из demo.org уйдёт…»/«В second.org придёт…» |
+| 12 | `refile-emacs-cancel` | возврат к выбору цели, предпросмотра нет (файлы не менялись) |
+| 13 | `refile-plan` → `refile-emacs-write` | двухфайловый commit: в demo.org нет «Заголовок один», виден «TODO Задача два»; зеркало/SAF записаны |
+| 14 | `☰` → `scrollUntilVisible second\\.org` → tap | outline second.org, «Заголовок один» виден (запись дошла) |
+
+### 88_emacs_export.yaml
+
+| # | Шаг | Состояние после шага |
+|---|---|---|
+| 1 | `launchApp clearState:false` → wait `Agenda: .*` | повестка; demo.org reseed-нут (исходный) |
+| 2 | шаг 1 идентичен 87 (условный `runFlow` + `swipe` + wait AVAILABLE 90 с + `assertVisible emacs-mode`) | движок ON/AVAILABLE; в полном прогоне — без перезапуска (после 87 он уже ON), в изоляции — холодный старт, покрыт wait'ом |
+| 3 | `back` → «Agenda: .*» → `☰` → `scrollUntilVisible demo\\.org` → tap | outline demo.org; wait «Заголовок один» 90 с — холодный первый разбор после включения движка (прежние 30 с не хватало, T-097 №2) |
+| 4 | `M-x` → `mx-item-org-export` → «Экспорт (Emacs)» → `export-format-txt` | «Экспорт: текст (Emacs)», текст содержит demo.org |
+| 5 | `export-text-close` → wait «Заголовок один» | temp удалён, исходный .org не менялся, снова outline |
+| 6 | `M-x` → org-export → `export-format-html` → wait «SAVE» → tap | системный SAF (create, demo.html) → «Файл сохранён.» |
+| 7 | `export-done-ok` → wait «Заголовок один» | outline demo.org, файл не изменён (экспорт read-only) |
+
+### 90_editor_large_typing.yaml
+
+| # | Шаг | Состояние после шага |
+|---|---|---|
+| 1 | `launchApp` → wait `Agenda: .*` | повестка; `large-edit.org` на устройстве — копия `large-400k.org` (полный seed; reseed его не трогает) |
+| 2 | `☰` → `scrollUntilVisible large-edit\\.org` (30 с) | панель прокручена до строки файла независимо от mtime-позиции (было: ждали `visible`, файл ниже фолда — красный 90 T-097) |
+| 3 | tap «large-edit.org» → wait «Редактировать» (120 с) | outline файла на 10 831 строку |
+| 4 | «Редактировать» → wait `.*Synthetic Large Org File.*` (120 с) | оконный редактор, окно документа скомпоновано |
+| 5 | tap `50%,15%` → `inputText T161-MARKER-LARGE-E2E` | фокус в поле, в окно набран маркер (в фикстуре его нет) |
+| 6 | «Сохранить» → wait `.*Сохранено.*` (120 с) | запись через save-pipeline; `large-edit.org` отличается от исходника только маркером (это проверит `check-90.sh`) |
+| 7 | `hideKeyboard` → `back` → wait «Редактировать» | буфер чист (discard-диалог невозможен), снова outline |
+
+### 92_table_edit.yaml
+
+| # | Шаг | Состояние после шага |
+|---|---|---|
+| 1 | `launchApp` → `Agenda: .*` | повестка; `tables.org` reseed-нут (неровная таблица 3×3) |
+| 2 | `☰` → `scrollUntilVisible tables\\.org` (20 с) | панель прокручена до строки файла (было: `visible` без скролла — падало даже в изоляции) |
+| 3 | tap «tables.org» → «Редактировать» → wait `(?s).*\| a \| bb \| c \|.*` | поле редактора = весь буфер, таблица на месте |
+| 4 | tap `70%,18%` → 9× «Tab» | таблица выровнена (ширины 4/2/2), курсор в последней ячейке; табуляций в тексте нет |
+| 5 | asserts `\| a +\| bb \|.*`, `\| dddd \|.*`, `assertNotVisible '\|\t'` | выравнивание подтверждено, строк таблицы столько же |
+| 6 | «Alt» → «←» | последние две колонки обменяны во всех строках, таблица перевыровнена |
+| 7 | asserts `\| a +\| c +\| bb \|.*`, `\| g +\| i +\| hh \|.*` | обмен подтверждён |
+
 ## История
 
 | Дата | Что |
 |---|---|
 | 2026-11-22 | Создано (primary) по отчёту гейта T-097: 87/88 — order dependency тумблера; 90/92 — файл ниже fold, нет scrollUntilVisible (92 подтверждён изолированно) |
+| 2026-11-22 | Реализовано (executor flash, Круги: 1): 87/88 — условный `runFlow` по `emacs-enabled.checked` + wait AVAILABLE 90 с + `assertVisible emacs-mode`, таймауты первого открытия файла 60/90 с; 90/92 — `scrollUntilVisible` до строки файла (T-196). `run.sh`/main-код/фикстуры не тронуты. Maestro не запускался (запрет задачи) — подтверждение: `MaestroFlowParser` 4/4 OK, артефакты иерархии гейта. Статус `done` |

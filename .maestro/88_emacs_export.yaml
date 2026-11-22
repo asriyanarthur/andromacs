@@ -31,16 +31,35 @@ name: "88 Emacs-export: html/txt через temp-файл зеркала → SAF
 - extendedWaitUntil:
     visible: "Emacs-движок"
     timeout: 20000
-- tapOn:
-    id: "emacs-enabled"
+# T-233: состояние тумблера задаётся ДЕТЕРМИНИРОВАННО. После флоу 86/87 движок
+# уже включён, а слепой тап `emacs-enabled` выключал его (красный 88 гейта
+# T-097). testTag доступен как resource-id (testTagsAsResourceId, T-094),
+# состояние читается атрибутом `checked`: включаем ТОЛЬКО если тумблер выключен.
+- runFlow:
+    when:
+      notVisible:
+        id: "emacs-enabled"
+        checked: true
+    commands:
+      - tapOn:
+          id: "emacs-enabled"
+      - swipe:
+          start: 540, 1800
+          end: 540, 900
+      - tapOn:
+          id: "emacs-save"
+# Карточка статуса ниже кнопки «Сохранить» — прокручиваем к ней. Если движок уже
+# AVAILABLE (полный прогон), ожидание мгновенное; если только что включён —
+# холодная распаковка: явный запас до 90 с.
 - swipe:
     start: 540, 1800
     end: 540, 900
-- tapOn:
-    id: "emacs-save"
 - extendedWaitUntil:
     visible: "Emacs-движок: доступен"
     timeout: 90000
+# Тумблер точно ON: текст режима рендерится только при state.enabled.
+- assertVisible:
+    id: "emacs-mode"
 # Состояние: движок AVAILABLE (bridge 5). Возвращаемся на повестку.
 - back
 - extendedWaitUntil:
@@ -56,9 +75,11 @@ name: "88 Emacs-export: html/txt через temp-файл зеркала → SAF
     direction: DOWN
     timeout: 20000
 - tapOn: "demo.org"
+# T-233: холодный движок (включён в этом же флоу при `--only 00,88`) замедляет
+# первый разбор файла — прежних 30 с не хватало (красный 88 гейта T-097).
 - extendedWaitUntil:
     visible: "Заголовок один"
-    timeout: 30000
+    timeout: 90000
 
 # --- Шаг 3: M-x org-export → выбор формата → txt-предпросмотр --------------
 # Состояние: outline demo.org. Палитра M-x → org-export → диалог формата.

@@ -27,8 +27,14 @@ name: "92 Таблицы: Tab выравнивает таблицу, Alt+← п�
 
 # Файл открывается из панели слева: домашний экран — повестка (S-022).
 - tapOn: "☰"
-- extendedWaitUntil:
-    visible: "tables.org"
+# T-233: панель сортирует файлы по mtime desc, и tables.org (фикстура получает
+# свежий mtime при reseed, но строк в панели ~7 из 15) оказывается за нижним
+# краем — падало и в изоляции. Прокручиваем список до строки файла
+# (паттерн T-196, как в 87/88 для demo.org).
+- scrollUntilVisible:
+    element:
+      text: "tables\\.org"
+    direction: DOWN
     timeout: 20000
 - tapOn: "tables.org"
 - extendedWaitUntil:
