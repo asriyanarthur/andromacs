@@ -16,6 +16,7 @@ import com.example.andromacs.core.emacs.EmacsEngineFactory
 import com.example.andromacs.core.emacs.EmacsEngineProvider
 import com.example.andromacs.core.emacs.EmacsMirrorIndexer
 import com.example.andromacs.core.emacs.EngineResult
+import com.example.andromacs.core.emacs.InstrumentedEmacsEngine
 import com.example.andromacs.core.emacs.MirrorEngineSyncOutcome
 import com.example.andromacs.core.emacs.JvmProcessLauncher
 import com.example.andromacs.core.emacs.NoopEmacsEngine
@@ -135,10 +136,20 @@ class AppContainer(context: Context) {
      *
      * Reads `System.getenv()` for the child process; `ProcessSpecBuilder` keeps
      * only `PATH/HOME/LANG/LC_ALL/TMPDIR` (T-045).
+     *
+     * Real engines are wrapped in [InstrumentedEmacsEngine] (T-091, FR-12), so
+     * every consumer of [emacsEngine]/[emacsEngines] — agenda, outline, mirror
+     * reconciliation, settings probes — gets journalled calls transparently.
      */
     val emacsEngineProvider: EmacsEngineProvider by lazy {
         EmacsEngineProvider(emacsEngineConfig(enabled = false, command = null)) { config ->
-            EmacsEngineFactory.create(config, JvmProcessLauncher())
+            val engine = EmacsEngineFactory.create(config, JvmProcessLauncher())
+            // T-091 (S-016 FR-12): every real engine call is journalled by the
+            // decorator. The Noop fallback stays bare: `activateEmacsEngine`
+            // and SettingsViewModel guard on `is NoopEmacsEngine`, and no
+            // consumer calls an UNAVAILABLE engine (availability is checked
+            // first), so no engine call escapes the journal.
+            if (engine is NoopEmacsEngine) engine else InstrumentedEmacsEngine(engine)
         }
     }
 
