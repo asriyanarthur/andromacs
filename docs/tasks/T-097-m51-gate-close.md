@@ -214,6 +214,53 @@ Maestro-флоу: 87/88 (порядковая зависимость от сос
 
 **Память:** free 52% до → 52% после (устойчиво >15%); эмулятор и демоны живы.
 
+### Точечный перезапуск после T-233 — третья итерация (коммит dc07807)
+
+Запуск: `.maestro/run.sh --device emulator-5554 --only 00,86,87,88 --keep-emulator`
+(артефакты `.maestro/out/20261122-213045`, тёплый эмулятор `andromacs_test`,
+демоны не останавливались; общее время ~5,5 мин). 90/92/check-90 не
+перезапускались (R-RERUN: зелёные в прогоне 20261122-210646, не менялись).
+
+- **00 — PASS**, **87 — PASS** (80 с, снова зелёный: фильтр `inputText:
+  "refile"` + `tapOn: ".*org-refile.*"`).
+- **86 — FAIL (новый красный, ранее зелёный).** Шаг `extendedWaitUntil visible:
+  "Emacs-движок: доступен"` (86:45) не дождался за 90 с — при этом движок
+  **поднимается успешно**: в logcat `AndromacsEmacs: emacs engine ready: GNU
+  Emacs 31.1 / andromacs-bridge 5` (21:31:58, через ~4 с после `ui.settings.save`),
+  строка режима `Режим: встроенный Emacs 31.1-3 …` (`emacs-mode`) на месте.
+- Root-cause 86: не состояние движка, а **видимость карточки статуса**. В
+  hierarchy на момент падения экран стоит у верха страницы: `emacs-save` —
+  `[42,2209][1035,2335]`, а узел `emacs-status-detail` (текст «Emacs-движок:
+  доступен») ниже экрана (2400 px) и в дерево не попадает. Один `swipe`
+  1800→900 (yaml:36-38) прокручивает недостаточно — статус-карточка за краем.
+  В 88 тот же шаг зелёный, потому что там **два** swipe (yaml:54 и внутри
+  условного блока yaml:46). Это test-only флак прокрутки: нужен
+  `scrollUntilVisible` (или второй swipe) до ожидания — код не правился.
+- **88 — FAIL (шаг 3, но новая причина).** Фикс круга 3 (фильтр палитры)
+  **работает**: после `inputText: "export"` в палитре остаётся один пункт
+  `org-export` (TextView + кликабельный узел `[0,431][1080,588]`), т.е.
+  LazyColumn-компоновка больше не мешает. Красный теперь на
+  `extendedWaitUntil visible: id: mx-item-org-export` (88:100) — в hierarchy
+  палитры **ноль** `resource-id` с префиксом `mx-` (grep по dump = 0).
+- Root-cause 88: `testTagsAsResourceId` выставлен на ComposeView MainActivity
+  (`MainActivity.kt:104`), но M-х палитра — `ModalBottomSheet`
+  (`MxPaletteSheet.kt:72`), т.е. отдельное окно/`ComposeView` (Dialog), и флаг
+  туда не наследуется ⇒ testTag-и палитры (`mx-input`, `mx-item-*`,
+  `mx-sheet`) в accessibility не экспортируются как resource-id. Поэтому
+  id-матчер для палитры в Maestro не сработает **никогда**. 87 это обходит:
+  фильтр + `tapOn: ".*org-refile.*"` по ТЕКСТУ (yaml:98). Гипотеза фикса
+  (test-only): в 88 заменить оба `tapOn/waitUntil id: mx-item-org-export` на
+  текстовый матчер `".*org-export.*"` (по образцу 87). Сам in-app testTag
+  можно не трогать (Compose-UI-тесты идут по unmerged-дереву).
+- PNG (один, упавший шаг 88): `.maestro/out/20261122-213045/88_emacs_export.debug.log/.maestro/tests/2026-11-22_213459/88 Emacs-export: html_txt через temp-файл зеркала → SAF (T-096, S-016 US-23)/screenshots/step-022-assertCondition-mx-item-org-export.png`;
+  PNG 86: `.../86_emacs_capture.debug.log/.maestro/tests/2026-11-22_213128/86 Emacs-capture: шаблон → предпросмотр → отмена_запись (T-094, S-016 US-21)/screenshots/step-011-assertCondition-Emacs-движок_доступен.png`.
+
+**Итог итерации:** ядро гейта без изменений; гейт **не закрыт**: 00/87 зелёные,
+86 и 88 красные по test-only причинам (прокрутка статус-карточки; id-матчер в
+ModalBottomSheet, нужен текст). Код/флоу не правились — передано executor'у.
+
+**Память:** free 52% до → 52% после (устойчиво >15%); эмулятор и демоны живы.
+
 ## История изменений
 
 | Дата | Что изменилось |
@@ -222,3 +269,4 @@ Maestro-флоу: 87/88 (порядковая зависимость от сос
 | 2026-11-22 | Гейт прогнан (tester flash, Круги: 1): check.sh SUCCESS, connected 166/1 skip/0 fail, Maestro 25/29 + check-90, selftest 190/0, перф в бюджете; красные 87/88/90/92 — root-cause в «Доказательства гейта», код/флоу не правились |
 | 2026-11-22 | Точечный перезапуск после T-233 (R-RERUN, коммит 6674a64): 87 PASS (условный тумблер SKIPPED — AC-1 подтверждён), 90/92 PASS (scrollUntilVisible — AC-2), check-90 FAIL=0; 88 остался красным по другой причине — литерал «Заголовок один» не матчится полносовпадающим `Regex.matches` (узел содержит заголовок+тело), нужен `.*….*` (test-only, не правилось) |
 | 2026-11-22 | Вторая итерация после T-233 круг 2 (коммит 6a797a1): 00/86/87 PASS, 88 FAIL уже на шаге 3 — палитра M-x `tapOn id: mx-item-org-export` без фильтра: `org-export` (~13-й, группа FILE) не компонится `LazyColumn` при открытом IME ⇒ «Element not found»; фикс T-233 круг 2 подтверждён (шаг «.*Заголовок один.*» прошёл), нужен `inputText`/scrollUntilVisible (test-only, не правилось) |
+| 2026-11-22 | Третья итерация после T-233 круг 3 (коммит dc07807): 00/87 PASS; 86 FAIL — движок поднят (`engine ready … bridge 5`), но статус-карточка «Emacs-движок: доступен» ниже экрана (1 swipe мало, нужно `scrollUntilVisible`/2-й swipe); 88 FAIL — фикс фильтра палитры подтверждён (`org-export` виден), но `id: mx-item-org-export` в hierarchy отсутствует: ModalBottomSheet = отдельное окно, `testTagsAsResourceId` не наследуется ⇒ нужен текстовый матчер `.*org-export.*` (как 87:98); test-only, не правилось |

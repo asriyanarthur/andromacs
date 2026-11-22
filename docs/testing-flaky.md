@@ -115,8 +115,12 @@
     (88_emacs_export, 90 с). Для узлов с телом/переносами — `".*Заголовок один.*"`
     (образец: 87_emacs_refile). При «узел виден в иерархии, а матчер не
     срабатывает» — сначала проверить full-match, не таймауты.
-18. **M-x палитра: LazyColumn композит только видимые строки** (T-233,
-    2026-11-22): при открытом IME ~7 строк; `tapOn id: mx-item-<id>` для
-    команды ниже fold → Element not found (org-export ~13-й). Обход:
-    `inputText`-фильтр перед тапом (образец 87: «refile») либо
-    `scrollUntilVisible`. Касается любых длинных списков в Compose-тестах.
+18. **`testTagsAsResourceId` НЕ наследуется в отдельные окна** (T-233,
+    2026-11-22, подтверждено иерархией): флаг задан на ComposeView
+    MainActivity, но ModalBottomSheet (палитра M-x, MxPaletteSheet.kt) и
+    AlertDialog — отдельные окна/ComposeView → в их иерархии **нет**
+    resource-id из testTag, `tapOn id: mx-item-*` не матчится никогда.
+    Обход: текстовые матчеры `".*org-refile.*"` (образец 87_emacs_refile).
+   _secondary_: LazyColumn палитры при открытом IME композит только ~7
+    видимых строк — длинный список сначала фильтровать `inputText`.
+    Касается любых Compose-шитов/диалогов в Maestro-тестах.

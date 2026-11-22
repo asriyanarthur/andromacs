@@ -50,6 +50,8 @@
 | `.maestro/88_emacs_export.yaml` | тот же условный шаг 1; ожидание «Заголовок один» на открытии demo.org 30 → 90 с (холодный движок); круг 2: 3 литерала `"Заголовок один"` → `".*Заголовок один.*"` (полносовпадающий `text` против многострочного `outline-body-2`); круг 3: перед ОБОИМИ тапами `mx-item-org-export` — фильтр палитры (`tapOn "Поле команды M-x"` + `inputText "export"` + wait `visible: {id: mx-item-org-export}`) |
 | `.maestro/90_editor_large_typing.yaml` | `extendedWaitUntil visible large-edit.org` → `scrollUntilVisible` (T-196) |
 | `.maestro/92_table_edit.yaml` | `extendedWaitUntil visible tables.org` → `scrollUntilVisible` (T-196) |
+| `.maestro/86_emacs_capture.yaml` | круг 4: фиксированный `swipe` + `extendedWaitUntil` статуса → `scrollUntilVisible` по «Emacs-движок: доступен» (DOWN, 90 с) + `assertVisible` |
+| `.maestro/88_emacs_export.yaml` | круг 4: все id-матчеры шита/диалогов (вне главного окна) → текстовые матчеры: `mx-item-org-export` ×3 → `.*org-export.*`, `export-format-txt` → `Текст \(TXT\)`, `export-text-close` → `Закрыть`, `export-format-html` → `HTML`, `export-done-ok` → `ОК` |
 
 `run.sh` и фикстуры НЕ правились: mtime-сортировка лечится скроллом во флоу
 (AC-2), а состояние движка — условным шагом внутри флоу (AC-1).
@@ -157,12 +159,90 @@ Root-cause — не таймаут и не матчер, а **ленивая к�
 `tapOnElement {idRegex=mx-item-org-export}`. `YAML.load_stream` (Ruby): 2
 документа, во втором 40 команд — OK.
 
-## Трассировка (R-TRACE)
+### Круг 4 — матчеры вне главного окна (88) + скролл статуса (86)
 
+**Замечание tester'а (R-RERUN, прогон `.maestro/out/20261122-213045`):** 00/87
+PASS, 86/88 FAIL.
+
+1. **88** — `Assertion is false: id: mx-item-org-export is visible`. Фильтр
+   палитры работает (`export` → одна строка `org-export` видна в иерархии), но
+   `id:` не матчится НИКОГДА. Root-cause: `testTagsAsResourceId` задан только
+   на `Box` внутри `setContent` MainActivity (`MainActivity.kt:97–105`) —
+   т.е. на главном окне активности. `MxPaletteSheet` — `ModalBottomSheet`
+   (`MxPaletteSheet.kt:72`), а диалоги экспорта — Compose `AlertDialog`
+   (`EmacsExportDialogs.kt:41–168`): и то, и другое рендерится в СВОЁ окно
+   (свой `ComposeView`/Dialog), флаг туда не наследуется ⇒ resource-id в этих
+   окнах нет ни у одного узла (testTag остаётся только semantic-свойством).
+2. **86** — флак скролла: после `emacs-save` экран у верха, карточка статуса
+   (`emacs-status-detail`, «Emacs-движок: доступен») ниже фолда (~2400 px, в
+   иерархии шага `…/86…/step-011-…json` её узла нет вовсе), одного `swipe`
+   540,1800→540,900 не хватало.
+
+**Аудит id-матчеров 88 (матчер → где живёт → окно → замена):**
+
+| Матчер (было) | Код | Окно | Замена |
+|---|---|---|---|
+| `mx-item-org-export` — wait (шаг 3) | `MxPaletteSheet.kt:109` (`mx-item-${command.id}`), шит `:72` | отдельное (ModalBottomSheet) | `text: ".*org-export.*"` (паттерн 87; узел строки — `TextView` «org-export») |
+| `mx-item-org-export` — tap (шаг 3) | там же | отдельное | `tapOn: ".*org-export.*"` |
+| `export-format-txt` | `EmacsExportDialogs.kt:67`, диалог `:52` | отдельное (AlertDialog) | `tapOn: "Текст \\(TXT\\)"` (`strings.xml:380`) |
+| `export-text-close` | `EmacsExportDialogs.kt:119`, диалог `:96` | отдельное (AlertDialog) | `tapOn: "Закрыть"` (`:385`) |
+| `mx-item-org-export` — wait + tap (шаг 4) | как в шаге 3 | отдельное | `".*org-export.*"` (×2) |
+| `export-format-html` | `EmacsExportDialogs.kt:61` | отдельное (AlertDialog) | `tapOn: "HTML"` (`:379`) |
+| `export-done-ok` | `EmacsExportDialogs.kt:153`, диалог `:148` | отдельное (AlertDialog) | `tapOn: "ОК"` (`:389`) |
+| `emacs-enabled`, `emacs-save`, `emacs-mode` | `SettingsScreen.kt:290/350/315` | ГЛАВНОЕ окно MainActivity | оставлены `id` (флаг наследуется; работают в прогонах 86/87) |
+| `"SAVE"` (DocumentsUI) | системное окно SAF | системное | не менялось — уже текст |
+
+Обоснование «отдельного окна» — иерархия упавшего шага 88
+(`…/screen-hierarchy/step-022-assertCondition-mx-item-org-export.json`): в дампе
+ровно 3 окна (status bar, Gboard, окно с палитрой `[0,0][1080,2400]`), в окне
+палитры **0** `resource-id` и 4 текстовых узла (`export`, `M-x`, `org-export`,
+«Экспорт файла в HTML/TXT (Emacs)») — id там не появится ни при каком таймауте,
+а текст матчится. Окно активности в дамп при открытом шите/диалоге не попадает
+(там же: фон demo.org отсутствует) ⇒ фоновые узлы не создают неоднозначности
+для `Закрыть`/`ОК`/`HTML`.
+
+**Семантика текстовых матчеров (проверено `javap` на установленном Maestro
+2.10.0, `maestro.Filters.textMatches`, байткод `maestro-client.jar`):** узел
+матчится, если `regex.matches(text)` ИЛИ `pattern == text` ИЛИ то же после
+замены `\n`→пробел; regex собирается с `IGNORE_CASE|DOT_MATCHES_ALL|MULTILINE`
+(`Orchestra.REGEX_OPTIONS`). Поэтому «сырые» строки со скобками
+(`Экспорт (Emacs)`, `Закрыть`, `ОК`, `HTML`) матчатся по равенству pattern↔text,
+а для «Текст (TXT)» дополнительно экранированы скобки (`Текст \(TXT\)` в YAML —
+`"Текст \\(TXT\\)"`), чтобы матчер работал и как regex.
+
+**Фикс 86 (test-only):** шаг 1 после `tapOn id: emacs-save` больше не делает
+фиксированный `swipe`, а идёт `scrollUntilVisible` по тексту
+«Emacs-движок: доступен» (`direction: DOWN`, `timeout: 90000`) + `assertVisible`
+тем же текстом. Почему это детерминированно: `scrollUntilVisible` — цикл
+«найти узел → если видимость <100 %, свайп в направлении → повторить» с общим
+бюджетом `timeout`; ожидание AVAILABLE и прокрутка объединены в один бюджет
+(прежние «свайп + wait 90 с» разъезжались: свайпа не хватало). Запас 90 с
+сохранён (холодная распаковка движка при `--only 00,86`). Свайп ПЕРЕД
+`emacs-save` (к самой кнопке) оставлен — он к статусу отношения не имеет.
+
+**Валидность YAML (offline, Maestro 2.10.0, без устройства):**
+`MaestroFlowParser.INSTANCE.parseFlow(path, content)`:
+86 → `commands=40` (было 40: `swipe`+`extendedWaitUntil` → `scrollUntilVisible`+`assertVisible`, 2→2), узел
+`scrollUntilVisibleCommand(selector=ElementSelector(textRegex=Emacs-движок: доступен), direction=DOWN, visibilityPercentage=100, timeout=90000)` + `assertCondition visible=textRegex=Emacs-движок: доступен`;
+88 → `commands=41` (как в круге 3: все 8 замен 1→1), новые узлы `assertCondition visible=textRegex=.*org-export.*`,
+`tapOnElement textRegex=.*org-export.*` (×3), `textRegex=Текст \(TXT\)`,
+`textRegex=Закрыть`, `textRegex=HTML`, `textRegex=ОК`; в 88 не осталось ни одного
+`id`, кроме `emacs-enabled`/`emacs-save`/`emacs-mode` (главное окно).
+`git status` — изменены только 2 файла флоу (+ этот task-файл); `CHANGELOG.md`
+не правился — правка test-only, для пользователя ничего не меняется (круги 1–3
+тоже без записи).
+
+## Трассировка (R-TRACE)
 Состояние фикстур на входе каждого флоу — после per-flow reseed (T-215):
 seed-папка = `.maestro/fixtures/*` + перф-файлы; `large-edit.org` reseed НЕ
 возвращает (единственный мутатор — флоу 90, его читает `check-90.sh`); настройки
 приложения и выбранная SAF-папка живут весь сьют (reseed их не сбрасывает).
+
+### 86_emacs_capture.yaml — изменённый шаг (круг 4)
+
+| # | Шаг | Состояние после шага |
+|---|---|---|
+| 1 | `☰` → «Настройки» → wait «Emacs-движок» → tap `emacs-enabled` → `swipe` (к кнопке «Сохранить») → tap `emacs-save` → `scrollUntilVisible` «Emacs-движок: доступен» (DOWN, 90 с) → `assertVisible` тот же текст | движок ON и AVAILABLE; карточка статуса прокручена в кадр детерминированно (было: один фиксированный `swipe` + wait — статус ниже фолда, флак 86 в гейте T-097). Свайп перед `emacs-save` не тронут (нужен кнопке, не статусу) |
 
 ### 87_emacs_refile.yaml
 
@@ -190,10 +270,10 @@ seed-папка = `.maestro/fixtures/*` + перф-файлы; `large-edit.org` 
 | 1 | `launchApp clearState:false` → wait `Agenda: .*` | повестка; demo.org reseed-нут (исходный) |
 | 2 | шаг 1 идентичен 87 (условный `runFlow` + `swipe` + wait AVAILABLE 90 с + `assertVisible emacs-mode`) | движок ON/AVAILABLE; в полном прогоне — без перезапуска (после 87 он уже ON), в изоляции — холодный старт, покрыт wait'ом |
 | 3 | `back` → «Agenda: .*» → `☰` → `scrollUntilVisible demo\\.org` → tap | outline demo.org; wait `.*Заголовок один.*` 90 с (полносовпадающий `text` + многострочный `outline-body-2` ⇒ нужен regex, круг 2) — холодный первый разбор после включения движка (прежние 30 с не хватало, T-097 №2) |
-| 4 | `M-x` → `Поле команды M-x` + `export` → wait `{id: mx-item-org-export}` → tap `mx-item-org-export` → «Экспорт (Emacs)» → `export-format-txt` | палитра отфильтрована запросом (круг 3: без фильтра `org-export` ~13-й и не компонится `LazyColumn` при IME — «Element not found»); после `export`: одна строка `org-export` (fuzzy-матч единственный) → «Экспорт: текст (Emacs)», текст содержит demo.org |
-| 5 | `export-text-close` → wait `.*Заголовок один.*` | temp удалён, исходный .org не менялся, снова outline (regex — тот же матчер, круг 2) |
-| 6 | `M-x` → `Поле команды M-x` + `export` → wait `{id: mx-item-org-export}` → tap `mx-item-org-export` → «Экспорт (Emacs)» → `export-format-html` → wait «SAVE» → tap | палитра открыта заново ⇒ поле пустое, фильтр введён ВТОРОЙ раз (круг 3); далее системный SAF (create, demo.html) → «Файл сохранён.» |
-| 7 | `export-done-ok` → wait `.*Заголовок один.*` | outline demo.org, файл не изменён (экспорт read-only); regex — тот же матчер, круг 2 |
+| 4 | `M-x` → `Поле команды M-x` + `export` → wait `.*org-export.*` → tap `.*org-export.*` → «Экспорт (Emacs)» → tap `Текст \(TXT\)` | палитра отфильтрована запросом (круг 3: без фильтра `org-export` ~13-й и не компонится `LazyColumn` при IME — «Element not found»); после `export`: одна строка `org-export` (fuzzy-матч единственный). Круг 4: палитра и диалог формата — ОТДЕЛЬНЫЕ окна ⇒ матчеры текстовые (`mx-item-*`/`export-format-*` как resource-id не существуют) → «Экспорт: текст (Emacs)», текст содержит demo.org |
+| 5 | tap `Закрыть` → wait `.*Заголовок один.*` | кнопка диалога текста матчится текстом (круг 4, id `export-text-close` вне главного окна); temp удалён, исходный .org не менялся, снова outline (regex — матчер круга 2) |
+| 6 | `M-x` → `Поле команды M-x` + `export` → wait `.*org-export.*` → tap `.*org-export.*` → «Экспорт (Emacs)» → tap `HTML` → wait «SAVE» → tap | палитра открыта заново ⇒ поле пустое, фильтр введён ВТОРОЙ раз (круг 3); круг 4: матчеры текстовые (шит + AlertDialog формата), далее системный SAF (create, demo.html) → «Файл сохранён.» |
+| 7 | tap `ОК` → wait `.*Заголовок один.*` | круг 4: кнопка диалога Done — текст `ОК` (id `export-done-ok` вне главного окна); outline demo.org, файл не изменён (экспорт read-only); regex — матчер круга 2 |
 
 ### 90_editor_large_typing.yaml
 
@@ -228,3 +308,4 @@ seed-папка = `.maestro/fixtures/*` + перф-файлы; `large-edit.org` 
 | 2026-11-22 | Подтверждено фактическим прогоном (tester, R-RERUN, коммит 6674a64): AC-1 — 87 PASS в полном порядке 00,86,87,88 (`runFlow … checked` → SKIPPED, тумблер не тронут); AC-2 — 90/92 PASS через `scrollUntilVisible`; check-90 FAIL=0. 88 остаётся красным по другой причине (литерал vs полносовпадающий `Regex.matches`), см. T-097 |
 | 2026-11-22 | Круги: 2; executor flash. Test-only фикс 88 по замечанию tester'а: `text` в Maestro — полное совпадение `Regex.matches` (+ фолбэк `\n`→пробел), узел `outline-body-2` многострочный ⇒ 3 литерала `"Заголовок один"` → `".*Заголовок один.*"` (строки 85/111/141); прочие text-матчеры 88 — однострочные литералы, не тронуты. Валидация offline: `MaestroFlowParser.parseFlow` OK, `commands=35` (как в круге 1), все 4 ожидания `.*Заголовок один.*`; `YAML.load_stream` OK. Maestro/эмулятор не запускались (перезапуск — tester), демоны не тронуты, не коммичено |
 | 2026-11-22 | Круги: 3; executor flash. Test-only фикс 88 по замечанию tester'а (прогон `.maestro/out/20261122-212118`): матчер круга 2 подтверждён, но шаг 3 падал `Element not found: mx-item-org-export` — `org-export` ~13-й пункт (группа FILE после 9 heading) и не компонится `LazyColumn` при открытом IME (~7 строк). В оба шага палитры (3 — txt, 4 — html) добавлен фильтр `tapOn "Поле команды M-x"` + `inputText "export"` + `extendedWaitUntil visible: {id: mx-item-org-export}` (2 тапа `mx-item-org-export` закрыты, других `mx-item-*` в 88 нет). Проверено реальным `FuzzyMatch.rank`: по `export` матчится ровно `org-export` ⇒ одна строка, скролл не нужен. YAML offline: `MaestroFlowParser` `commands=41` (+6), `YAML.load_stream` OK. Maestro/эмулятор не запускались (перезапуск — tester), демоны не тронуты, не коммичено |
+| 2026-11-22 | Круги: 4; executor flash (test-only). По отчёту tester'а (`.maestro/out/20261122-213045`, 00/87 PASS, 86/88 FAIL): (1) 88 — палитра `MxPaletteSheet` (ModalBottomSheet) и диалоги экспорта (Compose AlertDialog) живут в ОТДЕЛЬНЫХ окнах, куда `testTagsAsResourceId` из MainActivity не наследуется ⇒ 7 id-матчеров шита/диалогов заменены текстовыми по `strings.xml` (`mx-item-org-export` ×3 → `.*org-export.*`, `export-format-txt` → `Текст \(TXT\)`, `export-text-close` → `Закрыть`, `export-format-html` → `HTML`, `export-done-ok` → `ОК`); id главного окна (`emacs-enabled`/`emacs-save`/`emacs-mode`) оставлены. (2) 86 — фиксированный `swipe`+`extendedWaitUntil` статуса → `scrollUntilVisible` «Emacs-движок: доступен» (DOWN, 90 с) + `assertVisible`. YAML offline: `MaestroFlowParser` 86 `commands=40`, 88 `commands=41`, все новые textRegex подтверждены; `javap` `maestro.Filters.textMatches` (regex.matches → pattern==text → `\n`→пробел). Maestro/эмулятор не запускались (перезапуск — tester), демоны не тронуты, не коммичено |

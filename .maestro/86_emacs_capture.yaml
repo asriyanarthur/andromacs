@@ -41,9 +41,17 @@ name: "86 Emacs-capture: шаблон → предпросмотр → отме�
     end: 540, 900
 - tapOn:
     id: "emacs-save"
-- extendedWaitUntil:
-    visible: "Emacs-движок: доступен"
+# T-233 круг 4: карточка статуса ниже кнопки «Сохранить» (в упавшем прогоне
+# 20261122-213045 узел `emacs-status-detail` был на ~2400 px, за нижним краем
+# экрана) — одного фиксированного swipe не хватало, отсюда флак. Вместо него
+# `scrollUntilVisible` (паттерн 87/88, T-196): ждёт появления текста (холодная
+# распаковка — запас 90 с) и доводит узел до 100% видимости, затем assert.
+- scrollUntilVisible:
+    element:
+      text: "Emacs-движок: доступен"
+    direction: DOWN
     timeout: 90000
+- assertVisible: "Emacs-движок: доступен"
 # Состояние: движок AVAILABLE (bridge 3). Возвращаемся на повестку.
 - back
 - extendedWaitUntil:

@@ -9,7 +9,12 @@ name: "88 Emacs-export: html/txt через temp-файл зеркала → SAF
 # «Файл сохранён.» Исходный demo.org не меняется (экспорт только читает).
 #
 # Трассировка состояния (R-TRACE) — в docs/tasks/T-096-emacs-export.md.
-# testTag-и доступны как resource-id (MainActivity: testTagsAsResourceId, T-094).
+# testTag-и доступны как resource-id (MainActivity: testTagsAsResourceId, T-094)
+# ТОЛЬКО в главном окне MainActivity. Палитра M-x (ModalBottomSheet) и диалоги
+# экспорта (Compose AlertDialog) — отдельные окна со своими ComposeView: флаг
+# testTagsAsResourceId туда не наследуется, resource-id в них нет вовсе. Поэтому
+# всё, что живёт в шите/диалоге, матчится ТЕКСТОМ exact-строк из strings.xml
+# (T-233 круг 4); id остались только у элементов главного окна.
 #
 # SAF-выдача — ACTION_CREATE_DOCUMENT (mime text/html|text/plain). На эмуляторе
 # (английская локаль) DocumentsUI в режиме сохранения показывает поле имени
@@ -97,26 +102,32 @@ name: "88 Emacs-export: html/txt через temp-файл зеркала → SAF
 # запрос в поле палитры (паттерн 87:94): список сужается до одной строки.
 - tapOn: "Поле команды M-x"
 - inputText: "export"
+# T-233 круг 4: палитра — ОТДЕЛЬНОЕ окно (ModalBottomSheet, MxPaletteSheet.kt:72),
+# testTagsAsResourceId с MainActivity туда не наследуется ⇒ `mx-item-*` как
+# resource-id не существует никогда (иерархия упавшего прогона 20261122-213045:
+# в окне палитры 0 resource-id, но текстовые узлы «org-export» /
+# «Экспорт файла в HTML/TXT (Emacs)» есть). Матчим текст id команды — паттерн 87.
 - extendedWaitUntil:
-    visible:
-      id: "mx-item-org-export"
+    visible: ".*org-export.*"
     timeout: 15000
-- tapOn:
-    id: "mx-item-org-export"
+- tapOn: ".*org-export.*"
 - extendedWaitUntil:
     visible: "Экспорт (Emacs)"
     timeout: 15000
 # Выбираем TXT: движок экспортирует (ox-ascii) → показываем текст.
-- tapOn:
-    id: "export-format-txt"
+# Диалог формата — AlertDialog (EmacsExportDialogs.kt:52): отдельное окно, id
+# `export-format-*` не виден ⇒ тапаем по тексту кнопки (strings.xml:380
+# «Текст (TXT)»); скобки экранированы, чтобы матчер работал и как regex.
+- tapOn: "Текст \\(TXT\\)"
 - extendedWaitUntil:
     visible: "Экспорт: текст (Emacs)"
     timeout: 30000
 # Текст экспорта содержит заголовки demo.org (utf-8, правила Org).
 - assertVisible: ".*Заголовок один.*"
 # «Закрыть» — temp удалён, исходный .org не менялся (записи не было).
-- tapOn:
-    id: "export-text-close"
+# Диалог текста — тоже AlertDialog (EmacsExportDialogs.kt:96) ⇒ текст кнопки
+# (strings.xml:385 «Закрыть»); в окне диалога это единственный такой узел.
+- tapOn: "Закрыть"
 - extendedWaitUntil:
     visible: ".*Заголовок один.*"
     timeout: 15000
@@ -131,17 +142,18 @@ name: "88 Emacs-export: html/txt через temp-файл зеркала → SAF
 # не сохраняет — лист выходит из композиции), поэтому фильтр нужен ВТОРОЙ раз.
 - tapOn: "Поле команды M-x"
 - inputText: "export"
+# T-233 круг 4: то же окно палитры (круг 3: поле пустое ⇒ фильтр нужен заново);
+# матчер — текст, не id (см. комментарий шага 3).
 - extendedWaitUntil:
-    visible:
-      id: "mx-item-org-export"
+    visible: ".*org-export.*"
     timeout: 15000
-- tapOn:
-    id: "mx-item-org-export"
+- tapOn: ".*org-export.*"
 - extendedWaitUntil:
     visible: "Экспорт (Emacs)"
     timeout: 15000
-- tapOn:
-    id: "export-format-html"
+# Диалог формата — отдельное окно (см. шаг 3): текст кнопки «HTML»
+# (strings.xml:379), метасимволов нет.
+- tapOn: "HTML"
 # Состояние: движок экспортирует (ox-html) → приложение открывает системный
 # SAF-диалог сохранения (DocumentsUI, create-режим, имя demo.html).
 - extendedWaitUntil:
@@ -152,8 +164,10 @@ name: "88 Emacs-export: html/txt через temp-файл зеркала → SAF
 - extendedWaitUntil:
     visible: "Файл сохранён."
     timeout: 30000
-- tapOn:
-    id: "export-done-ok"
+# Диалог «Файл сохранён.» — AlertDialog Done (EmacsExportDialogs.kt:148), тоже
+# отдельное окно: id `export-done-ok` не виден ⇒ текст кнопки «ОК»
+# (strings.xml:389). Клавиатуры на экране нет — «ОК» единственный такой узел.
+- tapOn: "ОК"
 # Состояние: outline demo.org, исходный файл не изменён (экспорт — read-only).
 - extendedWaitUntil:
     visible: ".*Заголовок один.*"
