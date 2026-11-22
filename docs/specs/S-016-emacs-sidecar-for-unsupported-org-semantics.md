@@ -2,9 +2,9 @@
 
 - **ID:** S-016
 - **Статус:** `implemented` (2026-11-22, M51: T-090…T-097 + T-233; гейт —
-  [T-097](../tasks/T-097-m51-gate-close.md); AC milestone ожидается —
-  dogfood владельцем; latex/pdf исключены решением владельца 2026-11-22,
-  OQ-029 закрыт; write-path — [ADR-0023](../adr/0023-engine-computes-app-writes.md))
+  [T-097](../tasks/T-097-m51-gate-close.md); **«принимаю» владельца
+  2026-11-22**; latex/pdf исключены решением владельца, OQ-029 закрыт;
+  write-path — [ADR-0023](../adr/0023-engine-computes-app-writes.md))
 - **Связанные ADR:** 0017 (Rust — единственный парсер, Emacs — «хвост»),
   0016 (Rust-ядро), 0005 (Emacs — опциональный sidecar),
   0006 (файлы целиком не гоняем в Emacs), 0012 (встроенный бинарник Emacs),
