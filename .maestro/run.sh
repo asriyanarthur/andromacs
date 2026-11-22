@@ -150,6 +150,11 @@ stage_fixtures() {
   mkdir -p "$FIXTURES_STAGE"
   cp -R "$DIR/fixtures/." "$FIXTURES_STAGE/" \
     || { fail "Не удалось скопировать фикстуры в staging"; exit 1; }
+  # id-фикстуры (T-234): канон в test-fixtures/org (оттуда же читают JVM-тесты);
+  # в staging копируются ради подстановки __TODAY__/__TODAY_DOW__ циклом ниже.
+  cp "$REPO_ROOT/test-fixtures/org/id-source.org" "$REPO_ROOT/test-fixtures/org/id-target.org" \
+    "$FIXTURES_STAGE/" \
+    || { fail "Не удалось скопировать id-фикстуры в staging"; exit 1; }
   for f in "$FIXTURES_STAGE"/*.org; do
     [[ -e "$f" ]] || continue
     tmp="$f.tmp"
@@ -197,6 +202,8 @@ seed_device() {
   for f in "$DIR"/fixtures/*.org; do
     [[ -e "$f" ]] && KEEP_ORG+=("$(basename "$f")")
   done
+  # id-фикстуры T-234 (канон test-fixtures/org, pushятся через staging).
+  KEEP_ORG+=("id-source.org" "id-target.org")
   KEEP_ORG+=("large-edit.org")
   for f in "$PERF_DIR"/*.org; do
     [[ -e "$f" ]] && KEEP_ORG+=("$(basename "$f")")

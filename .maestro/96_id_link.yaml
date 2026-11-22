@@ -1,0 +1,104 @@
+appId: com.example.andromacs
+name: "96 id-ссылки: переход через индекс Room (T-234, S-009 §18)"
+
+---
+# T-234 (S-009 §18, FR-ID5/AC-5/AC-6, TC-10): тап по [[id:…][…]] в ТЕЛЕ
+# заголовка outline открывает целевой файл на заголовке (резолв через индекс
+# Room v4, без Emacs); битая id-ссылка даёт диалог «не найден» без перехода.
+#
+# Фикстуры (канон test-fixtures/org, seed через staging run.sh): id-source.org
+# (ссылка в теле + битая ссылка + ссылка в заголовке) и id-target.org
+# (заголовок с :ID:). Цель — TODO-задача на сегодня: её строка в повестке —
+# сигнал «индекс построен» (повестка читает ту же таблицу headlines, что и
+# findByOrgId; прецедент флоу 65b). Новые контролы — только диалог; теги
+# существующие (outline-*), поэтому ассерты — по тексту.
+#
+# Трассировка R-TRACE — в комментариях «Состояние» после каждого шага.
+
+# Состояние: seed-папка восстановлена run.sh (per-flow reseed, T-215), даты
+# __TODAY__/__TODAY_DOW__ подставлены; приложение установлено, папка выбрана
+# флоу 00 (pm clear run.sh стирает выбор — 00 обязателен в --only, R-RERUN).
+- launchApp
+# Состояние: домашний экран — повестка (S-022); синк зеркала и индекс-пасс
+# запущены после выбора папки.
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+
+# Состояние: индекс построен — строка цели видна в секции «Сегодня»
+# (RoomAgendaRepository читает headlines; orgId заполнен тем же пассом, v4).
+- extendedWaitUntil:
+    visible: ".*Цель id-ссылки.*"
+    timeout: 120000
+
+# Состояние: drawer открыт поверх повестки; список .org (14 файлов, включая
+# id-source.org/id-target.org T-234) — прокручиваем к источнику.
+- tapOn: "☰"
+- scrollUntilVisible:
+    element:
+      text: "id-source\\.org"
+    direction: DOWN
+    timeout: 20000
+# Состояние: id-source.org открыт в outline; заголовки и тело со ссылками видны.
+- tapOn: "id-source.org"
+- extendedWaitUntil:
+    visible: ".*Источник id-ссылок.*"
+    timeout: 30000
+
+# Состояние: тап по id-ссылке в теле → ResolvedLink.Id → индекс →
+# Found(id-target.org, строка заголовка) → onOpenFileLink →
+# navState.replace(Screen.Outline(path, startLine)). Ссылки в outline — НЕ
+# отдельные узлы accessibility (LinkAnnotation внутри TextView), поэтому
+# Maestro тапает ЦЕНТР узла тела; фикстура сверстана так, что средняя
+# визуальная строка узла — сама ссылка (UUID переносится на две строки).
+- tapOn: ".*перейти к цели.*"
+# Состояние: открыт id-target.org НА заголовке: фокус-сужение на цели
+# (initialStartLine, как у file-ссылок с ::NN), вводный раздел скрыт.
+- extendedWaitUntil:
+    visible: "id-target.org"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "Фокус: Цель id-ссылки"
+    timeout: 30000
+- assertVisible: ".*Тело целевого заголовка.*"
+- assertNotVisible: ".*Вводный раздел.*"
+
+# Состояние: «Назад» №1 снимает фокус-сужение (S-019 FR-7: диспетчер корня
+# сначала отдаёт «Назад» экрану), файл id-target.org остаётся открытым.
+- back
+- extendedWaitUntil:
+    notVisible: "Фокус: Цель id-ссылки"
+    timeout: 15000
+# Состояние: «Назад» №2 — повестка (replace снял источник со стека).
+- back
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 20000
+
+# Состояние: источник открыт повторно (новый ViewModel; индекс уже построен).
+- tapOn: "☰"
+- scrollUntilVisible:
+    element:
+      text: "id-source\\.org"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "id-source.org"
+- extendedWaitUntil:
+    visible: ".*Битая id-ссылка.*"
+    timeout: 30000
+
+# Состояние: тап по битой ссылке → NotFound → диалог (FR-ID5), перехода нет.
+# Узел «Битая id-ссылка»: заголовок + ссылка + строка текста — центр узла
+# попадает в строку ссылки (см. комментарий выше). Диалог — отдельное окно:
+# узлы экрана под ним в accessibility-дамп не попадают, поэтому «остались в
+# файле» проверяется ПОСЛЕ закрытия диалога (финальный ассерт).
+- tapOn: ".*битая ссылка.*"
+- extendedWaitUntil:
+    visible: "Заголовок с таким ID не найден."
+    timeout: 15000
+# Состояние: диалог закрыт — остались в исходном файле, приложение живо.
+- tapOn: "Закрыть"
+- extendedWaitUntil:
+    notVisible: "Заголовок с таким ID не найден."
+    timeout: 15000
+- assertVisible: ".*Источник id-ссылок.*"
