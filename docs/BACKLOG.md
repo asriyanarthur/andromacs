@@ -5,7 +5,7 @@
 Детали задач: [docs/tasks/](tasks/).
 
 > В этом файле живут только **активные и запланированные** задачи. Закрытые
-> milestone (M0…M49) — в едином архиве:
+> milestone (M0…M50) — в едином архиве:
 > [docs/history/milestones/](history/milestones/README.md) (один milestone —
 > один файл).
 > Milestone закрывается подтверждением владельца (AC) → раздел переносится в
@@ -31,12 +31,6 @@
 > Решение владельца 2026-11-17: (8) мелкие UI-правки (S, ≤3 файлов, без
 > навигации/hoisted-состояния/диспетчера «Назад») — executor flash
 > (R-MODEL ред. 2026-11-17).
-
-## M50 — TODO-семантика из файла (S-021 ред. 2026-11-22, OQ-039/040)
-
-| Задача | Название | Статус |
-|---|---|---|
-| T-232 | Done/workflow из #+TODO: файла (настройка — fallback): per-row isDone в индексе Room v3, повестка/чипы/фейсы outline+editor/TODO-цикл per-file; фикстура keywords.org + флоу 65b; AC-7…AC-11 | done (2026-11-22; parser 359/0, emacs 99/0, app 569/0, instrumented 4 класса 113/0, Maestro 00/65/65b/70/80 — 5/5, Room v3 rebuild на устройстве, visual sanity; деплой — реестр; AC-11 dogfood ожидается; Круги: 1, executor-pro) |
 
 ## Правила ведения
 
