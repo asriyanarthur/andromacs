@@ -51,8 +51,8 @@
 | T-094 | Emacs-capture: `capture/render` + предпросмотр + save-pipeline | done (2026-11-22; emacs 119/0, editor 288/0, app 596/0, selftest 110/0, instr 6/0; Круги: 3; executor-pro qwen4-max-preview) |
 | T-095 | Emacs-refile: `refile/plan` + RefileCommit (двухфайловый, rollback) | done (2026-11-22; emacs 130/0, editor 299/0, app 608/0, selftest 158/0, instr 7/0; Круги: 1; executor-pro qwen4-max-preview) |
 | T-096 | Emacs-export: html/txt → `.exports/` temp → SAF | done (2026-11-22; emacs 143/0, io 247/0, app 629/0, selftest 190/0, instr 49/0; Круги: 1; executor-pro qwen4-max-preview) |
-| T-097 | Гейт M51: полный прогон (обоснован write-path) + замеры + деплой + AC владельца | in-progress (2026-11-22: ядро зелёное — check.sh/connected 166/0/selftest 190/0/перф в бюджетах; Maestro 25/29 → фикс флоу T-233) |
-| T-233 | Фикс Maestro-флоу гейта: детерминированный движок 87/88 + scrollUntilVisible 90/92 | todo |
+| T-097 | Гейт M51: полный прогон (обоснован write-path) + замеры + деплой + AC владельца | done (2026-11-22: check.sh JVM 1715/0+cargo 19/0, connected 166/0 (1 skip), Maestro 29/29 после T-233, check-90 11/11, selftest 190/0, перф в бюджетах; Круги: 1+4 итерации перезапуска; tester flash) |
+| T-233 | Фикс Maestro-флоу гейта: детерминированный движок 87/88 + scrollUntilVisible 90/92 | done (2026-11-22; Круги: 4; executor flash — тумблер/full-match/фильтр/отдельные окна+скролл; цепочка 00,86,87,88 4/4) |
 
 ## Правила ведения
 
