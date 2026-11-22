@@ -5,7 +5,7 @@
 Детали задач: [docs/tasks/](tasks/).
 
 > В этом файле живут только **активные и запланированные** задачи. Закрытые
-> milestone (M0…M46) — в едином архиве:
+> milestone (M0…M49) — в едином архиве:
 > [docs/history/milestones/](history/milestones/README.md) (один milestone —
 > один файл).
 > Milestone закрывается подтверждением владельца (AC) → раздел переносится в
@@ -31,18 +31,6 @@
 > Решение владельца 2026-11-17: (8) мелкие UI-правки (S, ≤3 файлов, без
 > навигации/hoisted-состояния/диспетчера «Назад») — executor flash
 > (R-MODEL ред. 2026-11-17).
-
-## M48 — M-x: плавающая кнопка вместо полосы-ручки (S-038 ред. 2026-11-20)
-
-| Задача | Название | Статус |
-|---|---|---|
-| T-230 | FAB «M-x» в правом нижнем углу области контента (outline/agenda) вместо полосы-ручки «⌃»; тап открывает палитру; спека S-038 ред. 2026-11-20, AC-14…AC-17 | done (2026-11-20; JVM 548/0, instrumented 93/0, Maestro 00/39a-c 4/4, visual sanity light+dark; деплой — реестр; AC-17 dogfood ожидается; Круги: 1, executor-pro) |
-
-## M49 — #+STARTUP: начальная свёртка outline (S-040)
-
-| Задача | Название | Статус |
-|---|---|---|
-| T-231 | Разбор #+STARTUP (overview/content/showall/showeverything/show2…5levels) + применение при загрузке outline (reveal фокуса/скролла, expandAll при фильтре); фикстуры/флоу Maestro; спека S-040, AC-1…AC-4 | done (2026-11-21; parser 350/0, app 558/0, OutlineScreenTest 44/0, Maestro 00/30/30b/35/39a/40/80 — 7/7, visual sanity; деплой — реестр; AC-4 dogfood ожидается; Круги: 1, executor-pro) |
 
 ## Правила ведения
 
