@@ -8,15 +8,25 @@ import com.example.andromacs.core.editor.EditWindowController
 import com.example.andromacs.core.editor.EditWindowPolicy
 import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.editor.EditorWindow
+import com.example.andromacs.core.editor.HeadingAtCursor
 import com.example.andromacs.core.editor.LargeFileEditPolicy
 import com.example.andromacs.core.editor.OrgTable
+import com.example.andromacs.core.editor.PlanningDate
+import com.example.andromacs.core.editor.PlanningEdit
+import com.example.andromacs.core.editor.PlanningEditResult
+import com.example.andromacs.core.editor.TodoEditResult
+import com.example.andromacs.core.editor.TodoKeywordEdit
+import com.example.andromacs.core.editor.TodoTarget
 import com.example.andromacs.core.io.save.ConflictOutcome
 import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
+import com.example.andromacs.core.parser.OrgTodoKeywords
+import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.feature.outline.NarrowingSession
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -489,6 +499,192 @@ class EditorViewModel(
             if (delta == null) TABLE_ALIGN_EVENT else TABLE_MOVE_COLUMN_EVENT,
             attributes = attributes,
         )
+    }
+
+    // --- M-x editor commands (S-038 §5.6, ред. M53, T-235) ------------------
+
+    /**
+     * The headline under the cursor for the M-x heading commands (FR-E3):
+     * [absoluteCursorOffset] is a document LF offset (the coordinate space of
+     * [onSelectionChanged] / the windowed editor), mapped to a line over the
+     * **whole** buffer — never over the visible window (S-029). `null` when
+     * the cursor sits before the first headline (or nothing is loaded).
+     */
+    fun mxHeadingLine(absoluteCursorOffset: Int): Int? {
+        val loaded = _state.value as? EditorState.Loaded ?: return null
+        val line = lineOfAbsoluteOffset(loaded.buffer, absoluteCursorOffset)
+        return HeadingAtCursor.find(loaded.buffer, line)
+    }
+
+    /**
+     * `org-todo` of the editor palette (FR-E3): cycles the TODO keyword of
+     * the headline under the cursor through the **effective set of the
+     * buffer** (its `#+TODO:` directive wins over [fallbackKeywords], S-021
+     * FR-7 ред. M50) using the pure [TodoKeywordEdit] engine.
+     *
+     * The edit is ONE buffer change (dirty, one undo step, no forced save —
+     * [applyMxEdit]). Returns `false` when there is no headline under the
+     * cursor: the buffer stays untouched and the screen shows
+     * `editor_mx_no_headline`.
+     */
+    fun mxCycleTodo(absoluteCursorOffset: Int, fallbackKeywords: TodoKeywordSet): Boolean {
+        val loaded = _state.value as? EditorState.Loaded ?: return false
+        val buffer = loaded.buffer
+        val line = mxHeadingLine(absoluteCursorOffset) ?: return false
+        val keywords = effectiveMxKeywords(buffer, fallbackKeywords)
+        val current = headlineKeyword(buffer[line], keywords)
+        val result = TodoKeywordEdit.apply(
+            buffer = buffer,
+            target = TodoTarget(startLine = line, currentKeyword = current),
+            nextKeyword = keywords.nextOf(current),
+        )
+        val next = (result as? TodoEditResult.Success)?.buffer ?: return false
+        applyMxEdit(next, editedLine = line)
+        return true
+    }
+
+    /**
+     * The existing planning date of [type] on the headline at [headlineLine]
+     * (FR-E3/FR-P4): initial selection of the command DatePicker and the
+     * «Убрать дату» availability. Only the first line directly after the
+     * headline counts when it is a planning line — the same rule as
+     * [PlanningEdit]; `null` when there is no such entry.
+     */
+    fun mxPlanningDateAt(headlineLine: Int, type: PlanningDate.Type): LocalDate? {
+        val loaded = _state.value as? EditorState.Loaded ?: return null
+        val line = loaded.buffer.lines.getOrNull(headlineLine + 1) ?: return null
+        if (!MX_PLANNING_LINE.containsMatchIn(line)) return null
+        return PlanningDate.find(line).firstOrNull { it.type == type }?.date
+    }
+
+    /**
+     * `org-schedule`/`org-deadline` of the editor palette (FR-E3): sets
+     * ([date] non-null) or removes ([date] null) the planning entry of the
+     * headline at [headlineLine] through the pure [PlanningEdit] engine
+     * (T-208). ONE buffer change ([applyMxEdit]); `false` when the line is
+     * not a headline — the buffer stays untouched.
+     */
+    fun mxSetPlanningAt(headlineLine: Int, type: PlanningDate.Type, date: LocalDate?): Boolean {
+        val loaded = _state.value as? EditorState.Loaded ?: return false
+        val result = if (date != null) {
+            PlanningEdit.set(loaded.buffer, headlineLine, type, date)
+        } else {
+            PlanningEdit.remove(loaded.buffer, headlineLine, type)
+        }
+        val next = (result as? PlanningEditResult.Success)?.buffer ?: return false
+        applyMxEdit(next, editedLine = headlineLine)
+        return true
+    }
+
+    /**
+     * Applies an M-x command edit as ONE buffer change (FR-E3): the same
+     * history pattern as [onTextChanged]/[applyTableAction] — the snapshot
+     * the user saw, one new history entry, redo dropped, window stacks
+     * trimmed. Dirty follows the content; saving is NOT forced (the user
+     * saves via the top bar or `save-buffer`). A no-op result (the engine
+     * returned the same instance) touches nothing.
+     *
+     * [editedLine] is the headline the command targeted: the narrowing range
+     * and the edit window follow inserted/deleted lines around it, so a
+     * planning line added inside the focused subtree stays visible.
+     */
+    private fun applyMxEdit(next: EditorBuffer, editedLine: Int) {
+        val loaded = _state.value as? EditorState.Loaded ?: return
+        if (next === loaded.buffer) return
+        val oldLineCount = loaded.buffer.lineCount
+        val previousSnapshot = currentSnapshot()
+        undoWindows.addLast(previousSnapshot)
+        redoWindows.clear()
+        val currentHistory = history ?: EditHistory(loaded.buffer).also { history = it }
+        val updated = currentHistory.record(next)
+        trimWindowHistory()
+        _state.value = EditorState.Loaded(updated)
+
+        val delta = updated.lineCount - oldLineCount
+        shiftNarrowingForMxEdit(editedLine, delta)
+        revalidateWindow(updated)
+        windowDocument?.update(updated)
+        windowController?.let { controller ->
+            controller.onDocumentChanged(oldLineCount, updated.lineCount)
+            controller.setOuterBounds(_narrowing.value.window)
+            // Keep the visible window covering the edited headline: a line
+            // inserted inside it must not push the window's tail out of view.
+            val window = currentEditWindow
+            if (window != null && delta != 0 &&
+                editedLine >= window.startLine && editedLine < window.endExclusive
+            ) {
+                val end = (window.endExclusive + delta)
+                    .coerceIn(window.startLine + 1, updated.lineCount)
+                controller.setWindow(EditorWindow(window.startLine, end))
+            }
+            currentEditWindow = controller.window
+            publishWindow()
+        }
+        publishHistory()
+        if (_saveState.value !is EditorSaveState.Saving) {
+            _saveState.value = EditorSaveState.Idle
+        }
+    }
+
+    /**
+     * Moves the narrowing bounds with an M-x edit (FR-E3): a line inserted
+     * or deleted inside the focused subtree grows/shrinks its end; an edit
+     * above the range shifts both bounds. The headline under the cursor is
+     * always inside the range when narrowed (the range starts at a
+     * headline), the first branch is defensive.
+     */
+    private fun shiftNarrowingForMxEdit(editedLine: Int, delta: Int) {
+        if (delta == 0) return
+        val current = _narrowing.value.window ?: return
+        val moved = when {
+            editedLine < current.startLine ->
+                EditorWindow(current.startLine + delta, current.endExclusive + delta)
+            editedLine < current.endExclusive ->
+                EditorWindow(
+                    current.startLine,
+                    (current.endExclusive + delta).coerceAtLeast(current.startLine + 1),
+                )
+            else -> return
+        }
+        _narrowing.value = _narrowing.value.copy(window = moved)
+    }
+
+    /**
+     * Document line of an absolute LF [offset]. The editor's offset space is
+     * LF-normalized ([EditorBuffer.editableText], [BufferWindowDocument]):
+     * every line occupies `length + 1` characters regardless of the original
+     * CRLF/LF separators. O(lines) — M-x commands are rare, not keystrokes.
+     */
+    private fun lineOfAbsoluteOffset(buffer: EditorBuffer, offset: Int): Int {
+        var remaining = offset.coerceAtLeast(0)
+        for (index in 0 until buffer.lineCount) {
+            val length = buffer[index].length
+            if (remaining <= length) return index
+            remaining -= length + 1
+        }
+        return maxOf(0, buffer.lineCount - 1)
+    }
+
+    /** Effective TODO set of the buffer: its first `#+TODO:` wins (T-232). */
+    private fun effectiveMxKeywords(buffer: EditorBuffer, fallback: TodoKeywordSet): TodoKeywordSet {
+        for (index in 0 until buffer.lineCount) {
+            val set = OrgTodoKeywords.keywordSetFromLine(buffer[index])
+            if (set != null) return set
+        }
+        return fallback
+    }
+
+    /**
+     * The keyword token of a headline line when the effective set knows it
+     * (case-insensitive), else `null` — the `currentKeyword` of [TodoTarget].
+     * A title word is never mistaken for a keyword (`TODOLIST` ≠ `TODO`).
+     */
+    private fun headlineKeyword(line: String, keywords: TodoKeywordSet): String? {
+        val starsEnd = line.indexOfFirst { char -> char != '*' }
+        if (starsEnd <= 0) return null
+        val rest = line.substring(starsEnd).trimStart()
+        val token = rest.takeWhile { char -> !char.isWhitespace() }
+        return if (keywords.contains(token)) token else null
     }
 
     /** Maps a window-local LF offset to a document offset (windowed mode). */
@@ -1082,6 +1278,13 @@ class EditorViewModel(
         /** Org-table operations (S-033 FR-B4, T-183). */
         internal const val TABLE_ALIGN_EVENT = "ui.editor.table.align"
         internal const val TABLE_MOVE_COLUMN_EVENT = "ui.editor.table.move_column"
+
+        /**
+         * Planning-line shape of [mxPlanningDateAt] — the same rule as
+         * `PlanningEdit` (first line after the headline, planning keyword).
+         */
+        private val MX_PLANNING_LINE =
+            Regex("""^\s*(SCHEDULED|DEADLINE|CLOSED)\s*:""", RegexOption.IGNORE_CASE)
 
         fun factory(
             relativePath: String,

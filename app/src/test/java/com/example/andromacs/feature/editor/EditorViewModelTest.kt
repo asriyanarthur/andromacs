@@ -2,6 +2,7 @@ package com.example.andromacs.feature.editor
 
 import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.editor.EditorWindow
+import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.io.FileFingerprint
 import com.example.andromacs.core.io.save.ConflictOutcome
 import com.example.andromacs.core.io.save.ConflictResolution
@@ -12,6 +13,7 @@ import com.example.andromacs.core.io.save.SaveSuccess
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OutlineFilter
 import com.example.andromacs.core.parser.OutlineFocus
+import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.feature.outline.NarrowingSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -30,6 +32,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.time.LocalDate
 
 /**
  * JVM unit tests for [EditorViewModel] (T-028).
@@ -759,6 +762,230 @@ class EditorViewModelTest {
         val redoneWindow = viewModel.narrowingState.value.window
         assertEquals(EditorWindow(1, 4), redoneWindow)
         assertEquals("* B\nbody\nextra\n", redone.windowText(redoneWindow!!))
+    }
+
+    // --- M-x editor commands (S-038 §5.6, ред. M53, T-235) ------------------
+
+    private val mxBuffer = EditorBuffer.fromText("* TODO Task\nBody\n")
+
+    private suspend fun TestScope.loadedMx(
+        buffer: EditorBuffer = mxBuffer,
+        saveRepository: FakeSaveRepository = FakeSaveRepository(),
+        session: NarrowingSession = NarrowingSession(),
+        initialStartLine: Int? = null,
+    ): EditorViewModel {
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(buffer)),
+            saveRepository = saveRepository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            narrowingSession = session,
+            initialStartLine = initialStartLine,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        return viewModel
+    }
+
+    @Test
+    fun `mx org-todo cycles the headline under the cursor as one undo step`() = runTest {
+        val saveRepository = FakeSaveRepository()
+        val viewModel = loadedMx(saveRepository = saveRepository)
+        // Курсор в теле (строка 1): смещение 13 в LF-пространстве буфера.
+        val cursor = "* TODO Task\n".length + 1
+
+        assertTrue(viewModel.mxCycleTodo(cursor, TodoKeywordSet.DEFAULT))
+
+        val loaded = viewModel.state.value as EditorState.Loaded
+        assertEquals("* NEXT Task\nBody\n", loaded.buffer.text())
+        assertTrue(viewModel.isDirty)
+        assertTrue(viewModel.historyState.value.canUndo)
+        // Без форс-сейва: пайплайн сохранения не вызван, статус Idle.
+        assertEquals(0, saveRepository.calls)
+        assertEquals(EditorSaveState.Idle, viewModel.saveState.value)
+
+        // Один шаг undo возвращает исходный буфер целиком.
+        assertTrue(viewModel.undo())
+        val undone = viewModel.state.value as EditorState.Loaded
+        assertEquals("* TODO Task\nBody\n", undone.buffer.text())
+        assertFalse(viewModel.historyState.value.canUndo)
+        assertTrue(viewModel.historyState.value.canRedo)
+    }
+
+    @Test
+    fun `mx org-todo without a headline leaves the buffer untouched`() = runTest {
+        val plain = EditorBuffer.fromText("plain text\nmore text\n")
+        val viewModel = loadedMx(buffer = plain)
+
+        assertFalse(viewModel.mxCycleTodo(0, TodoKeywordSet.DEFAULT))
+        assertNull(viewModel.mxHeadingLine(0))
+
+        val loaded = viewModel.state.value as EditorState.Loaded
+        assertSame(plain, loaded.buffer)
+        assertFalse(viewModel.isDirty)
+        assertFalse(viewModel.historyState.value.canUndo)
+    }
+
+    @Test
+    fun `mx org-todo uses the file directive over the app fallback`() = runTest {
+        val buffer = EditorBuffer.fromText("#+TODO: OPEN | CLOSED\n* OPEN Task\n")
+        val viewModel = loadedMx(buffer = buffer)
+        // Курсор на заголовке (строка 1), не на директиве.
+        val cursor = buffer[0].length + 1
+
+        assertTrue(viewModel.mxCycleTodo(cursor, TodoKeywordSet.DEFAULT))
+
+        val loaded = viewModel.state.value as EditorState.Loaded
+        assertEquals("#+TODO: OPEN | CLOSED\n* CLOSED Task\n", loaded.buffer.text())
+    }
+
+    @Test
+    fun `mx org-todo inserts into a bare headline and removes after the last keyword`() = runTest {
+        val bare = loadedMx(buffer = EditorBuffer.fromText("* Task\n"))
+        assertTrue(bare.mxCycleTodo(0, TodoKeywordSet.DEFAULT))
+        assertEquals(
+            "* TODO Task\n",
+            (bare.state.value as EditorState.Loaded).buffer.text(),
+        )
+
+        val last = loadedMx(buffer = EditorBuffer.fromText("* CANCEL Task\n"))
+        assertTrue(last.mxCycleTodo(0, TodoKeywordSet.DEFAULT))
+        assertEquals(
+            "* Task\n",
+            (last.state.value as EditorState.Loaded).buffer.text(),
+        )
+    }
+
+    @Test
+    fun `mx planning set replace and remove are single buffer changes`() = runTest {
+        val saveRepository = FakeSaveRepository()
+        val viewModel = loadedMx(saveRepository = saveRepository)
+        val date = LocalDate.of(2026, 11, 22)
+
+        assertTrue(viewModel.mxSetPlanningAt(0, PlanningDate.Type.SCHEDULED, date))
+        assertEquals(
+            "* TODO Task\nSCHEDULED: <2026-11-22 Sun>\nBody\n",
+            (viewModel.state.value as EditorState.Loaded).buffer.text(),
+        )
+        assertTrue(viewModel.isDirty)
+        assertEquals(0, saveRepository.calls)
+        assertEquals(date, viewModel.mxPlanningDateAt(0, PlanningDate.Type.SCHEDULED))
+        assertNull(viewModel.mxPlanningDateAt(0, PlanningDate.Type.DEADLINE))
+
+        // Замена существующей даты — строка не дублируется.
+        val replacement = LocalDate.of(2026, 12, 1)
+        assertTrue(viewModel.mxSetPlanningAt(0, PlanningDate.Type.SCHEDULED, replacement))
+        assertEquals(
+            "* TODO Task\nSCHEDULED: <2026-12-01 Tue>\nBody\n",
+            (viewModel.state.value as EditorState.Loaded).buffer.text(),
+        )
+
+        // Удаление единственной записи убирает строку; undo откатывает по шагу.
+        assertTrue(viewModel.mxSetPlanningAt(0, PlanningDate.Type.SCHEDULED, null))
+        assertEquals(
+            "* TODO Task\nBody\n",
+            (viewModel.state.value as EditorState.Loaded).buffer.text(),
+        )
+        assertTrue(viewModel.undo())
+        assertEquals(
+            "* TODO Task\nSCHEDULED: <2026-12-01 Tue>\nBody\n",
+            (viewModel.state.value as EditorState.Loaded).buffer.text(),
+        )
+        assertTrue(viewModel.undo())
+        assertEquals(
+            "* TODO Task\nSCHEDULED: <2026-11-22 Sun>\nBody\n",
+            (viewModel.state.value as EditorState.Loaded).buffer.text(),
+        )
+        assertTrue(viewModel.undo())
+        assertEquals("* TODO Task\nBody\n", (viewModel.state.value as EditorState.Loaded).buffer.text())
+        assertFalse(viewModel.historyState.value.canUndo)
+    }
+
+    @Test
+    fun `mx planning on a non-headline is rejected without a change`() = runTest {
+        val viewModel = loadedMx()
+
+        assertFalse(viewModel.mxSetPlanningAt(1, PlanningDate.Type.SCHEDULED, LocalDate.of(2026, 11, 22)))
+
+        assertSame(mxBuffer, (viewModel.state.value as EditorState.Loaded).buffer)
+        assertFalse(viewModel.historyState.value.canUndo)
+    }
+
+    @Test
+    fun `mx planning date reads only the planning line of the headline`() = runTest {
+        val buffer = EditorBuffer.fromText(
+            "* Task\nSCHEDULED: <2026-11-20 Fri> DEADLINE: <2026-12-01 Tue>\n" +
+                "Body with <2026-11-21 Sat> timestamp\n",
+        )
+        val viewModel = loadedMx(buffer = buffer)
+
+        assertEquals(
+            LocalDate.of(2026, 11, 20),
+            viewModel.mxPlanningDateAt(0, PlanningDate.Type.SCHEDULED),
+        )
+        assertEquals(
+            LocalDate.of(2026, 12, 1),
+            viewModel.mxPlanningDateAt(0, PlanningDate.Type.DEADLINE),
+        )
+        // Timestamp в теле — не planning-строка заголовка.
+        assertNull(viewModel.mxPlanningDateAt(2, PlanningDate.Type.SCHEDULED))
+    }
+
+    @Test
+    fun `mx planning insert inside a narrowed subtree grows the focus window`() = runTest {
+        val viewModel = loadedMx(buffer = narrowBuffer, session = narrowedSession())
+        assertEquals(EditorWindow(1, 3), viewModel.narrowingState.value.window)
+        // Курсор в теле «* B» (строка 2): заголовок под курсором — строка 1.
+        val cursor = "* A\n* B\n".length + 1
+        assertEquals(1, viewModel.mxHeadingLine(cursor))
+
+        assertTrue(viewModel.mxSetPlanningAt(1, PlanningDate.Type.SCHEDULED, LocalDate.of(2026, 11, 22)))
+
+        // Окно сужения выросло вместе со вставленной planning-строкой.
+        val window = viewModel.narrowingState.value.window
+        assertEquals(EditorWindow(1, 4), window)
+        val buffer = (viewModel.state.value as EditorState.Loaded).buffer
+        assertEquals(
+            "* B\nSCHEDULED: <2026-11-22 Sun>\nbody\n",
+            buffer.windowText(window!!),
+        )
+        // Полный буфер сохранён вне сужения.
+        assertEquals(
+            "* A\n* B\nSCHEDULED: <2026-11-22 Sun>\nbody\n* C\n",
+            buffer.text(),
+        )
+    }
+
+    @Test
+    fun `mx org-todo in the windowed editor edits the headline outside the window`() = runTest {
+        // Заголовок — строка 0, дальше 8000 строк тела (~260 КиБ, оконный
+        // режим S-029). Окно открыто далеко от заголовка (initialStartLine).
+        val text = buildString {
+            append("* TODO Root\n")
+            for (index in 0 until 8000) {
+                append("body ").append(index).append(' ').append("x".repeat(20)).append('\n')
+            }
+        }
+        val viewModel = loadedMx(
+            buffer = EditorBuffer.fromText(text),
+            initialStartLine = 5000,
+        )
+        val windowState = viewModel.windowState.value
+        assertTrue(windowState.isWindowed)
+        assertTrue(windowState.window!!.startLine > 0)
+        // Курсор в начале видимого окна — абсолютное LF-смещение.
+        val cursor = windowState.startOffset + 2
+
+        // Скан вверх от строки ~5000 находит заголовок ВНЕ окна (строка 0).
+        assertEquals(0, viewModel.mxHeadingLine(cursor))
+        assertTrue(viewModel.mxCycleTodo(cursor, TodoKeywordSet.DEFAULT))
+
+        val buffer = (viewModel.state.value as EditorState.Loaded).buffer
+        assertEquals("* NEXT Root", buffer[0])
+        assertTrue(viewModel.isDirty)
+        // Окно не обязано прыгать к заголовку: правка применена к полному буферу.
+        assertTrue(viewModel.windowState.value.window!!.startLine > 0)
+        assertTrue(viewModel.undo())
+        assertEquals("* TODO Root", (viewModel.state.value as EditorState.Loaded).buffer[0])
     }
 
     // --- Windowed editor (S-029, ADR-0020, T-159) --------------------------
