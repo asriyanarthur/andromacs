@@ -54,6 +54,20 @@ class MirrorOrphansTest {
     }
 
     @Test
+    fun `emacs export temps are not orphans`() {
+        // T-096 (ADR-0023 §3): the engine writes export results into
+        // `.exports/'; they are untracked by design and must survive a sync
+        // until the app hands them to SAF and deletes them.
+        val temp = "${EmacsExportTemps.DIRECTORY}/export-abc.html"
+        val orphans = MirrorOrphans.find(
+            mirrorFiles = listOf(temp, "stale.org"),
+            trackedPaths = emptySet(),
+        )
+
+        assertEquals(listOf("stale.org"), orphans)
+    }
+
+    @Test
     fun `result is sorted and ignores empty input`() {
         assertEquals(
             listOf("a.org", "dir/b.org"),

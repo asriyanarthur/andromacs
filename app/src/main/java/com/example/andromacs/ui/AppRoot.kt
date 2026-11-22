@@ -546,6 +546,8 @@ internal fun AppRoot(
                     captureSession += 1
                     push(Screen.Capture(captureSession))
                 },
+                // Emacs-export (T-096, S-016 US-23): M-x org-export.
+                exportRepository = container.emacsExportRepository,
                 refreshKey = outlineRefresh,
                 todoKeywords = todoKeywords,
             )

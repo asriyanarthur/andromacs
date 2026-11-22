@@ -13,10 +13,11 @@ import org.junit.Test
 class MxCommandsTest {
 
     @Test
-    fun `v1 has sixteen commands, all ids unique`() {
-        assertEquals(16, MxCommands.ALL.size)
+    fun `the registry has seventeen commands, all ids unique`() {
+        // T-096: org-export joined the FILE group (16 → 17).
+        assertEquals(17, MxCommands.ALL.size)
         assertEquals(8, MxCommands.HEADING.size)
-        assertEquals(8, MxCommands.FILE.size)
+        assertEquals(9, MxCommands.FILE.size)
         assertEquals(
             MxCommands.ALL.size,
             MxCommands.ALL.map { command -> command.id }.distinct().size,
@@ -44,6 +45,16 @@ class MxCommandsTest {
         assertEquals(
             MxCommands.ORG_DEADLINE,
             MxCommands.filter(MxCommands.ALL, "срок").first().id,
+        )
+    }
+
+    @Test
+    fun `org-export is a file command found by its russian alias`() {
+        // T-096 (S-016 US-23): экспорт — файловая команда движка.
+        assertEquals(MxCommand.Kind.FILE, MxCommands.byId("org-export")?.kind)
+        assertEquals(
+            MxCommands.ORG_EXPORT,
+            MxCommands.filter(MxCommands.ALL, "экспорт").first().id,
         )
     }
 
@@ -86,7 +97,7 @@ class MxCommandsTest {
             command.id != MxCommands.ORG_AGENDA_LIST && command.id != MxCommands.ORG_CAPTURE
         }
 
-        assertEquals(14, withoutNavigation.size)
+        assertEquals(15, withoutNavigation.size)
         assertTrue(MxCommands.filter(withoutNavigation, "повестка").isEmpty())
         assertEquals(
             listOf(MxCommands.ORG_CAPTURE),

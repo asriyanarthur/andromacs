@@ -44,6 +44,9 @@
 ;;   refile/plan    extract a subtree by Org rules + simulate org-refile's
 ;;                  cut/paste (removal range, insertion line/text, levels;
 ;;                  a write *proposal* for TWO files; never writes, ADR-0023)
+;;   export/run     export one mirror file as html/txt (ox-html/ox-ascii)
+;;                  into a NEW temp file inside `.exports/' (the app picks
+;;                  the path; the source is only read, ADR-0023 §3)
 ;;   cancel         no-op (everything is synchronous)
 ;;   shutdown       reply, then exit
 ;;
@@ -75,13 +78,15 @@
 (defconst andromacs-bridge-protocol-version "1"
   "Protocol version implemented by this bridge (S-008).")
 
-(defconst andromacs-bridge-version "4"
+(defconst andromacs-bridge-version "5"
   "Bridge implementation version, reported by `hello'/`status'.
 2 = semantic methods from S-011 (agenda/index/outline).
 3 = capture/render write-proposal (ADR-0023, T-094): the engine fills an
 org-capture template and computes an insertion position, but never writes.
 4 = refile/plan write-proposal (ADR-0023, T-095): the engine extracts a subtree
-and simulates org-refile's cut/paste for two files, but never writes.")
+and simulates org-refile's cut/paste for two files, but never writes.
+5 = export/run (ADR-0023 §3, T-096): html/txt export into a NEW temp file
+inside `.exports/' — the bridge's only write; the source is only read.")
 
 (defconst andromacs-bridge-entry-limit 2000
   "Upper bound on entries built for one response (S-011 FR-3).
@@ -833,6 +838,119 @@ Both files are only read, never written."
               :target (list :line (plist-get plan :line)
                             :text (plist-get plan :text)))))))
 
+;;; Export run (new temp file only, ADR-0023 §3 / T-096) --------------------
+;;
+;; `export/run' exports one mirror file as html/txt (ox-html/ox-ascii) into a
+;; NEW temp file whose path the APP generates inside `.exports/'.  This is the
+;; bridge's only write: the source `.org' is read into a temp buffer and never
+;; modified, and the output path is refused unless it is a not-yet-existing
+;; file directly inside `.exports/' (no overwrites, no other location).
+;; LaTeX/PDF are out of v1 scope (owner decision 2026-11-22, OQ-029).
+
+(defconst andromacs-bridge-exports-directory ".exports"
+  "The only directory the bridge may write into (ADR-0023 §3, T-096).
+The app owns it: it creates the directory, generates a unique file name and
+deletes the temp file after handing the result to the user (SAF).")
+
+(defun andromacs-bridge--export-output-file (output-path)
+  "Absolute name of OUTPUT-PATH, guarded for export (ADR-0023 §3).
+OUTPUT-PATH must be a mirror-relative path directly inside `.exports/'
+(one segment, no subdirectories) naming a file that does NOT exist yet;
+anything else signals `andromacs-bridge-invalid-path' (-32001).  The
+`.exports' directory itself must already exist — the app creates it."
+  (let* ((name (andromacs-bridge--file-name output-path))
+         (root (andromacs-bridge--mirror-root))
+         (prefix (concat andromacs-bridge-exports-directory "/"))
+         (exports-dir (expand-file-name andromacs-bridge-exports-directory root)))
+    (unless (and (string-prefix-p prefix output-path)
+                 (let ((tail (substring output-path (length prefix))))
+                   (and (not (string-empty-p tail))
+                        (not (string-match-p "/" tail)))))
+      (signal 'andromacs-bridge-invalid-path
+              (list (format "output path must be a new file inside %s/: %s"
+                            andromacs-bridge-exports-directory output-path))))
+    ;; Defence in depth: the resolved parent must be exactly `.exports/'.
+    (unless (equal (directory-file-name (file-name-directory name))
+                   (directory-file-name exports-dir))
+      (signal 'andromacs-bridge-invalid-path
+              (list (format "output path leaves %s/: %s"
+                            andromacs-bridge-exports-directory output-path))))
+    (unless (file-directory-p exports-dir)
+      (signal 'andromacs-bridge-invalid-path
+              (list (format "%s/ directory is missing in the mirror"
+                            andromacs-bridge-exports-directory))))
+    (when (file-exists-p name)
+      (signal 'andromacs-bridge-invalid-path
+              (list (format "output file already exists (no overwrites): %s"
+                            output-path))))
+    name))
+
+(defun andromacs-bridge--export (source format output)
+  "Export SOURCE as FORMAT (\"html\"/\"txt\") into the NEW file OUTPUT.
+Read-only on the source: its contents are copied into a temp buffer and
+ox-html/ox-ascii produce the result there; the only write is OUTPUT itself
+(UTF-8, LF).  Babel evaluation and #+INCLUDE expansion are disabled (S-016
+§3 non-goals): src blocks export verbatim, no code runs and no other file
+is read during the export."
+  (andromacs-bridge--org)
+  (require 'ox)
+  (if (string= format "html") (require 'ox-html) (require 'ox-ascii))
+  (with-temp-buffer
+    (insert-file-contents source)
+    (let ((org-inhibit-startup t)
+          (org-startup-folded nil)
+          (enable-local-variables nil)
+          (create-lockfiles nil)
+          (org-id-track-globally nil)
+          ;; Never evaluate src blocks while exporting (S-016 §3: babel is a
+          ;; non-goal; evaluation would run user code in the sidecar).
+          (org-export-use-babel nil)
+          ;; An unresolvable link must not fail the whole export.
+          (org-export-with-broken-links t)
+          ;; Keep the element cache in memory only: no persist writes.
+          (org-element-cache-persistent nil)
+          (org-ascii-charset 'utf-8)
+          (coding-system-for-write 'utf-8-unix)
+          (inhibit-message t)
+          (backend (if (string= format "html") 'html 'ascii)))
+      (org-mode)
+      (let ((result
+             ;; #+INCLUDE is a non-goal (S-016 §3): leave the keyword as text
+             ;; instead of reading arbitrary files during the export.
+             (cl-letf (((symbol-function 'org-export-expand-include-keyword)
+                        (lambda (&rest _))))
+               ;; org 9.8: (backend &optional subtreep visible-only body-only
+               ;; ext-plist) — synchronous, no async argument.
+               (org-export-as backend nil nil nil
+                              (list :input-file source)))))
+        (when (or (null result) (string-empty-p (string-trim result)))
+          (signal 'andromacs-bridge-invalid-params
+                  '("export produced no content")))
+        (with-temp-file output
+          (insert result))))))
+
+(defun andromacs-bridge--handle-export-run (params)
+  "Handle `export/run': validate, guard the output path, export html/txt.
+Returns (:outputPath PATH) — the app-generated temp path, echoed back.
+The source file is only read; the only write is the new `.exports/' file."
+  (let* ((path (alist-get 'path params))
+         (format (alist-get 'format params))
+         (output-path (andromacs-bridge--nullable (alist-get 'outputPath params)))
+         (create-lockfiles nil))
+    (unless (and (stringp format) (member format '("html" "txt")))
+      (signal 'andromacs-bridge-invalid-params
+              '("format must be html or txt (latex/pdf are not supported)")))
+    (unless (and (stringp output-path) (not (string-empty-p output-path)))
+      (signal 'andromacs-bridge-invalid-params
+              '("outputPath is required (the app generates it inside .exports/)")))
+    (let ((source (andromacs-bridge--file-name path))
+          (output (andromacs-bridge--export-output-file output-path)))
+      (unless (file-regular-p source)
+        (signal 'andromacs-bridge-invalid-params
+                (list (format "no such file in mirror: %s" path))))
+      (andromacs-bridge--export source format output)
+      (list :outputPath output-path))))
+
 ;;; Handlers -----------------------------------------------------------------
 
 (defun andromacs-bridge--handle-hello (_params)
@@ -937,6 +1055,9 @@ Empty QUERY means \"all active TODO entries\", like the native agenda."
        ((string= method "refile/plan")
         (andromacs-bridge--result
          id (andromacs-bridge--handle-refile-plan params)))
+       ((string= method "export/run")
+        (andromacs-bridge--result
+         id (andromacs-bridge--handle-export-run params)))
        (t (signal 'andromacs-bridge-unsupported (list method))))
     (andromacs-bridge-unsupported
      (andromacs-bridge--error id -32601

@@ -14,6 +14,7 @@ import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EmacsEngineConfig
 import com.example.andromacs.core.emacs.EmacsEngineFactory
 import com.example.andromacs.core.emacs.EmacsEngineProvider
+import com.example.andromacs.core.emacs.EmacsExportSource
 import com.example.andromacs.core.emacs.EmacsMirrorIndexer
 import com.example.andromacs.core.emacs.EngineResult
 import com.example.andromacs.core.emacs.InstrumentedEmacsEngine
@@ -34,6 +35,7 @@ import com.example.andromacs.core.io.MirrorContentSearch
 import com.example.andromacs.core.io.FolderScanner
 import com.example.andromacs.core.io.SafFolderAccess
 import com.example.andromacs.core.io.SafFolderScanner
+import com.example.andromacs.core.io.mirror.EmacsExportTemps
 import com.example.andromacs.core.io.mirror.MirrorStore
 import com.example.andromacs.core.git.GitVersioning
 import com.example.andromacs.core.logging.AppLog
@@ -55,6 +57,8 @@ import com.example.andromacs.feature.capture.CaptureTemplateRepository
 import com.example.andromacs.feature.capture.CaptureTemplateWriter
 import com.example.andromacs.feature.capture.DataStoreCaptureTemplateRepository
 import com.example.andromacs.feature.capture.EmacsCaptureWriter
+import com.example.andromacs.feature.export.EmacsExportRepository
+import com.example.andromacs.feature.export.MirrorEmacsExportRepository
 import com.example.andromacs.feature.clock.ClockRepository
 import com.example.andromacs.feature.clock.MirrorClockRepository
 import com.example.andromacs.feature.todo.MirrorTodoCycleRepository
@@ -189,6 +193,29 @@ class AppContainer(context: Context) {
         EmacsAgendaSource(
             engine = { emacsEngine },
             freshness = { emacsMirrorIndexer.isAgendaFresh() },
+        )
+    }
+
+    /**
+     * `export/run` source (T-096, S-016 US-23). The engine is resolved per
+     * call, so a settings change/restart is picked up automatically.
+     */
+    val emacsExportSource: EmacsExportSource by lazy {
+        EmacsExportSource(engine = { emacsEngine })
+    }
+
+    /**
+     * Export temp-file lifecycle over the mirror (T-096, ADR-0023 §3): the
+     * app generates the `.exports/` path, the engine writes only that new
+     * file, and the app hands it to SAF and deletes it. No save pipeline is
+     * involved — the source `.org` is never modified.
+     */
+    val emacsExportRepository: EmacsExportRepository by lazy {
+        MirrorEmacsExportRepository(
+            context = appContext,
+            settingsRepository = folderSettingsRepository,
+            mirrorStore = mirrorStore,
+            source = emacsExportSource,
         )
     }
 
@@ -629,4 +656,19 @@ class AppContainer(context: Context) {
 
     /** Capture-lite uses the same save pipeline/mutex (T-032). */
     val captureRepository: CaptureRepository get() = safSavePipeline
+
+    init {
+        // T-096 (ADR-0023 §3): remove export temp leftovers of an interrupted
+        // session at app start. Background, off the UI path; only `.exports/'
+        // directories below the mirror roots are touched — never user files.
+        applicationScope.launch {
+            val deleted = EmacsExportTemps.cleanup(emacsWorkingDirectory)
+            if (deleted > 0) {
+                AppLog.event(
+                    "mirror.exports_cleanup",
+                    attributes = mapOf("roots" to deleted.toString()),
+                )
+            }
+        }
+    }
 }

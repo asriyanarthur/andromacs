@@ -33,6 +33,7 @@ object MxCommands {
     const val ORG_MATCH_SPARSE_TREE = "org-match-sparse-tree"
     const val ORG_AGENDA_LIST = "org-agenda-list"
     const val ORG_CAPTURE = "org-capture"
+    const val ORG_EXPORT = "org-export"
 
     /** Commands that need a target headline (FR-T1/FR-T2), by id. */
     val HEADING: List<MxCommand> = listOf(
@@ -112,6 +113,14 @@ object MxCommands {
             descriptionRes = R.string.mx_desc_org_clock_out,
             aliases = listOf("отсчёт", "таймер"),
         ),
+        // T-096 (S-016 US-23): экспорт по правилам Org (ox-html/ox-ascii) —
+        // нативного экспорта нет, поэтому команда движковая («(Emacs)»).
+        MxCommand(
+            id = ORG_EXPORT,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_org_export,
+            aliases = listOf("экспорт", "html", "сохранить как"),
+        ),
         MxCommand(
             id = ORG_MATCH_SPARSE_TREE,
             kind = MxCommand.Kind.FILE,
@@ -138,7 +147,7 @@ object MxCommands {
         ),
     )
 
-    /** The 16 commands of v1: heading first, then file/navigation (FR-M3). */
+    /** The 17 commands: heading first, then file/navigation (FR-M3). */
     val ALL: List<MxCommand> = HEADING + FILE
 
     /**

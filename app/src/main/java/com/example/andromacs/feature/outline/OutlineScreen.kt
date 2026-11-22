@@ -1,5 +1,7 @@
 package com.example.andromacs.feature.outline
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -69,6 +71,7 @@ import com.example.andromacs.R
 import com.example.andromacs.core.editor.ClockEngine
 import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.emacs.EmacsEngine
+import com.example.andromacs.core.emacs.EmacsExportPath
 import com.example.andromacs.core.parser.AgendaDateParser
 import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.Headline
@@ -86,6 +89,10 @@ import com.example.andromacs.core.parser.TextFind
 import com.example.andromacs.core.parser.resolveFocus
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockRepository
+import com.example.andromacs.feature.export.EmacsExportDialogs
+import com.example.andromacs.feature.export.EmacsExportPhase
+import com.example.andromacs.feature.export.EmacsExportRepository
+import com.example.andromacs.feature.export.EmacsExportViewModel
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.mx.MxFab
@@ -157,6 +164,13 @@ fun OutlineRoute(
      */
     onOpenCapture: (() -> Unit)? = null,
     /**
+     * Emacs-export (T-096, S-016 US-23): `null` hides the `org-export`
+     * command. When present, the M-x command opens the export flow (format
+     * choice → engine → SAF handoff); the engine-off case shows the FR-7
+     * explanation.
+     */
+    exportRepository: EmacsExportRepository? = null,
+    /**
      * The TODO keyword FALLBACK of the app (S-021 FR-7/FR-9 ред. M50, T-232):
      * the faces use the effective set of the open file (the VM resolves the
      * file's `#+TODO:` against this fallback); Loading/Error keep it.
@@ -193,6 +207,17 @@ fun OutlineRoute(
         ),
     )
     LaunchedEffect(relativePath, refreshKey) { viewModel.load() }
+    // Emacs-export ViewModel (T-096): only when the route exposes a
+    // repository. Keyed by path; the engine lambda resolves the current
+    // engine per call (a settings toggle is picked up automatically).
+    val exportViewModel: EmacsExportViewModel? = if (exportRepository != null) {
+        viewModel(
+            key = "export:$relativePath",
+            factory = EmacsExportViewModel.factory(exportRepository, engine, relativePath),
+        )
+    } else {
+        null
+    }
     val state by viewModel.state.collectAsState()
     // T-232 (S-021 FR-7): the faces are painted with the effective set of the
     // open file (its #+TODO: → the route fallback), not the global setting.
@@ -350,8 +375,50 @@ fun OutlineRoute(
         onSetPendingCommand = viewModel::setPendingCommand,
         onOpenAgenda = onOpenAgenda,
         onOpenCapture = onOpenCapture,
+        onExport = exportViewModel?.let { vm -> { vm.start() } },
         modifier = modifier,
     )
+
+    // Emacs-export flow (T-096, S-016 US-23): the dialogs and the SAF
+    // ACTION_CREATE_DOCUMENT handoff live here, next to the outline. The
+    // ViewModel is keyed by path so reopening a file starts a fresh flow.
+    if (exportViewModel != null) {
+        val exportState by exportViewModel.state.collectAsState()
+        // SAF launchers: one per mime type. The system dialog returns the
+        // created document Uri (null on cancel) to the ViewModel.
+        val htmlSafLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("text/html"),
+        ) { uri -> exportViewModel.onSafResult(uri) }
+        val txtSafLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("text/plain"),
+        ) { uri -> exportViewModel.onSafResult(uri) }
+        // Launch the system dialog once per safRequest. The handled counter
+        // is rememberSaveable so a rotation does not launch it a second time
+        // (the pending result is redelivered to the re-registered launcher).
+        // Keyed by path: the export ViewModel is per-file, so switching files
+        // resets the counter along with it.
+        var handledSafRequest by rememberSaveable(relativePath) { mutableStateOf(0) }
+        LaunchedEffect(exportState.safRequest, exportState.phase) {
+            if (exportState.phase == EmacsExportPhase.AwaitingSaf &&
+                exportState.safRequest > handledSafRequest
+            ) {
+                handledSafRequest = exportState.safRequest
+                val name = exportState.displayName ?: "export"
+                if (exportState.format == EmacsExportPath.FORMAT_TXT) {
+                    txtSafLauncher.launch(name)
+                } else {
+                    htmlSafLauncher.launch(name)
+                }
+            }
+        }
+        EmacsExportDialogs(
+            state = exportState,
+            onChooseFormat = exportViewModel::choose,
+            onSaveText = exportViewModel::saveText,
+            onCancel = exportViewModel::cancel,
+            onDismiss = exportViewModel::dismiss,
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -433,6 +500,12 @@ fun OutlineScreen(
     onOpenAgenda: (() -> Unit)? = null,
     /** `org-capture` (S-038 FR-T5): `null` — the command is not shown. */
     onOpenCapture: (() -> Unit)? = null,
+    /**
+     * `org-export` (T-096, S-016 US-23): `null` — the command is not shown.
+     * The engine-off case is handled by the export flow itself (FR-7: the
+     * command opens an explanation instead of exporting).
+     */
+    onExport: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -451,11 +524,12 @@ fun OutlineScreen(
     // ------------------------------------------------------------------
     // FR-T5: a navigation command exists only while the route exposes its
     // callback (same rule as «История версий» in S-035 FR-E).
-    val mxCommands = remember(onOpenAgenda, onOpenCapture) {
+    val mxCommands = remember(onOpenAgenda, onOpenCapture, onExport) {
         MxCommands.ALL.filter { command ->
             when (command.id) {
                 MxCommands.ORG_AGENDA_LIST -> onOpenAgenda != null
                 MxCommands.ORG_CAPTURE -> onOpenCapture != null
+                MxCommands.ORG_EXPORT -> onExport != null
                 else -> true
             }
         }
@@ -491,6 +565,7 @@ fun OutlineScreen(
             MxCommands.ORG_MATCH_SPARSE_TREE -> narrowDialogOpen = true
             MxCommands.ORG_AGENDA_LIST -> onOpenAgenda?.invoke()
             MxCommands.ORG_CAPTURE -> onOpenCapture?.invoke()
+            MxCommands.ORG_EXPORT -> onExport?.invoke()
         }
     }
     val mxHeadingCommand: (String, Headline) -> Unit = { id, headline ->

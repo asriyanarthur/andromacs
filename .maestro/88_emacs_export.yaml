@@ -1,0 +1,117 @@
+appId: com.example.andromacs
+name: "88 Emacs-export: html/txt через temp-файл зеркала → SAF (T-096, S-016 US-23)"
+
+---
+# T-096 (S-016 US-23/FR-11, ADR-0023 §3 «движок считает — приложение пишет»):
+# включить Emacs-движок → открыть demo.org → M-x org-export → выбор формата →
+# txt: предпросмотр текста → «Закрыть» (temp удалён, записи в .org нет) →
+# снова org-export → html → системный SAF-диалог (DocumentsUI) → «SAVE» →
+# «Файл сохранён.» Исходный demo.org не меняется (экспорт только читает).
+#
+# Трассировка состояния (R-TRACE) — в docs/tasks/T-096-emacs-export.md.
+# testTag-и доступны как resource-id (MainActivity: testTagsAsResourceId, T-094).
+#
+# SAF-выдача — ACTION_CREATE_DOCUMENT (mime text/html|text/plain). На эмуляторе
+# (английская локаль) DocumentsUI в режиме сохранения показывает поле имени
+# (предзаполнено demo.html/demo.txt) и кнопку «SAVE» — паттерн системных
+# диалогов 00_setup_folder («USE THIS FOLDER»/«ALLOW»), но для create-режима.
+#
+# Предполагается выбранный SAF-каталог (00_setup_folder в сьюте; per-flow reseed
+# T-215 восстанавливает фикстуры перед флоу, demo.org снова исходный).
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+
+# --- Шаг 1: включить Emacs-движок в настройках ------------------------------
+# Состояние: повестка. Открываем панель → Настройки.
+- tapOn: "☰"
+- tapOn: "Настройки"
+- extendedWaitUntil:
+    visible: "Emacs-движок"
+    timeout: 20000
+- tapOn:
+    id: "emacs-enabled"
+- swipe:
+    start: 540, 1800
+    end: 540, 900
+- tapOn:
+    id: "emacs-save"
+- extendedWaitUntil:
+    visible: "Emacs-движок: доступен"
+    timeout: 90000
+# Состояние: движок AVAILABLE (bridge 5). Возвращаемся на повестку.
+- back
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 30000
+
+# --- Шаг 2: открыть demo.org ------------------------------------------------
+# Состояние: повестка. Открываем demo.org из панели (прокручиваем список).
+- tapOn: "☰"
+- scrollUntilVisible:
+    element:
+      text: "demo\\.org"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: "Заголовок один"
+    timeout: 30000
+
+# --- Шаг 3: M-x org-export → выбор формата → txt-предпросмотр --------------
+# Состояние: outline demo.org. Палитра M-x → org-export → диалог формата.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn:
+    id: "mx-item-org-export"
+- extendedWaitUntil:
+    visible: "Экспорт (Emacs)"
+    timeout: 15000
+# Выбираем TXT: движок экспортирует (ox-ascii) → показываем текст.
+- tapOn:
+    id: "export-format-txt"
+- extendedWaitUntil:
+    visible: "Экспорт: текст (Emacs)"
+    timeout: 30000
+# Текст экспорта содержит заголовки demo.org (utf-8, правила Org).
+- assertVisible: ".*Заголовок один.*"
+# «Закрыть» — temp удалён, исходный .org не менялся (записи не было).
+- tapOn:
+    id: "export-text-close"
+- extendedWaitUntil:
+    visible: "Заголовок один"
+    timeout: 15000
+
+# --- Шаг 4: снова org-export → html → SAF-диалог → «SAVE» ------------------
+# Состояние: outline demo.org (исходный). Снова палитра → org-export → HTML.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn:
+    id: "mx-item-org-export"
+- extendedWaitUntil:
+    visible: "Экспорт (Emacs)"
+    timeout: 15000
+- tapOn:
+    id: "export-format-html"
+# Состояние: движок экспортирует (ox-html) → приложение открывает системный
+# SAF-диалог сохранения (DocumentsUI, create-режим, имя demo.html).
+- extendedWaitUntil:
+    visible: "SAVE"
+    timeout: 30000
+- tapOn: "SAVE"
+# Состояние: приложение скопировало temp в созданный документ и удалило temp.
+- extendedWaitUntil:
+    visible: "Файл сохранён."
+    timeout: 30000
+- tapOn:
+    id: "export-done-ok"
+# Состояние: outline demo.org, исходный файл не изменён (экспорт — read-only).
+- extendedWaitUntil:
+    visible: "Заголовок один"
+    timeout: 15000

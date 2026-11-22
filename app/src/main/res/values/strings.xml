@@ -137,6 +137,8 @@
     <string name="mx_desc_org_match_sparse_tree">Сузить по фильтру</string>
     <string name="mx_desc_org_agenda_list">Повестка дня</string>
     <string name="mx_desc_org_capture">Быстрая заметка (capture)</string>
+    <!-- T-096 (S-016 US-23): нативного экспорта нет — команда движковая. -->
+    <string name="mx_desc_org_export">Экспорт файла в HTML/TXT (Emacs)</string>
 
     <!-- Editor (T-028, S-005) -->
     <string name="editor_back">Назад</string>
@@ -370,6 +372,26 @@
     <string name="refile_emacs_invalid">Некорректный заголовок-источник или цель.</string>
     <string name="refile_emacs_same_file">Перенос внутри одного файла через Emacs не поддерживается — используйте нативный перенос.</string>
     <string name="refile_emacs_too_large">Поддерево слишком велико для Emacs-переноса (лимит 16 КиБ) — используйте нативный перенос.</string>
+
+    <!-- Emacs-export (T-096, S-016 US-23/FR-11, ADR-0023 §3) -->
+    <string name="export_emacs_title">Экспорт (Emacs)</string>
+    <string name="export_emacs_format_label">Формат экспорта файла:</string>
+    <string name="export_emacs_html">HTML</string>
+    <string name="export_emacs_txt">Текст (TXT)</string>
+    <string name="export_emacs_running">Emacs отвечает…</string>
+    <string name="export_emacs_cancel">Отмена</string>
+    <string name="export_emacs_text_title">Экспорт: текст (Emacs)</string>
+    <string name="export_emacs_save_saf">Сохранить через SAF</string>
+    <string name="export_emacs_close">Закрыть</string>
+    <string name="export_emacs_saf_pending">Выберите место сохранения в системном диалоге…</string>
+    <string name="export_emacs_saving">Сохранение…</string>
+    <string name="export_emacs_saved">Файл сохранён.</string>
+    <string name="export_emacs_ok">ОК</string>
+    <string name="export_emacs_unavailable">Emacs-движок недоступен. Включите его в настройках.</string>
+    <string name="export_emacs_timeout">Emacs не ответил. Попробуйте ещё раз.</string>
+    <string name="export_emacs_engine_error">Ошибка Emacs-движка.</string>
+    <string name="export_emacs_no_folder">Папка не выбрана. Выберите папку и повторите.</string>
+    <string name="export_emacs_copy_failed">Не удалось сохранить файл через SAF.</string>
 
     <!-- Clocking (T-052, S-009) -->
     <string name="clock_error_not_found">Заголовок не найден — обновите файл.</string>

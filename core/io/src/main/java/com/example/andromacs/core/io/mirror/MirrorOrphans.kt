@@ -37,7 +37,12 @@ object MirrorOrphans {
                 path !in keepPaths &&
                 // T-030: "use mine" recovery copies are intentionally outside
                 // the manifest and must survive orphan cleanup.
-                !path.startsWith("${ConflictBackups.DIRECTORY}/")
+                !path.startsWith("${ConflictBackups.DIRECTORY}/") &&
+                // T-096 (ADR-0023 §3): Emacs export temp files are written by
+                // the engine into `.exports/' and handed to the user through
+                // SAF; they are deliberately untracked and must survive a
+                // sync until the app deletes them.
+                !path.startsWith("${EmacsExportTemps.DIRECTORY}/")
         }
         .sorted()
 }

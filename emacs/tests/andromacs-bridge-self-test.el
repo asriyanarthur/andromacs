@@ -192,6 +192,22 @@ The proposal's insert text and line must equal org's inserted region."
         :sourceRevision 5 :sourceHash source-hash
         :targetRevision 5 :targetHash target-hash))
 
+(defun ast--export-json (params)
+  "Serialized export/run request for PARAMS (a plist)."
+  (json-serialize (list :jsonrpc "2.0" :id 60 :method "export/run" :params params)))
+
+(defun ast--export (params)
+  "Result object of an export/run response, or nil on error."
+  (ast--result (ast--export-json params)))
+
+(defun ast--export-error (params)
+  "JSON-RPC error code of an export/run response, or nil."
+  (ast--error-code (ast--export-json params)))
+
+(defun ast--export-params (path format output-path)
+  "export/run params plist for PATH/FORMAT/OUTPUT-PATH."
+  (list :path path :format format :outputPath output-path))
+
 (defun ast--line-pos (file line)
   "1-based char position where 0-based LINE starts in FILE."
   (with-temp-buffer (insert-file-contents file)
@@ -325,8 +341,8 @@ Applying the plan in memory must reproduce org's resulting source AND target."
       (ast--equal "hello protocol version" "1" (plist-get hello :protocolVersion))
       (ast--check "hello engine version mentions Emacs"
                   (string-match-p "GNU Emacs" (plist-get hello :engineVersion)))
-      (ast--check "hello reports bridge version 4 (capture/render + refile/plan)"
-                  (string-match-p "andromacs-bridge 4" (plist-get hello :engineVersion)))
+      (ast--check "hello reports bridge version 5 (capture/render + refile/plan + export/run)"
+                  (string-match-p "andromacs-bridge 5" (plist-get hello :engineVersion)))
       (ast--equal "status is available" t (plist-get status :available))
       (ast--equal "status is not busy" :false (plist-get status :busy)))
 
@@ -470,9 +486,11 @@ Applying the plan in memory must reproduce org's resulting source AND target."
     (ast--equal "absolute path is rejected" -32001
                 (ast--error-code
                  "{\"jsonrpc\":\"2.0\",\"id\":13,\"method\":\"file/index\",\"params\":{\"path\":\"/etc/passwd\",\"hash\":\"x\",\"revision\":1}}"))
+    ;; export/run is implemented since bridge 5 (T-096); a genuinely unknown
+    ;; method keeps the -32601 regression check.
     (ast--equal "unknown method is -32601" -32601
                 (ast--error-code
-                 "{\"jsonrpc\":\"2.0\",\"id\":14,\"method\":\"export/run\",\"params\":{}}"))
+                 "{\"jsonrpc\":\"2.0\",\"id\":14,\"method\":\"no/such-method\",\"params\":{}}"))
     (ast--equal "broken JSON is -32700" -32700
                 (ast--error-code "{\"jsonrpc\":\"2.0\",\"id\":"))
     (ast--equal "missing file is rejected without prompting" -32602
@@ -990,6 +1008,111 @@ Applying the plan in memory must reproduce org's resulting source AND target."
       (ast--equal "refile/plan leaves simple.org byte-unchanged"
                   before (ast--file-string simple))
       (ast--check "refile/plan leaves no lockfile in the mirror"
+                  (null (directory-files root nil "\\`\\.#"))))
+
+    ;; --- export/run (T-096, ADR-0023 §3, S-016 US-23/FR-11) ---------------
+    ;; The engine exports html/txt (ox-html/ox-ascii) into a NEW temp file
+    ;; inside .exports/ whose path the APP generates; the source is only
+    ;; read.  The self-test creates .exports/ as fixture setup (the app owns
+    ;; the directory) and uses the bridge-only fixture export-source.org.
+    (let* ((root (andromacs-bridge--mirror-root))
+           (exports-dir (expand-file-name ".exports" root))
+           (src (expand-file-name "export-source.org" root))
+           (before (ast--file-string src))
+           (html-out ".exports/export-selftest.html")
+           (txt-out ".exports/export-selftest.txt")
+           (html-file (expand-file-name html-out root))
+           (txt-file (expand-file-name txt-out root)))
+      (make-directory exports-dir t)
+      ;; HTML: success, non-empty, utf-8, org export rules.
+      (let ((result (ast--export (ast--export-params "export-source.org" "html" html-out))))
+        (ast--check "export/run html returns a result" result)
+        (ast--equal "export/run html echoes the app-generated outputPath"
+                    html-out (plist-get result :outputPath))
+        (ast--check "export/run html wrote the temp file" (file-regular-p html-file))
+        (let ((content (and (file-regular-p html-file)
+                            (with-temp-buffer (insert-file-contents html-file)
+                                              (buffer-string)))))
+          (ast--check "export/run html output is non-empty"
+                      (and content (> (length content) 0)))
+          (ast--check "export/run html is an html document"
+                      (and content (string-match-p "<html" content)))
+          (ast--check "export/run html keeps the document title (org rules)"
+                      (and content (string-match-p "Экспорт-фикстура" content)))
+          (ast--check "export/run html keeps cyrillic body (utf-8)"
+                      (and content (string-match-p "Привет, мир" content)))
+          (ast--check "export/run html exports the headline"
+                      (and content (string-match-p "Первый раздел" content)))
+          ;; Babel is a non-goal (S-016 §3): a :exports results block must
+          ;; NOT be evaluated — the concatenated marker never appears; the
+          ;; code itself exports verbatim.
+          (ast--check "export/run html does not evaluate babel"
+                      (and content (not (string-match-p "EVALMARKER" content))))
+          (ast--check "export/run html keeps the src block code verbatim"
+                      (and content (string-match-p "EVAL" content)))
+          ;; A broken file link must not fail the export.
+          (ast--check "export/run html tolerates a broken link"
+                      (and content (string-match-p "несуществующий файл" content)))))
+      ;; TXT: success, non-empty, utf-8.
+      (let ((result (ast--export (ast--export-params "export-source.org" "txt" txt-out))))
+        (ast--check "export/run txt returns a result" result)
+        (ast--equal "export/run txt echoes outputPath" txt-out (plist-get result :outputPath))
+        (ast--check "export/run txt wrote the temp file" (file-regular-p txt-file))
+        (let ((content (and (file-regular-p txt-file)
+                            (with-temp-buffer (insert-file-contents txt-file)
+                                              (buffer-string)))))
+          (ast--check "export/run txt output is non-empty"
+                      (and content (> (length content) 0)))
+          (ast--check "export/run txt keeps cyrillic (utf-8)"
+                      (and content (string-match-p "Привет, мир" content)))
+          (ast--check "export/run txt keeps the headline"
+                      (and content (string-match-p "Первый раздел" content)))))
+      ;; The source must stay byte-unchanged by both exports.
+      (ast--equal "export/run leaves the source byte-unchanged"
+                  before (ast--file-string src))
+      ;; Refusals: existing output file (no overwrites, ADR-0023 §3).
+      (ast--equal "export/run existing outputPath is -32001" -32001
+                  (ast--export-error (ast--export-params "export-source.org" "html" html-out)))
+      ;; Outside .exports/ (mirror root, another dir, nested subdir).
+      (ast--equal "export/run output outside .exports is -32001" -32001
+                  (ast--export-error
+                   (ast--export-params "export-source.org" "html" "export-out.html")))
+      (ast--equal "export/run output in another dir is -32001" -32001
+                  (ast--export-error
+                   (ast--export-params "export-source.org" "html" "sub/export-out.html")))
+      (ast--equal "export/run nested .exports subdir is -32001" -32001
+                  (ast--export-error
+                   (ast--export-params "export-source.org" "html" ".exports/sub/x.html")))
+      ;; Unsafe paths (traversal/absolute).
+      (ast--equal "export/run traversal outputPath is -32001" -32001
+                  (ast--export-error
+                   (ast--export-params "export-source.org" "html" ".exports/../evil.html")))
+      (ast--equal "export/run absolute outputPath is -32001" -32001
+                  (ast--export-error
+                   (ast--export-params "export-source.org" "html" "/tmp/evil.html")))
+      (ast--equal "export/run unsafe source path is -32001" -32001
+                  (ast--export-error
+                   (ast--export-params "../etc/passwd" "html" ".exports/x.html")))
+      ;; Formats outside v1 (owner decision, OQ-029).
+      (ast--equal "export/run latex is -32602" -32602
+                  (ast--export-error
+                   (ast--export-params "export-source.org" "latex" ".exports/x.html")))
+      (ast--equal "export/run pdf is -32602" -32602
+                  (ast--export-error
+                   (ast--export-params "export-source.org" "pdf" ".exports/x.pdf")))
+      ;; Missing source / missing outputPath.
+      (ast--equal "export/run missing source is -32602" -32602
+                  (ast--export-error
+                   (ast--export-params "absent.org" "html" ".exports/x.html")))
+      (ast--equal "export/run missing outputPath is -32602" -32602
+                  (ast--export-error (list :path "export-source.org" :format "html")))
+      ;; Refusals wrote nothing: only the two success files exist.
+      (ast--equal "export/run refusals create no files"
+                  '("export-selftest.html" "export-selftest.txt")
+                  (sort (directory-files exports-dir nil "\\`[^.]") #'string<))
+      (ast--equal "export/run refusals leave the source byte-unchanged"
+                  before (ast--file-string src))
+      (ast--check "export/run leaves no lockfile in the mirror"
                   (null (directory-files root nil "\\`\\.#"))))
 
     (ast--say (format "1..%d\n" andromacs-bridge-self-test--checks))
