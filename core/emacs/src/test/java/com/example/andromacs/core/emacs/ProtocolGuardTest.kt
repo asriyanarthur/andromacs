@@ -54,6 +54,37 @@ class ProtocolGuardTest {
     }
 
     @Test
+    fun `capture render params validate path template revision and hash`() {
+        assertFailsWith<EmacsProtocolException> {
+            CaptureRenderParams("../x.org", "%t", 1, "hash")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            CaptureRenderParams("a.org", "  ", 1, "hash")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            CaptureRenderParams("a.org", "%t", -1, "hash")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            CaptureRenderParams("a.org", "%t", 1, " ")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            CaptureRenderParams("a.org", "%t", 1, "hash", olp = listOf(" "))
+        }
+    }
+
+    @Test
+    fun `oversized capture template is rejected`() {
+        assertFailsWith<EmacsProtocolException> {
+            CaptureRenderParams(
+                path = "a.org",
+                template = "x".repeat(PayloadLimits.MAX_PATCH_BYTES + 1),
+                revision = 1,
+                hash = "hash",
+            )
+        }
+    }
+
+    @Test
     fun `file content fields are rejected`() {
         val request = RpcRequest(
             id = 1,

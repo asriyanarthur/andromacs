@@ -68,12 +68,12 @@ object EmacsResultCodec {
         return AgendaBuildResult(decoded, truncated = obj.boolean("truncated") ?: false)
     }
 
-    fun captureRun(result: JsonValue?): CaptureRunResult? {
+    fun captureRender(result: JsonValue?): CaptureRenderResult? {
         val obj = result as? JsonValue.Obj ?: return null
-        return CaptureRunResult(
-            path = obj.string("path") ?: return null,
-            line = obj.number("line")?.toInt() ?: return null,
-        )
+        val insert = obj.string("insert") ?: return null
+        val line = obj.number("line")?.toInt() ?: return null
+        if (line < 0) return null
+        return CaptureRenderResult(insert = insert, line = line)
     }
 
     fun refileRun(result: JsonValue?): RefileRunResult? {

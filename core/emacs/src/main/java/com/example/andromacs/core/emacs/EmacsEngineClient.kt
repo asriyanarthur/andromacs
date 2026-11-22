@@ -89,11 +89,11 @@ class EmacsEngineClient(
     ): EngineResult<AgendaBuildResult> =
         call(EmacsCall.AgendaBuild(request), timeout, true, EmacsResultCodec::agendaBuild)
 
-    override suspend fun captureRun(
-        request: CaptureRunParams,
+    override suspend fun captureRender(
+        request: CaptureRenderParams,
         timeout: Duration,
-    ): EngineResult<CaptureRunResult> =
-        call(EmacsCall.CaptureRun(request), timeout, false, EmacsResultCodec::captureRun)
+    ): EngineResult<CaptureRenderResult> =
+        call(EmacsCall.CaptureRender(request), timeout, false, EmacsResultCodec::captureRender)
 
     override suspend fun refileRun(
         request: RefileRunParams,

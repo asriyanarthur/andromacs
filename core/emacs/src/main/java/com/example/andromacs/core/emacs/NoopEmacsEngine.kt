@@ -43,10 +43,10 @@ class NoopEmacsEngine : EmacsEngine {
         timeout: Duration,
     ): EngineResult<AgendaBuildResult> = unavailable()
 
-    override suspend fun captureRun(
-        request: CaptureRunParams,
+    override suspend fun captureRender(
+        request: CaptureRenderParams,
         timeout: Duration,
-    ): EngineResult<CaptureRunResult> = unavailable()
+    ): EngineResult<CaptureRenderResult> = unavailable()
 
     override suspend fun refileRun(
         request: RefileRunParams,

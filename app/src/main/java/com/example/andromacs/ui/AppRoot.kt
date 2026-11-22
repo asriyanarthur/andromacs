@@ -432,6 +432,8 @@ internal fun AppRoot(
                 repository = container.captureRepository,
                 templateRepository = container.captureTemplateRepository,
                 templateWriter = container.captureTemplateWriter,
+                emacsEngine = emacsEngine,
+                emacsCaptureWriter = container.emacsCaptureWriter,
                 viewModelKey = "capture:${screen.session}",
                 onBack = pop,
                 onSaved = { completion ->

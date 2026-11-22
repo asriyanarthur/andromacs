@@ -155,6 +155,28 @@
     <string name="capture_error_conflict">Файл изменился снаружи; попробуйте ещё раз.</string>
     <string name="capture_template_label">Шаблон:</string>
 
+    <!-- Emacs capture mode (T-094, S-016 US-21) -->
+    <string name="capture_mode_native">Заметка</string>
+    <string name="capture_mode_emacs">Emacs-шаблон</string>
+    <string name="capture_emacs_title">Захват (Emacs)</string>
+    <string name="capture_emacs_headline_label">Заголовок</string>
+    <string name="capture_emacs_template_label" formatted="false">Шаблон org-capture (%t, %u, %a)</string>
+    <string name="capture_emacs_target_label">Целевой файл</string>
+    <string name="capture_emacs_olp_label">Заголовок OLP (необязательно, через /)</string>
+    <string name="capture_emacs_render">Предпросмотр</string>
+    <string name="capture_emacs_rendering">Emacs отвечает…</string>
+    <string name="capture_emacs_preview_label">Предпросмотр (источник: Emacs)</string>
+    <string name="capture_emacs_position">Файл: %1$s · вставка на строке %2$d</string>
+    <string name="capture_emacs_write">Записать</string>
+    <string name="capture_emacs_cancel">Отмена</string>
+    <string name="capture_emacs_stale">Предпросмотр устарел: файл изменился. Обновите предпросмотр.</string>
+    <string name="capture_emacs_rerender">Обновить</string>
+    <string name="capture_emacs_not_synced">Файл не найден в зеркале. Обновите папку и повторите.</string>
+    <string name="capture_emacs_unavailable">Emacs-движок недоступен. Включите его в настройках.</string>
+    <string name="capture_emacs_timeout">Emacs не ответил. Попробуйте ещё раз.</string>
+    <string name="capture_emacs_engine_error">Ошибка Emacs-движка.</string>
+    <string name="capture_emacs_invalid">Некорректный путь или шаблон.</string>
+
     <!-- Capture templates (T-054) -->
     <string name="capture_templates_title">Шаблоны захвата</string>
     <string name="capture_templates_back">Назад</string>

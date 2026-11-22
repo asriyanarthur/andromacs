@@ -7,6 +7,11 @@ import android.view.autofill.AutofillManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.core.view.ViewCompat
 import androidx.lifecycle.ViewModelProvider
 import com.example.andromacs.app.AppContainer
@@ -91,11 +96,19 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             AndromacsTheme {
-                AppRoot(
-                    container = container,
-                    filesViewModel = filesViewModel,
-                    diagnosticsLogPath = (application as AndromacsApplication).diagnosticsLogPath,
-                )
+                // T-094: expose Compose testTags as resource-ids so Maestro and
+                // `uiautomator dump` can target controls (visual sanity, E2E).
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .semantics { testTagsAsResourceId = true },
+                ) {
+                    AppRoot(
+                        container = container,
+                        filesViewModel = filesViewModel,
+                        diagnosticsLogPath = (application as AndromacsApplication).diagnosticsLogPath,
+                    )
+                }
             }
         }
     }

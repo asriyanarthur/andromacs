@@ -9,6 +9,13 @@ enum class EmacsErrorCode(val code: Int) {
     TIMEOUT(-32002),
     BUSY(-32003),
     CRASHED(-32004),
+
+    /**
+     * Compare-and-swap mismatch on a write proposal (ADR-0023 §2, S-016 FR-6):
+     * the target file's `revision`/`hash` no longer match the mirror manifest,
+     * so the engine refuses to compute a proposal. Additive to protocol v1.
+     */
+    CONFLICT(-32604),
 }
 
 data class RpcError(

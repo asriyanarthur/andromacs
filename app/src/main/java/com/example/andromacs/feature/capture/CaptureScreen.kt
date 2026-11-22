@@ -24,6 +24,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -32,11 +36,21 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
+import com.example.andromacs.core.emacs.EmacsCaptureSource
+import com.example.andromacs.core.emacs.EmacsEngine
+import com.example.andromacs.core.emacs.NoopEmacsEngine
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.editor.CaptureFormat
 
-/** Capture-lite route (T-032); calls [onSaved] once the note reached inbox.org. */
+/**
+ * Capture route (T-032); calls [onSaved] once the note reached its target.
+ *
+ * T-094 (S-016 US-21): hosts two modes — the native quick note (default) and
+ * the Emacs template mode. The Emacs mode is offered only when an engine and
+ * writer are wired, and enterable only while the engine is enabled (FR-7);
+ * the native path is untouched and stays the default when Emacs is off.
+ */
 @Composable
 fun CaptureRoute(
     repository: CaptureRepository,
@@ -45,8 +59,15 @@ fun CaptureRoute(
     viewModelKey: String = "capture",
     templateRepository: CaptureTemplateRepository? = null,
     templateWriter: CaptureTemplateWriter? = null,
+    emacsEngine: EmacsEngine? = null,
+    emacsCaptureWriter: EmacsCaptureWriter? = null,
     modifier: Modifier = Modifier,
 ) {
+    val engineEnabled = emacsEngine != null && emacsEngine !is NoopEmacsEngine &&
+        emacsCaptureWriter != null
+    var emacsMode by rememberSaveable { mutableStateOf(false) }
+    val useEmacs = emacsMode && engineEnabled
+
     val viewModel: CaptureViewModel = viewModel(
         key = viewModelKey,
         factory = CaptureViewModel.factory(repository, templateRepository, templateWriter),
@@ -57,17 +78,32 @@ fun CaptureRoute(
         state.completed?.let(onSaved)
     }
 
-    CaptureScreen(
-        state = state,
-        onTextChanged = viewModel::onTextChanged,
-        onSave = viewModel::save,
-        onTemplateSelected = viewModel::onTemplateSelected,
-        onBack = {
-            AppLog.event("ui.capture.back")
-            onBack()
-        },
-        modifier = modifier,
-    )
+    if (useEmacs) {
+        val source = remember(emacsEngine) { EmacsCaptureSource(engine = { emacsEngine }) }
+        EmacsCaptureRoute(
+            source = source,
+            writer = emacsCaptureWriter,
+            onBack = onBack,
+            onSaved = onSaved,
+            onNativeMode = { emacsMode = false },
+            viewModelKey = "$viewModelKey:emacs",
+            modifier = modifier,
+        )
+    } else {
+        CaptureScreen(
+            state = state,
+            onTextChanged = viewModel::onTextChanged,
+            onSave = viewModel::save,
+            onTemplateSelected = viewModel::onTemplateSelected,
+            onBack = {
+                AppLog.event("ui.capture.back")
+                onBack()
+            },
+            emacsModeAvailable = if (emacsEngine != null) engineEnabled else null,
+            onEmacsMode = { emacsMode = true },
+            modifier = modifier,
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -78,6 +114,8 @@ fun CaptureScreen(
     onSave: () -> Unit = {},
     onTemplateSelected: (String) -> Unit = {},
     onBack: () -> Unit = {},
+    emacsModeAvailable: Boolean? = null,
+    onEmacsMode: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -100,6 +138,26 @@ fun CaptureScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Emacs capture mode (T-094, S-016 US-21): offered only when the
+            // route wires it; disabled with an explanation when the engine is
+            // off (FR-7). `null` keeps the plain native screen unchanged.
+            if (emacsModeAvailable != null) {
+                FilterChip(
+                    selected = false,
+                    onClick = onEmacsMode,
+                    enabled = emacsModeAvailable,
+                    label = { Text(stringResource(R.string.capture_mode_emacs)) },
+                    modifier = Modifier.testTag("capture-mode-emacs"),
+                )
+                if (!emacsModeAvailable) {
+                    Text(
+                        text = stringResource(R.string.agenda_query_engine_required),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("capture-emacs-required"),
+                    )
+                }
+            }
             if (state.templates.isNotEmpty()) {
                 Text(
                     text = stringResource(R.string.capture_template_label),

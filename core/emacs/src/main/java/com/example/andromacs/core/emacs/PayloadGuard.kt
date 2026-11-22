@@ -46,6 +46,20 @@ object PayloadGuard {
         }
     }
 
+    /**
+     * A capture template is a small org-capture snippet, never a whole file
+     * (ADR-0006, T-094); it shares the patch budget.
+     */
+    fun checkTemplate(template: String) {
+        val bytes = template.toByteArray(Charsets.UTF_8).size
+        if (bytes > PayloadLimits.MAX_PATCH_BYTES) {
+            throw EmacsProtocolException(
+                EmacsErrorCode.INVALID_PARAMS,
+                "Template is $bytes bytes, limit is ${PayloadLimits.MAX_PATCH_BYTES}",
+            )
+        }
+    }
+
     private fun rejectFileContent(value: JsonValue, path: String) {
         when (value) {
             is JsonValue.Obj -> for ((key, child) in value.fields) {

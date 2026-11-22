@@ -72,11 +72,11 @@ class InstrumentedEmacsEngine(
     ): EngineResult<AgendaBuildResult> =
         logged(EmacsMethods.AGENDA_BUILD) { delegate.agendaBuild(request, timeout) }
 
-    override suspend fun captureRun(
-        request: CaptureRunParams,
+    override suspend fun captureRender(
+        request: CaptureRenderParams,
         timeout: Duration,
-    ): EngineResult<CaptureRunResult> =
-        logged(EmacsMethods.CAPTURE_RUN) { delegate.captureRun(request, timeout) }
+    ): EngineResult<CaptureRenderResult> =
+        logged(EmacsMethods.CAPTURE_RENDER) { delegate.captureRender(request, timeout) }
 
     override suspend fun refileRun(
         request: RefileRunParams,

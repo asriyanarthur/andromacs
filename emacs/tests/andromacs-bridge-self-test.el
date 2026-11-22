@@ -102,6 +102,80 @@ need no manual JSON escaping."
   (mapcar (lambda (item) (plist-get item :startLine))
           (ast--outline-items path query)))
 
+(defun ast--capture-json (params)
+  "Serialized capture/render request for PARAMS (a plist)."
+  (json-serialize (list :jsonrpc "2.0" :id 40 :method "capture/render" :params params)))
+
+(defun ast--capture (params)
+  "Result object of a capture/render response, or nil on error."
+  (ast--result (ast--capture-json params)))
+
+(defun ast--capture-error (params)
+  "JSON-RPC error code of a capture/render response, or nil."
+  (ast--error-code (ast--capture-json params)))
+
+(defun ast--org-capture-trial (file type template olp)
+  "Run REAL org-capture on FILE and return (:insert :line :after).
+TYPE is entry or plain; OLP is a list of headline titles, or nil for a
+plain (file ...) EOF target.  The template carries :no-save t, so finalize
+keeps the placement in memory only -- the fixture on disk must stay
+byte-unchanged (asserted here).  :insert/:line are org's inserted region
+\(:begin-marker..:end-marker), normalized to a whole-line insertion exactly
+like the bridge does (a leading terminator newline on an unterminated last
+line is dropped; the app's insertAtLine supplies it).  This is the ground
+truth the bridge proposal is cross-checked against (T-094 round 3)."
+  (let* ((before (ast--file-string file))
+         (org-capture-templates
+          (list (list "k" "selftest" type
+                      (if olp `(file+olp ,file ,@olp) `(file ,file))
+                      template :no-save t)))
+         (org-inhibit-startup t)
+         (org-startup-folded nil)
+         (enable-local-variables nil)
+         (create-lockfiles nil)
+         (org-id-track-globally nil)
+         (org-agenda-files nil)
+         (inhibit-message t)
+         base result)
+    (org-capture nil "k")
+    (let* ((plist org-capture-current-plist)
+           (beg (plist-get plist :begin-marker))
+           (end (plist-get plist :end-marker)))
+      (setq base (plist-get plist :buffer))
+      (setq result
+            (with-current-buffer base
+              (let ((text (buffer-substring-no-properties beg end)))
+                (if (save-excursion (goto-char beg) (bolp))
+                    (list :insert text :line (1- (line-number-at-pos beg)))
+                  (list :insert (substring text 1)
+                        :line (line-number-at-pos beg))))))
+      (org-capture-finalize)
+      (setq result (plist-put result :after
+                              (with-current-buffer base (buffer-string))))
+      (kill-buffer base))
+    (unless (equal before (ast--file-string file))
+      (error "org-capture trial wrote the fixture: %s" file))
+    result))
+
+(defun ast--cross-check (description file type template olp bridge-params)
+  "Compare a capture/render proposal with real org-capture on FILE.
+The proposal's insert text and line must equal org's inserted region."
+  (let* ((org (ast--org-capture-trial file type template olp))
+         (proposal (ast--capture bridge-params)))
+    (ast--equal (concat description " (insert == real org-capture)")
+                (plist-get org :insert) (plist-get proposal :insert))
+    (ast--equal (concat description " (line == real org-capture)")
+                (plist-get org :line) (plist-get proposal :line))))
+
+(defun ast--file-string (file)
+  "Literal contents of FILE as a string (for byte-unchanged assertions)."
+  (with-temp-buffer (insert-file-contents-literally file) (buffer-string)))
+
+(defun ast--file-sha (file)
+  "sha256 hex of FILE's literal bytes (matches the app's FileFingerprint)."
+  (with-temp-buffer (insert-file-contents-literally file)
+                    (secure-hash 'sha256 (current-buffer))))
+
 (defun ast--find (entries path line)
   "Entry of ENTRIES for PATH at LINE, or nil."
   (seq-find (lambda (entry)
@@ -137,6 +211,8 @@ need no manual JSON escaping."
       (ast--equal "hello protocol version" "1" (plist-get hello :protocolVersion))
       (ast--check "hello engine version mentions Emacs"
                   (string-match-p "GNU Emacs" (plist-get hello :engineVersion)))
+      (ast--check "hello reports bridge version 3 (capture/render)"
+                  (string-match-p "andromacs-bridge 3" (plist-get hello :engineVersion)))
       (ast--equal "status is available" t (plist-get status :available))
       (ast--equal "status is not busy" :false (plist-get status :busy)))
 
@@ -288,6 +364,371 @@ need no manual JSON escaping."
     (ast--equal "missing file is rejected without prompting" -32602
                 (ast--error-code
                  "{\"jsonrpc\":\"2.0\",\"id\":15,\"method\":\"file/index\",\"params\":{\"path\":\"absent.org\",\"hash\":\"x\",\"revision\":1}}"))
+
+    ;; --- capture/render (T-094, ADR-0023, S-016 US-21/FR-6) ---------------
+    ;; The engine only computes a proposal {insert, line}; it never writes the
+    ;; target.  CAS compares revision/hash against state.tsv.  The self-test
+    ;; writes state.tsv as fixture setup (the manifest, never a .org file); the
+    ;; bridge itself only reads it.
+    (let* ((root (andromacs-bridge--mirror-root))
+           (simple (expand-file-name "simple.org" root))
+           (sha (ast--file-sha simple))
+           (size (nth 7 (file-attributes simple)))
+           (before (ast--file-string simple))
+           (total-lines (with-temp-buffer (insert-file-contents-literally simple)
+                                          (count-lines (point-min) (point-max))))
+           ;; OLP insertion goes to the END of the target's subtree, like
+           ;; org-capture file+olp (verified on GNU Emacs 31.1): after the
+           ;; last non-blank line of the subtree, before trailing blanks.
+           ;; "First Subsection" (level 2) owns the level-3 child below; its
+           ;; subtree ends at "Deepest headline in this file." (1-based 14),
+           ;; so the 0-based insertion line is 14.
+           (olp-end-line (with-temp-buffer (insert-file-contents-literally simple)
+                                           (goto-char (point-min))
+                                           (search-forward "Deepest headline in this file.")
+                                           (line-number-at-pos)))
+           ;; "Introduction" has a body but no children: its subtree ends at
+           ;; the body line (1-based 5).
+           (intro-end-line (with-temp-buffer (insert-file-contents-literally simple)
+                                             (goto-char (point-min))
+                                             (search-forward "This file exercises")
+                                             (line-number-at-pos)))
+           ;; Dedicated OLP fixture: target with planning + :PROPERTIES:
+           ;; drawer + body + child headline (staged by the runner from
+           ;; emacs/tests/fixtures/, NOT from the shared golden corpus).
+           (olp-file (expand-file-name "capture-olp.org" root))
+           (olp-sha (ast--file-sha olp-file))
+           (olp-size (nth 7 (file-attributes olp-file)))
+           (olp-before (ast--file-string olp-file))
+           ;; Subtree of "* Target" ends at "Child body." (1-based 13).
+           (olp-target-end-line (with-temp-buffer (insert-file-contents-literally olp-file)
+                                                  (goto-char (point-min))
+                                                  (search-forward "Child body.")
+                                                  (line-number-at-pos))))
+      ;; Track simple.org and capture-olp.org at revision 5 so CAS has a
+      ;; baseline.  Fixture setup only: the manifest, never a .org file.
+      (with-temp-file (expand-file-name "state.tsv" root)
+        (insert "andromacs-mirror-state\t1\n")
+        (insert "nextRevision\t6\n")
+        (insert (format "file\tsimple.org\t%s\t%d\t-\t5\t1700000000000\n" sha size))
+        (insert (format "file\tcapture-olp.org\t%s\t%d\t-\t5\t1700000000000\n"
+                        olp-sha olp-size)))
+
+      ;; Success: end of file, %t/%u expand, title becomes the headline.
+      ;; Org parity (T-094 round 3): simple.org separates headings with blank
+      ;; lines and ends on a non-blank line, so org-capture's auto blank-line
+      ;; rule (`org-blank-before-new-entry' heading=auto) prepends one blank
+      ;; line to an EOF entry -- verified against real org-capture below.
+      (let ((result (ast--capture (list :path "simple.org" :template "%t body %u"
+                                        :title "My entry" :revision 5 :hash sha))))
+        (ast--check "capture/render returns a proposal" result)
+        (ast--equal "capture/render appends at end of file" total-lines
+                    (plist-get result :line))
+        (ast--check "capture/render title becomes the headline (org auto blank line)"
+                    (string-prefix-p "\n* My entry\n" (plist-get result :insert)))
+        (ast--check "capture/render expands %t to an active timestamp"
+                    (string-match-p "<[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]"
+                                    (plist-get result :insert)))
+        (ast--check "capture/render expands %u to an inactive timestamp"
+                    (string-match-p "\\[[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]"
+                                    (plist-get result :insert)))
+        (ast--check "capture/render fragment ends with a newline"
+                    (string-suffix-p "\n" (plist-get result :insert))))
+
+      ;; OLP position: end of the target's subtree (org-capture file+olp
+      ;; semantics, Emacs 31.1), NOT right after the headline line — that
+      ;; would detach the target's planning line / :PROPERTIES: drawer.
+      (let ((result (ast--capture (list :path "simple.org" :template "captured"
+                                        :title "Sub" :revision 5 :hash sha
+                                        :olp ["First Section" "First Subsection"]))))
+        (ast--equal "capture/render OLP inserts at the end of the target subtree"
+                    olp-end-line (plist-get result :line)))
+      (let ((result (ast--capture (list :path "simple.org" :template "captured"
+                                        :title "Sub" :revision 5 :hash sha
+                                        :olp ["Introduction"]))))
+        (ast--equal "capture/render OLP childless target inserts after its body"
+                    intro-end-line (plist-get result :line)))
+      (let ((result (ast--capture (list :path "simple.org" :template "captured"
+                                        :title "Sub" :revision 5 :hash sha
+                                        :olp ["Second Section"]))))
+        (ast--equal "capture/render OLP last subtree inserts at end of file"
+                    total-lines (plist-get result :line)))
+
+      ;; Target with planning + :PROPERTIES: drawer + body + child: the
+      ;; proposal must land AFTER the whole subtree, and applying it must
+      ;; leave the planning line and drawer right below the target headline.
+      (let* ((result (ast--capture (list :path "capture-olp.org" :template "captured"
+                                         :title "Sub" :revision 5 :hash olp-sha
+                                         :olp ["Target"])))
+             (line (plist-get result :line))
+             (fragment (plist-get result :insert))
+             ;; Simulate the app's insertAtLine in memory (no file write):
+             ;; insert the fragment before 0-based LINE.
+             (merged (and line fragment
+                          (with-temp-buffer
+                            (insert-file-contents-literally olp-file)
+                            (goto-char (point-min))
+                            (forward-line line)
+                            (insert fragment)
+                            (buffer-string)))))
+        (ast--equal "capture/render OLP keeps planning/drawer: position after subtree"
+                    olp-target-end-line line)
+        (ast--check "capture/render OLP planning+drawer stay right after the headline"
+                    (and merged
+                         (string-match-p
+                          (concat "\\* Target\n"
+                                  "SCHEDULED:[^\n]*\n"
+                                  ":PROPERTIES:\n"
+                                  ":ID:[^\n]*\n"
+                                  ":Effort:[^\n]*\n"
+                                  ":END:\n")
+                          merged)))
+        (ast--check "capture/render OLP fragment lands after the child body (as a child)"
+                    (and merged
+                         (string-match-p "Child body\\.\n\\*\\* Sub\ncaptured\n"
+                                         merged)))
+        (ast--check "capture/render OLP sibling headline still follows the fragment"
+                    (and merged
+                         (string-match-p "captured\n\n\\* Sibling" merged))))
+      (ast--equal "capture/render OLP render leaves the fixture byte-unchanged"
+                  olp-before (ast--file-string olp-file))
+
+      ;; --- Headline-level parity (T-094 round 3) --------------------------
+      ;; org-capture-place-entry pastes the fragment via org-paste-subtree:
+      ;; the entry becomes a CHILD of the OLP target (level = target + 1) and
+      ;; the whole fragment tree shifts with it.  Plain fragments keep their
+      ;; text and land at the end of the target's OWN body, before the first
+      ;; child (org-capture-place-plain-text).  Ground truth: real org-capture
+      ;; on GNU Emacs 31.1 / org 9.8.7 (cross-checked below).
+      (let* ((result (ast--capture (list :path "simple.org" :template "captured"
+                                         :title "Sub" :revision 5 :hash sha
+                                         :olp ["First Section" "First Subsection"])))
+             (line (plist-get result :line))
+             (fragment (plist-get result :insert))
+             (merged (and line fragment
+                          (with-temp-buffer
+                            (insert-file-contents-literally simple)
+                            (goto-char (point-min))
+                            (forward-line line)
+                            (insert fragment)
+                            (buffer-string)))))
+        (ast--check "capture/render level-2 target demotes the entry to level 3"
+                    (string-prefix-p "*** Sub\n" fragment))
+        (ast--equal "capture/render level-2 target keeps the subtree-end position"
+                    olp-end-line line)
+        (ast--check "capture/render level-2 target: heading at target+1 in place"
+                    (and merged
+                         (string-match-p
+                          "Deepest headline in this file\\.\n\\*\\*\\* Sub\ncaptured\n\n\\*\\* Second Subsection"
+                          merged))))
+      (let ((result (ast--capture (list :path "simple.org" :template "captured"
+                                        :title "Sub" :revision 5 :hash sha
+                                        :olp ["First Section" "First Subsection"
+                                              "First Level-3 Headline"]))))
+        (ast--check "capture/render level-3 target demotes the entry to level 4"
+                    (string-prefix-p "**** Sub\n" (plist-get result :insert))))
+      ;; Fragment with its own subtree: the WHOLE tree shifts (+1 under a
+      ;; level-1 target); the child stays nested under the entry.
+      (let* ((result (ast--capture (list :path "capture-olp.org"
+                                         :template "* X\n** Y\nchild body\n"
+                                         :revision 5 :hash olp-sha
+                                         :olp ["Target"])))
+             (line (plist-get result :line))
+             (fragment (plist-get result :insert))
+             (merged (and line fragment
+                          (with-temp-buffer
+                            (insert-file-contents-literally olp-file)
+                            (goto-char (point-min))
+                            (forward-line line)
+                            (insert fragment)
+                            (buffer-string)))))
+        (ast--equal "capture/render subtree fragment shifts as a whole tree"
+                    "** X\n*** Y\nchild body\n" fragment)
+        (ast--equal "capture/render subtree fragment keeps the subtree-end position"
+                    olp-target-end-line line)
+        (ast--check "capture/render subtree fragment keeps planning/drawer in place"
+                    (and merged
+                         (string-match-p
+                          (concat "\\* Target\n"
+                                  "SCHEDULED:[^\n]*\n"
+                                  ":PROPERTIES:\n"
+                                  ":ID:[^\n]*\n"
+                                  ":Effort:[^\n]*\n"
+                                  ":END:\n")
+                          merged)))
+        (ast--check "capture/render subtree fragment keeps the child nested"
+                    (and merged
+                         (string-match-p "Child body\\.\n\\*\\* X\n\\*\\*\\* Y\nchild body\n"
+                                         merged)))
+        (ast--check "capture/render subtree fragment: sibling still follows"
+                    (and merged
+                         (string-match-p "child body\n\n\\* Sibling" merged))))
+      ;; Fragment already at target+1 (level 2 under a level-1 target): no shift.
+      (let ((result (ast--capture (list :path "capture-olp.org"
+                                        :template "** X\nbody\n"
+                                        :revision 5 :hash olp-sha
+                                        :olp ["Target"]))))
+        (ast--equal "capture/render level-2 fragment under level-1 target is unchanged"
+                    "** X\nbody\n" (plist-get result :insert)))
+      ;; Plain fragment (no headline): verbatim, at the end of the target's
+      ;; own text BEFORE its first child -- not at the end of the subtree.
+      (let* ((result (ast--capture (list :path "capture-olp.org"
+                                         :template "plain note\n"
+                                         :revision 5 :hash olp-sha
+                                         :olp ["Target"])))
+             (line (plist-get result :line))
+             (fragment (plist-get result :insert))
+             (plain-end-line (with-temp-buffer
+                               (insert-file-contents-literally olp-file)
+                               (goto-char (point-min))
+                               (search-forward "Body line two.")
+                               (line-number-at-pos)))
+             (merged (and line fragment
+                          (with-temp-buffer
+                            (insert-file-contents-literally olp-file)
+                            (goto-char (point-min))
+                            (forward-line line)
+                            (insert fragment)
+                            (buffer-string)))))
+        (ast--equal "capture/render plain OLP keeps the fragment verbatim"
+                    "plain note\n" fragment)
+        (ast--equal "capture/render plain OLP lands before the first child"
+                    plain-end-line line)
+        (ast--check "capture/render plain OLP keeps planning/drawer in place"
+                    (and merged
+                         (string-match-p
+                          (concat "\\* Target\n"
+                                  "SCHEDULED:[^\n]*\n"
+                                  ":PROPERTIES:\n")
+                          merged)))
+        (ast--check "capture/render plain OLP precedes the child headline"
+                    (and merged
+                         ;; The blank line before the child stays: org deletes
+                         ;; it, a pure line insertion cannot (documented).
+                         (string-match-p "Body line two\\.\nplain note\n\n\\*\\* Child"
+                                         merged))))
+      ;; Plain at EOF: verbatim, no auto blank line (org adds it for entries only).
+      (let ((result (ast--capture (list :path "simple.org" :template "plain note\n"
+                                        :revision 5 :hash sha))))
+        (ast--equal "capture/render plain EOF keeps the fragment verbatim"
+                    "plain note\n" (plist-get result :insert))
+        (ast--equal "capture/render plain EOF appends at end of file"
+                    total-lines (plist-get result :line)))
+      ;; EOF entry: level is always 1 -- a level-2 fragment is promoted.
+      (let ((result (ast--capture (list :path "simple.org" :template "** X\nbody\n"
+                                        :revision 5 :hash sha))))
+        (ast--check "capture/render EOF promotes a level-2 fragment to level 1"
+                    (string-prefix-p "\n* X\nbody\n" (plist-get result :insert))))
+      ;; Invalid fragment tree (shallower headline after a deeper one): org
+      ;; refuses it (org-capture-verify-tree); the bridge answers -32602.
+      (ast--equal "capture/render invalid subtree fragment is -32602" -32602
+                  (ast--capture-error (list :path "capture-olp.org"
+                                            :template "** X\n* Y\n"
+                                            :revision 5 :hash olp-sha
+                                            :olp ["Target"])))
+      (ast--equal "capture/render level cases leave the fixture byte-unchanged"
+                  olp-before (ast--file-string olp-file))
+
+      ;; Annotation feeds %a.
+      (let ((result (ast--capture (list :path "simple.org" :template "%a"
+                                        :title "Ann" :revision 5 :hash sha
+                                        :annotation "plain note"))))
+        (ast--check "capture/render %a expands the annotation"
+                    (string-match-p "plain note" (plist-get result :insert))))
+
+      ;; The engine must NOT write the target file.
+      (ast--capture (list :path "simple.org" :template "x" :title "T"
+                          :revision 5 :hash sha))
+      (ast--equal "capture/render leaves the file byte-unchanged" before
+                  (ast--file-string simple))
+      (ast--check "capture/render leaves no lockfile in the mirror"
+                  (null (directory-files root nil "\\`\\.#")))
+
+      ;; --- Cross-check vs REAL org-capture (T-094 round 3) ----------------
+      ;; Ground truth: run org-capture itself on the same fixtures (:no-save t
+      ;; keeps every trial in memory) and require the proposal's insert text
+      ;; and line to equal org's inserted region.  Covers the level matrix:
+      ;; OLP levels 1/2, subtree shift, plain-before-first-child, EOF entry
+      ;; (auto blank line), EOF plain, EOF level promotion.
+      (ast--cross-check "capture/render vs org: OLP level-1 entry"
+                        olp-file 'entry "* Sub\ncaptured\n" '("Target")
+                        (list :path "capture-olp.org" :template "captured"
+                              :title "Sub" :revision 5 :hash olp-sha
+                              :olp ["Target"]))
+      (ast--cross-check "capture/render vs org: OLP subtree fragment"
+                        olp-file 'entry "* X\n** Y\nchild body\n" '("Target")
+                        (list :path "capture-olp.org"
+                              :template "* X\n** Y\nchild body\n"
+                              :revision 5 :hash olp-sha :olp ["Target"]))
+      (ast--cross-check "capture/render vs org: OLP plain before first child"
+                        olp-file 'plain "plain note\n" '("Target")
+                        (list :path "capture-olp.org" :template "plain note\n"
+                              :revision 5 :hash olp-sha :olp ["Target"]))
+      (ast--cross-check "capture/render vs org: OLP level-2 target"
+                        simple 'entry "* Sub\ncaptured\n"
+                        '("First Section" "First Subsection")
+                        (list :path "simple.org" :template "captured"
+                              :title "Sub" :revision 5 :hash sha
+                              :olp ["First Section" "First Subsection"]))
+      (ast--cross-check "capture/render vs org: EOF entry auto blank line"
+                        simple 'entry "* Sub\ncaptured\n" nil
+                        (list :path "simple.org" :template "captured"
+                              :title "Sub" :revision 5 :hash sha))
+      (ast--cross-check "capture/render vs org: EOF plain"
+                        simple 'plain "plain note\n" nil
+                        (list :path "simple.org" :template "plain note\n"
+                              :revision 5 :hash sha))
+      (ast--cross-check "capture/render vs org: EOF level-2 fragment promoted"
+                        simple 'entry "** X\nbody\n" nil
+                        (list :path "simple.org" :template "** X\nbody\n"
+                              :revision 5 :hash sha))
+      (ast--equal "real org-capture trials leave simple.org byte-unchanged"
+                  before (ast--file-string simple))
+      (ast--equal "real org-capture trials leave capture-olp.org byte-unchanged"
+                  olp-before (ast--file-string olp-file))
+      (ast--check "real org-capture trials leave no lockfile in the mirror"
+                  (null (directory-files root nil "\\`\\.#")))
+
+      ;; CAS refusals (no proposal, no write).
+      (ast--equal "capture/render wrong revision is -32604" -32604
+                  (ast--capture-error (list :path "simple.org" :template "x"
+                                            :title "T" :revision 4 :hash sha)))
+      (ast--equal "capture/render wrong hash is -32604" -32604
+                  (ast--capture-error (list :path "simple.org" :template "x"
+                                            :title "T" :revision 5 :hash "deadbeef")))
+      (ast--equal "capture/render untracked file is -32604" -32604
+                  (ast--capture-error (list :path "unicode.org" :template "x"
+                                            :title "T" :revision 1 :hash sha)))
+      (ast--equal "capture/render CAS refusal leaves file unchanged" before
+                  (ast--file-string simple))
+
+      ;; Path / template / target validation.
+      (ast--equal "capture/render unsafe path is -32001" -32001
+                  (ast--capture-error (list :path "../etc/passwd" :template "x"
+                                            :title "T" :revision 5 :hash sha)))
+      (ast--equal "capture/render missing file is -32602" -32602
+                  (ast--capture-error (list :path "absent.org" :template "x"
+                                            :title "T" :revision 5 :hash sha)))
+      (ast--equal "capture/render prompt template is -32602" -32602
+                  (ast--capture-error (list :path "simple.org" :template "%^{Prompt}"
+                                            :title "T" :revision 5 :hash sha)))
+      (ast--equal "capture/render sexp template is -32602" -32602
+                  (ast--capture-error (list :path "simple.org" :template "%(+ 1 2)"
+                                            :title "T" :revision 5 :hash sha)))
+      (ast--equal "capture/render file-insertion template is -32602" -32602
+                  (ast--capture-error (list :path "simple.org" :template "%[somefile]"
+                                            :title "T" :revision 5 :hash sha)))
+      (ast--equal "capture/render %A with link annotation is -32602 (no prompt)" -32602
+                  (ast--capture-error (list :path "simple.org" :template "%A"
+                                            :title "T" :revision 5 :hash sha
+                                            :annotation "[[file:f.org][Desc]]")))
+      (ast--equal "capture/render unknown OLP is -32602" -32602
+                  (ast--capture-error (list :path "simple.org" :template "x"
+                                            :title "T" :revision 5 :hash sha
+                                            :olp ["No Such Headline"])))
+      (ast--equal "capture/render blank template is -32602" -32602
+                  (ast--capture-error (list :path "simple.org" :template ""
+                                            :title "T" :revision 5 :hash sha))))
 
     (ast--say (format "1..%d\n" andromacs-bridge-self-test--checks))
     (ast--say (format "# %d checks, %d failures\n"

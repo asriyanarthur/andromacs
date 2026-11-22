@@ -1,0 +1,123 @@
+appId: com.example.andromacs
+name: "86 Emacs-capture: шаблон → предпросмотр → отмена/запись (T-094, S-016 US-21)"
+
+---
+# T-094 (S-016 US-21, ADR-0023 «движок считает — приложение пишет»):
+# включить Emacs-движок → захват → режим «Emacs-шаблон» → цель demo.org →
+# предпросмотр → «Отмена» (файл не меняется, TC-6) → снова предпросмотр →
+# «Записать» → заголовок появился в demo.org.
+#
+# Трассировка состояния (R-TRACE) — в docs/tasks/T-094-emacs-capture.md.
+# Номер 86, а не 85: префикс 85 занят 85_agenda_time_panel, а run.sh --only
+# матчит по номеру до первого '_' (T-217) — второй 85_* ломал бы точечный перезапуск.
+# testTag-и доступны как resource-id (MainActivity: testTagsAsResourceId, T-094).
+#
+# Цель — demo.org (существует в сиде и отслежена в state.tsv после sync).
+# inbox.org НЕ используем: нативный create на этом SAF-провайдере даёт
+# inbox.org.txt (особенность провайдера, вне T-094), поэтому цель задаём явно.
+# Поле цели предзаполнено inbox.org — очищаем eraseText перед вводом (паттерн 37).
+#
+# Предполагается выбранный SAF-каталог (00_setup_folder в сьюте; per-flow reseed
+# T-215 восстанавливает фикстуры перед флоу, demo.org снова исходный).
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+
+# --- Шаг 1: включить Emacs-движок в настройках ------------------------------
+# Состояние: повестка. Открываем панель → Настройки.
+- tapOn: "☰"
+- tapOn: "Настройки"
+- extendedWaitUntil:
+    visible: "Emacs-движок"
+    timeout: 20000
+# Тумблер выключен по умолчанию. Включаем; появляется поле команды, кнопка
+# «Сохранить» ниже — прокручиваем к ней. Движок стартует (распаковка + hello).
+- tapOn:
+    id: "emacs-enabled"
+- swipe:
+    start: 540, 1800
+    end: 540, 900
+- tapOn:
+    id: "emacs-save"
+- extendedWaitUntil:
+    visible: "Emacs-движок: доступен"
+    timeout: 90000
+# Состояние: движок AVAILABLE (bridge 3). Возвращаемся на повестку.
+- back
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 30000
+
+# --- Шаг 2: захват → режим «Emacs-шаблон» ----------------------------------
+# Состояние: повестка. M-x → org-capture → экран захвата (нативный режим).
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: ".*org-capture.*"
+- extendedWaitUntil:
+    visible: "Быстрая заметка"
+    timeout: 15000
+# Чип Emacs-режима доступен (движок включён). Переключаемся.
+- tapOn:
+    id: "capture-mode-emacs"
+- extendedWaitUntil:
+    visible: "Захват (Emacs)"
+    timeout: 15000
+# Заголовок записи (поле пустое). Шаблон остаётся «%t».
+- tapOn:
+    id: "emacs-capture-title"
+- inputText: "Emacs заметка"
+# Цель: предзаполнено inbox.org → очищаем и вводим demo.org.
+- tapOn:
+    id: "emacs-capture-target"
+- eraseText: 20
+- inputText: "demo.org"
+- hideKeyboard
+# Предпросмотр: движок заполняет шаблон и возвращает фрагмент + позицию.
+- tapOn:
+    id: "emacs-capture-render"
+- extendedWaitUntil:
+    visible: "Предпросмотр (источник: Emacs)"
+    timeout: 30000
+- assertVisible: ".*Emacs заметка.*"
+- assertVisible: "Файл: demo\\.org .*"
+
+# --- Шаг 3: «Отмена» — ничего не записано (TC-6) ---------------------------
+# Состояние: предпросмотр показан. Отмена возвращает к форме, файл не меняется.
+- tapOn:
+    id: "emacs-capture-cancel"
+- extendedWaitUntil:
+    visible: "Захват (Emacs)"
+    timeout: 15000
+- assertNotVisible: "Предпросмотр (источник: Emacs)"
+
+# --- Шаг 4: повторный предпросмотр → «Записать» ----------------------------
+# Состояние: форма Emacs-режима (поля сохранены). Снова рендерим и пишем.
+- tapOn:
+    id: "emacs-capture-render"
+- extendedWaitUntil:
+    visible: "Предпросмотр (источник: Emacs)"
+    timeout: 30000
+- tapOn:
+    id: "emacs-capture-write"
+# Состояние: запись через save-pipeline выполнена, экран закрыт → повестка.
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 30000
+
+# --- Шаг 5: заголовок появился в demo.org ----------------------------------
+# Состояние: повестка. Открываем demo.org из панели и проверяем захваченный
+# заголовок (запись дошла до файла через зеркало/SAF).
+- tapOn: "☰"
+- scrollUntilVisible:
+    element:
+      text: "demo\\.org"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Emacs заметка.*"
+    timeout: 30000

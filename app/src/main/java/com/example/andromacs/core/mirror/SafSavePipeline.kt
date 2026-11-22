@@ -25,6 +25,8 @@ import com.example.andromacs.core.settings.FolderSettingsRepository
 import com.example.andromacs.core.editor.RenderedCapture
 import com.example.andromacs.feature.capture.CaptureRepository
 import com.example.andromacs.feature.capture.CaptureTemplateWriter
+import com.example.andromacs.feature.capture.EmacsCaptureTarget
+import com.example.andromacs.feature.capture.EmacsCaptureWriter
 import com.example.andromacs.feature.editor.EditorSaveRepository
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -52,7 +54,7 @@ class SafSavePipeline(
     /** Engine notification after a successful mirror write (T-049). */
     private val onMirrorChanged: suspend (rootId: String, relativePath: String) -> Unit =
         { _, _ -> },
-) : EditorSaveRepository, CaptureRepository, CaptureTemplateWriter {
+) : EditorSaveRepository, CaptureRepository, CaptureTemplateWriter, EmacsCaptureWriter {
 
     private val appContext = context.applicationContext
 
@@ -184,6 +186,102 @@ class SafSavePipeline(
                 }
 
                 is Prepared.Failure -> CaptureOutcome.Error(prepared.code, prepared.message)
+            }
+        }
+    }
+
+    /**
+     * Manifest revision/hash of a capture target (T-094): the CAS baseline the
+     * app sends to `capture/render`. `null` when the file is not tracked (the
+     * mirror has not synced it yet). Read under the shared mirror mutex.
+     */
+    override suspend fun targetState(relativePath: String): EmacsCaptureTarget? =
+        mirrorMutex.withLock {
+            withContext(ioDispatcher) {
+                val rootId = try {
+                    settingsRepository.readFolderSettings().folderRootId?.takeUnless { it.isBlank() }
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Exception) {
+                    null
+                } ?: return@withContext null
+                val tracked = FileStateStore(mirrorStore, rootId).load()[relativePath]
+                    ?: return@withContext null
+                EmacsCaptureTarget(
+                    revision = tracked.revision,
+                    hash = tracked.fingerprint.sha256Hex,
+                )
+            }
+        }
+
+    /**
+     * Applies an Emacs `capture/render` proposal (T-094, ADR-0023): inserts the
+     * rendered fragment at the engine-computed line through the save pipeline.
+     *
+     * Double barrier (ADR-0023 §2): the bridge already did compare-and-swap at
+     * render time; here, under the mirror mutex, the baseline is re-checked
+     * against the manifest AND the current external bytes before inserting. A
+     * stale baseline returns [SaveErrorCode.CONFLICT] and writes nothing, so the
+     * UI marks the preview stale and offers a re-render (S-016 §8). On a clean
+     * baseline the normal save runs (recovery copy, revision bump, conflict
+     * detection); the engine itself never writes the file.
+     */
+    override suspend fun captureEmacs(
+        targetPath: String,
+        insert: String,
+        line: Int,
+        expectedRevision: Long,
+        expectedHash: String,
+    ): CaptureOutcome = mirrorMutex.withLock {
+        withContext(ioDispatcher) {
+            if (insert.isBlank()) {
+                return@withContext CaptureOutcome.Error(
+                    SaveErrorCode.PROVIDER_ERROR,
+                    "Capture fragment is blank",
+                )
+            }
+            when (val prepared = prepare(targetPath)) {
+                is Prepared.Failure -> CaptureOutcome.Error(prepared.code, prepared.message)
+                is Prepared.Ready -> {
+                    val tracked = FileStateStore(mirrorStore, prepared.rootId).load()[targetPath]
+                    val existing = try {
+                        prepared.external.readCurrentBytes()
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (error: Exception) {
+                        return@withContext CaptureOutcome.Error(
+                            SaveErrorCode.PROVIDER_ERROR,
+                            error.message,
+                        )
+                    }
+                    if (existing == null) {
+                        return@withContext CaptureOutcome.Error(
+                            SaveErrorCode.FILE_MISSING,
+                            "Capture target does not exist: $targetPath",
+                        )
+                    }
+                    if (EmacsCaptureCas.isStale(tracked, expectedRevision, expectedHash, existing)) {
+                        return@withContext CaptureOutcome.Error(
+                            SaveErrorCode.CONFLICT,
+                            "Capture preview is stale: $targetPath",
+                        )
+                    }
+                    val bytes = CaptureFormat.insertAtLine(existing, line, insert)
+                    when (val saved = prepared.pipeline.save(targetPath, bytes)) {
+                        is SaveOutcome.Saved -> {
+                            notifyIndexInvalidated()
+                            notifyMirrorChanged(prepared.rootId, targetPath)
+                            CaptureOutcome.Appended(saved.result)
+                        }
+
+                        is SaveOutcome.Conflict -> CaptureOutcome.Error(
+                            SaveErrorCode.CONFLICT,
+                            "Capture target changed: $targetPath",
+                        )
+
+                        is SaveOutcome.Error -> CaptureOutcome.Error(saved.code, saved.message)
+                    }
+                }
             }
         }
     }

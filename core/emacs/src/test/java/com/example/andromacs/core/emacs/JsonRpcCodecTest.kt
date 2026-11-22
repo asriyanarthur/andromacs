@@ -24,7 +24,9 @@ class JsonRpcCodecTest {
             ),
             EmacsCall.OutlineQuery(OutlineQueryParams("notes/plan.org", "TODO")),
             EmacsCall.AgendaBuild(AgendaBuildParams("TODO")),
-            EmacsCall.CaptureRun(CaptureRunParams("inbox.org", "* %?", "Note")),
+            EmacsCall.CaptureRender(
+                CaptureRenderParams("inbox.org", "* %?", revision = 7, hash = "sha256:abc", title = "Note"),
+            ),
             EmacsCall.RefileRun(RefileRunParams("a.org", 1, "b.org", 2)),
             EmacsCall.ExportRun(ExportRunParams("a.org", "html", "out/a.html")),
             EmacsCall.Cancel(CancelParams(42)),

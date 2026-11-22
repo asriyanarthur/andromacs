@@ -38,6 +38,9 @@
 ;;   file/index     (re)parse one mirror file into the in-memory index
 ;;   file/changed   re-index a changed mirror file
 ;;   outline/query  headlines of one file, filtered by an org MATCH query
+;;   capture/render fill an org-capture template + simulate its placement
+;;                  (position and headline levels; a write *proposal*;
+;;                  the engine never writes, ADR-0023)
 ;;   cancel         no-op (everything is synchronous)
 ;;   shutdown       reply, then exit
 ;;
@@ -59,17 +62,21 @@
 
 (require 'json)
 (require 'subr-x)
+(require 'cl-lib)
 
 (define-error 'andromacs-bridge-unsupported "Method not supported")
 (define-error 'andromacs-bridge-invalid-path "Path not in allowed root")
 (define-error 'andromacs-bridge-invalid-params "Invalid params")
+(define-error 'andromacs-bridge-conflict "Revision/hash conflict")
 
 (defconst andromacs-bridge-protocol-version "1"
   "Protocol version implemented by this bridge (S-008).")
 
-(defconst andromacs-bridge-version "2"
+(defconst andromacs-bridge-version "3"
   "Bridge implementation version, reported by `hello'/`status'.
-2 = semantic methods from S-011 (agenda/index/outline).")
+2 = semantic methods from S-011 (agenda/index/outline).
+3 = capture/render write-proposal (ADR-0023, T-094): the engine fills an
+org-capture template and computes an insertion position, but never writes.")
 
 (defconst andromacs-bridge-entry-limit 2000
   "Upper bound on entries built for one response (S-011 FR-3).
@@ -361,6 +368,283 @@ dropped: an over-long answer would be a protocol parse error on the client."
     (list key (vconcat (seq-take items keep))
           :truncated (if truncated t :false))))
 
+;;; Capture render (write proposal, ADR-0023 / T-094) -----------------------
+;;
+;; `capture/render' fills an org-capture template and simulates org-capture's
+;; placement (position AND headline levels, `org-paste-subtree'), returning
+;; {insert, line}.  It NEVER writes the target file: the app applies the
+;; proposal through its own save pipeline.  A compare-and-swap against
+;; state.tsv (revision + hash) guards against a stale preview.
+
+(defun andromacs-bridge--nullable (value)
+  "VALUE, but JSON null (the symbol `:null') is normalized to nil."
+  (if (eq value :null) nil value))
+
+(defun andromacs-bridge--unescape-path (escaped)
+  "Undo the manifest path escaping (\\, TAB, LF, CR) of FileStateStore."
+  (let ((out "")
+        (i 0)
+        (n (length escaped)))
+    (while (< i n)
+      (let ((c (aref escaped i)))
+        (if (and (= c ?\\) (< (1+ i) n))
+            (let ((d (aref escaped (1+ i))))
+              (setq out (concat out (char-to-string
+                                     (cond ((= d ?\\) ?\\)
+                                           ((= d ?t) ?\t)
+                                           ((= d ?n) ?\n)
+                                           ((= d ?r) ?\r)
+                                           (t d))))
+                    i (+ i 2)))
+          (setq out (concat out (char-to-string c))
+                i (1+ i)))))
+    out))
+
+(defun andromacs-bridge--state-entry (path)
+  "Manifest entry for mirror PATH from `state.tsv', as (:hash H :revision N).
+Returns nil when the manifest is absent or does not track PATH.  Read-only:
+the file is only read, never written (the app owns the manifest)."
+  (let* ((root (andromacs-bridge--mirror-root))
+         (state (and root (expand-file-name "state.tsv" root))))
+    (when (and state (file-regular-p state))
+      (with-temp-buffer
+        (insert-file-contents state)
+        (let ((found nil))
+          (dolist (line (split-string (buffer-string) "\n"))
+            (unless found
+              (when (string-prefix-p "file\t" line)
+                (let ((fields (split-string line "\t" nil)))
+                  (when (and (>= (length fields) 7)
+                             (equal (andromacs-bridge--unescape-path (nth 1 fields))
+                                    path))
+                    (setq found (list :hash (nth 2 fields)
+                                      :revision (string-to-number (nth 5 fields)))))))))
+          found)))))
+
+(defun andromacs-bridge--check-cas (path revision hash)
+  "Compare-and-swap PATH's REVISION/HASH against the manifest (ADR-0023 §2).
+Signals `andromacs-bridge-conflict' (-32604) on any mismatch, before rendering."
+  (let ((entry (andromacs-bridge--state-entry path)))
+    (unless entry
+      (signal 'andromacs-bridge-conflict
+              (list (format "file is not tracked in the manifest: %s" path))))
+    (unless (and (equal (plist-get entry :revision) revision)
+                 (equal (downcase (plist-get entry :hash)) (downcase hash)))
+      (signal 'andromacs-bridge-conflict
+              (list (format "revision/hash mismatch for %s" path))))))
+
+(defun andromacs-bridge--validate-template (template)
+  "Reject template constructs outside the v1 capture scope (OQ-045).
+Interactive prompts (%^{}), sexp evaluation %(...) and file insertion %[...]
+are not supported; each becomes a clear -32602 instead of a prompt or a hang."
+  (cond
+   ((string-match-p "%\\^" template)
+    (signal 'andromacs-bridge-invalid-params
+            '("interactive template prompts (%^{}) are not supported in v1")))
+   ((string-match-p "%(" template)
+    (signal 'andromacs-bridge-invalid-params
+            '("sexp templates %(...) are not supported in v1")))
+   ((string-match-p "%\\[" template)
+    (signal 'andromacs-bridge-invalid-params
+            '("file-insertion templates %[...] are not supported in v1")))))
+
+(defun andromacs-bridge--fill-template (template title annotation)
+  "Fill TEMPLATE with `org-capture-fill-template'; return the fragment string.
+A non-blank TITLE becomes the entry headline (`* TITLE' above the template
+body).  ANNOTATION feeds %a/%A via a dynamically bound `org-capture-plist'.
+Any interactive prompt is turned into a -32602 signal (never a hang).  The
+cursor marker %? is stripped and a trailing newline is guaranteed.  No file is
+written."
+  (require 'org-capture)
+  (let* ((effective (if (and (stringp title)
+                             (not (string-empty-p (string-trim title))))
+                        (concat "* " (string-trim title) "\n" template)
+                      template))
+         (org-capture-plist (list :annotation (or annotation "")
+                                  :link ""
+                                  :description ""))
+         ;; org 9.8's %a reads `org-store-link-plist' :annotation FIRST (before
+         ;; the argument or `org-capture-plist'), and `org-capture-fill-template'
+         ;; mutates that global.  Bind it so the annotation is honored and the
+         ;; side effect stays local to this call.
+         (org-store-link-plist (list :annotation (or annotation "") :initial ""))
+         (filled
+          (cl-letf (((symbol-function 'org-completing-read)
+                     (lambda (&rest _)
+                       (signal 'andromacs-bridge-invalid-params
+                               '("interactive template prompt is not supported in v1")))))
+            (org-capture-fill-template effective nil annotation))))
+    (setq filled (substring-no-properties filled))
+    (setq filled (replace-regexp-in-string "%\\?" "" filled t t))
+    (unless (string-suffix-p "\n" filled)
+      (setq filled (concat filled "\n")))
+    filled))
+
+(defun andromacs-bridge--find-olp (headlines olp)
+  "0-based line of the headline whose outline path equals OLP, or nil.
+HEADLINES are the bridge's headline plists (:line :level :title); titles are
+already stripped of TODO/priority/tags, matching org's outline-path semantics."
+  (let ((stack [])
+        (found nil))
+    (dolist (headline headlines)
+      (unless found
+        (let* ((level (plist-get headline :level))
+               (title (plist-get headline :title))
+               (ancestors (seq-take stack (1- level)))
+               (path (append (append ancestors nil) (list title))))
+          (when (equal path olp)
+            (setq found (plist-get headline :line)))
+          (setq stack (vconcat ancestors (vector title))))))
+    found))
+
+(defun andromacs-bridge--capture-placement (file olp fragment)
+  "Simulate org-capture's placement of FRAGMENT in FILE at OLP; return a proposal.
+The result is (:insert TEXT :line N): TEXT is the exact text org-capture
+would insert and N the 0-based line it lands on, so the app's line-based
+insertion reproduces org's placement (levels included).  Read-only: the
+simulation runs in a temp buffer holding a copy of FILE's contents; the file
+itself is never written.
+
+Placement mirrors `org-capture-place-entry' / `org-capture-place-plain-text'
+(org 9.8.7; verified against real `org-capture' on GNU Emacs 31.1, T-094):
+- Entry fragment (starts with a headline, `org-outline-regexp-bol'):
+  * OLP target: the entry becomes a CHILD of the target -- `org-paste-subtree'
+    shifts the whole fragment tree so its first headline is at target level + 1
+    (`org-get-valid-level'), and the position is the END of the target's
+    subtree (`org-end-of-subtree' with org-capture's arguments), after its
+    planning line, drawers, body and children, before trailing blank lines.
+    Inserting right after the headline line would detach the target's
+    planning/:PROPERTIES: drawer; keeping the fragment's own level would let
+    a level-1 entry escape a deeper target to the top level.
+  * EOF target (nil OLP): a top-level entry (level 1) at end of file.
+  * `org-capture-empty-lines-before' applies org's auto blank-line rule
+    (`org-blank-before-new-entry' heading=auto): one blank line is added
+    before the entry when the file separates headings with blank lines and
+    the insertion point does not already follow one.
+- Plain fragment (no headline): inserted verbatim (no level change, no auto
+  blank line); OLP target -> end of the target's OWN text, before its first
+  child (`outline-next-heading', like `org-capture-place-plain-text'); EOF ->
+  end of file.
+- `org-capture-empty-lines-after' normalizes trailing blank lines of the
+  fragment away (org's default :empty-lines is 0).
+
+Org also deletes pre-existing blank lines around the insertion point; a pure
+line insertion cannot delete lines, so those blank lines stay in the file.
+The returned region is normalized to a line boundary: when org's insertion
+origin sits on an unterminated last line, the leading terminator newline is
+dropped from TEXT (the app's `insertAtLine' adds it itself) and N points past
+that line."
+  (andromacs-bridge--org)
+  (require 'org-capture)
+  (let ((entry-p (and (string-match-p org-outline-regexp-bol fragment) t)))
+    (with-temp-buffer
+      (insert-file-contents file)
+      (let ((org-inhibit-startup t)
+            (org-startup-folded nil)
+            (enable-local-variables nil)
+            ;; Pin the defaults org-capture relies on: the empty-lines
+            ;; functions read `org-capture-plist' (keep it empty), the auto
+            ;; blank-line rule reads `org-blank-before-new-entry'.
+            (org-capture-plist nil)
+            (org-blank-before-new-entry '((heading . auto)
+                                          (plain-list-item . auto)))
+            (org-odd-levels-only nil)
+            ;; `org-paste-subtree' tracks pasted :ID: properties globally;
+            ;; the sidecar must not touch the org-id database.
+            (org-id-track-globally nil)
+            (inhibit-message t)
+            (level 1))
+        (org-mode)
+        ;; Target position, as `org-capture-set-target-location' +
+        ;; `org-capture-place-entry'/`-plain-text' compute it.
+        (if (null olp)
+            (goto-char (point-max))
+          (let* ((headlines (andromacs-bridge--headlines file))
+                 (line (andromacs-bridge--find-olp headlines olp)))
+            (unless line
+              (signal 'andromacs-bridge-invalid-params
+                      (list (format "outline path not found: %s"
+                                    (mapconcat #'identity olp "/")))))
+            (goto-char (point-min))
+            (forward-line line)
+            (if entry-p
+                (progn
+                  ;; Level is taken ON the target headline, before moving to
+                  ;; the end of its subtree (org-capture-place-entry order).
+                  (setq level (org-get-valid-level (org-outline-level) 1))
+                  (org-end-of-subtree t t))
+              (outline-next-heading))))
+        ;; Placement itself: the same steps (and org functions) as
+        ;; `org-capture-place-entry' / `org-capture-place-plain-text'.
+        (let ((origin (point-marker)))
+          (unless (bolp) (insert "\n"))
+          (if entry-p
+              (org-capture-empty-lines-before
+               (when (and (org--blank-before-heading-p)
+                          (not (org-previous-line-empty-p)))
+                 1))
+            (org-capture-empty-lines-before))
+          (if entry-p
+              (condition-case err
+                  (org-paste-subtree level fragment 'for-yank)
+                (user-error
+                 (signal 'andromacs-bridge-invalid-params
+                         (list (format "fragment is not a valid org subtree: %s"
+                                       (error-message-string err))))))
+            (insert fragment)
+            (unless (bolp) (insert "\n")))
+          (org-capture-empty-lines-after)
+          (when entry-p
+            (unless (org-at-heading-p) (outline-next-heading)))
+          ;; Extract the inserted region (org's kill-region equivalent) and
+          ;; normalize it to a whole-line insertion for the app.
+          (let ((text (buffer-substring-no-properties origin (point))))
+            (if (save-excursion (goto-char origin) (bolp))
+                (list :insert text :line (1- (line-number-at-pos origin)))
+              ;; Origin on an unterminated last line: TEXT starts with the
+              ;; terminator newline that `insertAtLine' supplies itself.
+              (list :insert (substring text 1)
+                    :line (line-number-at-pos origin)))))))))
+
+(defun andromacs-bridge--handle-capture-render (params)
+  "Handle `capture/render': validate, CAS, fill the template, simulate placement.
+Returns (:insert STRING :line N) with org-capture's headline-level adaptation
+applied to the fragment.  The target file is only read, never written."
+  (let* ((path (alist-get 'path params))
+         (template (alist-get 'template params))
+         (title (andromacs-bridge--nullable (alist-get 'title params)))
+         (revision (alist-get 'revision params))
+         (hash (alist-get 'hash params))
+         (annotation (andromacs-bridge--nullable (alist-get 'annotation params)))
+         (olp (andromacs-bridge--nullable (alist-get 'olp params)))
+         (file (andromacs-bridge--file-name path))
+         ;; Visiting the target for OLP must not leave a lockfile symlink in
+         ;; the mirror: capture is strictly read-only on the engine side.
+         (create-lockfiles nil))
+    (unless (and (stringp template) (not (string-empty-p template)))
+      (signal 'andromacs-bridge-invalid-params
+              '("template must be a non-empty string")))
+    (unless (and (integerp revision) (>= revision 0))
+      (signal 'andromacs-bridge-invalid-params
+              '("revision must be a non-negative integer")))
+    (unless (and (stringp hash) (not (string-empty-p hash)))
+      (signal 'andromacs-bridge-invalid-params
+              '("hash must be a non-empty string")))
+    (unless (file-regular-p file)
+      (signal 'andromacs-bridge-invalid-params
+              (list (format "no such file in mirror: %s" path))))
+    ;; Compare-and-swap BEFORE any rendering (ADR-0023 §2, S-016 FR-6).
+    (andromacs-bridge--check-cas path revision hash)
+    (andromacs-bridge--validate-template template)
+    (let ((olp-list (and olp (append olp nil))))
+      (dolist (headline olp-list)
+        (unless (and (stringp headline) (not (string-empty-p headline)))
+          (signal 'andromacs-bridge-invalid-params
+                  '("olp must be a list of non-empty headline strings"))))
+      (let* ((insert (andromacs-bridge--fill-template template title annotation))
+             (placement (andromacs-bridge--capture-placement file olp-list insert)))
+        placement))))
+
 ;;; Handlers -----------------------------------------------------------------
 
 (defun andromacs-bridge--handle-hello (_params)
@@ -459,6 +743,9 @@ Empty QUERY means \"all active TODO entries\", like the native agenda."
           (andromacs-bridge--result
            id (list :items (plist-get result :items)
                     :truncated (plist-get result :truncated)))))
+       ((string= method "capture/render")
+        (andromacs-bridge--result
+         id (andromacs-bridge--handle-capture-render params)))
        (t (signal 'andromacs-bridge-unsupported (list method))))
     (andromacs-bridge-unsupported
      (andromacs-bridge--error id -32601
@@ -468,6 +755,8 @@ Empty QUERY means \"all active TODO entries\", like the native agenda."
      (andromacs-bridge--error id -32001 (format "%s" (car (cdr error)))))
     (andromacs-bridge-invalid-params
      (andromacs-bridge--error id -32602 (format "%s" (car (cdr error)))))
+    (andromacs-bridge-conflict
+     (andromacs-bridge--error id -32604 (format "%s" (car (cdr error)))))
     (error
      (andromacs-bridge--error id -32603 (error-message-string error)))))
 

@@ -196,7 +196,7 @@ class EmacsEngineClientTest {
         val client2 = EmacsEngineClient(transport2, maxAttempts = 2, retryDelay = { Duration.ZERO })
 
         assertIs<EngineResult.Failure>(
-            client2.captureRun(CaptureRunParams("inbox.org", "* %?")),
+            client2.captureRender(CaptureRenderParams("inbox.org", "* %?", revision = 1, hash = "sha")),
         )
         val sent2 = mutableListOf<String>()
         while (true) {

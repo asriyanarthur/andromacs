@@ -56,10 +56,10 @@ interface EmacsEngine {
         timeout: Duration = DEFAULT_TIMEOUT,
     ): EngineResult<AgendaBuildResult>
 
-    suspend fun captureRun(
-        request: CaptureRunParams,
+    suspend fun captureRender(
+        request: CaptureRenderParams,
         timeout: Duration = DEFAULT_TIMEOUT,
-    ): EngineResult<CaptureRunResult>
+    ): EngineResult<CaptureRenderResult>
 
     suspend fun refileRun(
         request: RefileRunParams,

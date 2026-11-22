@@ -8,7 +8,13 @@ object EmacsMethods {
     const val FILE_CHANGED = "file/changed"
     const val OUTLINE_QUERY = "outline/query"
     const val AGENDA_BUILD = "agenda/build"
-    const val CAPTURE_RUN = "capture/run"
+
+    /**
+     * Capture write-proposal (ADR-0023 §1, T-094): the engine fills an
+     * org-capture template and computes an insertion position; it never writes
+     * the file. Replaces the unused v1 `capture/run`. Additive to protocol v1.
+     */
+    const val CAPTURE_RENDER = "capture/render"
     const val REFILE_RUN = "refile/run"
     const val EXPORT_RUN = "export/run"
     const val CANCEL = "cancel"
@@ -124,21 +130,47 @@ data class AgendaBuildResult(
     val truncated: Boolean = false,
 )
 
-data class CaptureRunParams(
+/**
+ * Params of `capture/render` (ADR-0023 §1/§2, S-016 FR-6, T-094).
+ *
+ * The engine only computes a proposal: [revision]/[hash] are the caller's
+ * compare-and-swap baseline for the target file, checked by the bridge against
+ * the mirror manifest before any rendering. [olp] is an optional outline path
+ * (headline titles, top level first); `null` means "append at end of file".
+ * [annotation] feeds `%a`/`%A`. No file content travels over the wire.
+ */
+data class CaptureRenderParams(
     val path: String,
     val template: String,
+    val revision: Long,
+    val hash: String,
     val title: String? = null,
+    val annotation: String? = null,
+    val olp: List<String>? = null,
 ) {
     init {
         MirrorPath.validate(path)
         require(template.isNotBlank()) { "template must not be blank" }
+        PayloadGuard.checkTemplate(template)
+        require(revision >= 0) { "revision must be >= 0: $revision" }
+        require(hash.isNotBlank()) { "hash must not be blank" }
+        olp?.forEach { require(it.isNotBlank()) { "olp headlines must not be blank" } }
     }
 }
 
-data class CaptureRunResult(
-    val path: String,
+/**
+ * Result of `capture/render`: the filled fragment [insert] and the 0-based
+ * [line] before which the app inserts it (line == line-count means append).
+ * The engine writes nothing; the app applies this through its save pipeline.
+ */
+data class CaptureRenderResult(
+    val insert: String,
     val line: Int,
-)
+) {
+    init {
+        require(line >= 0) { "line must be >= 0: $line" }
+    }
+}
 
 data class RefileRunParams(
     val sourcePath: String,
@@ -240,12 +272,18 @@ sealed interface EmacsCall {
         )
     }
 
-    data class CaptureRun(val params: CaptureRunParams) : EmacsCall {
-        override val method: String = EmacsMethods.CAPTURE_RUN
+    data class CaptureRender(val params: CaptureRenderParams) : EmacsCall {
+        override val method: String = EmacsMethods.CAPTURE_RENDER
         override fun paramsJson(): JsonValue = jsonObject(
             "path" to JsonValue.Str(params.path),
             "template" to JsonValue.Str(params.template),
             "title" to (params.title?.let(JsonValue::Str) ?: JsonValue.Null),
+            "revision" to JsonValue.Num(params.revision),
+            "hash" to JsonValue.Str(params.hash),
+            "annotation" to (params.annotation?.let(JsonValue::Str) ?: JsonValue.Null),
+            "olp" to (params.olp?.let { olp ->
+                JsonValue.Arr(olp.map(JsonValue::Str))
+            } ?: JsonValue.Null),
         )
     }
 

@@ -1,0 +1,16 @@
+#+TITLE: Capture OLP target
+
+* Target
+SCHEDULED: <2026-11-22 Sun> DEADLINE: <2026-11-25 Wed>
+:PROPERTIES:
+:ID:       capture-olp-target
+:Effort:   1h
+:END:
+Body line one.
+Body line two.
+
+** Child
+Child body.
+
+* Sibling
+Sibling body.

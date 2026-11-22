@@ -17,7 +17,7 @@ hash/revision/conflict — обязательные тесты), поэтому 
 ## Описание работы
 
 1. **tester:** `scripts/check.sh` (JVM + lint + assembleDebug) → полный
-   connected-сьют → полный Maestro (включая новые 85/86/87, `--only` не
+   connected-сьют → полный Maestro (включая новые 86/87/88, `--only` не
    нужен — полный) → check-90 → `scripts/emacs-bridge-selftest.sh` →
    перф-замеры `perf.emacs.*` (холодный старт движка, render/plan/export;
    база — эмулятор, OQ-018) → скриншоты light/dark новых экранов.
@@ -33,7 +33,7 @@ hash/revision/conflict — обязательные тесты), поэтому 
 
 ## Acceptance criteria
 
-- AC-1: полный гейт зелёный (check.sh, connected, Maestro incl. 85/86/87,
+- AC-1: полный гейт зелёный (check.sh, connected, Maestro incl. 86/87/88,
   check-90, selftest моста).
 - AC-2: замеры в бюджете S-016 NFR-10/11 (agenda/outline ≤3 с,
   capture/refile/export ≤10 с); холодный старт движка зафиксирован.

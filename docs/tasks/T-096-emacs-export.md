@@ -38,7 +38,7 @@ format, outputPath)`) — движок экспортирует в НОВЫЙ te
    `.exports/` (чистая проверка), зачистка; selftest — export html/txt
    (содержимое непустое, исходник не изменён, отказ на существующий
    outputPath/вне `.exports/`/latex); instrumented — затронутые классы
-   (R-INSTR); Maestro — `87_emacs_export.yaml` + трассировка (R-TRACE;
+   (R-INSTR); Maestro — `88_emacs_export.yaml` + трассировка (R-TRACE;
    SAF-диалог на эмуляторе: DocumentsUI), сьют НЕ гонять.
 
 ## Acceptance criteria
@@ -69,7 +69,7 @@ format, outputPath)`) — движок экспортирует в НОВЫЙ te
 - `core/emacs/.../` новый `EmacsExport.kt` (+ Noop/Fake уже имеют exportRun);
 - `app/.../feature/mx/MxCommands.kt`, `feature/outline/OutlineScreen.kt`,
   SAF-выдача (`core/mirror/` или новый helper), `AppContainer.kt` (зачистка),
-  `strings.xml`, `.maestro/87_emacs_export.yaml`.
+  `strings.xml`, `.maestro/88_emacs_export.yaml`.
 
 ## Зависимости
 

@@ -54,6 +54,7 @@ import com.example.andromacs.feature.capture.CaptureRepository
 import com.example.andromacs.feature.capture.CaptureTemplateRepository
 import com.example.andromacs.feature.capture.CaptureTemplateWriter
 import com.example.andromacs.feature.capture.DataStoreCaptureTemplateRepository
+import com.example.andromacs.feature.capture.EmacsCaptureWriter
 import com.example.andromacs.feature.clock.ClockRepository
 import com.example.andromacs.feature.clock.MirrorClockRepository
 import com.example.andromacs.feature.todo.MirrorTodoCycleRepository
@@ -570,6 +571,9 @@ class AppContainer(context: Context) {
 
     /** Renders and appends template entries through the save pipeline. */
     val captureTemplateWriter: CaptureTemplateWriter get() = safSavePipeline
+
+    /** Applies Emacs capture proposals through the save pipeline (T-094). */
+    val emacsCaptureWriter: EmacsCaptureWriter get() = safSavePipeline
 
     /** Clocking over the mirror + save pipeline (T-052). */
     val clockRepository: ClockRepository by lazy {

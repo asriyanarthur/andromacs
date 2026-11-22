@@ -40,8 +40,11 @@ ABI="${ABI:-arm64}"
 BRIDGE="app/src/main/assets/emacs/andromacs-bridge.el"
 SELFTEST="emacs/tests/andromacs-bridge-self-test.el"
 FIXTURES="test-fixtures/org"
+# Capture-OLP fixture lives outside test-fixtures/org: the Rust golden tests
+# scan that whole directory, and this file is only for the bridge self-test.
+CAPTURE_FIXTURES="emacs/tests/fixtures"
 
-for file in "$ADB" "$BRIDGE" "$SELFTEST"; do
+for file in "$ADB" "$BRIDGE" "$SELFTEST" "$CAPTURE_FIXTURES/capture-olp.org"; do
     [ -e "$file" ] || { echo "missing $file" >&2; exit 2; }
 done
 
@@ -77,6 +80,7 @@ trap 'rm -rf "$STAGE_LOCAL"' EXIT
 
 mkdir -p "$STAGE_LOCAL/mirror/root/sub" "$STAGE_LOCAL/mirror/root/.conflict-backups"
 cp "$FIXTURES"/*.org "$STAGE_LOCAL/mirror/root/"
+cp "$CAPTURE_FIXTURES/capture-olp.org" "$STAGE_LOCAL/mirror/root/"
 cp "$FIXTURES/nested.org" "$STAGE_LOCAL/mirror/root/sub/copy.org"
 cp "$FIXTURES/simple.org" "$STAGE_LOCAL/mirror/root/.conflict-backups/ignored.org"
 : >"$STAGE_LOCAL/mirror/root/state.tsv"

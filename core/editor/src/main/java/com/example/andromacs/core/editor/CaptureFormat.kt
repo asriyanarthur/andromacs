@@ -95,4 +95,62 @@ object CaptureFormat {
             hadBom = existing.hadBom,
         ).toBytes()
     }
+
+    /**
+     * Inserts a rendered capture [fragment] at a 0-based [line] boundary
+     * (T-094, ADR-0023): the fragment becomes new lines starting at [line];
+     * `line == lineCount` appends at end of file. Used to apply the engine's
+     * `capture/render` proposal through the save pipeline.
+     *
+     * Byte-faithful outside the insertion: BOM, every untouched line's content
+     * and its exact separator (LF/CRLF, mixed endings) and the document's final
+     * newline state are preserved. The fragment itself is normalized to the
+     * document's [EditorBuffer.lineEndingStyle] and always terminates with a
+     * newline (a complete entry). The only byte added outside the fragment is a
+     * terminator for an unterminated last line when appending at EOF, so the
+     * fragment starts on its own line rather than merging into the last one.
+     *
+     * [line] is clamped to `[0, lineCount]`. A blank fragment is rejected.
+     */
+    fun insertAtLine(
+        existingBytes: ByteArray?,
+        line: Int,
+        fragment: String,
+    ): ByteArray {
+        val buffer = existingBytes?.let(EditorBuffer::fromBytes) ?: EditorBuffer.fromText("")
+        val ending = buffer.lineEndingStyle.text
+        val normalized = fragment.replace("\r\n", "\n").replace('\r', '\n').trimEnd('\n')
+        require(normalized.isNotBlank()) { "Capture fragment must not be blank" }
+        val fragmentText = normalized.split('\n').joinToString(ending) + ending
+
+        val at = line.coerceIn(0, buffer.lineCount)
+        val document = buffer.text()
+        val offset = lineStartOffset(document, at)
+        val before = document.substring(0, offset)
+        val after = document.substring(offset)
+        // Appending at EOF onto an unterminated last line: terminate it first.
+        val separator =
+            if (at == buffer.lineCount && buffer.lineCount > 0 && !buffer.endsWithNewline) {
+                ending
+            } else {
+                ""
+            }
+        return EditorBuffer.fromText(
+            text = before + separator + fragmentText + after,
+            hadBom = buffer.hadBom,
+        ).toBytes()
+    }
+
+    /** Char offset where 0-based [line] starts (right after the line-th '\n'). */
+    private fun lineStartOffset(document: String, line: Int): Int {
+        if (line == 0) return 0
+        var seen = 0
+        for (index in document.indices) {
+            if (document[index] == '\n') {
+                seen++
+                if (seen == line) return index + 1
+            }
+        }
+        return document.length
+    }
 }

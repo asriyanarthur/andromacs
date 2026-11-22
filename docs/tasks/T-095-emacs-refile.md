@@ -42,7 +42,7 @@ target:{line,text}}`; приложение вычисляет новые бай�
    файла не тронуты), rollback-сценарии `RefileCommit` с планом; instrumented —
    preview→cancel→файлы не изменены + затронутые классы (R-INSTR); selftest —
    plan-кейсы (поддерево с детьми, CAS-отказ, guard, unsafe path); Maestro —
-   `86_emacs_refile.yaml` + трассировка (R-TRACE), сьют НЕ гонять.
+   `87_emacs_refile.yaml` + трассировка (R-TRACE), сьют НЕ гонять.
 
 ## Acceptance criteria
 
@@ -73,7 +73,7 @@ target:{line,text}}`; приложение вычисляет новые бай�
 - `core/emacs/.../EmacsEngine.kt`, `EmacsProtocol.kt`, Noop/Fake/client +
   новый `EmacsRefile.kt`; `core/io/.../save/` (чистая функция плана);
 - `feature/mx/MxCommands.kt`, `feature/outline/OutlineScreen.kt` (ветка +
-  target-режим), UI предпросмотра, `strings.xml`, `.maestro/86_emacs_refile.yaml`.
+  target-режим), UI предпросмотра, `strings.xml`, `.maestro/87_emacs_refile.yaml`.
 
 ## Зависимости
 

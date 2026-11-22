@@ -83,10 +83,10 @@ class FakeEmacsEngine(
         timeout: Duration,
     ): EngineResult<AgendaBuildResult> = next(timeout)
 
-    override suspend fun captureRun(
-        request: CaptureRunParams,
+    override suspend fun captureRender(
+        request: CaptureRenderParams,
         timeout: Duration,
-    ): EngineResult<CaptureRunResult> = next(timeout)
+    ): EngineResult<CaptureRenderResult> = next(timeout)
 
     override suspend fun refileRun(
         request: RefileRunParams,
