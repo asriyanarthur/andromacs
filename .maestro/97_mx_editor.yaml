@@ -1,0 +1,145 @@
+appId: com.example.andromacs
+name: "97 Editor: M-x — org-todo/org-schedule/save-buffer (T-235, S-038 §5.6)"
+
+---
+# Юзкейс S-038 ред. M53 (TC-11, AC-18/AC-19): редактор demo.org → курсор на
+# задачу → FAB «M-x» (видна при открытой клавиатуре, над KeyBar) → палитра
+# (7 команд) → «todo» → ключевик сменился → «sched» → DatePicker → OK →
+# SCHEDULED в буфере → «сохр» → save-buffer → «Сохранено».
+#
+# Фикстура СУЩЕСТВУЮЩАЯ: .maestro/fixtures/demo.org (per-flow reseed run.sh,
+# T-215). Строка «* TODO Задача два» — строка 6 файла (0-based 5); ключевик
+# TODO циклится в NEXT (дефолтный набор S-021, в demo.org нет #+TODO:).
+#
+# Постановка курсора БЕЗ геометрии: тап ниже текста ставит курсор в конец
+# буфера (строка 15/16), затем 10 нажатий «↑» в KeyBar поднимают его на строки
+# 5–6 — обе резолвятся в заголовок «Задача два» (скан вверх, FR-E3; тело и
+# planning-строка принадлежат заголовку). Поле редактора — ОДИН многострочный
+# узел, поэтому ассерты по фрагменту — DOTALL-регэксп `(?s).*…*` (T-186).
+#
+# Трассировка R-TRACE — в комментариях «Состояние» после каждого шага.
+
+# Состояние: seed-папка восстановлена run.sh (demo.org исходный), приложение
+# установлено, папка выбрана флоу 00 (pm clear стирает выбор — 00 обязателен
+# в --only, R-RERUN).
+- launchApp
+# Состояние: домашний экран — повестка (S-022).
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+
+# Состояние: drawer открыт; demo.org за нижним краем списка (паттерн 39b/92).
+- tapOn: "☰"
+- scrollUntilVisible:
+    element:
+      text: "demo\\.org"
+    direction: DOWN
+    timeout: 20000
+# Состояние: demo.org открыт в outline, заголовки видны.
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 30000
+
+# Состояние: редактор открыт ЦЕЛИКОМ (без сужения), поле показывает весь
+# буфер; курсор после загрузки — в конце текста (S-029 whole-file path).
+- tapOn: "Редактировать"
+- extendedWaitUntil:
+    visible: '(?s).*Задача два.*'
+    timeout: 30000
+
+# Состояние: тап ниже текста (поле — весь экран под top bar) ставит курсор в
+# конец буфера и открывает IME + KeyBar. FAB «M-x» видна НАД KeyBar (FR-E1,
+# решение владельца: видна всегда, в т.ч. при IME) — проверяем явно.
+- tapOn:
+    point: "50%, 75%"
+- extendedWaitUntil:
+    visible: "Tab"
+    timeout: 15000
+- assertVisible: "M-x"
+
+# Состояние: курсор поднят на строки 5–6 («* TODO Задача два» / её
+# PROPERTIES) — заголовок под курсором «Задача два» (FR-E3).
+- tapOn: "↑"
+- tapOn: "↑"
+- tapOn: "↑"
+- tapOn: "↑"
+- tapOn: "↑"
+- tapOn: "↑"
+- tapOn: "↑"
+- tapOn: "↑"
+- tapOn: "↑"
+- tapOn: "↑"
+
+# Состояние: палитра открыта (mx-sheet, 7 команд редактора), фокус в поле
+# M-x; запрос «todo» оставляет org-todo.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "todo"
+- extendedWaitUntil:
+    visible: ".*org-todo.*"
+    timeout: 15000
+# Состояние: sheet закрыт, ключевик заголовка под курсором сменился
+# TODO → NEXT одним изменением буфера (dirty, без форс-сейва, FR-E3).
+- tapOn: ".*org-todo.*"
+- extendedWaitUntil:
+    visible: '(?s).*\* NEXT Задача два.*'
+    timeout: 15000
+
+# Состояние: палитра снова открыта; «sched» оставляет org-schedule.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "sched"
+- extendedWaitUntil:
+    visible: ".*org-schedule.*"
+    timeout: 15000
+# Состояние: командный DatePicker (editor-mx-date-picker, отдельный от
+# S-024 FR-D): начальная дата — сегодня (записи SCHEDULED у задачи нет).
+- tapOn: ".*org-schedule.*"
+- extendedWaitUntil:
+    visible: "Запланировать \\(SCHEDULED\\)"
+    timeout: 15000
+# Состояние: OK записал planning-строку сразу после заголовка (PlanningEdit,
+# один шаг undo); строка видна в поле над :PROPERTIES:.
+- tapOn: "OK"
+- extendedWaitUntil:
+    visible: '(?s).*SCHEDULED: <.*'
+    timeout: 15000
+
+# Состояние: палитра открыта; «сохр» (русский алиас FR-E2) находит save-buffer.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "сохр"
+- extendedWaitUntil:
+    visible: ".*save-buffer.*"
+    timeout: 15000
+# Состояние: save-buffer вызвал save() VM — файл сохранён через save-pipeline,
+# баннер «Сохранено», буфер чистый (FR-E4).
+- tapOn: ".*save-buffer.*"
+- extendedWaitUntil:
+    visible: ".*Сохранено.*"
+    timeout: 30000
+
+# Состояние: widen без сужения — no-op (команда видна, FR-E4); приложение
+# живо, буфер цел, FAB на месте. Тап по ОПИСАНИЮ пункта: запрос «widen»
+# совпадает и с текстом поля ввода, «.*widen.*» попал бы в поле.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "widen"
+- tapOn: ".*Показать весь файл.*"
+- extendedWaitUntil:
+    visible: '(?s).*Заголовок один.*'
+    timeout: 15000
+- assertVisible: "M-x"
