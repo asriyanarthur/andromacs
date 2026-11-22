@@ -29,8 +29,9 @@ M47). Решения владельца 2026-11-22: FAB «M-x» в редакт�
   (:550), `redo` (:560), `showWholeFile` (:537), `onTextChanged` (:234),
   `onSelectionChanged` (:507), `windowState` (:140);
 - `:core:editor` — `PlanningEdit` (T-208: set/remove planning-строки по
-  headlineStartLine); движок TODO-цикла — в feature/todo
-  (`MirrorTodoCycleRepository`, найти чистый движок и переиспользовать);
+  headlineStartLine); TODO-цикл — чистый `TodoKeywordEdit`
+  (`core/editor/.../TodoKeywordEdit.kt`, `TodoEditResult`/`TodoTarget`;
+  потребитель-образец — `feature/todo/MirrorTodoCycleRepository.kt`);
 - wiring редактора: `AppRoot.kt:461-470` — колбэки навигации НЕ нужны.
 
 ## Описание работы
@@ -46,7 +47,7 @@ M47). Решения владельца 2026-11-22: FAB «M-x» в редакт�
    заголовка (до первого `*`) → null.
 3. **Диспетчер редактора (FR-E3/E4).** В EditorScreen: `runMxCommand`
    по образцу outline, но без pending: FILE-команды сразу
-   (save/undo/redo/showWholeFile); org-todo — движок TODO-цикла на строке
+   (save/undo/redo/showWholeFile); org-todo — `TodoKeywordEdit` на строке
    заголовка; org-schedule/org-deadline — DatePickerDialog (паттерн
    S-038 FR-P4: начальная дата — существующая этого типа или сегодня,
    «Убрать дату» при наличии; теги `editor-mx-date-picker`,

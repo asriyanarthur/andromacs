@@ -11,6 +11,7 @@
 
 | Дата | Milestone / задача | Коммит | Размер (Б) | sha256 | Примечание |
 |---|---|---|---|---|---|
+| 2026-11-22 | M52 dogfood (T-234) | `3fd14b0` | 48 010 574 | `aee1949af5b3a386…` | Резолв `[[id:…]]`-ссылок через индекс Room v4: тап в outline (заголовок/тело) → переход/прокрутка к цели, «не найден» — диалог; без Emacs; флоу 96 |
 | 2026-11-22 | M51 dogfood (T-096, весь «хвост») | `a118c09` | 48 010 582 | `85eccf74fb2ee7c3…` | Emacs-export html/txt (M-x org-export, SAF-выдача); сборка содержит весь S-016: org-query/outline-query + capture + refile + export; гейт T-097 |
 | 2026-11-22 | M51 dogfood (T-095) | `22641c4` | 48 002 602 | `dddb933793769219…` | Emacs-refile: режим «(Emacs)» в переносе, предпросмотр двух файлов, паритет org-refile (уровни/позиция/tag-align), CAS обоих, rollback; включает T-094 capture |
 | 2026-11-22 | M51 dogfood (T-094) | `f393430` | 47 994 886 | `e4a5e82b3444a5c3…` | Emacs-capture: режим «Emacs-шаблон» (capture/render, паритет позиции/уровней с org-capture, CAS, предпросмотр); включает read-only batch T-091/T-092 |
