@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -19,6 +20,7 @@ import com.example.andromacs.core.io.FileFingerprint
 import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveConflict
 import com.example.andromacs.core.io.save.SaveErrorCode
+import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.ui.theme.AndromacsTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -280,5 +282,272 @@ class EditorScreenTest {
             .assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.editor_retry)).performClick()
         composeRule.runOnIdle { assertTrue(retried) }
+    }
+
+    // ------------------------------------------------------------------
+    // M-x редактора (S-038 TC-10, ред. M53, T-235)
+    // ------------------------------------------------------------------
+
+    /** Fake mirror: один файл с заданным содержимым (паттерн JVM-тестов VM). */
+    private class FakeRouteRepository(private val text: String) : EditorDocumentRepository {
+        override suspend fun load(relativePath: String): EditorLoadResult =
+            EditorLoadResult.Loaded(EditorBuffer.fromText(text))
+    }
+
+    private class FakeRouteSaveRepository : EditorSaveRepository {
+        var calls: Int = 0
+        override suspend fun save(relativePath: String, bytes: ByteArray): SaveOutcome {
+            calls++
+            return SaveOutcome.Error(SaveErrorCode.PROVIDER_ERROR)
+        }
+    }
+
+    /** EditorRoute с fake-репозиториями: реальный VM + экран, как в проде. */
+    private fun setRouteContent(text: String, saveRepository: FakeRouteSaveRepository = FakeRouteSaveRepository()) {
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorRoute(
+                    relativePath = "todo.org",
+                    repository = FakeRouteRepository(text),
+                    saveRepository = saveRepository,
+                    onBack = {},
+                )
+            }
+        }
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun openPalette() {
+        composeRule.onNodeWithTag("editor-mx-fab").performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun mxFab_visibleInLoaded() {
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer),
+                    onBackRequested = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("editor-mx-fab").assertIsDisplayed()
+        composeRule.onNodeWithText("M-x").assertIsDisplayed()
+    }
+
+    @Test
+    fun mxFab_hiddenInLoading() {
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loading,
+                    onBackRequested = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("editor-mx-fab").assertDoesNotExist()
+    }
+
+    @Test
+    fun mxFab_hiddenInError() {
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Error(EditorErrorReason.NOT_IN_MIRROR),
+                    onBackRequested = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("editor-mx-fab").assertDoesNotExist()
+    }
+
+    @Test
+    fun mxFab_opensPaletteWithTheSevenEditorCommands() {
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer),
+                    onBackRequested = {},
+                )
+            }
+        }
+
+        openPalette()
+
+        // FR-E2: ровно 7 команд редактора; outline/agenda-команд нет.
+        val editorIds = listOf(
+            "org-todo", "org-schedule", "org-deadline",
+            "save-buffer", "undo", "undo-redo", "widen",
+        )
+        editorIds.forEach { id ->
+            composeRule.onNodeWithTag("mx-item-$id").assertIsDisplayed()
+        }
+        composeRule.onNodeWithTag("mx-item-org-agenda-list").assertDoesNotExist()
+        composeRule.onNodeWithTag("mx-item-org-capture").assertDoesNotExist()
+        composeRule.onNodeWithTag("mx-item-isearch-forward").assertDoesNotExist()
+        composeRule.onNodeWithTag("mx-item-org-refile").assertDoesNotExist()
+    }
+
+    @Test
+    fun mxSaveBuffer_invokesSaveAndClosesTheSheet() {
+        var saves = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer.withEditableText("changed\n")),
+                    onBackRequested = {},
+                    onSave = { saves++ },
+                )
+            }
+        }
+
+        openPalette()
+        composeRule.onNodeWithTag("mx-item-save-buffer").performClick()
+
+        composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(1, saves) }
+    }
+
+    @Test
+    fun mxUndoAndRedo_invokeTheViewModelActions() {
+        var undos = 0
+        var redos = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer),
+                    onBackRequested = {},
+                    onUndo = { undos++ },
+                    onRedo = { redos++ },
+                )
+            }
+        }
+
+        openPalette()
+        composeRule.onNodeWithTag("mx-item-undo").performClick()
+        composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
+        openPalette()
+        composeRule.onNodeWithTag("mx-item-undo-redo").performClick()
+
+        composeRule.runOnIdle {
+            assertEquals(1, undos)
+            assertEquals(1, redos)
+        }
+    }
+
+    @Test
+    fun mxWiden_invokesShowWholeFile() {
+        var widened = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer),
+                    onBackRequested = {},
+                    narrowing = EditorNarrowingState(
+                        window = EditorWindow(startLine = 0, endExclusive = 1),
+                        title = "Task",
+                    ),
+                    onShowWholeFile = { widened++ },
+                )
+            }
+        }
+
+        openPalette()
+        composeRule.onNodeWithTag("mx-item-widen").performClick()
+
+        composeRule.runOnIdle { assertEquals(1, widened) }
+    }
+
+    @Test
+    fun mxOrgTodo_cyclesTheHeadlineUnderTheCursor() {
+        // Курсор после загрузки — в конце текста (строка тела «Body»),
+        // заголовок под курсором находится сканом вверх (FR-E3).
+        setRouteContent("* TODO Task\nBody\n")
+
+        openPalette()
+        composeRule.onNodeWithTag("mx-item-org-todo").performClick()
+
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithText("* NEXT Task", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("editor-text").assertTextContains("* NEXT Task", substring = true)
+        // Правка — dirty, один шаг undo откатывает её (AC-19).
+        composeRule.onNodeWithText(context.getString(R.string.editor_unsaved_marker))
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("editor-undo").performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithText("* TODO Task", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun mxOrgTodo_withoutHeadline_showsMessageAndKeepsTheBuffer() {
+        setRouteContent("plain text\nmore text\n")
+
+        openPalette()
+        composeRule.onNodeWithTag("mx-item-org-todo").performClick()
+
+        composeRule.onNodeWithTag("editor-mx-no-headline").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.editor_mx_no_headline))
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("editor-text").assertTextContains("plain text", substring = true)
+        composeRule.onNodeWithTag("editor-undo").assertIsNotEnabled()
+    }
+
+    @Test
+    fun mxSchedule_insertsPlanningLineThroughDatePicker() {
+        setRouteContent("* Task\nBody\n")
+
+        openPalette()
+        composeRule.onNodeWithTag("mx-item-org-schedule").performClick()
+
+        // FR-E3/FR-P4: командный DatePicker (отдельный от S-024 FR-D),
+        // записи нет → «Убрать дату» скрыта.
+        composeRule.onNodeWithTag("editor-mx-date-picker").assertIsDisplayed()
+        composeRule.onNodeWithTag("editor-mx-planning-remove").assertDoesNotExist()
+        composeRule.onNodeWithText(context.getString(R.string.editor_date_picker_ok)).performClick()
+
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithText("SCHEDULED: <", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("editor-text")
+            .assertTextContains("SCHEDULED: <", substring = true)
+    }
+
+    @Test
+    fun mxSchedule_removeDeletesTheExistingPlanningEntry() {
+        setRouteContent("* Task\nSCHEDULED: <2026-11-20 Fri>\nBody\n")
+
+        openPalette()
+        composeRule.onNodeWithTag("mx-item-org-schedule").performClick()
+
+        // Запись есть → «Убрать дату» доступна; она удаляет planning-строку.
+        composeRule.onNodeWithTag("editor-mx-date-picker").assertIsDisplayed()
+        composeRule.onNodeWithTag("editor-mx-planning-remove").performClick()
+
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithText("SCHEDULED:", substring = true)
+                .fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag("editor-text").assertTextContains("Body", substring = true)
+        composeRule.onNodeWithTag("editor-mx-date-picker").assertDoesNotExist()
     }
 }

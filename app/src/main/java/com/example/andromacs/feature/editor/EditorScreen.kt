@@ -72,6 +72,10 @@ import com.example.andromacs.core.parser.OrgFaceScanner
 import com.example.andromacs.core.parser.OrgFaceSpan
 import com.example.andromacs.core.parser.OrgTodoKeywords
 import com.example.andromacs.core.parser.TodoKeywordSet
+import com.example.andromacs.feature.mx.MxCommand
+import com.example.andromacs.feature.mx.MxCommands
+import com.example.andromacs.feature.mx.MxFab
+import com.example.andromacs.feature.mx.MxPaletteSheet
 import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AppMono
@@ -233,6 +237,12 @@ fun EditorRoute(
             onRetry = viewModel::retry,
             narrowing = narrowing,
             onShowWholeFile = viewModel::showWholeFile,
+            // M-x редактора (S-038 §5.6, T-235): команды буфера — в VM,
+            // UI (FAB/палитра/DatePicker) — в EditorScreen.
+            onMxHeadingLine = viewModel::mxHeadingLine,
+            onMxCycleTodo = { offset -> viewModel.mxCycleTodo(offset, todoKeywords) },
+            onMxPlanningDate = viewModel::mxPlanningDateAt,
+            onMxSetPlanning = viewModel::mxSetPlanningAt,
             knownDirty = dirty,
             todoKeywords = todoKeywords,
             modifier = modifier,
@@ -278,6 +288,17 @@ fun EditorScreen(
     onRetry: () -> Unit = {},
     narrowing: EditorNarrowingState = EditorNarrowingState(),
     onShowWholeFile: () -> Unit = {},
+    /**
+     * M-x редактора (S-038 FR-E3, T-235): заголовок под курсором (абсолютное
+     * LF-смещение → строка полного буфера), `null` — заголовка нет.
+     */
+    onMxHeadingLine: (Int) -> Int? = { null },
+    /** M-x `org-todo`: цикл ключевика заголовка под курсором; `false` — нет заголовка. */
+    onMxCycleTodo: (Int) -> Boolean = { false },
+    /** M-x planning: существующая дата типа на заголовке (начальная дата диалога). */
+    onMxPlanningDate: (Int, PlanningDate.Type) -> LocalDate? = { _, _ -> null },
+    /** M-x planning: установить (`date != null`) или убрать дату заголовка. */
+    onMxSetPlanning: (Int, PlanningDate.Type, LocalDate?) -> Boolean = { _, _, _ -> false },
     /**
      * Dirty flag already computed by the route (T-152, S-028 FR-1): the screen
      * must not serialise the buffer a second time. `null` means standalone use
@@ -370,8 +391,15 @@ fun EditorScreen(
                     onWindowScrolledToLine = onWindowScrolledToLine,
                     onTableTab = onTableTab,
                     onTableMoveColumn = onTableMoveColumn,
+                    onSave = onSave,
+                    onUndo = onUndo,
+                    onRedo = onRedo,
                     onSaveCopy = onSaveCopy,
                     onShowWholeFile = onShowWholeFile,
+                    onMxHeadingLine = onMxHeadingLine,
+                    onMxCycleTodo = onMxCycleTodo,
+                    onMxPlanningDate = onMxPlanningDate,
+                    onMxSetPlanning = onMxSetPlanning,
                     todoKeywords = todoKeywords,
                 )
                 is EditorState.Error -> EditorErrorContent(state = state, onRetry = onRetry)
@@ -468,8 +496,15 @@ private fun EditorContent(
     onWindowScrolledToLine: (Int) -> Unit,
     onTableTab: (Int) -> Boolean = { false },
     onTableMoveColumn: (Int, Int) -> Boolean = { _, _ -> false },
+    onSave: () -> Unit = {},
+    onUndo: () -> Unit = {},
+    onRedo: () -> Unit = {},
     onSaveCopy: () -> Unit,
     onShowWholeFile: () -> Unit,
+    onMxHeadingLine: (Int) -> Int? = { null },
+    onMxCycleTodo: (Int) -> Boolean = { false },
+    onMxPlanningDate: (Int, PlanningDate.Type) -> LocalDate? = { _, _ -> null },
+    onMxSetPlanning: (Int, PlanningDate.Type, LocalDate?) -> Boolean = { _, _, _ -> false },
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
 ) {
     // Fall back to the whole document if a range does not fit the buffer (the
@@ -539,6 +574,20 @@ private fun EditorContent(
     var pendingDatePick by remember { mutableStateOf<PendingDatePick?>(null) }
     var activeModifiers by remember { mutableStateOf(emptySet<ModKey>()) }
     val scrollState = rememberScrollState()
+
+    // M-x редактора (S-038 §5.6, ред. M53, T-235): палитра (общий sheet,
+    // теги mx-*), сообщение «нет заголовка» и командный DatePicker. Запросы
+    // палитры не логируются (FR-E5); состав — чистая функция реестра.
+    var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var mxNoHeadline by remember { mutableStateOf(false) }
+    var mxPlanning by remember { mutableStateOf<MxPlanningTarget?>(null) }
+    val mxCommands = remember { MxCommands.forEditor() }
+    LaunchedEffect(mxNoHeadline) {
+        if (mxNoHeadline) {
+            delay(MX_NO_HEADLINE_TIMEOUT_MS)
+            mxNoHeadline = false
+        }
+    }
 
     // The bar only exists while the software keyboard is open (FR-E6).
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -664,6 +713,51 @@ private fun EditorContent(
      */
     fun absoluteCursorOffset(): Int =
         fieldOrigin() + fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+
+    /**
+     * Диспетчер M-x редактора (S-038 FR-E3/E4, T-235): FILE-команды буфера
+     * выполняются сразу, строчные применяются к заголовку под курсором
+     * (pending-режима «тапни строку» нет — FR-E6). Правки идут через VM одним
+     * изменением буфера (dirty, один шаг undo, без форс-сейва); нет заголовка
+     * → сообщение `editor_mx_no_headline`, буфер не меняется. Журнал:
+     * `ui.mx.command` target=buffer (FR-E5), запрос палитры не логируется.
+     */
+    val runMxCommand: (MxCommand) -> Unit = { command ->
+        AppLog.event(
+            "ui.mx.command",
+            attributes = mapOf("id" to command.id, "target" to "buffer"),
+        )
+        when (command.id) {
+            MxCommands.SAVE_BUFFER -> onSave()
+            MxCommands.UNDO -> onUndo()
+            MxCommands.UNDO_REDO -> onRedo()
+            // FR-E4: нет сужения → no-op в VM, команда видна.
+            MxCommands.WIDEN -> onShowWholeFile()
+            MxCommands.ORG_TODO ->
+                if (!onMxCycleTodo(absoluteCursorOffset())) mxNoHeadline = true
+            MxCommands.ORG_SCHEDULE, MxCommands.ORG_DEADLINE -> {
+                val type = if (command.id == MxCommands.ORG_SCHEDULE) {
+                    PlanningDate.Type.SCHEDULED
+                } else {
+                    PlanningDate.Type.DEADLINE
+                }
+                val line = onMxHeadingLine(absoluteCursorOffset())
+                if (line == null) {
+                    mxNoHeadline = true
+                } else {
+                    // FR-P4-паттерн: начальная дата — существующая этого типа
+                    // или сегодня; «Убрать дату» только при наличии записи.
+                    val existing = onMxPlanningDate(line, type)
+                    mxPlanning = MxPlanningTarget(
+                        headlineLine = line,
+                        type = type,
+                        initialDate = existing ?: LocalDate.now(),
+                        removable = existing != null,
+                    )
+                }
+            }
+        }
+    }
 
     /**
      * External synchronisation of the field (window changed / `selectionRequest`
@@ -859,7 +953,13 @@ private fun EditorContent(
         val line = textLayout.getLineForOffset(offset)
         val target = line + delta
         if (target < 0 || target >= textLayout.lineCount) return
-        val box = textLayout.getBoundingBox(offset)
+        // T-235 (фикс краша, найденного флоу 97): курсор в самом конце текста
+        // (offset == length — начальный курсор whole-file режима) допустим,
+        // но getBoundingBox требует offset < length. Берём коробку последнего
+        // символа; пустой текст не доходит сюда (target вне lineCount).
+        val boxOffset = offset.coerceAtMost(fieldValue.text.length - 1)
+        if (boxOffset < 0) return
+        val box = textLayout.getBoundingBox(boxOffset)
         val x = box.center.x
         val y = (textLayout.getLineTop(target) + textLayout.getLineBottom(target)) / 2f
         val newOffset = textLayout.getOffsetForPosition(Offset(x, y))
@@ -888,99 +988,130 @@ private fun EditorContent(
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
         NarrowBanner(narrowing = narrowing, onShowWholeFile = onShowWholeFile)
         SaveBanner(saveState, onSaveCopy)
-        BasicTextField(
-            value = fieldValue,
-            onValueChange = { value ->
-                // Compare against the field's OWN previous text, not the VM
-                // `text` prop (which is derived from the possibly newer
-                // `editWindow`). Comparing to the prop produced a false
-                // `changed` after every window publication and re-submitted the
-                // old window text into a new coordinate space (T-162 hypothesis
-                // 3).
-                val changed = value.text != fieldValue.text
-                fieldValue = value
-                if (changed) submitText(value.text)
-                // The VM needs the cursor in document coordinates to shift the
-                // window when it reaches the edge (S-029 FR-4). Reported after
-                // the edit so the new buffer is already in place.
-                reportSelection(value)
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                // FR-E11 (T-139): the document scrolls; weight caps the height
-                // and padding stays inside the scrollable content.
-                .verticalScroll(scrollState)
-                .padding(16.dp)
-                // Observe gestures in the Initial pass without consuming them:
-                // the text field still moves the cursor. A tap on a planning
-                // line opens the date picker (S-024 FR-D1); with Shift active a
-                // vertical swipe changes the timestamp under the cursor (FR-E3).
-                .pointerInput(shiftActive) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(
-                            requireUnconsumed = false,
-                            pass = PointerEventPass.Initial,
-                        )
-                        val up = waitForUpOrCancellation(pass = PointerEventPass.Initial)
-                            ?: return@awaitEachGesture
-                        val drag = up.position - down.position
-                        if (shiftActive &&
-                            abs(drag.y) > viewConfiguration.touchSlop &&
-                            abs(drag.y) > abs(drag.x)
-                        ) {
-                            shiftTimestamp(if (drag.y < 0) 1 else -1)
-                            return@awaitEachGesture
+        // FR-E3: строчная команда без заголовка под курсором — сообщение
+        // баннером (паттерн NarrowBanner/SaveBanner), буфер не меняется.
+        if (mxNoHeadline) {
+            Text(
+                text = stringResource(R.string.editor_mx_no_headline),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("editor-mx-no-headline"),
+            )
+        }
+        // FR-E1 (ред. M53): область текста с overlay-FAB «M-x» в правом
+        // нижнем углу НАД KeyBar. При открытой IME Column сжимается
+        // существующим imePadding, KeyBar остаётся под областью — FAB её не
+        // перекрывает и видна всегда в Loaded (решение владельца 2026-11-22).
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            BasicTextField(
+                value = fieldValue,
+                onValueChange = { value ->
+                    // Compare against the field's OWN previous text, not the VM
+                    // `text` prop (which is derived from the possibly newer
+                    // `editWindow`). Comparing to the prop produced a false
+                    // `changed` after every window publication and re-submitted the
+                    // old window text into a new coordinate space (T-162 hypothesis
+                    // 3).
+                    val changed = value.text != fieldValue.text
+                    fieldValue = value
+                    if (changed) submitText(value.text)
+                    // The VM needs the cursor in document coordinates to shift the
+                    // window when it reaches the edge (S-029 FR-4). Reported after
+                    // the edit so the new buffer is already in place.
+                    reportSelection(value)
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    // FR-E11 (T-139): the document scrolls; the Box caps the
+                    // height and padding stays inside the scrollable content.
+                    .verticalScroll(scrollState)
+                    .padding(16.dp)
+                    // Observe gestures in the Initial pass without consuming them:
+                    // the text field still moves the cursor. A tap on a planning
+                    // line opens the date picker (S-024 FR-D1); with Shift active a
+                    // vertical swipe changes the timestamp under the cursor (FR-E3).
+                    .pointerInput(shiftActive) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial,
+                            )
+                            val up = waitForUpOrCancellation(pass = PointerEventPass.Initial)
+                                ?: return@awaitEachGesture
+                            val drag = up.position - down.position
+                            if (shiftActive &&
+                                abs(drag.y) > viewConfiguration.touchSlop &&
+                                abs(drag.y) > abs(drag.x)
+                            ) {
+                                shiftTimestamp(if (drag.y < 0) 1 else -1)
+                                return@awaitEachGesture
+                            }
+                            if (drag.getDistance() > viewConfiguration.touchSlop) {
+                                return@awaitEachGesture
+                            }
+                            val textLayout = layout ?: return@awaitEachGesture
+                            val current = fieldValue.text
+                            val offset = textLayout.getOffsetForPosition(up.position)
+                                .coerceIn(0, current.length)
+                            val lineIndex = textLayout.getLineForOffset(offset)
+                            val lineStart = textLayout.getLineStart(lineIndex)
+                            val lineEnd = textLayout.getLineEnd(lineIndex, visibleEnd = false)
+                            val lineText = current.substring(lineStart, lineEnd)
+                            val target = PlanningDate.nearest(
+                                PlanningDate.find(lineText),
+                                offset - lineStart,
+                            ) ?: return@awaitEachGesture
+                            // Only trigger DatePicker when the tap is on the
+                            // timestamp itself, not on the keyword (SCHEDULED: /
+                            // DEADLINE:). A tap on the keyword area places the
+                            // cursor for text editing, while a tap on the
+                            // timestamp opens the date picker (S-024 FR-D1).
+                            val tsStart = target.timestampStart
+                            if (tsStart != null && offset - lineStart < tsStart) {
+                                return@awaitEachGesture
+                            }
+                            pendingDatePick = PendingDatePick(
+                                lineStart = lineStart,
+                                lineEndExclusive = lineEnd,
+                                lineText = lineText,
+                                target = target,
+                                window = fieldValueWindow,
+                            )
                         }
-                        if (drag.getDistance() > viewConfiguration.touchSlop) {
-                            return@awaitEachGesture
-                        }
-                        val textLayout = layout ?: return@awaitEachGesture
-                        val current = fieldValue.text
-                        val offset = textLayout.getOffsetForPosition(up.position)
-                            .coerceIn(0, current.length)
-                        val lineIndex = textLayout.getLineForOffset(offset)
-                        val lineStart = textLayout.getLineStart(lineIndex)
-                        val lineEnd = textLayout.getLineEnd(lineIndex, visibleEnd = false)
-                        val lineText = current.substring(lineStart, lineEnd)
-                        val target = PlanningDate.nearest(
-                            PlanningDate.find(lineText),
-                            offset - lineStart,
-                        ) ?: return@awaitEachGesture
-                        // Only trigger DatePicker when the tap is on the
-                        // timestamp itself, not on the keyword (SCHEDULED: /
-                        // DEADLINE:). A tap on the keyword area places the
-                        // cursor for text editing, while a tap on the
-                        // timestamp opens the date picker (S-024 FR-D1).
-                        val tsStart = target.timestampStart
-                        if (tsStart != null && offset - lineStart < tsStart) {
-                            return@awaitEachGesture
-                        }
-                        pendingDatePick = PendingDatePick(
-                            lineStart = lineStart,
-                            lineEndExclusive = lineEnd,
-                            lineText = lineText,
-                            target = target,
-                            window = fieldValueWindow,
-                        )
                     }
-                }
-                .testTag("editor-text"),
-            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                fontFamily = AppMono,
-                color = MaterialTheme.colorScheme.onSurface,
-            ),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            // S-030 FR-C1 (T-170): faces only — identity offsets, same text.
-            visualTransformation = highlight,
-            onTextLayout = { result ->
-                layout = result
-                if (result.lineCount > 0) {
-                    val height = result.getLineBottom(0) - result.getLineTop(0)
-                    if (height > 0f) lineHeightPx = height
-                }
-            },
-        )
+                    .testTag("editor-text"),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                    fontFamily = AppMono,
+                    color = MaterialTheme.colorScheme.onSurface,
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                // S-030 FR-C1 (T-170): faces only — identity offsets, same text.
+                visualTransformation = highlight,
+                onTextLayout = { result ->
+                    layout = result
+                    if (result.lineCount > 0) {
+                        val height = result.getLineBottom(0) - result.getLineTop(0)
+                        if (height > 0f) lineHeightPx = height
+                    }
+                },
+            )
+            // FR-E1: FAB вне поля ввода — вертикальный скролл и ввод не
+            // ломает; видна всегда в Loaded (Loading/Error не рендерят
+            // EditorContent). Диалоги рисуются поверх неё.
+            MxFab(
+                onOpen = {
+                    mxSheetOpen = true
+                    AppLog.event("ui.mx.open", attributes = mapOf("screen" to "editor"))
+                },
+                testTag = "editor-mx-fab",
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(16.dp),
+            )
+        }
         if (imeVisible) {
             KeyBar(
                 active = activeModifiers,
@@ -1031,6 +1162,38 @@ private fun EditorContent(
                 },
             )
         }
+    }
+
+    // M-x палитра (FR-E2): общий MxPaletteSheet как есть (теги mx-*, полная
+    // высота, ред. T-229); выбор команды закрывает sheet и идёт в диспетчер.
+    if (mxSheetOpen) {
+        MxPaletteSheet(
+            commands = mxCommands,
+            onDismiss = { mxSheetOpen = false },
+            onCommand = { command ->
+                mxSheetOpen = false
+                runMxCommand(command)
+            },
+        )
+    }
+    // Командный DatePicker org-schedule/org-deadline (FR-E3): ОТДЕЛЬНЫЙ от
+    // существующего PlanningDateDialog (S-024 FR-D, правка по тапу на
+    // timestamp) — тот не меняется. Запись — только по OK / «Убрать дату».
+    mxPlanning?.let { target ->
+        EditorMxPlanningDialog(
+            type = target.type,
+            initialDate = target.initialDate,
+            removable = target.removable,
+            onDismiss = { mxPlanning = null },
+            onConfirm = { date ->
+                mxPlanning = null
+                onMxSetPlanning(target.headlineLine, target.type, date)
+            },
+            onRemove = {
+                mxPlanning = null
+                onMxSetPlanning(target.headlineLine, target.type, null)
+            },
+        )
     }
 
     val pending = pendingDatePick
@@ -1207,6 +1370,101 @@ private fun PlanningDateDialog(
         )
     }
 }
+
+/**
+ * Заголовок, выбранный строчной M-x-командой org-schedule/org-deadline
+ * (S-038 FR-E3, T-235): строка ПОЛНОГО буфера (не окна), тип даты и данные
+ * для диалога (начальная дата, наличие записи для «Убрать дату»).
+ */
+private data class MxPlanningTarget(
+    val headlineLine: Int,
+    val type: PlanningDate.Type,
+    val initialDate: LocalDate,
+    val removable: Boolean,
+)
+
+/**
+ * Командный DatePicker M-x редактора (S-038 FR-E3, паттерн FR-P4, T-235).
+ *
+ * Отдельный диалог от [PlanningDateDialog] (S-024 FR-D — правка существующей
+ * planning-строки по тапу на timestamp, НЕ меняется). Начальная дата —
+ * существующая запись этого типа или сегодня; «Убрать дату» — только при
+ * наличии записи (аналог prefix-arg `C-u org-schedule`). Confirm/remove
+ * сообщают наружу; запись в буфер делает VM одним изменением (FR-E3).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditorMxPlanningDialog(
+    type: PlanningDate.Type,
+    initialDate: LocalDate,
+    removable: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (LocalDate) -> Unit,
+    onRemove: () -> Unit,
+) {
+    val dateState = rememberDatePickerState(
+        initialSelectedDateMillis = initialDate
+            .atStartOfDay(ZoneOffset.UTC)
+            .toInstant()
+            .toEpochMilli(),
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                val millis = dateState.selectedDateMillis
+                if (millis != null) {
+                    onConfirm(
+                        Instant.ofEpochMilli(millis)
+                            .atZone(ZoneOffset.UTC)
+                            .toLocalDate(),
+                    )
+                } else {
+                    onDismiss()
+                }
+            }) {
+                Text(stringResource(R.string.editor_date_picker_ok))
+            }
+        },
+        dismissButton = {
+            Row {
+                if (removable) {
+                    TextButton(
+                        onClick = onRemove,
+                        modifier = Modifier.testTag("editor-mx-planning-remove"),
+                    ) {
+                        Text(stringResource(R.string.outline_planning_remove))
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.editor_date_picker_cancel))
+                }
+            }
+        },
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+        ) {
+            Text(
+                text = stringResource(
+                    if (type == PlanningDate.Type.SCHEDULED) {
+                        R.string.outline_schedule_title
+                    } else {
+                        R.string.outline_deadline_title
+                    },
+                ),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            DatePicker(
+                state = dateState,
+                modifier = Modifier.testTag("editor-mx-date-picker"),
+            )
+        }
+    }
+}
+
+/** Как долго висит сообщение «под курсором нет заголовка» (FR-E3). */
+private const val MX_NO_HEADLINE_TIMEOUT_MS: Long = 3000
 
 /**
  * Narrowing banner above the text field (S-017 FR-7, T-103).
