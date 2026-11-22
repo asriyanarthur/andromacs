@@ -84,15 +84,6 @@
 - **Ссылки:** [S-012](specs/S-012-narrowing-and-subtree-focus.md),
   [T-069](tasks/T-069-narrowing-model.md), [T-070](tasks/T-070-narrowing-ui.md).
 
-## OQ-029 — Какой экспорт из Emacs считать приемлемым — открыт (M16)
-
-- **Вопрос:** если «хвост» включает export (S-016, US-23) — какие backend'ы
-  поддерживать? В песочнице приложения нет LaTeX ⇒ `pdf`/`latex` недоступны;
-  реалистичны `html` и `txt`.
-- **Дефолт:** `html` + `txt`; `pdf`/`latex` — отклонены (нет LaTeX в песочнице,
-  ADR-0010 — без сети доустановить нельзя).
-- **Этап:** M16 (S-016). Ссылки: [S-016](specs/S-016-emacs-sidecar-for-unsupported-org-semantics.md).
-
 ## OQ-032 — Показывать ли тело заметки в agenda и поиске — открыт (M19)
 
 - **Вопрос:** в outline тело заметки видно под заголовком (M19, S-018). Показывать
@@ -176,6 +167,29 @@
 - **Этап:** после M45. Ссылки: [S-007](specs/S-007-simple-agenda.md),
   [S-031](specs/S-031-emacs-like-agenda.md), OQ-016 (лимиты agenda).
 
+## OQ-045 — Datetree и интерактивные шаблоны Emacs-capture — открыт (M51)
+
+- **Вопрос:** поддерживать ли в `capture/render` datetree, `%^{prompt}` и
+  `%(...)`-sexp шаблоны? Без пользовательского org-конфига (`-Q`) они не
+  работают «из коробки» (T-067 R8).
+- **Дефолт:** v1 — простые текстовые шаблоны (`%t`/`%u`/`%U`/`%a`/`%A`),
+  target — файл + опциональный OLP (ADR-0023 §4). Сложные шаблоны не обещаем.
+- **Критерий пересмотра:** запрос владельца + решение по пользовательскому
+  org-конфигу (отдельный ADR).
+- **Этап:** после M51. Ссылки: [ADR-0023](adr/0023-engine-computes-app-writes.md),
+  [T-094](tasks/T-094-emacs-capture.md).
+
+## OQ-046 — Пагинация refile-плана для больших поддеревьев — открыт (M51)
+
+- **Вопрос:** план `refile/plan` ограничен payload guard 16 КиБ; как
+  переносить поддеревья больше лимита через Emacs?
+- **Дефолт:** честная ошибка «поддерево слишком велико для Emacs-refile,
+  используйте нативный перенос» (нативный `RefileEngine` работает без лимита
+  предложения). Пагинацию не делаем.
+- **Критерий пересмотра:** реальные случаи владельца с поддеревьями >16 КиБ.
+- **Этап:** после M51. Ссылки: [ADR-0023](adr/0023-engine-computes-app-writes.md),
+  [T-095](tasks/T-095-emacs-refile.md), T-067.
+
 ## Решённые (индекс)
 
 Полные тела — в [архиве](history/OPEN-QUESTIONS-archive.md).
@@ -200,6 +214,7 @@
 | OQ-026 | 2026-11-11 | `tokio` в Rust-ядре не нужен: синхронное ядро, async — на стороне Kotlin | [S-015](specs/S-015-rust-parser-core.md) |
 | OQ-027 | 2026-11-11 | Kotlin-парсер удаляется; Rust — единственный источник модели, отката нет | [ADR-0017](adr/0017-rust-only-parser-emacs-for-the-tail.md) |
 | OQ-028 | 2026-11-11 | Только arm64-v8a; при недоступности `.so` — функции отключаются с сообщением, файлы не страдают | [T-099](tasks/T-099-arm64-only-build.md), [ADR-0017](adr/0017-rust-only-parser-emacs-for-the-tail.md) |
+| OQ-029 | 2026-11-22 | Экспорт только html/txt; latex/pdf исключены владельцем («сложные части не делаем») | [S-016](specs/S-016-emacs-sidecar-for-unsupported-org-semantics.md) (accepted, M51) |
 | OQ-030 | 2026-11-11 | Своего UI сужения в редакторе нет в v1 (сужение задаётся в outline) | [S-017](specs/S-017-narrowing-in-editor.md), [T-103](tasks/T-103-narrow-editor-ui.md) |
 | OQ-031 | 2026-11-11 | Widen в редакторе сбрасывает только фокус; фильтр outline не трогается | [S-017](specs/S-017-narrowing-in-editor.md), [T-101](tasks/T-101-narrowing-session.md) |
 | OQ-034 | 2026-11-12 | Regex поиска — Java (`java.util.regex`), Emacs-синтаксис не поддерживается | [S-020](specs/S-020-file-drawer-and-regex-search.md) §18 |

@@ -32,6 +32,27 @@
 > навигации/hoisted-состояния/диспетчера «Назад») — executor flash
 > (R-MODEL ред. 2026-11-17).
 
+## M51 — «хвост» Emacs-семантики (S-016, accepted 2026-11-22)
+
+> Решение владельца 2026-11-22: «возьми по S-016», сложные части не делаем
+> (export latex/pdf исключён, OQ-029 закрыт). Write-path — по
+> [ADR-0023](adr/0023-engine-computes-app-writes.md) («движок считает —
+> приложение пишет», рекомендация T-067). Порядок: read-only gaps →
+> write-path (capture → refile → export, общий горячий файл `andromacs-bridge.el`
+> — последовательно, R-PARALLEL) → полный гейт (write-path = чувствительные
+> данные, T-097).
+
+| Задача | Название | Статус |
+|---|---|---|
+| T-090 | Правило выбора движка: шаблоны + R-ENGINE в docs/15 | done (2026-11-22; primary; Круги: 1) |
+| T-091 | EngineChoice (TC-4) + InstrumentedEmacsEngine (FR-12, `perf.emacs.call`/`error.emacs.*`) | todo |
+| T-092 | Outline-query паритет FR-8/FR-9 + selftest match/planning | todo |
+| T-093 | Протокол записи: ADR-0023 + amend S-016 §11 + OQ-045/046 | done (2026-11-22; primary; Круги: 1) |
+| T-094 | Emacs-capture: `capture/render` + предпросмотр + save-pipeline | todo |
+| T-095 | Emacs-refile: `refile/plan` + RefileCommit (двухфайловый, rollback) | todo |
+| T-096 | Emacs-export: html/txt → `.exports/` temp → SAF | todo |
+| T-097 | Гейт M51: полный прогон (обоснован write-path) + замеры + деплой + AC владельца | todo |
+
 ## Правила ведения
 
 - Новая задача → файл по [docs/tasks/TEMPLATE.md](tasks/TEMPLATE.md); для

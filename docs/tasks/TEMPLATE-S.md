@@ -9,6 +9,8 @@
 - **Статус:** `todo` | `in-progress` | `done` | `blocked`
 - **Milestone / связь:** M? / S-XXX (или «сопровождение»)
 - **Исполнитель:** executor | executor-pro | tester | deployer | primary
+- **Движок:** `Rust/нативно` | `Emacs-sidecar` | `не применимо` (ADR-0017 §4,
+  R-ENGINE — обязательно для Org-фич)
 
 ## Цель
 
