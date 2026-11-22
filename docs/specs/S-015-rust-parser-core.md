@@ -1,8 +1,11 @@
 # S-015: Rust-ядро разбора Org — замена Kotlin-парсера и роли Emacs-sidecar
 
 - **ID:** S-015
-- **Статус:** `accepted` (поправлен [ADR-0017](../adr/0017-rust-only-parser-emacs-for-the-tail.md):
-  Kotlin-парсер удаляется, Emacs остаётся в APK — см. §14 и «Amendments»)
+- **Статус:** `implemented` (2026-11-22 — этапы 0–7 + T-089 закрыты; замеры
+  эмулятор/устройство — [docs/11](../11-performance.md), закрытие T-089 —
+  [задача](../tasks/T-089-measure-and-close.md); поправлен
+  [ADR-0017](../adr/0017-rust-only-parser-emacs-for-the-tail.md):
+  Kotlin-парсер удалён, Emacs остаётся в APK — см. §14 и «Amendments»)
 - **Связанные ADR:** 0016 (Rust-ядро парсера), 0015 (быстрый путь разбора),
   0014 (производительность как цель), 0009 (чистые JVM-модули),
   0003 (`.org` — источник правды), 0005 (Emacs — опциональный sidecar),
