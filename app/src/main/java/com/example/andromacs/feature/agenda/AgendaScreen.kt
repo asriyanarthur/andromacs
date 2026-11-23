@@ -126,7 +126,12 @@ fun AgendaRoute(
             mirrorStatusStore = mirrorStatusStore,
         ),
     )
-    LaunchedEffect(Unit) { viewModel.refresh() }
+    LaunchedEffect(Unit) {
+        // T-247 (S-042 FR-3.1): the screen entry is the leading refresh trigger;
+        // journal it with source=screen (subscription triggers log their own).
+        AppLog.event("perf.agenda.refresh_trigger", attributes = mapOf("source" to "screen"))
+        viewModel.refresh()
+    }
     // T-129: подписка на статус индекса/зеркала живёт в ViewModel
     // (activity-scoped), а не здесь: проход индекса завершается, пока
     // повестка закрыта, и это событие не должно теряться.

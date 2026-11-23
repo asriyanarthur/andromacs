@@ -129,6 +129,22 @@ class AgendaViewModel(
     private var loadJob: Job? = null
     private var refreshDebounceJob: Job? = null
 
+    /**
+     * Monotonic count of subscription invalidations (index pass / mirror sync)
+     * raised by [scheduleRefresh] (S-042 FR-3, T-247 round 2). A successful
+     * [refresh] records the count it observed *before reading data*
+     * ([loadedSeq]); the trailing reload fires only while
+     * `invalidationSeq != loadedSeq` — i.e. an invalidation arrived **after**
+     * the last load started reading. This closes the freshness race: an index
+     * pass finishing *during* a load is not absorbed by that (stale) load, so
+     * the last event is never lost (FR-3.3, T-129), while invalidations raised
+     * *before* the read coalesce into the leading load (FR-3.1).
+     */
+    private var invalidationSeq = 0
+
+    /** [invalidationSeq] snapshot of the last successful load (before its read). */
+    private var loadedSeq = 0
+
     init {
         val indexStatus = indexStatusStore?.status
         val mirrorStatus = mirrorStatusStore?.status
@@ -161,8 +177,19 @@ class AgendaViewModel(
      * (S-042 FR-2.1, T-246): the engine is never called here, whatever its
      * availability. A refresh also leaves query mode; filters are applied to
      * the loaded groups client-side (T-055).
+     *
+     * This is the **leading edge** of the refresh coalescing (S-042 FR-3,
+     * T-247): it loads immediately (first frame ≤100 ms, FR-3.4) and supersedes
+     * any pending subscription debounce. The load snapshots [invalidationSeq]
+     * *before reading data* ([loadedSeq]): invalidations raised before the read
+     * are absorbed (a tight start-up burst coalesces into one query, FR-3.1),
+     * but an index pass finishing *during* the read leaves
+     * `invalidationSeq != loadedSeq`, so [scheduleRefresh] fires a trailing
+     * reload and the last event is never lost (FR-3.3, T-129).
      */
     fun refresh() {
+        refreshDebounceJob?.cancel()
+        refreshDebounceJob = null
         loadJob?.cancel()
         _state.value = _state.value.copy(
             loading = true,
@@ -173,6 +200,9 @@ class AgendaViewModel(
             queryProblem = null,
         )
         loadJob = viewModelScope.launch {
+            // T-247 round 2 (FR-3.3): snapshot BEFORE the read — data reflects
+            // invalidations up to this point only; later ones need a trailing reload.
+            val seqAtStart = invalidationSeq
             val today = todayProvider()
             // S-031 FR-D1: the overdue tags count from this very date.
             _state.value = _state.value.copy(today = today)
@@ -197,6 +227,10 @@ class AgendaViewModel(
                 )
                 return@launch
             }
+            // T-247 (FR-3.1/FR-3.3): this load reflects invalidations raised up to
+            // seqAtStart (before its read). Events raised during/after the read
+            // keep invalidationSeq ahead → scheduleRefresh fires the trailing reload.
+            loadedSeq = seqAtStart
             baseGroups = groups
             val filtered = AgendaFilters.apply(groups, filter)
             _state.value = _state.value.copy(
@@ -271,6 +305,11 @@ class AgendaViewModel(
             return
         }
 
+        // T-247: a pending coalesced trailing reload must not interrupt query
+        // mode — supersede it just like the running load (single-flight).
+        refreshDebounceJob?.cancel()
+        refreshDebounceJob = null
+        loadedSeq = invalidationSeq
         loadJob?.cancel()
         _state.value = _state.value.copy(
             loading = true,
@@ -339,13 +378,22 @@ class AgendaViewModel(
     }
 
     /**
-     * Debounces index/sync invalidation events into one reload (T-040).
+     * Coalesces index/sync invalidation events into one reload (T-040, S-042
+     * FR-3, T-247) — debounce window [REFRESH_DEBOUNCE_MS] + single-flight.
      *
      * Called by the ViewModel's own subscription to the index/mirror status
      * (T-129): the event may arrive while the agenda is off-screen, and the
      * reload must happen anyway — the state is ready when the screen opens.
+     *
+     * A running load is never cancelled (single-flight): the debounce waits for
+     * it ([Job.join]) and then reloads only if `invalidationSeq != loadedSeq` —
+     * i.e. an invalidation arrived after that load started reading. Invalidations
+     * raised before the read coalesce into the leading [refresh] (one query,
+     * FR-3.1); an index pass finishing during/after a load always triggers a
+     * trailing reload (FR-3.3): no completed index pass / mirror sync is swallowed.
      */
     fun scheduleRefresh() {
+        invalidationSeq++
         refreshDebounceJob?.cancel()
         refreshDebounceJob = viewModelScope.launch {
             delay(REFRESH_DEBOUNCE_MS)
@@ -354,7 +402,8 @@ class AgendaViewModel(
             // in-app save). The default view is native always (S-042 FR-2.1),
             // so the freshly rebuilt index is what the user sees immediately —
             // the old forceNative flag is subsumed by that rule.
-            refresh()
+            loadJob?.join()
+            if (invalidationSeq != loadedSeq) refresh()
         }
     }
 
@@ -397,7 +446,12 @@ class AgendaViewModel(
     }
 
     companion object {
-        const val REFRESH_DEBOUNCE_MS: Long = 350L
+        /**
+         * Coalescing window for subscription refresh triggers (S-042 FR-3.1,
+         * OQ-S042-3, T-247): 350→200 ms. The leading [refresh] is immediate
+         * (first frame ≤100 ms); this window only batches the trailing reload.
+         */
+        const val REFRESH_DEBOUNCE_MS: Long = 200L
         private const val PERF_AGENDA_QUERY = "perf.agenda.query"
 
         /**
