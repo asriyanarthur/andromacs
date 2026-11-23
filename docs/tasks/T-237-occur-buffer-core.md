@@ -1,7 +1,7 @@
 # T-237: Чистое ядро M54 — OccurScan + MRU-модель буферов (S-041)
 
 - **ID:** T-237
-- **Статус:** `todo`
+- **Статус:** `done`
 - **Milestone / связь:** M54 / [S-041](../specs/S-041-occur-and-buffer-list.md)
   FR-O2, FR-B1 (TC-1, TC-2)
 - **Исполнитель:** executor (flash; S — чистые новые файлы, без UI/навигации)
@@ -116,8 +116,30 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" 
 - Не останавливать демоны (тёплый контур, RAM-политика AGENTS.md).
 - В отчёте: `memory_pressure -Q` (free %).
 
+## Результат
+
+- [x] AC-1: `OccurScanTest` — 14 JVM-тестов (несколько совпадений в строке,
+  абсолютные номера со `startIndex`, spans, пустой/пробельный запрос и пустой
+  буфер, неверный regex → `InvalidRegex` без исключения, в т.ч. при пустом
+  диапазоне, limit+`truncated`, ровно limit, клампинг диапазона, `start >= end`,
+  кириллица/юникод, регистрозависимость).
+- [x] AC-2: `BufferListModelTest` — 17 JVM-тестов (MRU нового/существующего,
+  обновление `lastView`, kill есть/нет, dirty set/reset, kill забывает флаг,
+  capacity+LRU чистых, dirty не вытесняется, переполнение при всех dirty,
+  `*Occur*` add/replace/touch/kill, `*Occur*` сверх лимита, `evictOverflow`
+  возвращает пути oldest-first, дефолтный capacity 20).
+- [x] AC-3: `:core:parser` 363 → 377 тестов, `:app` 671 → 688, 0 failures;
+  новых зависимостей нет, Android-импортов в классах нет.
+- Проверка: `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk"
+  ./gradlew :core:parser:test :app:testDebugUnitTest` — BUILD SUCCESSFUL.
+- Примечание к контракту: `entries` включает запись `*Occur*`
+  (`BufferListModel.OCCUR_PATH`) в MRU-порядке — иначе «MRU-touch» occur
+  ненаблюдаем; в лимит `capacity` она не входит (считаются только файловые
+  буферы). Текущий (первый) буфер и `*Occur*` вытеснению не подлежат.
+
 ## История
 
 | Дата | Что |
 |---|---|
 | 2026-11-23 | Создано (primary): S-041 accepted («apply. дефолты подходят.»), контракт по разведке кода |
+| 2026-11-23 | Реализовано: `OccurScan`+`OccurScanTest`, `BufferListModel`+`BufferListModelTest`; тесты зелёные, задача `done`. Круги: 1; executor flash |

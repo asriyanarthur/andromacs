@@ -1,7 +1,7 @@
 # T-238: BufferRegistry + секция буферов в панели + переключение/kill (M54)
 
 - **ID:** T-238
-- **Статус:** `todo`
+- **Статус:** `in-progress`
 - **Milestone:** M54
 - **Связь со спецификацией:** [S-041](../specs/S-041-occur-and-buffer-list.md)
   FR-B1…B9, FR-N2/N3, AC-4…AC-7, TC-3…TC-6, TC-8
@@ -11,7 +11,11 @@
 ## Контекст
 
 S-041 accepted (дефолты §18). T-237 даёт чистые `OccurScan` и
-`BufferListModel`. Разведка кода (2026-11-23):
+`BufferListModel`. Особенности модели T-237 (зафиксированы в её task-файле):
+`entries` ВКЛЮЧАЕТ `*Occur*` (`BufferListModel.OCCUR_PATH`) в MRU-порядке
+(в capacity не считается); текущий (первый) буфер и `*Occur*` никогда не
+вытесняются; `evictOverflow()` возвращает пути oldest-first для освобождения
+состояния. Разведка кода (2026-11-23):
 
 - `AppRoot.kt`: `drawerState` :136, `showDrawer` только Outline/Agenda/Search
   :148-150 (Files/Editor — нет), `openFileFromDrawer` :198-213 (СБРАСЫВАЕТ

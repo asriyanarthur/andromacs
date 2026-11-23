@@ -16,8 +16,8 @@
 
 | Задача | Название | Статус |
 |---|---|---|
-| T-237 | Чистое ядро: OccurScan (:core:parser) + MRU-модель буферов | todo |
-| T-238 | BufferRegistry + секция буферов в панели + переключение/kill + состояние | todo |
+| T-237 | Чистое ядро: OccurScan (:core:parser) + MRU-модель буферов | done (2026-11-23; parser 377/0, app 688/0; Круги: 1; executor flash) |
+| T-238 | BufferRegistry + секция буферов в панели + переключение/kill + состояние | in-progress |
 | T-239 | Occur: экран *Occur*, скан outline/редактора, прыжки | todo |
 | T-240 | M-x +4 команды (occur/list-buffers/switch-to-buffer/kill-buffer) + флоу 99/100 | todo |
 | T-241 | Гейт закрытия M54: точечные проверки + деплой + dogfood | todo |
