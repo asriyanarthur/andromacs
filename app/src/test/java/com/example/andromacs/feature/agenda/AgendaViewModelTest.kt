@@ -35,7 +35,7 @@ import org.junit.Before
 import org.junit.Test
 import kotlin.time.Duration.Companion.seconds
 
-/** JVM unit tests for [AgendaViewModel] (T-039/T-048); `:app` needs SDK. */
+/** JVM unit tests for [AgendaViewModel] (T-039/T-048/T-246); `:app` needs SDK. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AgendaViewModelTest {
 
@@ -380,8 +380,12 @@ class AgendaViewModelTest {
         assertEquals(1, viewModel.state.value.groups.todayCount)
     }
 
+    /**
+     * T-246 (S-042 FR-2.1, TC-2): the default view is native even when the
+     * engine is AVAILABLE — the enqueued engine answer stays unconsumed.
+     */
     @Test
-    fun `available engine provides agenda and reports emacs source`() = runTest {
+    fun `available engine is not used by the default view`() = runTest {
         val repository = FakeAgendaRepository().apply {
             groups = AgendaGroups(today = listOf(entry("Native")))
         }
@@ -404,16 +408,33 @@ class AgendaViewModelTest {
         viewModel.refresh()
         advanceUntilIdle()
 
-        assertEquals(AgendaSource.EMACS, viewModel.state.value.source)
+        assertEquals(AgendaSource.NATIVE, viewModel.state.value.source)
         assertFalse(viewModel.state.value.engineError)
+        assertFalse(viewModel.state.value.engineStale)
+        assertFalse(viewModel.state.value.truncated)
+        assertEquals("Native", viewModel.state.value.groups.today.single().headline)
+        assertEquals(1, repository.calls)
+        assertEquals(0, engine.agendaBuildCalls)
+
+        // The enqueued answer survived refresh (FIFO): query mode receives it,
+        // proving the default view never called the engine.
+        viewModel.runQuery("TODO=\"x\"")
+        advanceUntilIdle()
+
+        assertEquals(1, engine.agendaBuildCalls)
+        assertEquals(AgendaSource.EMACS, viewModel.state.value.source)
         assertEquals("From engine", viewModel.state.value.groups.today.single().headline)
-        assertEquals("engine.org", viewModel.state.value.groups.today.single().filePath)
-        assertEquals(0, repository.calls)
     }
 
+    /**
+     * T-246: truncated is a query-mode property now (S-011/OQ-016 limit belongs
+     * to the engine answer); the native default view is never truncated.
+     */
     @Test
-    fun `truncated engine answer is shown with the emacs source`() = runTest {
-        val repository = FakeAgendaRepository()
+    fun `truncated engine answer is shown in query mode only`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Native")))
+        }
         val engine = FakeEmacsEngine()
         engine.enqueueSuccess(
             AgendaBuildResult(
@@ -434,13 +455,25 @@ class AgendaViewModelTest {
         viewModel.refresh()
         advanceUntilIdle()
 
+        assertEquals(AgendaSource.NATIVE, viewModel.state.value.source)
+        assertFalse(viewModel.state.value.truncated)
+        assertEquals(1, repository.calls)
+        assertEquals(0, engine.agendaBuildCalls)
+
+        viewModel.runQuery("x")
+        advanceUntilIdle()
+
         assertEquals(AgendaSource.EMACS, viewModel.state.value.source)
         assertTrue(viewModel.state.value.truncated)
-        assertEquals(0, repository.calls)
+        assertEquals(1, engine.agendaBuildCalls)
     }
 
+    /**
+     * T-246: an engine error cannot affect the default view — the engine is not
+     * called at all; the error surfaces only in query mode (T-055 fallback).
+     */
     @Test
-    fun `engine error falls back to native and is flagged`() = runTest {
+    fun `engine error does not affect the native default view`() = runTest {
         val repository = FakeAgendaRepository().apply {
             groups = AgendaGroups(today = listOf(entry("Native")))
         }
@@ -452,10 +485,19 @@ class AgendaViewModelTest {
         advanceUntilIdle()
 
         assertEquals(AgendaSource.NATIVE, viewModel.state.value.source)
-        assertTrue(viewModel.state.value.engineError)
+        assertFalse(viewModel.state.value.engineError)
         assertEquals("Native", viewModel.state.value.groups.today.single().headline)
         assertEquals(1, repository.calls)
         assertNull(viewModel.state.value.errorMessage)
+        assertEquals(0, engine.agendaBuildCalls)
+
+        // The scripted error is consumed by query mode, not by the default view.
+        viewModel.runQuery("TODO=\"x\"")
+        advanceUntilIdle()
+
+        assertEquals(1, engine.agendaBuildCalls)
+        assertEquals(AgendaQueryProblem.QUERY_FAILED, viewModel.state.value.queryProblem)
+        assertFalse(viewModel.state.value.queryActive)
     }
 
     @Test
@@ -472,10 +514,16 @@ class AgendaViewModelTest {
         assertEquals(AgendaSource.NATIVE, viewModel.state.value.source)
         assertFalse(viewModel.state.value.engineError)
         assertEquals(1, repository.calls)
+        assertEquals(0, engine.agendaBuildCalls)
     }
 
+    /**
+     * T-246: a stale mirror no longer flags the default view — it is native
+     * regardless; the freshness gate lives in query mode (T-049/T-055, covered
+     * by `stale mirror rejects the query`).
+     */
     @Test
-    fun `stale mirror skips the engine and reports the reason`() = runTest {
+    fun `stale mirror does not flag the native default view`() = runTest {
         val repository = FakeAgendaRepository().apply {
             groups = AgendaGroups(today = listOf(entry("Native")))
         }
@@ -486,9 +534,10 @@ class AgendaViewModelTest {
         advanceUntilIdle()
 
         assertEquals(AgendaSource.NATIVE, viewModel.state.value.source)
-        assertTrue(viewModel.state.value.engineStale)
+        assertFalse(viewModel.state.value.engineStale)
         assertFalse(viewModel.state.value.engineError)
         assertEquals("Native", viewModel.state.value.groups.today.single().headline)
+        assertEquals(0, engine.agendaBuildCalls)
     }
 
     @Test
@@ -503,6 +552,65 @@ class AgendaViewModelTest {
 
         assertEquals(AgendaSource.NATIVE, viewModel.state.value.source)
         assertFalse(viewModel.state.value.engineError)
+    }
+
+    /**
+     * TC-2 (S-042 §14, T-246): refresh never calls EmacsAgendaSource.load
+     * whatever the engine availability — including the subscription-triggered
+     * reload (T-129, scheduleRefresh).
+     */
+    @Test
+    fun `refresh never calls the engine regardless of availability`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Native")))
+        }
+        val engine = FakeEmacsEngine()
+        val viewModel = viewModel(repository, testScheduler, engine)
+
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertEquals(0, engine.agendaBuildCalls)
+
+        engine.setAvailability(EngineAvailability.UNAVAILABLE)
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertEquals(0, engine.agendaBuildCalls)
+
+        // Subscription path (T-129) with an AVAILABLE engine and a scripted
+        // answer: still native, the answer stays unconsumed.
+        engine.setAvailability(EngineAvailability.AVAILABLE)
+        engine.enqueueSuccess(AgendaBuildResult(entries = emptyList()))
+        viewModel.scheduleRefresh()
+        advanceUntilIdle()
+
+        assertEquals(0, engine.agendaBuildCalls)
+        assertEquals(AgendaSource.NATIVE, viewModel.state.value.source)
+        assertEquals("Native", viewModel.state.value.groups.today.single().headline)
+    }
+
+    /** TC-2 (T-246): tag filters stay native even with an AVAILABLE engine. */
+    @Test
+    fun `tag filter stays native with an available engine`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(
+                today = listOf(
+                    entry("Work", tags = listOf("work")),
+                    entry("Home", tags = listOf("home")),
+                ),
+            )
+        }
+        val engine = FakeEmacsEngine()
+        engine.enqueueSuccess(AgendaBuildResult(entries = emptyList()))
+        val viewModel = viewModel(repository, testScheduler, engine)
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        viewModel.toggleTag("work")
+        advanceUntilIdle()
+
+        assertEquals(AgendaSource.NATIVE, viewModel.state.value.source)
+        assertEquals(0, engine.agendaBuildCalls)
+        assertEquals("Work", viewModel.state.value.groups.today.single().headline)
     }
 
     @Test

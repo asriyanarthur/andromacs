@@ -37,6 +37,13 @@ class FakeEmacsEngine(
 
     private val replies = ArrayDeque<FakeReply>()
 
+    /**
+     * `agenda/build` requests received (T-246, S-042 TC-2): the default agenda
+     * view must never call the engine, so tests assert this stays at zero.
+     */
+    var agendaBuildCalls: Int = 0
+        private set
+
     fun enqueueSuccess(value: Any) {
         replies += FakeReply.Success(value)
     }
@@ -81,7 +88,10 @@ class FakeEmacsEngine(
     override suspend fun agendaBuild(
         request: AgendaBuildParams,
         timeout: Duration,
-    ): EngineResult<AgendaBuildResult> = next(timeout)
+    ): EngineResult<AgendaBuildResult> {
+        agendaBuildCalls++
+        return next(timeout)
+    }
 
     override suspend fun captureRender(
         request: CaptureRenderParams,
