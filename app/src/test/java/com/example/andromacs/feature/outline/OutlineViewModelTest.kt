@@ -392,6 +392,96 @@ class OutlineViewModelTest {
         assertEquals(OutlineNarrowing(), viewModel.narrowing.value)
     }
 
+    // ------------------------------------------------------------------
+    // S-043 FR-8 (T-253): widen keeps the task — the scroll anchor.
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `clearNarrowing anchors the scroll on the focused headline`() = runTest {
+        val viewModel = viewModel(FakeOutlineRepository(loaded(document)))
+        viewModel.load()
+        advanceUntilIdle()
+
+        val child = document.roots[0].children.single()
+        viewModel.focusTo(child)
+        assertEquals(2, child.startLine)
+
+        viewModel.clearNarrowing()
+
+        // The anchor is the focused line, not the file start (0).
+        assertEquals(2, viewModel.scrollAnchor.value)
+        assertEquals(OutlineNarrowing(), viewModel.narrowing.value)
+    }
+
+    @Test
+    fun `toggleFocus off anchors the scroll on the unfocused headline`() = runTest {
+        val viewModel = viewModel(FakeOutlineRepository(loaded(document)))
+        viewModel.load()
+        advanceUntilIdle()
+
+        val other = document.roots[1]
+        assertEquals(3, other.startLine)
+        viewModel.toggleFocus(other)
+        assertEquals(null, viewModel.scrollAnchor.value)
+
+        viewModel.toggleFocus(other)
+
+        assertEquals(null, viewModel.narrowing.value.focus)
+        assertEquals(3, viewModel.scrollAnchor.value)
+    }
+
+    @Test
+    fun `filter-only widen anchors the scroll on the first visible row`() = runTest {
+        val viewModel = viewModel(FakeOutlineRepository(loaded(document)))
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.setFilter(OutlineFilter(text = "other"))
+        val narrowed = viewModel.narrowing.value.narrow(document.roots)
+        assertEquals(listOf("Other"), narrowed.map { headline -> headline.title })
+        assertEquals(3, narrowed.first().startLine)
+
+        viewModel.clearNarrowing()
+
+        // S-043 §7: no focus — the anchor is the first row of the narrowed view.
+        assertEquals(3, viewModel.scrollAnchor.value)
+    }
+
+    @Test
+    fun `repeated widen without a narrowing does not move the scroll`() = runTest {
+        val viewModel = viewModel(FakeOutlineRepository(loaded(document)))
+        viewModel.load()
+        advanceUntilIdle()
+
+        // Nothing is narrowed: the banner/M-x widen is a no-op (FR-T4)...
+        viewModel.clearNarrowing()
+        assertEquals(null, viewModel.scrollAnchor.value)
+
+        // ...and a second widen never invents an anchor.
+        viewModel.focusTo(document.roots[1])
+        viewModel.clearNarrowing()
+        assertEquals(3, viewModel.scrollAnchor.value)
+        viewModel.consumeScrollAnchor()
+
+        viewModel.clearNarrowing()
+        assertEquals(null, viewModel.scrollAnchor.value)
+    }
+
+    @Test
+    fun `consumeScrollAnchor clears the applied anchor`() = runTest {
+        val viewModel = viewModel(FakeOutlineRepository(loaded(document)))
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.focusTo(document.roots[0])
+        viewModel.clearNarrowing()
+        assertEquals(0, viewModel.scrollAnchor.value)
+
+        viewModel.consumeScrollAnchor()
+
+        assertEquals(null, viewModel.scrollAnchor.value)
+    }
+
     @Test
     fun `reload keeps the narrowing state instead of resetting it`() = runTest {
         val repository = FakeOutlineRepository(loaded(document))

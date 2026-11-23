@@ -315,6 +315,25 @@ class OutlineViewModel(
      */
     val queryState: StateFlow<OutlineQueryState> = _queryState.asStateFlow()
 
+    private val _scrollAnchor = MutableStateFlow<Int?>(null)
+
+    /**
+     * One-shot scroll anchor of the last widen (S-043 FR-8, T-253): the 0-based
+     * line of the focused headline (or of the first visible row of a
+     * filter-only narrowing) taken BEFORE the narrowing was dropped.
+     *
+     * The outline screen pipes it into the existing one-shot scroll effect
+     * (`OutlineScreen`, T-244 guards untouched) and calls [consumeScrollAnchor]
+     * right after, so re-entering the screen never replays an old anchor.
+     * `null` — nothing to scroll to (a widen without an active narrowing).
+     */
+    val scrollAnchor: StateFlow<Int?> = _scrollAnchor.asStateFlow()
+
+    /** Consumes [scrollAnchor] once the screen has applied it (T-253). */
+    fun consumeScrollAnchor() {
+        _scrollAnchor.value = null
+    }
+
     private var queryJob: Job? = null
 
     private var loadJob: Job? = null
@@ -865,7 +884,10 @@ class OutlineViewModel(
         )
         if (narrowingSession.current(relativePath).focus == anchor) {
             // Widen: the filter stays active (S-017 FR-7, OQ-031 default).
+            // S-043 FR-8 (T-253): the line is remembered BEFORE the reset —
+            // the full list then scrolls to this task instead of the file start.
             narrowingSession.clearFocus(relativePath)
+            _scrollAnchor.value = anchor.startLine
         } else {
             narrowingSession.setFocus(relativePath, anchor, headline.focusRange())
         }
@@ -886,10 +908,26 @@ class OutlineViewModel(
 
     /** Drops both the filter and the focus — "show the whole file". */
     fun clearNarrowing() {
+        val current = narrowingSession.current(relativePath)
+        if (current.isActive) {
+            // S-043 FR-8 (T-253): the anchor is taken BEFORE the reset. With a
+            // focus it is the focused headline (the narrowed root); with a
+            // filter only it is the first visible row (S-043 §7) — the full
+            // list then scrolls to that line instead of the file start.
+            _scrollAnchor.value = current.focus?.startLine ?: firstVisibleStartLine()
+        }
         narrowingSession.clear(relativePath)
         _focusLost.value = false
         syncNarrowing()
     }
+
+    /**
+     * 0-based line of the first row the outline currently shows, or `null`.
+     * Used only as the widen anchor of a filter-only narrowing (T-253).
+     */
+    private fun firstVisibleStartLine(): Int? =
+        visibleRows(_state.value, _narrowing.value, _folding.value)
+            .firstOrNull()?.headline?.startLine
 
     /**
      * Cancels the narrowing of this file (focus **and** filter) — the system

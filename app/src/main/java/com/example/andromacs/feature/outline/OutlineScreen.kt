@@ -323,6 +323,18 @@ fun OutlineRoute(
     val clipboard = LocalClipboardManager.current
     var linkDialog by remember { mutableStateOf<OutlineLinkDialog?>(null) }
     var scrollTarget by remember { mutableStateOf<Int?>(null) }
+    // S-043 FR-8 (T-253): a widen (banner «Показать весь файл», M-x widen,
+    // long-press on the focused headline) leaves the 0-based line of the task
+    // in the VM — pipe it into the existing one-shot scroll target so the full
+    // list stays on that task. Consumed right away: a re-entered screen never
+    // replays an old anchor (the one-shot guards of OutlineContent/T-244 stay
+    // untouched).
+    val widenScrollAnchor by viewModel.scrollAnchor.collectAsState()
+    LaunchedEffect(widenScrollAnchor) {
+        val line = widenScrollAnchor ?: return@LaunchedEffect
+        scrollTarget = line
+        viewModel.consumeScrollAnchor()
+    }
     // T-234 (S-009 §18 FR-ID5): the id lookup is a suspend index query — it
     // runs in the screen's scope, the click lambda stays non-suspending.
     val linkScope = rememberCoroutineScope()
