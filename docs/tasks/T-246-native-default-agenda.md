@@ -1,7 +1,7 @@
 # T-246: Нативный дефолтный вид agenda всегда + метка «нативная» (M55)
 
 - **ID:** T-246
-- **Статус:** `todo`
+- **Статус:** `done`
 - **Milestone:** M55
 - **Связь со спецификацией:** S-042 FR-2 (AC-1, AC-4 спеки); amend S-007/
   S-031, дизайн T-048
@@ -148,8 +148,93 @@ M (VM + инверсия тестов + instrumented/флоу — executor-pro, 
 - `app/src/androidTest/java/com/example/andromacs/feature/agenda/AgendaScreenTest.kt` (при необходимости)
 - `.maestro/70,75,80,85` — только если сломаны (с трассировкой)
 
+## Результат (круг 1, executor-pro qwen4-max-preview)
+
+**Сделано.** Дефолтный вид agenda всегда нативный (S-042 FR-2): `refresh()`
+загружает `repository.load(today)` напрямую, `source=NATIVE`,
+`engineError/engineStale/truncated=false`; engine-ветка и параметр `forceNative`
+удалены, поле `loader`/импорты `AgendaLoader`/`AgendaLoadResult` убраны из VM
+(класс `AgendaLoader` в `:core:emacs` остался, его тесты не тронуты).
+`scheduleRefresh` вызывает `refresh()` без флага. Query-режим
+(`runQuery`→`loadQuery`, freshness-gate, fallback T-055), UI, навигация,
+save-pipeline, зеркало — БЕЗ изменений. Подписки T-129, фильтры, секции/свёртка,
+`today` (S-031 FR-D1), журнал `perf.agenda.query`/`sections` сохранены.
+
+**Файлы (мой diff, 4 файла, +170/−63):**
+- `app/.../agenda/AgendaViewModel.kt` — native-first `refresh()`, удаление
+  engine-ветки/`forceNative`/`loader`.
+- `app/.../agenda/AgendaViewModelTest.kt` — инверсия engine-first тестов + 2 новых
+  TC-2 (refresh не вызывает движок при любой availability; теги нативные).
+- `core/emacs/.../FakeEmacsEngine.kt` — счётчик `agendaBuildCalls` (доказательство
+  «движок не вызван» для TC-2).
+- `.maestro/70_agenda_home.yaml` — `scrollUntilVisible` для second.org (см.
+  отклонение 1, R-TRACE).
+
+**Тесты (было → стало):**
+- JVM `:app:testDebugUnitTest`: 814/0 (T-244) → **816/0** (+2 новых TC-2).
+  `AgendaViewModelTest`: 24 → **26/0**.
+- JVM `:core:emacs:test`: **143/0** (AgendaLoader/маппер не сломаны).
+- Instrumented `AgendaScreenTest` (точечно, R-INSTR): **55/0**.
+- Maestro `--only 00,70,75,80,85`: **5/5 PASS**.
+- Visual sanity light+dark: метка «Agenda: нативная» читаема в обеих темах,
+  секции «Просрочено»(свёрнута)/«Сегодня», колонка времени, Emacs-строки на месте.
+- Журнал (AC-1): `perf.agenda.query` присутствует, `perf.emacs.call agenda/build`
+  на дефолте = **0** (диагностика Maestro-прогона).
+
+**AC-самопроверка:**
+- **AC-1** (дефолт всегда нативный, движок не вызывается, состав 1:1, нет
+  `perf.emacs.call agenda/build`): JVM-тесты available/unavailable/error/stale +
+  TC-2 ассертят `agendaBuildCalls=0` и `source=NATIVE`; instrumented 55/0; журнал
+  `perf.emacs.call agenda/build`=0. ✔
+- **AC-2** (метка «Agenda: нативная», testTag `agenda-source`, query «Emacs» без
+  изменений): UI не тронут (AgendaScreen.kt вне diff); visual sanity обе темы;
+  instrumented `engineSource_isLabeled`/modeline зелёные; runQuery-тесты
+  `source=EMACS`. ✔
+- **AC-3** (runQuery/freshness-gate/fallback T-055, теги, подписки T-129, свёртка
+  S-023/S-039 без регресса): `runQuery` вне diff; runQuery-тесты семантики не
+  меняли (truncated/error перенесены в query-режим); тесты тегов/подписок/свёртки
+  зелёные; Maestro 75 (свёртка), 80 (T-129 edit-refresh), 85 (панель) PASS. ✔
+- **AC-4** (JVM app+emacs зелёные, AgendaScreenTest зелёный, Maestro 00/70/75/80/85
+  PASS, visual sanity): app 816/0, emacs 143/0, AgendaScreenTest 55/0, Maestro 5/5,
+  sanity light+dark. ✔
+
+**Отклонения (с обоснованием):**
+1. **Правка флоу 70** (`scrollUntilVisible` для second.org вместо голого
+   `visible:`). Латентная хрупкость, НЕ вызвана моей правкой (drawer не тронут):
+   список файлов сортируется по mtime desc (`OrgFileSorting`), reseed кладёт все
+   фикстуры с одинаковым mtime → тай-брейк по имени ставит second.org 7-м; с
+   секцией «Буферы» (demo.org открыт шагом выше) он не влезает в первый экран
+   drawer. На гейте second.org случайно был выше (y=1492) и проходился. Контракт
+   разрешает чинить сломанный флоу с трассировкой (R-TRACE). Трассировка: после
+   `tapOn ☰` drawer открыт, список в топе (agenda/demo/edit-flow/id-source/
+   id-target/keywords/second…), second.org за краем → `scrollUntilVisible DOWN`
+   находит его (лог: «Scrolling DOWN until second\.org», тап на y=955) →
+   `tapOn second.org` открывает файл. Образец — уже имеющийся scroll для demo.org.
+2. **Connected-прогоны №1–3 прерваны параллельным T-245** (его `run.sh` делал
+   install/pm clear поверх моего instrumentation-батча — environmental,
+   testing-flaky п.15). Числа 36/28/27 в этих прогонах — число успевших тестов,
+   не размер класса (55). Прогон №4 в тихом окне = 55/0. Чужие процессы не
+   останавливал.
+3. **Повторный Maestro с `--no-build`**: APK уже актуален (собран connected-
+   прогоном), правка YAML не требует пересборки; избегает гонки с пересборкой
+   того же APK параллельным T-245 (testing-flaky п.15).
+
+**План коммитов (Conventional Commits, исполняет primary после ревью):**
+- `feat(agenda): нативный дефолтный вид всегда (S-042 FR-2, T-246)` —
+  AgendaViewModel.kt.
+- `test(agenda): инверсия engine-first + TC-2 нативного дефолта (T-246)` —
+  AgendaViewModelTest.kt + счётчик FakeEmacsEngine.
+- `test(maestro): флоу 70 — scroll до second.org (mtime-порядок, T-246 R-TRACE)` —
+  70_agenda_home.yaml.
+
+**Окружение:** `memory_pressure -Q` free **66%**. Эмулятор переиспользован
+(тёплый контур), НЕ гасился; демоны НЕ останавливались. Тема возвращена в light
+после sanity. Параллельный T-245 (bridge.el/selftest) — файлы не пересекаются,
+его правки в моём diff отсутствуют.
+
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-23 | Создано (primary): S-042 accepted («apply»), план §12 п.2 |
+| 2026-11-23 | Реализовано (executor-pro qwen4-max-preview): нативный дефолт, инверсия тестов + TC-2, счётчик FakeEmacsEngine, фикс флоу 70 (R-TRACE). Круги: 1; executor-pro qwen4-max-preview. Статус done. |
