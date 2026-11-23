@@ -3,7 +3,8 @@ name: "39a Outline: M-x — палитра, развернуть/свернут�
 
 ---
 
-# Юзкейс S-038 (US-65…US-67, TC-6; ред. 2026-11-20, T-230; ред. T-231):
+# Юзкейс S-038 (US-65…US-67, TC-6; ред. 2026-11-20, T-230; ред. T-231;
+# ред. T-240, S-041 FR-M1 — состав палитры 22, шаг 5 проверяет новые команды):
 # открыть demo.org →
 # в правом нижнем углу области контента FAB «M-x» → тап по кнопке открывает
 # палитру с fuzzy-поиском → `org-show-suball` разворачивает всё →
@@ -137,4 +138,43 @@ name: "39a Outline: M-x — палитра, развернуть/свернут�
     visible: ".*Заголовок один.*"
     timeout: 15000
 - assertNotVisible: "Искать в открытом файле"
+- assertNotVisible: ".*Подзаголовок.*"
+
+# Шаг 5 (ред. T-240, S-041 FR-M1/AC-8): состав палитры вырос 18 → 22 —
+# +occur/list-buffers/switch-to-buffer/kill-buffer (Kind.FILE). Проверка
+# состава: фильтр «буфер» находит ВСЕ три команды управления буферами
+# (русские алиасы FR-M1), фильтр «occur» — команду occur. Тап НЕ выполняется
+# (только состав), sheet закрывается системной «Назад».
+# Состояние до шага: folding «всё свёрнуто», панель поиска закрыта.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "буфер"
+# Состояние: палитра отфильтрована до 3 буферных команд (switch-to-buffer,
+# list-buffers, kill-buffer — порядок по score fuzzy); все видны над IME.
+- extendedWaitUntil:
+    visible: ".*list-buffers.*"
+    timeout: 15000
+- assertVisible: ".*switch-to-buffer.*"
+- assertVisible: ".*kill-buffer.*"
+- assertNotVisible: ".*org-todo.*"
+# Состояние: запрос заменён на «occur» — единственный пункт occur.
+- tapOn: "Поле команды M-x"
+- eraseText: 10
+- inputText: "occur"
+- extendedWaitUntil:
+    visible: ".*Найти строки по regex.*"
+    timeout: 15000
+# Состояние: sheet закрыт ДВУМЯ «Назад»: первый гасит IME (поле палитры в
+# фокусе — клавиатура перехватывает back), второй закрывает ModalBottomSheet
+# (проверено иерархией первого прогона: один back оставлял sheet открытым).
+# Outline цел: folding «всё свёрнуто» не изменился, команды не выполнялись.
+- back
+- back
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 15000
+- assertNotVisible: "Найти команду…"
 - assertNotVisible: ".*Подзаголовок.*"

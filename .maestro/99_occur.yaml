@@ -1,0 +1,117 @@
+appId: com.example.andromacs
+name: "99 Occur: M-x occur → regex → *Occur* → прыжок → Назад (T-240, S-041)"
+
+---
+# Юзкейс S-041 (US-73, AC-1/AC-8, TC-10): outline demo.org → FAB «M-x» →
+# fuzzy «occur» → regex-диалог → «Задача» → экран *Occur* (номер+текст) →
+# тап по совпадению → заголовок-владелец виден в outline → «Назад» → список
+# *Occur* → ✕.
+#
+# Фикстура СУЩЕСТВУЮЩАЯ: .maestro/fixtures/demo.org (per-flow reseed run.sh,
+# T-215). Regex «Задача» матчит единственную строку «* TODO Задача два»
+# (0-based строка 5 → номер 6 в списке, 1-based как в Emacs).
+#
+# Особенности матчеров (docs/testing-flaky.md):
+# - п.18: палитра M-x и regex-диалог — ОТДЕЛЬНЫЕ окна, testTag там не
+#   наследуется → только ТЕКСТОВЫЕ матчеры; длинный список палитры сначала
+#   фильтруется inputText;
+# - п.17: text — полносовпадающий regex; скобки в «occur (regex)»
+#   экранируются; placeholder поля НЕ виден в a11y-дереве (проверено
+#   иерархией первого прогона) — диалог ждём/тапаем по label «occur (regex)»;
+# - прецедент 97: тап по пункту «occur» матчером «.*occur.*» попал бы в ПОЛЕ
+#   ввода (оно содержит запрос) — тапаем по ОПИСАНИЮ пункта
+#   «.*Найти строки по regex.*» (уникально, текстовый матчер в окне sheet).
+#
+# Трассировка R-TRACE — в комментариях «Состояние» после каждого шага.
+
+# Состояние: seed-папка восстановлена run.sh (demo.org исходный), приложение
+# установлено, папка выбрана флоу 00 (pm clear стирает выбор — 00 обязателен
+# в --only, R-RERUN). Реестр буферов пуст (новый task).
+- launchApp
+# Состояние: домашний экран — повестка (S-022).
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+
+# Состояние: drawer открыт; буферов нет — секция «Буферы» скрыта (FR-B2),
+# demo.org за нижним краем списка файлов (паттерн 39a/97).
+- tapOn: "☰"
+- scrollUntilVisible:
+    element:
+      text: "demo\\.org"
+    direction: DOWN
+    timeout: 20000
+# Состояние: demo.org открыт в outline (буфер demo.org зарегистрирован,
+# MRU=[demo.org]); дерево развёрнуто (фикстура без #+STARTUP, T-231).
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 30000
+
+# Состояние: палитра M-x открыта (отдельное окно), фокус в поле M-x;
+# запрос «occur» оставляет единственный пункт occur (id-префикс).
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "occur"
+- extendedWaitUntil:
+    visible: ".*Найти строки по regex.*"
+    timeout: 15000
+# Состояние: sheet закрыт, открыт regex-диалог OccurController (T-239):
+# моно-поле «occur (regex)», кнопки «Найти»/«Отмена»; журнал ui.mx.command
+# id=occur target=file. Placeholder поля НЕ попадает в a11y-дерево (проверено
+# иерархией): ждём и тапаем по LABEL «occur (regex)» — скобки экранированы
+# (п.17), тап по лейблу внутри поля фокусирует его.
+- tapOn: ".*Найти строки по regex.*"
+- extendedWaitUntil:
+    visible: "occur \\(regex\\)"
+    timeout: 15000
+
+# Состояние: фокус в поле regex; введён запрос «Задача» (≤256, FR-O1).
+- tapOn: "occur \\(regex\\)"
+- inputText: "Задача"
+# Состояние: скан OccurScan по ПОЛНОМУ rawText (свёртка не ограничивает,
+# FR-O2) нашёл 1 совпадение; снапшот в слоте *Occur* реестра (MRU=[*Occur*,
+# demo.org]); push Screen.Occur; журнал ui.occur.run matches=1.
+- tapOn: "Найти"
+- extendedWaitUntil:
+    visible: ".*совпадений в demo.org.*"
+    timeout: 30000
+
+# Состояние: экран *Occur*: шапка «*Occur*», подзаголовок «1 совпадений в
+# demo.org», строка списка — номер 6 (1-based) + текст «* TODO Задача два»
+# с подсветкой совпадения.
+- assertVisible: ".*Occur.*"
+- assertVisible: "6"
+- assertVisible: ".*Задача два.*"
+
+# Состояние: прыжок (FR-O4): push Screen.Outline(demo.org, initialStartLine=
+# заголовок-владелец «Задача два», initialFocus=true) — outline СУЖЕН до
+# поддерева «Задача два» (баннер «Фокус: Задача два»); журнал ui.occur.jump
+# line=5. Строка-владелец виден.
+- tapOn: ".*Задача два.*"
+- extendedWaitUntil:
+    visible: ".*Задача два.*"
+    timeout: 30000
+- assertVisible: ".*Фокус: Задача два.*"
+
+# Состояние: «Назад» КНОПКОЙ шапки outline (она всегда снимает экран, в
+# отличие от системной «Назад», которая сначала сняла бы сужение — матрица
+# S-026; прецедент T-239 OccurScreenTest: два pressBack). Pop → экран *Occur*
+# с тем же снапшотом (VM activity-scoped, key «occur»).
+- tapOn: "Назад"
+- extendedWaitUntil:
+    visible: ".*совпадений в demo.org.*"
+    timeout: 15000
+- assertVisible: ".*Задача два.*"
+
+# Состояние: ✕ шапки *Occur* (contentDescription «Закрыть буфер») → pop к
+# outline-прыжку (сужение «Задача два» всё ещё активно); снапшот *Occur*
+# остаётся в реестре (закрытие экрана ≠ kill буфера).
+- tapOn: "Закрыть буфер"
+- extendedWaitUntil:
+    visible: ".*Задача два.*"
+    timeout: 15000
+- assertNotVisible: ".*совпадений в demo.org.*"

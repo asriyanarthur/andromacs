@@ -1,0 +1,151 @@
+appId: com.example.andromacs
+name: "100 Буферы: панель → переключение → dirty → kill → «Не сохранять» (T-240, S-041)"
+
+---
+# Юзкейс S-041 (US-75/US-76, AC-4…AC-6/AC-8, TC-11): demo.org → второй
+# seed-файл (second.org) через панель → секция «Буферы» (2 строки, текущий
+# выделен) → тап по текущему буферу (просто закрыть панель, FR-B3) →
+# «Редактировать» → правка (dirty `*`) → ☰ → ✕ dirty-буфера → диалог «Буфер
+# изменён» → «Не сохранять» → буфер исчез, переключение на оставшийся;
+# файл на диске ЦЕЛ (проверка adb shell cat — в трассировке задачи T-240).
+#
+# Фикстуры СУЩЕСТВУЮЩИЕ: .maestro/fixtures/demo.org и second.org (per-flow
+# reseed run.sh изолирует мутацию, T-215). Правка «ПРАВКА» живёт только в
+# буфере редактора; «Не сохранять» выбрасывает её (releaseBuffer), файл не
+# трогается НИКОГДА (правило 8, docs/15).
+#
+# Особенности матчеров (docs/testing-flaky.md):
+# - п.18: диалог kill — отдельное окно → текстовые матчеры; ПАНЕЛЬ — часть
+#   окна MainActivity, testTags в ней РАБОТАЮТ (drawer-buffer:*);
+# - второй файл открывается через ФИЛЬТР панели (drawer-filter), а не
+#   scrollUntilVisible: при живых буферах секция «Буферы» — scrollable-
+#   контейнер ВЫШЕ списка файлов, скролл-поиск мог бы застрять в нём;
+# - п.17: text — полносовпадающий regex («demo\\.org» для скролла).
+#
+# Трассировка R-TRACE — в комментариях «Состояние» после каждого шага.
+
+# Состояние: seed-папка восстановлена run.sh (demo.org/second.org исходные),
+# папка выбрана флоу 00 (R-RERUN). Реестр буферов пуст.
+- launchApp
+# Состояние: домашний экран — повестка (S-022).
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+
+# Состояние: drawer открыт, буферов нет (секция «Буферы» скрыта); demo.org
+# за нижним краем списка файлов — скролл как в 39a/97.
+- tapOn: "☰"
+- scrollUntilVisible:
+    element:
+      text: "demo\\.org"
+    direction: DOWN
+    timeout: 20000
+# Состояние: demo.org открыт в outline; реестр MRU=[demo.org(OUTLINE)].
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 30000
+
+# Состояние: drawer открыт ПОВТОРНО из outline demo.org; секция «Буферы»
+# видна (1 строка: demo.org, текущий). Второй файл берём ФИЛЬТром списка
+# файлов (надёжнее скролла при живой секции буферов).
+- tapOn: "☰"
+- extendedWaitUntil:
+    visible: "Буферы"
+    timeout: 15000
+- assertVisible:
+    id: "drawer-buffer:demo.org"
+- tapOn: "Фильтр по имени или пути"
+- inputText: "second"
+# Состояние: список файлов отфильтрован до second.org; буфер demo.org в
+# секции выше не фильтруется (секция буферов независима, FR-B2).
+- extendedWaitUntil:
+    visible: "second.org"
+    timeout: 15000
+# Состояние: second.org открыт из ПАНЕЛИ (openFileFromDrawer — новая ветка
+# стека); реестр MRU=[second.org(OUTLINE), demo.org(OUTLINE)].
+- tapOn: "second.org"
+- extendedWaitUntil:
+    visible: ".*Второй заголовок.*"
+    timeout: 30000
+
+# Состояние: drawer открыт; секция «Буферы» — 2 строки в MRU-порядке:
+# second.org (текущий, маркер `.`) и demo.org; ниже — файлы папки.
+- tapOn: "☰"
+- extendedWaitUntil:
+    visible: "Буферы"
+    timeout: 15000
+- assertVisible:
+    id: "drawer-buffer:second.org"
+- assertVisible:
+    id: "drawer-buffer:demo.org"
+# Состояние: тап по ПЕРВОМУ (текущему) буферу second.org — панель просто
+# закрывается, переключения нет (FR-B3); стек не меняется.
+- tapOn:
+    id: "drawer-buffer:second.org"
+- extendedWaitUntil:
+    visible: ".*Второй заголовок.*"
+    timeout: 15000
+- assertNotVisible: "Буферы"
+
+# Состояние: редактор second.org открыт ЦЕЛИКОМ (кнопка «Редактировать»);
+# буфер second.org теперь lastView=EDITOR (регистрация на смене top).
+- tapOn: "Редактировать"
+- extendedWaitUntil:
+    visible: '(?s).*Вторая задача.*'
+    timeout: 30000
+
+# Состояние: тап в поле ставит курсор в конец буфера и открывает IME;
+# правка «ПРАВКА» делает буфер dirty (маркер ● в шапке, `*` в реестре).
+- tapOn:
+    point: "50%, 50%"
+- extendedWaitUntil:
+    visible: "Tab"
+    timeout: 15000
+- inputText: "ПРАВКА"
+- assertVisible: "●"
+
+# Состояние: drawer открыт ПОВЕРХ редактора (FR-B7, T-238); секция «Буферы»:
+# second.org — dirty+текущий (маркер «*.»), demo.org — чистый.
+- tapOn: "☰"
+- extendedWaitUntil:
+    visible: "Буферы"
+    timeout: 15000
+- assertVisible:
+    id: "drawer-buffer:second.org"
+# Маркер dirty+текущий «*.» — литерал, звёздочка экранирована (п.17: text —
+# полносовпадающий regex, «*.» иначе невалидное выражение).
+- assertVisible: "\\*\\."
+# Состояние: ✕ dirty-буфера (тег панели РАБОТАЕТ — панель не отдельное
+# окно) → диалог «Буфер изменён» (T-238): отдельное окно, текстовые матчеры.
+- tapOn:
+    id: "drawer-buffer-kill:second.org"
+- extendedWaitUntil:
+    visible: "Буфер изменён"
+    timeout: 15000
+- assertVisible: ".*содержит несохранённые правки.*"
+
+# Состояние: «Не сохранять» — releaseBuffer (правки/undo выброшены) + kill;
+# kill ТЕКУЩЕГО → переключение на следующий MRU demo.org (BufferNavigation.
+# afterKill, replace вершины); save-pipeline НЕ вызывался — файл цел.
+# Панель остаётся открытой (ibuffer-поведение T-238) и ЗАКРЫВАЕТ текст
+# outline — видимость строк проверяем ПОСЛЕ закрытия панели. Синхро-точка
+# внутри панели: маркер текущего demo.org « .» (до kill текущий second.org
+# имел «*.», demo.org — без маркера); буферов остался один.
+- tapOn: "Не сохранять"
+- extendedWaitUntil:
+    visible: " \\."
+    timeout: 15000
+- assertVisible:
+    id: "drawer-buffer:demo.org"
+- assertNotVisible:
+    id: "drawer-buffer:second.org"
+
+# Состояние: «Назад» закрывает панель (CloseDrawer первый, FR-N2); outline
+# demo.org (оставшийся буфер) виден. Файл second.org на диске не изменён —
+# контрольная проверка adb shell cat в трассировке T-240 (после прогона).
+- back
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 30000
+- assertNotVisible: "Буферы"
