@@ -222,3 +222,15 @@ id=isearch-forward target=buffer`, панель внизу «0/0» → ввод 
 |---|---|
 | 2026-11-23 | Создано (primary): запрос владельца dogfood-2 → S-041 FR-O10 |
 | 2026-11-23 | Реализовано, статус done. Круги: 1; executor-pro qwen4-max-preview |
+
+## Деплой (deployer, 2026-11-23; строку реестра пишет primary)
+
+- Сборка после коммита `b15deb6` (дерево чистое): `:app:assembleDebug` —
+  BUILD SUCCESSFUL; release не собирался; GIT_COMMIT в dex подтверждён.
+- APK: `andromacs-app-debug-arm64-v8a.apk`, **48 025 354 Б**, скопирован в
+  `/Users/asriyanarthur/all/projects/2021-01-01 progs/`.
+- sha256 (src == dst, проверено primary):
+  `3082d5bb8c1a6b4ec08927a59c11f56c64152dcb10d5199e5756706ffa717387`.
+- Факты деплоя — [реестр](../history/deployments.md) (строка M54 dogfood-2).
+- `memory_pressure -Q`: free 60%. Демоны/эмулятор не останавливались.
+- **Ожидается dogfood владельца (AC-18) → закрытие M54 (AC-12).**
