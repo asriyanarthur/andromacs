@@ -1,7 +1,7 @@
 # T-241: Гейт закрытия M54 — точечные проверки + деплой + dogfood (S-041)
 
 - **ID:** T-241
-- **Статус:** `todo`
+- **Статус:** `in-progress`
 - **Milestone / связь:** M54 / [S-041](../specs/S-041-occur-and-buffer-list.md)
   AC-10…AC-12
 - **Исполнитель:** tester (проверки) + deployer (APK); реестр деплоев и
