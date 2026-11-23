@@ -89,7 +89,8 @@ class InstrumentationTest {
 
         val timing = log.recentRecords().filterIsInstance<LogRecord.Timing>().single()
         assertEquals("perf.cancelled", timing.name)
-        assertEquals(TimingOutcome.FAILURE, timing.outcome)
+        // T-247 (S-042 FR-3.2): intentional cancellation is coalesced, not failure.
+        assertEquals(TimingOutcome.COALESCED, timing.outcome)
     }
 
     @Test

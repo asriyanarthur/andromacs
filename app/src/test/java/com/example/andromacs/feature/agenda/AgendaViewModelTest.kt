@@ -11,6 +11,11 @@ import com.example.andromacs.core.emacs.FakeEmacsEngine
 import com.example.andromacs.core.emacs.RpcError
 import com.example.andromacs.core.index.IndexStatus
 import com.example.andromacs.core.index.IndexStatusStore
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.EventLog
+import com.example.andromacs.core.logging.LogRecord
+import com.example.andromacs.core.logging.TimingOutcome
+import com.example.andromacs.core.mirror.MirrorStatus
 import com.example.andromacs.core.mirror.MirrorStatusStore
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaGroups
@@ -19,11 +24,13 @@ import com.example.andromacs.core.parser.AgendaSection
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -45,11 +52,15 @@ class AgendaViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(mainDispatcher)
+        // T-247: isolate the process-wide journal so coalescing tests can count
+        // perf.agenda.query records without leakage from other tests.
+        AppLog.reset()
     }
 
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+        AppLog.reset()
     }
 
     @Test
@@ -658,6 +669,154 @@ class AgendaViewModelTest {
         assertEquals(setOf(AgendaSection.OVERDUE), viewModel.state.value.collapsedSections)
     }
 
+    /**
+     * TC-3 (S-042 §14, T-247, FR-3.1): the start-up burst — screen leading
+     * trigger + first index/mirror emissions raised BEFORE the leading load
+     * reads data — coalesces into ONE perf.agenda.query (not three): the load
+     * snapshots their seq and absorbs them.
+     */
+    @Test
+    fun `start-up burst coalesces into one query`() = runTest {
+        val log = EventLog()
+        AppLog.install(log)
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Today")))
+        }
+        val indexStore = IndexStatusStore()
+        val mirrorStore = MirrorStatusStore()
+        val viewModel = viewModel(
+            repository, testScheduler,
+            indexStatusStore = indexStore, mirrorStatusStore = mirrorStore,
+        )
+        advanceUntilIdle() // init subscription collects; drop(1) skips initial
+
+        // The burst invalidations are raised and processed before the leading
+        // load reads — they are part of the same start-up burst it absorbs.
+        indexStore.publish(IndexStatus(running = false, processed = 1, total = 1, indexed = 1))
+        mirrorStore.publish(MirrorStatus(copiedFiles = 1))
+        runCurrent() // scheduleRefresh runs: invalidationSeq advances, debounce armed
+
+        viewModel.refresh() // leading screen trigger snapshots the burst seq
+        advanceUntilIdle()
+
+        assertEquals(1, repository.calls)
+        val queries = log.recentRecords().filterIsInstance<LogRecord.Timing>()
+            .filter { it.name == "perf.agenda.query" }
+        assertEquals(1, queries.size)
+        assertEquals(TimingOutcome.SUCCESS, queries.single().outcome)
+    }
+
+    /**
+     * TC-3 (T-247 round 2, FR-3.3): an index pass finishing DURING a load (data
+     * read at load start is stale) must NOT be absorbed — the trailing reload
+     * happens and the agenda shows the fresh rows. Closes the freshness race.
+     */
+    @Test
+    fun `invalidation during a load triggers a trailing reload`() = runTest {
+        val log = EventLog()
+        AppLog.install(log)
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Old")))
+            loadDelayMs = 100 // leading load reads slowly
+        }
+        val indexStore = IndexStatusStore()
+        val viewModel = viewModel(repository, testScheduler, indexStatusStore = indexStore)
+        advanceUntilIdle()
+
+        viewModel.refresh() // leading load starts reading (snapshots seq before read)
+        advanceTimeBy(10) // load still in flight
+
+        // The index pass finishes WHILE the load runs: its result is newer than
+        // the data the load read at start.
+        repository.groups = AgendaGroups(today = listOf(entry("Fresh")))
+        indexStore.publish(IndexStatus(running = false, processed = 1, total = 1, indexed = 1))
+        advanceUntilIdle()
+
+        assertEquals(2, repository.calls) // leading + trailing
+        assertEquals("Fresh", viewModel.state.value.groups.today.single().headline)
+        val queries = log.recentRecords().filterIsInstance<LogRecord.Timing>()
+            .filter { it.name == "perf.agenda.query" }
+        assertEquals(2, queries.size)
+        assertTrue(queries.all { it.outcome == TimingOutcome.SUCCESS })
+    }
+
+    /**
+     * TC-3 (T-247, FR-3.3): an invalidation arriving AFTER the leading load
+     * completed (a finished index pass with new data) is not swallowed — the
+     * trailing reload happens and the agenda shows the fresh rows (T-129).
+     */
+    @Test
+    fun `trailing invalidation after the window reloads`() = runTest {
+        val log = EventLog()
+        AppLog.install(log)
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Old")))
+        }
+        val indexStore = IndexStatusStore()
+        val viewModel = viewModel(repository, testScheduler, indexStatusStore = indexStore)
+        advanceUntilIdle()
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertEquals(1, repository.calls)
+
+        repository.groups = AgendaGroups(today = listOf(entry("Fresh")))
+        indexStore.publish(IndexStatus(running = false, processed = 1, total = 1, indexed = 1))
+        advanceUntilIdle()
+
+        assertEquals(2, repository.calls)
+        assertEquals("Fresh", viewModel.state.value.groups.today.single().headline)
+        val queries = log.recentRecords().filterIsInstance<LogRecord.Timing>()
+            .filter { it.name == "perf.agenda.query" }
+        assertEquals(2, queries.size)
+        assertTrue(queries.all { it.outcome == TimingOutcome.SUCCESS })
+    }
+
+    /**
+     * TC-3 (T-247, FR-3.2): a refresh superseded on purpose (explicit refresh
+     * cancels the in-flight load) is journaled as coalesced, never failure.
+     */
+    @Test
+    fun `superseded refresh is coalesced not failure`() = runTest {
+        val log = EventLog()
+        AppLog.install(log)
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Today")))
+            loadDelayMs = 100
+        }
+        val viewModel = viewModel(repository, testScheduler)
+
+        viewModel.refresh() // load #1 in flight
+        advanceTimeBy(10)
+        viewModel.refresh() // explicit supersede cancels load #1
+        advanceUntilIdle()
+
+        val queries = log.recentRecords().filterIsInstance<LogRecord.Timing>()
+            .filter { it.name == "perf.agenda.query" }
+        assertEquals(2, queries.size)
+        assertEquals(1, queries.count { it.outcome == TimingOutcome.COALESCED })
+        assertEquals(1, queries.count { it.outcome == TimingOutcome.SUCCESS })
+        assertTrue(queries.none { it.outcome == TimingOutcome.FAILURE })
+    }
+
+    /**
+     * TC-3 (T-247, FR-3.4): a lone refresh outside start-up is the leading edge
+     * — it loads immediately, without waiting the coalescing window.
+     */
+    @Test
+    fun `single refresh outside start-up loads immediately`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Today")))
+        }
+        val viewModel = viewModel(repository, testScheduler)
+
+        viewModel.refresh()
+        advanceTimeBy(1) // far less than REFRESH_DEBOUNCE_MS — no window wait
+
+        assertEquals(1, repository.calls)
+        assertFalse(viewModel.state.value.loading)
+        assertEquals(1, viewModel.state.value.groups.todayCount)
+    }
+
     private fun viewModel(
         repository: AgendaRepository,
         scheduler: kotlinx.coroutines.test.TestCoroutineScheduler,
@@ -706,9 +865,13 @@ class AgendaViewModelTest {
         var lastToday: LocalDate? = null
             private set
 
+        /** Simulates an in-flight load so coalescing/trailing can be observed. */
+        var loadDelayMs: Long = 0
+
         override suspend fun load(today: LocalDate): AgendaGroups {
             calls++
             lastToday = today
+            if (loadDelayMs > 0) delay(loadDelayMs)
             error?.let { throw it }
             return groups
         }

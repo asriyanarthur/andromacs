@@ -128,13 +128,27 @@ class EventLogTest {
     }
 
     @Test
-    fun `measureSuspend records failure and rethrows cancellation`() = runBlocking {
+    fun `measureSuspend records coalesced and rethrows cancellation`() = runBlocking {
         val log = EventLog(clock = fixedClock())
 
         assertFailsWith<CancellationException> {
             log.measureSuspend<Unit>("agenda.query") {
                 throw CancellationException("cancelled")
             }
+        }
+
+        // T-247 (S-042 FR-3.2): an intentional cancellation is coalesced, not a
+        // failure; it still propagates so structured concurrency is preserved.
+        val timing = log.recentRecords().filterIsInstance<LogRecord.Timing>().single()
+        assertEquals(TimingOutcome.COALESCED, timing.outcome)
+    }
+
+    @Test
+    fun `measureSuspend records failure for a genuine error and rethrows`() = runBlocking {
+        val log = EventLog(clock = fixedClock())
+
+        assertFailsWith<IllegalStateException> {
+            log.measureSuspend<Unit>("agenda.query") { error("boom") }
         }
 
         val timing = log.recentRecords().filterIsInstance<LogRecord.Timing>().single()
