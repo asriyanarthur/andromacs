@@ -40,6 +40,10 @@
   запрос в сессии 2026-11-22 (состав 7, FAB всегда видна). Требования —
   §5.6 (FR-E1…E6), AC-18…AC-21; задача
   [T-235](../tasks/T-235-mx-editor.md). Палитры outline/agenda НЕ меняются.
+- **Дополнение M52 dogfood (2026-11-23, T-236):** реестр пополнен
+  **`org-id-get-create`** (HEADING; семантика — [S-009 §18 FR-ID7](S-009-advanced-org-features.md):
+  UUID только при отсутствии `:ID:`): `ALL` 17→18, `forEditor` 7→8,
+  `forAgenda` без изменений; AC-22. Запрос владельца в сессии 2026-11-23.
 - **Решения владельца (2026-11-15, статус `accepted`):** (1) состав v1 —
   **16 команд** (полный набор из предложенного); (2) цель строчных команд —
   **фокус narrowing, иначе режим «тапни строку»**; (3) палитра —
@@ -303,9 +307,11 @@
   DatePicker) рисуются поверх FAB.
 - **FR-E2 (палитра и состав).** Тап → общий `MxPaletteSheet` (теги `mx-*`,
   полная высота, ред. T-229 — без изменений). Состав — чистая функция
-  реестра `MxCommands.forEditor()`: **7 команд** — `org-todo`,
-  `org-schedule`, `org-deadline`, `save-buffer`, `undo`, `undo-redo`,
-  `widen`. Новые записи реестра `save-buffer`/`undo`/`undo-redo` —
+  реестра `MxCommands.forEditor()`: **8 команд** (ред. T-236: +
+  `org-id-get-create`, семантика S-009 FR-ID7) — `org-todo`,
+  `org-schedule`, `org-deadline`, `org-id-get-create`, `save-buffer`,
+  `undo`, `undo-redo`, `widen`. Новые записи реестра
+  `save-buffer`/`undo`/`undo-redo` —
   editor-only: состав `ALL` (outline, 17) и `forAgenda` (1) НЕ меняются.
   Алиасы (ru): save-buffer — «сохранить»; undo — «отменить,отмена»;
   undo-redo — «повторить,вернуть»; описания — `mx_desc_save_buffer`
@@ -551,6 +557,10 @@ error/FATAL, не состав ui-событий).
   открытой клавиатуре (быстрый режим §2).
 - **AC-21.** Деплой debug-APK в папку тестирования + подтверждение
   владельца (dogfood: команды на реальном файле).
+- **AC-22 (T-236, дополнение M52 dogfood).** `org-id-get-create` в outline
+  (18 команд) и редакторе (8): создаёт `:ID:` с UUID только при отсутствии,
+  сообщения «уже есть»/«нет заголовка»; тесты по S-009 TC-12, флоу
+  `98_id_create` точечно + деплой + dogfood владельца.
 
 ## 14. Тест-кейсы
 
@@ -617,3 +627,4 @@ error/FATAL, не состав ui-событий).
 | 2026-11-17 | M47 dogfood (T-229) | Замечание владельца: при открытой клавиатуре палитре мало места — sheet поднимается сразу до конца (`skipPartiallyExpanded`), список на всю оставшуюся высоту (`weight(1f)` вместо 360 dp); FR-M2/§7 ред. T-229 |
 | 2026-11-20 | M48 (T-230) | Решение владельца: полоса-ручка «⌃» + свайп вверх заменены стандартной FAB «M-x» в правом нижнем углу области контента (overlay, 16 dp; тап открывает палитру); `MxHandle` → `MxFab`, теги `*-mx-handle` → `*-mx-fab`, строка `mx_handle_description` → `mx_fab_description`; кнопка не перекрывает modeline (agenda) и панель «Найти» (outline); FR-M1/M2/F1/G1/G2, §7/§8/§11, AC-14…AC-17, TC-5/TC-8; палитра/реестр/pending/жесты строк — без изменений |
 | 2026-11-22 | M53 (T-235) | Решение владельца: M-x в редакторе — FAB над KeyBar (видна всегда, в т.ч. при IME), палитра 7 команд (org-todo/org-schedule/org-deadline на заголовке под курсором через TodoCycle/PlanningEdit; save-buffer/undo/undo-redo/widen — действия VM); `MxCommands.forEditor`, editor-only записи реестра (ALL/forAgenda без изменений), поиск заголовка под курсором (:core:editor), журнал screen=editor/target=buffer; FR-E1…E6, AC-18…AC-21, TC-9…TC-11; OQ-S038-1 закрывается полностью после dogfood |
+| 2026-11-23 | M52 dogfood (T-236) | Запрос владельца: `org-id-get-create` в реестре (HEADING; ALL 17→18, forEditor 7→8, forAgenda без изменений); семантика — S-009 §18 FR-ID7 (UUID только при отсутствии :ID:, outline через PropertiesRepository, редактор через PropertiesEditor одним изменением буфера); FR-E2 ред., AC-22 |
