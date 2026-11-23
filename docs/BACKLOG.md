@@ -21,7 +21,7 @@
 | T-239 | Occur: экран *Occur*, скан outline/редактора, прыжки | done (2026-11-23; app 794/0, instrumented 108/0; Круги: 1; executor-pro) |
 | T-240 | M-x +4 команды (occur/list-buffers/switch-to-buffer/kill-buffer) + флоу 99/100 | done (2026-11-23; app 798/0, instrumented 170/0, Maestro 99/100+регресс 6/0; Круги: 1; executor-pro) |
 | T-241 | Гейт закрытия M54: точечные проверки + деплой + dogfood | in-progress (гейт+деплой done 2026-11-23; dogfood владельца ожидается) |
-| T-242 | Dogfood-фиксы M54: паритет *Occur* (FAB/панели), фильтр буферов, прыжок без narrowing | in-progress |
+| T-242 | Dogfood-фиксы M54: паритет *Occur* (FAB/панели), фильтр буферов, прыжок без narrowing | done (2026-11-23; app 810/0, io 253/0, instrumented 57/0, флоу 99/100/37 PASS; Круги: 1; executor-pro) |
 
 > Решения владельца 2026-11-23: «apply. дефолты подходят.» — все 8 развилок
 > S-041 §16 закрыты дефолтами (§18); OQ-035 пересмотрен (панель в редакторе
