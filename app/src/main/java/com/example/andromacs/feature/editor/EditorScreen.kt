@@ -243,6 +243,8 @@ fun EditorRoute(
             onMxCycleTodo = { offset -> viewModel.mxCycleTodo(offset, todoKeywords) },
             onMxPlanningDate = viewModel::mxPlanningDateAt,
             onMxSetPlanning = viewModel::mxSetPlanningAt,
+            // T-236 (S-009 §18 FR-ID7): org-id-get-create по заголовку под курсором.
+            onMxCreateId = viewModel::mxCreateId,
             knownDirty = dirty,
             todoKeywords = todoKeywords,
             modifier = modifier,
@@ -299,6 +301,12 @@ fun EditorScreen(
     onMxPlanningDate: (Int, PlanningDate.Type) -> LocalDate? = { _, _ -> null },
     /** M-x planning: установить (`date != null`) или убрать дату заголовка. */
     onMxSetPlanning: (Int, PlanningDate.Type, LocalDate?) -> Boolean = { _, _, _ -> false },
+    /**
+     * M-x `org-id-get-create` (T-236, S-009 §18 FR-ID7): UUID-свойство `:ID:`
+     * заголовка под курсором — только при отсутствии; результат различает
+     * created/exists/no-headline для сообщений экрана.
+     */
+    onMxCreateId: (Int) -> MxCreateIdResult = { MxCreateIdResult.NO_HEADLINE },
     /**
      * Dirty flag already computed by the route (T-152, S-028 FR-1): the screen
      * must not serialise the buffer a second time. `null` means standalone use
@@ -400,6 +408,7 @@ fun EditorScreen(
                     onMxCycleTodo = onMxCycleTodo,
                     onMxPlanningDate = onMxPlanningDate,
                     onMxSetPlanning = onMxSetPlanning,
+                    onMxCreateId = onMxCreateId,
                     todoKeywords = todoKeywords,
                 )
                 is EditorState.Error -> EditorErrorContent(state = state, onRetry = onRetry)
@@ -505,6 +514,7 @@ private fun EditorContent(
     onMxCycleTodo: (Int) -> Boolean = { false },
     onMxPlanningDate: (Int, PlanningDate.Type) -> LocalDate? = { _, _ -> null },
     onMxSetPlanning: (Int, PlanningDate.Type, LocalDate?) -> Boolean = { _, _, _ -> false },
+    onMxCreateId: (Int) -> MxCreateIdResult = { MxCreateIdResult.NO_HEADLINE },
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
 ) {
     // Fall back to the whole document if a range does not fit the buffer (the
@@ -580,12 +590,21 @@ private fun EditorContent(
     // палитры не логируются (FR-E5); состав — чистая функция реестра.
     var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
     var mxNoHeadline by remember { mutableStateOf(false) }
+    // T-236 (FR-ID7): «у заголовка уже есть ID» — тот же авто-скрывающийся
+    // баннер, что и «нет заголовка» (буфер не меняется).
+    var mxIdExists by remember { mutableStateOf(false) }
     var mxPlanning by remember { mutableStateOf<MxPlanningTarget?>(null) }
     val mxCommands = remember { MxCommands.forEditor() }
     LaunchedEffect(mxNoHeadline) {
         if (mxNoHeadline) {
             delay(MX_NO_HEADLINE_TIMEOUT_MS)
             mxNoHeadline = false
+        }
+    }
+    LaunchedEffect(mxIdExists) {
+        if (mxIdExists) {
+            delay(MX_NO_HEADLINE_TIMEOUT_MS)
+            mxIdExists = false
         }
     }
 
@@ -735,6 +754,21 @@ private fun EditorContent(
             MxCommands.WIDEN -> onShowWholeFile()
             MxCommands.ORG_TODO ->
                 if (!onMxCycleTodo(absoluteCursorOffset())) mxNoHeadline = true
+            // T-236 (S-009 §18 FR-ID7): UUID только при отсутствии :ID:;
+            // существующий не перезаписывается, буфер не меняется.
+            MxCommands.ORG_ID_GET_CREATE -> {
+                when (onMxCreateId(absoluteCursorOffset())) {
+                    MxCreateIdResult.CREATED -> Unit
+                    MxCreateIdResult.EXISTS -> {
+                        mxNoHeadline = false
+                        mxIdExists = true
+                    }
+                    MxCreateIdResult.NO_HEADLINE -> {
+                        mxIdExists = false
+                        mxNoHeadline = true
+                    }
+                }
+            }
             MxCommands.ORG_SCHEDULE, MxCommands.ORG_DEADLINE -> {
                 val type = if (command.id == MxCommands.ORG_SCHEDULE) {
                     PlanningDate.Type.SCHEDULED
@@ -999,6 +1033,18 @@ private fun EditorContent(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .testTag("editor-mx-no-headline"),
+            )
+        }
+        // T-236 (FR-ID7): «уже есть ID» — сообщение тем же паттерном баннера.
+        if (mxIdExists) {
+            Text(
+                text = stringResource(R.string.editor_id_exists),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("editor-id-exists"),
             )
         }
         // FR-E1 (ред. M53): область текста с overlay-FAB «M-x» в правом

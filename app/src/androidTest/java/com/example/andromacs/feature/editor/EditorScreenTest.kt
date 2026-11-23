@@ -11,6 +11,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
@@ -373,7 +375,7 @@ class EditorScreenTest {
     }
 
     @Test
-    fun mxFab_opensPaletteWithTheSevenEditorCommands() {
+    fun mxFab_opensPaletteWithTheEightEditorCommands() {
         composeRule.setContent {
             AndromacsTheme {
                 EditorScreen(
@@ -386,9 +388,9 @@ class EditorScreenTest {
 
         openPalette()
 
-        // FR-E2: ровно 7 команд редактора; outline/agenda-команд нет.
+        // FR-E2 (ред. T-236): ровно 8 команд редактора; outline/agenda-команд нет.
         val editorIds = listOf(
-            "org-todo", "org-schedule", "org-deadline",
+            "org-todo", "org-schedule", "org-deadline", "org-id-get-create",
             "save-buffer", "undo", "undo-redo", "widen",
         )
         editorIds.forEach { id ->
@@ -549,5 +551,66 @@ class EditorScreenTest {
         }
         composeRule.onNodeWithTag("editor-text").assertTextContains("Body", substring = true)
         composeRule.onNodeWithTag("editor-mx-date-picker").assertDoesNotExist()
+    }
+
+    // ------------------------------------------------------------------
+    // org-id-get-create (S-009 §18 FR-ID7, T-236)
+    // ------------------------------------------------------------------
+
+    private fun editorText(): String {
+        val config = composeRule.onNodeWithTag("editor-text").fetchSemanticsNode().config
+        // BasicTextField отдаёт EditableText (Text может отсутствовать).
+        return if (config.contains(SemanticsProperties.Text)) {
+            config[SemanticsProperties.Text].joinToString("\n") { it.text }
+        } else {
+            config.getOrElse(SemanticsProperties.EditableText) { AnnotatedString("") }.text
+        }
+    }
+
+    @Test
+    fun mxIdGetCreate_createsUuidOnce_andRepeatReportsExisting() {
+        setRouteContent("* Task\nBody\n")
+
+        openPalette()
+        composeRule.onNodeWithTag("mx-item-org-id-get-create").performClick()
+
+        // :ID: с UUID появился в тексте одним изменением буфера.
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithText(":ID: ", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        val created = editorText()
+        val uuid = Regex(
+            ":ID: ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
+        ).find(created)?.groupValues?.get(1)
+        assertTrue("a UUID was written", uuid != null)
+        composeRule.onNodeWithText(context.getString(R.string.editor_unsaved_marker))
+            .assertIsDisplayed()
+
+        // Один шаг undo откатывает правку целиком; redo возвращает тот же UUID.
+        composeRule.onNodeWithTag("editor-undo").performClick()
+        composeRule.waitUntil(5000) { !editorText().contains(":ID:") }
+        composeRule.onNodeWithTag("editor-redo").performClick()
+        composeRule.waitUntil(5000) { editorText().contains(":ID: $uuid") }
+
+        // Повтор команды: «уже есть», буфер не меняется (значение то же).
+        openPalette()
+        composeRule.onNodeWithTag("mx-item-org-id-get-create").performClick()
+        composeRule.onNodeWithTag("editor-id-exists").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.editor_id_exists))
+            .assertIsDisplayed()
+        assertEquals(created, editorText())
+    }
+
+    @Test
+    fun mxIdGetCreate_withoutHeadline_showsMessageAndKeepsTheBuffer() {
+        setRouteContent("plain text\nmore text\n")
+
+        openPalette()
+        composeRule.onNodeWithTag("mx-item-org-id-get-create").performClick()
+
+        composeRule.onNodeWithTag("editor-mx-no-headline").assertIsDisplayed()
+        composeRule.onNodeWithTag("editor-text").assertTextContains("plain text", substring = true)
+        composeRule.onNodeWithTag("editor-undo").assertIsNotEnabled()
     }
 }

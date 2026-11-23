@@ -14,6 +14,9 @@ import com.example.andromacs.core.editor.OrgTable
 import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.editor.PlanningEdit
 import com.example.andromacs.core.editor.PlanningEditResult
+import com.example.andromacs.core.editor.PropertiesEditResult
+import com.example.andromacs.core.editor.PropertiesEditor
+import com.example.andromacs.core.editor.PropertiesTarget
 import com.example.andromacs.core.editor.TodoEditResult
 import com.example.andromacs.core.editor.TodoKeywordEdit
 import com.example.andromacs.core.editor.TodoTarget
@@ -27,6 +30,7 @@ import com.example.andromacs.core.parser.OrgTodoKeywords
 import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.feature.outline.NarrowingSession
 import java.time.LocalDate
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +49,15 @@ data class EditorHistoryState(
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
 )
+
+/**
+ * Outcome of `org-id-get-create` in the editor (S-009 §18 FR-ID7, T-236):
+ * [CREATED] — a fresh UUID was written as ONE buffer change; [EXISTS] — the
+ * headline already has an `ID` key (matched ignoreCase), the buffer stays
+ * untouched; [NO_HEADLINE] — no headline under the cursor (the screen shows
+ * `editor_mx_no_headline`).
+ */
+enum class MxCreateIdResult { CREATED, EXISTS, NO_HEADLINE }
 
 /**
  * Which lines the text field holds when the windowed editor is active
@@ -574,6 +587,66 @@ class EditorViewModel(
         val next = (result as? PlanningEditResult.Success)?.buffer ?: return false
         applyMxEdit(next, editedLine = headlineLine)
         return true
+    }
+
+    /**
+     * `org-id-get-create` of the editor palette (S-009 §18 FR-ID7, T-236):
+     * writes a fresh [UUID] as the `:ID:` property of the headline under the
+     * cursor through the pure [PropertiesEditor] — **only when the headline
+     * has no `ID` key yet**; the key is matched case-insensitively, as Emacs
+     * org-entry-get (`:id:`/`:Id:` count as an existing ID; уточнение владельца
+     * 2026-11-23, the FR-ID1 index rule). An existing ID is never overwritten:
+     * [MxCreateIdResult.EXISTS] leaves the buffer untouched. The write is ONE
+     * buffer change (dirty, one undo step, no forced save — [applyMxEdit], the
+     * T-235 pattern); the narrowing range and the edit window follow the
+     * inserted drawer lines. The journal records `ui.id.create`
+     * (`outcome=created|exists`) — the UUID itself is NEVER logged (privacy,
+     * the S-038 §9 pattern).
+     */
+    fun mxCreateId(absoluteCursorOffset: Int): MxCreateIdResult {
+        val loaded = _state.value as? EditorState.Loaded ?: return MxCreateIdResult.NO_HEADLINE
+        val buffer = loaded.buffer
+        val line = mxHeadingLine(absoluteCursorOffset) ?: return MxCreateIdResult.NO_HEADLINE
+        val target = mxPropertiesTarget(buffer, line)
+        if (PropertiesEditor.read(buffer, target).keys.any { key ->
+                key.equals(ID_PROPERTY_KEY, ignoreCase = true)
+            }
+        ) {
+            AppLog.event("ui.id.create", attributes = mapOf("outcome" to "exists"))
+            return MxCreateIdResult.EXISTS
+        }
+        val result = PropertiesEditor.setProperty(
+            buffer,
+            target,
+            ID_PROPERTY_KEY,
+            UUID.randomUUID().toString(),
+        )
+        // A failed engine result (e.g. a malformed drawer) touches nothing —
+        // the same defensive fallback as mxCycleTodo (T-235).
+        val next = (result as? PropertiesEditResult.Success)?.buffer
+            ?: return MxCreateIdResult.NO_HEADLINE
+        applyMxEdit(next, editedLine = line)
+        AppLog.event("ui.id.create", attributes = mapOf("outcome" to "created"))
+        return MxCreateIdResult.CREATED
+    }
+
+    /**
+     * Drawer range of the headline at [headlineLine] for [mxCreateId]: the
+     * parser's `endLine` rule (S-004 FR-5) — up to the next headline with the
+     * same or smaller level, or the buffer end. Computed over the raw buffer
+     * (the M-x path does not parse the document, the T-235 pattern).
+     */
+    private fun mxPropertiesTarget(buffer: EditorBuffer, headlineLine: Int): PropertiesTarget {
+        val level = MX_HEADLINE.find(buffer[headlineLine])?.groupValues?.get(1)?.length ?: 1
+        var end = buffer.lineCount
+        for (index in headlineLine + 1 until buffer.lineCount) {
+            val nextLevel = MX_HEADLINE.find(buffer[index])?.groupValues?.get(1)?.length
+            if (nextLevel != null && nextLevel <= level) {
+                end = index
+                break
+            }
+        }
+        return PropertiesTarget(startLine = headlineLine, endLineExclusive = end)
     }
 
     /**
@@ -1285,6 +1358,12 @@ class EditorViewModel(
          */
         private val MX_PLANNING_LINE =
             Regex("""^\s*(SCHEDULED|DEADLINE|CLOSED)\s*:""", RegexOption.IGNORE_CASE)
+
+        /** Org headline shape of [mxPropertiesTarget] (`^\*+ `, FR-E3). */
+        private val MX_HEADLINE = Regex("""^(\*+) """)
+
+        /** Property key of `org-id-get-create`, matched ignoreCase (FR-ID7). */
+        private const val ID_PROPERTY_KEY = "ID"
 
         fun factory(
             relativePath: String,

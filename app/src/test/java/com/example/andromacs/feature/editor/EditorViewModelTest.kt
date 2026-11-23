@@ -988,6 +988,111 @@ class EditorViewModelTest {
         assertEquals("* TODO Root", (viewModel.state.value as EditorState.Loaded).buffer[0])
     }
 
+    // --- org-id-get-create (S-009 §18 FR-ID7, T-236) -----------------------
+
+    private val uuidPattern =
+        Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+    @Test
+    fun `mx org-id-get-create inserts a UUID drawer as one undo step`() = runTest {
+        val saveRepository = FakeSaveRepository()
+        val viewModel = loadedMx(
+            buffer = EditorBuffer.fromText("* Task\nBody\n"),
+            saveRepository = saveRepository,
+        )
+        // Курсор в теле (строка 1): заголовок под курсором — строка 0.
+        val cursor = "* Task\n".length + 1
+
+        assertEquals(MxCreateIdResult.CREATED, viewModel.mxCreateId(cursor))
+
+        val text = (viewModel.state.value as EditorState.Loaded).buffer.text()
+        val uuid = uuidPattern.find(text)?.value
+        assertTrue("a UUID was written", uuid != null)
+        assertEquals("* Task\n:PROPERTIES:\n:ID: $uuid\n:END:\nBody\n", text)
+        assertTrue(viewModel.isDirty)
+        assertTrue(viewModel.historyState.value.canUndo)
+        // Без форс-сейва (паттерн T-235).
+        assertEquals(0, saveRepository.calls)
+        assertEquals(EditorSaveState.Idle, viewModel.saveState.value)
+        // Журнал: outcome=created, UUID не логируется.
+        val record = AppLog.log.recentRecords().single { it.name == "ui.id.create" }
+        assertEquals(mapOf("outcome" to "created"), record.attributes)
+
+        // Один шаг undo возвращает исходный буфер; redo — тот же UUID.
+        assertTrue(viewModel.undo())
+        assertEquals(
+            "* Task\nBody\n",
+            (viewModel.state.value as EditorState.Loaded).buffer.text(),
+        )
+        assertFalse(viewModel.historyState.value.canUndo)
+        assertTrue(viewModel.redo())
+        assertEquals(text, (viewModel.state.value as EditorState.Loaded).buffer.text())
+    }
+
+    @Test
+    fun `mx org-id-get-create with an existing ID keeps the buffer untouched`() = runTest {
+        val existing = EditorBuffer.fromText(
+            "* Task\n:PROPERTIES:\n:ID: existing-value\n:END:\nBody\n",
+        )
+        val viewModel = loadedMx(buffer = existing)
+
+        assertEquals(MxCreateIdResult.EXISTS, viewModel.mxCreateId(0))
+
+        assertSame(existing, (viewModel.state.value as EditorState.Loaded).buffer)
+        assertFalse(viewModel.isDirty)
+        assertFalse(viewModel.historyState.value.canUndo)
+        val record = AppLog.log.recentRecords().single { it.name == "ui.id.create" }
+        assertEquals(mapOf("outcome" to "exists"), record.attributes)
+    }
+
+    @Test
+    fun `mx org-id-get-create treats a lower-case id key as existing — ignoreCase`() = runTest {
+        // Уточнение владельца 2026-11-23 (FR-ID1/ID7 ред.): ключ ID без учёта
+        // регистра, как org-entry-get в Emacs.
+        val existing = EditorBuffer.fromText(
+            "* Task\n:PROPERTIES:\n:id: lower-case\n:END:\nBody\n",
+        )
+        val viewModel = loadedMx(buffer = existing)
+
+        assertEquals(MxCreateIdResult.EXISTS, viewModel.mxCreateId(0))
+
+        assertSame(existing, (viewModel.state.value as EditorState.Loaded).buffer)
+        assertFalse(viewModel.historyState.value.canUndo)
+    }
+
+    @Test
+    fun `mx org-id-get-create without a headline leaves the buffer untouched`() = runTest {
+        val plain = EditorBuffer.fromText("plain text\nmore text\n")
+        val viewModel = loadedMx(buffer = plain)
+
+        assertEquals(MxCreateIdResult.NO_HEADLINE, viewModel.mxCreateId(0))
+
+        assertSame(plain, (viewModel.state.value as EditorState.Loaded).buffer)
+        assertFalse(viewModel.isDirty)
+        assertFalse(viewModel.historyState.value.canUndo)
+        assertTrue(AppLog.log.recentRecords().none { it.name == "ui.id.create" })
+    }
+
+    @Test
+    fun `mx org-id-get-create inserts after the planning line and grows the window`() = runTest {
+        // Planning-строка остаётся сразу под заголовком, drawer — за ней
+        // (PropertiesEditor); сужение растёт вместе со вставленными строками.
+        val viewModel = loadedMx(buffer = narrowBuffer, session = narrowedSession())
+        assertEquals(EditorWindow(1, 3), viewModel.narrowingState.value.window)
+        val cursor = "* A\n* B\n".length + 1
+
+        assertEquals(MxCreateIdResult.CREATED, viewModel.mxCreateId(cursor))
+
+        val buffer = (viewModel.state.value as EditorState.Loaded).buffer
+        val uuid = uuidPattern.find(buffer.text())?.value
+        assertTrue(uuid != null)
+        assertEquals(
+            "* A\n* B\n:PROPERTIES:\n:ID: $uuid\n:END:\nbody\n* C\n",
+            buffer.text(),
+        )
+        assertEquals(EditorWindow(1, 6), viewModel.narrowingState.value.window)
+    }
+
     // --- Windowed editor (S-029, ADR-0020, T-159) --------------------------
 
     /** ~260 KiB / 8000 lines — above the 150 KiB windowed-editor threshold. */
