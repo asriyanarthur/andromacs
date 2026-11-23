@@ -53,8 +53,15 @@ name: "70 Повестка — домашний экран, файлы — из 
 
 # Пункт «Agenda» в панели открывает повестку и при открытом файле.
 - tapOn: "☰"
-- extendedWaitUntil:
-    visible: "second.org"
+# T-246 (R-TRACE): second.org ищем скроллом, как demo.org выше. Список файлов
+# сортируется по mtime desc (OrgFileSorting), а reseed кладёт все фикстуры с
+# одинаковым mtime → тай-брейк по имени ставит second.org 7-м; с секцией
+# «Буферы» (demo.org открыт шагом выше) он не влезает в первый экран drawer.
+# Голое `visible:` зависел от порядка mtime и падал в точечном прогоне.
+- scrollUntilVisible:
+    element:
+      text: "second\\.org"
+    direction: DOWN
     timeout: 20000
 - tapOn: "second.org"
 - extendedWaitUntil:
