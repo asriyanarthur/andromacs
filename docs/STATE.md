@@ -6,15 +6,14 @@
 > [единый архив milestone](history/milestones/README.md); активные задачи —
 > [docs/BACKLOG.md](BACKLOG.md); деплои — [реестр](history/deployments.md);
 > environmental-падения — [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-11-23 (M52/M53 закрыты, «принимаю»).
+> Дата последнего обновления: 2026-11-23 (M54 стартовал: S-041 accepted).
 
 ## Сейчас
 
-- **Последние milestone: M52/M53** — закрыты 2026-11-23 («принимаю»):
-  резолв `id:`-ссылок + org-id-get-create (S-009 §18, T-234/T-236, OQ-015
-  закрыт) и M-x в редакторе (S-038 §5.6, T-235, OQ-S038-1 закрыт) —
-  [архив](history/milestones/README.md), деплой — [реестр](history/deployments.md).
-  Активных milestone нет; открытые хвосты — ниже и [OPEN-QUESTIONS](OPEN-QUESTIONS.md).
+- **Активный milestone: M54** — S-041 (M-x occur + буферы в левой панели)
+  accepted 2026-11-23 («apply. дефолты подходят»), задачи T-237…T-241.
+- **M52/M53 закрыты 2026-11-23** («принимаю») — [архив](history/milestones/README.md),
+  деплой — [реестр](history/deployments.md); хвосты — [OPEN-QUESTIONS](OPEN-QUESTIONS.md).
 - **M51 закрыт 2026-11-22** («принимаю»): «хвост» Emacs-семантики (S-016,
   ADR-0023), гейт T-097 зелёный — [M51](history/milestones/M51.md).
 - **M48–M50 закрыты 2026-11-22** («принимаю»): FAB «M-x» (T-230), #+STARTUP-
@@ -85,6 +84,7 @@
 | M51 | «Хвост» Emacs-семантики: org-query agenda, outline/query, capture/refile/export (html/txt) через sidecar | S-016, ADR-0017/0023 | закрыт 2026-11-22 (T-090…T-097+T-233, гейт T-097); **«принимаю» владельца 2026-11-22** |
 | M52 | Резолв `id:`-ссылок через индекс Room v4 + org-id-get-create | S-009 §18 (ред. M52) | закрыт 2026-11-23 (T-234/T-236); **«принимаю» владельца 2026-11-23** |
 | M53 | M-x в редакторе: FAB + 8 команд (ред. T-236) | S-038 §5.6 (ред. M53) | закрыт 2026-11-23 (T-235); **«принимаю» владельца 2026-11-23** |
+| M54 | M-x occur + список буферов в левой панели | S-041 | в работе (T-237…T-241; accepted 2026-11-23) |
 
 ## Инфраструктура и процесс (текущее)
 
