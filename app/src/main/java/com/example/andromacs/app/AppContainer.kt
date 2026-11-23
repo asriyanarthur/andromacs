@@ -51,6 +51,7 @@ import com.example.andromacs.core.mirror.MirrorSyncScheduler
 import com.example.andromacs.core.mirror.SafMirrorSyncEngine
 import com.example.andromacs.core.mirror.SafSavePipeline
 import com.example.andromacs.core.settings.DataStoreFolderSettingsRepository
+import com.example.andromacs.core.settings.FontSize
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import com.example.andromacs.core.settings.folderSettingsDataStore
 import com.example.andromacs.feature.buffer.BufferRegistry
@@ -90,6 +91,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -122,6 +124,18 @@ class AppContainer(context: Context) {
 
     val folderSettingsRepository: FolderSettingsRepository =
         DataStoreFolderSettingsRepository(appContext.folderSettingsDataStore)
+
+    /**
+     * The persisted UI font size as a live flow (S-043 FR-1, T-251): the
+     * activity collects it into [com.example.andromacs.ui.theme.AndromacsTheme],
+     * so a settings change rescales every screen immediately and the value
+     * survives process death (DataStore is the source).
+     */
+    val fontSizeChanges: Flow<FontSize> = appContext.folderSettingsDataStore.data
+        .map { preferences ->
+            FontSize.fromStorageName(preferences[DataStoreFolderSettingsRepository.Keys.FONT_SIZE])
+        }
+        .distinctUntilChanged()
 
     val folderAccess: FolderAccess = SafFolderAccess(appContext)
 

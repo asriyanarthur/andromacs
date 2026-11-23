@@ -502,6 +502,14 @@
     <!-- Emacs engine settings (T-047, S-008) -->
     <string name="settings_title">Настройки</string>
     <string name="settings_back">Назад</string>
+    <!-- Appearance (S-043 FR-1, T-251) -->
+    <string name="settings_appearance_section">Внешний вид</string>
+    <string name="settings_font_size_label">Размер шрифта</string>
+    <string name="settings_font_size_hint">Применяется сразу ко всем экранам.</string>
+    <string name="settings_font_size_xs">Очень маленький</string>
+    <string name="settings_font_size_s">Маленький</string>
+    <string name="settings_font_size_m">Средний</string>
+    <string name="settings_font_size_l">Большой</string>
     <string name="settings_capture_section">Захват</string>
     <string name="settings_capture_templates">Шаблоны захвата</string>
     <!-- Git history (S-035, T-193) -->

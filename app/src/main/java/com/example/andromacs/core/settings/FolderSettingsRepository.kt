@@ -70,4 +70,11 @@ interface FolderSettingsRepository {
      * mirror is disabled or no folder is selected.
      */
     suspend fun writeGitHistoryEnabled(enabled: Boolean)
+
+    /**
+     * Stores the UI font size (`font_size`, S-043 FR-1, T-251). The theme
+     * observes the DataStore and applies the new scale immediately, without a
+     * restart; [FontSize.M] (the default look) removes the key.
+     */
+    suspend fun writeFontSize(size: FontSize)
 }

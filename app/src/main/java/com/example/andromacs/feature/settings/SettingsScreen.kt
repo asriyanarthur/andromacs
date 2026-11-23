@@ -8,13 +8,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -27,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -37,6 +41,7 @@ import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EngineAvailability
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.TodoKeywordError
+import com.example.andromacs.core.settings.FontSize
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import kotlinx.coroutines.flow.StateFlow
 
@@ -87,6 +92,7 @@ fun SettingsRoute(
         onSaveTodoKeywords = viewModel::saveTodoKeywords,
         onResetTodoKeywords = viewModel::resetTodoKeywords,
         onGitHistoryEnabledChange = viewModel::onGitHistoryEnabledChange,
+        onFontSizeChange = viewModel::onFontSizeChange,
         onOpenCaptureTemplates = {
             AppLog.event("ui.settings.open_capture_templates")
             onOpenCaptureTemplates()
@@ -114,6 +120,7 @@ fun SettingsScreen(
     onSaveTodoKeywords: () -> Unit = {},
     onResetTodoKeywords: () -> Unit = {},
     onGitHistoryEnabledChange: (Boolean) -> Unit = {},
+    onFontSizeChange: (FontSize) -> Unit = {},
     onOpenCaptureTemplates: () -> Unit = {},
     onOpenDiagnostics: () -> Unit = {},
     version: AppVersion = AppVersion.current,
@@ -139,6 +146,49 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
+            // Appearance (S-043 FR-1, T-251): the font size applies to every
+            // screen immediately (the theme observes the DataStore).
+            Text(
+                text = stringResource(R.string.settings_appearance_section),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.settings_font_size_label),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            FontSize.entries.forEach { size ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .selectable(
+                            selected = state.fontSize == size,
+                            onClick = { onFontSizeChange(size) },
+                            enabled = !state.loading,
+                            role = Role.RadioButton,
+                        )
+                        .testTag("settings-font-size-${size.storageName}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(
+                        selected = state.fontSize == size,
+                        onClick = null,
+                        enabled = !state.loading,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(fontSizeLabel(size)),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            }
+            Text(
+                text = stringResource(R.string.settings_font_size_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+
             Text(
                 text = stringResource(R.string.settings_capture_section),
                 style = MaterialTheme.typography.titleMedium,
@@ -461,6 +511,14 @@ fun SettingsScreen(
             )
         }
     }
+}
+
+/** The label of one font size option (S-043 FR-1, T-251). */
+private fun fontSizeLabel(size: FontSize): Int = when (size) {
+    FontSize.XS -> R.string.settings_font_size_xs
+    FontSize.S -> R.string.settings_font_size_s
+    FontSize.M -> R.string.settings_font_size_m
+    FontSize.L -> R.string.settings_font_size_l
 }
 
 @Composable

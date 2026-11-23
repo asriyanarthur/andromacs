@@ -28,7 +28,8 @@ val Context.folderSettingsDataStore: DataStore<Preferences> by preferencesDataSt
  * `mirror_enabled` (Boolean, default true), `emacs_engine_enabled` (Boolean,
  * default false, T-046), `emacs_engine_command` (String, T-046),
  * `todo_keywords` (String, S-021 FR-8 — the Emacs keyword set, absent = the
- * built-in one), `git_history_enabled` (Boolean, default true, S-035 FR-D).
+ * built-in one), `git_history_enabled` (Boolean, default true, S-035 FR-D),
+ * `font_size` (String, S-043 FR-1/T-251 — XS/S/M/L, absent = M).
  * See docs/06-data-model.md, "Настройки (DataStore Preferences)".
  */
 class DataStoreFolderSettingsRepository(
@@ -46,6 +47,7 @@ class DataStoreFolderSettingsRepository(
             emacsEngineCommand = preferences[Keys.EMACS_ENGINE_COMMAND],
             todoKeywords = preferences[Keys.TODO_KEYWORDS],
             gitHistoryEnabled = preferences[Keys.GIT_HISTORY_ENABLED] ?: true,
+            fontSize = FontSize.fromStorageName(preferences[Keys.FONT_SIZE]),
         )
     }
 
@@ -108,6 +110,17 @@ class DataStoreFolderSettingsRepository(
         }
     }
 
+    override suspend fun writeFontSize(size: FontSize) {
+        dataStore.edit { preferences ->
+            if (size == FontSize.M) {
+                // The default look: no key at all (like todo_keywords, S-021).
+                preferences.remove(Keys.FONT_SIZE)
+            } else {
+                preferences[Keys.FONT_SIZE] = size.storageName
+            }
+        }
+    }
+
     object Keys {
         const val FOLDER_URI_NAME = "folder_uri"
         const val FOLDER_ROOT_ID_NAME = "folder_root_id"
@@ -117,6 +130,7 @@ class DataStoreFolderSettingsRepository(
         const val EMACS_ENGINE_COMMAND_NAME = "emacs_engine_command"
         const val TODO_KEYWORDS_NAME = "todo_keywords"
         const val GIT_HISTORY_ENABLED_NAME = "git_history_enabled"
+        const val FONT_SIZE_NAME = "font_size"
 
         val FOLDER_URI: Preferences.Key<String> = stringPreferencesKey(FOLDER_URI_NAME)
         val FOLDER_ROOT_ID: Preferences.Key<String> = stringPreferencesKey(FOLDER_ROOT_ID_NAME)
@@ -129,5 +143,6 @@ class DataStoreFolderSettingsRepository(
         val TODO_KEYWORDS: Preferences.Key<String> = stringPreferencesKey(TODO_KEYWORDS_NAME)
         val GIT_HISTORY_ENABLED: Preferences.Key<Boolean> =
             booleanPreferencesKey(GIT_HISTORY_ENABLED_NAME)
+        val FONT_SIZE: Preferences.Key<String> = stringPreferencesKey(FONT_SIZE_NAME)
     }
 }

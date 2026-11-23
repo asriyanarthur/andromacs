@@ -9,6 +9,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -17,6 +19,7 @@ import androidx.lifecycle.ViewModelProvider
 import com.example.andromacs.app.AppContainer
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
+import com.example.andromacs.core.settings.FontSize
 import com.example.andromacs.feature.files.FolderSetupViewModel
 import com.example.andromacs.ui.AppRoot
 import com.example.andromacs.ui.theme.AndromacsTheme
@@ -95,7 +98,10 @@ class MainActivity : ComponentActivity() {
         )
         enableEdgeToEdge()
         setContent {
-            AndromacsTheme {
+            // S-043 FR-1 (T-251): the persisted font size rescales the whole
+            // typography immediately; M until the DataStore emits (default look).
+            val fontSize by container.fontSizeChanges.collectAsState(initial = FontSize.M)
+            AndromacsTheme(fontSize = fontSize) {
                 // T-094: expose Compose testTags as resource-ids so Maestro and
                 // `uiautomator dump` can target controls (visual sanity, E2E).
                 Box(

@@ -14,6 +14,7 @@ import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.TodoKeywordError
 import com.example.andromacs.core.parser.TodoKeywordParseResult
 import com.example.andromacs.core.parser.TodoKeywordSpec
+import com.example.andromacs.core.settings.FontSize
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,6 +63,8 @@ data class SettingsUiState(
     val todoKeywordsSaved: Boolean = false,
     /** Local git history of org files (S-035 FR-D, T-193; default on). */
     val gitHistoryEnabled: Boolean = true,
+    /** UI font size (S-043 FR-1, T-251); M = the current look 1:1. */
+    val fontSize: FontSize = FontSize.M,
 ) {
     /** An empty command selects the bundled engine (ADR-0012). */
     val usingBundled: Boolean get() = commandDraft.isBlank()
@@ -232,6 +235,35 @@ class SettingsViewModel(
         }
     }
 
+    /**
+     * UI font size (S-043 FR-1, T-251). Applied immediately — the theme
+     * observes the DataStore, so no restart is needed; the value survives
+     * process death. A failed write rolls the selection back.
+     */
+    fun onFontSizeChange(size: FontSize) {
+        val previous = _state.value.fontSize
+        if (previous == size) return
+        _state.update { it.copy(fontSize = size, errorMessage = null) }
+        viewModelScope.launch {
+            try {
+                settingsRepository.writeFontSize(size)
+                AppLog.event(
+                    "ui.settings.font_size",
+                    attributes = mapOf("size" to size.storageName),
+                )
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        fontSize = previous,
+                        errorMessage = error.message ?: "Cannot save settings",
+                    )
+                }
+            }
+        }
+    }
+
     /** The reason why [text] is not a valid keyword set; `null` when it is. */
     private fun errorOf(text: String): TodoKeywordError? {
         if (text.isBlank()) return null
@@ -382,6 +414,7 @@ class SettingsViewModel(
                     savedTodoKeywords = settings.todoKeywords,
                     todoKeywordsError = errorOf(settings.todoKeywords.orEmpty()),
                     gitHistoryEnabled = settings.gitHistoryEnabled,
+                    fontSize = settings.fontSize,
                 )
             }
 

@@ -2,10 +2,13 @@ package com.example.andromacs.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import com.example.andromacs.core.settings.FontSize
 
 private val LightColors = lightColorScheme()
 private val DarkColors = darkColorScheme()
@@ -17,10 +20,17 @@ private val DarkColors = darkColorScheme()
  * Also provides the org faces palette (S-030 §5.2 FR-B1, T-168): the palette
  * follows `darkTheme`, and its `AGENDA_STRUCTURE` colour is the theme's own
  * `onSurface` (S-030 §5.5).
+ *
+ * [fontSize] (S-043 FR-1, T-251) scales the whole M3 typography; the default
+ * [FontSize.M] keeps the current look 1:1. AppMono/OrgFaces are untouched —
+ * monospace surfaces inherit the scaled sizes, colours/weights stay as they
+ * are. The caller (MainActivity) collects the persisted setting, so a change
+ * applies to every screen immediately.
  */
 @Composable
 fun AndromacsTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    fontSize: FontSize = FontSize.M,
     content: @Composable () -> Unit,
 ) {
     val colorScheme = if (darkTheme) DarkColors else LightColors
@@ -29,10 +39,14 @@ fun AndromacsTheme(
     } else {
         OrgFaces.light(onSurface = colorScheme.onSurface)
     }
+    val typography = remember(fontSize) {
+        scaledTypography(base = Typography(), scale = fontSize.scale)
+    }
 
     CompositionLocalProvider(LocalOrgFaces provides orgFaces) {
         MaterialTheme(
             colorScheme = colorScheme,
+            typography = typography,
             content = content,
         )
     }
