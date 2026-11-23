@@ -1,7 +1,12 @@
 package com.example.andromacs.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -13,6 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
+import com.example.andromacs.R
 import com.example.andromacs.app.AppContainer
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
@@ -20,11 +27,16 @@ import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.core.git.HistoryStatus
 import com.example.andromacs.feature.agenda.AgendaHelpScreen
 import com.example.andromacs.feature.agenda.AgendaRoute
+import com.example.andromacs.feature.buffer.BufferListModel
+import com.example.andromacs.feature.buffer.BufferListSaver
+import com.example.andromacs.feature.buffer.BufferNavigation
+import com.example.andromacs.feature.buffer.BufferView
 import com.example.andromacs.feature.capture.CaptureCompletion
 import com.example.andromacs.feature.capture.CaptureRoute
 import com.example.andromacs.feature.capture.CaptureTemplatesRoute
 import com.example.andromacs.feature.diagnostics.DiagnosticsRoute
 import com.example.andromacs.feature.editor.EditorRoute
+import com.example.andromacs.feature.editor.EditorSaveState
 import com.example.andromacs.feature.files.FileDrawerContent
 import com.example.andromacs.feature.files.FolderSetupRoute
 import com.example.andromacs.feature.files.FolderSetupViewModel
@@ -47,6 +59,7 @@ import com.example.andromacs.ui.navigation.SearchOrigin
 import com.example.andromacs.ui.navigation.StartDestination
 import com.example.andromacs.ui.navigation.isExpandedDrawer
 import com.example.andromacs.ui.navigation.openAgenda
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -110,6 +123,22 @@ internal fun AppRoot(
     // and when the settings screen is closed.
     var todoKeywords by remember { mutableStateOf(TodoKeywordSet.DEFAULT) }
 
+    // Реестр буферов сессии (S-041 FR-B1/B8, T-238): activity-scoped holder в
+    // контейнере (прецедент narrowingSession). Список (path/порядок/lastView)
+    // переживает смерть процесса через Bundle-примитивы (паттерн NavStateSaver);
+    // dirty/*Occur*/кэши — только в памяти. Проекция поддерживается актуальной
+    // для следующего сохранения; restore применяется ТОЛЬКО к пустому реестру
+    // (свежий процесс) — поворот находит живой реестр и не трогает его.
+    val bufferRegistry = container.bufferRegistry
+    val bufferState by bufferRegistry.state.collectAsState()
+    var savedBufferList by rememberSaveable(stateSaver = BufferListSaver) {
+        mutableStateOf(bufferRegistry.persistableEntries())
+    }
+    LaunchedEffect(Unit) { bufferRegistry.restore(savedBufferList) }
+    LaunchedEffect(bufferState.entries) {
+        savedBufferList = bufferState.entries.filter { it.path != BufferListModel.OCCUR_PATH }
+    }
+
     val top = navState.top
     val currentFilePath = navState.currentFilePath()
     val onSettings = top is Screen.Settings
@@ -121,6 +150,44 @@ internal fun AppRoot(
     val screenName = top.logName()
     LaunchedEffect(screenName) {
         AppLog.event("nav.$screenName", EventKind.NAVIGATION)
+    }
+
+    // Регистрация буфера (S-041 FR-B1/B9, T-238): ЛЮБОЕ открытие файла —
+    // все 6 точек диспетчеризации (панель, экран файлов, поиск, agenda,
+    // ссылки, outline→editor) проходят через Screen.Outline/Editor, поэтому
+    // смена вершины стека — единая точка регистрации (она же восстанавливает
+    // текущий буфер после смерти процесса). Журнал: open — новый буфер,
+    // switch — переключение на существующий (from — прежний экран).
+    var previousScreenName by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(top) {
+        val path: String?
+        val view: BufferView?
+        when (top) {
+            is Screen.Outline -> {
+                path = top.path
+                view = BufferView.OUTLINE
+            }
+            is Screen.Editor -> {
+                path = top.path
+                view = BufferView.EDITOR
+            }
+            else -> {
+                path = null
+                view = null
+            }
+        }
+        if (path != null && view != null) {
+            val isNew = bufferRegistry.touch(path, view)
+            AppLog.event(
+                if (isNew) "ui.buffer.open" else "ui.buffer.switch",
+                attributes = buildMap {
+                    put("path", path)
+                    put("view", view.name.lowercase())
+                    if (!isNew) put("from", previousScreenName ?: "none")
+                },
+            )
+        }
+        previousScreenName = screenName
     }
 
     // The «История версий» entry is shown only when the history is available
@@ -147,7 +214,10 @@ internal fun AppRoot(
     val emacsEngine by container.emacsEngines.collectAsState()
     val showDrawer = top is Screen.Outline ||
         top is Screen.Agenda ||
-        top is Screen.Search
+        top is Screen.Search ||
+        // S-041 FR-B7 (T-238, amend S-020 FR-A1/OQ-035): панель открывается и
+        // в редакторе — переключение буфера сохраняет dirty-правки в буфере.
+        top is Screen.Editor
     val openDrawer: () -> Unit = {
         AppLog.event("ui.drawer.open")
         filterPanelOpen = false
@@ -211,10 +281,89 @@ internal fun AppRoot(
             closeDrawer()
         }
     }
+
+    // --- Буферы: переключение и kill (S-041 FR-B3/B4, T-238) ----------------
+
+    // FR-B3: тап по буферу → закрыть панель → lastView-экран; вершина
+    // Outline/Editor → replace (Emacs switch-to-buffer замещает окно, стек не
+    // растёт), иначе push. Тап по текущему буферу — просто закрыть панель.
+    val switchToBuffer: (String) -> Unit = { path ->
+        closeDrawer()
+        val entry = bufferRegistry.state.value.entries.firstOrNull { it.path == path }
+        if (entry != null) {
+            navState = BufferNavigation.switchTo(navState, entry)
+        }
+    }
+    val onBufferClick: (String) -> Unit = { path ->
+        val current = navState.top
+        val isCurrent = (current is Screen.Outline && current.path == path) ||
+            (current is Screen.Editor && current.path == path)
+        if (isCurrent) closeDrawer() else switchToBuffer(path)
+    }
+
+    // FR-B4: kill освобождает состояние (editor-VM/кэш outline/narrowing) и
+    // НИКОГДА не трогает файл на диске. Kill текущего → следующий MRU-буфер,
+    // буферов не осталось → домашний экран (BufferNavigation, JVM-тест).
+    val killBuffer: (String) -> Unit = { path ->
+        val wasDirty = path in bufferRegistry.state.value.dirtyPaths
+        bufferRegistry.kill(path)
+        AppLog.event(
+            "ui.buffer.kill",
+            attributes = mapOf("path" to path, "dirty" to wasDirty.toString()),
+        )
+        navState = BufferNavigation.afterKill(
+            navState,
+            path,
+            bufferRegistry.state.value.entries,
+            homeScreen,
+        )
+    }
+
+    // Dirty-буфер: диалог «Буфер изменён» [Сохранить/Не сохранять/Отмена].
+    // Сохранить — существующий save-pipeline editor-VM; ошибка/конфликт →
+    // буфер НЕ закрывается (сообщение в диалоге). Не сохранять — release+kill.
+    var killDialogPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var killSaving by remember { mutableStateOf(false) }
+    var killSaveFailed by remember { mutableStateOf(false) }
+    val onBufferKill: (String) -> Unit = { path ->
+        if (path in bufferRegistry.state.value.dirtyPaths) {
+            killSaveFailed = false
+            killDialogPath = path
+        } else {
+            killBuffer(path)
+        }
+    }
+    val saveAndKill: (String) -> Unit = { path ->
+        val editorViewModel = bufferRegistry.editor(path)
+        if (editorViewModel == null) {
+            // Живого editor-VM нет (нечего сохранять) — обычное закрытие.
+            killDialogPath = null
+            killBuffer(path)
+        } else if (!killSaving) {
+            killSaving = true
+            drawerScope.launch {
+                editorViewModel.save()
+                val outcome = editorViewModel.saveState.first { it !is EditorSaveState.Saving }
+                killSaving = false
+                if (outcome is EditorSaveState.Saved) {
+                    killDialogPath = null
+                    killBuffer(path)
+                } else {
+                    // Ошибка/конфликт/правка во время записи: буфер остаётся.
+                    killSaveFailed = true
+                }
+            }
+        }
+    }
+
     val drawerContent: @Composable ColumnScope.() -> Unit = {
         FileDrawerContent(
             state = folderState,
             currentPath = currentFilePath,
+            buffers = bufferState.entries,
+            dirtyPaths = bufferState.dirtyPaths,
+            onBufferClick = onBufferClick,
+            onBufferKill = onBufferKill,
             onFileClick = openFileFromDrawer,
             onRefresh = {
                 AppLog.event("ui.drawer.refresh")
@@ -277,7 +426,9 @@ internal fun AppRoot(
             // навигацию, чужие экраны «Назад» не перехватываются (T-228).
             outlineQuickPanelOpen = quickPanelOpen && top is Screen.Outline,
             drawerOpen = drawerOpen,
-            editorDirty = editorGuard.active,
+            // S-041 FR-B7 (T-238): dirty больше не перехватывает «Назад»
+            // (буфер жив); guard редактора сообщает только о конфликте сохранения.
+            editorSaveConflict = editorGuard.active,
             outlineNarrowingActive = outlineGuard.active,
             agendaFilterUndoActive = agendaGuard.active,
         ),
@@ -467,6 +618,8 @@ internal fun AppRoot(
                 backGuard = editorGuard,
                 onBack = pop,
                 todoKeywords = todoKeywords,
+                bufferRegistry = bufferRegistry,
+                onOpenDrawer = drawerOnOpen,
             )
 
             is Screen.FileVersions -> FileVersionsRoute(
@@ -510,6 +663,7 @@ internal fun AppRoot(
                 propertiesRepository = container.propertiesRepository,
                 engine = { container.emacsEngine },
                 backGuard = outlineGuard,
+                bufferRegistry = bufferRegistry,
                 onBack = pop,
                 onEdit = { push(Screen.Editor(screen.path)) },
                 onOpenDrawer = drawerOnOpen,
@@ -569,6 +723,60 @@ internal fun AppRoot(
         )
     } else {
         screenContent()
+    }
+
+    // Диалог kill dirty-буфера (S-041 FR-B4, T-238): системная «Назад» =
+    // отмена (стандартный dialog, FR-N2). Ошибка сохранения оставляет буфер
+    // открытым и показывает сообщение; кнопки блокируются на время записи.
+    val killPath = killDialogPath
+    if (killPath != null) {
+        AlertDialog(
+            onDismissRequest = { if (!killSaving) killDialogPath = null },
+            title = { Text(stringResource(R.string.kill_dirty_title)) },
+            text = {
+                Column {
+                    Text(
+                        stringResource(
+                            R.string.kill_dirty_message,
+                            killPath.substringAfterLast('/'),
+                        ),
+                    )
+                    if (killSaveFailed) {
+                        Text(
+                            text = stringResource(R.string.kill_save_failed),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { saveAndKill(killPath) },
+                    enabled = !killSaving,
+                ) {
+                    Text(stringResource(R.string.kill_save))
+                }
+            },
+            dismissButton = {
+                Column {
+                    TextButton(
+                        onClick = {
+                            killDialogPath = null
+                            killBuffer(killPath)
+                        },
+                        enabled = !killSaving,
+                    ) {
+                        Text(stringResource(R.string.kill_discard))
+                    }
+                    TextButton(
+                        onClick = { killDialogPath = null },
+                        enabled = !killSaving,
+                    ) {
+                        Text(stringResource(R.string.kill_cancel))
+                    }
+                }
+            },
+        )
     }
 }
 

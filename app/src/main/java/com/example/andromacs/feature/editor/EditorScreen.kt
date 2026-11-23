@@ -72,6 +72,7 @@ import com.example.andromacs.core.parser.OrgFaceScanner
 import com.example.andromacs.core.parser.OrgFaceSpan
 import com.example.andromacs.core.parser.OrgTodoKeywords
 import com.example.andromacs.core.parser.TodoKeywordSet
+import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.mx.MxFab
@@ -119,6 +120,18 @@ fun EditorRoute(
      * own `#+TODO:` directive wins over this fallback.
      */
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
+    /**
+     * Session buffer registry (S-041 FR-B5/B6, T-238): the VM publishes dirty
+     * to it and is registered for the kill-save pipeline / release. `null`
+     * (direct calls/tests) keeps the pre-M54 behaviour.
+     */
+    bufferRegistry: BufferRegistry? = null,
+    /**
+     * Opens the left drawer (S-041 FR-B7, T-238, amend S-020 FR-A1): the
+     * drawer is available in the editor too — switching buffers keeps the
+     * unsaved edits in the live buffer. `null` — no hamburger (tests/preview).
+     */
+    onOpenDrawer: (() -> Unit)? = null,
 ) {
     val viewModel: EditorViewModel = viewModel(
         key = "editor:$relativePath",
@@ -128,9 +141,14 @@ fun EditorRoute(
             saveRepository = saveRepository,
             narrowingSession = narrowingSession,
             initialStartLine = initialStartLine,
+            bufferRegistry = bufferRegistry,
         ),
     )
-    LaunchedEffect(relativePath) { viewModel.load() }
+    // S-041 FR-B5 (T-238): re-entry keeps a live buffer (edits/undo/dirty);
+    // only a clean buffer whose mirror revision moved is reloaded.
+    LaunchedEffect(relativePath) { viewModel.loadOnEnter() }
+    // The registry keeps the VM reference until kill/eviction releases it.
+    LaunchedEffect(viewModel) { bufferRegistry?.attachEditor(relativePath, viewModel) }
     val state by viewModel.state.collectAsState()
     val confirmDiscard by viewModel.confirmDiscard.collectAsState()
     val saveState by viewModel.saveState.collectAsState()
@@ -173,19 +191,21 @@ fun EditorRoute(
         }
     }
 
-    // A conflict dialog must be resolved explicitly; Back must not open the
-    // discard dialog on top of it.
+    // S-041 FR-B7 (T-238, amend S-026 §8): leaving the editor NEVER discards —
+    // the buffer stays alive (Emacs bury-buffer), the edits are reachable via
+    // the drawer; the save/discard dialog only appears on an explicit kill.
+    // The top-bar Back matches the system Back (plain pop).
     val requestBack = {
         AppLog.event("ui.editor.back")
-        if (!viewModel.requestExit()) onBack()
+        onBack()
     }
     // Системная «Назад» — единственный диспетчер в корне (S-026 FR-3): экран
-    // сообщает, что уйдёт только через dirty-диалог (или что выход заблокирован
-    // конфликтом сохранения), и показывает диалог сам.
+    // удерживает «Назад» только при неразрешённом конфликте сохранения (T-030
+    // требует явного выбора); dirty при живом буфере больше не перехватывает.
     SideEffect {
-        backGuard?.active = dirty || saveState is EditorSaveState.Conflict
+        backGuard?.active = saveState is EditorSaveState.Conflict
         backGuard?.requestBack = {
-            if (saveState !is EditorSaveState.Conflict) requestBack()
+            // Конфликтный диалог остаётся: «Назад» не снимает экран под ним.
         }
     }
 
@@ -247,6 +267,7 @@ fun EditorRoute(
             onMxCreateId = viewModel::mxCreateId,
             knownDirty = dirty,
             todoKeywords = todoKeywords,
+            onOpenDrawer = onOpenDrawer,
             modifier = modifier,
         )
     }
@@ -318,6 +339,11 @@ fun EditorScreen(
      * (S-030 FR-C2; T-232): the buffer's own `#+TODO:` directive wins.
      */
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
+    /**
+     * Opens the left drawer (S-041 FR-B7, T-238): `null` — no hamburger
+     * (standalone use/preview/tests keep the pre-M54 top bar).
+     */
+    onOpenDrawer: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val fileName = relativePath.substringAfterLast('/')
@@ -325,6 +351,7 @@ fun EditorScreen(
     val saving = saveState is EditorSaveState.Saving
     val undoLabel = stringResource(R.string.editor_undo)
     val redoLabel = stringResource(R.string.editor_redo)
+    val drawerLabel = stringResource(R.string.drawer_open)
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -343,6 +370,18 @@ fun EditorScreen(
                     }
                 },
                 actions = {
+                    // S-041 FR-B7 (T-238, amend S-020 FR-A1): the drawer opens
+                    // in the editor too (the OutlineScreen ☰ pattern).
+                    onOpenDrawer?.let { open ->
+                        IconButton(
+                            onClick = open,
+                            modifier = Modifier
+                                .testTag("drawer-open")
+                                .semantics { contentDescription = drawerLabel },
+                        ) {
+                            Text("☰")
+                        }
+                    }
                     IconButton(
                         onClick = onUndo,
                         enabled = canUndo && !saving,

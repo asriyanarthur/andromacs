@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -42,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -88,6 +90,7 @@ import com.example.andromacs.core.parser.Planning
 import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.core.parser.TextFind
 import com.example.andromacs.core.parser.resolveFocus
+import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockRepository
 import com.example.andromacs.feature.export.EmacsExportDialogs
@@ -197,6 +200,12 @@ fun OutlineRoute(
      * (S-026 FR-3): сужение снимает сам экран (M21).
      */
     backGuard: ScreenBackGuard? = null,
+    /**
+     * Session buffer registry (S-041 FR-B5, T-238): the reload-skip probe and
+     * the per-buffer folding/scroll cache. `null` (direct calls/tests) keeps
+     * the pre-M54 always-reload behaviour.
+     */
+    bufferRegistry: BufferRegistry? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: OutlineViewModel = viewModel(
@@ -222,9 +231,29 @@ fun OutlineRoute(
             initialStartLine = initialStartLine,
             initialFocus = initialFocus,
             fallbackTodoKeywords = todoKeywords,
+            bufferRegistry = bufferRegistry,
         ),
     )
     LaunchedEffect(relativePath, refreshKey) { viewModel.load() }
+    // S-041 FR-B5 (T-238): the scroll position comes back from the registry
+    // cache when returning to the buffer; the snapshot (folding + scroll) is
+    // taken when the outline leaves composition. The cache is keyed by path,
+    // independent of the ViewModel key (refreshKey/startLine may differ).
+    val cachedView = remember(relativePath) { bufferRegistry?.outlineState(relativePath) }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = cachedView?.scrollIndex ?: 0,
+        initialFirstVisibleItemScrollOffset = cachedView?.scrollOffset ?: 0,
+    )
+    DisposableEffect(relativePath, viewModel, listState) {
+        onDispose {
+            bufferRegistry?.saveOutlineView(
+                relativePath,
+                viewModel.folding.value,
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset,
+            )
+        }
+    }
     // Emacs-export ViewModel (T-096): only when the route exposes a
     // repository. Keyed by path; the engine lambda resolves the current
     // engine per call (a settings toggle is picked up automatically).
@@ -419,6 +448,7 @@ fun OutlineRoute(
         onOpenAgenda = onOpenAgenda,
         onOpenCapture = onOpenCapture,
         onExport = exportViewModel?.let { vm -> { vm.start() } },
+        listState = listState,
         modifier = modifier,
     )
 
@@ -557,6 +587,12 @@ fun OutlineScreen(
      * command opens an explanation instead of exporting).
      */
     onExport: (() -> Unit)? = null,
+    /**
+     * Scroll state of the outline list (S-041 FR-B5, T-238): the route hoists
+     * it to restore the cached position and snapshot it on dispose. Direct
+     * calls/tests get a fresh state (the pre-M54 behaviour).
+     */
+    listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -1042,6 +1078,7 @@ fun OutlineScreen(
                             rawText = state.rawText,
                             rows = rows,
                             folding = folding,
+                            listState = listState,
                             onToggleFolding = onToggleFolding,
                             narrowing = narrowing,
                             onClearNarrowing = onClearNarrowing,
@@ -1117,6 +1154,7 @@ private fun OutlineContent(
     rawText: String,
     rows: List<OutlineEntry>,
     folding: FoldingState,
+    listState: LazyListState,
     onToggleFolding: (Headline) -> Unit,
     narrowing: OutlineNarrowing,
     onClearNarrowing: () -> Unit,
@@ -1169,7 +1207,6 @@ private fun OutlineContent(
     val focusedLine = remember(document, narrowing.focus) {
         narrowing.focus?.let { anchor -> resolveFocus(document.roots, anchor)?.startLine }
     }
-    val listState = rememberLazyListState()
     LaunchedEffect(scrollTarget, rows) {
         val target = scrollTarget ?: return@LaunchedEffect
         if (rows.isEmpty()) return@LaunchedEffect

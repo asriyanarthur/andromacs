@@ -5,11 +5,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -17,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedTextField
@@ -32,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,6 +47,9 @@ import com.example.andromacs.core.io.FolderAccessProblem
 import com.example.andromacs.core.io.OrgFileSorting
 import com.example.andromacs.core.io.OrgFileSummary
 import com.example.andromacs.core.io.ScanProgress
+import com.example.andromacs.feature.buffer.BufferEntry
+import com.example.andromacs.feature.buffer.BufferListModel
+import com.example.andromacs.ui.theme.AppMono
 
 /**
  * Contents of the file drawer (S-020 FR-A3/FR-A7/FR-A8, T-114; S-022 FR-C2).
@@ -69,10 +78,32 @@ fun FileDrawerContent(
     onSearch: () -> Unit,
     onAgenda: () -> Unit,
     onSettings: () -> Unit,
+    /**
+     * Session buffers in MRU order (S-041 FR-B2, T-238): the «Буферы» section
+     * ABOVE the folder files. Empty list — the section is hidden (the drawer
+     * keeps its pre-M54 look). The files section below is unchanged (S-020).
+     */
+    buffers: List<BufferEntry> = emptyList(),
+    /** Paths with unsaved editor changes — the `*` marker (FR-B6). */
+    dirtyPaths: Set<String> = emptySet(),
+    /** Tap on a buffer row: switch to it (FR-B3); current — close the panel. */
+    onBufferClick: (String) -> Unit = {},
+    /** ✕ on a buffer row: kill (FR-B4); dirty — the caller shows the dialog. */
+    onBufferKill: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         DrawerHeader(state = state)
+        if (buffers.isNotEmpty()) {
+            DrawerBuffers(
+                buffers = buffers,
+                dirtyPaths = dirtyPaths,
+                currentPath = currentPath,
+                onBufferClick = onBufferClick,
+                onBufferKill = onBufferKill,
+            )
+            HorizontalDivider()
+        }
         when (state) {
             is FolderSetupState.Loading -> DrawerLoading(state.progress)
             is FolderSetupState.NoFolder -> DrawerNoFolder(
@@ -257,6 +288,104 @@ private fun DrawerProblem(
                 .testTag("drawer-choose-folder"),
         ) {
             Text(stringResource(R.string.files_choose_another))
+        }
+    }
+}
+
+/**
+ * The «Буферы» section (S-041 FR-B2, T-238): MRU rows above the folder files.
+ * Markers at the row start: `*` — unsaved editor changes (error colour),
+ * `.` — the current buffer (also highlighted via `selected`, the S-020
+ * pattern); ✕ kills the buffer (the dirty dialog belongs to the caller).
+ * `*Occur*` is a special monospace row (T-239 fills the slot; until then the
+ * registry never lists it). The list is height-capped and scrolls so twenty
+ * buffers cannot push the files section off the screen.
+ */
+@Composable
+private fun DrawerBuffers(
+    buffers: List<BufferEntry>,
+    dirtyPaths: Set<String>,
+    currentPath: String?,
+    onBufferClick: (String) -> Unit,
+    onBufferKill: (String) -> Unit,
+) {
+    val closeLabel = stringResource(R.string.drawer_buffer_close)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("drawer-buffers"),
+    ) {
+        Text(
+            text = stringResource(R.string.drawer_buffers_title),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 280.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            buffers.forEach { entry ->
+                val isOccur = entry.path == BufferListModel.OCCUR_PATH
+                val isCurrent = !isOccur && entry.path == currentPath
+                val isDirty = entry.path in dirtyPaths
+                val displayName = entry.path.substringAfterLast('/')
+                NavigationDrawerItem(
+                    label = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = buildString {
+                                    append(if (isDirty) '*' else ' ')
+                                    append(if (isCurrent) '.' else ' ')
+                                },
+                                fontFamily = AppMono,
+                                color = if (isDirty) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = if (isOccur) entry.path else displayName,
+                                    fontFamily = if (isOccur) AppMono else null,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (!isOccur && entry.path != displayName) {
+                                    Text(
+                                        text = entry.path,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    selected = isCurrent,
+                    onClick = { onBufferClick(entry.path) },
+                    badge = {
+                        IconButton(
+                            onClick = { onBufferKill(entry.path) },
+                            modifier = Modifier
+                                .testTag("drawer-buffer-kill:${entry.path}")
+                                .semantics { contentDescription = closeLabel },
+                        ) {
+                            Text("✕")
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                        .testTag(
+                            if (isOccur) "drawer-buffer-occur" else "drawer-buffer:${entry.path}",
+                        ),
+                )
+            }
         }
     }
 }

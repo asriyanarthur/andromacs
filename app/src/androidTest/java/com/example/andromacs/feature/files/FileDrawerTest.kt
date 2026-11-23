@@ -17,6 +17,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
 import com.example.andromacs.core.io.OrgFileSummary
+import com.example.andromacs.feature.buffer.BufferEntry
+import com.example.andromacs.feature.buffer.BufferListModel
+import com.example.andromacs.feature.buffer.BufferView
 import com.example.andromacs.feature.outline.OutlineScreen
 import com.example.andromacs.feature.outline.OutlineState
 import com.example.andromacs.ui.navigation.DrawerHost
@@ -200,6 +203,135 @@ class FileDrawerTest {
         // No hamburger is required: the drawer is visible without opening it.
         composeRule.onNodeWithTag("drawer-filter").assertIsDisplayed()
         composeRule.onNodeWithTag("drawer-open").assertDoesNotExist()
+    }
+
+    // ------------------------------------------------------------------
+    // Секция «Буферы» (S-041 FR-B2, TC-8, T-238)
+    // ------------------------------------------------------------------
+
+    private val buffers = listOf(
+        BufferEntry("projects/todo.org", BufferView.EDITOR),
+        BufferEntry("inbox.org", BufferView.OUTLINE),
+    )
+
+    @Test
+    fun buffersSection_showsMruRowsMarkersAndKill() {
+        var clicked: String? = null
+        var killed: String? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                FileDrawerContent(
+                    state = loaded,
+                    currentPath = "projects/todo.org",
+                    buffers = buffers,
+                    dirtyPaths = setOf("projects/todo.org"),
+                    onBufferClick = { clicked = it },
+                    onBufferKill = { killed = it },
+                    onFileClick = {},
+                    onRefresh = {},
+                    onChooseFolder = {},
+                    onFolderScreen = {},
+                    onSearch = {},
+                    onAgenda = {},
+                    onSettings = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("drawer-buffers").assertIsDisplayed()
+        // MRU-порядок: текущий dirty-буфер первый, выделен; маркеры «*.».
+        composeRule.onNodeWithTag("drawer-buffer:projects/todo.org").assertIsSelected()
+        composeRule.onNodeWithTag("drawer-buffer:inbox.org").assertIsNotSelected()
+        composeRule.onNodeWithText("*.", useUnmergedTree = true).assertExists()
+
+        // ✕ вызывает kill с путём буфера; тап по строке — переключение.
+        composeRule.onNodeWithTag("drawer-buffer-kill:inbox.org", useUnmergedTree = true)
+            .performClick()
+        composeRule.runOnIdle { assertEquals("inbox.org", killed) }
+        composeRule.onNodeWithTag("drawer-buffer:inbox.org").performClick()
+        composeRule.runOnIdle { assertEquals("inbox.org", clicked) }
+    }
+
+    @Test
+    fun buffersSection_hiddenWhenEmpty_filesSectionUnchanged() {
+        var opened: String? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                FileDrawerContent(
+                    state = loaded,
+                    currentPath = "inbox.org",
+                    onFileClick = { opened = it },
+                    onRefresh = {},
+                    onChooseFolder = {},
+                    onFolderScreen = {},
+                    onSearch = {},
+                    onAgenda = {},
+                    onSettings = {},
+                )
+            }
+        }
+
+        // Нет буферов — секция скрыта, панель выглядит как до M54 (S-020).
+        composeRule.onNodeWithTag("drawer-buffers").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer-filter").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer-file:inbox.org").assertIsSelected()
+        composeRule.onNodeWithTag("drawer-file:projects/todo.org").performClick()
+        composeRule.runOnIdle { assertEquals("projects/todo.org", opened) }
+    }
+
+    @Test
+    fun buffersSection_withBuffers_filesSectionStillWorks() {
+        var opened: String? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                FileDrawerContent(
+                    state = loaded,
+                    currentPath = "inbox.org",
+                    buffers = buffers,
+                    onFileClick = { opened = it },
+                    onRefresh = {},
+                    onChooseFolder = {},
+                    onFolderScreen = {},
+                    onSearch = {},
+                    onAgenda = {},
+                    onSettings = {},
+                )
+            }
+        }
+
+        // Секция файлов и её теги/поведение не меняются (AC-D1).
+        composeRule.onNodeWithTag("drawer-buffers").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer-filter").performTextInput("old")
+        composeRule.onNodeWithTag("drawer-file:archive/old.org").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer-file:archive/old.org").performClick()
+        composeRule.runOnIdle { assertEquals("archive/old.org", opened) }
+    }
+
+    @Test
+    fun buffersSection_occurRowHasSpecialTag() {
+        composeRule.setContent {
+            AndromacsTheme {
+                FileDrawerContent(
+                    state = loaded,
+                    currentPath = null,
+                    buffers = listOf(
+                        BufferEntry(BufferListModel.OCCUR_PATH, BufferView.OUTLINE),
+                        BufferEntry("inbox.org", BufferView.OUTLINE),
+                    ),
+                    onFileClick = {},
+                    onRefresh = {},
+                    onChooseFolder = {},
+                    onFolderScreen = {},
+                    onSearch = {},
+                    onAgenda = {},
+                    onSettings = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("drawer-buffer-occur").assertIsDisplayed()
+        composeRule.onNodeWithText(BufferListModel.OCCUR_PATH, useUnmergedTree = true)
+            .assertExists()
     }
 
     private companion object {

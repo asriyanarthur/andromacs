@@ -4,10 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Матрица приоритета «Назад» S-026 §8 (FR-3, TC-2) + правая панель фильтров
- * S-039 FR-C5 (T-219) + undo повестки S-039 FR-C7 (T-224) + правая быстрая
- * панель-меню outline S-038 FR-G3 ред. T-228 (M47):
- * панель фильтров > быстрая панель > drawer > экран (undo/dirty/сужение) >
+ * Матрица приоритета «Назад» S-026 §8 (FR-3, TC-2; ред. M54/S-041 FR-B7:
+ * dirty-редактор при живом буфере → Pop без диалога, перехват только при
+ * конфликте сохранения) + правая панель фильтров S-039 FR-C5 (T-219) + undo
+ * повестки S-039 FR-C7 (T-224) + правая быстрая панель-меню outline S-038
+ * FR-G3 ред. T-228 (M47):
+ * панель фильтров > быстрая панель > drawer > экран (undo/конфликт/сужение) >
  * pop > exit.
  */
 class BackRoutingTest {
@@ -154,14 +156,57 @@ class BackRoutingTest {
         assertEquals(Screen.Agenda, topAfterPop(state))
     }
 
-    // §8, строка 6 — editor с dirty: диалог «Отменить изменения и выйти».
+    // §8, строка 6 (ред. M54, S-041 FR-B7/T-238): editor с dirty — Pop БЕЗ
+    // диалога выброса: буфер остаётся жив (Emacs bury-buffer), правки доступны
+    // через панель; диалог сохранения/выброса — только при явном kill.
     @Test
-    fun editorDirty_isHandledByScreen() {
+    fun editorDirty_popsWithoutDialog_bufferStaysAlive() {
+        val state = state(Screen.Agenda, Screen.Outline("inbox.org"), Screen.Editor("inbox.org"))
+
+        assertEquals(
+            BackOutcome.Pop,
+            BackRouting.route(state, BackSignals(editorDirty = true)),
+        )
+        assertEquals(Screen.Outline("inbox.org"), topAfterPop(state))
+    }
+
+    // S-041 FR-N2 (T-238): неразрешённый конфликт сохранения (T-030) по-прежнему
+    // удерживает «Назад» — диалог требует явного выбора, экран под ним не снимается.
+    @Test
+    fun editorSaveConflict_isHandledByScreen() {
         val state = state(Screen.Agenda, Screen.Outline("inbox.org"), Screen.Editor("inbox.org"))
 
         assertEquals(
             BackOutcome.HandledByScreen,
-            BackRouting.route(state, BackSignals(editorDirty = true)),
+            BackRouting.route(state, BackSignals(editorSaveConflict = true)),
+        )
+    }
+
+    // Приоритеты не меняются (S-041 FR-N2): панель выше конфликта редактора.
+    @Test
+    fun editorSaveConflict_drawerOpen_closesDrawerFirst() {
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"))
+
+        assertEquals(
+            BackOutcome.CloseDrawer,
+            BackRouting.route(
+                state,
+                BackSignals(drawerOpen = true, editorSaveConflict = true, editorDirty = true),
+            ),
+        )
+    }
+
+    // Dirty + конфликт: перехватывает именно конфликт (dirty сам по себе — нет).
+    @Test
+    fun editorDirtyAndConflict_isHandledByScreen() {
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"))
+
+        assertEquals(
+            BackOutcome.HandledByScreen,
+            BackRouting.route(
+                state,
+                BackSignals(editorDirty = true, editorSaveConflict = true),
+            ),
         )
     }
 
@@ -359,15 +404,24 @@ class BackRoutingTest {
     fun agendaUndoSignal_onEditorTop_doesNotInterceptEditorContext() {
         val state = state(Screen.Agenda, Screen.Outline("inbox.org"), Screen.Editor("inbox.org"))
 
-        // Dirty-guard редактора срабатывает как раньше.
+        // Конфликт сохранения удерживает «Назад» (ред. M54: dirty — уже нет).
         assertEquals(
             BackOutcome.HandledByScreen,
+            BackRouting.route(
+                state,
+                BackSignals(agendaFilterUndoActive = true, editorSaveConflict = true),
+            ),
+        )
+        // Dirty-буфер жив: «Назад» снимает экран без диалога (S-041 FR-B7),
+        // undo повестки не мешает.
+        assertEquals(
+            BackOutcome.Pop,
             BackRouting.route(
                 state,
                 BackSignals(agendaFilterUndoActive = true, editorDirty = true),
             ),
         )
-        // Без dirty редактор снимается со стека, undo повестки не мешает.
+        // Без контекста редактор снимается со стека.
         assertEquals(
             BackOutcome.Pop,
             BackRouting.route(state, BackSignals(agendaFilterUndoActive = true)),

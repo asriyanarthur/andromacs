@@ -35,6 +35,16 @@
     <string name="drawer_filter_empty">Файлов не найдено</string>
     <string name="drawer_filter_reset">Сбросить фильтр</string>
 
+    <!-- Buffer list / kill (T-238, S-041 FR-B2/B4, §7) -->
+    <string name="drawer_buffers_title">Буферы</string>
+    <string name="drawer_buffer_close">Закрыть буфер</string>
+    <string name="kill_dirty_title">Буфер изменён</string>
+    <string name="kill_dirty_message">%1$s содержит несохранённые правки</string>
+    <string name="kill_save">Сохранить</string>
+    <string name="kill_discard">Не сохранять</string>
+    <string name="kill_cancel">Отмена</string>
+    <string name="kill_save_failed">Не удалось сохранить — буфер не закрыт</string>
+
     <!-- Outline (T-025, S-004) -->
     <string name="outline_back">Назад</string>
     <string name="outline_edit">Редактировать</string>

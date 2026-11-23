@@ -1,0 +1,607 @@
+package com.example.andromacs.feature.buffer
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.andromacs.R
+import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.io.FileFingerprint
+import com.example.andromacs.core.io.OrgFileSummary
+import com.example.andromacs.core.io.save.SaveErrorCode
+import com.example.andromacs.core.io.save.SaveOutcome
+import com.example.andromacs.core.io.save.SaveSuccess
+import com.example.andromacs.core.parser.OrgParseConfig
+import com.example.andromacs.core.parser.RustOrgParserEngine
+import com.example.andromacs.feature.editor.EditorDocumentRepository
+import com.example.andromacs.feature.editor.EditorLoadResult
+import com.example.andromacs.feature.editor.EditorRoute
+import com.example.andromacs.feature.editor.EditorSaveRepository
+import com.example.andromacs.feature.editor.EditorSaveState
+import com.example.andromacs.feature.files.FileDrawerContent
+import com.example.andromacs.feature.files.FolderSetupState
+import com.example.andromacs.feature.outline.NarrowingSession
+import com.example.andromacs.feature.outline.OutlineDocumentRepository
+import com.example.andromacs.feature.outline.OutlineLoadResult
+import com.example.andromacs.feature.outline.OutlineRoute
+import com.example.andromacs.ui.navigation.BackSignals
+import com.example.andromacs.ui.navigation.DrawerHost
+import com.example.andromacs.ui.navigation.HomeScreen
+import com.example.andromacs.ui.navigation.NavState
+import com.example.andromacs.ui.navigation.NavigationBackHandler
+import com.example.andromacs.ui.navigation.Screen
+import com.example.andromacs.ui.navigation.ScreenBackGuard
+import com.example.andromacs.ui.theme.AndromacsTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Instrumented buffer flows (S-041 TC-8, T-238): the drawer buffer section,
+ * tap-to-switch, kill (clean/dirty dialog/save error), the drawer in the
+ * editor and Back from a dirty editor without the discard dialog.
+ *
+ * The harness wires the REAL components exactly like AppRoot (registration
+ * on top change, [BufferNavigation] rules, the single [NavigationBackHandler],
+ * the kill dialog over the editor save pipeline); only the folder mirror is
+ * fake — no user files are touched.
+ */
+@RunWith(AndroidJUnit4::class)
+class BufferDrawerFlowTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    // --- fakes ---------------------------------------------------------------
+
+    private class FakeOutlineRepository : OutlineDocumentRepository {
+        override suspend fun load(relativePath: String): OutlineLoadResult {
+            val text = "* Task in $relativePath\nBody line\n"
+            return OutlineLoadResult.Loaded(
+                document = RustOrgParserEngine.parseText(text, relativePath, OrgParseConfig.DEFAULT),
+                rawText = text,
+            )
+        }
+    }
+
+    private class FakeEditorRepository : EditorDocumentRepository {
+        override suspend fun load(relativePath: String): EditorLoadResult =
+            EditorLoadResult.Loaded(EditorBuffer.fromText("* Task in $relativePath\n"))
+    }
+
+    private class FakeSaveRepository : EditorSaveRepository {
+        var calls: Int = 0
+        var outcome: SaveOutcome = SaveOutcome.Error(SaveErrorCode.PROVIDER_ERROR)
+        override suspend fun save(relativePath: String, bytes: ByteArray): SaveOutcome {
+            calls++
+            return outcome
+        }
+    }
+
+    private fun savedOutcome(path: String) = SaveOutcome.Saved(
+        SaveSuccess(
+            relativePath = path,
+            fingerprint = FileFingerprint.of("saved\n".toByteArray()),
+            revision = 2L,
+            usedFallback = false,
+        ),
+    )
+
+    // --- harness (the AppRoot buffer wiring) ---------------------------------
+
+    private val registry = BufferRegistry(NarrowingSession())
+    private val session = NarrowingSession()
+    private val saveRepository = FakeSaveRepository()
+    private var drawerStateRef: androidx.compose.material3.DrawerState? = null
+
+    private val files = listOf(
+        OrgFileSummary("a.org", "a.org", 1_000L, 1_000L),
+        OrgFileSummary("b.org", "b.org", 1_000L, 1_000L),
+    )
+
+    @Composable
+    private fun Harness(initial: NavState) {
+        var navState by remember { mutableStateOf(initial) }
+        val drawerState = rememberDrawerState(DrawerValue.Closed)
+        drawerStateRef = drawerState
+        val scope = rememberCoroutineScope()
+        val bufferState by registry.state.collectAsState()
+        val outlineGuard = remember { ScreenBackGuard() }
+        val editorGuard = remember { ScreenBackGuard() }
+        var killDialogPath by remember { mutableStateOf<String?>(null) }
+        var killSaving by remember { mutableStateOf(false) }
+        var killSaveFailed by remember { mutableStateOf(false) }
+
+        // Регистрация при любой смене вершины (как в AppRoot).
+        LaunchedEffect(navState.top) {
+            when (val top = navState.top) {
+                is Screen.Outline -> registry.touch(top.path, BufferView.OUTLINE)
+                is Screen.Editor -> registry.touch(top.path, BufferView.EDITOR)
+                else -> Unit
+            }
+        }
+
+        val top = navState.top
+        val currentFilePath = when (top) {
+            is Screen.Outline -> top.path
+            is Screen.Editor -> top.path
+            else -> null
+        }
+        val closeDrawer: () -> Unit = {
+            scope.launch { drawerState.close() }
+            Unit
+        }
+        val openDrawer: () -> Unit = {
+            scope.launch { drawerState.open() }
+            Unit
+        }
+        val killBuffer: (String) -> Unit = { path ->
+            registry.kill(path)
+            navState = BufferNavigation.afterKill(
+                navState,
+                path,
+                registry.state.value.entries,
+                HomeScreen.AGENDA,
+            )
+        }
+        val onBufferKill: (String) -> Unit = { path ->
+            if (path in registry.state.value.dirtyPaths) {
+                killSaveFailed = false
+                killDialogPath = path
+            } else {
+                killBuffer(path)
+            }
+        }
+        val saveAndKill: (String) -> Unit = { path ->
+            val vm = registry.editor(path)
+            if (vm == null) {
+                killDialogPath = null
+                killBuffer(path)
+            } else if (!killSaving) {
+                killSaving = true
+                scope.launch {
+                    vm.save()
+                    val outcome = vm.saveState.first { it !is EditorSaveState.Saving }
+                    killSaving = false
+                    if (outcome is EditorSaveState.Saved) {
+                        killDialogPath = null
+                        killBuffer(path)
+                    } else {
+                        killSaveFailed = true
+                    }
+                }
+            }
+        }
+
+        NavigationBackHandler(
+            navState = navState,
+            signals = BackSignals(
+                drawerOpen = drawerState.targetValue == DrawerValue.Open,
+                editorSaveConflict = editorGuard.active,
+                outlineNarrowingActive = outlineGuard.active,
+            ),
+            onCloseDrawer = closeDrawer,
+            onHandledByScreen = {
+                when (navState.top) {
+                    is Screen.Editor -> editorGuard.requestBack()
+                    is Screen.Outline -> outlineGuard.requestBack()
+                    else -> Unit
+                }
+            },
+            onPop = { navState = navState.pop() },
+        )
+
+        DrawerHost(
+            drawerState = drawerState,
+            expanded = false,
+            drawerContent = {
+                FileDrawerContent(
+                    state = FolderSetupState.Loaded(folderUri = "content://test", files = files),
+                    currentPath = currentFilePath,
+                    buffers = bufferState.entries,
+                    dirtyPaths = bufferState.dirtyPaths,
+                    onBufferClick = { path ->
+                        val current = navState.top
+                        val isCurrent = (current is Screen.Outline && current.path == path) ||
+                            (current is Screen.Editor && current.path == path)
+                        if (isCurrent) {
+                            closeDrawer()
+                        } else {
+                            closeDrawer()
+                            val entry = registry.state.value.entries.firstOrNull { it.path == path }
+                            if (entry != null) {
+                                navState = BufferNavigation.switchTo(navState, entry)
+                            }
+                        }
+                    },
+                    onBufferKill = onBufferKill,
+                    onFileClick = { path ->
+                        navState = NavState.of(Screen.Agenda).push(Screen.Outline(path))
+                        closeDrawer()
+                    },
+                    onRefresh = {},
+                    onChooseFolder = {},
+                    onFolderScreen = {},
+                    onSearch = {},
+                    onAgenda = {},
+                    onSettings = {},
+                )
+            },
+        ) {
+            when (val screen = navState.top) {
+                Screen.Agenda -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("agenda-screen"),
+                ) {
+                    TextButton(onClick = openDrawer, modifier = Modifier.testTag("agenda-drawer")) {
+                        Text("☰")
+                    }
+                }
+                is Screen.Outline -> OutlineRoute(
+                    relativePath = screen.path,
+                    repository = FakeOutlineRepository(),
+                    narrowingSession = session,
+                    bufferRegistry = registry,
+                    backGuard = outlineGuard,
+                    onBack = { navState = navState.pop() },
+                    onEdit = { navState = navState.push(Screen.Editor(screen.path)) },
+                    onOpenDrawer = openDrawer,
+                )
+                is Screen.Editor -> EditorRoute(
+                    relativePath = screen.path,
+                    repository = FakeEditorRepository(),
+                    saveRepository = saveRepository,
+                    narrowingSession = session,
+                    bufferRegistry = registry,
+                    backGuard = editorGuard,
+                    onBack = { navState = navState.pop() },
+                    onOpenDrawer = openDrawer,
+                )
+                else -> Text("unsupported screen")
+            }
+        }
+
+        val killPath = killDialogPath
+        if (killPath != null) {
+            AlertDialog(
+                onDismissRequest = { if (!killSaving) killDialogPath = null },
+                title = { Text(stringResource(R.string.kill_dirty_title)) },
+                text = {
+                    Column {
+                        Text(
+                            stringResource(
+                                R.string.kill_dirty_message,
+                                killPath.substringAfterLast('/'),
+                            ),
+                        )
+                        if (killSaveFailed) {
+                            Text(
+                                text = stringResource(R.string.kill_save_failed),
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.testTag("kill-save-failed"),
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = { saveAndKill(killPath) },
+                        enabled = !killSaving,
+                        modifier = Modifier.testTag("kill-save"),
+                    ) {
+                        Text(stringResource(R.string.kill_save))
+                    }
+                },
+                dismissButton = {
+                    Column {
+                        TextButton(
+                            onClick = {
+                                killDialogPath = null
+                                killBuffer(killPath)
+                            },
+                            enabled = !killSaving,
+                            modifier = Modifier.testTag("kill-discard"),
+                        ) {
+                            Text(stringResource(R.string.kill_discard))
+                        }
+                        TextButton(
+                            onClick = { killDialogPath = null },
+                            enabled = !killSaving,
+                            modifier = Modifier.testTag("kill-cancel"),
+                        ) {
+                            Text(stringResource(R.string.kill_cancel))
+                        }
+                    }
+                },
+            )
+        }
+    }
+
+    // --- helpers -------------------------------------------------------------
+
+    private fun setHarness(initial: NavState = NavState.of(Screen.Agenda)) {
+        composeRule.setContent { AndromacsTheme { Harness(initial) } }
+        composeRule.waitForIdle()
+    }
+
+    private fun openDrawer() {
+        // ☰ верхнего экрана (outline/editor) или кнопка повестки в harness.
+        val tag = if (composeRule.onAllNodesWithTag("drawer-open")
+                .fetchSemanticsNodes().isNotEmpty()
+        ) {
+            "drawer-open"
+        } else {
+            "agenda-drawer"
+        }
+        composeRule.onNodeWithTag(tag).performClick()
+        composeRule.waitForIdle()
+        composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == true }
+    }
+
+    private fun openFileFromDrawer(path: String) {
+        openDrawer()
+        composeRule.onNodeWithTag("drawer-file:$path").performClick()
+        composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == false }
+        composeRule.waitForIdle()
+    }
+
+    private fun makeEditorDirty(path: String) {
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Фокус/input-session перед вводом (testing-flaky.md п.1, headless-AVD).
+        composeRule.onNodeWithTag("editor-text").performClick()
+        composeRule.onNodeWithTag("editor-text").performTextInput("EDIT ")
+        composeRule.onNodeWithTag("editor-text").assertTextContains("EDIT", substring = true)
+        composeRule.waitUntil(5_000) { path in registry.state.value.dirtyPaths }
+    }
+
+    private fun waitOutline(path: String) {
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("outline-row-0").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("outline-row-0").assertTextContains(path, substring = true)
+    }
+
+    // --- flows ---------------------------------------------------------------
+
+    @Test
+    fun drawerOpensInEditor_andShowsDirtyBuffer() {
+        setHarness()
+        openFileFromDrawer("a.org")
+        waitOutline("a.org")
+        composeRule.onNodeWithText(context.getString(R.string.outline_edit)).performClick()
+        makeEditorDirty("a.org")
+
+        // FR-B7: панель открывается в редакторе (☰), секция буферов видна.
+        openDrawer()
+        composeRule.onNodeWithTag("drawer-buffers").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer-buffer:a.org").assertIsDisplayed()
+        composeRule.onNodeWithText("*.", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun tapBuffer_switchesToItsLastView_andClosesDrawer() {
+        setHarness()
+        openFileFromDrawer("a.org")
+        waitOutline("a.org")
+        openFileFromDrawer("b.org")
+        waitOutline("b.org")
+
+        // Тап по буферу a.org → replace вершины, панель закрывается.
+        openDrawer()
+        composeRule.onNodeWithTag("drawer-buffer:a.org").performClick()
+        composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == false }
+        waitOutline("a.org")
+        assertEquals("a.org", registry.state.value.entries.first().path)
+    }
+
+    @Test
+    fun tapCurrentBuffer_onlyClosesDrawer() {
+        setHarness()
+        openFileFromDrawer("a.org")
+        waitOutline("a.org")
+
+        openDrawer()
+        composeRule.onNodeWithTag("drawer-buffer:a.org").performClick()
+        composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == false }
+        waitOutline("a.org")
+        assertEquals(1, registry.state.value.entries.size)
+    }
+
+    @Test
+    fun killCleanBuffer_removesRowImmediately() {
+        setHarness()
+        openFileFromDrawer("a.org")
+        waitOutline("a.org")
+        openFileFromDrawer("b.org")
+        waitOutline("b.org")
+
+        openDrawer()
+        composeRule.onNodeWithTag("drawer-buffer-kill:a.org", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("drawer-buffer:a.org").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer-buffer:b.org").assertIsDisplayed()
+        // Текущий экран не тронут, файл на диске не удалялся (fake-зеркало).
+        waitOutline("b.org")
+        assertEquals(0, saveRepository.calls)
+    }
+
+    @Test
+    fun killDirtyBuffer_dialogCancelKeepsBuffer() {
+        setHarness()
+        openFileFromDrawer("b.org")
+        waitOutline("b.org")
+        composeRule.onNodeWithText(context.getString(R.string.outline_edit)).performClick()
+        makeEditorDirty("b.org")
+
+        openDrawer()
+        composeRule.onNodeWithTag("drawer-buffer-kill:b.org", useUnmergedTree = true)
+            .performClick()
+        composeRule.onNodeWithText(context.getString(R.string.kill_dirty_title))
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithTag("kill-cancel").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("drawer-buffer:b.org").assertIsDisplayed()
+        assertTrue("b.org" in registry.state.value.dirtyPaths)
+    }
+
+    @Test
+    fun killDirtyBuffer_discardReleasesAndSwitchesToNextMru() {
+        setHarness()
+        openFileFromDrawer("a.org")
+        waitOutline("a.org")
+        openFileFromDrawer("b.org")
+        waitOutline("b.org")
+        composeRule.onNodeWithText(context.getString(R.string.outline_edit)).performClick()
+        makeEditorDirty("b.org")
+
+        openDrawer()
+        composeRule.onNodeWithTag("drawer-buffer-kill:b.org", useUnmergedTree = true)
+            .performClick()
+        composeRule.onNodeWithTag("kill-discard").performClick()
+        composeRule.waitUntil(5_000) {
+            registry.state.value.entries.none { it.path == "b.org" }
+        }
+        // Панель остаётся открытой (ibuffer-поведение); «Назад» закрывает её.
+        Espresso.pressBack()
+        composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == false }
+
+        // Буфер убит и освобождён, переключение на следующий MRU (a.org),
+        // save-pipeline не вызывался — файл цел.
+        waitOutline("a.org")
+        assertNull(registry.editor("b.org"))
+        assertFalse(registry.state.value.entries.any { it.path == "b.org" })
+        assertEquals(0, saveRepository.calls)
+    }
+
+    @Test
+    fun killDirtyBuffer_saveErrorKeepsBufferOpen() {
+        setHarness()
+        openFileFromDrawer("b.org")
+        waitOutline("b.org")
+        composeRule.onNodeWithText(context.getString(R.string.outline_edit)).performClick()
+        makeEditorDirty("b.org")
+
+        openDrawer()
+        composeRule.onNodeWithTag("drawer-buffer-kill:b.org", useUnmergedTree = true)
+            .performClick()
+        composeRule.onNodeWithTag("kill-save").performClick()
+
+        // Ошибка сохранения: сообщение, буфер НЕ закрыт (FR-B4).
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("kill-save-failed").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("kill-save-failed").assertIsDisplayed()
+        assertTrue(registry.state.value.entries.any { it.path == "b.org" })
+        assertTrue("b.org" in registry.state.value.dirtyPaths)
+        assertEquals(1, saveRepository.calls)
+    }
+
+    @Test
+    fun killDirtyBuffer_saveSuccessClosesBuffer() {
+        saveRepository.outcome = savedOutcome("b.org")
+        setHarness()
+        openFileFromDrawer("a.org")
+        waitOutline("a.org")
+        openFileFromDrawer("b.org")
+        waitOutline("b.org")
+        composeRule.onNodeWithText(context.getString(R.string.outline_edit)).performClick()
+        makeEditorDirty("b.org")
+
+        openDrawer()
+        composeRule.onNodeWithTag("drawer-buffer-kill:b.org", useUnmergedTree = true)
+            .performClick()
+        composeRule.onNodeWithTag("kill-save").performClick()
+        composeRule.waitUntil(5_000) {
+            registry.state.value.entries.none { it.path == "b.org" }
+        }
+        Espresso.pressBack()
+        composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == false }
+
+        waitOutline("a.org")
+        assertEquals(1, saveRepository.calls)
+        assertFalse(registry.state.value.entries.any { it.path == "b.org" })
+        assertNull(registry.editor("b.org"))
+    }
+
+    @Test
+    fun backFromDirtyEditor_popsWithoutDiscardDialog_bufferStaysAlive() {
+        setHarness(
+            NavState.of(Screen.Agenda)
+                .push(Screen.Outline("a.org"))
+                .push(Screen.Editor("a.org")),
+        )
+        makeEditorDirty("a.org")
+        // Первый «Назад» при открытой IME гасит клавиатуру — закрываем её явно,
+        // чтобы проверялся именно диспетчер навигации (S-026 FR-3).
+        Espresso.closeSoftKeyboard()
+        composeRule.waitForIdle()
+
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+
+        // FR-B7: никакого диалога выброса — pop в outline, буфер жив с «*».
+        composeRule.onNodeWithText(context.getString(R.string.editor_discard_title))
+            .assertDoesNotExist()
+        waitOutline("a.org")
+        assertTrue("a.org" in registry.state.value.dirtyPaths)
+    }
+
+    @Test
+    fun killCurrentLastBuffer_goesHome() {
+        setHarness()
+        openFileFromDrawer("a.org")
+        waitOutline("a.org")
+
+        openDrawer()
+        composeRule.onNodeWithTag("drawer-buffer-kill:a.org", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitUntil(5_000) { registry.state.value.entries.isEmpty() }
+        Espresso.pressBack()
+        composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == false }
+
+        composeRule.onNodeWithTag("agenda-screen").assertIsDisplayed()
+        assertTrue(registry.state.value.entries.isEmpty())
+    }
+}

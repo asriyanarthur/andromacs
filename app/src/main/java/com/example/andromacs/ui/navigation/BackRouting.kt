@@ -27,9 +27,10 @@ enum class BackOutcome {
     CloseDrawer,
 
     /**
-     * Верхний экран обработал «Назад» сам: editor показал диалог dirty-guard,
-     * outline снял сужение (S-019 FR-7, M21) или повестка отменила активный
-     * запрос/фильтр (S-039 FR-C7, M46). Остаёмся на месте.
+     * Верхний экран обработал «Назад» сам: editor удерживает неразрешённый
+     * диалог конфликта сохранения (T-030; dirty-диалог убран — S-041 FR-B7,
+     * ред. M54), outline снял сужение (S-019 FR-7, M21) или повестка отменила
+     * активный запрос/фильтр (S-039 FR-C7, M46). Остаёмся на месте.
      */
     HandledByScreen,
 
@@ -47,7 +48,14 @@ enum class BackOutcome {
  * @param outlineQuickPanelOpen открыта ли правая быстрая панель-меню outline
  *   (S-038 FR-G3 ред. T-228); AppRoot скоупит сигнал `top is Screen.Outline`
  * @param drawerOpen открыта ли панель слева
- * @param editorDirty есть ли в редакторе несохранённые изменения
+ * @param editorDirty есть ли в редакторе несохранённые изменения.
+ *   **S-041 FR-B7 (ред. M54, T-238): dirty БОЛЬШЕ НЕ перехватывает «Назад»** —
+ *   буфер остаётся жив (Emacs bury-buffer), правки доступны через панель;
+ *   диалог выброса — только при явном kill. Сигнал сохранён в матрице для
+ *   документации, роутинг его игнорирует.
+ * @param editorSaveConflict открыт ли неразрешённый диалог конфликта
+ *   сохранения редактора (T-030): «Назад» не снимает экран под диалогом —
+ *   требуется явный выбор (S-041 FR-N2, T-238)
  * @param outlineNarrowingActive активно ли сужение в outline
  * @param agendaFilterUndoActive активен ли запрос/фильтр повестки — «Назад»
  *   отменяет его (S-039 FR-C7, T-224)
@@ -57,6 +65,7 @@ data class BackSignals(
     val outlineQuickPanelOpen: Boolean = false,
     val drawerOpen: Boolean = false,
     val editorDirty: Boolean = false,
+    val editorSaveConflict: Boolean = false,
     val outlineNarrowingActive: Boolean = false,
     val agendaFilterUndoActive: Boolean = false,
 )
@@ -70,12 +79,15 @@ data class BackSignals(
  *    (S-038 FR-G3 ред. T-228, M47; сигнал скоуплен AppRoot на верхний outline);
  * 3. открытая панель слева → [BackOutcome.CloseDrawer] (M24);
  * 4. контекстное действие верхнего экрана → [BackOutcome.HandledByScreen]:
- *    editor с несохранёнными изменениями, outline с активным сужением (M21),
- *    повестка с активным запросом/фильтром — undo (S-039 FR-C7, M46);
+ *    editor с неразрешённым конфликтом сохранения (T-030; dirty при живом
+ *    буфере БОЛЬШЕ НЕ перехватывает «Назад» — S-041 FR-B7, ред. M54),
+ *    outline с активным сужением (M21), повестка с активным запросом/фильтром
+ *    — undo (S-039 FR-C7, M46);
  * 5. стек глубже одной цели → [BackOutcome.Pop];
  * 6. корень → [BackOutcome.ExitApp] (OQ-041).
  *
- * Проверяется JVM-тестом на всей матрице S-026 §8 — без Compose и Android.
+ * Проверяется JVM-тестом на всей матрице S-026 §8 (ред. M54: строка
+ * dirty-редактора — Pop без диалога) — без Compose и Android.
  */
 object BackRouting {
 
@@ -86,7 +98,9 @@ object BackRouting {
 
         when (state.top) {
             is Screen.Editor ->
-                if (signals.editorDirty) return BackOutcome.HandledByScreen
+                // S-041 FR-B7 (T-238): dirty-буфер жив — «Назад» снимает экран
+                // без диалога выброса; перехват только при конфликте сохранения.
+                if (signals.editorSaveConflict) return BackOutcome.HandledByScreen
 
             is Screen.Outline ->
                 if (signals.outlineNarrowingActive) return BackOutcome.HandledByScreen
