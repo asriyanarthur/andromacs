@@ -29,7 +29,7 @@
   io 253/0, app 810/0, instrumented 198/0 + 57/0, Maestro 34 флоу;
   M55: app 821/0, logging 27/0, emacs 143/0, selftest 204/0,
   AgendaScreenTest 55/0, Maestro 00,70,75,80,85 — 5/0. Гейт M55 — T-248.
-- **Последний деплой:** M55 dogfood (T-245+T-246, 2026-11-23) — коммит, размер,
+- **Последний деплой:** M55 финал (T-247+T-248, 2026-11-23) — коммит, размер,
   sha256: [реестр деплоев](history/deployments.md).
 
 ## Milestones (сводка)
