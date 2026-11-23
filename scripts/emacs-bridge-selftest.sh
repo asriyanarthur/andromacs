@@ -40,14 +40,14 @@ ABI="${ABI:-arm64}"
 BRIDGE="app/src/main/assets/emacs/andromacs-bridge.el"
 SELFTEST="emacs/tests/andromacs-bridge-self-test.el"
 FIXTURES="test-fixtures/org"
-# Capture/refile/export fixtures live outside test-fixtures/org: the Rust
-# golden tests scan that whole directory, these files are bridge-only.
+# Capture/refile/export/agenda fixtures live outside test-fixtures/org: the
+# Rust golden tests scan that whole directory, these files are bridge-only.
 CAPTURE_FIXTURES="emacs/tests/fixtures"
 
 for file in "$ADB" "$BRIDGE" "$SELFTEST" "$CAPTURE_FIXTURES/capture-olp.org" \
             "$CAPTURE_FIXTURES/refile-source.org" "$CAPTURE_FIXTURES/refile-target.org" \
             "$CAPTURE_FIXTURES/refile-last.org" "$CAPTURE_FIXTURES/refile-empty.org" \
-            "$CAPTURE_FIXTURES/export-source.org"; do
+            "$CAPTURE_FIXTURES/export-source.org" "$CAPTURE_FIXTURES/agenda-mtime.org"; do
     [ -e "$file" ] || { echo "missing $file" >&2; exit 2; }
 done
 
@@ -89,6 +89,7 @@ cp "$CAPTURE_FIXTURES/refile-target.org" "$STAGE_LOCAL/mirror/root/"
 cp "$CAPTURE_FIXTURES/refile-last.org" "$STAGE_LOCAL/mirror/root/"
 cp "$CAPTURE_FIXTURES/refile-empty.org" "$STAGE_LOCAL/mirror/root/"
 cp "$CAPTURE_FIXTURES/export-source.org" "$STAGE_LOCAL/mirror/root/"
+cp "$CAPTURE_FIXTURES/agenda-mtime.org" "$STAGE_LOCAL/mirror/root/"
 cp "$FIXTURES/nested.org" "$STAGE_LOCAL/mirror/root/sub/copy.org"
 cp "$FIXTURES/simple.org" "$STAGE_LOCAL/mirror/root/.conflict-backups/ignored.org"
 : >"$STAGE_LOCAL/mirror/root/state.tsv"

@@ -1,0 +1,6 @@
+#+TITLE: agenda-mtime (T-245, bridge-only fixture)
+
+* TODO Original agenda entry
+SCHEDULED: <2026-03-02 Mon>
+
+* DONE Finished entry

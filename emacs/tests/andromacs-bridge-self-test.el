@@ -84,6 +84,19 @@
   "Entries of an agenda/build response."
   (append (plist-get (ast--result json) :entries) nil))
 
+(defun ast--scan-agenda ()
+  "Agenda entries built by a DIRECT scan (ground truth for index parity).
+Empty-query composition of `andromacs-bridge--agenda': `--headlines' over
+`--org-files', the active filter and the `--agenda-entry' wire format.
+Limits are NOT applied: compare under lifted limits (T-245, S-042 FR-1.4)."
+  (let ((entries nil))
+    (dolist (path (andromacs-bridge--org-files))
+      (dolist (headline (andromacs-bridge--headlines
+                         (andromacs-bridge--file-name path) nil))
+        (when (andromacs-bridge--active-p headline)
+          (push (andromacs-bridge--agenda-entry path headline) entries))))
+    (nreverse entries)))
+
 (defun ast--outline-items (path query)
   "Items of an outline/query response for PATH/QUERY as a list.
 The request is built with `json-serialize' so match strings with quotes
@@ -341,8 +354,10 @@ Applying the plan in memory must reproduce org's resulting source AND target."
       (ast--equal "hello protocol version" "1" (plist-get hello :protocolVersion))
       (ast--check "hello engine version mentions Emacs"
                   (string-match-p "GNU Emacs" (plist-get hello :engineVersion)))
-      (ast--check "hello reports bridge version 5 (capture/render + refile/plan + export/run)"
-                  (string-match-p "andromacs-bridge 5" (plist-get hello :engineVersion)))
+      (ast--check "hello reports bridge version 6 (agenda/build from the index)"
+                  (string-match-p "andromacs-bridge 6" (plist-get hello :engineVersion)))
+      (ast--check "status reports bridge version 6"
+                  (string-match-p "andromacs-bridge 6" (plist-get status :engineVersion)))
       (ast--equal "status is available" t (plist-get status :available))
       (ast--equal "status is not busy" :false (plist-get status :busy)))
 
@@ -388,7 +403,70 @@ Applying the plan in memory must reproduce org's resulting source AND target."
                                              :object-type 'alist)))
           (ast--equal "cyrillic title" "Написать отчёт" (plist-get unicode :title))
           (ast--equal "cyrillic title survives JSON serialization"
-                      "Написать отчёт" (alist-get 'title roundtrip)))))
+                      "Написать отчёт" (alist-get 'title roundtrip)))
+
+        ;; Index/scan parity (T-245, S-042 FR-1.4): the empty-query agenda
+        ;; must equal a direct scan in composition, order, dates and todo.
+        ;; The first call above was cold (index populated on demand); the
+        ;; second is warm and must be served from the index without a scan.
+        (ast--check "empty query populates the in-memory index"
+                    (gethash "planning.org" andromacs-bridge--index))
+        (let ((scan (ast--scan-agenda)))
+          (ast--equal "agenda/build empty query == direct scan (cold)"
+                      scan entries)
+          (ast--equal "agenda/build empty query == direct scan (warm index)"
+                      scan (ast--entries json)))
+        (let ((orig (symbol-function 'andromacs-bridge--headlines))
+              (scans 0))
+          (cl-letf (((symbol-function 'andromacs-bridge--headlines)
+                     (lambda (&rest args)
+                       (setq scans (1+ scans))
+                       (apply orig args))))
+            (ast--entries json))
+          (ast--equal "warm empty-query agenda does not re-scan files" 0 scans))))
+
+    ;; --- agenda/build cold/warm budget (T-245, S-042 FR-1.5) --------------
+    ;; FR-1.5 budgets the SHIPPED method: DEFAULT limits (2000 entries /
+    ;; 60 000 bytes), sequence clrhash -> cold call -> warm call.
+    ;; FR-1.5 budget 100 ms (ред. T-245: пол ~55 мс, разброс эмулятора) --
+    ;; amended by primary 2026-11-23 (50->100): the ~55 ms walk floor on this
+    ;; corpus made 50 ms flaky (45.6-68.0).  The informational lines below (no
+    ;; assert) separate the remaining costs: the full walk without the
+    ;; truncation loop (lifted limits) and the default-limit walk on a FULLY
+    ;; warm index -- a default-limit cold call truncates at 2000 entries and
+    ;; never indexes files past the cut, while the app's file/index pipeline
+    ;; warms every file.
+    (let ((json "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"agenda/build\",\"params\":{\"query\":\"\"}}"))
+      (clrhash andromacs-bridge--index)
+      (let* ((start (float-time))
+             (cold (ast--result json))
+             (cold-ms (* 1000 (- (float-time) start))))
+        (ast--check "cold agenda/build returns entries"
+                    (> (length (plist-get cold :entries)) 0))
+        (let* ((start (float-time))
+               (warm (ast--result json))
+               (warm-ms (* 1000 (- (float-time) start))))
+          (ast--say (format "# agenda/build DEFAULT limits: cold %.1f ms, warm %.1f ms (FR-1.5 budget 100 ms, ред. T-245: пол ~55 мс, разброс эмулятора)\n"
+                            cold-ms warm-ms))
+          (ast--check "warm agenda/build (default limits) fits the 100 ms budget (FR-1.5)"
+                      (<= warm-ms 100.0))
+          (ast--check "warm agenda/build still returns entries"
+                      (> (length (plist-get warm :entries)) 0))))
+      ;; Informational only: lifted limits (full walk, no truncation loop)...
+      (let ((andromacs-bridge-max-response-bytes 10000000)
+            (andromacs-bridge-entry-limit 100000))
+        (clrhash andromacs-bridge--index)
+        (ast--result json)
+        (let* ((start (float-time))
+               (lifted (ast--result json))
+               (lifted-ms (* 1000 (- (float-time) start))))
+          (ast--say (format "# info: warm lifted limits %.1f ms\n" lifted-ms))))
+      ;; ...then default limits on the fully warm index (production state).
+      (let* ((start (float-time))
+             (defwarm (ast--result json))
+             (defwarm-ms (* 1000 (- (float-time) start))))
+        (ast--say (format "# info: warm default limits on fully warm index %.1f ms (entries %d)\n"
+                          defwarm-ms (length (plist-get defwarm :entries))))))
 
     ;; --- protocol byte budget (OQ-016) -----------------------------------
     (let* ((json "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"agenda/build\",\"params\":{\"query\":\"\"}}")
@@ -415,6 +493,45 @@ Applying the plan in memory must reproduce org's resulting source AND target."
                                  (member (plist-get entry :path)
                                          '("todo.org" "large.org")))
                                tagged)))
+
+    ;; --- agenda mtime freshness (T-245, S-042 FR-1.4) ---------------------
+    ;; An external edit of a staged mirror file must invalidate its index
+    ;; entry: mtime differs -> `--cached-headlines' re-reads the file.  The
+    ;; fixture is bridge-only (emacs/tests/fixtures/agenda-mtime.org); the
+    ;; edit touches the staged copy, never the repository fixture.  Limits
+    ;; are lifted so the entry count is exact (no truncation boundary).
+    (let ((andromacs-bridge-max-response-bytes 10000000)
+          (andromacs-bridge-entry-limit 100000))
+      (let* ((root (andromacs-bridge--mirror-root))
+             (file (expand-file-name "agenda-mtime.org" root))
+             (json "{\"jsonrpc\":\"2.0\",\"id\":17,\"method\":\"agenda/build\",\"params\":{\"query\":\"\"}}")
+             (before (ast--entries json))
+             (original-line 2)
+             (original (ast--find before "agenda-mtime.org" original-line)))
+        (ast--check "mtime fixture: original entry is indexed" original)
+        (let* ((mtime (nth 5 (file-attributes file)))
+               (text (ast--file-string file))
+               (fresh-line (with-temp-buffer
+                             (insert text "\n* TODO Fresh external edit\n")
+                             (goto-char (point-min))
+                             (search-forward "* TODO Fresh external edit")
+                             (1- (line-number-at-pos)))))
+          (with-temp-file file
+            (insert text "\n* TODO Fresh external edit\n"))
+          ;; Explicit mtime shift: filesystem granularity can swallow a
+          ;; same-second write; do not rely on sleep (task risk note).
+          (set-file-times file (time-add mtime 10))
+          (let* ((after (ast--entries json))
+                 (fresh (ast--find after "agenda-mtime.org" fresh-line)))
+            (ast--check "mtime freshness: external edit appears in agenda" fresh)
+            (ast--equal "mtime freshness: new entry keeps its todo"
+                        "TODO" (plist-get fresh :todo))
+            (ast--equal "mtime freshness: new entry keeps its title"
+                        "Fresh external edit" (plist-get fresh :title))
+            (ast--equal "mtime freshness: entry count grew by exactly one"
+                        (1+ (length before)) (length after))
+            (ast--check "mtime freshness: original entry is kept"
+                        (ast--find after "agenda-mtime.org" original-line))))))
 
     ;; --- file/index + file/changed --------------------------------------
     (let ((indexed (ast--result
