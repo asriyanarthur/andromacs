@@ -1,0 +1,189 @@
+appId: com.example.andromacs
+name: "98 org-id-get-create: UUID только при отсутствии :ID: (T-236, S-009 §18 FR-ID7)"
+
+---
+# T-236 (S-009 §18 FR-ID7/AC-10, S-038 AC-22, TC-12): команда M-x
+# `org-id-get-create` в outline и редакторе создаёт :ID: с UUID ТОЛЬКО при
+# отсутствии (существующий не перезаписывается); повтор — «уже есть».
+#
+# Фикстура СУЩЕСТВУЮЩАЯ: .maestro/fixtures/demo.org (per-flow reseed run.sh,
+# T-215). «Заголовок один» (строка 2, 0-based 2) — БЕЗ :ID:; «Задача два» —
+# с :ID: task-1 (не трогаем); «Сделано три» — последний заголовок, БЕЗ :ID:.
+#
+# Сценарий накопительный (R-TRACE): outline создаёт ID «Заголовку один» и
+# сохраняет файл; редактор затем создаёт ID «Сделано три» (курсор в конце
+# буфера резолвится в последний заголовок, FR-E3), сохраняет и повторяет
+# команду — «уже есть», маркер несохранённых правок не появляется (буфер не
+# изменён ⇒ значение ID то же; точность значения покрыта JVM/instrumented).
+#
+# Трассировка R-TRACE — в комментариях «Состояние» после каждого шага.
+
+# Состояние: seed-папка восстановлена run.sh (demo.org исходный), приложение
+# установлено, папка выбрана флоу 00 (pm clear стирает выбор — 00 обязателен
+# в --only, R-RERUN).
+- launchApp
+# Состояние: домашний экран — повестка (S-022).
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+
+# Состояние: drawer открыт; demo.org за нижним краем списка (паттерн 39a/97).
+- tapOn: "☰"
+- scrollUntilVisible:
+    element:
+      text: "demo\\.org"
+    direction: DOWN
+    timeout: 20000
+# Состояние: demo.org открыт в outline, дерево развёрнуто (без #+STARTUP).
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 30000
+
+# --- Outline: создание ID через pending-режим (FR-T2) ---------------------
+
+# Состояние: палитра открыта (mx-sheet), фокус в поле M-x; запрос «ид»
+# (русский алиас FR-ID7) оставляет org-id-get-create.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "ид"
+- extendedWaitUntil:
+    visible: ".*org-id-get-create.*"
+    timeout: 15000
+# Состояние: sheet закрыт; фокуса narrowing нет → баннер «тапните строку»
+# (FR-T2), команда ещё не выполнена, файл не изменён.
+- tapOn: ".*org-id-get-create.*"
+- extendedWaitUntil:
+    visible: ".*org-id-get-create.*тапните строку.*"
+    timeout: 15000
+
+# Состояние: короткий тап по строке БЕЗ :ID: запускает createId: load →
+# проверка ключа ID (ignoreCase) → save через PropertiesRepository → reload.
+# Строка outline рисует raw-slice с drawer'ом (S-033 FR-D2) — UUID виден в
+# тексте строки «Заголовок один» (запись + reload подтверждены).
+- tapOn:
+    text: ".*Заголовок один.*"
+    index: 0
+- extendedWaitUntil:
+    visible: '(?s).*Заголовок один.*:ID: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}.*'
+    timeout: 30000
+- assertNotVisible: ".*тапните строку.*"
+
+# Состояние: меню строки (обычный режим) → «Свойства…» → экран свойств;
+# строка ID с UUID видна (ключ ID, значение — созданный UUID).
+- tapOn:
+    text: ".*Заголовок один.*"
+    index: 0
+- tapOn: "Свойства…"
+- extendedWaitUntil:
+    visible: "Свойства"
+    timeout: 15000
+- assertVisible: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+# Состояние: «Назад» — outline demo.org (ID «Заголовка один» сохранён в файле).
+- back
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 15000
+
+# Состояние: повтор команды на ТОМ ЖЕ заголовке: палитра → «ид» → pending →
+# тап строки → «У заголовка уже есть ID» (outline_id_exists), файл не меняется.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "ид"
+- extendedWaitUntil:
+    visible: ".*org-id-get-create.*"
+    timeout: 15000
+- tapOn: ".*org-id-get-create.*"
+- extendedWaitUntil:
+    visible: ".*org-id-get-create.*тапните строку.*"
+    timeout: 15000
+- tapOn:
+    text: ".*Заголовок один.*"
+    index: 0
+- extendedWaitUntil:
+    visible: "У заголовка уже есть ID"
+    timeout: 15000
+# Состояние: сообщение видимо, значение ID не перезаписано (тот же UUID в
+# строке; точность значения — JVM/instrumented тесты T-236).
+- assertVisible: '(?s).*Заголовок один.*:ID: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}.*'
+
+# --- Редактор: создание ID под курсором (FR-E3) и повтор ------------------
+
+# Состояние: редактор открыт ЦЕЛИКОМ; буфер содержит ID «Заголовка один»
+# (сохранён outline-частью) и :ID: task-1 «Задачи два».
+- tapOn: "Редактировать"
+- extendedWaitUntil:
+    visible: '(?s).*Сделано три.*'
+    timeout: 30000
+
+# Состояние: тап ниже текста ставит курсор в конец буфера и открывает IME +
+# KeyBar (паттерн 97); курсор резолвится в ПОСЛЕДНИЙ заголовок «Сделано три»
+# (скан вверх, FR-E3) — он БЕЗ :ID:. FAB «M-x» видна над KeyBar (FR-E1).
+- tapOn:
+    point: "50%, 75%"
+- extendedWaitUntil:
+    visible: "Tab"
+    timeout: 15000
+- assertVisible: "M-x"
+
+# Состояние: палитра → «ид» → org-id-get-create: drawer :ID: с UUID вставлен
+# сразу под «Сделано три» ОДНИМ изменением буфера (dirty, без форс-сейва).
+# Ассерт привязан к заголовку: UUID «Заголовка один» уже есть в буфере.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "ид"
+- extendedWaitUntil:
+    visible: ".*org-id-get-create.*"
+    timeout: 15000
+- tapOn: ".*org-id-get-create.*"
+- extendedWaitUntil:
+    visible: '(?s).*Сделано три\n:PROPERTIES:\n:ID: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}.*'
+    timeout: 15000
+# Состояние: буфер dirty — маркер несохранённых правок виден.
+- assertVisible: "●"
+
+# Состояние: save-buffer («сохр») сохраняет файл через save-pipeline —
+# баннер «Сохранено», буфер чистый (подготовка проверки «значение не меняется»).
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "сохр"
+- extendedWaitUntil:
+    visible: ".*save-buffer.*"
+    timeout: 15000
+- tapOn: ".*save-buffer.*"
+- extendedWaitUntil:
+    visible: ".*Сохранено.*"
+    timeout: 30000
+
+# Состояние: повтор команды на «Сделано три» → «У заголовка уже есть ID»
+# (editor_id_exists); буфер НЕ изменён — маркер «●» не появляется (файл был
+# сохранён, значение ID осталось прежним).
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "ид"
+- extendedWaitUntil:
+    visible: ".*org-id-get-create.*"
+    timeout: 15000
+- tapOn: ".*org-id-get-create.*"
+- extendedWaitUntil:
+    visible: "У заголовка уже есть ID"
+    timeout: 15000
+- assertNotVisible: "●"
+# Состояние: приложение живо, UUID «Сделано три» на месте, FAB видна.
+- assertVisible: '(?s).*Сделано три\n:PROPERTIES:\n:ID: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}.*'
+- assertVisible: "M-x"
