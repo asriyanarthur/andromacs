@@ -205,6 +205,10 @@ internal fun AppRoot(
     // it; the files screen and the editor never show it.
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
+    // Permanent only on wide PORTRAIT screens (T-252, S-043 FR-2): the value
+    // reads LocalConfiguration, so a rotation recomposes this root and the
+    // hamburger comes back in landscape. Drawer state itself is not changed —
+    // a permanent → modal switch simply renders the (closed) modal drawer.
     val expandedDrawer = isExpandedDrawer()
     val drawerOpen = drawerState.targetValue == DrawerValue.Open
     // Правая панель фильтров повестки (S-039 FR-C5/FR-C6): открытость hoisted
