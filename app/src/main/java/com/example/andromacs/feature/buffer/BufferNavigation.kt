@@ -20,14 +20,16 @@ object BufferNavigation {
         }
 
     /**
-     * FR-B3: switch to [entry] — REPLACE the top on a file screen (Emacs
-     * switch-to-buffer substitutes the window content, the stack does not
-     * grow), PUSH from any other screen (agenda/search/…).
+     * FR-B3 (ред. M54 dogfood, T-242): switch to [entry] — REPLACE the top on a
+     * buffer screen (Emacs switch-to-buffer substitutes the window content, the
+     * stack does not grow), PUSH from any other screen (agenda/search/…).
+     * `*Occur*` is a buffer screen too: its snapshot lives in the registry, so
+     * replacing the top never loses the results.
      */
     fun switchTo(navState: NavState, entry: BufferEntry): NavState {
         val target = screenOf(entry)
         val top = navState.top
-        return if (top is Screen.Outline || top is Screen.Editor) {
+        return if (top is Screen.Outline || top is Screen.Editor || top is Screen.Occur) {
             navState.replace(target)
         } else {
             navState.push(target)

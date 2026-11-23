@@ -267,6 +267,59 @@ class MxCommandsTest {
     }
 
     // ------------------------------------------------------------------
+    // Ред. M54 dogfood (T-242, S-041 FR-O9): палитра/меню *Occur* — 3 команды
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `forOccur is the three buffer commands by id`() {
+        val commands = MxCommands.forOccur()
+
+        // FR-O9: kill-buffer/list-buffers/switch-to-buffer, файловая группа по id.
+        assertEquals(
+            listOf(MxCommands.KILL_BUFFER, MxCommands.LIST_BUFFERS, MxCommands.SWITCH_TO_BUFFER),
+            commands.map { it.id },
+        )
+        assertEquals(3, commands.size)
+        assertTrue(commands.all { it.kind == MxCommand.Kind.FILE })
+        // Org-команды и occur неприменимы к *Occur* (нет файла/заголовков).
+        assertTrue(commands.none { it.id == MxCommands.OCCUR })
+        assertTrue(commands.none { it.id.startsWith("org-") })
+        assertTrue(commands.none { it.kind == MxCommand.Kind.HEADING })
+        // Те же объекты реестра, что в палитре outline (byId ищет ALL).
+        assertEquals(MxCommands.byId(MxCommands.KILL_BUFFER), commands[0])
+        assertEquals(MxCommands.byId(MxCommands.LIST_BUFFERS), commands[1])
+        assertEquals(MxCommands.byId(MxCommands.SWITCH_TO_BUFFER), commands[2])
+    }
+
+    @Test
+    fun `QUICK_OCCUR mirrors forOccur`() {
+        assertEquals(MxCommands.forOccur(), MxCommands.QUICK_OCCUR)
+        assertEquals(3, MxCommands.QUICK_OCCUR.size)
+    }
+
+    @Test
+    fun `forOccur does not change the fixed registries`() {
+        // Запрет T-242: ALL=22 / forEditor=12 / forAgenda=3 / QUICK_OUTLINE=1.
+        assertEquals(22, MxCommands.ALL.size)
+        assertEquals(12, MxCommands.forEditor().size)
+        assertEquals(3, MxCommands.forAgenda(true, true, true).size)
+        assertEquals(1, MxCommands.QUICK_OUTLINE.size)
+        assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
+        // forOccur — подмножество ALL, новых записей реестра не добавляет.
+        assertTrue(MxCommands.forOccur().all { it in MxCommands.ALL })
+    }
+
+    @Test
+    fun `fuzzy finds the occur palette commands by id and aliases`() {
+        val occur = MxCommands.forOccur()
+        assertEquals(MxCommands.KILL_BUFFER, MxCommands.filter(occur, "kill").first().id)
+        assertEquals(MxCommands.LIST_BUFFERS, MxCommands.filter(occur, "буферы").first().id)
+        assertEquals(MxCommands.SWITCH_TO_BUFFER, MxCommands.filter(occur, "буф").first().id)
+        assertEquals(occur, MxCommands.filter(occur, ""))
+        assertTrue(MxCommands.filter(occur, "org-todo").isEmpty())
+    }
+
+    // ------------------------------------------------------------------
     // Ред. M53 (T-235): палитра редактора (FR-E2) — ALL/forAgenda не меняются
     // ------------------------------------------------------------------
 

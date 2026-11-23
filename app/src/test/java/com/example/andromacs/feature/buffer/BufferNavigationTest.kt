@@ -40,6 +40,22 @@ class BufferNavigationTest {
     }
 
     @Test
+    fun `switch replaces the top occur screen (FR-B3 ред M54)`() {
+        // T-242: Occur — буферный экран; switch-to-buffer замещает вершину,
+        // стек не растёт (снапшот *Occur* живёт в реестре).
+        val state = NavState.of(Screen.Agenda)
+            .push(Screen.Outline("a.org"))
+            .push(Screen.Occur)
+
+        val next = BufferNavigation.switchTo(state, BufferEntry("b.org", BufferView.OUTLINE))
+
+        assertEquals(
+            listOf(Screen.Agenda, Screen.Outline("a.org"), Screen.Outline("b.org")),
+            next.stack,
+        )
+    }
+
+    @Test
     fun `switch pushes from a non-file screen`() {
         val state = NavState.of(Screen.Agenda).push(Screen.Search(SearchOrigin.AGENDA))
 

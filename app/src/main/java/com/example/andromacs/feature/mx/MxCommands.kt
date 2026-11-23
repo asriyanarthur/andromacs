@@ -298,4 +298,26 @@ object MxCommands {
      * commands are appended here without a UI change.
      */
     val QUICK_OUTLINE: List<MxCommand> = listOfNotNull(byId(ISEARCH_FORWARD))
+
+    /**
+     * The `*Occur*` palette (S-041 FR-O9 ред. M54 dogfood, T-242): **3** buffer
+     * commands by id — `kill-buffer` (kills the `*Occur*` slot), `list-buffers`
+     * (opens the left panel) and `switch-to-buffer` (the buffer sheet). The org
+     * heading/file commands do not apply (no file/headlines under `*Occur*`) and
+     * `occur` itself is hidden (the results are already on screen) — the same
+     * «only what applies» rule as [forAgenda]. Pure, JVM-testable; the shared
+     * registry entries are reused (the same objects as in [ALL]).
+     */
+    fun forOccur(): List<MxCommand> = listOfNotNull(
+        byId(KILL_BUFFER),
+        byId(LIST_BUFFERS),
+        byId(SWITCH_TO_BUFFER),
+    )
+
+    /**
+     * The `*Occur*` quick menu of the right-to-left swipe (S-041 FR-O9 ред. M54
+     * dogfood, T-242): the same three buffer commands as [forOccur] — the right
+     * panel mirrors the FAB palette (pattern S-038 FR-G3, [QUICK_OUTLINE]).
+     */
+    val QUICK_OCCUR: List<MxCommand> = forOccur()
 }

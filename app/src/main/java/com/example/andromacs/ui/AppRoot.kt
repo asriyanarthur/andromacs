@@ -225,7 +225,10 @@ internal fun AppRoot(
         top is Screen.Search ||
         // S-041 FR-B7 (T-238, amend S-020 FR-A1/OQ-035): панель открывается и
         // в редакторе — переключение буфера сохраняет dirty-правки в буфере.
-        top is Screen.Editor
+        top is Screen.Editor ||
+        // S-041 FR-O9 (ред. M54 dogfood, T-242): *Occur* — полноправный буфер,
+        // левая панель доступна и на его экране (строка *Occur* выделена).
+        top is Screen.Occur
     val openDrawer: () -> Unit = {
         AppLog.event("ui.drawer.open")
         filterPanelOpen = false
@@ -257,7 +260,11 @@ internal fun AppRoot(
         quickPanelOpen = true
     }
     val closeQuickPanel: () -> Unit = {
-        AppLog.event("ui.outline.quick_panel.close")
+        // S-041 FR-O9 (ред. M54 dogfood, T-242): та же hoisted-панель обслуживает
+        // outline и *Occur* — событие закрытия скоуплено верхним экраном.
+        AppLog.event(
+            if (navState.top is Screen.Occur) "ui.occur.quick_close" else "ui.outline.quick_panel.close",
+        )
         quickPanelOpen = false
     }
     // On wide screens the drawer is permanent and has no hamburger.
@@ -403,7 +410,9 @@ internal fun AppRoot(
     val drawerContent: @Composable ColumnScope.() -> Unit = {
         FileDrawerContent(
             state = folderState,
-            currentPath = currentFilePath,
+            // S-041 FR-O9 (ред. M54 dogfood, T-242): на экране *Occur* текущий
+            // буфер — специальный слот (строка *Occur* выделена), не файл под ним.
+            currentPath = if (top is Screen.Occur) BufferListModel.OCCUR_PATH else currentFilePath,
             buffers = bufferState.entries,
             dirtyPaths = bufferState.dirtyPaths,
             onBufferClick = onBufferClick,
@@ -466,9 +475,10 @@ internal fun AppRoot(
         navState = navState,
         signals = BackSignals(
             filterPanelOpen = filterPanelOpen,
-            // Сигнал скоуплен верхним outline: hoisted-флаг переживает
-            // навигацию, чужие экраны «Назад» не перехватываются (T-228).
-            outlineQuickPanelOpen = quickPanelOpen && top is Screen.Outline,
+            // Сигнал скоуплен верхним outline/occur: hoisted-флаг переживает
+            // навигацию, чужие экраны «Назад» не перехватываются (T-228;
+            // S-041 FR-O9 ред. M54 dogfood, T-242 — *Occur* делит ту же панель).
+            outlineQuickPanelOpen = quickPanelOpen && (top is Screen.Outline || top is Screen.Occur),
             drawerOpen = drawerOpen,
             // S-041 FR-B7 (T-238): dirty больше не перехватывает «Назад»
             // (буфер жив); guard редактора сообщает только о конфликте сохранения.
@@ -580,12 +590,21 @@ internal fun AppRoot(
             Screen.AgendaHelp -> AgendaHelpScreen(onBack = pop)
 
             // S-041 FR-O3/O4 (T-239): *Occur* — снапшот в реестре, прыжок
-            // push'ится поверх (FR-O4), «Назад» возвращает к списку.
+            // push'ится поверх (FR-O4 ред.: scroll-only, «Назад» в один шаг).
+            // FR-O9 (ред. M54 dogfood, T-242): паритет с обычным буфером — FAB/
+            // палитра, левая панель (☰/свайп), правая панель-меню (hoisted
+            // quickPanelOpen), switch-to-buffer (sheet) и kill-buffer (pop).
             Screen.Occur -> OccurRoute(
                 registry = bufferRegistry,
                 repository = container.outlineRepository,
                 onBack = pop,
                 onJump = { target -> push(target) },
+                onOpenDrawer = drawerOnOpen,
+                quickPanelOpen = quickPanelOpen,
+                onOpenQuickPanel = openQuickPanel,
+                onCloseQuickPanel = closeQuickPanel,
+                onSwitchToBuffer = { bufferSheetOpen = true },
+                onKillBuffer = { onBufferKill(BufferListModel.OCCUR_PATH) },
             )
 
             Screen.CaptureTemplates -> CaptureTemplatesRoute(

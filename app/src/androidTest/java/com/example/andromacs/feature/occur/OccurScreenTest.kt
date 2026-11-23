@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -31,6 +32,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.onRoot
 import androidx.test.espresso.Espresso
@@ -53,6 +55,7 @@ import com.example.andromacs.feature.editor.EditorRoute
 import com.example.andromacs.feature.editor.EditorSaveRepository
 import com.example.andromacs.feature.files.FileDrawerContent
 import com.example.andromacs.feature.files.FolderSetupState
+import com.example.andromacs.feature.mx.MxBufferSheet
 import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.feature.outline.OutlineDocumentRepository
 import com.example.andromacs.feature.outline.OutlineLoadResult
@@ -146,6 +149,9 @@ class OccurScreenTest {
         val bufferState by registry.state.collectAsState()
         val outlineGuard = remember { ScreenBackGuard() }
         val editorGuard = remember { ScreenBackGuard() }
+        // S-041 FR-O9 (ред. M54 dogfood, T-242): hoisted panels/sheet как в AppRoot.
+        var quickPanelOpen by remember { mutableStateOf(false) }
+        var bufferSheetOpen by remember { mutableStateOf(false) }
 
         LaunchedEffect(navState.top) {
             when (val top = navState.top) {
@@ -178,15 +184,23 @@ class OccurScreenTest {
                 HomeScreen.AGENDA,
             )
         }
+        val openQuickPanel: () -> Unit = {
+            if (drawerState.targetValue == DrawerValue.Open) closeDrawer()
+            quickPanelOpen = true
+        }
+        val closeQuickPanel: () -> Unit = { quickPanelOpen = false }
 
         NavigationBackHandler(
             navState = navState,
             signals = BackSignals(
                 drawerOpen = drawerState.targetValue == DrawerValue.Open,
+                outlineQuickPanelOpen = quickPanelOpen &&
+                    (top is Screen.Occur || top is Screen.Outline),
                 editorSaveConflict = editorGuard.active,
                 outlineNarrowingActive = outlineGuard.active,
             ),
             onCloseDrawer = closeDrawer,
+            onCloseQuickPanel = closeQuickPanel,
             onHandledByScreen = {
                 when (navState.top) {
                     is Screen.Editor -> editorGuard.requestBack()
@@ -203,7 +217,7 @@ class OccurScreenTest {
             drawerContent = {
                 FileDrawerContent(
                     state = FolderSetupState.Loaded(folderUri = "content://test", files = emptyList()),
-                    currentPath = currentFilePath,
+                    currentPath = if (top is Screen.Occur) BufferListModel.OCCUR_PATH else currentFilePath,
                     buffers = bufferState.entries,
                     dirtyPaths = bufferState.dirtyPaths,
                     onBufferClick = { path ->
@@ -274,9 +288,32 @@ class OccurScreenTest {
                     repository = outlineRepository,
                     onBack = { navState = navState.pop() },
                     onJump = { target -> navState = navState.push(target) },
+                    onOpenDrawer = openDrawer,
+                    quickPanelOpen = quickPanelOpen,
+                    onOpenQuickPanel = openQuickPanel,
+                    onCloseQuickPanel = closeQuickPanel,
+                    onSwitchToBuffer = { bufferSheetOpen = true },
+                    onKillBuffer = { killBuffer(BufferListModel.OCCUR_PATH) },
                 )
                 else -> Text("unsupported screen")
             }
+        }
+
+        // Sheet switch-to-buffer (S-041 FR-M2/FR-O9) — как в AppRoot.
+        if (bufferSheetOpen) {
+            MxBufferSheet(
+                buffers = bufferState.entries,
+                dirtyPaths = bufferState.dirtyPaths,
+                currentPath = if (top is Screen.Occur) BufferListModel.OCCUR_PATH else currentFilePath,
+                onDismiss = { bufferSheetOpen = false },
+                onBufferClick = { path ->
+                    bufferSheetOpen = false
+                    val entry = registry.state.value.entries.firstOrNull { it.path == path }
+                    if (entry != null) {
+                        navState = BufferNavigation.switchTo(navState, entry)
+                    }
+                },
+            )
         }
     }
 
@@ -302,8 +339,8 @@ class OccurScreenTest {
         if (tag != null) {
             composeRule.onNodeWithTag(tag).performClick()
         } else {
-            // The Occur screen has no hamburger (AppRoot shows the drawer on
-            // the file screens): the harness reaches it via the edge swipe.
+            // Fallback edge swipe (the Occur screen now has its own hamburger,
+            // FR-O9 ред. M54 dogfood — the drawer-open branch above is used).
             composeRule.onRoot().performTouchInput {
                 swipeRight(startX = 1f, endX = width * 0.6f)
             }
@@ -360,26 +397,23 @@ class OccurScreenTest {
     }
 
     @Test
-    fun tapMatch_jumpsToTheOwnerHeadline_backReturnsToTheList() {
+    fun tapMatch_jumpsScrollOnly_backReturnsToTheListInOneStep() {
         setHarness()
         waitOutline()
         runOccur(outlineOccur, "body")
         waitOccurList()
 
         composeRule.onNodeWithTag("occur-match-3").performClick()
-        // The jump narrows the tree to the owner «Child» (line 2) — the
-        // first visible row is the child headline, not the file root.
+        // FR-O4 ред. M54 dogfood (T-242): the jump SCROLLS to the owner «Child»
+        // (line 2) WITHOUT narrowing — the row is visible, the tree is intact.
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("outline-row-2").fetchSemanticsNodes().isNotEmpty()
         }
-        // FR-O4: the jump focused the owner headline «Child» (line 2).
-        composeRule.waitUntil(5_000) { session.current("home.org").focus != null }
-        assertEquals("Child", session.current("home.org").focus?.title)
+        // No narrowing was applied (scroll-only, initialFocus=false): a focus
+        // jump would have set the narrowing session focus to «Child».
+        assertNull(session.current("home.org").focus)
 
-        // «Назад»: the active narrowing is cancelled first (S-026 matrix),
-        // the second Back returns to *Occur* (FR-O4).
-        Espresso.pressBack()
-        composeRule.waitForIdle()
+        // ONE system Back returns straight to *Occur* (no narrowing to cancel).
         Espresso.pressBack()
         composeRule.waitForIdle()
         waitOccurList()
@@ -397,11 +431,12 @@ class OccurScreenTest {
         waitOccurList()
 
         composeRule.onNodeWithTag("occur-match-3").performClick()
-        composeRule.waitUntil(5_000) { session.current("home.org").focus != null }
-        // Back 1: cancel the jump narrowing; Back 2: to *Occur*; Back 3:
-        // to the original outline.
-        Espresso.pressBack()
-        composeRule.waitForIdle()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("outline-row-2").fetchSemanticsNodes().isNotEmpty()
+        }
+        // FR-O4 ред.: scroll-only jump, no narrowing. Back 1: to *Occur*;
+        // Back 2: to the original outline (one step each, no focus to cancel).
+        assertNull(session.current("home.org").focus)
         Espresso.pressBack()
         composeRule.waitForIdle()
         waitOccurList()
@@ -613,6 +648,142 @@ class OccurScreenTest {
         }
         composeRule.onNodeWithTag("occur-stale").assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.occur_stale)).assertIsDisplayed()
+    }
+
+    // ------------------------------------------------------------------
+    // Паритет *Occur* с обычным буфером (S-041 FR-O9 ред. M54 dogfood, T-242)
+    // ------------------------------------------------------------------
+
+    private fun openOccurPalette() {
+        composeRule.onNodeWithTag("occur-mx-fab").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun occurFab_opensPaletteWithTheThreeBufferCommands() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        openOccurPalette()
+        // FR-O9: ровно 3 buffer-команды (forOccur), org-команды и occur скрыты.
+        composeRule.onNodeWithTag("mx-item-kill-buffer", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-switch-to-buffer", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-occur").assertDoesNotExist()
+        composeRule.onNodeWithTag("mx-item-org-todo").assertDoesNotExist()
+    }
+
+    @Test
+    fun occurMxKillBuffer_killsTheSlotAndPopsToTheSource() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        openOccurPalette()
+        composeRule.onNodeWithTag("mx-item-kill-buffer", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+
+        // FR-O5/O9: kill *Occur* удаляет снапшот; экран на вершине — pop.
+        assertNull(registry.occur.value)
+        waitOutline()
+        assertTrue(navStateRef?.stack?.none { it is Screen.Occur } == true)
+    }
+
+    @Test
+    fun occurMxListBuffers_opensTheDrawerWithOccurRowSelected() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        openOccurPalette()
+        composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true).performClick()
+        composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == true }
+
+        composeRule.onNodeWithTag("drawer-buffers").assertIsDisplayed()
+        // FR-O9: строка *Occur* выделена как текущий буфер (currentPath=OCCUR_PATH).
+        composeRule.onNodeWithTag("drawer-buffer-occur").assertIsSelected()
+    }
+
+    @Test
+    fun occurMxSwitchToBuffer_opensTheBufferSheet() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        openOccurPalette()
+        composeRule.onNodeWithTag("mx-item-switch-to-buffer", useUnmergedTree = true).performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("mx-buffer-sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("mx-buffer-item:${BufferListModel.OCCUR_PATH}").assertIsDisplayed()
+    }
+
+    @Test
+    fun occurHamburger_opensTheDrawer_occurRowIsCurrent() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        // FR-O9: ☰ в шапке Occur (тег drawer-open) открывает левую панель.
+        composeRule.onNodeWithTag("drawer-open").performClick()
+        composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == true }
+        composeRule.onNodeWithTag("drawer-buffer-occur").assertIsSelected()
+    }
+
+    @Test
+    fun occurRightSwipe_opensQuickMenu_backClosesItFirst() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        // FR-O9/FR-G3: свайп справа налево открывает правую панель (QUICK_OCCUR).
+        composeRule.onNodeWithTag("occur-list").performTouchInput { swipeLeft() }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-quick-panel").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("occur-quick-panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-quick-item-kill-buffer", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-quick-item-list-buffers", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-quick-item-switch-to-buffer", useUnmergedTree = true)
+            .assertIsDisplayed()
+
+        // «Назад» закрывает панель первой (CloseQuickPanel), экран остаётся.
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-quick-panel").assertDoesNotExist()
+        composeRule.onNodeWithTag("occur-count").assertIsDisplayed()
+        assertTrue(navStateRef?.top is Screen.Occur)
+    }
+
+    @Test
+    fun occurLeftSwipe_withOpenQuickMenu_closesIt() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        composeRule.onNodeWithTag("occur-list").performTouchInput { swipeLeft() }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-quick-panel").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Свайп слева направо при открытой панели закрывает её (не drawer).
+        composeRule.onNodeWithTag("occur-quick-panel-scrim").performTouchInput { swipeRight() }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-quick-panel").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag("occur-count").assertIsDisplayed()
+        assertTrue(drawerStateRef?.isOpen == false)
     }
 
     @Test

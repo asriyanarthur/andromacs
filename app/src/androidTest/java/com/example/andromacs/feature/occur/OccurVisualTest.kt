@@ -4,18 +4,27 @@ import android.content.ContentValues
 import android.graphics.Bitmap
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.andromacs.core.io.OrgFileSummary
 import com.example.andromacs.core.parser.OccurMatch
 import com.example.andromacs.core.parser.SearchHighlightSpan
+import com.example.andromacs.feature.buffer.BufferEntry
+import com.example.andromacs.feature.buffer.BufferListModel
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.buffer.BufferView
 import com.example.andromacs.feature.buffer.OccurSnapshot
+import com.example.andromacs.feature.files.FileDrawerContent
+import com.example.andromacs.feature.files.FolderSetupState
 import com.example.andromacs.feature.outline.OutlineDocumentRepository
 import com.example.andromacs.feature.outline.OutlineLoadResult
+import com.example.andromacs.ui.navigation.DrawerHost
 import com.example.andromacs.ui.theme.AndromacsTheme
 import java.io.File
 import java.io.FileOutputStream
@@ -183,5 +192,110 @@ class OccurVisualTest {
             }
         }
         capture("t239-dark-dialog")
+    }
+
+    // ------------------------------------------------------------------
+    // Паритет *Occur* (S-041 FR-O9 ред. M54 dogfood, T-242): FAB, правая
+    // панель-меню и фильтр панели над обеими секциями — light/dark.
+    // ------------------------------------------------------------------
+
+    private fun seededRegistry(): BufferRegistry =
+        BufferRegistry().apply { setOccur(seedSnapshot()) }
+
+    @Test
+    fun occurQuickPanel_light() {
+        composeRule.setContent {
+            AndromacsTheme(darkTheme = false) {
+                OccurRoute(
+                    registry = seededRegistry(),
+                    repository = RevisionRepository(6L),
+                    onBack = {},
+                    onJump = {},
+                    quickPanelOpen = true,
+                )
+            }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-quick-panel").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertBelowStatusBar("occur-mx-fab")
+        capture("t242-light-occur-quick")
+    }
+
+    @Test
+    fun occurQuickPanel_dark() {
+        composeRule.setContent {
+            AndromacsTheme(darkTheme = true) {
+                OccurRoute(
+                    registry = seededRegistry(),
+                    repository = RevisionRepository(6L),
+                    onBack = {},
+                    onJump = {},
+                    quickPanelOpen = true,
+                )
+            }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-quick-panel").fetchSemanticsNodes().isNotEmpty()
+        }
+        capture("t242-dark-occur-quick")
+    }
+
+    private val drawerFiles = listOf(
+        OrgFileSummary("home.org", "home.org", 1_000L, 1_000L),
+        OrgFileSummary("projects/todo.org", "todo.org", 1_000L, 1_000L),
+    )
+
+    @Composable
+    private fun DrawerCapture(dark: Boolean) {
+        AndromacsTheme(darkTheme = dark) {
+            DrawerHost(
+                drawerState = rememberDrawerState(DrawerValue.Open),
+                expanded = true,
+                drawerContent = {
+                    FileDrawerContent(
+                        state = FolderSetupState.Loaded(folderUri = "content://test", files = drawerFiles),
+                        currentPath = BufferListModel.OCCUR_PATH,
+                        buffers = listOf(
+                            BufferEntry(BufferListModel.OCCUR_PATH, BufferView.OUTLINE),
+                            BufferEntry("home.org", BufferView.OUTLINE),
+                        ),
+                        onFileClick = {},
+                        onRefresh = {},
+                        onChooseFolder = {},
+                        onFolderScreen = {},
+                        onSearch = {},
+                        onAgenda = {},
+                        onSettings = {},
+                    )
+                },
+            ) {
+                OccurRoute(
+                    registry = seededRegistry(),
+                    repository = RevisionRepository(6L),
+                    onBack = {},
+                    onJump = {},
+                )
+            }
+        }
+    }
+
+    @Test
+    fun drawerFilterAboveSections_light() {
+        composeRule.setContent { DrawerCapture(dark = false) }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("drawer-buffers").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertBelowStatusBar("drawer-filter")
+        capture("t242-light-drawer-filter")
+    }
+
+    @Test
+    fun drawerFilterAboveSections_dark() {
+        composeRule.setContent { DrawerCapture(dark = true) }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("drawer-buffers").fetchSemanticsNodes().isNotEmpty()
+        }
+        capture("t242-dark-drawer-filter")
     }
 }
