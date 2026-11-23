@@ -34,7 +34,8 @@
 ;;
 ;;   hello          handshake, protocol 1
 ;;   status         availability, bridge version, index size
-;;   agenda/build   active TODO entries (or an org MATCH query) from the mirror
+;;   agenda/build   active TODO entries (or an org MATCH query) from the mirror;
+;;                  an empty query is served from the in-memory index (S-042)
 ;;   file/index     (re)parse one mirror file into the in-memory index
 ;;   file/changed   re-index a changed mirror file
 ;;   outline/query  headlines of one file, filtered by an org MATCH query
@@ -78,7 +79,7 @@
 (defconst andromacs-bridge-protocol-version "1"
   "Protocol version implemented by this bridge (S-008).")
 
-(defconst andromacs-bridge-version "5"
+(defconst andromacs-bridge-version "6"
   "Bridge implementation version, reported by `hello'/`status'.
 2 = semantic methods from S-011 (agenda/index/outline).
 3 = capture/render write-proposal (ADR-0023, T-094): the engine fills an
@@ -86,7 +87,8 @@ org-capture template and computes an insertion position, but never writes.
 4 = refile/plan write-proposal (ADR-0023, T-095): the engine extracts a subtree
 and simulates org-refile's cut/paste for two files, but never writes.
 5 = export/run (ADR-0023 §3, T-096): html/txt export into a NEW temp file
-inside `.exports/' — the bridge's only write; the source is only read.")
+inside `.exports/' — the bridge's only write; the source is only read.
+6 = agenda/build (empty query) from the in-memory index (S-042 FR-1, T-245).")
 
 (defconst andromacs-bridge-entry-limit 2000
   "Upper bound on entries built for one response (S-011 FR-3).
@@ -114,6 +116,14 @@ The self-test binds this to nil to call the handlers directly.")
 
 (defvar andromacs-bridge--org-ready nil
   "Non-nil once `org' has been required (keeps `hello' cheap).")
+
+;; The sidecar is a long-lived batch process answering synchronous requests.
+;; A higher GC threshold keeps full-heap collections out of the agenda hot
+;; path so request latency stays predictable (T-245, S-042 FR-1.5): the
+;; default 800 KB fires a collection every few agenda/build calls on a large
+;; mirror, adding ~150 ms pauses.  16 MB bounds the garbage ceiling while
+;; letting a warm agenda call run collection-free.
+(setq gc-cons-threshold 16000000)
 
 ;;; Runtime environment ------------------------------------------------------
 
@@ -314,6 +324,15 @@ with their own `#+TODO:' directive still win."
     (signal 'andromacs-bridge-invalid-params
             (list (format "no such file in mirror: %s" file))))
   (andromacs-bridge--org)
+  ;; `org-map-entries' opens FILE with `find-file-noselect', which reuses an
+  ;; existing visiting buffer WITHOUT reverting external edits: a stale scan
+  ;; cache would hide the very mtime change the index freshness check relies
+  ;; on (T-245, S-042 FR-1.4).  The bridge only ever reads files (writes go
+  ;; through the app, ADR-0023), so a visiting buffer is an unmodified scan
+  ;; cache -- drop it and let the scan re-read the current disk content.
+  (let ((buf (get-file-buffer file)))
+    (when (and buf (not (buffer-modified-p buf)))
+      (kill-buffer buf)))
   (let ((org-inhibit-startup t)
         (org-startup-folded nil)
         (org-agenda-files nil)
@@ -979,20 +998,30 @@ The source file is only read; the only write is the new `.exports/' file."
 
 (defun andromacs-bridge--agenda (query)
   "Build agenda entries from the mirror, optionally filtered by org QUERY.
-Empty QUERY means \"all active TODO entries\", like the native agenda."
+Empty QUERY means \"all active TODO entries\", like the native agenda; the
+headlines then come from the in-memory index (`--cached-headlines', mtime
+freshness) instead of a fresh scan (S-042 FR-1, T-245).  A non-empty QUERY
+keeps the full `org-map-entries' scan: MATCH semantics belong to org."
   (let ((match (and (stringp query)
                     (not (string-empty-p (string-trim query)))
                     (string-trim query)))
         (entries nil)
+        (count 0)
         (truncated nil))
     (dolist (path (andromacs-bridge--org-files))
       (unless truncated
-        (dolist (headline (andromacs-bridge--headlines
-                           (andromacs-bridge--file-name path) match))
+        (dolist (headline (if match
+                              (andromacs-bridge--headlines
+                               (andromacs-bridge--file-name path) match)
+                            (andromacs-bridge--cached-headlines path)))
           (when (and (not truncated) (andromacs-bridge--active-p headline))
-            (if (>= (length entries) andromacs-bridge-entry-limit)
+            ;; A counter, not `(length entries)': the list grows to the limit,
+            ;; so a per-push length walk is O(n^2) (T-245 warm budget).  The
+            ;; truncation point and `truncated' semantics are unchanged.
+            (if (>= count andromacs-bridge-entry-limit)
                 (setq truncated t)
-              (push (andromacs-bridge--agenda-entry path headline) entries))))))
+              (push (andromacs-bridge--agenda-entry path headline) entries)
+              (setq count (1+ count)))))))
     (let ((result (andromacs-bridge--bounded :entries (nreverse entries))))
       (if truncated (plist-put result :truncated t) result))))
 
