@@ -19,7 +19,6 @@ import com.example.andromacs.core.mirror.MirrorStatus
 import com.example.andromacs.core.mirror.MirrorStatusStore
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaGroups
-import com.example.andromacs.core.parser.AgendaMode
 import com.example.andromacs.core.parser.AgendaSection
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
@@ -277,21 +276,182 @@ class AgendaViewModelTest {
     }
 
     @Test
-    fun `mode switch changes visible sections`() = runTest {
+    fun `view mode switch changes visible sections`() = runTest {
         val repository = FakeAgendaRepository().apply {
             groups = AgendaGroups(
                 today = listOf(entry("Today")),
-                thisWeek = listOf(entry("Week")),
+                thisWeek = listOf(entry("Week", due = today.plusDays(2))),
             )
         }
         val viewModel = viewModel(repository, testScheduler)
         viewModel.refresh()
         advanceUntilIdle()
 
-        viewModel.setMode(AgendaMode.WEEK)
-
-        assertEquals(AgendaMode.WEEK, viewModel.state.value.mode)
+        // T-249 (S-043 FR-13): дефолт — «Неделя» (WEEK-модель).
+        assertEquals(AgendaViewMode.WEEK, viewModel.state.value.viewMode)
         assertEquals(2, viewModel.state.value.sections.size)
+
+        // «Даты»: датированные записи — в dateGroups, секций нет (noDate пуст).
+        viewModel.setViewMode(AgendaViewMode.DATES)
+        assertEquals(AgendaViewMode.DATES, viewModel.state.value.viewMode)
+        assertTrue(viewModel.state.value.sections.isEmpty())
+        assertEquals(2, viewModel.state.value.dateGroups.size)
+
+        // «Список»: те же секции, что и «Неделя» (дневные заголовки — на экране).
+        viewModel.setViewMode(AgendaViewMode.LIST)
+        assertEquals(2, viewModel.state.value.sections.size)
+        assertTrue(viewModel.state.value.dateGroups.isEmpty())
+    }
+
+    // --- T-249 (S-043 FR-13): навигация по неделям ---------------------------
+
+    @Test
+    fun `week navigation shifts the offset and the label window`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Today")))
+        }
+        val viewModel = viewModel(repository, testScheduler)
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertEquals(0, viewModel.state.value.weekOffset)
+
+        viewModel.nextWeek()
+        advanceUntilIdle()
+        assertEquals(1, viewModel.state.value.weekOffset)
+        assertEquals(
+            today.plusDays(7),
+            AgendaPresentation.weekStart(viewModel.state.value.today, viewModel.state.value.weekOffset),
+        )
+
+        viewModel.prevWeek()
+        viewModel.prevWeek()
+        advanceUntilIdle()
+        assertEquals(-1, viewModel.state.value.weekOffset)
+        assertEquals(today.minusDays(7), AgendaPresentation.weekStart(today, -1))
+    }
+
+    @Test
+    fun `forward week navigation reloads with a widened window`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Today")))
+        }
+        val viewModel = viewModel(repository, testScheduler)
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertEquals(today.plusDays(7), repository.lastWeekEnd)
+        val callsAfterLoad = repository.calls
+
+        viewModel.nextWeek()
+        advanceUntilIdle()
+
+        // Окно загрузки расширено до today+14.
+        assertEquals(today.plusDays(14), repository.lastWeekEnd)
+        assertEquals(callsAfterLoad + 1, repository.calls)
+
+        // Шаг назад к текущей неделе сужает окно обратно (иначе расширенный
+        // THIS_WEEK протёк бы в offset 0).
+        viewModel.prevWeek()
+        advanceUntilIdle()
+        assertEquals(0, viewModel.state.value.weekOffset)
+        assertEquals(today.plusDays(7), repository.lastWeekEnd)
+        assertEquals(callsAfterLoad + 2, repository.calls)
+    }
+
+    @Test
+    fun `backward week navigation does not reload and keeps overdue anchored`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(
+                overdue = listOf(
+                    entry("LastWeek", due = today.minusDays(3)),
+                    entry("Ancient", due = today.minusDays(30)),
+                ),
+                today = listOf(entry("Today")),
+            )
+        }
+        val viewModel = viewModel(repository, testScheduler)
+        viewModel.refresh()
+        advanceUntilIdle()
+        val callsAfterLoad = repository.calls
+
+        viewModel.prevWeek()
+        advanceUntilIdle()
+
+        // Прошлое уже в OVERDUE — перезагрузка не нужна.
+        assertEquals(callsAfterLoad, repository.calls)
+        // Просрочка считается от РЕАЛЬНОГО сегодня: секция не смещается.
+        assertEquals(2, viewModel.state.value.groups.overdueCount)
+        assertEquals(1, viewModel.state.value.groups.todayCount)
+        // THIS_WEEK показывает записи смещённой недели (из OVERDUE).
+        val thisWeek = viewModel.state.value.sections
+            .first { it.section == AgendaSection.THIS_WEEK }
+        assertEquals(listOf("LastWeek"), thisWeek.entries.map { it.headline })
+    }
+
+    @Test
+    fun `week offset survives a refresh`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Today")))
+        }
+        val viewModel = viewModel(repository, testScheduler)
+        viewModel.refresh()
+        advanceUntilIdle()
+        viewModel.nextWeek()
+        advanceUntilIdle()
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        assertEquals(1, viewModel.state.value.weekOffset)
+        assertEquals(today.plusDays(14), repository.lastWeekEnd)
+    }
+
+    @Test
+    fun `week navigation in query mode shifts presentation without reload`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(today = listOf(entry("Native")))
+        }
+        val engine = FakeEmacsEngine()
+        val viewModel = viewModel(repository, testScheduler, engine)
+        viewModel.refresh()
+        advanceUntilIdle()
+        engine.enqueueSuccess(AgendaBuildResult(entries = emptyList()))
+        viewModel.runQuery("x")
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.queryActive)
+        val callsAfterQuery = repository.calls
+
+        viewModel.nextWeek()
+        advanceUntilIdle()
+
+        // Query-режим не сбрасывается и не перезагружается нативно.
+        assertEquals(1, viewModel.state.value.weekOffset)
+        assertTrue(viewModel.state.value.queryActive)
+        assertEquals(callsAfterQuery, repository.calls)
+    }
+
+    @Test
+    fun `clear filters resets tags too`() = runTest {
+        val repository = FakeAgendaRepository().apply {
+            groups = AgendaGroups(
+                today = listOf(
+                    entry("Work", tags = listOf("work")),
+                    entry("Home", tags = listOf("home")),
+                ),
+            )
+        }
+        val viewModel = viewModel(repository, testScheduler)
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        viewModel.toggleTag("work")
+        advanceUntilIdle()
+        assertEquals(setOf("work"), viewModel.state.value.filter.tags)
+
+        viewModel.clearFilters()
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.filter.tags.isEmpty())
+        assertFalse(viewModel.state.value.filter.isActive)
+        assertEquals(2, viewModel.state.value.groups.todayCount)
     }
 
     @Test
@@ -865,12 +1025,17 @@ class AgendaViewModelTest {
         var lastToday: LocalDate? = null
             private set
 
+        /** T-249: the week window end of the last load (default = today + 7). */
+        var lastWeekEnd: LocalDate? = null
+            private set
+
         /** Simulates an in-flight load so coalescing/trailing can be observed. */
         var loadDelayMs: Long = 0
 
-        override suspend fun load(today: LocalDate): AgendaGroups {
+        override suspend fun load(today: LocalDate, weekEnd: LocalDate): AgendaGroups {
             calls++
             lastToday = today
+            lastWeekEnd = weekEnd
             if (loadDelayMs > 0) delay(loadDelayMs)
             error?.let { throw it }
             return groups

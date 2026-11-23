@@ -36,6 +36,11 @@ object MxCommands {
     const val ORG_CAPTURE = "org-capture"
     const val ORG_EXPORT = "org-export"
 
+    // Agenda-only command (S-043 FR-13, T-249): the «?» help button left the
+    // agenda chrome — the help screen is reached through M-x now. Lives
+    // OUTSIDE `ALL` (the outline palette does not show it), like EDITOR_FILE.
+    const val AGENDA_HELP = "agenda-help"
+
     // Buffer commands (S-041 FR-M1, ред. M54, T-240): occur scans the current
     // buffer, the other three manage the session buffer list (T-238 registry).
     // They are FILE commands of `ALL`; the agenda shows only list-buffers and
@@ -241,22 +246,39 @@ object MxCommands {
     fun byId(id: String): MxCommand? = ALL.firstOrNull { command -> command.id == id }
 
     /**
-     * The agenda palette (S-038 FR-G2, ред. M47, T-227; ред. M54, T-240): only
-     * the commands that apply to the agenda. `org-capture` while the route
-     * exposes its callback ([captureAvailable]); the buffer commands
-     * `list-buffers`/`switch-to-buffer` (S-041 FR-M1/M3, OQ-S041-7) while the
-     * route exposes theirs ([listBuffersAvailable]/[switchBufferAvailable]) —
-     * Emacs `C-x b` works from anywhere. `occur`/`kill-buffer` are hidden (no
-     * current buffer on the agenda), `org-agenda-list` is hidden (the agenda
-     * is already open) and the outline heading/file commands do not apply.
-     * With every callback present the palette holds **3** commands, by id
-     * (FR-M3). Pure, JVM-testable.
+     * Agenda-only FILE commands (S-043 FR-13, T-249), by id. Deliberately NOT
+     * part of [ALL]: the outline palette does not show them (pattern of
+     * [EDITOR_FILE]).
+     */
+    val AGENDA_FILE: List<MxCommand> = listOf(
+        MxCommand(
+            id = AGENDA_HELP,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_agenda_help,
+            aliases = listOf("справка", "помощь"),
+        ),
+    )
+
+    /**
+     * The agenda palette (S-038 FR-G2, ред. M47, T-227; ред. M54, T-240;
+     * ред. M56, T-249): only the commands that apply to the agenda.
+     * `agenda-help` (S-043 FR-13: the «?» button is gone, help lives in M-x)
+     * while [helpAvailable]; `org-capture` while the route exposes its callback
+     * ([captureAvailable]); the buffer commands `list-buffers`/`switch-to-buffer`
+     * (S-041 FR-M1/M3, OQ-S041-7) while the route exposes theirs
+     * ([listBuffersAvailable]/[switchBufferAvailable]) — Emacs `C-x b` works
+     * from anywhere. `occur`/`kill-buffer` are hidden (no current buffer on the
+     * agenda), `org-agenda-list` is hidden (the agenda is already open) and the
+     * outline heading/file commands do not apply. With every callback present
+     * the palette holds **4** commands, by id (FR-M3). Pure, JVM-testable.
      */
     fun forAgenda(
         captureAvailable: Boolean,
         listBuffersAvailable: Boolean = false,
         switchBufferAvailable: Boolean = false,
+        helpAvailable: Boolean = true,
     ): List<MxCommand> = listOfNotNull(
+        if (helpAvailable) AGENDA_FILE.first() else null,
         if (listBuffersAvailable) byId(LIST_BUFFERS) else null,
         if (captureAvailable) byId(ORG_CAPTURE) else null,
         if (switchBufferAvailable) byId(SWITCH_TO_BUFFER) else null,

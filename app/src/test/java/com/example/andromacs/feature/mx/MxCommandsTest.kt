@@ -2,6 +2,7 @@ package com.example.andromacs.feature.mx
 
 import com.example.andromacs.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -122,21 +123,45 @@ class MxCommandsTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `forAgenda with capture available is only org-capture`() {
+    fun `forAgenda with capture available is agenda-help and org-capture`() {
         // Буферные колбэки по умолчанию false (ред. M54): состав без них —
-        // прежний org-capture.
+        // agenda-help (T-249: справка переехала в M-x) + org-capture.
         val commands = MxCommands.forAgenda(captureAvailable = true)
 
-        assertEquals(listOf(MxCommands.ORG_CAPTURE), commands.map { it.id })
-        assertEquals(MxCommand.Kind.FILE, commands.single().kind)
+        assertEquals(listOf(MxCommands.AGENDA_HELP, MxCommands.ORG_CAPTURE), commands.map { it.id })
+        assertTrue(commands.all { it.kind == MxCommand.Kind.FILE })
         // org-agenda-list скрыт (повестка уже открыта), строчные/файловые outline — нет.
         assertTrue(commands.none { it.id == MxCommands.ORG_AGENDA_LIST })
-        assertTrue(commands.all { it.kind == MxCommand.Kind.FILE })
     }
 
     @Test
-    fun `forAgenda without capture is empty`() {
-        assertEquals(emptyList<MxCommand>(), MxCommands.forAgenda(captureAvailable = false))
+    fun `forAgenda without capture keeps only agenda-help`() {
+        assertEquals(
+            listOf(MxCommands.AGENDA_HELP),
+            MxCommands.forAgenda(captureAvailable = false).map { it.id },
+        )
+        // helpAvailable=false (прямые вызовы/тесты без справки) — палитра пуста.
+        assertEquals(
+            emptyList<MxCommand>(),
+            MxCommands.forAgenda(captureAvailable = false, helpAvailable = false),
+        )
+    }
+
+    @Test
+    fun `agenda-help is an agenda-only FILE entry outside ALL`() {
+        // T-249 (S-043 FR-13): кнопка «?» убрана — справка через M-x.
+        val command = MxCommands.AGENDA_FILE.single()
+        assertEquals(MxCommands.AGENDA_HELP, command.id)
+        assertEquals(MxCommand.Kind.FILE, command.kind)
+        assertEquals(R.string.mx_desc_agenda_help, command.descriptionRes)
+        assertEquals(listOf("справка", "помощь"), command.aliases)
+        assertTrue(MxCommands.ALL.none { it.id == MxCommands.AGENDA_HELP })
+        assertNull(MxCommands.byId(MxCommands.AGENDA_HELP))
+        // Ищется по алиасу (FR-M5).
+        assertEquals(
+            MxCommands.AGENDA_HELP,
+            MxCommands.filter(MxCommands.forAgenda(true), "справка").first().id,
+        )
     }
 
     // ------------------------------------------------------------------
@@ -144,7 +169,7 @@ class MxCommandsTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `forAgenda with every callback is the three commands of FR-M1`() {
+    fun `forAgenda with every callback is the four commands of FR-M1 plus help`() {
         val commands = MxCommands.forAgenda(
             captureAvailable = true,
             listBuffersAvailable = true,
@@ -152,28 +177,33 @@ class MxCommandsTest {
         )
 
         // FR-M3: файловая группа по id; occur/kill-buffer скрыты (нет
-        // текущего буфера на повестке, OQ-S041-7).
+        // текущего буфера на повестке, OQ-S041-7). agenda-help — первый (T-249).
         assertEquals(
-            listOf(MxCommands.LIST_BUFFERS, MxCommands.ORG_CAPTURE, MxCommands.SWITCH_TO_BUFFER),
+            listOf(
+                MxCommands.AGENDA_HELP,
+                MxCommands.LIST_BUFFERS,
+                MxCommands.ORG_CAPTURE,
+                MxCommands.SWITCH_TO_BUFFER,
+            ),
             commands.map { it.id },
         )
-        assertEquals(3, commands.size)
+        assertEquals(4, commands.size)
         assertTrue(commands.all { it.kind == MxCommand.Kind.FILE })
         assertTrue(commands.none { it.id == MxCommands.OCCUR })
         assertTrue(commands.none { it.id == MxCommands.KILL_BUFFER })
         // Каждый колбэк скрывает только свою команду (FR-T5).
         assertEquals(
-            listOf(MxCommands.ORG_CAPTURE, MxCommands.SWITCH_TO_BUFFER),
+            listOf(MxCommands.AGENDA_HELP, MxCommands.ORG_CAPTURE, MxCommands.SWITCH_TO_BUFFER),
             MxCommands.forAgenda(true, listBuffersAvailable = false, switchBufferAvailable = true)
                 .map { it.id },
         )
         assertEquals(
-            listOf(MxCommands.LIST_BUFFERS, MxCommands.ORG_CAPTURE),
+            listOf(MxCommands.AGENDA_HELP, MxCommands.LIST_BUFFERS, MxCommands.ORG_CAPTURE),
             MxCommands.forAgenda(true, listBuffersAvailable = true, switchBufferAvailable = false)
                 .map { it.id },
         )
         assertEquals(
-            listOf(MxCommands.LIST_BUFFERS, MxCommands.SWITCH_TO_BUFFER),
+            listOf(MxCommands.AGENDA_HELP, MxCommands.LIST_BUFFERS, MxCommands.SWITCH_TO_BUFFER),
             MxCommands.forAgenda(false, listBuffersAvailable = true, switchBufferAvailable = true)
                 .map { it.id },
         )
@@ -307,10 +337,11 @@ class MxCommandsTest {
 
     @Test
     fun `forOccur does not change the fixed registries`() {
-        // Запрет T-242: ALL=22 / forEditor=12 / forAgenda=3 / QUICK_OUTLINE=1.
+        // Запрет T-242: ALL=22 / forEditor=12 / QUICK_OUTLINE=1; T-249:
+        // forAgenda=4 (agenda-help добавлен, S-043 FR-13).
         assertEquals(22, MxCommands.ALL.size)
         assertEquals(12, MxCommands.forEditor().size)
-        assertEquals(3, MxCommands.forAgenda(true, true, true).size)
+        assertEquals(4, MxCommands.forAgenda(true, true, true).size)
         assertEquals(1, MxCommands.QUICK_OUTLINE.size)
         assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
         // forOccur — подмножество ALL, новых записей реестра не добавляет.
@@ -379,13 +410,13 @@ class MxCommandsTest {
 
     @Test
     fun `editor-only entries do not change ALL or forAgenda`() {
-        // FR-E2: состав outline (22, ред. M54) и agenda (3 при живых колбэках)
-        // зафиксирован; editor-only записи в них не попадают.
+        // FR-E2: состав outline (22, ред. M54) и agenda (4 при живых колбэках,
+        // T-249) зафиксирован; editor-only записи в них не попадают.
         assertEquals(22, MxCommands.ALL.size)
         assertEquals(9, MxCommands.HEADING.size)
         assertEquals(13, MxCommands.FILE.size)
         assertEquals(
-            listOf(MxCommands.ORG_CAPTURE),
+            listOf(MxCommands.AGENDA_HELP, MxCommands.ORG_CAPTURE),
             MxCommands.forAgenda(captureAvailable = true).map { it.id },
         )
         val editorOnly = listOf(MxCommands.SAVE_BUFFER, MxCommands.UNDO, MxCommands.UNDO_REDO)
@@ -461,9 +492,9 @@ class MxCommandsTest {
             MxCommands.filter(editor, "идентификатор").first().id,
         )
         assertEquals(MxCommands.byId(MxCommands.ORG_ID_GET_CREATE), editor[1])
-        // forAgenda/QUICK_OUTLINE не меняются (T-236).
+        // forAgenda/QUICK_OUTLINE не меняются (T-236; T-249: +agenda-help).
         assertEquals(
-            listOf(MxCommands.ORG_CAPTURE),
+            listOf(MxCommands.AGENDA_HELP, MxCommands.ORG_CAPTURE),
             MxCommands.forAgenda(captureAvailable = true).map { it.id },
         )
         assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })

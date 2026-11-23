@@ -4,8 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -34,7 +35,6 @@ import com.example.andromacs.core.parser.AgendaFilter
 import com.example.andromacs.core.parser.AgendaDays
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaGroups
-import com.example.andromacs.core.parser.AgendaMode
 import com.example.andromacs.core.parser.AgendaSection
 import com.example.andromacs.ui.navigation.BackOutcome
 import com.example.andromacs.ui.navigation.BackRouting
@@ -62,6 +62,9 @@ import org.junit.runner.RunWith
  * добавлены тесты панели, колонки времени и строки состояния.
  * T-224: запуск запроса закрывает панель (FR-C3), проблема запроса видна в
  * modeline, «Назад» отменяет фильтр повестки (FR-C7, guard + диспетчер).
+ * T-249 (S-043 FR-7/FR-13/FR-14): жесты инвертированы (тап — открыть без
+ * сужения, долгий — меню), верхней шапки нет — нижняя панель ‹ метка › +
+ * фильтры, 3 режима вида, тег-чипы, справка через M-x `agenda-help`.
  */
 @RunWith(AndroidJUnit4::class)
 class AgendaScreenTest {
@@ -80,7 +83,8 @@ class AgendaScreenTest {
         state: AgendaUiState,
         initiallyOpen: Boolean = false,
         onToggleTodoKeyword: (String) -> Unit = {},
-        onModeChanged: (AgendaMode) -> Unit = {},
+        onToggleTag: (String) -> Unit = {},
+        onViewModeChanged: (AgendaViewMode) -> Unit = {},
         onRunQuery: (String) -> Unit = {},
         onOpenDrawer: (() -> Unit)? = null,
     ) {
@@ -93,7 +97,8 @@ class AgendaScreenTest {
                     onOpenFilterPanel = { open = true },
                     onCloseFilterPanel = { open = false },
                     onToggleTodoKeyword = onToggleTodoKeyword,
-                    onModeChanged = onModeChanged,
+                    onToggleTag = onToggleTag,
+                    onViewModeChanged = onViewModeChanged,
                     onRunQuery = onRunQuery,
                     onOpenDrawer = onOpenDrawer,
                 )
@@ -109,6 +114,7 @@ class AgendaScreenTest {
     @Test
     fun filters_areShownAndClickable() {
         var toggled: String? = null
+        var toggledTag: String? = null
         setPanelContent(
             state = AgendaUiState(
                 groups = groups(),
@@ -117,13 +123,37 @@ class AgendaScreenTest {
                 availableTags = listOf("work"),
             ),
             onToggleTodoKeyword = { toggled = it },
+            onToggleTag = { toggledTag = it },
         )
 
         openPanel()
         composeRule.onNodeWithTag("agenda-filter-todo-TODO").performClick()
         composeRule.runOnIdle { assertEquals("TODO", toggled) }
-        // S-024: чипы тегов не рисуются, модель тегов не тронута (OQ-S039-5).
-        composeRule.onNodeWithTag("agenda-filter-tag-work").assertDoesNotExist()
+        // T-249 (S-043 FR-14): тег-чипы вернулись (OQ-S039-5 закрыт) — тап
+        // вызывает нативный toggleTag.
+        composeRule.onNodeWithTag("agenda-filter-tag-work").assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assertEquals("work", toggledTag) }
+    }
+
+    @Test
+    fun tagChips_showAllTagsAndSelectedState() {
+        // T-249 (S-043 FR-14): все теги вида — чипы; активный тег выбран.
+        setPanelContent(
+            state = AgendaUiState(
+                groups = groups(),
+                loading = false,
+                availableTags = listOf("home", "work"),
+                filter = AgendaFilter(tags = setOf("work")),
+            ),
+            initiallyOpen = true,
+        )
+
+        composeRule.onNodeWithTag("agenda-filter-tag-home").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-filter-tag-work").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-filter-tag-home").assertIsNotSelected()
+        composeRule.onNodeWithTag("agenda-filter-tag-work").assertIsSelected()
+        // Сброс фильтров доступен и сбрасывает теги (VM.clearFilters).
+        composeRule.onNodeWithTag("agenda-filter-clear").assertIsDisplayed()
     }
 
     @Test
@@ -223,63 +253,151 @@ class AgendaScreenTest {
     }
 
     @Test
-    fun todayMode_showsOverdueAndTodaySections() {
+    fun weekView_default_showsAllSectionsWithDayHeaders() {
+        // T-249 (S-043 FR-13): дефолт — «Неделя»: все секции WEEK-модели,
+        // дневные заголовки внутри секций.
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
                     state = AgendaUiState(
-                        mode = AgendaMode.TODAY,
                         groups = groups(),
                         loading = false,
+                        today = today,
                     ),
                 )
             }
         }
 
-        composeRule.onNodeWithText(
-            context.getString(R.string.agenda_overdue) + " (1)",
-        ).assertIsDisplayed()
-        composeRule.onNodeWithText(
-            context.getString(R.string.agenda_section_today) + " (1)",
-        ).assertIsDisplayed()
-        composeRule.onNodeWithTag("agenda-section-this_week").assertIsNotDisplayed()
-    }
-
-    @Test
-    fun weekMode_showsThisWeekAndNoDate() {
-        composeRule.setContent {
-            AndromacsTheme {
-                AgendaScreen(
-                    state = AgendaUiState(
-                        mode = AgendaMode.WEEK,
-                        groups = groups(),
-                        loading = false,
-                    ),
-                )
-            }
-        }
-
+        composeRule.onNodeWithTag("agenda-section-overdue").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-section-today").assertIsDisplayed()
         composeRule.onNodeWithTag("agenda-section-this_week").assertIsDisplayed()
         composeRule.onNodeWithTag("agenda-section-no_date").assertIsDisplayed()
+        // Дневной заголовок секции TODAY (запись groups() датирована today;
+        // фикстура датирует все группы тем же днём — узлов несколько).
+        composeRule.onAllNodesWithTag("agenda-day-$today").onFirst().assertIsDisplayed()
     }
 
     @Test
-    fun itemClick_opensContextMenu() {
+    fun listView_showsSectionsFlat_withoutDayHeaders() {
+        // T-249: «Список» — секции плоским списком, дневных заголовков нет.
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
                     state = AgendaUiState(
-                        mode = AgendaMode.TODAY,
+                        viewMode = AgendaViewMode.LIST,
                         groups = groups(),
                         loading = false,
+                        today = today,
                     ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-section-overdue").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-section-today").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-section-this_week").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-section-no_date").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-day-$today").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-row-a.org-1").assertIsDisplayed()
+    }
+
+    @Test
+    fun datesView_groupsByDateAscending_noDateLast() {
+        // T-249: «Даты» — датированные записи по дате ↑ с дата-заголовками,
+        // без даты — секция «Без даты» в конце.
+        val past = today.minusDays(2)
+        val future = today.plusDays(2)
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        viewMode = AgendaViewMode.DATES,
+                        groups = AgendaGroups(
+                            overdue = listOf(entry("Past", line = 0, due = past)),
+                            today = listOf(entry("Today", line = 1)),
+                            thisWeek = listOf(entry("Future", line = 2, due = future)),
+                            noDate = listOf(entry("Undated", line = 3, due = null)),
+                        ),
+                        loading = false,
+                        today = today,
+                    ),
+                )
+            }
+        }
+
+        // Дата-заголовки всех трёх дней, порядок по возрастанию.
+        val yPast = composeRule.onNodeWithTag("agenda-day-$past")
+            .fetchSemanticsNode().positionInRoot.y
+        val yToday = composeRule.onNodeWithTag("agenda-day-$today")
+            .fetchSemanticsNode().positionInRoot.y
+        val yFuture = composeRule.onNodeWithTag("agenda-day-$future")
+            .fetchSemanticsNode().positionInRoot.y
+        assertTrue("past day header first", yPast < yToday)
+        assertTrue("today day header before future", yToday < yFuture)
+        // Секций OVERDUE/TODAY/THIS_WEEK нет — только «Без даты» в конце.
+        composeRule.onNodeWithTag("agenda-section-overdue").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-section-today").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-section-this_week").assertDoesNotExist()
+        val yNoDate = composeRule.onNodeWithTag("agenda-section-no_date")
+            .fetchSemanticsNode().positionInRoot.y
+        assertTrue("no-date section last", yFuture < yNoDate)
+        composeRule.onNodeWithTag("agenda-row-a.org-3").assertIsDisplayed()
+    }
+
+    @Test
+    fun datesView_noDateSection_collapses() {
+        // S-023 сворачивание сохраняется в «Датах» для секции «Без даты».
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        viewMode = AgendaViewMode.DATES,
+                        groups = groups(),
+                        loading = false,
+                        today = today,
+                        collapsedSections = setOf(AgendaSection.NO_DATE),
+                    ),
+                )
+            }
+        }
+        composeRule.onNodeWithTag("agenda-section-no_date").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-row-a.org-3").assertDoesNotExist()
+    }
+
+    @Test
+    fun itemTap_opensFileWithoutFocus() {
+        // T-249 (S-043 FR-7): короткий тап открывает файл БЕЗ сужения.
+        var opened: Triple<String, Int, Boolean>? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(groups = groups(), loading = false),
+                    onOpen = { file, line, focus -> opened = Triple(file, line, focus) },
                 )
             }
         }
 
         composeRule.onNodeWithTag("agenda-row-a.org-1").performClick()
+        composeRule.runOnIdle { assertEquals(Triple("a.org", 1, false), opened) }
+        // Меню короткий тап больше не открывает.
+        composeRule.onNodeWithText(context.getString(R.string.agenda_row_open_focus))
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun itemLongPress_opensContextMenu() {
+        // T-249: долгий тап — меню; пункт «Открыть» убран (покрыт тапом).
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(groups = groups(), loading = false),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-row-a.org-1").performTouchInput { longClick() }
         composeRule.onNodeWithText(context.getString(R.string.agenda_row_open))
-            .assertIsDisplayed()
+            .assertDoesNotExist()
         composeRule.onNodeWithText(context.getString(R.string.agenda_row_open_focus))
             .assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.agenda_row_refile))
@@ -289,66 +407,21 @@ class AgendaScreenTest {
     }
 
     @Test
-    fun menuOpen_reportsFileAndLine() {
-        var opened: Pair<String, Int>? = null
+    fun menuOpenFocus_reportsFileAndLine_withFocus() {
+        var opened: Triple<String, Int, Boolean>? = null
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
-                    state = AgendaUiState(
-                        mode = AgendaMode.TODAY,
-                        groups = groups(),
-                        loading = false,
-                    ),
-                    onOpen = { file, line, _ -> opened = file to line },
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag("agenda-row-a.org-1").performClick()
-        composeRule.onNodeWithText(context.getString(R.string.agenda_row_open)).performClick()
-        composeRule.runOnIdle { assertEquals("a.org" to 1, opened) }
-    }
-
-    @Test
-    fun menuOpenFocus_reportsFileAndLine() {
-        var opened: Pair<String, Int>? = null
-        composeRule.setContent {
-            AndromacsTheme {
-                AgendaScreen(
-                    state = AgendaUiState(
-                        mode = AgendaMode.TODAY,
-                        groups = groups(),
-                        loading = false,
-                    ),
-                    onOpen = { file, line, _ -> opened = file to line },
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag("agenda-row-a.org-1").performClick()
-        composeRule.onNodeWithText(context.getString(R.string.agenda_row_open_focus))
-            .performClick()
-        composeRule.runOnIdle { assertEquals("a.org" to 1, opened) }
-    }
-
-    @Test
-    fun longPress_reportsFileAndLine() {
-        var opened: Pair<String, Int>? = null
-        composeRule.setContent {
-            AndromacsTheme {
-                AgendaScreen(
-                    state = AgendaUiState(
-                        mode = AgendaMode.TODAY,
-                        groups = groups(),
-                        loading = false,
-                    ),
-                    onOpen = { file, line, _ -> opened = file to line },
+                    state = AgendaUiState(groups = groups(), loading = false),
+                    onOpen = { file, line, focus -> opened = Triple(file, line, focus) },
                 )
             }
         }
 
         composeRule.onNodeWithTag("agenda-row-a.org-1").performTouchInput { longClick() }
-        composeRule.runOnIdle { assertEquals("a.org" to 1, opened) }
+        composeRule.onNodeWithText(context.getString(R.string.agenda_row_open_focus))
+            .performClick()
+        composeRule.runOnIdle { assertEquals(Triple("a.org", 1, true), opened) }
     }
 
     @Test
@@ -357,17 +430,13 @@ class AgendaScreenTest {
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
-                    state = AgendaUiState(
-                        mode = AgendaMode.TODAY,
-                        groups = groups(),
-                        loading = false,
-                    ),
+                    state = AgendaUiState(groups = groups(), loading = false),
                     onRefile = { file, line -> refiled = file to line },
                 )
             }
         }
 
-        composeRule.onNodeWithTag("agenda-row-a.org-1").performClick()
+        composeRule.onNodeWithTag("agenda-row-a.org-1").performTouchInput { longClick() }
         composeRule.onNodeWithText(context.getString(R.string.agenda_row_refile)).performClick()
         composeRule.runOnIdle { assertEquals("a.org" to 1, refiled) }
     }
@@ -378,33 +447,29 @@ class AgendaScreenTest {
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
-                    state = AgendaUiState(
-                        mode = AgendaMode.TODAY,
-                        groups = groups(),
-                        loading = false,
-                    ),
+                    state = AgendaUiState(groups = groups(), loading = false),
                     onProperties = { file, line -> props = file to line },
                 )
             }
         }
 
-        composeRule.onNodeWithTag("agenda-row-a.org-1").performClick()
+        composeRule.onNodeWithTag("agenda-row-a.org-1").performTouchInput { longClick() }
         composeRule.onNodeWithText(context.getString(R.string.agenda_row_properties))
             .performClick()
         composeRule.runOnIdle { assertEquals("a.org" to 1, props) }
     }
 
     @Test
-    fun modeButtons_reportSelection() {
-        var selected: AgendaMode? = null
+    fun viewModeButtons_reportSelection() {
+        var selected: AgendaViewMode? = null
         setPanelContent(
             state = AgendaUiState(loading = false),
-            onModeChanged = { selected = it },
+            onViewModeChanged = { selected = it },
         )
 
         openPanel()
-        composeRule.onNodeWithTag("agenda-mode-week").performClick()
-        composeRule.runOnIdle { assertEquals(AgendaMode.WEEK, selected) }
+        composeRule.onNodeWithTag("agenda-mode-list").performClick()
+        composeRule.runOnIdle { assertEquals(AgendaViewMode.LIST, selected) }
     }
 
     @Test
@@ -426,7 +491,7 @@ class AgendaScreenTest {
     @Test
     fun homeScreen_hasNoBackButton() {
         // Повестка — домашний экран (S-022): возвращаться некуда, поэтому
-        // кнопки «Назад» в шапке нет.
+        // кнопки «Назад» нет.
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(state = AgendaUiState(loading = false))
@@ -436,19 +501,82 @@ class AgendaScreenTest {
     }
 
     @Test
-    fun nestedScreen_showsBackButton_andReportsIt() {
-        var backs = 0
+    fun chrome_hasNoHeaderButtons() {
+        // T-249 (S-043 FR-13): верхняя строка убрана целиком — ни «Назад»,
+        // ни «?», ни «☰»; drawer открывается свайпом, справка — M-x.
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
                     state = AgendaUiState(loading = false),
-                    onBack = { backs += 1 },
+                    onOpenDrawer = {},
                 )
             }
         }
-        composeRule.onNodeWithTag("agenda-back").assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.agenda_back)).performClick()
-        composeRule.runOnIdle { assertEquals(1, backs) }
+        composeRule.onNodeWithTag("agenda-back").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-help-button").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer-open").assertDoesNotExist()
+        // Нижний хром на месте: панель недель + фильтры + modeline.
+        composeRule.onNodeWithTag("agenda-week-prev").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-week-label").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-week-next").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-filter-panel-button").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-source").assertIsDisplayed()
+    }
+
+    @Test
+    fun weekNavButtons_reportClicks() {
+        var prev = 0
+        var next = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(groups = groups(), loading = false),
+                    onPrevWeek = { prev += 1 },
+                    onNextWeek = { next += 1 },
+                )
+            }
+        }
+        composeRule.onNodeWithTag("agenda-week-prev").performClick()
+        composeRule.onNodeWithTag("agenda-week-next").performClick()
+        composeRule.onNodeWithTag("agenda-week-next").performClick()
+        composeRule.runOnIdle {
+            assertEquals(1, prev)
+            assertEquals(2, next)
+        }
+    }
+
+    @Test
+    fun weekLabel_showsTheShiftedWeek() {
+        // T-249: метка нижней панели — от смещённого окна (today + 7*offset).
+        lateinit var offsetState: androidx.compose.runtime.MutableState<Int>
+        composeRule.setContent {
+            AndromacsTheme {
+                val offset = remember { mutableStateOf(0) }
+                offsetState = offset
+                AgendaScreen(
+                    state = AgendaUiState(
+                        groups = groups(),
+                        loading = false,
+                        today = today,
+                        weekOffset = offset.value,
+                    ),
+                )
+            }
+        }
+        fun labelFor(offset: Int): String = context.getString(
+            R.string.agenda_week_header,
+            today.plusDays(7L * offset).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR),
+        )
+        composeRule.onNodeWithTag("agenda-week-label").assertIsDisplayed()
+        composeRule.onNodeWithText(labelFor(0)).assertIsDisplayed()
+
+        composeRule.runOnIdle { offsetState.value = 1 }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(labelFor(1)).assertIsDisplayed()
+
+        composeRule.runOnIdle { offsetState.value = -1 }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(labelFor(-1)).assertIsDisplayed()
     }
 
     @Test
@@ -457,11 +585,7 @@ class AgendaScreenTest {
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
-                    state = AgendaUiState(
-                        mode = AgendaMode.TODAY,
-                        groups = groups(),
-                        loading = false,
-                    ),
+                    state = AgendaUiState(groups = groups(), loading = false),
                     onToggleSection = { toggled = it },
                 )
             }
@@ -477,7 +601,6 @@ class AgendaScreenTest {
             AndromacsTheme {
                 AgendaScreen(
                     state = AgendaUiState(
-                        mode = AgendaMode.TODAY,
                         groups = groups(),
                         loading = false,
                         collapsedSections = setOf(AgendaSection.OVERDUE),
@@ -497,8 +620,9 @@ class AgendaScreenTest {
     }
 
     @Test
-    fun helpButton_isShown_andReportsClick() {
-        // S-024 FR-F1/F2: кнопка «?» в шапке повестки открывает справку.
+    fun help_isReachedViaMxCommand() {
+        // T-249 (S-043 FR-13): кнопки «?» нет — справка открывается M-x
+        // командой agenda-help (контент — прежний экран справки).
         var opened = 0
         composeRule.setContent {
             AndromacsTheme {
@@ -508,7 +632,34 @@ class AgendaScreenTest {
                 )
             }
         }
-        composeRule.onNodeWithTag("agenda-help-button").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("agenda-help-button").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-mx-fab").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-item-agenda-help", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals(1, opened) }
+    }
+
+    @Test
+    fun help_isAlsoLinkedFromFilterPanel() {
+        // Ссылка «Справка по поиску» в панели фильтров сохранена (S-024 FR-F).
+        var opened = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                var open by remember { mutableStateOf(false) }
+                AgendaScreen(
+                    state = AgendaUiState(loading = false),
+                    filterPanelOpen = open,
+                    onOpenFilterPanel = { open = true },
+                    onCloseFilterPanel = { open = false },
+                    onOpenHelp = { opened += 1 },
+                )
+            }
+        }
+        openPanel()
+        composeRule.onNodeWithText(context.getString(R.string.agenda_help_label)).performClick()
         composeRule.runOnIdle { assertEquals(1, opened) }
     }
 
@@ -533,7 +684,7 @@ class AgendaScreenTest {
     // --- S-039 (T-219): правая панель фильтров -----------------------------
 
     @Test
-    fun filterPanel_opensByHeaderButton_andClosesByScrim() {
+    fun filterPanel_opensByBottomBarButton_andClosesByScrim() {
         setPanelContent(
             state = AgendaUiState(
                 groups = groups(),
@@ -543,7 +694,7 @@ class AgendaScreenTest {
         )
 
         // Закрытая панель не компонует контролы; маркера активности нет.
-        composeRule.onNodeWithTag("agenda-mode-today").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-mode-week").assertDoesNotExist()
         composeRule.onNodeWithContentDescription(
             context.getString(R.string.agenda_filter_panel_active),
         ).assertDoesNotExist()
@@ -554,7 +705,7 @@ class AgendaScreenTest {
         openPanel()
         composeRule.onNodeWithText(context.getString(R.string.agenda_filter_panel_title))
             .assertIsDisplayed()
-        composeRule.onNodeWithTag("agenda-mode-today").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-mode-week").assertIsDisplayed()
         composeRule.onNodeWithTag("agenda-query-input").assertIsDisplayed()
         composeRule.onNodeWithTag("agenda-filter-todo-TODO").assertIsDisplayed()
 
@@ -564,7 +715,7 @@ class AgendaScreenTest {
         composeRule.onNodeWithTag("agenda-filter-panel-scrim")
             .performTouchInput { click(percentOffset(0.05f, 0.5f)) }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("agenda-mode-today").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-mode-week").assertDoesNotExist()
         composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
     }
 
@@ -582,17 +733,17 @@ class AgendaScreenTest {
     }
 
     @Test
-    fun filterPanel_modeSelection_closesPanel() {
-        var selected: AgendaMode? = null
+    fun filterPanel_viewModeSelection_closesPanel() {
+        var selected: AgendaViewMode? = null
         setPanelContent(
             state = AgendaUiState(groups = groups(), loading = false),
             initiallyOpen = true,
-            onModeChanged = { selected = it },
+            onViewModeChanged = { selected = it },
         )
 
-        composeRule.onNodeWithTag("agenda-mode-week").performClick()
+        composeRule.onNodeWithTag("agenda-mode-dates").performClick()
         composeRule.waitForIdle()
-        composeRule.runOnIdle { assertEquals(AgendaMode.WEEK, selected) }
+        composeRule.runOnIdle { assertEquals(AgendaViewMode.DATES, selected) }
         // FR-C3: выбор режима закрывает панель.
         composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
     }
@@ -760,19 +911,19 @@ class AgendaScreenTest {
     }
 
     @Test
-    fun rowTap_opensMenu_afterSwipeGestures() {
-        // Регресс жестов S-032: горизонтальный детектор не консюмит тапы —
-        // после свайпов тап по строке по-прежнему открывает меню.
+    fun rowLongPress_opensMenu_afterSwipeGestures() {
+        // Регресс жестов S-032/T-249: горизонтальный детектор не консюмит
+        // тапы — после свайпов долгий тап по строке по-прежнему открывает меню.
         setPanelContent(
-            state = AgendaUiState(mode = AgendaMode.TODAY, groups = groups(), loading = false),
+            state = AgendaUiState(groups = groups(), loading = false),
         )
         composeRule.onNodeWithTag("agenda-list").performTouchInput { swipeLeft() }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("agenda-list").performTouchInput { swipeRight() }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("agenda-row-a.org-1").performClick()
-        composeRule.onNodeWithText(context.getString(R.string.agenda_row_open))
+        composeRule.onNodeWithTag("agenda-row-a.org-1").performTouchInput { longClick() }
+        composeRule.onNodeWithText(context.getString(R.string.agenda_row_open_focus))
             .assertIsDisplayed()
     }
 
@@ -783,7 +934,6 @@ class AgendaScreenTest {
             AndromacsTheme {
                 AgendaScreen(
                     state = AgendaUiState(
-                        mode = AgendaMode.TODAY,
                         groups = many,
                         loading = false,
                         today = today,
@@ -814,11 +964,15 @@ class AgendaScreenTest {
         }
         composeRule.onNodeWithTag("agenda-mx-fab").assertIsDisplayed()
         // FR-G2 (ред. 2026-11-20, T-230): кнопка целиком выше modeline.
+        // T-249: и выше нижней панели недель (FAB её не перекрывает).
         val fabBounds = composeRule.onNodeWithTag("agenda-mx-fab")
             .fetchSemanticsNode().boundsInRoot
         val modelineTop = composeRule.onNodeWithTag("agenda-source")
             .fetchSemanticsNode().boundsInRoot.top
         assertTrue("the M-x FAB is above the modeline", fabBounds.bottom <= modelineTop)
+        val weekBarTop = composeRule.onNodeWithTag("agenda-week-label")
+            .fetchSemanticsNode().boundsInRoot.top
+        assertTrue("the M-x FAB is above the week bar", fabBounds.bottom <= weekBarTop)
     }
 
     @Test
@@ -907,7 +1061,7 @@ class AgendaScreenTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun mxPalette_withBufferCallbacks_showsTheThreeCommands() {
+    fun mxPalette_withBufferCallbacks_showsTheFourCommands() {
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
@@ -922,8 +1076,10 @@ class AgendaScreenTest {
         composeRule.onNodeWithTag("agenda-mx-fab").performClick()
         composeRule.waitForIdle()
 
-        // FR-M1 (ред. M54): 3 команды — list-buffers, org-capture,
-        // switch-to-buffer; occur/kill-buffer скрыты (OQ-S041-7).
+        // FR-M1 (ред. M54) + T-249: 4 команды — agenda-help, list-buffers,
+        // org-capture, switch-to-buffer; occur/kill-buffer скрыты (OQ-S041-7).
+        composeRule.onNodeWithTag("mx-item-agenda-help", useUnmergedTree = true)
+            .assertIsDisplayed()
         composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true)
             .assertIsDisplayed()
         composeRule.onNodeWithTag("mx-item-org-capture", useUnmergedTree = true)
@@ -1004,14 +1160,13 @@ class AgendaScreenTest {
     }
 
     @Test
-    fun darkTheme_headerAndRows_areDisplayed() {
+    fun darkTheme_dayHeadersAndRows_areDisplayed() {
         // T-222: Surface даёт LocalContentColor = onBackground — Text без
         // явного color рендерится на тёмном фоне (читаемость — visual sanity).
         composeRule.setContent {
             AndromacsTheme(darkTheme = true) {
                 AgendaScreen(
                     state = AgendaUiState(
-                        mode = AgendaMode.TODAY,
                         groups = groups(),
                         loading = false,
                         today = today,
@@ -1019,11 +1174,12 @@ class AgendaScreenTest {
                 )
             }
         }
-        // Заголовок шапки — первый узел с текстом даты: дневные заголовки
-        // секций рисуют ту же строку (AgendaDays.header).
+        // Дневные заголовки секций (AgendaDays.header) и метка недели нижней
+        // панели читаются в dark-теме.
         composeRule.onAllNodesWithText(AgendaDays.header(today, Locale.getDefault()))
             .onFirst()
             .assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-week-label").assertIsDisplayed()
         composeRule.onNodeWithTag("agenda-row-a.org-1").assertIsDisplayed()
     }
 
@@ -1035,7 +1191,6 @@ class AgendaScreenTest {
             AndromacsTheme {
                 AgendaScreen(
                     state = AgendaUiState(
-                        mode = AgendaMode.TODAY,
                         loading = false,
                         today = today,
                         groups = AgendaGroups(
@@ -1070,7 +1225,6 @@ class AgendaScreenTest {
             AndromacsTheme {
                 AgendaScreen(
                     state = AgendaUiState(
-                        mode = AgendaMode.TODAY,
                         loading = false,
                         today = today,
                         groups = AgendaGroups(
@@ -1097,7 +1251,6 @@ class AgendaScreenTest {
             AndromacsTheme {
                 AgendaScreen(
                     state = AgendaUiState(
-                        mode = AgendaMode.TODAY,
                         loading = false,
                         today = today,
                         groups = AgendaGroups(
@@ -1126,7 +1279,6 @@ class AgendaScreenTest {
             AndromacsTheme {
                 AgendaScreen(
                     state = AgendaUiState(
-                        mode = AgendaMode.TODAY,
                         loading = false,
                         today = today,
                         groups = AgendaGroups(
@@ -1153,7 +1305,6 @@ class AgendaScreenTest {
             AndromacsTheme {
                 AgendaScreen(
                     state = AgendaUiState(
-                        mode = AgendaMode.TODAY,
                         loading = false,
                         today = today,
                         groups = AgendaGroups(
@@ -1184,7 +1335,6 @@ class AgendaScreenTest {
             AndromacsTheme {
                 AgendaScreen(
                     state = AgendaUiState(
-                        mode = AgendaMode.WEEK,
                         loading = false,
                         today = today,
                         groups = AgendaGroups(
@@ -1208,38 +1358,9 @@ class AgendaScreenTest {
         composeRule.onNodeWithText("8:00", substring = true).assertIsDisplayed()
     }
 
-    // --- S-039 (T-219): шапка и строка состояния ---------------------------
-
-    @Test
-    fun header_showsModeTitle() {
-        // Один setContent на тест (Android-правило): режим hoisted-состоянием.
-        lateinit var modeState: androidx.compose.runtime.MutableState<AgendaMode>
-        composeRule.setContent {
-            AndromacsTheme {
-                val mode = remember { mutableStateOf(AgendaMode.TODAY) }
-                modeState = mode
-                AgendaScreen(
-                    state = AgendaUiState(mode = mode.value, loading = false, today = today),
-                )
-            }
-        }
-        composeRule.onNodeWithText(AgendaDays.header(today, Locale.getDefault()))
-            .assertIsDisplayed()
-
-        composeRule.runOnIdle { modeState.value = AgendaMode.WEEK }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(
-            context.getString(
-                R.string.agenda_week_header,
-                today.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR),
-            ),
-        ).assertIsDisplayed()
-
-        composeRule.runOnIdle { modeState.value = AgendaMode.NO_DATE }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(context.getString(R.string.agenda_list_title))
-            .assertIsDisplayed()
-    }
+    // --- S-039 (T-219): строка состояния -----------------------------------
+    // T-249: заголовок режима шапки заменён меткой недели нижней панели —
+    // покрыто weekLabel_showsTheShiftedWeek / weekNavButtons_reportClicks.
 
     @Test
     fun modeline_visibleWhileLoading() {
@@ -1330,7 +1451,7 @@ class AgendaScreenTest {
         val guard = ScreenBackGuard()
         val navState = NavState.of(Screen.Agenda)
         val repository = object : AgendaRepository {
-            override suspend fun load(today: LocalDate): AgendaGroups = groups()
+            override suspend fun load(today: LocalDate, weekEnd: LocalDate): AgendaGroups = groups()
         }
         composeRule.setContent {
             AndromacsTheme {

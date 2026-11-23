@@ -22,11 +22,14 @@ class RoomAgendaRepository(
     private val dao: IndexDao,
 ) : AgendaRepository {
 
-    override suspend fun load(today: LocalDate): AgendaGroups {
+    override suspend fun load(today: LocalDate, weekEnd: LocalDate): AgendaGroups {
         val rows = dao.getAgendaCandidates(CANDIDATE_LIMIT).map { it.toRow() }
+        // T-249 (S-043 FR-13): weekEnd widens the loaded THIS_WEEK window for
+        // forward week navigation; overdue/today still count from `today`.
         val groups = AgendaSelector.select(
             rows = rows,
             today = today,
+            weekEnd = weekEnd,
         )
         AppLog.event(
             "perf.agenda.select",

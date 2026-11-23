@@ -58,7 +58,6 @@ import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.mirror.MirrorStatusStore
 import com.example.andromacs.core.parser.AgendaDays
 import com.example.andromacs.core.parser.AgendaEntry
-import com.example.andromacs.core.parser.AgendaMode
 import com.example.andromacs.core.parser.AgendaSection
 import com.example.andromacs.core.parser.AgendaSectionData
 import com.example.andromacs.core.parser.AgendaTimeOrder
@@ -83,8 +82,10 @@ fun AgendaRoute(
     indexStatusStore: IndexStatusStore,
     mirrorStatusStore: MirrorStatusStore,
     /**
-     * `null` → повестка домашний экран (S-022): кнопки «Назад» нет, а
-     * системная «Назад» выходит из приложения.
+     * `null` → повестка домашний экран (S-022). T-249 (S-043 FR-13): шапка
+     * убрана — кнопки «Назад» больше нет, навигация только системной «Назад»
+     * (единственный диспетчер корня). Параметр сохранён для совместимости
+     * вызова роута (AppRoot), экран его не рисует.
      */
     onBack: (() -> Unit)?,
     onOpen: (filePath: String, startLine: Int, focus: Boolean) -> Unit,
@@ -159,8 +160,9 @@ fun AgendaRoute(
     AgendaScreen(
         state = state,
         indexStatus = indexStatus,
-        onBack = onBack,
-        onModeChanged = viewModel::setMode,
+        onViewModeChanged = viewModel::setViewMode,
+        onPrevWeek = viewModel::prevWeek,
+        onNextWeek = viewModel::nextWeek,
         onRetry = viewModel::retry,
         onOpen = onOpen,
         onRefile = onRefile,
@@ -183,18 +185,21 @@ fun AgendaRoute(
 }
 
 /**
- * Полноэкранная повестка (S-039 FR-B, T-219): тонкая monospace-шапка →
- * список на всё оставшееся пространство → тонкая строка состояния внизу
- * (modeline-стиль). Управляющие контролы (режимы, org-запрос, TODO-фильтры)
- * живут в правой выдвижной панели ([AgendaFilterPanel] + [RightDrawerHost]).
+ * Полноэкранная повестка (S-039 FR-B, T-219; S-043 FR-13, T-249): список на всё
+ * пространство → нижняя панель навигации по неделям (‹ метка › фильтры) →
+ * тонкая строка состояния внизу (modeline-стиль). Верхней шапки нет (T-249):
+ * drawer — свайпом, справка — M-x `agenda-help`. Управляющие контролы (режимы
+ * вида, org-запрос, TODO/тег-фильтры) живут в правой выдвижной панели
+ * ([AgendaFilterPanel] + [RightDrawerHost]).
  */
 @Composable
 fun AgendaScreen(
     state: AgendaUiState,
     indexStatus: IndexStatus = IndexStatus(),
-    /** `null` → домашний экран: кнопки «Назад» в шапке нет (S-022). */
-    onBack: (() -> Unit)? = null,
-    onModeChanged: (AgendaMode) -> Unit = {},
+    onViewModeChanged: (AgendaViewMode) -> Unit = {},
+    /** Навигация по неделям (S-043 FR-13, T-249): ‹ / › нижней панели. */
+    onPrevWeek: () -> Unit = {},
+    onNextWeek: () -> Unit = {},
     onRetry: () -> Unit = {},
     onOpen: (filePath: String, startLine: Int, focus: Boolean) -> Unit = { _, _, _ -> },
     onRefile: (filePath: String, startLine: Int) -> Unit = { _, _ -> },
@@ -252,12 +257,12 @@ fun AgendaScreen(
     // (на широких экранах onOpenDrawer = null — no-op). Колбэк семантически
     // стабилен (drawerState/scope — remember в AppRoot), перезапуск детектора
     // по его идентичности не нужен.
-    // Палитра M-x (S-038 FR-G2; ред. M54, T-240): состав — чистая функция
-    // реестра (3 команды при живых колбэках: list-buffers, org-capture,
-    // switch-to-buffer; occur/kill-buffer скрыты — нет текущего буфера,
-    // OQ-S041-7). Выполнение — typed-навигация через колбэки роута, журнал
-    // target=file (capture) / buffer (команды буферов, S-041 FR-M2).
-    // Запрос палитры не логируется (приватность, §9).
+    // Палитра M-x (S-038 FR-G2; ред. M54, T-240; ред. M56, T-249): состав —
+    // чистая функция реестра (4 команды при живых колбэках: agenda-help,
+    // list-buffers, org-capture, switch-to-buffer; occur/kill-buffer скрыты —
+    // нет текущего буфера, OQ-S041-7). Выполнение — typed-навигация через
+    // колбэки роута, журнал target=file (capture/help) / buffer (команды
+    // буферов, S-041 FR-M2). Запрос палитры не логируется (приватность, §9).
     if (mxSheetOpen) {
         MxPaletteSheet(
             commands = MxCommands.forAgenda(
@@ -279,6 +284,8 @@ fun AgendaScreen(
                 when (command.id) {
                     MxCommands.LIST_BUFFERS -> onOpenDrawer?.invoke()
                     MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
+                    // T-249 (S-043 FR-13): справка переехала из «?» шапки в M-x.
+                    MxCommands.AGENDA_HELP -> onOpenHelp()
                     else -> onOpenCapture?.invoke()
                 }
             },
@@ -316,19 +323,9 @@ fun AgendaScreen(
             // иначе рисуется под статус-баром, а modeline под gesture-баром
             // (блокер T-220). systemBarsPadding: статус-бар сверху + навбар снизу.
             Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
-                AgendaHeader(
-                    state = state,
-                    onBack = onBack,
-                    filterPanelActive = state.filter.isActive || state.queryActive,
-                    onToggleFilterPanel = {
-                        if (filterPanelOpen) onCloseFilterPanel() else onOpenFilterPanel()
-                    },
-                    onOpenHelp = onOpenHelp,
-                    onOpenDrawer = onOpenDrawer,
-                )
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     when {
-                        state.loading && state.sections.isEmpty() -> {
+                        state.loading && state.sections.isEmpty() && state.dateGroups.isEmpty() -> {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -346,7 +343,7 @@ fun AgendaScreen(
                             },
                         )
 
-                        state.sections.isEmpty() -> AgendaEmpty()
+                        state.sections.isEmpty() && state.dateGroups.isEmpty() -> AgendaEmpty()
 
                         else -> LazyColumn(
                             modifier = Modifier
@@ -354,6 +351,39 @@ fun AgendaScreen(
                                 .testTag("agenda-list"),
                             contentPadding = PaddingValues(vertical = 8.dp),
                         ) {
+                            // T-249 (S-043 FR-13): «Даты» — все датированные
+                            // записи модели, сгруппированные по дате ↑ с
+                            // дневными заголовками (формат дня как в WEEK);
+                            // без даты — секция «Без даты» ниже (сворачиваемая).
+                            if (state.viewMode == AgendaViewMode.DATES) {
+                                for (day in state.dateGroups) {
+                                    val date = day.date ?: continue
+                                    val entries = AgendaTimeOrder.orderDay(day.entries)
+                                    val timeColumnChars =
+                                        entries.maxOfOrNull { timeTextOf(it).length } ?: 0
+                                    item(key = "dates-day-$date") {
+                                        AgendaDayHeader(date = date)
+                                    }
+                                    items(
+                                        items = entries,
+                                        key = { entry -> "dates-${entry.filePath}:${entry.startLine}" },
+                                    ) { entry ->
+                                        AgendaRow(
+                                            entry = entry,
+                                            today = state.today,
+                                            timeText = timeTextOf(entry),
+                                            timeColumnChars = timeColumnChars,
+                                            onOpen = { focus ->
+                                                onOpen(entry.filePath, entry.startLine, focus)
+                                            },
+                                            onRefile = { onRefile(entry.filePath, entry.startLine) },
+                                            onProperties = {
+                                                onProperties(entry.filePath, entry.startLine)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                             for (section in state.sections) {
                                 val collapsed = section.section in state.collapsedSections
                                 item(key = "section-${section.section}") {
@@ -372,7 +402,11 @@ fun AgendaScreen(
                                     val timedSection = section.section == AgendaSection.TODAY ||
                                         section.section == AgendaSection.THIS_WEEK
                                     // S-031 FR-C1: дни внутри секции, NO_DATE — без
-                                    // заголовков (AgendaDays.group).
+                                    // заголовков (AgendaDays.group). T-249: «Список»
+                                    // рисует секции плоским списком — дневных
+                                    // заголовков нет (дневные группы остаются для
+                                    // порядка времени).
+                                    val dayHeaders = state.viewMode == AgendaViewMode.WEEK
                                     for (day in AgendaDays.group(section.entries)) {
                                         val entries = if (timedSection) {
                                             AgendaTimeOrder.orderDay(day.entries)
@@ -385,14 +419,19 @@ fun AgendaScreen(
                                             0
                                         }
                                         val date = day.date
-                                        if (date != null) {
+                                        if (date != null && dayHeaders) {
                                             item(key = "day-${section.section}-$date") {
                                                 AgendaDayHeader(date = date)
                                             }
                                         }
                                         items(
                                             items = entries,
-                                            key = { entry -> "${entry.filePath}:${entry.startLine}" },
+                                            // T-249: ключ скоупится секцией — при
+                                            // отрицательном weekOffset запись может
+                                            // быть и в OVERDUE, и в THIS_WEEK.
+                                            key = { entry ->
+                                                "${section.section}-${entry.filePath}:${entry.startLine}"
+                                            },
                                         ) { entry ->
                                             AgendaRow(
                                                 entry = entry,
@@ -414,8 +453,9 @@ fun AgendaScreen(
                         }
                     }
                     // S-038 FR-G2 (ред. 2026-11-20, T-230): FAB — overlay в правом
-                    // нижнем углу области контента, НАД modeline (modeline не
-                    // перекрывает); видна во всех состояниях (loading/empty/error/list).
+                    // нижнем углу области контента, НАД нижней панелью недель и
+                    // modeline (их не перекрывает); видна во всех состояниях
+                    // (loading/empty/error/list).
                     MxFab(
                         testTag = "agenda-mx-fab",
                         onOpen = {
@@ -425,6 +465,18 @@ fun AgendaScreen(
                         modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
                     )
                 }
+                // T-249 (S-043 FR-13): нижняя панель навигации по неделям вместо
+                // верхней шапки — ‹ метка недели › + фильтры (индикатор активности
+                // сохранён). Рендерится всегда, как и modeline.
+                AgendaBottomBar(
+                    state = state,
+                    filterPanelActive = state.filter.isActive || state.queryActive,
+                    onToggleFilterPanel = {
+                        if (filterPanelOpen) onCloseFilterPanel() else onOpenFilterPanel()
+                    },
+                    onPrevWeek = onPrevWeek,
+                    onNextWeek = onNextWeek,
+                )
                 // Строка состояния рендерится всегда — в том числе в
                 // loading/empty/error: по тексту «Agenda: …» Maestro ждёт
                 // домашний экран сразу после запуска (S-039 FR-B3).
@@ -436,7 +488,7 @@ fun AgendaScreen(
                 state = state,
                 queryText = queryText,
                 onQueryTextChanged = { queryText = it },
-                onModeChanged = onModeChanged,
+                onViewModeChanged = onViewModeChanged,
                 // FR-C3 (T-224): запуск запроса закрывает панель — результат
                 // или проблема видны сразу (modeline). Панель-компонент
                 // остаётся dumb: закрытие — здесь, не в AgendaFilterPanel.
@@ -446,6 +498,7 @@ fun AgendaScreen(
                 },
                 onClearQuery = onClearQuery,
                 onToggleTodoKeyword = onToggleTodoKeyword,
+                onToggleTag = onToggleTag,
                 onClearFilters = onClearFilters,
                 onOpenHelp = onOpenHelp,
                 onClose = onCloseFilterPanel,
@@ -455,56 +508,60 @@ fun AgendaScreen(
 }
 
 /**
- * Тонкая шапка повестки (S-039 FR-B2): monospace-заголовок режима слева и
- * текстовые глифы-кнопки справа — панель фильтров («/»), справка («?»),
- * файловый drawer («☰»). При [onBack] != null слева добавляется «Назад».
- * Маркер-точка на кнопке фильтров — активный фильтр или запрос.
+ * Нижняя панель навигации по неделям (S-043 FR-13, T-249) — заменяет верхнюю
+ * шапку: иконка ‹ (неделю назад), метка смещённой недели по центру, иконка ›
+ * (вперёд) и кнопка фильтров (переехала из шапки, testTag сохранён).
+ * Маркер-точка на кнопке фильтров — активный фильтр или запрос. Метка недели
+ * всегда от смещённого окна (`today + 7*weekOffset`), в любом режиме вида.
  */
 @Composable
-private fun AgendaHeader(
+private fun AgendaBottomBar(
     state: AgendaUiState,
-    onBack: (() -> Unit)?,
     filterPanelActive: Boolean,
     onToggleFilterPanel: () -> Unit,
-    onOpenHelp: () -> Unit,
-    onOpenDrawer: (() -> Unit)?,
+    onPrevWeek: () -> Unit,
+    onNextWeek: () -> Unit,
 ) {
-    val drawerLabel = stringResource(R.string.drawer_open)
-    val helpLabel = stringResource(R.string.agenda_help_label)
+    val prevLabel = stringResource(R.string.agenda_week_prev)
+    val nextLabel = stringResource(R.string.agenda_week_next)
     val filterLabel = stringResource(R.string.agenda_filter_panel_label)
     val filterActiveLabel = stringResource(R.string.agenda_filter_panel_active)
-    val title = when (state.mode) {
-        AgendaMode.TODAY -> AgendaDays.header(state.today, Locale.getDefault())
-        AgendaMode.WEEK -> stringResource(
-            R.string.agenda_week_header,
-            state.today.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR),
-        )
-
-        AgendaMode.NO_DATE -> stringResource(R.string.agenda_list_title)
-    }
+    val weekStart = AgendaPresentation.weekStart(state.today, state.weekOffset)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (onBack != null) {
-            TextButton(
-                onClick = onBack,
-                modifier = Modifier.testTag("agenda-back"),
-            ) {
-                Text(stringResource(R.string.agenda_back))
-            }
+        IconButton(
+            onClick = onPrevWeek,
+            modifier = Modifier
+                .testTag("agenda-week-prev")
+                .semantics { contentDescription = prevLabel },
+        ) {
+            Text("‹")
         }
         Text(
-            text = title,
+            text = stringResource(
+                R.string.agenda_week_header,
+                weekStart.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR),
+            ),
             style = MaterialTheme.typography.titleSmall.copy(fontFamily = AppMono),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 8.dp)
+                .testTag("agenda-week-label"),
         )
+        IconButton(
+            onClick = onNextWeek,
+            modifier = Modifier
+                .testTag("agenda-week-next")
+                .semantics { contentDescription = nextLabel },
+        ) {
+            Text("›")
+        }
         Box {
             IconButton(
                 onClick = onToggleFilterPanel,
@@ -523,24 +580,6 @@ private fun AgendaHeader(
                         .background(MaterialTheme.colorScheme.primary, CircleShape)
                         .semantics { contentDescription = filterActiveLabel },
                 )
-            }
-        }
-        IconButton(
-            onClick = onOpenHelp,
-            modifier = Modifier
-                .testTag("agenda-help-button")
-                .semantics { contentDescription = helpLabel },
-        ) {
-            Text("?")
-        }
-        onOpenDrawer?.let { open ->
-            IconButton(
-                onClick = open,
-                modifier = Modifier
-                    .testTag("drawer-open")
-                    .semantics { contentDescription = drawerLabel },
-            ) {
-                Text("☰")
             }
         }
     }
@@ -740,7 +779,11 @@ private fun AgendaDayHeader(date: LocalDate) {
 /**
  * Emacs-like row of the agenda (S-031 FR-C2/C3, T-173): one monospace line —
  * `category: TODO title  Sched. 3x: <2026-11-12 Thu>` — plus the bold tags
- * tail. Gestures and the `agenda-row-*` tag are unchanged (S-032, T-165).
+ * tail. The `agenda-row-*` tag is unchanged (S-032, T-165).
+ *
+ * Жесты (S-043 FR-7, T-249 — инверсия S-032): короткий тап открывает файл
+ * БЕЗ сужения (скролл к строке заголовка), долгий тап даёт меню («Открыть
+ * с фокусом», refile, properties). Пункт «Открыть» убран — покрыт тапом.
  *
  * В дневных группах TODAY/THIS_WEEK строка начинается с колонки времени
  * (S-039 FR-D): [timeText] (`H:MM`/`H:MM-H:MM`), выровненный вправо пробелами
@@ -754,7 +797,7 @@ private fun AgendaRow(
     entry: AgendaEntry,
     /** Reference date of the overdue tag (S-031 FR-D1). */
     today: LocalDate,
-    /** `focus = false` — «Открыть» (скролл к строке); `true` — с сужением (S-032 FR-D1). */
+    /** `focus = false` — короткий тап (скролл к строке); `true` — с сужением (S-043 FR-7). */
     onOpen: (focus: Boolean) -> Unit,
     onRefile: (() -> Unit)? = null,
     onProperties: (() -> Unit)? = null,
@@ -777,9 +820,22 @@ private fun AgendaRow(
                 .fillMaxWidth()
                 .testTag("agenda-row-${entry.filePath}-${entry.startLine}")
                 .combinedClickable(
-                    onClick = { menuOpen = true },
-                    // Долгий тап — единое движение с outline: сразу открыть
-                    // файл с сужением на задаче (S-032 FR-D1).
+                    // T-249 (S-043 FR-7): короткий тап — открыть БЕЗ сужения
+                    // (initialFocus=false, скролл к строке заголовка); переход
+                    // атомарен (T-244 не регрессировал).
+                    onClick = {
+                        AppLog.event(
+                            "ui.agenda.row.open",
+                            attributes = mapOf(
+                                "file" to entry.filePath,
+                                "line" to entry.startLine.toString(),
+                                "action" to "open",
+                            ),
+                        )
+                        onOpen(false)
+                    },
+                    // Долгий тап — меню (инверсия S-032): «Открыть с фокусом»
+                    // для power-user, refile, properties.
                     onLongClick = {
                         AppLog.event(
                             "ui.agenda.row.long_press",
@@ -787,10 +843,10 @@ private fun AgendaRow(
                                 "file" to entry.filePath,
                                 "line" to entry.startLine.toString(),
                                 "gesture" to "long_press",
-                                "action" to "focus",
+                                "action" to "menu",
                             ),
                         )
-                        onOpen(true)
+                        menuOpen = true
                     },
                 )
                 .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -837,21 +893,7 @@ private fun AgendaRow(
             expanded = menuOpen,
             onDismissRequest = { menuOpen = false },
         ) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.agenda_row_open)) },
-                onClick = {
-                    menuOpen = false
-                    AppLog.event(
-                        "ui.agenda.row.open",
-                        attributes = mapOf(
-                            "file" to entry.filePath,
-                            "line" to entry.startLine.toString(),
-                            "action" to "open",
-                        ),
-                    )
-                    onOpen(false)
-                },
-            )
+            // T-249 (S-043 FR-7): пункт «Открыть» убран — покрыт коротким тапом.
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.agenda_row_open_focus)) },
                 onClick = {

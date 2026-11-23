@@ -13,10 +13,9 @@ import com.example.andromacs.core.mirror.MirrorStatusStore
 import com.example.andromacs.core.parser.AgendaFilter
 import com.example.andromacs.core.parser.AgendaFilters
 import com.example.andromacs.core.parser.AgendaGroups
-import com.example.andromacs.core.parser.AgendaMode
+import com.example.andromacs.core.parser.AgendaDayGroup
 import com.example.andromacs.core.parser.AgendaSection
 import com.example.andromacs.core.parser.AgendaSectionData
-import com.example.andromacs.core.parser.AgendaView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -44,9 +43,16 @@ enum class AgendaQueryProblem {
     QUERY_FAILED,
 }
 
-/** UI state of the agenda screen (S-007, T-039). */
+/** UI state of the agenda screen (S-007, T-039; S-043 FR-13, T-249). */
 data class AgendaUiState(
-    val mode: AgendaMode = AgendaMode.TODAY,
+    /** View mode (S-043 FR-13): «Неделя» (default) / «Список» / «Даты». */
+    val viewMode: AgendaViewMode = AgendaViewMode.WEEK,
+    /**
+     * Week navigation offset (S-043 FR-13, T-249): the WEEK window is built
+     * from `today + 7*offset`; OVERDUE/TODAY always count from the real
+     * [today]. «Список» ignores the offset; «Даты» follows the loaded window.
+     */
+    val weekOffset: Int = 0,
     val groups: AgendaGroups = AgendaGroups(),
     val loading: Boolean = true,
     val errorMessage: String? = null,
@@ -83,12 +89,20 @@ data class AgendaUiState(
      */
     val today: LocalDate = LocalDate.now(),
 ) {
-    /** Sections visible in the selected mode; empty sections are omitted. */
+    /**
+     * Sections visible in the selected view mode (T-249); empty sections are
+     * omitted. For [AgendaViewMode.DATES] this is only the trailing «Без даты»
+     * section — the dated rows come from [dateGroups].
+     */
     val sections: List<AgendaSectionData>
-        get() = AgendaView.sections(groups, mode)
+        get() = AgendaPresentation.sections(groups, viewMode, weekOffset, today)
+
+    /** Dated groups of the «Даты» view (ascending); empty otherwise (T-249). */
+    val dateGroups: List<AgendaDayGroup>
+        get() = AgendaPresentation.dateGroups(groups, viewMode)
 
     val isEmpty: Boolean
-        get() = !loading && errorMessage == null && sections.isEmpty()
+        get() = !loading && errorMessage == null && sections.isEmpty() && dateGroups.isEmpty()
 }
 
 /**
@@ -144,6 +158,13 @@ class AgendaViewModel(
 
     /** [invalidationSeq] snapshot of the last successful load (before its read). */
     private var loadedSeq = 0
+
+    /**
+     * Number of weeks covered by the last successful load (T-249): forward
+     * week navigation beyond this span needs a wider native reload; backward
+     * navigation is served from OVERDUE (the past is always loaded).
+     */
+    private var loadedWeekSpan = 1
 
     init {
         val indexStatus = indexStatusStore?.status
@@ -207,12 +228,17 @@ class AgendaViewModel(
             // S-031 FR-D1: the overdue tags count from this very date.
             _state.value = _state.value.copy(today = today)
             val filter = _state.value.filter
+            // T-249 (S-043 FR-13): forward week navigation widens the loaded
+            // window (today + 7*max(1, offset+1)); overdue/today stay anchored
+            // to the real today. The presentation shifts only THIS_WEEK.
+            val weekSpan = maxOf(1, _state.value.weekOffset + 1)
+            val weekEnd = today.plusDays(7L * weekSpan)
             val groups = try {
                 AppLog.measureSuspend(PERF_AGENDA_QUERY) {
                     // S-042 FR-2.1 (T-246): the default view is always native —
                     // AgendaLoader/EmacsAgendaSource.load are never called here;
                     // Emacs serves only custom org-queries (runQuery, T-055).
-                    withContext(ioDispatcher) { repository.load(today) }
+                    withContext(ioDispatcher) { repository.load(today, weekEnd) }
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -231,6 +257,7 @@ class AgendaViewModel(
             // seqAtStart (before its read). Events raised during/after the read
             // keep invalidationSeq ahead → scheduleRefresh fires the trailing reload.
             loadedSeq = seqAtStart
+            loadedWeekSpan = weekSpan
             baseGroups = groups
             val filtered = AgendaFilters.apply(groups, filter)
             _state.value = _state.value.copy(
@@ -248,7 +275,8 @@ class AgendaViewModel(
             AppLog.event(
                 "perf.agenda.sections",
                 attributes = mapOf(
-                    "mode" to _state.value.mode.name.lowercase(),
+                    "mode" to _state.value.viewMode.name.lowercase(),
+                    "week_offset" to _state.value.weekOffset.toString(),
                     "overdue" to filtered.overdueCount.toString(),
                     "today" to filtered.todayCount.toString(),
                     "this_week" to filtered.thisWeekCount.toString(),
@@ -407,9 +435,38 @@ class AgendaViewModel(
         }
     }
 
-    fun setMode(mode: AgendaMode) {
-        if (_state.value.mode == mode) return
-        _state.value = _state.value.copy(mode = mode)
+    /** Selects the view mode (S-043 FR-13, T-249); local, no reload. */
+    fun setViewMode(viewMode: AgendaViewMode) {
+        if (_state.value.viewMode == viewMode) return
+        AppLog.event(
+            "ui.agenda.mode",
+            attributes = mapOf("mode" to viewMode.name.lowercase()),
+        )
+        _state.value = _state.value.copy(viewMode = viewMode)
+    }
+
+    /** Week navigation (S-043 FR-13, T-249): one week back / forward. */
+    fun prevWeek() = shiftWeek(-1)
+
+    fun nextWeek() = shiftWeek(+1)
+
+    /**
+     * Shifts the week window. OVERDUE/TODAY never move (real today). The
+     * native load window always matches `max(1, offset + 1)` weeks: a step
+     * beyond the loaded span widens it, a step back shrinks it (otherwise the
+     * widened THIS_WEEK would leak into the current week at offset 0). Both
+     * are a cheap native reload (~30 ms, M55); in query mode the engine answer
+     * is the view — the offset only shifts the presentation, no reload (it
+     * would drop out of query mode).
+     */
+    private fun shiftWeek(delta: Int) {
+        val offset = _state.value.weekOffset + delta
+        _state.value = _state.value.copy(weekOffset = offset)
+        AppLog.event(
+            "ui.agenda.week_shift",
+            attributes = mapOf("offset" to offset.toString()),
+        )
+        if (!_state.value.queryActive && maxOf(1, offset + 1) != loadedWeekSpan) refresh()
     }
 
     /**

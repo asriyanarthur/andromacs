@@ -28,20 +28,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.andromacs.R
 import com.example.andromacs.core.logging.AppLog
-import com.example.andromacs.core.parser.AgendaMode
 
 /**
- * Содержимое правой панели фильтров повестки (S-039 FR-C2/FR-C3, T-219).
+ * Содержимое правой панели фильтров повестки (S-039 FR-C2/FR-C3, T-219;
+ * S-043 FR-13/FR-14, T-249).
  *
- * Переехавшие с главного экрана контролы (S-024 FR-B/FR-F): чипы режимов,
- * org-запрос и TODO-ключевики. Все testTags сохранены. Чипы тегов НЕ
- * возвращаются (OQ-S039-5 = нет). Источник/усечение живут только в нижней
- * строке состояния — testTags не дублируются (FR-C2.5).
+ * Контролы: чипы режимов вида (Неделя/Список/Даты — заменили TODAY/WEEK/
+ * NO_DATE), org-запрос, TODO-ключевики и тег-чипы по всем тегам вида
+ * (OQ-S039-5 закрыт решением владельца: чипы вернулись). Источник/усечение
+ * живут только в нижней строке состояния — testTags не дублируются (FR-C2.5).
  *
- * Выбор режима применяется сразу и закрывает панель (FR-C3). Запуск запроса
- * тоже закрывает панель — через wiring [AgendaScreen] (T-224); сам компонент
- * остаётся dumb. TODO-фильтры и сброс запроса/фильтров панель не закрывают.
- * Скролл при переполнении.
+ * Выбор режима вида применяется сразу и закрывает панель (FR-C3). Запуск
+ * запроса тоже закрывает панель — через wiring [AgendaScreen] (T-224); сам
+ * компонент остаётся dumb. TODO/тег-фильтры и сброс запроса/фильтров панель
+ * не закрывают. Скролл при переполнении.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -50,10 +50,12 @@ fun AgendaFilterPanel(
     /** Текст поля запроса hoisted в [AgendaScreen] (синхронизация с VM). */
     queryText: String,
     onQueryTextChanged: (String) -> Unit,
-    onModeChanged: (AgendaMode) -> Unit,
+    onViewModeChanged: (AgendaViewMode) -> Unit,
     onRunQuery: (String) -> Unit,
     onClearQuery: () -> Unit,
     onToggleTodoKeyword: (String) -> Unit,
+    /** Тег-чипы (S-043 FR-14, T-249): нативный toggle всегда. */
+    onToggleTag: (String) -> Unit,
     onClearFilters: () -> Unit,
     /** Ссылка на справку по синтаксису org-запроса (S-024 FR-F). */
     onOpenHelp: () -> Unit,
@@ -84,46 +86,34 @@ fun AgendaFilterPanel(
             }
         }
 
-        // Режимы (FR-C2.2): выбор закрывает панель (FR-C3).
+        // Режимы вида (S-043 FR-13, T-249): выбор закрывает панель (FR-C3).
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
-                selected = state.mode == AgendaMode.TODAY,
+                selected = state.viewMode == AgendaViewMode.WEEK,
                 onClick = {
-                    AppLog.event(
-                        "ui.agenda.mode",
-                        attributes = mapOf("mode" to "today"),
-                    )
-                    onModeChanged(AgendaMode.TODAY)
-                    onClose()
-                },
-                label = { Text(stringResource(R.string.agenda_today)) },
-                modifier = Modifier.testTag("agenda-mode-today"),
-            )
-            FilterChip(
-                selected = state.mode == AgendaMode.WEEK,
-                onClick = {
-                    AppLog.event(
-                        "ui.agenda.mode",
-                        attributes = mapOf("mode" to "week"),
-                    )
-                    onModeChanged(AgendaMode.WEEK)
+                    onViewModeChanged(AgendaViewMode.WEEK)
                     onClose()
                 },
                 label = { Text(stringResource(R.string.agenda_week)) },
                 modifier = Modifier.testTag("agenda-mode-week"),
             )
             FilterChip(
-                selected = state.mode == AgendaMode.NO_DATE,
+                selected = state.viewMode == AgendaViewMode.LIST,
                 onClick = {
-                    AppLog.event(
-                        "ui.agenda.mode",
-                        attributes = mapOf("mode" to "no_date"),
-                    )
-                    onModeChanged(AgendaMode.NO_DATE)
+                    onViewModeChanged(AgendaViewMode.LIST)
                     onClose()
                 },
-                label = { Text(stringResource(R.string.agenda_mode_no_date)) },
-                modifier = Modifier.testTag("agenda-mode-no_date"),
+                label = { Text(stringResource(R.string.agenda_list_title)) },
+                modifier = Modifier.testTag("agenda-mode-list"),
+            )
+            FilterChip(
+                selected = state.viewMode == AgendaViewMode.DATES,
+                onClick = {
+                    onViewModeChanged(AgendaViewMode.DATES)
+                    onClose()
+                },
+                label = { Text(stringResource(R.string.agenda_view_dates)) },
+                modifier = Modifier.testTag("agenda-mode-dates"),
             )
         }
 
@@ -207,6 +197,24 @@ fun AgendaFilterPanel(
                     ) {
                         Text(stringResource(R.string.agenda_filter_clear))
                     }
+                }
+            }
+        }
+
+        // Тег-чипы (S-043 FR-14, T-249): все теги вида, нативный toggle.
+        // «Сбросить фильтры» выше сбрасывает и теги (AgendaFilter()).
+        if (state.availableTags.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                state.availableTags.forEach { tag ->
+                    FilterChip(
+                        selected = tag in state.filter.tags,
+                        onClick = {
+                            AppLog.event("ui.agenda.toggle_tag")
+                            onToggleTag(tag)
+                        },
+                        label = { Text(tag) },
+                        modifier = Modifier.testTag("agenda-filter-tag-$tag"),
+                    )
                 }
             }
         }

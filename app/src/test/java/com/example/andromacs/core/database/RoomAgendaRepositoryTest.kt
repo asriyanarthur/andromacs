@@ -173,6 +173,34 @@ class RoomAgendaRepositoryTest {
         assertEquals("scheduled", stored.toRow().plannedKind)
     }
 
+    /** T-249 (S-043 FR-13): a widened weekEnd loads future weeks into THIS_WEEK. */
+    @Test
+    fun `widened weekEnd includes future weeks while overdue stays anchored`() = runTest {
+        dao.replaceFile(
+            file("a.org", "sha-a"),
+            listOf(
+                headline("a.org", 0, 0, "Past", todo = "TODO", planned = "2026-03-01"),
+                headline("a.org", 1, 2, "Today", todo = "TODO", planned = "2026-03-10"),
+                headline("a.org", 2, 4, "ThisWeek", todo = "TODO", planned = "2026-03-12"),
+                headline("a.org", 3, 6, "NextWeek", todo = "TODO", planned = "2026-03-18"),
+                headline("a.org", 4, 8, "Beyond", todo = "TODO", planned = "2026-03-25"),
+            ),
+        )
+
+        // Дефолтное окно (today+7): NextWeek/Beyond отсечены.
+        val default = repository().load(today)
+        assertEquals(listOf("ThisWeek"), default.thisWeek.map { it.headline })
+        assertEquals(2, default.droppedBeyondWeek)
+
+        // Расширенное окно (today+14): NextWeek загружен, Beyond всё ещё вне.
+        val widened = repository().load(today, weekEnd = today.plusDays(14))
+        assertEquals(listOf("ThisWeek", "NextWeek"), widened.thisWeek.map { it.headline })
+        assertEquals(1, widened.droppedBeyondWeek)
+        // Просрочка/сегодня — от реального today в обоих окнах.
+        assertEquals(listOf("Past"), widened.overdue.map { it.headline })
+        assertEquals(listOf("Today"), widened.today.map { it.headline })
+    }
+
     private fun repository() = RoomAgendaRepository(dao = dao)
 
     private fun file(path: String, sha: String) = OrgFileEntity(
