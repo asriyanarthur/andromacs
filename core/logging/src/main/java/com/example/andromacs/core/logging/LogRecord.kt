@@ -12,6 +12,15 @@ enum class EventKind {
 enum class TimingOutcome {
     SUCCESS,
     FAILURE,
+
+    /**
+     * The operation was intentionally cancelled / superseded (S-042 FR-3.2,
+     * T-247): a coalesced refresh or a caller abort. Not a failure — the work
+     * was abandoned on purpose, so it must not paint the journal red. Recorded
+     * only by [EventLog.measureSuspend] for [kotlinx.coroutines.CancellationException];
+     * the synchronous [EventLog.measure] and genuine errors keep [FAILURE].
+     */
+    COALESCED,
 }
 
 /**

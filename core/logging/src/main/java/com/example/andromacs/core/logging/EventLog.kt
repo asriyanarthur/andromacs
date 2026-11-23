@@ -87,8 +87,11 @@ class EventLog(
     }
 
     /**
-     * Suspend variant of [measure]; cancellation is recorded as a failure and
-     * propagates so structured concurrency is preserved.
+     * Suspend variant of [measure]. A genuine failure is recorded as
+     * [TimingOutcome.FAILURE]; an intentional cancellation
+     * ([CancellationException]) is recorded as [TimingOutcome.COALESCED] — the
+     * work was superseded on purpose (S-042 FR-3.2, T-247), not failed. Either
+     * way the throwable propagates so structured concurrency is preserved.
      */
     suspend fun <T> measureSuspend(
         name: String,
@@ -100,6 +103,9 @@ class EventLog(
             val result = block()
             recordTiming(name, elapsedMillis(startedAt), TimingOutcome.SUCCESS, attributes)
             result
+        } catch (cancellation: CancellationException) {
+            recordTiming(name, elapsedMillis(startedAt), TimingOutcome.COALESCED, attributes)
+            throw cancellation
         } catch (throwable: Throwable) {
             recordTiming(name, elapsedMillis(startedAt), TimingOutcome.FAILURE, attributes)
             throw throwable
