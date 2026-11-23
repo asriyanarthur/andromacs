@@ -3,6 +3,9 @@
 - **ID:** S-007
 - **Статус:** implemented (M6: T-037…T-040 done; T-048 добавляет engine-путь с
   fallback на эту же логику; Android/Room/UI не проверены — нет SDK)
+- **Ред. S-042 (M55, 2026-11-23):** дефолтный вид agenda — нативный источник
+  ВСЕГДА (engine-first T-048 заменён native-first, ADR-0017 §4); Emacs —
+  только query-режим — [S-042](S-042-fast-agenda.md) FR-2, amend §17.
 - **Связанные ADR:** 0004, 0005
 - **Milestone:** M6
 

@@ -3,6 +3,9 @@
 - **ID:** S-011
 - **Статус:** implemented (accepted 2026-10-29; T-062…T-068 done — Фазы 1–3
   реализованы, Фаза 4 — spike T-067, write-path не включался)
+- **Ред. S-042 (M55, 2026-11-23):** `agenda/build` с пустым query — из
+  in-memory индекса моста (`--cached-headlines`, mtime-свежесть); MATCH —
+  прежний скан; версия моста 6 — [S-042](S-042-fast-agenda.md) FR-1, amend §17.
 - **Связанные ADR:** [0012](../adr/0012-bundle-emacs-binary.md) (accepted),
   [0005](../adr/0005-emacs-is-optional-sidecar.md),
   [0006](../adr/0006-no-full-file-shuttling-to-emacs.md),

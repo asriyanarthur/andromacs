@@ -5,12 +5,21 @@
 Детали задач: [docs/tasks/](tasks/).
 
 > В этом файле живут только **активные и запланированные** задачи. Закрытые
-> milestone (M0…M53) — в едином архиве:
+> milestone (M0…M54) — в едином архиве:
 > [docs/history/milestones/](history/milestones/README.md) (один milestone —
 > один файл).
 > Milestone закрывается подтверждением владельца (AC) → раздел переносится в
 > архив, в [STATE.md](STATE.md) остаётся строка сводной таблицы (правило —
 > docs/15 п.7a).
+
+## M55 — Быстрая agenda (S-042 accepted 2026-11-23, «apply»; дефолты §16)
+
+| Задача | Название | Статус |
+|---|---|---|
+| [T-245](tasks/T-245-bridge-agenda-index.md) | FR-1: `agenda/build` моста из in-memory индекса (пустой query) + selftest-паритет/mtime/бюджет; версия моста 6 | todo |
+| [T-246](tasks/T-246-native-default-agenda.md) | FR-2: нативный дефолтный вид agenda всегда + метка «нативная»; JVM/instrumented/флоу | todo |
+| [T-247](tasks/T-247-refresh-coalescing.md) | FR-3: коалесинг стартовых refresh (1 query, trailing не теряется, outcome отмены); хвост T-221 | todo (после T-246) |
+| [T-248](tasks/T-248-m55-gate-deploy.md) | Гейт M55: точечные проверки + деплой + dogfood владельца | todo |
 
 ## Сопровождение процесса (2026-11-16, по итогам ревью флоу — продолжение)
 
