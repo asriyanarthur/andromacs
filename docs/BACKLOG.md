@@ -12,24 +12,6 @@
 > архив, в [STATE.md](STATE.md) остаётся строка сводной таблицы (правило —
 > docs/15 п.7a).
 
-## M54 — M-x occur + буферы в левой панели (S-041, accepted 2026-11-23)
-
-| Задача | Название | Статус |
-|---|---|---|
-| T-237 | Чистое ядро: OccurScan (:core:parser) + MRU-модель буферов | done (2026-11-23; parser 377/0, app 688/0; Круги: 1; executor flash) |
-| T-238 | BufferRegistry + секция буферов в панели + переключение/kill + состояние | done (2026-11-23; app 736/0, instrumented 96/0; Круги: 1; executor-pro) |
-| T-239 | Occur: экран *Occur*, скан outline/редактора, прыжки | done (2026-11-23; app 794/0, instrumented 108/0; Круги: 1; executor-pro) |
-| T-240 | M-x +4 команды (occur/list-buffers/switch-to-buffer/kill-buffer) + флоу 99/100 | done (2026-11-23; app 798/0, instrumented 170/0, Maestro 99/100+регресс 6/0; Круги: 1; executor-pro) |
-| T-241 | Гейт закрытия M54: точечные проверки + деплой + dogfood | in-progress (гейт+деплой done 2026-11-23; dogfood владельца ожидается) |
-| T-242 | Dogfood-фиксы M54: паритет *Occur* (FAB/панели), фильтр буферов, прыжок без narrowing | done (2026-11-23; app 810/0, io 253/0, instrumented 57/0, флоу 99/100/37 PASS; Круги: 1; executor-pro) |
-| T-243 | Поиск внутри *Occur* через правую панель (isearch-forward, FR-O10) | done (2026-11-23; app 810/0, OccurScreenTest 29/0 + visual 10/0, флоу 101 PASS; Круги: 1; executor-pro) |
-| T-244 | Атомарное открытие outline из agenda (один кадр, без серий эмиссий) | done (2026-11-23; app 814/0, OutlineScreenTest 60/0, Maestro 5/0, эмиссии 20→7; Круги: 1; executor-pro) |
-
-> Решения владельца 2026-11-23: «apply. дефолты подходят.» — все 8 развилок
-> S-041 §16 закрыты дефолтами (§18); OQ-035 пересмотрен (панель в редакторе
-> открывается). Порядок: T-237 → T-238 → T-239 → T-240 → T-241 (общие
-> горячие файлы AppRoot/Screen/MxCommands — последовательно, R-PARALLEL).
-
 ## Сопровождение процесса (2026-11-16, по итогам ревью флоу — продолжение)
 
 | Задача | Название | Статус |
