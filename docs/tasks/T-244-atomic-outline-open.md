@@ -305,3 +305,15 @@ JAVA_HOME=… ANDROID_HOME=… .maestro/run.sh --device emulator-5554 --only 00,
 - `memory_pressure -Q`: free **59%** (до работ 57%). Эмулятор emulator-5554
   поднят (тёплый контур), НЕ гасился; Gradle/Kotlin-демоны НЕ останавливались.
 - Артефакты замеров/скриншоты — во временной папке сессии (не в git).
+
+## Деплой (deployer, 2026-11-23; строку реестра пишет primary)
+
+- Сборка после коммита `5291698` (дерево чистое): `:app:assembleDebug` —
+  BUILD SUCCESSFUL; release не собирался; GIT_COMMIT в APK подтверждён.
+- APK: `andromacs-app-debug-arm64-v8a.apk`, **48 025 354 Б**, скопирован в
+  `/Users/asriyanarthur/all/projects/2021-01-01 progs/`.
+- sha256 (src == dst, проверено primary):
+  `4f59e496f39cfec2f2d6dfa1cefb4c6ca22dcb4cc4c8ce381761bfffaea855b5`.
+- Факты деплоя — [реестр](../history/deployments.md) (строка M54 dogfood-3).
+- `memory_pressure -Q`: free 58%. Демоны/эмулятор не останавливались.
+- **Ожидается dogfood владельца (AC-4) → закрытие M54 (AC-12 S-041).**
