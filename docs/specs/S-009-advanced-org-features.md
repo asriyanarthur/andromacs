@@ -201,8 +201,10 @@ Emacs-движок. Для повседневной работы с Org не х�
 ## 18. Поправка M52: резолв `id:`-ссылок через индекс (FR-ID)
 
 - **FR-ID1 (индекс).** `HeadlineIndexRow` (`:core:parser`, `OrgIndexRows.kt`)
-  получает поле `orgId: String?` — значение `headline.properties["ID"]`
-  (ключ точный, регистр важен; нет свойства → null). `OrgIndexMapper`
+  получает поле `orgId: String?` — значение свойства `ID` заголовка
+  (**ключ без учёта регистра**, как org-entry-get в Emacs — ред. T-236;
+  `:id:`/`:Id:` равнозначны `:ID:`; нет/пусто → null; значение свойства
+  сравнивается точно, регистр важен). `OrgIndexMapper`
   заполняет его при индексации. Room: `HeadlineEntity.orgId` (колонка
   `orgId`, nullable), `AppDatabase` **version 4** (существующий
   `fallbackToDestructiveMigration` — индекс пересобирается пассом, прецедент
@@ -240,14 +242,15 @@ Emacs-движок. Для повседневной работы с Org не х�
   - **Outline:** строчная команда реестра S-038 (kind HEADING, цель —
     фокус narrowing или режим «тапни строку», FR-T без изменений); запись
     через существующий `PropertiesRepository` (load → проверка ключа `ID`
-    (точный, как в индексе) → save с добавленной строкой, save-pipeline,
+    (без учёта регистра, как в индексе FR-ID1) → save с добавленной строкой, save-pipeline,
     конфликт-детекция); успех → reload outline; ID уже есть → сообщение
     `outline_id_exists`, файл не меняется; ошибка — баннер по паттерну
     planning/clock. Журнал `ui.id.create` (`outcome=created|exists`,
     UUID не логируется).
   - **Редактор:** команда `forEditor` на заголовке под курсором
     (FR-E3): проверка/запись чистым `PropertiesEditor.get/set`
-    (`:core:editor`) по буферу, ОДНИМ изменением (dirty, один undo-шаг,
+    (`:core:editor`) по буферу (проверка существующего `ID` — без учёта
+    регистра ключа), ОДНИМ изменением (dirty, один undo-шаг,
     без форс-сейва — паттерн T-235); нет заголовка → `editor_mx_no_headline`;
     ID уже есть → `editor_id_exists`.
   - Реестр S-038: `ALL` 17→**18**, `forEditor` 7→**8**, `forAgenda` без
@@ -299,6 +302,7 @@ Emacs-движок. Для повседневной работы с Org не х�
   фикстура-цель с `:ID:` → тап → открыт целевой файл на заголовке;
   битая id-ссылка → диалог «не найден».
 - **TC-12 (T-236):** JVM — реестр (ALL=18, forEditor=8, forAgenda=1),
+  mapper orgId из `:id:`/`:Id:` (регистронезависимый ключ),
   VM outline createId (created/exists/failure, fake PropertiesRepository),
   VM редактора (created/exists/no-headline, один undo-шаг); instrumented —
   команда в outline (pending → тап строки → ID записан) и редакторе;
@@ -310,4 +314,4 @@ Emacs-движок. Для повседневной работы с Org не х�
 | Дата | Поправка | Суть |
 |---|---|---|
 | 2026-11-22 | M52 (T-234) | Резолв `id:` через индекс Room v4 (OQ-015 закрыт): `orgId` в HeadlineIndexRow/HeadlineEntity, `findByOrgId`, `ResolvedLink.Id`, IdLinkRepository, переход/прокрутка/диалог в outline, журнал `ui.link.id`; дубликаты — первый в стабильном порядке; FR-ID1…ID6, AC-5…AC-9, TC-8…TC-10 |
-| 2026-11-23 | M52 dogfood (T-236) | Запрос владельца: команда `org-id-get-create` (outline+редактор) — UUID только при отсутствии `:ID:`, PropertiesRepository/PropertiesEditor, реестр 18/8; FR-ID7, AC-10, TC-12 |
+| 2026-11-23 | M52 dogfood (T-236) | Запрос владельца: команда `org-id-get-create` (outline+редактор) — UUID только при отсутствии `:ID:`, PropertiesRepository/PropertiesEditor, реестр 18/8; FR-ID7, AC-10, TC-12. Уточнение владельца (вопрос про регистр): ключ свойства `ID` — БЕЗ учёта регистра (как org-entry-get в Emacs), индекс/проверки приведены к семантике Emacs (FR-ID1/ID7 ред.) |

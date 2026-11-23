@@ -36,7 +36,8 @@ id». Сейчас `:ID:` ставится только вручную чере�
    `QUICK_OUTLINE` не менять. JVM-тест фиксирует 18/8/1.
 2. **Outline.** `OutlineViewModel.createId(headline)`:
    `propertiesRepository.load(relativePath, headline.startLine)` →
-   ключ `ID` (точный, как в индексе FR-ID1) уже есть → `Exists`
+   ключ `ID` (**без учёта регистра** — `:id:`/`:Id:` равнозначны, как
+   org-entry-get в Emacs; уточнение владельца 2026-11-23) уже есть → `Exists`
    (сообщение `outline_id_exists`, файл не меняется); нет →
    `save(..., properties + PropertyRow("ID", UUID.randomUUID().toString()))`
    → Saved → `load()` (reload outline); Failed → баннер по паттерну
@@ -49,15 +50,23 @@ id». Сейчас `:ID:` ставится только вручную чере�
    как onOpenAgenda=null).
 3. **Редактор.** `EditorViewModel.mxCreateId(absoluteCursorOffset)`:
    `HeadingAtCursor` → нет заголовка → false + `editor_mx_no_headline`;
-   `PropertiesEditor.get(buffer, line)` содержит `ID` → сообщение
+   `PropertiesEditor.get(buffer, line)` содержит `ID` (ключ без учёта
+   регистра) → сообщение
    `editor_id_exists`, буфер не меняется; иначе
    `PropertiesEditor.set(buffer, line, "ID", UUID.randomUUID().toString())`
    → `applyMxEdit` (одно изменение, undo, окно/сужение следуют).
    Диспетчер EditorScreen — в ветке heading-команд.
-4. **Строки.** `mx_desc_org_id_get_create` («Создать ID заголовка»),
+4. **Индекс — регистронезависимый ключ (уточнение владельца, FR-ID1 ред.).**
+   `OrgIndexMapper` (`core/parser/.../OrgIndexRows.kt`): `orgId` ←
+   значение свойства с ключом `ID` **без учёта регистра**
+   (`properties.entries.firstOrNull { it.key.equals("ID", ignoreCase = true) }`,
+   blank → null; при дубликатах ключа differing only by case — первый,
+   детерминированно). ЗНАЧЕНИЕ свойства сравнивается точно (регистр
+   важен). JVM-тест: `:id:`/`:Id:` индексируются как `:ID:`.
+5. **Строки.** `mx_desc_org_id_get_create` («Создать ID заголовка»),
    `outline_id_exists` («У заголовка уже есть ID»),
    `outline_id_create_error`, `editor_id_exists` («У заголовка уже есть ID»).
-5. **Флоу.** НОВЫЙ `.maestro/98_id_create.yaml` на существующих фикстурах:
+6. **Флоу.** НОВЫЙ `.maestro/98_id_create.yaml` на существующих фикстурах:
    outline — M-x → «ид» → баннер → тап строки БЕЗ `:ID:` → открыть
    «Свойства…» → строка ID видна; редактор — курсор на заголовок → FAB →
    «ид» → `:ID:` в тексте; повтор команды → «уже есть», значение не
@@ -81,6 +90,7 @@ id». Сейчас `:ID:` ставится только вручную чере�
 ## Необходимые тесты
 
 - JVM: `MxCommandsTest` (18/8/1, fuzzy «ид»/«идентификатор»),
+  `OrgIndexMapperTest` (orgId из `:id:`/`:Id:` — регистронезависимый ключ),
   `OutlineViewModelTest`/новый (createId: created/exists/failure, fake
   PropertiesRepository, reload вызван), `EditorViewModelTest` (created/
   exists/no-headline, один undo-шаг, буфер не меняется при exists).
@@ -104,8 +114,10 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" 
 
 ## Риски
 
-- Existing `:ID:` с другим регистром ключа (`:id:`) → v1 точный ключ `ID`
-  (консистентно с индексом FR-ID1); не «чинить» молча.
+- Ключ свойства `ID` — БЕЗ учёта регистра (уточнение владельца 2026-11-23,
+  семантика Emacs org-entry-get): `:id:`/`:Id:` индексируются и считаются
+  существующим ID; значение свойства — точное сравнение. Дубликаты ключа,
+  отличающиеся только регистром, — первый (детерминированно).
 - Конфликт/stale mirror при save → существующий баннер ошибок, файл не
   пишем (паттерн planning).
 - Новая команда в ALL меняет порядок/состав палитры outline → тесты
@@ -132,6 +144,7 @@ M (реестр + VM/диспетчеры двух экранов + wiring + ф�
 ## Затронутые файлы
 
 - `app/.../feature/mx/MxCommands.kt` (+тест)
+- `core/parser/.../OrgIndexRows.kt` (orgId — регистронезависимый ключ, +тест)
 - `app/.../feature/outline/{OutlineViewModel,OutlineScreen}.kt` (+тесты)
 - `app/.../feature/editor/{EditorViewModel,EditorScreen}.kt` (+тесты)
 - `app/.../app/AppContainer.kt`, `ui/AppRoot.kt` (wiring)
@@ -144,3 +157,4 @@ M (реестр + VM/диспетчеры двух экранов + wiring + ф�
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-23 | Создано (primary): запрос владельца «добавь команду для добавления id»; S-009 FR-ID7/AC-10/TC-12, S-038 ред. T-236/AC-22 |
+| 2026-11-23 | Уточнение владельца (вопрос про регистр): ключ `ID` — без учёта регистра (семантика Emacs); добавлен шаг 4 (OrgIndexMapper ignoreCase + тест), проверки exist в outline/редакторе — ignoreCase; спека FR-ID1/ID7 ред. |
