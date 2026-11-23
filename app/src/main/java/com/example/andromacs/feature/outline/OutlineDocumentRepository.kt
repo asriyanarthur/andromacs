@@ -1,5 +1,6 @@
 package com.example.andromacs.feature.outline
 
+import com.example.andromacs.core.io.mirror.FileStateStore
 import com.example.andromacs.core.io.mirror.MirrorStore
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
@@ -42,6 +43,14 @@ interface OutlineDocumentRepository {
 
     /** Reads [relativePath] from the mirror and parses it. */
     suspend fun load(relativePath: String): OutlineLoadResult
+
+    /**
+     * Mirror revision of [relativePath] from the manifest (S-041 FR-B5,
+     * T-238): the reload-skip probe when returning to a live buffer. `null`
+     * — unknown (no manifest entry / test fake): the caller must NOT skip
+     * the reload. Default keeps existing fakes source-compatible.
+     */
+    suspend fun revision(relativePath: String): Long? = null
 }
 
 /**
@@ -126,6 +135,23 @@ class MirrorOutlineDocumentRepository(
             OutlineLoadResult.Failure(OutlineErrorReason.PARSER_UNAVAILABLE, error.message)
         } catch (error: Exception) {
             OutlineLoadResult.Failure(OutlineErrorReason.READ_ERROR, error.message)
+        }
+    }
+
+    override suspend fun revision(relativePath: String): Long? {
+        val rootId = try {
+            settingsRepository.readFolderSettings().folderRootId
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            null
+        }?.takeUnless { it.isBlank() } ?: return null
+        return try {
+            FileStateStore(mirrorStore, rootId).load()[relativePath]?.revision
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            null
         }
     }
 

@@ -1,6 +1,7 @@
 package com.example.andromacs.feature.editor
 
 import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.io.mirror.FileStateStore
 import com.example.andromacs.core.io.mirror.MirrorStore
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import java.io.IOException
@@ -24,6 +25,14 @@ sealed interface EditorLoadResult {
 interface EditorDocumentRepository {
 
     suspend fun load(relativePath: String): EditorLoadResult
+
+    /**
+     * Mirror revision of [relativePath] from the manifest (S-041 FR-B5,
+     * T-238): re-entering the editor reloads only a CLEAN buffer whose
+     * revision moved. `null` — unknown: no reload (the live buffer wins).
+     * Default keeps existing fakes source-compatible.
+     */
+    suspend fun revision(relativePath: String): Long? = null
 }
 
 /**
@@ -64,6 +73,23 @@ class MirrorEditorDocumentRepository(
             throw cancellation
         } catch (error: Exception) {
             EditorLoadResult.Failure(EditorErrorReason.READ_ERROR, error.message)
+        }
+    }
+
+    override suspend fun revision(relativePath: String): Long? {
+        val rootId = try {
+            settingsRepository.readFolderSettings().folderRootId
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            null
+        }?.takeUnless { it.isBlank() } ?: return null
+        return try {
+            FileStateStore(mirrorStore, rootId).load()[relativePath]?.revision
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            null
         }
     }
 }

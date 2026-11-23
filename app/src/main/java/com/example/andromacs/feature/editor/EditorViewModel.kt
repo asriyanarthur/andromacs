@@ -28,6 +28,7 @@ import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
 import com.example.andromacs.core.parser.OrgTodoKeywords
 import com.example.andromacs.core.parser.TodoKeywordSet
+import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.outline.NarrowingSession
 import java.time.LocalDate
 import java.util.UUID
@@ -108,11 +109,36 @@ class EditorViewModel(
     private val narrowingSession: NarrowingSession = NarrowingSession(),
     private val initialStartLine: Int? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /**
+     * Session buffer registry (S-041 FR-B6, T-238): when present, every buffer
+     * transition publishes the dirty flag to it — including a save completing
+     * after the screen left composition. `null` (direct calls/tests) keeps the
+     * pre-M54 behaviour.
+     */
+    private val bufferRegistry: BufferRegistry? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<EditorState>(EditorState.Loading)
 
     val state: StateFlow<EditorState> = _state.asStateFlow()
+
+    init {
+        // S-041 FR-B6 (T-238): publish dirty on every buffer transition —
+        // including a save completing after the screen left composition.
+        // AFTER the _state declaration: on Main.immediate the collector would
+        // otherwise start synchronously and see a null field (T-238 round 1).
+        val registry = bufferRegistry
+        if (registry != null) {
+            viewModelScope.launch {
+                _state.collect { state ->
+                    registry.setDirty(
+                        relativePath,
+                        (state as? EditorState.Loaded)?.buffer?.isDirty == true,
+                    )
+                }
+            }
+        }
+    }
 
     private val _confirmDiscard = MutableStateFlow(false)
 
@@ -191,6 +217,12 @@ class EditorViewModel(
     private var loadJob: Job? = null
     private var saveJob: Job? = null
 
+    /**
+     * Mirror revision the current buffer was loaded at (S-041 FR-B5, T-238):
+     * [loadOnEnter] reloads a clean buffer only when this revision moved.
+     */
+    private var loadedRevision: Long? = null
+
     val isDirty: Boolean
         get() = (_state.value as? EditorState.Loaded)?.buffer?.isDirty == true
 
@@ -212,6 +244,7 @@ class EditorViewModel(
             // Per-file session: the window metric starts counting shifts from 0.
             loggedWindow = null
             windowShiftCount = 0
+            loadedRevision = null
             _selectionRequest.value = null
             publishHistory()
             val result = try {
@@ -233,6 +266,11 @@ class EditorViewModel(
                     // explanation instead of failing (FR-8 edge cases).
                     _narrowing.value = resolveNarrowing(result.buffer)
                     initWindow(result.buffer, initialStartLine)
+                    // S-041 FR-B5 (T-238): remember the revision for the
+                    // re-entry freshness probe ([loadOnEnter]).
+                    loadedRevision = withContext(ioDispatcher) {
+                        repository.revision(relativePath)
+                    }
                     EditorState.Loaded(result.buffer)
                 }
 
@@ -243,6 +281,58 @@ class EditorViewModel(
 
     fun retry() {
         load()
+    }
+
+    /**
+     * Re-entry of the editor screen (S-041 FR-B5, T-238): a LIVE buffer keeps
+     * its content, undo history and dirty flag — switching buffers must not
+     * discard edits (Emacs bury-buffer). Only a CLEAN buffer whose mirror
+     * revision moved since the load is reloaded; a dirty buffer is never
+     * reloaded (the save pipeline detects external conflicts instead).
+     * Nothing loaded yet (first entry / released buffer) → normal [load].
+     */
+    fun loadOnEnter() {
+        val loaded = _state.value as? EditorState.Loaded
+        if (loaded == null) {
+            load()
+            return
+        }
+        if (loaded.buffer.isDirty) return
+        viewModelScope.launch {
+            val revision = withContext(ioDispatcher) { repository.revision(relativePath) }
+            if (revision != null && revision != loadedRevision) load()
+        }
+    }
+
+    /**
+     * Kill/eviction release of the buffer (S-041 FR-B1/B4, NFR-4, T-238):
+     * drops the content, undo/redo history, window state and dirty flag
+     * WITHOUT touching the file on disk (docs/15 rule 8). The VM instance
+     * stays in the activity store (individual key clear is not available);
+     * a later open reloads from the mirror via [loadOnEnter]. The registry
+     * collector publishes `dirty = false` from the Loading transition.
+     */
+    fun releaseBuffer() {
+        loadJob?.cancel()
+        saveJob?.cancel()
+        history = null
+        undoWindows.clear()
+        redoWindows.clear()
+        windowDocument = null
+        windowController = null
+        currentEditWindow = null
+        loggedWindow = null
+        windowShiftCount = 0
+        loadedRevision = null
+        selectionStart = 0
+        selectionEnd = 0
+        _windowState.value = EditorWindowState()
+        _selectionRequest.value = null
+        _confirmDiscard.value = false
+        _saveState.value = EditorSaveState.Idle
+        _narrowing.value = EditorNarrowingState()
+        _state.value = EditorState.Loading
+        publishHistory()
     }
 
     /**
@@ -1371,6 +1461,7 @@ class EditorViewModel(
             saveRepository: EditorSaveRepository,
             narrowingSession: NarrowingSession = NarrowingSession(),
             initialStartLine: Int? = null,
+            bufferRegistry: BufferRegistry? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1383,6 +1474,7 @@ class EditorViewModel(
                     saveRepository = saveRepository,
                     narrowingSession = narrowingSession,
                     initialStartLine = initialStartLine,
+                    bufferRegistry = bufferRegistry,
                 ) as T
             }
         }

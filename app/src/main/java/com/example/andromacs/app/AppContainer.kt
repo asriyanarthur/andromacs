@@ -53,6 +53,7 @@ import com.example.andromacs.core.mirror.SafSavePipeline
 import com.example.andromacs.core.settings.DataStoreFolderSettingsRepository
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import com.example.andromacs.core.settings.folderSettingsDataStore
+import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.capture.CaptureRepository
 import com.example.andromacs.feature.capture.CaptureTemplateRepository
 import com.example.andromacs.feature.capture.CaptureTemplateWriter
@@ -449,6 +450,15 @@ class AppContainer(context: Context) {
      * restart (OQ-017). One instance per process, like [mirrorStatusStore].
      */
     val narrowingSession: NarrowingSession = NarrowingSession()
+
+    /**
+     * Session buffer registry (S-041 FR-B1, T-238): MRU list of open buffers,
+     * dirty markers, per-buffer outline UI cache and the `*Occur*` slot.
+     * Activity-scoped holder like [narrowingSession]; kill/eviction releases
+     * the editor VM buffer and the caches (NFR-4). The list (path/order/
+     * lastView) survives process death through `BufferListSaver` in AppRoot.
+     */
+    val bufferRegistry: BufferRegistry = BufferRegistry(narrowingSession)
 
     /** Unique WorkManager scheduling for incremental indexing (T-034). */
     val indexScheduling: IndexScheduling by lazy { IndexScheduler(appContext) }

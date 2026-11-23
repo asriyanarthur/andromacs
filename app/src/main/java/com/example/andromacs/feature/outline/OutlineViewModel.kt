@@ -32,6 +32,7 @@ import com.example.andromacs.core.parser.StartupFolding
 import com.example.andromacs.core.parser.StartupVisibility
 import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.core.parser.resolveFocus
+import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockOutcome
 import com.example.andromacs.feature.clock.ClockRepository
@@ -145,6 +146,14 @@ class OutlineViewModel(
      * own `#+TODO:` directive; a loaded file's directive wins ([todoKeywords]).
      */
     private val fallbackTodoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
+    /**
+     * Session buffer registry (S-041 FR-B5, T-238): when present, [load]
+     * SKIPS the reload while the mirror revision is unchanged (returning to
+     * a live buffer) and restores folding from the per-buffer cache instead
+     * of replaying `#+STARTUP:`. `null` (direct calls/tests) keeps the
+     * pre-M54 always-reload behaviour.
+     */
+    private val bufferRegistry: BufferRegistry? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<OutlineState>(OutlineState.Loading)
@@ -296,6 +305,18 @@ class OutlineViewModel(
     fun load() {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
+            // S-041 FR-B5 (T-238): returning to a LIVE buffer skips the reload
+            // while the mirror revision is unchanged — folding comes back from
+            // the registry cache, scroll is restored by the route's list state.
+            val registry = bufferRegistry
+            if (registry != null && _state.value is OutlineState.Loaded) {
+                val cached = registry.outlineState(relativePath)
+                val revision = withContext(ioDispatcher) { repository.revision(relativePath) }
+                if (revision != null && cached?.mirrorRevision == revision) {
+                    cached.folding?.let { _folding.value = it }
+                    return@launch
+                }
+            }
             _state.value = OutlineState.Loading
             _folding.value = FoldingState()
             val result = try {
@@ -333,7 +354,17 @@ class OutlineViewModel(
                 reapplyNarrowing(result.document)
                 // S-040 FR-3/FR-5 (T-231): STARTUP is replayed on every load,
                 // after the narrowing/focus of this load is known.
-                _folding.value = initialFolding(result.document, result.rawText)
+                // S-041 FR-B5 (T-238): a cached folding of the SAME mirror
+                // revision wins over STARTUP — the ViewModel key includes
+                // refreshKey/startLine, so returning to a buffer may create a
+                // NEW VM; the registry cache is the source of restoration.
+                val revision = withContext(ioDispatcher) { repository.revision(relativePath) }
+                val cached = registry?.outlineState(relativePath)
+                val base = cached?.folding?.takeIf {
+                    revision != null && cached.mirrorRevision == revision
+                }
+                _folding.value = initialFolding(result.document, result.rawText, base)
+                registry?.saveOutlineRevision(relativePath, revision)
             }
         }
     }
@@ -349,23 +380,31 @@ class OutlineViewModel(
      * file was opened without focusing (scroll-only, S-032 FR-B2). The target
      * itself keeps the state the directive gives it. The reset-per-load
      * semantics (OQ-006) is unchanged: manual folding lives until a reload.
+     *
+     * [base] (S-041 FR-B5, T-238): a cached folding of the same mirror
+     * revision replaces the STARTUP base — returning to a buffer restores
+     * the user's folding; the reveal-target ancestors are still expanded.
      */
-    private fun initialFolding(document: OrgDocument, rawText: String): FoldingState {
+    private fun initialFolding(
+        document: OrgDocument,
+        rawText: String,
+        base: FoldingState? = null,
+    ): FoldingState {
         val visibility = OrgStartup.fromText(rawText)
         val folding = if (_narrowing.value.filter.isActive) {
             FoldingState()
         } else {
-            val base = StartupFolding.initial(document, visibility)
+            val starting = base ?: StartupFolding.initial(document, visibility)
             val target = _narrowing.value.focus?.let { anchor -> resolveFocus(document.roots, anchor) }
                 ?: initialStartLine?.let { line -> findHeadline(document.roots, line) }
             if (target == null) {
-                base
+                starting
             } else {
                 val ancestors = findPath(document.roots, target.startLine)?.dropLast(1).orEmpty()
                 if (ancestors.isEmpty()) {
-                    base
+                    starting
                 } else {
-                    base.copy(collapsed = base.collapsed - ancestors.map(FoldingKey::of).toSet())
+                    starting.copy(collapsed = starting.collapsed - ancestors.map(FoldingKey::of).toSet())
                 }
             }
         }
@@ -921,6 +960,7 @@ class OutlineViewModel(
             initialStartLine: Int? = null,
             initialFocus: Boolean = true,
             fallbackTodoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
+            bufferRegistry: BufferRegistry? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -940,6 +980,7 @@ class OutlineViewModel(
                     initialStartLine = initialStartLine,
                     initialFocus = initialFocus,
                     fallbackTodoKeywords = fallbackTodoKeywords,
+                    bufferRegistry = bufferRegistry,
                 ) as T
             }
         }

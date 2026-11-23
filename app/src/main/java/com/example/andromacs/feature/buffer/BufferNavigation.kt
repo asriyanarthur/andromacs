@@ -1,0 +1,56 @@
+package com.example.andromacs.feature.buffer
+
+import com.example.andromacs.ui.navigation.HomeScreen
+import com.example.andromacs.ui.navigation.NavState
+import com.example.andromacs.ui.navigation.Screen
+
+/**
+ * Pure navigation rules of buffer switching/kill (S-041 FR-B3/B4, T-238).
+ * AppRoot dispatches through these; JVM-tested without Compose.
+ */
+object BufferNavigation {
+
+    /** The screen a buffer opens in — its last view (FR-B3). */
+    fun screenOf(entry: BufferEntry): Screen =
+        if (entry.lastView == BufferView.EDITOR) {
+            Screen.Editor(entry.path)
+        } else {
+            Screen.Outline(entry.path)
+        }
+
+    /**
+     * FR-B3: switch to [entry] — REPLACE the top on a file screen (Emacs
+     * switch-to-buffer substitutes the window content, the stack does not
+     * grow), PUSH from any other screen (agenda/search/…).
+     */
+    fun switchTo(navState: NavState, entry: BufferEntry): NavState {
+        val target = screenOf(entry)
+        val top = navState.top
+        return if (top is Screen.Outline || top is Screen.Editor) {
+            navState.replace(target)
+        } else {
+            navState.push(target)
+        }
+    }
+
+    /**
+     * FR-B4: navigation after killing [path]. When the killed buffer was the
+     * current file screen, switch to the next MRU file buffer of [remaining]
+     * (the post-kill registry list; `*Occur*` is skipped) — or go HOME when
+     * no buffer is left. Killing a non-current buffer keeps the stack.
+     */
+    fun afterKill(
+        navState: NavState,
+        path: String,
+        remaining: List<BufferEntry>,
+        home: HomeScreen,
+    ): NavState {
+        val top = navState.top
+        val wasCurrent = (top is Screen.Outline && top.path == path) ||
+            (top is Screen.Editor && top.path == path)
+        if (!wasCurrent) return navState
+        val next = remaining.firstOrNull { it.path != BufferListModel.OCCUR_PATH }
+            ?: return NavState.initial(home)
+        return switchTo(navState, next)
+    }
+}
