@@ -30,7 +30,7 @@
 |---|---|---|
 | [T-245](tasks/T-245-bridge-agenda-index.md) | FR-1: `agenda/build` моста из in-memory индекса (пустой query) + selftest-паритет/mtime/бюджет; версия моста 6 | done (2026-11-23; selftest 204/0 ×2, тёплый 66.9/66.6 мс ≤100 (аманд FR-1.5); Круги: 3, executor-pro) |
 | [T-246](tasks/T-246-native-default-agenda.md) | FR-2: нативный дефолтный вид agenda всегда + метка «нативная»; JVM/instrumented/флоу | done (2026-11-23; app 816/0, emacs 143/0, AgendaScreenTest 55/0, Maestro 5/5; Круги: 1, executor-pro) |
-| [T-247](tasks/T-247-refresh-coalescing.md) | FR-3: коалесинг стартовых refresh (1 query, trailing не теряется, outcome отмены); хвост T-221 | todo (после T-246) |
+| [T-247](tasks/T-247-refresh-coalescing.md) | FR-3: коалесинг стартовых refresh (1 query, trailing не теряется, outcome отмены); хвост T-221 | done (2026-11-23; app 821/0, logging 27/0, AgendaScreenTest 55/0, Maestro 3/3; старт 3→1+trailing, 0 failure; Круги: 2, executor-pro) |
 | [T-248](tasks/T-248-m55-gate-deploy.md) | Гейт M55: точечные проверки + деплой + dogfood владельца | todo |
 
 ## Сопровождение процесса (2026-11-16, по итогам ревью флоу — продолжение)
