@@ -125,3 +125,16 @@ AC-10 (проверочная часть) — **PASS**: JVM зелёный с о
 instrumented 198/0, Maestro 8/0, `perf.occur.scan` в бюджете, базы
 outline/editor не регрессировали. Падений нет, root-cause не требуется.
 Дальше по задаче: deployer (APK) + primary (реестр деплоев, dogfood AC-12).
+
+## Деплой (deployer, 2026-11-23; строку реестра пишет primary)
+
+- Сборка после коммита `5836325` (дерево чистое): `:app:assembleDebug` —
+  BUILD SUCCESSFUL; release не собирался.
+- APK: `andromacs-app-debug-arm64-v8a.apk`, **48 025 354 Б**, скопирован в
+  `/Users/asriyanarthur/all/projects/2021-01-01 progs/` (имя фиксированное).
+- sha256 (src == dst, проверено primary):
+  `09c5154aa09dd4408ec7b074628e1bd471209ac3f8ea3d9c38518515ab347729`.
+- Факты деплоя — [реестр](../history/deployments.md) (строка M54 dogfood).
+- `memory_pressure -Q`: free 60%. Демоны/эмулятор не останавливались
+  (тёплый контур до решения владельца по dogfood).
+- **AC-11 выполнен; AC-12 (dogfood владельца) ожидается.**
