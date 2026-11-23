@@ -222,7 +222,7 @@ class OrgIndexMapperTest {
         assertFalse(rows[1].isDone)
     }
 
-    /** T-234 (S-009 §18 FR-ID1, TC-8): orgId is the exact `:ID:` property. */
+    /** T-234/T-236 (S-009 §18 FR-ID1 ред., TC-8/TC-12): orgId — ключ ID ignoreCase. */
     @Test
     fun `orgId comes from the ID property of the headline`() {
         val rows = rows("properties.org").headlines
@@ -245,9 +245,9 @@ class OrgIndexMapperTest {
         assertTrue(rows.filter { it.title != "Цель id-ссылки" }.all { it.orgId == null })
     }
 
-    /** T-234 (TC-8): missing/blank values are null; the key is case-sensitive. */
+    /** T-234/T-236 (TC-8/TC-12): missing/blank → null; ключ — без учёта регистра. */
     @Test
-    fun `orgId is null for missing blank and lowercase-key properties`() {
+    fun `orgId is null for missing or blank values and the key is case-insensitive`() {
         fun rowWith(properties: Map<String, String>): HeadlineIndexRow =
             OrgIndexMapper.map(
                 document = OrgDocument(
@@ -274,10 +274,46 @@ class OrgIndexMapperTest {
         assertEquals(null, rowWith(emptyMap()).orgId)
         assertEquals(null, rowWith(mapOf("ID" to "")).orgId)
         assertEquals(null, rowWith(mapOf("ID" to "   ")).orgId)
-        // The key is exact: a lowercase `:id:` is not the Org `:ID:` property.
-        assertEquals(null, rowWith(mapOf("id" to "uuid-2")).orgId)
+        // T-236 (FR-ID1 ред.): ключ как org-entry-get в Emacs — `:id:`/`:Id:`
+        // равнозначны `:ID:` и индексируются.
+        assertEquals("uuid-2", rowWith(mapOf("id" to "uuid-2")).orgId)
+        assertEquals("uuid-3", rowWith(mapOf("Id" to "uuid-3")).orgId)
+        assertEquals(null, rowWith(mapOf("id" to "  ")).orgId)
         // Other properties never leak into orgId.
-        assertEquals(null, rowWith(mapOf("CUSTOM_ID" to "uuid-3")).orgId)
+        assertEquals(null, rowWith(mapOf("CUSTOM_ID" to "uuid-4")).orgId)
+    }
+
+    /** T-236 (FR-ID1 ред.): дубликаты ключа по регистру — первый; значение точно. */
+    @Test
+    fun `orgId takes the first case-variant key and keeps the value verbatim`() {
+        fun rowWith(properties: Map<String, String>): HeadlineIndexRow =
+            OrgIndexMapper.map(
+                document = OrgDocument(
+                    path = "x.org",
+                    lines = 1,
+                    roots = listOf(
+                        Headline(
+                            level = 1,
+                            title = "A",
+                            properties = properties,
+                            startLine = 0,
+                            endLine = 1,
+                        ),
+                    ),
+                ),
+                relativePath = "x.org",
+                sha256Hex = "sha",
+                sizeBytes = 1,
+                mtimeMillis = null,
+                syncedAtMillis = 0,
+            ).headlines.single()
+
+        // Дубликаты, отличающиеся только регистром ключа, — первый в порядке
+        // источника (детерминированно).
+        assertEquals("first", rowWith(linkedMapOf("id" to "first", "ID" to "second")).orgId)
+        assertEquals("upper", rowWith(linkedMapOf("ID" to "upper", "id" to "lower")).orgId)
+        // ЗНАЧЕНИЕ свойства не нормализуется: регистр важен (точное сравнение).
+        assertEquals("AbC-123", rowWith(mapOf("ID" to "AbC-123")).orgId)
     }
 
     /** Maps [text] the way the indexer does: recognition and isDone share the effective set. */

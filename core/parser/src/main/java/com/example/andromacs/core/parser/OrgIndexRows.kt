@@ -35,11 +35,12 @@ data class OrgFileIndexRow(
  * T-232, S-021 FR-5 ред. M50). It is a *derived* cache value like [plannedKind]
  * and defaults to `false`, so older rows (before the index rebuild) keep
  * working: the UI treats `false` as an active task.
- * [orgId] is the headline's `:ID:` property (exact key, case-sensitive;
- * missing/blank → `null`) used to resolve `[[id:…]]` links through the index
- * (T-234, S-009 §18 FR-ID1). It is a *derived* cache value like [plannedKind]
- * and defaults to `null`, so older rows (before the index rebuild) keep
- * working: an id lookup simply does not find them until the reindex.
+ * [orgId] is the headline's `:ID:` property (key matched case-insensitively,
+ * as Emacs org-entry-get — T-236 ред. FR-ID1; missing/blank → `null`) used to
+ * resolve `[[id:…]]` links through the index (T-234, S-009 §18 FR-ID1). It is
+ * a *derived* cache value like [plannedKind] and defaults to `null`, so older
+ * rows (before the index rebuild) keep working: an id lookup simply does not
+ * find them until the reindex.
  */
 data class HeadlineIndexRow(
     val filePath: String,
@@ -166,9 +167,13 @@ object OrgIndexMapper {
                 // T-232: done per the file's set; a null keyword is never done
                 // (isDone matches case-insensitively, like AgendaSelector did).
                 isDone = keywords.isDone(headline.todoKeyword),
-                // T-234 (S-009 §18 FR-ID1): the exact `:ID:` key; a missing or
-                // blank value is no id at all (the link lookup must not match it).
-                orgId = headline.properties["ID"]?.ifBlank { null },
+                // T-234/T-236 (S-009 §18 FR-ID1 ред.): the `ID` key is matched
+                // case-insensitively (Emacs org-entry-get); duplicates differing
+                // only by case — the first in source order. A missing or blank
+                // value is no id at all (the link lookup must not match it).
+                orgId = headline.properties.entries
+                    .firstOrNull { entry -> entry.key.equals("ID", ignoreCase = true) }
+                    ?.value?.ifBlank { null },
             )
             stats = stats.copy(
                 headlinesTotal = stats.headlinesTotal + 1,
