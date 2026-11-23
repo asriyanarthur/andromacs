@@ -33,7 +33,8 @@ name: "39c M-x жестами: agenda-палитра (org-capture), левый �
 
 # Тап по FAB «M-x» agenda (FR-G1 ред. 2026-11-20): кнопка в правом нижнем углу
 # области контента, над modeline; sheet закрыт — матч текста точный.
-# Состояние после шага: палитра (mx-sheet) открыта, в списке ТОЛЬКО org-capture.
+# Состояние после шага: палитра (mx-sheet) открыта; T-249: состав —
+# agenda-help + org-capture (буферные колбэки на повестке скрыты).
 - tapOn: "M-x"
 - extendedWaitUntil:
     visible: "org-capture"
@@ -57,7 +58,12 @@ name: "39c M-x жестами: agenda-палитра (org-capture), левый �
 
 # --- Шаг 2: открыть demo.org через drawer (паттерн 39a) ----------------------
 # Состояние: drawer открыт, список .org (12 файлов: keywords.org T-232 + 11 T-231), demo.org за нижним краем.
-- tapOn: "☰"
+# T-249 (S-043 FR-13): «☰» повестки убран — drawer открывается свайпом
+# (паттерн флоу 70; старт не у края — системный жест «Назад»).
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
 - scrollUntilVisible:
     element:
       text: "demo\\.org"

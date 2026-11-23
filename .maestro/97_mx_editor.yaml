@@ -30,7 +30,12 @@ name: "97 Editor: M-x — org-todo/org-schedule/save-buffer (T-235, S-038 §5.6)
     timeout: 60000
 
 # Состояние: drawer открыт; demo.org за нижним краем списка (паттерн 39b/92).
-- tapOn: "☰"
+# T-249 (S-043 FR-13): «☰» повестки убран — drawer открывается свайпом
+# (паттерн флоу 70; старт не у края — системный жест «Назад»).
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
 - scrollUntilVisible:
     element:
       text: "demo\\.org"
