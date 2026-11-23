@@ -243,3 +243,11 @@
 | OQ-S039-3 | Колонка времени в OVERDUE | открыт (по умолчанию нет; пересмотр — dogfood) | [S-039](specs/S-039-fullscreen-agenda-right-panel-time.md) |
 | OQ-S039-4 | Permanent-панель на ≥840 dp | отклонено (modal); пересмотр — планшет | [S-039](specs/S-039-fullscreen-agenda-right-panel-time.md) |
 | OQ-S039-5 | Возврат чипов тегов в панели | открыт (решение владельца; модель жива) | [S-039](specs/S-039-fullscreen-agenda-right-panel-time.md) |
+| OQ-S041-1 | Форма occur-результатов: экран-буфер `*Occur*` vs нижняя панель | открыт (дефолт: экран-буфер; решение владельца) | [S-041](specs/S-041-occur-and-buffer-list.md) |
+| OQ-S041-2 | Переключение буферов и стек: replace/push; «Назад» = стек vs предыдущий буфер | открыт (дефолт: replace на файловых экранах, «Назад» по S-026) | [S-041](specs/S-041-occur-and-buffer-list.md) |
+| OQ-S041-3 | «Назад» из dirty-редактора: диалог выброса vs живой буфер без диалога | открыт (дефолт: буфер жив, диалог только при kill) | [S-041](specs/S-041-occur-and-buffer-list.md) |
+| OQ-S041-4 | Панель в редакторе (пересмотр OQ-035) | открыт (дефолт: открывать — переключение сохраняет правки) | [S-041](specs/S-041-occur-and-buffer-list.md) |
+| OQ-S041-5 | Лимит буферов (20, LRU чистых) и восстановление после смерти процесса | открыт (дефолт: список восстановлен, dirty/`*Occur*` — нет) | [S-041](specs/S-041-occur-and-buffer-list.md) |
+| OQ-S041-6 | Устаревшие результаты occur: снапшот+баннер vs авто-перескан | открыт (дефолт: статический снапшот) | [S-041](specs/S-041-occur-and-buffer-list.md) |
+| OQ-S041-7 | Команды буферов на agenda (+list-buffers/switch-to-buffer) | открыт (дефолт: да, 3 команды) | [S-041](specs/S-041-occur-and-buffer-list.md) |
+| OQ-S041-8 | multi-occur по всем буферам | отложено (следующий milestone после списка буферов) | [S-041](specs/S-041-occur-and-buffer-list.md) |
