@@ -476,6 +476,29 @@ class BufferDrawerFlowTest {
     }
 
     @Test
+    fun drawerFilter_filtersTheBufferSectionToo() {
+        // S-041 FR-B2 ред. M54 dogfood (T-242): the panel filter filters BOTH
+        // sections — buffers use the same name-or-path predicate as the files.
+        setHarness()
+        openFileFromDrawer("a.org")
+        waitOutline("a.org")
+        openFileFromDrawer("b.org")
+        waitOutline("b.org")
+
+        openDrawer()
+        composeRule.onNodeWithTag("drawer-buffers").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer-buffer:a.org").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer-buffer:b.org").assertIsDisplayed()
+
+        // «a.org» keeps the a.org buffer, hides b.org (and filters the files).
+        composeRule.onNodeWithTag("drawer-filter").performTextInput("a.org")
+        composeRule.onNodeWithTag("drawer-buffer:a.org").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer-buffer:b.org").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer-file:a.org").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer-file:b.org").assertDoesNotExist()
+    }
+
+    @Test
     fun killCleanBuffer_removesRowImmediately() {
         setHarness()
         openFileFromDrawer("a.org")

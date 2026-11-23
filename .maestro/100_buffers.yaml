@@ -57,8 +57,9 @@ name: "100 Буферы: панель → переключение → dirty →
     id: "drawer-buffer:demo.org"
 - tapOn: "Фильтр по имени или пути"
 - inputText: "second"
-# Состояние: список файлов отфильтрован до second.org; буфер demo.org в
-# секции выше не фильтруется (секция буферов независима, FR-B2).
+# Состояние: фильтр фильтрует ОБЕ секции (FR-B2 ред. M54 dogfood, T-242):
+# список файлов — second.org; буфер demo.org не матчит «second» — секция
+# «Буферы» скрыта (нет совпадений). Запрос «second» сохранён (rememberSaveable).
 - extendedWaitUntil:
     visible: "second.org"
     timeout: 15000
@@ -69,11 +70,23 @@ name: "100 Буферы: панель → переключение → dirty →
     visible: ".*Второй заголовок.*"
     timeout: 30000
 
-# Состояние: drawer открыт; секция «Буферы» — 2 строки в MRU-порядке:
-# second.org (текущий, маркер `.`) и demo.org; ниже — файлы папки.
+# Состояние: drawer открыт ПОВТОРНО из outline second.org. Ред. T-242 (FR-B2
+# ред.): фильтр фильтрует и буферы — сохранённый запрос «second» скрыл demo.org
+# (виден только second.org). Сбрасываем запрос: тап по полю фокусирует его,
+# eraseText очищает, «Назад» гасит IME (панель остаётся открытой). После сброса
+# секция «Буферы» — 2 строки в MRU-порядке: second.org (текущий, `.`) и demo.org.
 - tapOn: "☰"
 - extendedWaitUntil:
     visible: "Буферы"
+    timeout: 15000
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 10
+- back
+# Синхро-точка: запрос сброшен — строка demo.org вернулась (extendedWaitUntil
+# матчит только текст, не id; теги буферов проверяются assertVisible ниже).
+- extendedWaitUntil:
+    visible: "demo.org"
     timeout: 15000
 - assertVisible:
     id: "drawer-buffer:second.org"

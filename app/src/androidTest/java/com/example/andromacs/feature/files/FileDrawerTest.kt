@@ -26,6 +26,7 @@ import com.example.andromacs.ui.navigation.DrawerHost
 import com.example.andromacs.ui.theme.AndromacsTheme
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -332,6 +333,127 @@ class FileDrawerTest {
         composeRule.onNodeWithTag("drawer-buffer-occur").assertIsDisplayed()
         composeRule.onNodeWithText(BufferListModel.OCCUR_PATH, useUnmergedTree = true)
             .assertExists()
+    }
+
+    // ------------------------------------------------------------------
+    // Фильтр обеих секций (S-041 FR-B2 ред. M54 dogfood, T-242)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun filter_narrowsBothSections_buffersByNameOrPath() {
+        composeRule.setContent {
+            AndromacsTheme {
+                FileDrawerContent(
+                    state = loaded,
+                    currentPath = null,
+                    buffers = buffers,
+                    onFileClick = {},
+                    onRefresh = {},
+                    onChooseFolder = {},
+                    onFolderScreen = {},
+                    onSearch = {},
+                    onAgenda = {},
+                    onSettings = {},
+                )
+            }
+        }
+
+        // «todo» matches projects/todo.org in BOTH sections (name/path predicate).
+        composeRule.onNodeWithTag("drawer-filter").performTextInput("todo")
+        composeRule.onNodeWithTag("drawer-buffer:projects/todo.org").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer-buffer:inbox.org").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer-file:projects/todo.org").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer-file:inbox.org").assertDoesNotExist()
+
+        // Path-only match («archive/») keeps archive/old.org in the files; the
+        // buffers (none under archive/) hide the section.
+        composeRule.onNodeWithTag("drawer-filter").performTextClearance()
+        composeRule.onNodeWithTag("drawer-filter").performTextInput("archive/")
+        composeRule.onNodeWithTag("drawer-file:archive/old.org").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer-buffers").assertDoesNotExist()
+    }
+
+    @Test
+    fun filter_occurBufferMatchesOccur_caseInsensitive() {
+        composeRule.setContent {
+            AndromacsTheme {
+                FileDrawerContent(
+                    state = loaded,
+                    currentPath = null,
+                    buffers = listOf(
+                        BufferEntry(BufferListModel.OCCUR_PATH, BufferView.OUTLINE),
+                        BufferEntry("inbox.org", BufferView.OUTLINE),
+                    ),
+                    onFileClick = {},
+                    onRefresh = {},
+                    onChooseFolder = {},
+                    onFolderScreen = {},
+                    onSearch = {},
+                    onAgenda = {},
+                    onSettings = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("drawer-filter").performTextInput("OCCUR")
+        composeRule.onNodeWithTag("drawer-buffer-occur").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer-buffer:inbox.org").assertDoesNotExist()
+    }
+
+    @Test
+    fun filter_noBufferMatch_hidesBufferSection_filesResetStillWorks() {
+        composeRule.setContent {
+            AndromacsTheme {
+                FileDrawerContent(
+                    state = loaded,
+                    currentPath = null,
+                    buffers = buffers,
+                    onFileClick = {},
+                    onRefresh = {},
+                    onChooseFolder = {},
+                    onFolderScreen = {},
+                    onSearch = {},
+                    onAgenda = {},
+                    onSettings = {},
+                )
+            }
+        }
+
+        // «zzz» matches nothing: buffers section hidden, files empty-state + reset.
+        composeRule.onNodeWithTag("drawer-filter").performTextInput("zzz")
+        composeRule.onNodeWithTag("drawer-buffers").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer-empty").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer-filter-reset").performClick()
+        // Reset restores BOTH sections.
+        composeRule.onNodeWithTag("drawer-buffers").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer-file:inbox.org").assertIsDisplayed()
+    }
+
+    @Test
+    fun filter_fieldSitsAboveBothSections() {
+        composeRule.setContent {
+            AndromacsTheme {
+                FileDrawerContent(
+                    state = loaded,
+                    currentPath = null,
+                    buffers = buffers,
+                    onFileClick = {},
+                    onRefresh = {},
+                    onChooseFolder = {},
+                    onFolderScreen = {},
+                    onSearch = {},
+                    onAgenda = {},
+                    onSettings = {},
+                )
+            }
+        }
+
+        val filter = composeRule.onNodeWithTag("drawer-filter").fetchSemanticsNode().boundsInRoot
+        val buffers = composeRule.onNodeWithTag("drawer-buffers").fetchSemanticsNode().boundsInRoot
+        val files = composeRule.onNodeWithTag("drawer-file:inbox.org").fetchSemanticsNode().boundsInRoot
+        // Поле фильтра НАД обеими секциями (под DrawerHeader).
+        assertTrue("filter above buffers: $filter vs $buffers", filter.bottom <= buffers.top)
+        assertTrue("buffers above files: $buffers vs $files", buffers.bottom <= files.top)
     }
 
     private companion object {

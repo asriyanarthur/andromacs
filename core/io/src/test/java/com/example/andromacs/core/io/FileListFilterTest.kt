@@ -1,6 +1,7 @@
 package com.example.andromacs.core.io
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -48,6 +49,36 @@ class FileListFilterTest {
     fun `no match yields an empty list`() {
         assertTrue(FileListFilter.filter(files, "nothing-here").isEmpty())
         assertTrue(FileListFilter.filter(emptyList(), "todo").isEmpty())
+    }
+
+    // --- shared name-or-path predicate (S-041 FR-B2 ред. M54, T-242) ---------
+
+    @Test
+    fun `matches keeps everything on an empty or blank query`() {
+        assertTrue(FileListFilter.matches("todo.org", "projects/todo.org", ""))
+        assertTrue(FileListFilter.matches("todo.org", "projects/todo.org", "   "))
+    }
+
+    @Test
+    fun `matches by name or path case-insensitively`() {
+        assertTrue(FileListFilter.matches("todo.org", "projects/todo.org", "TODO"))
+        assertTrue(FileListFilter.matches("todo.org", "projects/todo.org", "projects/"))
+        assertTrue(FileListFilter.matches("notes.org", "projects/notes.org", "PROJECTS"))
+        assertFalse(FileListFilter.matches("notes.org", "projects/notes.org", "todo"))
+    }
+
+    @Test
+    fun `matches trims the query`() {
+        assertTrue(FileListFilter.matches("todo.org", "projects/todo.org", "  todo  "))
+        assertFalse(FileListFilter.matches("notes.org", "projects/notes.org", "  todo  "))
+    }
+
+    @Test
+    fun `the special occur buffer matches occur`() {
+        // *Occur* has no folder path — name and path are the same slot string.
+        assertTrue(FileListFilter.matches("*Occur*", "*Occur*", "occur"))
+        assertTrue(FileListFilter.matches("*Occur*", "*Occur*", "OCCUR"))
+        assertFalse(FileListFilter.matches("*Occur*", "*Occur*", "todo"))
     }
 
     private fun file(relativePath: String) = OrgFileSummary(

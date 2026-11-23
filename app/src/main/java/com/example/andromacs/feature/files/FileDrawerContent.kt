@@ -48,6 +48,7 @@ import com.example.andromacs.core.io.OrgFileSorting
 import com.example.andromacs.core.io.OrgFileSummary
 import com.example.andromacs.core.io.ScanProgress
 import com.example.andromacs.feature.buffer.BufferEntry
+import com.example.andromacs.feature.buffer.BufferListFilter
 import com.example.andromacs.feature.buffer.BufferListModel
 import com.example.andromacs.ui.theme.AppMono
 
@@ -59,6 +60,11 @@ import com.example.andromacs.ui.theme.AppMono
  * The filter is the pure [FileListFilter] from T-112 (FR-A9); rows are sorted
  * exactly like the files screen ([OrgFileSorting]) and keyed by
  * [OrgFileSummary.relativePath].
+ *
+ * S-041 FR-B2 ред. M54 dogfood (T-242): the single filter field sits ABOVE both
+ * sections (under the header) and filters the buffers too ([BufferListFilter],
+ * the same name-or-path predicate); a buffer section with no matches is hidden.
+ * The files section behaviour (filter/reset/empty) is unchanged (S-020).
  *
  * The current file (if any) is highlighted via [NavigationDrawerItem]'s
  * `selected` state.
@@ -92,11 +98,35 @@ fun FileDrawerContent(
     onBufferKill: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    // S-041 FR-B2 ред. M54 dogfood (T-242): the filter is hoisted to the drawer
+    // level and filters BOTH sections — the query is rememberSaveable here (one
+    // field above the buffers and the files), the buffers use the same pure
+    // name-or-path predicate as the files (BufferListFilter/FileListFilter).
+    var query by rememberSaveable { mutableStateOf("") }
+    val filteredBuffers = remember(buffers, query) { BufferListFilter.filter(buffers, query) }
+    // The field shows whenever there is something to filter: a non-empty buffer
+    // section OR the loaded folder files (the pre-M54 files-section rule, S-020
+    // FR-A9 — empty folder/NoFolder/Error keep their look). It stays visible
+    // even when the query hides every buffer, so the user can clear it.
+    val showFilter = buffers.isNotEmpty() ||
+        (state is FolderSetupState.Loaded && state.files.isNotEmpty())
     Column(modifier = modifier.fillMaxSize()) {
         DrawerHeader(state = state)
-        if (buffers.isNotEmpty()) {
+        if (showFilter) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("drawer-filter"),
+                placeholder = { Text(stringResource(R.string.drawer_filter_hint)) },
+                singleLine = true,
+            )
+        }
+        if (filteredBuffers.isNotEmpty()) {
             DrawerBuffers(
-                buffers = buffers,
+                buffers = filteredBuffers,
                 dirtyPaths = dirtyPaths,
                 currentPath = currentPath,
                 onBufferClick = onBufferClick,
@@ -139,6 +169,8 @@ fun FileDrawerContent(
                 files = state.files,
                 currentPath = currentPath,
                 onFileClick = onFileClick,
+                query = query,
+                onResetFilter = { query = "" },
             )
         }
         HorizontalDivider()
@@ -328,7 +360,10 @@ private fun DrawerBuffers(
         ) {
             buffers.forEach { entry ->
                 val isOccur = entry.path == BufferListModel.OCCUR_PATH
-                val isCurrent = !isOccur && entry.path == currentPath
+                // S-041 FR-O9 ред. M54 dogfood (T-242): on the Occur screen the
+                // caller passes currentPath = OCCUR_PATH, so the special row is
+                // highlighted as the current buffer just like a file row.
+                val isCurrent = entry.path == currentPath
                 val isDirty = entry.path in dirtyPaths
                 val displayName = entry.path.substringAfterLast('/')
                 NavigationDrawerItem(
@@ -395,8 +430,10 @@ private fun ColumnScope.DrawerFiles(
     files: List<OrgFileSummary>,
     currentPath: String?,
     onFileClick: (String) -> Unit,
+    /** Hoisted drawer-level query (S-041 FR-B2 ред., T-242); the field is above. */
+    query: String,
+    onResetFilter: () -> Unit,
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
     val sorted = remember(files) { OrgFileSorting.sorted(files) }
     val filtered = remember(sorted, query) { FileListFilter.filter(sorted, query) }
 
@@ -425,17 +462,6 @@ private fun ColumnScope.DrawerFiles(
             return@Column
         }
 
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .testTag("drawer-filter"),
-            placeholder = { Text(stringResource(R.string.drawer_filter_hint)) },
-            singleLine = true,
-        )
-
         if (filtered.isEmpty()) {
             Column(
                 modifier = Modifier
@@ -449,7 +475,7 @@ private fun ColumnScope.DrawerFiles(
                     modifier = Modifier.testTag("drawer-empty"),
                 )
                 TextButton(
-                    onClick = { query = "" },
+                    onClick = onResetFilter,
                     modifier = Modifier.testTag("drawer-filter-reset"),
                 ) {
                     Text(stringResource(R.string.drawer_filter_reset))
