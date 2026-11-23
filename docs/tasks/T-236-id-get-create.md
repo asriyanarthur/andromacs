@@ -1,7 +1,9 @@
 # T-236: Команда `org-id-get-create` — создание `:ID:` (M52 dogfood)
 
 - **ID:** T-236
-- **Статус:** `todo`
+- **Статус:** `done` (2026-11-23; AC-10/AC-22: код+тесты+флоу зелёные —
+  доказательства ниже; деплой + dogfood владельца ожидаются, деплой делает
+  primary/deployer после коммита)
 - **Milestone:** M52 (дополнение dogfood, не новый milestone)
 - **Связь со спецификацией:** [S-009 §18 FR-ID7](../specs/S-009-advanced-org-features.md)
   (AC-10, TC-12); [S-038](../specs/S-038-mx-command-palette.md) ред. T-236
@@ -158,3 +160,99 @@ M (реестр + VM/диспетчеры двух экранов + wiring + ф�
 |---|---|
 | 2026-11-23 | Создано (primary): запрос владельца «добавь команду для добавления id»; S-009 FR-ID7/AC-10/TC-12, S-038 ред. T-236/AC-22 |
 | 2026-11-23 | Уточнение владельца (вопрос про регистр): ключ `ID` — без учёта регистра (семантика Emacs); добавлен шаг 4 (OrgIndexMapper ignoreCase + тест), проверки exist в outline/редакторе — ignoreCase; спека FR-ID1/ID7 ред. |
+| 2026-11-23 | Реализовано (executor-pro qwen4-max-preview): реестр 18/8/1, createId/mxCreateId (ignoreCase), mapper orgId ignoreCase, wiring, строки, флоу 98; JVM parser 363/0, editor 310/0, app 671/0×2; connected OutlineScreenTest 52/0 + EditorScreenTest 25/0; Maestro --only 00,98 PASS=2/0 с первого прогона; visual sanity light+dark. Круги: 1; executor-pro qwen4-max-preview |
+
+## Доказательства (2026-11-23)
+
+- **JVM:** `:core:parser:test` **363/0** (было 362; +1 mapper-тест, 1 обновлён
+  под ignoreCase), `:core:editor:test` **310/0**, `:app:testDebugUnitTest`
+  **671/0** (было 654; +2 MxCommandsTest, +10 OutlineViewModelTest,
+  +5 EditorViewModelTest), `:app:testReleaseUnitTest` **671/0**.
+  Новые тесты: реестр 18/8/1 + fuzzy «ид»/«идентификатор»/«айди»/«org-id»;
+  mapper orgId из `:id:`/`:Id:` (дубликаты по регистру — первый, значение
+  точно); createId created/exists/failure/load-failure/exception/no-op/
+  clear-notice + журнал `ui.id.create` без UUID; mxCreateId created/exists/
+  ignoreCase/no-headline/один-undo+redo/planning-порядок+рост окна.
+- **Instrumented (R-INSTR точечно):** `OutlineScreenTest` **52/0** (48+4:
+  pending→тап→ID записан fake repo, exists без save, баннер ошибки,
+  null-репозиторий→команда скрыта); `EditorScreenTest` **25/0** (23+2:
+  UUID один раз + повтор «уже есть» без изменения буфера, no-headline;
+  состав палитры обновлён 7→8). Единственное падение первого прогона —
+  хелпер `editorText()` читал `SemanticsProperties.Text`, которого нет у
+  BasicTextField (есть `EditableText`); фикс хелпера, повторный прогон
+  EditorScreenTest 25/0 (R-RERUN).
+- **Maestro (одноразовый прогон автором, R-TRACE):**
+  `.maestro/run.sh --device emulator-5554 --only 00,98` → **PASS=2 FAIL=0**
+  с первого прогона; артефакты `.maestro/out/20261123-075557`
+  (98_id_create.xml: tests=1 failures=0, 2m33s). Трассировка — ниже.
+- **Visual sanity (быстрый режим §2):** скриншоты light+dark — палитра
+  редактора (org-id-get-create вторым пунктом, описание «Создать ID
+  заголовка») и баннер «У заголовка уже есть ID» читаемы в обеих темах;
+  bounds пункта [42,614][489,677] ниже статус-бара; тап команды работает
+  (баннер появился). Память: free 59% (норма).
+- **Самопроверка AC-10/AC-22:** UUID только при отсутствии —
+  `OutlineViewModel.createId` (load → ключ ID ignoreCase → Exists без save /
+  save+reload) и `EditorViewModel.mxCreateId` (read ignoreCase → EXISTS без
+  изменения / set одним applyMxEdit); существующий не перезаписывается
+  (JVM+instrumented: saves=0, буфер тот же); сообщения
+  outline_id_exists/editor_id_exists/editor_mx_no_headline, баннер
+  outline_id_create_error; реестр 18/8/1 (MxCommandsTest); шаг 4 — mapper
+  ignoreCase (OrgIndexMapperTest); тесты зелёные; флоу 98 точечно PASS +
+  трассировка; **деплой + dogfood владельца — ожидаются** (субагенту деплой
+  запрещён, коммитит primary).
+
+## Трассировка флоу 98 (R-TRACE, прогон 20261123-075557)
+
+1. seed run.sh: demo.org исходный («Заголовок один» без ID, «Задача два»
+   с `:ID: task-1`, «Сделано три» без ID); флоу 00 выбрал папку → повестка.
+2. drawer → demo.org → outline: 3 заголовка видны, дерево развёрнуто.
+3. M-x → «ид» → org-id-get-create: фокуса нет → баннер «org-id-get-create:
+   тапните строку», файл не изменён (saves=0 подтверждён instrumented).
+4. Тап «Заголовок один» → createId: save-pipeline записал
+   `:ID: 171b5b7e-703e-4d02-9546-2ad418559752`, reload — UUID виден в
+   raw-slice строки; баннер pending снят.
+5. Меню строки → «Свойства…»: экран свойств, строка ID с тем же UUID видна.
+6. «Назад» → outline; повтор команды → тап строки → «У заголовка уже есть
+   ID», UUID в строке не изменился (файл не перезаписан).
+7. «Редактировать»: буфер содержит ID «Заголовка один» и task-1; тап ниже
+   текста → курсор в конце → «Сделано три» (FR-E3), IME+KeyBar, FAB видна.
+8. M-x → «ид» → команда: drawer `:PROPERTIES:/:ID:
+   5dead3b3-6061-40ba-bfc8-b2e3ca593b81/:END:` вставлен под «Сделано три»
+   одним изменением; маркер «●» (dirty) виден.
+9. save-buffer («сохр») → «Сохранено (провайдер без атомарной замены)»,
+   буфер чистый.
+10. Повтор команды → «У заголовка уже есть ID» (editor_id_exists); маркер
+    «●» НЕ появился (буфер не изменён ⇒ значение ID то же); финальные
+    ассерты: UUID «Сделано три» на месте, FAB видна. Флоу PASS.
+
+## План коммитов (Conventional, каждый зелёный; коммитит primary)
+
+1. `feat(parser): orgId индекса — ключ ID без учёта регистра (T-236, FR-ID1 ред.)`
+   — `OrgIndexRows.kt` + `OrgIndexMapperTest.kt`; зелёный: `:core:parser:test` 363/0.
+2. `feat(mx): org-id-get-create в реестре и outline (T-236, S-009 FR-ID7)`
+   — `MxCommands.kt`, `strings.xml`, `OutlineViewModel.kt`, `OutlineScreen.kt`,
+   `AppRoot.kt` + `MxCommandsTest`, `OutlineViewModelTest`, `OutlineScreenTest`;
+   зелёный: `:app:testDebugUnitTest` + connected OutlineScreenTest 52/0
+   (старый EditorScreenTest 7-id ассерты совместимы с составом 8).
+3. `feat(editor): org-id-get-create по заголовку под курсором (T-236, FR-ID7)`
+   — `EditorViewModel.kt`, `EditorScreen.kt` + `EditorViewModelTest`,
+   `EditorScreenTest`; зелёный: `:core:editor:test` + `:app:testDebugUnitTest`
+   + connected EditorScreenTest 25/0.
+4. `test(e2e): флоу 98_id_create — org-id-get-create (T-236, TC-12)`
+   — `.maestro/98_id_create.yaml`; зелёный: `--only 00,98` PASS=2/0.
+5. `docs(m52): T-236 done — доказательства/трассировка, STATE/BACKLOG/CHANGELOG`
+   — docs; зелёный: `scripts/docs-lint.sh`.
+
+## Отклонения / заметки исполнителя
+
+- Уточнение контракта (ignoreCase, коммит 697d842) пришло посреди круга —
+  реализовано в трёх местах + mapper; тесты точного ключа перевёрнуты под
+  новую семантику. Не отклонение.
+- Instrumented-запрос палитры — «org-id» (латиница): ввод кириллицы в
+  compose-тестах недетерминирован; русские алиасы покрыты JVM-тестами и
+  Maestro-флоу («ид»).
+- Баннер «уже есть» в outline — цвет onSurfaceVariant (информационный),
+  ошибка — error-цвет паттерна planning/clock; в редакторе — паттерн
+  mxNoHeadline (авто-скрытие 3 с).
+- Защитный fallback: неудачный set в редакторе (повреждённый drawer) →
+  NO_HEADLINE-сообщение без изменения буфера (прецедент mxCycleTodo T-235).
