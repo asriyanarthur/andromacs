@@ -8,6 +8,7 @@ import com.example.andromacs.core.emacs.EngineResult
 import com.example.andromacs.core.emacs.HelloResult
 import com.example.andromacs.core.emacs.NoopEmacsEngine
 import com.example.andromacs.core.parser.TodoKeywordError
+import com.example.andromacs.core.settings.FontSize
 import com.example.andromacs.core.settings.FolderSettings
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import kotlinx.coroutines.Dispatchers
@@ -314,6 +315,45 @@ class SettingsViewModelTest {
         assertEquals(2, repository.gitHistoryWrites)
     }
 
+    @Test
+    fun `font size defaults to M and the stored value is loaded`() = runTest {
+        val defaultViewModel = viewModel(FakeSettingsRepository(), FakeEngine())
+        advanceUntilIdle()
+        assertEquals(FontSize.M, defaultViewModel.state.value.fontSize)
+
+        val stored = viewModel(
+            FakeSettingsRepository(FolderSettings(fontSize = FontSize.L)),
+            FakeEngine(),
+        )
+        advanceUntilIdle()
+        assertEquals(FontSize.L, stored.state.value.fontSize)
+    }
+
+    @Test
+    fun `selecting a font size is stored immediately and once`() = runTest {
+        val repository = FakeSettingsRepository()
+        val viewModel = viewModel(repository, FakeEngine())
+        advanceUntilIdle()
+
+        viewModel.onFontSizeChange(FontSize.XS)
+        advanceUntilIdle()
+
+        assertEquals(FontSize.XS, viewModel.state.value.fontSize)
+        assertEquals(FontSize.XS, repository.settings.fontSize)
+        assertEquals(1, repository.fontSizeWrites)
+
+        // Re-selecting the current size writes nothing (T-251).
+        viewModel.onFontSizeChange(FontSize.XS)
+        advanceUntilIdle()
+        assertEquals(1, repository.fontSizeWrites)
+
+        viewModel.onFontSizeChange(FontSize.M)
+        advanceUntilIdle()
+        assertEquals(FontSize.M, viewModel.state.value.fontSize)
+        assertEquals(FontSize.M, repository.settings.fontSize)
+        assertEquals(2, repository.fontSizeWrites)
+    }
+
     private var refreshCount = 0
     private var restartCount = 0
     private var appliedKeywords: String? = null
@@ -373,6 +413,7 @@ class SettingsViewModelTest {
         var emacsWrites = 0
         var todoKeywordWrites = 0
         var gitHistoryWrites = 0
+        var fontSizeWrites = 0
 
         override suspend fun readFolderSettings(): FolderSettings = settings
 
@@ -406,6 +447,11 @@ class SettingsViewModelTest {
         override suspend fun writeGitHistoryEnabled(enabled: Boolean) {
             gitHistoryWrites++
             settings = settings.copy(gitHistoryEnabled = enabled)
+        }
+
+        override suspend fun writeFontSize(size: FontSize) {
+            fontSizeWrites++
+            settings = settings.copy(fontSize = size)
         }
     }
 }

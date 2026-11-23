@@ -19,6 +19,7 @@ import com.example.andromacs.core.mirror.MirrorScheduling
 import com.example.andromacs.core.mirror.MirrorStatus
 import com.example.andromacs.core.mirror.MirrorStatusStore
 import com.example.andromacs.core.settings.FolderSettings
+import com.example.andromacs.core.settings.FontSize
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -1123,6 +1124,11 @@ private class FakeFolderSettingsRepository(
     override suspend fun writeGitHistoryEnabled(enabled: Boolean) {
         if (failWrites) error("simulated DataStore write failure")
         settings = settings.copy(gitHistoryEnabled = enabled)
+    }
+
+    override suspend fun writeFontSize(size: FontSize) {
+        if (failWrites) error("simulated DataStore write failure")
+        settings = settings.copy(fontSize = size)
     }
 }
 

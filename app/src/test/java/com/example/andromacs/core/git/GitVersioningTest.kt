@@ -5,6 +5,7 @@ import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventLog
 import com.example.andromacs.core.logging.LogRecord
 import com.example.andromacs.core.settings.FolderSettings
+import com.example.andromacs.core.settings.FontSize
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -314,6 +315,10 @@ class GitVersioningTest {
 
         override suspend fun writeGitHistoryEnabled(enabled: Boolean) {
             settings = settings.copy(gitHistoryEnabled = enabled)
+        }
+
+        override suspend fun writeFontSize(size: FontSize) {
+            settings = settings.copy(fontSize = size)
         }
     }
 }

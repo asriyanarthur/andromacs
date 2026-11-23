@@ -14,6 +14,7 @@ import com.example.andromacs.core.emacs.RpcError
 import com.example.andromacs.core.io.mirror.EmacsExportTemps
 import com.example.andromacs.core.io.mirror.MirrorStore
 import com.example.andromacs.core.settings.FolderSettings
+import com.example.andromacs.core.settings.FontSize
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import java.io.File
 import kotlin.time.Duration
@@ -225,5 +226,6 @@ class MirrorEmacsExportRepositoryTest {
         override suspend fun writeEmacsEngineCommand(command: String?) = Unit
         override suspend fun writeTodoKeywords(keywords: String?) = Unit
         override suspend fun writeGitHistoryEnabled(enabled: Boolean) = Unit
+        override suspend fun writeFontSize(size: FontSize) = Unit
     }
 }

@@ -1,9 +1,19 @@
 package com.example.andromacs.feature.settings
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -13,9 +23,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.andromacs.app.AppVersion
 import com.example.andromacs.core.emacs.EmacsCommandValidation
 import com.example.andromacs.core.emacs.EngineAvailability
+import com.example.andromacs.core.settings.FontSize
 import com.example.andromacs.ui.theme.AndromacsTheme
 import java.nio.file.Path
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,7 +47,9 @@ class SettingsScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag("emacs-enabled").assertIsDisplayed()
+        // T-251: the appearance section made the column taller — the engine
+        // switch sits below the fold now; scroll to it (like the status detail).
+        composeRule.onNodeWithTag("emacs-enabled").performScrollTo().assertIsDisplayed()
         // T-232: the TODO-keywords fallback hint (S-021 FR-12) made the column
         // taller — the status detail sits below the fold now; scroll to it.
         composeRule.onNodeWithTag("emacs-status-detail").performScrollTo().assertIsDisplayed()
@@ -53,7 +67,7 @@ class SettingsScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag("emacs-command").assertIsDisplayed()
+        composeRule.onNodeWithTag("emacs-command").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -113,7 +127,7 @@ class SettingsScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag("emacs-save").performClick()
+        composeRule.onNodeWithTag("emacs-save").performScrollTo().performClick()
         composeRule.runOnIdle { assertEquals(1, saves) }
     }
 
@@ -141,5 +155,77 @@ class SettingsScreenTest {
         composeRule.onNodeWithText("abc1234, выпускная", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    // S-043 FR-1 (T-251): the appearance section and the live font scale.
+
+    @Test
+    fun fontSizeSection_showsAllFourOptions() {
+        composeRule.setContent {
+            AndromacsTheme {
+                SettingsScreen(state = SettingsUiState(loading = false))
+            }
+        }
+
+        // The section is at the top of the scrolling column.
+        FontSize.entries.forEach { size ->
+            composeRule.onNodeWithTag("settings-font-size-${size.storageName}")
+                .assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun fontSizeOption_reportsSelection() {
+        var selected: FontSize? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                SettingsScreen(
+                    state = SettingsUiState(loading = false),
+                    onFontSizeChange = { selected = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("settings-font-size-l").performClick()
+        composeRule.runOnIdle { assertEquals(FontSize.L, selected) }
+
+        composeRule.onNodeWithTag("settings-font-size-xs").performClick()
+        composeRule.runOnIdle { assertEquals(FontSize.XS, selected) }
+    }
+
+    @Test
+    fun storedFontSize_marksTheMatchingOptionSelected() {
+        composeRule.setContent {
+            AndromacsTheme {
+                SettingsScreen(
+                    state = SettingsUiState(loading = false, fontSize = FontSize.S),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("settings-font-size-s").assertIsSelected()
+        composeRule.onNodeWithTag("settings-font-size-m").assertIsNotSelected()
+    }
+
+    @Test
+    fun themeFontSize_rescalesRenderedTextLive() {
+        var size by mutableStateOf(FontSize.XS)
+        composeRule.setContent {
+            AndromacsTheme(fontSize = size) {
+                Text(
+                    text = "Agenda 0123",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.testTag("font-probe"),
+                )
+            }
+        }
+
+        val xsBounds = composeRule.onNodeWithTag("font-probe").getBoundsInRoot()
+        val xsHeight = xsBounds.bottom - xsBounds.top
+        // A settings change applies without recreating the screen (AC-1).
+        composeRule.runOnIdle { size = FontSize.L }
+        val lBounds = composeRule.onNodeWithTag("font-probe").getBoundsInRoot()
+        val lHeight = lBounds.bottom - lBounds.top
+        assertTrue("L text ($lHeight) must be taller than XS ($xsHeight)", lHeight > xsHeight)
     }
 }

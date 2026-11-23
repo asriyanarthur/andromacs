@@ -1,11 +1,13 @@
 package com.example.andromacs.core.settings
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -31,17 +33,17 @@ class DataStoreFolderSettingsRepositoryTest {
     val temporaryFolder = TemporaryFolder()
 
     private lateinit var scope: CoroutineScope
+    private lateinit var dataStore: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>
     private lateinit var repository: FolderSettingsRepository
 
     @Before
     fun setUp() {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        repository = DataStoreFolderSettingsRepository(
-            PreferenceDataStoreFactory.create(
-                scope = scope,
-                produceFile = { File(temporaryFolder.root, "settings.preferences_pb") },
-            ),
+        dataStore = PreferenceDataStoreFactory.create(
+            scope = scope,
+            produceFile = { File(temporaryFolder.root, "settings.preferences_pb") },
         )
+        repository = DataStoreFolderSettingsRepository(dataStore)
     }
 
     @After
@@ -150,6 +152,33 @@ class DataStoreFolderSettingsRepositoryTest {
 
         repository.writeGitHistoryEnabled(true)
         assertTrue(repository.readFolderSettings().gitHistoryEnabled)
+    }
+
+    @Test
+    fun `font size defaults to M and round-trips every size`() = runTest {
+        assertEquals(FontSize.M, repository.readFolderSettings().fontSize)
+
+        // Every non-default size persists under its storage name (AC-2).
+        listOf(FontSize.XS, FontSize.S, FontSize.L).forEach { size ->
+            repository.writeFontSize(size)
+            assertEquals(size, repository.readFolderSettings().fontSize)
+        }
+
+        // M restores the default: the key is removed (like todo_keywords).
+        repository.writeFontSize(FontSize.M)
+        assertEquals(FontSize.M, repository.readFolderSettings().fontSize)
+        assertNull(
+            dataStore.data.first()[DataStoreFolderSettingsRepository.Keys.FONT_SIZE],
+        )
+    }
+
+    @Test
+    fun `an unknown stored font size falls back to M`() = runTest {
+        dataStore.edit { preferences ->
+            preferences[DataStoreFolderSettingsRepository.Keys.FONT_SIZE] = "xxl"
+        }
+
+        assertEquals(FontSize.M, repository.readFolderSettings().fontSize)
     }
 
     private companion object {

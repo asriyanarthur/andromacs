@@ -12,6 +12,7 @@ import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SaveSuccess
 import com.example.andromacs.core.parser.NativeOrgParser
 import com.example.andromacs.core.settings.FolderSettings
+import com.example.andromacs.core.settings.FontSize
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import com.example.andromacs.feature.editor.EditorSaveRepository
 import java.io.File
@@ -262,5 +263,7 @@ class MirrorPlanningRepositoryTest {
         override suspend fun writeTodoKeywords(keywords: String?) = Unit
 
         override suspend fun writeGitHistoryEnabled(enabled: Boolean) = Unit
+
+        override suspend fun writeFontSize(size: FontSize) = Unit
     }
 }

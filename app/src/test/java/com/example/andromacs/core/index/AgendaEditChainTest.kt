@@ -16,6 +16,7 @@ import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SavePipeline
 import com.example.andromacs.core.io.save.SaveStateStore
 import com.example.andromacs.core.settings.FolderSettings
+import com.example.andromacs.core.settings.FontSize
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import java.io.File
 import java.time.LocalDate
@@ -180,6 +181,7 @@ class AgendaEditChainTest {
         override suspend fun writeEmacsEngineCommand(command: String?) = Unit
         override suspend fun writeTodoKeywords(keywords: String?) = Unit
         override suspend fun writeGitHistoryEnabled(enabled: Boolean) = Unit
+        override suspend fun writeFontSize(size: FontSize) = Unit
     }
 
     /** The SAF document: the bytes the provider holds. */

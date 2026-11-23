@@ -23,6 +23,22 @@ class FolderSettingsTest {
         assertNull(settings.lastScanAt)
         assertTrue(settings.mirrorEnabled)
         assertFalse(settings.hasFolder)
+        // S-043 FR-1 (T-251): the default font size is the current look.
+        assertEquals(FontSize.M, settings.fontSize)
+    }
+
+    @Test
+    fun `copy can change the font size without losing the selection`() {
+        val selected = FolderSettings(
+            folderUri = "content://tree/primary%3AOrg",
+            folderRootId = "primary:Org",
+        )
+
+        val resized = selected.copy(fontSize = FontSize.XS)
+
+        assertEquals(FontSize.XS, resized.fontSize)
+        assertEquals(selected.folderUri, resized.folderUri)
+        assertEquals(selected.folderRootId, resized.folderRootId)
     }
 
     @Test
