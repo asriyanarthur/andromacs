@@ -208,11 +208,20 @@ class OutlineViewModel(
      * (S-012 FR-5). Recomputed only when the state, narrowing or folding
      * change (NFR-2); the measures stay as they were in the UI
      * (NFR-1/T-198 AC-1). Empty outside `Loaded`.
+     *
+     * T-244 (M54 dogfood-3): `WhileSubscribed` — the narrow/flatten pipeline
+     * runs only while a screen actually observes the rows. Outline ViewModels
+     * are activity-scoped and retained after the screen leaves composition
+     * (the key includes refreshKey/startLine); with `Eagerly` every retained
+     * ViewModel of the file recomputed the whole tree on each session change
+     * (the 9–10 `perf.outline.narrow`/`flatten` pairs per open in the owner's
+     * journal). Idle buffers keep their `_narrowing` projection in sync (the
+     * collector below) but do not flatten until observed again.
      */
     val rows: StateFlow<List<OutlineEntry>> =
         combine(_state, _narrowing, _folding) { state, narrowing, folding ->
             visibleRows(state, narrowing, folding)
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), emptyList())
 
     /**
      * Flattened rows of a state.
@@ -236,8 +245,17 @@ class OutlineViewModel(
         // editor of T-103) changes the session state of this file.
         viewModelScope.launch {
             narrowingSession.states.collect { states ->
-                _narrowing.value =
+                val projected =
                     (states[relativePath] ?: FileNarrowing()).asOutlineNarrowing()
+                // T-244: ONE narrowing emission per logical change. load() and
+                // the user actions write `_narrowing` synchronously (the atomic
+                // publication needs the value before `Loaded`); this collector
+                // is the cross-screen path and skips the equal projection the
+                // direct write already set (OutlineNarrowing/OutlineFilter/
+                // OutlineFocus are data classes — structural equality).
+                if (_narrowing.value != projected) {
+                    _narrowing.value = projected
+                }
             }
         }
     }
@@ -339,32 +357,39 @@ class OutlineViewModel(
                 )
             }
 
-            _state.value = when (result) {
-                is OutlineLoadResult.Loaded -> OutlineState.Loaded(
-                    document = result.document,
-                    rawText = result.rawText,
-                )
+            when (result) {
+                is OutlineLoadResult.Loaded -> {
+                    // T-244 (M54 dogfood-3): ATOMIC publication. Everything the
+                    // first tree frame needs — narrowing/focus and the initial
+                    // folding — is computed BEFORE `Loaded` is published, so the
+                    // first non-empty `rows` is already final (narrowed + STARTUP).
+                    // While state is Loading, `rows` stays empty (the screen shows
+                    // Loading), so no intermediate «whole tree expanded» frame.
+                    refreshClockTotals()
+                    reapplyNarrowing(result.document)
+                    // S-040 FR-3/FR-5 (T-231): STARTUP is replayed on every load,
+                    // after the narrowing/focus of this load is known.
+                    // S-041 FR-B5 (T-238): a cached folding of the SAME mirror
+                    // revision wins over STARTUP — the ViewModel key includes
+                    // refreshKey/startLine, so returning to a buffer may create a
+                    // NEW VM; the registry cache is the source of restoration.
+                    val revision = withContext(ioDispatcher) { repository.revision(relativePath) }
+                    val cached = registry?.outlineState(relativePath)
+                    val base = cached?.folding?.takeIf {
+                        revision != null && cached.mirrorRevision == revision
+                    }
+                    _folding.value = initialFolding(result.document, result.rawText, base)
+                    registry?.saveOutlineRevision(relativePath, revision)
+                    // Published LAST — the first tree frame is the final one.
+                    _state.value = OutlineState.Loaded(
+                        document = result.document,
+                        rawText = result.rawText,
+                    )
+                }
                 is OutlineLoadResult.Failure -> {
                     AppLog.event("error.outline.load", EventKind.ERROR)
-                    OutlineState.Error(result.reason, result.message)
+                    _state.value = OutlineState.Error(result.reason, result.message)
                 }
-            }
-            if (result is OutlineLoadResult.Loaded) {
-                refreshClockTotals()
-                reapplyNarrowing(result.document)
-                // S-040 FR-3/FR-5 (T-231): STARTUP is replayed on every load,
-                // after the narrowing/focus of this load is known.
-                // S-041 FR-B5 (T-238): a cached folding of the SAME mirror
-                // revision wins over STARTUP — the ViewModel key includes
-                // refreshKey/startLine, so returning to a buffer may create a
-                // NEW VM; the registry cache is the source of restoration.
-                val revision = withContext(ioDispatcher) { repository.revision(relativePath) }
-                val cached = registry?.outlineState(relativePath)
-                val base = cached?.folding?.takeIf {
-                    revision != null && cached.mirrorRevision == revision
-                }
-                _folding.value = initialFolding(result.document, result.rawText, base)
-                registry?.saveOutlineRevision(relativePath, revision)
             }
         }
     }

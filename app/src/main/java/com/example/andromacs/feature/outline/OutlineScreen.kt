@@ -707,6 +707,38 @@ fun OutlineScreen(
     val canNarrow = loadedDocument != null && loadedDocument.roots.isNotEmpty()
 
     // ------------------------------------------------------------------
+    // T-244 (M54 dogfood-3): one-shot scroll effects.
+    // ------------------------------------------------------------------
+    // The flags live HERE (not in OutlineContent) so a reload
+    // (Loaded→Loading→Loaded) does not re-apply them, while a new composition
+    // (re-entering the screen) resets them. Folding/filter changes and reloads
+    // re-emit `rows` but must NOT yank the scroll back to the opening target.
+    var initialScrollApplied by remember(relativePath, initialStartLine) {
+        mutableStateOf(false)
+    }
+    LaunchedEffect(rows, initialStartLine, relativePath) {
+        if (initialScrollApplied || initialStartLine == null || rows.isEmpty()) {
+            return@LaunchedEffect
+        }
+        initialScrollApplied = true
+        val index = rows.indexOfFirst { entry ->
+            entry.headline.startLine >= initialStartLine
+        }.let { found -> if (found >= 0) found else rows.lastIndex }
+        listState.scrollToItem(index)
+    }
+    // An explicit jump (link / search / engine result) scrolls once per NEW
+    // target; later `rows` changes do not re-jump to the already-applied target.
+    var appliedScrollTarget by remember(relativePath) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(scrollTarget, rows, relativePath) {
+        val target = scrollTarget ?: return@LaunchedEffect
+        if (rows.isEmpty() || target == appliedScrollTarget) return@LaunchedEffect
+        appliedScrollTarget = target
+        val index = rows.indexOfFirst { entry -> entry.headline.startLine >= target }
+            .let { found -> if (found >= 0) found else rows.lastIndex }
+        listState.animateScrollToItem(index)
+    }
+
+    // ------------------------------------------------------------------
     // M-x palette (S-038, T-209)
     // ------------------------------------------------------------------
     // FR-T5: a navigation command exists only while the route exposes its
@@ -1206,14 +1238,12 @@ fun OutlineScreen(
                             narrowing = narrowing,
                             onClearNarrowing = onClearNarrowing,
                             onToggleFocus = onToggleFocus,
-                            initialStartLine = initialStartLine,
                             onRefile = onRefile,
                             onProperties = onProperties,
                             clockTotals = clockTotals,
                             onClockIn = onClockIn,
                             onCycleTodo = onCycleTodo,
                             onLinkClick = onLinkClick,
-                            scrollTarget = scrollTarget,
                             todoKeywords = todoKeywords,
                             findOpen = findOpen,
                             findQuery = findQuery,
@@ -1282,14 +1312,12 @@ private fun OutlineContent(
     narrowing: OutlineNarrowing,
     onClearNarrowing: () -> Unit,
     onToggleFocus: (Headline) -> Unit,
-    initialStartLine: Int?,
     onRefile: ((Headline) -> Unit)?,
     onProperties: ((Headline) -> Unit)?,
     clockTotals: Map<Int, Duration>,
     onClockIn: ((Headline) -> Unit)?,
     onCycleTodo: ((Headline) -> Unit)?,
     onLinkClick: (OrgLink) -> Unit,
-    scrollTarget: Int?,
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
     findOpen: Boolean = false,
     findQuery: String = "",
@@ -1329,20 +1357,6 @@ private fun OutlineContent(
     // (S-017 FR-2): after a reload the focal headline may have moved.
     val focusedLine = remember(document, narrowing.focus) {
         narrowing.focus?.let { anchor -> resolveFocus(document.roots, anchor)?.startLine }
-    }
-    LaunchedEffect(scrollTarget, rows) {
-        val target = scrollTarget ?: return@LaunchedEffect
-        if (rows.isEmpty()) return@LaunchedEffect
-        val index = rows.indexOfFirst { entry -> entry.headline.startLine >= target }
-            .let { found -> if (found >= 0) found else rows.lastIndex }
-        listState.animateScrollToItem(index)
-    }
-    LaunchedEffect(rows, initialStartLine) {
-        if (initialStartLine == null || rows.isEmpty()) return@LaunchedEffect
-        val index = rows.indexOfFirst { entry ->
-            entry.headline.startLine >= initialStartLine
-        }.let { found -> if (found >= 0) found else rows.lastIndex }
-        listState.scrollToItem(index)
     }
 
     // S-037 FR-S2/S4: the matches live on the VISIBLE rows only (narrowing and
