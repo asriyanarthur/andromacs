@@ -294,3 +294,15 @@ M/L (навигация/hoisted-состояние/жесты — executor-pro, 
 |---|---|
 | 2026-11-23 | Создано (primary): dogfood владельца, 3 замечания → S-041 ред. M54 dogfood |
 | 2026-11-23 | Реализовано (executor-pro qwen4-max-preview): 3 фикса, JVM 810/253, instrumented 57/57, Maestro 99/100/37 PASS, visual light+dark. Круги: 1; executor-pro qwen4-max-preview |
+
+## Деплой (deployer, 2026-11-23; строку реестра пишет primary)
+
+- Сборка после коммита `a2923e4` (дерево чистое): `:app:assembleDebug` —
+  BUILD SUCCESSFUL; release не собирался.
+- APK: `andromacs-app-debug-arm64-v8a.apk`, **48 025 354 Б**, скопирован в
+  `/Users/asriyanarthur/all/projects/2021-01-01 progs/`.
+- sha256 (src == dst, проверено primary):
+  `41f92ea1d89c1094ce3304ccd81f49ca99f6c31618693251c6b7eeb3f9007b8e`.
+- Факты деплоя — [реестр](../history/deployments.md) (строка M54 dogfood-фиксы).
+- `memory_pressure -Q`: free 61%. Демоны/эмулятор не останавливались.
+- **Ожидается повторный dogfood владельца (AC-16) → закрытие M54 (AC-12).**
