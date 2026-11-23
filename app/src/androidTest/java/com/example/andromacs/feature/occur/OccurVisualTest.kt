@@ -1,0 +1,187 @@
+package com.example.andromacs.feature.occur
+
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.andromacs.core.parser.OccurMatch
+import com.example.andromacs.core.parser.SearchHighlightSpan
+import com.example.andromacs.feature.buffer.BufferRegistry
+import com.example.andromacs.feature.buffer.BufferView
+import com.example.andromacs.feature.buffer.OccurSnapshot
+import com.example.andromacs.feature.outline.OutlineDocumentRepository
+import com.example.andromacs.feature.outline.OutlineLoadResult
+import com.example.andromacs.ui.theme.AndromacsTheme
+import java.io.File
+import java.io.FileOutputStream
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Visual sanity captures of the occur UI (S-041 §7, T-239, docs/15 §Режимы
+ * п.2): the REAL [OccurRoute]/[OccurRegexDialog] composables render on the
+ * emulator in light and dark themes; full-screen PNGs (status bar included)
+ * and a `uiautomator` hierarchy dump are written for the executor to READ
+ * and to check that the new controls sit below the status bar.
+ *
+ * Artifacts (pulled by the executor, not committed):
+ * /sdcard/Pictures/t239-{light,dark}-{occur,dialog}.png (MediaStore —
+ * survives the post-run uninstall).
+ */
+@RunWith(AndroidJUnit4::class)
+class OccurVisualTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private class RevisionRepository(private val revision: Long) : OutlineDocumentRepository {
+        override suspend fun load(relativePath: String): OutlineLoadResult =
+            error("not used by the visual capture")
+
+        override suspend fun revision(relativePath: String): Long? = revision
+    }
+
+    private fun seedSnapshot(): OccurSnapshot = OccurSnapshot(
+        sourcePath = "home.org",
+        sourceView = BufferView.OUTLINE,
+        query = "TODO .*проект",
+        matches = listOf(
+            OccurMatch(12, "* TODO Проект Alpha :работа:", listOf(SearchHighlightSpan(2, 6), SearchHighlightSpan(7, 13))),
+            OccurMatch(48, "** TODO Проект Beta :дом:", listOf(SearchHighlightSpan(3, 7), SearchHighlightSpan(8, 14))),
+            OccurMatch(103, "* TODO Проект Gamma :работа:", listOf(SearchHighlightSpan(2, 6), SearchHighlightSpan(7, 13))),
+            OccurMatch(214, "заметка про TODO проект и сроки", listOf(SearchHighlightSpan(12, 16), SearchHighlightSpan(17, 22))),
+            OccurMatch(300, "* TODO Проект Delta :учёба:", listOf(SearchHighlightSpan(2, 6), SearchHighlightSpan(7, 13))),
+        ),
+        truncated = true,
+        sourceRevision = 5L,
+    )
+
+    private fun capture(name: String) {
+        composeRule.waitForIdle()
+        Thread.sleep(700)
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val bitmap = automation.takeScreenshot()
+        val file = File(context.filesDir, "$name.png")
+        FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
+        // Gradle UNINSTALLS the app after the connected run (filesDir dies
+        // with it) — publish the PNG through MediaStore into Pictures, which
+        // survives the uninstall and is pullable via adb.
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "$name.png")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES)
+        }
+        val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+        requireNotNull(uri) { "MediaStore insert failed" }
+        context.contentResolver.openOutputStream(uri)!!.use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        bitmap.recycle()
+        // Below-status-bar check: [assertBelowStatusBar] for the screen
+        // controls; the dialog is a separate window (testing-flaky п.18) —
+        // its position is verified by reading the screenshot. A uiautomator
+        // dump is deliberately NOT taken here: it refuses while the compose
+        // test framework holds accessibility and disturbs the input state
+        // of the classes running after this one (T-239 round-1 flake).
+        assertTrue("screenshot must not be empty", file.length() > 0)
+    }
+
+    /** The control's absolute window bounds start below the status bar. */
+    private fun assertBelowStatusBar(tag: String) {
+        val resources = context.resources
+        val statusBarId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        val statusBar = if (statusBarId > 0) resources.getDimensionPixelSize(statusBarId) else 0
+        val bounds = composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow
+        assertTrue(
+            "$tag must sit below the status bar: bounds=$bounds, statusBar=$statusBar",
+            bounds.top >= statusBar,
+        )
+    }
+
+    @Test
+    fun occurScreen_light() {
+        val registry = BufferRegistry()
+        registry.setOccur(seedSnapshot())
+        composeRule.setContent {
+            AndromacsTheme(darkTheme = false) {
+                OccurRoute(
+                    registry = registry,
+                    // Revision moved → the stale banner is part of the capture.
+                    repository = RevisionRepository(6L),
+                    onBack = {},
+                    onJump = {},
+                )
+            }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-stale").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertBelowStatusBar("occur-count")
+        capture("t239-light-occur")
+    }
+
+    @Test
+    fun occurScreen_dark() {
+        val registry = BufferRegistry()
+        registry.setOccur(seedSnapshot())
+        composeRule.setContent {
+            AndromacsTheme(darkTheme = true) {
+                OccurRoute(
+                    registry = registry,
+                    repository = RevisionRepository(6L),
+                    onBack = {},
+                    onJump = {},
+                )
+            }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-stale").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertBelowStatusBar("occur-count")
+        capture("t239-dark-occur")
+    }
+
+    @Test
+    fun regexDialog_light() {
+        composeRule.setContent {
+            AndromacsTheme(darkTheme = false) {
+                OccurRegexDialog(
+                    initialQuery = "TODO .*проект",
+                    error = null,
+                    canRun = true,
+                    onRun = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        // No bounds assertion: the dialog is a SEPARATE window —
+        // boundsInWindow is dialog-relative (testing-flaky п.18); the
+        // screenshot read verifies the position below the status bar.
+        capture("t239-light-dialog")
+    }
+
+    @Test
+    fun regexDialog_dark_withInlineError() {
+        composeRule.setContent {
+            AndromacsTheme(darkTheme = true) {
+                OccurRegexDialog(
+                    initialQuery = "[unclosed",
+                    error = "Unclosed character class near index 9",
+                    canRun = true,
+                    onRun = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        capture("t239-dark-dialog")
+    }
+}

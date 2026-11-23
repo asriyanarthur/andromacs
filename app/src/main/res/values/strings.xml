@@ -45,6 +45,19 @@
     <string name="kill_cancel">Отмена</string>
     <string name="kill_save_failed">Не удалось сохранить — буфер не закрыт</string>
 
+    <!-- Occur (T-239, S-041 FR-O1/O3/O6, §7) -->
+    <string name="occur_title">*Occur*</string>
+    <string name="occur_count">%1$d совпадений в %2$s</string>
+    <string name="occur_truncated">Показаны первые 1000</string>
+    <string name="occur_empty">Совпадений нет</string>
+    <string name="occur_stale">Результаты могли устареть — повторите occur</string>
+    <string name="occur_input_label">occur (regex)</string>
+    <string name="occur_input_hint">Регулярное выражение (Java)</string>
+    <string name="occur_run">Найти</string>
+    <string name="occur_cancel">Отмена</string>
+    <string name="occur_loading">Ищем…</string>
+    <string name="occur_unavailable">Результаты недоступны — выполните occur снова</string>
+
     <!-- Outline (T-025, S-004) -->
     <string name="outline_back">Назад</string>
     <string name="outline_edit">Редактировать</string>

@@ -91,6 +91,7 @@ import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.core.parser.TextFind
 import com.example.andromacs.core.parser.resolveFocus
 import com.example.andromacs.feature.buffer.BufferRegistry
+import com.example.andromacs.feature.buffer.BufferView
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockRepository
 import com.example.andromacs.feature.export.EmacsExportDialogs
@@ -104,6 +105,11 @@ import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.mx.MxFab
 import com.example.andromacs.feature.mx.MxPaletteSheet
 import com.example.andromacs.feature.mx.MxQuickPanel
+import com.example.andromacs.feature.occur.OccurController
+import com.example.andromacs.feature.occur.OccurCorpus
+import com.example.andromacs.feature.occur.OccurLauncher
+import com.example.andromacs.feature.occur.OccurRegexDialog
+import com.example.andromacs.feature.occur.OccurSource
 import com.example.andromacs.feature.planning.PlanningFailure
 import com.example.andromacs.feature.planning.PlanningRepository
 import com.example.andromacs.feature.properties.PropertiesRepository
@@ -206,6 +212,20 @@ fun OutlineRoute(
      * the pre-M54 always-reload behaviour.
      */
     bufferRegistry: BufferRegistry? = null,
+    /**
+     * Public occur entry (S-041 FR-O1, T-239): while the controller is
+     * present the route renders the regex dialog and can run the scan over
+     * the full raw text (narrowing limits the range, folding does NOT).
+     * The M-x command `occur` (T-240) opens it through [onOccur];
+     * instrumented/visual checks use the controller as a test hook.
+     * `null` (direct calls/tests) — no occur.
+     */
+    occurController: OccurController? = null,
+    /**
+     * Push of `Screen.Occur` after a successful scan (FR-O2): AppRoot wires
+     * the typed navigation; the default keeps direct calls/tests inert.
+     */
+    onOpenOccur: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val viewModel: OutlineViewModel = viewModel(
@@ -448,6 +468,8 @@ fun OutlineRoute(
         onOpenAgenda = onOpenAgenda,
         onOpenCapture = onOpenCapture,
         onExport = exportViewModel?.let { vm -> { vm.start() } },
+        // S-041 FR-O1 (T-239): the M-x `occur` entry (wired by T-240).
+        onOccur = occurController?.let { controller -> { controller.open() } },
         listState = listState,
         modifier = modifier,
     )
@@ -490,6 +512,52 @@ fun OutlineRoute(
             onSaveText = exportViewModel::saveText,
             onCancel = exportViewModel::cancel,
             onDismiss = exportViewModel::dismiss,
+        )
+    }
+
+    // S-041 FR-O1/O2 (T-239): the regex dialog and the scan over the FULL
+    // raw text — folding does not limit the corpus; an active narrowing
+    // focus limits the line range (resolved against the current document
+    // model). The launcher cancels a previous run; the screen scope cancels
+    // an unfinished scan when the outline is left.
+    val occurLauncher = remember(bufferRegistry) {
+        bufferRegistry?.let { registry -> OccurLauncher(registry) }
+    }
+    if (occurController != null && occurLauncher != null && occurController.dialogOpen) {
+        var occurError by remember { mutableStateOf<String?>(null) }
+        val occurScope = rememberCoroutineScope()
+        OccurRegexDialog(
+            initialQuery = bufferRegistry?.lastOccurQuery ?: "",
+            error = occurError,
+            canRun = state is OutlineState.Loaded,
+            onRun = { query ->
+                val loaded = viewModel.state.value as? OutlineState.Loaded
+                if (loaded != null) {
+                    val lines = loaded.rawText.lines()
+                    val range = OccurCorpus.narrowedRange(
+                        document = loaded.document,
+                        focus = narrowingSession.current(relativePath).focus,
+                    )
+                    occurLauncher.run(
+                        scope = occurScope,
+                        source = OccurSource(
+                            path = relativePath,
+                            view = BufferView.OUTLINE,
+                            lines = lines,
+                            startIndex = range?.first ?: 0,
+                            endIndex = range?.let { it.last + 1 } ?: lines.size,
+                        ),
+                        query = query,
+                        revisionOf = { path -> repository.revision(path) },
+                        onInvalidRegex = { message -> occurError = message },
+                        onSuccess = {
+                            occurController.close()
+                            onOpenOccur()
+                        },
+                    )
+                }
+            },
+            onDismiss = { occurController.close() },
         )
     }
 }
@@ -587,6 +655,12 @@ fun OutlineScreen(
      * command opens an explanation instead of exporting).
      */
     onExport: (() -> Unit)? = null,
+    /**
+     * Public occur entry of the outline (S-041 FR-O1, T-239): the M-x
+     * `occur` command (T-240) calls this to open the regex dialog; `null` —
+     * the command is not shown (the route has no occur controller).
+     */
+    onOccur: (() -> Unit)? = null,
     /**
      * Scroll state of the outline list (S-041 FR-B5, T-238): the route hoists
      * it to restore the cached position and snapshot it on dispose. Direct

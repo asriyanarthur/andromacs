@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -23,8 +24,11 @@ import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveConflict
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveOutcome
+import com.example.andromacs.feature.buffer.BufferRegistry
+import com.example.andromacs.feature.occur.OccurController
 import com.example.andromacs.ui.theme.AndromacsTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -612,5 +616,46 @@ class EditorScreenTest {
         composeRule.onNodeWithTag("editor-mx-no-headline").assertIsDisplayed()
         composeRule.onNodeWithTag("editor-text").assertTextContains("plain text", substring = true)
         composeRule.onNodeWithTag("editor-undo").assertIsNotEnabled()
+    }
+
+    // ------------------------------------------------------------------
+    // Occur launch hook (S-041 FR-O2, T-239)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun occurScan_includesUnsavedEdits() {
+        // Occur ищет в БУФЕРЕ VM, не в файле: несохранённая правка попадает
+        // в корпус (FR-O2, AC-2); dirty-скан хранит null-ревизию (FR-O6).
+        val registry = BufferRegistry()
+        val controller = OccurController()
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorRoute(
+                    relativePath = "todo.org",
+                    repository = FakeRouteRepository("* TODO Task\nBody\n"),
+                    saveRepository = FakeRouteSaveRepository(),
+                    bufferRegistry = registry,
+                    onBack = {},
+                    occurController = controller,
+                )
+            }
+        }
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.runOnUiThread {
+            registry.editor("todo.org")?.onTextChanged("* TODO Task\nzzfresh unsaved\n")
+        }
+        composeRule.waitForIdle()
+        assertTrue(registry.editor("todo.org")?.isDirty == true)
+
+        composeRule.runOnUiThread { controller.open() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-input").performTextInput("zzfresh")
+        composeRule.onNodeWithTag("occur-run").performClick()
+        composeRule.waitUntil(5000) { registry.occur.value != null }
+
+        assertEquals(listOf(1), registry.occur.value?.matches?.map { it.line })
+        assertNull(registry.occur.value?.sourceRevision)
     }
 }

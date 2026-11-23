@@ -1,0 +1,634 @@
+package com.example.andromacs.feature.occur
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.DrawerState
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onChildren
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.onRoot
+import androidx.test.espresso.Espresso
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.andromacs.R
+import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.io.FileFingerprint
+import com.example.andromacs.core.io.save.SaveOutcome
+import com.example.andromacs.core.io.save.SaveSuccess
+import com.example.andromacs.core.parser.OrgParseConfig
+import com.example.andromacs.core.parser.RustOrgParserEngine
+import com.example.andromacs.feature.buffer.BufferListModel
+import com.example.andromacs.feature.buffer.BufferNavigation
+import com.example.andromacs.feature.buffer.BufferRegistry
+import com.example.andromacs.feature.buffer.BufferView
+import com.example.andromacs.feature.editor.EditorDocumentRepository
+import com.example.andromacs.feature.editor.EditorLoadResult
+import com.example.andromacs.feature.editor.EditorRoute
+import com.example.andromacs.feature.editor.EditorSaveRepository
+import com.example.andromacs.feature.files.FileDrawerContent
+import com.example.andromacs.feature.files.FolderSetupState
+import com.example.andromacs.feature.outline.NarrowingSession
+import com.example.andromacs.feature.outline.OutlineDocumentRepository
+import com.example.andromacs.feature.outline.OutlineLoadResult
+import com.example.andromacs.feature.outline.OutlineRoute
+import com.example.andromacs.ui.navigation.BackSignals
+import com.example.andromacs.ui.navigation.DrawerHost
+import com.example.andromacs.ui.navigation.HomeScreen
+import com.example.andromacs.ui.navigation.NavState
+import com.example.andromacs.ui.navigation.NavigationBackHandler
+import com.example.andromacs.ui.navigation.Screen
+import com.example.andromacs.ui.navigation.ScreenBackGuard
+import com.example.andromacs.ui.theme.AndromacsTheme
+import kotlinx.coroutines.launch
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Instrumented occur flows (S-041 TC-9, T-239): the regex dialog through the
+ * public controller hook (the M-x entry is T-240), the `*Occur*` list with
+ * 1-based numbers and highlighted spans, tap-to-jump and Back, empty/error/
+ * unavailable states, the stale banner, and the drawer life of `*Occur*`.
+ *
+ * The harness wires the REAL components exactly like AppRoot (registration
+ * on top change, [BufferNavigation] rules, the single [NavigationBackHandler],
+ * the occur controllers of the routes); only the folder mirror is fake — no
+ * user files are touched. One harness convenience: the drawer is reachable
+ * on the Occur screen too, so the FR-O5 kill-while-on-top path can be driven
+ * through the real drawer row (AppRoot itself shows the drawer on the file
+ * screens; the kill wiring under test is identical).
+ */
+@RunWith(AndroidJUnit4::class)
+class OccurScreenTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    // --- fakes ---------------------------------------------------------------
+
+    private class FakeOutlineRepository(
+        var text: String,
+        var revision: Long? = 5L,
+    ) : OutlineDocumentRepository {
+        override suspend fun load(relativePath: String): OutlineLoadResult =
+            OutlineLoadResult.Loaded(
+                document = RustOrgParserEngine.parseText(text, relativePath, OrgParseConfig.DEFAULT),
+                rawText = text,
+            )
+
+        override suspend fun revision(relativePath: String): Long? = revision
+    }
+
+    private class FakeEditorRepository(var text: String) : EditorDocumentRepository {
+        override suspend fun load(relativePath: String): EditorLoadResult =
+            EditorLoadResult.Loaded(EditorBuffer.fromText(text))
+
+        override suspend fun revision(relativePath: String): Long? = 5L
+    }
+
+    private class FakeSaveRepository : EditorSaveRepository {
+        override suspend fun save(relativePath: String, bytes: ByteArray): SaveOutcome =
+            SaveOutcome.Saved(
+                SaveSuccess(relativePath, FileFingerprint.of(bytes), revision = 6L, usedFallback = false),
+            )
+    }
+
+    // * Top(0) / top body(1) / ** Child(2) / child body(3)
+    private val outlineRepository = FakeOutlineRepository("* Top\ntop body\n** Child\nchild body\n")
+    private val editorRepository = FakeEditorRepository("* Task\nbody alpha\n")
+    private val session = NarrowingSession()
+    private val registry = BufferRegistry(session)
+    private val outlineOccur = OccurController()
+    private val editorOccur = OccurController()
+    private var drawerStateRef: DrawerState? = null
+    private var navStateRef: NavState? = null
+
+    // --- harness (the AppRoot occur wiring) ----------------------------------
+
+    @Composable
+    private fun Harness(initial: NavState) {
+        var navState by remember { mutableStateOf(initial) }
+        navStateRef = navState
+        val drawerState = rememberDrawerState(DrawerValue.Closed)
+        drawerStateRef = drawerState
+        val scope = rememberCoroutineScope()
+        val bufferState by registry.state.collectAsState()
+        val outlineGuard = remember { ScreenBackGuard() }
+        val editorGuard = remember { ScreenBackGuard() }
+
+        LaunchedEffect(navState.top) {
+            when (val top = navState.top) {
+                is Screen.Outline -> registry.touch(top.path, BufferView.OUTLINE)
+                is Screen.Editor -> registry.touch(top.path, BufferView.EDITOR)
+                else -> Unit
+            }
+        }
+
+        val top = navState.top
+        val currentFilePath = when (top) {
+            is Screen.Outline -> top.path
+            is Screen.Editor -> top.path
+            else -> null
+        }
+        val closeDrawer: () -> Unit = {
+            scope.launch { drawerState.close() }
+            Unit
+        }
+        val openDrawer: () -> Unit = {
+            scope.launch { drawerState.open() }
+            Unit
+        }
+        val killBuffer: (String) -> Unit = { path ->
+            registry.kill(path)
+            navState = BufferNavigation.afterKill(
+                navState,
+                path,
+                registry.state.value.entries,
+                HomeScreen.AGENDA,
+            )
+        }
+
+        NavigationBackHandler(
+            navState = navState,
+            signals = BackSignals(
+                drawerOpen = drawerState.targetValue == DrawerValue.Open,
+                editorSaveConflict = editorGuard.active,
+                outlineNarrowingActive = outlineGuard.active,
+            ),
+            onCloseDrawer = closeDrawer,
+            onHandledByScreen = {
+                when (navState.top) {
+                    is Screen.Editor -> editorGuard.requestBack()
+                    is Screen.Outline -> outlineGuard.requestBack()
+                    else -> Unit
+                }
+            },
+            onPop = { navState = navState.pop() },
+        )
+
+        DrawerHost(
+            drawerState = drawerState,
+            expanded = false,
+            drawerContent = {
+                FileDrawerContent(
+                    state = FolderSetupState.Loaded(folderUri = "content://test", files = emptyList()),
+                    currentPath = currentFilePath,
+                    buffers = bufferState.entries,
+                    dirtyPaths = bufferState.dirtyPaths,
+                    onBufferClick = { path ->
+                        val current = navState.top
+                        val isCurrent = (current is Screen.Outline && current.path == path) ||
+                            (current is Screen.Editor && current.path == path) ||
+                            (current is Screen.Occur && path == BufferListModel.OCCUR_PATH)
+                        if (isCurrent) {
+                            closeDrawer()
+                        } else {
+                            closeDrawer()
+                            val entry = registry.state.value.entries.firstOrNull { it.path == path }
+                            if (entry != null) {
+                                navState = BufferNavigation.switchTo(navState, entry)
+                            }
+                        }
+                    },
+                    onBufferKill = killBuffer,
+                    onFileClick = {},
+                    onRefresh = {},
+                    onChooseFolder = {},
+                    onFolderScreen = {},
+                    onSearch = {},
+                    onAgenda = {},
+                    onSettings = {},
+                )
+            },
+        ) {
+            when (val screen = navState.top) {
+                Screen.Agenda -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("agenda-screen"),
+                ) {
+                    TextButton(onClick = openDrawer, modifier = Modifier.testTag("agenda-drawer")) {
+                        Text("☰")
+                    }
+                }
+                is Screen.Outline -> OutlineRoute(
+                    relativePath = screen.path,
+                    repository = outlineRepository,
+                    narrowingSession = session,
+                    bufferRegistry = registry,
+                    backGuard = outlineGuard,
+                    onBack = { navState = navState.pop() },
+                    onEdit = { navState = navState.push(Screen.Editor(screen.path)) },
+                    onOpenDrawer = openDrawer,
+                    initialStartLine = screen.initialStartLine,
+                    initialFocus = screen.initialFocus,
+                    occurController = outlineOccur,
+                    onOpenOccur = { navState = navState.push(Screen.Occur) },
+                )
+                is Screen.Editor -> EditorRoute(
+                    relativePath = screen.path,
+                    repository = editorRepository,
+                    saveRepository = FakeSaveRepository(),
+                    narrowingSession = session,
+                    bufferRegistry = registry,
+                    backGuard = editorGuard,
+                    onBack = { navState = navState.pop() },
+                    onOpenDrawer = openDrawer,
+                    initialStartLine = screen.initialStartLine,
+                    occurController = editorOccur,
+                    onOpenOccur = { navState = navState.push(Screen.Occur) },
+                )
+                Screen.Occur -> OccurRoute(
+                    registry = registry,
+                    repository = outlineRepository,
+                    onBack = { navState = navState.pop() },
+                    onJump = { target -> navState = navState.push(target) },
+                )
+                else -> Text("unsupported screen")
+            }
+        }
+    }
+
+    // --- helpers -------------------------------------------------------------
+
+    private fun setHarness(initial: NavState = NavState.of(Screen.Agenda).push(Screen.Outline("home.org"))) {
+        composeRule.setContent { AndromacsTheme { Harness(initial) } }
+        composeRule.waitForIdle()
+    }
+
+    private fun waitOutline() {
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("outline-row-0").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun openDrawer() {
+        val tag = when {
+            composeRule.onAllNodesWithTag("drawer-open").fetchSemanticsNodes().isNotEmpty() -> "drawer-open"
+            composeRule.onAllNodesWithTag("agenda-drawer").fetchSemanticsNodes().isNotEmpty() -> "agenda-drawer"
+            else -> null
+        }
+        if (tag != null) {
+            composeRule.onNodeWithTag(tag).performClick()
+        } else {
+            // The Occur screen has no hamburger (AppRoot shows the drawer on
+            // the file screens): the harness reaches it via the edge swipe.
+            composeRule.onRoot().performTouchInput {
+                swipeRight(startX = 1f, endX = width * 0.6f)
+            }
+        }
+        composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == true }
+    }
+
+    /** Runs occur through the public controller hook (the future M-x path). */
+    private fun runOccur(controller: OccurController, query: String) {
+        composeRule.runOnUiThread { controller.open() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-input").performTextClearance()
+        composeRule.onNodeWithTag("occur-input").performTextInput(query)
+        composeRule.onNodeWithTag("occur-run").performClick()
+        composeRule.waitForIdle()
+    }
+
+    private fun waitOccurList() {
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-count").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    // --- flows ---------------------------------------------------------------
+
+    @Test
+    fun outlineScan_showsListWithOneBasedNumbersAndHighlightedSpans() {
+        setHarness()
+        waitOutline()
+
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        composeRule.onNodeWithTag("occur-count").assertTextEquals(
+            context.getString(R.string.occur_count, 2, "home.org"),
+        )
+        composeRule.onNodeWithTag("occur-match-1").assertTextContains("top body", substring = true)
+        composeRule.onNodeWithTag("occur-match-3").assertTextContains("child body", substring = true)
+        // 1-based monospace numbers (Emacs), the S-041 §7 row layout.
+        composeRule.onNodeWithTag("occur-match-1", useUnmergedTree = true)
+            .onChildren()[0].assertTextEquals("2")
+        composeRule.onNodeWithTag("occur-match-3", useUnmergedTree = true)
+            .onChildren()[0].assertTextEquals("4")
+        // The match spans are painted (S-037 FR-S3 pattern; the colour itself
+        // is checked by the visual sanity screenshots).
+        val textNode = composeRule.onNodeWithTag("occur-match-1", useUnmergedTree = true)
+            .onChildren()[1].fetchSemanticsNode()
+        val annotated = textNode.config[SemanticsProperties.Text].single()
+        assertTrue("match spans must be highlighted", annotated.spanStyles.isNotEmpty())
+        assertEquals(1, annotated.spanStyles.size)
+        // «top body»: the occurrence of «body» spans indices 4..8.
+        assertEquals(4, annotated.spanStyles[0].start)
+        assertEquals(8, annotated.spanStyles[0].end)
+    }
+
+    @Test
+    fun tapMatch_jumpsToTheOwnerHeadline_backReturnsToTheList() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        composeRule.onNodeWithTag("occur-match-3").performClick()
+        // The jump narrows the tree to the owner «Child» (line 2) — the
+        // first visible row is the child headline, not the file root.
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("outline-row-2").fetchSemanticsNodes().isNotEmpty()
+        }
+        // FR-O4: the jump focused the owner headline «Child» (line 2).
+        composeRule.waitUntil(5_000) { session.current("home.org").focus != null }
+        assertEquals("Child", session.current("home.org").focus?.title)
+
+        // «Назад»: the active narrowing is cancelled first (S-026 matrix),
+        // the second Back returns to *Occur* (FR-O4).
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+        waitOccurList()
+        composeRule.onNodeWithTag("occur-match-3").assertIsDisplayed()
+    }
+
+    @Test
+    fun fullRoundTrip_originalOutlineKeepsItsCachedState() {
+        // Task risk note: occur → прыжок → Назад → *Occur* → Назад →
+        // исходный outline. The per-buffer cache (T-238) survives the jump
+        // VM with its different key; the original screen comes back.
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        composeRule.onNodeWithTag("occur-match-3").performClick()
+        composeRule.waitUntil(5_000) { session.current("home.org").focus != null }
+        // Back 1: cancel the jump narrowing; Back 2: to *Occur*; Back 3:
+        // to the original outline.
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+        waitOccurList()
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+
+        waitOutline()
+        assertTrue(navStateRef?.top is Screen.Outline)
+        assertEquals(null, (navStateRef?.top as Screen.Outline).initialStartLine)
+        // The folding/scroll cache of the buffer is intact (FR-B5).
+        assertTrue(registry.outlineState("home.org") != null)
+    }
+
+    @Test
+    fun closeIcon_popsToTheSourceScreen() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        composeRule.onNodeWithTag("occur-close").performClick()
+        composeRule.waitForIdle()
+
+        waitOutline()
+        assertNull(navStateRef?.stack?.lastOrNull { it is Screen.Occur })
+    }
+
+    @Test
+    fun editorScan_jumpLandsTheCursorOnTheMatchLine_backReturns() {
+        setHarness(NavState.of(Screen.Agenda).push(Screen.Editor("home.org")))
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Unsaved edits through the VM seam: occur searches the BUFFER.
+        composeRule.waitUntil(5_000) { registry.editor("home.org") != null }
+        composeRule.runOnUiThread {
+            registry.editor("home.org")?.onTextChanged("* Task EDIT\nbody alpha\n")
+        }
+        composeRule.waitForIdle()
+
+        runOccur(editorOccur, "body")
+        waitOccurList()
+        composeRule.onNodeWithTag("occur-match-1").assertTextContains("body alpha", substring = true)
+
+        composeRule.onNodeWithTag("occur-match-1").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
+        }
+        // FR-O4: cursor at the start of line 1 («* Task EDIT\n» = 12 chars).
+        composeRule.waitUntil(5_000) {
+            registry.editor("home.org")?.selectionRequest?.value?.start == 12
+        }
+
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+        waitOccurList()
+    }
+
+    @Test
+    fun invalidRegex_inlineError_previousResultsStayIntact() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        composeRule.onNodeWithTag("occur-close").performClick()
+        composeRule.waitForIdle()
+        waitOutline()
+
+        runOccur(outlineOccur, "[unclosed")
+
+        composeRule.onNodeWithTag("occur-input-error").assertIsDisplayed()
+        // The scan never ran: the previous snapshot is intact, no navigation.
+        assertEquals("body", registry.occur.value?.query)
+        waitOutline()
+    }
+
+    @Test
+    fun emptyQuery_runIsDisabled() {
+        setHarness()
+        waitOutline()
+        composeRule.runOnUiThread { outlineOccur.open() }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("occur-input").performTextClearance()
+        composeRule.onNodeWithTag("occur-run").assertIsNotEnabled()
+    }
+
+    @Test
+    fun queryIsCappedAt256Characters() {
+        setHarness()
+        waitOutline()
+        composeRule.runOnUiThread { outlineOccur.open() }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("occur-input").performTextClearance()
+        composeRule.onNodeWithTag("occur-input").performTextInput("a".repeat(300))
+        composeRule.waitForIdle()
+
+        val field = composeRule.onNodeWithTag("occur-input").fetchSemanticsNode()
+        val text = field.config[SemanticsProperties.EditableText].text
+        assertEquals(OccurController.MAX_QUERY_LENGTH, text.length)
+    }
+
+    @Test
+    fun dialogPrefillsTheLastSessionQuery() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        composeRule.onNodeWithTag("occur-close").performClick()
+        composeRule.waitForIdle()
+        waitOutline()
+
+        composeRule.runOnUiThread { outlineOccur.open() }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("occur-input").assertTextContains("body", substring = true)
+    }
+
+    @Test
+    fun noMatches_showsEmptyState() {
+        setHarness()
+        waitOutline()
+
+        runOccur(outlineOccur, "zzz-no-such-text")
+
+        composeRule.onNodeWithTag("occur-empty").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.occur_empty)).assertIsDisplayed()
+    }
+
+    @Test
+    fun killOccurFromDrawer_removesTheRowAndTheSnapshot() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        composeRule.onNodeWithTag("occur-close").performClick()
+        composeRule.waitForIdle()
+        waitOutline()
+
+        openDrawer()
+        composeRule.onNodeWithTag("drawer-buffer-occur").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer-buffer-kill:${BufferListModel.OCCUR_PATH}", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("drawer-buffer-occur").assertDoesNotExist()
+        assertNull(registry.occur.value)
+    }
+
+    @Test
+    fun killOccurWhileItsScreenIsOnTop_popsToThePreviousScreen() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        // FR-O5: kill through the real drawer row while Occur is on top.
+        openDrawer()
+        composeRule.onNodeWithTag("drawer-buffer-kill:${BufferListModel.OCCUR_PATH}", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+
+        assertNull(registry.occur.value)
+        waitOutline()
+        assertTrue(navStateRef?.stack?.none { it is Screen.Occur } == true)
+    }
+
+    @Test
+    fun tapOccurRowInDrawer_opensTheScreen_replacingTheFileTop() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        composeRule.onNodeWithTag("occur-close").performClick()
+        composeRule.waitForIdle()
+        waitOutline()
+        val depth = navStateRef?.size
+
+        openDrawer()
+        composeRule.onNodeWithTag("drawer-buffer-occur").performClick()
+        composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == false }
+        waitOccurList()
+
+        // FR-B3: replace on a file screen — the stack does not grow.
+        assertEquals(depth, navStateRef?.size)
+        assertTrue(navStateRef?.top is Screen.Occur)
+    }
+
+    @Test
+    fun staleBanner_showsAfterTheMirrorRevisionMoved() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        composeRule.onNodeWithTag("occur-stale").assertDoesNotExist()
+        composeRule.onNodeWithTag("occur-close").performClick()
+        composeRule.waitForIdle()
+        waitOutline()
+
+        // An external change moves the mirror revision (FR-O6).
+        outlineRepository.revision = 6L
+        openDrawer()
+        composeRule.onNodeWithTag("drawer-buffer-occur").performClick()
+        composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == false }
+
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-stale").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("occur-stale").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.occur_stale)).assertIsDisplayed()
+    }
+
+    @Test
+    fun processDeath_emptySnapshot_showsUnavailableWithoutCrash() {
+        // AC-D1: the stack restores with Screen.Occur on top, but the slot
+        // is empty (the registry never persists it) — explained state.
+        setHarness(
+            NavState.of(Screen.Agenda)
+                .push(Screen.Outline("home.org"))
+                .push(Screen.Occur),
+        )
+
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-unavailable").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("occur-unavailable").assertIsDisplayed()
+        assertNull(registry.occur.value)
+    }
+}

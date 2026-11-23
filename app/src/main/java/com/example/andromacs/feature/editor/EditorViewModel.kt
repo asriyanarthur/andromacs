@@ -223,6 +223,13 @@ class EditorViewModel(
      */
     private var loadedRevision: Long? = null
 
+    /**
+     * Occur jump line waiting for the load to finish (S-041 FR-O4, T-239):
+     * a jump requested while the buffer is (re)loading is applied right
+     * after [initWindow] — the released-buffer reopen of FR-O6.
+     */
+    private var pendingJumpLine: Int? = null
+
     val isDirty: Boolean
         get() = (_state.value as? EditorState.Loaded)?.buffer?.isDirty == true
 
@@ -266,6 +273,12 @@ class EditorViewModel(
                     // explanation instead of failing (FR-8 edge cases).
                     _narrowing.value = resolveNarrowing(result.buffer)
                     initWindow(result.buffer, initialStartLine)
+                    // S-041 FR-O4 (T-239): an occur jump requested during the
+                    // load wins over the constructor start line.
+                    pendingJumpLine?.let { jump ->
+                        pendingJumpLine = null
+                        applyJump(result.buffer, jump)
+                    }
                     // S-041 FR-B5 (T-238): remember the revision for the
                     // re-entry freshness probe ([loadOnEnter]).
                     loadedRevision = withContext(ioDispatcher) {
@@ -290,18 +303,73 @@ class EditorViewModel(
      * revision moved since the load is reloaded; a dirty buffer is never
      * reloaded (the save pipeline detects external conflicts instead).
      * Nothing loaded yet (first entry / released buffer) → normal [load].
+     *
+     * [startLine] (S-041 FR-O4, T-239): the occur jump target — the cursor
+     * lands at the start of that line and the window centers on it (S-029
+     * FR-4) in EVERY branch: live buffer (immediately), reload (after the
+     * load), released buffer (the pending jump of [load]). `null` keeps the
+     * pre-T-239 re-entry behaviour.
      */
-    fun loadOnEnter() {
+    fun loadOnEnter(startLine: Int? = null) {
         val loaded = _state.value as? EditorState.Loaded
         if (loaded == null) {
+            if (startLine != null) pendingJumpLine = startLine
             load()
             return
         }
-        if (loaded.buffer.isDirty) return
+        if (loaded.buffer.isDirty) {
+            if (startLine != null) applyJump(loaded.buffer, startLine)
+            return
+        }
         viewModelScope.launch {
             val revision = withContext(ioDispatcher) { repository.revision(relativePath) }
-            if (revision != null && revision != loadedRevision) load()
+            if (revision != null && revision != loadedRevision) {
+                if (startLine != null) pendingJumpLine = startLine
+                load()
+            } else if (startLine != null) {
+                applyJump(loaded.buffer, startLine)
+            }
         }
+    }
+
+    /**
+     * Occur jump to [line] (S-041 FR-O4, T-239): cursor at the line start,
+     * window centered on it. A buffer that is not loaded yet remembers the
+     * line — [load] applies it when the content arrives (the killed-buffer
+     * reopen of FR-O6). Best-effort for a stale snapshot: the line is
+     * clamped to the current buffer.
+     */
+    fun jumpToLine(line: Int) {
+        val loaded = _state.value as? EditorState.Loaded
+        if (loaded == null) {
+            pendingJumpLine = line
+            return
+        }
+        applyJump(loaded.buffer, line)
+    }
+
+    /**
+     * Centers the edit window on [line] and puts the cursor at its start.
+     * Windowed mode reuses the initial-window mechanism ([initWindow],
+     * S-029 FR-4); the whole-file path publishes an absolute selection
+     * request — the field honours it below the threshold too (T-183).
+     */
+    private fun applyJump(buffer: EditorBuffer, line: Int) {
+        val target = line.coerceIn(0, maxOf(0, buffer.lineCount - 1))
+        if (isWindowed(buffer)) {
+            initWindow(buffer, target)
+            return
+        }
+        // Absolute LF offset of the line start (the editableText convention
+        // of BufferWindowDocument.lineStartOffset).
+        var offset = 0
+        for (index in 0 until target) {
+            offset += buffer.lines[index].length + 1
+        }
+        selectionStart = offset
+        selectionEnd = offset
+        selectionToken++
+        _selectionRequest.value = EditorSelectionRequest(offset, offset, selectionToken)
     }
 
     /**
@@ -324,6 +392,7 @@ class EditorViewModel(
         loggedWindow = null
         windowShiftCount = 0
         loadedRevision = null
+        pendingJumpLine = null
         selectionStart = 0
         selectionEnd = 0
         _windowState.value = EditorWindowState()

@@ -40,6 +40,8 @@ import com.example.andromacs.feature.editor.EditorSaveState
 import com.example.andromacs.feature.files.FileDrawerContent
 import com.example.andromacs.feature.files.FolderSetupRoute
 import com.example.andromacs.feature.files.FolderSetupViewModel
+import com.example.andromacs.feature.occur.OccurController
+import com.example.andromacs.feature.occur.OccurRoute
 import com.example.andromacs.feature.outline.OutlineRoute
 import com.example.andromacs.feature.properties.PropertiesRoute
 import com.example.andromacs.feature.refile.RefileRoute
@@ -265,6 +267,13 @@ internal fun AppRoot(
     // затем фильтр; чистая повестка — выход (S-022).
     val agendaGuard = remember { ScreenBackGuard() }
 
+    // S-041 FR-O1 (T-239): публичный вход occur — диалог regex рендерят
+    // роуты outline/редактора, M-x-диспетчер (T-240) откроет его через
+    // колбэк onOccur. Holder hoisted здесь (паттерн quickPanelOpen): один
+    // на экран-источник, переживает поворот, не смерть процесса.
+    val outlineOccurController = remember { OccurController() }
+    val editorOccurController = remember { OccurController() }
+
     val openFileFromDrawer: (String) -> Unit = { filePath ->
         val current = navState.top
         if (current is Screen.Outline && current.path == filePath) {
@@ -297,7 +306,9 @@ internal fun AppRoot(
     val onBufferClick: (String) -> Unit = { path ->
         val current = navState.top
         val isCurrent = (current is Screen.Outline && current.path == path) ||
-            (current is Screen.Editor && current.path == path)
+            (current is Screen.Editor && current.path == path) ||
+            // S-041 FR-B3 (T-239): тап по текущему *Occur* — закрыть панель.
+            (current is Screen.Occur && path == BufferListModel.OCCUR_PATH)
         if (isCurrent) closeDrawer() else switchToBuffer(path)
     }
 
@@ -311,6 +322,11 @@ internal fun AppRoot(
             "ui.buffer.kill",
             attributes = mapOf("path" to path, "dirty" to wasDirty.toString()),
         )
+        // S-041 FR-O5/O7 (T-239): kill *Occur* удаляет снапшот; экран на
+        // вершине — pop (BufferNavigation.afterKill).
+        if (path == BufferListModel.OCCUR_PATH) {
+            AppLog.event("ui.occur.kill")
+        }
         navState = BufferNavigation.afterKill(
             navState,
             path,
@@ -531,6 +547,15 @@ internal fun AppRoot(
 
             Screen.AgendaHelp -> AgendaHelpScreen(onBack = pop)
 
+            // S-041 FR-O3/O4 (T-239): *Occur* — снапшот в реестре, прыжок
+            // push'ится поверх (FR-O4), «Назад» возвращает к списку.
+            Screen.Occur -> OccurRoute(
+                registry = bufferRegistry,
+                repository = container.outlineRepository,
+                onBack = pop,
+                onJump = { target -> push(target) },
+            )
+
             Screen.CaptureTemplates -> CaptureTemplatesRoute(
                 repository = container.captureTemplateRepository,
                 onBack = pop,
@@ -620,6 +645,8 @@ internal fun AppRoot(
                 todoKeywords = todoKeywords,
                 bufferRegistry = bufferRegistry,
                 onOpenDrawer = drawerOnOpen,
+                occurController = editorOccurController,
+                onOpenOccur = { push(Screen.Occur) },
             )
 
             is Screen.FileVersions -> FileVersionsRoute(
@@ -710,6 +737,8 @@ internal fun AppRoot(
                 exportRepository = container.emacsExportRepository,
                 refreshKey = outlineRefresh,
                 todoKeywords = todoKeywords,
+                occurController = outlineOccurController,
+                onOpenOccur = { push(Screen.Occur) },
             )
         }
     }
@@ -796,6 +825,7 @@ private fun Screen.logName(): String = when (this) {
     Screen.AgendaHelp -> "agenda_help"
     is Screen.FileVersions -> "file_versions"
     is Screen.VersionView -> "version_view"
+    Screen.Occur -> "occur"
 }
 
 /** Верхний открытый файл стека (для подсветки панели и поиска). */

@@ -42,6 +42,8 @@ import com.example.andromacs.core.parser.OutlineTree
 import com.example.andromacs.core.parser.RustOrgParserEngine
 import com.example.andromacs.feature.links.IdLinkRepository
 import com.example.andromacs.feature.links.IdResolution
+import com.example.andromacs.feature.buffer.BufferRegistry
+import com.example.andromacs.feature.occur.OccurController
 import com.example.andromacs.feature.properties.PropertiesFailure
 import com.example.andromacs.feature.properties.PropertiesLoad
 import com.example.andromacs.feature.properties.PropertiesRepository
@@ -1533,6 +1535,47 @@ class OutlineScreenTest {
 
         composeRule.onNodeWithTag("mx-item-org-id-get-create", useUnmergedTree = true)
             .assertDoesNotExist()
+    }
+
+    // ------------------------------------------------------------------
+    // Occur launch hook (S-041 FR-O2, T-239)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun occurScan_includesCollapsedBodies() {
+        // #+STARTUP: overview сворачивает тела; occur сканирует ПОЛНЫЙ
+        // rawText — свёртка НЕ ограничивает корпус (FR-O2, AC-1).
+        val lines = listOf("#+STARTUP: overview", "* Head", "hidden body match")
+        val document = parseDocument(lines, "todo.org")
+        val raw = lines.joinToString("\n")
+        val registry = BufferRegistry()
+        val controller = OccurController()
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineRoute(
+                    relativePath = "todo.org",
+                    repository = FakeOutlineRepository(document, raw),
+                    narrowingSession = NarrowingSession(),
+                    bufferRegistry = registry,
+                    onBack = {},
+                    onEdit = {},
+                    occurController = controller,
+                )
+            }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("outline-row-1").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Тело свёрнуто (overview): строки тела в дереве нет.
+        composeRule.onNodeWithTag("outline-body-1").assertDoesNotExist()
+
+        composeRule.runOnUiThread { controller.open() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-input").performTextInput("hidden")
+        composeRule.onNodeWithTag("occur-run").performClick()
+        composeRule.waitUntil(5_000) { registry.occur.value != null }
+
+        assertEquals(listOf(2), registry.occur.value?.matches?.map { it.line })
     }
 
     private class FakeOutlineRepository(

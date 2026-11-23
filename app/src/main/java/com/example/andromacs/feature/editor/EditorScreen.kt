@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -73,10 +74,15 @@ import com.example.andromacs.core.parser.OrgFaceSpan
 import com.example.andromacs.core.parser.OrgTodoKeywords
 import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.feature.buffer.BufferRegistry
+import com.example.andromacs.feature.buffer.BufferView
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.mx.MxFab
 import com.example.andromacs.feature.mx.MxPaletteSheet
+import com.example.andromacs.feature.occur.OccurController
+import com.example.andromacs.feature.occur.OccurLauncher
+import com.example.andromacs.feature.occur.OccurRegexDialog
+import com.example.andromacs.feature.occur.OccurSource
 import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AppMono
@@ -132,6 +138,19 @@ fun EditorRoute(
      * unsaved edits in the live buffer. `null` — no hamburger (tests/preview).
      */
     onOpenDrawer: (() -> Unit)? = null,
+    /**
+     * Public occur entry (S-041 FR-O1, T-239): while the controller is
+     * present the route renders the regex dialog and can run the scan over
+     * the VM buffer (unsaved edits included). The M-x command `occur`
+     * (T-240) opens it through [onOccur]; instrumented/visual checks use the
+     * controller as a test hook. `null` (direct calls/tests) — no occur.
+     */
+    occurController: OccurController? = null,
+    /**
+     * Push of `Screen.Occur` after a successful scan (FR-O2): AppRoot wires
+     * the typed navigation; the default keeps direct calls/tests inert.
+     */
+    onOpenOccur: () -> Unit = {},
 ) {
     val viewModel: EditorViewModel = viewModel(
         key = "editor:$relativePath",
@@ -146,7 +165,9 @@ fun EditorRoute(
     )
     // S-041 FR-B5 (T-238): re-entry keeps a live buffer (edits/undo/dirty);
     // only a clean buffer whose mirror revision moved is reloaded.
-    LaunchedEffect(relativePath) { viewModel.loadOnEnter() }
+    // S-041 FR-O4 (T-239): an occur jump line re-centers the window/cursor
+    // on every entry with a position (the screen describes opening at it).
+    LaunchedEffect(relativePath, initialStartLine) { viewModel.loadOnEnter(initialStartLine) }
     // The registry keeps the VM reference until kill/eviction releases it.
     LaunchedEffect(viewModel) { bufferRegistry?.attachEditor(relativePath, viewModel) }
     val state by viewModel.state.collectAsState()
@@ -268,7 +289,48 @@ fun EditorRoute(
             knownDirty = dirty,
             todoKeywords = todoKeywords,
             onOpenDrawer = onOpenDrawer,
+            // S-041 FR-O1 (T-239): the M-x `occur` entry (wired by T-240).
+            onOccur = occurController?.let { controller -> { controller.open() } },
             modifier = modifier,
+        )
+    }
+
+    // S-041 FR-O1/O2 (T-239): the regex dialog and the scan over the VM
+    // buffer — unsaved edits are part of the corpus (Emacs occur searches
+    // the buffer, not the file). The launcher cancels a previous run; the
+    // screen scope cancels an unfinished scan when the editor is left.
+    val occurLauncher = remember(bufferRegistry) {
+        bufferRegistry?.let { registry -> OccurLauncher(registry) }
+    }
+    if (occurController != null && occurLauncher != null && occurController.dialogOpen) {
+        var occurError by remember { mutableStateOf<String?>(null) }
+        val occurScope = rememberCoroutineScope()
+        OccurRegexDialog(
+            initialQuery = bufferRegistry?.lastOccurQuery ?: "",
+            error = occurError,
+            canRun = state is EditorState.Loaded,
+            onRun = { query ->
+                val loaded = viewModel.state.value as? EditorState.Loaded
+                if (loaded != null) {
+                    occurLauncher.run(
+                        scope = occurScope,
+                        source = OccurSource(
+                            path = relativePath,
+                            view = BufferView.EDITOR,
+                            lines = loaded.buffer.lines,
+                            dirty = loaded.buffer.isDirty,
+                        ),
+                        query = query,
+                        revisionOf = { path -> repository.revision(path) },
+                        onInvalidRegex = { message -> occurError = message },
+                        onSuccess = {
+                            occurController.close()
+                            onOpenOccur()
+                        },
+                    )
+                }
+            },
+            onDismiss = { occurController.close() },
         )
     }
 }
@@ -344,6 +406,12 @@ fun EditorScreen(
      * (standalone use/preview/tests keep the pre-M54 top bar).
      */
     onOpenDrawer: (() -> Unit)? = null,
+    /**
+     * Public occur entry of the editor (S-041 FR-O1, T-239): the M-x `occur`
+     * command (T-240) calls this to open the regex dialog; `null` — the
+     * command is not shown (the route has no occur controller).
+     */
+    onOccur: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val fileName = relativePath.substringAfterLast('/')
