@@ -1,7 +1,7 @@
 # T-243: Поиск внутри *Occur* через правую панель (isearch-forward, M54)
 
 - **ID:** T-243
-- **Статус:** `in-progress`
+- **Статус:** `done`
 - **Milestone:** M54
 - **Связь со спецификацией:** [S-041](../specs/S-041-occur-and-buffer-list.md)
   ред. M54 dogfood-2 (FR-O10, FR-O9 ред.; AC-17/AC-18)
@@ -145,8 +145,80 @@ M (Compose UI/состояние экрана — executor-pro, R-MODEL)
 - `.maestro/101_occur_find.yaml` (новый)
 - docs: этот файл; STATE/BACKLOG/CHANGELOG — primary
 
+## Результат (круг 1, executor-pro qwen4-max-preview, 2026-11-23)
+
+Реализовано по контракту (FR-O9 ред./FR-O10, AC-17/AC-18):
+
+1. **Реестр.** `MxCommands.forOccur()` = 4 (`isearch-forward` + kill/list/switch,
+   по id); `QUICK_OCCUR` = forOccur(). ALL=22 / forEditor=12 / forAgenda=3 /
+   QUICK_OUTLINE=1 не тронуты (JVM-тест фиксирует).
+2. **Панель.** Новый `OccurFindPanel.kt` (тем же паттерном, что
+   `OutlineFindPanel`, теги `occur-find-bar/input/count/prev/next/close`,
+   строки `outline_find_*` переиспользованы). Outline-поведение/теги не менялись
+   (выбор «новый панель» из двух разрешённых контрактом). В `OccurScreen`
+   состояние `findOpen/findQuery` (rememberSaveable), панель ВНИЗУ под списком;
+   FAB — overlay области списка (Box weight 1f), панель его не перекрывает.
+3. **Расчёт/подсветка.** Корпус `snapshot.matches[].text`, `TextFind.matches`
+   (подстрока, регистронезависимо). Подсветка ПОВЕРХ occur-слоя: находки —
+   `secondary`+`onSecondary`, текущее — `tertiaryContainer`+`onTertiaryContainer`
+   (см. отклонение 1). ‹ › циклически (% size), скролл `listState.scrollToItem`
+   (hoisted LazyListState). Пустой/нет совпадений → «0/0», ‹ › неактивны.
+   Замена снапшота/новый запрос → пересчёт, текущее на первое. ✕ убирает
+   панель/подсветку. BackRouting не менялся.
+4. **Вход/журнал.** «Найти» в правой панели и палитре FAB → `runMxCommand`
+   ветка ISEARCH_FORWARD. Журнал: `ui.mx.command` (id=isearch-forward,
+   target=buffer), `ui.occur.find_open/find_next/find_prev/find_close`
+   (matches); запрос НЕ логируется (подтверждено logcat).
+
+**Отклонения (обоснованы):**
+1. Цвет находок — `secondary`, а не предложенный контрактом «например
+   secondaryContainer»: дефолтный M3 light `secondaryContainer` #E8DEF8 почти
+   идентичен occur-слою `primaryContainer` #EADDFF (не отличим). Спека FR-O10
+   требует «визуально отличимый» — `secondary` (#625B71 light / #CCC2DC dark)
+   даёт контрастный слой в обеих темах; текущее — `tertiaryContainer` как в
+   контракте. Отличимость подтверждена скриншотами light+dark.
+2. Visual sanity выполнен через `OccurVisualTest` (+2 захвата
+   `occurFindPanel_light/dark`, паттерн T-239/T-242, testing-flaky п.19 —
+   UiAutomation screenshot + MediaStore, без uiautomator dump). Функциональные
+   instrumented-тесты — только в `OccurScreenTest` (R-INSTR).
+3. IME-pan скрывает шапку при вводе (в приложении нет `windowSoftInputMode`) —
+   существующее поведение, идентичное outline-панели (флоу 38); не регресс.
+
+**Тесты (было → стало):**
+- JVM `:app:testDebugUnitTest`: 810/0 → **810/0** (MxCommandsTest обновлён
+  in-place: forOccur/QUICK_OCCUR=4, составы 22/12/3/1, fuzzy «найти»).
+- Instrumented `OccurScreenTest`: 22 → **29** (+7 find-тестов), 0 падений;
+  финальный прогон исходников вместе с `OccurVisualTest` — **39/39**.
+- Visual sanity: `OccurVisualTest#occurFindPanel_{light,dark}` — 2/0,
+  скриншоты прочитаны: панель под списком над IME, FAB не перекрыт, три
+  отличимых слоя (occur/find/текущее) в light и dark.
+- Maestro `--only 00,99,101 --keep-emulator`: **PASS=3 FAIL=0**
+  (00_setup_folder, 99_occur, 101_occur_find), артефакты
+  `.maestro/out/20261123-202452`.
+
+**Трассировка 101 (R-TRACE, подтверждена logcat):** seed demo.org → outline →
+M-x «occur» → regex «екст» → `ui.occur.run matches=2 truncated=false` (строки 3
+и 12: «Текст первой заметки.»/«Ещё текст.») → *Occur* (номера 4/13) → свайп
+справа налево `ui.occur.quick_open` → правая панель «Команды» (4 пункта) → тап
+isearch-forward → `ui.occur.find_open matches=0` + `ui.mx.command
+id=isearch-forward target=buffer`, панель внизу «0/0» → ввод «текст» → «1/2»
+(2 вхождения, регистронезависимо) → › → `ui.occur.find_next matches=2`, «2/2» →
+✕ → `ui.occur.find_close matches=2`, панель/подсветка убраны, список цел.
+Запрос в журнал не попал.
+
+**Память:** `memory_pressure -Q` — free 61% (норма, тёплый контур сохранён).
+
+**План коммитов (Conventional Commits, каждый зелёный; исполняет primary):**
+1. `feat(mx): isearch-forward в forOccur/QUICK_OCCUR (4 команды)` —
+   MxCommands.kt + MxCommandsTest.kt (JVM 810/0).
+2. `feat(occur): inplace-поиск внутри *Occur* (FR-O10)` — OccurFindPanel.kt +
+   OccurScreen.kt + OccurScreenTest.kt + OccurVisualTest.kt (JVM + connected 39/0).
+3. `test(maestro): флоу 101 occur-find` — .maestro/101_occur_find.yaml (00/99/101 PASS).
+4. `docs(m54): T-243 done + CHANGELOG` — task-файл + CHANGELOG.md.
+
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-23 | Создано (primary): запрос владельца dogfood-2 → S-041 FR-O10 |
+| 2026-11-23 | Реализовано, статус done. Круги: 1; executor-pro qwen4-max-preview |
