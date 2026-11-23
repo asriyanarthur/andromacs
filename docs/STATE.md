@@ -14,7 +14,7 @@
   дефолты §16): нативный дефолт / индекс моста / коалесинг refresh;
   T-245…T-248 — [BACKLOG](BACKLOG.md). M54 закрыт 2026-11-23 («принимаю») —
   [архив](history/milestones/M54.md), деплой — [реестр](history/deployments.md).
-  S-043 (dogfood-батч, 14 пунктов) — draft, ожидает решения владельца.
+  S-043 (14 пунктов) — accepted (дефолты приняты); M56…M59 после M55.
 - **M52/M53 закрыты 2026-11-23** («принимаю») — [архив](history/milestones/README.md), деплой — [реестр](history/deployments.md); хвосты — [OPEN-QUESTIONS](OPEN-QUESTIONS.md).
 - **M51 закрыт 2026-11-22** («принимаю»): «хвост» Emacs-семантики (S-016,
   ADR-0023), гейт T-097 зелёный — [M51](history/milestones/M51.md).
