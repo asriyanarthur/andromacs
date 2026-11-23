@@ -11,6 +11,7 @@
 
 | Дата | Milestone / задача | Коммит | Размер (Б) | sha256 | Примечание |
 |---|---|---|---|---|---|
+| 2026-11-23 | M55 dogfood (T-245+T-246) | `56d3fd5` | 48 025 354 | `28f6227c48f175e6…` | Быстрая agenda: дефолтный вид всегда нативный (~30 мс, Emacs только org-query, метка «нативная»); agenda/build моста из in-memory индекса (версия 6, тёплый ~67 мс); app 816/0, emacs 143/0, AgendaScreenTest 55/0, selftest 204/0, Maestro 00,70,75,80,85 — 5/0 |
 | 2026-11-23 | M54 dogfood-3 (T-244) | `5291698` | 48 025 354 | `4f59e496f39cfec2…` | Атомарное открытие outline из agenda: один кадр (сужение+STARTUP сразу), WhileSubscribed rows (fan-out retained-VM устранён), one-shot скролл; эмиссии narrow/flatten 20→7 на сценарий; app 814/0, OutlineScreenTest 60/0, Maestro 00,30,35,36,99 — 5/0 |
 | 2026-11-23 | M54 dogfood-2 (T-243) | `b15deb6` | 48 025 354 | `3082d5bb8c1a6b4e…` | Поиск внутри *Occur* через правую панель: «Найти» (isearch-forward) в QUICK_OCCUR/forOccur (3→4), inplace-панель внизу по тексту совпадений (подсветка поверх occur, счётчик/‹ ›/скролл/✕); app 810/0, OccurScreenTest 29/0, флоу 101 PASS |
 | 2026-11-23 | M54 dogfood-фиксы (T-242) | `a2923e4` | 48 025 354 | `41f92ea1d89c1094…` | Паритет *Occur* с обычным буфером (FAB M-x 3 команды, левая/правая панели, жесты, replace при переключении); фильтр панели фильтрует обе секции; прыжок из occur без narrowing, «Назад» в один шаг; app 810/0, io 253/0, instrumented 57/0, флоу 99/100/37 PASS |
