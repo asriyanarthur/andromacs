@@ -1,7 +1,7 @@
 # T-244: Атомарное открытие outline из agenda — один кадр вместо трёх (M54)
 
 - **ID:** T-244
-- **Статус:** `in-progress`
+- **Статус:** `done`
 - **Milestone:** M54
 - **Связь со спецификацией:** S-012 FR-9 (автофокус при открытии, ред. M54
   dogfood-3), S-040 FR-3 (STARTUP), S-041 FR-B5 (кэш буфера); AC-1…AC-4 ниже
@@ -161,3 +161,147 @@ M (состояния VM/эмиссии/скролл — executor-pro, R-MODEL)
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-23 | Создано (primary): dogfood владельца + диагноз по журналу (трёхкадровое открытие, серии эмиссий) |
+| 2026-11-23 | Реализовано (executor-pro qwen4-max-preview): атомарная публикация Loaded, WhileSubscribed rows (устранён fan-out retained-VM), однократный скролл; замеры ДО/ПОСЛЕ на эмуляторе. Круги: 1; executor-pro qwen4-max-preview |
+
+## Результат (круг 1, executor-pro qwen4-max-preview)
+
+### Что сделано
+
+1. **Атомарная публикация** (`OutlineViewModel.load()`): ветка `Loaded`
+   вычисляет `refreshClockTotals()` → `reapplyNarrowing(document)` →
+   revision-проба → `initialFolding(...)` → `_folding.value`, и ТОЛЬКО затем
+   `_state.value = Loaded`. Пока `Loading`, `rows` пуст (экран показывает
+   Loading) → первый кадр дерева сразу финальный (сужение + STARTUP).
+   Failure-ветка и reload-skip-ветка (T-238) не тронуты.
+2. **Одна эмиссия narrowing / устранение серий 9–10 пар.** Проверка equality:
+   `OutlineNarrowing`/`OutlineFilter`/`OutlineFocus`/`FileNarrowing` — data
+   class со стабильными полями, `asOutlineNarrowing()` структурно равен →
+   `MutableStateFlow` уже дедуплицирует прямую установку и коллектор ВНУТРИ
+   одной VM (диагноз primary «дубль прямая+коллектор» сам по себе no-op).
+   Реальная причина серий — **fan-out на retained-VM**: outline-VM
+   activity-scoped и НЕ очищаются при pop (подтверждено: 1 load на 2 открытия
+   через drawer, reload-skip T-238 работает), а `rows` был `Eagerly` → каждая
+   retained-VM файла пересчитывала всё дерево на каждое изменение сессии.
+   Фикс: `rows` → `SharingStarted.WhileSubscribed()` (narrow/flatten только
+   пока экран наблюдает rows; idle-буферы держат `_narrowing` синхронным
+   коллектором, но не flatten-ят) + явный equality-guard в коллекторе
+   (`if (_narrowing.value != projected)`). Семантика narrowing/STARTUP не
+   менялась.
+3. **Однократный скролл** (`OutlineScreen.kt`): оба scroll-эффекта вынесены из
+   `OutlineContent` в stateless `OutlineScreen` (переживает reload
+   Loaded→Loading→Loaded). `initialScrollApplied` (remember по
+   relativePath+initialStartLine) — скролл к initialStartLine ОДИН раз на вход
+   экрана; `appliedScrollTarget` (remember по relativePath) — явный прыжок
+   только при НОВОМ target. Смена свёртки/фильтра/reload не дёргает скролл.
+   Новый composition (повторный вход) сбрасывает флаги. Неиспользуемые
+   параметры `initialStartLine`/`scrollTarget` убраны из `OutlineContent`.
+
+### Замер эмиссий ДО/ПОСЛЕ (эмулятор emulator-5554, logcat AndromacsPerf/AndromacsEvent)
+
+Фикстура `agenda.org` (`#+STARTUP: overview` + задачи на сегодня), открытие
+из agenda долгим тапом (initialFocus). Плоский файл → STARTUP-свёртка пуста
+(collapsed=0), поэтому «третий» кадр свёртки не даёт эмиссии; на вложенном
+файле (home.org владельца) кадров 3. Fan-out воспроизведён в ОДНОМ процессе
+(3 retained-VM + свежее 4-е открытие; Maestro `launchApp` между флоу
+перезапускает процесс — отдельные флоу fan-out не дают).
+
+| Сценарий | ДО (narrow/flatten пар) | ПОСЛЕ |
+|---|---|---|
+| Одиночное открытие (fresh process) | 2 (кадр1 «всё дерево», кадр2 «сужено развёрнуто»; startup ПОСЛЕ) | **1** (startup ДО, финальный кадр) |
+| Fan-out, 4-е открытие при 3 retained-VM | 5 (кадр1+кадр2 + 3 idle fan-out) | **1** (fan-out устранён) |
+| Fan-out всего (4 открытия + 3 back) | 20 narrow | 7 narrow (4 открытия×1 + 3 back×1) |
+
+Прогрессия ДО по мере накопления retained-VM: открытие1=2, 2=3, 3=4, 4=5 пар
+(кадр1+кадр2 + N idle). При ~9 retained-VM (home.org владельца) это и есть
+«серии 9–10 пар». ПОСЛЕ каждое открытие = 1 пара независимо от числа VM.
+Трассировки: `before_single.logcat`, `before_fanout2.logcat`,
+`after_single.logcat`, `after_fanout2.logcat` (временная папка сессии);
+последовательность ПОСЛЕ: `nav.outline → perf.outline.load → ui.outline.startup
+→ perf.outline.narrow/flatten (1)`.
+
+### Visual sanity (первый кадр открытия из agenda)
+
+- light: `after_first_frame_light.png` — баннер «Фокус: Утренняя встреча» +
+  один заголовок (TODO-фейс красный, заголовок синий), фон светлый, читаемо;
+  промежуточного «всё дерево развёрнуто» нет.
+- dark: `after_first_frame_dark.png` (эмулятор `cmd uimode night yes`) — фон
+  тёмный, фейсы читаемы (TODO лососевый, SCHEDULED жёлтый), тот же финальный
+  суженый кадр.
+
+### Тесты (было/стало)
+
+- JVM `:app:testDebugUnitTest`: база **810** → **814** (4 новых T-244 теста),
+  0 failures / 0 errors / 0 skipped.
+  - `OutlineViewModelTest` 80/0 (вкл. 4 новых: `open with initialFocus emits
+    the final rows exactly once` = ровно 1 непустая эмиссия rows; `Loaded is
+    published only after narrowing and folding are ready`; `each narrowing
+    action emits the projection once` (focus/widen по 1); `an idle retained
+    ViewModel does not recompute rows on a session change` = fan-out фикс).
+  - `OutlineViewModelBufferTest` 8/0, `EditorViewModelBufferTest` 8/0
+    (reload-skip/кэш T-238 и equality S-017 не задеты).
+  - 9 существующих rows-тестов адаптированы под WhileSubscribed
+    (`observeRows` helper — коллектор в backgroundScope, паттерн
+    FolderSetupViewModelTest).
+- Core JVM `:core:io:test :core:parser:test :core:editor:test :core:emacs:test`
+  — BUILD SUCCESSFUL (core не менялся).
+- Instrumented (R-INSTR точечно) `OutlineScreenTest`: **60/60**, 0 failed
+  (фокус/сужение/свёртка/скролл, вкл. `initialStartLine_scrollsToHeadline`).
+  Смежные классы, компонующие изменённый `OutlineScreen`
+  (`FileDrawerTest`, `BufferDrawerFlowTest`, `OccurScreenTest`): **56/56**,
+  0 failed.
+- Maestro `--only 00,30,35,36,99 --keep-emulator`: **PASS=5 FAIL=0**; правки
+  флоу НЕ потребовались (регресса нет).
+
+### Команды проверки
+
+```
+JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" ./gradlew :app:testDebugUnitTest   # 814/0
+JAVA_HOME=… ./gradlew :core:io:test :core:parser:test :core:editor:test :core:emacs:test   # SUCCESS
+JAVA_HOME=… ANDROID_HOME=… ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.example.andromacs.feature.outline.OutlineScreenTest   # 60/0
+JAVA_HOME=… ANDROID_HOME=… .maestro/run.sh --device emulator-5554 --only 00,30,35,36,99 --no-build --keep-emulator   # 5/0
+```
+
+### Самопроверка по AC
+
+- **AC-1** (один визуальный шаг, первый кадр финальный): атомарная публикация
+  (load(): Loaded последним); замер ПОСЛЕ startup ДО единственной пары
+  narrow/flatten; скриншоты light+dark — суженый кадр без промежуточного
+  развёрнутого. ✅
+- **AC-2** (≤2 эмиссий, цель 1; серии 9–10 устранены): JVM-тест = ровно 1;
+  эмулятор одиночное 2→1, fan-out 5→1 (прогрессия 2/3/4/5 → 1). ✅
+- **AC-3** (свёртка/фильтр не пере-скроллят; прыжки однократно): remember-флаги
+  в OutlineScreen; OutlineScreenTest 60/0 (скролл-тесты зелёные). ✅
+- **AC-4** (JVM/instrumented зелёные, Maestro точечно PASS, T-238 не сломан,
+  visual light+dark): 814/0, 60/0, 5/0, buffer 8/0+8/0, скриншоты. Деплой +
+  dogfood владельца — за primary (после коммита). ✅ (до деплоя)
+
+### Отклонения от задачи (с обоснованием)
+
+1. Fix #2 контракта («устранить дубль прямая-установка+коллектор») буквально
+   no-op (StateFlow уже дедуплицирует равные проекции). Реальная причина
+   серий 9–10 — fan-out retained-VM при `Eagerly rows` (подтверждено замером
+   и JVM-тестом). Реализован `WhileSubscribed()` + equality-guard коллектора —
+   устраняет серии, семантику narrowing/STARTUP не меняет. Продакшн-потребитель
+   rows один (`collectAsState` в OutlineRoute) — WhileSubscribed безопасен.
+2. Scroll-эффекты вынесены из `OutlineContent` в stateless `OutlineScreen`
+   (чтобы флаг переживал reload и сбрасывался на новом composition); убраны 2
+   неиспользуемых параметра `OutlineContent`. В рамках AC-3.
+3. CHANGELOG/STATE/BACKLOG — зона primary (по контракту задачи); обновлён
+   только этот task-файл.
+
+### План коммитов (Conventional Commits, исполняет primary; каждый зелёный)
+
+1. `fix(outline): атомарная публикация Loaded и однократный скролл при открытии (T-244)`
+   — OutlineViewModel.load() + OutlineScreen scroll-эффекты.
+2. `perf(outline): rows WhileSubscribed — без fan-out пересчёта retained-буферов (T-244)`
+   — rows sharing + equality-guard коллектора.
+3. `test(outline): счётчики эмиссий/порядок публикации/fan-out + адаптация rows-тестов (T-244)`
+   — OutlineViewModelTest.
+4. `docs(outline): результат T-244 (замеры ДО/ПОСЛЕ, трассировки)` — task-файл.
+   (Можно объединить 1+2 в один `fix(outline): атомарное открытие outline из agenda — один кадр (T-244)`.)
+
+### Окружение
+
+- `memory_pressure -Q`: free **59%** (до работ 57%). Эмулятор emulator-5554
+  поднят (тёплый контур), НЕ гасился; Gradle/Kotlin-демоны НЕ останавливались.
+- Артефакты замеров/скриншоты — во временной папке сессии (не в git).
