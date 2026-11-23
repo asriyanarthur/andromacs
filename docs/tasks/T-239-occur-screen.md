@@ -1,7 +1,7 @@
 # T-239: Occur — экран *Occur*, скан outline/редактора, прыжки (M54)
 
 - **ID:** T-239
-- **Статус:** `todo`
+- **Статус:** `in-progress`
 - **Milestone:** M54
 - **Связь со спецификацией:** [S-041](../specs/S-041-occur-and-buffer-list.md)
   FR-O1…O8, FR-N1, AC-1…AC-3, TC-1 (потребитель), TC-9

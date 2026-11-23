@@ -1,7 +1,7 @@
 # T-238: BufferRegistry + секция буферов в панели + переключение/kill (M54)
 
 - **ID:** T-238
-- **Статус:** `in-progress`
+- **Статус:** `done`
 - **Milestone:** M54
 - **Связь со спецификацией:** [S-041](../specs/S-041-occur-and-buffer-list.md)
   FR-B1…B9, FR-N2/N3, AC-4…AC-7, TC-3…TC-6, TC-8
@@ -190,8 +190,185 @@ L (навигация/hoisted-состояние/VM-жизненный цикл 
 - `app/.../res/values/strings.xml`
 - docs: S-020/S-026/S-012/S-017 amend-баннеры, этот файл; STATE/BACKLOG/CHANGELOG — primary
 
+## Результат
+
+Реализовано полностью по контракту (S-041 FR-B1…B9, FR-N2/N3; AC-4…AC-7,
+AC-D1…D3). Отклонений от контракта нет; уточнения реализации — ниже.
+
+### Что сделано по пунктам
+
+1. **BufferRegistry** — `feature/buffer/BufferRegistry.kt` (новый):
+   activity-scoped holder в `AppContainer` (прецедент `narrowingSession`);
+   `StateFlow<BufferListSnapshot>` поверх `BufferListModel` (T-237);
+   dirty-карта; per-buffer кэш outline (`OutlineBufferState`: folding-снимок +
+   индекс/офсет скролла + ревизия зеркала); слот `*Occur*` — тип снапшота
+   `OccurSnapshot` определён здесь (наполняет T-239, экран не реализован);
+   `BufferListSaver` (path/порядок/lastView, Bundle-примитивы, паттерн
+   `NavStateSaver`) — восстановление после смерти процесса через
+   `restore()` только в пустой реестр (поворот живой реестр не трогает);
+   dirty/`*Occur*`/кэши не персистятся. Регистрация при ЛЮБОМ открытии файла —
+   единая точка `LaunchedEffect(top)` в AppRoot: все 6 точек диспетчеризации
+   (панель :198, Files :354, поиск :456, agenda :339, ссылки :535,
+   outline→editor :514) проходят через `Screen.Outline/Editor` (+ восстановление
+   текущего буфера после смерти процесса).
+2. **Секция «Буферы»** — `FileDrawerContent`: НАД секцией файлов, MRU-строки
+   `NavigationDrawerItem` (маркеры `*` dirty цветом error + `.` текущий,
+   выделение `selected`, ✕ `IconButton` в badge-слоте, `*Occur*` — моноширинная
+   строка; нет буферов — секция скрыта; список ограничен 280 dp со скроллом,
+   чтобы 20 буферов не выдавили секцию файлов). Теги `drawer-buffers`,
+   `drawer-buffer:<path>`, `drawer-buffer-kill:<path>`, `drawer-buffer-occur`.
+   Секция файлов, фильтр, теги `drawer-file*`, сброс стека при тапе по файлу —
+   БЕЗ изменений (AC-D1: instrumented FileDrawerTest 9/0, включая новые
+   проверки сосуществования секций).
+3. **Переключение** — чистые правила вынесены в `BufferNavigation.kt`
+   (новый, JVM-тесты): тап по буферу → закрыть панель → lastView-экран;
+   вершина Outline/Editor → `replace`, иначе `push`; тап по текущему —
+   закрыть панель. `openFileFromDrawer` сохраняет прежний сброс стека + touch
+   через единую точку регистрации. `*Occur*`-строка не показывается до T-239
+   (слот пуст), заглушка навигации не добавлялась.
+4. **Kill** — чистый: немедленно, `registry.kill` освобождает состояние
+   (editor-VM `releaseBuffer()`: буфер/undo/окно/dirty сброшены; кэш outline
+   удалён; per-path narrowing очищен). Dirty: диалог «Буфер изменён»
+   [Сохранить/Не сохранять/Отмена] в AppRoot; «Сохранить» — существующий
+   save-pipeline editor-VM (`vm.save()` + ожидание `saveState`), ошибка/конфликт/
+   правка во время записи → буфер НЕ закрывается, сообщение в диалоге
+   (`kill_save_failed`); «Не сохранять» — release+kill; «Отмена»/«Назад» —
+   ничего. Kill текущего → следующий MRU (`BufferNavigation.afterKill`), нет
+   буферов → home. Файлы на диске не удаляются (JVM: save-pipeline при
+   discard не вызывается; instrumented: fake-зеркало не тронуто). Панель после
+   kill остаётся открытой (ibuffer-поведение; «Назад» закрывает).
+5. **Состояние при переключении** — outline: `load()` ПРОПУСКАЕТСЯ при
+   неизменной ревизии зеркала (`OutlineDocumentRepository.revision()` —
+   манифест `FileStateStore`, дефолт `null` = не пропускать); folding
+   восстанавливается из кэша реестра и при создании НОВОЙ VM (ключ включает
+   refreshKey/startLine — риск контракта закрыт тестом), скролл — hoisted
+   `rememberLazyListState` из кэша + снимок в `DisposableEffect.onDispose`.
+   Narrowing — per-path: `NarrowingSession` УЖЕ хранил состояние по path
+   (разведка контракта предполагала общий — переработка не потребовалась);
+   независимость двух файлов подтверждена новым JVM-тестом через два VM на
+   общем session; связь outline↔editor одного файла (S-017) сохранена.
+   Редактор: `loadOnEnter()` — живой буфер сохраняет правки/undo/dirty
+   (dirty НИКОГДА не перезагружается), чистый перезагружается только при
+   сдвиге ревизии зеркала; курсор/окно живут в VM (best-effort). Освобождение
+   editor-VM при kill/вытеснении — явный `releaseBuffer()` + карта ссылок в
+   реестре (индивидуальный clear ViewModelStore недоступен — допустимый
+   механизмом контракта).
+6. **Панель в редакторе + «Назад»** — `showDrawer` расширен на Editor; ☰ в
+   шапке редактора (паттерн outline, тег `drawer-open`) + свайп DrawerHost.
+   «Назад» из dirty-редактора — Pop БЕЗ диалога выброса: `BackSignals.editorDirty`
+   больше не ведёт в `HandledByScreen` (сигнал сохранён в матрице, роутинг
+   игнорирует); новый сигнал `editorSaveConflict` удерживает «Назад» только
+   при неразрешённом конфликте сохранения (поведение T-030 сохранено).
+   Приоритеты BackOutcome НЕ менялись; матрица S-026 обновлена (JVM
+   BackRoutingTest 43/0: строка dirty → Pop, конфликт → HandledByScreen).
+   Top-bar «Назад» редактора тоже просто pop (консистентно с системной).
+   `requestExit/confirmDiscard` VM оставлены (не вызываются из навигации;
+   используются standalone-экраном/тестами EditorScreenTest 25/0).
+7. **Журнал** — `ui.buffer.open` (path, view), `ui.buffer.switch` (path, view,
+   from), `ui.buffer.kill` (path, dirty) в единой точке регистрации/kill;
+   `ui.drawer.*` сохранены без изменений.
+8. **Строки** — `drawer_buffers_title`, `drawer_buffer_close`,
+   `kill_dirty_title`, `kill_dirty_message`, `kill_save`, `kill_discard`,
+   `kill_cancel` (тексты S-041 §7) + `kill_save_failed` (сообщение об ошибке
+   сохранения, требуемое FR-B4).
+9. **Docs** — amend-баннеры «ред. M54/S-041 (T-238)»: S-020 FR-A1/A3 + запись
+   §17, S-026 §8 (над golden-таблицей), S-012/S-017 (шапки) — короткие
+   указатели, тела не переписаны. STATE/BACKLOG — primary.
+
+### Тесты: было/стало
+
+- JVM `:app`: **688 → 736, 0 failures** (+48: BufferRegistryTest 18,
+  BufferNavigationTest 11, OutlineViewModelBufferTest 8,
+  EditorViewModelBufferTest 8, BackRoutingTest 40→43).
+- Instrumented (R-INSTR, только затронутые классы, эмулятор andromacs_test):
+  **96/96, 0 failures** — BufferDrawerFlowTest 10 (новый: секция/маркеры/✕,
+  тап→переключение replace/push, kill dirty→диалог (отмена/discard/save
+  ошибка/save успех), панель в редакторе, «Назад» dirty-editor без диалога,
+  kill последнего→home), FileDrawerTest 9 (5 новых + 4 прежних),
+  EditorScreenTest 25, OutlineScreenTest 52.
+- Visual sanity light+dark (быстрый режим §2): скриншоты панели с секцией
+  буферов и диалога kill ПРОЧИТАНЫ (4 шт., `t238-{light,dark}-{buffers,kill-dialog}.png`
+  во временной папке сессии); фон/читаемость/маркеры/выделение корректны в
+  обеих темах; `uiautomator dump`: все новые контролы ниже статус-бара
+  (заголовок «Буферы» y=389, строки y=485…737, ✕ y=485…737 при статус-баре
+  ≈0…147); тапы проверены вживую: файл→outline, буфер→переключение,
+  dirty-правки сохранены при возврате в редактор («* ЗаметкиEDIT» уцелел),
+  ✕→диалог, «Отмена» закрывает.
+
+### Команды и результаты
+
+```bash
+JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" \
+  ./gradlew :app:testDebugUnitTest                        # 736/0, BUILD SUCCESSFUL
+JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" \
+  ./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.example.andromacs.feature.buffer.BufferDrawerFlowTest,com.example.andromacs.feature.files.FileDrawerTest,com.example.andromacs.feature.editor.EditorScreenTest,com.example.andromacs.feature.outline.OutlineScreenTest
+                                                          # 96/0, BUILD SUCCESSFUL
+```
+
+Полный сьют/Maestro/check.sh не гонялись (контракт). Эмулятор поднят один раз
+и НЕ погашен (тёплый контур); демоны не останавливались.
+`memory_pressure -Q`: free 70% до работы → 55% после (эмулятор + прогоны).
+
+### Самопроверка по AC
+
+- **AC-4** (S-041): секция буферов (MRU/`*`/текущий/✕/`*Occur*`-слот) —
+  FileDrawerTest (маркеры/теги/скрытие/occur-строка) + visual sanity; секция
+  файлов S-020 не сломана — FileDrawerTest прежние 4 теста + сосуществование.
+- **AC-5**: replace/push — BufferNavigationTest 11 + BufferDrawerFlowTest
+  (тап→переключение, стек не растёт); folding/скролл — OutlineViewModelBufferTest
+  (пропуск reload, восстановление из кэша, в т.ч. новой VM); буфер/undo/dirty
+  редактора — EditorViewModelBufferTest + живой sanity-прогон; narrowing не
+  протекает — OutlineViewModelBufferTest (два VM, общий session).
+- **AC-6**: чистый kill сразу — BufferDrawerFlowTest; dirty-диалог — он же
+  (отмена/discard/save-ошибка/save-успех); save-ошибка НЕ закрывает буфер —
+  JVM (BufferRegistryTest) + instrumented; текущий→следующий MRU/home —
+  BufferNavigationTest + BufferDrawerFlowTest; файлы целы — save-pipeline не
+  вызывается при discard (JVM+instrumented).
+- **AC-7**: «Назад» dirty-editor без диалога, буфер жив с `*` —
+  BackRoutingTest (матрица) + BufferDrawerFlowTest; панель в редакторе —
+  BufferDrawerFlowTest + visual sanity (☰ в шапке).
+- **AC-D1**: теги/поведение секции файлов — FileDrawerTest 9/0; сброс стека
+  `openFileFromDrawer` не менялся (AppRoot).
+- **AC-D2**: editor-VM освобождается (буфер/undo сброшены) —
+  BufferRegistryTest (kill/evict→releaseBuffer), EditorViewModelBufferTest;
+  файл на диске цел — saveRepository.calls == 0.
+- **AC-D3**: Saver round-trip списка — BufferRegistryTest (порядок/lastView,
+  occur исключён, повреждённые данные → null, restore только в пустой реестр).
+
+### Замечания к реализации (не отклонения)
+
+- `NarrowingSession` уже был per-path (map по relativePath) — «переработка»
+  свелась к подтверждению тестами (JVM: два VM на общем session; существующие
+  NarrowingSessionTest 10/0 не менялись).
+- Правила switch/kill вынесены в чистый `BufferNavigation` (AppRoot вызывает
+  его же) — иначе навигационные правила не покрыть JVM-тестом; instrumented
+  harness использует те же функции (реальные компоненты, fake-зеркало).
+- Outline-VM-инстансы остаются в activity ViewModelStore (индивидуальный
+  clear недоступен, как и для editor); при kill/вытеснении освобождается
+  кэш состояния и editor-буфер — накопление undo/буферов (§1.2 спеки) устранено.
+- Найден и исправлен в круге 1 дефект порядка инициализации: init-коллектор
+  dirty в EditorViewModel стоял до объявления `_state` — на Main.immediate
+  корутина стартовала синхронно и видела null (JVM-тесты с отложенным
+  диспетчером этого не ловили; instrumented поймал). Перенесён после `_state`.
+
+### План коммитов (Conventional Commits, каждый зелёный; исполняет primary)
+
+1. `feat(buffer): BufferRegistry + BufferNavigation — реестр буферов, кэш outline, saver, правила switch/kill (T-238, S-041 FR-B1/B3/B4/B8)`
+   — BufferRegistry.kt, BufferNavigation.kt, AppContainer.kt,
+   OutlineDocumentRepository.kt, EditorDocumentRepository.kt,
+   OutlineViewModel.kt, EditorViewModel.kt + JVM-тесты (BufferRegistryTest,
+   BufferNavigationTest, OutlineViewModelBufferTest, EditorViewModelBufferTest).
+2. `feat(drawer): секция «Буферы», переключение/kill-диалог, панель в редакторе, «Назад» dirty без диалога (T-238, S-041 FR-B2…B7/B9, FR-N2)`
+   — FileDrawerContent.kt, OutlineScreen.kt, EditorScreen.kt, AppRoot.kt,
+   BackRouting.kt, strings.xml, BackRoutingTest.kt, FileDrawerTest.kt,
+   BufferDrawerFlowTest.kt.
+3. `docs(m54): amend-баннеры S-020/S-026/S-012/S-017, T-238 done, CHANGELOG`
+   — спеки-баннеры, task-файл, CHANGELOG.md.
+
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-23 | Создано (primary): S-041 accepted, контракт по разведке кода |
+| 2026-11-23 | Реализовано: реестр/секция/переключение/kill/состояние/панель в редакторе/«Назад»/журнал; JVM 688→736/0, instrumented 96/0, visual sanity light+dark; задача `done`. Круги: 1; executor-pro qwen4-max-preview |
