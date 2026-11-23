@@ -36,9 +36,19 @@ object MxCommands {
     const val ORG_CAPTURE = "org-capture"
     const val ORG_EXPORT = "org-export"
 
+    // Buffer commands (S-041 FR-M1, ред. M54, T-240): occur scans the current
+    // buffer, the other three manage the session buffer list (T-238 registry).
+    // They are FILE commands of `ALL`; the agenda shows only list-buffers and
+    // switch-to-buffer (no current buffer there — OQ-S041-7).
+    const val OCCUR = "occur"
+    const val LIST_BUFFERS = "list-buffers"
+    const val SWITCH_TO_BUFFER = "switch-to-buffer"
+    const val KILL_BUFFER = "kill-buffer"
+
     // Editor-only commands (S-038 FR-E2, ред. M53, T-235): they act on the
     // editor buffer/ViewModel, not on the outline, so they live OUTSIDE
-    // `ALL` — the outline palette (18) and the agenda palette (1) are unchanged.
+    // `ALL` — the outline palette (22) and the agenda palette (3) do not show
+    // them (ред. M54: the counts grew by the four buffer commands of S-041).
     const val SAVE_BUFFER = "save-buffer"
     const val UNDO = "undo"
     const val UNDO_REDO = "undo-redo"
@@ -111,6 +121,25 @@ object MxCommands {
             descriptionRes = R.string.mx_desc_isearch_forward,
             aliases = listOf("найти", "поиск"),
         ),
+        // S-041 FR-M1 (ред. M54, T-240): команды буферов, по id в группе FILE.
+        MxCommand(
+            id = KILL_BUFFER,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_kill_buffer,
+            aliases = listOf("закрыть буфер", "убить буфер"),
+        ),
+        MxCommand(
+            id = LIST_BUFFERS,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_list_buffers,
+            aliases = listOf("буферы", "список буферов"),
+        ),
+        MxCommand(
+            id = OCCUR,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_occur,
+            aliases = listOf("оккур", "найти строки", "совпадения"),
+        ),
         MxCommand(
             id = ORG_AGENDA_LIST,
             kind = MxCommand.Kind.FILE,
@@ -156,6 +185,12 @@ object MxCommands {
             aliases = listOf("свернуть все"),
         ),
         MxCommand(
+            id = SWITCH_TO_BUFFER,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_switch_to_buffer,
+            aliases = listOf("переключить буфер", "буфер"),
+        ),
+        MxCommand(
             id = WIDEN,
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_widen,
@@ -163,7 +198,7 @@ object MxCommands {
         ),
     )
 
-    /** The 18 commands: heading first, then file/navigation (FR-M3). */
+    /** The 22 commands: heading first, then file/navigation (FR-M3; ред. M54). */
     val ALL: List<MxCommand> = HEADING + FILE
 
     /**
@@ -206,25 +241,37 @@ object MxCommands {
     fun byId(id: String): MxCommand? = ALL.firstOrNull { command -> command.id == id }
 
     /**
-     * The agenda palette (S-038 FR-G2, ред. M47, T-227): only the commands that
-     * apply to the agenda. From the v1 registry that is `org-capture`, and only
-     * while the route exposes its callback ([captureAvailable]); otherwise the
-     * palette is empty (the handle strip stays). `org-agenda-list` is hidden
-     * (the agenda is already open) and the outline heading/file commands do not
-     * apply. Pure, JVM-testable.
+     * The agenda palette (S-038 FR-G2, ред. M47, T-227; ред. M54, T-240): only
+     * the commands that apply to the agenda. `org-capture` while the route
+     * exposes its callback ([captureAvailable]); the buffer commands
+     * `list-buffers`/`switch-to-buffer` (S-041 FR-M1/M3, OQ-S041-7) while the
+     * route exposes theirs ([listBuffersAvailable]/[switchBufferAvailable]) —
+     * Emacs `C-x b` works from anywhere. `occur`/`kill-buffer` are hidden (no
+     * current buffer on the agenda), `org-agenda-list` is hidden (the agenda
+     * is already open) and the outline heading/file commands do not apply.
+     * With every callback present the palette holds **3** commands, by id
+     * (FR-M3). Pure, JVM-testable.
      */
-    fun forAgenda(captureAvailable: Boolean): List<MxCommand> =
-        if (captureAvailable) listOfNotNull(byId(ORG_CAPTURE)) else emptyList()
+    fun forAgenda(
+        captureAvailable: Boolean,
+        listBuffersAvailable: Boolean = false,
+        switchBufferAvailable: Boolean = false,
+    ): List<MxCommand> = listOfNotNull(
+        if (listBuffersAvailable) byId(LIST_BUFFERS) else null,
+        if (captureAvailable) byId(ORG_CAPTURE) else null,
+        if (switchBufferAvailable) byId(SWITCH_TO_BUFFER) else null,
+    )
 
     /**
-     * The editor palette (S-038 FR-E2, ред. M53, T-235; ред. T-236): **8
-     * commands** — the heading commands that apply to the headline under the
-     * cursor (`org-todo`, `org-schedule`, `org-deadline`, `org-id-get-create`)
-     * and the buffer actions (`save-buffer`, `undo`, `undo-redo`, `widen`).
-     * Order follows FR-M3: heading group first, then file group, each by id.
-     * The editor-only entries come from [EDITOR_FILE] (they are not in [ALL]);
-     * `widen` is the shared registry entry. Pure, JVM-testable; [forAgenda] is
-     * untouched.
+     * The editor palette (S-038 FR-E2, ред. M53, T-235; ред. T-236; ред. M54,
+     * T-240): **12 commands** — the heading commands that apply to the
+     * headline under the cursor (`org-todo`, `org-schedule`, `org-deadline`,
+     * `org-id-get-create`) and the file/buffer actions (`kill-buffer`,
+     * `list-buffers`, `occur`, `save-buffer`, `switch-to-buffer`, `undo`,
+     * `undo-redo`, `widen`). Order follows FR-M3: heading group first, then
+     * file group, each by id. The editor-only entries come from [EDITOR_FILE]
+     * (they are not in [ALL]); the buffer commands and `widen` are the shared
+     * registry entries. Pure, JVM-testable; [forAgenda] is untouched.
      */
     fun forEditor(): List<MxCommand> =
         listOfNotNull(
@@ -233,8 +280,17 @@ object MxCommands {
             byId(ORG_SCHEDULE),
             byId(ORG_TODO),
         ) +
-            EDITOR_FILE +
-            listOfNotNull(byId(WIDEN))
+            // Файловая группа по id (FR-M3): общие записи реестра +
+            // editor-only EDITOR_FILE, сортировка одна на всю группу.
+            (
+                listOfNotNull(
+                    byId(KILL_BUFFER),
+                    byId(LIST_BUFFERS),
+                    byId(OCCUR),
+                    byId(SWITCH_TO_BUFFER),
+                    byId(WIDEN),
+                ) + EDITOR_FILE
+            ).sortedBy { it.id }
 
     /**
      * The outline quick menu of the right-to-left swipe (S-038 FR-G3, ред. M47,

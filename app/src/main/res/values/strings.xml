@@ -58,6 +58,16 @@
     <string name="occur_loading">Ищем…</string>
     <string name="occur_unavailable">Результаты недоступны — выполните occur снова</string>
 
+    <!-- M-x: команды буферов и sheet switch-to-buffer (T-240, S-041 FR-M1/M2, §7) -->
+    <string name="mx_desc_occur">Найти строки по regex (Occur)</string>
+    <string name="mx_desc_list_buffers">Список буферов (панель)</string>
+    <string name="mx_desc_switch_to_buffer">Переключить буфер</string>
+    <string name="mx_desc_kill_buffer">Закрыть текущий буфер</string>
+    <string name="switch_buffer_empty">Нет открытых буферов</string>
+    <string name="switch_buffer_input_label" translatable="false">switch-to-buffer</string>
+    <string name="switch_buffer_input_hint">Найти буфер…</string>
+    <string name="switch_buffer_input_description">Поле поиска буфера</string>
+
     <!-- Outline (T-025, S-004) -->
     <string name="outline_back">Назад</string>
     <string name="outline_edit">Редактировать</string>

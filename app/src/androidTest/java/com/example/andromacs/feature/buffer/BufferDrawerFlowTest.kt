@@ -47,6 +47,7 @@ import com.example.andromacs.feature.editor.EditorSaveRepository
 import com.example.andromacs.feature.editor.EditorSaveState
 import com.example.andromacs.feature.files.FileDrawerContent
 import com.example.andromacs.feature.files.FolderSetupState
+import com.example.andromacs.feature.mx.MxBufferSheet
 import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.feature.outline.OutlineDocumentRepository
 import com.example.andromacs.feature.outline.OutlineLoadResult
@@ -146,6 +147,8 @@ class BufferDrawerFlowTest {
         var killDialogPath by remember { mutableStateOf<String?>(null) }
         var killSaving by remember { mutableStateOf(false) }
         var killSaveFailed by remember { mutableStateOf(false) }
+        // S-041 FR-M2 (T-240): sheet switch-to-buffer hoisted (как в AppRoot).
+        var bufferSheetOpen by remember { mutableStateOf(false) }
 
         // Регистрация при любой смене вершины (как в AppRoot).
         LaunchedEffect(navState.top) {
@@ -282,6 +285,9 @@ class BufferDrawerFlowTest {
                     onBack = { navState = navState.pop() },
                     onEdit = { navState = navState.push(Screen.Editor(screen.path)) },
                     onOpenDrawer = openDrawer,
+                    // S-041 FR-M2 (T-240): M-x wiring как в AppRoot.
+                    onSwitchToBuffer = { bufferSheetOpen = true },
+                    onKillBuffer = { onBufferKill(screen.path) },
                 )
                 is Screen.Editor -> EditorRoute(
                     relativePath = screen.path,
@@ -292,9 +298,33 @@ class BufferDrawerFlowTest {
                     backGuard = editorGuard,
                     onBack = { navState = navState.pop() },
                     onOpenDrawer = openDrawer,
+                    // S-041 FR-M2 (T-240): M-x wiring как в AppRoot.
+                    onSwitchToBuffer = { bufferSheetOpen = true },
+                    onKillBuffer = { onBufferKill(screen.path) },
                 )
                 else -> Text("unsupported screen")
             }
+        }
+
+        // Sheet switch-to-buffer (S-041 FR-M2, T-240) — как в AppRoot: тап
+        // переключает буфер по правилу FR-B3 и закрывает sheet; текущий —
+        // просто закрыть.
+        if (bufferSheetOpen) {
+            MxBufferSheet(
+                buffers = bufferState.entries,
+                dirtyPaths = bufferState.dirtyPaths,
+                currentPath = currentFilePath,
+                onDismiss = { bufferSheetOpen = false },
+                onBufferClick = { path ->
+                    bufferSheetOpen = false
+                    if (path != currentFilePath) {
+                        val entry = registry.state.value.entries.firstOrNull { it.path == path }
+                        if (entry != null) {
+                            navState = BufferNavigation.switchTo(navState, entry)
+                        }
+                    }
+                },
+            )
         }
 
         val killPath = killDialogPath
@@ -603,5 +633,93 @@ class BufferDrawerFlowTest {
 
         composeRule.onNodeWithTag("agenda-screen").assertIsDisplayed()
         assertTrue(registry.state.value.entries.isEmpty())
+    }
+
+    // ------------------------------------------------------------------
+    // M-x buffer commands through the AppRoot wiring (S-041 FR-M2, T-240)
+    // ------------------------------------------------------------------
+
+    /** Opens the screen's M-x palette and filters it to one command by id. */
+    private fun openMxCommand(fabTag: String, id: String) {
+        composeRule.onNodeWithTag(fabTag).performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("mx-input").performTextInput(id)
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun mxListBuffers_opensTheDrawerWithTheBufferSection() {
+        setHarness()
+        openFileFromDrawer("a.org")
+        waitOutline("a.org")
+
+        openMxCommand("outline-mx-fab", "list-buffers")
+        composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == true }
+
+        // FR-M2: list-buffers открывает панель, секция буферов видна сразу.
+        composeRule.onNodeWithTag("drawer-buffers").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer-buffer:a.org").assertIsDisplayed()
+    }
+
+    @Test
+    fun mxSwitchToBuffer_sheetSwitchesToTheOtherBuffer() {
+        setHarness()
+        openFileFromDrawer("a.org")
+        waitOutline("a.org")
+        openFileFromDrawer("b.org")
+        waitOutline("b.org")
+
+        openMxCommand("outline-mx-fab", "switch-to-buffer")
+        composeRule.onNodeWithTag("mx-item-switch-to-buffer", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("mx-buffer-sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        // MRU-порядок: текущий b.org первый, a.org второй. Маркер «.»
+        // проверяется в MxBufferSheetTest: здесь закрытая панель тоже держит
+        // свои маркеры в дереве (двусмысленный onNodeWithText).
+        composeRule.onNodeWithTag("mx-buffer-item:b.org").assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-buffer-item:a.org").assertIsDisplayed()
+
+        // Тап по a.org → переключение (FR-B3) + sheet закрыт.
+        composeRule.onNodeWithTag("mx-buffer-item:a.org").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("mx-buffer-sheet").fetchSemanticsNodes().isEmpty()
+        }
+        waitOutline("a.org")
+        assertEquals("a.org", registry.state.value.entries.first().path)
+    }
+
+    @Test
+    fun mxKillBuffer_dirtyEditor_showsTheDialog_discardSwitchesToNextMru() {
+        setHarness()
+        openFileFromDrawer("a.org")
+        waitOutline("a.org")
+        openFileFromDrawer("b.org")
+        waitOutline("b.org")
+        composeRule.onNodeWithText(context.getString(R.string.outline_edit)).performClick()
+        makeEditorDirty("b.org")
+
+        // M-x kill-buffer в редакторе → диалог «Буфер изменён» (FR-B4/T-238).
+        openMxCommand("editor-mx-fab", "kill-buffer")
+        composeRule.onNodeWithTag("mx-item-kill-buffer", useUnmergedTree = true)
+            .performClick()
+        composeRule.onNodeWithText(context.getString(R.string.kill_dirty_title))
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithTag("kill-discard").performClick()
+        composeRule.waitUntil(5_000) {
+            registry.state.value.entries.none { it.path == "b.org" }
+        }
+
+        // Буфер убит и освобождён, переключение на следующий MRU (a.org),
+        // save-pipeline не вызывался — файл цел (правило 8, docs/15).
+        waitOutline("a.org")
+        assertNull(registry.editor("b.org"))
+        assertEquals(0, saveRepository.calls)
     }
 }

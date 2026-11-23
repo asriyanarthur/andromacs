@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
@@ -379,7 +380,60 @@ class EditorScreenTest {
     }
 
     @Test
-    fun mxFab_opensPaletteWithTheEightEditorCommands() {
+    fun mxFab_opensPaletteWithTheTwelveEditorCommands() {
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer),
+                    onBackRequested = {},
+                    // Живой occur-колбэк: команда видна (FR-T5, T-240).
+                    onOccur = {},
+                )
+            }
+        }
+
+        openPalette()
+
+        // FR-E2 + S-041 FR-M1 (ред. M54, T-240): ровно 12 команд редактора.
+        // Список полный, но 12 строк могут не влезть над IME — каждый пункт
+        // проверяется fuzzy-фильтром по id (паттерн реального использования,
+        // testing-flaky.md п.2); outline/agenda-команд нет вовсе.
+        val editorIds = listOf(
+            "org-todo", "org-schedule", "org-deadline", "org-id-get-create",
+            "kill-buffer", "list-buffers", "occur",
+            "save-buffer", "switch-to-buffer", "undo", "undo-redo", "widen",
+        )
+        editorIds.forEach { id ->
+            composeRule.onNodeWithTag("mx-input").performTextClearance()
+            composeRule.onNodeWithTag("mx-input").performTextInput(id)
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("mx-item-$id", useUnmergedTree = true)
+                .assertIsDisplayed()
+        }
+        composeRule.onNodeWithTag("mx-input").performTextClearance()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-item-org-agenda-list").assertDoesNotExist()
+        composeRule.onNodeWithTag("mx-item-org-capture").assertDoesNotExist()
+        composeRule.onNodeWithTag("mx-item-isearch-forward").assertDoesNotExist()
+        composeRule.onNodeWithTag("mx-item-org-refile").assertDoesNotExist()
+    }
+
+    // ------------------------------------------------------------------
+    // M-x buffer commands (S-041 FR-M1/M2/M3, T-240)
+    // ------------------------------------------------------------------
+
+    /** Opens the palette and filters it down to one command by its id. */
+    private fun openMxCommand(id: String) {
+        openPalette()
+        composeRule.onNodeWithTag("mx-input").performTextInput(id)
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun mxPalette_withoutOccurCallback_hidesOccur_butKeepsBufferCommands() {
+        // Standalone-экран без occur-контроллера: occur скрыта (FR-T5),
+        // команды буферов видны всегда (FR-M3) — 11 пунктов.
         composeRule.setContent {
             AndromacsTheme {
                 EditorScreen(
@@ -390,20 +444,106 @@ class EditorScreenTest {
             }
         }
 
-        openPalette()
+        openMxCommand("occur")
+        composeRule.onNodeWithTag("mx-item-occur", useUnmergedTree = true)
+            .assertDoesNotExist()
 
-        // FR-E2 (ред. T-236): ровно 8 команд редактора; outline/agenda-команд нет.
-        val editorIds = listOf(
-            "org-todo", "org-schedule", "org-deadline", "org-id-get-create",
-            "save-buffer", "undo", "undo-redo", "widen",
-        )
-        editorIds.forEach { id ->
-            composeRule.onNodeWithTag("mx-item-$id").assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-input").performTextClearance()
+        composeRule.onNodeWithTag("mx-input").performTextInput("list-buffers")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true)
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun mxOccur_opensTheRegexDialogEntry() {
+        var occurs = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer),
+                    onBackRequested = {},
+                    onOccur = { occurs++ },
+                )
+            }
         }
-        composeRule.onNodeWithTag("mx-item-org-agenda-list").assertDoesNotExist()
-        composeRule.onNodeWithTag("mx-item-org-capture").assertDoesNotExist()
-        composeRule.onNodeWithTag("mx-item-isearch-forward").assertDoesNotExist()
-        composeRule.onNodeWithTag("mx-item-org-refile").assertDoesNotExist()
+
+        openMxCommand("occur")
+        composeRule.onNodeWithTag("mx-item-occur", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(1, occurs) }
+    }
+
+    @Test
+    fun mxListBuffers_opensTheDrawer() {
+        var drawers = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer),
+                    onBackRequested = {},
+                    onOpenDrawer = { drawers++ },
+                )
+            }
+        }
+
+        openMxCommand("list-buffers")
+        composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(1, drawers) }
+    }
+
+    @Test
+    fun mxSwitchToBuffer_opensTheBufferSheet() {
+        var sheets = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer),
+                    onBackRequested = {},
+                    onSwitchToBuffer = { sheets++ },
+                )
+            }
+        }
+
+        openMxCommand("switch-to-buffer")
+        composeRule.onNodeWithTag("mx-item-switch-to-buffer", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(1, sheets) }
+    }
+
+    @Test
+    fun mxKillBuffer_killsTheCurrentBuffer() {
+        var kills = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer),
+                    onBackRequested = {},
+                    onKillBuffer = { kills++ },
+                )
+            }
+        }
+
+        openMxCommand("kill-buffer")
+        composeRule.onNodeWithTag("mx-item-kill-buffer", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(1, kills) }
     }
 
     @Test
@@ -421,6 +561,10 @@ class EditorScreenTest {
         }
 
         openPalette()
+        // Ред. M54 (T-240): состав вырос до 11/12 — пункт фильтруется по id
+        // (паттерн testing-flaky.md п.2), иначе он может быть ниже viewport.
+        composeRule.onNodeWithTag("mx-input").performTextInput("save-buffer")
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("mx-item-save-buffer").performClick()
 
         composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
@@ -444,9 +588,14 @@ class EditorScreenTest {
         }
 
         openPalette()
+        // Ред. M54 (T-240): фильтр по id — undo/undo-redo ниже первых строк.
+        composeRule.onNodeWithTag("mx-input").performTextInput("undo")
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("mx-item-undo").performClick()
         composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
         openPalette()
+        composeRule.onNodeWithTag("mx-input").performTextInput("undo-redo")
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("mx-item-undo-redo").performClick()
 
         composeRule.runOnIdle {
@@ -474,6 +623,9 @@ class EditorScreenTest {
         }
 
         openPalette()
+        // Ред. M54 (T-240): widen — последний пункт, фильтр по id.
+        composeRule.onNodeWithTag("mx-input").performTextInput("widen")
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("mx-item-widen").performClick()
 
         composeRule.runOnIdle { assertEquals(1, widened) }

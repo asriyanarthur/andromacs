@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -153,6 +154,9 @@ class OutlineScreenTest {
         quickPanelOpen: Boolean = false,
         onOpenQuickPanel: () -> Unit = {},
         onCloseQuickPanel: () -> Unit = {},
+        onOccur: (() -> Unit)? = null,
+        onSwitchToBuffer: (() -> Unit)? = null,
+        onKillBuffer: (() -> Unit)? = null,
     ) {
         AndromacsTheme {
             OutlineScreen(
@@ -181,6 +185,9 @@ class OutlineScreenTest {
                 quickPanelOpen = quickPanelOpen,
                 onOpenQuickPanel = onOpenQuickPanel,
                 onCloseQuickPanel = onCloseQuickPanel,
+                onOccur = onOccur,
+                onSwitchToBuffer = onSwitchToBuffer,
+                onKillBuffer = onKillBuffer,
             )
         }
     }
@@ -1576,6 +1583,137 @@ class OutlineScreenTest {
         composeRule.waitUntil(5_000) { registry.occur.value != null }
 
         assertEquals(listOf(2), registry.occur.value?.matches?.map { it.line })
+    }
+
+    // ------------------------------------------------------------------
+    // M-x buffer commands (S-041 FR-M1/M2/M3, T-240)
+    // ------------------------------------------------------------------
+
+    /** Opens the palette and filters it down to one command by its id. */
+    private fun openMxCommand(id: String) {
+        composeRule.onNodeWithTag("outline-mx-fab").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-input").performTextInput(id)
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun mxPalette_showsTheBufferCommands_andOccurWithAController() {
+        composeRule.setContent {
+            LoadedOutline(
+                onOccur = {},
+                onOpenDrawer = {},
+                onSwitchToBuffer = {},
+                onKillBuffer = {},
+            )
+        }
+
+        // FR-M1: «буфер» находит все три команды управления буферами
+        // (алиасы FR-M1); occur — по id. Фильтр — паттерн реального
+        // использования (testing-flaky.md п.2).
+        composeRule.onNodeWithTag("outline-mx-fab").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-input").performTextInput("буфер")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-switch-to-buffer", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-kill-buffer", useUnmergedTree = true)
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithTag("mx-input").performTextClearance()
+        composeRule.onNodeWithTag("mx-input").performTextInput("occur")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-item-occur", useUnmergedTree = true)
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun mxPalette_withoutOccurController_hidesOccur_butKeepsBufferCommands() {
+        // FR-T5 для occur (нет контроллера — нет команды); FR-M3 для команд
+        // буферов: видны всегда, null-колбэк — no-op.
+        composeRule.setContent { LoadedOutline() }
+
+        composeRule.onNodeWithTag("outline-mx-fab").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-input").performTextInput("occur")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-item-occur", useUnmergedTree = true)
+            .assertDoesNotExist()
+
+        composeRule.onNodeWithTag("mx-input").performTextClearance()
+        composeRule.onNodeWithTag("mx-input").performTextInput("list-buffers")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true)
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun mxOccur_opensTheRegexDialogEntry() {
+        var occurs = 0
+        composeRule.setContent { LoadedOutline(onOccur = { occurs++ }) }
+
+        openMxCommand("occur")
+        composeRule.onNodeWithTag("mx-item-occur", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(1, occurs) }
+    }
+
+    @Test
+    fun mxListBuffers_opensTheDrawer() {
+        var drawers = 0
+        composeRule.setContent { LoadedOutline(onOpenDrawer = { drawers++ }) }
+
+        openMxCommand("list-buffers")
+        composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(1, drawers) }
+    }
+
+    @Test
+    fun mxListBuffers_withoutDrawer_isANoOp() {
+        // Широкий экран: onOpenDrawer = null — команда видна, но no-op
+        // (контракт T-240); приложение не падает.
+        composeRule.setContent { LoadedOutline(onOpenDrawer = null) }
+
+        openMxCommand("list-buffers")
+        composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
+        composeRule.onNodeWithTag("outline-row-0").assertIsDisplayed()
+    }
+
+    @Test
+    fun mxSwitchToBuffer_opensTheBufferSheet() {
+        var sheets = 0
+        composeRule.setContent { LoadedOutline(onSwitchToBuffer = { sheets++ }) }
+
+        openMxCommand("switch-to-buffer")
+        composeRule.onNodeWithTag("mx-item-switch-to-buffer", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(1, sheets) }
+    }
+
+    @Test
+    fun mxKillBuffer_killsTheCurrentBuffer() {
+        var kills = 0
+        composeRule.setContent { LoadedOutline(onKillBuffer = { kills++ }) }
+
+        openMxCommand("kill-buffer")
+        composeRule.onNodeWithTag("mx-item-kill-buffer", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(1, kills) }
     }
 
     private class FakeOutlineRepository(

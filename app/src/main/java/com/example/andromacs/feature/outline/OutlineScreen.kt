@@ -226,6 +226,17 @@ fun OutlineRoute(
      * the typed navigation; the default keeps direct calls/tests inert.
      */
     onOpenOccur: () -> Unit = {},
+    /**
+     * `switch-to-buffer` (S-041 FR-M2, T-240): opens the buffer-list sheet
+     * (hoisted in AppRoot). `null` (direct calls/tests) — the command is a
+     * no-op; it stays visible (FR-M3: buffer commands are always shown).
+     */
+    onSwitchToBuffer: (() -> Unit)? = null,
+    /**
+     * `kill-buffer` (S-041 FR-M2, T-240): kills the CURRENT buffer through
+     * the AppRoot kill pipeline (the dirty dialog of T-238). `null` — no-op.
+     */
+    onKillBuffer: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: OutlineViewModel = viewModel(
@@ -470,6 +481,10 @@ fun OutlineRoute(
         onExport = exportViewModel?.let { vm -> { vm.start() } },
         // S-041 FR-O1 (T-239): the M-x `occur` entry (wired by T-240).
         onOccur = occurController?.let { controller -> { controller.open() } },
+        // S-041 FR-M2 (T-240): the buffer commands reach the AppRoot sheet
+        // and the kill pipeline through the route callbacks.
+        onSwitchToBuffer = onSwitchToBuffer,
+        onKillBuffer = onKillBuffer,
         listState = listState,
         modifier = modifier,
     )
@@ -662,6 +677,17 @@ fun OutlineScreen(
      */
     onOccur: (() -> Unit)? = null,
     /**
+     * `switch-to-buffer` (S-041 FR-M2, T-240): opens the buffer-list sheet.
+     * The command is always visible (FR-M3); `null` — a no-op (direct
+     * calls/tests without the AppRoot sheet).
+     */
+    onSwitchToBuffer: (() -> Unit)? = null,
+    /**
+     * `kill-buffer` (S-041 FR-M2, T-240): kills the current buffer (the
+     * AppRoot dirty dialog of T-238). Always visible (FR-M3); `null` — no-op.
+     */
+    onKillBuffer: (() -> Unit)? = null,
+    /**
      * Scroll state of the outline list (S-041 FR-B5, T-238): the route hoists
      * it to restore the cached position and snapshot it on dispose. Direct
      * calls/tests get a fresh state (the pre-M54 behaviour).
@@ -684,14 +710,18 @@ fun OutlineScreen(
     // M-x palette (S-038, T-209)
     // ------------------------------------------------------------------
     // FR-T5: a navigation command exists only while the route exposes its
-    // callback (same rule as «История версий» in S-035 FR-E).
-    val mxCommands = remember(onOpenAgenda, onOpenCapture, onExport, onCreateId) {
+    // callback (same rule as «История версий» in S-035 FR-E). S-041 FR-M3
+    // (ред. M54, T-240): the buffer commands (list-buffers/switch-to-buffer/
+    // kill-buffer) are ALWAYS visible — a null callback is a no-op, not a
+    // hidden item; `occur` follows FR-T5 (no controller — no command).
+    val mxCommands = remember(onOpenAgenda, onOpenCapture, onExport, onCreateId, onOccur) {
         MxCommands.ALL.filter { command ->
             when (command.id) {
                 MxCommands.ORG_AGENDA_LIST -> onOpenAgenda != null
                 MxCommands.ORG_CAPTURE -> onOpenCapture != null
                 MxCommands.ORG_EXPORT -> onExport != null
                 MxCommands.ORG_ID_GET_CREATE -> onCreateId != null
+                MxCommands.OCCUR -> onOccur != null
                 else -> true
             }
         }
@@ -728,6 +758,15 @@ fun OutlineScreen(
             MxCommands.ORG_AGENDA_LIST -> onOpenAgenda?.invoke()
             MxCommands.ORG_CAPTURE -> onOpenCapture?.invoke()
             MxCommands.ORG_EXPORT -> onExport?.invoke()
+            // S-041 FR-M2 (ред. M54, T-240): occur opens the regex dialog of
+            // T-239; list-buffers opens the left panel (null on a wide screen
+            // — the permanent drawer already shows the buffers, no-op);
+            // switch-to-buffer opens the buffer sheet; kill-buffer kills the
+            // current buffer (the AppRoot dirty dialog of T-238).
+            MxCommands.OCCUR -> onOccur?.invoke()
+            MxCommands.LIST_BUFFERS -> onOpenDrawer?.invoke()
+            MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
+            MxCommands.KILL_BUFFER -> onKillBuffer?.invoke()
         }
     }
     val mxHeadingCommand: (String, Headline) -> Unit = { id, headline ->
@@ -766,7 +805,17 @@ fun OutlineScreen(
             MxCommand.Kind.FILE -> {
                 onSetPendingCommand(null)
                 mxFileCommand(command.id)
-                logMxCommand(command.id, MX_TARGET_FILE)
+                // S-041 FR-M2 (ред. M54, T-240): управление буферами —
+                // target=buffer; occur сканирует текст файла (как isearch) —
+                // target=file. Запрос палитры не логируется (FR-M4).
+                val target = when (command.id) {
+                    MxCommands.LIST_BUFFERS,
+                    MxCommands.SWITCH_TO_BUFFER,
+                    MxCommands.KILL_BUFFER,
+                    -> MX_TARGET_BUFFER
+                    else -> MX_TARGET_FILE
+                }
+                logMxCommand(command.id, target)
             }
             MxCommand.Kind.HEADING -> {
                 val target = mxFocusTarget
@@ -1979,6 +2028,9 @@ private const val UNTITLED = "—"
 private const val MX_TARGET_FILE = "file"
 private const val MX_TARGET_NARROW_FOCUS = "narrow-focus"
 private const val MX_TARGET_ROW = "row"
+
+/** S-041 FR-M2 (ред. M54, T-240): buffer-management commands. */
+private const val MX_TARGET_BUFFER = "buffer"
 
 /** Payload for the link action dialog shown instead of following a link. */
 data class OutlineLinkDialog(

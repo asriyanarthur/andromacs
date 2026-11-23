@@ -151,6 +151,17 @@ fun EditorRoute(
      * the typed navigation; the default keeps direct calls/tests inert.
      */
     onOpenOccur: () -> Unit = {},
+    /**
+     * `switch-to-buffer` (S-041 FR-M2, T-240): opens the buffer-list sheet
+     * (hoisted in AppRoot). `null` (direct calls/tests) — the command is a
+     * no-op; it stays visible (FR-M3: buffer commands are always shown).
+     */
+    onSwitchToBuffer: (() -> Unit)? = null,
+    /**
+     * `kill-buffer` (S-041 FR-M2, T-240): kills the CURRENT buffer through
+     * the AppRoot kill pipeline (the dirty dialog of T-238). `null` — no-op.
+     */
+    onKillBuffer: (() -> Unit)? = null,
 ) {
     val viewModel: EditorViewModel = viewModel(
         key = "editor:$relativePath",
@@ -291,6 +302,10 @@ fun EditorRoute(
             onOpenDrawer = onOpenDrawer,
             // S-041 FR-O1 (T-239): the M-x `occur` entry (wired by T-240).
             onOccur = occurController?.let { controller -> { controller.open() } },
+            // S-041 FR-M2 (T-240): the buffer commands reach the AppRoot
+            // sheet and the kill pipeline through the route callbacks.
+            onSwitchToBuffer = onSwitchToBuffer,
+            onKillBuffer = onKillBuffer,
             modifier = modifier,
         )
     }
@@ -412,6 +427,17 @@ fun EditorScreen(
      * command is not shown (the route has no occur controller).
      */
     onOccur: (() -> Unit)? = null,
+    /**
+     * `switch-to-buffer` (S-041 FR-M2, T-240): opens the buffer-list sheet.
+     * The command is always visible (FR-M3); `null` — a no-op (direct
+     * calls/tests without the AppRoot sheet).
+     */
+    onSwitchToBuffer: (() -> Unit)? = null,
+    /**
+     * `kill-buffer` (S-041 FR-M2, T-240): kills the current buffer (the
+     * AppRoot dirty dialog of T-238). Always visible (FR-M3); `null` — no-op.
+     */
+    onKillBuffer: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val fileName = relativePath.substringAfterLast('/')
@@ -517,6 +543,12 @@ fun EditorScreen(
                     onMxSetPlanning = onMxSetPlanning,
                     onMxCreateId = onMxCreateId,
                     todoKeywords = todoKeywords,
+                    // S-041 FR-M2 (T-240): the M-x buffer commands dispatch
+                    // through the route callbacks (occur — T-239 dialog).
+                    onOpenDrawer = onOpenDrawer,
+                    onOccur = onOccur,
+                    onSwitchToBuffer = onSwitchToBuffer,
+                    onKillBuffer = onKillBuffer,
                 )
                 is EditorState.Error -> EditorErrorContent(state = state, onRetry = onRetry)
             }
@@ -623,6 +655,17 @@ private fun EditorContent(
     onMxSetPlanning: (Int, PlanningDate.Type, LocalDate?) -> Boolean = { _, _, _ -> false },
     onMxCreateId: (Int) -> MxCreateIdResult = { MxCreateIdResult.NO_HEADLINE },
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
+    /**
+     * M-x buffer commands (S-041 FR-M2, T-240): `list-buffers` opens the left
+     * panel (null on a wide screen — no-op), `occur` opens the regex dialog
+     * of T-239 (null — the command is hidden, FR-T5), `switch-to-buffer`
+     * opens the buffer sheet and `kill-buffer` kills the current buffer
+     * (both always visible, FR-M3; null — no-op in direct calls/tests).
+     */
+    onOpenDrawer: (() -> Unit)? = null,
+    onOccur: (() -> Unit)? = null,
+    onSwitchToBuffer: (() -> Unit)? = null,
+    onKillBuffer: (() -> Unit)? = null,
 ) {
     // Fall back to the whole document if a range does not fit the buffer (the
     // VM re-validates, but the screen must never crash on a stale range).
@@ -701,7 +744,14 @@ private fun EditorContent(
     // баннер, что и «нет заголовка» (буфер не меняется).
     var mxIdExists by remember { mutableStateOf(false) }
     var mxPlanning by remember { mutableStateOf<MxPlanningTarget?>(null) }
-    val mxCommands = remember { MxCommands.forEditor() }
+    // S-041 FR-M1/M3 (ред. M54, T-240): 12 команд реестра; `occur` видна
+    // только при живом контроллере (FR-T5, как onCreateId в outline), команды
+    // буферов видны всегда (FR-M3) — null-колбэк даёт no-op, не скрытие.
+    val mxCommands = remember(onOccur) {
+        MxCommands.forEditor().filter { command ->
+            command.id != MxCommands.OCCUR || onOccur != null
+        }
+    }
     LaunchedEffect(mxNoHeadline) {
         if (mxNoHeadline) {
             delay(MX_NO_HEADLINE_TIMEOUT_MS)
@@ -859,6 +909,14 @@ private fun EditorContent(
             MxCommands.UNDO_REDO -> onRedo()
             // FR-E4: нет сужения → no-op в VM, команда видна.
             MxCommands.WIDEN -> onShowWholeFile()
+            // S-041 FR-M2 (ред. M54, T-240): occur — regex-диалог T-239;
+            // list-buffers — левая панель (null на широком экране — no-op);
+            // switch-to-buffer — sheet буферов; kill-buffer — kill текущего
+            // буфера (диалог T-238, если dirty). Журнал target=buffer (FR-E5).
+            MxCommands.OCCUR -> onOccur?.invoke()
+            MxCommands.LIST_BUFFERS -> onOpenDrawer?.invoke()
+            MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
+            MxCommands.KILL_BUFFER -> onKillBuffer?.invoke()
             MxCommands.ORG_TODO ->
                 if (!onMxCycleTodo(absoluteCursorOffset())) mxNoHeadline = true
             // T-236 (S-009 §18 FR-ID7): UUID только при отсутствии :ID:;

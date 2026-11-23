@@ -1,5 +1,6 @@
 package com.example.andromacs.feature.mx
 
+import com.example.andromacs.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,12 +14,14 @@ import org.junit.Test
 class MxCommandsTest {
 
     @Test
-    fun `the registry has eighteen commands, all ids unique`() {
+    fun `the registry has twenty-two commands, all ids unique`() {
         // T-096: org-export joined the FILE group (16 → 17).
         // T-236: org-id-get-create joined the HEADING group (17 → 18).
-        assertEquals(18, MxCommands.ALL.size)
+        // T-240 (S-041 FR-M1): occur/list-buffers/switch-to-buffer/kill-buffer
+        // joined the FILE group (18 → 22).
+        assertEquals(22, MxCommands.ALL.size)
         assertEquals(9, MxCommands.HEADING.size)
-        assertEquals(9, MxCommands.FILE.size)
+        assertEquals(13, MxCommands.FILE.size)
         assertEquals(
             MxCommands.ALL.size,
             MxCommands.ALL.map { command -> command.id }.distinct().size,
@@ -98,7 +101,7 @@ class MxCommandsTest {
             command.id != MxCommands.ORG_AGENDA_LIST && command.id != MxCommands.ORG_CAPTURE
         }
 
-        assertEquals(16, withoutNavigation.size)
+        assertEquals(20, withoutNavigation.size)
         assertTrue(MxCommands.filter(withoutNavigation, "повестка").isEmpty())
         assertEquals(
             listOf(MxCommands.ORG_CAPTURE),
@@ -120,6 +123,8 @@ class MxCommandsTest {
 
     @Test
     fun `forAgenda with capture available is only org-capture`() {
+        // Буферные колбэки по умолчанию false (ред. M54): состав без них —
+        // прежний org-capture.
         val commands = MxCommands.forAgenda(captureAvailable = true)
 
         assertEquals(listOf(MxCommands.ORG_CAPTURE), commands.map { it.id })
@@ -132,6 +137,125 @@ class MxCommandsTest {
     @Test
     fun `forAgenda without capture is empty`() {
         assertEquals(emptyList<MxCommand>(), MxCommands.forAgenda(captureAvailable = false))
+    }
+
+    // ------------------------------------------------------------------
+    // Ред. M54 (T-240, S-041 FR-M1): команды буферов — составы 22/12/3
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `forAgenda with every callback is the three commands of FR-M1`() {
+        val commands = MxCommands.forAgenda(
+            captureAvailable = true,
+            listBuffersAvailable = true,
+            switchBufferAvailable = true,
+        )
+
+        // FR-M3: файловая группа по id; occur/kill-buffer скрыты (нет
+        // текущего буфера на повестке, OQ-S041-7).
+        assertEquals(
+            listOf(MxCommands.LIST_BUFFERS, MxCommands.ORG_CAPTURE, MxCommands.SWITCH_TO_BUFFER),
+            commands.map { it.id },
+        )
+        assertEquals(3, commands.size)
+        assertTrue(commands.all { it.kind == MxCommand.Kind.FILE })
+        assertTrue(commands.none { it.id == MxCommands.OCCUR })
+        assertTrue(commands.none { it.id == MxCommands.KILL_BUFFER })
+        // Каждый колбэк скрывает только свою команду (FR-T5).
+        assertEquals(
+            listOf(MxCommands.ORG_CAPTURE, MxCommands.SWITCH_TO_BUFFER),
+            MxCommands.forAgenda(true, listBuffersAvailable = false, switchBufferAvailable = true)
+                .map { it.id },
+        )
+        assertEquals(
+            listOf(MxCommands.LIST_BUFFERS, MxCommands.ORG_CAPTURE),
+            MxCommands.forAgenda(true, listBuffersAvailable = true, switchBufferAvailable = false)
+                .map { it.id },
+        )
+        assertEquals(
+            listOf(MxCommands.LIST_BUFFERS, MxCommands.SWITCH_TO_BUFFER),
+            MxCommands.forAgenda(false, listBuffersAvailable = true, switchBufferAvailable = true)
+                .map { it.id },
+        )
+    }
+
+    @Test
+    fun `the buffer commands are FILE entries of ALL with the FR-M1 aliases`() {
+        val expected = mapOf(
+            MxCommands.OCCUR to listOf("оккур", "найти строки", "совпадения"),
+            MxCommands.LIST_BUFFERS to listOf("буферы", "список буферов"),
+            MxCommands.SWITCH_TO_BUFFER to listOf("переключить буфер", "буфер"),
+            MxCommands.KILL_BUFFER to listOf("закрыть буфер", "убить буфер"),
+        )
+        expected.forEach { (id, aliases) ->
+            val command = MxCommands.byId(id)
+            assertEquals("byId resolves $id", id, command?.id)
+            assertEquals(MxCommand.Kind.FILE, command?.kind)
+            assertEquals(aliases, command?.aliases)
+            assertTrue(command!!.descriptionRes != 0)
+            assertTrue(command in MxCommands.FILE)
+        }
+        // Описания — строки ресурсов S-041 §7 (проверяются в UI-тестах).
+        assertEquals(R.string.mx_desc_occur, MxCommands.byId(MxCommands.OCCUR)?.descriptionRes)
+        assertEquals(
+            R.string.mx_desc_list_buffers,
+            MxCommands.byId(MxCommands.LIST_BUFFERS)?.descriptionRes,
+        )
+        assertEquals(
+            R.string.mx_desc_switch_to_buffer,
+            MxCommands.byId(MxCommands.SWITCH_TO_BUFFER)?.descriptionRes,
+        )
+        assertEquals(
+            R.string.mx_desc_kill_buffer,
+            MxCommands.byId(MxCommands.KILL_BUFFER)?.descriptionRes,
+        )
+    }
+
+    @Test
+    fun `fuzzy finds the buffer commands by the russian aliases`() {
+        assertEquals(MxCommands.OCCUR, MxCommands.filter(MxCommands.ALL, "оккур").first().id)
+        assertEquals(MxCommands.OCCUR, MxCommands.filter(MxCommands.ALL, "occur").first().id)
+        assertEquals(
+            MxCommands.OCCUR,
+            MxCommands.filter(MxCommands.ALL, "найти строки").first().id,
+        )
+        assertEquals(
+            MxCommands.LIST_BUFFERS,
+            MxCommands.filter(MxCommands.ALL, "буферы").first().id,
+        )
+        assertEquals(
+            MxCommands.LIST_BUFFERS,
+            MxCommands.filter(MxCommands.ALL, "список буферов").first().id,
+        )
+        // «буф» — подпоследовательность всех буферных алиасов; короткий
+        // алиас «буфер» (switch-to-buffer) выигрывает у «буферы» по длине.
+        assertEquals(
+            MxCommands.SWITCH_TO_BUFFER,
+            MxCommands.filter(MxCommands.ALL, "буф").first().id,
+        )
+        assertEquals(
+            MxCommands.SWITCH_TO_BUFFER,
+            MxCommands.filter(MxCommands.ALL, "переключить буфер").first().id,
+        )
+        assertEquals(
+            MxCommands.KILL_BUFFER,
+            MxCommands.filter(MxCommands.ALL, "закрыть буфер").first().id,
+        )
+        assertEquals(
+            MxCommands.KILL_BUFFER,
+            MxCommands.filter(MxCommands.ALL, "убить буфер").first().id,
+        )
+        assertEquals(
+            MxCommands.KILL_BUFFER,
+            MxCommands.filter(MxCommands.ALL, "kill").first().id,
+        )
+    }
+
+    @Test
+    fun `the buffer commands do not change QUICK_OUTLINE`() {
+        // AC-D2: быстрое меню левого свайпа — прежний единственный isearch.
+        assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
+        assertEquals(1, MxCommands.QUICK_OUTLINE.size)
     }
 
     @Test
@@ -147,23 +271,29 @@ class MxCommandsTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `forEditor is the eight commands of FR-E2 in stable order`() {
+    fun `forEditor is the twelve commands of FR-E2 plus S-041 in stable order`() {
         val commands = MxCommands.forEditor()
 
+        // Ред. M54 (T-240): +occur/list-buffers/switch-to-buffer/kill-buffer;
+        // FR-M3 — строчная группа, затем файловая по id.
         assertEquals(
             listOf(
                 MxCommands.ORG_DEADLINE,
                 MxCommands.ORG_ID_GET_CREATE,
                 MxCommands.ORG_SCHEDULE,
                 MxCommands.ORG_TODO,
+                MxCommands.KILL_BUFFER,
+                MxCommands.LIST_BUFFERS,
+                MxCommands.OCCUR,
                 MxCommands.SAVE_BUFFER,
+                MxCommands.SWITCH_TO_BUFFER,
                 MxCommands.UNDO,
                 MxCommands.UNDO_REDO,
                 MxCommands.WIDEN,
             ),
             commands.map { it.id },
         )
-        assertEquals(8, commands.size)
+        assertEquals(12, commands.size)
         // Строчные — из реестра outline (те же объекты), файловые editor-only
         // и widen — kind FILE.
         assertEquals(
@@ -178,21 +308,25 @@ class MxCommandsTest {
         assertTrue(commands.drop(4).all { it.kind == MxCommand.Kind.FILE })
         assertEquals(MxCommands.byId(MxCommands.ORG_TODO), commands[3])
         assertEquals(MxCommands.byId(MxCommands.WIDEN), commands.last())
+        // Буферные команды — те же объекты реестра (byId ищет ALL).
+        assertEquals(MxCommands.byId(MxCommands.OCCUR), commands[6])
+        assertEquals(MxCommands.byId(MxCommands.KILL_BUFFER), commands[4])
     }
 
     @Test
     fun `editor-only entries do not change ALL or forAgenda`() {
-        // FR-E2: состав outline (18, ред. T-236) и agenda (1) зафиксирован.
-        assertEquals(18, MxCommands.ALL.size)
+        // FR-E2: состав outline (22, ред. M54) и agenda (3 при живых колбэках)
+        // зафиксирован; editor-only записи в них не попадают.
+        assertEquals(22, MxCommands.ALL.size)
         assertEquals(9, MxCommands.HEADING.size)
-        assertEquals(9, MxCommands.FILE.size)
+        assertEquals(13, MxCommands.FILE.size)
         assertEquals(
             listOf(MxCommands.ORG_CAPTURE),
             MxCommands.forAgenda(captureAvailable = true).map { it.id },
         )
         val editorOnly = listOf(MxCommands.SAVE_BUFFER, MxCommands.UNDO, MxCommands.UNDO_REDO)
         assertTrue(MxCommands.ALL.none { it.id in editorOnly })
-        assertTrue(MxCommands.forAgenda(true).none { it.id in editorOnly })
+        assertTrue(MxCommands.forAgenda(true, true, true).none { it.id in editorOnly })
         // editor-only записи — kind FILE с описаниями и алиасами FR-E2.
         assertEquals(3, MxCommands.EDITOR_FILE.size)
         assertTrue(MxCommands.EDITOR_FILE.all { it.kind == MxCommand.Kind.FILE })

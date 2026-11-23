@@ -98,6 +98,12 @@ fun AgendaRoute(
      * палитра agenda пуста (кнопка M-x остаётся).
      */
     onOpenCapture: (() -> Unit)? = null,
+    /**
+     * `switch-to-buffer` палитры M-x (S-041 FR-M1/M2, T-240): открывает sheet
+     * буферов (hoisted в AppRoot). `null` — команда скрыта (паттерн FR-T5
+     * S-038); `list-buffers` использует [onOpenDrawer] тем же правилом.
+     */
+    onSwitchToBuffer: (() -> Unit)? = null,
     emacsAgendaSource: EmacsAgendaSource? = null,
     /** Открыта ли правая панель фильтров (S-039 FR-C5; hoisted в AppRoot). */
     filterPanelOpen: Boolean = false,
@@ -157,6 +163,7 @@ fun AgendaRoute(
         onOpenDrawer = onOpenDrawer,
         onOpenHelp = onOpenHelp,
         onOpenCapture = onOpenCapture,
+        onSwitchToBuffer = onSwitchToBuffer,
         onToggleTodoKeyword = viewModel::toggleTodoKeyword,
         onToggleTag = viewModel::toggleTag,
         onToggleSection = viewModel::toggleSection,
@@ -195,6 +202,13 @@ fun AgendaScreen(
      * палитра пуста, кнопка M-x остаётся.
      */
     onOpenCapture: (() -> Unit)? = null,
+    /**
+     * `switch-to-buffer` палитры M-x (S-041 FR-M1/M2, T-240): `null` — команда
+     * скрыта (FR-T5). `list-buffers` видна при живом [onOpenDrawer] (на
+     * широком экране панели-кнопки нет — permanent-панель уже показывает
+     * буферы); `occur`/`kill-buffer` на повестке скрыты всегда (OQ-S041-7).
+     */
+    onSwitchToBuffer: (() -> Unit)? = null,
     onToggleTodoKeyword: (String) -> Unit = {},
     onToggleTag: (String) -> Unit = {},
     /** Свернуть/развернуть раздел повестки (S-023). */
@@ -233,20 +247,35 @@ fun AgendaScreen(
     // (на широких экранах onOpenDrawer = null — no-op). Колбэк семантически
     // стабилен (drawerState/scope — remember в AppRoot), перезапуск детектора
     // по его идентичности не нужен.
-    // Палитра M-x (S-038 FR-G2): состав — чистая функция реестра; выполнение
-    // org-capture — typed-навигация через колбэк роута, журнал target=file.
+    // Палитра M-x (S-038 FR-G2; ред. M54, T-240): состав — чистая функция
+    // реестра (3 команды при живых колбэках: list-buffers, org-capture,
+    // switch-to-buffer; occur/kill-buffer скрыты — нет текущего буфера,
+    // OQ-S041-7). Выполнение — typed-навигация через колбэки роута, журнал
+    // target=file (capture) / buffer (команды буферов, S-041 FR-M2).
     // Запрос палитры не логируется (приватность, §9).
     if (mxSheetOpen) {
         MxPaletteSheet(
-            commands = MxCommands.forAgenda(onOpenCapture != null),
+            commands = MxCommands.forAgenda(
+                captureAvailable = onOpenCapture != null,
+                listBuffersAvailable = onOpenDrawer != null,
+                switchBufferAvailable = onSwitchToBuffer != null,
+            ),
             onDismiss = { mxSheetOpen = false },
             onCommand = { command ->
                 mxSheetOpen = false
+                val target = when (command.id) {
+                    MxCommands.LIST_BUFFERS, MxCommands.SWITCH_TO_BUFFER -> "buffer"
+                    else -> "file"
+                }
                 AppLog.event(
                     "ui.mx.command",
-                    attributes = mapOf("id" to command.id, "target" to "file"),
+                    attributes = mapOf("id" to command.id, "target" to target),
                 )
-                onOpenCapture?.invoke()
+                when (command.id) {
+                    MxCommands.LIST_BUFFERS -> onOpenDrawer?.invoke()
+                    MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
+                    else -> onOpenCapture?.invoke()
+                }
             },
         )
     }

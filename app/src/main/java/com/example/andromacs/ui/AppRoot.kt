@@ -40,6 +40,7 @@ import com.example.andromacs.feature.editor.EditorSaveState
 import com.example.andromacs.feature.files.FileDrawerContent
 import com.example.andromacs.feature.files.FolderSetupRoute
 import com.example.andromacs.feature.files.FolderSetupViewModel
+import com.example.andromacs.feature.mx.MxBufferSheet
 import com.example.andromacs.feature.occur.OccurController
 import com.example.andromacs.feature.occur.OccurRoute
 import com.example.andromacs.feature.outline.OutlineRoute
@@ -213,6 +214,11 @@ internal fun AppRoot(
     // Правая быстрая панель-меню outline (S-038 FR-G3 ред. T-228): открытость
     // hoisted здесь (паттерн filterPanelOpen), переживает поворот.
     var quickPanelOpen by rememberSaveable { mutableStateOf(false) }
+    // S-041 FR-M2 (T-240): sheet `switch-to-buffer` — открытость hoisted здесь
+    // (паттерн quickPanelOpen): один sheet на все экраны (outline/editor/
+    // agenda), переживает поворот, не смерть процесса. Список и dirty-маркеры
+    // читаются из реестра в момент композиции (всегда свежие).
+    var bufferSheetOpen by rememberSaveable { mutableStateOf(false) }
     val emacsEngine by container.emacsEngines.collectAsState()
     val showDrawer = top is Screen.Outline ||
         top is Screen.Agenda ||
@@ -310,6 +316,28 @@ internal fun AppRoot(
             // S-041 FR-B3 (T-239): тап по текущему *Occur* — закрыть панель.
             (current is Screen.Occur && path == BufferListModel.OCCUR_PATH)
         if (isCurrent) closeDrawer() else switchToBuffer(path)
+    }
+
+    // S-041 FR-M2 (T-240): текущий буфер для маркера `.` в sheet
+    // switch-to-buffer (файловый экран — его path; *Occur* — специальный слот).
+    val currentBufferPath: String? = when (top) {
+        is Screen.Outline -> top.path
+        is Screen.Editor -> top.path
+        Screen.Occur -> BufferListModel.OCCUR_PATH
+        else -> null
+    }
+    // Тап по буферу в sheet: закрыть sheet → переключение по правилу FR-B3
+    // (replace вершины-файлового экрана / push с прочих, BufferNavigation).
+    // Тап по текущему буферу — просто закрыть sheet (паттерн onBufferClick).
+    // Журнал ui.buffer.switch пишет единая точка регистрации на смене top.
+    val onSheetBufferClick: (String) -> Unit = { path ->
+        bufferSheetOpen = false
+        if (path != currentBufferPath) {
+            val entry = bufferRegistry.state.value.entries.firstOrNull { it.path == path }
+            if (entry != null) {
+                navState = BufferNavigation.switchTo(navState, entry)
+            }
+        }
     }
 
     // FR-B4: kill освобождает состояние (editor-VM/кэш outline/narrowing) и
@@ -500,6 +528,10 @@ internal fun AppRoot(
                     captureSession += 1
                     push(Screen.Capture(captureSession))
                 },
+                // S-041 FR-M2 (T-240): switch-to-buffer открывает hoisted
+                // sheet; list-buffers использует onOpenDrawer (null на
+                // широком экране — команда скрыта, паттерн FR-T5).
+                onSwitchToBuffer = { bufferSheetOpen = true },
                 filterPanelOpen = filterPanelOpen,
                 onOpenFilterPanel = openFilterPanel,
                 onCloseFilterPanel = closeFilterPanel,
@@ -647,6 +679,10 @@ internal fun AppRoot(
                 onOpenDrawer = drawerOnOpen,
                 occurController = editorOccurController,
                 onOpenOccur = { push(Screen.Occur) },
+                // S-041 FR-M2 (T-240): sheet буферов и kill текущего буфера
+                // (диалог T-238, если dirty) — те же колбэки, что у панели.
+                onSwitchToBuffer = { bufferSheetOpen = true },
+                onKillBuffer = { onBufferKill(screen.path) },
             )
 
             is Screen.FileVersions -> FileVersionsRoute(
@@ -739,6 +775,10 @@ internal fun AppRoot(
                 todoKeywords = todoKeywords,
                 occurController = outlineOccurController,
                 onOpenOccur = { push(Screen.Occur) },
+                // S-041 FR-M2 (T-240): sheet буферов и kill текущего буфера
+                // (диалог T-238, если dirty) — те же колбэки, что у панели.
+                onSwitchToBuffer = { bufferSheetOpen = true },
+                onKillBuffer = { onBufferKill(screen.path) },
             )
         }
     }
@@ -752,6 +792,21 @@ internal fun AppRoot(
         )
     } else {
         screenContent()
+    }
+
+    // Sheet switch-to-buffer (S-041 FR-M2/§7, T-240): отдельный composable в
+    // стиле MxPaletteSheet (общий sheet не меняется). Список/маркеры — из
+    // реестра; тап переключает буфер по правилу FR-B3 и закрывает sheet.
+    // Системная «Назад» закрывает сам ModalBottomSheet (стандартное поведение,
+    // BackRouting не меняется — FR-N2).
+    if (bufferSheetOpen) {
+        MxBufferSheet(
+            buffers = bufferState.entries,
+            dirtyPaths = bufferState.dirtyPaths,
+            currentPath = currentBufferPath,
+            onDismiss = { bufferSheetOpen = false },
+            onBufferClick = onSheetBufferClick,
+        )
     }
 
     // Диалог kill dirty-буфера (S-041 FR-B4, T-238): системная «Назад» =

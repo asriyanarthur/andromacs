@@ -902,6 +902,107 @@ class AgendaScreenTest {
             .assertIsDisplayed()
     }
 
+    // ------------------------------------------------------------------
+    // M-x buffer commands on the agenda (S-041 FR-M1/M2/M3, T-240)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun mxPalette_withBufferCallbacks_showsTheThreeCommands() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(groups = groups(), loading = false),
+                    onOpenCapture = {},
+                    onOpenDrawer = {},
+                    onSwitchToBuffer = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-mx-fab").performClick()
+        composeRule.waitForIdle()
+
+        // FR-M1 (ред. M54): 3 команды — list-buffers, org-capture,
+        // switch-to-buffer; occur/kill-buffer скрыты (OQ-S041-7).
+        composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-org-capture", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-switch-to-buffer", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-occur", useUnmergedTree = true)
+            .assertDoesNotExist()
+        composeRule.onNodeWithTag("mx-item-kill-buffer", useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun mxPalette_withoutBufferCallbacks_hidesTheBufferCommands() {
+        // FR-T5 (паттерн S-038): null-колбэк роута — команда скрыта.
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(groups = groups(), loading = false),
+                    onOpenCapture = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-mx-fab").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mx-item-org-capture", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true)
+            .assertDoesNotExist()
+        composeRule.onNodeWithTag("mx-item-switch-to-buffer", useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun mxListBuffers_opensTheDrawer() {
+        var drawers = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(groups = groups(), loading = false),
+                    onOpenDrawer = { drawers++ },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-mx-fab").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(1, drawers) }
+    }
+
+    @Test
+    fun mxSwitchToBuffer_opensTheBufferSheet() {
+        var sheets = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(groups = groups(), loading = false),
+                    onSwitchToBuffer = { sheets++ },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-mx-fab").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-item-switch-to-buffer", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(1, sheets) }
+    }
+
     @Test
     fun darkTheme_headerAndRows_areDisplayed() {
         // T-222: Surface даёт LocalContentColor = onBackground — Text без
