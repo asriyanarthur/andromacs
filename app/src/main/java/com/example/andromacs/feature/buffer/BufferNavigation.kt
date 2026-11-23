@@ -10,12 +10,13 @@ import com.example.andromacs.ui.navigation.Screen
  */
 object BufferNavigation {
 
-    /** The screen a buffer opens in — its last view (FR-B3). */
+    /** The screen a buffer opens in — its last view (FR-B3); `*Occur*` opens
+     * the occur screen (FR-B3, T-239). */
     fun screenOf(entry: BufferEntry): Screen =
-        if (entry.lastView == BufferView.EDITOR) {
-            Screen.Editor(entry.path)
-        } else {
-            Screen.Outline(entry.path)
+        when {
+            entry.path == BufferListModel.OCCUR_PATH -> Screen.Occur
+            entry.lastView == BufferView.EDITOR -> Screen.Editor(entry.path)
+            else -> Screen.Outline(entry.path)
         }
 
     /**
@@ -45,6 +46,11 @@ object BufferNavigation {
         remaining: List<BufferEntry>,
         home: HomeScreen,
     ): NavState {
+        // S-041 FR-O5 (T-239): killing `*Occur*` while its screen is on top
+        // pops to the previous screen — no MRU switch (the slot is special).
+        if (path == BufferListModel.OCCUR_PATH) {
+            return if (navState.top is Screen.Occur) navState.pop() else navState
+        }
         val top = navState.top
         val wasCurrent = (top is Screen.Outline && top.path == path) ||
             (top is Screen.Editor && top.path == path)

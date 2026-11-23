@@ -22,7 +22,8 @@ package com.example.andromacs.ui.navigation
  * - [Refile] — перенос заголовка;
  * - [AgendaHelp] — справка повестки;
  * - [FileVersions] — история версий файла;
- * - [VersionView] — текст выбранной версии файла.
+ * - [VersionView] — текст выбранной версии файла;
+ * - [Occur] — специальный буфер `*Occur*` (результаты `M-x occur`).
  *
  * Модель чистая: не зависит от Compose/UI и подключается в T-146.
  */
@@ -137,6 +138,16 @@ sealed interface Screen {
      * @param hash полный hash коммита версии
      */
     data class VersionView(val path: String, val hash: String) : Screen
+
+    /**
+     * Специальный буфер `*Occur*` — список совпадений `M-x occur` (S-041
+     * FR-O3/FR-N1, T-239). Параметров нет: результаты живут в слоте
+     * [com.example.andromacs.feature.buffer.BufferRegistry.occur] (не в
+     * стеке), поэтому цель остаётся saveable-примитивом. После смерти
+     * процесса снапшот не восстанавливается — экран показывает «результаты
+     * недоступны» (FR-O5/B8).
+     */
+    data object Occur : Screen
 }
 
 /** Экран-источник, с которого открыт поиск (S-026 FR-1). */
@@ -174,6 +185,7 @@ internal object ScreenCodec {
     private const val AGENDA_HELP = "agenda_help"
     private const val FILE_VERSIONS = "file_versions"
     private const val VERSION_VIEW = "version_view"
+    private const val OCCUR = "occur"
 
     /** Строка автофокуса «нет» — `Bundle` не хранит `null` в списке надёжно. */
     private const val NO_LINE = -1
@@ -216,6 +228,7 @@ internal object ScreenCodec {
         Screen.AgendaHelp -> arrayListOf(AGENDA_HELP)
         is Screen.FileVersions -> arrayListOf(FILE_VERSIONS, screen.path)
         is Screen.VersionView -> arrayListOf(VERSION_VIEW, screen.path, screen.hash)
+        Screen.Occur -> arrayListOf(OCCUR)
     }
 
     /** Восстанавливает цель; `null` — повреждённые/неизвестные данные. */
@@ -274,6 +287,7 @@ internal object ScreenCodec {
                 val hash = list.getOrNull(2) as? String ?: return null
                 Screen.VersionView(path, hash)
             }
+            OCCUR -> Screen.Occur
             else -> null
         }
     }

@@ -42,6 +42,7 @@ class NavStateTest {
         Screen.AgendaHelp,
         Screen.FileVersions("inbox.org"),
         Screen.VersionView("inbox.org", "0123456789abcdef"),
+        Screen.Occur,
     )
 
     @Test
@@ -196,5 +197,28 @@ class NavStateTest {
     @Test
     fun codec_rejectsVersionViewWithoutHash() {
         assertNull(ScreenCodec.decode(arrayListOf("version_view", "2026.org")))
+    }
+
+    // --- Screen.Occur (S-041 FR-N1, AC-D1, T-239) ---------------------------
+
+    @Test
+    fun codec_roundTripsOccur() {
+        assertEquals(listOf<Any>("occur"), ScreenCodec.encode(Screen.Occur))
+        assertEquals(Screen.Occur, ScreenCodec.decode(ScreenCodec.encode(Screen.Occur)))
+    }
+
+    @Test
+    fun saver_roundTripsOccurStack_jumpAndBack() {
+        // occur → прыжок в источник: стек восстанавливается после смерти
+        // процесса; снапшот результатов при этом пуст (реестр его не
+        // персистит) — экран показывает «результаты недоступны».
+        val state = NavState.of(Screen.Agenda)
+            .push(Screen.Outline("home.org"))
+            .push(Screen.Occur)
+            .push(Screen.Outline("home.org", initialStartLine = 42))
+            .push(Screen.Occur)
+            .push(Screen.Editor("home.org", initialStartLine = 42))
+
+        assertEquals(state, roundTrip(state))
     }
 }

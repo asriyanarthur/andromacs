@@ -92,6 +92,13 @@ class BufferRegistry(
     /** Content of the `*Occur*` slot (`null` — the buffer is not alive). */
     val occur: StateFlow<OccurSnapshot?> = _occur.asStateFlow()
 
+    /**
+     * Last successful occur query of the session (S-041 FR-O1, T-239): the
+     * regex dialog pre-fills it. In memory only — never persisted, never
+     * journalled; killing `*Occur*` keeps it (the next occur re-uses it).
+     */
+    var lastOccurQuery: String? = null
+
     private val outlineStates = mutableMapOf<String, OutlineBufferState>()
     private val editorViewModels = mutableMapOf<String, EditorViewModel>()
 
