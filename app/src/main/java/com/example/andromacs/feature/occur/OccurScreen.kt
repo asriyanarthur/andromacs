@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
@@ -47,6 +49,7 @@ import com.example.andromacs.R
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OccurMatch
 import com.example.andromacs.core.parser.SearchHighlightSpan
+import com.example.andromacs.core.parser.TextFind
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
@@ -130,14 +133,22 @@ fun OccurRoute(
  * explained states; an invalid regex never reaches this screen (FR-O1).
  *
  * Buffer parity (FR-O9): the M-x FAB ([MxFab], `occur-mx-fab`) overlays the
- * content area and opens the [MxPaletteSheet] with [MxCommands.forOccur] (3
- * buffer commands); a right-to-left swipe opens the right quick menu
- * ([RightDrawerHost] + [MxQuickPanel] with [MxCommands.QUICK_OCCUR]), a
- * left-to-right swipe closes it or opens the left drawer — the OutlineScreen
- * gesture pattern (S-038 FR-G3/G4: the horizontal detector consumes before the
- * parent drawer's anchoredDraggable, the list scroll/taps are untouched). The
- * quick-panel openness is hoisted in AppRoot; «Назад» closes it first
- * (BackOutcome.CloseQuickPanel, priorities unchanged).
+ * content area and opens the [MxPaletteSheet] with [MxCommands.forOccur] (4
+ * commands: isearch-forward + 3 buffer commands); a right-to-left swipe opens
+ * the right quick menu ([RightDrawerHost] + [MxQuickPanel] with
+ * [MxCommands.QUICK_OCCUR]), a left-to-right swipe closes it or opens the left
+ * drawer — the OutlineScreen gesture pattern (S-038 FR-G3/G4: the horizontal
+ * detector consumes before the parent drawer's anchoredDraggable, the list
+ * scroll/taps are untouched). The quick-panel openness is hoisted in AppRoot;
+ * «Назад» closes it first (BackOutcome.CloseQuickPanel, priorities unchanged).
+ *
+ * Inplace find (FR-O10 ред. M54 dogfood-2, T-243): «Найти» (isearch-forward)
+ * opens [OccurFindPanel] BELOW the list (the S-038 FR-F1 pattern — the FAB
+ * overlay of the list area is never covered). The corpus is the text of ALL
+ * snapshot matches ([TextFind.matches], substring, case-insensitive); the find
+ * spans paint OVER the occur spans, the current match gets its own colour.
+ * The panel state is the screen's (`rememberSaveable`), BackRouting is NOT
+ * changed (the S-037 precedent).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -157,13 +168,56 @@ fun OccurScreen(
     val drawerLabel = stringResource(R.string.drawer_open)
 
     // ------------------------------------------------------------------
-    // M-x palette of the buffer (S-041 FR-O9, T-242): the three buffer
-    // commands; the dispatcher mirrors the outline runMxCommand (target=buffer).
+    // Inplace find over the match texts (S-041 FR-O10 ред. M54 dogfood-2,
+    // T-243; the OutlineScreen S-037 FR-S pattern). The panel state is the
+    // screen's; closing clears the query, so the highlight disappears. The
+    // corpus is snapshot.matches[].text — the WHOLE list (≤1000), substring,
+    // case-insensitive (TextFind), no regex. A new query or a replaced
+    // snapshot recomputes the matches and restarts at the first one.
+    // ------------------------------------------------------------------
+    var findOpen by rememberSaveable { mutableStateOf(false) }
+    var findQuery by rememberSaveable { mutableStateOf("") }
+    val snapshot = (state as? OccurUiState.Ready)?.snapshot
+    val findMatches: List<OccurFindMatch> = remember(snapshot, findQuery) {
+        if (snapshot == null || findQuery.isBlank()) {
+            emptyList()
+        } else {
+            snapshot.matches.flatMapIndexed { index, match ->
+                TextFind.matches(match.text, findQuery).map { range ->
+                    OccurFindMatch(rowIndex = index, range = range)
+                }
+            }
+        }
+    }
+    var currentIndex by remember(snapshot, findQuery) { mutableStateOf(0) }
+    val currentMatch = findMatches.getOrNull(currentIndex)
+    val matchesByRow = remember(findMatches) { findMatches.groupBy { match -> match.rowIndex } }
+    // FR-O10: the list scrolls to the row of the current match (the hoisted
+    // LazyListState; scrollToItem after layout — the OutlineScreen pattern).
+    val listState: LazyListState = rememberLazyListState()
+    LaunchedEffect(currentIndex, findMatches) {
+        val match = findMatches.getOrNull(currentIndex) ?: return@LaunchedEffect
+        listState.scrollToItem(match.rowIndex)
+    }
+
+    // ------------------------------------------------------------------
+    // M-x palette of the buffer (S-041 FR-O9, T-242; ред. dogfood-2, T-243):
+    // isearch-forward + the three buffer commands; the dispatcher mirrors the
+    // outline runMxCommand (target=buffer).
     // ------------------------------------------------------------------
     val mxCommands = remember { MxCommands.forOccur() }
     var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
     val runMxCommand: (MxCommand) -> Unit = { command ->
         when (command.id) {
+            // FR-O10: «Найти» opens the inplace panel; the query is NEVER
+            // logged (privacy, the S-037 FR-S6 pattern).
+            MxCommands.ISEARCH_FORWARD -> {
+                findOpen = true
+                AppLog.event(
+                    "ui.occur.find_open",
+                    attributes = mapOf("matches" to findMatches.size.toString()),
+                )
+            }
             MxCommands.KILL_BUFFER -> onKillBuffer?.invoke()
             MxCommands.LIST_BUFFERS -> onOpenDrawer?.invoke()
             MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
@@ -252,121 +306,187 @@ fun OccurScreen(
                 )
             },
         ) { padding ->
-            // FR-O9: the M-x FAB overlays the content/list area (bottom-end,
-            // outside the LazyColumn — the list scroll is never intercepted,
-            // S-038 FR-M1/NFR-2). It is available in every state: the buffer
-            // commands (list/switch/kill) apply to the session, not the matches.
-            Box(
+            // FR-O10 (the S-038 FR-F1 pattern, ред. T-230): the content is a
+            // Column — the list area (Box, weight 1f) carries the M-x FAB as
+            // its bottom-end overlay (outside the LazyColumn — the list scroll
+            // is never intercepted, S-038 FR-M1/NFR-2); the find panel BELOW
+            // shrinks this area, so the FAB is never covered by the panel.
+            // The FAB stays available in every state: the buffer commands
+            // (list/switch/kill) apply to the session, not the matches.
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
             ) {
-                when (state) {
-                    OccurUiState.Loading -> Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator()
-                            Spacer(Modifier.height(12.dp))
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    when (state) {
+                        OccurUiState.Loading -> Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                CircularProgressIndicator()
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    text = stringResource(R.string.occur_loading),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.testTag("occur-loading"),
+                                )
+                            }
+                        }
+
+                        OccurUiState.Unavailable -> Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Text(
-                                text = stringResource(R.string.occur_loading),
+                                text = stringResource(R.string.occur_unavailable),
                                 style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.testTag("occur-loading"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .padding(24.dp)
+                                    .testTag("occur-unavailable"),
                             )
                         }
-                    }
 
-                    OccurUiState.Unavailable -> Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.occur_unavailable),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .padding(24.dp)
-                                .testTag("occur-unavailable"),
-                        )
-                    }
-
-                    OccurUiState.Empty -> Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.occur_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.testTag("occur-empty"),
-                        )
-                    }
-
-                    is OccurUiState.Ready -> {
-                        val snapshot = state.snapshot
-                        Column(modifier = Modifier.fillMaxSize()) {
+                        OccurUiState.Empty -> Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Text(
-                                text = stringResource(
-                                    R.string.occur_count,
-                                    snapshot.matches.size,
-                                    snapshot.sourcePath.substringAfterLast('/'),
-                                ),
+                                text = stringResource(R.string.occur_empty),
                                 style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                                    .testTag("occur-count"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("occur-empty"),
                             )
-                            if (snapshot.truncated) {
+                        }
+
+                        is OccurUiState.Ready -> {
+                            val readySnapshot = state.snapshot
+                            Column(modifier = Modifier.fillMaxSize()) {
                                 Text(
-                                    text = stringResource(R.string.occur_truncated),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    text = stringResource(
+                                        R.string.occur_count,
+                                        readySnapshot.matches.size,
+                                        readySnapshot.sourcePath.substringAfterLast('/'),
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier
-                                        .padding(horizontal = 16.dp)
-                                        .testTag("occur-truncated"),
-                                )
-                            }
-                            if (state.stale) {
-                                Text(
-                                    text = stringResource(R.string.occur_stale),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(MaterialTheme.colorScheme.primaryContainer)
                                         .padding(horizontal = 16.dp, vertical = 8.dp)
-                                        .testTag("occur-stale"),
+                                        .testTag("occur-count"),
                                 )
-                            }
-                            LazyColumn(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .testTag("occur-list"),
-                            ) {
-                                items(snapshot.matches, key = { it.line }) { match ->
-                                    OccurMatchRow(match = match, onClick = { onJump(match) })
+                                if (readySnapshot.truncated) {
+                                    Text(
+                                        text = stringResource(R.string.occur_truncated),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .padding(horizontal = 16.dp)
+                                            .testTag("occur-truncated"),
+                                    )
+                                }
+                                if (state.stale) {
+                                    Text(
+                                        text = stringResource(R.string.occur_stale),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(MaterialTheme.colorScheme.primaryContainer)
+                                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                                            .testTag("occur-stale"),
+                                    )
+                                }
+                                LazyColumn(
+                                    state = listState,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("occur-list"),
+                                ) {
+                                    itemsIndexed(
+                                        readySnapshot.matches,
+                                        key = { _, match -> match.line },
+                                    ) { index, match ->
+                                        OccurMatchRow(
+                                            match = match,
+                                            findHighlights = if (findOpen) {
+                                                matchesByRow[index]?.map { it.range }.orEmpty()
+                                            } else {
+                                                emptyList()
+                                            },
+                                            currentHighlight = if (findOpen) {
+                                                currentMatch
+                                                    ?.takeIf { it.rowIndex == index }
+                                                    ?.range
+                                            } else {
+                                                null
+                                            },
+                                            onClick = { onJump(match) },
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
+                    MxFab(
+                        testTag = "occur-mx-fab",
+                        onOpen = {
+                            mxSheetOpen = true
+                            AppLog.event("ui.mx.open", attributes = mapOf("screen" to "occur"))
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(16.dp),
+                    )
                 }
-                MxFab(
-                    testTag = "occur-mx-fab",
-                    onOpen = {
-                        mxSheetOpen = true
-                        AppLog.event("ui.mx.open", attributes = mapOf("screen" to "occur"))
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(16.dp),
-                )
+                // FR-O10: the «Найти» panel is the bottom-most element of the
+                // content — below the list area whose bottom-end corner holds
+                // the FAB overlay (S-038 FR-F1). ✕ removes the panel and the
+                // find highlight; the snapshot/file are untouched. The panel
+                // is screen state — BackRouting does NOT know about it.
+                if (findOpen) {
+                    OccurFindPanel(
+                        query = findQuery,
+                        matchIndex = currentIndex,
+                        matchCount = findMatches.size,
+                        onQueryChange = { query -> findQuery = query },
+                        onPrevious = {
+                            if (findMatches.isNotEmpty()) {
+                                currentIndex =
+                                    (currentIndex - 1 + findMatches.size) % findMatches.size
+                                // FR-O10: the query itself is NEVER logged.
+                                AppLog.event(
+                                    "ui.occur.find_prev",
+                                    attributes = mapOf("matches" to findMatches.size.toString()),
+                                )
+                            }
+                        },
+                        onNext = {
+                            if (findMatches.isNotEmpty()) {
+                                currentIndex = (currentIndex + 1) % findMatches.size
+                                AppLog.event(
+                                    "ui.occur.find_next",
+                                    attributes = mapOf("matches" to findMatches.size.toString()),
+                                )
+                            }
+                        },
+                        onClose = {
+                            findOpen = false
+                            findQuery = ""
+                            AppLog.event(
+                                "ui.occur.find_close",
+                                attributes = mapOf("matches" to findMatches.size.toString()),
+                            )
+                        },
+                    )
+                }
             }
         }
         // S-038 FR-G3 (ред. T-228), FR-O9: the right quick menu overlays the
         // content (the AgendaScreen/OutlineScreen pattern); openness hoisted in
         // AppRoot, «Назад» closes it first (CloseQuickPanel). The composition is
-        // QUICK_OCCUR — the same three buffer commands as the FAB palette.
+        // QUICK_OCCUR — the same four commands as the FAB palette (ред. M54
+        // dogfood-2: isearch-forward + 3 buffer commands).
         RightDrawerHost(
             open = quickPanelOpen,
             onClose = onCloseQuickPanel,
@@ -385,9 +505,18 @@ fun OccurScreen(
     }
 }
 
-/** One match row: 1-based monospace number (secondary) + highlighted text. */
+/**
+ * One match row: 1-based monospace number (secondary) + highlighted text.
+ * The find spans (FR-O10) paint OVER the occur spans; the current find match
+ * gets its own colour on top of both.
+ */
 @Composable
-private fun OccurMatchRow(match: OccurMatch, onClick: () -> Unit) {
+private fun OccurMatchRow(
+    match: OccurMatch,
+    onClick: () -> Unit,
+    findHighlights: List<IntRange> = emptyList(),
+    currentHighlight: IntRange? = null,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -404,7 +533,7 @@ private fun OccurMatchRow(match: OccurMatch, onClick: () -> Unit) {
             modifier = Modifier.width(56.dp),
         )
         Text(
-            text = highlightedText(match.text, match.spans),
+            text = highlightedText(match.text, match.spans, findHighlights, currentHighlight),
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -412,12 +541,33 @@ private fun OccurMatchRow(match: OccurMatch, onClick: () -> Unit) {
     }
 }
 
-/** Match spans on `primaryContainer` (the S-037 FR-S3 / SearchScreen pattern). */
+/**
+ * Occur spans on `primaryContainer` (the S-037 FR-S3 / SearchScreen pattern);
+ * the find layer (FR-O10) goes ON TOP: finds on `secondary` (a clearly
+ * distinct background in BOTH themes — the default M3 light
+ * `secondaryContainer` #E8DEF8 is nearly identical to `primaryContainer`
+ * #EADDFF), the current find match on `tertiaryContainer`. Later `addStyle`
+ * spans win over earlier ones on overlap, so the layering never breaks the
+ * text or the line numbers.
+ */
 @Composable
-private fun highlightedText(text: String, spans: List<SearchHighlightSpan>): AnnotatedString {
+private fun highlightedText(
+    text: String,
+    spans: List<SearchHighlightSpan>,
+    findHighlights: List<IntRange>,
+    currentHighlight: IntRange?,
+): AnnotatedString {
     val highlight = SpanStyle(
         background = MaterialTheme.colorScheme.primaryContainer,
         color = MaterialTheme.colorScheme.onPrimaryContainer,
+    )
+    val findStyle = SpanStyle(
+        background = MaterialTheme.colorScheme.secondary,
+        color = MaterialTheme.colorScheme.onSecondary,
+    )
+    val currentStyle = SpanStyle(
+        background = MaterialTheme.colorScheme.tertiaryContainer,
+        color = MaterialTheme.colorScheme.onTertiaryContainer,
     )
     return buildAnnotatedString {
         append(text)
@@ -426,6 +576,20 @@ private fun highlightedText(text: String, spans: List<SearchHighlightSpan>): Ann
                 highlight,
                 span.start.coerceIn(0, text.length),
                 span.endExclusive.coerceIn(0, text.length),
+            )
+        }
+        for (range in findHighlights) {
+            addStyle(
+                findStyle,
+                range.first.coerceIn(0, text.length),
+                (range.last + 1).coerceIn(0, text.length),
+            )
+        }
+        if (currentHighlight != null) {
+            addStyle(
+                currentStyle,
+                currentHighlight.first.coerceIn(0, text.length),
+                (currentHighlight.last + 1).coerceIn(0, text.length),
             )
         }
     }

@@ -7,9 +7,15 @@ import android.provider.MediaStore
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.core.io.OrgFileSummary
@@ -297,5 +303,73 @@ class OccurVisualTest {
             composeRule.onAllNodesWithTag("drawer-buffers").fetchSemanticsNodes().isNotEmpty()
         }
         capture("t242-dark-drawer-filter")
+    }
+
+    // ------------------------------------------------------------------
+    // Поиск внутри *Occur* (S-041 FR-O10 ред. M54 dogfood-2, T-243): панель
+    // под списком, двойная подсветка (occur + find + текущее), FAB не перекрыт.
+    // ------------------------------------------------------------------
+
+    @Composable
+    private fun FindCapture(dark: Boolean) {
+        // The quick-panel openness is hoisted (AppRoot pattern): wire the real
+        // close callback so tapping «Найти» closes the menu, like in the app.
+        var quickPanelOpen by remember { mutableStateOf(true) }
+        AndromacsTheme(darkTheme = dark) {
+            OccurRoute(
+                registry = seededRegistry(),
+                repository = RevisionRepository(6L),
+                onBack = {},
+                onJump = {},
+                quickPanelOpen = quickPanelOpen,
+                onOpenQuickPanel = { quickPanelOpen = true },
+                onCloseQuickPanel = { quickPanelOpen = false },
+            )
+        }
+    }
+
+    private fun openFindAndType() {
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-quick-panel").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("outline-quick-item-isearch-forward", useUnmergedTree = true)
+            .performClick()
+        // The menu slides out (~250 ms) — capture only after it is gone.
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-quick-panel").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-find-bar").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("occur-find-input").performClick()
+        composeRule.onNodeWithTag("occur-find-input").performTextInput("проект")
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-find-count").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForIdle()
+        // ‹ wraps cyclically to the LAST match (row 301, the visible bottom of
+        // the seeded list) so the capture shows all THREE layers at once:
+        // occur (primaryContainer), find (secondary), current (tertiaryContainer).
+        composeRule.onNodeWithTag("occur-find-prev").performClick()
+        composeRule.waitForIdle()
+        // FR-O10/S-038 FR-F1: the FAB overlay of the list area stays ABOVE the
+        // find panel (bounds check instead of a uiautomator dump — п.19).
+        val bar = composeRule.onNodeWithTag("occur-find-bar").fetchSemanticsNode().boundsInWindow
+        val fab = composeRule.onNodeWithTag("occur-mx-fab").fetchSemanticsNode().boundsInWindow
+        assertTrue("FAB must not be covered: fab=$fab bar=$bar", fab.bottom <= bar.top + 1f)
+    }
+
+    @Test
+    fun occurFindPanel_light() {
+        composeRule.setContent { FindCapture(dark = false) }
+        openFindAndType()
+        capture("t243-light-occur-find")
+    }
+
+    @Test
+    fun occurFindPanel_dark() {
+        composeRule.setContent { FindCapture(dark = true) }
+        openFindAndType()
+        capture("t243-dark-occur-find")
     }
 }

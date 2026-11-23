@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -43,12 +44,15 @@ import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.io.FileFingerprint
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SaveSuccess
+import com.example.andromacs.core.parser.OccurMatch
 import com.example.andromacs.core.parser.OrgParseConfig
 import com.example.andromacs.core.parser.RustOrgParserEngine
+import com.example.andromacs.core.parser.SearchHighlightSpan
 import com.example.andromacs.feature.buffer.BufferListModel
 import com.example.andromacs.feature.buffer.BufferNavigation
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.buffer.BufferView
+import com.example.andromacs.feature.buffer.OccurSnapshot
 import com.example.andromacs.feature.editor.EditorDocumentRepository
 import com.example.andromacs.feature.editor.EditorLoadResult
 import com.example.andromacs.feature.editor.EditorRoute
@@ -662,14 +666,16 @@ class OccurScreenTest {
     }
 
     @Test
-    fun occurFab_opensPaletteWithTheThreeBufferCommands() {
+    fun occurFab_opensPaletteWithFindAndTheThreeBufferCommands() {
         setHarness()
         waitOutline()
         runOccur(outlineOccur, "body")
         waitOccurList()
 
         openOccurPalette()
-        // FR-O9: ровно 3 buffer-команды (forOccur), org-команды и occur скрыты.
+        // FR-O9 ред. M54 dogfood-2 (T-243): ровно 4 команды (forOccur) —
+        // isearch-forward + 3 buffer; org-команды и occur скрыты.
+        composeRule.onNodeWithTag("mx-item-isearch-forward", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("mx-item-kill-buffer", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("mx-item-switch-to-buffer", useUnmergedTree = true).assertIsDisplayed()
@@ -751,6 +757,9 @@ class OccurScreenTest {
             composeRule.onAllNodesWithTag("occur-quick-panel").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("occur-quick-panel").assertIsDisplayed()
+        // FR-O9 ред. dogfood-2 (T-243): «Найти» + 3 buffer-команды.
+        composeRule.onNodeWithTag("outline-quick-item-isearch-forward", useUnmergedTree = true)
+            .assertIsDisplayed()
         composeRule.onNodeWithTag("outline-quick-item-kill-buffer", useUnmergedTree = true)
             .assertIsDisplayed()
         composeRule.onNodeWithTag("outline-quick-item-list-buffers", useUnmergedTree = true)
@@ -801,5 +810,221 @@ class OccurScreenTest {
         }
         composeRule.onNodeWithTag("occur-unavailable").assertIsDisplayed()
         assertNull(registry.occur.value)
+    }
+
+    // ------------------------------------------------------------------
+    // Поиск внутри *Occur* (S-041 FR-O10 ред. M54 dogfood-2, T-243)
+    // ------------------------------------------------------------------
+
+    /** Opens the find panel through the REAL right quick menu (FR-O10). */
+    private fun openFindViaRightPanel() {
+        composeRule.onNodeWithTag("occur-list").performTouchInput { swipeLeft() }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-quick-panel").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("outline-quick-item-isearch-forward", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-find-bar").fetchSemanticsNodes().isNotEmpty()
+        }
+        // The right panel slides out (~250 ms) — let the animation finish
+        // before asserting its absence.
+        composeRule.waitForIdle()
+    }
+
+    /** Click-then-type (the headless-AVD input pattern, testing-flaky п.1). */
+    private fun typeFindQuery(query: String) {
+        composeRule.onNodeWithTag("occur-find-input").performClick()
+        composeRule.onNodeWithTag("occur-find-input").performTextInput(query)
+        composeRule.waitForIdle()
+    }
+
+    /** The span styles of the row TEXT child (number is child 0). */
+    private fun rowSpanStyles(tag: String): List<SpanStyle> {
+        val textNode = composeRule.onNodeWithTag(tag, useUnmergedTree = true)
+            .onChildren()[1].fetchSemanticsNode()
+        return textNode.config[SemanticsProperties.Text].single().spanStyles.map { it.item }
+    }
+
+    @Test
+    fun occurRightPanel_findOpensPanelBelowList_fabNotCovered() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        openFindViaRightPanel()
+        // The quick menu closed; the panel is the bottom-most content element.
+        composeRule.onNodeWithTag("occur-quick-panel").assertDoesNotExist()
+        composeRule.onNodeWithTag("occur-find-bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("0/0")
+        composeRule.onNodeWithTag("occur-find-prev").assertIsNotEnabled()
+        composeRule.onNodeWithTag("occur-find-next").assertIsNotEnabled()
+        // FR-O10/S-038 FR-F1: the panel sits BELOW the list area and the FAB
+        // overlay of that area is never covered by the panel.
+        val listBounds = composeRule.onNodeWithTag("occur-list").fetchSemanticsNode().boundsInWindow
+        val barBounds = composeRule.onNodeWithTag("occur-find-bar").fetchSemanticsNode().boundsInWindow
+        val fabBounds = composeRule.onNodeWithTag("occur-mx-fab").fetchSemanticsNode().boundsInWindow
+        assertTrue("panel below the list: bar=$barBounds list=$listBounds", barBounds.top >= listBounds.bottom - 1f)
+        assertTrue("FAB above the panel: fab=$fabBounds bar=$barBounds", fabBounds.bottom <= barBounds.top + 1f)
+        // The snapshot is untouched.
+        composeRule.onNodeWithTag("occur-count").assertIsDisplayed()
+    }
+
+    @Test
+    fun occurPalette_findCommandOpensThePanel() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        openOccurPalette()
+        composeRule.onNodeWithTag("mx-item-isearch-forward", useUnmergedTree = true).performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-find-bar").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
+        composeRule.onNodeWithTag("occur-find-bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("0/0")
+    }
+
+    @Test
+    fun findQuery_counterDoubleHighlightAndCyclicNavigation() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        openFindViaRightPanel()
+
+        // «body» occurs once in each of the two match texts → «1/2».
+        typeFindQuery("body")
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("1/2")
+        // The find layer paints OVER the occur span: occur + find + current
+        // (three styles), and the find/current colours differ from the occur
+        // colour (the visual distinctness itself is checked by screenshots).
+        val current = rowSpanStyles("occur-match-1")
+        assertEquals(3, current.size)
+        assertTrue(current[1].background != current[0].background)
+        assertTrue(current[2].background != current[0].background)
+        assertTrue(current[2].background != current[1].background)
+        // The other row has occur + find, but NOT the current layer.
+        assertEquals(2, rowSpanStyles("occur-match-3").size)
+
+        // › moves the current match (and its colour) to the next row.
+        composeRule.onNodeWithTag("occur-find-next").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("2/2")
+        assertEquals(3, rowSpanStyles("occur-match-3").size)
+        assertEquals(2, rowSpanStyles("occur-match-1").size)
+        // › wraps cyclically to the first; ‹ wraps back to the last.
+        composeRule.onNodeWithTag("occur-find-next").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("1/2")
+        composeRule.onNodeWithTag("occur-find-prev").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("2/2")
+    }
+
+    @Test
+    fun findEmptyOrUnmatchedQuery_zeroZeroAndDisabledNavigation() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        openFindViaRightPanel()
+
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("0/0")
+        composeRule.onNodeWithTag("occur-find-prev").assertIsNotEnabled()
+        composeRule.onNodeWithTag("occur-find-next").assertIsNotEnabled()
+        typeFindQuery("zzz-no-such-text")
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("0/0")
+        composeRule.onNodeWithTag("occur-find-prev").assertIsNotEnabled()
+        composeRule.onNodeWithTag("occur-find-next").assertIsNotEnabled()
+        // No find layer without matches.
+        assertEquals(1, rowSpanStyles("occur-match-1").size)
+    }
+
+    @Test
+    fun findNext_scrollsTheListToTheCurrentMatch() {
+        // 30 «alpha» lines then 10 «beta» lines: occur «row» matches all 40,
+        // find «beta» matches only the LAST ten rows — the first current match
+        // (rowIndex 30) is far below the viewport, so the scroll is observable.
+        outlineRepository.text = buildString {
+            for (i in 0 until 30) append("* A$i\nalpha row\n")
+            for (j in 0 until 10) append("* B$j\nbeta row\n")
+        }
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "row")
+        waitOccurList()
+        openFindViaRightPanel()
+
+        typeFindQuery("beta")
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("1/10")
+        // The first beta body line is 0-based 61 (30*2 + 1); scrollToItem(30)
+        // brought it into the viewport, the first alpha row scrolled away.
+        composeRule.onNodeWithTag("occur-match-61").assertIsDisplayed()
+        composeRule.onNodeWithTag("occur-match-1").assertDoesNotExist()
+        // › advances the current match AND scrolls to its row.
+        composeRule.onNodeWithTag("occur-find-next").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("2/10")
+        composeRule.onNodeWithTag("occur-match-63").assertIsDisplayed()
+        assertEquals(3, rowSpanStyles("occur-match-63").size)
+    }
+
+    @Test
+    fun findClose_removesThePanelAndTheFindHighlight() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        openFindViaRightPanel()
+        typeFindQuery("body")
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("1/2")
+
+        composeRule.onNodeWithTag("occur-find-close").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("occur-find-bar").assertDoesNotExist()
+        // Only the occur span remains; the snapshot/list are untouched.
+        assertEquals(1, rowSpanStyles("occur-match-1").size)
+        composeRule.onNodeWithTag("occur-count").assertIsDisplayed()
+        composeRule.onNodeWithTag("occur-match-1").assertIsDisplayed()
+    }
+
+    @Test
+    fun newOccurSnapshot_recomputesFindAndResetsCurrentToFirst() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        openFindViaRightPanel()
+        typeFindQuery("body")
+        composeRule.onNodeWithTag("occur-find-next").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("2/2")
+
+        // A new occur replaces the snapshot WHILE the screen is on top (the
+        // registry flow): the matches recomputed, the current reset to first.
+        val replacement = OccurSnapshot(
+            sourcePath = "home.org",
+            sourceView = BufferView.OUTLINE,
+            query = "body",
+            matches = listOf(
+                OccurMatch(10, "body one", listOf(SearchHighlightSpan(0, 4))),
+                OccurMatch(20, "body two", listOf(SearchHighlightSpan(0, 4))),
+                OccurMatch(30, "body three", listOf(SearchHighlightSpan(0, 4))),
+            ),
+            truncated = false,
+            sourceRevision = 5L,
+        )
+        composeRule.runOnUiThread { registry.setOccur(replacement) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("1/3")
+        assertEquals(3, rowSpanStyles("occur-match-10").size)
+        assertEquals(2, rowSpanStyles("occur-match-20").size)
     }
 }
