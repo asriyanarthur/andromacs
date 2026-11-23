@@ -37,7 +37,7 @@
 | Задача | Название | Статус |
 |---|---|---|
 | T-234 | Резолв `[[id:UUID]]` через индекс Room v4 + переход в outline + флоу 96 | done (AC-9: деплой — [реестр](history/deployments.md), dogfood ожидается) |
-| T-236 | Команда `org-id-get-create` (outline+редактор): UUID только при отсутствии `:ID:` + флоу 98 | done (AC-10/AC-22: код+тесты+флоу зелёные — доказательства в задаче; деплой + dogfood ожидаются; Круги: 1; executor-pro qwen4-max-preview) |
+| T-236 | Команда `org-id-get-create` (outline+редактор): UUID только при отсутствии `:ID:` + флоу 98 | done (AC-10/AC-22 зелёные — доказательства в задаче; деплой — [реестр](history/deployments.md), dogfood ожидается; Круги: 1; executor-pro qwen4-max-preview) |
 
 ## M53 — M-x в редакторе (S-038 §5.6, ред. M53, 2026-11-22)
 

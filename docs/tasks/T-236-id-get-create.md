@@ -1,9 +1,8 @@
 # T-236: Команда `org-id-get-create` — создание `:ID:` (M52 dogfood)
 
 - **ID:** T-236
-- **Статус:** `done` (2026-11-23; AC-10/AC-22: код+тесты+флоу зелёные —
-  доказательства ниже; деплой + dogfood владельца ожидаются, деплой делает
-  primary/deployer после коммита)
+- **Статус:** `done` (2026-11-23; AC-10/AC-22: код+тесты+флоу зелёные,
+  задеплоен — [реестр](../history/deployments.md); dogfood владельца ожидается)
 - **Milestone:** M52 (дополнение dogfood, не новый milestone)
 - **Связь со спецификацией:** [S-009 §18 FR-ID7](../specs/S-009-advanced-org-features.md)
   (AC-10, TC-12); [S-038](../specs/S-038-mx-command-palette.md) ред. T-236
@@ -198,8 +197,9 @@ M (реестр + VM/диспетчеры двух экранов + wiring + ф�
   outline_id_exists/editor_id_exists/editor_mx_no_headline, баннер
   outline_id_create_error; реестр 18/8/1 (MxCommandsTest); шаг 4 — mapper
   ignoreCase (OrgIndexMapperTest); тесты зелёные; флоу 98 точечно PASS +
-  трассировка; **деплой + dogfood владельца — ожидаются** (субагенту деплой
-  запрещён, коммитит primary).
+  трассировка; **деплой выполнен** deployer'ом 2026-11-23 (коммит `051e0d5`,
+  sha256 совпадает — [реестр](../history/deployments.md)); dogfood владельца
+  ожидается.
 
 ## Трассировка флоу 98 (R-TRACE, прогон 20261123-075557)
 

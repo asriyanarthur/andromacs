@@ -17,7 +17,7 @@
 - **Активные milestone: M52/M53** — `id:`-ссылки (S-009 §18,
   [T-234](tasks/T-234-id-link-resolve.md)) и M-x в редакторе
   (S-038 §5.6, [T-235](tasks/T-235-mx-editor.md)) + [T-236](tasks/T-236-id-get-create.md)
-  (org-id-get-create): реализованы; деплой ([реестр](history/deployments.md))/dogfood ожидаются.
+  (org-id-get-create): задеплоены ([реестр](history/deployments.md)), dogfood ожидается («принимаю»).
 - **M48–M50 закрыты 2026-11-22** («принимаю»): FAB «M-x» (T-230), #+STARTUP-
   свёртка (T-231), done/workflow из `#+TODO:` файла (T-232) —
   [архив](history/milestones/README.md), деплой — [реестр](history/deployments.md).
@@ -30,7 +30,7 @@
   emacs 143, logging 26, git 12), Rust 19/19, instrumented: гейт T-097 166/0
   + точечно T-236 (OutlineScreenTest 52/0, EditorScreenTest 25/0);
   Maestro 32 флоу (98 — точечно PASS) + check-90 11/11, selftest 190/0.
-- **Последний деплой:** M53 dogfood (T-235, включает M52, 2026-11-23) — коммит,
+- **Последний деплой:** M52 доп. (T-236, включает M52+M53, 2026-11-23) — коммит,
   размер, sha256: [реестр деплоев](history/deployments.md).
 
 ## Milestones (сводка)
@@ -84,7 +84,7 @@
 | M49 | #+STARTUP: начальная свёртка outline при открытии файла | S-040 | закрыт 2026-11-22 (T-231); **AC-4 подтверждён владельцем 2026-11-22** |
 | M50 | TODO-семантика из файла: #+TODO: определяет done/workflow, настройка — fallback | S-021 (ред. 2026-11-22) | закрыт 2026-11-22 (T-232); **AC-11 подтверждён владельцем 2026-11-22** |
 | M51 | «Хвост» Emacs-семантики: org-query agenda, outline/query, capture/refile/export (html/txt) через sidecar | S-016, ADR-0017/0023 | закрыт 2026-11-22 (T-090…T-097+T-233, гейт T-097); **«принимаю» владельца 2026-11-22** |
-| M52 | Резолв `id:`-ссылок через индекс Room v4 + org-id-get-create | S-009 §18 (ред. M52) | T-234/T-236 реализованы; деплой — [реестр](history/deployments.md); dogfood ожидается |
+| M52 | Резолв `id:`-ссылок через индекс Room v4 + org-id-get-create | S-009 §18 (ред. M52) | T-234/T-236 задеплоены 2026-11-22/23; dogfood ожидается |
 | M53 | M-x в редакторе: FAB + 8 команд (ред. T-236) | S-038 §5.6 (ред. M53) | реализован+деплой 2026-11-23 (T-235); dogfood ожидается |
 
 ## Инфраструктура и процесс (текущее)
