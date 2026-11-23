@@ -14,6 +14,7 @@ import com.example.andromacs.TestDocuments
 import com.example.andromacs.core.parser.OutlineFilter
 import com.example.andromacs.core.parser.OutlineFocus
 import com.example.andromacs.core.parser.OutlineNarrowing
+import com.example.andromacs.core.parser.OutlineEntry
 import com.example.andromacs.feature.clock.ClockFailure
 import com.example.andromacs.feature.clock.ClockOutcome
 import com.example.andromacs.feature.clock.ClockRepository
@@ -32,7 +33,11 @@ import java.time.Duration
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -1405,12 +1410,14 @@ class OutlineViewModelTest {
             FakeOutlineRepository(loaded(document)),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
         )
+        observeRows(viewModel)
         assertTrue("no rows before the load", viewModel.rows.value.isEmpty())
 
         val failing = viewModel(
             FakeOutlineRepository(OutlineLoadResult.Failure(OutlineErrorReason.NOT_IN_MIRROR)),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
         )
+        observeRows(failing)
         failing.load()
         advanceUntilIdle()
 
@@ -1423,6 +1430,7 @@ class OutlineViewModelTest {
             FakeOutlineRepository(loaded(document)),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
         )
+        observeRows(viewModel)
         viewModel.load()
         advanceUntilIdle()
 
@@ -1435,6 +1443,113 @@ class OutlineViewModelTest {
         assertEquals(listOf(2), viewModel.rows.value.map { entry -> entry.headline.startLine })
     }
 
+    // ---- T-244 (M54 dogfood-3): atomic open, one emission, one scroll -------
+
+    @Test
+    fun `open with initialFocus emits the final rows exactly once`() = runTest {
+        val viewModel = viewModel(
+            FakeOutlineRepository(loaded(startupDocument, startupRaw)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            initialStartLine = 3,
+        )
+        val emissions = mutableListOf<List<OutlineEntry>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.rows.collect { emissions.add(it) }
+        }
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        // AC-2: exactly ONE non-empty rows emission, and it is already the
+        // final frame (narrowed to the target + STARTUP folding) — no
+        // intermediate «whole tree expanded» / «narrowed but expanded» rows.
+        val nonEmpty = emissions.filter { it.isNotEmpty() }
+        assertEquals(1, nonEmpty.size)
+        assertEquals(listOf(3), nonEmpty.single().map { entry -> entry.headline.startLine })
+    }
+
+    @Test
+    fun `Loaded is published only after narrowing and folding are ready`() = runTest {
+        val viewModel = viewModel(
+            FakeOutlineRepository(loaded(startupDocument, startupRaw)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            initialStartLine = 3,
+        )
+        var focusAtLoaded = -1
+        var collapsedAtLoaded = -1
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.state.collect { state ->
+                if (state is OutlineState.Loaded && collapsedAtLoaded < 0) {
+                    focusAtLoaded = viewModel.narrowing.value.focus?.startLine ?: -1
+                    collapsedAtLoaded = viewModel.folding.value.collapsed.size
+                }
+            }
+        }
+
+        viewModel.load()
+        advanceUntilIdle()
+
+        // AC-1: at the instant Loaded is published the focus anchor and the
+        // STARTUP folding are already in place (atomic publication).
+        assertEquals(3, focusAtLoaded)
+        assertTrue("STARTUP folding ready before Loaded", collapsedAtLoaded > 0)
+    }
+
+    @Test
+    fun `each narrowing action emits the projection once`() = runTest {
+        val viewModel = viewModel(
+            FakeOutlineRepository(loaded(document)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        val emissions = mutableListOf<OutlineNarrowing>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.narrowing.collect { emissions.add(it) }
+        }
+        advanceUntilIdle()
+        emissions.clear() // drop the replayed current value
+
+        viewModel.focusTo(document.roots[0])
+        advanceUntilIdle()
+        assertEquals("focus = one emission (no direct+collector duplicate)", 1, emissions.size)
+
+        emissions.clear()
+        viewModel.clearNarrowing()
+        advanceUntilIdle()
+        assertEquals("widen = one emission", 1, emissions.size)
+    }
+
+    @Test
+    fun `an idle retained ViewModel does not recompute rows on a session change`() = runTest {
+        val session = NarrowingSession()
+        val repository = FakeOutlineRepository(loaded(document))
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        // Two ViewModels of the same file (production: distinct refreshKey /
+        // startLine keys, both activity-scoped and retained).
+        val active = viewModel(repository, ioDispatcher = dispatcher, session = session)
+        val idle = viewModel(repository, ioDispatcher = dispatcher, session = session)
+        observeRows(active) // only the active screen observes rows
+        active.load()
+        idle.load()
+        advanceUntilIdle()
+
+        val log = EventLog()
+        AppLog.install(log)
+        try {
+            // The narrowing change fans out to both projections, but only the
+            // OBSERVED ViewModel flattens — the idle one must not measure
+            // (this was the 9–10 perf.outline.narrow/flatten pairs per open).
+            active.focusTo(document.roots[0])
+            advanceUntilIdle()
+            val narrowCount = log.recentRecords().count { it.name == "perf.outline.narrow" }
+            assertEquals(1, narrowCount)
+        } finally {
+            AppLog.reset()
+        }
+    }
+
     // ---- S-040 (T-231): #+STARTUP initial folding (TC-3) -------------------
 
     @Test
@@ -1443,6 +1558,7 @@ class OutlineViewModelTest {
             FakeOutlineRepository(loaded(startupDocument, startupRaw)),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
         )
+        observeRows(viewModel)
         viewModel.load()
         advanceUntilIdle()
 
@@ -1457,6 +1573,7 @@ class OutlineViewModelTest {
             FakeOutlineRepository(loaded(document)),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
         )
+        observeRows(viewModel)
         viewModel.load()
         advanceUntilIdle()
 
@@ -1490,6 +1607,7 @@ class OutlineViewModelTest {
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
             initialStartLine = 3,
         )
+        observeRows(viewModel)
         viewModel.load()
         advanceUntilIdle()
 
@@ -1514,6 +1632,7 @@ class OutlineViewModelTest {
             initialStartLine = 3,
             initialFocus = false,
         )
+        observeRows(viewModel)
         viewModel.load()
         advanceUntilIdle()
 
@@ -1536,6 +1655,7 @@ class OutlineViewModelTest {
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
             initialStartLine = 0,
         )
+        observeRows(viewModel)
         viewModel.load()
         advanceUntilIdle()
 
@@ -1553,6 +1673,7 @@ class OutlineViewModelTest {
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
             session = session,
         )
+        observeRows(viewModel)
         viewModel.load()
         advanceUntilIdle()
 
@@ -1586,6 +1707,7 @@ class OutlineViewModelTest {
             FakeOutlineRepository(loaded(startupDocument, levelsRaw)),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
         )
+        observeRows(viewModel)
         viewModel.load()
         advanceUntilIdle()
 
@@ -1618,6 +1740,15 @@ class OutlineViewModelTest {
         } finally {
             AppLog.reset()
         }
+    }
+
+    /**
+     * T-244: `rows` is `WhileSubscribed` — a test that asserts on it must
+     * observe it the way the screen does (a retained idle ViewModel does not
+     * flatten). The collector lives in the test's background scope.
+     */
+    private fun TestScope.observeRows(viewModel: OutlineViewModel) {
+        viewModel.rows.launchIn(backgroundScope)
     }
 
     private fun viewModel(
