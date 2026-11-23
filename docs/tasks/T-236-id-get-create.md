@@ -2,7 +2,8 @@
 
 - **ID:** T-236
 - **Статус:** `done` (2026-11-23; AC-10/AC-22: код+тесты+флоу зелёные,
-  задеплоен — [реестр](../history/deployments.md); dogfood владельца ожидается)
+  задеплоен — [реестр](../history/deployments.md); **подтверждены владельцем
+  2026-11-23 («принимаю»)**, M52 закрыт — [архив](../history/milestones/M52.md))
 - **Milestone:** M52 (дополнение dogfood, не новый milestone)
 - **Связь со спецификацией:** [S-009 §18 FR-ID7](../specs/S-009-advanced-org-features.md)
   (AC-10, TC-12); [S-038](../specs/S-038-mx-command-palette.md) ред. T-236
@@ -160,6 +161,7 @@ M (реестр + VM/диспетчеры двух экранов + wiring + ф�
 | 2026-11-23 | Создано (primary): запрос владельца «добавь команду для добавления id»; S-009 FR-ID7/AC-10/TC-12, S-038 ред. T-236/AC-22 |
 | 2026-11-23 | Уточнение владельца (вопрос про регистр): ключ `ID` — без учёта регистра (семантика Emacs); добавлен шаг 4 (OrgIndexMapper ignoreCase + тест), проверки exist в outline/редакторе — ignoreCase; спека FR-ID1/ID7 ред. |
 | 2026-11-23 | Реализовано (executor-pro qwen4-max-preview): реестр 18/8/1, createId/mxCreateId (ignoreCase), mapper orgId ignoreCase, wiring, строки, флоу 98; JVM parser 363/0, editor 310/0, app 671/0×2; connected OutlineScreenTest 52/0 + EditorScreenTest 25/0; Maestro --only 00,98 PASS=2/0 с первого прогона; visual sanity light+dark. Круги: 1; executor-pro qwen4-max-preview |
+| 2026-11-23 | **«Принимаю» владельца** — AC-10/AC-22 подтверждены, M52 закрыт и перенесён в [архив](../history/milestones/M52.md); OQ-015 закрыт |
 
 ## Доказательства (2026-11-23)
 
@@ -198,8 +200,8 @@ M (реестр + VM/диспетчеры двух экранов + wiring + ф�
   outline_id_create_error; реестр 18/8/1 (MxCommandsTest); шаг 4 — mapper
   ignoreCase (OrgIndexMapperTest); тесты зелёные; флоу 98 точечно PASS +
   трассировка; **деплой выполнен** deployer'ом 2026-11-23 (коммит `051e0d5`,
-  sha256 совпадает — [реестр](../history/deployments.md)); dogfood владельца
-  ожидается.
+  sha256 совпадает — [реестр](../history/deployments.md)); подтверждение
+  владельца получено 2026-11-23 («принимаю», M52 закрыт).
 
 ## Трассировка флоу 98 (R-TRACE, прогон 20261123-075557)
 

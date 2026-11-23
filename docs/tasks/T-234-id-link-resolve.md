@@ -1,7 +1,8 @@
 # T-234: Резолв `[[id:UUID]]`-ссылок через индекс Room (M52)
 
 - **ID:** T-234
-- **Статус:** `done` (реализован и задеплоен 2026-11-22; AC-9 — dogfood владельца — ожидается)
+- **Статус:** `done` (2026-11-22; **AC-9 подтверждён владельцем 2026-11-23
+  («принимаю»)**, M52 закрыт — [архив](../history/milestones/M52.md))
 - **Milestone:** M52
 - **Связь со спецификацией:** [S-009](../specs/S-009-advanced-org-features.md)
   §18 (поправка M52, FR-ID1…ID6, AC-5…AC-9, TC-8…TC-10); OQ-015 (дефолт
@@ -115,7 +116,7 @@ version 3, `fallbackToDestructiveMigration()` (прецедент v3 — T-232/M
   диалог ниже статус-бара, bounds [235,1115][807,1168]).
 - **AC-9** (деплой + dogfood): деплой выполнен deployer'ом 2026-11-22
   (коммит `3fd14b0`, sha256 совпадает — [реестр](../history/deployments.md));
-  подтверждение владельца (dogfood) ожидается.
+  подтверждение владельца получено 2026-11-23 («принимаю», M52 закрыт).
 
 ### Тесты (было → стало, failures везде 0)
 
@@ -283,3 +284,4 @@ M (multi-file: core/parser + core/io + app database/index/links/outline)
 |---|---|
 | 2026-11-22 | Создано (primary): поправка M52 к S-009 §18, запрос владельца «резолв id» |
 | 2026-11-22 | Реализовано (executor-pro qwen4-max-preview): orgId в HeadlineIndexRow/HeadlineEntity (Room v4, destructive fallback + индекс колонки), IndexDao.findByOrgId, ResolvedLink.Id (пустой → Invalid, ::search отбрасывается), IdLinkRepository + RoomIdLinkRepository (IO-диспетчер, дубликаты — первый), переход/прокрутка/диалог в OutlineScreen, журнал ui.link.id (без UUID/путей), заглушка удалена; фикстуры id-source/id-target + seed run.sh (staging с датами) + флоу 96. Тесты: parser 362/0, io 249/0, app debug 641/0, OutlineScreenTest 48/48; --only 00,96 PASS=2 (2 итерации флоу: ассерт под диалогом → после закрытия); visual sanity light+dark. Круги: 1; executor-pro qwen4-max-preview. AC-9 (деплой+dogfood) ожидается; коммиты — primary (git commit executor'у отклонён permission-средой, план в файле) |
+| 2026-11-23 | **«Принимаю» владельца** — AC-9 подтверждён, M52 закрыт и перенесён в [архив](../history/milestones/M52.md); OQ-015 закрыт; спека поправка M52 → implemented |

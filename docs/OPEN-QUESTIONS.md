@@ -61,16 +61,6 @@
   остаются non-goal (S-009 §3). Вернуться в M10.
 - **Этап:** M9/M10. Ссылки: [S-009](specs/S-009-advanced-org-features.md).
 
-## OQ-015 — Резолв `id:`-ссылок
-
-- **Вопрос:** как резолвить `[[id:UUID]]` — через индекс Room (`:ID:` properties) или
-  чтением файлов?
-- **Дефолт v1 (T-053):** `id:`-ссылки не открываются; UI показывает «пока не
-  поддерживаются». Резолв через индекс (`headline.properties['ID']`) — следующий шаг,
-  отдельно (нужен DAO-запрос и обработка дубликатов `:ID:`).
-- **Этап:** M9/M10. Ссылки: [docs/09](09-emacs-bridge.md),
-  [S-009](specs/S-009-advanced-org-features.md), [T-053](tasks/T-053-links.md).
-
 ## OQ-017 — Сохранение сужения/фокуса между сессиями
 
 - **Вопрос:** где хранить narrowing-фильтр и фокус на поддереве (как folding — OQ-006)?
@@ -203,6 +193,7 @@
 | OQ-007 | 2026-10-29 | BOM/переносы сохраняются байт-в-байт по стилю оригинала | [T-027](tasks/T-027-editor-buffer.md) |
 | OQ-011 | 2026-10-29 | Выбор папки при недоступности НЕ стирается | [T-015](tasks/T-015-folder-unavailable.md) |
 | OQ-012 | 2026-10-29 | Обход SAF — framework `DocumentsContract`, без `androidx.documentfile` | [ADR-0011](adr/0011-saf-traversal-with-documentscontract.md) |
+| OQ-015 | 2026-11-23 | Резолв через индекс Room v4 (orgId, findByOrgId; дубликаты — первый в стабильном порядке); ключ ID — без учёта регистра (Emacs); создание — org-id-get-create; M52 «принимаю» | [S-009 §18](specs/S-009-advanced-org-features.md), [T-234](tasks/T-234-id-link-resolve.md), [T-236](tasks/T-236-id-get-create.md), [M52](history/milestones/M52.md) |
 | OQ-016 | 2026-10-29 | Agenda-запрос: таймаут 3 с, лимиты 2000 entries / 60 КБ, `truncated` | [S-011](specs/S-011-engine-semantic-methods.md), [T-063](tasks/T-063-oq016-limits.md) |
 | OQ-018 | 2026-11-16 | Каноническая перф-база — **эмулятор** (решение владельца); замеры устройства — верификация, гейты не блокируют | [docs/11](11-performance.md) § «Гейт-базы», testing-flaky п.11 |
 | OQ-019 | 2026-11-11 | Формат кэша разбора — **отложено** вместе с кэшем (версия формата + выброс при несовпадении — дефолт на будущее) | [ADR-0015](adr/0015-fast-org-parse.md) |
@@ -246,7 +237,7 @@
 | OQ-S035-3 | Diff между версиями | открыт (следующий этап экрана версий) | [S-035](specs/S-035-git-version-history.md) |
 | OQ-S035-4 | Вход в версии из drawer/экрана файлов | открыт (отдельная UX-задача) | [S-035](specs/S-035-git-version-history.md) |
 | OQ-S035-5 | Fallback JGit 5.13.x | открыт (если проблемы 6.10.x на API 26–28) | [S-035](specs/S-035-git-version-history.md) |
-| OQ-S038-1 | Обобщение M-x на agenda/редактор | **agenda закрыт 2026-11-17** (поправка M47, FR-G, T-227); редактор — **M53 в работе** (ред. M53, §5.6, T-235; решение владельца 2026-11-22: FAB всегда над KeyBar, 7 команд) | [S-038](specs/S-038-mx-command-palette.md) |
+| OQ-S038-1 | Обобщение M-x на agenda/редактор | **закрыт полностью**: agenda — 2026-11-17 (M47, T-227); редактор — 2026-11-23 (M53, T-235, «принимаю»; +org-id-get-create T-236) | [S-038](specs/S-038-mx-command-palette.md) |
 | OQ-S039-1 | Swipe открытия панели фильтров | **закрыт 2026-11-17**: свайп по содержимому (T-222), не от края | [S-039](specs/S-039-fullscreen-agenda-right-panel-time.md) |
 | OQ-S039-2 | Пропорциональная часовая сетка Emacs | отклонено для телефона; пересмотр — планшет/запрос | [S-039](specs/S-039-fullscreen-agenda-right-panel-time.md) |
 | OQ-S039-3 | Колонка времени в OVERDUE | открыт (по умолчанию нет; пересмотр — dogfood) | [S-039](specs/S-039-fullscreen-agenda-right-panel-time.md) |

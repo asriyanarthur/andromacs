@@ -487,3 +487,22 @@
   ADR-0010 — без сети доустановить нельзя).
 - **Этап:** M16 → реализация в M51. Ссылки:
   [S-016](../specs/S-016-emacs-sidecar-for-unsupported-org-semantics.md).
+
+## OQ-015 — Резолв `id:`-ссылок — решено 2026-11-23 (M52, «принимаю»)
+
+- **Вопрос:** как резолвить `[[id:UUID]]` — через индекс Room (`:ID:` properties) или
+  чтением файлов?
+- **Дефолт v1 (T-053):** `id:`-ссылки не открываются; UI показывает «пока не
+  поддерживаются». Резолв через индекс (`headline.properties['ID']`) — следующий шаг,
+  отдельно (нужен DAO-запрос и обработка дубликатов `:ID:`).
+- **Решение (M52, T-234/T-236):** резолв через индекс Room v4 — `orgId` в
+  HeadlineIndexRow/HeadlineEntity, `findByOrgId` (дубликаты — первый в
+  стабильном порядке filePath/headlineIndex, как org-id-find); ключ `ID`
+  без учёта регистра (семантика Emacs org-entry-get, уточнение владельца
+  2026-11-23), значение — точное сравнение; mirror-scan fallback — не-цель.
+  Создание ID — команда `org-id-get-create` (UUID только при отсутствии).
+- **Этап:** M9 → реализовано в M52. Ссылки:
+  [S-009 §18](../specs/S-009-advanced-org-features.md),
+  [T-234](../tasks/T-234-id-link-resolve.md),
+  [T-236](../tasks/T-236-id-get-create.md),
+  [M52](milestones/M52.md).
