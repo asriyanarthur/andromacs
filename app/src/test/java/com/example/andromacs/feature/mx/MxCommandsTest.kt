@@ -267,34 +267,42 @@ class MxCommandsTest {
     }
 
     // ------------------------------------------------------------------
-    // Ред. M54 dogfood (T-242, S-041 FR-O9): палитра/меню *Occur* — 3 команды
+    // Ред. M54 dogfood (T-242) / dogfood-2 (T-243, S-041 FR-O9/O10):
+    // палитра/меню *Occur* — 4 команды (isearch-forward + 3 buffer)
     // ------------------------------------------------------------------
 
     @Test
-    fun `forOccur is the three buffer commands by id`() {
+    fun `forOccur is isearch-forward plus the three buffer commands by id`() {
         val commands = MxCommands.forOccur()
 
-        // FR-O9: kill-buffer/list-buffers/switch-to-buffer, файловая группа по id.
+        // FR-O9 ред. dogfood-2: isearch-forward/kill-buffer/list-buffers/
+        // switch-to-buffer, файловая группа по id.
         assertEquals(
-            listOf(MxCommands.KILL_BUFFER, MxCommands.LIST_BUFFERS, MxCommands.SWITCH_TO_BUFFER),
+            listOf(
+                MxCommands.ISEARCH_FORWARD,
+                MxCommands.KILL_BUFFER,
+                MxCommands.LIST_BUFFERS,
+                MxCommands.SWITCH_TO_BUFFER,
+            ),
             commands.map { it.id },
         )
-        assertEquals(3, commands.size)
+        assertEquals(4, commands.size)
         assertTrue(commands.all { it.kind == MxCommand.Kind.FILE })
         // Org-команды и occur неприменимы к *Occur* (нет файла/заголовков).
         assertTrue(commands.none { it.id == MxCommands.OCCUR })
         assertTrue(commands.none { it.id.startsWith("org-") })
         assertTrue(commands.none { it.kind == MxCommand.Kind.HEADING })
         // Те же объекты реестра, что в палитре outline (byId ищет ALL).
-        assertEquals(MxCommands.byId(MxCommands.KILL_BUFFER), commands[0])
-        assertEquals(MxCommands.byId(MxCommands.LIST_BUFFERS), commands[1])
-        assertEquals(MxCommands.byId(MxCommands.SWITCH_TO_BUFFER), commands[2])
+        assertEquals(MxCommands.byId(MxCommands.ISEARCH_FORWARD), commands[0])
+        assertEquals(MxCommands.byId(MxCommands.KILL_BUFFER), commands[1])
+        assertEquals(MxCommands.byId(MxCommands.LIST_BUFFERS), commands[2])
+        assertEquals(MxCommands.byId(MxCommands.SWITCH_TO_BUFFER), commands[3])
     }
 
     @Test
     fun `QUICK_OCCUR mirrors forOccur`() {
         assertEquals(MxCommands.forOccur(), MxCommands.QUICK_OCCUR)
-        assertEquals(3, MxCommands.QUICK_OCCUR.size)
+        assertEquals(4, MxCommands.QUICK_OCCUR.size)
     }
 
     @Test
@@ -312,6 +320,9 @@ class MxCommandsTest {
     @Test
     fun `fuzzy finds the occur palette commands by id and aliases`() {
         val occur = MxCommands.forOccur()
+        // FR-O10 ред. dogfood-2: «Найти» (isearch-forward) ищется по алиасу.
+        assertEquals(MxCommands.ISEARCH_FORWARD, MxCommands.filter(occur, "найти").first().id)
+        assertEquals(MxCommands.ISEARCH_FORWARD, MxCommands.filter(occur, "isearch").first().id)
         assertEquals(MxCommands.KILL_BUFFER, MxCommands.filter(occur, "kill").first().id)
         assertEquals(MxCommands.LIST_BUFFERS, MxCommands.filter(occur, "буферы").first().id)
         assertEquals(MxCommands.SWITCH_TO_BUFFER, MxCommands.filter(occur, "буф").first().id)
