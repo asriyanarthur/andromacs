@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
@@ -41,6 +42,11 @@ import com.example.andromacs.core.parser.OutlineTree
 import com.example.andromacs.core.parser.RustOrgParserEngine
 import com.example.andromacs.feature.links.IdLinkRepository
 import com.example.andromacs.feature.links.IdResolution
+import com.example.andromacs.feature.properties.PropertiesFailure
+import com.example.andromacs.feature.properties.PropertiesLoad
+import com.example.andromacs.feature.properties.PropertiesRepository
+import com.example.andromacs.feature.properties.PropertiesSave
+import com.example.andromacs.feature.properties.PropertyRow
 import com.example.andromacs.feature.todo.TodoFailure
 import com.example.andromacs.ui.navigation.BackSignals
 import com.example.andromacs.ui.navigation.NavState
@@ -1375,6 +1381,158 @@ class OutlineScreenTest {
         composeRule.onNodeWithText(context.getString(R.string.outline_link_id_not_found))
             .assertDoesNotExist()
         composeRule.onNodeWithTag("outline-row-0").assertIsDisplayed()
+    }
+
+    // ------------------------------------------------------------------
+    // org-id-get-create (S-009 §18 FR-ID7, T-236)
+    // ------------------------------------------------------------------
+
+    /** Fake PropertiesRepository: load/save без зеркала (паттерн FakeIdLinkRepository). */
+    private class FakePropertiesRepository(
+        var loadResult: PropertiesLoad,
+        var saveResult: PropertiesSave = PropertiesSave.Saved,
+    ) : PropertiesRepository {
+
+        var saves: Int = 0
+            private set
+        var lastSaveProperties: List<PropertyRow>? = null
+            private set
+
+        override suspend fun load(relativePath: String, startLine: Int): PropertiesLoad = loadResult
+
+        override suspend fun save(
+            relativePath: String,
+            startLine: Int,
+            raw: ByteArray,
+            properties: List<PropertyRow>,
+        ): PropertiesSave {
+            saves++
+            lastSaveProperties = properties
+            return saveResult
+        }
+    }
+
+    /** OutlineRoute с fake-репозиториями: реальный VM createId, как в проде. */
+    @Composable
+    private fun IdCreateOutline(lines: List<String>, properties: PropertiesRepository?) {
+        val document = parseDocument(lines, "todo.org")
+        OutlineRoute(
+            relativePath = "todo.org",
+            repository = FakeOutlineRepository(document, lines.joinToString("\n")),
+            narrowingSession = NarrowingSession(),
+            propertiesRepository = properties,
+            onBack = {},
+            onEdit = {},
+        )
+    }
+
+    private fun openIdCreateCommand() {
+        composeRule.onNodeWithTag("outline-mx-fab").performClick()
+        composeRule.waitForIdle()
+        // «org-id» — однозначный префикс id команды (латиница: ввод в
+        // instrumented-тесте детерминирован, русские алиасы покрыты JVM-тестом).
+        composeRule.onNodeWithTag("mx-input").performTextInput("org-id")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-item-org-id-get-create", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun idGetCreate_pendingTap_writesTheIdThroughTheRepository() {
+        val lines = listOf("* Task", "Body")
+        val properties = FakePropertiesRepository(
+            loadResult = PropertiesLoad.Loaded(
+                title = "Task",
+                properties = emptyList(),
+                raw = lines.joinToString("\n").toByteArray(),
+            ),
+        )
+        composeRule.setContent { AndromacsTheme { IdCreateOutline(lines, properties) } }
+        composeRule.waitForIdle()
+
+        openIdCreateCommand()
+
+        // FR-T2: фокуса нет → баннер «тапните строку», команда ещё не выполнена.
+        composeRule.onNodeWithTag("outline-mx-target-banner").assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals(0, properties.saves) }
+
+        // Короткий тап по строке запускает команду на её заголовке.
+        composeRule.onNodeWithTag("outline-row-0").performClick()
+        composeRule.waitUntil(5_000) { properties.saves == 1 }
+
+        // FR-ID7: записана строка с ключом ID и UUID-значением.
+        val idRow = properties.lastSaveProperties?.single { row -> row.key == "ID" }
+        assertTrue(
+            "the saved value is a UUID",
+            idRow != null &&
+                Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+                    .matches(idRow.value),
+        )
+        composeRule.onNodeWithTag("outline-mx-target-banner").assertDoesNotExist()
+    }
+
+    @Test
+    fun idGetCreate_existingId_showsMessageAndDoesNotSave() {
+        val lines = listOf("* Task", ":PROPERTIES:", ":ID: existing", ":END:")
+        val properties = FakePropertiesRepository(
+            loadResult = PropertiesLoad.Loaded(
+                title = "Task",
+                properties = listOf(PropertyRow("ID", "existing")),
+                raw = lines.joinToString("\n").toByteArray(),
+            ),
+        )
+        composeRule.setContent { AndromacsTheme { IdCreateOutline(lines, properties) } }
+        composeRule.waitForIdle()
+
+        openIdCreateCommand()
+        composeRule.onNodeWithTag("outline-row-0").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("outline-id-exists").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.outline_id_exists))
+            .assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals("the existing ID is never overwritten", 0, properties.saves) }
+    }
+
+    @Test
+    fun idGetCreate_saveFailure_showsTheErrorBanner() {
+        val lines = listOf("* Task", "Body")
+        val properties = FakePropertiesRepository(
+            loadResult = PropertiesLoad.Loaded(
+                title = "Task",
+                properties = emptyList(),
+                raw = lines.joinToString("\n").toByteArray(),
+            ),
+            saveResult = PropertiesSave.Failed(PropertiesFailure.CONFLICT),
+        )
+        composeRule.setContent { AndromacsTheme { IdCreateOutline(lines, properties) } }
+        composeRule.waitForIdle()
+
+        openIdCreateCommand()
+        composeRule.onNodeWithTag("outline-row-0").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("outline-id-create-error").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithText(
+            context.getString(R.string.outline_id_create_error, "CONFLICT"),
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun idGetCreate_withoutRepository_isHiddenFromThePalette() {
+        // null-репозиторий → команды нет в палитре (паттерн onOpenAgenda=null).
+        composeRule.setContent { LoadedOutline() }
+
+        composeRule.onNodeWithTag("outline-mx-fab").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-input").performTextInput("org-id")
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mx-item-org-id-get-create", useUnmergedTree = true)
+            .assertDoesNotExist()
     }
 
     private class FakeOutlineRepository(

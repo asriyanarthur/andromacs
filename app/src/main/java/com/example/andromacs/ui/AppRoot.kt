@@ -505,6 +505,9 @@ internal fun AppRoot(
                 // T-234 (S-009 §18): id-ссылки резолвятся через индекс Room;
                 // переход — существующий onOpenFileLink ниже (навигация не меняется).
                 idLinkRepository = container.idLinkRepository,
+                // T-236 (S-009 §18 FR-ID7): org-id-get-create пишет :ID: через
+                // существующий PropertiesRepository (save-pipeline, T-051).
+                propertiesRepository = container.propertiesRepository,
                 engine = { container.emacsEngine },
                 backGuard = outlineGuard,
                 onBack = pop,

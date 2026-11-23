@@ -20,6 +20,11 @@ import com.example.andromacs.feature.clock.ClockRepository
 import com.example.andromacs.feature.planning.PlanningFailure
 import com.example.andromacs.feature.planning.PlanningOutcome
 import com.example.andromacs.feature.planning.PlanningRepository
+import com.example.andromacs.feature.properties.PropertiesFailure
+import com.example.andromacs.feature.properties.PropertiesLoad
+import com.example.andromacs.feature.properties.PropertiesRepository
+import com.example.andromacs.feature.properties.PropertiesSave
+import com.example.andromacs.feature.properties.PropertyRow
 import com.example.andromacs.feature.todo.TodoCycleOutcome
 import com.example.andromacs.feature.todo.TodoCycleRepository
 import com.example.andromacs.feature.todo.TodoFailure
@@ -50,6 +55,11 @@ import org.junit.Test
 class OutlineViewModelTest {
 
     private val mainDispatcher = StandardTestDispatcher()
+
+    /** T-236: формат UUID создаваемого значения `:ID:` (UUID.randomUUID). */
+    private val UUID_PATTERN =
+        Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
     private val document by lazy {
         TestDocuments.parse(
             listOf(
@@ -1081,6 +1091,255 @@ class OutlineViewModelTest {
         assertEquals(null, viewModel.planningFailure.value)
     }
 
+    // ------------------------------------------------------------------
+    // org-id-get-create (S-009 §18 FR-ID7, T-236)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `createId saves a UUID ID row and reloads the document`() = runTest {
+        val properties = FakePropertiesRepository()
+        val repository = FakeOutlineRepository(result = loaded(document))
+        val viewModel = viewModel(
+            repository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            properties = properties,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.createId(document.roots[0])
+        advanceUntilIdle()
+
+        assertEquals("todo.org" to 0, properties.lastLoad)
+        val save = properties.lastSave
+        assertEquals("todo.org", save?.path)
+        assertEquals(0, save?.startLine)
+        val idRow = save?.properties?.single { row -> row.key == "ID" }
+        assertTrue(
+            "the value is a UUID",
+            idRow != null && UUID_PATTERN.matches(idRow.value),
+        )
+        assertTrue("the outline reloads after the save", repository.calls >= 2)
+        assertEquals(null, viewModel.idCreateNotice.value)
+    }
+
+    @Test
+    fun `createId journals created without the UUID`() = runTest {
+        val log = EventLog()
+        AppLog.install(log)
+        try {
+            val viewModel = viewModel(
+                FakeOutlineRepository(result = loaded(document)),
+                ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+                properties = FakePropertiesRepository(),
+            )
+            viewModel.load()
+            advanceUntilIdle()
+
+            viewModel.createId(document.roots[0])
+            advanceUntilIdle()
+
+            val record = log.recentRecords().single { it.name == "ui.id.create" }
+            assertEquals(mapOf("outcome" to "created"), record.attributes)
+        } finally {
+            AppLog.reset()
+        }
+    }
+
+    @Test
+    fun `createId with an existing exact ID keeps the file untouched`() = runTest {
+        val properties = FakePropertiesRepository(
+            loadResult = PropertiesLoad.Loaded(
+                title = "Task",
+                properties = listOf(PropertyRow("ID", "existing-value")),
+                raw = ByteArray(0),
+            ),
+        )
+        val repository = FakeOutlineRepository(result = loaded(document))
+        val viewModel = viewModel(
+            repository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            properties = properties,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        val loadsBefore = repository.calls
+
+        viewModel.createId(document.roots[0])
+        advanceUntilIdle()
+
+        assertEquals(IdCreateNotice.Exists, viewModel.idCreateNotice.value)
+        assertEquals("the existing ID is never overwritten", 0, properties.saves)
+        assertEquals("no reload on exists", loadsBefore, repository.calls)
+    }
+
+    @Test
+    fun `createId journals exists without the UUID`() = runTest {
+        val log = EventLog()
+        AppLog.install(log)
+        try {
+            val viewModel = viewModel(
+                FakeOutlineRepository(result = loaded(document)),
+                ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+                properties = FakePropertiesRepository(
+                    loadResult = PropertiesLoad.Loaded(
+                        title = "Task",
+                        properties = listOf(PropertyRow("ID", "existing-value")),
+                        raw = ByteArray(0),
+                    ),
+                ),
+            )
+            viewModel.load()
+            advanceUntilIdle()
+
+            viewModel.createId(document.roots[0])
+            advanceUntilIdle()
+
+            val record = log.recentRecords().single { it.name == "ui.id.create" }
+            assertEquals(mapOf("outcome" to "exists"), record.attributes)
+        } finally {
+            AppLog.reset()
+        }
+    }
+
+    @Test
+    fun `createId treats a lower-case id key as existing — ignoreCase`() = runTest {
+        // Уточнение владельца 2026-11-23 (FR-ID1/ID7 ред.): ключ ID без учёта
+        // регистра, как org-entry-get в Emacs — `:id:` считается существующим.
+        val properties = FakePropertiesRepository(
+            loadResult = PropertiesLoad.Loaded(
+                title = "Task",
+                properties = listOf(PropertyRow("id", "lower-case")),
+                raw = ByteArray(0),
+            ),
+        )
+        val viewModel = viewModel(
+            FakeOutlineRepository(result = loaded(document)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            properties = properties,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.createId(document.roots[0])
+        advanceUntilIdle()
+
+        assertEquals(IdCreateNotice.Exists, viewModel.idCreateNotice.value)
+        assertEquals("the existing ID is never overwritten", 0, properties.saves)
+    }
+
+    @Test
+    fun `createId save failure is surfaced without a reload`() = runTest {
+        val properties = FakePropertiesRepository(
+            saveResult = PropertiesSave.Failed(PropertiesFailure.CONFLICT),
+        )
+        val repository = FakeOutlineRepository(result = loaded(document))
+        val viewModel = viewModel(
+            repository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            properties = properties,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        val loadsBefore = repository.calls
+
+        viewModel.createId(document.roots[0])
+        advanceUntilIdle()
+
+        assertEquals(
+            IdCreateNotice.Failed(PropertiesFailure.CONFLICT),
+            viewModel.idCreateNotice.value,
+        )
+        assertEquals("the file is not reloaded on failure", loadsBefore, repository.calls)
+    }
+
+    @Test
+    fun `createId load failure is surfaced without a save`() = runTest {
+        val properties = FakePropertiesRepository(
+            loadResult = PropertiesLoad.Failed(PropertiesFailure.NOT_FOUND),
+        )
+        val viewModel = viewModel(
+            FakeOutlineRepository(result = loaded(document)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            properties = properties,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.createId(document.roots[0])
+        advanceUntilIdle()
+
+        assertEquals(
+            IdCreateNotice.Failed(PropertiesFailure.NOT_FOUND),
+            viewModel.idCreateNotice.value,
+        )
+        assertEquals(0, properties.saves)
+    }
+
+    @Test
+    fun `createId exception becomes a save error`() = runTest {
+        val properties = FakePropertiesRepository(error = IllegalStateException("boom"))
+        val viewModel = viewModel(
+            FakeOutlineRepository(result = loaded(document)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            properties = properties,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.createId(document.roots[0])
+        advanceUntilIdle()
+
+        assertEquals(
+            IdCreateNotice.Failed(PropertiesFailure.SAVE_ERROR),
+            viewModel.idCreateNotice.value,
+        )
+    }
+
+    @Test
+    fun `createId without a repository is a no-op`() = runTest {
+        val repository = FakeOutlineRepository(result = loaded(document))
+        val viewModel = viewModel(
+            repository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        val loadsBefore = repository.calls
+
+        viewModel.createId(document.roots[0])
+        advanceUntilIdle()
+
+        assertEquals(null, viewModel.idCreateNotice.value)
+        assertEquals(loadsBefore, repository.calls)
+    }
+
+    @Test
+    fun `a successful createId clears the previous notice`() = runTest {
+        val properties = FakePropertiesRepository(
+            saveResult = PropertiesSave.Failed(PropertiesFailure.CONFLICT),
+        )
+        val viewModel = viewModel(
+            FakeOutlineRepository(result = loaded(document)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            properties = properties,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.createId(document.roots[0])
+        advanceUntilIdle()
+        assertEquals(
+            IdCreateNotice.Failed(PropertiesFailure.CONFLICT),
+            viewModel.idCreateNotice.value,
+        )
+
+        properties.saveResult = PropertiesSave.Saved
+        viewModel.createId(document.roots[0])
+        advanceUntilIdle()
+        assertEquals(null, viewModel.idCreateNotice.value)
+    }
+
     @Test
     fun `engine query maps results and keeps the native document`() = runTest {        val engine = FakeEmacsEngine()
         engine.enqueueSuccess(
@@ -1367,6 +1626,7 @@ class OutlineViewModelTest {
         clock: ClockRepository? = null,
         todo: TodoCycleRepository? = null,
         planning: PlanningRepository? = null,
+        properties: PropertiesRepository? = null,
         engine: EmacsEngine? = null,
         initialStartLine: Int? = null,
         initialFocus: Boolean = true,
@@ -1382,6 +1642,7 @@ class OutlineViewModelTest {
         clockRepository = clock,
         todoCycleRepository = todo,
         planningRepository = planning,
+        propertiesRepository = properties,
         engine = engine?.let { current -> { current } },
         initialStartLine = initialStartLine,
         initialFocus = initialFocus,
@@ -1418,6 +1679,48 @@ class OutlineViewModelTest {
             lastCall = Triple(relativePath, type, date)
             error?.let { throw it }
             return outcome
+        }
+    }
+
+    /** T-236: fake PropertiesRepository (load/save) для createId. */
+    private class FakePropertiesRepository(
+        var loadResult: PropertiesLoad = PropertiesLoad.Loaded(
+            title = "Task",
+            properties = emptyList(),
+            raw = ByteArray(0),
+        ),
+        var saveResult: PropertiesSave = PropertiesSave.Saved,
+        private val error: Exception? = null,
+    ) : PropertiesRepository {
+
+        data class SaveCall(
+            val path: String,
+            val startLine: Int,
+            val raw: ByteArray,
+            val properties: List<PropertyRow>,
+        )
+
+        var lastLoad: Pair<String, Int>? = null
+        var lastSave: SaveCall? = null
+        var saves: Int = 0
+            private set
+
+        override suspend fun load(relativePath: String, startLine: Int): PropertiesLoad {
+            lastLoad = relativePath to startLine
+            error?.let { throw it }
+            return loadResult
+        }
+
+        override suspend fun save(
+            relativePath: String,
+            startLine: Int,
+            raw: ByteArray,
+            properties: List<PropertyRow>,
+        ): PropertiesSave {
+            saves++
+            lastSave = SaveCall(relativePath, startLine, raw, properties)
+            error?.let { throw it }
+            return saveResult
         }
     }
 

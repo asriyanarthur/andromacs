@@ -13,10 +13,11 @@ import org.junit.Test
 class MxCommandsTest {
 
     @Test
-    fun `the registry has seventeen commands, all ids unique`() {
+    fun `the registry has eighteen commands, all ids unique`() {
         // T-096: org-export joined the FILE group (16 → 17).
-        assertEquals(17, MxCommands.ALL.size)
-        assertEquals(8, MxCommands.HEADING.size)
+        // T-236: org-id-get-create joined the HEADING group (17 → 18).
+        assertEquals(18, MxCommands.ALL.size)
+        assertEquals(9, MxCommands.HEADING.size)
         assertEquals(9, MxCommands.FILE.size)
         assertEquals(
             MxCommands.ALL.size,
@@ -97,7 +98,7 @@ class MxCommandsTest {
             command.id != MxCommands.ORG_AGENDA_LIST && command.id != MxCommands.ORG_CAPTURE
         }
 
-        assertEquals(15, withoutNavigation.size)
+        assertEquals(16, withoutNavigation.size)
         assertTrue(MxCommands.filter(withoutNavigation, "повестка").isEmpty())
         assertEquals(
             listOf(MxCommands.ORG_CAPTURE),
@@ -146,12 +147,13 @@ class MxCommandsTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `forEditor is the seven commands of FR-E2 in stable order`() {
+    fun `forEditor is the eight commands of FR-E2 in stable order`() {
         val commands = MxCommands.forEditor()
 
         assertEquals(
             listOf(
                 MxCommands.ORG_DEADLINE,
+                MxCommands.ORG_ID_GET_CREATE,
                 MxCommands.ORG_SCHEDULE,
                 MxCommands.ORG_TODO,
                 MxCommands.SAVE_BUFFER,
@@ -161,23 +163,28 @@ class MxCommandsTest {
             ),
             commands.map { it.id },
         )
-        assertEquals(7, commands.size)
+        assertEquals(8, commands.size)
         // Строчные — из реестра outline (те же объекты), файловые editor-only
         // и widen — kind FILE.
         assertEquals(
-            listOf(MxCommand.Kind.HEADING, MxCommand.Kind.HEADING, MxCommand.Kind.HEADING),
-            commands.take(3).map { it.kind },
+            listOf(
+                MxCommand.Kind.HEADING,
+                MxCommand.Kind.HEADING,
+                MxCommand.Kind.HEADING,
+                MxCommand.Kind.HEADING,
+            ),
+            commands.take(4).map { it.kind },
         )
-        assertTrue(commands.drop(3).all { it.kind == MxCommand.Kind.FILE })
-        assertEquals(MxCommands.byId(MxCommands.ORG_TODO), commands[2])
+        assertTrue(commands.drop(4).all { it.kind == MxCommand.Kind.FILE })
+        assertEquals(MxCommands.byId(MxCommands.ORG_TODO), commands[3])
         assertEquals(MxCommands.byId(MxCommands.WIDEN), commands.last())
     }
 
     @Test
     fun `editor-only entries do not change ALL or forAgenda`() {
-        // FR-E2: состав outline (17) и agenda (1) зафиксирован.
-        assertEquals(17, MxCommands.ALL.size)
-        assertEquals(8, MxCommands.HEADING.size)
+        // FR-E2: состав outline (18, ред. T-236) и agenda (1) зафиксирован.
+        assertEquals(18, MxCommands.ALL.size)
+        assertEquals(9, MxCommands.HEADING.size)
         assertEquals(9, MxCommands.FILE.size)
         assertEquals(
             listOf(MxCommands.ORG_CAPTURE),
@@ -215,5 +222,52 @@ class MxCommandsTest {
         // «сохр» в outline не должен находить save-buffer (его там нет).
         assertTrue(MxCommands.filter(MxCommands.ALL, "save-buffer").isEmpty())
         assertTrue(MxCommands.filter(MxCommands.ALL, "undo").isEmpty())
+    }
+
+    // ------------------------------------------------------------------
+    // Ред. T-236 (S-009 §18 FR-ID7): org-id-get-create в реестре
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `org-id-get-create is a heading command found by its russian aliases`() {
+        assertEquals(MxCommand.Kind.HEADING, MxCommands.byId(MxCommands.ORG_ID_GET_CREATE)?.kind)
+        assertEquals(
+            listOf("ид", "идентификатор", "айди"),
+            MxCommands.byId(MxCommands.ORG_ID_GET_CREATE)?.aliases,
+        )
+        assertEquals(
+            MxCommands.ORG_ID_GET_CREATE,
+            MxCommands.filter(MxCommands.ALL, "ид").first().id,
+        )
+        assertEquals(
+            MxCommands.ORG_ID_GET_CREATE,
+            MxCommands.filter(MxCommands.ALL, "идентификатор").first().id,
+        )
+        assertEquals(
+            MxCommands.ORG_ID_GET_CREATE,
+            MxCommands.filter(MxCommands.ALL, "айди").first().id,
+        )
+        assertEquals(
+            MxCommands.ORG_ID_GET_CREATE,
+            MxCommands.filter(MxCommands.ALL, "org-id").first().id,
+        )
+    }
+
+    @Test
+    fun `forEditor finds org-id-get-create and keeps agenda untouched`() {
+        val editor = MxCommands.forEditor()
+
+        assertEquals(MxCommands.ORG_ID_GET_CREATE, MxCommands.filter(editor, "ид").first().id)
+        assertEquals(
+            MxCommands.ORG_ID_GET_CREATE,
+            MxCommands.filter(editor, "идентификатор").first().id,
+        )
+        assertEquals(MxCommands.byId(MxCommands.ORG_ID_GET_CREATE), editor[1])
+        // forAgenda/QUICK_OUTLINE не меняются (T-236).
+        assertEquals(
+            listOf(MxCommands.ORG_CAPTURE),
+            MxCommands.forAgenda(captureAvailable = true).map { it.id },
+        )
+        assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
     }
 }

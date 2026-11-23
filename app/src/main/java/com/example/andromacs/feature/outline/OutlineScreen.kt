@@ -103,6 +103,7 @@ import com.example.andromacs.feature.mx.MxPaletteSheet
 import com.example.andromacs.feature.mx.MxQuickPanel
 import com.example.andromacs.feature.planning.PlanningFailure
 import com.example.andromacs.feature.planning.PlanningRepository
+import com.example.andromacs.feature.properties.PropertiesRepository
 import com.example.andromacs.feature.todo.TodoCycleRepository
 import com.example.andromacs.feature.todo.TodoFailure
 import com.example.andromacs.ui.navigation.RightDrawerHost
@@ -156,6 +157,12 @@ fun OutlineRoute(
      * T-234); `null` — every id resolves to «не найден» (direct calls/tests).
      */
     idLinkRepository: IdLinkRepository? = null,
+    /**
+     * `org-id-get-create` over the mirror + save pipeline (S-009 §18 FR-ID7,
+     * T-236; wiring pattern of [idLinkRepository], T-234); `null` hides the
+     * command from the M-x palette (as `onOpenAgenda = null`).
+     */
+    propertiesRepository: PropertiesRepository? = null,
     engine: (() -> EmacsEngine)? = null,
     onRefile: ((Headline) -> Unit)? = null,
     onProperties: ((Headline) -> Unit)? = null,
@@ -210,6 +217,7 @@ fun OutlineRoute(
             todoCycleRepository = todoCycleRepository,
             planningRepository = planningRepository,
             idLinkRepository = idLinkRepository,
+            propertiesRepository = propertiesRepository,
             engine = engine,
             initialStartLine = initialStartLine,
             initialFocus = initialFocus,
@@ -239,6 +247,8 @@ fun OutlineRoute(
     val clockFailure by viewModel.clockFailure.collectAsState()
     val todoFailure by viewModel.todoFailure.collectAsState()
     val planningFailure by viewModel.planningFailure.collectAsState()
+    // T-236 (S-009 §18 FR-ID7): «already has an ID» / create failure banner.
+    val idCreateNotice by viewModel.idCreateNotice.collectAsState()
     val queryState by viewModel.queryState.collectAsState()
     // S-036: the visible rows live in the VM (T-198).
     val rows by viewModel.rows.collectAsState()
@@ -389,6 +399,10 @@ fun OutlineRoute(
         onCycleTodo = viewModel::cycleTodoKeyword,
         planningFailure = planningFailure,
         onSetPlanning = viewModel::setPlanning,
+        idCreateNotice = idCreateNotice,
+        // T-236: the command exists only while the route exposes the
+        // repository (FR-T5 pattern of onOpenAgenda).
+        onCreateId = if (propertiesRepository != null) viewModel::createId else null,
         onLinkClick = onLinkClick,
         engineQuery = queryState,
         onRunEngineQuery = viewModel::runEngineQuery,
@@ -501,6 +515,14 @@ fun OutlineScreen(
      * the entry (S-038 FR-P3; `null` callback — the commands are no-ops).
      */
     onSetPlanning: ((Headline, PlanningDate.Type, LocalDate?) -> Unit)? = null,
+    /** Last `org-id-get-create` outcome for the banner (S-009 §18 FR-ID7, T-236). */
+    idCreateNotice: IdCreateNotice? = null,
+    /**
+     * `org-id-get-create` (S-009 §18 FR-ID7, T-236): creates the `:ID:`
+     * property of a headline only when absent; `null` — the command is not
+     * shown (the route has no properties repository).
+     */
+    onCreateId: ((Headline) -> Unit)? = null,
     onLinkClick: (OrgLink) -> Unit = {},
     engineQuery: OutlineQueryState = OutlineQueryState.Idle,
     onRunEngineQuery: (String) -> Unit = {},
@@ -553,12 +575,13 @@ fun OutlineScreen(
     // ------------------------------------------------------------------
     // FR-T5: a navigation command exists only while the route exposes its
     // callback (same rule as «История версий» in S-035 FR-E).
-    val mxCommands = remember(onOpenAgenda, onOpenCapture, onExport) {
+    val mxCommands = remember(onOpenAgenda, onOpenCapture, onExport, onCreateId) {
         MxCommands.ALL.filter { command ->
             when (command.id) {
                 MxCommands.ORG_AGENDA_LIST -> onOpenAgenda != null
                 MxCommands.ORG_CAPTURE -> onOpenCapture != null
                 MxCommands.ORG_EXPORT -> onExport != null
+                MxCommands.ORG_ID_GET_CREATE -> onCreateId != null
                 else -> true
             }
         }
@@ -603,6 +626,10 @@ fun OutlineScreen(
             MxCommands.ORG_CLOCK_IN -> onClockIn?.invoke(headline)
             MxCommands.ORG_REFILE -> onRefile?.invoke(headline)
             MxCommands.ORG_SET_PROPERTY -> onProperties?.invoke(headline)
+            // T-236 (FR-ID7): the VM checks the ID key (ignoreCase) and writes
+            // through the save pipeline only when absent (existing ID is never
+            // touched).
+            MxCommands.ORG_ID_GET_CREATE -> onCreateId?.invoke(headline)
             // FR-T4: the focus is already on this headline → no-op; the
             // command never widens the file (`toggleFocus` only when it is not
             // the focused headline).
@@ -969,6 +996,30 @@ fun OutlineScreen(
                         modifier = Modifier
                             .padding(horizontal = 16.dp, vertical = 4.dp)
                             .testTag("outline-planning-error"),
+                    )
+                }
+                idCreateNotice?.let { notice ->
+                    // T-236 (S-009 §18 FR-ID7): «already has an ID» is an
+                    // informational message; a load/save failure is the error
+                    // banner of the planning/clock pattern.
+                    val failed = notice is IdCreateNotice.Failed
+                    Text(
+                        text = when (notice) {
+                            IdCreateNotice.Exists -> stringResource(R.string.outline_id_exists)
+                            is IdCreateNotice.Failed -> stringResource(
+                                R.string.outline_id_create_error,
+                                notice.failure.name,
+                            )
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (failed) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .testTag(if (failed) "outline-id-create-error" else "outline-id-exists"),
                     )
                 }
                 if (focusLost) {

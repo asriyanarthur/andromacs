@@ -25,6 +25,7 @@ object MxCommands {
     const val ORG_NARROW_TO_SUBTREE = "org-narrow-to-subtree"
     const val ORG_CYCLE = "org-cycle"
     const val ORG_DEADLINE = "org-deadline"
+    const val ORG_ID_GET_CREATE = "org-id-get-create"
     const val ORG_SCHEDULE = "org-schedule"
     const val OUTLINE_HIDE_SUBALL = "outline-hide-suball"
     const val ORG_SHOW_SUBALL = "org-show-suball"
@@ -37,7 +38,7 @@ object MxCommands {
 
     // Editor-only commands (S-038 FR-E2, ред. M53, T-235): they act on the
     // editor buffer/ViewModel, not on the outline, so they live OUTSIDE
-    // `ALL` — the outline palette (17) and the agenda palette (1) are unchanged.
+    // `ALL` — the outline palette (18) and the agenda palette (1) are unchanged.
     const val SAVE_BUFFER = "save-buffer"
     const val UNDO = "undo"
     const val UNDO_REDO = "undo-redo"
@@ -61,6 +62,14 @@ object MxCommands {
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_deadline,
             aliases = listOf("срок", "дедлайн"),
+        ),
+        // T-236 (S-009 §18 FR-ID7): UUID-свойство :ID: заголовка — только при
+        // отсутствии (существующий не перезаписывается).
+        MxCommand(
+            id = ORG_ID_GET_CREATE,
+            kind = MxCommand.Kind.HEADING,
+            descriptionRes = R.string.mx_desc_org_id_get_create,
+            aliases = listOf("ид", "идентификатор", "айди"),
         ),
         MxCommand(
             id = ORG_NARROW_TO_SUBTREE,
@@ -154,7 +163,7 @@ object MxCommands {
         ),
     )
 
-    /** The 17 commands: heading first, then file/navigation (FR-M3). */
+    /** The 18 commands: heading first, then file/navigation (FR-M3). */
     val ALL: List<MxCommand> = HEADING + FILE
 
     /**
@@ -208,17 +217,22 @@ object MxCommands {
         if (captureAvailable) listOfNotNull(byId(ORG_CAPTURE)) else emptyList()
 
     /**
-     * The editor palette (S-038 FR-E2, ред. M53, T-235): **7 commands** —
-     * the heading commands that apply to the headline under the cursor
-     * (`org-todo`, `org-schedule`, `org-deadline`) and the buffer actions
-     * (`save-buffer`, `undo`, `undo-redo`, `widen`). Order follows FR-M3:
-     * heading group first, then file group, each by id. The editor-only
-     * entries come from [EDITOR_FILE] (they are not in [ALL]); `widen` is the
-     * shared registry entry. Pure, JVM-testable; [ALL] and [forAgenda] are
+     * The editor palette (S-038 FR-E2, ред. M53, T-235; ред. T-236): **8
+     * commands** — the heading commands that apply to the headline under the
+     * cursor (`org-todo`, `org-schedule`, `org-deadline`, `org-id-get-create`)
+     * and the buffer actions (`save-buffer`, `undo`, `undo-redo`, `widen`).
+     * Order follows FR-M3: heading group first, then file group, each by id.
+     * The editor-only entries come from [EDITOR_FILE] (they are not in [ALL]);
+     * `widen` is the shared registry entry. Pure, JVM-testable; [forAgenda] is
      * untouched.
      */
     fun forEditor(): List<MxCommand> =
-        listOfNotNull(byId(ORG_DEADLINE), byId(ORG_SCHEDULE), byId(ORG_TODO)) +
+        listOfNotNull(
+            byId(ORG_DEADLINE),
+            byId(ORG_ID_GET_CREATE),
+            byId(ORG_SCHEDULE),
+            byId(ORG_TODO),
+        ) +
             EDITOR_FILE +
             listOfNotNull(byId(WIDEN))
 

@@ -40,11 +40,17 @@ import com.example.andromacs.feature.links.IdResolution
 import com.example.andromacs.feature.planning.PlanningFailure
 import com.example.andromacs.feature.planning.PlanningOutcome
 import com.example.andromacs.feature.planning.PlanningRepository
+import com.example.andromacs.feature.properties.PropertiesFailure
+import com.example.andromacs.feature.properties.PropertiesLoad
+import com.example.andromacs.feature.properties.PropertiesRepository
+import com.example.andromacs.feature.properties.PropertiesSave
+import com.example.andromacs.feature.properties.PropertyRow
 import com.example.andromacs.feature.todo.TodoCycleOutcome
 import com.example.andromacs.feature.todo.TodoCycleRepository
 import com.example.andromacs.feature.todo.TodoFailure
 import java.time.Duration
 import java.time.LocalDate
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +89,20 @@ sealed interface OutlineQueryState {
 }
 
 /**
+ * Outcome of the last `org-id-get-create` for the outline banner (S-009 §18
+ * FR-ID7, T-236). A successful creation shows no notice — the outline reloads
+ * and the row draws the new `:ID:` line; `null` means «nothing to report».
+ */
+sealed interface IdCreateNotice {
+
+    /** The headline already has an `ID` property (key ignoreCase) — file untouched. */
+    data object Exists : IdCreateNotice
+
+    /** The load/save failed; [failure] names the error for the banner. */
+    data class Failed(val failure: PropertiesFailure) : IdCreateNotice
+}
+
+/**
  * Loads one outline file from the mirror (S-004 FR-7, T-025).
  *
  * The screen calls [load] when it enters composition, so reopening the same
@@ -104,6 +124,13 @@ class OutlineViewModel(
      * to [IdResolution.NotFound] — the «не найден» dialog, never a crash.
      */
     private val idLinkRepository: IdLinkRepository? = null,
+    /**
+     * `org-id-get-create` over the mirror + save pipeline (S-009 §18 FR-ID7,
+     * T-236; wiring pattern of [idLinkRepository], T-234). `null` (direct
+     * calls/tests without the repository) — [createId] is a no-op and the
+     * route hides the command from the palette.
+     */
+    private val propertiesRepository: PropertiesRepository? = null,
     private val engine: (() -> EmacsEngine)? = null,
     private val engineTimeoutMillis: Long = 3_000,
     private val initialStartLine: Int? = null,
@@ -231,6 +258,16 @@ class OutlineViewModel(
      * T-210); cleared on the next planning edit.
      */
     val planningFailure: StateFlow<PlanningFailure?> = _planningFailure.asStateFlow()
+
+    private val _idCreateNotice = MutableStateFlow<IdCreateNotice?>(null)
+
+    /**
+     * Last `org-id-get-create` outcome for the banner (S-009 §18 FR-ID7,
+     * T-236): «already has an ID» or a load/save failure; cleared on the next
+     * [createId]. A successful creation keeps it `null` (the reload shows the
+     * new `:ID:` line in the row).
+     */
+    val idCreateNotice: StateFlow<IdCreateNotice?> = _idCreateNotice.asStateFlow()
 
     private val _pendingCommandId = MutableStateFlow<String?>(null)
 
@@ -565,6 +602,72 @@ class OutlineViewModel(
     }
 
     /**
+     * Creates the `:ID:` property of [headline] like `org-id-get-create`
+     * (S-009 §18 FR-ID7, T-236): a fresh [UUID] is written through the
+     * existing [PropertiesRepository] save pipeline **only when the headline
+     * has no `ID` key yet** — the key is matched case-insensitively, as Emacs
+     * org-entry-get (`:id:`/`:Id:` count as an existing ID; уточнение владельца
+     * 2026-11-23, the FR-ID1 index rule). An existing ID is never overwritten
+     * — the file stays untouched and [idCreateNotice] reports
+     * [IdCreateNotice.Exists]. After a successful save the outline reloads
+     * (the planning/clock pattern); a failure surfaces the banner. The journal
+     * records `ui.id.create` (`outcome=created|exists`) — the UUID itself is
+     * NEVER logged (privacy, the S-038 §9 pattern).
+     */
+    fun createId(headline: Headline) {
+        val repository = propertiesRepository ?: return
+        _idCreateNotice.value = null
+        viewModelScope.launch {
+            var created = false
+            val notice: IdCreateNotice? = try {
+                withContext(ioDispatcher) {
+                    when (val loaded = repository.load(relativePath, headline.startLine)) {
+                        is PropertiesLoad.Failed -> IdCreateNotice.Failed(loaded.failure)
+                        is PropertiesLoad.Loaded -> {
+                            if (loaded.properties.any { row ->
+                                    row.key.equals(ID_PROPERTY_KEY, ignoreCase = true)
+                                }
+                            ) {
+                                IdCreateNotice.Exists
+                            } else {
+                                val properties = loaded.properties +
+                                    PropertyRow(ID_PROPERTY_KEY, UUID.randomUUID().toString())
+                                when (
+                                    val saved = repository.save(
+                                        relativePath,
+                                        headline.startLine,
+                                        loaded.raw,
+                                        properties,
+                                    )
+                                ) {
+                                    PropertiesSave.Saved -> {
+                                        created = true
+                                        null
+                                    }
+                                    is PropertiesSave.Failed -> IdCreateNotice.Failed(saved.failure)
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                IdCreateNotice.Failed(PropertiesFailure.SAVE_ERROR)
+            }
+            when {
+                created -> {
+                    AppLog.event("ui.id.create", attributes = mapOf("outcome" to "created"))
+                    load()
+                }
+                notice is IdCreateNotice.Exists ->
+                    AppLog.event("ui.id.create", attributes = mapOf("outcome" to "exists"))
+            }
+            _idCreateNotice.value = notice
+        }
+    }
+
+    /**
      * Runs an org MATCH query through the engine for this file (S-011 FR-7).
      * The query string is passed verbatim; the engine interprets it.
      */
@@ -801,6 +904,9 @@ class OutlineViewModel(
         /** Journal value for an absent TODO keyword (FR-T1: `from`/`to`). */
         private const val NONE = "none"
 
+        /** Property key of `org-id-get-create`, matched ignoreCase (FR-ID7). */
+        private const val ID_PROPERTY_KEY = "ID"
+
         /** Manual DI (OQ-009): the route supplies the path and repository. */
         fun factory(
             relativePath: String,
@@ -810,6 +916,7 @@ class OutlineViewModel(
             todoCycleRepository: TodoCycleRepository? = null,
             planningRepository: PlanningRepository? = null,
             idLinkRepository: IdLinkRepository? = null,
+            propertiesRepository: PropertiesRepository? = null,
             engine: (() -> EmacsEngine)? = null,
             initialStartLine: Int? = null,
             initialFocus: Boolean = true,
@@ -828,6 +935,7 @@ class OutlineViewModel(
                     todoCycleRepository = todoCycleRepository,
                     planningRepository = planningRepository,
                     idLinkRepository = idLinkRepository,
+                    propertiesRepository = propertiesRepository,
                     engine = engine,
                     initialStartLine = initialStartLine,
                     initialFocus = initialFocus,

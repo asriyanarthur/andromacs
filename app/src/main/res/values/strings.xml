@@ -65,6 +65,9 @@
     <string name="outline_link_not_found">Ссылка не найдена в этом файле.</string>
     <string name="outline_link_id_not_found">Заголовок с таким ID не найден.</string>
     <string name="outline_link_invalid">Ссылка не может быть открыта.</string>
+    <!-- T-236 (S-009 §18 FR-ID7): org-id-get-create в outline. -->
+    <string name="outline_id_exists">У заголовка уже есть ID</string>
+    <string name="outline_id_create_error">Не удалось создать ID: %1$s</string>
     <string name="outline_collapse_all">Свернуть все</string>
     <string name="outline_expand_all">Развернуть все</string>
     <string name="outline_collapse_subtree">Свернуть поддерево</string>
@@ -127,6 +130,8 @@
     <!-- S-038 FR-P4 (T-210): org-schedule / org-deadline. -->
     <string name="mx_desc_org_schedule">Запланировать выполнение (SCHEDULED)</string>
     <string name="mx_desc_org_deadline">Установить срок (DEADLINE)</string>
+    <!-- T-236 (S-009 §18 FR-ID7): org-id-get-create. -->
+    <string name="mx_desc_org_id_get_create">Создать ID заголовка</string>
     <string name="outline_schedule_title">Запланировать (SCHEDULED)</string>
     <string name="outline_deadline_title">Срок (DEADLINE)</string>
     <string name="outline_planning_remove">Убрать дату</string>
@@ -144,6 +149,8 @@
     <string name="mx_desc_undo">Отменить правку</string>
     <string name="mx_desc_undo_redo">Повторить правку</string>
     <string name="editor_mx_no_headline">Под курсором нет заголовка</string>
+    <!-- T-236 (S-009 §18 FR-ID7): org-id-get-create в редакторе. -->
+    <string name="editor_id_exists">У заголовка уже есть ID</string>
 
     <!-- Editor (T-028, S-005) -->
     <string name="editor_back">Назад</string>
