@@ -29,8 +29,8 @@
 | Задача | Название | Статус |
 |---|---|---|
 | [T-251](tasks/T-251-font-size-setting.md) | FR-1: настройка шрифта XS/S/M/L (0.8/0.9/1.0/1.2), всё UI | todo |
-| [T-252](tasks/T-252-landscape-modal-drawer.md) | FR-2: landscape — drawer всегда modal | todo |
-| [T-253](tasks/T-253-widen-focus-anchor.md) | FR-8: widen сохраняет якорь фокуса задачи | todo |
+| [T-252](tasks/T-252-landscape-modal-drawer.md) | FR-2: landscape — drawer всегда modal | done (2026-11-24; DrawerHostTest 3/0, DrawerOrientationTest 4/0; Круги: 1, executor flash) |
+| [T-253](tasks/T-253-widen-focus-anchor.md) | FR-8: widen сохраняет якорь фокуса задачи | done (2026-11-24; OutlineViewModelTest 85/0, OutlineScreenTest+FileDrawerTest 73/0; Круги: 1, executor flash) |
 | [T-254](tasks/T-254-search-overhaul.md) | FR-5: поиск M-x/10%/Back/regexp/editor-find | todo (после M56) |
 | [T-255](tasks/T-255-mx-full-topbar-date.md) | FR-9/10/12: полный M-x, чистка панели outline, org-time-stamp | todo (после T-254) |
 
