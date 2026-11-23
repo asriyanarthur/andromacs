@@ -25,9 +25,9 @@
   разработки»); полный регресс — по запросу владельца пакетом. История
   процессных решений — [архив](history/STATE-archive.md) и docs/15.
 - **Тестовая база:** JVM 2445/0 на гейте T-097; M54 точечно: parser 377/0,
-  app 736/0 (T-237/T-238), instrumented 96/0 (T-238: BufferDrawerFlowTest 10,
-  FileDrawerTest 9, EditorScreenTest 25, OutlineScreenTest 52); Rust 19/19;
-  Maestro 32 флоу + check-90 11/11, selftest 190/0 (гейт M54 — T-241).
+  app 794/0 (T-237…T-239), instrumented 108/0 (T-239: BufferDrawerFlowTest 10,
+  EditorScreenTest 26, OccurScreenTest 15, OccurVisualTest 4, OutlineScreenTest 53);
+  Rust 19/19; Maestro 32 флоу + check-90 11/11 (гейт M54 — T-241).
 - **Последний деплой:** M52 доп. (T-236, включает M52+M53, 2026-11-23) — коммит,
   размер, sha256: [реестр деплоев](history/deployments.md).
 

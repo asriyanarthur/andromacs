@@ -124,3 +124,13 @@
    _secondary_: LazyColumn палитры при открытом IME композит только ~7
     видимых строк — длинный список сначала фильтровать `inputText`.
     Касается любых Compose-шитов/диалогов в Maestro-тестах.
+19. **`uiautomator dump` во время connected-прогона ломает input-состояние
+    последующих классов** (T-239, 2026-11-23): попытка дампа из
+    instrumented-теста (OccurVisualTest) не удаётся (compose-фреймворк
+    держит accessibility), но нарушает input-состояние — следующий класс
+    в батче (OutlineScreenTest.systemBack_cancelsTheTapARowMode) падает
+    флейком. Обход: НЕ делать `uiautomator dump` внутри connected-тестов;
+    bounds проверять in-test ассертами (semantics/getBoundsInRoot) +
+    скриншоты; визуальные артефакты — UiAutomation screenshot + MediaStore
+    (filesDir умирает при uninstall после прогона). Финальный батч в
+    порядке гейта без дампа — зелёный (108/0).

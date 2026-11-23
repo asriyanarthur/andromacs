@@ -18,8 +18,8 @@
 |---|---|---|
 | T-237 | Чистое ядро: OccurScan (:core:parser) + MRU-модель буферов | done (2026-11-23; parser 377/0, app 688/0; Круги: 1; executor flash) |
 | T-238 | BufferRegistry + секция буферов в панели + переключение/kill + состояние | done (2026-11-23; app 736/0, instrumented 96/0; Круги: 1; executor-pro) |
-| T-239 | Occur: экран *Occur*, скан outline/редактора, прыжки | in-progress |
-| T-240 | M-x +4 команды (occur/list-buffers/switch-to-buffer/kill-buffer) + флоу 99/100 | todo |
+| T-239 | Occur: экран *Occur*, скан outline/редактора, прыжки | done (2026-11-23; app 794/0, instrumented 108/0; Круги: 1; executor-pro) |
+| T-240 | M-x +4 команды (occur/list-buffers/switch-to-buffer/kill-buffer) + флоу 99/100 | in-progress |
 | T-241 | Гейт закрытия M54: точечные проверки + деплой + dogfood | todo |
 
 > Решения владельца 2026-11-23: «apply. дефолты подходят.» — все 8 развилок

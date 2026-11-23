@@ -1,7 +1,7 @@
 # T-239: Occur — экран *Occur*, скан outline/редактора, прыжки (M54)
 
 - **ID:** T-239
-- **Статус:** `in-progress`
+- **Статус:** `done`
 - **Milestone:** M54
 - **Связь со спецификацией:** [S-041](../specs/S-041-occur-and-buffer-list.md)
   FR-O1…O8, FR-N1, AC-1…AC-3, TC-1 (потребитель), TC-9
@@ -161,3 +161,187 @@ M/L (новый экран + codec + интеграция двух VM — execut
 | Дата | Что изменилось |
 |---|---|
 | 2026-11-23 | Создано (primary): S-041 accepted, контракт по разведке кода |
+| 2026-11-23 | Реализовано: Screen.Occur/codec, экран *Occur*, regex-диалог, скан outline (rawText+narrowing)/редактора (dirty-буфер), прыжки (заголовок-владелец/курсор редактора), жизнь *Occur* в панели, stale-баннер, журнал/perf; JVM 736→794/0 (parser 377/0), instrumented затронутых классов 108/0, visual sanity light+dark (4 скриншота прочитаны); задача `done`. Круги: 1; executor-pro qwen4-max-preview |
+
+## Результат
+
+Реализовано полностью по контракту (S-041 FR-O1…O8, FR-N1; AC-1…AC-3,
+AC-D1/D2). Отклонения — только вынужденные расширения, перечислены ниже.
+
+### Что сделано по пунктам
+
+1. **Screen.Occur + codec (FR-N1).** `data object Occur` (без параметров —
+   результаты в реестре, не в стеке), `ScreenCodec` encode/decode ОБЕ ветки
+   (константа `occur`), Saver round-trip (NavStateTest: +2 теста, Occur в
+   `allScreens`). Роутинг в AppRoot: `OccurRoute` (снапшот из реестра),
+   прыжок — push, ✕/«Назад» — pop; `logName` = `occur`. BackRouting не
+   менялся (обычный Pop, FR-N2).
+2. **OccurScreen/OccurViewModel (`feature/occur`).** Шапка «*Occur*» (моно)
+   + ✕ (pop); подзаголовок «N совпадений в <файл>» + «Показаны первые 1000»;
+   LazyColumn: номер 1-based (моно, secondary) + текст с подсветкой spans
+   (`primaryContainer`, паттерн S-037 FR-S3); состояния Loading («Ищем…»),
+   Empty («Совпадений нет»), Unavailable («результаты недоступны» — пустой
+   слот после смерти процесса/kill, не падает), Ready (+stale). Баннер
+   «Результаты могли устареть — повторите occur» на `primaryContainer` под
+   шапкой. VM: снапшот из `registry.occur`, freshness-проба (ревизия зеркала
+   + живой editor-буфер: dirty-флаг и тексты совпавших строк), `refresh()`
+   при входе на экран; прыжок резолвит заголовок-владельца через репозиторий.
+3. **Regex-диалог (FR-O1).** `OccurRegexDialog` — общий для outline+editor:
+   моно-поле, лейбл «occur (regex)», подсказка «Регулярное выражение (Java)»,
+   предзаполнение `registry.lastOccurQuery` (in-memory, не персистится),
+   «Найти»/«Отмена», inline-ошибка `InvalidRegex` (прошлые результаты целы —
+   скан не запускается), ≤256 символов, пустой запрос — «Найти» неактивна.
+   Теги `occur-input`/`occur-run`/`occur-cancel`/`occur-input-error`.
+4. **Скан (FR-O2/O8, AC-D2).** `OccurLauncher`: `OccurScan.scan` вне main
+   thread (`withContext(IO)`), отменяем (новый запрос отменяет предыдущий;
+   уход с экрана отменяет через scope), `perf.occur.scan`
+   (`AppLog.measureSuspend`); результат → `registry.setOccur` (замена +
+   MRU-touch) → push `Screen.Occur`. Outline: `rawText.lines()` ПОЛНОСТЬЮ
+   (свёртка НЕ ограничивает), при активном narrowing-фокусе — диапазон
+   `OccurCorpus.narrowedRange` (resolveFocus по модели документа,
+   `[startLine, endLine)`; sparse-фильтр без фокуса — полный скан). Editor:
+   `EditorBuffer.lines` VM (dirty входит); `sourceRevision` = null при dirty,
+   иначе `repository.revision(path)` на момент скана.
+5. **Прыжки (FR-O4).** `OccurNavigation.jumpTarget`: outline →
+   `Screen.Outline(path, initialStartLine = заголовок-владелец,
+   initialFocus = true)` — переиспользован `HeadlineOwner.ownerOf`
+   (S-020 FR-B5, модельные диапазоны); строка вне заголовков → без позиции;
+   editor → `Screen.Editor(path, initialStartLine = line)`.
+   `EditorViewModel.jumpToLine`/`loadOnEnter(startLine)`: курсор в начало
+   строки, окно вокруг строки — оконный режим переиспользует `initWindow`
+   (S-029 FR-4), whole-file — абсолютный `selectionRequest` (поле уважает его
+   и ниже порога, T-183); убитый буфер → pending-прыжок применяется после
+   перезагрузки (`loadOnEnter`), файл переоткрывается на строке (FR-O6).
+   «Назад» → *Occur* (push-семантика). Маппинг абсолютной строки в
+   окно/офсет проверен JVM-тестами (прецедент T-235).
+6. **Жизнь *Occur* (FR-O5).** Один снапшот, новый occur заменяет; kill в
+   панели удаляет слот; `Screen.Occur` на вершине при kill → pop
+   (`BufferNavigation.afterKill`); тап по строке *Occur* в панели →
+   `Screen.Occur` по правилу replace/push (`BufferNavigation.screenOf/
+   switchTo`); тап по текущему *Occur* — закрыть панель. После смерти
+   процесса снапшот не восстанавливается (Saver реестра T-238 его не пишет).
+7. **Вход (FR-O1).** Публичный API: `OccurController` (hoisted в AppRoot,
+   по одному на outline/editor) + колбэки `onOccur` в OutlineScreen/
+   EditorScreen + `OccurLauncher`. M-x команду `occur` подключит T-240 через
+   `onOccur`; пользовательских кнопок НЕ добавлено. Тестовый хук — тот же
+   контроллер (instrumented/visual), не отдельный UI.
+8. **Журнал (FR-O7).** `ui.occur.open` (screen=outline/editor/none),
+   `ui.occur.run` (matches, truncated), `ui.occur.jump` (line),
+   `ui.occur.kill`; `perf.occur.scan`. Query и текст совпадений НЕ логируются
+   (JVM-ассерты на атрибуты и отсутствие текстов в записях).
+9. **Строки.** `occur_title`/`occur_count`/`occur_truncated`/`occur_empty`/
+   `occur_stale`/`occur_input_hint` (S-041 §7) + `occur_input_label`/
+   `occur_run`/`occur_cancel`/`occur_loading`/`occur_unavailable` (лейбл/
+   кнопки диалога и объяснённые состояния FR-O1/O3/AC-D1).
+
+### Тесты: было/стало
+
+- JVM `:core:parser`: **377/0** (база, не менялась).
+- JVM `:app`: **736 → 794, 0 failures** (+58: OccurNavigationTest 14,
+  OccurFreshnessTest 14, OccurLauncherTest 9, OccurViewModelTest 12,
+  EditorViewModelOccurTest 7, NavStateTest +2).
+- Instrumented (R-INSTR, только затронутые классы, эмулятор andromacs_test):
+  **108/108, 0 failures** — BufferDrawerFlowTest 10 (BufferNavigation
+  изменён), EditorScreenTest 26 (+1: dirty-правки в editor-скане),
+  OccurScreenTest 15 (новый: список/номера/подсветка/тап-прыжок/«Назад»/
+  ✕/empty/invalid-regex/≤256/предзаполнение/kill/тап-строки/stale/смерть
+  процесса/full-round-trip), OccurVisualTest 4 (новый: visual-захваты),
+  OutlineScreenTest 53 (+1: свёрнутые тела в outline-скане).
+
+### Команды и результаты
+
+```bash
+JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" \
+  ./gradlew :core:parser:test :app:testDebugUnitTest   # 377/0 + 794/0, BUILD SUCCESSFUL
+JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" \
+  ./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.example.andromacs.feature.buffer.BufferDrawerFlowTest,com.example.andromacs.feature.editor.EditorScreenTest,com.example.andromacs.feature.occur.OccurScreenTest,com.example.andromacs.feature.occur.OccurVisualTest,com.example.andromacs.feature.outline.OutlineScreenTest
+                                                       # 108/0, BUILD SUCCESSFUL
+```
+
+Полный сьют/Maestro/check.sh не гонялись (контракт). Эмулятор переиспользован
+(тёплый контур), НЕ погашен; демоны не останавливались.
+`memory_pressure -Q`: free 59% до работы → 58% после.
+
+### Visual sanity (light+dark, скриншоты ПРОЧИТАНЫ)
+
+4 PNG (`t239-{light,dark}-{occur,dialog}.png`, временная папка сессии;
+захват — `OccurVisualTest` реальными компонентами на эмуляторе, публикация
+через MediaStore: gradle удаляет приложение после connected-прогона):
+экран *Occur* — список, моно-номера 1-based, подсветка spans, усечение,
+stale-баннер; regex-диалог — моно-поле с предзаполнением, inline-ошибка
+цветом error. Фон/читаемость корректны в обеих темах. Bounds: in-test
+ассерт `boundsInWindow.top ≥ status bar (136 px)` для контролов экрана;
+диалог — отдельное окно (testing-flaky п.18), позиция ниже статус-бара
+проверена чтением скриншота (центрирован).
+
+### Самопроверка по AC
+
+- **AC-1** (S-041): полный текст outline включая свёрнутые тела —
+  OutlineScreenTest.occurScan_includesCollapsedBodies (#+STARTUP: overview);
+  narrowing сужает корпус — OccurLauncherTest.narrowedRange_limitsTheCorpus
+  + OccurNavigationTest.narrowedRange_*; тап → заголовок-владелец —
+  OccurNavigationTest + OccurScreenTest.tapMatch_jumpsToTheOwnerHeadline;
+  «Назад» → список — он же.
+- **AC-2**: dirty-правки в editor-скане — EditorScreenTest.occurScan_includesUnsavedEdits;
+  тап → курсор на строке — OccurScreenTest.editorScan_jumpLandsTheCursorOnTheMatchLine
+  + EditorViewModelOccurTest (оконный/whole-file/убитый/dirty/clamp);
+  «Назад» → список — OccurScreenTest.
+- **AC-3**: неверный regex — inline без падения, прошлый снапшот цел —
+  OccurLauncherTest.invalidRegex_reportsInline + OccurScreenTest.invalidRegex_inlineError;
+  >1000 — усечение с пометкой — OccurLauncherTest.overLimit_truncatesWithFlag;
+  пусто — OccurScreenTest.noMatches_showsEmptyState; query/совпадения не в
+  журнале — OccurLauncherTest.run_journalsCountsAndPerf + OccurViewModelTest
+  (jump-атрибуты).
+- **AC-D1**: codec round-trip Occur — NavStateTest.codec_roundTripsOccur;
+  Saver стека с Occur (прыжок/«Назад») — saver_roundTripsOccurStack_jumpAndBack;
+  пустой снапшот после смерти процесса → «результаты недоступны» —
+  OccurViewModelTest.emptySlot_isUnavailable + OccurScreenTest.processDeath_emptySnapshot.
+- **AC-D2**: скан вне main thread (withContext IO) и отмена нового запроса —
+  OccurLauncherTest.newRun_cancelsThePreviousOne; `perf.occur.scan` пишется —
+  OccurLauncherTest.run_journalsCountsAndPerf (LogRecord.Timing).
+
+### Отклонения и замечания (вынужденные расширения)
+
+1. **EditorViewModel.kt** не был в «Затронутых файлах», но пункт 5 контракта
+   (курсор/окно на строке прыжка + тест маппинга) иначе не реализовать:
+   существующий `initialStartLine`-механизм работал только при свежей
+   загрузке. Минимальное расширение: `jumpToLine`/`applyJump`/
+   `pendingJumpLine` + `loadOnEnter(startLine = null)`; поведение при
+   `null` не изменилось (JVM-тест loadOnEnter_withoutStartLine).
+2. **+5 строк ресурсов** сверх §7 (лейбл/кнопки диалога, loading/unavailable)
+   — требуются FR-O1/O3/AC-D1; тексты §7 не менялись.
+3. **OccurVisualTest** — visual sanity через harness с реальными компонентами
+   (пользовательского входа до T-240 нет): скриншоты UiAutomation +
+   MediaStore (filesDir умирает при uninstall после connected-прогона).
+4. **BufferDrawerFlowTest** включён в R-INSTR-батч сверх перечисленных
+   классов — изменён `BufferNavigation` (screenOf/afterKill для *Occur*).
+5. **Harness OccurScreenTest**: панель на экране Occur открывается edge-свайпом
+   (AppRoot панель там не показывает) — kill-проводка идентична AppRoot;
+   проверяется именно правило FR-O5 kill-while-on-top → pop.
+6. **Повторный вход в редактор с `initialStartLine ≠ null`** рецентрирует
+   окно на строке при каждом входе (экран описывает «открытие на строке»;
+   консистентно с переприменением narrowing в outline).
+7. **Флейк первого прогона**: OutlineScreenTest.systemBack_cancelsTheTapARowMode
+   упал в батче, где шёл ПОСЛЕ OccurVisualTest с `uiautomator dump` (dump не
+   удался ни разу — compose-фреймворк держит accessibility; попытка дампа
+   нарушает input-состояние последующих классов). Дамп убран (bounds покрыты
+   in-test ассертом + скриншотами); финальный батч в порядке гейта — зелёный.
+   Кандидат в docs/testing-flaky.md (вносит primary).
+8. **Stale-проба v1**: правки dirty→dirty при открытом *Occur* невозможны
+   (экран на вершине); проба перезапускается при входе на экран и при
+   событиях реестра (save/dirty/kill/замена снапшота) — статический снапшот
+   + ручной повтор по спеке (OQ-S041-6).
+
+### План коммитов (Conventional Commits, каждый зелёный; исполняет primary)
+
+1. `feat(occur): Screen.Occur + codec, OccurLauncher/OccurNavigation/OccurFreshness, правила *Occur* в BufferNavigation (T-239, S-041 FR-O2/O5/O6/O8, FR-B3, FR-N1)`
+   — Screen.kt, BufferRegistry.kt (lastOccurQuery), BufferNavigation.kt,
+   feature/occur/{OccurLauncher,OccurNavigation}.kt + JVM-тесты
+   (NavStateTest, OccurNavigationTest, OccurFreshnessTest, OccurLauncherTest).
+2. `feat(occur): экран *Occur*, regex-диалог, скан outline/редактора, прыжки, роутинг (T-239, S-041 FR-O1/O3/O4/O7)`
+   — feature/occur/{OccurScreen,OccurViewModel,OccurRegexDialog}.kt,
+   EditorViewModel.kt, EditorScreen.kt, OutlineScreen.kt, AppRoot.kt,
+   strings.xml + OccurViewModelTest, EditorViewModelOccurTest + instrumented
+   (OccurScreenTest, OccurVisualTest, OutlineScreenTest/EditorScreenTest +1).
+3. `docs(m54): T-239 done, CHANGELOG` — task-файл, CHANGELOG.md.

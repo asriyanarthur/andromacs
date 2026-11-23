@@ -1,7 +1,7 @@
 # T-240: M-x +4 команды (occur/list-buffers/switch-to-buffer/kill-buffer) + флоу 99/100 (M54)
 
 - **ID:** T-240
-- **Статус:** `todo`
+- **Статус:** `in-progress`
 - **Milestone:** M54
 - **Связь со спецификацией:** [S-041](../specs/S-041-occur-and-buffer-list.md)
   FR-M1…M3, AC-8, TC-7, TC-10…TC-12
