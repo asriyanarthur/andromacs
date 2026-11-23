@@ -3,11 +3,9 @@ package com.example.andromacs.feature.agenda
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.example.andromacs.core.emacs.AgendaLoader
 import com.example.andromacs.core.emacs.AgendaSource
 import com.example.andromacs.core.emacs.EmacsAgendaSource
 import com.example.andromacs.core.emacs.EmacsAgendaLoad
-import com.example.andromacs.core.emacs.AgendaLoadResult
 import com.example.andromacs.core.index.IndexStatusStore
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
@@ -94,9 +92,11 @@ data class AgendaUiState(
 }
 
 /**
- * Loads agenda groups through [AgendaLoader] (T-039/T-048): the engine is used
- * only when it is AVAILABLE; any error/timeout falls back to the native path,
- * so the agenda is never blocked by Emacs (ADR-0005).
+ * The default agenda view is always native (S-042 FR-2, T-246): [refresh]
+ * loads [AgendaRepository] directly, whatever the engine availability — the
+ * semantics live in the native model (ADR-0017 §4). Emacs serves only custom
+ * org-queries ([runQuery], T-055), so the agenda is never blocked by it
+ * (ADR-0005).
  *
  * `today` is injected for deterministic tests; the app uses the device-local
  * date. Switching mode is local and does not reload; [refresh] reloads on IO.
@@ -117,11 +117,6 @@ class AgendaViewModel(
     /** Mirror syncs (T-040/T-129); `null` → no subscription (tests). */
     private val mirrorStatusStore: MirrorStatusStore? = null,
 ) : ViewModel() {
-
-    private val loader: AgendaLoader = AgendaLoader(
-        native = { today -> repository.load(today) },
-        engine = emacsAgendaSource,
-    )
 
     private val _state = MutableStateFlow(
         // T-130: «Просрочено» свёрнуто по умолчанию — иначе длинный список
@@ -162,14 +157,12 @@ class AgendaViewModel(
     private var baseGroups: AgendaGroups = AgendaGroups()
 
     /**
-     * Reloads the agenda. Tag filters need tags, which the engine does not
-     * return, so they force the native path; a refresh also leaves query mode.
-     *
-     * @param forceNative when `true` the engine is skipped even when available
-     *   (T-131: after an in-app edit the native index is known to be fresh while
-     *   the engine may still serve the old content).
+     * Reloads the default agenda view — always through the native repository
+     * (S-042 FR-2.1, T-246): the engine is never called here, whatever its
+     * availability. A refresh also leaves query mode; filters are applied to
+     * the loaded groups client-side (T-055).
      */
-    fun refresh(forceNative: Boolean = false) {
+    fun refresh() {
         loadJob?.cancel()
         _state.value = _state.value.copy(
             loading = true,
@@ -184,29 +177,19 @@ class AgendaViewModel(
             // S-031 FR-D1: the overdue tags count from this very date.
             _state.value = _state.value.copy(today = today)
             val filter = _state.value.filter
-            val result = try {
+            val groups = try {
                 AppLog.measureSuspend(PERF_AGENDA_QUERY) {
-                    withContext(ioDispatcher) {
-                        // T-131: after an in-app edit the native index was just
-                        // rebuilt and is definitively fresh — the engine may
-                        // still serve old content (its agenda view is rebuilt
-                        // lazily after fileChanged).
-                        if (forceNative || emacsAgendaSource == null || filter.tags.isNotEmpty()) {
-                            AgendaLoadResult(
-                                groups = repository.load(today),
-                                source = AgendaSource.NATIVE,
-                            )
-                        } else {
-                            loader.load(today)
-                        }
-                    }
+                    // S-042 FR-2.1 (T-246): the default view is always native —
+                    // AgendaLoader/EmacsAgendaSource.load are never called here;
+                    // Emacs serves only custom org-queries (runQuery, T-055).
+                    withContext(ioDispatcher) { repository.load(today) }
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {
                 null
             }
-            if (result == null) {
+            if (groups == null) {
                 AppLog.event("error.agenda.query", EventKind.ERROR)
                 _state.value = _state.value.copy(
                     loading = false,
@@ -214,18 +197,18 @@ class AgendaViewModel(
                 )
                 return@launch
             }
-            baseGroups = result.groups
-            val filtered = AgendaFilters.apply(result.groups, filter)
+            baseGroups = groups
+            val filtered = AgendaFilters.apply(groups, filter)
             _state.value = _state.value.copy(
                 loading = false,
                 groups = filtered,
                 errorMessage = null,
-                source = result.source,
-                engineError = result.engineError != null,
-                engineStale = result.engineStale,
-                truncated = result.truncated,
-                availableTodoKeywords = AgendaFilters.availableTodoKeywords(result.groups),
-                availableTags = AgendaFilters.availableTags(result.groups),
+                source = AgendaSource.NATIVE,
+                engineError = false,
+                engineStale = false,
+                truncated = false,
+                availableTodoKeywords = AgendaFilters.availableTodoKeywords(groups),
+                availableTags = AgendaFilters.availableTags(groups),
             )
             // T-131: log what the user actually sees (post-filter section counts).
             AppLog.event(
@@ -264,7 +247,7 @@ class AgendaViewModel(
             filter = filter,
             groups = AgendaFilters.apply(baseGroups, filter),
         )
-        // Tags may require switching between engine and native results.
+        // A tag change reloads the groups; the default view is native (S-042).
         if (previous.tags != filter.tags) refresh()
     }
 
@@ -367,12 +350,11 @@ class AgendaViewModel(
         refreshDebounceJob = viewModelScope.launch {
             delay(REFRESH_DEBOUNCE_MS)
             AppLog.event("perf.agenda.refresh_trigger", attributes = mapOf("source" to "subscription"))
-            // T-131: the subscription fires after a direct index pass (triggered
-            // by an in-app save). At this moment the native index is fresh, but
-            // the Emacs engine may still return the old content because its
-            // agenda view is rebuilt lazily. Force the native path so the user
-            // sees the edit immediately.
-            refresh(forceNative = true)
+            // T-131/T-246: the subscription fires after an index pass (e.g. an
+            // in-app save). The default view is native always (S-042 FR-2.1),
+            // so the freshly rebuilt index is what the user sees immediately —
+            // the old forceNative flag is subsumed by that rule.
+            refresh()
         }
     }
 
