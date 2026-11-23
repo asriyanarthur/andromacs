@@ -259,7 +259,8 @@ class OccurViewModelTest {
         viewModel.jumpTo(match(line = 4, text = "child body")) { target = it }
         advanceUntilIdle()
 
-        assertEquals(Screen.Outline("home.org", initialStartLine = 3, initialFocus = true), target)
+        // FR-O4 ред. M54 dogfood (T-242): scroll-only, initialFocus=false.
+        assertEquals(Screen.Outline("home.org", initialStartLine = 3, initialFocus = false), target)
         val jump = AppLog.log.recentRecords()
             .filterIsInstance<LogRecord.Event>()
             .single { it.name == "ui.occur.jump" }
@@ -295,8 +296,9 @@ class OccurViewModelTest {
         viewModel.jumpTo(match(line = 4, text = "child body")) { target = it }
         advanceUntilIdle()
 
-        // FR-O6 default: the pushed outline reopens the file at the owner.
-        assertEquals(Screen.Outline("home.org", initialStartLine = 3), target)
+        // FR-O6 default: the pushed outline reopens the file at the owner
+        // (scroll-only, initialFocus=false — FR-O4 ред. M54 dogfood, T-242).
+        assertEquals(Screen.Outline("home.org", initialStartLine = 3, initialFocus = false), target)
     }
 
     @Test

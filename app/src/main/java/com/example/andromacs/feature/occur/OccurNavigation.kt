@@ -21,8 +21,12 @@ object OccurNavigation {
      *
      * - outline source: the deepest headline owning the line (the reused
      *   S-020 FR-B5 function [HeadlineOwner.ownerOf], model ranges — never
-     *   recomputed); a line outside every headline (preamble) opens the file
-     *   WITHOUT a position;
+     *   recomputed), opened **scroll-only, WITHOUT narrowing**
+     *   (`initialFocus = false`, S-032 FR-B2 precedent; S-041 FR-O4 ред. M54
+     *   dogfood, T-242 — owner's remark: the auto-narrowing was visible and
+     *   forced two «Назад» presses). With no narrowing the system Back pops
+     *   straight to `*Occur*` in ONE step. A line outside every headline
+     *   (preamble) opens the file WITHOUT a position;
      * - editor source: the editor at the match line — the existing
      *   `initialStartLine` mechanism centers the window and puts the cursor
      *   at the line start (S-029 FR-4);
@@ -39,7 +43,7 @@ object OccurNavigation {
                     Screen.Outline(
                         path = snapshot.sourcePath,
                         initialStartLine = owner.startLine,
-                        initialFocus = true,
+                        initialFocus = false,
                     )
                 } else {
                     Screen.Outline(snapshot.sourcePath)

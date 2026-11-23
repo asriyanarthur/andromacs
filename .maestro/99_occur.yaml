@@ -87,29 +87,29 @@ name: "99 Occur: M-x occur → regex → *Occur* → прыжок → Назад
 - assertVisible: "6"
 - assertVisible: ".*Задача два.*"
 
-# Состояние: прыжок (FR-O4): push Screen.Outline(demo.org, initialStartLine=
-# заголовок-владелец «Задача два», initialFocus=true) — outline СУЖЕН до
-# поддерева «Задача два» (баннер «Фокус: Задача два»); журнал ui.occur.jump
-# line=5. Строка-владелец виден.
+# Состояние: прыжок (FR-O4 ред. M54 dogfood, T-242): push Screen.Outline(demo.org,
+# initialStartLine=заголовок-владелец «Задача два», initialFocus=false) — outline
+# ПРОКРУЧЕН к владельцу БЕЗ сужения (scroll-only, баннера «Фокус» нет); журнал
+# ui.occur.jump line=5. Строка-владелец виден, дерево целиком (не сужено).
 - tapOn: ".*Задача два.*"
 - extendedWaitUntil:
     visible: ".*Задача два.*"
     timeout: 30000
-- assertVisible: ".*Фокус: Задача два.*"
+- assertNotVisible: ".*Фокус: Задача два.*"
 
-# Состояние: «Назад» КНОПКОЙ шапки outline (она всегда снимает экран, в
-# отличие от системной «Назад», которая сначала сняла бы сужение — матрица
-# S-026; прецедент T-239 OccurScreenTest: два pressBack). Pop → экран *Occur*
-# с тем же снапшотом (VM activity-scoped, key «occur»).
-- tapOn: "Назад"
+# Состояние: системная «Назад» ОДИН раз (FR-O4 ред.: сужения нет — диспетчер
+# сразу pop, прецедент S-020 поиск→результат→«Назад»; T-239 делал два pressBack
+# из-за narrowing — теперь один). Pop → экран *Occur* с тем же снапшотом
+# (VM activity-scoped, key «occur»).
+- back
 - extendedWaitUntil:
     visible: ".*совпадений в demo.org.*"
     timeout: 15000
 - assertVisible: ".*Задача два.*"
 
 # Состояние: ✕ шапки *Occur* (contentDescription «Закрыть буфер») → pop к
-# outline-прыжку (сужение «Задача два» всё ещё активно); снапшот *Occur*
-# остаётся в реестре (закрытие экрана ≠ kill буфера).
+# outline-прыжку (scroll-only, сужения нет); снапшот *Occur* остаётся в реестре
+# (закрытие экрана ≠ kill буфера).
 - tapOn: "Закрыть буфер"
 - extendedWaitUntil:
     visible: ".*Задача два.*"

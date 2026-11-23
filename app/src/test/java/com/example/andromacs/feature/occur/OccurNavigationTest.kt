@@ -53,21 +53,23 @@ class OccurNavigationTest {
     // --- jump mapping (FR-O4) ------------------------------------------------
 
     @Test
-    fun outlineJump_landsOnTheDeepestOwnerHeadline() {
+    fun outlineJump_landsOnTheDeepestOwnerHeadline_scrollOnly() {
         val document = TestDocuments.parse(nestedLines, "home.org")
 
         val target = OccurNavigation.jumpTarget(snapshot(BufferView.OUTLINE), line = 4, document)
 
-        assertEquals(Screen.Outline("home.org", initialStartLine = 3, initialFocus = true), target)
+        // FR-O4 ред. M54 dogfood (T-242): scroll-only, БЕЗ narrowing —
+        // initialFocus=false, «Назад» с экрана-прыжка → *Occur* в один шаг.
+        assertEquals(Screen.Outline("home.org", initialStartLine = 3, initialFocus = false), target)
     }
 
     @Test
-    fun outlineJump_parentBody_landsOnTheParent() {
+    fun outlineJump_parentBody_landsOnTheParent_scrollOnly() {
         val document = TestDocuments.parse(nestedLines, "home.org")
 
         val target = OccurNavigation.jumpTarget(snapshot(BufferView.OUTLINE), line = 2, document)
 
-        assertEquals(Screen.Outline("home.org", initialStartLine = 1, initialFocus = true), target)
+        assertEquals(Screen.Outline("home.org", initialStartLine = 1, initialFocus = false), target)
     }
 
     @Test
@@ -108,7 +110,7 @@ class OccurNavigationTest {
         val outlineTarget = OccurNavigation.jumpTarget(snapshot(BufferView.OUTLINE), 4, document)
 
         assertEquals(Screen.Editor("home.org", initialStartLine = 4), editorTarget)
-        assertEquals(Screen.Outline("home.org", initialStartLine = 3), outlineTarget)
+        assertEquals(Screen.Outline("home.org", initialStartLine = 3, initialFocus = false), outlineTarget)
         assertNull(registry.state.value.entries.firstOrNull { it.path == "home.org" })
     }
 
@@ -168,16 +170,17 @@ class OccurNavigationTest {
     }
 
     @Test
-    fun switchTo_fileBufferFromOccur_pushes() {
-        // FR-B3 replaces only on Outline/Editor tops; from *Occur* the file
-        // buffer is pushed («Назад» returns to the list).
+    fun switchTo_fileBufferFromOccur_replacesTheTop() {
+        // FR-B3 ред. M54 dogfood (T-242): Occur — буферный экран, Emacs
+        // switch-to-buffer замещает содержимое окна (replace, стек не растёт);
+        // снапшот *Occur* живёт в реестре и не теряется.
         val state = NavState.of(Screen.Agenda).push(Screen.Occur)
 
         val switched = BufferNavigation.switchTo(state, BufferEntry("home.org", BufferView.OUTLINE))
 
-        assertEquals(3, switched.size)
+        assertEquals(2, switched.size)
         assertEquals(Screen.Outline("home.org"), switched.top)
-        assertEquals(Screen.Occur, switched.stack[1])
+        assertEquals(Screen.Agenda, switched.stack.first())
     }
 
     @Test
