@@ -24,6 +24,14 @@
 > производительности»); вопросы не задавать — primary решает сам;
 > APK по готовности пакета. M57…M59 — план S-043 §12 (задачи при старте).
 
+## M58/M59 — Replace + Clocktable (S-044/S-045 accepted; старт после M57)
+
+| Задача | Название | Статус |
+|---|---|---|
+| [T-256](tasks/T-256-buffer-query-replace.md) | S-044 FR-R1: query-replace буфера (literal/regexp, y/n/!/q, undo) | todo |
+| [T-257](tasks/T-257-project-replace.md) | S-044 FR-R2: project-replace по зеркалу (dry-run, CAS, стоп) | todo (после T-256) |
+| [T-258](tasks/T-258-org-clocktable.md) | S-045: мост clock/table (версия 7) + буфер *Clocktable* | todo (после M58) |
+
 ## M57 — Editor/outline UX + M-x (S-043; старт после M56)
 
 | Задача | Название | Статус |
