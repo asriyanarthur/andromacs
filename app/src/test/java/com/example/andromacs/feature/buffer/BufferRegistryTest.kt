@@ -303,6 +303,69 @@ class BufferRegistryTest {
         assertNull(registry.occur.value)
     }
 
+    // --- *Clocktable* slot (S-045 FR-C2.2, T-258) -----------------------------
+
+    @Test
+    fun `clocktable slot is replaced, touched to the front and killed`() {
+        val registry = BufferRegistry()
+        registry.touch("a.org", BufferView.OUTLINE)
+        val snapshot = ClocktableSnapshot(
+            scope = "a.org",
+            block = "today",
+            table = "| ALL *Total time* | *2:30* |",
+        )
+
+        registry.setClocktable(snapshot)
+        assertEquals(BufferListModel.CLOCKTABLE_PATH, registry.state.value.entries.first().path)
+        assertEquals(snapshot, registry.clocktable.value)
+
+        val replacement = snapshot.copy(block = "thisweek")
+        registry.setClocktable(replacement)
+        assertEquals(
+            1,
+            registry.state.value.entries.count { it.path == BufferListModel.CLOCKTABLE_PATH },
+        )
+        assertEquals(replacement, registry.clocktable.value)
+
+        registry.setClocktable(null)
+        assertNull(registry.clocktable.value)
+        assertTrue(registry.state.value.entries.none { it.path == BufferListModel.CLOCKTABLE_PATH })
+    }
+
+    @Test
+    fun `kill of the clocktable path clears the slot`() {
+        val registry = BufferRegistry()
+        registry.setClocktable(ClocktableSnapshot("all", "today", "table"))
+
+        assertTrue(registry.kill(BufferListModel.CLOCKTABLE_PATH))
+
+        assertNull(registry.clocktable.value)
+    }
+
+    @Test
+    fun `saver never persists the clocktable buffer`() {
+        val entries = listOf(
+            BufferEntry(BufferListModel.CLOCKTABLE_PATH, BufferView.OUTLINE),
+            BufferEntry("a.org", BufferView.OUTLINE),
+        )
+
+        assertEquals(listOf(BufferEntry("a.org", BufferView.OUTLINE)), roundTrip(entries))
+        assertNull(BufferListSaver.restore(listOf(BufferListModel.CLOCKTABLE_PATH, "OUTLINE")))
+    }
+
+    @Test
+    fun `persistableEntries drops both special slots and keeps the MRU order`() {
+        val registry = BufferRegistry()
+        registry.touch("a.org", BufferView.OUTLINE)
+        registry.setOccur(OccurSnapshot("a.org", BufferView.OUTLINE, "q", emptyList(), false))
+        registry.setClocktable(ClocktableSnapshot("all", "today", "table"))
+
+        assertEquals(
+            listOf(BufferEntry("a.org", BufferView.OUTLINE)),
+            registry.persistableEntries(),
+        )
+    }
+
     // --- Saver round-trip (FR-B8, TC-3, AC-D3) -------------------------------
 
     @Test

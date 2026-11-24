@@ -206,5 +206,75 @@ class BufferListModelTest {
         assertFalse(model.paths().contains("f0.org"))
     }
 
+    // --- *Clocktable* slot (S-045 FR-C2.2, T-258) -----------------------------
+
+    @Test
+    fun `a new clocktable adds exactly one buffer at the front`() {
+        val model = BufferListModel()
+        model.touch("a.org", BufferView.OUTLINE)
+
+        model.setClocktable(true)
+
+        assertEquals(listOf(BufferListModel.CLOCKTABLE_PATH, "a.org"), model.paths())
+        assertTrue(model.hasClocktable)
+        assertFalse(model.hasOccur)
+    }
+
+    @Test
+    fun `a repeated clocktable replaces the same buffer and touches it to the front`() {
+        val model = BufferListModel()
+        model.setClocktable(true)
+        model.touch("a.org", BufferView.OUTLINE)
+
+        model.setClocktable(true)
+
+        assertEquals(listOf(BufferListModel.CLOCKTABLE_PATH, "a.org"), model.paths())
+        assertEquals(1, model.entries.count { it.path == BufferListModel.CLOCKTABLE_PATH })
+    }
+
+    @Test
+    fun `killClocktable removes the special buffer`() {
+        val model = BufferListModel()
+        model.setClocktable(true)
+
+        model.killClocktable()
+
+        assertFalse(model.hasClocktable)
+        assertTrue(model.entries.isEmpty())
+    }
+
+    @Test
+    fun `clocktable is not counted against capacity and never evicted`() {
+        val model = BufferListModel(capacity = 1)
+        model.touch("a.org", BufferView.OUTLINE)
+        model.setClocktable(true)
+
+        model.touch("b.org", BufferView.OUTLINE)
+
+        assertEquals(listOf("b.org", BufferListModel.CLOCKTABLE_PATH), model.paths())
+        assertTrue(model.hasClocktable)
+    }
+
+    @Test
+    fun `occur and clocktable coexist as independent special slots`() {
+        val model = BufferListModel(capacity = 1)
+        model.setOccur(true)
+        model.setClocktable(true)
+        model.touch("a.org", BufferView.OUTLINE)
+
+        model.touch("b.org", BufferView.OUTLINE)
+
+        // Both special slots survive the file-buffer eviction (FR-B1).
+        assertEquals(
+            listOf("b.org", BufferListModel.CLOCKTABLE_PATH, BufferListModel.OCCUR_PATH),
+            model.paths(),
+        )
+        assertTrue(model.hasOccur)
+        assertTrue(model.hasClocktable)
+        assertTrue(BufferListModel.isSpecial(BufferListModel.OCCUR_PATH))
+        assertTrue(BufferListModel.isSpecial(BufferListModel.CLOCKTABLE_PATH))
+        assertFalse(BufferListModel.isSpecial("a.org"))
+    }
+
     private fun BufferListModel.paths(): List<String> = entries.map { it.path }
 }

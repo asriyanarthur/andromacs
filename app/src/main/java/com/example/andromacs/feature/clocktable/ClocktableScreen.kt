@@ -1,0 +1,278 @@
+package com.example.andromacs.feature.clocktable
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.example.andromacs.R
+import com.example.andromacs.core.emacs.ClockTableParams
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.feature.buffer.BufferRegistry
+import com.example.andromacs.feature.buffer.ClocktableSnapshot
+import com.example.andromacs.feature.mx.MxCommand
+import com.example.andromacs.feature.mx.MxCommands
+import com.example.andromacs.feature.mx.MxFab
+import com.example.andromacs.feature.mx.MxPaletteSheet
+import com.example.andromacs.ui.theme.AppMono
+
+/**
+ * Route of the `*Clocktable*` screen (S-045 FR-C2.2, T-258). The report lives
+ * in the registry slot (the `*Occur*` pattern, S-041): the route collects it
+ * directly — no ViewModel, the text is static between runs. A new
+ * `org-clocktable` run replaces the slot (US-88); kill/process death empties
+ * it and the screen explains the state instead of crashing (FR-B8).
+ *
+ * @param onBack pop (✕ in the top bar; the system Back is the root dispatcher)
+ * @param onOpenDrawer opens the left panel (☰, `list-buffers`); `null` — no
+ *   hamburger (wide screen / direct calls)
+ * @param onSwitchToBuffer `switch-to-buffer` → the hoisted buffer sheet
+ * @param onKillBuffer `kill-buffer` → kill the `*Clocktable*` slot (AppRoot pop)
+ * @param onRerun `org-clocktable` → the scope/block dialog again (US-88);
+ *   `null` (direct calls/tests) — the command is a no-op
+ */
+@Composable
+fun ClocktableRoute(
+    registry: BufferRegistry,
+    onBack: () -> Unit,
+    onOpenDrawer: (() -> Unit)? = null,
+    onSwitchToBuffer: (() -> Unit)? = null,
+    onKillBuffer: (() -> Unit)? = null,
+    onRerun: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val snapshot by registry.clocktable.collectAsState()
+    // One record per screen showing; the scope/block are metadata (the table
+    // text itself never reaches the journal, ADR-0013).
+    LaunchedEffect(Unit) {
+        AppLog.event(
+            "ui.clocktable.screen",
+            attributes = mapOf(
+                "scope" to (snapshot?.scope?.let {
+                    if (it == ClockTableParams.SCOPE_ALL) "all" else "file"
+                } ?: "none"),
+            ),
+        )
+    }
+    ClocktableScreen(
+        snapshot = snapshot,
+        onClose = onBack,
+        onOpenDrawer = onOpenDrawer,
+        onSwitchToBuffer = onSwitchToBuffer,
+        onKillBuffer = onKillBuffer,
+        onRerun = onRerun,
+        modifier = modifier,
+    )
+}
+
+/**
+ * The `*Clocktable*` buffer screen (S-045 FR-C2.2, T-258): top bar
+ * «*Clocktable*» + ☰ + ✕, a scope/block subtitle (+ truncation note) and the
+ * ASCII report — monospace [AppMono], no soft wrap, vertical AND horizontal
+ * scroll (a wide org table stays readable). Read-only: no editor, no taps on
+ * the text. Buffer parity with `*Occur*` (S-041): the M-x FAB/palette
+ * ([MxCommands.forClocktable] — kill/list/switch + a re-run) and the left
+ * drawer; the report participates in MRU/kill/switch through the registry.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ClocktableScreen(
+    snapshot: ClocktableSnapshot?,
+    onClose: () -> Unit,
+    onOpenDrawer: (() -> Unit)? = null,
+    onSwitchToBuffer: (() -> Unit)? = null,
+    onKillBuffer: (() -> Unit)? = null,
+    onRerun: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val closeLabel = stringResource(R.string.drawer_buffer_close)
+    val drawerLabel = stringResource(R.string.drawer_open)
+
+    // M-x palette of the buffer (the OccurScreen pattern): the dispatcher
+    // mirrors the outline runMxCommand (target=buffer).
+    val mxCommands = remember { MxCommands.forClocktable() }
+    var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
+    val runMxCommand: (MxCommand) -> Unit = { command ->
+        when (command.id) {
+            MxCommands.KILL_BUFFER -> onKillBuffer?.invoke()
+            MxCommands.LIST_BUFFERS -> onOpenDrawer?.invoke()
+            MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
+            // US-88: a new report replaces the table (the session dialog).
+            MxCommands.ORG_CLOCKTABLE -> onRerun?.invoke()
+        }
+        AppLog.event(
+            "ui.mx.command",
+            attributes = mapOf("id" to command.id, "target" to "buffer"),
+        )
+    }
+    if (mxSheetOpen) {
+        MxPaletteSheet(
+            commands = mxCommands,
+            onDismiss = { mxSheetOpen = false },
+            onCommand = { command ->
+                mxSheetOpen = false
+                runMxCommand(command)
+            },
+        )
+    }
+
+    Box(modifier = modifier.fillMaxSize().testTag("clocktable-screen")) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = stringResource(R.string.clocktable_title),
+                            fontFamily = AppMono,
+                        )
+                    },
+                    actions = {
+                        onOpenDrawer?.let { open ->
+                            IconButton(
+                                onClick = open,
+                                modifier = Modifier
+                                    .testTag("drawer-open")
+                                    .semantics { contentDescription = drawerLabel },
+                            ) {
+                                Text("☰")
+                            }
+                        }
+                        IconButton(
+                            onClick = onClose,
+                            modifier = Modifier
+                                .testTag("clocktable-close")
+                                .semantics { contentDescription = closeLabel },
+                        ) {
+                            Text("✕")
+                        }
+                    },
+                )
+            },
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            ) {
+                if (snapshot == null) {
+                    // The slot is empty — killed or process death (the report
+                    // is never persisted, FR-B8): explained state, no crash.
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.clocktable_unavailable),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(24.dp)
+                                .testTag("clocktable-unavailable"),
+                        )
+                    }
+                } else {
+                    val scopeText = if (snapshot.scope == ClockTableParams.SCOPE_ALL) {
+                        stringResource(R.string.clocktable_scope_all)
+                    } else {
+                        snapshot.scope.substringAfterLast('/')
+                    }
+                    val blockText = if (snapshot.block == ClockTableParams.BLOCK_THISWEEK) {
+                        stringResource(R.string.clocktable_block_week)
+                    } else {
+                        stringResource(R.string.clocktable_block_today)
+                    }
+                    Text(
+                        text = stringResource(R.string.clocktable_subtitle, scopeText, blockText),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .testTag("clocktable-subtitle"),
+                    )
+                    if (snapshot.truncated) {
+                        Text(
+                            text = stringResource(R.string.clocktable_truncated),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp)
+                                .testTag("clocktable-truncated"),
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        if (snapshot.table.isBlank()) {
+                            // Defensive: org normally returns a zero table for
+                            // empty CLOCK data (FR-C1.4), never a blank one.
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.clocktable_empty),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("clocktable-empty"),
+                                )
+                            }
+                        } else {
+                            // Read-only ASCII report: monospace, no wrap, both
+                            // scroll axes (a wide table scrolls horizontally).
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(16.dp),
+                            ) {
+                                Text(
+                                    text = snapshot.table,
+                                    fontFamily = AppMono,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    softWrap = false,
+                                    modifier = Modifier.testTag("clocktable-table"),
+                                )
+                            }
+                        }
+                        MxFab(
+                            testTag = "clocktable-mx-fab",
+                            onOpen = {
+                                mxSheetOpen = true
+                                AppLog.event(
+                                    "ui.mx.open",
+                                    attributes = mapOf("screen" to "clocktable"),
+                                )
+                            },
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

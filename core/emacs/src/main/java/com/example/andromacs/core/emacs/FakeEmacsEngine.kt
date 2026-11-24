@@ -108,6 +108,11 @@ class FakeEmacsEngine(
         timeout: Duration,
     ): EngineResult<ExportRunResult> = next(timeout)
 
+    override suspend fun clockTable(
+        request: ClockTableParams,
+        timeout: Duration,
+    ): EngineResult<ClockTableResult> = next(timeout)
+
     override suspend fun cancel(
         requestId: Long?,
         timeout: Duration,

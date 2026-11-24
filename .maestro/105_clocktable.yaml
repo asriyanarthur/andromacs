@@ -1,0 +1,181 @@
+appId: com.example.andromacs
+name: "105 Clocktable: M-x org-clocktable → scope/block → буфер *Clocktable* (T-258, S-045)"
+
+---
+# T-258 (S-045 FR-C1/C2): включить Emacs-движок → открыть clock.org (фикстура
+# с CLOCK на сегодня, __TODAY__ подставляется run.sh) → M-x org-clocktable →
+# диалог scope/block (текущий файл / сегодня) → «Построить» → буфер
+# *Clocktable* с ASCII-таблицей (сумма 3:15) → M-x kill-buffer (pop в outline)
+# → повторный org-clocktable со scope «Все файлы» (US-88: таблица заменяется,
+# видна строка файла clock.org) → «Назад» в outline.
+#
+# Трассировка состояния (R-TRACE) — в docs/tasks/T-258-org-clocktable.md.
+# Номер 105: префикс 104 занят 104_project_replace, run.sh --only матчит по
+# номеру до первого '_' (T-217).
+#
+# testTag-и доступны как resource-id ТОЛЬКО в главном окне MainActivity
+# (testTagsAsResourceId, T-094). Палитра M-x (ModalBottomSheet) и диалог
+# clocktable (Compose AlertDialog) — отдельные окна: всё в них матчится
+# ТЕКСТОМ exact-строк из strings.xml (testing-flaky п.18, паттерн 88).
+#
+# Движок включается ДЕТЕРМИНИРОВАННО (паттерн 87/88, T-233): тумблер
+# emacs-enabled читается атрибутом checked, тап только если выключен.
+# После 86 в прогоне --only 00,86,105 движок уже AVAILABLE.
+#
+# Предполагается выбранный SAF-каталог (00_setup_folder; per-flow reseed
+# T-215 восстанавливает фикстуры перед флоу, clock.org снова исходный).
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+# Круг 1: свайп во время холодной загрузки повестки (reseed → sync → индекс)
+# не открывал drawer — modeline «Agenda: …» рендерится и под спиннером.
+# Дожидаемся СПИСКА (testTag agenda-list доступен как resource-id в главном
+# окне) — повестка загружена, жест стабилен (паттерн 00: scrollUntilVisible).
+- extendedWaitUntil:
+    visible:
+      id: "agenda-list"
+    timeout: 60000
+
+# --- Шаг 1: включить Emacs-движок в настройках ------------------------------
+# Состояние: повестка. Открываем панель → Настройки (паттерн 87).
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+- tapOn: "Настройки"
+- scrollUntilVisible:
+    element:
+      id: "emacs-enabled"
+    direction: DOWN
+    timeout: 20000
+# Тумблер включаем ТОЛЬКО если он выключен (после 86 он уже ON).
+- runFlow:
+    when:
+      notVisible:
+        id: "emacs-enabled"
+        checked: true
+    commands:
+      - tapOn:
+          id: "emacs-enabled"
+      - swipe:
+          start: 540, 1800
+          end: 540, 900
+      - tapOn:
+          id: "emacs-save"
+# Карточка статуса ниже кнопки «Сохранить» — прокручиваем к ней; холодная
+# распаковка после первого включения — запас до 90 с (паттерн 87/88).
+- swipe:
+    start: 540, 1800
+    end: 540, 900
+- extendedWaitUntil:
+    visible: "Emacs-движок: доступен"
+    timeout: 90000
+- assertVisible:
+    id: "emacs-mode"
+# Состояние: движок AVAILABLE (bridge 7). Возвращаемся на повестку.
+- back
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 30000
+
+# --- Шаг 2: открыть clock.org -----------------------------------------------
+# Состояние: повестка. Панель → clock.org (фикстура с CLOCK на сегодня).
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+- scrollUntilVisible:
+    element:
+      text: "clock\\.org"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "clock.org"
+# Состояние: outline clock.org; первый разбор после холодного старта движка
+# может быть медленным — запас 60 с (паттерн 87).
+- extendedWaitUntil:
+    visible: ".*Clock task Alpha.*"
+    timeout: 60000
+
+# --- Шаг 3: M-x org-clocktable → диалог → «Построить» -----------------------
+# Состояние: outline clock.org. Палитра M-x → фильтр clocktable → команда.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "clocktable"
+- extendedWaitUntil:
+    visible: ".*org-clocktable.*"
+    timeout: 15000
+- tapOn: ".*org-clocktable.*"
+# Состояние: диалог scope/block (отдельное окно — текстовые матчеры).
+# Область «Текущий файл» предвыбрана (clock.org открыт), период «Сегодня».
+- extendedWaitUntil:
+    visible: "Таблица времени (org-clocktable)"
+    timeout: 15000
+- assertVisible: "Текущий файл"
+- assertVisible: "Сегодня"
+- tapOn: "Построить"
+# Состояние: запрос clock/table ушёл (scope=clock.org, block=today); кнопка
+# заблокирована на время ответа («Строим таблицу…» при долгом ответе).
+
+# --- Шаг 4: буфер *Clocktable* с ASCII-таблицей ------------------------------
+# Состояние: вершина стека — Screen.Clocktable; снапшот в слоте реестра.
+# Таблица org-clocktable: дневной заголовок, строки заголовков, сумма 3:15
+# (1:30 + 1:00 + 0:45). Моноширинный read-only текст.
+- extendedWaitUntil:
+    visible: ".*3:15.*"
+    timeout: 30000
+- assertVisible: ".*Clock task Alpha.*"
+- assertVisible: ".*Daily report:.*"
+- assertVisible: "clock.org · Сегодня"
+
+# --- Шаг 5: M-x kill-buffer → pop в outline ----------------------------------
+# Состояние: буфер *Clocktable*. Палитра буфера (FAB) → kill-buffer: слот
+# очищается, экран снимается (BufferNavigation.afterKill), под ним outline.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: ".*kill-buffer.*"
+- extendedWaitUntil:
+    visible: ".*Clock task Alpha.*"
+    timeout: 15000
+# Состояние: outline clock.org; буфер *Clocktable* убит (строки в панели нет).
+
+# --- Шаг 6: повторный org-clocktable, scope «Все файлы» (US-88) --------------
+# Состояние: outline clock.org. Снова M-x org-clocktable → диалог → область
+# «Все файлы» → «Построить»: новый отчёт ЗАМЕНЯЕТ слот (одна строка *Clocktable*
+# в буфер-модели), таблица показывает строку файла clock.org.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "clocktable"
+- extendedWaitUntil:
+    visible: ".*org-clocktable.*"
+    timeout: 15000
+- tapOn: ".*org-clocktable.*"
+- extendedWaitUntil:
+    visible: "Таблица времени (org-clocktable)"
+    timeout: 15000
+- tapOn: "Все файлы"
+- tapOn: "Построить"
+# Состояние: вершина — Screen.Clocktable (новый снапшот, scope=all).
+- extendedWaitUntil:
+    visible: ".*3:15.*"
+    timeout: 30000
+- assertVisible: ".*clock\\.org.*"
+- assertVisible: "Все файлы · Сегодня"
+
+# --- Шаг 7: «Назад» в outline ------------------------------------------------
+# Состояние: системная «Назад» снимает Screen.Clocktable (контекстных панелей
+# у отчёта нет), под ним — outline clock.org. Снапшот остаётся в реестре
+# (буфер жив в MRU, как *Occur* после close).
+- back
+- extendedWaitUntil:
+    visible: ".*Clock task Alpha.*"
+    timeout: 15000

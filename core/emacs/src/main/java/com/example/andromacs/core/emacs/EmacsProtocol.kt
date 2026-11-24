@@ -24,6 +24,13 @@ object EmacsMethods {
      */
     const val REFILE_PLAN = "refile/plan"
     const val EXPORT_RUN = "export/run"
+
+    /**
+     * Read-only clocktable report (S-045 FR-C1, T-258): the engine renders an
+     * org-clocktable over one mirror file or the whole mirror; it never writes.
+     * Additive to protocol v1 (bridge version 7).
+     */
+    const val CLOCK_TABLE = "clock/table"
     const val CANCEL = "cancel"
     const val SHUTDOWN = "shutdown"
 }
@@ -252,6 +259,47 @@ data class ExportRunParams(
 
 data class ExportRunResult(val outputPath: String)
 
+/**
+ * Params of `clock/table` (S-045 FR-C1, T-258).
+ *
+ * [scope] is a mirror-relative file path or [SCOPE_ALL] (every mirror file);
+ * [block] selects the org time range; [step] is optional and only [STEP_DAY]
+ * (the default). Read-only: no revision/hash — the engine only reads the
+ * mirror (stale-buffer re-read, T-245) and returns the ASCII table text.
+ */
+data class ClockTableParams(
+    val scope: String,
+    val block: String,
+    val step: String? = null,
+) {
+    init {
+        require(scope.isNotEmpty()) { "scope must not be empty" }
+        if (scope != SCOPE_ALL) MirrorPath.validate(scope)
+        require(block == BLOCK_TODAY || block == BLOCK_THISWEEK) {
+            "block must be today or thisweek: $block"
+        }
+        require(step == null || step == STEP_DAY) { "step must be day: $step" }
+    }
+
+    companion object {
+        const val SCOPE_ALL: String = "all"
+        const val BLOCK_TODAY: String = "today"
+        const val BLOCK_THISWEEK: String = "thisweek"
+        const val STEP_DAY: String = "day"
+    }
+}
+
+/**
+ * Result of `clock/table`: the ASCII org-clocktable [table]
+ * (org-clocktable-write-default format) and the engine's byte-budget
+ * [truncated] flag (S-045 FR-C1.3). Empty CLOCK data is org's zero table,
+ * not an error (FR-C1.4).
+ */
+data class ClockTableResult(
+    val table: String,
+    val truncated: Boolean = false,
+)
+
 data class CancelParams(val requestId: Long? = null)
 
 data class ShutdownParams(val force: Boolean = false)
@@ -352,6 +400,15 @@ sealed interface EmacsCall {
             "path" to JsonValue.Str(params.path),
             "format" to JsonValue.Str(params.format),
             "outputPath" to (params.outputPath?.let(JsonValue::Str) ?: JsonValue.Null),
+        )
+    }
+
+    data class ClockTable(val params: ClockTableParams) : EmacsCall {
+        override val method: String = EmacsMethods.CLOCK_TABLE
+        override fun paramsJson(): JsonValue = jsonObject(
+            "scope" to JsonValue.Str(params.scope),
+            "block" to JsonValue.Str(params.block),
+            "step" to (params.step?.let(JsonValue::Str) ?: JsonValue.Null),
         )
     }
 

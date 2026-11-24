@@ -136,9 +136,10 @@ fun MxBufferSheet(
 
 /**
  * One buffer row of [MxBufferSheet]: the `*`/`.` markers (the DrawerBuffers
- * pattern of T-238), the file name (monospace for `*Occur*`) and the relative
- * path as a secondary line for nested files. No ✕ here — killing belongs to
- * the panel and `kill-buffer` (FR-M2).
+ * pattern of T-238), the file name (monospace for the special slots
+ * `*Occur*`/`*Clocktable*`) and the relative path as a secondary line for
+ * nested files. No ✕ here — killing belongs to the panel and `kill-buffer`
+ * (FR-M2).
  */
 @Composable
 private fun MxBufferItem(
@@ -147,7 +148,8 @@ private fun MxBufferItem(
     isCurrent: Boolean,
     onClick: () -> Unit,
 ) {
-    val isOccur = entry.path == BufferListModel.OCCUR_PATH
+    // S-045 FR-C2.2 (T-258): *Clocktable* — такой же специальный слот.
+    val isSpecial = BufferListModel.isSpecial(entry.path)
     val displayName = entry.path.substringAfterLast('/')
     Row(
         modifier = Modifier
@@ -173,11 +175,11 @@ private fun MxBufferItem(
         Column {
             Text(
                 text = displayName,
-                fontFamily = if (isOccur) AppMono else null,
+                fontFamily = if (isSpecial) AppMono else null,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (!isOccur && entry.path != displayName) {
+            if (!isSpecial && entry.path != displayName) {
                 Text(
                     text = entry.path,
                     style = MaterialTheme.typography.bodySmall,

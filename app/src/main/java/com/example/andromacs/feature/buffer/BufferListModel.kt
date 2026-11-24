@@ -11,7 +11,8 @@ enum class BufferView {
  *
  * @property path registry path; [BufferListModel.OCCUR_PATH] for the special
  *   `*Occur*` buffer (its [lastView] is irrelevant — the row opens
- *   `Screen.Occur`).
+ *   `Screen.Occur`), [BufferListModel.CLOCKTABLE_PATH] for `*Clocktable*`
+ *   (opens `Screen.Clocktable`, S-045 FR-C2.2).
  * @property lastView view to restore on `switch-to-buffer` (FR-B3).
  */
 data class BufferEntry(val path: String, val lastView: BufferView)
@@ -27,7 +28,9 @@ data class BufferEntry(val path: String, val lastView: BufferView)
  * The list is most-recently-used first (the current buffer is [entries] first).
  * The special `*Occur*` buffer is part of the order (a new `occur` touches it to
  * the front, FR-O5) but is NOT counted against [capacity] (FR-B1: `*Occur*`
- * lives above the 20-buffer limit).
+ * lives above the 20-buffer limit). `*Clocktable*` (S-045 FR-C2.2, T-258) is
+ * the same kind of special slot: MRU/kill/switch parity, never evicted, never
+ * persisted.
  */
 class BufferListModel(private val capacity: Int = DEFAULT_CAPACITY) {
 
@@ -46,6 +49,9 @@ class BufferListModel(private val capacity: Int = DEFAULT_CAPACITY) {
 
     /** True while the special `*Occur*` buffer is alive (FR-O5). */
     val hasOccur: Boolean get() = mru.any { it.path == OCCUR_PATH }
+
+    /** True while the special `*Clocktable*` buffer is alive (S-045 FR-C2.2). */
+    val hasClocktable: Boolean get() = mru.any { it.path == CLOCKTABLE_PATH }
 
     /**
      * Opens [path] in [view]: an existing buffer moves to the front and updates
@@ -84,15 +90,7 @@ class BufferListModel(private val capacity: Int = DEFAULT_CAPACITY) {
      * Sets the `*Occur*` slot (FR-O5): always exactly one entry, replaced and
      * moved to the front on every new occur (`present = true`); `false` kills it.
      */
-    fun setOccur(present: Boolean) {
-        if (!present) {
-            killOccur()
-            return
-        }
-        val index = mru.indexOfFirst { it.path == OCCUR_PATH }
-        if (index >= 0) mru.removeAt(index)
-        mru.add(0, BufferEntry(OCCUR_PATH, BufferView.OUTLINE))
-    }
+    fun setOccur(present: Boolean) = setSpecial(OCCUR_PATH, present)
 
     /** Kills the `*Occur*` buffer; no-op when it is not present (FR-O5). */
     fun killOccur() {
@@ -100,21 +98,43 @@ class BufferListModel(private val capacity: Int = DEFAULT_CAPACITY) {
     }
 
     /**
+     * Sets the `*Clocktable*` slot (S-045 FR-C2.2, T-258): the `*Occur*` rule —
+     * one entry, replaced and touched to the front on every new report.
+     */
+    fun setClocktable(present: Boolean) = setSpecial(CLOCKTABLE_PATH, present)
+
+    /** Kills the `*Clocktable*` buffer; no-op when it is not present. */
+    fun killClocktable() {
+        kill(CLOCKTABLE_PATH)
+    }
+
+    private fun setSpecial(path: String, present: Boolean) {
+        if (!present) {
+            kill(path)
+            return
+        }
+        val index = mru.indexOfFirst { it.path == path }
+        if (index >= 0) mru.removeAt(index)
+        mru.add(0, BufferEntry(path, BufferView.OUTLINE))
+    }
+
+    /**
      * LRU eviction of clean file buffers while more than [capacity] are open
      * (FR-B1). Dirty buffers are never evicted, so the list may stay above
-     * [capacity] when everything is dirty; the current buffer (the first one) and
-     * `*Occur*` are never evicted. Returns the evicted paths, oldest first, so
-     * the caller can release their state.
+     * [capacity] when everything is dirty; the current buffer (the first one)
+     * and the special slots (`*Occur*`/`*Clocktable*`) are never evicted.
+     * Returns the evicted paths, oldest first, so the caller can release their
+     * state.
      */
     fun evictOverflow(): List<String> {
-        var fileBuffers = mru.count { it.path != OCCUR_PATH }
+        var fileBuffers = mru.count { !isSpecial(it.path) }
         if (fileBuffers <= capacity) return emptyList()
 
         val evicted = mutableListOf<String>()
         var index = mru.lastIndex
         while (fileBuffers > capacity && index > 0) {
             val entry = mru[index]
-            if (entry.path != OCCUR_PATH && entry.path !in dirty) {
+            if (!isSpecial(entry.path) && entry.path !in dirty) {
                 mru.removeAt(index)
                 evicted += entry.path
                 fileBuffers--
@@ -130,5 +150,11 @@ class BufferListModel(private val capacity: Int = DEFAULT_CAPACITY) {
 
         /** Path of the special occur-results buffer (FR-O5). */
         const val OCCUR_PATH: String = "*Occur*"
+
+        /** Path of the special clocktable-report buffer (S-045 FR-C2.2). */
+        const val CLOCKTABLE_PATH: String = "*Clocktable*"
+
+        /** Special (non-file) buffer slots: MRU members, never evicted/persisted. */
+        fun isSpecial(path: String): Boolean = path == OCCUR_PATH || path == CLOCKTABLE_PATH
     }
 }

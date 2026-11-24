@@ -58,6 +58,11 @@ class NoopEmacsEngine : EmacsEngine {
         timeout: Duration,
     ): EngineResult<ExportRunResult> = unavailable()
 
+    override suspend fun clockTable(
+        request: ClockTableParams,
+        timeout: Duration,
+    ): EngineResult<ClockTableResult> = unavailable()
+
     override suspend fun cancel(
         requestId: Long?,
         timeout: Duration,

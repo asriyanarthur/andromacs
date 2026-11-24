@@ -88,6 +88,12 @@ object MxCommands {
     const val PROJECT_REPLACE = "project-replace"
     const val PROJECT_QUERY_REPLACE_REGEXP = "project-query-replace-regexp"
 
+    // S-045 FR-C2.1 (T-258): org-clocktable — read-only ASCII-отчёт времени
+    // через Emacs-движок (clock/table). Общий диспетчер agenda/outline/editor
+    // (диалог scope/block hoisted в AppRoot, сессия activity-scoped); результат
+    // живёт в специальном буфере *Clocktable* (буфер-модель S-041).
+    const val ORG_CLOCKTABLE = "org-clocktable"
+
     /** Commands that need a target headline (FR-T1/FR-T2), by id. */
     val HEADING: List<MxCommand> = listOf(
         MxCommand(
@@ -194,6 +200,14 @@ object MxCommands {
             descriptionRes = R.string.mx_desc_org_clock_out,
             aliases = listOf("отсчёт", "таймер"),
         ),
+        // S-045 FR-C2.1 (T-258): отчёт времени org-clocktable — движковая
+        // команда («(Emacs)»), общий диспетчер agenda/outline/editor.
+        MxCommand(
+            id = ORG_CLOCKTABLE,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_org_clocktable,
+            aliases = listOf("таблица времени", "клоктебл", "clocktable", "время"),
+        ),
         // T-096 (S-016 US-23): экспорт по правилам Org (ox-html/ox-ascii) —
         // нативного экспорта нет, поэтому команда движковая («(Emacs)»).
         MxCommand(
@@ -263,7 +277,7 @@ object MxCommands {
         ),
     )
 
-    /** The 26 commands: heading first, then file/navigation (FR-M3; ред. M58, T-257). */
+    /** The 27 commands: heading first, then file/navigation (FR-M3; ред. M59, T-258). */
     val ALL: List<MxCommand> = HEADING + FILE
 
     /**
@@ -344,18 +358,20 @@ object MxCommands {
 
     /**
      * The agenda palette (S-038 FR-G2, ред. M47, T-227; ред. M54, T-240;
-     * ред. M56, T-249): only the commands that apply to the agenda.
-     * `agenda-help` (S-043 FR-13: the «?» button is gone, help lives in M-x)
-     * while [helpAvailable]; `org-capture` while the route exposes its callback
-     * ([captureAvailable]); the buffer commands `list-buffers`/`switch-to-buffer`
-     * (S-041 FR-M1/M3, OQ-S041-7) while the route exposes theirs
-     * ([listBuffersAvailable]/[switchBufferAvailable]) — Emacs `C-x b` works
-     * from anywhere; the project-replace pair (S-044 FR-R2/FR-R3, T-257) while
-     * the route exposes its dispatcher ([projectReplaceAvailable]).
-     * `occur`/`kill-buffer` are hidden (no current buffer on the
-     * agenda), `org-agenda-list` is hidden (the agenda is already open) and the
-     * outline heading/file commands do not apply. With every callback present
-     * the palette holds **6** commands, by id (FR-M3). Pure, JVM-testable.
+     * ред. M56, T-249; ред. M59, T-258): only the commands that apply to the
+     * agenda. `agenda-help` (S-043 FR-13: the «?» button is gone, help lives in
+     * M-x) while [helpAvailable]; `org-capture` while the route exposes its
+     * callback ([captureAvailable]); the buffer commands `list-buffers`/
+     * `switch-to-buffer` (S-041 FR-M1/M3, OQ-S041-7) while the route exposes
+     * theirs ([listBuffersAvailable]/[switchBufferAvailable]) — Emacs `C-x b`
+     * works from anywhere; the project-replace pair (S-044 FR-R2/FR-R3, T-257)
+     * while the route exposes its dispatcher ([projectReplaceAvailable]);
+     * `org-clocktable` (S-045 FR-C2.1, T-258) while the route exposes its
+     * dispatcher ([clocktableAvailable]). `occur`/`kill-buffer` are hidden (no
+     * current buffer on the agenda), `org-agenda-list` is hidden (the agenda is
+     * already open) and the outline heading/file commands do not apply. With
+     * every callback present the palette holds **7** commands, by id (FR-M3).
+     * Pure, JVM-testable.
      */
     fun forAgenda(
         captureAvailable: Boolean,
@@ -363,10 +379,12 @@ object MxCommands {
         switchBufferAvailable: Boolean = false,
         helpAvailable: Boolean = true,
         projectReplaceAvailable: Boolean = false,
+        clocktableAvailable: Boolean = false,
     ): List<MxCommand> = listOfNotNull(
         if (helpAvailable) AGENDA_FILE.first() else null,
         if (listBuffersAvailable) byId(LIST_BUFFERS) else null,
         if (captureAvailable) byId(ORG_CAPTURE) else null,
+        if (clocktableAvailable) byId(ORG_CLOCKTABLE) else null,
         if (projectReplaceAvailable) byId(PROJECT_QUERY_REPLACE_REGEXP) else null,
         if (projectReplaceAvailable) byId(PROJECT_REPLACE) else null,
         if (switchBufferAvailable) byId(SWITCH_TO_BUFFER) else null,
@@ -374,20 +392,22 @@ object MxCommands {
 
     /**
      * The editor palette (S-038 FR-E2, ред. M53, T-235; ред. T-236; ред. M54,
-     * T-240; ред. M57, T-254/T-255; ред. M58, T-256/T-257): **18 commands** —
-     * the heading commands that apply to the headline under the cursor
-     * (`org-todo`, `org-schedule`, `org-deadline`, `org-id-get-create`) and
-     * the file/buffer actions (`isearch-forward`, `kill-buffer`,
-     * `list-buffers`, `occur`, `org-time-stamp`, `project-query-replace-regexp`,
-     * `project-replace`, `query-replace`, `query-replace-regexp`,
-     * `save-buffer`, `switch-to-buffer`, `undo`, `undo-redo`, `widen`).
+     * T-240; ред. M57, T-254/T-255; ред. M58, T-256/T-257; ред. M59, T-258):
+     * **19 commands** — the heading commands that apply to the headline under
+     * the cursor (`org-todo`, `org-schedule`, `org-deadline`, `org-id-get-create`)
+     * and the file/buffer actions (`isearch-forward`, `kill-buffer`,
+     * `list-buffers`, `occur`, `org-clocktable`, `org-time-stamp`,
+     * `project-query-replace-regexp`, `project-replace`, `query-replace`,
+     * `query-replace-regexp`, `save-buffer`, `switch-to-buffer`, `undo`,
+     * `undo-redo`, `widen`).
      * Order follows FR-M3: heading group first, then
      * file group, each by id. The editor-only entries come from [EDITOR_FILE]
      * (they are not in [ALL]); the buffer commands, `isearch-forward` (S-043
      * FR-5: the inplace find panel over the buffer text), `org-time-stamp`
      * (S-043 FR-12: active timestamp at the cursor), the replace pair (S-044
      * FR-R1: interactive buffer replacement), the project-replace pair (S-044
-     * FR-R2: shared dispatcher over the mirror) and `widen` are the
+     * FR-R2: shared dispatcher over the mirror), `org-clocktable` (S-045
+     * FR-C2.1: shared clocktable dispatcher) and `widen` are the
      * shared/registry entries. Pure, JVM-testable; [forAgenda] is untouched.
      */
     fun forEditor(): List<MxCommand> =
@@ -405,6 +425,7 @@ object MxCommands {
                     byId(KILL_BUFFER),
                     byId(LIST_BUFFERS),
                     byId(OCCUR),
+                    byId(ORG_CLOCKTABLE),
                     byId(PROJECT_QUERY_REPLACE_REGEXP),
                     byId(PROJECT_REPLACE),
                     byId(SWITCH_TO_BUFFER),
@@ -443,4 +464,21 @@ object MxCommands {
      * panel mirrors the FAB palette (pattern S-038 FR-G3, [QUICK_OUTLINE]).
      */
     val QUICK_OCCUR: List<MxCommand> = forOccur()
+
+    /**
+     * The `*Clocktable*` palette (S-045 FR-C2.2, T-258): **4** commands by id —
+     * `kill-buffer` (kills the `*Clocktable*` slot), `list-buffers` (opens the
+     * left panel), `org-clocktable` (a new report replaces the table, US-88)
+     * and `switch-to-buffer` (the buffer sheet). The org heading/file commands
+     * do not apply (no file/headlines under the report) — the same «only what
+     * applies» rule as [forOccur]; isearch is out of v1 scope (the report is a
+     * static read-only text). Pure, JVM-testable; the shared registry entries
+     * are reused (the same objects as in [ALL]).
+     */
+    fun forClocktable(): List<MxCommand> = listOfNotNull(
+        byId(KILL_BUFFER),
+        byId(LIST_BUFFERS),
+        byId(ORG_CLOCKTABLE),
+        byId(SWITCH_TO_BUFFER),
+    )
 }

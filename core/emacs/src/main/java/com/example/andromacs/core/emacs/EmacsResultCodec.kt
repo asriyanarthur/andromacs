@@ -100,4 +100,10 @@ object EmacsResultCodec {
         val obj = result as? JsonValue.Obj ?: return null
         return ExportRunResult(outputPath = obj.string("outputPath") ?: return null)
     }
+
+    fun clockTable(result: JsonValue?): ClockTableResult? {
+        val obj = result as? JsonValue.Obj ?: return null
+        val table = obj.string("table") ?: return null
+        return ClockTableResult(table = table, truncated = obj.boolean("truncated") ?: false)
+    }
 }

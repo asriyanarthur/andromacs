@@ -49,6 +49,24 @@ data class OccurSnapshot(
     val sourceRevision: Long? = null,
 )
 
+/**
+ * Static snapshot of one `M-x org-clocktable` run — the content of the special
+ * `*Clocktable*` buffer slot (S-045 FR-C2.2, T-258; the [OccurSnapshot]
+ * pattern). Never persisted: after process death `*Clocktable*` is gone
+ * (FR-B8); a new run replaces the report (US-88).
+ *
+ * @property scope wire scope: a mirror file path or `"all"`
+ * @property block wire block: `today` / `thisweek`
+ * @property table the ASCII org-clocktable text (read-only render)
+ * @property truncated the engine hit its byte budget (S-045 FR-C1.3)
+ */
+data class ClocktableSnapshot(
+    val scope: String,
+    val block: String,
+    val table: String,
+    val truncated: Boolean = false,
+)
+
 /** Immutable UI projection of the registry (MRU order, current first). */
 data class BufferListSnapshot(
     val entries: List<BufferEntry> = emptyList(),
@@ -70,8 +88,9 @@ data class BufferListSnapshot(
  * - the per-buffer outline UI cache (folding/scroll/revision);
  * - the per-path narrowing of the buffer (buffer-local, S-012/S-017 amend).
  *
- * The `*Occur*` slot holds an [OccurSnapshot] (T-239 fills it); it is part of
- * the MRU order but never persisted and never counted against the capacity.
+ * The `*Occur*` slot holds an [OccurSnapshot] (T-239 fills it) and the
+ * `*Clocktable*` slot a [ClocktableSnapshot] (T-258); they are part of the MRU
+ * order but never persisted and never counted against the capacity.
  *
  * All calls happen on the main thread (UI dispatch + ViewModel scopes).
  */
@@ -91,6 +110,11 @@ class BufferRegistry(
 
     /** Content of the `*Occur*` slot (`null` — the buffer is not alive). */
     val occur: StateFlow<OccurSnapshot?> = _occur.asStateFlow()
+
+    private val _clocktable = MutableStateFlow<ClocktableSnapshot?>(null)
+
+    /** Content of the `*Clocktable*` slot (`null` — the buffer is not alive). */
+    val clocktable: StateFlow<ClocktableSnapshot?> = _clocktable.asStateFlow()
 
     /**
      * Last successful occur query of the session (S-041 FR-O1, T-239): the
@@ -134,6 +158,7 @@ class BufferRegistry(
     fun kill(path: String): Boolean {
         releaseState(path)
         if (path == BufferListModel.OCCUR_PATH) _occur.value = null
+        if (path == BufferListModel.CLOCKTABLE_PATH) _clocktable.value = null
         val removed = model.kill(path)
         publish()
         return removed
@@ -151,6 +176,21 @@ class BufferRegistry(
         }
         _occur.value = snapshot
         model.setOccur(true)
+        publish()
+    }
+
+    /**
+     * Replaces the `*Clocktable*` slot (S-045 FR-C2.2, US-88): a new report
+     * replaces the table and touches the MRU front; `null` kills the buffer.
+     * The [setOccur] pattern.
+     */
+    fun setClocktable(snapshot: ClocktableSnapshot?) {
+        if (snapshot == null) {
+            kill(BufferListModel.CLOCKTABLE_PATH)
+            return
+        }
+        _clocktable.value = snapshot
+        model.setClocktable(true)
         publish()
     }
 
@@ -192,21 +232,21 @@ class BufferRegistry(
 
     // --- process-death restore (FR-B8) --------------------------------------
 
-    /** Entries worth persisting: the file buffers in MRU order, no `*Occur*`. */
+    /** Entries worth persisting: the file buffers in MRU order, no special slots. */
     fun persistableEntries(): List<BufferEntry> =
-        model.entries.filter { it.path != BufferListModel.OCCUR_PATH }
+        model.entries.filter { !BufferListModel.isSpecial(it.path) }
 
     /**
      * Restores the saved list after process death — ONLY into an empty
      * registry (a rotation finds the live registry and keeps it). Dirty
-     * flags, caches and `*Occur*` are not restored (FR-B8); the restored
-     * buffers open fresh from the mirror when switched to.
+     * flags, caches and the special slots are not restored (FR-B8); the
+     * restored buffers open fresh from the mirror when switched to.
      */
     fun restore(entries: List<BufferEntry>) {
         if (model.entries.isNotEmpty()) return
         // Touch oldest-first so the saved MRU order comes out right; the
         // model evicts overflow (nothing is attached yet, so nothing leaks).
-        entries.filter { it.path != BufferListModel.OCCUR_PATH }
+        entries.filter { !BufferListModel.isSpecial(it.path) }
             .asReversed()
             .forEach { model.touch(it.path, it.lastView) }
         publish()
@@ -231,13 +271,13 @@ class BufferRegistry(
  * `Saver` of the persistable buffer list (S-041 FR-B8, TC-3; the
  * [com.example.andromacs.ui.navigation.NavStateSaver] pattern): a flat
  * `ArrayList` of `path, lastView.name` string pairs — Bundle primitives
- * only, so the list survives process death. `*Occur*` is never saved;
- * corrupted data restores as `null` (Compose falls back to the initial
- * value instead of crashing).
+ * only, so the list survives process death. Special slots (`*Occur*`,
+ * `*Clocktable*`) are never saved; corrupted data restores as `null`
+ * (Compose falls back to the initial value instead of crashing).
  */
 val BufferListSaver: Saver<List<BufferEntry>, Any> = listSaver(
     save = { entries ->
-        entries.filter { it.path != BufferListModel.OCCUR_PATH }
+        entries.filter { !BufferListModel.isSpecial(it.path) }
             .flatMap { listOf(it.path, it.lastView.name) }
     },
     restore = { saved ->
@@ -253,7 +293,7 @@ val BufferListSaver: Saver<List<BufferEntry>, Any> = listSaver(
                 val view = viewName?.let { name ->
                     BufferView.entries.firstOrNull { it.name == name }
                 }
-                if (path == null || view == null || path == BufferListModel.OCCUR_PATH) {
+                if (path == null || view == null || BufferListModel.isSpecial(path)) {
                     valid = false
                     break
                 }

@@ -1,0 +1,376 @@
+package com.example.andromacs.feature.clocktable
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.andromacs.R
+import com.example.andromacs.core.parser.OrgParseConfig
+import com.example.andromacs.core.parser.RustOrgParserEngine
+import com.example.andromacs.feature.buffer.BufferListModel
+import com.example.andromacs.feature.buffer.BufferNavigation
+import com.example.andromacs.feature.buffer.BufferRegistry
+import com.example.andromacs.feature.buffer.BufferView
+import com.example.andromacs.feature.buffer.ClocktableSnapshot
+import com.example.andromacs.feature.files.FileDrawerContent
+import com.example.andromacs.feature.files.FolderSetupState
+import com.example.andromacs.feature.outline.NarrowingSession
+import com.example.andromacs.feature.outline.OutlineDocumentRepository
+import com.example.andromacs.feature.outline.OutlineLoadResult
+import com.example.andromacs.feature.outline.OutlineRoute
+import com.example.andromacs.ui.navigation.BackSignals
+import com.example.andromacs.ui.navigation.DrawerHost
+import com.example.andromacs.ui.navigation.HomeScreen
+import com.example.andromacs.ui.navigation.NavState
+import com.example.andromacs.ui.navigation.NavigationBackHandler
+import com.example.andromacs.ui.navigation.Screen
+import com.example.andromacs.ui.theme.AndromacsTheme
+import kotlinx.coroutines.launch
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Instrumented `*Clocktable*` flows (S-045 FR-C2.2, T-258): the read-only
+ * report render (monospace table + scope/block subtitle + truncation note),
+ * the unavailable state after kill/process death, the M-x palette
+ * (kill/list/switch + re-run) and the drawer life of the special slot.
+ *
+ * The harness wires the REAL components like AppRoot (registration on top
+ * change, [BufferNavigation] rules, the single [NavigationBackHandler]);
+ * only the folder mirror is fake — no user files are touched.
+ */
+@RunWith(AndroidJUnit4::class)
+class ClocktableScreenTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private class FakeOutlineRepository(private val text: String) : OutlineDocumentRepository {
+        override suspend fun load(relativePath: String): OutlineLoadResult =
+            OutlineLoadResult.Loaded(
+                document = RustOrgParserEngine.parseText(text, relativePath, OrgParseConfig.DEFAULT),
+                rawText = text,
+            )
+
+        override suspend fun revision(relativePath: String): Long? = 5L
+    }
+
+    private val outlineRepository = FakeOutlineRepository("* Top\ntop body\n")
+    private val session = NarrowingSession()
+    private val registry = BufferRegistry(session)
+    private var navStateRef: NavState? = null
+    private var rerunCalls = 0
+
+    private val report = ClocktableSnapshot(
+        scope = "home.org",
+        block = "today",
+        table = "Daily report: [2026-11-24 Tue]\n| File | Headline | Time |\n| ALL *Total time* | *2:30* |\n",
+    )
+
+    @Composable
+    private fun Harness(initial: NavState) {
+        var navState by remember { mutableStateOf(initial) }
+        navStateRef = navState
+        val drawerState = rememberDrawerState(DrawerValue.Closed)
+        val scope = rememberCoroutineScope()
+        val bufferState by registry.state.collectAsState()
+
+        LaunchedEffect(navState.top) {
+            when (val top = navState.top) {
+                is Screen.Outline -> registry.touch(top.path, BufferView.OUTLINE)
+                is Screen.Editor -> registry.touch(top.path, BufferView.EDITOR)
+                else -> Unit
+            }
+        }
+
+        val top = navState.top
+        val currentFilePath = when (top) {
+            is Screen.Outline -> top.path
+            is Screen.Editor -> top.path
+            else -> null
+        }
+        val closeDrawer: () -> Unit = {
+            scope.launch { drawerState.close() }
+            Unit
+        }
+        val openDrawer: () -> Unit = {
+            scope.launch { drawerState.open() }
+            Unit
+        }
+        val killBuffer: (String) -> Unit = { path ->
+            registry.kill(path)
+            navState = BufferNavigation.afterKill(
+                navState,
+                path,
+                registry.state.value.entries,
+                HomeScreen.AGENDA,
+            )
+        }
+
+        NavigationBackHandler(
+            navState = navState,
+            signals = BackSignals(
+                drawerOpen = drawerState.targetValue == DrawerValue.Open,
+            ),
+            onCloseDrawer = closeDrawer,
+            onHandledByScreen = {},
+            onPop = { navState = navState.pop() },
+        )
+
+        DrawerHost(
+            drawerState = drawerState,
+            expanded = false,
+            drawerContent = {
+                FileDrawerContent(
+                    state = FolderSetupState.Loaded(folderUri = "content://test", files = emptyList()),
+                    currentPath = when (top) {
+                        is Screen.Occur -> BufferListModel.OCCUR_PATH
+                        is Screen.Clocktable -> BufferListModel.CLOCKTABLE_PATH
+                        else -> currentFilePath
+                    },
+                    buffers = bufferState.entries,
+                    dirtyPaths = bufferState.dirtyPaths,
+                    onBufferClick = { path ->
+                        closeDrawer()
+                        val entry = registry.state.value.entries.firstOrNull { it.path == path }
+                        if (entry != null) {
+                            navState = BufferNavigation.switchTo(navState, entry)
+                        }
+                    },
+                    onBufferKill = killBuffer,
+                    onFileClick = {},
+                    onRefresh = {},
+                    onChooseFolder = {},
+                    onFolderScreen = {},
+                    onSearch = {},
+                    onAgenda = {},
+                    onSettings = {},
+                )
+            },
+        ) {
+            when (val screen = navState.top) {
+                Screen.Agenda -> Box(
+                    modifier = Modifier.fillMaxSize().testTag("agenda-screen"),
+                ) { Text("agenda") }
+                is Screen.Outline -> OutlineRoute(
+                    relativePath = screen.path,
+                    repository = outlineRepository,
+                    narrowingSession = session,
+                    bufferRegistry = registry,
+                    onBack = { navState = navState.pop() },
+                    onEdit = { navState = navState.push(Screen.Editor(screen.path)) },
+                )
+                Screen.Clocktable -> ClocktableRoute(
+                    registry = registry,
+                    onBack = { navState = navState.pop() },
+                    onOpenDrawer = openDrawer,
+                    onSwitchToBuffer = {},
+                    onKillBuffer = { killBuffer(BufferListModel.CLOCKTABLE_PATH) },
+                    onRerun = { rerunCalls++ },
+                )
+                else -> Text("unsupported screen")
+            }
+        }
+    }
+
+    private fun setHarness(
+        initial: NavState = NavState.of(Screen.Agenda)
+            .push(Screen.Outline("home.org"))
+            .push(Screen.Clocktable),
+        snapshot: ClocktableSnapshot? = report,
+    ) {
+        registry.setClocktable(snapshot)
+        composeRule.setContent { AndromacsTheme { Harness(initial) } }
+        composeRule.waitForIdle()
+    }
+
+    private fun waitTable() {
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("clocktable-table").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun openPalette() {
+        composeRule.onNodeWithTag("clocktable-mx-fab").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    // --- flows ---------------------------------------------------------------
+
+    @Test
+    fun report_showsTheTableAndTheScopeBlockSubtitle() {
+        setHarness()
+        waitTable()
+
+        composeRule.onNodeWithTag("clocktable-table")
+            .assertTextContains("*2:30*", substring = true)
+        composeRule.onNodeWithTag("clocktable-table")
+            .assertTextContains("Daily report:", substring = true)
+        composeRule.onNodeWithTag("clocktable-subtitle").assertTextContains(
+            context.getString(R.string.clocktable_subtitle, "home.org",
+                context.getString(R.string.clocktable_block_today)),
+        )
+        composeRule.onNodeWithTag("clocktable-truncated").assertDoesNotExist()
+    }
+
+    @Test
+    fun truncatedReport_showsTheNote() {
+        setHarness(snapshot = report.copy(truncated = true))
+        waitTable()
+
+        composeRule.onNodeWithTag("clocktable-truncated").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.clocktable_truncated))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun allScope_showsTheMirrorSubtitle() {
+        setHarness(snapshot = report.copy(scope = "all", block = "thisweek"))
+        waitTable()
+
+        composeRule.onNodeWithTag("clocktable-subtitle").assertTextContains(
+            context.getString(
+                R.string.clocktable_subtitle,
+                context.getString(R.string.clocktable_scope_all),
+                context.getString(R.string.clocktable_block_week),
+            ),
+        )
+    }
+
+    @Test
+    fun emptySlot_showsUnavailableWithoutCrash() {
+        // The stack restores with Screen.Clocktable on top, but the slot is
+        // empty (kill/process death — the report is never persisted).
+        setHarness(snapshot = null)
+
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("clocktable-unavailable")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("clocktable-unavailable").assertIsDisplayed()
+        assertNull(registry.clocktable.value)
+    }
+
+    @Test
+    fun palette_hasTheFourClocktableCommands() {
+        setHarness()
+        waitTable()
+
+        openPalette()
+        composeRule.onNodeWithTag("mx-item-kill-buffer", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-org-clocktable", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-switch-to-buffer", useUnmergedTree = true).assertIsDisplayed()
+        // Строчные команды и isearch неприменимы к отчёту.
+        composeRule.onNodeWithTag("mx-item-org-todo").assertDoesNotExist()
+        composeRule.onNodeWithTag("mx-item-isearch-forward").assertDoesNotExist()
+    }
+
+    @Test
+    fun mxKillBuffer_killsTheSlotAndPopsToTheSource() {
+        setHarness()
+        waitTable()
+
+        openPalette()
+        composeRule.onNodeWithTag("mx-item-kill-buffer", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+
+        assertNull(registry.clocktable.value)
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("outline-row-0").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(navStateRef?.stack?.none { it is Screen.Clocktable } == true)
+    }
+
+    @Test
+    fun mxRerun_opensTheSessionDialogCallback() {
+        setHarness()
+        waitTable()
+
+        openPalette()
+        composeRule.onNodeWithTag("mx-item-org-clocktable", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+
+        // The AppRoot dispatcher opens the hoisted dialog; the report stays
+        // until a new run replaces it (US-88).
+        assertEquals(1, rerunCalls)
+        assertEquals(report, registry.clocktable.value)
+    }
+
+    @Test
+    fun closeIcon_popsToTheSourceScreen() {
+        setHarness()
+        waitTable()
+
+        composeRule.onNodeWithTag("clocktable-close").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("outline-row-0").fetchSemanticsNodes().isNotEmpty()
+        }
+        // The slot survives the screen close (the buffer stays in the MRU).
+        assertEquals(report, registry.clocktable.value)
+    }
+
+    @Test
+    fun hamburger_opensTheDrawer_clocktableRowIsCurrent() {
+        setHarness()
+        waitTable()
+
+        composeRule.onNodeWithTag("drawer-open").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("drawer-buffers").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("drawer-buffer:${BufferListModel.CLOCKTABLE_PATH}")
+            .assertIsSelected()
+    }
+
+    @Test
+    fun drawerKill_removesTheRowAndTheSnapshot() {
+        setHarness()
+        waitTable()
+
+        composeRule.onNodeWithTag("drawer-open").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("drawer-buffers").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(
+            "drawer-buffer-kill:${BufferListModel.CLOCKTABLE_PATH}",
+            useUnmergedTree = true,
+        ).performClick()
+        composeRule.waitForIdle()
+
+        assertNull(registry.clocktable.value)
+        composeRule.onNodeWithTag("drawer-buffer:${BufferListModel.CLOCKTABLE_PATH}")
+            .assertDoesNotExist()
+    }
+}

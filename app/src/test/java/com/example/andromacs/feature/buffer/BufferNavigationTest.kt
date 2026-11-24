@@ -158,4 +158,85 @@ class BufferNavigationTest {
 
         assertEquals(NavState.of(Screen.Agenda), next)
     }
+
+    // --- *Clocktable* (S-045 FR-C2.2, T-258) ---------------------------------
+
+    @Test
+    fun `the clocktable entry opens the clocktable screen`() {
+        assertEquals(
+            Screen.Clocktable,
+            BufferNavigation.screenOf(BufferEntry(BufferListModel.CLOCKTABLE_PATH, BufferView.OUTLINE)),
+        )
+    }
+
+    @Test
+    fun `switch replaces the top clocktable screen`() {
+        val state = NavState.of(Screen.Agenda)
+            .push(Screen.Outline("a.org"))
+            .push(Screen.Clocktable)
+
+        val next = BufferNavigation.switchTo(state, BufferEntry("b.org", BufferView.OUTLINE))
+
+        assertEquals(
+            listOf(Screen.Agenda, Screen.Outline("a.org"), Screen.Outline("b.org")),
+            next.stack,
+        )
+    }
+
+    @Test
+    fun `switch to clocktable replaces the top file screen`() {
+        val state = NavState.of(Screen.Agenda).push(Screen.Outline("a.org"))
+
+        val next = BufferNavigation.switchTo(
+            state,
+            BufferEntry(BufferListModel.CLOCKTABLE_PATH, BufferView.OUTLINE),
+        )
+
+        assertEquals(listOf(Screen.Agenda, Screen.Clocktable), next.stack)
+    }
+
+    @Test
+    fun `killing clocktable while its screen is on top pops`() {
+        val state = NavState.of(Screen.Agenda)
+            .push(Screen.Outline("a.org"))
+            .push(Screen.Clocktable)
+
+        val next = BufferNavigation.afterKill(
+            state,
+            BufferListModel.CLOCKTABLE_PATH,
+            listOf(BufferEntry("a.org", BufferView.OUTLINE)),
+            HomeScreen.AGENDA,
+        )
+
+        assertEquals(listOf(Screen.Agenda, Screen.Outline("a.org")), next.stack)
+    }
+
+    @Test
+    fun `killing clocktable off top keeps the stack`() {
+        val state = NavState.of(Screen.Agenda)
+            .push(Screen.Clocktable)
+            .push(Screen.Outline("a.org"))
+
+        val next = BufferNavigation.afterKill(
+            state,
+            BufferListModel.CLOCKTABLE_PATH,
+            listOf(BufferEntry("a.org", BufferView.OUTLINE)),
+            HomeScreen.AGENDA,
+        )
+
+        assertEquals(state, next)
+    }
+
+    @Test
+    fun `the clocktable entry is never a kill fallback`() {
+        val state = NavState.of(Screen.Agenda).push(Screen.Outline("a.org"))
+        val remaining = listOf(
+            BufferEntry(BufferListModel.CLOCKTABLE_PATH, BufferView.OUTLINE),
+            BufferEntry("b.org", BufferView.OUTLINE),
+        )
+
+        val next = BufferNavigation.afterKill(state, "a.org", remaining, HomeScreen.AGENDA)
+
+        assertEquals(Screen.Outline("b.org"), next.top)
+    }
 }

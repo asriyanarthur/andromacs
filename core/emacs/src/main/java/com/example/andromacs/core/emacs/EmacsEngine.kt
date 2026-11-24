@@ -71,6 +71,11 @@ interface EmacsEngine {
         timeout: Duration = DEFAULT_TIMEOUT,
     ): EngineResult<ExportRunResult>
 
+    suspend fun clockTable(
+        request: ClockTableParams,
+        timeout: Duration = DEFAULT_TIMEOUT,
+    ): EngineResult<ClockTableResult>
+
     suspend fun cancel(
         requestId: Long? = null,
         timeout: Duration = DEFAULT_TIMEOUT,

@@ -254,6 +254,12 @@ fun OutlineRoute(
      * calls/tests) — the project commands are hidden (FR-T5 pattern).
      */
     onProjectReplace: ((Boolean) -> Unit)? = null,
+    /**
+     * Clocktable entry (S-045 FR-C2.1, T-258): the shared dispatcher (AppRoot
+     * opens the hoisted scope/block dialog). `null` (direct calls/tests) —
+     * the command is hidden (FR-T5 pattern).
+     */
+    onClocktable: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: OutlineViewModel = viewModel(
@@ -519,6 +525,8 @@ fun OutlineRoute(
         onKillBuffer = onKillBuffer,
         // S-044 FR-R2/FR-R3 (T-257): общий диспетчер проект-замены.
         onProjectReplace = onProjectReplace,
+        // S-045 FR-C2.1 (T-258): общий диспетчер org-clocktable.
+        onClocktable = onClocktable,
         listState = listState,
         modifier = modifier,
     )
@@ -736,6 +744,11 @@ fun OutlineScreen(
      */
     onProjectReplace: ((Boolean) -> Unit)? = null,
     /**
+     * Clocktable entry (S-045 FR-C2.1, T-258): `null` — the command is hidden
+     * (FR-T5); the callback opens the hoisted scope/block dialog.
+     */
+    onClocktable: (() -> Unit)? = null,
+    /**
      * Scroll state of the outline list (S-041 FR-B5, T-238): the route hoists
      * it to restore the cached position and snapshot it on dispose. Direct
      * calls/tests get a fresh state (the pre-M54 behaviour).
@@ -799,7 +812,7 @@ fun OutlineScreen(
     // (ред. M54, T-240): the buffer commands (list-buffers/switch-to-buffer/
     // kill-buffer) are ALWAYS visible — a null callback is a no-op, not a
     // hidden item; `occur` follows FR-T5 (no controller — no command).
-    val mxCommands = remember(onOpenAgenda, onOpenCapture, onExport, onCreateId, onOccur, onClockOut, onOpenVersions, onProjectReplace) {
+    val mxCommands = remember(onOpenAgenda, onOpenCapture, onExport, onCreateId, onOccur, onClockOut, onOpenVersions, onProjectReplace, onClocktable) {
         MxCommands.ALL.filter { command ->
             when (command.id) {
                 MxCommands.ORG_AGENDA_LIST -> onOpenAgenda != null
@@ -816,6 +829,8 @@ fun OutlineScreen(
                 MxCommands.PROJECT_REPLACE,
                 MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
                 -> onProjectReplace != null
+                // S-045 FR-C2.1 (T-258): org-clocktable — по живому диспетчеру.
+                MxCommands.ORG_CLOCKTABLE -> onClocktable != null
                 else -> true
             }
         }
@@ -868,6 +883,9 @@ fun OutlineScreen(
             // зеркала (диалог ввода hoisted в AppRoot).
             MxCommands.PROJECT_REPLACE -> onProjectReplace?.invoke(false)
             MxCommands.PROJECT_QUERY_REPLACE_REGEXP -> onProjectReplace?.invoke(true)
+            // S-045 FR-C2.1 (T-258): org-clocktable — общий диспетчер
+            // (диалог scope/block hoisted в AppRoot).
+            MxCommands.ORG_CLOCKTABLE -> onClocktable?.invoke()
         }
     }
     val mxHeadingCommand: (String, Headline) -> Unit = { id, headline ->

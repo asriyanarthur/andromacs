@@ -23,7 +23,8 @@ package com.example.andromacs.ui.navigation
  * - [AgendaHelp] — справка повестки;
  * - [FileVersions] — история версий файла;
  * - [VersionView] — текст выбранной версии файла;
- * - [Occur] — специальный буфер `*Occur*` (результаты `M-x occur`).
+ * - [Occur] — специальный буфер `*Occur*` (результаты `M-x occur`);
+ * - [Clocktable] — специальный буфер `*Clocktable*` (отчёт `M-x org-clocktable`).
  *
  * Модель чистая: не зависит от Compose/UI и подключается в T-146.
  */
@@ -148,6 +149,16 @@ sealed interface Screen {
      * недоступны» (FR-O5/B8).
      */
     data object Occur : Screen
+
+    /**
+     * Специальный буфер `*Clocktable*` — ASCII-отчёт org-clocktable
+     * (S-045 FR-C2.2, T-258). Параметров нет: таблица живёт в слоте
+     * [com.example.andromacs.feature.buffer.BufferRegistry.clocktable] (не в
+     * стеке), поэтому цель остаётся saveable-примитивом. После смерти
+     * процесса снапшот не восстанавливается — экран показывает «результаты
+     * недоступны» (паттерн [Occur], FR-B8).
+     */
+    data object Clocktable : Screen
 }
 
 /** Экран-источник, с которого открыт поиск (S-026 FR-1). */
@@ -186,6 +197,7 @@ internal object ScreenCodec {
     private const val FILE_VERSIONS = "file_versions"
     private const val VERSION_VIEW = "version_view"
     private const val OCCUR = "occur"
+    private const val CLOCKTABLE = "clocktable"
 
     /** Строка автофокуса «нет» — `Bundle` не хранит `null` в списке надёжно. */
     private const val NO_LINE = -1
@@ -229,6 +241,7 @@ internal object ScreenCodec {
         is Screen.FileVersions -> arrayListOf(FILE_VERSIONS, screen.path)
         is Screen.VersionView -> arrayListOf(VERSION_VIEW, screen.path, screen.hash)
         Screen.Occur -> arrayListOf(OCCUR)
+        Screen.Clocktable -> arrayListOf(CLOCKTABLE)
     }
 
     /** Восстанавливает цель; `null` — повреждённые/неизвестные данные. */
@@ -288,6 +301,7 @@ internal object ScreenCodec {
                 Screen.VersionView(path, hash)
             }
             OCCUR -> Screen.Occur
+            CLOCKTABLE -> Screen.Clocktable
             else -> null
         }
     }

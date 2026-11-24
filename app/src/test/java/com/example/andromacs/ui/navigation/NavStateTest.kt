@@ -43,6 +43,7 @@ class NavStateTest {
         Screen.FileVersions("inbox.org"),
         Screen.VersionView("inbox.org", "0123456789abcdef"),
         Screen.Occur,
+        Screen.Clocktable,
     )
 
     @Test
@@ -218,6 +219,25 @@ class NavStateTest {
             .push(Screen.Outline("home.org", initialStartLine = 42))
             .push(Screen.Occur)
             .push(Screen.Editor("home.org", initialStartLine = 42))
+
+        assertEquals(state, roundTrip(state))
+    }
+
+    // --- Screen.Clocktable (S-045 FR-C2.2, T-258) ----------------------------
+
+    @Test
+    fun codec_roundTripsClocktable() {
+        assertEquals(listOf<Any>("clocktable"), ScreenCodec.encode(Screen.Clocktable))
+        assertEquals(Screen.Clocktable, ScreenCodec.decode(ScreenCodec.encode(Screen.Clocktable)))
+    }
+
+    @Test
+    fun saver_roundTripsClocktableStack() {
+        // The report slot is never persisted: after process death the screen
+        // restores with an empty slot and explains the state (FR-B8).
+        val state = NavState.of(Screen.Agenda)
+            .push(Screen.Outline("home.org"))
+            .push(Screen.Clocktable)
 
         assertEquals(state, roundTrip(state))
     }

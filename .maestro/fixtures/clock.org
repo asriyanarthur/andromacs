@@ -1,0 +1,16 @@
+#+TITLE: clock (T-258, S-045: CLOCK-фикстура для org-clocktable)
+
+* TODO Clock task Alpha
+:LOGBOOK:
+CLOCK: [__TODAY__ __TODAY_DOW__ 09:00]--[__TODAY__ __TODAY_DOW__ 10:30] =>  1:30
+:END:
+
+** Subtask Alpha
+:LOGBOOK:
+CLOCK: [__TODAY__ __TODAY_DOW__ 11:00]--[__TODAY__ __TODAY_DOW__ 12:00] =>  1:00
+:END:
+
+* TODO Clock task Beta
+:LOGBOOK:
+CLOCK: [__TODAY__ __TODAY_DOW__ 14:00]--[__TODAY__ __TODAY_DOW__ 14:45] =>  0:45
+:END:

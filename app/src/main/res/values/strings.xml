@@ -58,6 +58,27 @@
     <string name="occur_loading">Ищем…</string>
     <string name="occur_unavailable">Результаты недоступны — выполните occur снова</string>
 
+    <!-- Clocktable (T-258, S-045 FR-C2, §7): диалог scope/block и буфер *Clocktable*. -->
+    <string name="clocktable_dialog_title">Таблица времени (org-clocktable)</string>
+    <string name="clocktable_scope_label">Область</string>
+    <string name="clocktable_scope_file">Текущий файл</string>
+    <string name="clocktable_scope_all">Все файлы</string>
+    <string name="clocktable_block_label">Период</string>
+    <string name="clocktable_block_today">Сегодня</string>
+    <string name="clocktable_block_week">Эта неделя</string>
+    <string name="clocktable_run">Построить</string>
+    <string name="clocktable_cancel">Отмена</string>
+    <string name="clocktable_running">Строим таблицу…</string>
+    <string name="clocktable_engine_required">Нужен Emacs-движок: включите его в настройках.</string>
+    <string name="clocktable_engine_unavailable">Emacs-движок недоступен — попробуйте ещё раз.</string>
+    <string name="clocktable_timeout">Emacs-движок не ответил вовремя — попробуйте ещё раз.</string>
+    <string name="clocktable_failed">Не удалось построить таблицу — проверьте файл и движок.</string>
+    <string name="clocktable_title">*Clocktable*</string>
+    <string name="clocktable_subtitle">%1$s · %2$s</string>
+    <string name="clocktable_truncated">Таблица обрезана по лимиту ответа движка</string>
+    <string name="clocktable_empty">CLOCK-данных нет</string>
+    <string name="clocktable_unavailable">Результаты недоступны — выполните org-clocktable снова</string>
+
     <!-- M-x: команды буферов и sheet switch-to-buffer (T-240, S-041 FR-M1/M2, §7) -->
     <string name="mx_desc_occur">Найти строки по regex (Occur)</string>
     <string name="mx_desc_list_buffers">Список буферов (панель)</string>
@@ -156,6 +177,8 @@
     <string name="mx_desc_org_todo">Цикл состояния TODO/DONE</string>
     <string name="mx_desc_org_clock_in">Начать отсчёт времени</string>
     <string name="mx_desc_org_clock_out">Остановить отсчёт</string>
+    <!-- S-045 FR-C2.1 (T-258): org-clocktable — отчёт времени через движок. -->
+    <string name="mx_desc_org_clocktable">Таблица затраченного времени (Emacs)</string>
     <string name="mx_desc_org_refile">Перенести задачу в другой файл</string>
     <string name="mx_desc_org_set_property">Свойства заголовка</string>
     <string name="mx_desc_org_narrow_to_subtree">Сузить до поддерева</string>

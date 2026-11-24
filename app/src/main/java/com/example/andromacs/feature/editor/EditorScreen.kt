@@ -190,6 +190,12 @@ fun EditorRoute(
      * calls/tests) — the M-x project commands are hidden (FR-T5 pattern).
      */
     projectReplaceSession: ProjectReplaceSession? = null,
+    /**
+     * Clocktable entry (S-045 FR-C2.1, T-258): the shared dispatcher (AppRoot
+     * opens the hoisted scope/block dialog). `null` (direct calls/tests) —
+     * the command is hidden (FR-T5 pattern).
+     */
+    onClocktable: (() -> Unit)? = null,
 ) {
     val viewModel: EditorViewModel = viewModel(
         key = "editor:$relativePath",
@@ -390,6 +396,8 @@ fun EditorRoute(
             // sheet and the kill pipeline through the route callbacks.
             onSwitchToBuffer = onSwitchToBuffer,
             onKillBuffer = onKillBuffer,
+            // S-045 FR-C2.1 (T-258): общий диспетчер org-clocktable.
+            onClocktable = onClocktable,
             modifier = modifier,
         )
     }
@@ -553,6 +561,11 @@ fun EditorScreen(
     onProjectAllFile: () -> Unit = {},
     onProjectStop: () -> Unit = {},
     /**
+     * Clocktable entry (S-045 FR-C2.1, T-258): `null` — the command is hidden
+     * (FR-T5); the callback opens the hoisted scope/block dialog.
+     */
+    onClocktable: (() -> Unit)? = null,
+    /**
      * Public occur entry of the editor (S-041 FR-O1, T-239): the M-x `occur`
      * command (T-240) calls this to open the regex dialog; `null` — the
      * command is not shown (the route has no occur controller).
@@ -701,6 +714,7 @@ fun EditorScreen(
                     onProjectSkip = onProjectSkip,
                     onProjectAllFile = onProjectAllFile,
                     onProjectStop = onProjectStop,
+                    onClocktable = onClocktable,
                 )
                 is EditorState.Error -> EditorErrorContent(state = state, onRetry = onRetry)
             }
@@ -855,6 +869,11 @@ private fun EditorContent(
     onProjectSkip: () -> Unit = {},
     onProjectAllFile: () -> Unit = {},
     onProjectStop: () -> Unit = {},
+    /**
+     * Clocktable entry (S-045 FR-C2.1, T-258): `null` — the command is hidden
+     * (FR-T5); the callback opens the hoisted scope/block dialog.
+     */
+    onClocktable: (() -> Unit)? = null,
 ) {
     // Fall back to the whole document if a range does not fit the buffer (the
     // VM re-validates, but the screen must never crash on a stale range).
@@ -934,16 +953,19 @@ private fun EditorContent(
     var mxIdExists by remember { mutableStateOf(false) }
     var mxPlanning by remember { mutableStateOf<MxPlanningTarget?>(null) }
     // S-041 FR-M1/M3 (ред. M54, T-240; ред. M57, T-254/T-255; ред. M58,
-    // T-256/T-257): 18 команд реестра (+query-replace/-regexp S-044 FR-R1,
-    // +project-replace/-regexp S-044 FR-R2); `occur` и проект-пара видны только
-    // при живом колбэке (FR-T5), команды буферов видны всегда (FR-M3).
-    val mxCommands = remember(onOccur, onProjectReplace) {
+    // T-256/T-257; ред. M59, T-258): 19 команд реестра (+query-replace/-regexp
+    // S-044 FR-R1, +project-replace/-regexp S-044 FR-R2, +org-clocktable
+    // S-045 FR-C2.1); `occur`, проект-пара и clocktable видны только при живом
+    // колбэке (FR-T5), команды буферов видны всегда (FR-M3).
+    val mxCommands = remember(onOccur, onProjectReplace, onClocktable) {
         MxCommands.forEditor().filter { command ->
             when (command.id) {
                 MxCommands.OCCUR -> onOccur != null
                 MxCommands.PROJECT_REPLACE,
                 MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
                 -> onProjectReplace != null
+                // S-045 FR-C2.1 (T-258): org-clocktable — по живому диспетчеру.
+                MxCommands.ORG_CLOCKTABLE -> onClocktable != null
                 else -> true
             }
         }
@@ -1395,6 +1417,9 @@ private fun EditorContent(
             // (диалог ввода hoisted в AppRoot, сессия activity-scoped).
             MxCommands.PROJECT_REPLACE -> onProjectReplace?.invoke(false)
             MxCommands.PROJECT_QUERY_REPLACE_REGEXP -> onProjectReplace?.invoke(true)
+            // S-045 FR-C2.1 (T-258): org-clocktable — общий диспетчер
+            // (диалог scope/block hoisted в AppRoot).
+            MxCommands.ORG_CLOCKTABLE -> onClocktable?.invoke()
             // FR-E4: нет сужения → no-op в VM, команда видна.
             MxCommands.WIDEN -> onShowWholeFile()
             // S-043 FR-12 (T-255): активный timestamp сегодня в позицию курсора

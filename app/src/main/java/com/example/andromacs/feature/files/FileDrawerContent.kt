@@ -360,6 +360,9 @@ private fun DrawerBuffers(
         ) {
             buffers.forEach { entry ->
                 val isOccur = entry.path == BufferListModel.OCCUR_PATH
+                // S-045 FR-C2.2 (T-258): *Clocktable* — такой же специальный
+                // слот (моноширинное имя, без вторичной строки пути).
+                val isSpecial = BufferListModel.isSpecial(entry.path)
                 // S-041 FR-O9 ред. M54 dogfood (T-242): on the Occur screen the
                 // caller passes currentPath = OCCUR_PATH, so the special row is
                 // highlighted as the current buffer just like a file row.
@@ -384,12 +387,12 @@ private fun DrawerBuffers(
                             Spacer(Modifier.width(8.dp))
                             Column {
                                 Text(
-                                    text = if (isOccur) entry.path else displayName,
-                                    fontFamily = if (isOccur) AppMono else null,
+                                    text = if (isSpecial) entry.path else displayName,
+                                    fontFamily = if (isSpecial) AppMono else null,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                if (!isOccur && entry.path != displayName) {
+                                if (!isSpecial && entry.path != displayName) {
                                     Text(
                                         text = entry.path,
                                         style = MaterialTheme.typography.bodySmall,

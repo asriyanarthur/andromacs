@@ -90,6 +90,12 @@ class InstrumentedEmacsEngine(
     ): EngineResult<ExportRunResult> =
         logged(EmacsMethods.EXPORT_RUN) { delegate.exportRun(request, timeout) }
 
+    override suspend fun clockTable(
+        request: ClockTableParams,
+        timeout: Duration,
+    ): EngineResult<ClockTableResult> =
+        logged(EmacsMethods.CLOCK_TABLE) { delegate.clockTable(request, timeout) }
+
     override suspend fun cancel(
         requestId: Long?,
         timeout: Duration,

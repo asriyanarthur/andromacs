@@ -35,6 +35,9 @@ import com.example.andromacs.feature.buffer.BufferView
 import com.example.andromacs.feature.capture.CaptureCompletion
 import com.example.andromacs.feature.capture.CaptureRoute
 import com.example.andromacs.feature.capture.CaptureTemplatesRoute
+import com.example.andromacs.feature.clocktable.ClocktableDialog
+import com.example.andromacs.feature.clocktable.ClocktablePhase
+import com.example.andromacs.feature.clocktable.ClocktableRoute
 import com.example.andromacs.feature.diagnostics.DiagnosticsRoute
 import com.example.andromacs.feature.editor.EditorRoute
 import com.example.andromacs.feature.editor.EditorSaveState
@@ -144,7 +147,7 @@ internal fun AppRoot(
     }
     LaunchedEffect(Unit) { bufferRegistry.restore(savedBufferList) }
     LaunchedEffect(bufferState.entries) {
-        savedBufferList = bufferState.entries.filter { it.path != BufferListModel.OCCUR_PATH }
+        savedBufferList = bufferState.entries.filter { !BufferListModel.isSpecial(it.path) }
     }
 
     val top = navState.top
@@ -241,6 +244,12 @@ internal fun AppRoot(
     // подтверждения рисует экран редактора на текущем файле обхода.
     val projectReplace = container.projectReplaceSession
     val projectReplaceState by projectReplace.state.collectAsState()
+    // S-045 FR-C2 (T-258): org-clocktable — общий диспетчер agenda/outline/
+    // editor. Сессия activity-scoped в контейнере; диалог scope/block hoisted
+    // здесь (паттерн projectReplace), результат живёт в слоте *Clocktable*
+    // реестра (буфер-модель S-041, паттерн *Occur*).
+    val clocktable = container.clocktableSession
+    val clocktableState by clocktable.state.collectAsState()
     var projectReplacePattern by rememberSaveable { mutableStateOf("") }
     var projectReplaceWith by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(projectReplaceState.phase) {
@@ -260,11 +269,20 @@ internal fun AppRoot(
             val currentTop = navState.top
             navState = if (currentTop is Screen.Outline ||
                 currentTop is Screen.Editor ||
-                currentTop is Screen.Occur
+                currentTop is Screen.Occur ||
+                currentTop is Screen.Clocktable
             ) {
                 navState.replace(target)
             } else {
                 navState.push(target)
+            }
+        }
+        // S-045 FR-C2.2 (T-258): успешный отчёт открывает буфер *Clocktable*
+        // (push, паттерн *Occur*); повторный запуск с самого экрана отчёта
+        // (US-88) заменяет слот, а не плодит дубли экрана.
+        clocktable.navigate = {
+            if (navState.top !is Screen.Clocktable) {
+                navState = navState.push(Screen.Clocktable)
             }
         }
     }
@@ -276,7 +294,9 @@ internal fun AppRoot(
         top is Screen.Editor ||
         // S-041 FR-O9 (ред. M54 dogfood, T-242): *Occur* — полноправный буфер,
         // левая панель доступна и на его экране (строка *Occur* выделена).
-        top is Screen.Occur
+        top is Screen.Occur ||
+        // S-045 FR-C2.2 (T-258): *Clocktable* — тот же буферный паритет.
+        top is Screen.Clocktable
     val openDrawer: () -> Unit = {
         AppLog.event("ui.drawer.open")
         filterPanelOpen = false
@@ -387,7 +407,9 @@ internal fun AppRoot(
         val isCurrent = (current is Screen.Outline && current.path == path) ||
             (current is Screen.Editor && current.path == path) ||
             // S-041 FR-B3 (T-239): тап по текущему *Occur* — закрыть панель.
-            (current is Screen.Occur && path == BufferListModel.OCCUR_PATH)
+            (current is Screen.Occur && path == BufferListModel.OCCUR_PATH) ||
+            // S-045 FR-C2.2 (T-258): тап по текущему *Clocktable* — то же.
+            (current is Screen.Clocktable && path == BufferListModel.CLOCKTABLE_PATH)
         if (isCurrent) closeDrawer() else switchToBuffer(path)
     }
 
@@ -397,6 +419,7 @@ internal fun AppRoot(
         is Screen.Outline -> top.path
         is Screen.Editor -> top.path
         Screen.Occur -> BufferListModel.OCCUR_PATH
+        Screen.Clocktable -> BufferListModel.CLOCKTABLE_PATH
         else -> null
     }
     // Тап по буферу в sheet: закрыть sheet → переключение по правилу FR-B3
@@ -427,6 +450,10 @@ internal fun AppRoot(
         // вершине — pop (BufferNavigation.afterKill).
         if (path == BufferListModel.OCCUR_PATH) {
             AppLog.event("ui.occur.kill")
+        }
+        // S-045 FR-C2.2 (T-258): kill *Clocktable* — то же правило.
+        if (path == BufferListModel.CLOCKTABLE_PATH) {
+            AppLog.event("ui.clocktable.kill")
         }
         navState = BufferNavigation.afterKill(
             navState,
@@ -478,7 +505,12 @@ internal fun AppRoot(
             state = folderState,
             // S-041 FR-O9 (ред. M54 dogfood, T-242): на экране *Occur* текущий
             // буфер — специальный слот (строка *Occur* выделена), не файл под ним.
-            currentPath = if (top is Screen.Occur) BufferListModel.OCCUR_PATH else currentFilePath,
+            // S-045 (T-258): *Clocktable* — тот же специальный слот.
+            currentPath = when (top) {
+                is Screen.Occur -> BufferListModel.OCCUR_PATH
+                is Screen.Clocktable -> BufferListModel.CLOCKTABLE_PATH
+                else -> currentFilePath
+            },
             buffers = bufferState.entries,
             dirtyPaths = bufferState.dirtyPaths,
             onBufferClick = onBufferClick,
@@ -617,6 +649,9 @@ internal fun AppRoot(
                 // S-044 FR-R2/FR-R3 (T-257): проект-замена доступна с повестки
                 // (общий диспетчер зеркала) — открывает hoisted-диалог ввода.
                 onProjectReplace = { regex -> projectReplace.openInput(regex) },
+                // S-045 FR-C2.1 (T-258): org-clocktable с повестки — текущий
+                // файл стека (если есть), иначе область «все файлы».
+                onClocktable = { clocktable.openInput(currentFilePath) },
                 filterPanelOpen = filterPanelOpen,
                 onOpenFilterPanel = openFilterPanel,
                 onCloseFilterPanel = closeFilterPanel,
@@ -683,6 +718,18 @@ internal fun AppRoot(
                 onCloseFindPanel = closeFindPanel,
                 onSwitchToBuffer = { bufferSheetOpen = true },
                 onKillBuffer = { onBufferKill(BufferListModel.OCCUR_PATH) },
+            )
+
+            // S-045 FR-C2.2 (T-258): *Clocktable* — read-only отчёт в слоте
+            // реестра (паттерн *Occur*): MRU/kill/switch, левая панель, M-x
+            // FAB/палитра; повторный org-clocktable заменяет таблицу (US-88).
+            Screen.Clocktable -> ClocktableRoute(
+                registry = bufferRegistry,
+                onBack = pop,
+                onOpenDrawer = drawerOnOpen,
+                onSwitchToBuffer = { bufferSheetOpen = true },
+                onKillBuffer = { onBufferKill(BufferListModel.CLOCKTABLE_PATH) },
+                onRerun = { clocktable.openInput(currentFilePath) },
             )
 
             Screen.CaptureTemplates -> CaptureTemplatesRoute(
@@ -786,6 +833,8 @@ internal fun AppRoot(
                 // S-044 FR-R2/FR-R3 (T-257): сессия проект-замены — панель
                 // подтверждения обхода и вход M-x рисует экран редактора.
                 projectReplaceSession = projectReplace,
+                // S-045 FR-C2.1 (T-258): org-clocktable из редактора.
+                onClocktable = { clocktable.openInput(screen.path) },
             )
 
             is Screen.FileVersions -> FileVersionsRoute(
@@ -888,6 +937,8 @@ internal fun AppRoot(
                 // S-044 FR-R2/FR-R3 (T-257): проект-замена из outline — тот же
                 // общий диспетчер, что у повестки/редактора.
                 onProjectReplace = { regex -> projectReplace.openInput(regex) },
+                // S-045 FR-C2.1 (T-258): org-clocktable из outline.
+                onClocktable = { clocktable.openInput(screen.path) },
             )
         }
     }
@@ -948,6 +999,22 @@ internal fun AppRoot(
             onDismiss = { projectReplace.dismissDone() },
         )
         else -> Unit
+    }
+
+    // S-045 FR-C2.1 (T-258): диалог scope/block org-clocktable — общий для
+    // agenda/outline/editor (сессия activity-scoped). Отдельное окно
+    // (стандартный AlertDialog): системная «Назад» закрывает сам диалог,
+    // BackRouting не меняется (паттерн project-replace/kill-диалога).
+    if (clocktableState.phase == ClocktablePhase.INPUT ||
+        clocktableState.phase == ClocktablePhase.RUNNING
+    ) {
+        ClocktableDialog(
+            state = clocktableState,
+            onScopeChange = clocktable::selectScope,
+            onBlockChange = clocktable::selectBlock,
+            onRun = clocktable::run,
+            onDismiss = clocktable::dismissInput,
+        )
     }
 
     // Диалог kill dirty-буфера (S-041 FR-B4, T-238): системная «Назад» =
@@ -1022,6 +1089,7 @@ private fun Screen.logName(): String = when (this) {
     is Screen.FileVersions -> "file_versions"
     is Screen.VersionView -> "version_view"
     Screen.Occur -> "occur"
+    Screen.Clocktable -> "clocktable"
 }
 
 /** Верхний открытый файл стека (для подсветки панели и поиска). */

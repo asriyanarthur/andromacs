@@ -107,6 +107,12 @@ class EmacsEngineClient(
     ): EngineResult<ExportRunResult> =
         call(EmacsCall.ExportRun(request), timeout, false, EmacsResultCodec::exportRun)
 
+    override suspend fun clockTable(
+        request: ClockTableParams,
+        timeout: Duration,
+    ): EngineResult<ClockTableResult> =
+        call(EmacsCall.ClockTable(request), timeout, true, EmacsResultCodec::clockTable)
+
     override suspend fun cancel(
         requestId: Long?,
         timeout: Duration,

@@ -11,6 +11,7 @@ import com.example.andromacs.core.database.RoomSearchRepository
 import com.example.andromacs.core.emacs.BundledEmacsInstall
 import com.example.andromacs.core.emacs.BundledEmacsInstaller
 import com.example.andromacs.core.emacs.EmacsAgendaSource
+import com.example.andromacs.core.emacs.EmacsClocktableSource
 import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EmacsEngineConfig
 import com.example.andromacs.core.emacs.EmacsEngineFactory
@@ -60,6 +61,7 @@ import com.example.andromacs.feature.capture.CaptureTemplateRepository
 import com.example.andromacs.feature.capture.CaptureTemplateWriter
 import com.example.andromacs.feature.capture.DataStoreCaptureTemplateRepository
 import com.example.andromacs.feature.capture.EmacsCaptureWriter
+import com.example.andromacs.feature.clocktable.ClocktableSession
 import com.example.andromacs.feature.export.EmacsExportRepository
 import com.example.andromacs.feature.export.MirrorEmacsExportRepository
 import com.example.andromacs.feature.clock.ClockRepository
@@ -220,6 +222,14 @@ class AppContainer(context: Context) {
      */
     val emacsExportSource: EmacsExportSource by lazy {
         EmacsExportSource(engine = { emacsEngine })
+    }
+
+    /**
+     * `clock/table` source (T-258, S-045 FR-C1). The engine is resolved per
+     * call, so a settings change/restart is picked up automatically.
+     */
+    val emacsClocktableSource: EmacsClocktableSource by lazy {
+        EmacsClocktableSource(engine = { emacsEngine })
     }
 
     /**
@@ -487,6 +497,24 @@ class AppContainer(context: Context) {
         ProjectReplaceSession(
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             search = contentSearchRepository,
+        )
+    }
+
+    /**
+     * Clocktable session (S-045 FR-C2, T-258): activity-scoped holder like
+     * [bufferRegistry]/[projectReplaceSession] — the M-x `org-clocktable`
+     * dispatcher of agenda/outline/editor opens the hoisted scope/block
+     * dialog; a successful report fills the `*Clocktable*` slot of the
+     * registry (read-only, no save pipeline). The orchestration scope is
+     * Main.immediate; the engine call suspends on the transport inside the
+     * source (the UI stays responsive).
+     */
+    val clocktableSession: ClocktableSession by lazy {
+        ClocktableSession(
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            registry = bufferRegistry,
+            source = emacsClocktableSource,
+            engine = { emacsEngine },
         )
     }
 
