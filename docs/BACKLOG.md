@@ -40,7 +40,7 @@
 | [T-252](tasks/T-252-landscape-modal-drawer.md) | FR-2: landscape — drawer всегда modal | done (2026-11-24; DrawerHostTest 3/0, DrawerOrientationTest 4/0; Круги: 1, executor flash) |
 | [T-253](tasks/T-253-widen-focus-anchor.md) | FR-8: widen сохраняет якорь фокуса задачи | done (2026-11-24; OutlineViewModelTest 85/0, OutlineScreenTest+FileDrawerTest 73/0; Круги: 1, executor flash) |
 | [T-254](tasks/T-254-search-overhaul.md) | FR-5: поиск M-x/10%/Back/regexp/editor-find | done (2026-11-24; parser 389/0, app 870/0, instrumented 130/0, Maestro 5/5 + флоу 102; Круги: 1, executor-pro) |
-| [T-255](tasks/T-255-mx-full-topbar-date.md) | FR-9/10/12: полный M-x, чистка панели outline, org-time-stamp | todo (после T-254) |
+| [T-255](tasks/T-255-mx-full-topbar-date.md) | FR-9/10/12: полный M-x, чистка панели outline, org-time-stamp | done (2026-11-24; app 884/0, instrumented 107/0, Maestro 14/14; Круги: 1, executor-pro) |
 
 ## M55 — Быстрая agenda (S-042 accepted 2026-11-23, «apply»; дефолты §16)
 
