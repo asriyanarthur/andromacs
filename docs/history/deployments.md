@@ -11,6 +11,7 @@
 
 | Дата | Milestone / задача | Коммит | Размер (Б) | sha256 | Примечание |
 |---|---|---|---|---|---|
+| 2026-11-24 | Финал пакета S-043 (M55…M59, гейт T-259/T-261) | `6ca3927` | 48 057 006 | `db0148f4b43d693d…` | Полный пакет: быстрая agenda (нативный дефолт/индекс моста v7/коалесинг), agenda UX (жесты/‹ ›/3 режима/теги) + иконка андроид, шрифт XS/S/M/L, landscape-drawer, widen-якорь, поиск M-x/10%/Back/regexp/editor-find, полный M-x + org-time-stamp, replace буфера/проекта, org-clocktable (*Clocktable*); гейт: JVM 2125/0, connected 325/0, selftest 241/0, Maestro 39/39, check-90 PASS |
 | 2026-11-24 | M58 (T-256+T-257) | `60b6d77` | 48 281 786 | `33142f8fabb99e27…` | Replace: query-replace буфера (y/n/!/q, undo по шагам, флоу 103) + project-replace по зеркалу (dry-run, CAS-конфликты, стоп сохраняет, флоу 104); JVM 2078/0, connected 180/0+46/0 |
 | 2026-11-24 | M57 (T-251…T-255) | `d184825` | 48 031 394 | `e4e00fc1845a9943…` | Шрифт XS/S/M/L; landscape-drawer modal; widen-якорь фокуса; поиск M-x/10%/Back/regexp/editor-find (флоу 102); полный M-x + панель outline иконки + org-time-stamp; app 884/0, instrumented 107/0, Maestro 14/14 |
 | 2026-11-24 | M56 (T-249+T-250) | `4f36941` | 48 259 446 | `891469fecf0ea1c1…` | Agenda UX: тап—открыть без сужения/долгий—меню, нижняя панель ‹ › + 3 режима вида (Неделя/Список/Даты), теги-чипы; иконка андроид #3DDC84 на #7F5AB6; app 840/0, AgendaScreenTest 59/0, Maestro 00,70,75,80,85 — 5/0 (30 флоу ☰→свайп — полный сьют на финальном гейте) |
