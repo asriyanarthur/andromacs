@@ -5,11 +5,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,6 +28,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,8 +64,9 @@ import com.example.andromacs.feature.mx.MxQuickPanel
 import com.example.andromacs.feature.outline.OutlineDocumentRepository
 import com.example.andromacs.ui.navigation.RightDrawerHost
 import com.example.andromacs.ui.navigation.Screen
+import com.example.andromacs.ui.scroll.MatchScrollPosition
+import com.example.andromacs.ui.scroll.scrollRowToTopGap
 import com.example.andromacs.ui.theme.AppMono
-import kotlin.math.roundToInt
 
 /**
  * Route of the `*Occur*` screen (S-041 FR-O3/O4/O7/O9, T-239; ред. M54 dogfood,
@@ -237,18 +241,20 @@ fun OccurScreen(
     var currentIndex by remember(snapshot, findQuery, findRegexMode) { mutableStateOf(0) }
     val currentMatch = findMatches.getOrNull(currentIndex)
     val matchesByRow = remember(findMatches) { findMatches.groupBy { match -> match.rowIndex } }
-    // FR-O10; ред. S-043 FR-5 (T-254): the list scrolls to the row of the
-    // current match positioned ~10% of the viewport height from the top.
+    // FR-O10; ред. S-043 FR-5 (T-254, T-262): the list scrolls to the row of the
+    // current match positioned ~10% of the viewport height from the top — for
+    // EVERY match, including a row that is already on screen (the shared
+    // outline helper: scrollBy for a visible row, scrollToItem otherwise).
     val listState: LazyListState = rememberLazyListState()
-    LaunchedEffect(currentIndex, findMatches) {
+    // T-262 круг 3: gap считается от ТЕКУЩЕГО viewport. Пока идёт анимация
+    // IME (imePadding ужимает контент), viewport меняется ступенями — эффект
+    // перезапускается по его величине и доводит строку к 10% ВИДИМОЙ области.
+    val viewportHeight by remember(listState) {
+        derivedStateOf { listState.layoutInfo.viewportSize.height }
+    }
+    LaunchedEffect(currentIndex, findMatches, viewportHeight) {
         val match = findMatches.getOrNull(currentIndex) ?: return@LaunchedEffect
-        val viewportHeight = listState.layoutInfo.viewportSize.height
-        val offset = if (viewportHeight > 0) {
-            -(viewportHeight * 0.1f).roundToInt()
-        } else {
-            0
-        }
-        listState.scrollToItem(match.rowIndex, offset)
+        listState.scrollRowToTopGap(match.rowIndex)
     }
 
     // ------------------------------------------------------------------
@@ -367,7 +373,14 @@ fun OccurScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding),
+                    .padding(padding)
+                    // S-043 FR-5 (ред. T-262, круг 3): пока открыта клавиатура
+                    // (панель поиска), контент ужимается НАД IME — иначе система
+                    // панорамирует окно (adjustPan) и матч «на 10% верха списка»
+                    // уходит за кромку экрана. Паттерн — как в EditorScreen;
+                    // viewport списка после ужатия = видимая область, gap 10%
+                    // считается от него.
+                    .imePadding(),
             ) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     when (state) {
@@ -448,11 +461,22 @@ fun OccurScreen(
                                             .testTag("occur-stale"),
                                     )
                                 }
+                                // S-043 FR-5 (ред. T-262): пока открыта панель
+                                // поиска, у списка есть нижний отступ ≈ viewport −
+                                // gap — иначе матч у КОНЦА списка не поднимается на
+                                // 10% верха (скролл клампится последней строкой).
+                                // viewportHeight объявлен выше — он же ключ доводки.
+                                val findBottomPad = with(LocalDensity.current) {
+                                    MatchScrollPosition
+                                        .bottomPadding(viewportHeight, findOpen)
+                                        .toDp()
+                                }
                                 LazyColumn(
                                     state = listState,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .testTag("occur-list"),
+                                    contentPadding = PaddingValues(bottom = findBottomPad),
                                 ) {
                                     itemsIndexed(
                                         readySnapshot.matches,

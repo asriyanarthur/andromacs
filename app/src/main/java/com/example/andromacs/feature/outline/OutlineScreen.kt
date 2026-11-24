@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,6 +48,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -119,6 +121,8 @@ import com.example.andromacs.feature.todo.TodoCycleRepository
 import com.example.andromacs.feature.todo.TodoFailure
 import com.example.andromacs.ui.navigation.RightDrawerHost
 import com.example.andromacs.ui.navigation.ScreenBackGuard
+import com.example.andromacs.ui.scroll.MatchScrollPosition
+import com.example.andromacs.ui.scroll.scrollRowToTopGap
 import com.example.andromacs.ui.theme.AppMono
 import com.example.andromacs.ui.theme.AndromacsTheme
 import com.example.andromacs.ui.theme.LocalOrgFaces
@@ -127,7 +131,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /**
  * Outline screen route (S-004 FR-7/FR-8, T-025).
@@ -1144,7 +1147,14 @@ fun OutlineScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
+                    .padding(innerPadding)
+                    // S-043 FR-5 (ред. T-262, круг 3): пока открыта клавиатура
+                    // (панель поиска), контент ужимается НАД IME. Без этого
+                    // система панорамирует всё окно (adjustPan) и матч «на 10%
+                    // верха списка» оказывается у кромки экрана/выше неё.
+                    // Паттерн — как в EditorScreen; viewport списка после
+                    // ужатия = видимая область, gap 10% считается от него.
+                    .imePadding(),
             ) {
                 // S-038 FR-T2: the «tap a row» banner sits right under the top bar,
                 // above the error banners — it is the most transient state.
@@ -1414,18 +1424,19 @@ private fun OutlineContent(
     var currentIndex by remember(findMatches) { mutableStateOf(0) }
     val currentMatch = findMatches.getOrNull(currentIndex)
     val matchesByRow = remember(findMatches) { findMatches.groupBy { match -> match.rowIndex } }
-    // FR-S4; ред. S-043 FR-5 (T-254): the list scrolls to the row of the current
-    // match positioned ~10% of the viewport height from the top (a negative
-    // scrollOffset puts the row top BELOW the viewport top by that gap).
-    LaunchedEffect(currentIndex, findMatches) {
+    // FR-S4; ред. S-043 FR-5 (T-254, T-262): the list scrolls to the row of the
+    // current match positioned ~10% of the viewport height from the top — for
+    // EVERY match, including a row that is already on screen (scrollToItem does
+    // not move a visible row; the helper uses scrollBy then).
+    // T-262 круг 3: gap считается от ТЕКУЩЕГО viewport. Пока идёт анимация
+    // IME (imePadding ужимает контент), viewport меняется ступенями — эффект
+    // перезапускается по его величине и доводит строку к 10% ВИДИМОЙ области.
+    val viewportHeight by remember(listState) {
+        derivedStateOf { listState.layoutInfo.viewportSize.height }
+    }
+    LaunchedEffect(currentIndex, findMatches, viewportHeight) {
         val match = findMatches.getOrNull(currentIndex) ?: return@LaunchedEffect
-        val viewportHeight = listState.layoutInfo.viewportSize.height
-        val offset = if (viewportHeight > 0) {
-            -(viewportHeight * 0.1f).roundToInt()
-        } else {
-            0
-        }
-        listState.scrollToItem(match.rowIndex, offset)
+        listState.scrollRowToTopGap(match.rowIndex)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1464,10 +1475,19 @@ private fun OutlineContent(
             // LazyColumn — scroll is never intercepted). The «Найти» panel
             // below shrinks this area, so the button stays above the panel.
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                // S-043 FR-5 (ред. T-262): пока открыта панель поиска, у списка
+                // есть нижний отступ ≈ viewport − gap — иначе матч у КОНЦА списка
+                // не поднимается на 10% верха (скролл клампится последней строкой).
+                // viewportHeight объявлен выше — он же ключ доводки скролла.
+                val findBottomPad = with(LocalDensity.current) {
+                    MatchScrollPosition
+                        .bottomPadding(viewportHeight, findOpen)
+                        .toDp()
+                }
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(vertical = 8.dp),
+                    modifier = Modifier.fillMaxSize().testTag("outline-list"),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp + findBottomPad),
                 ) {
                     itemsIndexed(
                         items = rows,

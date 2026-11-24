@@ -97,6 +97,7 @@ import com.example.andromacs.feature.projectreplace.ProjectReplacePhase
 import com.example.andromacs.feature.projectreplace.ProjectReplaceSession
 import com.example.andromacs.feature.projectreplace.ProjectReplaceState
 import com.example.andromacs.ui.navigation.ScreenBackGuard
+import com.example.andromacs.ui.scroll.MatchScrollPosition
 import com.example.andromacs.ui.theme.AppMono
 import com.example.andromacs.ui.theme.AndromacsTheme
 import com.example.andromacs.ui.theme.LocalOrgFaces
@@ -1194,7 +1195,17 @@ private fun EditorContent(
     }
     // Доводка скролла: как только поле показывает строку матча (после синка
     // окна/текста), ставим её на ~10% высоты viewport сверху.
-    LaunchedEffect(fieldValue.text, layout, pendingFindScroll, fieldValueStartOffset) {
+    // T-262 круг 2: ключ `scrollState.maxValue` — нижний отступ панели поиска
+    // применяется на следующем measure, поэтому первый проход видит СТАРЫЙ
+    // maxValue и цель клампится; при росте maxValue эффект повторяется и
+    // доводит строку (pendingFindScroll снимается только по достижении цели).
+    LaunchedEffect(
+        fieldValue.text,
+        layout,
+        pendingFindScroll,
+        fieldValueStartOffset,
+        scrollState.maxValue,
+    ) {
         val target = pendingFindScroll ?: return@LaunchedEffect
         val textLayout = layout ?: return@LaunchedEffect
         val local = target - fieldOrigin()
@@ -1206,10 +1217,11 @@ private fun EditorContent(
         val line = textLayout.getLineForOffset(local.coerceAtMost(fieldValue.text.length - 1))
         val viewport = scrollState.viewportSize
         val gap = if (viewport > 0) (viewport * 0.1f).roundToInt() else 0
-        val targetPx = (textLayout.getLineTop(line) - gap).roundToInt()
-            .coerceIn(0, maxOf(0, scrollState.maxValue))
+        val targetPx = (textLayout.getLineTop(line) - gap).roundToInt().coerceAtLeast(0)
         scrollState.scrollTo(targetPx)
-        pendingFindScroll = null
+        // scrollTo сам клампит по maxValue; если цель не достигнута — ждём
+        // measure с новым отступом (повтор по ключу maxValue).
+        if (abs(scrollState.value - targetPx) <= 1) pendingFindScroll = null
     }
     // Подсветка в координатах поля (absolute → local), только видимые матчи.
     val findFieldRanges: List<IntRange> = remember(
@@ -1790,6 +1802,16 @@ private fun EditorContent(
         // нижнем углу НАД KeyBar. При открытой IME Column сжимается
         // существующим imePadding, KeyBar остаётся под областью — FAB её не
         // перекрывает и видна всегда в Loaded (решение владельца 2026-11-22).
+        // S-043 FR-5 (ред. T-262): пока открыта панель поиска, скроллируемый
+        // контент поля получает нижний отступ ≈ viewport − gap — иначе матч у
+        // КОНЦА документа не поднимается на 10% верха (scrollTo клампится
+        // maxValue). Высота — scrollState.viewportSize (0 на первом кадре →
+        // пересчёт после меры); при закрытой панели отступа нет.
+        val findBottomPad = with(LocalDensity.current) {
+            MatchScrollPosition
+                .bottomPadding(scrollState.viewportSize, findOpen)
+                .toDp()
+        }
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             BasicTextField(
                 value = fieldValue,
@@ -1813,7 +1835,13 @@ private fun EditorContent(
                     // FR-E11 (T-139): the document scrolls; the Box caps the
                     // height and padding stays inside the scrollable content.
                     .verticalScroll(scrollState)
-                    .padding(16.dp)
+                    .padding(
+                        start = 16.dp,
+                        top = 16.dp,
+                        end = 16.dp,
+                        // T-262: нижний отступ под панель поиска (обычно 16 dp).
+                        bottom = 16.dp + findBottomPad,
+                    )
                     // Observe gestures in the Initial pass without consuming them:
                     // the text field still moves the cursor. A tap on a planning
                     // line opens the date picker (S-024 FR-D1); with Shift active a
