@@ -178,10 +178,15 @@
     <string name="mx_desc_org_capture">Быстрая заметка (capture)</string>
     <!-- T-096 (S-016 US-23): нативного экспорта нет — команда движковая. -->
     <string name="mx_desc_org_export">Экспорт файла в HTML/TXT (Emacs)</string>
+    <!-- S-043 FR-9/FR-10 (T-255): бывшие ⋮-команды outline переехали в M-x. -->
+    <string name="mx_desc_org_query">Emacs-запрос по файлу (org-query)</string>
+    <string name="mx_desc_org_version_history">История версий файла</string>
     <!-- M-x в редакторе (T-235, S-038 §5.6, ред. M53): editor-only команды. -->
     <string name="mx_desc_save_buffer">Сохранить файл</string>
     <string name="mx_desc_undo">Отменить правку</string>
     <string name="mx_desc_undo_redo">Повторить правку</string>
+    <!-- S-043 FR-12 (T-255): активный timestamp сегодня в курсор. -->
+    <string name="mx_desc_org_time_stamp">Вставить дату сегодня (active timestamp)</string>
     <string name="editor_mx_no_headline">Под курсором нет заголовка</string>
     <!-- T-236 (S-009 §18 FR-ID7): org-id-get-create в редакторе. -->
     <string name="editor_id_exists">У заголовка уже есть ID</string>

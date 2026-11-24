@@ -729,7 +729,6 @@ fun OutlineScreen(
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier,
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
     var engineDialogOpen by remember { mutableStateOf(false) }
     var narrowDialogOpen by remember { mutableStateOf(false) }
     // S-037 FR-S1/FR-S5; ред. S-043 FR-5 (T-254): the panel OPENNESS is hoisted
@@ -745,7 +744,6 @@ fun OutlineScreen(
         if (!findOpen) findQuery = ""
     }
     val loadedDocument = (state as? OutlineState.Loaded)?.document
-    val canNarrow = loadedDocument != null && loadedDocument.roots.isNotEmpty()
 
     // ------------------------------------------------------------------
     // T-244 (M54 dogfood-3): one-shot scroll effects.
@@ -787,7 +785,7 @@ fun OutlineScreen(
     // (ред. M54, T-240): the buffer commands (list-buffers/switch-to-buffer/
     // kill-buffer) are ALWAYS visible — a null callback is a no-op, not a
     // hidden item; `occur` follows FR-T5 (no controller — no command).
-    val mxCommands = remember(onOpenAgenda, onOpenCapture, onExport, onCreateId, onOccur) {
+    val mxCommands = remember(onOpenAgenda, onOpenCapture, onExport, onCreateId, onOccur, onClockOut, onOpenVersions) {
         MxCommands.ALL.filter { command ->
             when (command.id) {
                 MxCommands.ORG_AGENDA_LIST -> onOpenAgenda != null
@@ -795,6 +793,11 @@ fun OutlineScreen(
                 MxCommands.ORG_EXPORT -> onExport != null
                 MxCommands.ORG_ID_GET_CREATE -> onCreateId != null
                 MxCommands.OCCUR -> onOccur != null
+                // S-043 FR-9/FR-10 (T-255): бывшие ⋮-пункты — по живому колбэку
+                // (FR-T5, как «История версий» в S-035 FR-E): clock-out скрыт
+                // без колбэка, история версий — без доступной истории.
+                MxCommands.ORG_CLOCK_OUT -> onClockOut != null
+                MxCommands.ORG_VERSION_HISTORY -> onOpenVersions != null
                 else -> true
             }
         }
@@ -828,6 +831,9 @@ fun OutlineScreen(
             MxCommands.WIDEN -> onClearNarrowing()
             MxCommands.ISEARCH_FORWARD -> onOpenFindPanel()
             MxCommands.ORG_MATCH_SPARSE_TREE -> narrowDialogOpen = true
+            // S-043 FR-9/FR-10 (T-255): бывшие ⋮-команды — диспетчеры M-x.
+            MxCommands.ORG_QUERY -> engineDialogOpen = true
+            MxCommands.ORG_VERSION_HISTORY -> onOpenVersions?.invoke()
             MxCommands.ORG_AGENDA_LIST -> onOpenAgenda?.invoke()
             MxCommands.ORG_CAPTURE -> onOpenCapture?.invoke()
             MxCommands.ORG_EXPORT -> onExport?.invoke()
@@ -1016,9 +1022,12 @@ fun OutlineScreen(
     }
     val fileName = relativePath.substringAfterLast('/')
     val onEditAction = onEdit
-    val onSearchAction = onSearch
     val drawerLabel = stringResource(R.string.drawer_open)
-    val searchLabel = stringResource(R.string.files_search)
+    // S-043 FR-9 (T-255): панель = только иконки ← и ☰. «Назад» — иконка с
+    // contentDescription «Назад» (a11y/testTag сохранены); ⌕/«Редактировать»/⋮
+    // убраны — поиск в M-x (isearch-forward), edit — ✎ в ряду действий,
+    // ⋮-команды — в M-x (FR-10).
+    val backLabel = stringResource(R.string.outline_back)
     // S-038 FR-G3/FR-G4 (ред. T-228): horizontal swipe on the outline root,
     // the AgendaScreen pattern (T-222/T-223, порог ≈56.dp). Right-to-left opens
     // the quick RIGHT panel; left-to-right closes it when open, otherwise opens
@@ -1068,8 +1077,13 @@ fun OutlineScreen(
                         )
                     },
                     navigationIcon = {
-                        TextButton(onClick = onBack) {
-                            Text(stringResource(R.string.outline_back))
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .testTag("outline-back")
+                                .semantics { contentDescription = backLabel },
+                        ) {
+                            Text("←", style = MaterialTheme.typography.titleLarge)
                         }
                     },
                     actions = {
@@ -1081,102 +1095,6 @@ fun OutlineScreen(
                                     .semantics { contentDescription = drawerLabel },
                             ) {
                                 Text("☰")
-                            }
-                        }
-                        // FR-B1: search is reachable while a file is already open,
-                        // right from the outline header (S-020, T-115). An icon keeps
-                        // the long «Редактировать» action and the title readable.
-                        if (onSearchAction != null) {
-                            IconButton(
-                                onClick = onSearchAction,
-                                modifier = Modifier
-                                    .testTag("outline-search")
-                                    .semantics { contentDescription = searchLabel },
-                            ) {
-                                Text("⌕", style = MaterialTheme.typography.titleLarge)
-                            }
-                        }
-                        if (onEditAction != null && state is OutlineState.Loaded) {
-                            TextButton(onClick = onEditAction) {
-                                Text(stringResource(R.string.outline_edit))
-                            }
-                        }
-                        Box {
-                            TextButton(onClick = { menuExpanded = true }) {
-                                Text("⋮")
-                            }
-                            DropdownMenu(
-                                expanded = menuExpanded,
-                                onDismissRequest = { menuExpanded = false },
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.outline_collapse_all)) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        AppLog.event("ui.outline.collapse_all")
-                                        onCollapseAll()
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.outline_expand_all)) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        AppLog.event("ui.outline.expand_all")
-                                        onExpandAll()
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.outline_narrow)) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        AppLog.event("ui.outline.narrow")
-                                        narrowDialogOpen = true
-                                    },
-                                    enabled = canNarrow,
-                                    modifier = Modifier.testTag("outline-narrow"),
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.outline_find)) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onOpenFindPanel()
-                                        AppLog.event("ui.outline.find_open")
-                                    },
-                                    enabled = canNarrow,
-                                    modifier = Modifier.testTag("outline-find-open"),
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.outline_engine_query)) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        engineDialogOpen = true
-                                    },
-                                    modifier = Modifier.testTag("outline-engine-query"),
-                                )
-                                if (onClockOut != null) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.outline_clock_out)) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            AppLog.event("ui.outline.clock_out")
-                                            onClockOut.invoke()
-                                        },
-                                        modifier = Modifier.testTag("outline-clock-out"),
-                                    )
-                                }
-                                if (onOpenVersions != null) {
-                                    // S-035 FR-E/FR-I: the entry exists only while the
-                                    // history is available for the current folder.
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.outline_versions)) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            AppLog.event("ui.versions.open")
-                                            onOpenVersions.invoke()
-                                        },
-                                        modifier = Modifier.testTag("outline-versions"),
-                                    )
-                                }
                             }
                         }
                     },
@@ -1264,6 +1182,19 @@ fun OutlineScreen(
                         modifier = Modifier
                             .padding(horizontal = 16.dp, vertical = 4.dp)
                             .testTag("outline-focus-lost"),
+                    )
+                }
+                // S-043 FR-9 (T-255): ряд действий под панелью — ✎ «Редактировать»
+                // виден ВСЕГДА в Loaded (даже без сужения и для пустого файла),
+                // ⤢ «Показать весь файл» — только при сужении. Текст баннера
+                // сужения живёт в этом же ряду (слева), поэтому отдельной строки
+                // баннера больше нет. Ряд ВЫШЕ области списка — ✎ доступна и когда
+                // OutlineContent показывает пустой документ/пустое сужение.
+                if (state is OutlineState.Loaded) {
+                    OutlineActionRow(
+                        narrowing = narrowing,
+                        onEdit = onEditAction,
+                        onClearNarrowing = onClearNarrowing,
                     )
                 }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -1458,12 +1389,8 @@ private fun OutlineContent(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        if (narrowing.isActive) {
-            NarrowingBanner(
-                narrowing = narrowing,
-                onClear = onClearNarrowing,
-            )
-        }
+        // S-043 FR-9 (T-255): баннер сужения переехал в ряд действий над списком
+        // (OutlineActionRow в OutlineScreen) — здесь только список/панель поиска.
         if (rows.isEmpty()) {
             Box(
                 modifier = Modifier
@@ -1613,59 +1540,94 @@ private fun MxTargetBanner(
 }
 
 /**
- * Banner of an active narrowing/focus (S-012 FR-8): what is narrowed and a
- * one-tap "show the whole file".
+ * The action row under the top bar (S-043 FR-9, T-255; replaces the narrowing
+ * banner of S-012 FR-8).
+ *
+ * ✎ «Редактировать» ([onEdit]) is visible ALWAYS in the loaded outline — even
+ * without a narrowing and for an empty document (the row lives above the list
+ * area, so the empty-state of [OutlineContent] does not hide it). ⤢ «Показать
+ * весь файл» ([onClearNarrowing]) appears only while a narrowing/focus is
+ * active, next to ✎. The narrowing description (focus title / filter criteria)
+ * is the left part of the same row when active, so there is no separate banner
+ * line anymore. contentDescription/testTag of both actions are preserved for
+ * a11y and the instrumented/Maestro checks.
  */
 @Composable
-private fun NarrowingBanner(
+private fun OutlineActionRow(
     narrowing: OutlineNarrowing,
-    onClear: () -> Unit,
+    onEdit: (() -> Unit)?,
+    onClearNarrowing: () -> Unit,
 ) {
-    val filter = narrowing.filter
+    val active = narrowing.isActive
     val parts = mutableListOf<String>()
-    // The title comes straight from the anchor so the banner is right even
-    // before the anchor is re-resolved (S-017 FR-2, T-100).
-    narrowing.focus?.let { anchor ->
-        val title = anchor.title
-        parts += stringResource(R.string.outline_narrow_banner_focus, title.ifEmpty { UNTITLED })
+    if (active) {
+        val filter = narrowing.filter
+        // The title comes straight from the anchor so the banner is right even
+        // before the anchor is re-resolved (S-017 FR-2, T-100).
+        narrowing.focus?.let { anchor ->
+            val title = anchor.title
+            parts += stringResource(R.string.outline_narrow_banner_focus, title.ifEmpty { UNTITLED })
+        }
+        if (filter.isActive) {
+            val criteria = mutableListOf<String>()
+            if (filter.todoKeywords.isNotEmpty()) {
+                criteria += filter.todoKeywords.sorted().joinToString(", ")
+            }
+            if (filter.tags.isNotEmpty()) {
+                criteria += filter.tags.sorted().joinToString(" ") { tag -> ":$tag:" }
+            }
+            filter.priority?.let { priority ->
+                criteria += stringResource(R.string.outline_priority, priority.toString())
+            }
+            filter.text?.trim()?.takeIf { it.isNotEmpty() }?.let { text ->
+                criteria += stringResource(R.string.outline_narrow_text_value, text)
+            }
+            parts += stringResource(
+                R.string.outline_narrow_banner_filter,
+                criteria.joinToString(", "),
+            )
+        }
     }
-    if (filter.isActive) {
-        val criteria = mutableListOf<String>()
-        if (filter.todoKeywords.isNotEmpty()) {
-            criteria += filter.todoKeywords.sorted().joinToString(", ")
-        }
-        if (filter.tags.isNotEmpty()) {
-            criteria += filter.tags.sorted().joinToString(" ") { tag -> ":$tag:" }
-        }
-        filter.priority?.let { priority ->
-            criteria += stringResource(R.string.outline_priority, priority.toString())
-        }
-        filter.text?.trim()?.takeIf { it.isNotEmpty() }?.let { text ->
-            criteria += stringResource(R.string.outline_narrow_text_value, text)
-        }
-        parts += stringResource(
-            R.string.outline_narrow_banner_filter,
-            criteria.joinToString(", "),
-        )
-    }
+    val editLabel = stringResource(R.string.outline_edit)
+    val widenLabel = stringResource(R.string.outline_narrow_show_all)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp)
-            .testTag("outline-narrow-banner"),
+            .testTag("outline-action-row"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = parts.joinToString(" · "),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.weight(1f),
-        )
-        TextButton(
-            onClick = onClear,
-            modifier = Modifier.testTag("outline-narrow-show-all"),
-        ) {
-            Text(stringResource(R.string.outline_narrow_show_all))
+        if (active) {
+            Text(
+                text = parts.joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("outline-narrow-banner"),
+            )
+        } else {
+            Spacer(modifier = Modifier.weight(1f))
+        }
+        if (onEdit != null) {
+            IconButton(
+                onClick = onEdit,
+                modifier = Modifier
+                    .testTag("outline-edit-action")
+                    .semantics { contentDescription = editLabel },
+            ) {
+                Text("✎", style = MaterialTheme.typography.titleLarge)
+            }
+        }
+        if (active) {
+            IconButton(
+                onClick = onClearNarrowing,
+                modifier = Modifier
+                    .testTag("outline-narrow-show-all")
+                    .semantics { contentDescription = widenLabel },
+            ) {
+                Text("⤢", style = MaterialTheme.typography.titleLarge)
+            }
         }
     }
 }

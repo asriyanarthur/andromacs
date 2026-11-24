@@ -309,6 +309,8 @@ fun EditorRoute(
             onMxSetPlanning = viewModel::mxSetPlanningAt,
             // T-236 (S-009 §18 FR-ID7): org-id-get-create по заголовку под курсором.
             onMxCreateId = viewModel::mxCreateId,
+            // S-043 FR-12 (T-255): org-time-stamp — вставка в курсор через VM.
+            onMxInsertText = viewModel::mxInsertText,
             knownDirty = dirty,
             todoKeywords = todoKeywords,
             onOpenDrawer = onOpenDrawer,
@@ -423,6 +425,12 @@ fun EditorScreen(
      * created/exists/no-headline для сообщений экрана.
      */
     onMxCreateId: (Int) -> MxCreateIdResult = { MxCreateIdResult.NO_HEADLINE },
+    /**
+     * M-x `org-time-stamp` (S-043 FR-12, T-255): вставить [text] в абсолютную
+     * LF-позицию курсора одним изменением буфера (один шаг undo); `false` —
+     * буфер не загружен/текст пуст. Дефолт — no-op (прямые вызовы/тесты без VM).
+     */
+    onMxInsertText: (Int, String) -> Boolean = { _, _ -> false },
     /**
      * Dirty flag already computed by the route (T-152, S-028 FR-1): the screen
      * must not serialise the buffer a second time. `null` means standalone use
@@ -572,6 +580,7 @@ fun EditorScreen(
                     onMxPlanningDate = onMxPlanningDate,
                     onMxSetPlanning = onMxSetPlanning,
                     onMxCreateId = onMxCreateId,
+                    onMxInsertText = onMxInsertText,
                     todoKeywords = todoKeywords,
                     // S-041 FR-M2 (T-240): the M-x buffer commands dispatch
                     // through the route callbacks (occur — T-239 dialog).
@@ -687,6 +696,8 @@ private fun EditorContent(
     onMxPlanningDate: (Int, PlanningDate.Type) -> LocalDate? = { _, _ -> null },
     onMxSetPlanning: (Int, PlanningDate.Type, LocalDate?) -> Boolean = { _, _, _ -> false },
     onMxCreateId: (Int) -> MxCreateIdResult = { MxCreateIdResult.NO_HEADLINE },
+    /** M-x `org-time-stamp` (S-043 FR-12, T-255): вставка текста в курсор (VM). */
+    onMxInsertText: (Int, String) -> Boolean = { _, _ -> false },
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
     /**
      * M-x buffer commands (S-041 FR-M2, T-240): `list-buffers` opens the left
@@ -785,8 +796,8 @@ private fun EditorContent(
     // баннер, что и «нет заголовка» (буфер не меняется).
     var mxIdExists by remember { mutableStateOf(false) }
     var mxPlanning by remember { mutableStateOf<MxPlanningTarget?>(null) }
-    // S-041 FR-M1/M3 (ред. M54, T-240; ред. M57, T-254): 13 команд реестра
-    // (+isearch-forward, S-043 FR-5); `occur` видна
+    // S-041 FR-M1/M3 (ред. M54, T-240; ред. M57, T-254/T-255): 14 команд реестра
+    // (+isearch-forward S-043 FR-5, +org-time-stamp S-043 FR-12); `occur` видна
     // только при живом контроллере (FR-T5, как onCreateId в outline), команды
     // буферов видны всегда (FR-M3) — null-колбэк даёт no-op, не скрытие.
     val mxCommands = remember(onOccur) {
@@ -1115,6 +1126,10 @@ private fun EditorContent(
             MxCommands.ISEARCH_FORWARD -> onOpenFindPanel()
             // FR-E4: нет сужения → no-op в VM, команда видна.
             MxCommands.WIDEN -> onShowWholeFile()
+            // S-043 FR-12 (T-255): активный timestamp сегодня в позицию курсора
+            // (один шаг undo через VM.mxInsertText); день недели EN как org.
+            MxCommands.ORG_TIME_STAMP ->
+                onMxInsertText(absoluteCursorOffset(), OrgTimestamp.active(LocalDate.now()))
             // S-041 FR-M2 (ред. M54, T-240): occur — regex-диалог T-239;
             // list-buffers — левая панель (null на широком экране — no-op);
             // switch-to-buffer — sheet буферов; kill-buffer — kill текущего

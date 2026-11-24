@@ -809,6 +809,44 @@ class EditorViewModel(
     }
 
     /**
+     * Generic text insertion of the editor palette (S-043 FR-12, T-255):
+     * `org-time-stamp` inserts an active timestamp through this API. [text] is
+     * placed at the absolute LF cursor offset [absoluteCursorOffset] (the
+     * [editableText] coordinate space, the same one [mxCycleTodo] uses) as ONE
+     * buffer change — dirty, one undo step, no forced save ([applyMxEdit], the
+     * T-235 pattern). Works in whole-file, narrowed and windowed modes alike:
+     * the edit goes through [EditorBuffer.withEditableText] over the full LF
+     * text, so bytes outside the cursor are preserved (BOM/line-ending style
+     * are metadata it restores).
+     *
+     * After the edit the cursor moves PAST the inserted text (Emacs point
+     * behaviour): a [EditorSelectionRequest] is published with the new absolute
+     * offset, which the field adopts in both the whole-file and windowed paths.
+     * Returns `false` when there is no loaded buffer or [text] is empty — the
+     * buffer stays untouched. The undo snapshot records the pre-insertion
+     * cursor (the selection is published only after [applyMxEdit]).
+     */
+    fun mxInsertText(absoluteCursorOffset: Int, text: String): Boolean {
+        val loaded = _state.value as? EditorState.Loaded ?: return false
+        if (text.isEmpty()) return false
+        val buffer = loaded.buffer
+        val full = buffer.editableText()
+        val offset = absoluteCursorOffset.coerceIn(0, full.length)
+        val next = buffer.withEditableText(
+            full.substring(0, offset) + text + full.substring(offset),
+        )
+        if (next === buffer) return false
+        val line = lineOfAbsoluteOffset(buffer, offset)
+        applyMxEdit(next, editedLine = line)
+        val cursor = (offset + text.length).coerceAtMost(next.editableText().length)
+        selectionStart = cursor
+        selectionEnd = cursor
+        selectionToken++
+        _selectionRequest.value = EditorSelectionRequest(cursor, cursor, selectionToken)
+        return true
+    }
+
+    /**
      * Applies an M-x command edit as ONE buffer change (FR-E3): the same
      * history pattern as [onTextChanged]/[applyTableAction] — the snapshot
      * the user saw, one new history entry, redo dropped, window stacks

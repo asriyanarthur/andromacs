@@ -36,6 +36,14 @@ object MxCommands {
     const val ORG_CAPTURE = "org-capture"
     const val ORG_EXPORT = "org-export"
 
+    // S-043 FR-9/FR-10 (T-255): the former outline ⋮-menu commands that had no
+    // registry entry yet. `org-query` is the «Emacs-запрос…» dialog (engine
+    // org-query over the file); `org-version-history` is «История версий»
+    // (S-035). Both are FILE commands of `ALL` (the outline palette); the
+    // editor/agenda/occur palettes do not show them (no dispatcher there).
+    const val ORG_QUERY = "org-query"
+    const val ORG_VERSION_HISTORY = "org-version-history"
+
     // Agenda-only command (S-043 FR-13, T-249): the «?» help button left the
     // agenda chrome — the help screen is reached through M-x now. Lives
     // OUTSIDE `ALL` (the outline palette does not show it), like EDITOR_FILE.
@@ -57,6 +65,12 @@ object MxCommands {
     const val SAVE_BUFFER = "save-buffer"
     const val UNDO = "undo"
     const val UNDO_REDO = "undo-redo"
+
+    // S-043 FR-12 (T-255): `org-time-stamp` (alias `insert-date`) inserts an
+    // active `<YYYY-MM-DD Day>` timestamp at the editor cursor. Editor-only
+    // (acts on the editor buffer), so it lives OUTSIDE `ALL` like the other
+    // EDITOR_FILE entries.
+    const val ORG_TIME_STAMP = "org-time-stamp"
 
     /** Commands that need a target headline (FR-T1/FR-T2), by id. */
     val HEADING: List<MxCommand> = listOf(
@@ -178,11 +192,26 @@ object MxCommands {
             descriptionRes = R.string.mx_desc_org_match_sparse_tree,
             aliases = listOf("фильтр"),
         ),
+        // S-043 FR-9/FR-10 (T-255): «Emacs-запрос…» из бывшего ⋮-меню outline.
+        MxCommand(
+            id = ORG_QUERY,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_org_query,
+            aliases = listOf("запрос", "emacs-запрос", "engine-query"),
+        ),
         MxCommand(
             id = ORG_SHOW_SUBALL,
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_org_show_suball,
             aliases = listOf("развернуть все"),
+        ),
+        // S-043 FR-9/FR-10 (T-255): «История версий» из бывшего ⋮-меню outline
+        // (S-035); видна только при живом колбэке истории (FR-T5).
+        MxCommand(
+            id = ORG_VERSION_HISTORY,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_org_version_history,
+            aliases = listOf("версии", "история версий", "versions"),
         ),
         MxCommand(
             id = OUTLINE_HIDE_SUBALL,
@@ -204,7 +233,7 @@ object MxCommands {
         ),
     )
 
-    /** The 22 commands: heading first, then file/navigation (FR-M3; ред. M54). */
+    /** The 24 commands: heading first, then file/navigation (FR-M3; ред. M57, T-255). */
     val ALL: List<MxCommand> = HEADING + FILE
 
     /**
@@ -214,6 +243,14 @@ object MxCommands {
      * outline palette does not show them.
      */
     val EDITOR_FILE: List<MxCommand> = listOf(
+        // S-043 FR-12 (T-255): активный timestamp сегодня в курсор (алиас
+        // insert-date — emacs-имя org-time-stamp остаётся id).
+        MxCommand(
+            id = ORG_TIME_STAMP,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_org_time_stamp,
+            aliases = listOf("дата", "вставить дату", "insert-date", "time-stamp"),
+        ),
         MxCommand(
             id = SAVE_BUFFER,
             kind = MxCommand.Kind.FILE,
@@ -287,16 +324,17 @@ object MxCommands {
 
     /**
      * The editor palette (S-038 FR-E2, ред. M53, T-235; ред. T-236; ред. M54,
-     * T-240; ред. M57, T-254): **13 commands** — the heading commands that
+     * T-240; ред. M57, T-254/T-255): **14 commands** — the heading commands that
      * apply to the headline under the cursor (`org-todo`, `org-schedule`,
      * `org-deadline`, `org-id-get-create`) and the file/buffer actions
-     * (`isearch-forward`, `kill-buffer`, `list-buffers`, `occur`, `save-buffer`,
-     * `switch-to-buffer`, `undo`, `undo-redo`, `widen`). Order follows FR-M3:
-     * heading group first, then file group, each by id. The editor-only entries
-     * come from [EDITOR_FILE] (they are not in [ALL]); the buffer commands,
-     * `isearch-forward` (S-043 FR-5: the inplace find panel over the buffer
-     * text) and `widen` are the shared registry entries. Pure, JVM-testable;
-     * [forAgenda] is untouched.
+     * (`isearch-forward`, `kill-buffer`, `list-buffers`, `occur`,
+     * `org-time-stamp`, `save-buffer`, `switch-to-buffer`, `undo`, `undo-redo`,
+     * `widen`). Order follows FR-M3: heading group first, then file group, each
+     * by id. The editor-only entries come from [EDITOR_FILE] (they are not in
+     * [ALL]); the buffer commands, `isearch-forward` (S-043 FR-5: the inplace
+     * find panel over the buffer text), `org-time-stamp` (S-043 FR-12: active
+     * timestamp at the cursor) and `widen` are the shared/registry entries.
+     * Pure, JVM-testable; [forAgenda] is untouched.
      */
     fun forEditor(): List<MxCommand> =
         listOfNotNull(
