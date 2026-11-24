@@ -28,7 +28,7 @@
 
 | Задача | Название | Статус |
 |---|---|---|
-| [T-262](tasks/T-262-find-position-every-match.md) | Поиск: каждый матч всегда на 10% от верха (outline/occur) | todo |
+| [T-262](tasks/T-262-find-position-every-match.md) | Поиск: каждый матч всегда на 10% от верха (outline/occur/editor, IME) | done (2026-11-24; 970/0, connected 147/0+115/0, Maestro 3/3, visual с IME; Круги: 3, executor flash alibaba) |
 | [T-263](tasks/T-263-agenda-compact-rows.md) | Agenda: компактные строки (padding 2dp, lineHeight ×1.2) | done (2026-11-24; AgendaScreenTest 59/0, Maestro 4/4, visual XS/M light+dark: XS 43 строки/экран; Круги: 1, executor flash alibaba) |
 
 ## M58/M59 — Replace + Clocktable (S-044/S-045 accepted; старт после M57)
