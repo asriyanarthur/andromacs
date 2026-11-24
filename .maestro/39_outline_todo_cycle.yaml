@@ -18,15 +18,35 @@ name: "39 Outline: «Переключить TODO/DONE» циклит ключе�
 # за нижним краем списка, прокручиваем до него (T-196).
 # T-249 (S-043 FR-13): «☰» повестки убран — drawer открывается свайпом
 # (паттерн флоу 70; старт не у края — системный жест «Назад»).
+# T-261 (R-TRACE): состояние до шага — повестка, drawer закрыт (launchApp
+# перезапускает процесс). Открытие детерминированное: свайп + проверка
+# фактического открытия + повтор, пока панель не открыта (первый свайп
+# может потеряться при индексации повестки, гейт T-259; правый свайп по
+# открытой панели — no-op). Канон паттерна — флоу 00.
 - swipe:
     start: "10%, 50%"
     end: "90%, 50%"
     duration: 500
+- repeat:
+    times: 3
+    while:
+      notVisible: "Обновить список"
+    commands:
+      - swipe:
+          start: "10%, 50%"
+          end: "90%, 50%"
+          duration: 500
+# Состояние: drawer открыт поверх повестки.
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
+# Состояние: drawer открыт, demo.org виден в списке файлов.
 - scrollUntilVisible:
     element:
       text: "demo\\.org"
     direction: DOWN
     timeout: 20000
+# Состояние: outline demo.org (выбор файла закрывает drawer).
 - tapOn: "demo.org"
 - extendedWaitUntil:
     visible: ".*Задача два.*"
@@ -62,3 +82,5 @@ name: "39 Outline: «Переключить TODO/DONE» циклит ключе�
     visible: ".*WAITING Задача два.*"
     timeout: 30000
 - assertNotVisible: ".*NEXT Задача два.*"
+# T-261 (R-TRACE): финальное состояние — outline demo.org (ключевик WAITING),
+# drawer закрыт.

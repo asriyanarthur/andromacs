@@ -315,6 +315,11 @@ class OccurVisualTest {
         // The quick-panel openness is hoisted (AppRoot pattern): wire the real
         // close callback so tapping «Найти» closes the menu, like in the app.
         var quickPanelOpen by remember { mutableStateOf(true) }
+        // S-043 FR-5 (T-254): the find-panel openness is hoisted in AppRoot as
+        // well. T-261: without the hoisted state the «Найти» tap hit the no-op
+        // default (findPanelOpen=false/onOpenFindPanel={}) and the find bar
+        // never appeared — the OccurScreenTest harness is the reference wiring.
+        var findPanelOpen by remember { mutableStateOf(false) }
         AndromacsTheme(darkTheme = dark) {
             OccurRoute(
                 registry = seededRegistry(),
@@ -324,6 +329,9 @@ class OccurVisualTest {
                 quickPanelOpen = quickPanelOpen,
                 onOpenQuickPanel = { quickPanelOpen = true },
                 onCloseQuickPanel = { quickPanelOpen = false },
+                findPanelOpen = findPanelOpen,
+                onOpenFindPanel = { findPanelOpen = true },
+                onCloseFindPanel = { findPanelOpen = false },
             )
         }
     }
