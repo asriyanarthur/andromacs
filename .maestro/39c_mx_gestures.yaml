@@ -105,8 +105,9 @@ name: "39c M-x жестами: agenda-палитра (org-capture), левый �
 - assertNotVisible: "isearch-forward"
 - assertNotVisible: "Команды"
 
-# ✕ закрывает панель поиска (S-037 FR-S5). Состояние: панели нет, outline цел.
-- tapOn: "Закрыть поиск"
+# Системная «Назад» закрывает панель поиска (S-043 FR-5/T-254: ✕ убран —
+# BackOutcome.CloseFindPanel). Состояние: панели нет, outline цел.
+- back
 - extendedWaitUntil:
     visible: ".*Заголовок один.*"
     timeout: 15000

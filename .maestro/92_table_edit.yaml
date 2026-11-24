@@ -45,7 +45,8 @@ name: "92 Таблицы: Tab выравнивает таблицу, Alt+← п�
 - extendedWaitUntil:
     visible: "Редактировать"
     timeout: 30000
-- tapOn: "Редактировать"
+- tapOn:
+    id: "outline-edit-action"
 # T-186: поле редактора — ОДНО многострочное текстовое поле (весь буфер), поэтому
 # assert'ы по фрагменту таблицы матчатся только DOTALL-регэкспом `(?s).*…*`.
 - extendedWaitUntil:

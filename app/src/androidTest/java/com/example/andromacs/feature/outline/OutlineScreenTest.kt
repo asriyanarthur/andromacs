@@ -39,6 +39,7 @@ import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgParseConfig
 import com.example.andromacs.core.parser.OutlineEntry
 import com.example.andromacs.core.parser.OutlineFocus
+import com.example.andromacs.core.parser.OutlineNarrowing
 import com.example.andromacs.core.parser.OutlineTree
 import com.example.andromacs.core.parser.RustOrgParserEngine
 import com.example.andromacs.feature.links.IdLinkRepository
@@ -157,6 +158,9 @@ class OutlineScreenTest {
         onOccur: (() -> Unit)? = null,
         onSwitchToBuffer: (() -> Unit)? = null,
         onKillBuffer: (() -> Unit)? = null,
+        narrowing: OutlineNarrowing = OutlineNarrowing(),
+        onClearNarrowing: () -> Unit = {},
+        onOpenVersions: (() -> Unit)? = null,
     ) {
         AndromacsTheme {
             // S-043 FR-5 (T-254): открытость панели поиска hoisted (паттерн
@@ -194,6 +198,9 @@ class OutlineScreenTest {
                 onOccur = onOccur,
                 onSwitchToBuffer = onSwitchToBuffer,
                 onKillBuffer = onKillBuffer,
+                narrowing = narrowing,
+                onClearNarrowing = onClearNarrowing,
+                onOpenVersions = onOpenVersions,
             )
         }
     }
@@ -241,14 +248,16 @@ class OutlineScreenTest {
     }
 
     @Test
-    fun clockOutMenu_reportsClick() {
+    fun clockOutCommand_reportsClick() {
+        // S-043 FR-9/FR-10 (T-255): ⋮-меню убрано — org-clock-out через M-x.
         var stopped = 0
         composeRule.setContent {
             LoadedOutline(onClockOut = { stopped++ })
         }
 
-        composeRule.onNodeWithText("⋮").performClick()
-        composeRule.onNodeWithTag("outline-clock-out").performClick()
+        openMxCommand("org-clock-out")
+        composeRule.onNodeWithTag("mx-item-org-clock-out", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
         composeRule.runOnIdle { assertTrue(stopped == 1) }
     }
 
@@ -436,7 +445,8 @@ class OutlineScreenTest {
     }
 
     @Test
-    fun collapseAllMenu_hidesAllSubtrees() {
+    fun collapseAllCommand_hidesAllSubtrees() {
+        // S-043 FR-9/FR-10 (T-255): «Свернуть все» из ⋮ → M-x outline-hide-suball.
         composeRule.setContent {
             var folding by remember { mutableStateOf(FoldingState()) }
             LoadedOutline(
@@ -447,28 +457,121 @@ class OutlineScreenTest {
             )
         }
 
-        composeRule.onNodeWithText("⋮").performClick()
-        composeRule.onNodeWithText(context.getString(R.string.outline_collapse_all))
+        openMxCommand("outline-hide-suball")
+        composeRule.onNodeWithTag("mx-item-outline-hide-suball", useUnmergedTree = true)
             .performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("outline-body-$childLine").assertDoesNotExist()
     }
 
     @Test
     fun editAction_callsCallback() {
+        // S-043 FR-9 (T-255): «Редактировать» — иконка ✎ в ряду действий
+        // (testTag outline-edit-action), не текстовая кнопка шапки.
         var edited = false
         composeRule.setContent { LoadedOutline(onEdit = { edited = true }) }
 
-        composeRule.onNodeWithText(context.getString(R.string.outline_edit)).performClick()
+        composeRule.onNodeWithTag("outline-edit-action").assertIsDisplayed().performClick()
         composeRule.runOnIdle { assertTrue(edited) }
     }
 
     @Test
-    fun searchAction_isInTheHeaderAndCallsBack() {
-        var searched = false
-        composeRule.setContent { LoadedOutline(onSearch = { searched = true }) }
+    fun topBar_hasOnlyBackAndDrawerIcons() {
+        // S-043 FR-9 (T-255): панель = только ← и ☰; ⌕/«Редактировать»/⋮ убраны.
+        composeRule.setContent {
+            LoadedOutline(onSearch = {}, onEdit = {}, onOpenDrawer = {})
+        }
 
-        composeRule.onNodeWithTag("outline-search").assertIsDisplayed().performClick()
-        composeRule.runOnIdle { assertTrue(searched) }
+        composeRule.onNodeWithTag("outline-back").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer-open").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-search").assertDoesNotExist()
+        composeRule.onNodeWithText("⋮").assertDoesNotExist()
+        // Текстовой кнопки «Редактировать» в шапке больше нет (✎ — иконка).
+        composeRule.onNodeWithText(context.getString(R.string.outline_edit)).assertDoesNotExist()
+        // ✎ доступна в ряду действий под панелью.
+        composeRule.onNodeWithTag("outline-edit-action").assertIsDisplayed()
+    }
+
+    @Test
+    fun editAction_isVisibleWithoutNarrowing() {
+        // FR-9: ✎ видна ВСЕГДА — без сужения (ряд действий, не баннер).
+        composeRule.setContent { LoadedOutline(onEdit = {}) }
+
+        composeRule.onNodeWithTag("outline-edit-action").assertIsDisplayed()
+        // ⤢ «Показать весь файл» без сужения НЕ показывается.
+        composeRule.onNodeWithTag("outline-narrow-show-all").assertDoesNotExist()
+    }
+
+    @Test
+    fun editAction_isVisibleForAnEmptyDocument() {
+        // FR-9: ✎ доступна и для пустого файла (ряд выше области списка).
+        val empty = parseDocument(emptyList())
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineScreen(
+                    relativePath = "empty.org",
+                    state = OutlineState.Loaded(empty, ""),
+                    onBack = {},
+                    rows = remember { emptyList<OutlineEntry>() },
+                    onEdit = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("outline-edit-action").assertIsDisplayed()
+    }
+
+    @Test
+    fun widenAction_appearsOnlyWithNarrowing_andClearsIt() {
+        // FR-9: ⤢ рядом с ✎ только при сужении; тап снимает сужение.
+        var cleared = 0
+        val focus = OutlineFocus(title = "Fix the door handle", level = 1, startLine = 0)
+        composeRule.setContent {
+            LoadedOutline(
+                onEdit = {},
+                narrowing = OutlineNarrowing(focus = focus),
+                onClearNarrowing = { cleared++ },
+            )
+        }
+
+        composeRule.onNodeWithTag("outline-edit-action").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-narrow-show-all").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-narrow-show-all").performClick()
+        composeRule.runOnIdle { assertTrue(cleared == 1) }
+    }
+
+    @Test
+    fun mxOrgQuery_opensTheEngineDialog() {
+        // S-043 FR-9/FR-10 (T-255): «Emacs-запрос…» из ⋮ → M-x org-query.
+        composeRule.setContent { LoadedOutline() }
+
+        openMxCommand("org-query")
+        composeRule.onNodeWithTag("mx-item-org-query", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-query-dialog").assertIsDisplayed()
+    }
+
+    @Test
+    fun mxVersions_callsCallback_andIsHiddenWithoutIt() {
+        // S-043 FR-9/FR-10 (T-255): «История версий» из ⋮ → M-x org-version-history;
+        // без колбэка истории команда скрыта (FR-T5, S-035 FR-E).
+        var opened = 0
+        composeRule.setContent { LoadedOutline(onOpenVersions = { opened++ }) }
+
+        openMxCommand("org-version-history")
+        composeRule.onNodeWithTag("mx-item-org-version-history", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertTrue(opened == 1) }
+    }
+
+    @Test
+    fun mxVersions_withoutHistory_isHiddenFromThePalette() {
+        composeRule.setContent { LoadedOutline(onOpenVersions = null) }
+
+        openMxCommand("org-version-history")
+        composeRule.onNodeWithTag("mx-item-org-version-history", useUnmergedTree = true)
+            .assertDoesNotExist()
     }
 
     // ------------------------------------------------------------------
@@ -644,10 +747,16 @@ class OutlineScreenTest {
     // Inplace-поиск (S-037 FR-S1/S4, T-205)
     // ------------------------------------------------------------------
 
-    /** ⋮ → «Найти»: the panel is the screen's state (S-037 FR-S1). */
+    /** M-x → isearch-forward: the panel is the screen's state (S-043 FR-5/FR-9,
+     * T-254/T-255 — ⋮-меню убрано, вход в поиск только через M-x). */
     private fun openFindPanel() {
-        composeRule.onNodeWithText("⋮").performClick()
-        composeRule.onNodeWithTag("outline-find-open").performClick()
+        composeRule.onNodeWithTag("outline-mx-fab").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-input").performTextInput("isearch")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-item-isearch-forward", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
     }
 
     @Test

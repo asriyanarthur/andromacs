@@ -2,11 +2,11 @@ appId: com.example.andromacs
 name: "38 Outline: inplace-поиск «Найти» — панель, счётчик, ‹ ›, regex, Back-закрытие"
 
 ---
-# Юзкейс S-037 (US-64, TC-8) ред. S-043 FR-5 (T-254): открыть demo.org → ⋮ →
-# «Найти» → панель под списком → системный Back закрывает панель ПЕРВОЙ
-# (BackOutcome.CloseFindPanel, ✕ больше НЕТ) → повторный вход → ввод подстроки
-# → счётчик «1/2» → › → «2/2» → тумблер «.*» (regex, регистрозависим → «1/1»)
-# → обратно в подстроку «2/2». Файл, narrowing, свёртка и скролл (кроме
+# Юзкейс S-037 (US-64, TC-8) ред. S-043 FR-5/FR-9 (T-254/T-255): открыть demo.org
+# → M-x → isearch-forward → панель под списком → системный Back закрывает панель
+# ПЕРВОЙ (BackOutcome.CloseFindPanel, ✕ больше НЕТ) → повторный вход → ввод
+# подстроки → счётчик «1/2» → › → «2/2» → тумблер «.*» (regex, регистрозависим →
+# «1/1») → обратно в подстроку «2/2». Файл, narrowing, свёртка и скролл (кроме
 # докрутки к совпадению на ~10% от верха) не меняются (FR-S5).
 # Back-закрытие проверяется ДО ввода: после inputText IME Maestro перехватывает
 # системный BACK (особенность Maestro, не продукта — adb BACK панель закрывает;
@@ -47,14 +47,20 @@ name: "38 Outline: inplace-поиск «Найти» — панель, счёт�
     visible: ".*Заголовок один.*"
     timeout: 30000
 
-# Вход: ⋮ → «Найти» (FR-S1). Состояние: панель открыта, поле НЕ в фокусе
-# (inputText ещё не было — IME Maestro не активен, системный BACK идёт в
-# единственный диспетчер корня).
-- tapOn: "⋮"
+# Вход: M-x → isearch-forward (S-043 FR-9/T-255: ⋮-меню убрано — поиск только
+# через M-x, FR-5). Состояние: панель открыта, поле НЕ в фокусе (inputText ещё
+# не было — IME Maestro не активен, системный BACK идёт в диспетчер корня).
+# Палитра — отдельное окно (testing-flaky п.18): пункт тапаем по id-тексту.
+- tapOn: "M-x"
 - extendedWaitUntil:
-    visible: "Найти"
+    visible: "Найти команду…"
     timeout: 15000
-- tapOn: "Найти"
+- tapOn: "Поле команды M-x"
+- inputText: "isearch"
+- extendedWaitUntil:
+    visible: ".*isearch-forward.*"
+    timeout: 15000
+- tapOn: ".*isearch-forward.*"
 - extendedWaitUntil:
     visible: "Искать в открытом файле"
     timeout: 15000
@@ -68,13 +74,18 @@ name: "38 Outline: inplace-поиск «Найти» — панель, счёт�
     timeout: 15000
 - assertNotVisible: "Искать в открытом файле"
 
-# Повторный вход: ⋮ → «Найти». Состояние: панель снова открыта, запрос пуст
-# (FR-S5 — закрытие очистило запрос), счётчик «0/0».
-- tapOn: "⋮"
+# Повторный вход: M-x → isearch-forward. Состояние: панель снова открыта, запрос
+# пуст (FR-S5 — закрытие очистило запрос), счётчик «0/0».
+- tapOn: "M-x"
 - extendedWaitUntil:
-    visible: "Найти"
+    visible: "Найти команду…"
     timeout: 15000
-- tapOn: "Найти"
+- tapOn: "Поле команды M-x"
+- inputText: "isearch"
+- extendedWaitUntil:
+    visible: ".*isearch-forward.*"
+    timeout: 15000
+- tapOn: ".*isearch-forward.*"
 - extendedWaitUntil:
     visible: "Искать в открытом файле"
     timeout: 15000

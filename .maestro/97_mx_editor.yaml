@@ -2,12 +2,13 @@ appId: com.example.andromacs
 name: "97 Editor: M-x — org-todo/org-schedule/save-buffer (T-235, S-038 §5.6)"
 
 ---
-# Юзкейс S-038 ред. M53 (TC-11, AC-18/AC-19): редактор demo.org → курсор на
-# задачу → FAB «M-x» (видна при открытой клавиатуре, над KeyBar) → палитра
-# (13 команд, ред. T-254: +isearch-forward; ред. T-240: +occur/list-buffers/
-# switch-to-buffer/kill-buffer) →
+# Юзкейс S-038 ред. M53 (TC-11, AC-18/AC-19) + S-043 FR-12 (T-255): редактор
+# demo.org → курсор на задачу → FAB «M-x» (видна при открытой клавиатуре, над
+# KeyBar) → палитра (14 команд, ред. T-255: +org-time-stamp; ред. T-254:
+# +isearch-forward; ред. T-240: +occur/list-buffers/switch-to-buffer/kill-buffer) →
 # «todo» → ключевик сменился → «sched» → DatePicker → OK →
-# SCHEDULED в буфере → «сохр» → save-buffer → «Сохранено».
+# SCHEDULED в буфере → «сохр» → save-buffer → «Сохранено» → «time-stamp» →
+# org-time-stamp → активный timestamp сегодня в курсор → «undo» → откат.
 #
 # Фикстура СУЩЕСТВУЮЩАЯ: .maestro/fixtures/demo.org (per-flow reseed run.sh,
 # T-215). Строка «* TODO Задача два» — строка 6 файла (0-based 5); ключевик
@@ -37,6 +38,16 @@ name: "97 Editor: M-x — org-todo/org-schedule/save-buffer (T-235, S-038 §5.6)
     start: "10%, 50%"
     end: "90%, 50%"
     duration: 500
+# Повторный свайп + ожидание фактического открытия drawer («Обновить список»),
+# иначе scrollUntilVisible ищет demo.org в повестке (флейк одиночного свайпа;
+# паттерн 38/102, T-255).
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
 - scrollUntilVisible:
     element:
       text: "demo\\.org"
@@ -50,7 +61,9 @@ name: "97 Editor: M-x — org-todo/org-schedule/save-buffer (T-235, S-038 §5.6)
 
 # Состояние: редактор открыт ЦЕЛИКОМ (без сужения), поле показывает весь
 # буфер; курсор после загрузки — в конце текста (S-029 whole-file path).
-- tapOn: "Редактировать"
+# S-043 FR-9 (T-255): «Редактировать» — иконка ✎ (testTag outline-edit-action).
+- tapOn:
+    id: "outline-edit-action"
 - extendedWaitUntil:
     visible: '(?s).*Задача два.*'
     timeout: 30000
@@ -78,7 +91,7 @@ name: "97 Editor: M-x — org-todo/org-schedule/save-buffer (T-235, S-038 §5.6)
 - tapOn: "↑"
 - tapOn: "↑"
 
-# Состояние: палитра открыта (mx-sheet, 13 команд редактора, ред. T-254),
+# Состояние: палитра открыта (mx-sheet, 14 команд редактора, ред. T-255),
 # фокус в поле
 # M-x; запрос «todo» оставляет org-todo.
 - tapOn: "M-x"
@@ -150,4 +163,51 @@ name: "97 Editor: M-x — org-todo/org-schedule/save-buffer (T-235, S-038 §5.6)
 - extendedWaitUntil:
     visible: '(?s).*Заголовок один.*'
     timeout: 15000
+- assertVisible: "M-x"
+
+# Состояние: курсор в конец буфера (тап ниже текста, паттерн начала флоу) —
+# вставка org-time-stamp гарантированно НЕ внутри SCHEDULED-timestamp шага
+# org-schedule. IME открыт, FAB «M-x» видна над KeyBar.
+- tapOn:
+    point: "50%, 75%"
+- extendedWaitUntil:
+    visible: "Tab"
+    timeout: 15000
+
+# Состояние: org-time-stamp (S-043 FR-12, T-255) вставляет активный timestamp
+# сегодня в курсор ОДНИМ изменением буфера (один шаг undo). В буфере уже есть
+# SCHEDULED-timestamp шага org-schedule — после вставки ДВА <YYYY-MM-DD Day>
+# (DOTALL-регэксп двух timestamp-групп; поле редактора — один merged-узел).
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "time-stamp"
+- extendedWaitUntil:
+    visible: ".*org-time-stamp.*"
+    timeout: 15000
+- tapOn: ".*org-time-stamp.*"
+- extendedWaitUntil:
+    visible: '(?s).*<[0-9]{4}-[0-9]{2}-[0-9]{2} [A-Z][a-z]{2}>.*<[0-9]{4}-[0-9]{2}-[0-9]{2} [A-Z][a-z]{2}>.*'
+    timeout: 15000
+
+# Состояние: M-x undo откатывает вставку ОДНИМ шагом — снова ОДИН timestamp
+# (SCHEDULED шага org-schedule); вставленный today-timestamp исчез. Тап по
+# ОПИСАНИЮ undo («Отменить правку»): запрос «undo» матчит и undo-redo.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "undo"
+- extendedWaitUntil:
+    visible: ".*undo.*"
+    timeout: 15000
+- tapOn: ".*Отменить правку.*"
+- extendedWaitUntil:
+    visible: '(?s).*Заголовок один.*'
+    timeout: 15000
+- assertNotVisible: '(?s).*<[0-9]{4}-[0-9]{2}-[0-9]{2} [A-Z][a-z]{2}>.*<[0-9]{4}-[0-9]{2}-[0-9]{2} [A-Z][a-z]{2}>.*'
+- assertVisible: '(?s).*<[0-9]{4}-[0-9]{2}-[0-9]{2} [A-Z][a-z]{2}>.*'
 - assertVisible: "M-x"

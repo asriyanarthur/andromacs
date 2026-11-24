@@ -137,19 +137,21 @@ name: "39a Outline: M-x — палитра, развернуть/свернут�
 - extendedWaitUntil:
     visible: "Искать в открытом файле"
     timeout: 15000
-# ✕ закрывает панель (S-037 FR-S5); folding по-прежнему «всё свёрнуто».
-- tapOn: "Закрыть поиск"
+# Состояние: системная «Назад» закрывает панель (S-043 FR-5/T-254: ✕ убран —
+# BackOutcome.CloseFindPanel); folding по-прежнему «всё свёрнуто».
+- back
 - extendedWaitUntil:
     visible: ".*Заголовок один.*"
     timeout: 15000
 - assertNotVisible: "Искать в открытом файле"
 - assertNotVisible: ".*Подзаголовок.*"
 
-# Шаг 5 (ред. T-240, S-041 FR-M1/AC-8): состав палитры вырос 18 → 22 —
-# +occur/list-buffers/switch-to-buffer/kill-buffer (Kind.FILE). Проверка
-# состава: фильтр «буфер» находит ВСЕ три команды управления буферами
-# (русские алиасы FR-M1), фильтр «occur» — команду occur. Тап НЕ выполняется
-# (только состав), sheet закрывается системной «Назад».
+# Шаг 5 (ред. T-240, S-041 FR-M1/AC-8; ред. T-255): состав палитры 22 → 24 —
+# +occur/list-buffers/switch-to-buffer/kill-buffer (T-240) и
+# +org-query/org-version-history (T-255, бывшие ⋮-команды). Проверка состава:
+# фильтр «буфер» находит ВСЕ три команды управления буферами (русские алиасы
+# FR-M1), фильтр «occur» — команду occur. Тап НЕ выполняется (только состав),
+# sheet закрывается системной «Назад».
 # Состояние до шага: folding «всё свёрнуто», панель поиска закрыта.
 - tapOn: "M-x"
 - extendedWaitUntil:
@@ -183,3 +185,32 @@ name: "39a Outline: M-x — палитра, развернуть/свернут�
     timeout: 15000
 - assertNotVisible: "Найти команду…"
 - assertNotVisible: ".*Подзаголовок.*"
+
+# Шаг 6 (ред. T-255, S-043 FR-9/FR-10): бывшие ⋮-команды outline доступны в M-x.
+# Фильтр «запрос» находит org-query («Emacs-запрос…»), фильтр «версии» —
+# org-version-history («История версий», видна при доступной истории зеркала —
+# фикстура seed включает версионирование, паттерн флоу 95). Тап НЕ выполняется.
+# Состояние до шага: folding «всё свёрнуто», палитра закрыта.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "запрос"
+- extendedWaitUntil:
+    visible: ".*org-query.*"
+    timeout: 15000
+# Состояние: запрос заменён на «версии» — пункт org-version-history.
+- tapOn: "Поле команды M-x"
+- eraseText: 10
+- inputText: "версии"
+- extendedWaitUntil:
+    visible: ".*org-version-history.*"
+    timeout: 15000
+# Состояние: sheet закрыт двумя «Назад» (IME + ModalBottomSheet); outline цел.
+- back
+- back
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 15000
+- assertNotVisible: "Найти команду…"

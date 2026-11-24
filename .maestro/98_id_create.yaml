@@ -122,7 +122,8 @@ name: "98 org-id-get-create: UUID только при отсутствии :ID: 
 
 # Состояние: редактор открыт ЦЕЛИКОМ; буфер содержит ID «Заголовка один»
 # (сохранён outline-частью) и :ID: task-1 «Задачи два».
-- tapOn: "Редактировать"
+- tapOn:
+    id: "outline-edit-action"
 - extendedWaitUntil:
     visible: '(?s).*Сделано три.*'
     timeout: 30000

@@ -390,7 +390,7 @@ class EditorScreenTest {
     }
 
     @Test
-    fun mxFab_opensPaletteWithTheTwelveEditorCommands() {
+    fun mxFab_opensPaletteWithTheFourteenEditorCommands() {
         composeRule.setContent {
             AndromacsTheme {
                 EditorScreen(
@@ -405,14 +405,15 @@ class EditorScreenTest {
 
         openPalette()
 
-        // FR-E2 + S-041 FR-M1 (ред. M54, T-240): ровно 12 команд редактора.
-        // Список полный, но 12 строк могут не влезть над IME — каждый пункт
-        // проверяется fuzzy-фильтром по id (паттерн реального использования,
-        // testing-flaky.md п.2); outline/agenda-команд нет вовсе.
+        // FR-E2 + S-041 FR-M1 (ред. M54, T-240) + S-043 FR-5/FR-12 (ред. M57,
+        // T-254/T-255): ровно 14 команд редактора (+isearch-forward,
+        // +org-time-stamp). Список полный, но 14 строк могут не влезть над IME —
+        // каждый пункт проверяется fuzzy-фильтром по id (паттерн реального
+        // использования, testing-flaky.md п.2); outline/agenda-команд нет вовсе.
         val editorIds = listOf(
             "org-todo", "org-schedule", "org-deadline", "org-id-get-create",
-            "kill-buffer", "list-buffers", "occur",
-            "save-buffer", "switch-to-buffer", "undo", "undo-redo", "widen",
+            "isearch-forward", "kill-buffer", "list-buffers", "occur",
+            "org-time-stamp", "save-buffer", "switch-to-buffer", "undo", "undo-redo", "widen",
         )
         editorIds.forEach { id ->
             composeRule.onNodeWithTag("mx-input").performTextClearance()
@@ -425,8 +426,45 @@ class EditorScreenTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("mx-item-org-agenda-list").assertDoesNotExist()
         composeRule.onNodeWithTag("mx-item-org-capture").assertDoesNotExist()
-        composeRule.onNodeWithTag("mx-item-isearch-forward").assertDoesNotExist()
         composeRule.onNodeWithTag("mx-item-org-refile").assertDoesNotExist()
+        composeRule.onNodeWithTag("mx-item-org-query").assertDoesNotExist()
+    }
+
+    @Test
+    fun mxOrgTimeStamp_insertsAnActiveTimestampAtTheCursor() {
+        // S-043 FR-12 (T-255): org-time-stamp передаёт VM-вставке активный
+        // timestamp сегодня и абсолютную позицию курсора (whole-file: конец
+        // текста — начальный курсор). Формат/день недели — OrgTimestamp.
+        var inserted: Pair<Int, String>? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer),
+                    onBackRequested = {},
+                    onMxInsertText = { offset, text ->
+                        inserted = offset to text
+                        true
+                    },
+                )
+            }
+        }
+
+        openMxCommand("org-time-stamp")
+        composeRule.onNodeWithTag("mx-item-org-time-stamp", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+
+        composeRule.runOnIdle {
+            val capture = inserted
+            assertTrue("org-time-stamp dispatched an insertion", capture != null)
+            assertEquals(buffer.editableText().length, capture!!.first)
+            assertEquals(OrgTimestamp.active(java.time.LocalDate.now()), capture.second)
+            assertTrue(
+                Regex("<\\d{4}-\\d{2}-\\d{2} (Mon|Tue|Wed|Thu|Fri|Sat|Sun)>")
+                    .matches(capture.second),
+            )
+        }
     }
 
     // ------------------------------------------------------------------

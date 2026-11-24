@@ -21,6 +21,17 @@ name: "50 Narrow → edit: правится только поддерево, о�
     start: "10%, 50%"
     end: "90%, 50%"
     duration: 500
+# Повторный свайп на случай, если первый не открыл drawer (флейк окружения);
+# лево-направо уже открытую панель не закрывает. Ждём фактического открытия
+# («Обновить список»), иначе scrollUntilVisible ищет demo.org в повестке
+# (паттерн флоу 38/102; T-255: одиночный свайп без подтверждения ловил флейк).
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
 - scrollUntilVisible:
     element:
       text: "demo\\.org"
@@ -46,7 +57,8 @@ name: "50 Narrow → edit: правится только поддерево, о�
 - assertNotVisible: ".*Заголовок один.*"
 
 # Переход в редактор — он открывается сужённым на то же поддерево.
-- tapOn: "Редактировать"
+- tapOn:
+    id: "outline-edit-action"
 - extendedWaitUntil:
     visible: "Сужено: Задача два"
     timeout: 30000

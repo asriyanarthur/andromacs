@@ -38,7 +38,9 @@ name: "40 Производительность: реальный файл home.o
     timeout: 60000
 
 # Редактор: ещё одна измеряемая операция (perf.editor.load).
-- tapOn: "Редактировать"
+# S-043 FR-9 (T-255): «Редактировать» — иконка ✎ (testTag outline-edit-action).
+- tapOn:
+    id: "outline-edit-action"
 # Guard-диалога нет (T-164, ADR-0020 §9): предикат теперь «одна строка
 # > 96 КиБ», а home.org состоит из коротких строк. Шаги старого guard'а
 # («Большой файл» / «Всё равно редактировать») удалены.
@@ -51,16 +53,28 @@ name: "40 Производительность: реальный файл home.o
     timeout: 30000
 
 # Folding: свернуть всё (1005 строк дерева) и развернуть обратно.
-- tapOn: "⋮"
+# S-043 FR-9/FR-10 (T-255): ⋮-меню убрано — команды свёртки через M-x
+# (outline-hide-suball / org-show-suball, паттерн флоу 39a).
+- tapOn: "M-x"
 - extendedWaitUntil:
-    visible: "Свернуть все"
+    visible: "Найти команду…"
     timeout: 15000
-- tapOn: "Свернуть все"
-- tapOn: "⋮"
+- tapOn: "Поле команды M-x"
+- inputText: "hide"
 - extendedWaitUntil:
-    visible: "Развернуть все"
+    visible: ".*outline-hide-suball.*"
     timeout: 15000
-- tapOn: "Развернуть все"
+- tapOn: ".*outline-hide-suball.*"
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "развернуть"
+- extendedWaitUntil:
+    visible: ".*org-show-suball.*"
+    timeout: 15000
+- tapOn: ".*org-show-suball.*"
 
 # Замеры в журнале.
 - back

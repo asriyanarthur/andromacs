@@ -54,7 +54,8 @@ name: "80 Правка в редакторе → повестка обновля
 # Редактор: тапаем по телу задачи (строка 3, не триггерит DatePicker),
 # добавляем текст, сохраняем.
 # Состояние: редактор edit-flow.org, курсор в теле задачи.
-- tapOn: "Редактировать"
+- tapOn:
+    id: "outline-edit-action"
 - extendedWaitUntil:
     visible: "(?s).*SCHEDULED.*"
     timeout: 30000

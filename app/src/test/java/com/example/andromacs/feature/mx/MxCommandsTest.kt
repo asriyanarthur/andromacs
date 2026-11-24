@@ -15,14 +15,16 @@ import org.junit.Test
 class MxCommandsTest {
 
     @Test
-    fun `the registry has twenty-two commands, all ids unique`() {
+    fun `the registry has twenty-four commands, all ids unique`() {
         // T-096: org-export joined the FILE group (16 → 17).
         // T-236: org-id-get-create joined the HEADING group (17 → 18).
         // T-240 (S-041 FR-M1): occur/list-buffers/switch-to-buffer/kill-buffer
         // joined the FILE group (18 → 22).
-        assertEquals(22, MxCommands.ALL.size)
+        // T-255 (S-043 FR-9/FR-10): org-query/org-version-history (бывшие
+        // ⋮-команды outline) joined the FILE group (22 → 24).
+        assertEquals(24, MxCommands.ALL.size)
         assertEquals(9, MxCommands.HEADING.size)
-        assertEquals(13, MxCommands.FILE.size)
+        assertEquals(15, MxCommands.FILE.size)
         assertEquals(
             MxCommands.ALL.size,
             MxCommands.ALL.map { command -> command.id }.distinct().size,
@@ -102,7 +104,7 @@ class MxCommandsTest {
             command.id != MxCommands.ORG_AGENDA_LIST && command.id != MxCommands.ORG_CAPTURE
         }
 
-        assertEquals(20, withoutNavigation.size)
+        assertEquals(22, withoutNavigation.size)
         assertTrue(MxCommands.filter(withoutNavigation, "повестка").isEmpty())
         assertEquals(
             listOf(MxCommands.ORG_CAPTURE),
@@ -337,11 +339,11 @@ class MxCommandsTest {
 
     @Test
     fun `forOccur does not change the fixed registries`() {
-        // Запрет T-242: ALL=22 / QUICK_OUTLINE=1; T-249: forAgenda=4
-        // (agenda-help добавлен, S-043 FR-13); T-254: forEditor=13
-        // (+isearch-forward, S-043 FR-5).
-        assertEquals(22, MxCommands.ALL.size)
-        assertEquals(13, MxCommands.forEditor().size)
+        // Запрет T-242: ALL=24 / QUICK_OUTLINE=1 (ред. T-255: +org-query/
+        // org-version-history); T-249: forAgenda=4 (agenda-help, S-043 FR-13);
+        // T-254/T-255: forEditor=14 (+isearch-forward FR-5, +org-time-stamp FR-12).
+        assertEquals(24, MxCommands.ALL.size)
+        assertEquals(14, MxCommands.forEditor().size)
         assertEquals(4, MxCommands.forAgenda(true, true, true).size)
         assertEquals(1, MxCommands.QUICK_OUTLINE.size)
         assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
@@ -367,11 +369,12 @@ class MxCommandsTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `forEditor is the thirteen commands of FR-E2 plus S-041 and isearch in stable order`() {
+    fun `forEditor is the fourteen commands of FR-E2 plus S-041, isearch and timestamp in stable order`() {
         val commands = MxCommands.forEditor()
 
         // Ред. M54 (T-240): +occur/list-buffers/switch-to-buffer/kill-buffer;
         // ред. M57 (T-254, S-043 FR-5): +isearch-forward (inplace-поиск буфера);
+        // ред. M57 (T-255, S-043 FR-12): +org-time-stamp (timestamp в курсор);
         // FR-M3 — строчная группа, затем файловая по id.
         assertEquals(
             listOf(
@@ -383,6 +386,7 @@ class MxCommandsTest {
                 MxCommands.KILL_BUFFER,
                 MxCommands.LIST_BUFFERS,
                 MxCommands.OCCUR,
+                MxCommands.ORG_TIME_STAMP,
                 MxCommands.SAVE_BUFFER,
                 MxCommands.SWITCH_TO_BUFFER,
                 MxCommands.UNDO,
@@ -391,7 +395,7 @@ class MxCommandsTest {
             ),
             commands.map { it.id },
         )
-        assertEquals(13, commands.size)
+        assertEquals(14, commands.size)
         // Строчные — из реестра outline (те же объекты), файловые editor-only
         // и widen — kind FILE.
         assertEquals(
@@ -411,29 +415,42 @@ class MxCommandsTest {
         assertEquals(MxCommands.byId(MxCommands.KILL_BUFFER), commands[5])
         // isearch-forward — общий объект реестра (S-043 FR-5).
         assertEquals(MxCommands.byId(MxCommands.ISEARCH_FORWARD), commands[4])
+        // org-time-stamp — editor-only запись EDITOR_FILE (S-043 FR-12).
+        assertEquals(MxCommands.ORG_TIME_STAMP, commands[8].id)
+        assertTrue(commands[8] in MxCommands.EDITOR_FILE)
     }
 
     @Test
     fun `editor-only entries do not change ALL or forAgenda`() {
-        // FR-E2: состав outline (22, ред. M54) и agenda (4 при живых колбэках,
+        // FR-E2: состав outline (24, ред. T-255) и agenda (4 при живых колбэках,
         // T-249) зафиксирован; editor-only записи в них не попадают.
-        assertEquals(22, MxCommands.ALL.size)
+        assertEquals(24, MxCommands.ALL.size)
         assertEquals(9, MxCommands.HEADING.size)
-        assertEquals(13, MxCommands.FILE.size)
+        assertEquals(15, MxCommands.FILE.size)
         assertEquals(
             listOf(MxCommands.AGENDA_HELP, MxCommands.ORG_CAPTURE),
             MxCommands.forAgenda(captureAvailable = true).map { it.id },
         )
-        val editorOnly = listOf(MxCommands.SAVE_BUFFER, MxCommands.UNDO, MxCommands.UNDO_REDO)
+        val editorOnly = listOf(
+            MxCommands.ORG_TIME_STAMP,
+            MxCommands.SAVE_BUFFER,
+            MxCommands.UNDO,
+            MxCommands.UNDO_REDO,
+        )
         assertTrue(MxCommands.ALL.none { it.id in editorOnly })
         assertTrue(MxCommands.forAgenda(true, true, true).none { it.id in editorOnly })
-        // editor-only записи — kind FILE с описаниями и алиасами FR-E2.
-        assertEquals(3, MxCommands.EDITOR_FILE.size)
+        // editor-only записи — kind FILE с описаниями и алиасами FR-E2/FR-12.
+        assertEquals(4, MxCommands.EDITOR_FILE.size)
         assertTrue(MxCommands.EDITOR_FILE.all { it.kind == MxCommand.Kind.FILE })
         assertTrue(MxCommands.EDITOR_FILE.all { it.descriptionRes != 0 && it.aliases.isNotEmpty() })
-        assertEquals(listOf("сохранить"), MxCommands.EDITOR_FILE[0].aliases)
-        assertEquals(listOf("отменить", "отмена"), MxCommands.EDITOR_FILE[1].aliases)
-        assertEquals(listOf("повторить", "вернуть"), MxCommands.EDITOR_FILE[2].aliases)
+        val byId = MxCommands.EDITOR_FILE.associateBy { it.id }
+        assertEquals(listOf("сохранить"), byId[MxCommands.SAVE_BUFFER]?.aliases)
+        assertEquals(listOf("отменить", "отмена"), byId[MxCommands.UNDO]?.aliases)
+        assertEquals(listOf("повторить", "вернуть"), byId[MxCommands.UNDO_REDO]?.aliases)
+        assertEquals(
+            listOf("дата", "вставить дату", "insert-date", "time-stamp"),
+            byId[MxCommands.ORG_TIME_STAMP]?.aliases,
+        )
     }
 
     @Test
@@ -506,5 +523,185 @@ class MxCommandsTest {
             MxCommands.forAgenda(captureAvailable = true).map { it.id },
         )
         assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
+    }
+
+    // ------------------------------------------------------------------
+    // Ред. M57 (T-255, S-043 FR-9/FR-10): бывшие ⋮-команды outline в реестре
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `org-query and org-version-history are FILE entries of ALL with aliases`() {
+        // FR-9: «Emacs-запрос…» и «История версий» переехали из ⋮-меню в M-x.
+        assertEquals(MxCommand.Kind.FILE, MxCommands.byId(MxCommands.ORG_QUERY)?.kind)
+        assertEquals(MxCommand.Kind.FILE, MxCommands.byId(MxCommands.ORG_VERSION_HISTORY)?.kind)
+        assertEquals(R.string.mx_desc_org_query, MxCommands.byId(MxCommands.ORG_QUERY)?.descriptionRes)
+        assertEquals(
+            R.string.mx_desc_org_version_history,
+            MxCommands.byId(MxCommands.ORG_VERSION_HISTORY)?.descriptionRes,
+        )
+        assertTrue(MxCommands.byId(MxCommands.ORG_QUERY)!! in MxCommands.FILE)
+        assertTrue(MxCommands.byId(MxCommands.ORG_VERSION_HISTORY)!! in MxCommands.FILE)
+        // Алиасы (в т.ч. emacs-имя/английское «versions»/«engine-query»).
+        assertEquals(
+            MxCommands.ORG_QUERY,
+            MxCommands.filter(MxCommands.ALL, "запрос").first().id,
+        )
+        assertEquals(
+            MxCommands.ORG_QUERY,
+            MxCommands.filter(MxCommands.ALL, "engine-query").first().id,
+        )
+        assertEquals(
+            MxCommands.ORG_VERSION_HISTORY,
+            MxCommands.filter(MxCommands.ALL, "версии").first().id,
+        )
+        assertEquals(
+            MxCommands.ORG_VERSION_HISTORY,
+            MxCommands.filter(MxCommands.ALL, "versions").first().id,
+        )
+    }
+
+    @Test
+    fun `org-time-stamp is an editor-only FILE entry found by insert-date alias`() {
+        // FR-12: alias insert-date (emacs-имя org-time-stamp остаётся id).
+        val command = MxCommands.EDITOR_FILE.first { it.id == MxCommands.ORG_TIME_STAMP }
+        assertEquals(MxCommand.Kind.FILE, command.kind)
+        assertEquals(R.string.mx_desc_org_time_stamp, command.descriptionRes)
+        assertTrue(command in MxCommands.forEditor())
+        // В outline/agenda палитре команды нет (editor-only).
+        assertTrue(MxCommands.ALL.none { it.id == MxCommands.ORG_TIME_STAMP })
+        assertTrue(MxCommands.forAgenda(true, true, true).none { it.id == MxCommands.ORG_TIME_STAMP })
+        assertEquals(
+            MxCommands.ORG_TIME_STAMP,
+            MxCommands.filter(MxCommands.forEditor(), "insert-date").first().id,
+        )
+        assertEquals(
+            MxCommands.ORG_TIME_STAMP,
+            MxCommands.filter(MxCommands.forEditor(), "дата").first().id,
+        )
+        assertEquals(
+            MxCommands.ORG_TIME_STAMP,
+            MxCommands.filter(MxCommands.forEditor(), "time-stamp").first().id,
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // Ред. M57 (T-255, S-043 FR-10): аудит полноты — на каждом экране реестр
+    // совпадает с набором живых диспетчеров (нет мёртвых пунктов и нет команд
+    // с диспетчером вне реестра). Диспетчеры живут в Compose-экранах; здесь
+    // зафиксированы их id-наборы (зеркало when-веток runMxCommand/mxFileCommand).
+    // ------------------------------------------------------------------
+
+    /** FILE-диспетчер outline (OutlineScreen.mxFileCommand). */
+    private val outlineFileDispatchers = setOf(
+        MxCommands.ORG_CLOCK_OUT,
+        MxCommands.OUTLINE_HIDE_SUBALL,
+        MxCommands.ORG_SHOW_SUBALL,
+        MxCommands.WIDEN,
+        MxCommands.ISEARCH_FORWARD,
+        MxCommands.ORG_MATCH_SPARSE_TREE,
+        MxCommands.ORG_QUERY,
+        MxCommands.ORG_VERSION_HISTORY,
+        MxCommands.ORG_AGENDA_LIST,
+        MxCommands.ORG_CAPTURE,
+        MxCommands.ORG_EXPORT,
+        MxCommands.OCCUR,
+        MxCommands.LIST_BUFFERS,
+        MxCommands.SWITCH_TO_BUFFER,
+        MxCommands.KILL_BUFFER,
+    )
+
+    /** HEADING-диспетчер outline (OutlineScreen.mxHeadingCommand). */
+    private val outlineHeadingDispatchers = setOf(
+        MxCommands.ORG_TODO,
+        MxCommands.ORG_CLOCK_IN,
+        MxCommands.ORG_REFILE,
+        MxCommands.ORG_SET_PROPERTY,
+        MxCommands.ORG_ID_GET_CREATE,
+        MxCommands.ORG_NARROW_TO_SUBTREE,
+        MxCommands.ORG_CYCLE,
+        MxCommands.ORG_SCHEDULE,
+        MxCommands.ORG_DEADLINE,
+    )
+
+    /** Диспетчер редактора (EditorScreen.runMxCommand). */
+    private val editorDispatchers = setOf(
+        MxCommands.SAVE_BUFFER,
+        MxCommands.UNDO,
+        MxCommands.UNDO_REDO,
+        MxCommands.ISEARCH_FORWARD,
+        MxCommands.WIDEN,
+        MxCommands.OCCUR,
+        MxCommands.LIST_BUFFERS,
+        MxCommands.SWITCH_TO_BUFFER,
+        MxCommands.KILL_BUFFER,
+        MxCommands.ORG_TODO,
+        MxCommands.ORG_ID_GET_CREATE,
+        MxCommands.ORG_SCHEDULE,
+        MxCommands.ORG_DEADLINE,
+        MxCommands.ORG_TIME_STAMP,
+    )
+
+    /** Диспетчер повестки (AgendaScreen onCommand). */
+    private val agendaDispatchers = setOf(
+        MxCommands.AGENDA_HELP,
+        MxCommands.LIST_BUFFERS,
+        MxCommands.SWITCH_TO_BUFFER,
+        MxCommands.ORG_CAPTURE,
+    )
+
+    /** Диспетчер *Occur* (OccurScreen.runMxCommand). */
+    private val occurDispatchers = setOf(
+        MxCommands.ISEARCH_FORWARD,
+        MxCommands.KILL_BUFFER,
+        MxCommands.LIST_BUFFERS,
+        MxCommands.SWITCH_TO_BUFFER,
+    )
+
+    @Test
+    fun `outline registry matches the live dispatchers exactly`() {
+        val dispatchers = outlineFileDispatchers + outlineHeadingDispatchers
+        val registry = MxCommands.ALL.map { it.id }.toSet()
+        // Каждая команда реестра имеет диспетчер (нет мёртвых пунктов) …
+        assertTrue(
+            "registry ids without a dispatcher: ${registry - dispatchers}",
+            registry.all { it in dispatchers },
+        )
+        // … и каждый диспетчер зарегистрирован (нет команд вне реестра).
+        assertTrue(
+            "dispatcher ids missing from the registry: ${dispatchers - registry}",
+            dispatchers.all { it in registry },
+        )
+        assertEquals(dispatchers, registry)
+        // Быстрое меню — подмножество диспетчеров outline.
+        assertTrue(MxCommands.QUICK_OUTLINE.all { it.id in dispatchers })
+    }
+
+    @Test
+    fun `editor registry matches the live dispatchers exactly`() {
+        val registry = MxCommands.forEditor().map { it.id }.toSet()
+        assertTrue(
+            "editor registry ids without a dispatcher: ${registry - editorDispatchers}",
+            registry.all { it in editorDispatchers },
+        )
+        assertTrue(
+            "editor dispatcher ids missing from the registry: ${editorDispatchers - registry}",
+            editorDispatchers.all { it in registry },
+        )
+        assertEquals(editorDispatchers, registry)
+    }
+
+    @Test
+    fun `agenda registry matches the live dispatchers exactly`() {
+        val registry = MxCommands.forAgenda(true, true, true).map { it.id }.toSet()
+        assertEquals(agendaDispatchers, registry)
+        // Без колбэков палитра — подмножество диспетчеров (мёртвых пунктов нет).
+        assertTrue(MxCommands.forAgenda(false).all { it.id in agendaDispatchers })
+    }
+
+    @Test
+    fun `occur registry matches the live dispatchers exactly`() {
+        val registry = MxCommands.forOccur().map { it.id }.toSet()
+        assertEquals(occurDispatchers, registry)
+        assertTrue(MxCommands.QUICK_OCCUR.all { it.id in occurDispatchers })
     }
 }

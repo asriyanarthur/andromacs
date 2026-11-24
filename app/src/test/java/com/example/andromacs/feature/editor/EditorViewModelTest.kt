@@ -384,6 +384,70 @@ class EditorViewModelTest {
     }
 
     @Test
+    fun `mxInsertText inserts at the cursor as one undo step`() = runTest {
+        // S-043 FR-12 (T-255): org-time-stamp вставка через VM.mxInsertText.
+        val viewModel = viewModel(FakeEditorRepository(EditorLoadResult.Loaded(buffer)))
+        viewModel.load()
+        advanceUntilIdle()
+        val initial = buffer.text()
+
+        assertTrue(viewModel.mxInsertText(0, "<2026-11-24 Tue>"))
+        assertEquals(
+            "<2026-11-24 Tue>* TODO Task\nBody\n",
+            (viewModel.state.value as EditorState.Loaded).buffer.text(),
+        )
+        assertTrue(viewModel.isDirty)
+        assertTrue(viewModel.historyState.value.canUndo)
+        // Курсор переехал ЗА вставленный текст (Emacs point).
+        assertEquals("<2026-11-24 Tue>".length, viewModel.selectionRequest.value?.start)
+        assertEquals("<2026-11-24 Tue>".length, viewModel.selectionRequest.value?.end)
+
+        // ОДИН шаг undo откатывает вставку целиком (без форс-сейва).
+        viewModel.undo()
+        assertEquals(initial, (viewModel.state.value as EditorState.Loaded).buffer.text())
+        assertFalse(viewModel.isDirty)
+        assertTrue(viewModel.historyState.value.canRedo)
+    }
+
+    @Test
+    fun `mxInsertText inserts at a middle offset and clamps out-of-range cursors`() = runTest {
+        val viewModel = viewModel(FakeEditorRepository(EditorLoadResult.Loaded(buffer)))
+        viewModel.load()
+        advanceUntilIdle()
+
+        // Offset 2 — сразу после «* » первой строки.
+        assertTrue(viewModel.mxInsertText(2, "<2024-01-01 Mon>"))
+        assertEquals(
+            "* <2024-01-01 Mon>TODO Task\nBody\n",
+            (viewModel.state.value as EditorState.Loaded).buffer.text(),
+        )
+        assertEquals(2 + "<2024-01-01 Mon>".length, viewModel.selectionRequest.value?.start)
+
+        // Курсор за пределами текста клампится в конец (без падения).
+        viewModel.undo()
+        assertTrue(viewModel.mxInsertText(9999, "X"))
+        assertEquals(
+            "* TODO Task\nBody\nX",
+            (viewModel.state.value as EditorState.Loaded).buffer.text(),
+        )
+    }
+
+    @Test
+    fun `mxInsertText is a no-op for empty text or a missing buffer`() = runTest {
+        val empty = viewModel(FakeEditorRepository(EditorLoadResult.Loaded(buffer)))
+        empty.load()
+        advanceUntilIdle()
+        assertFalse(empty.mxInsertText(0, ""))
+        assertEquals(buffer.text(), (empty.state.value as EditorState.Loaded).buffer.text())
+        assertFalse(empty.historyState.value.canUndo)
+
+        // Не загружен (Loading) — вставка ничего не меняет.
+        val loading = viewModel(FakeEditorRepository())
+        assertFalse(loading.mxInsertText(0, "<2024-01-01 Mon>"))
+        assertEquals(EditorState.Loading, loading.state.value)
+    }
+
+    @Test
     fun `new edit after undo clears redo availability`() = runTest {
         val viewModel = viewModel(FakeEditorRepository(EditorLoadResult.Loaded(buffer)))
         viewModel.load()

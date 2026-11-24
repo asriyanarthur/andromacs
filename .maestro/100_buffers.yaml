@@ -108,7 +108,8 @@ name: "100 Буферы: панель → переключение → dirty →
 
 # Состояние: редактор second.org открыт ЦЕЛИКОМ (кнопка «Редактировать»);
 # буфер second.org теперь lastView=EDITOR (регистрация на смене top).
-- tapOn: "Редактировать"
+- tapOn:
+    id: "outline-edit-action"
 - extendedWaitUntil:
     visible: '(?s).*Вторая задача.*'
     timeout: 30000
