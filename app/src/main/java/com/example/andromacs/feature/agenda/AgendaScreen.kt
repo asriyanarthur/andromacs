@@ -46,8 +46,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
 import com.example.andromacs.core.emacs.AgendaSource
@@ -741,6 +745,23 @@ private fun timeTextOf(entry: AgendaEntry): String {
 }
 
 /**
+ * Компактная строка текста (T-263, M60): `lineHeight = fontSize × 1.2`.
+ *
+ * M3-типографика задаёт межстрочный интервал в sp (16sp у `bodySmall`, 20sp
+ * у `titleSmall`), из-за чего на XS-размере шрифта разрывы доминировали над
+ * текстом. Множитель применяется к ТЕКУЩЕМУ `fontSize` типографики, поэтому
+ * уплотнение масштабируется вместе с настройкой шрифта (T-251).
+ */
+private fun TextStyle.compactLineHeight(factor: Float = 1.2f): TextStyle {
+    val size = fontSize
+    return if (size.isSpecified && size.type == TextUnitType.Sp) {
+        copy(lineHeight = (size.value * factor).sp)
+    } else {
+        this
+    }
+}
+
+/**
  * Header of an agenda section (S-007 FR-3; S-023 — сворачиваемый).
  *
  * The whole header is a tap target: it collapses/expands the section and
@@ -767,7 +788,7 @@ private fun AgendaSectionHeader(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onToggle)
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
             .testTag("agenda-section-${section.section.name.lowercase()}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -777,13 +798,13 @@ private fun AgendaSectionHeader(
                 .width(18.dp)
                 .semantics { contentDescription = foldDescription }
                 .testTag("agenda-section-toggle-${section.section.name.lowercase()}"),
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleSmall.compactLineHeight(),
             color = color,
         )
         Spacer(Modifier.width(4.dp))
         Text(
             text = "$title (${section.count})",
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleSmall.compactLineHeight(),
             color = color,
         )
     }
@@ -800,12 +821,12 @@ private fun AgendaDayHeader(date: LocalDate) {
     val structure = LocalOrgFaces.current.spanStyle(OrgFace.AGENDA_STRUCTURE)
     Text(
         text = AgendaDays.header(date, Locale.getDefault()),
-        style = MaterialTheme.typography.titleSmall,
+        style = MaterialTheme.typography.titleSmall.compactLineHeight(),
         color = structure.color,
         fontWeight = structure.fontWeight,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
+            .padding(start = 8.dp, end = 16.dp, top = 4.dp, bottom = 2.dp)
             .testTag("agenda-day-$date"),
     )
 }
@@ -883,7 +904,7 @@ private fun AgendaRow(
                         menuOpen = true
                     },
                 )
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (timeColumnChars > 0) {
@@ -892,7 +913,8 @@ private fun AgendaRow(
                 // пробелы той же ширины, невидимые для accessibility/тестов.
                 Text(
                     text = timeText.padStart(timeColumnChars),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono)
+                        .compactLineHeight(),
                     maxLines = 1,
                     softWrap = false,
                     modifier = Modifier
@@ -908,7 +930,8 @@ private fun AgendaRow(
             }
             Text(
                 text = rowText,
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono),
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono)
+                    .compactLineHeight(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -916,7 +939,8 @@ private fun AgendaRow(
             if (entry.tags.isNotEmpty()) {
                 Text(
                     text = tagsText,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono)
+                        .compactLineHeight(),
                     maxLines = 1,
                     modifier = Modifier.padding(start = 8.dp),
                 )

@@ -929,7 +929,11 @@ class AgendaScreenTest {
 
     @Test
     fun verticalScroll_notBrokenBySwipeDetector() {
-        val many = AgendaGroups(today = (10 until 40).map { entry("Task$it", line = it) })
+        // T-263: строки повестки компактные (~20dp при M) — 30 строк почти
+        // помещались на экран, и свайп не выводил первую строку из композиции.
+        // Фикстура увеличена, чтобы список заведомо переполнял экран при любом
+        // размере шрифта.
+        val many = AgendaGroups(today = (10 until 70).map { entry("Task$it", line = it) })
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
