@@ -1,0 +1,255 @@
+appId: com.example.andromacs
+name: "104 Project-replace: M-x project-replace/-regexp → dry-run, обход по файлам, стоп, $1-группы, ошибка до начала (T-257, S-044 FR-R2)"
+
+---
+# Юзкейс S-044 FR-R2/FR-R3 (T-257): повестка → FAB «M-x» → палитра →
+# project-replace (literal) → диалог «что/чем» → dry-run превью (файл/строка/
+# контекст, честный truncated) → обход файл-за-файлом: файл открывается В
+# РЕДАКТОРЕ на матче, панель подтверждения ВНИЗУ (project-replace-bar),
+# запись каждого матча через save-pipeline (CAS). «Стоп» сохраняет
+# применённое. Затем regex-вариант: ошибка компиляции ДО начала и $1-группы.
+#
+# Фикстуры СУЩЕСТВУЮЩИЕ (per-flow reseed run.sh, T-215):
+# - «заметк» (literal, регистрозависим): demo.org:1 «Демо-заметка»,
+#   demo.org:4, second.org:1 «Вторая заметка», second.org:4,
+#   startup-levels.org:10/22 «Глубокая заметка…», startup-overview.org:14
+#   «Обычные домашние заметки.» → 4 файла / 7 матчей;
+# - «заметки»: demo.org:4, second.org:4, startup-overview.org:14 → 3/3;
+# - «(Текст) (второй)» (regex): только second.org:4 → 1/1.
+# Порядок файлов обхода — сортировка пути скана (demo → second →
+# startup-levels → startup-overview).
+#
+# Особенности матчеров (docs/testing-flaky.md):
+# - п.18: палитра M-x и AlertDialog — ОТДЕЛЬНЫЕ окна, testTag там не
+#   наследуется → пункт палитры тапаем по ОПИСАНИЮ, поля диалога по label
+#   «Что заменить»/«Чем заменить», кнопки по тексту; панель подтверждения —
+#   В ТОМ ЖЕ окне (кнопки тоже тапаем по тексту — скобки экранированы);
+# - п.17: text — полносовпадающий regex: «Заменить (y)» → «Заменить \\(y\\)»,
+#   частичные тексты (info/превью) → «.*….*».
+#
+# Трассировка R-TRACE — в комментариях «Состояние» после каждого шага.
+
+# Состояние: seed-папка восстановлена run.sh (фикстуры исходные), приложение
+# установлено, папка выбрана флоу 00 (pm clear стирает выбор — 00 обязателен
+# в --only, R-RERUN).
+- launchApp
+# Состояние: домашний экран — повестка (S-022); проект-замена доступна с неё
+# (общий диспетчер зеркала, FR-R3).
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+
+# Состояние: палитра M-x повестки открыта (отдельное окно); запрос
+# «project-replace» оставляет ОБА пункта (literal + regexp) — тапаем literal
+# по уникальному описанию.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "project-replace"
+- extendedWaitUntil:
+    visible: ".*Замена по всем файлам проекта с подтверждением.*"
+    timeout: 15000
+# Состояние: sheet закрыт, диалог ввода «Замена в проекте» (отдельное окно):
+# поля «Что заменить»/«Чем заменить», кнопка «Начать»; журнал
+# ui.mx.command id=project-replace target=file.
+- tapOn: ".*Замена по всем файлам проекта с подтверждением.*"
+- extendedWaitUntil:
+    visible: "Что заменить"
+    timeout: 15000
+
+# Состояние: введены паттерн «заметк» и замена «ЗАМЕТК» (literal). IME
+# открыт — гасим перед тапом «Начать».
+- tapOn: "Что заменить"
+- inputText: "заметк"
+- tapOn: "Чем заменить"
+- inputText: "ЗАМЕТК"
+- hideKeyboard
+# Состояние: dry-run скан MirrorContentSearch завершён (лимиты 500/200),
+# превью «Совпадения в проекте»: Файлов: 4 · совпадений: 7, строки
+# demo.org:1/demo.org:4/second.org:1/second.org:4/startup-levels.org:10/22/
+# startup-overview.org:14; truncated НЕТ.
+- tapOn: "Начать"
+- extendedWaitUntil:
+    visible: "Файлов: 4 · совпадений: 7"
+    timeout: 30000
+- assertVisible: ".*demo\\.org:1.*"
+- assertVisible: ".*second\\.org:4.*"
+- assertNotVisible: ".*лимит скана.*"
+
+# Состояние: обход стартовал — demo.org открыт В РЕДАКТОРЕ на строке 1
+# (первый матч), панель project-replace-bar ВНИЗУ: info «Файл 1/4:
+# demo.org · строка 1 · Заменено: 0», кнопки Заменить (y)/Пропустить (n)/
+# Все в файле (!)/Стоп (q). Буфер demo.org НЕ изменён; журнал
+# ui.project_replace.start files=4.
+- tapOn: "Начать обход"
+- extendedWaitUntil:
+    visible: "Заменить \\(y\\)"
+    timeout: 30000
+- assertVisible: ".*Файл 1/4: demo\\.org.*"
+# Состояние: буфер загружен (контент виден) — панель готова (busy снят).
+- assertVisible: '(?s).*Демо-заметка.*'
+
+# Состояние: матч «Демо-заметка» заменён ОДНИМ изменением буфера и ЗАПИСАН
+# через save-pipeline (CAS): «#+TITLE: Демо-ЗАМЕТКа»; обход перешёл ко
+# второму матчу ТОГО ЖЕ файла (строка 4) — навигации к second.org ещё нет;
+# журнал ui.project_replace.confirm replaced=1.
+- tapOn: "Заменить \\(y\\)"
+- extendedWaitUntil:
+    visible: '(?s).*Демо-ЗАМЕТКа.*'
+    timeout: 30000
+- assertVisible: ".*Заменено: 1.*"
+
+# Состояние: «Стоп» завершает обход, применённое СОХРАНЕНО (FR-R2.4):
+# диалог «Замена завершена» / «Заменено: 1»; second.org/startup-levels.org/
+# startup-overview.org НЕ открывались; второй матч demo.org (строка 4)
+# НЕ тронут. Журнал ui.project_replace.stop replaced=1.
+- tapOn: "Стоп \\(q\\)"
+- extendedWaitUntil:
+    visible: "Замена завершена"
+    timeout: 30000
+- assertVisible: "Заменено: 1"
+- tapOn: "ОК"
+# Состояние: редактор demo.org цел: заголовок заменён и сохранён, строка 4
+# «Текст первой заметки.» исходная (стоп до неё не дошёл).
+- extendedWaitUntil:
+    visible: '(?s).*Текст первой заметки.*'
+    timeout: 15000
+- assertVisible: '(?s).*Демо-ЗАМЕТКа.*'
+
+# Состояние: палитра снова открыта — второй заход, literal «заметки» →
+# «ЗАМЕТКИ» (после стопа осталось 3 матча в 3 файлах).
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "project-replace"
+- extendedWaitUntil:
+    visible: ".*Замена по всем файлам проекта с подтверждением.*"
+    timeout: 15000
+- tapOn: ".*Замена по всем файлам проекта с подтверждением.*"
+- extendedWaitUntil:
+    visible: "Что заменить"
+    timeout: 15000
+- tapOn: "Что заменить"
+- inputText: "заметки"
+- tapOn: "Чем заменить"
+- inputText: "ЗАМЕТКИ"
+- hideKeyboard
+# Состояние: превью второго захода — Файлов: 3 · совпадений: 3.
+- tapOn: "Начать"
+- extendedWaitUntil:
+    visible: "Файлов: 3 · совпадений: 3"
+    timeout: 30000
+# Состояние: обход идёт по плану: demo.org (матч строки 4) → confirm →
+# запись → second.org открывается на матче → confirm → запись →
+# startup-overview.org → confirm → запись → итог «Заменено: 3».
+- tapOn: "Начать обход"
+- extendedWaitUntil:
+    visible: ".*Файл 1/3: demo\\.org.*"
+    timeout: 30000
+# Состояние: контент demo.org загружен — панель готова к подтверждению.
+- assertVisible: '(?s).*Текст первой заметки.*'
+- tapOn: "Заменить \\(y\\)"
+- extendedWaitUntil:
+    visible: ".*Файл 2/3: second\\.org.*"
+    timeout: 30000
+- assertVisible: '(?s).*Текст второй заметки.*'
+- tapOn: "Заменить \\(y\\)"
+- extendedWaitUntil:
+    visible: ".*Файл 3/3: startup-overview\\.org.*"
+    timeout: 30000
+- assertVisible: '(?s).*Обычные домашние заметки.*'
+- tapOn: "Заменить \\(y\\)"
+- extendedWaitUntil:
+    visible: "Замена завершена"
+    timeout: 30000
+- assertVisible: "Заменено: 3"
+- tapOn: "ОК"
+# Состояние: последний файл обхода (startup-overview.org) открыт в редакторе,
+# матч заменён и сохранён: «Обычные домашние ЗАМЕТКИ.».
+- extendedWaitUntil:
+    visible: '(?s).*Обычные домашние ЗАМЕТКИ.*'
+    timeout: 15000
+
+# Состояние: палитра открыта в третий раз — regexp-команда; введён
+# НЕКОМПИЛИРУЕМЫЙ паттерн «[unclosed».
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "project-query-replace-regexp"
+- extendedWaitUntil:
+    visible: ".*Замена по всем файлам проекта по regex.*"
+    timeout: 15000
+- tapOn: ".*Замена по всем файлам проекта по regex.*"
+- extendedWaitUntil:
+    visible: "Что заменить"
+    timeout: 15000
+- tapOn: "Что заменить"
+- inputText: "[unclosed"
+- tapOn: "Чем заменить"
+- inputText: "x"
+- hideKeyboard
+# Состояние: ошибка компиляции показана В ДИАЛОГЕ ДО начала обхода
+# (edge case S-044 §7): «Некорректное регулярное выражение: …», диалог
+# остаётся, превью/панели НЕТ, файлы не менялись.
+- tapOn: "Начать"
+- extendedWaitUntil:
+    visible: "Некорректное регулярное выражение: .*"
+    timeout: 15000
+- assertVisible: "Что заменить"
+- assertNotVisible: "Начать обход"
+# Состояние: «Отмена» закрывает диалог; редактор startup-overview.org цел.
+- tapOn: "Отмена"
+- extendedWaitUntil:
+    visible: "M-x"
+    timeout: 15000
+
+# Состояние: палитра в четвёртый раз — regexp-команда, Java-regex
+# «(Текст) (второй)» и замена «$2 $1» (группы меняются местами); матч
+# только в second.org → превью Файлов: 1 · совпадений: 1.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "project-query-replace-regexp"
+- extendedWaitUntil:
+    visible: ".*Замена по всем файлам проекта по regex.*"
+    timeout: 15000
+- tapOn: ".*Замена по всем файлам проекта по regex.*"
+- extendedWaitUntil:
+    visible: "Что заменить"
+    timeout: 15000
+- tapOn: "Что заменить"
+- inputText: "(Текст) (второй)"
+- tapOn: "Чем заменить"
+- inputText: "$2 $1"
+- hideKeyboard
+- tapOn: "Начать"
+- extendedWaitUntil:
+    visible: "Файлов: 1 · совпадений: 1"
+    timeout: 30000
+# Состояние: обход открыл second.org на матче; confirm раскрывает группы
+# ($2 $1): «второй Текст ЗАМЕТКИ.»; файл исчерпан → итог «Заменено: 1».
+- tapOn: "Начать обход"
+- extendedWaitUntil:
+    visible: ".*Файл 1/1: second\\.org.*"
+    timeout: 30000
+- assertVisible: '(?s).*Текст второй ЗАМЕТКИ.*'
+- tapOn: "Заменить \\(y\\)"
+- extendedWaitUntil:
+    visible: "Замена завершена"
+    timeout: 30000
+- assertVisible: "Заменено: 1"
+- tapOn: "ОК"
+# Состояние: группы раскрылись и ЗАПИСАНЫ: строка second.org «второй Текст
+# ЗАМЕТКИ.»; буфер чистый (save-pipeline прошёл), FAB «M-x» на месте.
+- extendedWaitUntil:
+    visible: '(?s).*второй Текст ЗАМЕТКИ.*'
+    timeout: 15000
+- assertVisible: "M-x"

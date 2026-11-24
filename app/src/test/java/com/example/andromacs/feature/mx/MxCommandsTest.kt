@@ -15,16 +15,18 @@ import org.junit.Test
 class MxCommandsTest {
 
     @Test
-    fun `the registry has twenty-four commands, all ids unique`() {
+    fun `the registry has twenty-six commands, all ids unique`() {
         // T-096: org-export joined the FILE group (16 → 17).
         // T-236: org-id-get-create joined the HEADING group (17 → 18).
         // T-240 (S-041 FR-M1): occur/list-buffers/switch-to-buffer/kill-buffer
         // joined the FILE group (18 → 22).
         // T-255 (S-043 FR-9/FR-10): org-query/org-version-history (бывшие
         // ⋮-команды outline) joined the FILE group (22 → 24).
-        assertEquals(24, MxCommands.ALL.size)
+        // T-257 (S-044 FR-R2/FR-R3): project-replace/project-query-replace-regexp
+        // joined the FILE group (24 → 26) — общий диспетчер agenda/outline/editor.
+        assertEquals(26, MxCommands.ALL.size)
         assertEquals(9, MxCommands.HEADING.size)
-        assertEquals(15, MxCommands.FILE.size)
+        assertEquals(17, MxCommands.FILE.size)
         assertEquals(
             MxCommands.ALL.size,
             MxCommands.ALL.map { command -> command.id }.distinct().size,
@@ -104,7 +106,7 @@ class MxCommandsTest {
             command.id != MxCommands.ORG_AGENDA_LIST && command.id != MxCommands.ORG_CAPTURE
         }
 
-        assertEquals(22, withoutNavigation.size)
+        assertEquals(24, withoutNavigation.size)
         assertTrue(MxCommands.filter(withoutNavigation, "повестка").isEmpty())
         assertEquals(
             listOf(MxCommands.ORG_CAPTURE),
@@ -171,25 +173,29 @@ class MxCommandsTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `forAgenda with every callback is the four commands of FR-M1 plus help`() {
+    fun `forAgenda with every callback is the six commands of FR-M1 plus help and project`() {
         val commands = MxCommands.forAgenda(
             captureAvailable = true,
             listBuffersAvailable = true,
             switchBufferAvailable = true,
+            projectReplaceAvailable = true,
         )
 
         // FR-M3: файловая группа по id; occur/kill-buffer скрыты (нет
-        // текущего буфера на повестке, OQ-S041-7). agenda-help — первый (T-249).
+        // текущего буфера на повестке, OQ-S041-7). agenda-help — первый (T-249);
+        // проект-пара (T-257) — между org-capture и switch-to-buffer.
         assertEquals(
             listOf(
                 MxCommands.AGENDA_HELP,
                 MxCommands.LIST_BUFFERS,
                 MxCommands.ORG_CAPTURE,
+                MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
+                MxCommands.PROJECT_REPLACE,
                 MxCommands.SWITCH_TO_BUFFER,
             ),
             commands.map { it.id },
         )
-        assertEquals(4, commands.size)
+        assertEquals(6, commands.size)
         assertTrue(commands.all { it.kind == MxCommand.Kind.FILE })
         assertTrue(commands.none { it.id == MxCommands.OCCUR })
         assertTrue(commands.none { it.id == MxCommands.KILL_BUFFER })
@@ -209,6 +215,8 @@ class MxCommandsTest {
             MxCommands.forAgenda(false, listBuffersAvailable = true, switchBufferAvailable = true)
                 .map { it.id },
         )
+        // Без проект-диспетчера (прямые вызовы/тесты) — прежние 4 команды.
+        assertEquals(4, MxCommands.forAgenda(true, true, true).size)
     }
 
     @Test
@@ -339,12 +347,15 @@ class MxCommandsTest {
 
     @Test
     fun `forOccur does not change the fixed registries`() {
-        // Запрет T-242: ALL=24 / QUICK_OUTLINE=1 (ред. T-255: +org-query/
-        // org-version-history); T-249: forAgenda=4 (agenda-help, S-043 FR-13);
+        // Запрет T-242: ALL=26 / QUICK_OUTLINE=1 (ред. T-255: +org-query/
+        // org-version-history; ред. T-257: +project-replace/-regexp);
+        // T-249: forAgenda=4 (agenda-help, S-043 FR-13; проект-пара — по
+        // живому колбэку, T-257);
         // T-254/T-255: forEditor=14 (+isearch-forward FR-5, +org-time-stamp FR-12);
-        // T-256: forEditor=16 (+query-replace/query-replace-regexp, S-044 FR-R1).
-        assertEquals(24, MxCommands.ALL.size)
-        assertEquals(16, MxCommands.forEditor().size)
+        // T-256: forEditor=16 (+query-replace/query-replace-regexp, S-044 FR-R1);
+        // T-257: forEditor=18 (+project-replace/project-query-replace-regexp).
+        assertEquals(26, MxCommands.ALL.size)
+        assertEquals(18, MxCommands.forEditor().size)
         assertEquals(4, MxCommands.forAgenda(true, true, true).size)
         assertEquals(1, MxCommands.QUICK_OUTLINE.size)
         assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
@@ -370,14 +381,15 @@ class MxCommandsTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `forEditor is the sixteen commands of FR-E2 plus S-041, isearch, timestamp and replace in stable order`() {
+    fun `forEditor is the eighteen commands of FR-E2 plus S-041, isearch, timestamp and replace in stable order`() {
         val commands = MxCommands.forEditor()
 
         // Ред. M54 (T-240): +occur/list-buffers/switch-to-buffer/kill-buffer;
         // ред. M57 (T-254, S-043 FR-5): +isearch-forward (inplace-поиск буфера);
         // ред. M57 (T-255, S-043 FR-12): +org-time-stamp (timestamp в курсор);
         // ред. M58 (T-256, S-044 FR-R1): +query-replace/query-replace-regexp;
-        // FR-M3 — строчная группа, затем файловая по id.
+        // ред. M58 (T-257, S-044 FR-R2): +project-replace/-regexp (общий
+        // диспетчер зеркала); FR-M3 — строчная группа, затем файловая по id.
         assertEquals(
             listOf(
                 MxCommands.ORG_DEADLINE,
@@ -389,6 +401,8 @@ class MxCommandsTest {
                 MxCommands.LIST_BUFFERS,
                 MxCommands.OCCUR,
                 MxCommands.ORG_TIME_STAMP,
+                MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
+                MxCommands.PROJECT_REPLACE,
                 MxCommands.QUERY_REPLACE,
                 MxCommands.QUERY_REPLACE_REGEXP,
                 MxCommands.SAVE_BUFFER,
@@ -399,7 +413,7 @@ class MxCommandsTest {
             ),
             commands.map { it.id },
         )
-        assertEquals(16, commands.size)
+        assertEquals(18, commands.size)
         // Строчные — из реестра outline (те же объекты), файловые editor-only
         // и widen — kind FILE.
         assertEquals(
@@ -426,11 +440,12 @@ class MxCommandsTest {
 
     @Test
     fun `editor-only entries do not change ALL or forAgenda`() {
-        // FR-E2: состав outline (24, ред. T-255) и agenda (4 при живых колбэках,
-        // T-249) зафиксирован; editor-only записи в них не попадают.
-        assertEquals(24, MxCommands.ALL.size)
+        // FR-E2: состав outline (26, ред. T-257) и agenda (4 при живых колбэках
+        // без проект-диспетчера, T-249/T-257) зафиксирован; editor-only записи
+        // в них не попадают.
+        assertEquals(26, MxCommands.ALL.size)
         assertEquals(9, MxCommands.HEADING.size)
-        assertEquals(15, MxCommands.FILE.size)
+        assertEquals(17, MxCommands.FILE.size)
         assertEquals(
             listOf(MxCommands.AGENDA_HELP, MxCommands.ORG_CAPTURE),
             MxCommands.forAgenda(captureAvailable = true).map { it.id },
@@ -629,6 +644,40 @@ class MxCommandsTest {
     }
 
     // ------------------------------------------------------------------
+    // Ред. M58 (T-257, S-044 FR-R2/FR-R3): проект-замена — общий диспетчер
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `project-replace pair is shared by outline, editor and agenda`() {
+        val literal = MxCommands.byId(MxCommands.PROJECT_REPLACE)
+        val regexp = MxCommands.byId(MxCommands.PROJECT_QUERY_REPLACE_REGEXP)
+        assertEquals(MxCommand.Kind.FILE, literal?.kind)
+        assertEquals(MxCommand.Kind.FILE, regexp?.kind)
+        assertEquals(R.string.mx_desc_project_replace, literal?.descriptionRes)
+        assertEquals(R.string.mx_desc_project_query_replace_regexp, regexp?.descriptionRes)
+        // Общий диспетчер:outline (ALL), редактор (forEditor) и повестка
+        // (forAgenda при живом колбэке) показывают обе команды.
+        assertTrue(literal in MxCommands.ALL)
+        assertTrue(regexp in MxCommands.ALL)
+        assertTrue(literal in MxCommands.forEditor())
+        assertTrue(regexp in MxCommands.forEditor())
+        val agenda = MxCommands.forAgenda(true, true, true, projectReplaceAvailable = true)
+        assertTrue(literal in agenda)
+        assertTrue(regexp in agenda)
+        // Без проект-диспетчера повестка их не показывает (FR-T5).
+        assertTrue(MxCommands.forAgenda(true, true, true).none { it.id == MxCommands.PROJECT_REPLACE })
+        // Русские алиасы ищут команды (FR-M5).
+        assertEquals(
+            MxCommands.PROJECT_REPLACE,
+            MxCommands.filter(MxCommands.ALL, "замена в проекте").first().id,
+        )
+        assertEquals(
+            MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
+            MxCommands.filter(MxCommands.ALL, "project-query-replace-regexp").first().id,
+        )
+    }
+
+    // ------------------------------------------------------------------
     // Ред. M57 (T-255, S-043 FR-10): аудит полноты — на каждом экране реестр
     // совпадает с набором живых диспетчеров (нет мёртвых пунктов и нет команд
     // с диспетчером вне реестра). Диспетчеры живут в Compose-экранах; здесь
@@ -652,6 +701,8 @@ class MxCommandsTest {
         MxCommands.LIST_BUFFERS,
         MxCommands.SWITCH_TO_BUFFER,
         MxCommands.KILL_BUFFER,
+        MxCommands.PROJECT_REPLACE,
+        MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
     )
 
     /** HEADING-диспетчер outline (OutlineScreen.mxHeadingCommand). */
@@ -685,6 +736,8 @@ class MxCommandsTest {
         MxCommands.ORG_TIME_STAMP,
         MxCommands.QUERY_REPLACE,
         MxCommands.QUERY_REPLACE_REGEXP,
+        MxCommands.PROJECT_REPLACE,
+        MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
     )
 
     /** Диспетчер повестки (AgendaScreen onCommand). */
@@ -693,6 +746,8 @@ class MxCommandsTest {
         MxCommands.LIST_BUFFERS,
         MxCommands.SWITCH_TO_BUFFER,
         MxCommands.ORG_CAPTURE,
+        MxCommands.PROJECT_REPLACE,
+        MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
     )
 
     /** Диспетчер *Occur* (OccurScreen.runMxCommand). */
@@ -738,7 +793,8 @@ class MxCommandsTest {
 
     @Test
     fun `agenda registry matches the live dispatchers exactly`() {
-        val registry = MxCommands.forAgenda(true, true, true).map { it.id }.toSet()
+        val registry = MxCommands.forAgenda(true, true, true, projectReplaceAvailable = true)
+            .map { it.id }.toSet()
         assertEquals(agendaDispatchers, registry)
         // Без колбэков палитра — подмножество диспетчеров (мёртвых пунктов нет).
         assertTrue(MxCommands.forAgenda(false).all { it.id in agendaDispatchers })
