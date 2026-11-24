@@ -89,6 +89,8 @@ import com.example.andromacs.core.parser.OutlineTree
 import com.example.andromacs.core.parser.Planning
 import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.core.parser.TextFind
+import com.example.andromacs.core.parser.FindResult
+import com.example.andromacs.core.parser.RegexFind
 import com.example.andromacs.core.parser.resolveFocus
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.buffer.BufferView
@@ -125,6 +127,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Outline screen route (S-004 FR-7/FR-8, T-025).
@@ -148,6 +151,14 @@ fun OutlineRoute(
     quickPanelOpen: Boolean = false,
     onOpenQuickPanel: () -> Unit = {},
     onCloseQuickPanel: () -> Unit = {},
+    /**
+     * Inplace-панель «Найти» (S-043 FR-5, T-254): открытость hoisted в AppRoot
+     * (паттерн quickPanelOpen); «Назад» закрывает её первой среди контекстных
+     * действий (BackOutcome.CloseFindPanel). Дефолты — прямые вызовы/тесты.
+     */
+    findPanelOpen: Boolean = false,
+    onOpenFindPanel: () -> Unit = {},
+    onCloseFindPanel: () -> Unit = {},
     onSearch: (() -> Unit)? = null,
     initialStartLine: Int? = null,
     /**
@@ -457,6 +468,9 @@ fun OutlineRoute(
         quickPanelOpen = quickPanelOpen,
         onOpenQuickPanel = onOpenQuickPanel,
         onCloseQuickPanel = onCloseQuickPanel,
+        findPanelOpen = findPanelOpen,
+        onOpenFindPanel = onOpenFindPanel,
+        onCloseFindPanel = onCloseFindPanel,
         onSearch = onSearch,
         onRetry = viewModel::retry,
         initialStartLine = initialStartLine,
@@ -613,6 +627,14 @@ fun OutlineScreen(
     quickPanelOpen: Boolean = false,
     onOpenQuickPanel: () -> Unit = {},
     onCloseQuickPanel: () -> Unit = {},
+    /**
+     * Inplace-панель «Найти» (S-043 FR-5, T-254): открытость hoisted в AppRoot
+     * (паттерн quickPanelOpen); «Назад» закрывает её первой (CloseFindPanel).
+     * Дефолты — прямые вызовы/тесты (панель не открывается без колбэка).
+     */
+    findPanelOpen: Boolean = false,
+    onOpenFindPanel: () -> Unit = {},
+    onCloseFindPanel: () -> Unit = {},
     onSearch: (() -> Unit)? = null,
     onRetry: () -> Unit = {},
     initialStartLine: Int? = null,
@@ -710,11 +732,18 @@ fun OutlineScreen(
     var menuExpanded by remember { mutableStateOf(false) }
     var engineDialogOpen by remember { mutableStateOf(false) }
     var narrowDialogOpen by remember { mutableStateOf(false) }
-    // S-037 FR-S1/FR-S5: the panel state is the screen's (in-memory). The
-    // query survives a configuration change, the panel does not outlive the
-    // screen. Closing it clears the query, so the highlight disappears.
-    var findOpen by rememberSaveable { mutableStateOf(false) }
+    // S-037 FR-S1/FR-S5; ред. S-043 FR-5 (T-254): the panel OPENNESS is hoisted
+    // in AppRoot ([findPanelOpen], the quickPanelOpen pattern) so the single
+    // root «Назад» dispatcher closes it first (BackOutcome.CloseFindPanel).
+    // The query and the substring/regex mode stay the screen's
+    // (`rememberSaveable`); closing the panel clears the query, so the
+    // highlight disappears.
+    val findOpen = findPanelOpen
     var findQuery by rememberSaveable { mutableStateOf("") }
+    var findRegexMode by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(findOpen) {
+        if (!findOpen) findQuery = ""
+    }
     val loadedDocument = (state as? OutlineState.Loaded)?.document
     val canNarrow = loadedDocument != null && loadedDocument.roots.isNotEmpty()
 
@@ -797,7 +826,7 @@ fun OutlineScreen(
             MxCommands.ORG_SHOW_SUBALL -> onExpandAll()
             // FR-T4: without a narrowing `clearNarrowing` is a no-op.
             MxCommands.WIDEN -> onClearNarrowing()
-            MxCommands.ISEARCH_FORWARD -> findOpen = true
+            MxCommands.ISEARCH_FORWARD -> onOpenFindPanel()
             MxCommands.ORG_MATCH_SPARSE_TREE -> narrowDialogOpen = true
             MxCommands.ORG_AGENDA_LIST -> onOpenAgenda?.invoke()
             MxCommands.ORG_CAPTURE -> onOpenCapture?.invoke()
@@ -1110,7 +1139,7 @@ fun OutlineScreen(
                                     text = { Text(stringResource(R.string.outline_find)) },
                                     onClick = {
                                         menuExpanded = false
-                                        findOpen = true
+                                        onOpenFindPanel()
                                         AppLog.event("ui.outline.find_open")
                                     },
                                     enabled = canNarrow,
@@ -1260,11 +1289,8 @@ fun OutlineScreen(
                             findOpen = findOpen,
                             findQuery = findQuery,
                             onFindQueryChange = { query -> findQuery = query },
-                            onFindClose = {
-                                findOpen = false
-                                findQuery = ""
-                                AppLog.event("ui.outline.find_close")
-                            },
+                            findRegexMode = findRegexMode,
+                            onToggleFindRegex = { findRegexMode = !findRegexMode },
                             pendingCommandId = pendingCommandId,
                             onCommandTarget = runPendingOnRow,
                             // S-038 FR-M1 (ред. 2026-11-20, T-230): the FAB is an
@@ -1334,7 +1360,8 @@ private fun OutlineContent(
     findOpen: Boolean = false,
     findQuery: String = "",
     onFindQueryChange: (String) -> Unit = {},
-    onFindClose: () -> Unit = {},
+    findRegexMode: Boolean = false,
+    onToggleFindRegex: () -> Unit = {},
     /** S-038 FR-T2: heading command waiting for a row (`null` — no mode). */
     pendingCommandId: String? = null,
     /** Runs the waiting command on the tapped row's headline. */
@@ -1371,34 +1398,63 @@ private fun OutlineContent(
         narrowing.focus?.let { anchor -> resolveFocus(document.roots, anchor)?.startLine }
     }
 
-    // S-037 FR-S2/S4: the matches live on the VISIBLE rows only (narrowing and
-    // folding are already applied by [rows]); the searched text is the very
-    // `rawSlice` the row draws. A blank query yields nothing (the panel shows
-    // «0/0»). Computed only when the rows/text/query change (NFR-1).
-    val findMatches: List<FindMatch> = remember(rows, rawText, findQuery) {
-        if (findQuery.isBlank()) {
-            emptyList()
-        } else {
-            rows.flatMapIndexed { index, entry ->
-                val slice = OutlineFaceText.rawSlice(rawLines, entry.headline)
-                TextFind.matches(slice.joinToString("\n"), findQuery).map { range ->
-                    FindMatch(
-                        rowIndex = index,
-                        startLine = entry.headline.startLine,
-                        range = range,
-                    )
+    // S-037 FR-S2/S4; ред. S-043 FR-5 (T-254): the matches live on the VISIBLE
+    // rows only (narrowing and folding are already applied by [rows]); the
+    // searched text is the very `rawSlice` the row draws. A blank query yields
+    // nothing (the panel shows «0/0»). Two modes: case-insensitive substring
+    // (TextFind) or Java regex (RegexFind); a regex compile error is a value
+    // shown in the panel (the counter stays 0/0, the text is untouched).
+    // Computed only when the rows/text/query/mode change (NFR-1).
+    val findComputation: Pair<List<FindMatch>, String?> =
+        remember(rows, rawText, findQuery, findRegexMode) {
+            if (findQuery.isBlank()) {
+                emptyList<FindMatch>() to null
+            } else {
+                val matches = ArrayList<FindMatch>()
+                var regexError: String? = null
+                rows.forEachIndexed { index, entry ->
+                    val slice = OutlineFaceText.rawSlice(rawLines, entry.headline)
+                        .joinToString("\n")
+                    val ranges: List<IntRange> = if (findRegexMode) {
+                        when (val result = RegexFind.matches(slice, findQuery)) {
+                            is FindResult.Found -> result.ranges
+                            is FindResult.InvalidRegex -> {
+                                regexError = result.message
+                                emptyList()
+                            }
+                        }
+                    } else {
+                        TextFind.matches(slice, findQuery)
+                    }
+                    for (range in ranges) {
+                        matches += FindMatch(
+                            rowIndex = index,
+                            startLine = entry.headline.startLine,
+                            range = range,
+                        )
+                    }
                 }
+                matches to regexError
             }
         }
-    }
+    val findMatches = findComputation.first
+    val findRegexError = findComputation.second
     // Edge case S-037 §8: a new match list restarts at the first match.
     var currentIndex by remember(findMatches) { mutableStateOf(0) }
     val currentMatch = findMatches.getOrNull(currentIndex)
     val matchesByRow = remember(findMatches) { findMatches.groupBy { match -> match.rowIndex } }
-    // FR-S4: the list scrolls to the row of the current match.
+    // FR-S4; ред. S-043 FR-5 (T-254): the list scrolls to the row of the current
+    // match positioned ~10% of the viewport height from the top (a negative
+    // scrollOffset puts the row top BELOW the viewport top by that gap).
     LaunchedEffect(currentIndex, findMatches) {
         val match = findMatches.getOrNull(currentIndex) ?: return@LaunchedEffect
-        listState.scrollToItem(match.rowIndex)
+        val viewportHeight = listState.layoutInfo.viewportSize.height
+        val offset = if (viewportHeight > 0) {
+            -(viewportHeight * 0.1f).roundToInt()
+        } else {
+            0
+        }
+        listState.scrollToItem(match.rowIndex, offset)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1514,7 +1570,9 @@ private fun OutlineContent(
                         )
                     }
                 },
-                onClose = onFindClose,
+                regexMode = findRegexMode,
+                onToggleRegex = onToggleFindRegex,
+                regexError = findRegexError,
             )
         }
     }

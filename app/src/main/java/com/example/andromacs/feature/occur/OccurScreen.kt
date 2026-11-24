@@ -50,6 +50,8 @@ import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OccurMatch
 import com.example.andromacs.core.parser.SearchHighlightSpan
 import com.example.andromacs.core.parser.TextFind
+import com.example.andromacs.core.parser.FindResult
+import com.example.andromacs.core.parser.RegexFind
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
@@ -60,6 +62,7 @@ import com.example.andromacs.feature.outline.OutlineDocumentRepository
 import com.example.andromacs.ui.navigation.RightDrawerHost
 import com.example.andromacs.ui.navigation.Screen
 import com.example.andromacs.ui.theme.AppMono
+import kotlin.math.roundToInt
 
 /**
  * Route of the `*Occur*` screen (S-041 FR-O3/O4/O7/O9, T-239; ред. M54 dogfood,
@@ -90,6 +93,13 @@ fun OccurRoute(
     quickPanelOpen: Boolean = false,
     onOpenQuickPanel: () -> Unit = {},
     onCloseQuickPanel: () -> Unit = {},
+    /**
+     * Inplace-панель «Найти» (S-043 FR-5, T-254): открытость hoisted в AppRoot
+     * (паттерн quickPanelOpen); «Назад» закрывает её первой (CloseFindPanel).
+     */
+    findPanelOpen: Boolean = false,
+    onOpenFindPanel: () -> Unit = {},
+    onCloseFindPanel: () -> Unit = {},
     onSwitchToBuffer: (() -> Unit)? = null,
     onKillBuffer: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -118,6 +128,9 @@ fun OccurRoute(
         quickPanelOpen = quickPanelOpen,
         onOpenQuickPanel = onOpenQuickPanel,
         onCloseQuickPanel = onCloseQuickPanel,
+        findPanelOpen = findPanelOpen,
+        onOpenFindPanel = onOpenFindPanel,
+        onCloseFindPanel = onCloseFindPanel,
         onSwitchToBuffer = onSwitchToBuffer,
         onKillBuffer = onKillBuffer,
         modifier = modifier,
@@ -160,6 +173,13 @@ fun OccurScreen(
     quickPanelOpen: Boolean = false,
     onOpenQuickPanel: () -> Unit = {},
     onCloseQuickPanel: () -> Unit = {},
+    /**
+     * Inplace-панель «Найти» (S-043 FR-5, T-254): открытость hoisted в AppRoot;
+     * «Назад» закрывает её первой (CloseFindPanel). Дефолты — прямые вызовы/тесты.
+     */
+    findPanelOpen: Boolean = false,
+    onOpenFindPanel: () -> Unit = {},
+    onCloseFindPanel: () -> Unit = {},
     onSwitchToBuffer: (() -> Unit)? = null,
     onKillBuffer: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -175,29 +195,60 @@ fun OccurScreen(
     // case-insensitive (TextFind), no regex. A new query or a replaced
     // snapshot recomputes the matches and restarts at the first one.
     // ------------------------------------------------------------------
-    var findOpen by rememberSaveable { mutableStateOf(false) }
+    // ред. S-043 FR-5 (T-254): the panel OPENNESS is hoisted in AppRoot
+    // ([findPanelOpen], the quickPanelOpen pattern) so the single root «Назад»
+    // dispatcher closes it first (BackOutcome.CloseFindPanel). The query and
+    // the substring/regex mode stay the screen's; closing clears the query.
+    val findOpen = findPanelOpen
     var findQuery by rememberSaveable { mutableStateOf("") }
+    var findRegexMode by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(findOpen) {
+        if (!findOpen) findQuery = ""
+    }
     val snapshot = (state as? OccurUiState.Ready)?.snapshot
-    val findMatches: List<OccurFindMatch> = remember(snapshot, findQuery) {
-        if (snapshot == null || findQuery.isBlank()) {
-            emptyList()
-        } else {
-            snapshot.matches.flatMapIndexed { index, match ->
-                TextFind.matches(match.text, findQuery).map { range ->
-                    OccurFindMatch(rowIndex = index, range = range)
+    val findComputation: Pair<List<OccurFindMatch>, String?> =
+        remember(snapshot, findQuery, findRegexMode) {
+            if (snapshot == null || findQuery.isBlank()) {
+                emptyList<OccurFindMatch>() to null
+            } else {
+                val matches = ArrayList<OccurFindMatch>()
+                var regexError: String? = null
+                snapshot.matches.forEachIndexed { index, match ->
+                    val ranges: List<IntRange> = if (findRegexMode) {
+                        when (val result = RegexFind.matches(match.text, findQuery)) {
+                            is FindResult.Found -> result.ranges
+                            is FindResult.InvalidRegex -> {
+                                regexError = result.message
+                                emptyList()
+                            }
+                        }
+                    } else {
+                        TextFind.matches(match.text, findQuery)
+                    }
+                    for (range in ranges) {
+                        matches += OccurFindMatch(rowIndex = index, range = range)
+                    }
                 }
+                matches to regexError
             }
         }
-    }
-    var currentIndex by remember(snapshot, findQuery) { mutableStateOf(0) }
+    val findMatches = findComputation.first
+    val findRegexError = findComputation.second
+    var currentIndex by remember(snapshot, findQuery, findRegexMode) { mutableStateOf(0) }
     val currentMatch = findMatches.getOrNull(currentIndex)
     val matchesByRow = remember(findMatches) { findMatches.groupBy { match -> match.rowIndex } }
-    // FR-O10: the list scrolls to the row of the current match (the hoisted
-    // LazyListState; scrollToItem after layout — the OutlineScreen pattern).
+    // FR-O10; ред. S-043 FR-5 (T-254): the list scrolls to the row of the
+    // current match positioned ~10% of the viewport height from the top.
     val listState: LazyListState = rememberLazyListState()
     LaunchedEffect(currentIndex, findMatches) {
         val match = findMatches.getOrNull(currentIndex) ?: return@LaunchedEffect
-        listState.scrollToItem(match.rowIndex)
+        val viewportHeight = listState.layoutInfo.viewportSize.height
+        val offset = if (viewportHeight > 0) {
+            -(viewportHeight * 0.1f).roundToInt()
+        } else {
+            0
+        }
+        listState.scrollToItem(match.rowIndex, offset)
     }
 
     // ------------------------------------------------------------------
@@ -212,7 +263,7 @@ fun OccurScreen(
             // FR-O10: «Найти» opens the inplace panel; the query is NEVER
             // logged (privacy, the S-037 FR-S6 pattern).
             MxCommands.ISEARCH_FORWARD -> {
-                findOpen = true
+                onOpenFindPanel()
                 AppLog.event(
                     "ui.occur.find_open",
                     attributes = mapOf("matches" to findMatches.size.toString()),
@@ -470,14 +521,9 @@ fun OccurScreen(
                                 )
                             }
                         },
-                        onClose = {
-                            findOpen = false
-                            findQuery = ""
-                            AppLog.event(
-                                "ui.occur.find_close",
-                                attributes = mapOf("matches" to findMatches.size.toString()),
-                            )
-                        },
+                        regexMode = findRegexMode,
+                        onToggleRegex = { findRegexMode = !findRegexMode },
+                        regexError = findRegexError,
                     )
                 }
             }

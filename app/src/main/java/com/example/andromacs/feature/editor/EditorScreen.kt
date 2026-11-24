@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +74,9 @@ import com.example.andromacs.core.parser.OrgFaceScanner
 import com.example.andromacs.core.parser.OrgFaceSpan
 import com.example.andromacs.core.parser.OrgTodoKeywords
 import com.example.andromacs.core.parser.TodoKeywordSet
+import com.example.andromacs.core.parser.TextFind
+import com.example.andromacs.core.parser.FindResult
+import com.example.andromacs.core.parser.RegexFind
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.buffer.BufferView
 import com.example.andromacs.feature.mx.MxCommand
@@ -138,6 +142,14 @@ fun EditorRoute(
      * unsaved edits in the live buffer. `null` — no hamburger (tests/preview).
      */
     onOpenDrawer: (() -> Unit)? = null,
+    /**
+     * Inplace-панель «Найти» (S-043 FR-5, T-254): открытость hoisted в AppRoot
+     * (паттерн quickPanelOpen); «Назад» закрывает её первой (CloseFindPanel).
+     * Дефолты — прямые вызовы/тесты (панель не открывается без колбэка).
+     */
+    findPanelOpen: Boolean = false,
+    onOpenFindPanel: () -> Unit = {},
+    onCloseFindPanel: () -> Unit = {},
     /**
      * Public occur entry (S-041 FR-O1, T-239): while the controller is
      * present the route renders the regex dialog and can run the scan over
@@ -300,6 +312,12 @@ fun EditorRoute(
             knownDirty = dirty,
             todoKeywords = todoKeywords,
             onOpenDrawer = onOpenDrawer,
+            findPanelOpen = findPanelOpen,
+            onOpenFindPanel = onOpenFindPanel,
+            onCloseFindPanel = onCloseFindPanel,
+            // S-043 FR-5 (T-254): матч вне окна S-029 — сдвинуть окно к строке
+            // матча существующим API VM (jumpToLine центрирует окно/курсор).
+            onFindJumpToLine = viewModel::jumpToLine,
             // S-041 FR-O1 (T-239): the M-x `occur` entry (wired by T-240).
             onOccur = occurController?.let { controller -> { controller.open() } },
             // S-041 FR-M2 (T-240): the buffer commands reach the AppRoot
@@ -421,6 +439,18 @@ fun EditorScreen(
      * (standalone use/preview/tests keep the pre-M54 top bar).
      */
     onOpenDrawer: (() -> Unit)? = null,
+    /**
+     * Inplace-панель «Найти» (S-043 FR-5, T-254): открытость hoisted в AppRoot;
+     * «Назад» закрывает её первой (CloseFindPanel). Дефолты — прямые вызовы/тесты.
+     */
+    findPanelOpen: Boolean = false,
+    onOpenFindPanel: () -> Unit = {},
+    onCloseFindPanel: () -> Unit = {},
+    /**
+     * S-043 FR-5 (T-254): сдвинуть окно S-029 к строке матча (VM.jumpToLine);
+     * дефолт — no-op (прямые вызовы/тесты без VM).
+     */
+    onFindJumpToLine: (Int) -> Unit = {},
     /**
      * Public occur entry of the editor (S-041 FR-O1, T-239): the M-x `occur`
      * command (T-240) calls this to open the regex dialog; `null` — the
@@ -549,6 +579,9 @@ fun EditorScreen(
                     onOccur = onOccur,
                     onSwitchToBuffer = onSwitchToBuffer,
                     onKillBuffer = onKillBuffer,
+                    findPanelOpen = findPanelOpen,
+                    onOpenFindPanel = onOpenFindPanel,
+                    onFindJumpToLine = onFindJumpToLine,
                 )
                 is EditorState.Error -> EditorErrorContent(state = state, onRetry = onRetry)
             }
@@ -666,6 +699,14 @@ private fun EditorContent(
     onOccur: (() -> Unit)? = null,
     onSwitchToBuffer: (() -> Unit)? = null,
     onKillBuffer: (() -> Unit)? = null,
+    /**
+     * Inplace-панель «Найти» (S-043 FR-5, T-254): открытость hoisted в AppRoot;
+     * запрос/режим — состояние экрана. [onFindJumpToLine] сдвигает окно S-029 к
+     * строке матча (VM.jumpToLine).
+     */
+    findPanelOpen: Boolean = false,
+    onOpenFindPanel: () -> Unit = {},
+    onFindJumpToLine: (Int) -> Unit = {},
 ) {
     // Fall back to the whole document if a range does not fit the buffer (the
     // VM re-validates, but the screen must never crash on a stale range).
@@ -744,7 +785,8 @@ private fun EditorContent(
     // баннер, что и «нет заголовка» (буфер не меняется).
     var mxIdExists by remember { mutableStateOf(false) }
     var mxPlanning by remember { mutableStateOf<MxPlanningTarget?>(null) }
-    // S-041 FR-M1/M3 (ред. M54, T-240): 12 команд реестра; `occur` видна
+    // S-041 FR-M1/M3 (ред. M54, T-240; ред. M57, T-254): 13 команд реестра
+    // (+isearch-forward, S-043 FR-5); `occur` видна
     // только при живом контроллере (FR-T5, как onCreateId в outline), команды
     // буферов видны всегда (FR-M3) — null-колбэк даёт no-op, не скрытие.
     val mxCommands = remember(onOccur) {
@@ -890,6 +932,168 @@ private fun EditorContent(
     fun absoluteCursorOffset(): Int =
         fieldOrigin() + fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
 
+    // ------------------------------------------------------------------
+    // Inplace-поиск буфера (S-043 FR-5, T-254; паттерн S-037 FR-S / S-041
+    // FR-O10). Открытость hoisted в AppRoot ([findPanelOpen]); запрос и режим
+    // подстрока/regex — состояние экрана. Корпус — текст буфера ЦЕЛИКОМ
+    // (включая dirty-правки), при сужении — narrowed-срез (Emacs isearch
+    // уважает narrowing). Матч вне окна S-029 сдвигает окно через VM
+    // ([onFindJumpToLine] = jumpToLine); скролл ставит строку матча на ~10%
+    // высоты viewport сверху. Подсветка рисуется ПОВЕРХ faces S-030
+    // (FindOverlayTransformation, identity offsets — курсор/окно не ломаются).
+    // ------------------------------------------------------------------
+    val findOpen = findPanelOpen
+    var findQuery by rememberSaveable { mutableStateOf("") }
+    var findRegexMode by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(findOpen) {
+        if (!findOpen) findQuery = ""
+    }
+    val findCorpus = remember(buffer, narrowWindow) {
+        if (narrowWindow != null) buffer.windowText(narrowWindow) else buffer.editableText()
+    }
+    val findCorpusOrigin = remember(buffer, narrowWindow) {
+        if (narrowWindow == null) {
+            0
+        } else {
+            var base = 0
+            for (index in 0 until narrowWindow.startLine) base += buffer[index].length + 1
+            base
+        }
+    }
+    // Префикс абсолютных LF-смещений начал строк — бинарный поиск строки матча.
+    val findLineStarts = remember(buffer) {
+        IntArray(buffer.lineCount + 1).also { starts ->
+            var acc = 0
+            for (index in 0 until buffer.lineCount) {
+                starts[index] = acc
+                acc += buffer[index].length + 1
+            }
+            starts[buffer.lineCount] = acc
+        }
+    }
+    val findComputation: Pair<List<EditorFindMatch>, String?> =
+        remember(findCorpus, findQuery, findRegexMode, findCorpusOrigin, findLineStarts) {
+            if (findQuery.isBlank()) {
+                emptyList<EditorFindMatch>() to null
+            } else {
+                val ranges: List<IntRange>
+                var regexError: String? = null
+                if (findRegexMode) {
+                    when (val result = RegexFind.matches(findCorpus, findQuery)) {
+                        is FindResult.Found -> ranges = result.ranges
+                        is FindResult.InvalidRegex -> {
+                            ranges = emptyList()
+                            regexError = result.message
+                        }
+                    }
+                } else {
+                    ranges = TextFind.matches(findCorpus, findQuery)
+                }
+                ranges.map { range ->
+                    val absStart = findCorpusOrigin + range.first
+                    EditorFindMatch(
+                        absoluteStart = absStart,
+                        absoluteEnd = findCorpusOrigin + range.last + 1,
+                        line = findLineOfOffset(findLineStarts, absStart),
+                    )
+                } to regexError
+            }
+        }
+    val findMatches = findComputation.first
+    val findRegexError = findComputation.second
+    // Индекс сбрасывается на первый матч при новом запросе/режиме (S-037 §8);
+    // правки буфера не сбрасывают индекс и не дёргают скролл (навигация — только
+    // по ‹ › / запросу).
+    var currentIndex by remember(findQuery, findRegexMode) { mutableStateOf(0) }
+    val currentMatch = findMatches.getOrNull(currentIndex.coerceIn(0, maxOf(0, findMatches.size - 1)))
+    // Строка матча ждёт синхронизации поля (окно S-029 могло сдвинуться).
+    var pendingFindScroll by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(currentIndex, findQuery, findRegexMode, findOpen) {
+        if (!findOpen) return@LaunchedEffect
+        val match = findMatches.getOrNull(currentIndex) ?: return@LaunchedEffect
+        // Сдвинуть окно/курсор к строке матча (whole-file: selectionRequest;
+        // windowed: initWindow центрирует окно) — существующий API VM.
+        onFindJumpToLine(match.line)
+        pendingFindScroll = match.absoluteStart
+    }
+    // Доводка скролла: как только поле показывает строку матча (после синка
+    // окна/текста), ставим её на ~10% высоты viewport сверху.
+    LaunchedEffect(fieldValue.text, layout, pendingFindScroll, fieldValueStartOffset) {
+        val target = pendingFindScroll ?: return@LaunchedEffect
+        val textLayout = layout ?: return@LaunchedEffect
+        val local = target - fieldOrigin()
+        if (local < 0 || local > fieldValue.text.length) return@LaunchedEffect
+        if (fieldValue.text.isEmpty()) {
+            pendingFindScroll = null
+            return@LaunchedEffect
+        }
+        val line = textLayout.getLineForOffset(local.coerceAtMost(fieldValue.text.length - 1))
+        val viewport = scrollState.viewportSize
+        val gap = if (viewport > 0) (viewport * 0.1f).roundToInt() else 0
+        val targetPx = (textLayout.getLineTop(line) - gap).roundToInt()
+            .coerceIn(0, maxOf(0, scrollState.maxValue))
+        scrollState.scrollTo(targetPx)
+        pendingFindScroll = null
+    }
+    // Подсветка в координатах поля (absolute → local), только видимые матчи.
+    val findFieldRanges: List<IntRange> = remember(
+        findMatches,
+        findOpen,
+        fieldValueStartOffset,
+        narrowWindow,
+        text.length,
+    ) {
+        if (!findOpen) {
+            emptyList()
+        } else {
+            val origin = fieldOrigin()
+            findMatches.mapNotNull { match ->
+                val start = match.absoluteStart - origin
+                val end = match.absoluteEnd - origin
+                if (end <= 0 || start >= text.length) {
+                    null
+                } else {
+                    IntRange(start.coerceIn(0, text.length), (end - 1).coerceIn(0, text.length))
+                }
+            }
+        }
+    }
+    val currentFieldRange: IntRange? = remember(currentMatch, findOpen, fieldValueStartOffset, narrowWindow, text.length) {
+        if (!findOpen || currentMatch == null) {
+            null
+        } else {
+            val origin = fieldOrigin()
+            val start = currentMatch.absoluteStart - origin
+            val end = currentMatch.absoluteEnd - origin
+            if (end <= 0 || start >= text.length) {
+                null
+            } else {
+                IntRange(start.coerceIn(0, text.length), (end - 1).coerceIn(0, text.length))
+            }
+        }
+    }
+    val findStyle = SpanStyle(
+        background = MaterialTheme.colorScheme.secondary,
+        color = MaterialTheme.colorScheme.onSecondary,
+    )
+    val currentFindStyle = SpanStyle(
+        background = MaterialTheme.colorScheme.tertiaryContainer,
+        color = MaterialTheme.colorScheme.onTertiaryContainer,
+    )
+    val findVisualTransformation = remember(
+        highlight,
+        findFieldRanges,
+        currentFieldRange,
+        findStyle,
+        currentFindStyle,
+    ) {
+        if (findFieldRanges.isEmpty() && currentFieldRange == null) {
+            highlight
+        } else {
+            FindOverlayTransformation(highlight, findFieldRanges, currentFieldRange, findStyle, currentFindStyle)
+        }
+    }
+
     /**
      * Диспетчер M-x редактора (S-038 FR-E3/E4, T-235): FILE-команды буфера
      * выполняются сразу, строчные применяются к заголовку под курсором
@@ -907,6 +1111,8 @@ private fun EditorContent(
             MxCommands.SAVE_BUFFER -> onSave()
             MxCommands.UNDO -> onUndo()
             MxCommands.UNDO_REDO -> onRedo()
+            // S-043 FR-5 (T-254): inplace-поиск буфера (панель editor-find).
+            MxCommands.ISEARCH_FORWARD -> onOpenFindPanel()
             // FR-E4: нет сужения → no-op в VM, команда видна.
             MxCommands.WIDEN -> onShowWholeFile()
             // S-041 FR-M2 (ред. M54, T-240): occur — regex-диалог T-239;
@@ -1300,7 +1506,8 @@ private fun EditorContent(
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 // S-030 FR-C1 (T-170): faces only — identity offsets, same text.
-                visualTransformation = highlight,
+                // S-043 FR-5 (T-254): find-подсветка ПОВЕРХ faces (тот же identity).
+                visualTransformation = findVisualTransformation,
                 onTextLayout = { result ->
                     layout = result
                     if (result.lineCount > 0) {
@@ -1371,6 +1578,39 @@ private fun EditorContent(
                         }
                     }
                 },
+            )
+        }
+        // S-043 FR-5 (T-254): панель «Найти» — нижний элемент контента (паттерн
+        // S-038 FR-F1): область текста с overlay-FAB выше, панель её не
+        // перекрывает. ✕ нет — закрытие системной «Назад» (CloseFindPanel).
+        if (findOpen) {
+            EditorFindPanel(
+                query = findQuery,
+                matchIndex = currentIndex.coerceIn(0, maxOf(0, findMatches.size - 1)),
+                matchCount = findMatches.size,
+                onQueryChange = { query -> findQuery = query },
+                onPrevious = {
+                    if (findMatches.isNotEmpty()) {
+                        currentIndex = (currentIndex - 1 + findMatches.size) % findMatches.size
+                        // Запрос НЕ логируется (приватность, паттерн S-037 FR-S6).
+                        AppLog.event(
+                            "ui.editor.find_prev",
+                            attributes = mapOf("matches" to findMatches.size.toString()),
+                        )
+                    }
+                },
+                onNext = {
+                    if (findMatches.isNotEmpty()) {
+                        currentIndex = (currentIndex + 1) % findMatches.size
+                        AppLog.event(
+                            "ui.editor.find_next",
+                            attributes = mapOf("matches" to findMatches.size.toString()),
+                        )
+                    }
+                },
+                regexMode = findRegexMode,
+                onToggleRegex = { findRegexMode = !findRegexMode },
+                regexError = findRegexError,
             )
         }
     }

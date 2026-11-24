@@ -124,7 +124,8 @@ object MxCommands {
             id = ISEARCH_FORWARD,
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_isearch_forward,
-            aliases = listOf("найти", "поиск"),
+            // S-043 FR-5 (T-254): +алиас find (emacs-имя команды поиска).
+            aliases = listOf("найти", "поиск", "find"),
         ),
         // S-041 FR-M1 (ред. M54, T-240): команды буферов, по id в группе FILE.
         MxCommand(
@@ -286,14 +287,16 @@ object MxCommands {
 
     /**
      * The editor palette (S-038 FR-E2, ред. M53, T-235; ред. T-236; ред. M54,
-     * T-240): **12 commands** — the heading commands that apply to the
-     * headline under the cursor (`org-todo`, `org-schedule`, `org-deadline`,
-     * `org-id-get-create`) and the file/buffer actions (`kill-buffer`,
-     * `list-buffers`, `occur`, `save-buffer`, `switch-to-buffer`, `undo`,
-     * `undo-redo`, `widen`). Order follows FR-M3: heading group first, then
-     * file group, each by id. The editor-only entries come from [EDITOR_FILE]
-     * (they are not in [ALL]); the buffer commands and `widen` are the shared
-     * registry entries. Pure, JVM-testable; [forAgenda] is untouched.
+     * T-240; ред. M57, T-254): **13 commands** — the heading commands that
+     * apply to the headline under the cursor (`org-todo`, `org-schedule`,
+     * `org-deadline`, `org-id-get-create`) and the file/buffer actions
+     * (`isearch-forward`, `kill-buffer`, `list-buffers`, `occur`, `save-buffer`,
+     * `switch-to-buffer`, `undo`, `undo-redo`, `widen`). Order follows FR-M3:
+     * heading group first, then file group, each by id. The editor-only entries
+     * come from [EDITOR_FILE] (they are not in [ALL]); the buffer commands,
+     * `isearch-forward` (S-043 FR-5: the inplace find panel over the buffer
+     * text) and `widen` are the shared registry entries. Pure, JVM-testable;
+     * [forAgenda] is untouched.
      */
     fun forEditor(): List<MxCommand> =
         listOfNotNull(
@@ -306,6 +309,7 @@ object MxCommands {
             // editor-only EDITOR_FILE, сортировка одна на всю группу.
             (
                 listOfNotNull(
+                    byId(ISEARCH_FORWARD),
                     byId(KILL_BUFFER),
                     byId(LIST_BUFFERS),
                     byId(OCCUR),

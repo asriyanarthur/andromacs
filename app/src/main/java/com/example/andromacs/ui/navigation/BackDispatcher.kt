@@ -35,9 +35,9 @@ class ScreenBackGuard {
  *
  * Приоритет — чистая функция [BackRouting]: правая панель фильтров (S-039) →
  * правая быстрая панель-меню outline (S-038 ред. T-228) → файловая панель →
- * контекст экрана → pop → выход. Выход не перехватывается:
- * при [BackOutcome.ExitApp] обработчик выключен, и «Назад» уходит системе
- * (OQ-041).
+ * inplace-панель «Найти» (S-043 ред. T-254) → контекст экрана → pop → выход.
+ * Выход не перехватывается: при [BackOutcome.ExitApp] обработчик выключен, и
+ * «Назад» уходит системе (OQ-041).
  */
 @Composable
 fun NavigationBackHandler(
@@ -50,6 +50,8 @@ fun NavigationBackHandler(
     onCloseFilterPanel: () -> Unit = {},
     /** Закрыть правую быструю панель-меню outline (S-038 FR-G3 ред. T-228). */
     onCloseQuickPanel: () -> Unit = {},
+    /** Закрыть inplace-панель «Найти» (S-043 FR-5, T-254). */
+    onCloseFindPanel: () -> Unit = {},
 ) {
     val outcome = BackRouting.route(navState, signals)
     BackHandler(enabled = outcome != BackOutcome.ExitApp) {
@@ -57,6 +59,7 @@ fun NavigationBackHandler(
             BackOutcome.CloseFilterPanel -> onCloseFilterPanel()
             BackOutcome.CloseQuickPanel -> onCloseQuickPanel()
             BackOutcome.CloseDrawer -> onCloseDrawer()
+            BackOutcome.CloseFindPanel -> onCloseFindPanel()
             BackOutcome.HandledByScreen -> onHandledByScreen(navState.top)
             BackOutcome.Pop -> onPop()
             // Обработчик в этом состоянии выключен (см. enabled выше).

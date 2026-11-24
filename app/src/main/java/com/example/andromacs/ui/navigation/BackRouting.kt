@@ -4,8 +4,8 @@ package com.example.andromacs.ui.navigation
  * Что должен сделать единственный `BackHandler` (S-026 FR-3).
  *
  * Возможные исходы упорядочены по приоритету роутинга:
- * [CloseFilterPanel] → [CloseQuickPanel] → [CloseDrawer] → [HandledByScreen] →
- * [Pop] → [ExitApp].
+ * [CloseFilterPanel] → [CloseQuickPanel] → [CloseDrawer] → [CloseFindPanel] →
+ * [HandledByScreen] → [Pop] → [ExitApp].
  */
 enum class BackOutcome {
 
@@ -25,6 +25,16 @@ enum class BackOutcome {
 
     /** Открыта панель слева — сначала закрыть её (S-020 FR-A5, M24). */
     CloseDrawer,
+
+    /**
+     * Открыта inplace-панель «Найти» (outline/occur/editor) — сначала закрыть
+     * её (S-043 FR-5, T-254): приоритет выше контекста экрана (сужение/undo/
+     * конфликт) и навигации, но ниже overlay-панелей (drawer/quick/filter),
+     * которые рисуются ПОВЕРХ панели поиска и закрываются первыми (матрица
+     * S-026 §8: drawer остаётся первым среди overlay). «Назад» не снимает
+     * экран и не трогает стек, пока панель открыта.
+     */
+    CloseFindPanel,
 
     /**
      * Верхний экран обработал «Назад» сам: editor удерживает неразрешённый
@@ -59,6 +69,11 @@ enum class BackOutcome {
  * @param outlineNarrowingActive активно ли сужение в outline
  * @param agendaFilterUndoActive активен ли запрос/фильтр повестки — «Назад»
  *   отменяет его (S-039 FR-C7, T-224)
+ * @param findPanelOpen открыта ли inplace-панель «Найти» верхнего буферного
+ *   экрана (outline/occur/editor) — «Назад» закрывает её первой среди
+ *   контекстных действий (S-043 FR-5, T-254). AppRoot скоупит сигнал верхним
+ *   экраном (паттерн outlineQuickPanelOpen): hoisted-флаг переживает навигацию,
+ *   чужие экраны «Назад» не перехватываются.
  */
 data class BackSignals(
     val filterPanelOpen: Boolean = false,
@@ -68,6 +83,7 @@ data class BackSignals(
     val editorSaveConflict: Boolean = false,
     val outlineNarrowingActive: Boolean = false,
     val agendaFilterUndoActive: Boolean = false,
+    val findPanelOpen: Boolean = false,
 )
 
 /**
@@ -78,13 +94,16 @@ data class BackSignals(
  * 2. открытая правая быстрая панель-меню outline → [BackOutcome.CloseQuickPanel]
  *    (S-038 FR-G3 ред. T-228, M47; сигнал скоуплен AppRoot на верхний outline);
  * 3. открытая панель слева → [BackOutcome.CloseDrawer] (M24);
- * 4. контекстное действие верхнего экрана → [BackOutcome.HandledByScreen]:
+ * 4. открытая inplace-панель «Найти» → [BackOutcome.CloseFindPanel]
+ *    (S-043 FR-5, T-254; сигнал скоуплен AppRoot на верхний outline/occur/editor;
+ *    ниже overlay-панелей, выше контекста экрана и навигации);
+ * 5. контекстное действие верхнего экрана → [BackOutcome.HandledByScreen]:
  *    editor с неразрешённым конфликтом сохранения (T-030; dirty при живом
  *    буфере БОЛЬШЕ НЕ перехватывает «Назад» — S-041 FR-B7, ред. M54),
  *    outline с активным сужением (M21), повестка с активным запросом/фильтром
  *    — undo (S-039 FR-C7, M46);
- * 5. стек глубже одной цели → [BackOutcome.Pop];
- * 6. корень → [BackOutcome.ExitApp] (OQ-041).
+ * 6. стек глубже одной цели → [BackOutcome.Pop];
+ * 7. корень → [BackOutcome.ExitApp] (OQ-041).
  *
  * Проверяется JVM-тестом на всей матрице S-026 §8 (ред. M54: строка
  * dirty-редактора — Pop без диалога) — без Compose и Android.
@@ -95,6 +114,7 @@ object BackRouting {
         if (signals.filterPanelOpen) return BackOutcome.CloseFilterPanel
         if (signals.outlineQuickPanelOpen) return BackOutcome.CloseQuickPanel
         if (signals.drawerOpen) return BackOutcome.CloseDrawer
+        if (signals.findPanelOpen) return BackOutcome.CloseFindPanel
 
         when (state.top) {
             is Screen.Editor ->

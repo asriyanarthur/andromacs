@@ -218,6 +218,12 @@ internal fun AppRoot(
     // Правая быстрая панель-меню outline (S-038 FR-G3 ред. T-228): открытость
     // hoisted здесь (паттерн filterPanelOpen), переживает поворот.
     var quickPanelOpen by rememberSaveable { mutableStateOf(false) }
+    // Inplace-панель «Найти» (S-043 FR-5, T-254): открытость hoisted здесь
+    // (паттерн quickPanelOpen) — одна панель на буферные экраны (outline/occur/
+    // editor), переживает поворот. «Назад» закрывает её первой среди контекстных
+    // действий (BackOutcome.CloseFindPanel). Запрос принадлежит экрану, поэтому
+    // смена верхнего экрана закрывает панель (LaunchedEffect(top) ниже).
+    var findPanelOpen by rememberSaveable { mutableStateOf(false) }
     // S-041 FR-M2 (T-240): sheet `switch-to-buffer` — открытость hoisted здесь
     // (паттерн quickPanelOpen): один sheet на все экраны (outline/editor/
     // agenda), переживает поворот, не смерть процесса. Список и dirty-маркеры
@@ -271,6 +277,24 @@ internal fun AppRoot(
         )
         quickPanelOpen = false
     }
+    // Inplace-панель «Найти» (S-043 FR-5, T-254): открытие/закрытие hoisted
+    // (паттерн quickPanelOpen). Закрытие скоуплено верхним экраном для журнала;
+    // запрос и подсветку сбрасывает сам экран (LaunchedEffect(findOpen)).
+    val openFindPanel: () -> Unit = { findPanelOpen = true }
+    val closeFindPanel: () -> Unit = {
+        AppLog.event(
+            when (navState.top) {
+                is Screen.Occur -> "ui.occur.find_close"
+                is Screen.Editor -> "ui.editor.find_close"
+                else -> "ui.outline.find_close"
+            },
+        )
+        findPanelOpen = false
+    }
+    // Смена верхнего экрана закрывает панель поиска: запрос принадлежит экрану
+    // (паттерн «панель не переживает навигацию»). Поворот top не меняет — панель
+    // и запрос переживают конфигурацию.
+    LaunchedEffect(top) { findPanelOpen = false }
     // On wide screens the drawer is permanent and has no hamburger.
     val drawerOnOpen: (() -> Unit)? = if (expandedDrawer) null else openDrawer
 
@@ -484,6 +508,11 @@ internal fun AppRoot(
             // S-041 FR-O9 ред. M54 dogfood, T-242 — *Occur* делит ту же панель).
             outlineQuickPanelOpen = quickPanelOpen && (top is Screen.Outline || top is Screen.Occur),
             drawerOpen = drawerOpen,
+            // S-043 FR-5 (T-254): панель поиска скоуплена верхним буферным
+            // экраном (outline/occur/editor); hoisted-флаг переживает навигацию,
+            // чужие экраны «Назад» не перехватываются (паттерн quickPanelOpen).
+            findPanelOpen = findPanelOpen &&
+                (top is Screen.Outline || top is Screen.Occur || top is Screen.Editor),
             // S-041 FR-B7 (T-238): dirty больше не перехватывает «Назад»
             // (буфер жив); guard редактора сообщает только о конфликте сохранения.
             editorSaveConflict = editorGuard.active,
@@ -492,6 +521,7 @@ internal fun AppRoot(
         ),
         onCloseFilterPanel = closeFilterPanel,
         onCloseQuickPanel = closeQuickPanel,
+        onCloseFindPanel = closeFindPanel,
         onCloseDrawer = closeDrawer,
         onHandledByScreen = {
             when (navState.top) {
@@ -607,6 +637,9 @@ internal fun AppRoot(
                 quickPanelOpen = quickPanelOpen,
                 onOpenQuickPanel = openQuickPanel,
                 onCloseQuickPanel = closeQuickPanel,
+                findPanelOpen = findPanelOpen,
+                onOpenFindPanel = openFindPanel,
+                onCloseFindPanel = closeFindPanel,
                 onSwitchToBuffer = { bufferSheetOpen = true },
                 onKillBuffer = { onBufferKill(BufferListModel.OCCUR_PATH) },
             )
@@ -700,6 +733,9 @@ internal fun AppRoot(
                 todoKeywords = todoKeywords,
                 bufferRegistry = bufferRegistry,
                 onOpenDrawer = drawerOnOpen,
+                findPanelOpen = findPanelOpen,
+                onOpenFindPanel = openFindPanel,
+                onCloseFindPanel = closeFindPanel,
                 occurController = editorOccurController,
                 onOpenOccur = { push(Screen.Occur) },
                 // S-041 FR-M2 (T-240): sheet буферов и kill текущего буфера
@@ -758,6 +794,9 @@ internal fun AppRoot(
                 quickPanelOpen = quickPanelOpen,
                 onOpenQuickPanel = openQuickPanel,
                 onCloseQuickPanel = closeQuickPanel,
+                findPanelOpen = findPanelOpen,
+                onOpenFindPanel = openFindPanel,
+                onCloseFindPanel = closeFindPanel,
                 onSearch = {
                     captureResult = 0
                     push(Screen.Search(SearchOrigin.FILE, screen.path))
