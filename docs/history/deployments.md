@@ -11,6 +11,7 @@
 
 | Дата | Milestone / задача | Коммит | Размер (Б) | sha256 | Примечание |
 |---|---|---|---|---|---|
+| 2026-11-24 | M58 (T-256+T-257) | `60b6d77` | 48 281 786 | `33142f8fabb99e27…` | Replace: query-replace буфера (y/n/!/q, undo по шагам, флоу 103) + project-replace по зеркалу (dry-run, CAS-конфликты, стоп сохраняет, флоу 104); JVM 2078/0, connected 180/0+46/0 |
 | 2026-11-24 | M57 (T-251…T-255) | `d184825` | 48 031 394 | `e4e00fc1845a9943…` | Шрифт XS/S/M/L; landscape-drawer modal; widen-якорь фокуса; поиск M-x/10%/Back/regexp/editor-find (флоу 102); полный M-x + панель outline иконки + org-time-stamp; app 884/0, instrumented 107/0, Maestro 14/14 |
 | 2026-11-24 | M56 (T-249+T-250) | `4f36941` | 48 259 446 | `891469fecf0ea1c1…` | Agenda UX: тап—открыть без сужения/долгий—меню, нижняя панель ‹ › + 3 режима вида (Неделя/Список/Даты), теги-чипы; иконка андроид #3DDC84 на #7F5AB6; app 840/0, AgendaScreenTest 59/0, Maestro 00,70,75,80,85 — 5/0 (30 флоу ☰→свайп — полный сьют на финальном гейте) |
 | 2026-11-23 | M55 финал (T-247+T-248) | `fcc5fc3` | 48 025 354 | `0638e3da5993cacd…` | Коалесинг стартовых refresh: залп 3→1+обоснованный trailing, 0 failure, отмена→outcome=coalesced (окно 200 мс, leading+single-flight); гейт T-248: app 821/0, emacs 143/0, logging 27/0, parser 377/0, io 253/0, AgendaScreenTest 55/0, selftest 204/0, Maestro 00,70,75,80,85 — 5/0 |
