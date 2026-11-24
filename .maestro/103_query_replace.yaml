@@ -1,0 +1,207 @@
+appId: com.example.andromacs
+name: "103 Query-replace: M-x query-replace/-regexp → обход y/undo, $1-группы, ошибка до начала (T-256, S-044 FR-R1)"
+
+---
+# Юзкейс S-044 FR-R1/FR-R3 (T-256): редактор demo.org → FAB «M-x» → палитра
+# (16 команд ред. T-256: +query-replace/+query-replace-regexp) → диалог
+# «что/чем» → панель подтверждения ВНИЗУ под текстом (replace-bar) →
+# «Заменить (y)» → отчёт «Заменено: 1» → undo возвращает текст. Затем
+# regex-вариант с $1-группами и ошибка компиляции ДО начала обхода.
+#
+# Фикстура СУЩЕСТВУЮЩАЯ: .maestro/fixtures/demo.org (per-flow reseed run.sh,
+# T-215). Literal «текст» регистрозависим (Pattern.quote): совпадение ОДНО —
+# строка 13 «Ещё текст.» (строка 4 «Текст первой заметки.» — с заглавной).
+# Курсор whole-file режима в конце текста → обход стартует с wrap-пометкой
+# «с начала буфера» (FR-R1.1).
+#
+# Особенности матчеров (docs/testing-flaky.md):
+# - п.18: палитра M-x и AlertDialog — ОТДЕЛЬНЫЕ окна, testTag там не
+#   наследуется → пункт палитры тапаем по ОПИСАНИЮ, поля диалога по label
+#   «Что заменить»/«Чем заменить», кнопки по тексту; панель подтверждения —
+#   В ТОМ ЖЕ окне (кнопки тоже тапаем по тексту — скобки экранированы);
+# - п.17: text — полносовпадающий regex: «Заменить (y)» → «Заменить \\(y\\)»,
+#   частичные тексты (replace-info) → «.*….*».
+#
+# Трассировка R-TRACE — в комментариях «Состояние» после каждого шага.
+
+# Состояние: seed-папка восстановлена run.sh (demo.org исходный), приложение
+# установлено, папка выбрана флоу 00 (pm clear стирает выбор — 00 обязателен
+# в --only, R-RERUN).
+- launchApp
+# Состояние: домашний экран — повестка (S-022).
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+
+# Состояние: drawer открыт свайпом; demo.org за нижним краем списка —
+# прокручиваем до него (паттерн 102).
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+# Повторный свайп на случай, если первый не открыл drawer (флейк окружения).
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      text: "demo\\.org"
+    direction: DOWN
+    timeout: 20000
+# Состояние: demo.org открыт в outline (буфер зарегистрирован).
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 30000
+
+# Состояние: редактор открыт ЦЕЛИКОМ (demo.org < 150 KiB — whole-file path
+# S-029); курсор в конце текста.
+- tapOn:
+    id: "outline-edit-action"
+- extendedWaitUntil:
+    visible: '(?s).*Задача два.*'
+    timeout: 30000
+
+# Состояние: палитра M-x открыта (отдельное окно); запрос «query-replace»
+# оставляет ОБА пункта (literal + regexp) — тапаем literal по уникальному
+# описанию «Замена в буфере с подтверждением».
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "query-replace"
+- extendedWaitUntil:
+    visible: ".*Замена в буфере с подтверждением.*"
+    timeout: 15000
+# Состояние: sheet закрыт, диалог ввода «Замена в буфере» (отдельное окно):
+# поля «Что заменить»/«Чем заменить», кнопка «Начать»; журнал
+# ui.mx.command id=query-replace target=buffer.
+- tapOn: ".*Замена в буфере с подтверждением.*"
+- extendedWaitUntil:
+    visible: "Что заменить"
+    timeout: 15000
+
+# Состояние: введены паттерн «текст» и замена «контент» (literal,
+# регистрозависим). IME открыт — гасим перед тапом «Начать».
+- tapOn: "Что заменить"
+- inputText: "текст"
+- tapOn: "Чем заменить"
+- inputText: "контент"
+- hideKeyboard
+# Состояние: обход стартовал от курсора (конец текста) → wrap к единственному
+# матчу «Ещё текст.» (строка 13); диалог закрыт, панель replace-bar ВНИЗУ:
+# info «текст» → «контент» · с начала буфера · Заменено: 0, кнопки
+# Заменить (y)/Пропустить (n)/Все (!)/Стоп (q). Текст НЕ изменён; журнал
+# ui.editor.replace_start regex=false.
+- tapOn: "Начать"
+- extendedWaitUntil:
+    visible: "Заменить \\(y\\)"
+    timeout: 15000
+- assertVisible: ".*с начала буфера.*"
+- assertVisible: '(?s).*Ещё текст.*'
+
+# Состояние: матч заменён ОДНИМ изменением буфера (один undo-шаг): строка 13
+# «Ещё контент.»; обход исчерпан → панель ушла, баннер «Заменено: 1»;
+# журнал ui.editor.replace_confirm replaced=1. Буфер dirty.
+- tapOn: "Заменить \\(y\\)"
+- extendedWaitUntil:
+    visible: '(?s).*Ещё контент.*'
+    timeout: 15000
+- assertVisible: "Заменено: 1"
+- assertNotVisible: "Заменить \\(y\\)"
+
+# Состояние: undo откатил ровно одну замену — «Ещё текст.» восстановлен,
+# буфер снова чистый (контент-based dirty).
+- tapOn:
+    id: "editor-undo"
+- extendedWaitUntil:
+    visible: '(?s).*Ещё текст.*'
+    timeout: 15000
+- assertNotVisible: '(?s).*Ещё контент.*'
+
+# Состояние: палитра снова открыта; запрос «query-replace-regexp» — тапаем
+# regexp-пункт по описанию «Замена в буфере по regex (Java)».
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "query-replace-regexp"
+- extendedWaitUntil:
+    visible: ".*Замена в буфере по regex.*"
+    timeout: 15000
+# Состояние: диалог «Замена в буфере (regex)»; введены Java-regex
+# «(Ещё) (текст)» и замена «$2 $1» (группы меняются местами).
+- tapOn: ".*Замена в буфере по regex.*"
+- extendedWaitUntil:
+    visible: "Что заменить"
+    timeout: 15000
+- tapOn: "Что заменить"
+- inputText: "(Ещё) (текст)"
+- tapOn: "Чем заменить"
+- inputText: "$2 $1"
+- hideKeyboard
+# Состояние: обход стартовал (regex-режим), панель подтверждения видна.
+- tapOn: "Начать"
+- extendedWaitUntil:
+    visible: "Заменить \\(y\\)"
+    timeout: 15000
+# Состояние: группы раскрылись ($2 $1): строка 13 «текст Ещё.»; сессия
+# исчерпана, баннер «Заменено: 1»; журнал replace_start regex=true.
+- tapOn: "Заменить \\(y\\)"
+- extendedWaitUntil:
+    visible: '(?s).*текст Ещё.*'
+    timeout: 15000
+- assertVisible: "Заменено: 1"
+# Состояние: undo вернул «Ещё текст.» (один шаг).
+- tapOn:
+    id: "editor-undo"
+- extendedWaitUntil:
+    visible: '(?s).*Ещё текст.*'
+    timeout: 15000
+
+# Состояние: палитра открыта в третий раз — regexp-команда; введён
+# НЕКОМПИЛИРУЕМЫЙ паттерн «[unclosed».
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "query-replace-regexp"
+- extendedWaitUntil:
+    visible: ".*Замена в буфере по regex.*"
+    timeout: 15000
+- tapOn: ".*Замена в буфере по regex.*"
+- extendedWaitUntil:
+    visible: "Что заменить"
+    timeout: 15000
+- tapOn: "Что заменить"
+- inputText: "[unclosed"
+- tapOn: "Чем заменить"
+- inputText: "x"
+- hideKeyboard
+# Состояние: ошибка компиляции показана В ДИАЛОГЕ ДО начала обхода
+# (FR-R1.4): «Некорректное регулярное выражение: …», диалог остаётся,
+# панели подтверждения НЕТ. Текст редактора за диалогом в иерархию окна
+# диалога не входит (п.18) — неизменность текста проверяем ПОСЛЕ «Отмены».
+- tapOn: "Начать"
+- extendedWaitUntil:
+    visible: "Некорректное регулярное выражение: .*"
+    timeout: 15000
+- assertVisible: "Что заменить"
+- assertNotVisible: "Заменить \\(y\\)"
+
+# Состояние: «Отмена» закрывает диалог; текст НЕ изменился (ошибка была до
+# начала обхода, AC-2), редактор цел, буфер чистый, FAB «M-x» на месте.
+- tapOn: "Отмена"
+- extendedWaitUntil:
+    visible: "M-x"
+    timeout: 15000
+- assertVisible: '(?s).*Ещё текст.*'
+- assertVisible: '(?s).*Заголовок один.*'
+- assertNotVisible: "Что заменить"

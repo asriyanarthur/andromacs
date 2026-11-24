@@ -1014,4 +1014,165 @@ class EditorScreenTest {
         }
         composeRule.onNodeWithTag("editor-text").assertTextContains("marker", substring = true)
     }
+
+    // ------------------------------------------------------------------
+    // Query-replace буфера (S-044 FR-R1, T-256)
+    // ------------------------------------------------------------------
+
+    /** M-x → диалог ввода replace (тег пункта палитры mx-item-<id>). */
+    private fun openReplaceViaMx(query: String, itemTag: String) {
+        openPalette()
+        composeRule.onNodeWithTag("mx-input").performTextInput(query)
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag(itemTag, useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(itemTag, useUnmergedTree = true).performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("replace-input").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun fillReplaceDialog(pattern: String, replacement: String) {
+        composeRule.onNodeWithTag("replace-input").performClick()
+        composeRule.onNodeWithTag("replace-input").performTextInput(pattern)
+        composeRule.onNodeWithTag("replace-with").performClick()
+        composeRule.onNodeWithTag("replace-with").performTextInput(replacement)
+        composeRule.onNodeWithTag("replace-run").performClick()
+        Espresso.closeSoftKeyboard()
+    }
+
+    @Test
+    fun queryReplace_literalConfirm_replacesEachMatch_undoRestoresOneByOne() {
+        // Курсор whole-file режима в конце текста → wrap к первому матчу.
+        setRouteContent("* TODO door handle\nthe door falls\n")
+        openReplaceViaMx("query-replace", "mx-item-query-replace")
+        fillReplaceDialog("door", "window")
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("replace-confirm").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Wrap-пометка и подсветка текущего матча; текст ещё не менялся.
+        composeRule.onNodeWithTag("replace-info").assertTextContains("с начала буфера", substring = true)
+        composeRule.onNodeWithTag("editor-text").assertTextContains("door handle", substring = true)
+
+        composeRule.onNodeWithTag("replace-confirm").performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithText("window handle", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("editor-text").assertTextContains("the door falls", substring = true)
+
+        composeRule.onNodeWithTag("replace-confirm").performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithText("the window falls", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        // Обход исчерпан: панель ушла, отчёт «Заменено: 2».
+        composeRule.onNodeWithTag("replace-confirm").assertDoesNotExist()
+        composeRule.onNodeWithTag("replace-done").assertTextEquals("Заменено: 2")
+
+        // Undo откатывает ПО ОДНОЙ замене (AC-2).
+        composeRule.onNodeWithTag("editor-undo").performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithText("the door falls", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("editor-text").assertTextContains("window handle", substring = true)
+        composeRule.onNodeWithTag("editor-undo").performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithText("door handle", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(context.getString(R.string.editor_save)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun queryReplace_regexpError_shownBeforeStart_textUntouched() {
+        setRouteContent("* TODO Door handle\nthe door falls\n")
+        openReplaceViaMx("query-replace-regexp", "mx-item-query-replace-regexp")
+        fillReplaceDialog("[unclosed", "x")
+        // Ошибка компиляции — В ДИАЛОГЕ до начала обхода (FR-R1.4): диалог
+        // остаётся, панели подтверждения нет, текст не изменился.
+        composeRule.onNodeWithTag("replace-error").assertIsDisplayed()
+        composeRule.onNodeWithTag("replace-input").assertIsDisplayed()
+        composeRule.onNodeWithTag("replace-confirm").assertDoesNotExist()
+        composeRule.onNodeWithTag("editor-text").assertTextContains("Door handle", substring = true)
+        composeRule.onNodeWithText(context.getString(R.string.editor_save)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun queryReplace_skipAndStop_keepAppliedAndReportCount() {
+        setRouteContent("cat cat cat\n")
+        openReplaceViaMx("query-replace", "mx-item-query-replace")
+        fillReplaceDialog("cat", "dog")
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("replace-confirm").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Пропуск (n): первый матч (wrap от курсора в конце) не заменён.
+        composeRule.onNodeWithTag("replace-skip").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("replace-info").assertTextContains("Заменено: 0", substring = true)
+        composeRule.onNodeWithTag("editor-text").assertTextContains("cat cat cat", substring = true)
+
+        composeRule.onNodeWithTag("replace-confirm").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("replace-info").assertTextContains("Заменено: 1", substring = true)
+        // Стоп (q): применённое остаётся, сессия закрыта с отчётом.
+        composeRule.onNodeWithTag("replace-stop").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("replace-confirm").assertDoesNotExist()
+        composeRule.onNodeWithTag("replace-done").assertTextEquals("Заменено: 1")
+        composeRule.onNodeWithTag("editor-text").assertTextContains("cat dog cat", substring = true)
+    }
+
+    @Test
+    fun queryReplace_all_replacesRemainingWithoutConfirmations() {
+        setRouteContent("cat cat\n")
+        openReplaceViaMx("query-replace", "mx-item-query-replace")
+        fillReplaceDialog("cat", "dog")
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("replace-all").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("replace-all").performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithText("dog dog", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("replace-confirm").assertDoesNotExist()
+        composeRule.onNodeWithTag("replace-done").assertTextEquals("Заменено: 2")
+        // «Все» — серия undo-шагов: один undo возвращает один матч
+        // (wrap-порядок: заменены 0, затем 4; undo откатывает последний).
+        composeRule.onNodeWithTag("editor-undo").performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithText("dog cat", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun queryReplace_matchOutsideWindow_shiftsWindowToMatch() {
+        // S-029: буфер > 150 KiB; матч «marker» далеко за окном — сессия
+        // сдвигает окно к строке матча (инфраструктура T-254).
+        val text = buildString {
+            for (i in 0 until 12000) append("filler line $i with extra padding text\n")
+            append("* marker target\n")
+        }
+        setRouteContent(text)
+        openReplaceViaMx("query-replace", "mx-item-query-replace")
+        fillReplaceDialog("marker", "found")
+        composeRule.waitUntil(15000) {
+            composeRule.onAllNodesWithTag("replace-confirm").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitUntil(15000) {
+            composeRule.onAllNodesWithText("marker", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("editor-text").assertTextContains("marker", substring = true)
+        composeRule.onNodeWithTag("replace-confirm").performClick()
+        composeRule.waitUntil(15000) {
+            composeRule.onAllNodesWithText("found target", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("editor-text").assertTextContains("found target", substring = true)
+    }
 }

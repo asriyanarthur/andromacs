@@ -341,9 +341,10 @@ class MxCommandsTest {
     fun `forOccur does not change the fixed registries`() {
         // Запрет T-242: ALL=24 / QUICK_OUTLINE=1 (ред. T-255: +org-query/
         // org-version-history); T-249: forAgenda=4 (agenda-help, S-043 FR-13);
-        // T-254/T-255: forEditor=14 (+isearch-forward FR-5, +org-time-stamp FR-12).
+        // T-254/T-255: forEditor=14 (+isearch-forward FR-5, +org-time-stamp FR-12);
+        // T-256: forEditor=16 (+query-replace/query-replace-regexp, S-044 FR-R1).
         assertEquals(24, MxCommands.ALL.size)
-        assertEquals(14, MxCommands.forEditor().size)
+        assertEquals(16, MxCommands.forEditor().size)
         assertEquals(4, MxCommands.forAgenda(true, true, true).size)
         assertEquals(1, MxCommands.QUICK_OUTLINE.size)
         assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
@@ -369,12 +370,13 @@ class MxCommandsTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `forEditor is the fourteen commands of FR-E2 plus S-041, isearch and timestamp in stable order`() {
+    fun `forEditor is the sixteen commands of FR-E2 plus S-041, isearch, timestamp and replace in stable order`() {
         val commands = MxCommands.forEditor()
 
         // Ред. M54 (T-240): +occur/list-buffers/switch-to-buffer/kill-buffer;
         // ред. M57 (T-254, S-043 FR-5): +isearch-forward (inplace-поиск буфера);
         // ред. M57 (T-255, S-043 FR-12): +org-time-stamp (timestamp в курсор);
+        // ред. M58 (T-256, S-044 FR-R1): +query-replace/query-replace-regexp;
         // FR-M3 — строчная группа, затем файловая по id.
         assertEquals(
             listOf(
@@ -387,6 +389,8 @@ class MxCommandsTest {
                 MxCommands.LIST_BUFFERS,
                 MxCommands.OCCUR,
                 MxCommands.ORG_TIME_STAMP,
+                MxCommands.QUERY_REPLACE,
+                MxCommands.QUERY_REPLACE_REGEXP,
                 MxCommands.SAVE_BUFFER,
                 MxCommands.SWITCH_TO_BUFFER,
                 MxCommands.UNDO,
@@ -395,7 +399,7 @@ class MxCommandsTest {
             ),
             commands.map { it.id },
         )
-        assertEquals(14, commands.size)
+        assertEquals(16, commands.size)
         // Строчные — из реестра outline (те же объекты), файловые editor-only
         // и widen — kind FILE.
         assertEquals(
@@ -433,6 +437,8 @@ class MxCommandsTest {
         )
         val editorOnly = listOf(
             MxCommands.ORG_TIME_STAMP,
+            MxCommands.QUERY_REPLACE,
+            MxCommands.QUERY_REPLACE_REGEXP,
             MxCommands.SAVE_BUFFER,
             MxCommands.UNDO,
             MxCommands.UNDO_REDO,
@@ -440,7 +446,7 @@ class MxCommandsTest {
         assertTrue(MxCommands.ALL.none { it.id in editorOnly })
         assertTrue(MxCommands.forAgenda(true, true, true).none { it.id in editorOnly })
         // editor-only записи — kind FILE с описаниями и алиасами FR-E2/FR-12.
-        assertEquals(4, MxCommands.EDITOR_FILE.size)
+        assertEquals(6, MxCommands.EDITOR_FILE.size)
         assertTrue(MxCommands.EDITOR_FILE.all { it.kind == MxCommand.Kind.FILE })
         assertTrue(MxCommands.EDITOR_FILE.all { it.descriptionRes != 0 && it.aliases.isNotEmpty() })
         val byId = MxCommands.EDITOR_FILE.associateBy { it.id }
@@ -585,6 +591,44 @@ class MxCommandsTest {
     }
 
     // ------------------------------------------------------------------
+    // Ред. M58 (T-256, S-044 FR-R1/FR-R3): query-replace в реестре редактора
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `query-replace pair is editor-only and replace-string aliases query-replace`() {
+        val literal = MxCommands.EDITOR_FILE.first { it.id == MxCommands.QUERY_REPLACE }
+        val regexp = MxCommands.EDITOR_FILE.first { it.id == MxCommands.QUERY_REPLACE_REGEXP }
+        assertEquals(MxCommand.Kind.FILE, literal.kind)
+        assertEquals(MxCommand.Kind.FILE, regexp.kind)
+        assertEquals(R.string.mx_desc_query_replace, literal.descriptionRes)
+        assertEquals(R.string.mx_desc_query_replace_regexp, regexp.descriptionRes)
+        assertTrue(literal in MxCommands.forEditor())
+        assertTrue(regexp in MxCommands.forEditor())
+        // Editor-only: outline/agenda палитры команды не показывают.
+        assertTrue(MxCommands.ALL.none { it.id == MxCommands.QUERY_REPLACE })
+        assertTrue(MxCommands.ALL.none { it.id == MxCommands.QUERY_REPLACE_REGEXP })
+        assertTrue(MxCommands.forAgenda(true, true, true).none { it.id == MxCommands.QUERY_REPLACE })
+        // FR-R3: алиас replace-string ведёт на query-replace (отдельной
+        // no-confirm команды нет); русские алиасы ищут обе команды.
+        assertEquals(
+            MxCommands.QUERY_REPLACE,
+            MxCommands.filter(MxCommands.forEditor(), "replace-string").first().id,
+        )
+        assertEquals(
+            MxCommands.QUERY_REPLACE,
+            MxCommands.filter(MxCommands.forEditor(), "заменить").first().id,
+        )
+        assertEquals(
+            MxCommands.QUERY_REPLACE_REGEXP,
+            MxCommands.filter(MxCommands.forEditor(), "query-replace-regexp").first().id,
+        )
+        assertEquals(
+            MxCommands.QUERY_REPLACE_REGEXP,
+            MxCommands.filter(MxCommands.forEditor(), "замена regex").first().id,
+        )
+    }
+
+    // ------------------------------------------------------------------
     // Ред. M57 (T-255, S-043 FR-10): аудит полноты — на каждом экране реестр
     // совпадает с набором живых диспетчеров (нет мёртвых пунктов и нет команд
     // с диспетчером вне реестра). Диспетчеры живут в Compose-экранах; здесь
@@ -639,6 +683,8 @@ class MxCommandsTest {
         MxCommands.ORG_SCHEDULE,
         MxCommands.ORG_DEADLINE,
         MxCommands.ORG_TIME_STAMP,
+        MxCommands.QUERY_REPLACE,
+        MxCommands.QUERY_REPLACE_REGEXP,
     )
 
     /** Диспетчер повестки (AgendaScreen onCommand). */
