@@ -78,6 +78,7 @@ import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.feature.outline.OutlineDocumentRepository
 import com.example.andromacs.feature.properties.MirrorPropertiesRepository
 import com.example.andromacs.feature.properties.PropertiesRepository
+import com.example.andromacs.feature.projectreplace.ProjectReplaceSession
 import com.example.andromacs.feature.refile.MirrorRefileRepository
 import com.example.andromacs.feature.refile.RefileRepository
 import com.example.andromacs.feature.search.ContentSearchRepository
@@ -473,6 +474,21 @@ class AppContainer(context: Context) {
      * lastView) survives process death through `BufferListSaver` in AppRoot.
      */
     val bufferRegistry: BufferRegistry = BufferRegistry(narrowingSession)
+
+    /**
+     * Project-replace session (S-044 FR-R2/FR-R3, T-257): activity-scoped
+     * holder like [bufferRegistry] — the M-x `project-replace` pair dispatches
+     * here from agenda/outline/editor; the traversal drives the editor VMs
+     * and writes through the EXISTING save pipeline. The orchestration scope
+     * is Main.immediate so the VM calls stay on the main thread (the editor
+     * action rule); the scan itself runs on IO inside the search repository.
+     */
+    val projectReplaceSession: ProjectReplaceSession by lazy {
+        ProjectReplaceSession(
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            search = contentSearchRepository,
+        )
+    }
 
     /** Unique WorkManager scheduling for incremental indexing (T-034). */
     val indexScheduling: IndexScheduling by lazy { IndexScheduler(appContext) }

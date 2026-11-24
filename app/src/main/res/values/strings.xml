@@ -209,6 +209,28 @@
     <string name="replace_info">«%1$s» → «%2$s»</string>
     <string name="replace_wrapped">с начала буфера</string>
     <string name="replace_count">Заменено: %1$d</string>
+    <!-- S-044 FR-R2/FR-R3 (T-257): project-replace по всем файлам зеркала. -->
+    <string name="mx_desc_project_replace">Замена по всем файлам проекта с подтверждением</string>
+    <string name="mx_desc_project_query_replace_regexp">Замена по всем файлам проекта по regex (Java)</string>
+    <string name="project_replace_input_title">Замена в проекте</string>
+    <string name="project_replace_input_title_regex">Замена в проекте (regex)</string>
+    <string name="project_replace_scanning">Сканируем файлы зеркала…</string>
+    <string name="project_replace_no_folder">Папка не выбрана — сканировать нечего</string>
+    <string name="project_replace_scan_failed">Не удалось просканировать файлы: %1$s</string>
+    <string name="project_replace_preview_title">Совпадения в проекте</string>
+    <string name="project_replace_preview_summary">Файлов: %1$d · совпадений: %2$d</string>
+    <string name="project_replace_truncated">Показаны первые %1$d совпадений (лимит скана)</string>
+    <string name="project_replace_hit_location">%1$s:%2$d</string>
+    <string name="project_replace_start">Начать обход</string>
+    <string name="project_replace_info">Файл %1$d/%2$d: %3$s</string>
+    <string name="project_replace_line">строка %1$d</string>
+    <string name="project_replace_all_file">Все в файле (!)</string>
+    <string name="project_replace_done_title">Замена завершена</string>
+    <string name="project_replace_done_skipped">Пропущены (конфликт/ошибка): %1$d</string>
+    <string name="project_replace_skip_conflict">изменён снаружи — матч пропущен</string>
+    <string name="project_replace_skip_error">ошибка записи — файл пропущен</string>
+    <string name="project_replace_skip_load">не открылся — файл пропущен</string>
+    <string name="project_replace_ok">ОК</string>
 
     <!-- Editor (T-028, S-005) -->
     <string name="editor_back">Назад</string>

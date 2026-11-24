@@ -92,6 +92,10 @@ import com.example.andromacs.feature.occur.OccurLauncher
 import com.example.andromacs.feature.occur.OccurRegexDialog
 import com.example.andromacs.feature.occur.OccurSource
 import com.example.andromacs.feature.outline.NarrowingSession
+import com.example.andromacs.feature.projectreplace.ProjectReplaceConfirmPanel
+import com.example.andromacs.feature.projectreplace.ProjectReplacePhase
+import com.example.andromacs.feature.projectreplace.ProjectReplaceSession
+import com.example.andromacs.feature.projectreplace.ProjectReplaceState
 import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AppMono
 import com.example.andromacs.ui.theme.AndromacsTheme
@@ -178,6 +182,14 @@ fun EditorRoute(
      * the AppRoot kill pipeline (the dirty dialog of T-238). `null` — no-op.
      */
     onKillBuffer: (() -> Unit)? = null,
+    /**
+     * Project-replace session (S-044 FR-R2/FR-R3, T-257): the shared
+     * activity-scoped holder. The route reports the live VM to it
+     * ([ProjectReplaceSession.onEditorReady]) and renders the traversal
+     * confirmation panel while the session targets this file. `null` (direct
+     * calls/tests) — the M-x project commands are hidden (FR-T5 pattern).
+     */
+    projectReplaceSession: ProjectReplaceSession? = null,
 ) {
     val viewModel: EditorViewModel = viewModel(
         key = "editor:$relativePath",
@@ -208,6 +220,30 @@ fun EditorRoute(
     // поворот); экран рисует диалог ввода/панель подтверждения и подсветку.
     val replaceSession by viewModel.replaceState.collectAsState()
     val replaceDone by viewModel.replaceDone.collectAsState()
+    // S-044 FR-R2 (T-257): the project-replace traversal waits for this VM.
+    // Keyed by the traversal target AND the buffer state: navigating to a
+    // file whose editor VM already exists (same route key) does not re-run
+    // the attach effect, a replace-top with an EQUAL Screen.Editor value
+    // recomposes nothing, and a clean-buffer reload (S-041 FR-B5) wipes the
+    // buffer replace session — the session must re-learn readiness in all
+    // three cases (T-257 round 1).
+    val projectReplaceState = projectReplaceSession?.state?.collectAsState()?.value
+    LaunchedEffect(
+        viewModel,
+        projectReplaceState?.currentPath,
+        projectReplaceState?.fileIndex,
+        state,
+    ) {
+        if (projectReplaceState?.phase == ProjectReplacePhase.TRAVERSING) {
+            projectReplaceSession?.onEditorReady(relativePath, viewModel)
+        }
+    }
+    // S-044 FR-R2 (T-257): the project traversal panel replaces the buffer
+    // replace panel while the session targets THIS file; the buffer session
+    // underneath still provides the match highlight/positioning.
+    val projectReplaceHere = projectReplaceState?.takeIf {
+        it.phase == ProjectReplacePhase.TRAVERSING && it.currentPath == relativePath
+    }
     // T-152/S-028 FR-1: dirty is computed once per buffer change (the buffer
     // caches it) and handed to the screen instead of being read a second time
     // in composition.
@@ -338,6 +374,16 @@ fun EditorRoute(
             onReplaceStop = viewModel::stopReplace,
             onReplaceRefresh = viewModel::refreshReplace,
             onDismissReplaceDone = viewModel::dismissReplaceDone,
+            // S-044 FR-R2/FR-R3 (T-257): проект-замена — общий диспетчер.
+            projectReplace = projectReplaceHere,
+            projectTraversalActive = projectReplaceState?.phase == ProjectReplacePhase.TRAVERSING,
+            onProjectReplace = projectReplaceSession?.let { session ->
+                { regex: Boolean -> session.openInput(regex) }
+            },
+            onProjectConfirm = { projectReplaceSession?.confirm() },
+            onProjectSkip = { projectReplaceSession?.skip() },
+            onProjectAllFile = { projectReplaceSession?.allInFile() },
+            onProjectStop = { projectReplaceSession?.stop() },
             // S-041 FR-O1 (T-239): the M-x `occur` entry (wired by T-240).
             onOccur = occurController?.let { controller -> { controller.open() } },
             // S-041 FR-M2 (T-240): the buffer commands reach the AppRoot
@@ -493,6 +539,20 @@ fun EditorScreen(
     onReplaceRefresh: () -> Unit = {},
     onDismissReplaceDone: () -> Unit = {},
     /**
+     * S-044 FR-R2/FR-R3 (T-257): проект-замена. [projectReplace] — состояние
+     * обхода, КОГДА он на этом файле (панель подтверждения рисуется вместо
+     * буферной); [projectTraversalActive] — обход идёт (буферный баннер
+     * «Заменено: N» подавляется); [onProjectReplace] — вход M-x (null —
+     * команды скрыты, FR-T5).
+     */
+    projectReplace: ProjectReplaceState? = null,
+    projectTraversalActive: Boolean = false,
+    onProjectReplace: ((Boolean) -> Unit)? = null,
+    onProjectConfirm: () -> Unit = {},
+    onProjectSkip: () -> Unit = {},
+    onProjectAllFile: () -> Unit = {},
+    onProjectStop: () -> Unit = {},
+    /**
      * Public occur entry of the editor (S-041 FR-O1, T-239): the M-x `occur`
      * command (T-240) calls this to open the regex dialog; `null` — the
      * command is not shown (the route has no occur controller).
@@ -634,6 +694,13 @@ fun EditorScreen(
                     onReplaceStop = onReplaceStop,
                     onReplaceRefresh = onReplaceRefresh,
                     onDismissReplaceDone = onDismissReplaceDone,
+                    projectReplace = projectReplace,
+                    projectTraversalActive = projectTraversalActive,
+                    onProjectReplace = onProjectReplace,
+                    onProjectConfirm = onProjectConfirm,
+                    onProjectSkip = onProjectSkip,
+                    onProjectAllFile = onProjectAllFile,
+                    onProjectStop = onProjectStop,
                 )
                 is EditorState.Error -> EditorErrorContent(state = state, onRetry = onRetry)
             }
@@ -777,6 +844,17 @@ private fun EditorContent(
     onReplaceStop: () -> Unit = {},
     onReplaceRefresh: () -> Unit = {},
     onDismissReplaceDone: () -> Unit = {},
+    /**
+     * S-044 FR-R2 (T-257): панель проект-обхода на этом файле (вместо
+     * буферной панели подтверждения); клавиши y/n/!/q ведут в проект-сессию.
+     */
+    projectReplace: ProjectReplaceState? = null,
+    projectTraversalActive: Boolean = false,
+    onProjectReplace: ((Boolean) -> Unit)? = null,
+    onProjectConfirm: () -> Unit = {},
+    onProjectSkip: () -> Unit = {},
+    onProjectAllFile: () -> Unit = {},
+    onProjectStop: () -> Unit = {},
 ) {
     // Fall back to the whole document if a range does not fit the buffer (the
     // VM re-validates, but the screen must never crash on a stale range).
@@ -855,14 +933,19 @@ private fun EditorContent(
     // баннер, что и «нет заголовка» (буфер не меняется).
     var mxIdExists by remember { mutableStateOf(false) }
     var mxPlanning by remember { mutableStateOf<MxPlanningTarget?>(null) }
-    // S-041 FR-M1/M3 (ред. M54, T-240; ред. M57, T-254/T-255; ред. M58, T-256):
-    // 16 команд реестра (+isearch-forward S-043 FR-5, +org-time-stamp S-043
-    // FR-12, +query-replace/query-replace-regexp S-044 FR-R1); `occur` видна
-    // только при живом контроллере (FR-T5, как onCreateId в outline), команды
-    // буферов видны всегда (FR-M3) — null-колбэк даёт no-op, не скрытие.
-    val mxCommands = remember(onOccur) {
+    // S-041 FR-M1/M3 (ред. M54, T-240; ред. M57, T-254/T-255; ред. M58,
+    // T-256/T-257): 18 команд реестра (+query-replace/-regexp S-044 FR-R1,
+    // +project-replace/-regexp S-044 FR-R2); `occur` и проект-пара видны только
+    // при живом колбэке (FR-T5), команды буферов видны всегда (FR-M3).
+    val mxCommands = remember(onOccur, onProjectReplace) {
         MxCommands.forEditor().filter { command ->
-            command.id != MxCommands.OCCUR || onOccur != null
+            when (command.id) {
+                MxCommands.OCCUR -> onOccur != null
+                MxCommands.PROJECT_REPLACE,
+                MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
+                -> onProjectReplace != null
+                else -> true
+            }
         }
     }
     LaunchedEffect(mxNoHeadline) {
@@ -1308,6 +1391,10 @@ private fun EditorContent(
                 replaceError = null
                 replaceDialogOpen = true
             }
+            // S-044 FR-R2/FR-R3 (T-257): проект-замена — общий диспетчер
+            // (диалог ввода hoisted в AppRoot, сессия activity-scoped).
+            MxCommands.PROJECT_REPLACE -> onProjectReplace?.invoke(false)
+            MxCommands.PROJECT_QUERY_REPLACE_REGEXP -> onProjectReplace?.invoke(true)
             // FR-E4: нет сужения → no-op в VM, команда видна.
             MxCommands.WIDEN -> onShowWholeFile()
             // S-043 FR-12 (T-255): активный timestamp сегодня в позицию курсора
@@ -1600,6 +1687,16 @@ private fun EditorContent(
             .onPreviewKeyEvent { event ->
                 if (replaceSession == null || event.type != KeyEventType.KeyDown) {
                     false
+                } else if (projectReplace != null) {
+                    // T-257: во время проект-обхода клавиши ведут в проект-
+                    // сессию («все» = все-в-файле, не конец обхода).
+                    when (event.utf16CodePoint) {
+                        'y'.code -> { onProjectConfirm(); true }
+                        'n'.code -> { onProjectSkip(); true }
+                        '!'.code -> { onProjectAllFile(); true }
+                        'q'.code -> { onProjectStop(); true }
+                        else -> false
+                    }
                 } else {
                     when (event.utf16CodePoint) {
                         'y'.code -> { onReplaceConfirm(); true }
@@ -1639,7 +1736,9 @@ private fun EditorContent(
             )
         }
         // T-256 (S-044 FR-R1): отчёт завершённого обхода «Заменено: N».
-        if (replaceDone != null) {
+        // T-257: во время проект-обхода буферный баннер подавлен — итог
+        // показывает диалог проект-сессии (один отчёт на весь обход).
+        if (replaceDone != null && !projectTraversalActive) {
             Text(
                 text = stringResource(R.string.replace_done, replaceDone.count),
                 style = MaterialTheme.typography.bodySmall,
@@ -1861,7 +1960,17 @@ private fun EditorContent(
         // S-044 FR-R1 (T-256): панель подтверждения обхода — нижний элемент
         // контента (паттерн find-панели); контекст экрана, не overlay —
         // диспетчер «Назад» не меняется (запрет T-256).
-        if (replaceSession != null) {
+        // S-044 FR-R2 (T-257): проект-обход на этом файле рисует СВОЮ панель
+        // (заменить/пропустить/все-в-файле/стоп) вместо буферной.
+        if (projectReplace != null) {
+            ProjectReplaceConfirmPanel(
+                state = projectReplace,
+                onConfirm = onProjectConfirm,
+                onSkip = onProjectSkip,
+                onAllFile = onProjectAllFile,
+                onStop = onProjectStop,
+            )
+        } else if (replaceSession != null) {
             ReplaceConfirmPanel(
                 session = replaceSession,
                 onConfirm = onReplaceConfirm,
