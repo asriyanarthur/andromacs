@@ -4,7 +4,8 @@ name: "97 Editor: M-x — org-todo/org-schedule/save-buffer (T-235, S-038 §5.6)
 ---
 # Юзкейс S-038 ред. M53 (TC-11, AC-18/AC-19): редактор demo.org → курсор на
 # задачу → FAB «M-x» (видна при открытой клавиатуре, над KeyBar) → палитра
-# (12 команд, ред. T-240: +occur/list-buffers/switch-to-buffer/kill-buffer) →
+# (13 команд, ред. T-254: +isearch-forward; ред. T-240: +occur/list-buffers/
+# switch-to-buffer/kill-buffer) →
 # «todo» → ключевик сменился → «sched» → DatePicker → OK →
 # SCHEDULED в буфере → «сохр» → save-buffer → «Сохранено».
 #
@@ -77,7 +78,7 @@ name: "97 Editor: M-x — org-todo/org-schedule/save-buffer (T-235, S-038 §5.6)
 - tapOn: "↑"
 - tapOn: "↑"
 
-# Состояние: палитра открыта (mx-sheet, 12 команд редактора, ред. T-240),
+# Состояние: палитра открыта (mx-sheet, 13 команд редактора, ред. T-254),
 # фокус в поле
 # M-x; запрос «todo» оставляет org-todo.
 - tapOn: "M-x"

@@ -1,12 +1,12 @@
 appId: com.example.andromacs
-name: "101 Occur find: *Occur* → правая панель «Найти» → inplace-поиск по совпадениям (T-243, S-041 FR-O10)"
+name: "101 Occur find: *Occur* → правая панель «Найти» → inplace-поиск по совпадениям (T-243, S-041 FR-O10; Back-закрытие T-254)"
 
 ---
 # Юзкейс S-041 ред. M54 dogfood-2 (FR-O10, AC-17/AC-18): demo.org → M-x occur →
 # regex с НЕСКОЛЬКИМИ совпадениями → *Occur* → свайп справа налево → правая
 # панель «Команды» → «Найти» (isearch-forward) → inplace-панель ВНИЗУ под
-# списком → ввод подстроки → счётчик >0 → › → счётчик изменился → ✕ → панель
-# закрыта, список цел.
+# списком → ввод подстроки → счётчик >0 → › → счётчик изменился → Back → панель
+# закрыта, список цел (✕ убран — S-043 FR-5, T-254).
 #
 # Фикстура СУЩЕСТВУЮЩАЯ: .maestro/fixtures/demo.org (per-flow reseed run.sh,
 # T-215). Regex «екст» матчит ДВЕ строки (сверено с содержимым фикстуры):
@@ -45,6 +45,16 @@ name: "101 Occur find: *Occur* → правая панель «Найти» → 
     start: "10%, 50%"
     end: "90%, 50%"
     duration: 500
+# Повторный свайп на случай, если первый не открыл drawer (флейк окружения).
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+# Ждём фактического открытия drawer (кнопка «Обновить список») — иначе
+# scrollUntilVisible ищет demo.org в повестке, а не в панели (флейк).
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
 - scrollUntilVisible:
     element:
       text: "demo\\.org"
@@ -113,7 +123,8 @@ name: "101 Occur find: *Occur* → правая панель «Найти» → 
 
 # Состояние: правая панель закрыта, inplace-панель occur-find-bar ВНИЗУ под
 # списком (FR-O10/S-038 FR-F1): моно-поле с подсказкой «Искать в открытом
-# файле», счётчик «0/0», ‹ › неактивны, ✕; FAB остался ВЫШЕ панели (не
+# файле», счётчик «0/0», ‹ › неактивны, тумблер «.*» (✕ убран — закрытие
+# «Назад», S-043 FR-5); FAB остался ВЫШЕ панели (не
 # перекрыт); журнал ui.mx.command id=isearch-forward target=buffer +
 # ui.occur.find_open matches=0.
 - tapOn: "isearch-forward"
@@ -123,6 +134,30 @@ name: "101 Occur find: *Occur* → правая панель «Найти» → 
 - assertNotVisible: "Команды"
 - assertVisible: "0/0"
 - assertVisible: "M-x"
+
+# Состояние: системная «Назад» закрывает панель ПЕРВОЙ (BackOutcome.CloseFindPanel,
+# S-043 FR-5/T-254) — поле НЕ в фокусе (inputText ещё не было, IME Maestro не
+# активен), BACK идёт в диспетчер. Панель убрана (✕ нет), экран *Occur* остаётся.
+- back
+- extendedWaitUntil:
+    visible: ".*совпадений в demo.org.*"
+    timeout: 15000
+- assertNotVisible: "Искать в открытом файле"
+
+# Повторный вход через правую панель: свайп справа налево → «Команды» →
+# isearch-forward. Состояние: панель снова открыта, запрос пуст (FR-S5), «0/0».
+- swipe:
+    start: "80%, 50%"
+    end: "20%, 50%"
+    duration: 400
+- extendedWaitUntil:
+    visible: "Команды"
+    timeout: 15000
+- tapOn: "isearch-forward"
+- extendedWaitUntil:
+    visible: "Искать в открытом файле"
+    timeout: 15000
+- assertVisible: "0/0"
 
 # Состояние: фокус в поле поиска; введена подстрока «текст». TextFind по
 # тексту ВСЕХ совпадений снапшота (2 строки) нашёл 2 вхождения
@@ -134,6 +169,9 @@ name: "101 Occur find: *Occur* → правая панель «Найти» → 
 - extendedWaitUntil:
     visible: "1/2"
     timeout: 15000
+# IME открыт после ввода — гасим, чтобы панель (‹ › / тумблер) была видна и
+# системный «Назад» закрыл панель, а не клавиатуру (S-043 FR-5).
+- hideKeyboard
 
 # Состояние: › переводит текущее совпадение на второе (циклически, скролл к
 # текущему); счётчик «2/2»; журнал ui.occur.find_next matches=2 (запрос НЕ
@@ -144,14 +182,12 @@ name: "101 Occur find: *Occur* → правая панель «Найти» → 
     timeout: 15000
 - assertNotVisible: "1/2"
 
-# Состояние: ✕ закрывает панель и убирает find-подсветку (occur-подсветка и
-# список целы, снапшот/файл не меняются); журнал ui.occur.find_close
-# matches=2. BackRouting не участвует (панель — состояние экрана).
-- tapOn: "Закрыть поиск"
-- extendedWaitUntil:
-    visible: ".*совпадений в demo.org.*"
-    timeout: 15000
-- assertNotVisible: "Искать в открытом файле"
-- assertNotVisible: "2/2"
+# Состояние: find-подсветка рисуется ПОВЕРХ occur-подсветки, список/снапшот
+# целы, счётчик «2/2». Back-закрытие панели проверено ВЫШЕ (до ввода): после
+# inputText IME Maestro перехватывает системный BACK (особенность Maestro, не
+# продукта — adb BACK панель закрывает; instrumented OccurScreenTest проверяет
+# Back-закрытие с closeSoftKeyboard).
+- assertVisible: ".*совпадений в demo.org.*"
 - assertVisible: ".*Текст первой заметки.*"
 - assertVisible: ".*Ещё текст.*"
+- assertVisible: "2/2"

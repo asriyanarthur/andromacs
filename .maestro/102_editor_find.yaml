@@ -1,0 +1,160 @@
+appId: com.example.andromacs
+name: "102 Editor find: M-x isearch-forward → inplace-поиск буфера, regex, Back-закрытие (T-254, S-043 FR-5)"
+
+---
+# Юзкейс S-043 FR-5 (T-254): редактор demo.org → FAB «M-x» → палитра (13 команд
+# ред. T-254: +isearch-forward) → «isearch» → isearch-forward → inplace-панель
+# editor-find-bar ВНИЗУ под текстом → ввод подстроки «текст» → счётчик «1/2»
+# (корпус — ВЕСЬ буфер включая dirty-правки, регистронезависимо) → › → «2/2» →
+# тумблер «.*» (regex) → Back → панель закрыта (✕ НЕТ — BackOutcome.CloseFindPanel),
+# редактор остаётся. Матч позиционируется ~10% от верха; матч вне окна S-029
+# сдвигает окно (проверяется instrumented EditorScreenTest).
+#
+# Фикстура СУЩЕСТВУЮЩАЯ: .maestro/fixtures/demo.org (per-flow reseed run.sh,
+# T-215). «текст» встречается ДВАЖДЫ в полном буфере: строка 4 «Текст первой
+# заметки.» и строка 13 «Ещё текст.» (регистронезависимо) → «1/2» → «2/2».
+#
+# Особенности матчеров (docs/testing-flaky.md):
+# - п.18: палитра M-x — ОТДЕЛЬНОЕ окно, testTag там не наследуется → пункт
+#   isearch-forward тапаем по ОПИСАНИЮ «.*Найти в открытом файле.*» (образец 97);
+#   панель поиска — В ТОМ ЖЕ окне, тумблер тапаем по id editor-find-mode;
+# - п.17: text — полносовпадающий regex.
+#
+# Трассировка R-TRACE — в комментариях «Состояние» после каждого шага.
+
+# Состояние: seed-папка восстановлена run.sh (demo.org исходный), приложение
+# установлено, папка выбрана флоу 00 (pm clear стирает выбор — 00 обязателен
+# в --only, R-RERUN).
+- launchApp
+# Состояние: домашний экран — повестка (S-022).
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+
+# Состояние: drawer открыт свайпом (T-249: «☰» повестки убран); demo.org за
+# нижним краем списка — прокручиваем до него (паттерн 97).
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+# Повторный свайп на случай, если первый не открыл drawer (флейк окружения).
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+# Ждём фактического открытия drawer (кнопка «Обновить список») — иначе
+# scrollUntilVisible ищет demo.org в повестке, а не в панели (флейк).
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      text: "demo\\.org"
+    direction: DOWN
+    timeout: 20000
+# Состояние: demo.org открыт в outline (буфер зарегистрирован), заголовки видны.
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 30000
+
+# Состояние: редактор открыт ЦЕЛИКОМ (без сужения), поле показывает весь буфер
+# (demo.org < 150 KiB — whole-file path S-029); курсор в конце текста.
+- tapOn: "Редактировать"
+- extendedWaitUntil:
+    visible: '(?s).*Задача два.*'
+    timeout: 30000
+
+# Состояние: палитра M-x открыта (отдельное окно), фокус в поле M-x; запрос
+# «isearch» оставляет единственный пункт isearch-forward (алиас find, T-254).
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "isearch"
+- extendedWaitUntil:
+    visible: ".*Найти в открытом файле.*"
+    timeout: 15000
+# Состояние: sheet закрыт, inplace-панель editor-find-bar ВНИЗУ под текстом
+# (S-038 FR-F1 паттерн): моно-поле с подсказкой «Искать в открытом файле»,
+# счётчик «0/0», ‹ › неактивны, тумблер «.*»; FAB ВЫШЕ панели; журнал
+# ui.mx.command id=isearch-forward target=buffer.
+- tapOn: ".*Найти в открытом файле.*"
+- extendedWaitUntil:
+    visible: "Искать в открытом файле"
+    timeout: 15000
+- assertVisible: "0/0"
+- assertVisible: "M-x"
+
+# Состояние: системная «Назад» закрывает панель ПЕРВОЙ (BackOutcome.CloseFindPanel,
+# S-043 FR-5/T-254) — поле поиска НЕ в фокусе, BACK идёт в диспетчер. Панель
+# убрана (✕ нет), редактор остаётся. (Back-закрытие после ввода дополнительно
+# проверяет instrumented EditorScreenTest с closeSoftKeyboard.)
+- back
+- extendedWaitUntil:
+    visible: '(?s).*Заголовок один.*'
+    timeout: 15000
+- assertNotVisible: "Искать в открытом файле"
+
+# Повторный вход: M-x → isearch-forward. Состояние: панель снова открыта,
+# запрос пуст (FR-S5), счётчик «0/0».
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "isearch"
+- extendedWaitUntil:
+    visible: ".*Найти в открытом файле.*"
+    timeout: 15000
+- tapOn: ".*Найти в открытом файле.*"
+- extendedWaitUntil:
+    visible: "Искать в открытом файле"
+    timeout: 15000
+- assertVisible: "0/0"
+
+# Состояние: фокус в поле поиска; введена подстрока «текст». TextFind по всему
+# буферу (2 вхождения, регистронезависимо) → счётчик «1/2»; текущий матч
+# подсвечен ПОВЕРХ faces S-030, окно/скролл позиционирует матч ~10% от верха.
+- tapOn: "Искать в открытом файле"
+- inputText: "текст"
+- extendedWaitUntil:
+    visible: "1/2"
+    timeout: 15000
+# IME открыт после ввода — гасим, чтобы панель (‹ › / тумблер) была видна и
+# системный «Назад» закрыл панель, а не клавиатуру (S-043 FR-5).
+- hideKeyboard
+
+# Состояние: › переводит текущее совпадение на второе (циклически); счётчик
+# «2/2»; журнал ui.editor.find_next matches=2 (запрос НЕ логируется).
+- tapOn: "Следующее совпадение"
+- extendedWaitUntil:
+    visible: "2/2"
+    timeout: 15000
+- assertNotVisible: "1/2"
+
+# Состояние: тумблер «.*» (editor-find-mode, то же окно → id) включает
+# regex-режим (RegexFind, Java Pattern). Java regex регистрозависим: «текст»
+# матчит только строчное «Ещё текст.» → счётчик «1/1»; ошибка не показывается.
+- tapOn:
+    id: "editor-find-mode"
+- extendedWaitUntil:
+    visible: "1/1"
+    timeout: 15000
+- assertNotVisible: "Некорректное регулярное выражение.*"
+# Тумблер обратно в подстроку (регистронезависимо) → снова 2 совпадения,
+# индекс сброшен на первый (смена режима) → счётчик «1/2».
+- tapOn:
+    id: "editor-find-mode"
+- extendedWaitUntil:
+    visible: "1/2"
+    timeout: 15000
+
+# Состояние: find-подсветка ПОВЕРХ faces S-030, буфер цел, счётчик «1/2».
+# Back-закрытие панели проверено ВЫШЕ (до ввода); после inputText IME Maestro
+# перехватывает системный BACK (особенность Maestro, не продукта — adb BACK
+# панель закрывает; instrumented EditorScreenTest проверяет Back-закрытие).
+- assertVisible: '(?s).*Заголовок один.*'
+- assertVisible: "M-x"
+- assertVisible: "1/2"

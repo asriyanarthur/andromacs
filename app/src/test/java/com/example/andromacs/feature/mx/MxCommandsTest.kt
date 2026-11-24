@@ -337,10 +337,11 @@ class MxCommandsTest {
 
     @Test
     fun `forOccur does not change the fixed registries`() {
-        // Запрет T-242: ALL=22 / forEditor=12 / QUICK_OUTLINE=1; T-249:
-        // forAgenda=4 (agenda-help добавлен, S-043 FR-13).
+        // Запрет T-242: ALL=22 / QUICK_OUTLINE=1; T-249: forAgenda=4
+        // (agenda-help добавлен, S-043 FR-13); T-254: forEditor=13
+        // (+isearch-forward, S-043 FR-5).
         assertEquals(22, MxCommands.ALL.size)
-        assertEquals(12, MxCommands.forEditor().size)
+        assertEquals(13, MxCommands.forEditor().size)
         assertEquals(4, MxCommands.forAgenda(true, true, true).size)
         assertEquals(1, MxCommands.QUICK_OUTLINE.size)
         assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
@@ -366,10 +367,11 @@ class MxCommandsTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `forEditor is the twelve commands of FR-E2 plus S-041 in stable order`() {
+    fun `forEditor is the thirteen commands of FR-E2 plus S-041 and isearch in stable order`() {
         val commands = MxCommands.forEditor()
 
         // Ред. M54 (T-240): +occur/list-buffers/switch-to-buffer/kill-buffer;
+        // ред. M57 (T-254, S-043 FR-5): +isearch-forward (inplace-поиск буфера);
         // FR-M3 — строчная группа, затем файловая по id.
         assertEquals(
             listOf(
@@ -377,6 +379,7 @@ class MxCommandsTest {
                 MxCommands.ORG_ID_GET_CREATE,
                 MxCommands.ORG_SCHEDULE,
                 MxCommands.ORG_TODO,
+                MxCommands.ISEARCH_FORWARD,
                 MxCommands.KILL_BUFFER,
                 MxCommands.LIST_BUFFERS,
                 MxCommands.OCCUR,
@@ -388,7 +391,7 @@ class MxCommandsTest {
             ),
             commands.map { it.id },
         )
-        assertEquals(12, commands.size)
+        assertEquals(13, commands.size)
         // Строчные — из реестра outline (те же объекты), файловые editor-only
         // и widen — kind FILE.
         assertEquals(
@@ -404,8 +407,10 @@ class MxCommandsTest {
         assertEquals(MxCommands.byId(MxCommands.ORG_TODO), commands[3])
         assertEquals(MxCommands.byId(MxCommands.WIDEN), commands.last())
         // Буферные команды — те же объекты реестра (byId ищет ALL).
-        assertEquals(MxCommands.byId(MxCommands.OCCUR), commands[6])
-        assertEquals(MxCommands.byId(MxCommands.KILL_BUFFER), commands[4])
+        assertEquals(MxCommands.byId(MxCommands.OCCUR), commands[7])
+        assertEquals(MxCommands.byId(MxCommands.KILL_BUFFER), commands[5])
+        // isearch-forward — общий объект реестра (S-043 FR-5).
+        assertEquals(MxCommands.byId(MxCommands.ISEARCH_FORWARD), commands[4])
     }
 
     @Test
@@ -441,6 +446,9 @@ class MxCommandsTest {
         assertEquals(MxCommands.UNDO, MxCommands.filter(editor, "отмен").first().id)
         assertEquals(MxCommands.UNDO_REDO, MxCommands.filter(editor, "повтор").first().id)
         assertEquals(MxCommands.WIDEN, MxCommands.filter(editor, "widen").first().id)
+        // S-043 FR-5 (T-254): isearch-forward ищется по алиасу find/найти.
+        assertEquals(MxCommands.ISEARCH_FORWARD, MxCommands.filter(editor, "find").first().id)
+        assertEquals(MxCommands.ISEARCH_FORWARD, MxCommands.filter(editor, "найти").first().id)
         // Пустой запрос — весь состав в стабильном порядке.
         assertEquals(editor, MxCommands.filter(editor, ""))
         assertTrue(MxCommands.filter(editor, "неттакой").isEmpty())

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -13,8 +14,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
@@ -27,6 +33,10 @@ import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.occur.OccurController
+import com.example.andromacs.ui.navigation.BackSignals
+import com.example.andromacs.ui.navigation.NavState
+import com.example.andromacs.ui.navigation.NavigationBackHandler
+import com.example.andromacs.ui.navigation.Screen
 import com.example.andromacs.ui.theme.AndromacsTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -809,5 +819,161 @@ class EditorScreenTest {
 
         assertEquals(listOf(1), registry.occur.value?.matches?.map { it.line })
         assertNull(registry.occur.value?.sourceRevision)
+    }
+
+    // ------------------------------------------------------------------
+    // Inplace-поиск буфера (S-043 FR-5, T-254)
+    // ------------------------------------------------------------------
+
+    /**
+     * EditorRoute с hoisted-панелью поиска и единственным диспетчером «Назад»
+     * (паттерн AppRoot): M-x isearch-forward открывает панель, «Назад» закрывает.
+     */
+    private fun setFindRouteContent(text: String) {
+        composeRule.setContent {
+            val findOpen = remember { mutableStateOf(false) }
+            AndromacsTheme {
+                NavigationBackHandler(
+                    navState = NavState.of(Screen.Agenda).push(Screen.Editor("todo.org")),
+                    signals = BackSignals(findPanelOpen = findOpen.value),
+                    onCloseDrawer = {},
+                    onHandledByScreen = {},
+                    onPop = {},
+                    onCloseFindPanel = { findOpen.value = false },
+                )
+                EditorRoute(
+                    relativePath = "todo.org",
+                    repository = FakeRouteRepository(text),
+                    saveRepository = FakeRouteSaveRepository(),
+                    onBack = {},
+                    findPanelOpen = findOpen.value,
+                    onOpenFindPanel = { findOpen.value = true },
+                    onCloseFindPanel = { findOpen.value = false },
+                )
+            }
+        }
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun openEditorFindViaMx() {
+        openPalette()
+        composeRule.onNodeWithTag("mx-input").performTextInput("isearch")
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("mx-item-isearch-forward", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("mx-item-isearch-forward", useUnmergedTree = true).performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("editor-find-bar").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun editorFind_mxIsearchOpensPanel_counterAndCyclicNavigation() {
+        // «door» встречается дважды (регистронезависимо): заголовок и тело.
+        setFindRouteContent("* TODO Door handle\nthe door falls\n")
+        openEditorFindViaMx()
+        composeRule.onNodeWithTag("editor-find-count").assertTextEquals("0/0")
+
+        composeRule.onNodeWithTag("editor-find-input").performClick()
+        composeRule.onNodeWithTag("editor-find-input").performTextInput("door")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-find-count").assertTextEquals("1/2")
+
+        composeRule.onNodeWithTag("editor-find-next").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-find-count").assertTextEquals("2/2")
+        // Циклически: 2/2 → 1/2.
+        composeRule.onNodeWithTag("editor-find-next").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-find-count").assertTextEquals("1/2")
+    }
+
+    @Test
+    fun editorFind_regexToggleAndError() {
+        setFindRouteContent("* TODO Door handle\nthe door falls\n")
+        openEditorFindViaMx()
+        composeRule.onNodeWithTag("editor-find-input").performClick()
+        composeRule.onNodeWithTag("editor-find-input").performTextInput("do+r")
+        composeRule.waitForIdle()
+        // Подстрока «do+r» буквально не встречается → 0/0.
+        composeRule.onNodeWithTag("editor-find-count").assertTextEquals("0/0")
+        // Regex-режим: «do+r» матчит «door» тела (регистрозависимо, Java) → 1/1.
+        composeRule.onNodeWithTag("editor-find-mode").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-find-count").assertTextEquals("1/1")
+        // Некорректный regex — ошибка в панель, счётчик 0/0, текст цел.
+        composeRule.onNodeWithTag("editor-find-input").performTextClearance()
+        composeRule.onNodeWithTag("editor-find-input").performTextInput("[unclosed")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-find-error").assertIsDisplayed()
+        composeRule.onNodeWithTag("editor-find-count").assertTextEquals("0/0")
+        composeRule.onNodeWithTag("editor-text").assertTextContains("Door handle", substring = true)
+    }
+
+    @Test
+    fun editorFind_backClosesPanelFirst() {
+        setFindRouteContent("* TODO Door handle\nthe door falls\n")
+        openEditorFindViaMx()
+        composeRule.onNodeWithTag("editor-find-input").performClick()
+        composeRule.onNodeWithTag("editor-find-input").performTextInput("door")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-find-count").assertTextEquals("1/2")
+
+        // «Назад» закрывает панель (CloseFindPanel), редактор остаётся. IME
+        // потребляет первый «Назад» — гасим клавиатуру, затем закрываем панель.
+        Espresso.closeSoftKeyboard()
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-find-bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("editor-text").assertIsDisplayed()
+    }
+
+    @Test
+    fun editorFind_dirtyBufferTextIsSearched() {
+        // Корпус — живой буфер (editableText), dirty-правки входят в поиск.
+        val dirty = buffer.withEditableText("* TODO Task\nzzfresh unsaved\n")
+        composeRule.setContent {
+            val findOpen = remember { mutableStateOf(true) }
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(dirty),
+                    onBackRequested = {},
+                    findPanelOpen = findOpen.value,
+                    onOpenFindPanel = { findOpen.value = true },
+                    onCloseFindPanel = { findOpen.value = false },
+                )
+            }
+        }
+        composeRule.onNodeWithTag("editor-find-input").performClick()
+        composeRule.onNodeWithTag("editor-find-input").performTextInput("zzfresh")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-find-count").assertTextEquals("1/1")
+    }
+
+    @Test
+    fun editorFind_matchOutsideWindow_shiftsWindowToMatch() {
+        // S-029: буфер > 150 KiB → окно в начале файла; матч «marker» далеко
+        // за окном — поиск сдвигает окно к строке матча (VM.jumpToLine).
+        val text = buildString {
+            for (i in 0 until 12000) append("filler line $i with extra padding text\n")
+            append("* marker target\n")
+        }
+        setFindRouteContent(text)
+        openEditorFindViaMx()
+        composeRule.onNodeWithTag("editor-find-input").performClick()
+        composeRule.onNodeWithTag("editor-find-input").performTextInput("marker")
+        composeRule.waitForIdle()
+        // Матч найден по всему буферу (счётчик 1/1) — до сдвига окна.
+        composeRule.onNodeWithTag("editor-find-count").assertTextEquals("1/1")
+        // Окно S-029 сдвинулось к строке матча — marker появился в поле.
+        composeRule.waitUntil(15000) {
+            composeRule.onAllNodesWithText("marker", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("editor-text").assertTextContains("marker", substring = true)
     }
 }

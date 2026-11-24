@@ -156,6 +156,8 @@ class OccurScreenTest {
         // S-041 FR-O9 (ред. M54 dogfood, T-242): hoisted panels/sheet как в AppRoot.
         var quickPanelOpen by remember { mutableStateOf(false) }
         var bufferSheetOpen by remember { mutableStateOf(false) }
+        // S-043 FR-5 (T-254): панель поиска hoisted как в AppRoot.
+        var findPanelOpen by remember { mutableStateOf(false) }
 
         LaunchedEffect(navState.top) {
             when (val top = navState.top) {
@@ -163,6 +165,8 @@ class OccurScreenTest {
                 is Screen.Editor -> registry.touch(top.path, BufferView.EDITOR)
                 else -> Unit
             }
+            // Смена верхнего экрана закрывает панель поиска (паттерн AppRoot).
+            findPanelOpen = false
         }
 
         val top = navState.top
@@ -193,6 +197,8 @@ class OccurScreenTest {
             quickPanelOpen = true
         }
         val closeQuickPanel: () -> Unit = { quickPanelOpen = false }
+        val openFindPanel: () -> Unit = { findPanelOpen = true }
+        val closeFindPanel: () -> Unit = { findPanelOpen = false }
 
         NavigationBackHandler(
             navState = navState,
@@ -200,11 +206,14 @@ class OccurScreenTest {
                 drawerOpen = drawerState.targetValue == DrawerValue.Open,
                 outlineQuickPanelOpen = quickPanelOpen &&
                     (top is Screen.Occur || top is Screen.Outline),
+                findPanelOpen = findPanelOpen &&
+                    (top is Screen.Occur || top is Screen.Outline || top is Screen.Editor),
                 editorSaveConflict = editorGuard.active,
                 outlineNarrowingActive = outlineGuard.active,
             ),
             onCloseDrawer = closeDrawer,
             onCloseQuickPanel = closeQuickPanel,
+            onCloseFindPanel = closeFindPanel,
             onHandledByScreen = {
                 when (navState.top) {
                     is Screen.Editor -> editorGuard.requestBack()
@@ -271,6 +280,9 @@ class OccurScreenTest {
                     onOpenDrawer = openDrawer,
                     initialStartLine = screen.initialStartLine,
                     initialFocus = screen.initialFocus,
+                    findPanelOpen = findPanelOpen,
+                    onOpenFindPanel = openFindPanel,
+                    onCloseFindPanel = closeFindPanel,
                     occurController = outlineOccur,
                     onOpenOccur = { navState = navState.push(Screen.Occur) },
                 )
@@ -284,6 +296,9 @@ class OccurScreenTest {
                     onBack = { navState = navState.pop() },
                     onOpenDrawer = openDrawer,
                     initialStartLine = screen.initialStartLine,
+                    findPanelOpen = findPanelOpen,
+                    onOpenFindPanel = openFindPanel,
+                    onCloseFindPanel = closeFindPanel,
                     occurController = editorOccur,
                     onOpenOccur = { navState = navState.push(Screen.Occur) },
                 )
@@ -296,6 +311,9 @@ class OccurScreenTest {
                     quickPanelOpen = quickPanelOpen,
                     onOpenQuickPanel = openQuickPanel,
                     onCloseQuickPanel = closeQuickPanel,
+                    findPanelOpen = findPanelOpen,
+                    onOpenFindPanel = openFindPanel,
+                    onCloseFindPanel = closeFindPanel,
                     onSwitchToBuffer = { bufferSheetOpen = true },
                     onKillBuffer = { killBuffer(BufferListModel.OCCUR_PATH) },
                 )
@@ -984,7 +1002,11 @@ class OccurScreenTest {
         typeFindQuery("body")
         composeRule.onNodeWithTag("occur-find-count").assertTextEquals("1/2")
 
-        composeRule.onNodeWithTag("occur-find-close").performClick()
+        // S-043 FR-5 (T-254): ✕ убран — панель закрывает системная «Назад»
+        // (BackOutcome.CloseFindPanel единственного диспетчера harness/AppRoot).
+        // IME потребляет первый «Назад» — гасим клавиатуру, затем закрываем панель.
+        Espresso.closeSoftKeyboard()
+        Espresso.pressBack()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("occur-find-bar").assertDoesNotExist()
@@ -992,6 +1014,35 @@ class OccurScreenTest {
         assertEquals(1, rowSpanStyles("occur-match-1").size)
         composeRule.onNodeWithTag("occur-count").assertIsDisplayed()
         composeRule.onNodeWithTag("occur-match-1").assertIsDisplayed()
+    }
+
+    @Test
+    fun findRegexMode_togglesAndErrorShown() {
+        // S-043 FR-5 (T-254): тумблер подстрока/regex + ошибка компиляции в
+        // панель (счётчик 0/0, список цел).
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        openFindViaRightPanel()
+        // Подстрока «b[od]dy» буквально не встречается → 0/0.
+        typeFindQuery("b[od]dy")
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("0/0")
+        // Regex-режим: «b[od]dy» матчит «body» в обеих строках → 1/2.
+        composeRule.onNodeWithTag("occur-find-mode").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("1/2")
+        // Некорректный regex — ошибка в панель, счётчик 0/0.
+        composeRule.onNodeWithTag("occur-find-input").performTextClearance()
+        composeRule.onNodeWithTag("occur-find-input").performTextInput("[unclosed")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-find-error").assertIsDisplayed()
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("0/0")
+        // Список цел (снапшот/файл не меняются). IME гасим, чтобы область списка
+        // не была сжата клавиатурой при проверке видимости.
+        Espresso.closeSoftKeyboard()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-count").assertIsDisplayed()
     }
 
     @Test

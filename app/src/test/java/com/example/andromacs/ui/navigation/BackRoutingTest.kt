@@ -539,4 +539,131 @@ class BackRoutingTest {
             ),
         )
     }
+
+    // --- S-043 FR-5 (T-254): inplace-панель «Найти» (outline/occur/editor) ----
+
+    // Панель поиска приоритетнее контекста экрана (сужение/undo/конфликт),
+    // pop и выхода — «Назад» закрывает её первой среди контекстных действий.
+    @Test
+    fun findPanelOpen_closesPanelBeforeContextPopExit() {
+        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+
+        assertEquals(
+            BackOutcome.CloseFindPanel,
+            BackRouting.route(
+                state,
+                BackSignals(findPanelOpen = true, outlineNarrowingActive = true),
+            ),
+        )
+        assertEquals(Screen.Outline("inbox.org"), state.top)
+    }
+
+    // Overlay-панели рисуются поверх поиска и закрываются первыми (матрица
+    // S-026 §8: drawer первый среди overlay): drawer > find.
+    @Test
+    fun drawerOpen_beatsFindPanel() {
+        assertEquals(
+            BackOutcome.CloseDrawer,
+            BackRouting.route(
+                NavState.of(Screen.Outline("inbox.org")),
+                BackSignals(drawerOpen = true, findPanelOpen = true),
+            ),
+        )
+    }
+
+    @Test
+    fun quickPanelOpen_beatsFindPanel() {
+        assertEquals(
+            BackOutcome.CloseQuickPanel,
+            BackRouting.route(
+                NavState.of(Screen.Outline("inbox.org")),
+                BackSignals(outlineQuickPanelOpen = true, findPanelOpen = true),
+            ),
+        )
+    }
+
+    @Test
+    fun filterPanelOpen_beatsFindPanel() {
+        assertEquals(
+            BackOutcome.CloseFilterPanel,
+            BackRouting.route(
+                NavState.of(Screen.Outline("inbox.org")),
+                BackSignals(filterPanelOpen = true, findPanelOpen = true),
+            ),
+        )
+    }
+
+    // «Назад» при открытой панели на корне outline закрывает панель, а не
+    // выходит из приложения (S-022-паттерн quickPanelOpen_onRootOutline).
+    @Test
+    fun findPanelOpen_onRootOutline_closesPanelNotExit() {
+        assertEquals(
+            BackOutcome.CloseFindPanel,
+            BackRouting.route(
+                NavState.of(Screen.Outline("inbox.org")),
+                BackSignals(findPanelOpen = true),
+            ),
+        )
+    }
+
+    // Панель поиска выше сужения: первый «Назад» — панель, второй — сужение.
+    @Test
+    fun findPanelOpen_beatsOutlineNarrowing() {
+        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+
+        assertEquals(
+            BackOutcome.CloseFindPanel,
+            BackRouting.route(
+                state,
+                BackSignals(findPanelOpen = true, outlineNarrowingActive = true),
+            ),
+        )
+        assertEquals(
+            BackOutcome.HandledByScreen,
+            BackRouting.route(
+                state,
+                BackSignals(findPanelOpen = false, outlineNarrowingActive = true),
+            ),
+        )
+    }
+
+    // Панель поиска выше конфликта сохранения редактора.
+    @Test
+    fun findPanelOpen_beatsEditorSaveConflict() {
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"))
+
+        assertEquals(
+            BackOutcome.CloseFindPanel,
+            BackRouting.route(
+                state,
+                BackSignals(findPanelOpen = true, editorSaveConflict = true),
+            ),
+        )
+    }
+
+    // Панель закрыта — обычный приоритет: сужение обрабатывает экран.
+    @Test
+    fun findPanelClosed_outlineWithNarrowing_isHandledByScreen() {
+        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+
+        assertEquals(
+            BackOutcome.HandledByScreen,
+            BackRouting.route(
+                state,
+                BackSignals(findPanelOpen = false, outlineNarrowingActive = true),
+            ),
+        )
+    }
+
+    // Панель закрыта, контекста нет — обычный pop/exit.
+    @Test
+    fun findPanelClosed_onRootOutline_exitsApp() {
+        assertEquals(
+            BackOutcome.ExitApp,
+            BackRouting.route(
+                NavState.of(Screen.Outline("inbox.org")),
+                BackSignals(findPanelOpen = false),
+            ),
+        )
+    }
 }

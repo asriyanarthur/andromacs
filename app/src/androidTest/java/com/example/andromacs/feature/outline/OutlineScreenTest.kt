@@ -159,6 +159,9 @@ class OutlineScreenTest {
         onKillBuffer: (() -> Unit)? = null,
     ) {
         AndromacsTheme {
+            // S-043 FR-5 (T-254): открытость панели поиска hoisted (паттерн
+            // AppRoot); helper владеет состоянием для прямых вызовов.
+            var findPanelOpen by remember { mutableStateOf(false) }
             OutlineScreen(
                 relativePath = relativePath,
                 state = OutlineState.Loaded(document, rawText),
@@ -185,6 +188,9 @@ class OutlineScreenTest {
                 quickPanelOpen = quickPanelOpen,
                 onOpenQuickPanel = onOpenQuickPanel,
                 onCloseQuickPanel = onCloseQuickPanel,
+                findPanelOpen = findPanelOpen,
+                onOpenFindPanel = { findPanelOpen = true },
+                onCloseFindPanel = { findPanelOpen = false },
                 onOccur = onOccur,
                 onSwitchToBuffer = onSwitchToBuffer,
                 onKillBuffer = onKillBuffer,
@@ -682,16 +688,184 @@ class OutlineScreenTest {
 
     @Test
     fun findClose_hidesThePanelAndClearsTheQuery() {
-        composeRule.setContent { LoadedOutline() }
+        // S-043 FR-5 (T-254): ✕ убран — панель закрывает системная «Назад»
+        // (BackOutcome.CloseFindPanel единственного диспетчера, S-026 FR-3).
+        composeRule.setContent {
+            val findOpen = remember { mutableStateOf(false) }
+            NavigationBackHandler(
+                navState = NavState.of(Screen.Agenda).push(Screen.Outline("todo.org")),
+                signals = BackSignals(findPanelOpen = findOpen.value),
+                onCloseDrawer = {},
+                onHandledByScreen = {},
+                onPop = {},
+                onCloseFindPanel = { findOpen.value = false },
+            )
+            LoadedOutlineWithFind(
+                findPanelOpen = findOpen.value,
+                onOpenFindPanel = { findOpen.value = true },
+                onCloseFindPanel = { findOpen.value = false },
+            )
+        }
         openFindPanel()
-
         composeRule.onNodeWithTag("outline-find-input").performTextInput("home")
-        composeRule.onNodeWithTag("outline-find-close").performClick()
+        composeRule.onNodeWithTag("outline-find-count").assertTextEquals("1/2")
+
+        // «Назад» закрывает панель (экран остаётся), подсветка убрана. Сначала
+        // гасим IME (он потребляет первый системный «Назад»), затем — панель.
+        Espresso.closeSoftKeyboard()
+        Espresso.pressBack()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("outline-find-bar").assertDoesNotExist()
 
         // Reopening starts from an empty query (FR-S5).
         openFindPanel()
         composeRule.onNodeWithTag("outline-find-count").assertTextEquals("0/0")
+    }
+
+    /**
+     * The [LoadedOutline] wiring with an EXTERNALLY hoisted find-panel state
+     * (S-043 FR-5, T-254): the Back-close tests drive the single root
+     * dispatcher, so the openness lives in the test composition (AppRoot
+     * pattern), not in the helper.
+     */
+    @Composable
+    private fun LoadedOutlineWithFind(
+        findPanelOpen: Boolean,
+        onOpenFindPanel: () -> Unit,
+        onCloseFindPanel: () -> Unit,
+    ) {
+        AndromacsTheme {
+            OutlineScreen(
+                relativePath = "todo.org",
+                state = OutlineState.Loaded(document, documentRaw),
+                onBack = {},
+                rows = rowsOf(document),
+                findPanelOpen = findPanelOpen,
+                onOpenFindPanel = onOpenFindPanel,
+                onCloseFindPanel = onCloseFindPanel,
+            )
+        }
+    }
+
+    @Test
+    fun findRegexMode_togglesAndMatches() {
+        // S-043 FR-5 (T-254): тумблер подстрока/regex; regex «h[ao]me» находит
+        // те же два вхождения «home» (теги :home:).
+        composeRule.setContent { LoadedOutline() }
+        openFindPanel()
+        composeRule.onNodeWithTag("outline-find-input").performTextInput("h[ao]me")
+        // Подстрока «h[ao]me» буквально не встречается → 0/0.
+        composeRule.onNodeWithTag("outline-find-count").assertTextEquals("0/0")
+        composeRule.onNodeWithTag("outline-find-mode").performClick()
+        composeRule.waitForIdle()
+        // Regex-режим: два совпадения.
+        composeRule.onNodeWithTag("outline-find-count").assertTextEquals("1/2")
+        // Обратно в подстроку — снова 0/0.
+        composeRule.onNodeWithTag("outline-find-mode").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-find-count").assertTextEquals("0/0")
+    }
+
+    @Test
+    fun findRegexError_shownInPanel_counterZero() {
+        // S-043 FR-5 (T-254): ошибка компиляции regex — в панель, счётчик 0/0,
+        // текст не меняется.
+        composeRule.setContent { LoadedOutline() }
+        openFindPanel()
+        composeRule.onNodeWithTag("outline-find-mode").performClick()
+        composeRule.onNodeWithTag("outline-find-input").performTextInput("[unclosed")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-find-error").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-find-count").assertTextEquals("0/0")
+        // Строки списка целы (текст не изменён).
+        composeRule.onNodeWithTag("outline-row-0").assertIsDisplayed()
+    }
+
+    @Test
+    fun findBack_closesPanelBeforeNarrowing() {
+        // S-043 FR-5 (T-254): панель поиска приоритетнее сужения — первый
+        // «Назад» закрывает панель, второй снимает сужение (матрица S-026).
+        val session = NarrowingSession()
+        session.setFocus(
+            "todo.org",
+            OutlineFocus(title = "Fix the door handle", level = 1, startLine = 0),
+            0..2,
+        )
+        var left = 0
+        val guard = ScreenBackGuard()
+        val navState = NavState.of(Screen.Agenda).push(Screen.Outline("todo.org"))
+        composeRule.setContent {
+            val findOpen = remember { mutableStateOf(true) }
+            AndromacsTheme {
+                NavigationBackHandler(
+                    navState = navState,
+                    signals = BackSignals(
+                        findPanelOpen = findOpen.value,
+                        outlineNarrowingActive = guard.active,
+                    ),
+                    onCloseDrawer = {},
+                    onHandledByScreen = { guard.requestBack() },
+                    onPop = { left++ },
+                    onCloseFindPanel = { findOpen.value = false },
+                )
+                OutlineRoute(
+                    relativePath = "todo.org",
+                    repository = FakeOutlineRepository(document, documentRaw),
+                    narrowingSession = session,
+                    backGuard = guard,
+                    onBack = { left++ },
+                    onEdit = {},
+                    findPanelOpen = findOpen.value,
+                    onOpenFindPanel = { findOpen.value = true },
+                    onCloseFindPanel = { findOpen.value = false },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-find-bar").assertIsDisplayed()
+
+        // Первый «Назад»: панель закрыта, сужение и файл остались.
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-find-bar").assertDoesNotExist()
+        assertTrue(session.current("todo.org").isActive)
+        assertEquals(0, left)
+
+        // Второй «Назад»: сужение снято (guard экрана), файл остался.
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+        assertFalse(session.current("todo.org").isActive)
+        assertEquals(0, left)
+    }
+
+    @Test
+    fun findNext_positionsMatchNearTheTop() {
+        // S-043 FR-5 (T-254): матч позиционируется ~10% от верха. Длинный
+        // документ: «marker» только в последней строке — после ввода список
+        // докручен к ней, и она в ВЕРХНЕЙ части экрана (не внизу/не за краем).
+        val manyLines = (0 until 80).map { if (it == 30) "* marker target" else "* Task $it" }
+        val manyDoc = parseDocument(manyLines, "many.org")
+        composeRule.setContent {
+            LoadedOutline(
+                document = manyDoc,
+                rawText = manyLines.joinToString("\n"),
+                relativePath = "many.org",
+            )
+        }
+        openFindPanel()
+        composeRule.onNodeWithTag("outline-find-input").performTextInput("marker")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-find-count").assertTextEquals("1/1")
+
+        val rootBounds = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+        val rowBounds = composeRule.onNodeWithTag("outline-row-30", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        // Строка матча видима и в верхней половине экрана (10% от верха списка).
+        assertTrue("match row is displayed", rowBounds.top < rootBounds.bottom)
+        assertTrue(
+            "match row is positioned near the top (10%), not the bottom",
+            rowBounds.top < rootBounds.height * 0.5f,
+        )
     }
 
     // ------------------------------------------------------------------
