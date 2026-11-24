@@ -32,8 +32,8 @@
 | [T-257](tasks/T-257-project-replace.md) | S-044 FR-R2: project-replace по зеркалу (dry-run, CAS, стоп) | done (2026-11-24; JVM 2078/0, connected 180/0+46/0, флоу 104 PASS ×2; Круги: 1, executor-pro) |
 | [T-258](tasks/T-258-org-clocktable.md) | S-045: мост clock/table (версия 7) + буфер *Clocktable* | done (2026-11-24; emacs 157/0, app 961/0, selftest 241/0 ×2, ClocktableScreenTest 10/0, флоу 105 PASS; Круги: 1, executor-pro) |
 | [T-260](tasks/T-260-fix-buffer-drawer-tests.md) | Тест-онли фикс BufferDrawerFlowTest после T-255 (иконка ✎) | done (2026-11-24; BufferDrawerFlowTest 14/0, OutlineScreenTest 70/0; Круги: 1, executor flash) |
-| [T-259](tasks/T-259-final-gate-deploy.md) | Финальный гейт пакета: полный JVM/connected/Maestro + деплой + отчёт | in-progress (JVM 2125/0 ✅, selftest 241/0 ✅, check-90 ✅; connected/Maestro — фиксы T-261) |
-| [T-261](tasks/T-261-gate-test-fixes.md) | Тест-онли фиксы гейта: OccurVisualTest (T-254) + 12 флоу drawer-состояние (T-249) | in-progress |
+| [T-259](tasks/T-259-final-gate-deploy.md) | Финальный гейт пакета: полный JVM/connected/Maestro + деплой + отчёт | done (2026-11-24; JVM 2125/0, connected 325/0, selftest 241/0, Maestro 39/39, check-90 PASS — после T-261) |
+| [T-261](tasks/T-261-gate-test-fixes.md) | Тест-онли фиксы гейта: OccurVisualTest (T-254) + 19 флоу drawer-состояние (T-249) | done (2026-11-24; OccurVisualTest 10/0, Maestro 39/39; Круги: 1, executor-pro) |
 
 ## M57 — Editor/outline UX + M-x (S-043; старт после M56)
 
