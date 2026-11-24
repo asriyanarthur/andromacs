@@ -105,6 +105,12 @@ fun AgendaRoute(
      * S-038); `list-buffers` использует [onOpenDrawer] тем же правилом.
      */
     onSwitchToBuffer: (() -> Unit)? = null,
+    /**
+     * Project-replace entry (S-044 FR-R2/FR-R3, T-257): the shared mirror
+     * dispatcher — AppRoot opens the hoisted input dialog (`true` — regex).
+     * `null` — the project commands are hidden (FR-T5 pattern).
+     */
+    onProjectReplace: ((Boolean) -> Unit)? = null,
     emacsAgendaSource: EmacsAgendaSource? = null,
     /** Открыта ли правая панель фильтров (S-039 FR-C5; hoisted в AppRoot). */
     filterPanelOpen: Boolean = false,
@@ -171,6 +177,7 @@ fun AgendaRoute(
         onOpenHelp = onOpenHelp,
         onOpenCapture = onOpenCapture,
         onSwitchToBuffer = onSwitchToBuffer,
+        onProjectReplace = onProjectReplace,
         onToggleTodoKeyword = viewModel::toggleTodoKeyword,
         onToggleTag = viewModel::toggleTag,
         onToggleSection = viewModel::toggleSection,
@@ -219,6 +226,12 @@ fun AgendaScreen(
      * буферы); `occur`/`kill-buffer` на повестке скрыты всегда (OQ-S041-7).
      */
     onSwitchToBuffer: (() -> Unit)? = null,
+    /**
+     * Project-replace (S-044 FR-R2/FR-R3, T-257): `null` — the project
+     * commands are hidden (FR-T5); the callback opens the hoisted input
+     * dialog of the shared session (`true` — regex mode).
+     */
+    onProjectReplace: ((Boolean) -> Unit)? = null,
     onToggleTodoKeyword: (String) -> Unit = {},
     onToggleTag: (String) -> Unit = {},
     /** Свернуть/развернуть раздел повестки (S-023). */
@@ -257,11 +270,12 @@ fun AgendaScreen(
     // (на широких экранах onOpenDrawer = null — no-op). Колбэк семантически
     // стабилен (drawerState/scope — remember в AppRoot), перезапуск детектора
     // по его идентичности не нужен.
-    // Палитра M-x (S-038 FR-G2; ред. M54, T-240; ред. M56, T-249): состав —
-    // чистая функция реестра (4 команды при живых колбэках: agenda-help,
-    // list-buffers, org-capture, switch-to-buffer; occur/kill-buffer скрыты —
-    // нет текущего буфера, OQ-S041-7). Выполнение — typed-навигация через
-    // колбэки роута, журнал target=file (capture/help) / buffer (команды
+    // Палитра M-x (S-038 FR-G2; ред. M54, T-240; ред. M56, T-249; ред. M58,
+    // T-257): состав — чистая функция реестра (6 команд при живых колбэках:
+    // agenda-help, list-buffers, org-capture, project-query-replace-regexp,
+    // project-replace, switch-to-buffer; occur/kill-buffer скрыты — нет
+    // текущего буфера, OQ-S041-7). Выполнение — typed-навигация через колбэки
+    // роута, журнал target=file (capture/help/проект-замена) / buffer (команды
     // буферов, S-041 FR-M2). Запрос палитры не логируется (приватность, §9).
     if (mxSheetOpen) {
         MxPaletteSheet(
@@ -269,6 +283,7 @@ fun AgendaScreen(
                 captureAvailable = onOpenCapture != null,
                 listBuffersAvailable = onOpenDrawer != null,
                 switchBufferAvailable = onSwitchToBuffer != null,
+                projectReplaceAvailable = onProjectReplace != null,
             ),
             onDismiss = { mxSheetOpen = false },
             onCommand = { command ->
@@ -286,6 +301,9 @@ fun AgendaScreen(
                     MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
                     // T-249 (S-043 FR-13): справка переехала из «?» шапки в M-x.
                     MxCommands.AGENDA_HELP -> onOpenHelp()
+                    // S-044 FR-R2/FR-R3 (T-257): проект-замена с повестки.
+                    MxCommands.PROJECT_REPLACE -> onProjectReplace?.invoke(false)
+                    MxCommands.PROJECT_QUERY_REPLACE_REGEXP -> onProjectReplace?.invoke(true)
                     else -> onOpenCapture?.invoke()
                 }
             },

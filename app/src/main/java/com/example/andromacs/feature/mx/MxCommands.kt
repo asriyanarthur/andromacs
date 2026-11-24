@@ -79,6 +79,15 @@ object MxCommands {
     const val QUERY_REPLACE = "query-replace"
     const val QUERY_REPLACE_REGEXP = "query-replace-regexp"
 
+    // S-044 FR-R2/FR-R3 (T-257): project-replace over ALL mirrored org files
+    // (dry-run + per-match confirmation, save through the app pipeline). The
+    // dispatcher is SHARED: agenda/outline/editor — wherever the mirror is
+    // reachable. They are FILE commands of `ALL` (the outline palette shows
+    // them), `forEditor` picks them up by id and `forAgenda` gates them on
+    // the live callback (FR-T5 pattern).
+    const val PROJECT_REPLACE = "project-replace"
+    const val PROJECT_QUERY_REPLACE_REGEXP = "project-query-replace-regexp"
+
     /** Commands that need a target headline (FR-T1/FR-T2), by id. */
     val HEADING: List<MxCommand> = listOf(
         MxCommand(
@@ -226,6 +235,20 @@ object MxCommands {
             descriptionRes = R.string.mx_desc_outline_hide_suball,
             aliases = listOf("свернуть все"),
         ),
+        // S-044 FR-R2/FR-R3 (T-257): проект-замена по всем файлам зеркала —
+        // общий диспетчер agenda/outline/editor (доступ к зеркалу есть везде).
+        MxCommand(
+            id = PROJECT_QUERY_REPLACE_REGEXP,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_project_query_replace_regexp,
+            aliases = listOf("замена в проекте regex", "проект замена regex"),
+        ),
+        MxCommand(
+            id = PROJECT_REPLACE,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_project_replace,
+            aliases = listOf("замена в проекте", "проект замена"),
+        ),
         MxCommand(
             id = SWITCH_TO_BUFFER,
             kind = MxCommand.Kind.FILE,
@@ -240,7 +263,7 @@ object MxCommands {
         ),
     )
 
-    /** The 24 commands: heading first, then file/navigation (FR-M3; ред. M57, T-255). */
+    /** The 26 commands: heading first, then file/navigation (FR-M3; ред. M58, T-257). */
     val ALL: List<MxCommand> = HEADING + FILE
 
     /**
@@ -327,37 +350,44 @@ object MxCommands {
      * ([captureAvailable]); the buffer commands `list-buffers`/`switch-to-buffer`
      * (S-041 FR-M1/M3, OQ-S041-7) while the route exposes theirs
      * ([listBuffersAvailable]/[switchBufferAvailable]) — Emacs `C-x b` works
-     * from anywhere. `occur`/`kill-buffer` are hidden (no current buffer on the
+     * from anywhere; the project-replace pair (S-044 FR-R2/FR-R3, T-257) while
+     * the route exposes its dispatcher ([projectReplaceAvailable]).
+     * `occur`/`kill-buffer` are hidden (no current buffer on the
      * agenda), `org-agenda-list` is hidden (the agenda is already open) and the
      * outline heading/file commands do not apply. With every callback present
-     * the palette holds **4** commands, by id (FR-M3). Pure, JVM-testable.
+     * the palette holds **6** commands, by id (FR-M3). Pure, JVM-testable.
      */
     fun forAgenda(
         captureAvailable: Boolean,
         listBuffersAvailable: Boolean = false,
         switchBufferAvailable: Boolean = false,
         helpAvailable: Boolean = true,
+        projectReplaceAvailable: Boolean = false,
     ): List<MxCommand> = listOfNotNull(
         if (helpAvailable) AGENDA_FILE.first() else null,
         if (listBuffersAvailable) byId(LIST_BUFFERS) else null,
         if (captureAvailable) byId(ORG_CAPTURE) else null,
+        if (projectReplaceAvailable) byId(PROJECT_QUERY_REPLACE_REGEXP) else null,
+        if (projectReplaceAvailable) byId(PROJECT_REPLACE) else null,
         if (switchBufferAvailable) byId(SWITCH_TO_BUFFER) else null,
     )
 
     /**
      * The editor palette (S-038 FR-E2, ред. M53, T-235; ред. T-236; ред. M54,
-     * T-240; ред. M57, T-254/T-255; ред. M58, T-256): **16 commands** — the
-     * heading commands that apply to the headline under the cursor
+     * T-240; ред. M57, T-254/T-255; ред. M58, T-256/T-257): **18 commands** —
+     * the heading commands that apply to the headline under the cursor
      * (`org-todo`, `org-schedule`, `org-deadline`, `org-id-get-create`) and
      * the file/buffer actions (`isearch-forward`, `kill-buffer`,
-     * `list-buffers`, `occur`, `org-time-stamp`, `query-replace`,
-     * `query-replace-regexp`, `save-buffer`, `switch-to-buffer`, `undo`,
-     * `undo-redo`, `widen`). Order follows FR-M3: heading group first, then
+     * `list-buffers`, `occur`, `org-time-stamp`, `project-query-replace-regexp`,
+     * `project-replace`, `query-replace`, `query-replace-regexp`,
+     * `save-buffer`, `switch-to-buffer`, `undo`, `undo-redo`, `widen`).
+     * Order follows FR-M3: heading group first, then
      * file group, each by id. The editor-only entries come from [EDITOR_FILE]
      * (they are not in [ALL]); the buffer commands, `isearch-forward` (S-043
      * FR-5: the inplace find panel over the buffer text), `org-time-stamp`
      * (S-043 FR-12: active timestamp at the cursor), the replace pair (S-044
-     * FR-R1: interactive buffer replacement) and `widen` are the
+     * FR-R1: interactive buffer replacement), the project-replace pair (S-044
+     * FR-R2: shared dispatcher over the mirror) and `widen` are the
      * shared/registry entries. Pure, JVM-testable; [forAgenda] is untouched.
      */
     fun forEditor(): List<MxCommand> =
@@ -375,6 +405,8 @@ object MxCommands {
                     byId(KILL_BUFFER),
                     byId(LIST_BUFFERS),
                     byId(OCCUR),
+                    byId(PROJECT_QUERY_REPLACE_REGEXP),
+                    byId(PROJECT_REPLACE),
                     byId(SWITCH_TO_BUFFER),
                     byId(WIDEN),
                 ) + EDITOR_FILE

@@ -10,6 +10,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +45,10 @@ import com.example.andromacs.feature.mx.MxBufferSheet
 import com.example.andromacs.feature.occur.OccurController
 import com.example.andromacs.feature.occur.OccurRoute
 import com.example.andromacs.feature.outline.OutlineRoute
+import com.example.andromacs.feature.projectreplace.ProjectReplaceDoneDialog
+import com.example.andromacs.feature.projectreplace.ProjectReplaceInputDialog
+import com.example.andromacs.feature.projectreplace.ProjectReplacePhase
+import com.example.andromacs.feature.projectreplace.ProjectReplacePreviewDialog
 import com.example.andromacs.feature.properties.PropertiesRoute
 import com.example.andromacs.feature.refile.RefileRoute
 import com.example.andromacs.feature.search.SearchRoute
@@ -230,6 +235,39 @@ internal fun AppRoot(
     // читаются из реестра в момент композиции (всегда свежие).
     var bufferSheetOpen by rememberSaveable { mutableStateOf(false) }
     val emacsEngine by container.emacsEngines.collectAsState()
+    // S-044 FR-R2/FR-R3 (T-257): проект-замена — общий диспетчер agenda/
+    // outline/editor. Сессия activity-scoped в контейнере; диалоги ввода/
+    // dry-run/итога hoisted здесь (паттерн bufferSheetOpen), панель
+    // подтверждения рисует экран редактора на текущем файле обхода.
+    val projectReplace = container.projectReplaceSession
+    val projectReplaceState by projectReplace.state.collectAsState()
+    var projectReplacePattern by rememberSaveable { mutableStateOf("") }
+    var projectReplaceWith by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(projectReplaceState.phase) {
+        if (projectReplaceState.phase != ProjectReplacePhase.INPUT &&
+            projectReplaceState.phase != ProjectReplacePhase.SCANNING
+        ) {
+            projectReplacePattern = ""
+            projectReplaceWith = ""
+        }
+    }
+    // Навигация обхода: файл открывается В РЕДАКТОРЕ на строке матча —
+    // правило switch-to-buffer (S-041 FR-B3): replace вершины-буферного
+    // экрана, push с прочих. Буфер регистрируется единой точкой на смене top.
+    SideEffect {
+        projectReplace.navigate = { path, line ->
+            val target = Screen.Editor(path, line)
+            val currentTop = navState.top
+            navState = if (currentTop is Screen.Outline ||
+                currentTop is Screen.Editor ||
+                currentTop is Screen.Occur
+            ) {
+                navState.replace(target)
+            } else {
+                navState.push(target)
+            }
+        }
+    }
     val showDrawer = top is Screen.Outline ||
         top is Screen.Agenda ||
         top is Screen.Search ||
@@ -576,6 +614,9 @@ internal fun AppRoot(
                 // sheet; list-buffers использует onOpenDrawer (null на
                 // широком экране — команда скрыта, паттерн FR-T5).
                 onSwitchToBuffer = { bufferSheetOpen = true },
+                // S-044 FR-R2/FR-R3 (T-257): проект-замена доступна с повестки
+                // (общий диспетчер зеркала) — открывает hoisted-диалог ввода.
+                onProjectReplace = { regex -> projectReplace.openInput(regex) },
                 filterPanelOpen = filterPanelOpen,
                 onOpenFilterPanel = openFilterPanel,
                 onCloseFilterPanel = closeFilterPanel,
@@ -742,6 +783,9 @@ internal fun AppRoot(
                 // (диалог T-238, если dirty) — те же колбэки, что у панели.
                 onSwitchToBuffer = { bufferSheetOpen = true },
                 onKillBuffer = { onBufferKill(screen.path) },
+                // S-044 FR-R2/FR-R3 (T-257): сессия проект-замены — панель
+                // подтверждения обхода и вход M-x рисует экран редактора.
+                projectReplaceSession = projectReplace,
             )
 
             is Screen.FileVersions -> FileVersionsRoute(
@@ -841,6 +885,9 @@ internal fun AppRoot(
                 // (диалог T-238, если dirty) — те же колбэки, что у панели.
                 onSwitchToBuffer = { bufferSheetOpen = true },
                 onKillBuffer = { onBufferKill(screen.path) },
+                // S-044 FR-R2/FR-R3 (T-257): проект-замена из outline — тот же
+                // общий диспетчер, что у повестки/редактора.
+                onProjectReplace = { regex -> projectReplace.openInput(regex) },
             )
         }
     }
@@ -869,6 +916,38 @@ internal fun AppRoot(
             onDismiss = { bufferSheetOpen = false },
             onBufferClick = onSheetBufferClick,
         )
+    }
+
+    // S-044 FR-R2 (T-257): диалоги проект-замены — ввод «что/чем», dry-run
+    // превью (файл/строка/контекст + честный truncated) и итог обхода.
+    // Отдельные окна (стандартные AlertDialog): системная «Назад» закрывает
+    // сам диалог, BackRouting не меняется (паттерн kill-диалога T-238).
+    when (projectReplaceState.phase) {
+        ProjectReplacePhase.INPUT, ProjectReplacePhase.SCANNING -> ProjectReplaceInputDialog(
+            regexMode = projectReplaceState.regexMode,
+            pattern = projectReplacePattern,
+            replacement = projectReplaceWith,
+            error = projectReplaceState.inputError,
+            noMatches = projectReplaceState.noMatches,
+            scanError = projectReplaceState.scanError,
+            scanning = projectReplaceState.phase == ProjectReplacePhase.SCANNING,
+            onPatternChange = { projectReplacePattern = it },
+            onReplacementChange = { projectReplaceWith = it },
+            onRun = { projectReplace.run(projectReplacePattern, projectReplaceWith) },
+            onDismiss = { projectReplace.dismissInput() },
+        )
+        ProjectReplacePhase.PREVIEW -> projectReplaceState.plan?.let { plan ->
+            ProjectReplacePreviewDialog(
+                plan = plan,
+                onStart = { projectReplace.startTraversal() },
+                onDismiss = { projectReplace.cancelPreview() },
+            )
+        }
+        ProjectReplacePhase.DONE -> ProjectReplaceDoneDialog(
+            state = projectReplaceState,
+            onDismiss = { projectReplace.dismissDone() },
+        )
+        else -> Unit
     }
 
     // Диалог kill dirty-буфера (S-041 FR-B4, T-238): системная «Назад» =

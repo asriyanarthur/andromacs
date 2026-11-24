@@ -248,6 +248,12 @@ fun OutlineRoute(
      * the AppRoot kill pipeline (the dirty dialog of T-238). `null` — no-op.
      */
     onKillBuffer: (() -> Unit)? = null,
+    /**
+     * Project-replace entry (S-044 FR-R2/FR-R3, T-257): the shared mirror
+     * dispatcher (AppRoot opens the hoisted input dialog). `null` (direct
+     * calls/tests) — the project commands are hidden (FR-T5 pattern).
+     */
+    onProjectReplace: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: OutlineViewModel = viewModel(
@@ -511,6 +517,8 @@ fun OutlineRoute(
         // and the kill pipeline through the route callbacks.
         onSwitchToBuffer = onSwitchToBuffer,
         onKillBuffer = onKillBuffer,
+        // S-044 FR-R2/FR-R3 (T-257): общий диспетчер проект-замены.
+        onProjectReplace = onProjectReplace,
         listState = listState,
         modifier = modifier,
     )
@@ -722,6 +730,12 @@ fun OutlineScreen(
      */
     onKillBuffer: (() -> Unit)? = null,
     /**
+     * Project-replace (S-044 FR-R2/FR-R3, T-257): `null` — the project
+     * commands are hidden (FR-T5); the callback opens the hoisted input
+     * dialog of the shared session (`true` — regex mode).
+     */
+    onProjectReplace: ((Boolean) -> Unit)? = null,
+    /**
      * Scroll state of the outline list (S-041 FR-B5, T-238): the route hoists
      * it to restore the cached position and snapshot it on dispose. Direct
      * calls/tests get a fresh state (the pre-M54 behaviour).
@@ -785,7 +799,7 @@ fun OutlineScreen(
     // (ред. M54, T-240): the buffer commands (list-buffers/switch-to-buffer/
     // kill-buffer) are ALWAYS visible — a null callback is a no-op, not a
     // hidden item; `occur` follows FR-T5 (no controller — no command).
-    val mxCommands = remember(onOpenAgenda, onOpenCapture, onExport, onCreateId, onOccur, onClockOut, onOpenVersions) {
+    val mxCommands = remember(onOpenAgenda, onOpenCapture, onExport, onCreateId, onOccur, onClockOut, onOpenVersions, onProjectReplace) {
         MxCommands.ALL.filter { command ->
             when (command.id) {
                 MxCommands.ORG_AGENDA_LIST -> onOpenAgenda != null
@@ -798,6 +812,10 @@ fun OutlineScreen(
                 // без колбэка, история версий — без доступной истории.
                 MxCommands.ORG_CLOCK_OUT -> onClockOut != null
                 MxCommands.ORG_VERSION_HISTORY -> onOpenVersions != null
+                // S-044 FR-R2/FR-R3 (T-257): проект-пара — по живому диспетчеру.
+                MxCommands.PROJECT_REPLACE,
+                MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
+                -> onProjectReplace != null
                 else -> true
             }
         }
@@ -846,6 +864,10 @@ fun OutlineScreen(
             MxCommands.LIST_BUFFERS -> onOpenDrawer?.invoke()
             MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
             MxCommands.KILL_BUFFER -> onKillBuffer?.invoke()
+            // S-044 FR-R2/FR-R3 (T-257): проект-замена — общий диспетчер
+            // зеркала (диалог ввода hoisted в AppRoot).
+            MxCommands.PROJECT_REPLACE -> onProjectReplace?.invoke(false)
+            MxCommands.PROJECT_QUERY_REPLACE_REGEXP -> onProjectReplace?.invoke(true)
         }
     }
     val mxHeadingCommand: (String, Headline) -> Unit = { id, headline ->
