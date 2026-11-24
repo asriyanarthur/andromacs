@@ -48,6 +48,8 @@
 ;;   export/run     export one mirror file as html/txt (ox-html/ox-ascii)
 ;;                  into a NEW temp file inside `.exports/' (the app picks
 ;;                  the path; the source is only read, ADR-0023 §3)
+;;   clock/table    read-only org-clocktable report (scope file/all, block
+;;                  today/thisweek, step day) as ASCII text (S-045, T-258)
 ;;   cancel         no-op (everything is synchronous)
 ;;   shutdown       reply, then exit
 ;;
@@ -79,7 +81,7 @@
 (defconst andromacs-bridge-protocol-version "1"
   "Protocol version implemented by this bridge (S-008).")
 
-(defconst andromacs-bridge-version "6"
+(defconst andromacs-bridge-version "7"
   "Bridge implementation version, reported by `hello'/`status'.
 2 = semantic methods from S-011 (agenda/index/outline).
 3 = capture/render write-proposal (ADR-0023, T-094): the engine fills an
@@ -88,7 +90,9 @@ org-capture template and computes an insertion position, but never writes.
 and simulates org-refile's cut/paste for two files, but never writes.
 5 = export/run (ADR-0023 §3, T-096): html/txt export into a NEW temp file
 inside `.exports/' — the bridge's only write; the source is only read.
-6 = agenda/build (empty query) from the in-memory index (S-042 FR-1, T-245).")
+6 = agenda/build (empty query) from the in-memory index (S-042 FR-1, T-245).
+7 = clock/table read-only org-clocktable report (S-045 FR-C1, T-258): ASCII
+time table over one mirror file or the whole mirror, block today/thisweek.")
 
 (defconst andromacs-bridge-entry-limit 2000
   "Upper bound on entries built for one response (S-011 FR-3).
@@ -970,6 +974,119 @@ The source file is only read; the only write is the new `.exports/' file."
       (andromacs-bridge--export source format output)
       (list :outputPath output-path))))
 
+;;; Clock table (read-only report, S-045 FR-C1 / T-258) ---------------------
+;;
+;; `clock/table' renders an org-clocktable over ONE mirror file (scope =
+;; path) or the whole mirror (scope = "all") for a time block (today /
+;; thisweek) with daily steps.  The result is the ASCII text org itself
+;; produces (`org-dblock-write:clocktable' with the standard
+;; `org-clocktable-write-default' formatter — the `#+BEGIN: clocktable'
+;; dynamic-block machinery, i.e. what `org-clock-report' inserts).  The
+;; mirror is only READ: files are visited as scan caches (stale-buffer
+;; pattern T-245) and never saved; empty CLOCK data yields org's zero
+;; table, not an error.
+
+(defun andromacs-bridge--clocktable-files (scope)
+  "Absolute file list of clock/table SCOPE: \"all\" or one mirror path.
+Path validation is S-008 (`--file-name'); a missing scope file signals
+`andromacs-bridge-invalid-params' (the agenda rule)."
+  (if (string= scope "all")
+      (mapcar #'andromacs-bridge--file-name (andromacs-bridge--org-files))
+    (let ((file (andromacs-bridge--file-name scope)))
+      (unless (file-regular-p file)
+        (signal 'andromacs-bridge-invalid-params
+                (list (format "no such file in mirror: %s" scope))))
+      (list file))))
+
+(defun andromacs-bridge--clocktable (files block step)
+  "Render the org-clocktable over FILES for BLOCK with STEP; return the text.
+Read-only (S-045 FR-C1.2): org-clock is required lazily, visiting buffers
+are dropped when unmodified so the scan re-reads current disk content
+(stale-buffer pattern T-245), and the report is built in a temp buffer
+through the standard dynamic-block writer — the same code path
+`org-clock-report' / `#+BEGIN: clocktable' use, so the text is org's own
+\(`org-clocktable-write-default' format).  The dynamic-block scaffold
+\(BEGIN/END lines) is required: `org-clocktable-steps' searches the END
+marker after each daily table, and the empty content line keeps the
+formatter's unterminated last row off the END line (org-prepare-dblock's
+`open-line')."
+  (andromacs-bridge--org)
+  (require 'org-clock)
+  ;; org-id must be loaded BEFORE binding `org-id-track-globally' (a defvar
+  ;; loading under an active lexical binding of the same name errors; the
+  ;; refile/plan precedent T-095).
+  (require 'org-id)
+  (dolist (file files)
+    (let ((buf (get-file-buffer file)))
+      (when (and buf (not (buffer-modified-p buf)))
+        (kill-buffer buf))))
+  (with-temp-buffer
+    (let ((org-inhibit-startup t)
+          (org-startup-folded nil)
+          (org-agenda-files nil)
+          (org-id-track-globally nil)
+          (org-element-cache-persistent nil)
+          (create-lockfiles nil)
+          ;; Deterministic English day names in the daily-report headers,
+          ;; whatever the device locale (the table is ASCII org output).
+          (system-time-locale "C")
+          (inhibit-message t))
+      (org-mode)
+      (insert "#+BEGIN: clocktable\n#+END:\n")
+      (goto-char (point-min))
+      (forward-line 1)
+      (open-line 1)
+      (org-dblock-write:clocktable
+       (list :scope files :block (intern block) :step (intern step)))
+      ;; The report is the dynamic-block CONTENT (between BEGIN and END).
+      (goto-char (point-min))
+      (forward-line 1)
+      (let ((beg (point)))
+        (re-search-forward "^#\\+END:")
+        (buffer-substring-no-properties beg (match-beginning 0))))))
+
+(defun andromacs-bridge--bounded-table (table)
+  "Result plist (:table S :truncated B) cut to the message budget.
+The table is ONE string (not an entry list): over-budget text is cut from
+the end at a line boundary and `truncated' is set (S-045 FR-C1.3, the
+`--bounded' shrink rule).  An over-long answer would be a protocol parse
+error on the client."
+  (let* ((text table)
+         (truncated nil)
+         (size (string-bytes
+                (json-serialize (list :table text :truncated :false)))))
+    (while (and (> size andromacs-bridge-max-response-bytes)
+                (> (length text) 0))
+      (setq truncated t)
+      (setq text (substring text 0 (max 0 (floor (* (length text) 0.9)))))
+      ;; Cut at a line boundary so the kept prefix stays readable.
+      (let ((nl (string-match "\n[^\n]*\\'" text)))
+        (when nl (setq text (substring text 0 nl))))
+      (setq size (string-bytes
+                  (json-serialize (list :table text :truncated t)))))
+    (list :table text :truncated (if truncated t :false))))
+
+(defun andromacs-bridge--handle-clock-table (params)
+  "Handle `clock/table': validate scope/block/step, render read-only.
+Returns (:table STRING :truncated BOOL).  scope is a mirror path or
+\"all\"; block is today/thisweek; step is optional and only `day' (the
+default).  A broken scope/block/step is -32602, an unsafe path -32001."
+  (let* ((scope (alist-get 'scope params))
+         (block (alist-get 'block params))
+         (step (andromacs-bridge--nullable (alist-get 'step params))))
+    (unless (and (stringp scope) (not (string-empty-p scope)))
+      (signal 'andromacs-bridge-invalid-params
+              '("scope must be a mirror path or \"all\"")))
+    (unless (and (stringp block) (member block '("today" "thisweek")))
+      (signal 'andromacs-bridge-invalid-params
+              '("block must be today or thisweek")))
+    (when (and step (not (equal step "day")))
+      (signal 'andromacs-bridge-invalid-params
+              '("step must be day (the only v1 step)")))
+    (let* ((files (andromacs-bridge--clocktable-files scope))
+           (table (andromacs-bridge--clocktable files block (or step "day"))))
+      (andromacs-bridge--bounded-table table))))
+
 ;;; Handlers -----------------------------------------------------------------
 
 (defun andromacs-bridge--handle-hello (_params)
@@ -1087,6 +1204,9 @@ keeps the full `org-map-entries' scan: MATCH semantics belong to org."
        ((string= method "export/run")
         (andromacs-bridge--result
          id (andromacs-bridge--handle-export-run params)))
+       ((string= method "clock/table")
+        (andromacs-bridge--result
+         id (andromacs-bridge--handle-clock-table params)))
        (t (signal 'andromacs-bridge-unsupported (list method))))
     (andromacs-bridge-unsupported
      (andromacs-bridge--error id -32601

@@ -221,6 +221,53 @@ The proposal's insert text and line must equal org's inserted region."
   "export/run params plist for PATH/FORMAT/OUTPUT-PATH."
   (list :path path :format format :outputPath output-path))
 
+(defun ast--clock-json (params)
+  "Serialized clock/table request for PARAMS (a plist)."
+  (json-serialize (list :jsonrpc "2.0" :id 70 :method "clock/table" :params params)))
+
+(defun ast--clock (params)
+  "Result object of a clock/table response, or nil on error."
+  (ast--result (ast--clock-json params)))
+
+(defun ast--clock-error (params)
+  "JSON-RPC error code of a clock/table response, or nil."
+  (ast--error-code (ast--clock-json params)))
+
+(defun ast--clock-params (scope block &optional step)
+  "clock/table params plist for SCOPE/BLOCK and optional STEP."
+  (append (list :scope scope :block block)
+          (when step (list :step step))))
+
+(defun ast--clocktable-direct (files block step)
+  "DIRECT org-clocktable over FILES for BLOCK/STEP (the parity ground truth).
+Runs the same org dynamic-block writer the bridge uses
+\(`org-dblock-write:clocktable', the `org-clock-report' / `#+BEGIN:
+clocktable' machinery) in a temp buffer with the standard defaults and
+returns the block content.  Read-only: the files are only visited."
+  (require 'org-clock)
+  (require 'org-id)
+  (with-temp-buffer
+    (let ((org-inhibit-startup t)
+          (org-startup-folded nil)
+          (org-agenda-files nil)
+          (org-id-track-globally nil)
+          (org-element-cache-persistent nil)
+          (create-lockfiles nil)
+          (system-time-locale "C")
+          (inhibit-message t))
+      (org-mode)
+      (insert "#+BEGIN: clocktable\n#+END:\n")
+      (goto-char (point-min))
+      (forward-line 1)
+      (open-line 1)
+      (org-dblock-write:clocktable
+       (list :scope files :block (intern block) :step (intern step)))
+      (goto-char (point-min))
+      (forward-line 1)
+      (let ((beg (point)))
+        (re-search-forward "^#\\+END:")
+        (buffer-substring-no-properties beg (match-beginning 0))))))
+
 (defun ast--line-pos (file line)
   "1-based char position where 0-based LINE starts in FILE."
   (with-temp-buffer (insert-file-contents file)
@@ -354,10 +401,10 @@ Applying the plan in memory must reproduce org's resulting source AND target."
       (ast--equal "hello protocol version" "1" (plist-get hello :protocolVersion))
       (ast--check "hello engine version mentions Emacs"
                   (string-match-p "GNU Emacs" (plist-get hello :engineVersion)))
-      (ast--check "hello reports bridge version 6 (agenda/build from the index)"
-                  (string-match-p "andromacs-bridge 6" (plist-get hello :engineVersion)))
-      (ast--check "status reports bridge version 6"
-                  (string-match-p "andromacs-bridge 6" (plist-get status :engineVersion)))
+      (ast--check "hello reports bridge version 7 (clock/table report)"
+                  (string-match-p "andromacs-bridge 7" (plist-get hello :engineVersion)))
+      (ast--check "status reports bridge version 7"
+                  (string-match-p "andromacs-bridge 7" (plist-get status :engineVersion)))
       (ast--equal "status is available" t (plist-get status :available))
       (ast--equal "status is not busy" :false (plist-get status :busy)))
 
@@ -1231,6 +1278,157 @@ Applying the plan in memory must reproduce org's resulting source AND target."
                   before (ast--file-string src))
       (ast--check "export/run leaves no lockfile in the mirror"
                   (null (directory-files root nil "\\`\\.#"))))
+
+    ;; --- clock/table (T-258, S-045 FR-C1) ---------------------------------
+    ;; Read-only org-clocktable report.  Parity ground truth: the DIRECT org
+    ;; dynamic-block writer on the same files/params (ast--clocktable-direct).
+    ;; The fixtures are bridge-only (emacs/tests/fixtures/clock-*.org); the
+    ;; live-data file is staged by the test itself (today's date, the mtime
+    ;; precedent) — the repository fixtures stay static.
+    (let* ((root (andromacs-bridge--mirror-root))
+           (basic (expand-file-name "clock-basic.org" root))
+           (empty (expand-file-name "clock-empty.org" root))
+           (basic-before (ast--file-string basic))
+           (empty-before (ast--file-string empty)))
+      ;; Cold/warm informational timing (NFR-3: the cold call loads org-clock
+      ;; and scans; no assert — the numbers go to the task report).
+      (let* ((start (float-time))
+             (cold (ast--clock (ast--clock-params "clock-basic.org" "today")))
+             (cold-ms (* 1000 (- (float-time) start)))
+             (start (float-time))
+             (warm (ast--clock (ast--clock-params "clock-basic.org" "today")))
+             (warm-ms (* 1000 (- (float-time) start))))
+        (ast--say (format "# clock/table: cold %.1f ms, warm %.1f ms (NFR-3, informational)\n"
+                          cold-ms warm-ms))
+        (ast--check "clock/table cold call returns a table"
+                    (and cold (stringp (plist-get cold :table))))
+        (ast--check "clock/table warm call returns the same table"
+                    (equal (plist-get cold :table) (plist-get warm :table))))
+      ;; Parity with direct org-clocktable: scope file, both blocks.  The
+      ;; fixture dates are in the past, so the tables are org's zero tables —
+      ;; parity must hold regardless (composition AND text).
+      (dolist (block '("today" "thisweek"))
+        (let ((result (ast--clock (ast--clock-params "clock-basic.org" block)))
+              (direct (ast--clocktable-direct (list basic) block "day")))
+          (ast--check (format "clock/table scope=file block=%s returns a result" block)
+                      result)
+          (ast--equal (format "clock/table scope=file block=%s == direct org-clocktable" block)
+                      direct (plist-get result :table))
+          (ast--equal (format "clock/table block=%s is not truncated" block)
+                      :false (plist-get result :truncated))))
+      ;; Empty CLOCK data: org's zero table, NOT an error (FR-C1.4).
+      (let ((result (ast--clock (ast--clock-params "clock-empty.org" "today"))))
+        (ast--check "clock/table empty CLOCK returns a result" result)
+        (ast--check "clock/table empty CLOCK is org's zero table"
+                    (string-match-p "\\*0:00\\*" (plist-get result :table)))
+        (ast--equal "clock/table empty CLOCK == direct org-clocktable"
+                    (ast--clocktable-direct (list empty) "today" "day")
+                    (plist-get result :table)))
+      ;; Live data: stage a file with TODAY's clocks (fixture setup on the
+      ;; staged mirror only).  block today must sum them; scope all must show
+      ;; the per-file rows; step day writes the daily-report headers.
+      (let* ((today (format-time-string "%Y-%m-%d"))
+             (dow (format-time-string "%a"))
+             (live (expand-file-name "clock-live.org" root))
+             (live-text (format "#+TITLE: clock-live (staged today fixture)
+
+* TODO Live task
+:LOGBOOK:
+CLOCK: [%s %s 09:00]--[%s %s 10:30] =>  1:30
+:END:
+
+** Sub live
+:LOGBOOK:
+CLOCK: [%s %s 11:00]--[%s %s 12:00] =>  1:00
+:END:
+" today dow today dow today dow today dow)))
+        (with-temp-file live (insert live-text))
+        (let ((result (ast--clock (ast--clock-params "clock-live.org" "today"))))
+          (ast--check "clock/table today sums the live clocks (2:30)"
+                      (string-match-p "\\*2:30\\*" (plist-get result :table)))
+          (ast--check "clock/table today keeps the headline"
+                      (string-match-p "Live task" (plist-get result :table)))
+          (ast--check "clock/table step day writes the daily report header"
+                      (string-match-p "Daily report:" (plist-get result :table)))
+          (ast--equal "clock/table live today == direct org-clocktable"
+                      (ast--clocktable-direct (list live) "today" "day")
+                      (plist-get result :table)))
+        ;; scope all: every mirror file, multifile table with the file rows.
+        (let* ((all-now (mapcar #'andromacs-bridge--file-name
+                                (andromacs-bridge--org-files)))
+               (result (ast--clock (ast--clock-params "all" "today"))))
+          (ast--check "clock/table scope=all returns a result" result)
+          (ast--check "clock/table scope=all shows the live file row"
+                      (string-match-p "clock-live\\.org" (plist-get result :table)))
+          (ast--equal "clock/table scope=all == direct org-clocktable"
+                      (ast--clocktable-direct all-now "today" "day")
+                      (plist-get result :table)))
+        ;; thisweek with live data: the week contains today's clocks.
+        (let ((result (ast--clock (ast--clock-params "clock-live.org" "thisweek")))
+              (direct (ast--clocktable-direct (list live) "thisweek" "day")))
+          (ast--check "clock/table thisweek sums the live clocks (2:30)"
+                      (string-match-p "\\*2:30\\*" (plist-get result :table)))
+          (ast--equal "clock/table live thisweek == direct org-clocktable"
+                      direct (plist-get result :table)))
+        ;; Optional step: omitted and explicit day are identical; null too.
+        (ast--equal "clock/table omitted step defaults to day"
+                    (plist-get (ast--clock (ast--clock-params "clock-live.org" "today")) :table)
+                    (plist-get (ast--clock (ast--clock-params "clock-live.org" "today" "day")) :table))
+        ;; Byte budget (FR-C1.3): bind it low to trip truncation on a normal
+        ;; table; the kept prefix fits and is non-empty.
+        (let ((andromacs-bridge-max-response-bytes 400))
+          (let ((result (ast--clock (ast--clock-params "all" "thisweek"))))
+            (ast--equal "clock/table over-budget table sets truncated" t
+                        (plist-get result :truncated))
+            (ast--check "clock/table truncated response fits the budget"
+                        (<= (string-bytes (json-serialize result))
+                            andromacs-bridge-max-response-bytes))
+            (ast--check "clock/table truncated table is non-empty"
+                        (> (length (plist-get result :table)) 0))))
+        ;; Stale-buffer pattern (T-245): a visiting buffer with OLD content
+        ;; must not hide an external edit — the bridge drops unmodified scan
+        ;; caches and re-reads the disk.
+        (let* ((stale (expand-file-name "clock-stale.org" root))
+               (original (ast--file-string basic)))
+          (with-temp-file stale (insert original))
+          (let ((mtime (nth 5 (file-attributes stale)))
+                (added (format "\n* TODO Fresh clock\n:LOGBOOK:\nCLOCK: [%s %s 13:00]--[%s %s 14:00] =>  1:00\n:END:\n"
+                               today dow today dow))
+                ;; Visit the stale copy FIRST (the buffer caches the old text).
+                (buf (find-file-noselect stale 'nowarn)))
+            (with-temp-file stale (insert original added))
+            (set-file-times stale (time-add mtime 10))
+            (let ((result (ast--clock (ast--clock-params "clock-stale.org" "today"))))
+              (ast--check "clock/table re-reads an externally edited file (stale buffer)"
+                          (string-match-p "Fresh clock" (plist-get result :table)))
+              (ast--check "clock/table stale re-read sums the new clock (1:00)"
+                          (string-match-p "\\*1:00\\*" (plist-get result :table))))
+            (kill-buffer buf)))
+        ;; Validation (FR-C1.4): broken scope/block/step → -32602, unsafe
+        ;; path → -32001 (S-008 path rules).
+        (ast--equal "clock/table missing scope is -32602" -32602
+                    (ast--clock-error (list :block "today")))
+        (ast--equal "clock/table empty scope is -32602" -32602
+                    (ast--clock-error (ast--clock-params "" "today")))
+        (ast--equal "clock/table absent scope file is -32602" -32602
+                    (ast--clock-error (ast--clock-params "absent.org" "today")))
+        (ast--equal "clock/table traversal scope is -32001" -32001
+                    (ast--clock-error (ast--clock-params "../etc/passwd" "today")))
+        (ast--equal "clock/table absolute scope is -32001" -32001
+                    (ast--clock-error (ast--clock-params "/etc/passwd" "today")))
+        (ast--equal "clock/table broken block is -32602" -32602
+                    (ast--clock-error (ast--clock-params "clock-basic.org" "yesterday")))
+        (ast--equal "clock/table missing block is -32602" -32602
+                    (ast--clock-error (list :scope "clock-basic.org")))
+        (ast--equal "clock/table broken step is -32602" -32602
+                    (ast--clock-error (ast--clock-params "clock-basic.org" "today" "week")))
+        ;; The engine must NOT write any fixture.
+        (ast--equal "clock/table leaves clock-basic byte-unchanged"
+                    basic-before (ast--file-string basic))
+        (ast--equal "clock/table leaves clock-empty byte-unchanged"
+                    empty-before (ast--file-string empty))
+        (ast--check "clock/table leaves no lockfile in the mirror"
+                    (null (directory-files root nil "\\`\\.#")))))
 
     (ast--say (format "1..%d\n" andromacs-bridge-self-test--checks))
     (ast--say (format "# %d checks, %d failures\n"

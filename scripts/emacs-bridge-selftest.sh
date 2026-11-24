@@ -47,7 +47,8 @@ CAPTURE_FIXTURES="emacs/tests/fixtures"
 for file in "$ADB" "$BRIDGE" "$SELFTEST" "$CAPTURE_FIXTURES/capture-olp.org" \
             "$CAPTURE_FIXTURES/refile-source.org" "$CAPTURE_FIXTURES/refile-target.org" \
             "$CAPTURE_FIXTURES/refile-last.org" "$CAPTURE_FIXTURES/refile-empty.org" \
-            "$CAPTURE_FIXTURES/export-source.org" "$CAPTURE_FIXTURES/agenda-mtime.org"; do
+            "$CAPTURE_FIXTURES/export-source.org" "$CAPTURE_FIXTURES/agenda-mtime.org" \
+            "$CAPTURE_FIXTURES/clock-basic.org" "$CAPTURE_FIXTURES/clock-empty.org"; do
     [ -e "$file" ] || { echo "missing $file" >&2; exit 2; }
 done
 
@@ -90,6 +91,10 @@ cp "$CAPTURE_FIXTURES/refile-last.org" "$STAGE_LOCAL/mirror/root/"
 cp "$CAPTURE_FIXTURES/refile-empty.org" "$STAGE_LOCAL/mirror/root/"
 cp "$CAPTURE_FIXTURES/export-source.org" "$STAGE_LOCAL/mirror/root/"
 cp "$CAPTURE_FIXTURES/agenda-mtime.org" "$STAGE_LOCAL/mirror/root/"
+# clock/table fixtures (T-258, S-045): bridge-only, like the capture ones.
+for f in "$CAPTURE_FIXTURES"/clock-*.org; do
+    cp "$f" "$STAGE_LOCAL/mirror/root/"
+done
 cp "$FIXTURES/nested.org" "$STAGE_LOCAL/mirror/root/sub/copy.org"
 cp "$FIXTURES/simple.org" "$STAGE_LOCAL/mirror/root/.conflict-backups/ignored.org"
 : >"$STAGE_LOCAL/mirror/root/state.tsv"
