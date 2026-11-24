@@ -190,6 +190,25 @@
     <string name="editor_mx_no_headline">Под курсором нет заголовка</string>
     <!-- T-236 (S-009 §18 FR-ID7): org-id-get-create в редакторе. -->
     <string name="editor_id_exists">У заголовка уже есть ID</string>
+    <!-- S-044 FR-R1/FR-R3 (T-256): query-replace буфера через M-x. -->
+    <string name="mx_desc_query_replace">Замена в буфере с подтверждением</string>
+    <string name="mx_desc_query_replace_regexp">Замена в буфере по regex (Java)</string>
+    <string name="replace_input_title">Замена в буфере</string>
+    <string name="replace_input_title_regex">Замена в буфере (regex)</string>
+    <string name="replace_pattern_hint">Что заменить</string>
+    <string name="replace_with_hint">Чем заменить</string>
+    <string name="replace_run">Начать</string>
+    <string name="replace_empty_pattern">Пустой шаблон — введите, что заменять</string>
+    <string name="replace_bad_replacement">Некорректная замена: %1$s</string>
+    <string name="replace_no_matches">Совпадений не найдено</string>
+    <string name="replace_done">Заменено: %1$d</string>
+    <string name="replace_confirm">Заменить (y)</string>
+    <string name="replace_skip">Пропустить (n)</string>
+    <string name="replace_all">Все (!)</string>
+    <string name="replace_stop">Стоп (q)</string>
+    <string name="replace_info">«%1$s» → «%2$s»</string>
+    <string name="replace_wrapped">с начала буфера</string>
+    <string name="replace_count">Заменено: %1$d</string>
 
     <!-- Editor (T-028, S-005) -->
     <string name="editor_back">Назад</string>

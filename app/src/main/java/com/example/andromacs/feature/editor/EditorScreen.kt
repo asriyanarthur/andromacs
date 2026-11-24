@@ -47,6 +47,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -200,6 +204,10 @@ fun EditorRoute(
     val narrowing by viewModel.narrowingState.collectAsState()
     val windowState by viewModel.windowState.collectAsState()
     val selectionRequest by viewModel.selectionRequest.collectAsState()
+    // S-044 FR-R1 (T-256): сессия query-replace живёт в VM (переживает
+    // поворот); экран рисует диалог ввода/панель подтверждения и подсветку.
+    val replaceSession by viewModel.replaceState.collectAsState()
+    val replaceDone by viewModel.replaceDone.collectAsState()
     // T-152/S-028 FR-1: dirty is computed once per buffer change (the buffer
     // caches it) and handed to the screen instead of being read a second time
     // in composition.
@@ -320,6 +328,16 @@ fun EditorRoute(
             // S-043 FR-5 (T-254): матч вне окна S-029 — сдвинуть окно к строке
             // матча существующим API VM (jumpToLine центрирует окно/курсор).
             onFindJumpToLine = viewModel::jumpToLine,
+            // S-044 FR-R1 (T-256): query-replace — сессия/подтверждение в VM.
+            replaceSession = replaceSession,
+            replaceDone = replaceDone,
+            onReplaceStart = viewModel::startQueryReplace,
+            onReplaceConfirm = viewModel::confirmReplace,
+            onReplaceSkip = viewModel::skipReplace,
+            onReplaceAll = viewModel::replaceAll,
+            onReplaceStop = viewModel::stopReplace,
+            onReplaceRefresh = viewModel::refreshReplace,
+            onDismissReplaceDone = viewModel::dismissReplaceDone,
             // S-041 FR-O1 (T-239): the M-x `occur` entry (wired by T-240).
             onOccur = occurController?.let { controller -> { controller.open() } },
             // S-041 FR-M2 (T-240): the buffer commands reach the AppRoot
@@ -460,6 +478,21 @@ fun EditorScreen(
      */
     onFindJumpToLine: (Int) -> Unit = {},
     /**
+     * S-044 FR-R1 (T-256): сессия query-replace из VM (`null` — обхода нет);
+     * [replaceDone] — одноразовый отчёт «Заменено: N». Дефолты — прямые
+     * вызовы/тесты без VM.
+     */
+    replaceSession: ReplaceSessionState? = null,
+    replaceDone: ReplaceDoneEvent? = null,
+    onReplaceStart: (String, String, Boolean, Int) -> ReplaceStartResult =
+        { _, _, _, _ -> ReplaceStartResult.NoMatches },
+    onReplaceConfirm: () -> Unit = {},
+    onReplaceSkip: () -> Unit = {},
+    onReplaceAll: () -> Unit = {},
+    onReplaceStop: () -> Unit = {},
+    onReplaceRefresh: () -> Unit = {},
+    onDismissReplaceDone: () -> Unit = {},
+    /**
      * Public occur entry of the editor (S-041 FR-O1, T-239): the M-x `occur`
      * command (T-240) calls this to open the regex dialog; `null` — the
      * command is not shown (the route has no occur controller).
@@ -590,7 +623,17 @@ fun EditorScreen(
                     onKillBuffer = onKillBuffer,
                     findPanelOpen = findPanelOpen,
                     onOpenFindPanel = onOpenFindPanel,
+                    onCloseFindPanel = onCloseFindPanel,
                     onFindJumpToLine = onFindJumpToLine,
+                    replaceSession = replaceSession,
+                    replaceDone = replaceDone,
+                    onReplaceStart = onReplaceStart,
+                    onReplaceConfirm = onReplaceConfirm,
+                    onReplaceSkip = onReplaceSkip,
+                    onReplaceAll = onReplaceAll,
+                    onReplaceStop = onReplaceStop,
+                    onReplaceRefresh = onReplaceRefresh,
+                    onDismissReplaceDone = onDismissReplaceDone,
                 )
                 is EditorState.Error -> EditorErrorContent(state = state, onRetry = onRetry)
             }
@@ -717,7 +760,23 @@ private fun EditorContent(
      */
     findPanelOpen: Boolean = false,
     onOpenFindPanel: () -> Unit = {},
+    onCloseFindPanel: () -> Unit = {},
     onFindJumpToLine: (Int) -> Unit = {},
+    /**
+     * S-044 FR-R1 (T-256): query-replace — сессия VM, диалог ввода и панель
+     * подтверждения рисует экран; [onReplaceRefresh] переопределяет матч после
+     * внешних правок буфера (dirty-текст — источник).
+     */
+    replaceSession: ReplaceSessionState? = null,
+    replaceDone: ReplaceDoneEvent? = null,
+    onReplaceStart: (String, String, Boolean, Int) -> ReplaceStartResult =
+        { _, _, _, _ -> ReplaceStartResult.NoMatches },
+    onReplaceConfirm: () -> Unit = {},
+    onReplaceSkip: () -> Unit = {},
+    onReplaceAll: () -> Unit = {},
+    onReplaceStop: () -> Unit = {},
+    onReplaceRefresh: () -> Unit = {},
+    onDismissReplaceDone: () -> Unit = {},
 ) {
     // Fall back to the whole document if a range does not fit the buffer (the
     // VM re-validates, but the screen must never crash on a stale range).
@@ -796,8 +855,9 @@ private fun EditorContent(
     // баннер, что и «нет заголовка» (буфер не меняется).
     var mxIdExists by remember { mutableStateOf(false) }
     var mxPlanning by remember { mutableStateOf<MxPlanningTarget?>(null) }
-    // S-041 FR-M1/M3 (ред. M54, T-240; ред. M57, T-254/T-255): 14 команд реестра
-    // (+isearch-forward S-043 FR-5, +org-time-stamp S-043 FR-12); `occur` видна
+    // S-041 FR-M1/M3 (ред. M54, T-240; ред. M57, T-254/T-255; ред. M58, T-256):
+    // 16 команд реестра (+isearch-forward S-043 FR-5, +org-time-stamp S-043
+    // FR-12, +query-replace/query-replace-regexp S-044 FR-R1); `occur` видна
     // только при живом контроллере (FR-T5, как onCreateId в outline), команды
     // буферов видны всегда (FR-M3) — null-колбэк даёт no-op, не скрытие.
     val mxCommands = remember(onOccur) {
@@ -1105,6 +1165,114 @@ private fun EditorContent(
         }
     }
 
+    // ------------------------------------------------------------------
+    // Query-replace буфера (S-044 FR-R1, T-256; инфраструктура T-254).
+    // Сессия (паттерн/замена/текущий матч/обход) живёт в VM; экран рисует
+    // диалог ввода (M-x query-replace / query-replace-regexp), панель
+    // подтверждения y/n/!/q и подсветку текущего матча ПОВЕРХ faces S-030
+    // (FindOverlayTransformation, identity offsets). Позиционирование —
+    // ~10% от верха viewport (паттерн find); окно S-029 сдвигает VM
+    // (applyJump/jumpToLine). Панели взаимоисключающие: старт replace
+    // закрывает find, isearch останавливает replace.
+    // ------------------------------------------------------------------
+    var replaceDialogOpen by rememberSaveable { mutableStateOf(false) }
+    var replacePattern by rememberSaveable { mutableStateOf("") }
+    var replaceWith by rememberSaveable { mutableStateOf("") }
+    var replaceRegexMode by rememberSaveable { mutableStateOf(false) }
+    var replaceError by remember { mutableStateOf<ReplaceStartResult.Invalid?>(null) }
+    var replaceNoMatches by remember { mutableStateOf(false) }
+    // Закрытие диалога очищает поля (паттерн find-панели T-254, FR-S5):
+    // каждый вход в M-x query-replace начинает ввод с чистого листа.
+    LaunchedEffect(replaceDialogOpen) {
+        if (!replaceDialogOpen) {
+            replacePattern = ""
+            replaceWith = ""
+            replaceError = null
+        }
+    }
+    // Внешние правки буфера (ввод/undo при открытой панели) переопределяют
+    // текущий матч от позиции обхода — dirty-текст источник (FR-R1.5).
+    LaunchedEffect(buffer, replaceSession != null) {
+        if (replaceSession != null) onReplaceRefresh()
+    }
+    // Строка текущего матча ждёт синхронизации поля (окно S-029 могло
+    // сдвинуться) — затем скролл ставит её на ~10% высоты viewport сверху.
+    var pendingReplaceScroll by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(replaceSession?.match) {
+        val match = replaceSession?.match ?: return@LaunchedEffect
+        pendingReplaceScroll = match.absoluteStart
+    }
+    LaunchedEffect(fieldValue.text, layout, pendingReplaceScroll, fieldValueStartOffset) {
+        val target = pendingReplaceScroll ?: return@LaunchedEffect
+        val textLayout = layout ?: return@LaunchedEffect
+        val local = target - fieldOrigin()
+        if (local < 0 || local > fieldValue.text.length) return@LaunchedEffect
+        if (fieldValue.text.isEmpty()) {
+            pendingReplaceScroll = null
+            return@LaunchedEffect
+        }
+        val line = textLayout.getLineForOffset(local.coerceAtMost(fieldValue.text.length - 1))
+        val viewport = scrollState.viewportSize
+        val gap = if (viewport > 0) (viewport * 0.1f).roundToInt() else 0
+        val targetPx = (textLayout.getLineTop(line) - gap).roundToInt()
+            .coerceIn(0, maxOf(0, scrollState.maxValue))
+        scrollState.scrollTo(targetPx)
+        pendingReplaceScroll = null
+    }
+    // Подсветка текущего матча в координатах поля (absolute → local).
+    val replaceFieldRange: IntRange? = remember(
+        replaceSession?.match,
+        fieldValueStartOffset,
+        narrowWindow,
+        text.length,
+    ) {
+        val match = replaceSession?.match
+        if (match == null) {
+            null
+        } else {
+            val origin = fieldOrigin()
+            val start = match.absoluteStart - origin
+            val end = match.absoluteEnd - origin
+            if (end <= 0 || start >= text.length) {
+                null
+            } else {
+                IntRange(start.coerceIn(0, text.length), (end - 1).coerceIn(0, text.length))
+            }
+        }
+    }
+    val editorVisualTransformation = remember(
+        findVisualTransformation,
+        replaceFieldRange,
+        findStyle,
+        currentFindStyle,
+    ) {
+        if (replaceFieldRange == null) {
+            findVisualTransformation
+        } else {
+            FindOverlayTransformation(
+                findVisualTransformation,
+                emptyList(),
+                replaceFieldRange,
+                findStyle,
+                currentFindStyle,
+            )
+        }
+    }
+    // Одноразовые баннеры «Заменено: N» (из VM) и «Совпадений не найдено»
+    // (результат старта) — авто-скрытие, паттерн editor-mx-no-headline.
+    LaunchedEffect(replaceDone) {
+        if (replaceDone != null) {
+            delay(MX_NO_HEADLINE_TIMEOUT_MS)
+            onDismissReplaceDone()
+        }
+    }
+    LaunchedEffect(replaceNoMatches) {
+        if (replaceNoMatches) {
+            delay(MX_NO_HEADLINE_TIMEOUT_MS)
+            replaceNoMatches = false
+        }
+    }
+
     /**
      * Диспетчер M-x редактора (S-038 FR-E3/E4, T-235): FILE-команды буфера
      * выполняются сразу, строчные применяются к заголовку под курсором
@@ -1123,7 +1291,23 @@ private fun EditorContent(
             MxCommands.UNDO -> onUndo()
             MxCommands.UNDO_REDO -> onRedo()
             // S-043 FR-5 (T-254): inplace-поиск буфера (панель editor-find).
-            MxCommands.ISEARCH_FORWARD -> onOpenFindPanel()
+            // T-256: панели взаимоисключающие — isearch останавливает replace.
+            MxCommands.ISEARCH_FORWARD -> {
+                onReplaceStop()
+                onOpenFindPanel()
+            }
+            // S-044 FR-R1/FR-R3 (T-256): диалог «что/чем»; режим задаёт
+            // команда (алиас replace-string ведёт сюда же, literal).
+            MxCommands.QUERY_REPLACE -> {
+                replaceRegexMode = false
+                replaceError = null
+                replaceDialogOpen = true
+            }
+            MxCommands.QUERY_REPLACE_REGEXP -> {
+                replaceRegexMode = true
+                replaceError = null
+                replaceDialogOpen = true
+            }
             // FR-E4: нет сужения → no-op в VM, команда видна.
             MxCommands.WIDEN -> onShowWholeFile()
             // S-043 FR-12 (T-255): активный timestamp сегодня в позицию курсора
@@ -1405,7 +1589,28 @@ private fun EditorContent(
     // margin — a few shifts per typing session, never per keystroke.
 
 
-    Column(modifier = Modifier.fillMaxSize().imePadding()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding()
+            // S-044 FR-R1 (T-256): аппаратные клавиши обхода y/n/!/q действуют,
+            // пока панель подтверждения активна (Emacs query-replace
+            // перехватывает буквы на время обхода); IME-ввод (performTextInput
+            // / Maestro inputText) идёт мимо key-событий и не затрагивается.
+            .onPreviewKeyEvent { event ->
+                if (replaceSession == null || event.type != KeyEventType.KeyDown) {
+                    false
+                } else {
+                    when (event.utf16CodePoint) {
+                        'y'.code -> { onReplaceConfirm(); true }
+                        'n'.code -> { onReplaceSkip(); true }
+                        '!'.code -> { onReplaceAll(); true }
+                        'q'.code -> { onReplaceStop(); true }
+                        else -> false
+                    }
+                }
+            },
+    ) {
         NarrowBanner(narrowing = narrowing, onShowWholeFile = onShowWholeFile)
         SaveBanner(saveState, onSaveCopy)
         // FR-E3: строчная команда без заголовка под курсором — сообщение
@@ -1431,6 +1636,30 @@ private fun EditorContent(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .testTag("editor-id-exists"),
+            )
+        }
+        // T-256 (S-044 FR-R1): отчёт завершённого обхода «Заменено: N».
+        if (replaceDone != null) {
+            Text(
+                text = stringResource(R.string.replace_done, replaceDone.count),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("replace-done"),
+            )
+        }
+        // T-256: стартовый результат «совпадений нет» (буфер не менялся).
+        if (replaceNoMatches) {
+            Text(
+                text = stringResource(R.string.replace_no_matches),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("replace-no-matches"),
             )
         }
         // FR-E1 (ред. M53): область текста с overlay-FAB «M-x» в правом
@@ -1522,7 +1751,8 @@ private fun EditorContent(
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 // S-030 FR-C1 (T-170): faces only — identity offsets, same text.
                 // S-043 FR-5 (T-254): find-подсветка ПОВЕРХ faces (тот же identity).
-                visualTransformation = findVisualTransformation,
+                // S-044 FR-R1 (T-256): текущий матч replace — тем же слоем.
+                visualTransformation = editorVisualTransformation,
                 onTextLayout = { result ->
                     layout = result
                     if (result.lineCount > 0) {
@@ -1628,6 +1858,18 @@ private fun EditorContent(
                 regexError = findRegexError,
             )
         }
+        // S-044 FR-R1 (T-256): панель подтверждения обхода — нижний элемент
+        // контента (паттерн find-панели); контекст экрана, не overlay —
+        // диспетчер «Назад» не меняется (запрет T-256).
+        if (replaceSession != null) {
+            ReplaceConfirmPanel(
+                session = replaceSession,
+                onConfirm = onReplaceConfirm,
+                onSkip = onReplaceSkip,
+                onAll = onReplaceAll,
+                onStop = onReplaceStop,
+            )
+        }
     }
 
     // M-x палитра (FR-E2): общий MxPaletteSheet как есть (теги mx-*, полная
@@ -1658,6 +1900,51 @@ private fun EditorContent(
             onRemove = {
                 mxPlanning = null
                 onMxSetPlanning(target.headlineLine, target.type, null)
+            },
+        )
+    }
+    // S-044 FR-R1 (T-256): диалог ввода «что/чем». Ошибка старта (пустой
+    // шаблон / regex / замена) показывается ЗДЕСЬ до начала обхода — текст
+    // не меняется (FR-R1.4). Успешный старт закрывает диалог и find-панель.
+    if (replaceDialogOpen) {
+        ReplaceInputDialog(
+            regexMode = replaceRegexMode,
+            pattern = replacePattern,
+            replacement = replaceWith,
+            error = replaceError,
+            onPatternChange = { value ->
+                replacePattern = value
+                replaceError = null
+            },
+            onReplacementChange = { value ->
+                replaceWith = value
+                replaceError = null
+            },
+            onRun = {
+                when (
+                    val result = onReplaceStart(
+                        replacePattern,
+                        replaceWith,
+                        replaceRegexMode,
+                        absoluteCursorOffset(),
+                    )
+                ) {
+                    ReplaceStartResult.Started -> {
+                        replaceDialogOpen = false
+                        replaceError = null
+                        onCloseFindPanel()
+                    }
+                    ReplaceStartResult.NoMatches -> {
+                        replaceDialogOpen = false
+                        replaceError = null
+                        replaceNoMatches = true
+                    }
+                    is ReplaceStartResult.Invalid -> replaceError = result
+                }
+            },
+            onDismiss = {
+                replaceDialogOpen = false
+                replaceError = null
             },
         )
     }

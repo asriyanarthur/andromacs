@@ -72,6 +72,13 @@ object MxCommands {
     // EDITOR_FILE entries.
     const val ORG_TIME_STAMP = "org-time-stamp"
 
+    // S-044 FR-R1/FR-R3 (T-256): interactive buffer replacement from the
+    // cursor (y/n/!/q). Editor-only (the editor buffer/VM), OUTSIDE `ALL`.
+    // `replace-string` is an ALIAS of query-replace (S-044 FR-R3: no separate
+    // no-confirm command); project-replace arrives with T-257.
+    const val QUERY_REPLACE = "query-replace"
+    const val QUERY_REPLACE_REGEXP = "query-replace-regexp"
+
     /** Commands that need a target headline (FR-T1/FR-T2), by id. */
     val HEADING: List<MxCommand> = listOf(
         MxCommand(
@@ -251,6 +258,21 @@ object MxCommands {
             descriptionRes = R.string.mx_desc_org_time_stamp,
             aliases = listOf("дата", "вставить дату", "insert-date", "time-stamp"),
         ),
+        // S-044 FR-R1/FR-R3 (T-256): query-replace буфера (literal; алиас
+        // replace-string — emacs-имя, отдельной no-confirm команды нет).
+        MxCommand(
+            id = QUERY_REPLACE,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_query_replace,
+            aliases = listOf("заменить", "замена", "replace-string", "replace"),
+        ),
+        // S-044 FR-R1/FR-R3 (T-256): regex-вариант (Java Pattern, $1-группы).
+        MxCommand(
+            id = QUERY_REPLACE_REGEXP,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_query_replace_regexp,
+            aliases = listOf("заменить regex", "замена regex", "replace-regexp"),
+        ),
         MxCommand(
             id = SAVE_BUFFER,
             kind = MxCommand.Kind.FILE,
@@ -324,17 +346,19 @@ object MxCommands {
 
     /**
      * The editor palette (S-038 FR-E2, ред. M53, T-235; ред. T-236; ред. M54,
-     * T-240; ред. M57, T-254/T-255): **14 commands** — the heading commands that
-     * apply to the headline under the cursor (`org-todo`, `org-schedule`,
-     * `org-deadline`, `org-id-get-create`) and the file/buffer actions
-     * (`isearch-forward`, `kill-buffer`, `list-buffers`, `occur`,
-     * `org-time-stamp`, `save-buffer`, `switch-to-buffer`, `undo`, `undo-redo`,
-     * `widen`). Order follows FR-M3: heading group first, then file group, each
-     * by id. The editor-only entries come from [EDITOR_FILE] (they are not in
-     * [ALL]); the buffer commands, `isearch-forward` (S-043 FR-5: the inplace
-     * find panel over the buffer text), `org-time-stamp` (S-043 FR-12: active
-     * timestamp at the cursor) and `widen` are the shared/registry entries.
-     * Pure, JVM-testable; [forAgenda] is untouched.
+     * T-240; ред. M57, T-254/T-255; ред. M58, T-256): **16 commands** — the
+     * heading commands that apply to the headline under the cursor
+     * (`org-todo`, `org-schedule`, `org-deadline`, `org-id-get-create`) and
+     * the file/buffer actions (`isearch-forward`, `kill-buffer`,
+     * `list-buffers`, `occur`, `org-time-stamp`, `query-replace`,
+     * `query-replace-regexp`, `save-buffer`, `switch-to-buffer`, `undo`,
+     * `undo-redo`, `widen`). Order follows FR-M3: heading group first, then
+     * file group, each by id. The editor-only entries come from [EDITOR_FILE]
+     * (they are not in [ALL]); the buffer commands, `isearch-forward` (S-043
+     * FR-5: the inplace find panel over the buffer text), `org-time-stamp`
+     * (S-043 FR-12: active timestamp at the cursor), the replace pair (S-044
+     * FR-R1: interactive buffer replacement) and `widen` are the
+     * shared/registry entries. Pure, JVM-testable; [forAgenda] is untouched.
      */
     fun forEditor(): List<MxCommand> =
         listOfNotNull(

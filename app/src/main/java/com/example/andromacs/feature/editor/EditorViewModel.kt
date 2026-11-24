@@ -17,6 +17,7 @@ import com.example.andromacs.core.editor.PlanningEditResult
 import com.example.andromacs.core.editor.PropertiesEditResult
 import com.example.andromacs.core.editor.PropertiesEditor
 import com.example.andromacs.core.editor.PropertiesTarget
+import com.example.andromacs.core.editor.ReplaceEngine
 import com.example.andromacs.core.editor.TodoEditResult
 import com.example.andromacs.core.editor.TodoKeywordEdit
 import com.example.andromacs.core.editor.TodoTarget
@@ -59,6 +60,55 @@ data class EditorHistoryState(
  * `editor_mx_no_headline`).
  */
 enum class MxCreateIdResult { CREATED, EXISTS, NO_HEADLINE }
+
+/**
+ * Current match of the editor query-replace session (S-044 FR-R1, T-256):
+ * absolute LF offsets in the WHOLE (dirty) buffer text — the
+ * [EditorBuffer.editableText] coordinate space, like [EditorFindMatch].
+ * [line] is the S-029 window-shift key (the jumpToLine pattern of T-254).
+ */
+data class ReplaceCurrentMatch(
+    val absoluteStart: Int,
+    val absoluteEnd: Int,
+    val line: Int,
+)
+
+/**
+ * Published state of the interactive query-replace traversal (S-044 FR-R1,
+ * T-256). [match] is the current occurrence awaiting y/n/!/q; [wrapped] marks
+ * the wrap-around phase (FR-R1.1, «с начала буфера»); [replacedCount] counts
+ * real buffer changes (a no-op replacement — text identical — creates no
+ * undo step and is not counted).
+ */
+data class ReplaceSessionState(
+    val regexMode: Boolean,
+    val pattern: String,
+    val replacement: String,
+    val match: ReplaceCurrentMatch,
+    val wrapped: Boolean,
+    val replacedCount: Int,
+)
+
+/**
+ * Outcome of starting a query-replace session (T-256): errors are values
+ * shown in the input dialog BEFORE any text changes (FR-R1.4, edge cases
+ * S-044 §7); [NoMatches] closes the dialog with a message.
+ */
+sealed interface ReplaceStartResult {
+    object Started : ReplaceStartResult
+    object NoMatches : ReplaceStartResult
+    data class Invalid(
+        val reason: ReplaceEngine.InvalidReason,
+        val message: String,
+    ) : ReplaceStartResult
+}
+
+/**
+ * One-shot «Заменено: N» report when a replace session ends (exhaustion,
+ * «все» or «стоп»). [token] distinguishes repeated sessions with an equal
+ * count so the UI banner re-shows (the EditorSelectionRequest pattern).
+ */
+data class ReplaceDoneEvent(val count: Int, val token: Int)
 
 /**
  * Which lines the text field holds when the windowed editor is active
@@ -193,6 +243,25 @@ class EditorViewModel(
     /** Selection to adopt after load/undo/redo (windowed mode only). */
     val selectionRequest: StateFlow<EditorSelectionRequest?> = _selectionRequest.asStateFlow()
 
+    private val _replaceState = MutableStateFlow<ReplaceSessionState?>(null)
+
+    /**
+     * Interactive query-replace session (S-044 FR-R1, T-256); `null` — no
+     * traversal. The dirty buffer text is the source (FR-R1.5); narrowing
+     * bounds the traversal (FR-R1.6, semantics: the corpus is the narrowed
+     * slice, wrap stays inside it, edits write absolute ranges of the whole
+     * buffer — the find-corpus pattern of T-254).
+     */
+    val replaceState: StateFlow<ReplaceSessionState?> = _replaceState.asStateFlow()
+
+    private val _replaceDone = MutableStateFlow<ReplaceDoneEvent?>(null)
+
+    /** One-shot «Заменено: N» report of the last finished session (T-256). */
+    val replaceDone: StateFlow<ReplaceDoneEvent?> = _replaceDone.asStateFlow()
+
+    private var replaceSession: ReplaceSession? = null
+    private var replaceDoneToken: Int = 0
+
     private var windowDocument: BufferWindowDocument? = null
     private var windowController: EditWindowController? = null
     private var currentEditWindow: EditorWindow? = null
@@ -253,6 +322,9 @@ class EditorViewModel(
             windowShiftCount = 0
             loadedRevision = null
             _selectionRequest.value = null
+            replaceSession = null
+            _replaceState.value = null
+            _replaceDone.value = null
             publishHistory()
             val result = try {
                 AppLog.measureSuspend(PERF_EDITOR_LOAD) {
@@ -397,6 +469,9 @@ class EditorViewModel(
         selectionEnd = 0
         _windowState.value = EditorWindowState()
         _selectionRequest.value = null
+        replaceSession = null
+        _replaceState.value = null
+        _replaceDone.value = null
         _confirmDiscard.value = false
         _saveState.value = EditorSaveState.Idle
         _narrowing.value = EditorNarrowingState()
@@ -846,6 +921,268 @@ class EditorViewModel(
         return true
     }
 
+    // --- query-replace буфера (S-044 FR-R1, T-256) --------------------------
+
+    /**
+     * Starts the interactive query-replace traversal (M-x `query-replace` /
+     * `query-replace-regexp`, S-044 FR-R1/FR-R3). The pattern/replacement are
+     * validated by the pure [ReplaceEngine] BEFORE any text changes: an empty
+     * pattern, a regex that does not compile or a replacement that does not
+     * expand is [ReplaceStartResult.Invalid] (FR-R1.4, edge cases §7); no
+     * matches is [ReplaceStartResult.NoMatches]. On success the first match
+     * from [absoluteCursorOffset] (the dirty buffer text, FR-R1.5) is
+     * published and the window/cursor jump to its line (the T-254 pattern);
+     * when nothing matches at/after the cursor the traversal wraps to the
+     * region start with the «wrapped» mark (FR-R1.1).
+     *
+     * Narrowing (FR-R1.6, semantics fixed by T-256): the corpus is the
+     * narrowed slice (like the T-254 find corpus), the cursor is clamped to
+     * it and the wrap stays inside it; replacements write absolute ranges of
+     * the WHOLE buffer, bytes outside the match stay untouched.
+     */
+    fun startQueryReplace(
+        pattern: String,
+        replacement: String,
+        regexMode: Boolean,
+        absoluteCursorOffset: Int,
+    ): ReplaceStartResult {
+        val loaded = _state.value as? EditorState.Loaded ?: return ReplaceStartResult.NoMatches
+        val (corpus, origin) = replaceCorpus(loaded.buffer)
+        when (val scan = ReplaceEngine.scan(corpus, pattern, replacement, regexMode)) {
+            is ReplaceEngine.Scan.Invalid ->
+                return ReplaceStartResult.Invalid(scan.reason, scan.message)
+            is ReplaceEngine.Scan.Found ->
+                if (scan.matches.isEmpty()) return ReplaceStartResult.NoMatches
+        }
+        val cursor = absoluteCursorOffset.coerceIn(origin, origin + corpus.length)
+        val session = ReplaceSession(
+            pattern = pattern,
+            replacement = replacement,
+            regexMode = regexMode,
+            searchFrom = cursor,
+            wrapped = false,
+            wrapLimit = cursor,
+            replacedCount = 0,
+        )
+        replaceSession = session
+        val first = locateReplaceMatch(session, loaded.buffer)
+        if (first == null) {
+            finishReplaceSession()
+            return ReplaceStartResult.NoMatches
+        }
+        publishReplaceSession(session, first)
+        applyJump(loaded.buffer, first.line)
+        AppLog.event(
+            "ui.editor.replace_start",
+            attributes = mapOf("regex" to regexMode.toString()),
+        )
+        return ReplaceStartResult.Started
+    }
+
+    /**
+     * «Заменить» (y): replaces the current match as ONE buffer change — one
+     * undo step, no forced save ([applyMxEdit], the T-235 pattern) — and
+     * advances to the next match (wrap included). A replacement identical to
+     * the matched text is a no-op: no undo step, no count, but the traversal
+     * still advances past it. The traversal ends when no match remains.
+     */
+    fun confirmReplace() {
+        val session = replaceSession ?: return
+        val loaded = _state.value as? EditorState.Loaded ?: return
+        val current = locateReplaceMatch(session, loaded.buffer)
+        if (current == null) {
+            finishReplaceSession()
+            return
+        }
+        applyReplacement(session, loaded.buffer, current)
+        AppLog.event(
+            "ui.editor.replace_confirm",
+            attributes = mapOf("replaced" to session.replacedCount.toString()),
+        )
+        advanceReplaceSession(session)
+    }
+
+    /** «Пропустить» (n): advances past the current match without an edit. */
+    fun skipReplace() {
+        val session = replaceSession ?: return
+        val loaded = _state.value as? EditorState.Loaded ?: return
+        val current = locateReplaceMatch(session, loaded.buffer)
+        if (current == null) {
+            finishReplaceSession()
+            return
+        }
+        session.searchFrom = current.absoluteEnd
+        AppLog.event("ui.editor.replace_skip")
+        advanceReplaceSession(session)
+    }
+
+    /**
+     * «Все» (!): replaces the current and every remaining match (wrap
+     * included) without further confirmations — a SERIES of one-edit undo
+     * steps (FR-R1.3), then ends the session. Each step re-scans the current
+     * text, so a replacement that contains the pattern never loops (the
+     * search resumes PAST the inserted text).
+     */
+    fun replaceAll() {
+        val session = replaceSession ?: return
+        while (true) {
+            val loaded = _state.value as? EditorState.Loaded ?: break
+            val current = locateReplaceMatch(session, loaded.buffer) ?: break
+            applyReplacement(session, loaded.buffer, current)
+        }
+        AppLog.event(
+            "ui.editor.replace_all",
+            attributes = mapOf("replaced" to session.replacedCount.toString()),
+        )
+        finishReplaceSession()
+    }
+
+    /** «Стоп» (q): ends the session; applied replacements stay (FR-R2.4 pattern). */
+    fun stopReplace() {
+        val session = replaceSession ?: return
+        AppLog.event(
+            "ui.editor.replace_stop",
+            attributes = mapOf("replaced" to session.replacedCount.toString()),
+        )
+        finishReplaceSession()
+    }
+
+    /**
+     * Re-derives the current match after an external buffer change (typing /
+     * undo while the panel is open — the dirty text is the source, FR-R1.5).
+     * Never edits and never moves the window; the screen calls it keyed by
+     * the buffer instance. An exhausted traversal ends the session.
+     */
+    fun refreshReplace() {
+        val session = replaceSession ?: return
+        val loaded = _state.value as? EditorState.Loaded ?: return
+        val current = locateReplaceMatch(session, loaded.buffer)
+        if (current == null) {
+            finishReplaceSession()
+            return
+        }
+        publishReplaceSession(session, current)
+    }
+
+    /** Hides the one-shot «Заменено: N» banner. */
+    fun dismissReplaceDone() {
+        _replaceDone.value = null
+    }
+
+    /**
+     * Corpus of the traversal: the narrowed slice when narrowed (FR-R1.6),
+     * else the whole dirty text — with the absolute LF offset of its start
+     * (the find-corpus pattern of T-254). An invalid narrowing range falls
+     * back to the whole file (the screen/VM re-validation rule).
+     */
+    private fun replaceCorpus(buffer: EditorBuffer): Pair<String, Int> {
+        val window = _narrowing.value.window?.takeIf { it.endExclusive <= buffer.lineCount }
+        if (window != null) {
+            var origin = 0
+            for (index in 0 until window.startLine) origin += buffer[index].length + 1
+            return buffer.windowText(window) to origin
+        }
+        return buffer.editableText() to 0
+    }
+
+    /**
+     * Locates the current match of [session] over the CURRENT buffer text:
+     * the first match at/after `searchFrom`, bounded by `wrapLimit` once
+     * wrapped; when the forward phase finds nothing the traversal wraps ONCE
+     * to the region start (FR-R1.1) and only matches BEFORE the original
+     * cursor position remain eligible. The limit follows post-wrap edits by
+     * their length delta ([applyReplacement]). `null` — traversal exhausted
+     * (or a defensive mid-session scan error: the text stays untouched).
+     */
+    private fun locateReplaceMatch(
+        session: ReplaceSession,
+        buffer: EditorBuffer,
+    ): LocatedReplaceMatch? {
+        val (corpus, origin) = replaceCorpus(buffer)
+        val scan = ReplaceEngine.scan(corpus, session.pattern, session.replacement, session.regexMode)
+        val matches = (scan as? ReplaceEngine.Scan.Found)?.matches ?: return null
+        val fromLocal = (session.searchFrom - origin).coerceAtLeast(0)
+        val limitLocal =
+            if (session.wrapped) (session.wrapLimit - origin).coerceAtLeast(0) else Int.MAX_VALUE
+        var pick = ReplaceEngine.firstFrom(matches, fromLocal, limitLocal)
+        if (pick == null && !session.wrapped) {
+            session.wrapped = true
+            session.searchFrom = origin
+            pick = ReplaceEngine.firstFrom(matches, 0, (session.wrapLimit - origin).coerceAtLeast(0))
+        }
+        val match = pick ?: return null
+        val start = origin + match.start
+        return LocatedReplaceMatch(
+            absoluteStart = start,
+            absoluteEnd = origin + match.end,
+            line = lineOfAbsoluteOffset(buffer, start),
+            replacement = match.replacement,
+        )
+    }
+
+    /**
+     * Writes ONE replacement as an absolute range edit of the whole LF text
+     * ([applyMxEdit] — one undo step, dirty, no forced save; the mxInsertText
+     * pattern of T-255), then moves the traversal past the inserted text.
+     * The undo snapshot records the pre-edit cursor (the selection/window
+     * jump is published only afterwards, by [advanceReplaceSession]).
+     */
+    private fun applyReplacement(
+        session: ReplaceSession,
+        buffer: EditorBuffer,
+        match: LocatedReplaceMatch,
+    ) {
+        val full = buffer.editableText()
+        val start = match.absoluteStart.coerceIn(0, full.length)
+        val end = match.absoluteEnd.coerceIn(start, full.length)
+        val next = buffer.withEditableText(
+            full.substring(0, start) + match.replacement + full.substring(end),
+        )
+        val delta = match.replacement.length - (end - start)
+        if (next !== buffer) {
+            applyMxEdit(next, editedLine = match.line)
+            session.replacedCount++
+        }
+        session.searchFrom = start + match.replacement.length
+        if (session.wrapped) session.wrapLimit += delta
+    }
+
+    /** Publishes the next match and jumps the window/cursor to its line. */
+    private fun advanceReplaceSession(session: ReplaceSession) {
+        val loaded = _state.value as? EditorState.Loaded
+        if (loaded == null) {
+            finishReplaceSession()
+            return
+        }
+        val next = locateReplaceMatch(session, loaded.buffer)
+        if (next == null) {
+            finishReplaceSession()
+            return
+        }
+        publishReplaceSession(session, next)
+        applyJump(loaded.buffer, next.line)
+    }
+
+    private fun publishReplaceSession(session: ReplaceSession, match: LocatedReplaceMatch) {
+        _replaceState.value = ReplaceSessionState(
+            regexMode = session.regexMode,
+            pattern = session.pattern,
+            replacement = session.replacement,
+            match = ReplaceCurrentMatch(match.absoluteStart, match.absoluteEnd, match.line),
+            wrapped = session.wrapped,
+            replacedCount = session.replacedCount,
+        )
+    }
+
+    /** Ends the session and reports the count (the one-shot done banner). */
+    private fun finishReplaceSession() {
+        val session = replaceSession ?: return
+        replaceSession = null
+        _replaceState.value = null
+        replaceDoneToken++
+        _replaceDone.value = ReplaceDoneEvent(session.replacedCount, replaceDoneToken)
+    }
+
     /**
      * Applies an M-x command edit as ONE buffer change (FR-E3): the same
      * history pattern as [onTextChanged]/[applyTableAction] — the snapshot
@@ -1277,6 +1614,9 @@ class EditorViewModel(
                 history = EditHistory(externalBuffer)
                 undoWindows.clear()
                 redoWindows.clear()
+                replaceSession = null
+                _replaceState.value = null
+                _replaceDone.value = null
                 _state.value = EditorState.Loaded(externalBuffer)
                 _narrowing.value = EditorNarrowingState()
                 windowDocument = null
@@ -1533,6 +1873,30 @@ class EditorViewModel(
         val editWindow: EditorWindow?,
         val selectionStart: Int,
         val selectionEnd: Int,
+    )
+
+    /**
+     * Mutable traversal state of one query-replace session (T-256). All
+     * offsets are absolute LF offsets of the whole buffer: [searchFrom] is
+     * where the next match is looked for, [wrapLimit] is the original cursor
+     * position bounding the wrap phase (adjusted by post-wrap edit deltas).
+     */
+    private class ReplaceSession(
+        val pattern: String,
+        val replacement: String,
+        val regexMode: Boolean,
+        var searchFrom: Int,
+        var wrapped: Boolean,
+        var wrapLimit: Int,
+        var replacedCount: Int,
+    )
+
+    /** A located match with its expanded replacement (internal, T-256). */
+    private data class LocatedReplaceMatch(
+        val absoluteStart: Int,
+        val absoluteEnd: Int,
+        val line: Int,
+        val replacement: String,
     )
 
     companion object {
