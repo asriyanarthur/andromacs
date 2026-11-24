@@ -1015,6 +1015,54 @@ class EditorScreenTest {
         composeRule.onNodeWithTag("editor-text").assertTextContains("marker", substring = true)
     }
 
+    @Test
+    fun editorFind_lastMatchInTheDocumentSitsNearTheTop() {
+        // T-262 круг 2 (dogfood): матч у КОНЦА документа тоже встаёт на ~10%
+        // верха. Пока панель поиска открыта, поле получает нижний отступ
+        // ≈ viewport − gap (без него scrollTo клампится maxValue и матч у
+        // последней строки остаётся внизу).
+        val lines = (0 until 120).map { if (it == 119) "last marker" else "* line $it" }
+        setFindRouteContent(lines.joinToString("\n") + "\n")
+        openEditorFindViaMx()
+        composeRule.onNodeWithTag("editor-find-input").performClick()
+        composeRule.onNodeWithTag("editor-find-input").performTextInput("marker")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-find-count").assertTextEquals("1/1")
+        composeRule.waitForIdle()
+
+        val node = composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
+        // Геометрия поля в тесте непостоянна (IME панорамирует/меняет окно,
+        // boundsInRoot обрезан видимой частью) — поэтому проверяем инварианты,
+        // не зависящие от абсолютной высоты viewport:
+        // 1) цель скролла НЕ клампится maxValue (без нижнего отступа панели
+        //    поиска у последней строки scroll == maxValue);
+        // 2) матч стоит в видимой области поля у верха (у прежнего клампинга
+        //    он оставался внизу). Точные «10%» для редактора меряются в
+        //    outline/occur-тестах (там геометрия стабильна): здесь окно
+        //    прыгает под IME, и boundsInRoot поля обрезан.
+        val visibleHeight = node.boundsInRoot.height
+        val scrollRange = node.config[SemanticsProperties.VerticalScrollAxisRange]
+        val scroll = scrollRange.value()
+        val maxScroll = scrollRange.maxValue()
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult]
+            .action?.invoke(layouts)
+        val layout = layouts.first()
+        val text = layout.layoutInput.text
+        val matchLine = layout.getLineForOffset(text.lastIndexOf("marker").coerceAtLeast(0))
+        val matchTopInField = layout.getLineTop(matchLine) - scroll
+        assertTrue(
+            "скролл не клампится maxValue (нижний отступ панели поиска): " +
+                "scroll=$scroll, max=$maxScroll, lineTop=${layout.getLineTop(matchLine)}",
+            scroll <= maxScroll - 1f,
+        )
+        assertTrue(
+            "матч у конца документа в видимой части поля (не внизу и не под " +
+                "клампингом): top=$matchTopInField, visible=$visibleHeight, scroll=$scroll",
+            matchTopInField >= 0f && matchTopInField <= visibleHeight,
+        )
+    }
+
     // ------------------------------------------------------------------
     // Query-replace буфера (S-044 FR-R1, T-256)
     // ------------------------------------------------------------------

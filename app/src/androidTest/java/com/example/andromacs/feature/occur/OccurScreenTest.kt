@@ -980,16 +980,125 @@ class OccurScreenTest {
 
         typeFindQuery("beta")
         composeRule.onNodeWithTag("occur-find-count").assertTextEquals("1/10")
-        // The first beta body line is 0-based 61 (30*2 + 1); scrollToItem(30)
-        // brought it into the viewport, the first alpha row scrolled away.
-        composeRule.onNodeWithTag("occur-match-61").assertIsDisplayed()
+        // The first beta body line is 0-based 61 (30*2 + 1); the list is scrolled
+        // to its row, so the first alpha rows scrolled away.
+        // T-262 ред.: позиция проверяется В КООРДИНАТАХ СПИСКА, а не через
+        // assertIsDisplayed: при открытой клавиатуре система панорамирует окно
+        // (adjustPan), и строка на 10% верха списка оказывается выше видимой
+        // области окна — геометрия списка при этом верна (AC-1).
+        val listBounds = composeRule.onNodeWithTag("occur-list").fetchSemanticsNode().boundsInRoot
+        fun rowTop(tag: String): Float =
+            composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top - listBounds.top
+        val tolerance = listBounds.height * 0.03f
+        assertTrue(
+            "первый матч на ~10% верха списка: ${rowTop("occur-match-61")} при " +
+                "gap=${listBounds.height * 0.1f}",
+            kotlin.math.abs(rowTop("occur-match-61") - listBounds.height * 0.1f) <= tolerance,
+        )
         composeRule.onNodeWithTag("occur-match-1").assertDoesNotExist()
         // › advances the current match AND scrolls to its row.
         composeRule.onNodeWithTag("occur-find-next").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("occur-find-count").assertTextEquals("2/10")
-        composeRule.onNodeWithTag("occur-match-63").assertIsDisplayed()
+        assertTrue(
+            "второй матч тоже на ~10% верха списка: ${rowTop("occur-match-63")}",
+            kotlin.math.abs(rowTop("occur-match-63") - listBounds.height * 0.1f) <= tolerance,
+        )
         assertEquals(3, rowSpanStyles("occur-match-63").size)
+    }
+
+    @Test
+    fun findNext_positionsEveryMatchNearTheTop() {
+        // T-262 (dogfood M60): КАЖДЫЙ матч поиска — на ~10% верха списка, а не
+        // только первый. Три первых матча идут подряд: первый (вне экрана)
+        // доводится scrollToItem, второй/третий уже видимы — их двигает
+        // scrollBy (прежний scrollToItem видимую строку не сдвигал).
+        // 30 alpha + 10 beta + 20 gamma: матчи «beta» — в СЕРЕДИНЕ списка, чтобы
+        // строку можно было докрутить до 10% верха (у конца списка скролл
+        // клампится и отступ недостижим).
+        outlineRepository.text = buildString {
+            for (i in 0 until 30) append("* A$i\nalpha row\n")
+            for (j in 0 until 10) append("* B$j\nbeta row\n")
+            for (k in 0 until 20) append("* C$k\ngamma row\n")
+        }
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "row")
+        waitOccurList()
+        openFindViaRightPanel()
+
+        typeFindQuery("beta")
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("1/10")
+
+        val listBounds = composeRule.onNodeWithTag("occur-list").fetchSemanticsNode().boundsInRoot
+        val gap = listBounds.height * 0.1f
+        // «~10%»: допуск 3% высоты списка (меньше высоты строки матча).
+        val tolerance = listBounds.height * 0.03f
+        fun matchTop(line: Int): Float =
+            composeRule.onNodeWithTag("occur-match-$line").fetchSemanticsNode().boundsInRoot.top -
+                listBounds.top
+
+        val first = matchTop(61)
+        assertTrue(
+            "первый матч на ~10% верха: $first при gap=$gap (list=$listBounds)",
+            kotlin.math.abs(first - gap) <= tolerance,
+        )
+
+        composeRule.onNodeWithTag("occur-find-next").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("2/10")
+        val second = matchTop(63)
+        assertTrue(
+            "второй матч тоже на ~10% верха: $second при gap=$gap",
+            kotlin.math.abs(second - gap) <= tolerance,
+        )
+        assertTrue(
+            "второй матч на той же высоте, что и первый: $second vs $first",
+            kotlin.math.abs(second - first) <= tolerance,
+        )
+
+        composeRule.onNodeWithTag("occur-find-next").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("3/10")
+        val third = matchTop(65)
+        assertTrue(
+            "третий матч тоже на ~10% верха: $third при gap=$gap",
+            kotlin.math.abs(third - gap) <= tolerance,
+        )
+        // Оба видимы и оба выровнены scrollBy → отступ совпадает попиксельно.
+        assertTrue(
+            "третий матч на той же высоте, что и второй: $third vs $second",
+            kotlin.math.abs(third - second) <= 1f,
+        )
+    }
+
+    @Test
+    fun findLastMatch_positionsItNearTheTop() {
+        // T-262 круг 2 (dogfood): матч у КОНЦА списка *Occur* тоже встаёт на ~10%
+        // верха — при открытой панели поиска список получает нижний отступ
+        // ≈ viewport − gap (без него скролл клампился последней строкой).
+        outlineRepository.text = buildString {
+            for (i in 0 until 40) append("* A$i\nalpha row\n")
+            append("* Z\nomega beta row\n")
+        }
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "row")
+        waitOccurList()
+        openFindViaRightPanel()
+
+        typeFindQuery("beta")
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("1/1")
+
+        val listBounds = composeRule.onNodeWithTag("occur-list").fetchSemanticsNode().boundsInRoot
+        // «omega beta row» — 0-based line 81 (40*2 + 1).
+        val rowTop = composeRule.onNodeWithTag("occur-match-81").fetchSemanticsNode().boundsInRoot.top -
+            listBounds.top
+        val gap = listBounds.height * 0.1f
+        assertTrue(
+            "последний матч на ~10% верха: $rowTop при gap=$gap (list=$listBounds)",
+            kotlin.math.abs(rowTop - gap) <= listBounds.height * 0.03f,
+        )
     }
 
     @Test

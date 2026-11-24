@@ -886,7 +886,12 @@ class OutlineScreenTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("outline-find-error").assertIsDisplayed()
         composeRule.onNodeWithTag("outline-find-count").assertTextEquals("0/0")
-        // Строки списка целы (текст не изменён).
+        // Строки списка целы (текст не изменён). Клавиатуру гасим: с открытым
+        // IME окно панорамируется вверх (adjustPan) и верх списка физически
+        // уходит за пределы видимой области окна — проверка строки не про IME
+        // (testing-flaky: found в прогоне T-262, 2026-11-24).
+        Espresso.closeSoftKeyboard()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("outline-row-0").assertIsDisplayed()
     }
 
@@ -974,6 +979,105 @@ class OutlineScreenTest {
         assertTrue(
             "match row is positioned near the top (10%), not the bottom",
             rowBounds.top < rootBounds.height * 0.5f,
+        )
+    }
+
+    @Test
+    fun findNext_positionsEveryMatchNearTheTop() {
+        // T-262 (dogfood M60): «10% верха» работает на КАЖДОМ матче, не только
+        // на первом. Три матча идут подряд: первый (вне экрана) доводится
+        // scrollToItem, второй/третий уже видимы — их двигает scrollBy
+        // (прежний scrollToItem видимую строку не сдвигал).
+        val manyLines = (0 until 80).map {
+            when (it) {
+                30 -> "* marker one"
+                31 -> "* marker two"
+                32 -> "* marker three"
+                else -> "* Task $it"
+            }
+        }
+        val manyDoc = parseDocument(manyLines, "many.org")
+        composeRule.setContent {
+            LoadedOutline(
+                document = manyDoc,
+                rawText = manyLines.joinToString("\n"),
+                relativePath = "many.org",
+            )
+        }
+        openFindPanel()
+        composeRule.onNodeWithTag("outline-find-input").performTextInput("marker")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-find-count").assertTextEquals("1/3")
+
+        val listBounds = composeRule.onNodeWithTag("outline-list").fetchSemanticsNode().boundsInRoot
+        val gap = listBounds.height * 0.1f
+        // «~10%»: допуск 3% высоты списка — заметно меньше высоты строки, но
+        // покрывает contentPadding списка (8 dp).
+        val tolerance = listBounds.height * 0.03f
+        fun matchTop(line: Int): Float =
+            composeRule.onNodeWithTag("outline-row-$line", useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot.top - listBounds.top
+
+        val first = matchTop(30)
+        assertTrue(
+            "первый матч на ~10% верха: $first при gap=$gap (list=$listBounds)",
+            kotlin.math.abs(first - gap) <= tolerance,
+        )
+
+        composeRule.onNodeWithTag("outline-find-next").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-find-count").assertTextEquals("2/3")
+        val second = matchTop(31)
+        assertTrue(
+            "второй матч тоже на ~10% верха: $second при gap=$gap",
+            kotlin.math.abs(second - gap) <= tolerance,
+        )
+        assertTrue(
+            "второй матч на той же высоте, что и первый: $second vs $first",
+            kotlin.math.abs(second - first) <= tolerance,
+        )
+
+        composeRule.onNodeWithTag("outline-find-next").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-find-count").assertTextEquals("3/3")
+        val third = matchTop(32)
+        assertTrue(
+            "третий матч тоже на ~10% верха: $third при gap=$gap",
+            kotlin.math.abs(third - gap) <= tolerance,
+        )
+        // Оба видимы и оба выровнены scrollBy → отступ совпадает попиксельно.
+        assertTrue(
+            "третий матч на той же высоте, что и второй: $third vs $second",
+            kotlin.math.abs(third - second) <= 1f,
+        )
+    }
+
+    @Test
+    fun findLastMatch_positionsItNearTheTop() {
+        // T-262 круг 2 (dogfood): матч у КОНЦА списка тоже встаёт на ~10% верха.
+        // При открытой панели поиска список получает нижний отступ ≈ viewport −
+        // gap; без него скролл клампился последней строкой и матч оставался внизу.
+        val manyLines = (0 until 60).map { if (it == 59) "* marker last" else "* Task $it" }
+        val manyDoc = parseDocument(manyLines, "many.org")
+        composeRule.setContent {
+            LoadedOutline(
+                document = manyDoc,
+                rawText = manyLines.joinToString("\n"),
+                relativePath = "many.org",
+            )
+        }
+        openFindPanel()
+        composeRule.onNodeWithTag("outline-find-input").performTextInput("marker")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-find-count").assertTextEquals("1/1")
+
+        val listBounds = composeRule.onNodeWithTag("outline-list").fetchSemanticsNode().boundsInRoot
+        val rowTop = composeRule.onNodeWithTag("outline-row-59", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.top - listBounds.top
+        val gap = listBounds.height * 0.1f
+        assertTrue(
+            "последний матч на ~10% верха: $rowTop при gap=$gap (list=$listBounds)",
+            kotlin.math.abs(rowTop - gap) <= listBounds.height * 0.03f,
         )
     }
 
