@@ -422,6 +422,14 @@ class BufferDrawerFlowTest {
         composeRule.waitUntil(5_000) { path in registry.state.value.dirtyPaths }
     }
 
+    /**
+     * S-043 FR-9 (T-255): «Редактировать» — иконка ✎ в ряду действий outline
+     * (testTag `outline-edit-action`), текстовой кнопки в шапке больше нет.
+     */
+    private fun openEditorFromOutline() {
+        composeRule.onNodeWithTag("outline-edit-action").assertIsDisplayed().performClick()
+    }
+
     private fun waitOutline(path: String) {
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("outline-row-0").fetchSemanticsNodes().isNotEmpty()
@@ -436,7 +444,7 @@ class BufferDrawerFlowTest {
         setHarness()
         openFileFromDrawer("a.org")
         waitOutline("a.org")
-        composeRule.onNodeWithText(context.getString(R.string.outline_edit)).performClick()
+        openEditorFromOutline()
         makeEditorDirty("a.org")
 
         // FR-B7: панель открывается в редакторе (☰), секция буферов видна.
@@ -523,7 +531,7 @@ class BufferDrawerFlowTest {
         setHarness()
         openFileFromDrawer("b.org")
         waitOutline("b.org")
-        composeRule.onNodeWithText(context.getString(R.string.outline_edit)).performClick()
+        openEditorFromOutline()
         makeEditorDirty("b.org")
 
         openDrawer()
@@ -546,7 +554,7 @@ class BufferDrawerFlowTest {
         waitOutline("a.org")
         openFileFromDrawer("b.org")
         waitOutline("b.org")
-        composeRule.onNodeWithText(context.getString(R.string.outline_edit)).performClick()
+        openEditorFromOutline()
         makeEditorDirty("b.org")
 
         openDrawer()
@@ -573,7 +581,7 @@ class BufferDrawerFlowTest {
         setHarness()
         openFileFromDrawer("b.org")
         waitOutline("b.org")
-        composeRule.onNodeWithText(context.getString(R.string.outline_edit)).performClick()
+        openEditorFromOutline()
         makeEditorDirty("b.org")
 
         openDrawer()
@@ -599,7 +607,7 @@ class BufferDrawerFlowTest {
         waitOutline("a.org")
         openFileFromDrawer("b.org")
         waitOutline("b.org")
-        composeRule.onNodeWithText(context.getString(R.string.outline_edit)).performClick()
+        openEditorFromOutline()
         makeEditorDirty("b.org")
 
         openDrawer()
@@ -724,7 +732,7 @@ class BufferDrawerFlowTest {
         waitOutline("a.org")
         openFileFromDrawer("b.org")
         waitOutline("b.org")
-        composeRule.onNodeWithText(context.getString(R.string.outline_edit)).performClick()
+        openEditorFromOutline()
         makeEditorDirty("b.org")
 
         // M-x kill-buffer в редакторе → диалог «Буфер изменён» (FR-B4/T-238).
