@@ -6,6 +6,9 @@
 - **Ред. S-042 (M55, 2026-11-23):** `agenda/build` с пустым query — из
   in-memory индекса моста (`--cached-headlines`, mtime-свежесть); MATCH —
   прежний скан; версия моста 6 — [S-042](S-042-fast-agenda.md) FR-1, amend §17.
+- **Ред. S-045 (M59, 2026-11-24):** +метод `clock/table` (read-only
+  org-clocktable, scope файл/все, block сегодня/неделя); версия моста 7 —
+  [S-045](S-045-org-clocktable.md), T-258.
 - **Связанные ADR:** [0012](../adr/0012-bundle-emacs-binary.md) (accepted),
   [0005](../adr/0005-emacs-is-optional-sidecar.md),
   [0006](../adr/0006-no-full-file-shuttling-to-emacs.md),

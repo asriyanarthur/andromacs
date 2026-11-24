@@ -54,13 +54,6 @@
   «не найдено» (T-053).
 - **Этап:** M9 (T-050/T-053). Ссылки: [S-009](specs/S-009-advanced-org-features.md).
 
-## OQ-014 — Экспорт/сводка clock-времени
-
-- **Вопрос:** нужны ли в M9 отчёты по времени (агрегация `CLOCK:` за период, экспорт)?
-- **Дефолт:** нет — M9 пишет/закрывает `CLOCK:` строки (T-052), отчёты и clock-таблицы
-  остаются non-goal (S-009 §3). Вернуться в M10.
-- **Этап:** M9/M10. Ссылки: [S-009](specs/S-009-advanced-org-features.md).
-
 ## OQ-017 — Сохранение сужения/фокуса между сессиями
 
 - **Вопрос:** где хранить narrowing-фильтр и фокус на поддереве (как folding — OQ-006)?
@@ -186,6 +179,7 @@
 
 | OQ | Дата | Ответ (кратко) | Источник |
 |---|---|---|---|
+| OQ-014 | 2026-11-24 | Clock-отчёты реализованы: org-clocktable через Emacs-sidecar (clock/table, буфер *Clocktable*); вставка в файл — не v1 | [S-045](specs/S-045-org-clocktable.md), [T-258](tasks/T-258-org-clocktable.md) |
 | OQ-001 | 2026-10-29 | Запуск Emacs — встроенный Termux-бинарник в `jniLibs`; внешняя команда — override | [ADR-0012](adr/0012-bundle-emacs-binary.md), [S-010](specs/S-010-bundled-emacs-engine.md) |
 | OQ-002 | 2026-10-29 | Даты agenda v1: ISO/active/inactive, время игнорировалось; **частично пересмотрен S-039** (время — для отображения/сортировки) | [S-007](specs/S-007-simple-agenda.md), [S-039](specs/S-039-fullscreen-agenda-right-panel-time.md) |
 | OQ-003 | 2026-11-14 | Внешние изменения: поллинг-основа + ContentObserver-ускоритель | [S-027](specs/S-027-saf-content-observer.md) |

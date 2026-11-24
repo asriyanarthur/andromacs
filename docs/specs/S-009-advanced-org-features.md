@@ -1,6 +1,9 @@
 # S-009: Advanced Org features (M9)
 
 - **ID:** S-009
+- **Ред. S-045 (M59, 2026-11-24):** clock-отчёты реализованы —
+  org-clocktable через Emacs-sidecar (метод моста `clock/table`, буфер
+  `*Clocktable*`); OQ-014 закрыт — [S-045](S-045-org-clocktable.md), T-258.
 - **Статус:** implemented (M9: T-050…T-056 done; Android/Compose/SAF/реальный Emacs
   не проверены — нет SDK)
 - **Поправка M52 (2026-11-22):** `implemented` (2026-11-23 — T-234/T-236;
