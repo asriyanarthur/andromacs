@@ -1,7 +1,7 @@
 ---
 description: Use to implement a ready S/M-sized task from docs/tasks/ in the andromacs repo with a tight contract (pure core modules, test-only fixes, scripts, small features, small UI fixes — S, ≤3 files, no navigation/hoisted-state/back-dispatcher changes). For M/L tasks (Compose UI/navigation/state, Rust semantics, multi-file refactors) and after two failed rounds use executor-pro instead. Never plans, never rewrites specs/ADR, never commits.
 mode: subagent
-model: opencode-go/deepseek-v4.1-flash#high
+model: alibaba-token-plan/deepseek-v4.1-flash#high
 request:
   body:
     temperature: 0.1

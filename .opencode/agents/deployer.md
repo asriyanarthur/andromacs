@@ -1,7 +1,7 @@
 ---
 description: Use to build the APK and install it on an emulator/device in the andromacs repo, then report compact results. Never fixes code or edits files — builds and reports only.
 mode: subagent
-model: opencode-go/deepseek-v4.1-flash#low
+model: alibaba-token-plan/deepseek-v4.1-flash#low
 request:
   body:
     temperature: 0.1

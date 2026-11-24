@@ -1,7 +1,7 @@
 ---
 description: Fast read-only codebase search specialist for the andromacs repo. Overrides the built-in explore agent and pins a cheap model. Use for locating files/symbols, mapping modules, and summarizing models, contracts, and call sites.
 mode: subagent
-model: opencode-go/deepseek-v4.1-flash#low
+model: alibaba-token-plan/deepseek-v4.1-flash#low
 request:
   body:
     temperature: 0.1

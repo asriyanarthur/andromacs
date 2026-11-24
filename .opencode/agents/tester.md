@@ -1,7 +1,7 @@
 ---
 description: Use to run test/lint/build commands in the andromacs repo and report compact results. Never fixes code — reports failures only.
 mode: subagent
-model: opencode-go/deepseek-v4.1-flash#low
+model: alibaba-token-plan/deepseek-v4.1-flash#low
 request:
   body:
     temperature: 0.1
