@@ -425,7 +425,11 @@ class OutlineViewModel(
                         attributes = mapOf(
                             "path" to relativePath,
                             "restored" to _folding.value.collapsed.size.toString(),
-                            "source" to if (persistedBase != null) "persisted" else "startup",
+                            "source" to when {
+                                registryBase != null -> "registry"
+                                persistedBase != null -> "persisted"
+                                else -> "startup"
+                            },
                         ),
                     )
                     // Published LAST — the first tree frame is the final one.

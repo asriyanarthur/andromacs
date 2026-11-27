@@ -28,7 +28,7 @@
 
 | Задача | Название | Статус |
 |---|---|---|
-| [T-264](tasks/T-264-folding-persistence-el.md) | S-046 FR-1..9: folding живёт между сессиями в `filesDir/andromacs-folding.el` (ограниченный elisp-подмножество, дебаунс ~1 с single-flight, flush ON_STOP, GC по live-путям зеркала, base в `load()` после STARTUP, пустая запись = «всё развёрнуто», битый файл → пустая карта) | done (2026-11-27; parser 20/0, app 95/0 + FoldingStateStoreTest 7/0, `AppContainerMirrorKeysTest` 3/0 — ключи GC после strip первого сегмента; docs-lint SUCCESS; live-гейт `fold_persist` не выполнялся — эмулятор в сессии не поднимался; Круги: 2, основная сессия + read-only субагент) |
+| [T-264](tasks/T-264-folding-persistence-el.md) | S-046 FR-1..9: folding живёт между сессиями в `filesDir/andromacs-folding.el` (ограниченный elisp-подмножество, дебаунс ~1 с single-flight, flush ON_STOP, GC по live-путям зеркала, base в `load()` после STARTUP, пустая запись = «всё развёрнуто», битый файл → пустая карта) | done (2026-11-27; :app:testDebugUnitTest 98/0 = OutlineViewModelTest 88 + FoldingStateStoreTest 7 + AppContainerMirrorKeysTest 3; parser FoldingStatePersistenceTest 20/0; docs-lint SUCCESS; live-гейт `fold_persist` не выполнялся — эмулятор в сессии не поднимался; Круги: 2, основная сессия + read-only субагент) |
 
 > Решение владельца 2026-11-27: хранилище v1 — `filesDir/andromacs-folding.el` (app-private; `~/.andromacs-state.el` отклонён — Android `user.home` ненадёжен, пересмотр по запросу).
 
