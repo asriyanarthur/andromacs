@@ -16,7 +16,7 @@
   dogfood владельца — [BACKLOG](BACKLOG.md). M54 закрыт («принимаю») —
   [архив](history/milestones/M54.md), деплои — [реестр](history/deployments.md).
 - **M52/M53 закрыты 2026-11-23** («принимаю») — [архив](history/milestones/README.md), деплой — [реестр](history/deployments.md); хвосты — [OPEN-QUESTIONS](OPEN-QUESTIONS.md).
-- **M61 закрыт 2026-11-27** («принимаю»): folding живёт между сессиями (S-046/T-264: `filesDir/andromacs-folding.el`, формат как в Emacs; дебаунс, flush ON_STOP, GC по живым путям зеркала; запись побеждает `#+STARTUP:`); debug-деплой `43816c4` (review-fix GC-ключей; реестр — [deployments](history/deployments.md)); live-гейт `fold_persist` — следующей сессией с эмулятором (эмулятор в сессии не поднимался).
+- **M61 закрыт 2026-11-27** («принимаю»): folding живёт между сессиями (S-046/T-264: `filesDir/andromacs-folding.el`, формат как в Emacs; дебаунс, flush ON_STOP, GC по живым путям зеркала; запись побеждает `#+STARTUP:`); debug-деплой `7693e43` (review-fix GC-ключей; реестр — [deployments](history/deployments.md)); live-гейт `fold_persist` — следующей сессией с эмулятором (эмулятор в сессии не поднимался).
 - **M51 закрыт 2026-11-22** («принимаю»): «хвост» Emacs-семантики (S-016,
   ADR-0023), гейт T-097 зелёный — [M51](history/milestones/M51.md).
 - **M48–M50 закрыты 2026-11-22** («принимаю»): FAB «M-x» (T-230), #+STARTUP-
