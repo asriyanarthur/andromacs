@@ -75,7 +75,9 @@ import org.junit.runner.RunWith
  * the VM would compute). The selection layer of M43 is reverted (S-037 FR-R,
  * T-202): no key bar, no selected row, no hardware keys.
  *
- * Not executed in the current no-SDK environment (no emulator/device).
+ * Executed on an emulator/device via `:app:connectedDebugAndroidTest` when one
+ * is available (T-264 live-gate); the folding-persistence round-trip on real IO
+ * is covered by [FoldingPersistenceInstrumentedTest] and `.maestro/fold_persist.yaml`.
  */
 @RunWith(AndroidJUnit4::class)
 class OutlineScreenTest {

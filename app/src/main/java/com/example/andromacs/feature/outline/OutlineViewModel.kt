@@ -868,9 +868,11 @@ class OutlineViewModel(
     }
 
     /** S-046 FR-3: best-effort flush of the current folding snapshot to the
-     * `.el` store on screen ON_STOP (leaving the file / background / kill). */
+     * `.el` store on screen ON_STOP (leaving the file / background / kill).
+     * Delegates to the store's own scope ([FoldingStateStore.flushAsync]) so the
+     * write survives this ViewModel being cleared immediately after ON_STOP. */
     fun flushFoldingStore() {
-        viewModelScope.launch { foldingStore?.flushOnStop() }
+        foldingStore?.flushAsync()
     }
 
     /** Collapses/expands one headline; descendants follow the folding model. */

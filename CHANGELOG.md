@@ -13,7 +13,7 @@
 
 ### Added
 
-- **Folding живёт между сессиями** (S-046, T-264): свёрнутость outline — в app-private `filesDir/andromacs-folding.el` (формат как в Emacs, дебаунс ~1 с, flush при выходе, GC по живым файлам зеркала; запись побеждает `#+STARTUP:`, пустая = всё развёрнуто); UI/сигнатура `FoldingState` не менялись. Live-гейт (`fold_persist`) — следующей сессией с эмулятором.
+- **Folding живёт между сессиями** (S-046, T-264): свёрнутость outline — в app-private `filesDir/andromacs-folding.el` (формат как в Emacs, дебаунс ~1 с, flush при выходе, GC по живым файлам зеркала; запись побеждает `#+STARTUP:`, пустая = всё развёрнуто); UI/сигнатура `FoldingState` не менялись. Live-гейт: Maestro `fold_persist` + instrumented на эмуляторе — зелёные.
 - **M-x: org-clocktable** (S-045, T-258): ASCII-таблица затраченного
   времени (файл/все файлы, сегодня/неделя) в буфере `*Clocktable*`;
   через Emacs-движок, без него — сообщение.

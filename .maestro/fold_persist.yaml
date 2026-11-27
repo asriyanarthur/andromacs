@@ -1,0 +1,164 @@
+appId: com.example.andromacs
+name: "fold_persist: свёртка живёт между сессиями (S-046, T-264)"
+
+---
+# S-046 (T-264, AC-1/AC-2/AC-3): folding персистится в app-private
+# filesDir/andromacs-folding.el и восстанавливается после kill+reopen,
+# ПОБЕЖДАЯ #+STARTUP:. Флоу проверяет оба сценария:
+#   A) узел развёрнут вручную поверх STARTUP overview → фон (ON_STOP flush) →
+#      stopApp (kill процесса) → launchApp → reopen → узел всё ещё развёрнут
+#      (запись победила STARTUP), соседний узел остался свёрнут;
+#   B) файл без записи (fold-persist-fresh.org) → открывается по STARTUP
+#      overview (дети скрыты) — поведение S-040 не меняется (AC-2).
+#
+# Фикстуры восстановлены per-flow reseed (T-215); .el-стор переживает reseed
+# (он в filesDir, не в seed-папке), pm clear — однократный (run.sh). Поэтому
+# fold-persist-fresh.org не трогается ни этим, ни другими флоу — записи нет.
+# Свёртка/развёртка узла — меню строки: короткий тап → «Развернуть поддерево»/
+# «Свернуть поддерево» (S-032 FR-C3, паттерн флоу 35). Трассировка R-TRACE.
+
+- launchApp
+# Состояние: домашний экран — повестка, папка выбрана (флоу 00).
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+
+# --- Шаг A1: открыть fold-persist.org через drawer (паттерн 30b/39a) --------
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+- repeat:
+    times: 3
+    while:
+      notVisible: "Обновить список"
+    commands:
+      - swipe:
+          start: "10%, 50%"
+          end: "90%, 50%"
+          duration: 500
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      text: "fold-persist\\.org"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "fold-persist.org"
+# Состояние: outline fold-persist.org загружен; STARTUP overview применён
+# (S-040 FR-3): все родители свёрнуты, видны только заголовки верхнего уровня.
+- extendedWaitUntil:
+    visible: ".*Проект Альфа.*"
+    timeout: 30000
+
+# Шаг A2: STARTUP overview — дети свёрнуты (запись ещё нет, первый запуск).
+- assertVisible: ".*Проект Бета.*"
+- assertNotVisible: ".*Задача один.*"
+- assertNotVisible: ".*Подзадача Бета.*"
+
+# Шаг A3: короткий тап по «Проект Альфа» → меню строки → «Развернуть поддерево»
+# (узел свёрнут STARTUP'ом, hasChildren → пункт «Развернуть»). Это мутация
+# folding → scheduleWrite (дебаунс ~1 с) + ON_STOP-flush при выходе (FR-2/FR-3).
+- tapOn:
+    text: ".*Проект Альфа.*"
+    index: 0
+- extendedWaitUntil:
+    visible: "Развернуть поддерево"
+    timeout: 15000
+- tapOn: "Развернуть поддерево"
+# Состояние: меню закрыто, «Проект Альфа» развёрнут — дети видны; «Проект Бета»
+# по-прежнему свёрнут (его не трогали). Персистентный снимок теперь ОТЛИЧАЕТСЯ
+# от STARTUP overview (Альфа развёрнут).
+- extendedWaitUntil:
+    visible: ".*Задача один.*"
+    timeout: 15000
+- assertVisible: ".*Задача два.*"
+- assertNotVisible: ".*Подзадача Бета.*"
+
+# Шаг A4: фон — HOME → ON_STOP → flushFoldingStore немедленно пишет .el (FR-3).
+- pressKey: HOME
+# Состояние: приложение в фоне, снимок свёртки записан в filesDir.
+
+# Шаг A5: kill процесса (force-stop) — моделирует завершение между сессиями.
+- stopApp
+# Состояние: процесс убит; .el остался на диске (app-private filesDir).
+
+# Шаг A6: новый процесс → повестка (навигация in-memory, не персистится).
+- launchApp
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+
+# --- Шаг A7: reopen fold-persist.org — свёртка восстановлена из .el -----------
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+- repeat:
+    times: 3
+    while:
+      notVisible: "Обновить список"
+    commands:
+      - swipe:
+          start: "10%, 50%"
+          end: "90%, 50%"
+          duration: 500
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      text: "fold-persist\\.org"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "fold-persist.org"
+- extendedWaitUntil:
+    visible: ".*Проект Альфа.*"
+    timeout: 30000
+
+# Шаг A8 (AC-1): запись ПОБЕДИЛА STARTUP overview — «Проект Альфа» развёрнут
+# (дети видны), хотя STARTUP overview свернул бы его. «Проект Бета» свёрнут
+# (в снимке он остался свёрнутым) — его ребёнок скрыт.
+- assertVisible: ".*Задача один.*"
+- assertVisible: ".*Задача два.*"
+- assertNotVisible: ".*Подзадача Бета.*"
+
+# --- Шаг B1: файл без записи → STARTUP (AC-2) --------------------------------
+- back
+# Состояние: повестка (outline закрыт, сужения не было).
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 15000
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+- repeat:
+    times: 3
+    while:
+      notVisible: "Обновить список"
+    commands:
+      - swipe:
+          start: "10%, 50%"
+          end: "90%, 50%"
+          duration: 500
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      text: "fold-persist-fresh\\.org"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "fold-persist-fresh.org"
+- extendedWaitUntil:
+    visible: ".*Раздел Гамма.*"
+    timeout: 30000
+
+# Шаг B2 (AC-2): записи для этого файла нет → STARTUP overview как в S-040:
+# заголовки верхнего уровня видны, дети скрыты.
+- assertVisible: ".*Раздел Дельта.*"
+- assertNotVisible: ".*Пункт гамма.*"
+# T-264 (R-TRACE): финальное состояние — outline fold-persist-fresh.org,
+# STARTUP overview, drawer закрыт.

@@ -8,8 +8,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -124,5 +124,29 @@ class FoldingStateStoreTest {
         // A subsequent scheduleWrite of a live path must not throw on a broken file.
         st.scheduleWrite("root/a.org", FoldingState(collapsed = setOf(FoldingKey(1, 1))))
         advanceTimeBy(1100)
+    }
+
+    @Test
+    fun `debounce fires at exactly 1000 ms and not at 999`() = runTest {
+        val dir = File.createTempFile("folding", "dir").apply { delete(); mkdir() }
+        val st = store(dir, scope = this, ioDispatcher = this.coroutineContext[CoroutineDispatcher] ?: Dispatchers.Main)
+        st.loadOnce()
+        st.scheduleWrite("root/a.org", FoldingState(collapsed = setOf(FoldingKey(4, 1))))
+        advanceTimeBy(999)
+        assertFalse(File(dir, FoldingStateStore.FILE_NAME).exists())
+        advanceTimeBy(1) // reach the 1000 ms boundary: the debounce fires
+        advanceUntilIdle() // flush the write task the debounce queued
+        assertEquals(setOf(FoldingKey(4, 1)), readFile(dir).getValue("root/a.org").collapsed)
+    }
+
+    @Test
+    fun `flushAsync writes on the store scope without a caller coroutine`() = runTest {
+        val dir = File.createTempFile("folding", "dir").apply { delete(); mkdir() }
+        val st = store(dir, scope = this, ioDispatcher = this.coroutineContext[CoroutineDispatcher] ?: Dispatchers.Main)
+        st.loadOnce()
+        st.scheduleWrite("root/a.org", FoldingState(collapsed = setOf(FoldingKey(6, 1))))
+        st.flushAsync() // fire-and-forget on the store scope (applicationScope in prod)
+        advanceUntilIdle()
+        assertEquals(setOf(FoldingKey(6, 1)), readFile(dir).getValue("root/a.org").collapsed)
     }
 }

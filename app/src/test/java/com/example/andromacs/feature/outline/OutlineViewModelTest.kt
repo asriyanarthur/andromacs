@@ -2059,6 +2059,66 @@ class OutlineViewModelTest {
         assertEquals(viewModel.folding.value.collapsed, map.getValue("todo.org").collapsed)
     }
 
+    /** TC-3 / AC-3 (S-046): an empty persisted entry means "touched, everything
+     *  expanded" — it beats STARTUP overview and opens the tree expanded. */
+    @Test
+    fun `load with an empty persisted entry expands everything over STARTUP overview`() = runTest {
+        Dispatchers.resetMain()
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val dir = java.io.File.createTempFile("folding", "dir").apply { delete(); mkdir() }
+        val store = FoldingStateStore(
+            file = java.io.File(dir, FoldingStateStore.FILE_NAME),
+            livePaths = { setOf("todo.org") },
+            scope = this,
+            ioDispatcher = dispatcher,
+        )
+        java.io.File(dir, FoldingStateStore.FILE_NAME).writeText(
+            FoldingStatePersistence.write(
+                linkedMapOf("todo.org" to FoldingState())
+            ).joinToString("\n") + "\n",
+        )
+        val repository = FakeOutlineRepository(
+            OutlineLoadResult.Loaded(startupDocument, startupRaw)
+        )
+        val viewModel = viewModel(repository, foldingStore = store, ioDispatcher = dispatcher)
+        viewModel.load()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.folding.value.collapsed.isEmpty())
+    }
+
+    /** TC-3 / FR-3 (S-046): flushFoldingStore writes immediately on ON_STOP —
+     *  no need to wait out the ~1 s debounce. */
+    @Test
+    fun `flushFoldingStore writes immediately without the debounce wait`() = runTest {
+        Dispatchers.resetMain()
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val dir = java.io.File.createTempFile("folding", "dir").apply { delete(); mkdir() }
+        val store = FoldingStateStore(
+            file = java.io.File(dir, FoldingStateStore.FILE_NAME),
+            livePaths = { setOf("todo.org") },
+            scope = this,
+            ioDispatcher = dispatcher,
+        )
+        val repository = FakeOutlineRepository(
+            OutlineLoadResult.Loaded(startupDocument, startupRaw)
+        )
+        val viewModel = viewModel(repository, foldingStore = store, ioDispatcher = dispatcher)
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.toggleFolding(startupDocument.roots[0])
+        viewModel.flushFoldingStore() // ON_STOP hook — fire-and-forget on store scope
+        advanceUntilIdle()
+
+        val map = FoldingStatePersistence.read(
+            java.io.File(dir, FoldingStateStore.FILE_NAME).readLines()
+        )
+        assertEquals(viewModel.folding.value.collapsed, map.getValue("todo.org").collapsed)
+    }
+
     private class FakeOutlineRepository(
         var result: OutlineLoadResult = OutlineLoadResult.Loaded(
             TestDocuments.parse(listOf("* Task")),

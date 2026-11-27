@@ -88,6 +88,14 @@ class FoldingStateStore(
         }
     }
 
+    /** FR-3 fire-and-forget variant for the screen ON_STOP hook: runs on the
+     *  store's own scope (the app [applicationScope] in production), so the
+     *  flush survives the ViewModel being cleared right after ON_STOP — a
+     *  `viewModelScope` launch could be cancelled before the write lands. */
+    fun flushAsync() {
+        scope.launch { flushOnStop() }
+    }
+
     /** Resets the in-memory cache (tests / process-level reinit). Not in the hot path. */
     fun resetForTest() {
         pendingWrite?.cancel()
