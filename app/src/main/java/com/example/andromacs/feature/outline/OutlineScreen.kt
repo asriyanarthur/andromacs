@@ -61,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -71,6 +72,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
 import com.example.andromacs.core.editor.ClockEngine
@@ -147,6 +150,12 @@ fun OutlineRoute(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onOpenDrawer: (() -> Unit)? = null,
+    /**
+     * Cross-session folding persistence (S-046, T-264): the app-private
+     * `andromacs-folding.el` store. `null` (previews/direct calls) keeps the
+     * pre-S-046 in-session-only behaviour (FR-1 fallback = STARTUP).
+     */
+    foldingStore: FoldingStateStore? = null,
     /**
      * Быстрая панель-меню левого свайпа (S-038 FR-G3 ред. T-228): открытость
      * hoisted в AppRoot (паттерн S-039 FR-C5); дефолты — прямые вызовы/тесты.
@@ -289,9 +298,21 @@ fun OutlineRoute(
             initialFocus = initialFocus,
             fallbackTodoKeywords = todoKeywords,
             bufferRegistry = bufferRegistry,
+            foldingStore = foldingStore,
         ),
     )
     LaunchedEffect(relativePath, refreshKey) { viewModel.load() }
+    // S-046 FR-3 (T-264): flush the in-memory folding snapshot to the `.el`
+    // store on ON_STOP (leaving the file / background / kill) — best-effort,
+    // the debounced write is the primary path.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) viewModel.flushFoldingStore()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     // S-041 FR-B5 (T-238): the scroll position comes back from the registry
     // cache when returning to the buffer; the snapshot (folding + scroll) is
     // taken when the outline leaves composition. The cache is keyed by path,

@@ -8,6 +8,9 @@ import com.example.andromacs.core.emacs.OutlineQueryResult
 import com.example.andromacs.core.io.link.ResolvedLink
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventLog
+import com.example.andromacs.core.parser.FoldingKey
+import com.example.andromacs.core.parser.FoldingState
+import com.example.andromacs.core.parser.FoldingStatePersistence
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgLinkParser
 import com.example.andromacs.TestDocuments
@@ -41,6 +44,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -1855,6 +1859,7 @@ class OutlineViewModelTest {
         session: NarrowingSession = NarrowingSession(),
         fallbackTodoKeywords: com.example.andromacs.core.parser.TodoKeywordSet =
             com.example.andromacs.core.parser.TodoKeywordSet.DEFAULT,
+        foldingStore: FoldingStateStore? = null,
     ): OutlineViewModel = OutlineViewModel(
         relativePath = path,
         repository = repository,
@@ -1868,6 +1873,7 @@ class OutlineViewModelTest {
         initialStartLine = initialStartLine,
         initialFocus = initialFocus,
         fallbackTodoKeywords = fallbackTodoKeywords,
+        foldingStore = foldingStore,
     )
 
     private class FakeTodoCycleRepository(
@@ -1965,6 +1971,95 @@ class OutlineViewModelTest {
         }
 
         override suspend fun totals(relativePath: String): Map<Int, Duration> = totals
+    }
+
+    /** TC-3 (S-046 FR-1): a persisted snapshot for the path wins over STARTUP. */
+    @Test
+    fun `load restores the persisted folding over STARTUP overview`() = runTest {
+        Dispatchers.resetMain()
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val dir = java.io.File.createTempFile("folding", "dir").apply { delete(); mkdir() }
+        val relativePath = "todo.org"
+        val store = FoldingStateStore(
+            file = java.io.File(dir, FoldingStateStore.FILE_NAME),
+            livePaths = { setOf(relativePath) },
+            scope = this,
+            ioDispatcher = dispatcher,
+        )
+        java.io.File(dir, FoldingStateStore.FILE_NAME).writeText(
+            FoldingStatePersistence.write(
+                linkedMapOf(relativePath to FoldingState(collapsed = setOf(FoldingKey(3, 2))))
+            ).joinToString("\n") + "\n",
+        )
+        val repository = FakeOutlineRepository(
+            OutlineLoadResult.Loaded(startupDocument, startupRaw)
+        )
+        val viewModel = viewModel(repository, path = relativePath, foldingStore = store, ioDispatcher = dispatcher)
+        viewModel.load()
+        advanceUntilIdle()
+
+        val collapsed = viewModel.folding.value.collapsed
+        assertEquals(setOf(FoldingKey(3, 2)), collapsed)
+    }
+
+    /** TC-3: an untouched path (no persisted entry) keeps the STARTUP default. */
+    @Test
+    fun `load without a persisted entry keeps STARTUP and writes no store file`() = runTest {
+        Dispatchers.resetMain()
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val dir = java.io.File.createTempFile("folding", "dir").apply { delete(); mkdir() }
+        val store = FoldingStateStore(
+            file = java.io.File(dir, FoldingStateStore.FILE_NAME),
+            livePaths = { setOf("todo.org") },
+            scope = this,
+            ioDispatcher = dispatcher,
+        )
+        val repository = FakeOutlineRepository(
+            OutlineLoadResult.Loaded(startupDocument, startupRaw)
+        )
+        val viewModel = viewModel(repository, foldingStore = store, ioDispatcher = dispatcher)
+        viewModel.load()
+        advanceUntilIdle()
+
+        // S-040 FR-3: overview collapses the parents... from the directive file.
+        assertTrue(viewModel.folding.value.collapsed.isNotEmpty())
+        assertFalse(java.io.File(dir, FoldingStateStore.FILE_NAME).exists())
+    }
+
+    /** FR-2: an in-session toggle schedules a debounced snapshot write. */
+    @Test
+    fun `toggle folding schedules a debounced store write`() = runTest {
+        Dispatchers.resetMain()
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val dir = java.io.File.createTempFile("folding", "dir").apply { delete(); mkdir() }
+        val store = FoldingStateStore(
+            file = java.io.File(dir, FoldingStateStore.FILE_NAME),
+            livePaths = { setOf("todo.org") },
+            scope = this,
+            ioDispatcher = dispatcher,
+        )
+        val repository = FakeOutlineRepository(
+            OutlineLoadResult.Loaded(startupDocument, startupRaw)
+        )
+        val viewModel = viewModel(repository, foldingStore = store, ioDispatcher = dispatcher)
+        viewModel.load()
+        advanceUntilIdle()
+        java.io.File("/tmp/dbg_folding.txt").writeText("after-load: ${viewModel.folding.value.collapsed}\n")
+
+        viewModel.toggleFolding(startupDocument.roots[0])
+        java.io.File("/tmp/dbg_folding.txt").appendText("after-toggle: ${viewModel.folding.value.collapsed}\n")
+        advanceTimeBy(1100)
+        java.io.File("/tmp/dbg_folding.txt").appendText("file-content: ${java.io.File(dir, FoldingStateStore.FILE_NAME).readText()}\n")
+        val map = FoldingStatePersistence.read(
+            java.io.File(dir, FoldingStateStore.FILE_NAME).readLines()
+        )
+        // roots[0] ("Проект") was collapsed by the STARTUP overview, so the
+        // toggle REMOVES it: snapshot == post-toggle in-memory folding.
+        assertEquals(1, map.size)
+        assertEquals(viewModel.folding.value.collapsed, map.getValue("todo.org").collapsed)
     }
 
     private class FakeOutlineRepository(

@@ -154,6 +154,16 @@ class OutlineViewModel(
      * pre-M54 always-reload behaviour.
      */
     private val bufferRegistry: BufferRegistry? = null,
+    /**
+     * Cross-session folding persistence (S-046, T-264): the app-private `.el`
+     * store (`filesDir/andromacs-folding.el`). `null` (direct calls/tests, the
+     * M54 no-store path) keeps the pre-S-046 behaviour — in-session folding
+     * only, reset on reload (FR-1 fallback = STARTUP). When non-null, [load]
+     * restores the persisted per-file folding AFTER the narrowing replay and
+     * AFTER STARTUP-initial folding, and every folding mutation schedules a
+     * debounced full-snapshot write (FR-2) plus the ON_STOP flush (FR-3).
+     */
+    private val foldingStore: FoldingStateStore? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<OutlineState>(OutlineState.Loading)
@@ -394,11 +404,26 @@ class OutlineViewModel(
                     // NEW VM; the registry cache is the source of restoration.
                     val revision = withContext(ioDispatcher) { repository.revision(relativePath) }
                     val cached = registry?.outlineState(relativePath)
-                    val base = cached?.folding?.takeIf {
+                    // S-041 FR-B5 first: the LIVE-buffer registry cache of the SAME
+                    // mirror revision wins over the persisted store — a retained VM /
+                    // returning to a live buffer must not read the `.el` file back:
+                    // the in-memory snapshot is fresher than the last debounced write.
+                    val registryBase = cached?.folding?.takeIf {
                         revision != null && cached.mirrorRevision == revision
                     }
+                    val persistedBase: FoldingState? =
+                        if (registryBase != null) null else foldingStore?.loadOnce()?.get(relativePath)
+                    val base = registryBase ?: persistedBase
                     _folding.value = initialFolding(result.document, result.rawText, base)
                     registry?.saveOutlineRevision(relativePath, revision)
+                    AppLog.event(
+                        "ui.outline.folding.restore",
+                        attributes = mapOf(
+                            "path" to relativePath,
+                            "restored" to _folding.value.collapsed.size.toString(),
+                            "source" to if (persistedBase != null) "persisted" else "startup",
+                        ),
+                    )
                     // Published LAST — the first tree frame is the final one.
                     _state.value = OutlineState.Loaded(
                         document = result.document,
@@ -831,6 +856,12 @@ class OutlineViewModel(
         load()
     }
 
+    /** S-046 FR-3: best-effort flush of the current folding snapshot to the
+     * `.el` store on screen ON_STOP (leaving the file / background / kill). */
+    fun flushFoldingStore() {
+        viewModelScope.launch { foldingStore?.flushOnStop() }
+    }
+
     /** Collapses/expands one headline; descendants follow the folding model. */
     fun toggleFolding(headline: Headline) {
         AppLog.event(
@@ -838,6 +869,7 @@ class OutlineViewModel(
             attributes = mapOf("line" to headline.startLine.toString()),
         )
         _folding.value = _folding.value.toggle(headline)
+        foldingStore?.scheduleWrite(relativePath, _folding.value) // S-046 FR-2
     }
 
     /** Collapses every parent of the currently loaded document. */
@@ -846,6 +878,7 @@ class OutlineViewModel(
         AppLog.measure(PERF_OUTLINE_COLLAPSE_ALL) {
             _folding.value = _folding.value.collapseAll(document)
         }
+        foldingStore?.scheduleWrite(relativePath, _folding.value) // S-046 FR-2
     }
 
     /** Expands every headline of the currently loaded document. */
@@ -853,6 +886,7 @@ class OutlineViewModel(
         AppLog.measure(PERF_OUTLINE_EXPAND_ALL) {
             _folding.value = _folding.value.expandAll()
         }
+        foldingStore?.scheduleWrite(relativePath, _folding.value) // S-046 FR-2
     }
 
     /** Replaces the sparse-tree filter; the focus (if any) is preserved. */
@@ -863,6 +897,7 @@ class OutlineViewModel(
         // Clearing the filter does not replay STARTUP (folding stays as is).
         if (filter.isActive) {
             _folding.value = FoldingState()
+            foldingStore?.scheduleWrite(relativePath, _folding.value) // S-046 FR-2
         }
         _focusLost.value = false
         syncNarrowing()
@@ -1024,6 +1059,7 @@ class OutlineViewModel(
             initialFocus: Boolean = true,
             fallbackTodoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
             bufferRegistry: BufferRegistry? = null,
+            foldingStore: FoldingStateStore? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1044,6 +1080,7 @@ class OutlineViewModel(
                     initialFocus = initialFocus,
                     fallbackTodoKeywords = fallbackTodoKeywords,
                     bufferRegistry = bufferRegistry,
+                    foldingStore = foldingStore,
                 ) as T
             }
         }

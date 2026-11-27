@@ -877,6 +877,7 @@ internal fun AppRoot(
                 // существующий PropertiesRepository (save-pipeline, T-051).
                 propertiesRepository = container.propertiesRepository,
                 engine = { container.emacsEngine },
+                foldingStore = container.foldingStore,
                 backGuard = outlineGuard,
                 bufferRegistry = bufferRegistry,
                 onBack = pop,

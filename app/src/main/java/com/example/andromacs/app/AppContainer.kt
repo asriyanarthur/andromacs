@@ -75,6 +75,7 @@ import com.example.andromacs.feature.editor.EditorDocumentRepository
 import com.example.andromacs.feature.editor.EditorSaveRepository
 import com.example.andromacs.feature.editor.MirrorEditorDocumentRepository
 import com.example.andromacs.feature.links.IdLinkRepository
+import com.example.andromacs.feature.outline.FoldingStateStore
 import com.example.andromacs.feature.outline.MirrorOutlineDocumentRepository
 import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.feature.outline.OutlineDocumentRepository
@@ -146,6 +147,26 @@ class AppContainer(context: Context) {
 
     /** Private mirror under `filesDir/mirror` (S-003); created on first use from T-017. */
     val mirrorStore: MirrorStore by lazy { AndroidMirrorStore.create(appContext) }
+
+    /** Cross-session folding snapshot store (S-046, T-264): the app-private
+     * `filesDir/andromacs-folding.el` file, GC'ed against live mirror paths
+     * (FR-6). One instance per container; per-path snapshots inside it. */
+    val foldingStore: FoldingStateStore by lazy {
+        FoldingStateStore(
+            file = File(appContext.filesDir, FoldingStateStore.FILE_NAME),
+            livePaths = { liveMirrorPaths() },
+            scope = applicationScope,
+        )
+    }
+
+    /** FR-6 GC source for [foldingStore]: every mirror file path (mirror-
+     * relative, `rootId/file.org`) — keys whose mirror file was deleted fall
+     * out of the snapshot on the next write (entries are never resurrected). */
+    private fun liveMirrorPaths(): Set<String> =
+        emacsWorkingDirectory.walkTopDown()
+            .filter { it.isFile }
+            .map { it.relativeTo(emacsWorkingDirectory).path }
+            .toSet()
 
     /** Shared foreground/background mirror sync status (T-020). */
     val mirrorStatusStore: MirrorStatusStore = MirrorStatusStore()

@@ -8,8 +8,10 @@ package com.example.andromacs.core.parser
  * if positions are reused after a reload/reparse (or a caller mixes states
  * from different documents), a line that changed its heading level will not be
  * silently treated as the same node. Folding state is per-open-document and is
- * reset when a document is reloaded; it is never persisted (OQ-006: in-memory
- * for M3/M4).
+ * reset on each reload in-session; between sessions it is persisted to the
+ * app-private `andromacs-folding.el` store (S-046, T-264) — the OQ-006
+ * "in-memory for M3/M4" note is superseded by the owner decision of 2026-11-27
+ * (folding lives in a `.el` file, like Emacs).
  */
 data class FoldingKey(
     val startLine: Int,
@@ -31,10 +33,10 @@ data class FoldingKey(
 /**
  * Immutable folding state of one outline (S-004 FR-8, T-026).
  *
- * Operations return a new state; the UI/ViewModel holds it in memory only
- * (OQ-006). Collapsing a parent hides its whole subtree; expanding it shows
- * the children again, **including independently collapsed children** whose
- * own keys are preserved. [collapseAll] collapses every headline that has
+ * Operations return a new state; the UI/ViewModel holds it in memory. In-session
+ * it is reset on reload (S-040 FR-5); the cross-session persistence layer
+ * (S-046, T-264) reads/writes this same state from the app-private
+ * `andromacs-folding.el` store. [collapseAll] collapses every headline that has
  * children; [expandAll] clears the set.
  */
 data class FoldingState(
