@@ -35,7 +35,7 @@
 
 - Рекурсивный обход: `DocumentsContract.buildChildDocumentsUriUsingTree` + один курсор на
   директорию (ADR-0011); `DocumentFile` не используется.
-- Фильтр: имя заканчивается на `.org` (case-insensitive — открытый вопрос, см. OPEN-QUESTIONS).
+- Фильтр: имя заканчивается на `.org` (case-insensitive; `*.org_archive` по умолчанию **не** включаются — OQ-005 закрыт 2026-11-27; включение — настройка `scan_include_org_archive`, см. OPEN-QUESTIONS).
 - Пропускать скрытые файлы/папки (`.git`, `.DS_Store`, `~`-файлы) — конфигурируемо, дефолт: пропускать.
 - Скан — в `Dispatchers.IO` (ручной/foreground) и в WorkManager (T-020: periodic unique
   work, дефолт 6 ч; минимум WorkManager 15 мин; unique manual work для немедленного sync).
