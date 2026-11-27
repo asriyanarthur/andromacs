@@ -188,9 +188,13 @@ class OutlineViewModel(
     private val _folding = MutableStateFlow(FoldingState())
 
     /**
-     * In-memory folding state (OQ-006 default: not persisted; persistence is
-     * M4+). It is reset whenever the document is (re)loaded; the file's
-     * `#+STARTUP:` visibility is then replayed (S-040 FR-5, T-231).
+     * In-session folding state (S-004 FR-8, T-026): restored per (re)load from
+     * the base (registry snapshot of the same mirror revision, the persisted
+     * `.el` store, or STARTUP replay — S-040 FR-5 / S-046 FR-1, T-264) and
+     * mutated by the user. Mutations schedule a debounced write to
+     * [foldingStore]; ON_STOP flushes best-effort. Between-sessions persistence
+     * lives in [foldingStore]; narrowing and scroll are NOT persisted
+     * (OQ-017 closed).
      */
     val folding: StateFlow<FoldingState> = _folding.asStateFlow()
 
@@ -447,12 +451,15 @@ class OutlineViewModel(
      * reveal target are expanded (pattern `org-reveal`): the target is the
      * resolved narrowing focus, or the [initialStartLine] headline when the
      * file was opened without focusing (scroll-only, S-032 FR-B2). The target
-     * itself keeps the state the directive gives it. The reset-per-load
-     * semantics (OQ-006) is unchanged: manual folding lives until a reload.
+     * itself keeps the state the directive gives it.
      *
-     * [base] (S-041 FR-B5, T-238): a cached folding of the same mirror
-     * revision replaces the STARTUP base — returning to a buffer restores
-     * the user's folding; the reveal-target ancestors are still expanded.
+     * [base] (S-041 FR-B5, T-238, S-046 FR-1, T-264): a cached folding of the
+     * same mirror revision wins first; otherwise the persisted `.el` store
+     * entry for the path (S-046: the persisted snapshot beats STARTUP, an
+     * empty entry means "touched, everything expanded"); last comes STARTUP.
+     * In-session the manual folding still lives until a reload (OQ-006); the
+     * cross-session layer is the store, narrowing/scroll are never persisted
+     * (OQ-017).
      */
     private fun initialFolding(
         document: OrgDocument,

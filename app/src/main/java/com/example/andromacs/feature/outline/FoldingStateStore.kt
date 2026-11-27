@@ -1,5 +1,6 @@
 package com.example.andromacs.feature.outline
 
+import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.FoldingStatePersistence
 import java.io.File
@@ -47,6 +48,11 @@ class FoldingStateStore(
 
     @Volatile private var cache: Map<String, FoldingState>? = null
     @Volatile private var pendingWrite: Job? = null
+    /** FR-8 §8 «не пишем лишний раз»: set only by an actual folding mutation
+     *  ([scheduleWrite]); cleared after a successful snapshot write or when an
+     *  explicit empty write is requested. A flush with nothing to persist is
+     *  a no-op instead of touching the file. */
+    @Volatile private var dirty = false
 
     /** FR-1: reads the file once per process (lazy); missing/corrupt → empty map. */
     suspend fun loadOnce(): Map<String, FoldingState> {
@@ -56,10 +62,12 @@ class FoldingStateStore(
         return read
     }
 
-    /** FR-2: coalesced full-snapshot write; the path's latest snapshot wins. */
+    /** FR-2: coalesced full-snapshot write after a real mutation; the path's
+     *  latest snapshot wins. */
     fun scheduleWrite(path: String, snapshot: FoldingState) {
         val current = cache ?: emptyMap()
         cache = current + (path to snapshot)
+        dirty = true
         pendingWrite?.cancel()
         pendingWrite = scope.launch {
             delay(DEBOUNCE_MS)
@@ -67,10 +75,12 @@ class FoldingStateStore(
         }
     }
 
-    /** FR-3: immediate best-effort flush (screen ON_STOP); cancels the debounce. */
+    /** FR-3: immediate best-effort flush (screen ON_STOP); cancels the
+     *  debounce and skips the write when nothing was mutated (FR-8 §8). */
     suspend fun flushOnStop() {
         pendingWrite?.cancel()
         pendingWrite = null
+        if (!dirty) return
         try {
             writeSnapshot()
         } catch (_: Exception) {
@@ -83,22 +93,50 @@ class FoldingStateStore(
         pendingWrite?.cancel()
         pendingWrite = null
         cache = null
+        dirty = false
     }
 
     private suspend fun readFileSafe(): Map<String, FoldingState> =
         withContext(ioDispatcher) {
+            val existed = file.exists()
             try {
-                if (!file.exists()) emptyMap() else FoldingStatePersistence.read(file.readLines())
+                if (!existed) return@withContext emptyMap()
+                val content = file.readLines()
+                if (content.isEmpty()) return@withContext emptyMap()
+                val read = FoldingStatePersistence.read(content)
+                if (read.isEmpty()) {
+                    // FR-7 journal: a present non-empty file that yields no
+                    // entries is corrupt / version≠1 (a genuinely empty state
+                    // deletes the file on write instead of storing it).
+                    AppLog.event(
+                        "ui.outline.folding.store",
+                        attributes = mapOf("error" to "parse", "file" to file.name),
+                    )
+                }
+                read
             } catch (_: IOException) {
+                AppLog.event(
+                    "ui.outline.folding.store",
+                    attributes = mapOf("error" to "unreadable", "file" to file.name),
+                )
                 emptyMap()
             } catch (_: SecurityException) {
+                AppLog.event(
+                    "ui.outline.folding.store",
+                    attributes = mapOf("error" to "unreadable", "file" to file.name),
+                )
                 emptyMap()
             } catch (_: Exception) {
+                AppLog.event(
+                    "ui.outline.folding.store",
+                    attributes = mapOf("error" to "parse", "file" to file.name),
+                )
                 emptyMap()
             }
         }
 
     private suspend fun writeSnapshot() {
+        if (!dirty) return
         val map = cache ?: return
         withContext(ioDispatcher) {
             try {
@@ -108,6 +146,7 @@ class FoldingStateStore(
                 if (lines.isEmpty()) {
                     try {
                         file.delete()
+                        dirty = false
                     } catch (_: Exception) {
                         // GC to an empty state: deleting is best-effort too.
                     }
@@ -122,6 +161,7 @@ class FoldingStateStore(
                     if (!moved) {
                         Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
                     }
+                    dirty = false
                 } finally {
                     if (tmp.exists()) tmp.delete()
                 }

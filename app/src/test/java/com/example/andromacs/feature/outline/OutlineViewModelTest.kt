@@ -1989,7 +1989,7 @@ class OutlineViewModelTest {
         )
         java.io.File(dir, FoldingStateStore.FILE_NAME).writeText(
             FoldingStatePersistence.write(
-                linkedMapOf(relativePath to FoldingState(collapsed = setOf(FoldingKey(3, 2))))
+                linkedMapOf(relativePath to FoldingState(collapsed = setOf(FoldingKey(2, 2))))
             ).joinToString("\n") + "\n",
         )
         val repository = FakeOutlineRepository(
@@ -2000,7 +2000,7 @@ class OutlineViewModelTest {
         advanceUntilIdle()
 
         val collapsed = viewModel.folding.value.collapsed
-        assertEquals(setOf(FoldingKey(3, 2)), collapsed)
+        assertEquals(setOf(FoldingKey(2, 2)), collapsed)
     }
 
     /** TC-3: an untouched path (no persisted entry) keeps the STARTUP default. */
@@ -2047,12 +2047,9 @@ class OutlineViewModelTest {
         val viewModel = viewModel(repository, foldingStore = store, ioDispatcher = dispatcher)
         viewModel.load()
         advanceUntilIdle()
-        java.io.File("/tmp/dbg_folding.txt").writeText("after-load: ${viewModel.folding.value.collapsed}\n")
 
         viewModel.toggleFolding(startupDocument.roots[0])
-        java.io.File("/tmp/dbg_folding.txt").appendText("after-toggle: ${viewModel.folding.value.collapsed}\n")
         advanceTimeBy(1100)
-        java.io.File("/tmp/dbg_folding.txt").appendText("file-content: ${java.io.File(dir, FoldingStateStore.FILE_NAME).readText()}\n")
         val map = FoldingStatePersistence.read(
             java.io.File(dir, FoldingStateStore.FILE_NAME).readLines()
         )

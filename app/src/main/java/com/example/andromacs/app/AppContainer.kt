@@ -159,18 +159,18 @@ class AppContainer(context: Context) {
         )
     }
 
-    /** FR-6 GC source for [foldingStore]: every mirror file path (mirror-
-     * relative, `rootId/file.org`) — keys whose mirror file was deleted fall
-     * out of the snapshot on the next write (entries are never resurrected). */
-    private fun liveMirrorPaths(): Set<String> =
-        emacsWorkingDirectory.walkTopDown()
-            .filter { it.isFile }
-            .map { it.relativeTo(emacsWorkingDirectory).path }
-            .toSet()
+    /** FR-6 GC source for [foldingStore]: every live mirror file key
+     * (root-relative `<key>`, e.g. "notes.org"; S-003 layout is
+     * `mirror/<rootIdDir>/<key>`, MirrorStore.kt:28) as the STORE KEY space.
+     * [MirrorStore.listRelativeFiles] returns exactly these keys but per single
+     * rootId, so the one-per-app store walks the mirror base and strips the
+     * first path segment instead of guessing rootId hashes (works across all
+     * roots and hashed dir names). Keys whose mirror file was deleted fall out
+     * of the snapshot on the next write (entries are never resurrected). */
+    private fun liveMirrorPaths(): Set<String> = mirrorLiveKeys(emacsWorkingDirectory)
 
     /** Shared foreground/background mirror sync status (T-020). */
     val mirrorStatusStore: MirrorStatusStore = MirrorStatusStore()
-
     /** Mirror base (`filesDir/mirror`); the engine's working directory (ADR-0006). */
     private val emacsWorkingDirectory: File =
         File(appContext.filesDir, AndroidMirrorStore.MIRROR_DIR_NAME)
@@ -772,3 +772,18 @@ class AppContainer(context: Context) {
         }
     }
 }
+
+/** JVM-testable core of [AppContainer.liveMirrorPaths]: walk [mirrorBase]
+ * top-down, keep regular files, strip the first path segment (the root dir)
+ * so the result is the folding-store key space (root-relative keys). Top-level
+ * so it is unit-testable without an Android [Context] (layout is
+ * `mirror/<rootIdDir>/<key>`, MirrorStore.kt:28; dir names are hashed). */
+internal fun mirrorLiveKeys(mirrorBase: File): Set<String> =
+    mirrorBase.walkTopDown()
+        .filter { it.isFile }
+        .mapNotNull { file ->
+            val rel = file.relativeTo(mirrorBase).path.replace(File.separatorChar, '/')
+            val slash = rel.indexOf('/')
+            if (slash < 0) null else rel.substring(slash + 1)
+        }
+        .toSet()
