@@ -77,4 +77,12 @@ interface FolderSettingsRepository {
      * restart; [FontSize.M] (the default look) removes the key.
      */
     suspend fun writeFontSize(size: FontSize)
+
+    /**
+     * Enables/disables the Emacs-style block cursor of the editor
+     * (`emacs_block_cursor`, default `true`, S-047 FR-5, T-269). The editor
+     * observes the DataStore and redraws the caret immediately; `true` (the
+     * default look) removes the key.
+     */
+    suspend fun writeEmacsBlockCursor(enabled: Boolean)
 }

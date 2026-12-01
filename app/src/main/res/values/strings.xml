@@ -579,6 +579,9 @@
     <string name="settings_font_size_s">Маленький</string>
     <string name="settings_font_size_m">Средний</string>
     <string name="settings_font_size_l">Большой</string>
+    <!-- Block cursor (S-047 FR-5, T-269) -->
+    <string name="settings_block_cursor_label">Курсор блоком (как в Emacs)</string>
+    <string name="settings_block_cursor_hint">Прямоугольник на символе в редакторе вместо тонкой палочки.</string>
     <string name="settings_capture_section">Захват</string>
     <string name="settings_capture_templates">Шаблоны захвата</string>
     <!-- Git history (S-035, T-193) -->

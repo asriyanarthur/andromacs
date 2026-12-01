@@ -141,6 +141,17 @@ class AppContainer(context: Context) {
         }
         .distinctUntilChanged()
 
+    /**
+     * The persisted editor block-cursor switch as a live flow (S-047 FR-5,
+     * T-269): AppRoot collects it into the editor route, so a settings change
+     * redraws the caret immediately and survives process death.
+     */
+    val blockCursorChanges: Flow<Boolean> = appContext.folderSettingsDataStore.data
+        .map { preferences ->
+            preferences[DataStoreFolderSettingsRepository.Keys.EMACS_BLOCK_CURSOR] ?: true
+        }
+        .distinctUntilChanged()
+
     val folderAccess: FolderAccess = SafFolderAccess(appContext)
 
     val folderScanner: FolderScanner = SafFolderScanner(appContext)

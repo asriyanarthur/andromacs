@@ -28,6 +28,10 @@ package com.example.andromacs.core.settings
  * @property fontSize UI font size (`font_size`, default [FontSize.M], S-043
  *   FR-1, T-251): scales the typography of every screen; M is the current
  *   look 1:1. Applied immediately and persisted across process death.
+ * @property emacsBlockCursor block cursor of the editor (`emacs_block_cursor`,
+ *   default `true`, S-047 FR-5, T-269): the caret is drawn as a translucent
+ *   box over the character, like Emacs; off restores the thin Compose bar.
+ *   Applied immediately and persisted across process death.
  */
 data class FolderSettings(
     val folderUri: String? = null,
@@ -39,6 +43,7 @@ data class FolderSettings(
     val todoKeywords: String? = null,
     val gitHistoryEnabled: Boolean = true,
     val fontSize: FontSize = FontSize.M,
+    val emacsBlockCursor: Boolean = true,
 ) {
     /** `true` when a folder is selected (the root id may still be `null`). */
     val hasFolder: Boolean

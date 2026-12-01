@@ -93,6 +93,7 @@ fun SettingsRoute(
         onResetTodoKeywords = viewModel::resetTodoKeywords,
         onGitHistoryEnabledChange = viewModel::onGitHistoryEnabledChange,
         onFontSizeChange = viewModel::onFontSizeChange,
+        onBlockCursorChange = viewModel::onBlockCursorChange,
         onOpenCaptureTemplates = {
             AppLog.event("ui.settings.open_capture_templates")
             onOpenCaptureTemplates()
@@ -121,6 +122,7 @@ fun SettingsScreen(
     onResetTodoKeywords: () -> Unit = {},
     onGitHistoryEnabledChange: (Boolean) -> Unit = {},
     onFontSizeChange: (FontSize) -> Unit = {},
+    onBlockCursorChange: (Boolean) -> Unit = {},
     onOpenCaptureTemplates: () -> Unit = {},
     onOpenDiagnostics: () -> Unit = {},
     version: AppVersion = AppVersion.current,
@@ -184,6 +186,30 @@ fun SettingsScreen(
             }
             Text(
                 text = stringResource(R.string.settings_font_size_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            // S-047 FR-5 (T-269): курсор-блок редактора, как в Emacs.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_block_cursor_label),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Spacer(Modifier.weight(1f))
+                Switch(
+                    checked = state.emacsBlockCursor,
+                    onCheckedChange = onBlockCursorChange,
+                    enabled = !state.loading,
+                    modifier = Modifier.testTag("settings-block-cursor"),
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.settings_block_cursor_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -320,5 +320,9 @@ class GitVersioningTest {
         override suspend fun writeFontSize(size: FontSize) {
             settings = settings.copy(fontSize = size)
         }
+
+        override suspend fun writeEmacsBlockCursor(enabled: Boolean) {
+            settings = settings.copy(emacsBlockCursor = enabled)
+        }
     }
 }

@@ -65,6 +65,8 @@ data class SettingsUiState(
     val gitHistoryEnabled: Boolean = true,
     /** UI font size (S-043 FR-1, T-251); M = the current look 1:1. */
     val fontSize: FontSize = FontSize.M,
+    /** Emacs-style block cursor of the editor (S-047 FR-5, T-269; default on). */
+    val emacsBlockCursor: Boolean = true,
 ) {
     /** An empty command selects the bundled engine (ADR-0012). */
     val usingBundled: Boolean get() = commandDraft.isBlank()
@@ -264,6 +266,34 @@ class SettingsViewModel(
         }
     }
 
+    /**
+     * Editor block-cursor switch (S-047 FR-5, T-269). Applied immediately —
+     * the editor observes the DataStore; a failed write rolls the switch back
+     * (the [onFontSizeChange] pattern).
+     */
+    fun onBlockCursorChange(enabled: Boolean) {
+        if (_state.value.emacsBlockCursor == enabled) return
+        _state.update { it.copy(emacsBlockCursor = enabled, errorMessage = null) }
+        viewModelScope.launch {
+            try {
+                settingsRepository.writeEmacsBlockCursor(enabled)
+                AppLog.event(
+                    "ui.settings.block_cursor",
+                    attributes = mapOf("enabled" to enabled.toString()),
+                )
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        emacsBlockCursor = !enabled,
+                        errorMessage = error.message ?: "Cannot save settings",
+                    )
+                }
+            }
+        }
+    }
+
     /** The reason why [text] is not a valid keyword set; `null` when it is. */
     private fun errorOf(text: String): TodoKeywordError? {
         if (text.isBlank()) return null
@@ -415,6 +445,7 @@ class SettingsViewModel(
                     todoKeywordsError = errorOf(settings.todoKeywords.orEmpty()),
                     gitHistoryEnabled = settings.gitHistoryEnabled,
                     fontSize = settings.fontSize,
+                    emacsBlockCursor = settings.emacsBlockCursor,
                 )
             }
 

@@ -227,5 +227,7 @@ class MirrorEmacsExportRepositoryTest {
         override suspend fun writeTodoKeywords(keywords: String?) = Unit
         override suspend fun writeGitHistoryEnabled(enabled: Boolean) = Unit
         override suspend fun writeFontSize(size: FontSize) = Unit
+
+        override suspend fun writeEmacsBlockCursor(enabled: Boolean) = Unit
     }
 }

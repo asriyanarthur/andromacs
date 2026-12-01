@@ -181,6 +181,22 @@ class DataStoreFolderSettingsRepositoryTest {
         assertEquals(FontSize.M, repository.readFolderSettings().fontSize)
     }
 
+    @Test
+    fun `block cursor defaults to on and round-trips`() = runTest {
+        // S-047 FR-5 (T-269): отсутствующий ключ = ON (дефолт спеки).
+        assertTrue(repository.readFolderSettings().emacsBlockCursor)
+
+        repository.writeEmacsBlockCursor(false)
+        assertFalse(repository.readFolderSettings().emacsBlockCursor)
+
+        // ON восстанавливает дефолт: ключ удаляется (паттерн font_size).
+        repository.writeEmacsBlockCursor(true)
+        assertTrue(repository.readFolderSettings().emacsBlockCursor)
+        assertNull(
+            dataStore.data.first()[DataStoreFolderSettingsRepository.Keys.EMACS_BLOCK_CURSOR],
+        )
+    }
+
     private companion object {
         const val TREE_URI = "content://com.android.externalstorage.documents/tree/primary%3AOrg"
         const val OLD_TREE_URI = "content://com.android.externalstorage.documents/tree/primary%3AOld"

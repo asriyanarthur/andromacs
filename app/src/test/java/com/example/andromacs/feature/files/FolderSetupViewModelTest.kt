@@ -1130,6 +1130,11 @@ private class FakeFolderSettingsRepository(
         if (failWrites) error("simulated DataStore write failure")
         settings = settings.copy(fontSize = size)
     }
+
+    override suspend fun writeEmacsBlockCursor(enabled: Boolean) {
+        if (failWrites) error("simulated DataStore write failure")
+        settings = settings.copy(emacsBlockCursor = enabled)
+    }
 }
 
 private class FakeFolderAccess(

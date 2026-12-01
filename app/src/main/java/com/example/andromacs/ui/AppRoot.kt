@@ -238,6 +238,9 @@ internal fun AppRoot(
     // читаются из реестра в момент композиции (всегда свежие).
     var bufferSheetOpen by rememberSaveable { mutableStateOf(false) }
     val emacsEngine by container.emacsEngines.collectAsState()
+    // S-047 FR-5 (T-269): курсор-блок редактора — живая настройка (DataStore),
+    // применяется сразу и переживает смерть процесса (паттерн fontSize).
+    val blockCursorEnabled by container.blockCursorChanges.collectAsState(initial = true)
     // S-044 FR-R2/FR-R3 (T-257): проект-замена — общий диспетчер agenda/
     // outline/editor. Сессия activity-scoped в контейнере; диалоги ввода/
     // dry-run/итога hoisted здесь (паттерн bufferSheetOpen), панель
@@ -835,6 +838,8 @@ internal fun AppRoot(
                 projectReplaceSession = projectReplace,
                 // S-045 FR-C2.1 (T-258): org-clocktable из редактора.
                 onClocktable = { clocktable.openInput(screen.path) },
+                // S-047 FR-5 (T-269): курсор-блок из настроек.
+                blockCursorEnabled = blockCursorEnabled,
             )
 
             is Screen.FileVersions -> FileVersionsRoute(

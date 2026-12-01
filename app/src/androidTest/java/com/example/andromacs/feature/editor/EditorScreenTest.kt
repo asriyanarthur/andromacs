@@ -15,6 +15,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.material3.MaterialTheme
+import kotlin.math.abs
 import androidx.compose.ui.input.key.KeyEvent
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.runtime.getValue
@@ -1386,5 +1392,119 @@ class EditorScreenTest {
         }
         // Буфер не тронут клавишами.
         composeRule.onNodeWithTag("editor-text").assertTextContains("ab\ncd", substring = true)
+    }
+
+    // ------------------------------------------------------------------
+    // Курсор-блок (S-047 FR-5, T-269)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun blockCursor_toggle_changesRender() {
+        var block by mutableStateOf(true)
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(EditorBuffer.fromText("XXXX\n")),
+                    onBackRequested = {},
+                    blockCursorEnabled = block,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        val on = composeRule.onNodeWithTag("editor-text").captureToImage().toPixelMap()
+        block = false
+        composeRule.waitForIdle()
+        val off = composeRule.onNodeWithTag("editor-text").captureToImage().toPixelMap()
+        assertEquals(on.width, off.width)
+        assertEquals(on.height, off.height)
+        var diff = 0
+        for (x in 0 until on.width) {
+            for (y in 0 until on.height) {
+                if (on[x, y] != off[x, y]) diff++
+            }
+        }
+        // Единственное отличие рендера — слой курсора (блок vs палочка).
+        assertTrue("block cursor must change the render (diff=$diff)", diff > 0)
+    }
+
+    @Test
+    fun blockCursor_emptyText_doesNotCrash() {
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(EditorBuffer.fromText("")),
+                    onBackRequested = {},
+                    blockCursorEnabled = true,
+                )
+            }
+        }
+        composeRule.onNodeWithTag("editor-text").assertIsDisplayed()
+    }
+
+    @Test
+    fun blockCursor_cursorAtTextEnd_doesNotCrash() {
+        // Курсор в конце текста (whole-file initial selection = length):
+        // блок рисуется справа от последнего символа (прецедент T-235).
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(EditorBuffer.fromText("ab")),
+                    onBackRequested = {},
+                    blockCursorEnabled = true,
+                )
+            }
+        }
+        composeRule.onNodeWithTag("editor-text").assertIsDisplayed()
+    }
+
+    @Test
+    fun blockCursor_atNewlinePosition_hasFullCellWidth() {
+        // Курсор whole-file initial = length (за финальным \n): блок обязан
+        // иметь ширину ячейки, а не 2 dp (иначе неотличим от палочки).
+        var block by mutableStateOf(true)
+        var expectedBlock by mutableStateOf(Color.Unspecified)
+        composeRule.setContent {
+            AndromacsTheme {
+                expectedBlock = MaterialTheme.colorScheme.primary
+                    .copy(alpha = 0.35f)
+                    .compositeOver(MaterialTheme.colorScheme.surface)
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(EditorBuffer.fromText("XXXX\nYYYY\n")),
+                    onBackRequested = {},
+                    blockCursorEnabled = block,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        val on = composeRule.onNodeWithTag("editor-text").captureToImage().toPixelMap()
+        block = false
+        composeRule.waitForIdle()
+        val off = composeRule.onNodeWithTag("editor-text").captureToImage().toPixelMap()
+
+        fun matches(c: Color): Boolean =
+            abs(c.red - expectedBlock.red) < 0.03f &&
+                abs(c.green - expectedBlock.green) < 0.03f &&
+                abs(c.blue - expectedBlock.blue) < 0.03f
+
+        fun maxRun(map: androidx.compose.ui.graphics.PixelMap): Int {
+            var best = 0
+            for (y in 0 until map.height) {
+                var run = 0
+                for (x in 0 until map.width) {
+                    run = if (matches(map[x, y])) run + 1 else 0
+                    if (run > best) best = run
+                }
+            }
+            return best
+        }
+
+        val onRun = maxRun(on)
+        val offRun = maxRun(off)
+        assertTrue("block must span a full cell: on=$onRun off=$offRun", onRun >= 15)
+        assertTrue("bar must stay thin: on=$onRun off=$offRun", onRun > offRun + 8)
     }
 }

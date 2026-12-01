@@ -287,5 +287,7 @@ class MirrorTodoCycleRepositoryTest {
         override suspend fun writeGitHistoryEnabled(enabled: Boolean) = Unit
 
         override suspend fun writeFontSize(size: FontSize) = Unit
+
+        override suspend fun writeEmacsBlockCursor(enabled: Boolean) = Unit
     }
 }

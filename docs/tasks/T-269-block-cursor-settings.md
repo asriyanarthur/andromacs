@@ -1,7 +1,7 @@
 # T-269: Курсор-блок + тумблер настройки (S-047 FR-5)
 
 - **ID:** T-269
-- **Статус:** `in-progress`
+- **Статус:** `done` (2026-12-02)
 - **Milestone / связь:** M62 / [S-047](../specs/S-047-emacs-cursor-keys.md) FR-5/FR-5a/FR-5b
 - **Движок:** нативно
 
@@ -82,3 +82,4 @@
 | Дата | Что |
 |---|---|
 | 2026-12-01 | Создано (S-047 accepted) |
+| 2026-12-02 | Реализовано: `emacs_block_cursor` (FolderSettings/репозиторий/DataStore-ключ, absent=ON), `blockCursorChanges` в AppContainer, тумблер в SettingsScreen (testTag settings-block-cursor), drawWithContent-слой + cursorBrush Transparent при ON; `cellAdvance` — ширина ячейки у `\n`/пустых строк (visual-фикс: блок не вырождается в палочку). Интерфейс репозитория: +метод, обновлены 8 test-fake'ов (прецедент writeFontSize). Проверки: DataStore-тест + SettingsViewModelTest 2 новых, :app:testDebugUnitTest зелёный; EditorScreenTest+SettingsScreenTest 66/0 (рендер-тесты: toggle-diff, pixel-width у \n, empty/end); visual sanity light+dark с IME — блок читаем, KeyBar/faces целы, тумблер ниже статус-бара (uiautomator bounds [42,820][656,883]). Круги: 1; qwen4-max (primary) |

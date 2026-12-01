@@ -45,8 +45,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -205,6 +210,11 @@ fun EditorRoute(
      * the command is hidden (FR-T5 pattern).
      */
     onClocktable: (() -> Unit)? = null,
+    /**
+     * Курсор-блок редактора (S-047 FR-5, T-269): настройка «как в Emacs»;
+     * `false` — тонкая палочка Compose 1:1. Дефолт `true` (FR-5b).
+     */
+    blockCursorEnabled: Boolean = true,
 ) {
     val viewModel: EditorViewModel = viewModel(
         key = "editor:$relativePath",
@@ -409,6 +419,7 @@ fun EditorRoute(
             onKillBuffer = onKillBuffer,
             // S-045 FR-C2.1 (T-258): общий диспетчер org-clocktable.
             onClocktable = onClocktable,
+            blockCursorEnabled = blockCursorEnabled,
             modifier = modifier,
         )
     }
@@ -492,6 +503,8 @@ fun EditorScreen(
      */
     onEmacsMotion: (EmacsMotion.Command, Int, Int, String) -> Boolean =
         { _, _, _, _ -> false },
+    /** Курсор-блок редактора (S-047 FR-5, T-269); `false` — палочка 1:1. */
+    blockCursorEnabled: Boolean = true,
     onSave: () -> Unit = {},
     onResolveConflict: (ConflictResolution) -> Unit = {},
     onSaveCopy: () -> Unit = {},
@@ -695,6 +708,7 @@ fun EditorScreen(
                     onTableTab = onTableTab,
                     onTableMoveColumn = onTableMoveColumn,
                     onEmacsMotion = onEmacsMotion,
+                    blockCursorEnabled = blockCursorEnabled,
                     onSave = onSave,
                     onUndo = onUndo,
                     onRedo = onRedo,
@@ -832,6 +846,8 @@ private fun EditorContent(
     /** Emacs point motion (S-047 FR-4, T-268): VM.movePoint. */
     onEmacsMotion: (EmacsMotion.Command, Int, Int, String) -> Boolean =
         { _, _, _, _ -> false },
+    /** Курсор-блок редактора (S-047 FR-5, T-269); `false` — палочка 1:1. */
+    blockCursorEnabled: Boolean = true,
     onSave: () -> Unit = {},
     onUndo: () -> Unit = {},
     onRedo: () -> Unit = {},
@@ -1095,6 +1111,9 @@ private fun EditorContent(
         )
     }
     val orgFaces = LocalOrgFaces.current
+    // S-047 FR-5 (T-269): курсор-блок — полупрозрачный primary ПОД текстом
+    // (символ читается; точная Emacs-инверсия глифа — осознанное упрощение).
+    val blockCursorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
     val highlight = remember(readyHighlight, orgFaces) {
         OrgHighlightTransformation(readyHighlight?.second ?: emptyList(), orgFaces)
     }
@@ -2005,6 +2024,50 @@ private fun EditorContent(
                         // T-262: нижний отступ под панель поиска (обычно 16 dp).
                         bottom = 16.dp + findBottomPad,
                     )
+                    // S-047 FR-5 (T-269): курсор-блок рисуется ПОД содержимым
+                    // поля в координатах текста (скроллится вместе с ним);
+                    // кламп offset — прецедент T-235 (getBoundingBox требует
+                    // offset < length). При OFF слой не рисует ничего.
+                    .drawWithContent {
+                        if (blockCursorEnabled) {
+                            val textLayout = layout
+                            val fieldText = fieldValue.text
+                            if (textLayout != null) {
+                                val offset =
+                                    fieldValue.selection.start.coerceIn(0, fieldText.length)
+                                val minWidth = 2.dp.toPx()
+                                val box = if (fieldText.isEmpty()) {
+                                    val height = if (lineHeightPx > 0f) {
+                                        lineHeightPx
+                                    } else {
+                                        textLayout.getLineBottom(0)
+                                    }
+                                    Rect(0f, 0f, minWidth, height)
+                                } else {
+                                    val boxOffset = offset.coerceAtMost(fieldText.length - 1)
+                                    val charBox = textLayout.getBoundingBox(boxOffset)
+                                    val left = if (offset > boxOffset) charBox.right else charBox.left
+                                    // Позиция `\n` (конец строки, пустая строка) даёт
+                                    // нулевую ширину: Emacs рисует блок полной шириной
+                                    // ячейки — берём advance ближайшего не-`\n` символа.
+                                    val advance = cellAdvance(textLayout, fieldText, boxOffset)
+                                    Rect(
+                                        left = left,
+                                        top = charBox.top,
+                                        right = left + maxOf(advance, minWidth),
+                                        bottom = charBox.bottom,
+                                    )
+                                }
+                                drawRoundRect(
+                                    color = blockCursorColor,
+                                    topLeft = Offset(box.left, box.top),
+                                    size = Size(box.width, box.height),
+                                    cornerRadius = CornerRadius(2.dp.toPx()),
+                                )
+                            }
+                        }
+                        drawContent()
+                    }
                     // Observe gestures in the Initial pass without consuming them:
                     // the text field still moves the cursor. A tap on a planning
                     // line opens the date picker (S-024 FR-D1); with Shift active a
@@ -2064,7 +2127,10 @@ private fun EditorContent(
                     fontFamily = AppMono,
                     color = MaterialTheme.colorScheme.onSurface,
                 ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                // S-047 FR-5 (T-269): при блоке тонкая палочка скрыта.
+                cursorBrush = SolidColor(
+                    if (blockCursorEnabled) Color.Transparent else MaterialTheme.colorScheme.primary,
+                ),
                 // S-030 FR-C1 (T-170): faces only — identity offsets, same text.
                 // S-043 FR-5 (T-254): find-подсветка ПОВЕРХ faces (тот же identity).
                 // S-044 FR-R1 (T-256): текущий матч replace — тем же слоем.
@@ -2364,6 +2430,21 @@ private fun LargeFileWarningDialog(
  * @param composing `true` while a composition is active
  * @param hasExternalWork there is sync work pending (new text, selection, window shift)
  */
+/**
+ * Ширина ячейки моноширинного текста для курсора-блока (S-047 FR-5, T-269):
+ * advance ближайшего к [offset] символа, не являющегося `\n` (у переноса
+ * нулевая ширина, в т.ч. на пустых строках и в конце строки). Поиск ограничен
+ * ближайшим символом — O(run of newlines), не скан документа.
+ */
+private fun cellAdvance(layout: TextLayoutResult, text: String, offset: Int): Float {
+    var index = offset
+    while (index >= 0 && text[index] == '\n') index--
+    if (index >= 0) return layout.getBoundingBox(index).width
+    index = offset + 1
+    while (index < text.length && text[index] == '\n') index++
+    return if (index < text.length) layout.getBoundingBox(index).width else 0f
+}
+
 internal fun shouldApplyWindowedSync(composing: Boolean, hasExternalWork: Boolean): Boolean =
     hasExternalWork && !composing
 

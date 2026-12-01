@@ -354,6 +354,43 @@ class SettingsViewModelTest {
         assertEquals(2, repository.fontSizeWrites)
     }
 
+    @Test
+    fun `block cursor defaults to on and the stored value is loaded`() = runTest {
+        val defaultViewModel = viewModel(FakeSettingsRepository(), FakeEngine())
+        advanceUntilIdle()
+        assertTrue(defaultViewModel.state.value.emacsBlockCursor)
+
+        val stored = viewModel(
+            FakeSettingsRepository(FolderSettings(emacsBlockCursor = false)),
+            FakeEngine(),
+        )
+        advanceUntilIdle()
+        assertFalse(stored.state.value.emacsBlockCursor)
+    }
+
+    @Test
+    fun `toggling the block cursor is stored immediately and once`() = runTest {
+        val repository = FakeSettingsRepository()
+        val viewModel = viewModel(repository, FakeEngine())
+        advanceUntilIdle()
+
+        viewModel.onBlockCursorChange(false)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.state.value.emacsBlockCursor)
+        assertFalse(repository.settings.emacsBlockCursor)
+
+        // Re-selecting the current value writes nothing (the fontSize pattern).
+        viewModel.onBlockCursorChange(false)
+        advanceUntilIdle()
+        assertFalse(repository.settings.emacsBlockCursor)
+
+        viewModel.onBlockCursorChange(true)
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.emacsBlockCursor)
+        assertTrue(repository.settings.emacsBlockCursor)
+    }
+
     private var refreshCount = 0
     private var restartCount = 0
     private var appliedKeywords: String? = null
@@ -452,6 +489,10 @@ class SettingsViewModelTest {
         override suspend fun writeFontSize(size: FontSize) {
             fontSizeWrites++
             settings = settings.copy(fontSize = size)
+        }
+
+        override suspend fun writeEmacsBlockCursor(enabled: Boolean) {
+            settings = settings.copy(emacsBlockCursor = enabled)
         }
     }
 }
