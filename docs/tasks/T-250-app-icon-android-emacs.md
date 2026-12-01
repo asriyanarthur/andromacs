@@ -102,3 +102,4 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" 
 |---|---|
 | 2026-11-23 | Создано (primary): S-043 accepted, дефолт OQ-S043-7 принят |
 | 2026-11-24 | Реализовано (executor flash): vector-голова андроида + фиолетовый фон; сборка/установка/скриншот на emulator-5554; статус `done`. Круги: 1; executor flash |
+| 2026-12-01 | M56 закрыт: «принимаю» владельца — архив [M56](../history/milestones/M56.md) |
