@@ -11,13 +11,15 @@ name: "104 Project-replace: M-x project-replace/-regexp → dry-run, обход 
 #
 # Фикстуры СУЩЕСТВУЮЩИЕ (per-flow reseed run.sh, T-215):
 # - «заметк» (literal, регистрозависим): demo.org:1 «Демо-заметка»,
-#   demo.org:4, second.org:1 «Вторая заметка», second.org:4,
+#   demo.org:4, fold-persist-fresh.org:11 «Просто заметка без детей.» (seed
+#   с M61/T-264, пересчёт T-271), second.org:1 «Вторая заметка», second.org:4,
 #   startup-levels.org:10/22 «Глубокая заметка…», startup-overview.org:14
-#   «Обычные домашние заметки.» → 4 файла / 7 матчей;
-# - «заметки»: demo.org:4, second.org:4, startup-overview.org:14 → 3/3;
+#   «Обычные домашние заметки.» → 5 файлов / 8 матчей;
+# - «заметки»: demo.org:4, second.org:4, startup-overview.org:14 → 3/3
+#   (в fold-persist-fresh.org «заметки» нет);
 # - «(Текст) (второй)» (regex): только second.org:4 → 1/1.
-# Порядок файлов обхода — сортировка пути скана (demo → second →
-# startup-levels → startup-overview).
+# Порядок файлов обхода — сортировка пути скана (demo → fold-persist-fresh →
+# second → startup-levels → startup-overview).
 #
 # Особенности матчеров (docs/testing-flaky.md):
 # - п.18: палитра M-x и AlertDialog — ОТДЕЛЬНЫЕ окна, testTag там не
@@ -67,27 +69,28 @@ name: "104 Project-replace: M-x project-replace/-regexp → dry-run, обход 
 - inputText: "ЗАМЕТК"
 - hideKeyboard
 # Состояние: dry-run скан MirrorContentSearch завершён (лимиты 500/200),
-# превью «Совпадения в проекте»: Файлов: 4 · совпадений: 7, строки
-# demo.org:1/demo.org:4/second.org:1/second.org:4/startup-levels.org:10/22/
+# превью «Совпадения в проекте»: Файлов: 5 · совпадений: 8 (T-271: seed с
+# M61 включает fold-persist-fresh.org), строки demo.org:1/demo.org:4/
+# fold-persist-fresh.org:11/second.org:1/second.org:4/startup-levels.org:10/22/
 # startup-overview.org:14; truncated НЕТ.
 - tapOn: "Начать"
 - extendedWaitUntil:
-    visible: "Файлов: 4 · совпадений: 7"
+    visible: "Файлов: 5 · совпадений: 8"
     timeout: 30000
 - assertVisible: ".*demo\\.org:1.*"
 - assertVisible: ".*second\\.org:4.*"
 - assertNotVisible: ".*лимит скана.*"
 
 # Состояние: обход стартовал — demo.org открыт В РЕДАКТОРЕ на строке 1
-# (первый матч), панель project-replace-bar ВНИЗУ: info «Файл 1/4:
+# (первый матч), панель project-replace-bar ВНИЗУ: info «Файл 1/5:
 # demo.org · строка 1 · Заменено: 0», кнопки Заменить (y)/Пропустить (n)/
 # Все в файле (!)/Стоп (q). Буфер demo.org НЕ изменён; журнал
-# ui.project_replace.start files=4.
+# ui.project_replace.start files=5.
 - tapOn: "Начать обход"
 - extendedWaitUntil:
     visible: "Заменить \\(y\\)"
     timeout: 30000
-- assertVisible: ".*Файл 1/4: demo\\.org.*"
+- assertVisible: ".*Файл 1/5: demo\\.org.*"
 # Состояние: буфер загружен (контент виден) — панель готова (busy снят).
 - assertVisible: '(?s).*Демо-заметка.*'
 
@@ -102,9 +105,10 @@ name: "104 Project-replace: M-x project-replace/-regexp → dry-run, обход 
 - assertVisible: ".*Заменено: 1.*"
 
 # Состояние: «Стоп» завершает обход, применённое СОХРАНЕНО (FR-R2.4):
-# диалог «Замена завершена» / «Заменено: 1»; second.org/startup-levels.org/
-# startup-overview.org НЕ открывались; второй матч demo.org (строка 4)
-# НЕ тронут. Журнал ui.project_replace.stop replaced=1.
+# диалог «Замена завершена» / «Заменено: 1»; fold-persist-fresh.org/
+# second.org/startup-levels.org/startup-overview.org НЕ открывались;
+# второй матч demo.org (строка 4) НЕ тронут. Журнал
+# ui.project_replace.stop replaced=1.
 - tapOn: "Стоп \\(q\\)"
 - extendedWaitUntil:
     visible: "Замена завершена"

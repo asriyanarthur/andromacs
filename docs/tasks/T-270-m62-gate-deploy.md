@@ -1,7 +1,7 @@
 # T-270: Финальный гейт M62 + деплой (S-047)
 
 - **ID:** T-270
-- **Статус:** `todo`
+- **Статус:** `done` (2026-12-02)
 - **Milestone / связь:** M62 / [S-047](../specs/S-047-emacs-cursor-keys.md) AC-1…AC-10
 - **Движок:** не применимо (гейт)
 
@@ -50,3 +50,4 @@
 | Дата | Что |
 |---|---|
 | 2026-12-01 | Создано (S-047 accepted) |
+| 2026-12-02 | Гейт выполнен. check.sh SUCCESS; JVM 2225/0 (io 253, parser 409, editor 352, emacs 157, logging 27, git 12, app-debug 1015); connected EditorScreenTest+SettingsScreenTest 66/0; Maestro точечно 00,97,102,103,104,106,90 — 7/7 PASS (104 — после тест-онли фикса [T-271](T-271-gate-fix-flow104-seed.md): устаревшие dry-run counts против seed-набора M61, не регрессия S-047); check-90 FAIL=0 (PSS 197599 КБ); visual sanity light+dark с IME — блок читаем, KeyBar/faces целы. Деплой: артефакт `109be01` (итерация T-269), финальный пересбор после тест-онли коммита — см. реестр. Самопроверка S-047 AC-1…AC-10: AC-1 — EmacsKeysTest + instrumented keybar + Maestro 106 (цепочка M-</C-f/C-e + литерал z); AC-2 — instrumented hardware 6 тестов + приоритет replace; AC-3 — MovePointTest (буфер/undo/dirty) + C-g тесты; AC-4 — MovePointTest (сдвиг окна, M-</M->, narrowing) + Maestro 90; AC-5 — MovePointTest goal-серия; AC-6 — EmacsKeysTest insertedChar + instrumented multiChar/Ctrl+J; AC-7 — instrumented C-s/C-g + флоу 97/102/103 1:1; AC-8 — pixel-тесты + visual + тесты настройки; AC-9 — visual KeyBar + S-028-тесты в :app зелёные; AC-10 — MovePointTest журнал + check.sh. Круги: 1; qwen4-max (primary) |

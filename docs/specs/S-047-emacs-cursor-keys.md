@@ -1,9 +1,10 @@
 # S-047: Emacs-курсор — перемещение point сочетаниями клавиш Emacs
 
 - **ID:** S-047
-- **Статус:** `accepted` (2026-12-01, «принимаю» владельца; proposal от
-  2026-12-01). Задачи T-266…T-270 созданы (R-TASK); реализация — быстрый
-  режим, milestone M62.
+- **Статус:** `implemented` (2026-12-02, M62: T-266…T-270 + тест-онли T-271;
+  гейт T-270 зелёный — JVM 2225/0, connected 66/0, Maestro 7/7 точечно,
+  check-90 PASS; AC ожидает dogfood владельца). Proposal/`accepted` —
+  2026-12-01 («принимаю»).
 - **Связанные ADR:** [0020](../adr/0020-windowed-editor.md) (оконный редактор —
   окно следует за point), [0013](../adr/0013-event-log-and-performance-counters.md)
   (журнал), [0005](../adr/0005-emacs-is-optional-sidecar.md) (фича нативная,

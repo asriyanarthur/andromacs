@@ -69,7 +69,8 @@
 | [T-267](tasks/T-267-movepoint-vm.md) | EditorViewModel.movePoint: document-координаты + окно | done (2026-12-01; MovePointTest 12/0, :app:testDebugUnitTest зелёный; Круги: 2, qwen4-max primary) |
 | [T-268](tasks/T-268-emacs-key-input-paths.md) | Пути ввода: KeyBar-перехват + hardware; C-s/C-r/C-g; флоу 106 | done (2026-12-01; EmacsKeysTest 10/0, EditorScreenTest 52/0, Maestro 00,106 2/2; Круги: 1, qwen4-max primary) |
 | [T-269](tasks/T-269-block-cursor-settings.md) | Курсор-блок + тумблер настройки | done (2026-12-02; 66/0 instrumented, visual light+dark; Круги: 1, qwen4-max primary) |
-| [T-270](tasks/T-270-m62-gate-deploy.md) | Финальный гейт M62 + деплой | todo |
+| [T-270](tasks/T-270-m62-gate-deploy.md) | Финальный гейт M62 + деплой | done (2026-12-02; JVM 2225/0, connected 66/0, Maestro 7/7, check-90 PASS; Круги: 1, qwen4-max primary) |
+| [T-271](tasks/T-271-gate-fix-flow104-seed.md) | Тест-онли фикс гейта: флоу 104 против seed-набора M61 | done (2026-12-02; 00,104 2/2; Круги: 1, qwen4-max primary) |
 
 ## Правила ведения
 
