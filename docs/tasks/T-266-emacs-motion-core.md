@@ -1,7 +1,7 @@
 # T-266: EmacsMotion — чистые функции перемещения point (S-047 FR-1)
 
 - **ID:** T-266
-- **Статус:** `todo`
+- **Статус:** `done` (2026-12-01)
 - **Milestone / связь:** M62 / [S-047](../specs/S-047-emacs-cursor-keys.md) FR-1/FR-1a
 - **Движок:** нативно (UI-слой, не Org-семантика; R-ENGINE — не применимо)
 
@@ -103,3 +103,4 @@ object EmacsMotion {
 | Дата | Что |
 |---|---|
 | 2026-12-01 | Создано (S-047 accepted, «принимаю» владельца) |
+| 2026-12-01 | Реализовано: `EmacsMotion.kt` (MotionDocument/ListMotionDocument/PointMotion/12 команд), `EmacsMotionTest.kt` 26 тестов. Проверки: `:core:editor:test` BUILD SUCCESSFUL, EmacsMotionTest 26/0 (включая cross-check offset-пространства с EditorBuffer.editableText). Самопроверка AC: AC-1 — код move() чистый, только line-lookup; AC-2 — все перечисленные кейсы в тестах; AC-3 — модуль зелёный. Круги: 1; qwen4-max (primary) |
