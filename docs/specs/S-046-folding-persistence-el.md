@@ -3,7 +3,7 @@
 - **ID:** S-046
 - **Статус:** `implemented` (T-264, 2026-11-27; решение владельца по OQ-006: «сделай хранение как в emacs в файле el». JVM 987/0 + parser 409/0, instrumented FoldingPersistence 5/0 + OutlineScreen 72/0, Maestro AC-6 00/30/35/40/80/fold_persist 6/6 — live-гейт на эмуляторе выполнен)
 - **Связанные ADR:** не требуется (формат/место зафиксированы решением OQ-006; паттерны существующие — `FoldingState` T-026, STARTUP-маппинг S-040, коалесинг OQ-S042-3)
-- **Milestone:** backlog (после M60; не входит в текущий пакет M55–M60)
+- **Milestone:** M61 (закрыт 2026-11-27, «принимаю» — [архив](../history/milestones/M61.md))
 - **Правит/дополняет:** OQ-006 (закрыт: формат — `.el`), S-040 (STARTUP-initial folding — **меняет семантику «folding сбрасывается при каждой загрузке»**, § FR-1/FR-7), S-004/S-036 (folding), S-041 (BufferRegistry per-buffer кэш — остаётся in-session), S-012/S-017 (narrowing — НЕ персистируем, OQ-017 закрыт «не хранить»)
 - **Автор/дата:** primary (agent), 2026-11-27
 

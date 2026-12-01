@@ -19,7 +19,7 @@
 - **M55 закрыт 2026-12-01** («принимаю», dogfood: «агенда работает быстро»):
   нативный дефолт agenda, индекс моста v6, коалесинг refresh — [M55](history/milestones/M55.md),
   деплой — [реестр](history/deployments.md).
-- **M61 закрыт 2026-11-27** («принимаю»): folding живёт между сессиями (S-046/T-264 `implemented`: `filesDir/andromacs-folding.el`, формат как в Emacs; дебаунс, flush ON_STOP на applicationScope, GC по живым путям зеркала; запись побеждает `#+STARTUP:`); **live-гейт выполнен** — Maestro fold_persist + AC-6 6/6, instrumented 5/0 + OutlineScreen 72/0, JVM 987/0; debug-деплой — [реестр](history/deployments.md).
+- **M61 закрыт 2026-11-27** («принимаю»): folding живёт между сессиями (S-046/T-264 `implemented`: `filesDir/andromacs-folding.el`, формат как в Emacs; дебаунс, flush ON_STOP на applicationScope, GC по живым путям зеркала; запись побеждает `#+STARTUP:`); **live-гейт выполнен** — Maestro fold_persist + AC-6 6/6, instrumented 5/0 + OutlineScreen 72/0, JVM 987/0; архив — [M61](history/milestones/M61.md), деплой — [реестр](history/deployments.md).
 - **Долг подтверждения:** M56…M60 ожидают dogfood (продолжение сверх R-DEBT=2 — решение владельца 2026-11-23); M55 закрыт 2026-12-01.
 - **Процесс:** быстрый режим — DEFAULT (docs/15); регресс — по запросу/перед релизом; история — [архив](history/STATE-archive.md).
 - **Тестовая база:** финальный гейт T-259: JVM 2125/0, connected 325/0,
