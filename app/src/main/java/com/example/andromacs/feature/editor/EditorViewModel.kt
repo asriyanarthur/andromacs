@@ -1353,16 +1353,16 @@ class EditorViewModel(
      * the existing selection-request mechanism in BOTH modes (the whole-file
      * path follows [applyJump]). Narrowing bounds clamp every command (FR-4c).
      *
-     * @return `true` when the command executed (a Loaded buffer exists); the
-     *   screen then consumes the key. `false` while not loaded.
+     * @return целевой абсолютный LF-offset (`null` — буфер не Loaded); экран
+     *   применяет selection СИНХРОННО (T-272: гонка IME-эха после commit).
      */
     fun movePoint(
         command: EmacsMotion.Command,
         absoluteOffset: Int,
         viewportLines: Int,
         source: String,
-    ): Boolean {
-        val loaded = _state.value as? EditorState.Loaded ?: return false
+    ): Int? {
+        val loaded = _state.value as? EditorState.Loaded ?: return null
         val buffer = loaded.buffer
         val document = motionDocument(buffer)
         val narrowing = _narrowing.value.window
@@ -1383,8 +1383,39 @@ class EditorViewModel(
         )
         goalColumn = motion.goalColumn
         val target = motion.offset
+        publishPoint(target, source, command.logName)
+        return target
+    }
+
+    /**
+     * Publishes an externally computed point (S-047 T-273: visual-line C-n/C-p
+     * computed by the screen from its [TextLayoutResult]): window follow,
+     * selection request and journal — same tail as [movePoint]. The logical
+     * goal column resets (the screen keeps its own visual goal).
+     *
+     * @return the clamped target, or `null` when no buffer is loaded.
+     */
+    fun movePointTo(currentAbsolute: Int, target: Int, source: String, logName: String): Int? {
+        val loaded = _state.value as? EditorState.Loaded ?: return null
+        val document = motionDocument(loaded.buffer)
+        val narrowing = _narrowing.value.window
+        val pointMin = if (narrowing == null) 0 else document.lineStartOffset(narrowing.startLine)
+        val pointMax = if (narrowing == null) {
+            document.documentLength()
+        } else {
+            document.lineStartOffset(narrowing.endExclusive)
+        }
+        val clamped = target.coerceIn(pointMin, pointMax)
+        goalColumn = null
+        publishPoint(clamped, source, logName)
+        return clamped
+    }
+
+    /** Window follow + selection publish + journal of a point motion (T-273). */
+    private fun publishPoint(target: Int, source: String, logName: String) {
         val controller = windowController
         if (controller != null && currentEditWindow != null) {
+            val document = motionDocument((_state.value as EditorState.Loaded).buffer)
             val line = document.lineOfOffset(target)
             controller.ensureVisible(EditorWindow(line, line))
             currentEditWindow = controller.window
@@ -1400,9 +1431,8 @@ class EditorViewModel(
         }
         AppLog.event(
             "ui.editor.emacs_key",
-            attributes = mapOf("command" to command.logName, "source" to source),
+            attributes = mapOf("command" to logName, "source" to source),
         )
-        return true
     }
 
     /**

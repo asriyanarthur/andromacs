@@ -1399,6 +1399,49 @@ class EditorScreenTest {
     // ------------------------------------------------------------------
 
     @Test
+    fun emacsCtrlN_atLineEndAndEmptyLine_stepsExactlyOneLine() {
+        // Регресс T-273: курсор в конце строки (offset `\n`) и на пустой
+        // строке — C-n обязан шагать РОВНО на одну строку (Compose относит
+        // offset `\n` к следующей строке; getLineEnd(false) включает `\n`).
+        setRouteContent("ab\n\ncd\n")
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_E, AndroidKeyEvent.META_CTRL_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_N, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.onNodeWithTag("editor-text").performTextInput("z")
+        composeRule.onNodeWithTag("editor-text").assertTextContains("ab\nz\ncd", substring = true)
+        pressKey(AndroidKeyEvent.KEYCODE_A, AndroidKeyEvent.META_CTRL_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_N, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.onNodeWithTag("editor-text").performTextInput("w")
+        composeRule.onNodeWithTag("editor-text").assertTextContains("ab\nz\nwcd", substring = true)
+    }
+
+    @Test
+    fun emacsCtrlN_stepsVisualLineInsideWrappedLogicalLine() {
+        // T-273: длинная строка wrap-ится в несколько экранных; C-n обязан
+        // шагнуть на следующую ЭКРАННУЮ строку той же логической строки
+        // (паритет Emacs visual-line-mode), а не перепрыгнуть логическую.
+        val long = "A".repeat(300)
+        setRouteContent(long + "\nshort\n")
+        emacsFocusAndHome()
+        repeat(5) { pressKey(AndroidKeyEvent.KEYCODE_F, AndroidKeyEvent.META_CTRL_ON) }
+        pressKey(AndroidKeyEvent.KEYCODE_N, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.onNodeWithTag("editor-text").performTextInput("z")
+        val text = composeRule.onNodeWithTag("editor-text")
+            .fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        val zi = text.indexOf('z')
+        assertTrue("visual step must stay inside wrapped line 0: zi=$zi", zi in 21..299)
+        assertTrue(text.contains("\nshort\n"))
+        // Правка сбрасывает goal column (паритет Emacs): курсор после z = 6;
+        // C-n/C-p без правок обязаны сохранить эту колонку (goal-пара).
+        pressKey(AndroidKeyEvent.KEYCODE_N, AndroidKeyEvent.META_CTRL_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_P, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.onNodeWithTag("editor-text").performTextInput("w")
+        val text2 = composeRule.onNodeWithTag("editor-text")
+            .fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        assertEquals("goal column must survive the C-n/C-p pair", zi + 1, text2.indexOf('w'))
+    }
+
+    @Test
     fun blockCursor_toggle_changesRender() {
         var block by mutableStateOf(true)
         composeRule.setContent {

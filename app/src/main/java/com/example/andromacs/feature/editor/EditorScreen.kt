@@ -366,6 +366,8 @@ fun EditorRoute(
             onTableMoveColumn = viewModel::onTableMoveColumn,
             // S-047 FR-4 (T-268): Emacs-перемещения point — в VM.
             onEmacsMotion = viewModel::movePoint,
+            // S-047 T-273: visual-line C-n/C-p — публикация point из экрана.
+            onEmacsPointTo = viewModel::movePointTo,
             onSave = viewModel::save,
             onResolveConflict = viewModel::resolveConflict,
             onSaveCopy = viewModel::saveCopy,
@@ -501,8 +503,13 @@ fun EditorScreen(
      * абсолютный point, высота viewport в строках, источник
      * (`keybar`|`hardware`). Дефолт — no-op (прямые вызовы/тесты без VM).
      */
-    onEmacsMotion: (EmacsMotion.Command, Int, Int, String) -> Boolean =
-        { _, _, _, _ -> false },
+    onEmacsMotion: (EmacsMotion.Command, Int, Int, String) -> Int? =
+        { _, _, _, _ -> null },
+    /**
+     * Публикация внешне вычисленного point (S-047 T-273): visual-line C-n/C-p
+     * считает экран по своему layout; VM двигает окно/selection/журнал.
+     */
+    onEmacsPointTo: (Int, Int, String, String) -> Int? = { _, _, _, _ -> null },
     /** Курсор-блок редактора (S-047 FR-5, T-269); `false` — палочка 1:1. */
     blockCursorEnabled: Boolean = true,
     onSave: () -> Unit = {},
@@ -708,6 +715,7 @@ fun EditorScreen(
                     onTableTab = onTableTab,
                     onTableMoveColumn = onTableMoveColumn,
                     onEmacsMotion = onEmacsMotion,
+                    onEmacsPointTo = onEmacsPointTo,
                     blockCursorEnabled = blockCursorEnabled,
                     onSave = onSave,
                     onUndo = onUndo,
@@ -844,8 +852,10 @@ private fun EditorContent(
     onTableTab: (Int) -> Boolean = { false },
     onTableMoveColumn: (Int, Int) -> Boolean = { _, _ -> false },
     /** Emacs point motion (S-047 FR-4, T-268): VM.movePoint. */
-    onEmacsMotion: (EmacsMotion.Command, Int, Int, String) -> Boolean =
-        { _, _, _, _ -> false },
+    onEmacsMotion: (EmacsMotion.Command, Int, Int, String) -> Int? =
+        { _, _, _, _ -> null },
+    /** Visual-line point publish (S-047 T-273): VM.movePointTo. */
+    onEmacsPointTo: (Int, Int, String, String) -> Int? = { _, _, _, _ -> null },
     /** Курсор-блок редактора (S-047 FR-5, T-269); `false` — палочка 1:1. */
     blockCursorEnabled: Boolean = true,
     onSave: () -> Unit = {},
@@ -982,6 +992,14 @@ private fun EditorContent(
     // S-047 FR-3c (T-268): аппаратные Emacs-комбинации перехватываются только
     // при фокусе поля редактора (поле запроса панели поиска не трогаем).
     var editorFieldFocused by remember { mutableStateOf(false) }
+    // T-272: IME (Gboard) после commitText шлёт selection-only обновления со
+    // СТАРЫМ курсором (reconciliation-эхо). Пока guard жив, такие эхо не
+    // применяются — иначе они откатывают синхронно выставленную выборку
+    // Emacs-команды (0 строк за нажатие) или дают прыжок через строки.
+    var imeStaleSelection by remember { mutableStateOf<TextRange?>(null) }
+    // T-273: goal column визуальных шагов C-n/C-p (Emacs visual-line-mode);
+    // сбрасывается любой другой командой, правкой, тапом, стрелками.
+    var visualGoalColumn by remember { mutableStateOf<Int?>(null) }
     val scrollState = rememberScrollState()
 
     // M-x редактора (S-038 §5.6, ред. M53, T-235): палитра (общий sheet,
@@ -1707,6 +1725,7 @@ private fun EditorContent(
 
     /** ←/→ (FR-E10): collapse the selection, else move the cursor by one char. */
     fun moveCursorHorizontal(delta: Int) {
+        visualGoalColumn = null
         val selection = fieldValue.selection
         val newOffset = if (!selection.collapsed) {
             if (delta < 0) selection.min else selection.max
@@ -1719,6 +1738,7 @@ private fun EditorContent(
 
     /** ↑/↓ (FR-E10): one visual line, keeping the horizontal position. */
     fun moveCursorVertical(delta: Int) {
+        visualGoalColumn = null
         val textLayout = layout ?: return
         val offset = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
         val line = textLayout.getLineForOffset(offset)
@@ -1787,8 +1807,67 @@ private fun EditorContent(
     fun runEmacsKey(key: EmacsKey, source: String): Boolean {
         val motion = key.motion
         if (motion != null) {
-            return onEmacsMotion(motion, absoluteCursorOffset(), viewportLines(), source)
+            // T-273 (ред. OQ-S047-3): C-n/C-p шагают по ЭКРАННЫМ (визуальным)
+            // строкам текущего окна — паритет Emacs visual-line-mode; на
+            // границе окна — логическая строка через VM (сдвиг окна).
+            if (motion == EmacsMotion.Command.NEXT_LINE ||
+                motion == EmacsMotion.Command.PREVIOUS_LINE
+            ) {
+                val textLayout = layout
+                val text = fieldValue.text
+                if (textLayout != null && textLayout.lineCount > 0 && text.isNotEmpty()) {
+                    val local = fieldValue.selection.start.coerceIn(0, text.length)
+                    // Compose относит offset символа `\n` к СЛЕДУЮЩЕЙ строке;
+                    // курсор в конце строки L визуально стоит на L — иначе C-n
+                    // перепрыгивает строку L+1 (dogfood-симптом «несколько
+                    // строк за нажатие», T-273).
+                    val probe = if (local < text.length && text[local] == '\n') {
+                        local - 1
+                    } else {
+                        local.coerceAtMost(text.length - 1)
+                    }
+                    val vl = textLayout.getLineForOffset(probe)
+                    val tv = vl + if (motion == EmacsMotion.Command.NEXT_LINE) 1 else -1
+                    if (tv in 0 until textLayout.lineCount) {
+                        val goal = visualGoalColumn ?: (local - textLayout.getLineStart(vl))
+                        val start = textLayout.getLineStart(tv)
+                        // getLineEnd(false) включает разделитель строки: у
+                        // пустой строки «длина» была бы 1 и goal прижимался
+                        // к символу ЗА ней (прыжок через строку, T-273).
+                        var end = textLayout.getLineEnd(tv, visibleEnd = false)
+                        if (end > start && text[end - 1] == '\n') end--
+                        val targetLocal = (start + minOf(goal, end - start))
+                            .coerceIn(0, text.length)
+                        visualGoalColumn = goal
+                        val target = onEmacsPointTo(
+                            fieldOrigin() + local,
+                            fieldOrigin() + targetLocal,
+                            source,
+                            key.logName,
+                        ) ?: return false
+                        imeStaleSelection = fieldValue.selection
+                        val applied = (target - fieldOrigin()).coerceIn(0, text.length)
+                        fieldValue = fieldValue.copy(selection = TextRange(applied))
+                        absoluteSelection = TextRange(target, target)
+                        return true
+                    }
+                }
+                visualGoalColumn = null
+            } else {
+                visualGoalColumn = null
+            }
+            val target = onEmacsMotion(motion, absoluteCursorOffset(), viewportLines(), source)
+                ?: return false
+            // T-272: selection СИНХРОННО — асинхронный selectionRequest
+            // проигрывает гонку IME-эхо после commitText. Оконный сдвиг окна
+            // VM публикует отдельно, синк-эффект перестроит текст консистентно.
+            imeStaleSelection = fieldValue.selection
+            val local = (target - fieldOrigin()).coerceIn(0, fieldValue.text.length)
+            fieldValue = fieldValue.copy(selection = TextRange(local))
+            absoluteSelection = TextRange(target, target)
+            return true
         }
+        visualGoalColumn = null
         when (key) {
             EmacsKey.ISEARCH_FORWARD -> when {
                 !findOpen -> {
@@ -1997,19 +2076,30 @@ private fun EditorContent(
                     // S-047 FR-2 (T-268): залипшая Ctrl/Alt-комбинация потребляет
                     // однобуквенную вставку ДО обычного пути правки.
                     if (!tryEmacsKeybarCombo(value)) {
-                        // Compare against the field's OWN previous text, not the VM
-                        // `text` prop (which is derived from the possibly newer
-                        // `editWindow`). Comparing to the prop produced a false
-                        // `changed` after every window publication and re-submitted the
-                        // old window text into a new coordinate space (T-162 hypothesis
-                        // 3).
-                        val changed = value.text != fieldValue.text
-                        fieldValue = value
-                        if (changed) submitText(value.text)
-                        // The VM needs the cursor in document coordinates to shift the
-                        // window when it reaches the edge (S-029 FR-4). Reported after
-                        // the edit so the new buffer is already in place.
-                        reportSelection(value)
+                        // T-272: selection-only эхо IME со старым курсором после
+                        // потреблённого commit не применяем (откат выборки).
+                        val stale = imeStaleSelection
+                        val echo = stale != null &&
+                            value.text == fieldValue.text &&
+                            (value.selection == stale ||
+                                value.selection == TextRange(stale.start + 1, stale.end + 1))
+                        if (!echo) {
+                            imeStaleSelection = null
+                            visualGoalColumn = null
+                            // Compare against the field's OWN previous text, not the VM
+                            // `text` prop (which is derived from the possibly newer
+                            // `editWindow`). Comparing to the prop produced a false
+                            // `changed` after every window publication and re-submitted the
+                            // old window text into a new coordinate space (T-162 hypothesis
+                            // 3).
+                            val changed = value.text != fieldValue.text
+                            fieldValue = value
+                            if (changed) submitText(value.text)
+                            // The VM needs the cursor in document coordinates to shift the
+                            // window when it reaches the edge (S-029 FR-4). Reported after
+                            // the edit so the new buffer is already in place.
+                            reportSelection(value)
+                        }
                     }
                 },
                 modifier = Modifier

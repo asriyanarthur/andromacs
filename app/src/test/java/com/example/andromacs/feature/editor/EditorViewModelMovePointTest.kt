@@ -85,7 +85,7 @@ class EditorViewModelMovePointTest {
         command: EmacsMotion.Command,
         offset: Int,
         source: String = "keybar",
-    ): Boolean = movePoint(command, offset, viewportLines = 40, source = source)
+    ): Boolean = movePoint(command, offset, viewportLines = 40, source = source) != null
 
     private fun EditorViewModel.request(): EditorSelectionRequest =
         requireNotNull(selectionRequest.value)
@@ -120,6 +120,29 @@ class EditorViewModelMovePointTest {
         assertFalse(viewModel.isDirty)
         assertFalse(viewModel.historyState.value.canUndo)
         assertFalse(viewModel.historyState.value.canRedo)
+    }
+
+    @Test
+    fun `movePoint returns the target absolute offset for synchronous apply`() = runTest {
+        // T-272: экран применяет selection синхронно из возвращённого offset.
+        val viewModel = loaded("ab\ncd\n")
+        assertEquals(3, viewModel.movePoint(EmacsMotion.Command.NEXT_LINE, 0, 40, "keybar"))
+        assertEquals(2, viewModel.movePoint(EmacsMotion.Command.END_OF_LINE, 0, 40, "hardware"))
+    }
+
+    @Test
+    fun `movePointTo publishes clamped target and journals the given command`() = runTest {
+        // T-273: visual-line C-n/C-p публикуются экраном через movePointTo.
+        val viewModel = loaded("ab\ncd\n")
+        assertEquals(3, viewModel.movePointTo(0, 3, "keybar", "next-line"))
+        assertEquals(3, viewModel.request().start)
+        // Кламп по границам буфера и журнал с переданным именем команды.
+        assertEquals(6, viewModel.movePointTo(3, 99, "hardware", "previous-line"))
+        val events = AppLog.log.recentRecords().filterIsInstance<LogRecord.Event>()
+            .filter { it.name == "ui.editor.emacs_key" }
+        assertEquals("next-line", events[0].attributes["command"])
+        assertEquals("previous-line", events[1].attributes["command"])
+        assertEquals("ab\ncd\n", (viewModel.state.value as EditorState.Loaded).buffer.text())
     }
 
     @Test

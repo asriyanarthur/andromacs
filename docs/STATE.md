@@ -20,8 +20,9 @@
   `.el` как в Emacs) — [M61](history/milestones/M61.md).
 - **Процесс:** быстрый режим — DEFAULT (docs/15); регресс — по
   запросу/перед релизом; история — [архив](history/STATE-archive.md).
-- **Тестовая база:** гейт M62 (T-270): JVM 2225/0, connected 66/0
-  (EditorScreen+Settings), Maestro 7/7 точечно, check-90 PASS.
+- **Тестовая база:** гейт M62 (T-270) + dogfood-фиксы (T-272/T-273):
+  JVM 2227/0, connected EditorScreen 58/0 + Settings 10/0, Maestro 7/7 гейт
+  + 5/5 регресс, check-90 PASS.
   История гейтов — в задачах и [архиве](history/milestones/README.md).
 - **Последний деплой:** [реестр деплоев](history/deployments.md).
 

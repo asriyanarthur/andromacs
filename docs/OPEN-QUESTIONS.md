@@ -208,6 +208,6 @@
 | OQ-S043-12 | Меню agenda: «Открыть с сужением» остаётся пунктом | **закрыт 2026-11-23**: да (дефолт принят) | [S-043](specs/S-043-dogfood-batch-2026-11-23.md) |
 | OQ-S047-1 | C-a/C-e: org-паритет (после звёзд/TODO, перед тегами) vs простые границы строки | открыт (дефолт v1: простые границы; пересмотр — dogfood) | [S-047](specs/S-047-emacs-cursor-keys.md) |
 | OQ-S047-2 | Дефолт тумблера «курсор-блок» (ON/OFF) | открыт (дефолт: ON; подтверждение владельцем при acceptance) | [S-047](specs/S-047-emacs-cursor-keys.md) |
-| OQ-S047-3 | C-n/C-p: логические vs визуальные строки | открыт (дефолт v1: логические; пересмотр — жалобы на wrapped-строки) | [S-047](specs/S-047-emacs-cursor-keys.md) |
+| OQ-S047-3 | C-n/C-p: логические vs визуальные строки | **закрыт 2026-12-02**: визуальные (visual-line паритет, dogfood) + eol/empty-line фикс | [S-047](specs/S-047-emacs-cursor-keys.md), [T-273](tasks/T-273-visual-line-cn-cp.md) |
 | OQ-S047-4 | mark/region и kill-ring (C-SPC, C-w/M-w/C-y) | открыт (дефолт: не v1, фаза 2 отдельной ревизией) | [S-047](specs/S-047-emacs-cursor-keys.md) |
 | OQ-S047-5 | Аппаратный C-a: Emacs-паритет vs системный select-all | открыт (дефолт: Emacs-паритет; select-all через контекстное меню) | [S-047](specs/S-047-emacs-cursor-keys.md) |
