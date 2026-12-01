@@ -1,0 +1,113 @@
+appId: com.example.andromacs
+name: "106 Emacs keys: KeyBar Ctrl/Alt + буква = Emacs-комбинации (T-268, S-047 FR-2)"
+
+---
+# Юзкейс S-047 FR-2 (T-268): редактор demo.org → тап по тексту (фокус + IME +
+# KeyBar) → залипший Alt + «<» = M-< (point в начало буфера) → залипший Ctrl +
+# «f» = C-f (символ НЕ вставлен) → Ctrl + «e» = C-e (конец строки 0) → «z»
+# без модификатора (Ctrl потреблён) встаёт в КОНЕЦ строки 0 — детерминированное
+# доказательство перемещения курсора. Esc гасит модификаторы.
+#
+# Фикстура СУЩЕСТВУЮЩАЯ: .maestro/fixtures/demo.org (per-flow reseed run.sh,
+# T-215). Доказательство перехвата — ПОЛНОСОВПАДАющий regex текста поля
+# (п.17): строка 0 обязана остаться «#+TITLE: Демо-заметка» и получить «z»
+# ровно в конец после C-e. Одиночные assertNotVisible по буквам НЕ годятся:
+# буквы видны на клавишах самой IME (отдельное окно). Если любая комбинация
+# вставила символ вместо перемещения, старт/конец строки 0 ломается.
+#
+# Особенности матчеров (docs/testing-flaky.md):
+# - п.17: text — полносовпадающий regex;
+# - KeyBar — В ТОМ ЖЕ окне, кнопки тапаем по id (keybar-*).
+#
+# Аппаратный путь (FR-3) покрыт instrumented EditorScreenTest (Maestro
+# hardware-комбинации не отправляет). Трассировка R-TRACE — «Состояние»
+# после каждого шага.
+
+# Состояние: seed-папка восстановлена run.sh (demo.org исходный), приложение
+# установлено, папка выбрана флоу 00 (pm clear стирает выбор — 00 обязателен
+# в --only, R-RERUN).
+- launchApp
+# Состояние: домашний экран — повестка (S-022).
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+
+# Состояние: drawer открыт свайпом; demo.org за нижним краем списка —
+# прокручиваем до него (паттерн 102).
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      text: "demo\\.org"
+    direction: DOWN
+    timeout: 20000
+# Состояние: demo.org открыт в outline, заголовки видны.
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 30000
+
+# Состояние: редактор открыт ЦЕЛИКОМ (demo.org < 150 KiB — whole-file path
+# S-029); курсор в конце текста; IME закрыт, KeyBar скрыт (FR-E6).
+- tapOn:
+    id: "outline-edit-action"
+- extendedWaitUntil:
+    visible: '(?s).*Задача два.*'
+    timeout: 30000
+
+# Состояние: тап по полю ставит курсор в позицию тапа и открывает IME;
+# KeyBar видна над клавиатурой (S-024 FR-E1/E6).
+- tapOn:
+    id: "editor-text"
+- extendedWaitUntil:
+    visible:
+      id: "keybar-ctrl"
+    timeout: 15000
+
+# Состояние: Alt залип (filled). Ввод «<» (один символ) перехвачен как M-<:
+# point = 0 (начало буфера), «<» в текст НЕ вставлен, Alt погашен.
+- tapOn:
+    id: "keybar-alt"
+- inputText: "<"
+- assertVisible: '(?s).*Демо-заметка.*'
+
+# Состояние: Ctrl залип. Ввод «f» перехвачен как C-f: point 0 → 1, символ
+# «f» в текст НЕ вставлен, Ctrl погашен.
+- tapOn:
+    id: "keybar-ctrl"
+- inputText: "f"
+
+# Состояние: Ctrl залип. Ввод «e» = C-e: point → конец строки 0 (позиция 21,
+# сразу за «Демо-заметка»), Ctrl погашен.
+- tapOn:
+    id: "keybar-ctrl"
+- inputText: "e"
+
+# Состояние: модификаторов нет — «z» вставляется ЛИТЕРАЛОМ в point (конец
+# строки 0): строка 0 становится «#+TITLE: Демо-заметкаz». Это доказывает,
+# что C-e переместил курсор (без перехвата z встал бы в позицию тапа).
+- inputText: "z"
+- extendedWaitUntil:
+    visible: ".*Демо-заметкаz.*"
+    timeout: 15000
+# Полная проверка: строка 0 НЕ искажена вставками «<»/«f»/«e» — буфер
+# начинается ровно с «#+TITLE: Демо-заметкаz» (перехват всех трёх комбинаций).
+- assertVisible: '(?s)#\+TITLE: Демо-заметкаz\n.*'
+
+# Состояние: Esc гасит модификаторы (S-024 FR-E4); буфер цел (кроме z),
+# KeyBar на месте, редактор не сломан.
+- tapOn:
+    id: "keybar-esc"
+- assertVisible: '(?s).*Заголовок один.*'
+- assertVisible:
+    id: "keybar-ctrl"
+- takeScreenshot: emacs_keys_final

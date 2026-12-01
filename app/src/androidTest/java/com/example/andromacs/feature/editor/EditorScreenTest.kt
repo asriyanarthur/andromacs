@@ -12,8 +12,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.input.key.KeyEvent
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1222,5 +1225,166 @@ class EditorScreenTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("editor-text").assertTextContains("found target", substring = true)
+    }
+
+    // ------------------------------------------------------------------
+    // Emacs-клавиши (S-047, T-268): аппаратный путь (FR-3) и KeyBar-путь
+    // (FR-2). Поведенческие ассерты: после перемещения курсора ввод символа
+    // показывает, ГДЕ он landed (текст — источник правды, без selection-
+    // semantics). Реальный VM через setRouteContent.
+    // ------------------------------------------------------------------
+
+    private fun pressKey(code: Int, metaState: Int = 0) {
+        composeRule.onNodeWithTag("editor-text").performKeyPress(
+            KeyEvent(
+                AndroidKeyEvent(0L, 0L, AndroidKeyEvent.ACTION_DOWN, code, 0, metaState),
+            ),
+        )
+        composeRule.waitForIdle()
+    }
+
+    private fun emacsFocusAndHome() {
+        composeRule.onNodeWithTag("editor-text").performClick()
+        composeRule.waitForIdle()
+        // M-< (Alt+Shift+,): point в начало буфера — детерминированная база.
+        pressKey(
+            AndroidKeyEvent.KEYCODE_COMMA,
+            AndroidKeyEvent.META_ALT_ON or AndroidKeyEvent.META_SHIFT_ON,
+        )
+    }
+
+    @Test
+    fun emacsHardware_ctrlE_ctrlA_moveCursorToLineBounds() {
+        setRouteContent("ab\ncd\n")
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_E, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.onNodeWithTag("editor-text").performTextInput("X")
+        composeRule.onNodeWithTag("editor-text").assertTextContains("abX\ncd", substring = true)
+        pressKey(AndroidKeyEvent.KEYCODE_A, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.onNodeWithTag("editor-text").performTextInput("Y")
+        composeRule.onNodeWithTag("editor-text").assertTextContains("YabX\ncd", substring = true)
+    }
+
+    @Test
+    fun emacsHardware_ctrlF_ctrlB_moveByChar() {
+        setRouteContent("ab\ncd\n")
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_F, AndroidKeyEvent.META_CTRL_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_F, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.onNodeWithTag("editor-text").performTextInput("X")
+        composeRule.onNodeWithTag("editor-text").assertTextContains("abX\ncd", substring = true)
+        pressKey(AndroidKeyEvent.KEYCODE_B, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.onNodeWithTag("editor-text").performTextInput("Y")
+        composeRule.onNodeWithTag("editor-text").assertTextContains("abYX\ncd", substring = true)
+    }
+
+    @Test
+    fun emacsHardware_altF_movesByWord() {
+        setRouteContent("hello world\n")
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_F, AndroidKeyEvent.META_ALT_ON)
+        composeRule.onNodeWithTag("editor-text").performTextInput("X")
+        composeRule.onNodeWithTag("editor-text").assertTextContains("helloX world", substring = true)
+    }
+
+    @Test
+    fun emacsHardware_ctrlN_movesToNextLine() {
+        setRouteContent("ab\ncd\n")
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_N, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.onNodeWithTag("editor-text").performTextInput("X")
+        composeRule.onNodeWithTag("editor-text").assertTextContains("ab\nXcd", substring = true)
+    }
+
+    @Test
+    fun emacsHardware_unboundCtrlJ_doesNotMovePoint() {
+        setRouteContent("ab\ncd\n")
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_J, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.onNodeWithTag("editor-text").performTextInput("Z")
+        // Point остался в 0: Z встал в начало, текст не искажён.
+        composeRule.onNodeWithTag("editor-text").assertTextContains("Zab\ncd", substring = true)
+    }
+
+    @Test
+    fun emacsHardware_ctrlG_stopsReplaceTraversal() {
+        setRouteContent("cat cat\n")
+        openReplaceViaMx("query-replace", "mx-item-query-replace")
+        fillReplaceDialog("cat", "dog")
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("replace-confirm").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("editor-text").performClick()
+        pressKey(AndroidKeyEvent.KEYCODE_G, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("replace-confirm").fetchSemanticsNodes().isEmpty()
+        }
+        // Обход остановлен ДО замен: буфер не тронут.
+        composeRule.onNodeWithTag("editor-text").assertTextContains("cat cat", substring = true)
+    }
+
+    @Test
+    fun emacsKeybar_ctrlPlusChar_consumesInsertionAndModifier() {
+        setRouteContent("ab\ncd\n")
+        emacsFocusAndHome()
+        // KeyBar видна только при открытой IME (S-024 FR-E6).
+        composeRule.waitUntil(10000) {
+            composeRule.onAllNodesWithTag("keybar-ctrl").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("keybar-ctrl").performClick()
+        // C-n через KeyBar: символ «n» НЕ вставлен, курсор на строке «cd».
+        composeRule.onNodeWithTag("editor-text").performTextInput("n")
+        composeRule.onNodeWithTag("editor-text").assertTextContains("ab\ncd", substring = true)
+        composeRule.onNodeWithTag("editor-text").performTextInput("X")
+        composeRule.onNodeWithTag("editor-text").assertTextContains("ab\nXcd", substring = true)
+        // Ctrl потреблён: следующий «f» — литерал (не C-f).
+        composeRule.onNodeWithTag("editor-text").performTextInput("f")
+        composeRule.onNodeWithTag("editor-text").assertTextContains("ab\nXfcd", substring = true)
+    }
+
+    @Test
+    fun emacsKeybar_multiCharInsertionPassesThrough() {
+        setRouteContent("ab\ncd\n")
+        emacsFocusAndHome()
+        composeRule.waitUntil(10000) {
+            composeRule.onAllNodesWithTag("keybar-ctrl").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("keybar-ctrl").performClick()
+        composeRule.onNodeWithTag("editor-text").performTextInput("abc")
+        // Multi-char (автокоррекция/swipe) не перехватывается (FR-2a).
+        composeRule.onNodeWithTag("editor-text").assertTextContains("abcab\ncd", substring = true)
+    }
+
+    @Test
+    fun emacsHardware_ctrlS_opensFindPanel_ctrlG_closesIt() {
+        // Панель hoisted (паттерн AppRoot): C-s открывает, C-g закрывает.
+        composeRule.setContent {
+            AndromacsTheme {
+                var findOpen by remember { mutableStateOf(false) }
+                EditorRoute(
+                    relativePath = "todo.org",
+                    repository = FakeRouteRepository("ab\ncd\n"),
+                    saveRepository = FakeRouteSaveRepository(),
+                    onBack = {},
+                    findPanelOpen = findOpen,
+                    onOpenFindPanel = { findOpen = true },
+                    onCloseFindPanel = { findOpen = false },
+                )
+            }
+        }
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
+        }
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_S, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("editor-find-bar").fetchSemanticsNodes().isNotEmpty()
+        }
+        pressKey(AndroidKeyEvent.KEYCODE_G, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("editor-find-bar").fetchSemanticsNodes().isEmpty()
+        }
+        // Буфер не тронут клавишами.
+        composeRule.onNodeWithTag("editor-text").assertTextContains("ab\ncd", substring = true)
     }
 }

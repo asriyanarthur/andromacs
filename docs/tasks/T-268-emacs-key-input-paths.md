@@ -1,7 +1,7 @@
 # T-268: Пути ввода Emacs-клавиш — KeyBar + hardware (S-047 FR-2/FR-3)
 
 - **ID:** T-268
-- **Статус:** `todo`
+- **Статус:** `done` (2026-12-01)
 - **Milestone / связь:** M62 / [S-047](../specs/S-047-emacs-cursor-keys.md) FR-1 (C-s/C-r/C-g)/FR-2/FR-3/FR-6
 - **Движок:** нативно
 
@@ -132,3 +132,4 @@ docs/testing-flaky п.17) → 3×(тап `keybar-ctrl` + `inputText` "n") →
 | Дата | Что |
 |---|---|
 | 2026-12-01 | Создано (S-047 accepted) |
+| 2026-12-01 | Реализовано: `EmacsKeys.kt` (forChar/forHardwareKey/insertedChar), перехват onValueChange, onPreviewKeyEvent (физические Key — utf16CodePoint при Ctrl = 0, уточнение FR-3a в спеке), onFocusChanged, runEmacsKey/tryEmacsKeybarCombo/findNext/findPrev (лямбды ‹ › извлечены 1:1), C-g в обходе replace. Проверки: EmacsKeysTest 10/0 + :app:testDebugUnitTest зелёный; EditorScreenTest 51/0 + точечный ctrlS-тест 1/0 (эмулятор); Maestro 00,106 — 2/2 PASS (круг 2 флоу: одиночные assertNotVisible по буквам матчили клавиши IME → полносовпадающий regex строки 0). Круги: 1 (код), флоу 106 — 2 прогона; qwen4-max (primary) |

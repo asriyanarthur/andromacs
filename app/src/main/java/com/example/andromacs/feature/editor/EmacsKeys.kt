@@ -1,0 +1,127 @@
+package com.example.andromacs.feature.editor
+
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.text.input.TextFieldValue
+import com.example.andromacs.core.editor.EmacsMotion
+
+/**
+ * The 15 Emacs key commands of the editor (S-047 FR-1, T-268): 12 point
+ * motions executed by the VM plus 3 screen-level commands (isearch through
+ * the find panel, keyboard-quit).
+ *
+ * [logName] is the `ui.editor.emacs_key` journal value; [motion] is the VM
+ * command (`null` for screen-level commands).
+ */
+enum class EmacsKey(val logName: String, val motion: EmacsMotion.Command?) {
+    FORWARD_CHAR("forward-char", EmacsMotion.Command.FORWARD_CHAR),
+    BACKWARD_CHAR("backward-char", EmacsMotion.Command.BACKWARD_CHAR),
+    NEXT_LINE("next-line", EmacsMotion.Command.NEXT_LINE),
+    PREVIOUS_LINE("previous-line", EmacsMotion.Command.PREVIOUS_LINE),
+    BEGINNING_OF_LINE("beginning-of-line", EmacsMotion.Command.BEGINNING_OF_LINE),
+    END_OF_LINE("end-of-line", EmacsMotion.Command.END_OF_LINE),
+    FORWARD_WORD("forward-word", EmacsMotion.Command.FORWARD_WORD),
+    BACKWARD_WORD("backward-word", EmacsMotion.Command.BACKWARD_WORD),
+    SCROLL_UP("scroll-up-command", EmacsMotion.Command.SCROLL_UP),
+    SCROLL_DOWN("scroll-down-command", EmacsMotion.Command.SCROLL_DOWN),
+    BEGINNING_OF_BUFFER("beginning-of-buffer", EmacsMotion.Command.BEGINNING_OF_BUFFER),
+    END_OF_BUFFER("end-of-buffer", EmacsMotion.Command.END_OF_BUFFER),
+    ISEARCH_FORWARD("isearch-forward", null),
+    ISEARCH_BACKWARD("isearch-backward", null),
+    KEYBOARD_QUIT("keyboard-quit", null),
+    ;
+
+    companion object {
+        /**
+         * Maps a typed character + modifiers to a command (S-047 FR-2/FR-3):
+         * `Ctrl` → `C-<char>`, `Alt`/Meta → `M-<char>`; case-insensitive.
+         * With both modifiers active `Ctrl` wins (only it is consumed).
+         * `null` — the character is not bound (the input passes through).
+         */
+        fun forChar(char: Char, ctrl: Boolean, alt: Boolean): EmacsKey? {
+            val lower = char.lowercaseChar()
+            return if (ctrl) {
+                when (lower) {
+                    'f' -> FORWARD_CHAR
+                    'b' -> BACKWARD_CHAR
+                    'n' -> NEXT_LINE
+                    'p' -> PREVIOUS_LINE
+                    'a' -> BEGINNING_OF_LINE
+                    'e' -> END_OF_LINE
+                    'v' -> SCROLL_UP
+                    's' -> ISEARCH_FORWARD
+                    'r' -> ISEARCH_BACKWARD
+                    'g' -> KEYBOARD_QUIT
+                    else -> null
+                }
+            } else if (alt) {
+                when (lower) {
+                    'f' -> FORWARD_WORD
+                    'b' -> BACKWARD_WORD
+                    'v' -> SCROLL_DOWN
+                    '<' -> BEGINNING_OF_BUFFER
+                    '>' -> END_OF_BUFFER
+                    else -> null
+                }
+            } else {
+                null
+            }
+        }
+
+        /**
+         * Hardware path (S-047 FR-3): maps the **physical** key (Compose [Key])
+         * + modifiers, like Emacs binds key events rather than characters.
+         * Android's `utf16CodePoint` is 0 while Ctrl is held, so the character
+         * mapping of [forChar] cannot serve the hardware path; [shift] selects
+         * `M-<`/`M->` on the comma/period keys (US layout; the screen also
+         * falls back to [forChar] for layouts that emit `<`/`>` directly).
+         */
+        fun forHardwareKey(key: Key, shift: Boolean, ctrl: Boolean, alt: Boolean): EmacsKey? =
+            if (ctrl) {
+                when (key) {
+                    Key.F -> FORWARD_CHAR
+                    Key.B -> BACKWARD_CHAR
+                    Key.N -> NEXT_LINE
+                    Key.P -> PREVIOUS_LINE
+                    Key.A -> BEGINNING_OF_LINE
+                    Key.E -> END_OF_LINE
+                    Key.V -> SCROLL_UP
+                    Key.S -> ISEARCH_FORWARD
+                    Key.R -> ISEARCH_BACKWARD
+                    Key.G -> KEYBOARD_QUIT
+                    else -> null
+                }
+            } else if (alt) {
+                when {
+                    key == Key.F -> FORWARD_WORD
+                    key == Key.B -> BACKWARD_WORD
+                    key == Key.V -> SCROLL_DOWN
+                    key == Key.Comma && shift -> BEGINNING_OF_BUFFER
+                    key == Key.Period && shift -> END_OF_BUFFER
+                    else -> null
+                }
+            } else {
+                null
+            }
+
+        /**
+         * The single character inserted at the cursor of [old] to produce
+         * [new], or `null` when the change is anything else (S-047 FR-2/FR-2a,
+         * T-268): multi-char insertions (autocorrect/swipe/clipboard),
+         * deletions, replacements of a selection, composition input and
+         * edits away from the cursor all pass through untouched.
+         *
+         * Pure and allocation-free apart from the length checks — this runs
+         * on the keystroke path.
+         */
+        fun insertedChar(old: TextFieldValue, new: TextFieldValue): Char? {
+            if (new.composition != null || old.composition != null) return null
+            if (!old.selection.collapsed) return null
+            if (new.text.length != old.text.length + 1) return null
+            val at = old.selection.start
+            if (at < 0 || at > old.text.length) return null
+            if (!new.text.regionMatches(0, old.text, 0, at)) return null
+            if (!new.text.regionMatches(at + 1, old.text, at, old.text.length - at)) return null
+            return new.text[at]
+        }
+    }
+}

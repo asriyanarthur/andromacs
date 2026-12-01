@@ -45,9 +45,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
@@ -70,6 +77,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
 import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.editor.EditorWindow
+import com.example.andromacs.core.editor.EmacsMotion
 import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveErrorCode
@@ -346,6 +354,8 @@ fun EditorRoute(
             onWindowScrolledToLine = viewModel::onWindowScrolledToLine,
             onTableTab = viewModel::onTableTab,
             onTableMoveColumn = viewModel::onTableMoveColumn,
+            // S-047 FR-4 (T-268): Emacs-перемещения point — в VM.
+            onEmacsMotion = viewModel::movePoint,
             onSave = viewModel::save,
             onResolveConflict = viewModel::resolveConflict,
             onSaveCopy = viewModel::saveCopy,
@@ -475,6 +485,13 @@ fun EditorScreen(
      * returns `true` when the key was consumed by a table operation.
      */
     onTableMoveColumn: (Int, Int) -> Boolean = { _, _ -> false },
+    /**
+     * Emacs point motion (S-047 FR-4, T-268): `VM.movePoint` — команда,
+     * абсолютный point, высота viewport в строках, источник
+     * (`keybar`|`hardware`). Дефолт — no-op (прямые вызовы/тесты без VM).
+     */
+    onEmacsMotion: (EmacsMotion.Command, Int, Int, String) -> Boolean =
+        { _, _, _, _ -> false },
     onSave: () -> Unit = {},
     onResolveConflict: (ConflictResolution) -> Unit = {},
     onSaveCopy: () -> Unit = {},
@@ -677,6 +694,7 @@ fun EditorScreen(
                     onWindowScrolledToLine = onWindowScrolledToLine,
                     onTableTab = onTableTab,
                     onTableMoveColumn = onTableMoveColumn,
+                    onEmacsMotion = onEmacsMotion,
                     onSave = onSave,
                     onUndo = onUndo,
                     onRedo = onRedo,
@@ -811,6 +829,9 @@ private fun EditorContent(
     onWindowScrolledToLine: (Int) -> Unit,
     onTableTab: (Int) -> Boolean = { false },
     onTableMoveColumn: (Int, Int) -> Boolean = { _, _ -> false },
+    /** Emacs point motion (S-047 FR-4, T-268): VM.movePoint. */
+    onEmacsMotion: (EmacsMotion.Command, Int, Int, String) -> Boolean =
+        { _, _, _, _ -> false },
     onSave: () -> Unit = {},
     onUndo: () -> Unit = {},
     onRedo: () -> Unit = {},
@@ -942,6 +963,9 @@ private fun EditorContent(
     var pendingSelectionReport by remember { mutableStateOf<TextRange?>(null) }
     var pendingDatePick by remember { mutableStateOf<PendingDatePick?>(null) }
     var activeModifiers by remember { mutableStateOf(emptySet<ModKey>()) }
+    // S-047 FR-3c (T-268): аппаратные Emacs-комбинации перехватываются только
+    // при фокусе поля редактора (поле запроса панели поиска не трогаем).
+    var editorFieldFocused by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
 
     // M-x редактора (S-038 §5.6, ред. M53, T-235): палитра (общий sheet,
@@ -1696,6 +1720,113 @@ private fun EditorContent(
         reportSelection()
     }
 
+    // ------------------------------------------------------------------
+    // Emacs-клавиши редактора (S-047, T-268): два пути ввода — залипший
+    // Ctrl/Alt KeyBar + однобуквенная вставка IME (FR-2) и аппаратные
+    // Ctrl/Alt(Meta)+клавиша (FR-3). Motion-команды исполняет VM в
+    // document-координатах (T-267); C-s/C-r ведут в существующую панель
+    // поиска (S-043 FR-5), C-g отменяет активную операцию.
+    // ------------------------------------------------------------------
+
+    /** Высота viewport в строках для страничных команд (C-v/M-v). */
+    fun viewportLines(): Int =
+        if (lineHeightPx > 0f && scrollState.viewportSize > 0) {
+            maxOf(1, (scrollState.viewportSize / lineHeightPx).toInt())
+        } else {
+            40
+        }
+
+    /** › панели поиска / C-s (S-047 FR-1): следующий матч, циклически. */
+    fun findNext() {
+        if (findMatches.isNotEmpty()) {
+            currentIndex = (currentIndex + 1) % findMatches.size
+            // Запрос НЕ логируется (приватность, паттерн S-037 FR-S6).
+            AppLog.event(
+                "ui.editor.find_next",
+                attributes = mapOf("matches" to findMatches.size.toString()),
+            )
+        }
+    }
+
+    /** ‹ панели поиска / C-r (S-047 FR-1): предыдущий матч, циклически. */
+    fun findPrev() {
+        if (findMatches.isNotEmpty()) {
+            currentIndex = (currentIndex - 1 + findMatches.size) % findMatches.size
+            AppLog.event(
+                "ui.editor.find_prev",
+                attributes = mapOf("matches" to findMatches.size.toString()),
+            )
+        }
+    }
+
+    /**
+     * Диспетчер Emacs-команд (S-047 FR-1). Motion — в VM; isearch — панель
+     * поиска (открыть / листать); C-g — стоп обхода replace → закрыть панель
+     * поиска → снять залипшие модификаторы (порядок отмены). `true` — команда
+     * исполнена (клавиша потреблена).
+     */
+    fun runEmacsKey(key: EmacsKey, source: String): Boolean {
+        val motion = key.motion
+        if (motion != null) {
+            return onEmacsMotion(motion, absoluteCursorOffset(), viewportLines(), source)
+        }
+        when (key) {
+            EmacsKey.ISEARCH_FORWARD -> when {
+                !findOpen -> {
+                    onReplaceStop()
+                    onOpenFindPanel()
+                }
+                findMatches.isNotEmpty() -> findNext()
+                // Панель открыта, запрос пуст: листать нечего (no-op).
+            }
+            EmacsKey.ISEARCH_BACKWARD -> when {
+                !findOpen -> {
+                    onReplaceStop()
+                    onOpenFindPanel()
+                }
+                findMatches.isNotEmpty() -> findPrev()
+            }
+            EmacsKey.KEYBOARD_QUIT -> when {
+                replaceSession != null ->
+                    if (projectReplace != null) onProjectStop() else onReplaceStop()
+                findOpen -> onCloseFindPanel()
+                else -> {
+                    activeModifiers = emptySet()
+                    pendingDatePick = null
+                }
+            }
+            else -> return false
+        }
+        AppLog.event(
+            "ui.editor.emacs_key",
+            attributes = mapOf("command" to key.logName, "source" to source),
+        )
+        return true
+    }
+
+    /**
+     * KeyBar-путь (S-047 FR-2): залипший Ctrl/Alt + вставка ровно одного
+     * символа в курсор = Emacs-комбинация. `true` — комбинация потреблена
+     * (текст НЕ submitting, курсор синхронизирует VM selectionRequest);
+     * потреблённый модификатор гаснет (одноразовая комбинация). Не-забинденный
+     * символ вставляется как обычно, модификаторы сбрасываются (FR-2).
+     */
+    fun tryEmacsKeybarCombo(value: TextFieldValue): Boolean {
+        val ctrl = ModKey.CTRL in activeModifiers
+        val alt = ModKey.ALT in activeModifiers
+        if (!ctrl && !alt) return false
+        val char = EmacsKey.insertedChar(fieldValue, value) ?: return false
+        val key = EmacsKey.forChar(char, ctrl, alt)
+        if (key == null) {
+            activeModifiers = activeModifiers - ModKey.CTRL - ModKey.ALT
+            return false
+        }
+        if (!runEmacsKey(key, "keybar")) return false
+        activeModifiers =
+            if (ctrl) activeModifiers - ModKey.CTRL else activeModifiers - ModKey.ALT
+        return true
+    }
+
     // Gate T-161 round 1: the scroll→window report (`snapshotFlow {
     // scrollState.value }` → `onWindowScrolledToLine`) fed back into the same
     // state it reacted to. The pixel offset is rewritten by the counter-scroll
@@ -1721,26 +1852,54 @@ private fun EditorContent(
             // пока панель подтверждения активна (Emacs query-replace
             // перехватывает буквы на время обхода); IME-ввод (performTextInput
             // / Maestro inputText) идёт мимо key-событий и не затрагивается.
+            // S-047 FR-3 (T-268): затем — Emacs-комбинации Ctrl/Alt(Meta);
+            // C-g во время обхода останавливает его (FR-1).
             .onPreviewKeyEvent { event ->
-                if (replaceSession == null || event.type != KeyEventType.KeyDown) {
+                if (event.type != KeyEventType.KeyDown) {
                     false
-                } else if (projectReplace != null) {
-                    // T-257: во время проект-обхода клавиши ведут в проект-
-                    // сессию («все» = все-в-файле, не конец обхода).
-                    when (event.utf16CodePoint) {
-                        'y'.code -> { onProjectConfirm(); true }
-                        'n'.code -> { onProjectSkip(); true }
-                        '!'.code -> { onProjectAllFile(); true }
-                        'q'.code -> { onProjectStop(); true }
-                        else -> false
+                } else if (replaceSession != null) {
+                    if (event.isCtrlPressed && event.key == Key.G) {
+                        runEmacsKey(EmacsKey.KEYBOARD_QUIT, "hardware")
+                    } else if (projectReplace != null) {
+                        // T-257: во время проект-обхода клавиши ведут в проект-
+                        // сессию («все» = все-в-файле, не конец обхода).
+                        when (event.utf16CodePoint) {
+                            'y'.code -> { onProjectConfirm(); true }
+                            'n'.code -> { onProjectSkip(); true }
+                            '!'.code -> { onProjectAllFile(); true }
+                            'q'.code -> { onProjectStop(); true }
+                            else -> false
+                        }
+                    } else {
+                        when (event.utf16CodePoint) {
+                            'y'.code -> { onReplaceConfirm(); true }
+                            'n'.code -> { onReplaceSkip(); true }
+                            '!'.code -> { onReplaceAll(); true }
+                            'q'.code -> { onReplaceStop(); true }
+                            else -> false
+                        }
                     }
                 } else {
-                    when (event.utf16CodePoint) {
-                        'y'.code -> { onReplaceConfirm(); true }
-                        'n'.code -> { onReplaceSkip(); true }
-                        '!'.code -> { onReplaceAll(); true }
-                        'q'.code -> { onReplaceStop(); true }
-                        else -> false
+                    val ctrl = event.isCtrlPressed
+                    // Alt на Android даёт ALT_ON; Meta-клавиатура — META_ON.
+                    val alt = event.isAltPressed || event.isMetaPressed
+                    if (!ctrl && !alt) {
+                        false
+                    } else {
+                        // Физическая клавиша (utf16CodePoint при Ctrl = 0);
+                        // fallback на символ — для раскладок с прямыми < >.
+                        val key = EmacsKey.forHardwareKey(
+                            event.key, event.isShiftPressed, ctrl, alt,
+                        ) ?: EmacsKey.forChar(event.utf16CodePoint.toChar(), ctrl, alt)
+                        if (key == null) {
+                            false
+                        } else {
+                            // Motion — только при фокусе поля редактора; экранные
+                            // команды — также при открытой панели/обходе (FR-3c).
+                            val allowed = editorFieldFocused ||
+                                (key.motion == null && (findOpen || replaceSession != null))
+                            allowed && runEmacsKey(key, "hardware")
+                        }
                     }
                 }
             },
@@ -1816,19 +1975,23 @@ private fun EditorContent(
             BasicTextField(
                 value = fieldValue,
                 onValueChange = { value ->
-                    // Compare against the field's OWN previous text, not the VM
-                    // `text` prop (which is derived from the possibly newer
-                    // `editWindow`). Comparing to the prop produced a false
-                    // `changed` after every window publication and re-submitted the
-                    // old window text into a new coordinate space (T-162 hypothesis
-                    // 3).
-                    val changed = value.text != fieldValue.text
-                    fieldValue = value
-                    if (changed) submitText(value.text)
-                    // The VM needs the cursor in document coordinates to shift the
-                    // window when it reaches the edge (S-029 FR-4). Reported after
-                    // the edit so the new buffer is already in place.
-                    reportSelection(value)
+                    // S-047 FR-2 (T-268): залипшая Ctrl/Alt-комбинация потребляет
+                    // однобуквенную вставку ДО обычного пути правки.
+                    if (!tryEmacsKeybarCombo(value)) {
+                        // Compare against the field's OWN previous text, not the VM
+                        // `text` prop (which is derived from the possibly newer
+                        // `editWindow`). Comparing to the prop produced a false
+                        // `changed` after every window publication and re-submitted the
+                        // old window text into a new coordinate space (T-162 hypothesis
+                        // 3).
+                        val changed = value.text != fieldValue.text
+                        fieldValue = value
+                        if (changed) submitText(value.text)
+                        // The VM needs the cursor in document coordinates to shift the
+                        // window when it reaches the edge (S-029 FR-4). Reported after
+                        // the edit so the new buffer is already in place.
+                        reportSelection(value)
+                    }
                 },
                 modifier = Modifier
                     .fillMaxSize()
@@ -1895,7 +2058,8 @@ private fun EditorContent(
                             )
                         }
                     }
-                    .testTag("editor-text"),
+                    .testTag("editor-text")
+                    .onFocusChanged { editorFieldFocused = it.isFocused },
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                     fontFamily = AppMono,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -1986,25 +2150,8 @@ private fun EditorContent(
                 matchIndex = currentIndex.coerceIn(0, maxOf(0, findMatches.size - 1)),
                 matchCount = findMatches.size,
                 onQueryChange = { query -> findQuery = query },
-                onPrevious = {
-                    if (findMatches.isNotEmpty()) {
-                        currentIndex = (currentIndex - 1 + findMatches.size) % findMatches.size
-                        // Запрос НЕ логируется (приватность, паттерн S-037 FR-S6).
-                        AppLog.event(
-                            "ui.editor.find_prev",
-                            attributes = mapOf("matches" to findMatches.size.toString()),
-                        )
-                    }
-                },
-                onNext = {
-                    if (findMatches.isNotEmpty()) {
-                        currentIndex = (currentIndex + 1) % findMatches.size
-                        AppLog.event(
-                            "ui.editor.find_next",
-                            attributes = mapOf("matches" to findMatches.size.toString()),
-                        )
-                    }
-                },
+                onPrevious = { findPrev() },
+                onNext = { findNext() },
                 regexMode = findRegexMode,
                 onToggleRegex = { findRegexMode = !findRegexMode },
                 regexError = findRegexError,
