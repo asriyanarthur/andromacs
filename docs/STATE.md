@@ -6,28 +6,25 @@
 > [единый архив milestone](history/milestones/README.md); активные задачи —
 > [docs/BACKLOG.md](BACKLOG.md); деплои — [реестр](history/deployments.md);
 > environmental-падения — [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-01 (M55, M56 и M57 закрыты «принимаю»).
+> Дата последнего обновления: 2026-12-01 (M62 стартовал — S-047 accepted).
 
 ## Сейчас
 
-- **Пакет S-043 реализован (2026-11-24):** M58…M59 (replace, clocktable);
-  M55…M57 закрыты 2026-12-01 (см. ниже). Финальный гейт T-259 зелёный
-  (после T-261), AC ожидает dogfood владельца — [BACKLOG](BACKLOG.md).
-  M54 закрыт («принимаю») — [архив](history/milestones/M54.md), деплои —
-  [реестр](history/deployments.md).
-- **M55…M57 закрыты 2026-12-01** («принимаю»): agenda (нативный дефолт,
-  индекс моста v6, коалесинг) — [M55](history/milestones/M55.md); agenda UX
-  (жесты, панель ‹ ›, 3 режима, теги, иконка) — [M56](history/milestones/M56.md);
-  шрифт XS–L, landscape-drawer, widen-якорь, поиск через M-x, чистка topbar,
-  org-time-stamp — [M57](history/milestones/M57.md); деплои — [реестр](history/deployments.md).
-- **M61 закрыт 2026-11-27** («принимаю»): folding живёт между сессиями (S-046/T-264 `implemented`: `filesDir/andromacs-folding.el`, формат как в Emacs; дебаунс, flush ON_STOP на applicationScope, GC по живым путям зеркала; запись побеждает `#+STARTUP:`); **live-гейт выполнен** — Maestro fold_persist + AC-6 6/6, instrumented 5/0 + OutlineScreen 72/0, JVM 987/0; архив — [M61](history/milestones/M61.md), деплой — [реестр](history/deployments.md).
-- **Долг подтверждения:** M58…M60 ожидают dogfood (продолжение сверх R-DEBT=2 — решение владельца 2026-11-23); M55…M57 закрыты 2026-12-01.
-- **Процесс:** быстрый режим — DEFAULT (docs/15); регресс — по запросу/перед релизом; история — [архив](history/STATE-archive.md).
+- **M62 стартовал 2026-12-01** (S-047 `accepted`, «принимаю» владельца):
+  Emacs-курсор — клавиши Emacs (C-f/C-b/C-n/C-p/…) + курсор-блок; задачи
+  T-266…T-270 — [BACKLOG](BACKLOG.md).
+- **Пакет S-043:** M58…M60 реализованы, AC ожидают dogfood (продолжение
+  сверх R-DEBT=2 — решение владельца 2026-11-23); гейт T-259 зелёный
+  (после T-261). M55…M57 закрыты 2026-12-01 —
+  [архив](history/milestones/README.md).
+- **M61 закрыт 2026-11-27** («принимаю»): folding между сессиями (S-046,
+  `.el` как в Emacs) — [M61](history/milestones/M61.md).
+- **Процесс:** быстрый режим — DEFAULT (docs/15); регресс — по
+  запросу/перед релизом; история — [архив](history/STATE-archive.md).
 - **Тестовая база:** финальный гейт T-259: JVM 2125/0, connected 325/0,
   selftest 241/0 (мост v7), Maestro 39/39, check-90 PASS (после T-261).
   История гейтов — в задачах и [архиве](history/milestones/README.md).
-- **Последний деплой:** M60 dogfood-фиксы (T-262+T-263, 2026-11-24) — коммит,
-  размер, sha256: [реестр деплоев](history/deployments.md).
+- **Последний деплой:** [реестр деплоев](history/deployments.md).
 
 ## Milestones (сводка)
 
@@ -89,6 +86,7 @@
 | M58 | Replace: query-replace буфера и проекта | S-044 | реализован 2026-11-24 (T-256/T-257); dogfood-правка T-265 (todo — вход из outline); AC ожидается |
 | M59 | org-clocktable: мост clock/table + буфер *Clocktable* | S-045 | реализован 2026-11-24 (T-258); AC ожидается |
 | M60 | Dogfood-фиксы: 10% на каждом матче, компактная agenda | S-043 ред. | реализован 2026-11-24 (T-262/T-263); AC ожидается |
+| M62 | Emacs-курсор: клавиши Emacs + курсор-блок | S-047 | стартовал 2026-12-01 (T-266…T-270) |
 
 ## Инфраструктура и процесс (текущее)
 

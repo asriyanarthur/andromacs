@@ -61,11 +61,15 @@
 > executor/executor-pro/tester/deployer — исторические
 > ([docs/15](15-agent-workflow.md) § «Роли и исполнение», R-MODEL).
 
-## Proposals — ожидают решения владельца
+## M62 — Emacs-курсор (S-047 accepted 2026-12-01, «принимаю» владельца)
 
-| Спека | Название | Статус |
+| Задача | Название | Статус |
 |---|---|---|
-| [S-047](specs/S-047-emacs-cursor-keys.md) | Emacs-курсор: перемещение point сочетаниями Emacs (C-f/C-b/C-n/C-p/C-a/C-e/M-f/M-b/C-v/M-v/M-</M->, C-s/C-r/C-g) + курсор-блок; proposal 2026-12-01 | draft — ждёт `accepted`; задачи создаются после принятия (R-TASK) |
+| [T-266](tasks/T-266-emacs-motion-core.md) | EmacsMotion: чистые функции перемещения point (:core:editor) | todo |
+| [T-267](tasks/T-267-movepoint-vm.md) | EditorViewModel.movePoint: document-координаты + окно | todo |
+| [T-268](tasks/T-268-emacs-key-input-paths.md) | Пути ввода: KeyBar-перехват + hardware; C-s/C-r/C-g; флоу 106 | todo |
+| [T-269](tasks/T-269-block-cursor-settings.md) | Курсор-блок + тумблер настройки | todo |
+| [T-270](tasks/T-270-m62-gate-deploy.md) | Финальный гейт M62 + деплой | todo |
 
 ## Правила ведения
 

@@ -1,14 +1,15 @@
 # S-047: Emacs-курсор — перемещение point сочетаниями клавиш Emacs
 
 - **ID:** S-047
-- **Статус:** `draft` — **proposal владельцу** (2026-12-01). Реализация только
-  после `accepted` (docs/15 п.1, R-TASK).
+- **Статус:** `accepted` (2026-12-01, «принимаю» владельца; proposal от
+  2026-12-01). Задачи T-266…T-270 созданы (R-TASK); реализация — быстрый
+  режим, milestone M62.
 - **Связанные ADR:** [0020](../adr/0020-windowed-editor.md) (оконный редактор —
   окно следует за point), [0013](../adr/0013-event-log-and-performance-counters.md)
   (журнал), [0005](../adr/0005-emacs-is-optional-sidecar.md) (фича нативная,
   Emacs-sidecar НЕ требуется). Новый ADR не нужен: архитектурных решений не
   меняем, пересмотр не-цели S-024 §3 фиксируется этой спекой.
-- **Milestone:** M62 (предлагается)
+- **Milestone:** M62
 - **Правит/дополняет:** [S-024](S-024-agenda-and-editor-improvements.md) §3 —
   снимает не-цель «не добавляем Emacs-подобный клавиатурный слой, не
   `C-n`/`C-p`-комбинации» **для редактора**; [S-005](S-005-basic-text-editing.md)/
@@ -306,7 +307,12 @@
 
 ## 12. План реализации
 
-Задачи создаются ПОСЛЕ `accepted` (R-TASK); номера предварительные.
+Задачи созданы после `accepted` 2026-12-01 (R-TASK):
+[T-266](../tasks/T-266-emacs-motion-core.md),
+[T-267](../tasks/T-267-movepoint-vm.md),
+[T-268](../tasks/T-268-emacs-key-input-paths.md),
+[T-269](../tasks/T-269-block-cursor-settings.md),
+[T-270](../tasks/T-270-m62-gate-deploy.md).
 
 | Этап | Задача | Содержание |
 |---|---|---|
