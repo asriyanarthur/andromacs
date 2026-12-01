@@ -60,15 +60,6 @@
 | [T-254](tasks/T-254-search-overhaul.md) | FR-5: поиск M-x/10%/Back/regexp/editor-find | done (2026-11-24; parser 389/0, app 870/0, instrumented 130/0, Maestro 5/5 + флоу 102; Круги: 1, executor-pro) |
 | [T-255](tasks/T-255-mx-full-topbar-date.md) | FR-9/10/12: полный M-x, чистка панели outline, org-time-stamp | done (2026-11-24; app 884/0, instrumented 107/0, Maestro 14/14; Круги: 1, executor-pro) |
 
-## M55 — Быстрая agenda (S-042 accepted 2026-11-23, «apply»; дефолты §16)
-
-| Задача | Название | Статус |
-|---|---|---|
-| [T-245](tasks/T-245-bridge-agenda-index.md) | FR-1: `agenda/build` моста из in-memory индекса (пустой query) + selftest-паритет/mtime/бюджет; версия моста 6 | done (2026-11-23; selftest 204/0 ×2, тёплый 66.9/66.6 мс ≤100 (аманд FR-1.5); Круги: 3, executor-pro) |
-| [T-246](tasks/T-246-native-default-agenda.md) | FR-2: нативный дефолтный вид agenda всегда + метка «нативная»; JVM/instrumented/флоу | done (2026-11-23; app 816/0, emacs 143/0, AgendaScreenTest 55/0, Maestro 5/5; Круги: 1, executor-pro) |
-| [T-247](tasks/T-247-refresh-coalescing.md) | FR-3: коалесинг стартовых refresh (1 query, trailing не теряется, outcome отмены); хвост T-221 | done (2026-11-23; app 821/0, logging 27/0, AgendaScreenTest 55/0, Maestro 3/3; старт 3→1+trailing, 0 failure; Круги: 2, executor-pro) |
-| [T-248](tasks/T-248-m55-gate-deploy.md) | Гейт M55: точечные проверки + деплой + dogfood владельца | done (2026-11-23; гейт зелёный: 821/143/27/377/253/0, 55/0, selftest 204/0, Maestro 5/5; dogfood — финальный отчёт) |
-
 ## Сопровождение процесса (2026-11-16, по итогам ревью флоу — продолжение)
 
 | Задача | Название | Статус |
