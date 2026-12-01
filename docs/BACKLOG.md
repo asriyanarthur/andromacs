@@ -61,6 +61,12 @@
 > executor/executor-pro/tester/deployer — исторические
 > ([docs/15](15-agent-workflow.md) § «Роли и исполнение», R-MODEL).
 
+## Proposals — ожидают решения владельца
+
+| Спека | Название | Статус |
+|---|---|---|
+| [S-047](specs/S-047-emacs-cursor-keys.md) | Emacs-курсор: перемещение point сочетаниями Emacs (C-f/C-b/C-n/C-p/C-a/C-e/M-f/M-b/C-v/M-v/M-</M->, C-s/C-r/C-g) + курсор-блок; proposal 2026-12-01 | draft — ждёт `accepted`; задачи создаются после принятия (R-TASK) |
+
 ## Правила ведения
 
 - Новая задача → файл по [docs/tasks/TEMPLATE.md](tasks/TEMPLATE.md); для
