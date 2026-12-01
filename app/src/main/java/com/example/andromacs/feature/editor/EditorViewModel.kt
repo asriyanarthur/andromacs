@@ -8,8 +8,10 @@ import com.example.andromacs.core.editor.EditWindowController
 import com.example.andromacs.core.editor.EditWindowPolicy
 import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.editor.EditorWindow
+import com.example.andromacs.core.editor.EmacsMotion
 import com.example.andromacs.core.editor.HeadingAtCursor
 import com.example.andromacs.core.editor.LargeFileEditPolicy
+import com.example.andromacs.core.editor.MotionDocument
 import com.example.andromacs.core.editor.OrgTable
 import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.editor.PlanningEdit
@@ -283,6 +285,20 @@ class EditorViewModel(
     private var selectionEnd: Int = 0
     private var selectionToken: Int = 0
 
+    /**
+     * Temporary goal column of consecutive Emacs vertical moves (S-047 FR-1a,
+     * T-267): kept between C-n/C-p/C-v/M-v, reset by any edit or user selection
+     * report (typing, taps, keybar arrows).
+     */
+    private var goalColumn: Int? = null
+
+    /**
+     * Motion document of the last [movePoint] call, cached by buffer identity
+     * (S-047 FR-4a): the buffer is immutable, so every edit invalidates the
+     * cache naturally and motion lookups stay O(log lines) per keystroke.
+     */
+    private var motionDocumentCache: Pair<EditorBuffer, MotionDocument>? = null
+
     private var loadJob: Job? = null
     private var saveJob: Job? = null
 
@@ -510,6 +526,7 @@ class EditorViewModel(
         // The snapshot being replaced was shown with the old window.
         undoWindows.addLast(previousSnapshot)
         redoWindows.clear()
+        goalColumn = null
         val updated = currentHistory.record(next)
         trimWindowHistory()
         _state.value = EditorState.Loaded(updated)
@@ -568,6 +585,7 @@ class EditorViewModel(
         // with the text, not the (possibly newer) VM window (T-162 invariant).
         undoWindows.addLast(currentSnapshot().copy(editWindow = window))
         redoWindows.clear()
+        goalColumn = null
         val updated = currentHistory.record(edit.buffer)
         trimWindowHistory()
         _state.value = EditorState.Loaded(updated)
@@ -1308,6 +1326,9 @@ class EditorViewModel(
      * into view, shifting the window when it reaches the edge (ADR-0020 §4).
      */
     fun onSelectionChanged(start: Int, end: Int) {
+        // User-driven selection (typing/taps/arrows) resets the Emacs goal
+        // column (S-047 FR-1a); movePoint publishes without this path.
+        goalColumn = null
         selectionStart = start.coerceAtLeast(0)
         selectionEnd = end.coerceAtLeast(0)
         val controller = windowController ?: return
@@ -1316,6 +1337,106 @@ class EditorViewModel(
         controller.ensureVisible(EditorWindow(line, line))
         currentEditWindow = controller.window
         publishWindow()
+    }
+
+    /**
+     * Executes an Emacs point-motion command in **document coordinates**
+     * (S-047 FR-4, T-267). [absoluteOffset] is the screen's current point
+     * (`absoluteCursorOffset()`); [viewportLines] is the real viewport height
+     * in lines (page commands move by `viewportLines - 2`, Emacs
+     * `next-screen-context-lines` = 2); [source] is the journal attribute
+     * (`keybar`|`hardware`).
+     *
+     * The buffer is never touched: no history, no dirty change, no save-state
+     * transition (FR-4b). The window follows the point through the existing
+     * [EditWindowController.ensureVisible] path; the cursor is published via
+     * the existing selection-request mechanism in BOTH modes (the whole-file
+     * path follows [applyJump]). Narrowing bounds clamp every command (FR-4c).
+     *
+     * @return `true` when the command executed (a Loaded buffer exists); the
+     *   screen then consumes the key. `false` while not loaded.
+     */
+    fun movePoint(
+        command: EmacsMotion.Command,
+        absoluteOffset: Int,
+        viewportLines: Int,
+        source: String,
+    ): Boolean {
+        val loaded = _state.value as? EditorState.Loaded ?: return false
+        val buffer = loaded.buffer
+        val document = motionDocument(buffer)
+        val narrowing = _narrowing.value.window
+        val pointMin = if (narrowing == null) 0 else document.lineStartOffset(narrowing.startLine)
+        val pointMax = if (narrowing == null) {
+            document.documentLength()
+        } else {
+            document.lineStartOffset(narrowing.endExclusive)
+        }
+        val motion = EmacsMotion.move(
+            document = document,
+            offset = absoluteOffset,
+            command = command,
+            pointMin = pointMin,
+            pointMax = pointMax,
+            goalColumn = goalColumn,
+            pageLines = maxOf(1, viewportLines - 2),
+        )
+        goalColumn = motion.goalColumn
+        val target = motion.offset
+        val controller = windowController
+        if (controller != null && currentEditWindow != null) {
+            val line = document.lineOfOffset(target)
+            controller.ensureVisible(EditorWindow(line, line))
+            currentEditWindow = controller.window
+            publishWindow()
+            publishSelection(target, target)
+        } else {
+            // Whole-file path: the applyJump convention (T-183) — the field
+            // honours the request below the windowed threshold too.
+            selectionStart = target
+            selectionEnd = target
+            selectionToken++
+            _selectionRequest.value = EditorSelectionRequest(target, target, selectionToken)
+        }
+        AppLog.event(
+            "ui.editor.emacs_key",
+            attributes = mapOf("command" to command.logName, "source" to source),
+        )
+        return true
+    }
+
+    /**
+     * [MotionDocument] of [buffer] for motion lookups: reuses the live window
+     * document's cached line index when it already holds this buffer (windowed
+     * mode), otherwise builds one; cached by buffer identity (S-047 FR-4a).
+     * The adapter keeps [BufferWindowDocument] untouched (T-267 contract).
+     */
+    private fun motionDocument(buffer: EditorBuffer): MotionDocument {
+        motionDocumentCache?.let { (cached, document) ->
+            if (cached === buffer) return document
+        }
+        val live = windowDocument
+        val index = if (live != null && live.buffer === buffer) {
+            live
+        } else {
+            BufferWindowDocument(buffer)
+        }
+        val document = MotionDocumentAdapter(buffer, index)
+        motionDocumentCache = buffer to document
+        return document
+    }
+
+    /** [MotionDocument] view over the cached [BufferWindowDocument] index. */
+    private class MotionDocumentAdapter(
+        private val buffer: EditorBuffer,
+        private val windowIndex: BufferWindowDocument,
+    ) : MotionDocument {
+        override val lineCount: Int get() = windowIndex.lineCount
+        override val endsWithNewline: Boolean get() = windowIndex.endsWithNewline
+        override fun line(index: Int): String = buffer[index]
+        override fun lineStartOffset(index: Int): Int = windowIndex.lineStartOffset(index)
+        override fun lineOfOffset(offset: Int): Int = windowIndex.lineOfOffset(offset)
+        override fun documentLength(): Int = windowIndex.documentLength()
     }
 
     /**

@@ -66,7 +66,7 @@
 | Задача | Название | Статус |
 |---|---|---|
 | [T-266](tasks/T-266-emacs-motion-core.md) | EmacsMotion: чистые функции перемещения point (:core:editor) | done (2026-12-01; EmacsMotionTest 26/0, :core:editor:test зелёный; Круги: 1, qwen4-max primary) |
-| [T-267](tasks/T-267-movepoint-vm.md) | EditorViewModel.movePoint: document-координаты + окно | todo |
+| [T-267](tasks/T-267-movepoint-vm.md) | EditorViewModel.movePoint: document-координаты + окно | done (2026-12-01; MovePointTest 12/0, :app:testDebugUnitTest зелёный; Круги: 2, qwen4-max primary) |
 | [T-268](tasks/T-268-emacs-key-input-paths.md) | Пути ввода: KeyBar-перехват + hardware; C-s/C-r/C-g; флоу 106 | todo |
 | [T-269](tasks/T-269-block-cursor-settings.md) | Курсор-блок + тумблер настройки | todo |
 | [T-270](tasks/T-270-m62-gate-deploy.md) | Финальный гейт M62 + деплой | todo |

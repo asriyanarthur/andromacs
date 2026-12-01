@@ -1,7 +1,7 @@
 # T-267: EditorViewModel.movePoint — document-координаты + окно (S-047 FR-4)
 
 - **ID:** T-267
-- **Статус:** `todo`
+- **Статус:** `done` (2026-12-01)
 - **Milestone / связь:** M62 / [S-047](../specs/S-047-emacs-cursor-keys.md) FR-4/FR-4a/FR-4b/FR-4c/FR-6
 - **Движок:** нативно
 
@@ -83,3 +83,4 @@ fun movePoint(
 | Дата | Что |
 |---|---|
 | 2026-12-01 | Создано (S-047 accepted) |
+| 2026-12-01 | Реализовано: `movePoint` + `MotionDocumentAdapter` (BufferWindowDocument не тронут — адаптер поверх кэша строк; контракт уточнён по ходу: адаптер вместо прямого переиспользования), goal column + сбросы в onSelectionChanged/onTextChanged/onWindowTextChanged. `EditorViewModelMovePointTest` 12 тестов (оба режима, сдвиг окна, narrowing, goal, журнал, токены). Проверки: `:app:testDebugUnitTest` BUILD SUCCESSFUL (12/0 новых, регрессий нет). Круги: 1; qwen4-max (primary) |
