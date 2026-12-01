@@ -34,6 +34,7 @@
 | [T-260](tasks/T-260-fix-buffer-drawer-tests.md) | Тест-онли фикс BufferDrawerFlowTest после T-255 (иконка ✎) | done (2026-11-24; BufferDrawerFlowTest 14/0, OutlineScreenTest 70/0; Круги: 1, executor flash) |
 | [T-259](tasks/T-259-final-gate-deploy.md) | Финальный гейт пакета: полный JVM/connected/Maestro + деплой + отчёт | done (2026-11-24; JVM 2125/0, connected 325/0, selftest 241/0, Maestro 39/39, check-90 PASS — после T-261) |
 | [T-261](tasks/T-261-gate-test-fixes.md) | Тест-онли фиксы гейта: OccurVisualTest (T-254) + 19 флоу drawer-состояние (T-249) | done (2026-11-24; OccurVisualTest 10/0, Maestro 39/39; Круги: 1, executor-pro) |
+| [T-265](tasks/T-265-replace-from-outline.md) | S-044 ред.: query-replace из outline — открывает редактор на текущей позиции + автодиалог | todo (dogfood 2026-12-01) |
 
 ## Сопровождение процесса (2026-11-16, по итогам ревью флоу — продолжение)
 

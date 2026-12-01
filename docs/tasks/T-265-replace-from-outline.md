@@ -1,0 +1,168 @@
+# T-265: query-replace из режима просмотра — M-x outline открывает редактор и диалог замены (M58, S-044 ред.)
+
+- **ID:** T-265
+- **Статус:** `todo`
+- **Milestone / связь:** M58 (dogfood-итерация; AC M58 ожидает) /
+  S-044 ред. 2026-12-01 FR-R4, FR-R3; S-038 (реестр M-x)
+- **Обоснование выбора движка:** `Rust/нативно` — используется существующий
+  `ReplaceEngine` (Java regex, OQ-034), Emacs не нужен (ADR-0017 §4).
+  Нового движка задача не добавляет: только точка входа из outline.
+
+## Контекст
+
+Dogfood владельца 2026-12-01: в M-x на экране outline по слову `replace`
+находятся только `project-replace` и `project-query-replace-regexp`;
+буферная пара `query-replace`/`query-replace-regexp` живёт только в M-x
+редактора (S-044 FR-R3 ред. M58). Владелец просит, чтобы замена была
+доступна и в режиме просмотра (outline), без ручного перехода в редактор.
+
+Outline — проекция индекса, а не текстовый буфер (§3 S-044: замена строк
+outline не делается). Поэтому вход из outline открывает **редактор того же
+файла** на текущей позиции просмотра и сразу показывает существующий диалог
+«что/чем»; сама замена остаётся буферной (FR-R1, undo/подсветка/окно) и
+работает по dirty-тексту редактора. Agenda не меняется: текущего буфера там
+нет, проектная пара уже доступна.
+
+## Описание работы
+
+1. **Реестр M-x** (`app/src/main/java/com/example/andromacs/feature/mx/MxCommands.kt`):
+   - перенести `QUERY_REPLACE`/`QUERY_REPLACE_REGEXP` из `EDITOR_FILE` в
+     `FILE` (а значит и в `ALL`), в порядке id — после `PROJECT_REPLACE`,
+     перед `SWITCH_TO_BUFFER`; алиасы не менять;
+   - `forEditor()` получает обе команды через `byId` явно (состав остаётся
+     **19**); `forAgenda()` не меняется (**7**, буферной пары нет);
+   - обновить комментарии и счётчики: `ALL` **29** (было 27),
+     `EDITOR_FILE` **4** (остаются `org-time-stamp`, `save-buffer`, `undo`,
+     `undo-redo`).
+2. **Outline** (`app/src/main/java/com/example/andromacs/feature/outline/OutlineScreen.kt`):
+   - новый параметр `onReplaceFromOutline: ((startLine: Int, regex: Boolean) -> Unit)?`
+     (по паттерну `onProjectReplace`); в `mxCommands` пара видна только при
+     живом колбэке (FR-T5), иначе скрыта;
+   - в `runMxCommand` — две ветки: `QUERY_REPLACE` → `regex = false`,
+     `QUERY_REPLACE_REGEXP` → `regex = true`;
+   - стартовая строка вычисляется в момент тапа (не в `remember`):
+     `rows.getOrNull(listState.firstVisibleItemIndex)?.headline?.startLine`,
+     fallback — `narrowing.focus?.startLine`, затем `0`. Строка уходит в
+     колбэк; outline-текст не мутируется, буфер не создаётся.
+3. **Навигация** (`ui/navigation/Screen.kt`, `ui/AppRoot.kt`):
+   - `Screen.Editor` + `initialReplaceRegex: Boolean? = null`
+     (`null` — обычный вход ✎, `false` — literal, `true` — regexp);
+     поле **одноразовое**: в `encode` не пишется, `decode` даёт `null`
+     (восстановление после процесса открывает обычный редактор без диалога);
+   - в `AppRoot` для `Screen.Outline`: `onReplaceFromOutline = { line, regex ->
+     push(Screen.Editor(screen.path, initialStartLine = line,
+     initialReplaceRegex = regex)) }`; существующий `onEdit` не меняется.
+4. **Редактор** (`app/src/main/java/com/example/andromacs/feature/editor/EditorScreen.kt`):
+   - `EditorRoute` + `initialReplaceRegex: Boolean? = null`, проброс в
+     `EditorContent` (где живут `replaceDialogOpen`/`replaceRegexMode`);
+   - когда состояние `Loaded` и `initialReplaceRegex != null` — один раз
+     (`LaunchedEffect`/одноразовый токен, без повторного открытия на
+     рекомпозиции и после отмены):
+     `replaceRegexMode = initialReplaceRegex; replaceDialogOpen = true`;
+     `initialStartLine` уже позиционирует курсор через `loadOnEnter`;
+   - диалог, запуск (`startQueryReplace` с `absoluteCursorOffset()`),
+     y/n/!/q, undo и позиционирование — **без изменений**; отмена диалога
+     текст не меняет; автосейва нет (правки dirty, сохраняются как обычно).
+5. **Тесты и флоу** — см. ниже; обновить комментарии-счётчики в тестах и
+   документации.
+
+## Acceptance criteria
+
+- AC-1: в M-x на outline по запросу `replace`/`замена` видны все четыре
+  команды: `project-query-replace-regexp`, `project-replace`,
+  `query-replace`, `query-replace-regexp`; без живого колбэка буферная пара
+  скрыта (FR-T5). В agenda по-прежнему 7 команд, буферной пары нет.
+- AC-2: тап `query-replace` в outline открывает редактор того же файла на
+  строке верхней видимой строки просмотра и автоматически показывает
+  диалог «что/чем» в literal-режиме; `query-replace-regexp` — в
+  regexp-режиме (заголовок диалога). Отмена диалога — редактор открыт,
+  текст не изменён; «Назад» возвращает в outline.
+- AC-3: замена из этого входа работает как FR-R1: обход от курсора
+  (курсор на стартовой строке), подсветка/позиционирование, y/n/!/q,
+  каждая замена — отдельный undo-шаг, wrap, сужение редактора; правки
+  остаются dirty до обычного сохранения.
+- AC-4: состав реестра: `ALL` 29, `forEditor` 19, `forAgenda` 7;
+  `MxCommandsTest`, `OutlineScreenTest`, `EditorScreenTest` зелёные;
+  новый Maestro-флоу 106 (outline → M-x → query-replace → диалог → отмена)
+  прогнан автором одноразово (`--only 00,106`), R-TRACE заполнен; visual
+  sanity light+dark.
+- AC-5: обновлены S-044 (FR-R4, AC-5), BACKLOG, STATE, этот файл;
+  CHANGELOG — при заметном UI-изменении.
+
+## Definition of done
+
+- AC выполнены; затронутые тесты зелёные; сборка не сломана.
+- Обновлены: STATE.md, BACKLOG.md, этот файл, S-044, CHANGELOG.md.
+- В истории task-файла: «Круги: N; <модель основной сессии>» (R-MODEL).
+- Коммиты — Conventional Commits.
+
+## Необходимые тесты
+
+```bash
+JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" \
+  ./gradlew :app:testDebugUnitTest
+JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" \
+  ./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.example.andromacs.feature.outline.OutlineScreenTest
+JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" \
+  ./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.example.andromacs.feature.editor.EditorScreenTest
+JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" \
+  .maestro/run.sh --device emulator-5554 --only 00,106 --keep-emulator
+```
+
+- JVM: `MxCommandsTest` — состав 29/19/7, `ALL`/`byId`/алиасы, проектная и
+  буферная пары не дублируются.
+- Instrumented `OutlineScreenTest`: палитра показывает `mx-item-query-replace`
+  и `mx-item-query-replace-regexp` при живом колбэке; тап отдаёт
+  `(startLine = верхняя видимая строка, regex = false/true)`; без колбэка
+  строк нет.
+- Instrumented `EditorScreenTest`: `initialReplaceRegex = false/true`
+  открывает диалог нужного режима один раз; отмена не меняет текст;
+  повторный вход без флага диалог не открывает; стартовая строка/курсор
+  соответствуют `initialStartLine`.
+- Maestro 106: новая трассировка в комментариях «Состояние» после каждого
+  шага; `00` обязателен в `--only` (R-RERUN).
+
+## Риски
+
+- Автодиалог повторно откроется после отмены/рекомпозиции → одноразовый
+  флаг, не `rememberSaveable`-навигация; тест на повторный вход.
+- Неверная стартовая строка при фильтре/сужении outline → fallback
+  focus/0 + тест позиционирования.
+- Расхождение счётчиков палитры в тестах и комментариях → обновить
+  `MxCommandsTest` и комментарии в одном коммите.
+- Открытие редактора не должно терять dirty-буфер → используется
+  существующий `loadOnEnter`; тест «грязный буфер + вход из outline».
+- Флоу 106 может флейкать на палитре/диалоге (отдельные окна) → матчить
+  по тексту описания/заголовка диалога (docs/testing-flaky п.18).
+
+## Зависимости
+
+- От: T-256 (ReplaceEngine/сессия/диалог), T-257 (паттерн
+  `onProjectReplace` в outline), T-254 (позиционирование/окно).
+- На: —.
+
+## Оценка сложности
+
+S (полдня).
+
+## Затронутые файлы
+
+- `app/src/main/java/com/example/andromacs/feature/mx/MxCommands.kt`
+- `app/src/main/java/com/example/andromacs/feature/outline/OutlineScreen.kt`
+- `app/src/main/java/com/example/andromacs/ui/AppRoot.kt`
+- `app/src/main/java/com/example/andromacs/ui/navigation/Screen.kt`
+- `app/src/main/java/com/example/andromacs/feature/editor/EditorScreen.kt`
+- `app/src/test/java/com/example/andromacs/feature/mx/MxCommandsTest.kt`
+- `app/src/androidTest/java/com/example/andromacs/feature/outline/OutlineScreenTest.kt`
+- `app/src/androidTest/java/com/example/andromacs/feature/editor/EditorScreenTest.kt`
+- `.maestro/106_replace_from_outline.yaml` (новый)
+- `docs/specs/S-044-replace-buffer-project.md`, `docs/BACKLOG.md`,
+  `docs/STATE.md`, `docs/CHANGELOG.md` (при заметном изменении)
+
+## История изменений
+
+| Дата | Что изменилось |
+|---|---|
+| 2026-12-01 | Создано по dogfood-запросу владельца: замена доступна из режима просмотра |
