@@ -35,16 +35,6 @@
 | [T-259](tasks/T-259-final-gate-deploy.md) | Финальный гейт пакета: полный JVM/connected/Maestro + деплой + отчёт | done (2026-11-24; JVM 2125/0, connected 325/0, selftest 241/0, Maestro 39/39, check-90 PASS — после T-261) |
 | [T-261](tasks/T-261-gate-test-fixes.md) | Тест-онли фиксы гейта: OccurVisualTest (T-254) + 19 флоу drawer-состояние (T-249) | done (2026-11-24; OccurVisualTest 10/0, Maestro 39/39; Круги: 1, executor-pro) |
 
-## M57 — Editor/outline UX + M-x (S-043; старт после M56)
-
-| Задача | Название | Статус |
-|---|---|---|
-| [T-251](tasks/T-251-font-size-setting.md) | FR-1: настройка шрифта XS/S/M/L (0.8/0.9/1.0/1.2), всё UI | done (2026-11-24; app 861/0, SettingsScreenTest 10/0, visual 16/16; Круги: 1, executor-pro) |
-| [T-252](tasks/T-252-landscape-modal-drawer.md) | FR-2: landscape — drawer всегда modal | done (2026-11-24; DrawerHostTest 3/0, DrawerOrientationTest 4/0; Круги: 1, executor flash) |
-| [T-253](tasks/T-253-widen-focus-anchor.md) | FR-8: widen сохраняет якорь фокуса задачи | done (2026-11-24; OutlineViewModelTest 85/0, OutlineScreenTest+FileDrawerTest 73/0; Круги: 1, executor flash) |
-| [T-254](tasks/T-254-search-overhaul.md) | FR-5: поиск M-x/10%/Back/regexp/editor-find | done (2026-11-24; parser 389/0, app 870/0, instrumented 130/0, Maestro 5/5 + флоу 102; Круги: 1, executor-pro) |
-| [T-255](tasks/T-255-mx-full-topbar-date.md) | FR-9/10/12: полный M-x, чистка панели outline, org-time-stamp | done (2026-11-24; app 884/0, instrumented 107/0, Maestro 14/14; Круги: 1, executor-pro) |
-
 ## Сопровождение процесса (2026-11-16, по итогам ревью флоу — продолжение)
 
 | Задача | Название | Статус |

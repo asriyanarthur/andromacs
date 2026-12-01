@@ -195,3 +195,4 @@ sanity. Демоны и эмулятор не останавливались (т
 |---|---|
 | 2026-11-23 | Создано (primary): S-043 accepted |
 | 2026-11-24 | Круг 1 (executor-pro qwen4-max-preview): реализация, JVM 861/0, instrumented 10/0, visual 16/16; статус done |
+| 2026-12-01 | M57 закрыт: «принимаю» владельца — архив [M57](../history/milestones/M57.md) |

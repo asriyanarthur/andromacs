@@ -200,3 +200,4 @@ filter/narrowing/conflict, корень, закрыта).
 |---|---|
 | 2026-11-23 | Создано (primary): S-043 accepted |
 | 2026-11-24 | Круг 1 (executor-pro qwen4-max-preview): реализовано, статус done; JVM 389/0+870/0, instrumented 130/130, Maestro 5/5, visual light+dark |
+| 2026-12-01 | M57 закрыт: «принимаю» владельца — архив [M57](../history/milestones/M57.md) |

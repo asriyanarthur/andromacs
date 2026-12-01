@@ -86,6 +86,7 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" 
 |---|---|
 | 2026-11-23 | Создано (primary): S-043 accepted |
 | 2026-11-24 | Круг 1 (executor-pro qwen4-max-preview): реализовано FR-9/FR-10/FR-12, JVM 884/0, instrumented 107/0, статус `done` |
+| 2026-12-01 | M57 закрыт: «принимаю» владельца — архив [M57](../history/milestones/M57.md) |
 
 ## Результат (круг 1, executor-pro qwen4-max-preview)
 
