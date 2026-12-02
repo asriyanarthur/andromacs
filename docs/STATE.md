@@ -6,11 +6,11 @@
 > [единый архив milestone](history/milestones/README.md); активные задачи —
 > [docs/BACKLOG.md](BACKLOG.md); деплои — [реестр](history/deployments.md);
 > environmental-падения — [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-02 (M59 закрыт «принимаю» — пакет S-043
-> закрыт).
+> Дата последнего обновления: 2026-12-02 (proposal S-048; пакет S-043 закрыт).
 
 ## Сейчас
 
+- **S-048 proposal (`draft`)**: toggle-truncate-lines через M-x + персистентная настройка — ожидает «принимаю» владельца (задачи после accepted, R-TASK) — [S-048](specs/S-048-toggle-truncate-lines.md).
 - **T-278** (2026-12-02): повторный вход в редактор применяет фокус outline (S-017, регресс T-238) — [T-278](tasks/T-278-editor-reentry-narrowing.md).
 - **M64 закрыт 2026-12-02** («принимаю»): повестка по умолчанию — «Даты» как org-agenda (T-275) — [M64](history/milestones/M64.md).
 - **M63 закрыт 2026-12-02** («принимаю»): KeyBar удалён полностью (T-274) — [M63](history/milestones/M63.md).
