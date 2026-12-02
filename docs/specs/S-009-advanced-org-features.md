@@ -72,8 +72,10 @@ Emacs-движок. Для повседневной работы с Org не х�
 - FR-3 **Clocking**: clock-in/out добавляет/закрывает `CLOCK:` строку с timestamp;
   история — в файле; без движка.
   T-052: `ClockEngine` — `CLOCK: [YYYY-MM-DD Day HH:MM]`, один активный clock на файл
-  (повторный clock-in отклоняется), закрытие `--HH:MM` в тот же день и
-  `--[date time]` через полночь; `:LOGBOOK:` создаётся последним drawer'ом под
+  (повторный clock-in отклоняется), закрытие полным
+  `--[YYYY-MM-DD Day HH:MM]` в тот же день и через полночь (ред. T-276:
+  `org-clock-sum`/clocktable понимают только два полных timestamp'а; legacy
+  `--HH:MM` читается, но больше не пишется); `:LOGBOOK:` создаётся последним drawer'ом под
   заголовком (после planning/PROPERTIES); `totalTime` суммирует закрытые интервалы
   поддерева, игнорируя открытые/невалидные; «Время: …» в outline. Сводные отчёты и
   правка чужих файлов — вне v1.
@@ -180,7 +182,8 @@ Emacs-движок. Для повседневной работы с Org не х�
   `PropertiesEditorTest` 16 (golden `properties.org`, planning-порядок, CRLF/BOM,
   валидация, удаление/clear).
 - TC-3: clock-in/out формат и повторный clock-in — ✅ JVM: `ClockEngineTest` 14
-  (LOGBOOK/порядок, `--HH:MM`, полночь, totalTime, CRLF/BOM, malformed).
+  (LOGBOOK/порядок, полное закрытие, legacy `--HH:MM`, полночь, totalTime,
+  CRLF/BOM, malformed).
 - TC-4: link-парсер (file/id/external/malformed) — ✅ JVM: `OrgLinkParserTest` 10 +
   `LinkResolverTest` 11 (пути/traversal/::line/external/id).
 - TC-5: шаблон capture → ожидаемый фрагмент — ✅ JVM: `CaptureTemplateTest` 11 +

@@ -285,8 +285,9 @@ object OrgDocumentReader {
 
 - `:core:editor/ClockEngine` пишет Org-формат `CLOCK: [YYYY-MM-DD Day HH:MM]`
   (английские сокращения дней, локальное время).
-- Закрытие: `--HH:MM` в тот же день; при переходе через полночь —
-  `--[YYYY-MM-DD Day HH:MM]` (компактный вариант был бы неоднозначен).
+- Закрытие: всегда полным timestamp'ом `--[YYYY-MM-DD Day HH:MM]` (ред. T-276:
+  `org-clock-sum`/clocktable понимают только два полных timestamp'а); legacy
+  `--HH:MM` читается, но больше не пишется.
 - `:LOGBOOK:` — последний drawer непосредственно под заголовком (после planning и
   PROPERTIES); существующий LOGBOOK переиспользуется.
 - `totalTime` суммирует закрытые интервалы в поддереве; открытые и невалидные строки
