@@ -61,19 +61,6 @@
 > executor/executor-pro/tester/deployer — исторические
 > ([docs/15](15-agent-workflow.md) § «Роли и исполнение», R-MODEL).
 
-## M62 — Emacs-курсор (S-047 accepted 2026-12-01, «принимаю» владельца)
-
-| Задача | Название | Статус |
-|---|---|---|
-| [T-266](tasks/T-266-emacs-motion-core.md) | EmacsMotion: чистые функции перемещения point (:core:editor) | done (2026-12-01; EmacsMotionTest 26/0, :core:editor:test зелёный; Круги: 1, qwen4-max primary) |
-| [T-267](tasks/T-267-movepoint-vm.md) | EditorViewModel.movePoint: document-координаты + окно | done (2026-12-01; MovePointTest 12/0, :app:testDebugUnitTest зелёный; Круги: 2, qwen4-max primary) |
-| [T-268](tasks/T-268-emacs-key-input-paths.md) | Пути ввода: KeyBar-перехват + hardware; C-s/C-r/C-g; флоу 106 | done (2026-12-01; EmacsKeysTest 10/0, EditorScreenTest 52/0, Maestro 00,106 2/2; Круги: 1, qwen4-max primary) |
-| [T-269](tasks/T-269-block-cursor-settings.md) | Курсор-блок + тумблер настройки | done (2026-12-02; 66/0 instrumented, visual light+dark; Круги: 1, qwen4-max primary) |
-| [T-270](tasks/T-270-m62-gate-deploy.md) | Финальный гейт M62 + деплой | done (2026-12-02; JVM 2225/0, connected 66/0, Maestro 7/7, check-90 PASS; Круги: 1, qwen4-max primary) |
-| [T-271](tasks/T-271-gate-fix-flow104-seed.md) | Тест-онли фикс гейта: флоу 104 против seed-набора M61 | done (2026-12-02; 00,104 2/2; Круги: 1, qwen4-max primary) |
-| [T-272](tasks/T-272-ime-echo-race-fix.md) | Hardening: синхронное применение selection + guard IME-эха | done (2026-12-02; гипотеза эха не подтверждена, оставлено как hardening; Круги: 1, qwen4-max primary) |
-| [T-273](tasks/T-273-visual-line-cn-cp.md) | C-n/C-p по экранным строкам + eol/empty-line фикс (OQ-S047-3) | done (2026-12-02; EditorScreenTest 58/0, Maestro 5/5; Круги: 2, qwen4-max primary) |
-
 ## Правила ведения
 
 - Новая задача → файл по [docs/tasks/TEMPLATE.md](tasks/TEMPLATE.md); для
