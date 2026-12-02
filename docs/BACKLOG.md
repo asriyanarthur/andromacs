@@ -15,26 +15,20 @@
 > Решения владельца 2026-11-23 (S-043, пакет M56…M59): дефолты §15 приняты;
 > функционал в приоритете над перфомансом (замедления — в docs/11 § «Долг
 > производительности»); вопросы не задавать — primary решает сам;
-> APK по готовности пакета. M56 закрыт 2026-12-01; M57…M59 — план S-043 §12.
+> APK по готовности пакета. M56/M57 закрыты 2026-12-01, M58/M60 — 2026-12-02;
+> M59 — AC ожидается.
 
-## M60 — Dogfood-фиксы пакета (S-043 ред. 2026-11-24)
-
-| Задача | Название | Статус |
-|---|---|---|
-| [T-262](tasks/T-262-find-position-every-match.md) | Поиск: каждый матч всегда на 10% от верха (outline/occur/editor, IME) | done (2026-11-24; 970/0, connected 147/0+115/0, Maestro 3/3, visual с IME; Круги: 3, executor flash alibaba) |
-| [T-263](tasks/T-263-agenda-compact-rows.md) | Agenda: компактные строки (padding 2dp, lineHeight ×1.2) | done (2026-11-24; AgendaScreenTest 59/0, Maestro 4/4, visual XS/M light+dark: XS 43 строки/экран; Круги: 1, executor flash alibaba) |
-
-## M58/M59 — Replace + Clocktable (S-044/S-045 accepted; старт после M57)
+## M59 — org-clocktable (S-045; AC ожидается)
 
 | Задача | Название | Статус |
 |---|---|---|
-| [T-256](tasks/T-256-buffer-query-replace.md) | S-044 FR-R1: query-replace буфера (literal/regexp, y/n/!/q, undo) | done (2026-11-24; editor 326/0, app 905/0, EditorScreenTest 42/0, флоу 103 PASS; Круги: 1, executor-pro) |
-| [T-257](tasks/T-257-project-replace.md) | S-044 FR-R2: project-replace по зеркалу (dry-run, CAS, стоп) | done (2026-11-24; JVM 2078/0, connected 180/0+46/0, флоу 104 PASS ×2; Круги: 1, executor-pro) |
 | [T-258](tasks/T-258-org-clocktable.md) | S-045: мост clock/table (версия 7) + буфер *Clocktable* | done (2026-11-24; emacs 157/0, app 961/0, selftest 241/0 ×2, ClocktableScreenTest 10/0, флоу 105 PASS; Круги: 1, executor-pro) |
-| [T-260](tasks/T-260-fix-buffer-drawer-tests.md) | Тест-онли фикс BufferDrawerFlowTest после T-255 (иконка ✎) | done (2026-11-24; BufferDrawerFlowTest 14/0, OutlineScreenTest 70/0; Круги: 1, executor flash) |
-| [T-259](tasks/T-259-final-gate-deploy.md) | Финальный гейт пакета: полный JVM/connected/Maestro + деплой + отчёт | done (2026-11-24; JVM 2125/0, connected 325/0, selftest 241/0, Maestro 39/39, check-90 PASS — после T-261) |
-| [T-261](tasks/T-261-gate-test-fixes.md) | Тест-онли фиксы гейта: OccurVisualTest (T-254) + 19 флоу drawer-состояние (T-249) | done (2026-11-24; OccurVisualTest 10/0, Maestro 39/39; Круги: 1, executor-pro) |
-| [T-265](tasks/T-265-replace-from-outline.md) | S-044 ред.: query-replace из outline — открывает редактор на текущей позиции + автодиалог | todo (dogfood 2026-12-01) |
+
+## M58 follow-up — замена из режима просмотра (S-044 ред. 2026-12-01)
+
+| Задача | Название | Статус |
+|---|---|---|
+| [T-265](tasks/T-265-replace-from-outline.md) | S-044 FR-R4: query-replace из outline — открывает редактор на текущей позиции + автодиалог | todo (dogfood 2026-12-01; M58 закрыт без неё 2026-12-02) |
 
 ## Сопровождение процесса (2026-11-16, по итогам ревью флоу — продолжение)
 

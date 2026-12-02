@@ -1,7 +1,7 @@
 # T-257: project-replace по всем файлам зеркала (literal + regexp) через M-x (M58)
 
 - **ID:** T-257
-- **Статус:** `done`
+- **Статус:** `done` (2026-12-02; AC подтверждён владельцем «подтверждаю», M58 закрыт)
 - **Milestone / связь:** M58 / S-044 FR-R2, FR-R3 (S-043 FR-3, пункт 3);
   amend S-038 (+2 команды)
 - **Исполнитель:** executor-pro (L: скан + обход + CAS-запись, R-MODEL)
@@ -255,3 +255,4 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" 
 |---|---|
 | 2026-11-24 | Создано (primary): S-044 accepted |
 | 2026-11-24 | Круг 1 (executor-pro qwen4-max-preview): реализация + тесты + флоу 104; JVM 2078/0, instrumented 180/0, Maestro 00+104 PASS×2, visual light+dark; статус done. Круги: 1; executor-pro qwen4-max-preview |
+| 2026-12-02 | M58 закрыт: «подтверждаю» владельца — AC подтверждён, архив [M58](../history/milestones/M58.md) |

@@ -1,7 +1,7 @@
 # T-263: Agenda — компактные строки (меньше разрывы, все размеры шрифта) (M60)
 
 - **ID:** T-263
-- **Статус:** `done`
+- **Статус:** `done` (2026-12-02; AC подтверждён владельцем «подтверждаю», M60 закрыт)
 - **Milestone / связь:** M60 dogfood / S-043 FR-1/FR-13 ред. (пункт 1,
   dogfood владельца 2026-11-24)
 - **Исполнитель:** executor (S: 1 файл + тесты, жёсткий контракт)
@@ -133,3 +133,4 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" 
 |---|---|
 | 2026-11-24 | Создано (primary): dogfood владельца, root-cause padding/lineHeight |
 | 2026-11-24 | Круг 1 (executor flash): padding/lineHeight, фикстура теста, 59/59 connected, Maestro 4/4; статус `done`. Круги: 1; executor flash |
+| 2026-12-02 | M60 закрыт: «подтверждаю» владельца — AC подтверждён, архив [M60](../history/milestones/M60.md) |
