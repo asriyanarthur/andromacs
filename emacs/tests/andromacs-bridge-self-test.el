@@ -1324,6 +1324,30 @@ Applying the plan in memory must reproduce org's resulting source AND target."
         (ast--equal "clock/table empty CLOCK == direct org-clocktable"
                     (ast--clocktable-direct (list empty) "today" "day")
                     (plist-get result :table)))
+      ;; Legacy compact closes (T-276): andromacs used to write same-day
+      ;; closes as `--HH:MM', which org-clock-sum ignores.  The bridge must
+      ;; expand them in memory (full timestamp, next day when the close is
+      ;; earlier) and leave the mirror untouched.
+      (let* ((compact (expand-file-name "clock-compact.org" root))
+             (compact-before (ast--file-string compact))
+             (expanded (andromacs-bridge--clocktable-expanded-text compact)))
+        (ast--check "clock/table expands legacy compact same-day close"
+                    (and expanded
+                         (string-match-p
+                          "CLOCK: \\[2026-03-02 Mon 09:00\\]--\\[2026-03-02 10:30\\]"
+                          expanded)))
+        (ast--check "clock/table expands legacy compact cross-midnight close to next day"
+                    (and expanded
+                         (string-match-p
+                          "CLOCK: \\[2026-03-03 Tue 23:30\\]--\\[2026-03-04 00:30\\]"
+                          expanded)))
+        (ast--check "clock/table leaves native full close untouched"
+                    (and expanded
+                         (string-match-p
+                          "CLOCK: \\[2026-03-04 Wed 08:00\\]--\\[2026-03-04 Wed 09:15\\] =>  1:15"
+                          expanded)))
+        (ast--equal "clock/table leaves clock-compact byte-unchanged"
+                    compact-before (ast--file-string compact)))
       ;; Live data: stage a file with TODAY's clocks (fixture setup on the
       ;; staged mirror only).  block today must sum them; scope all must show
       ;; the per-file rows; step day writes the daily-report headers.
@@ -1370,6 +1394,30 @@ CLOCK: [%s %s 11:00]--[%s %s 12:00] =>  1:00
                       (string-match-p "\\*2:30\\*" (plist-get result :table)))
           (ast--equal "clock/table live thisweek == direct org-clocktable"
                       direct (plist-get result :table)))
+        ;; Staged today data in the legacy compact format: later than the
+        ;; scope=all parity check, because the direct org-clocktable ground
+        ;; truth deliberately uses the UNNORMALIZED mirror.
+        (let* ((compact-live (expand-file-name "clock-compact-live.org" root))
+               (canonical-live (expand-file-name
+                                "clock-compact-live.org"
+                                (expand-file-name "sub" root)))
+               (compact-text
+                (format "* TODO Live compact\n:LOGBOOK:\nCLOCK: [%s %s 09:00]--10:30\nCLOCK: [%s %s 11:00]--12:00\n:END:\n"
+                        today dow today dow))
+               (canonical-text
+                (format "* TODO Live compact\n:LOGBOOK:\nCLOCK: [%s %s 09:00]--[%s %s 10:30] =>  1:30\nCLOCK: [%s %s 11:00]--[%s %s 12:00] =>  1:00\n:END:\n"
+                        today dow today dow today dow today dow)))
+          (with-temp-file compact-live (insert compact-text))
+          (with-temp-file canonical-live (insert canonical-text))
+          (let ((result (ast--clock (ast--clock-params "clock-compact-live.org" "today")))
+                (direct (ast--clocktable-direct (list canonical-live) "today" "day")))
+            (ast--check "clock/table legacy compact today sums the live clocks (2:30)"
+                        (and result
+                             (string-match-p "\\*2:30\\*" (plist-get result :table))))
+            (ast--equal "clock/table legacy compact == direct org-clocktable on canonical copy"
+                        direct (plist-get result :table)))
+          (ast--equal "clock/table leaves the staged compact file byte-unchanged"
+                      compact-text (ast--file-string compact-live)))
         ;; Optional step: omitted and explicit day are identical; null too.
         (ast--equal "clock/table omitted step defaults to day"
                     (plist-get (ast--clock (ast--clock-params "clock-live.org" "today")) :table)

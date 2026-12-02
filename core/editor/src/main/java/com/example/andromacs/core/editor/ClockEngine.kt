@@ -37,10 +37,10 @@ sealed interface ClockResult {
  *   timestamp; locale-independent), as Org writes it;
  * - only **one active clock per file** (Org clocks out the previous task; v1
  *   refuses a second `clockIn` instead of silently moving it);
- * - `clockOut` appends the closing time to the open line: `--HH:MM` when the
- *   clock ends on the same calendar day, and the full
- *   `--[YYYY-MM-DD Day HH:MM]` when it crosses midnight (a bare `--HH:MM` would
- *   be ambiguous);
+ * - `clockOut` appends the closing time to the open line as a full
+ *   `--[YYYY-MM-DD Day HH:MM]` timestamp (Org's own two-timestamp form that
+ *   `org-clock-sum`/clocktable understands); legacy files with the old compact
+ *   `--HH:MM` close are still read by [totalTime];
  * - clock lines live in `:LOGBOOK:`. A new drawer is created after the heading,
  *   its planning line and any leading drawers (PROPERTIES/NOTES…), i.e.
  *   `:LOGBOOK:` is the last drawer directly under the heading; an existing
@@ -111,12 +111,10 @@ object ClockEngine {
         val active = findActiveClock(buffer) ?: return ClockResult.NoActiveClock
         val line = buffer[active.line]
         val prefix = CLOCK_PREFIX.matchEntire(line)?.groupValues?.get(1).orEmpty()
-        val stamp = active.start
-        val closing = if (stamp.toLocalDate() == timestamp.toLocalDate()) {
-            "--" + String.format(Locale.ROOT, "%02d:%02d", timestamp.hour, timestamp.minute)
-        } else {
-            "--" + formatTimestamp(timestamp)
-        }
+        // Always write the full closing timestamp: Org's clock scanner
+        // (`org-clock-sum`, hence clocktable) only parses `[start]--[end]`
+        // with a complete end timestamp; a compact `--HH:MM` is ignored.
+        val closing = "--" + formatTimestamp(timestamp)
         return ClockResult.Success(
             buffer.replaceLine(active.line, "$prefix" + "CLOCK: " + active.text + closing),
         )
@@ -147,7 +145,6 @@ object ClockEngine {
 
     private data class ActiveClock(
         val line: Int,
-        val start: LocalDateTime,
         /** Timestamp text including brackets. */
         val text: String,
     )
@@ -159,7 +156,6 @@ object ClockEngine {
             val stamp = STAMP.matchEntire(match.groupValues[2].trim()) ?: continue
             found = ActiveClock(
                 line = index,
-                start = stamp.toDateTime(),
                 text = stamp.value,
             )
         }

@@ -998,6 +998,73 @@ Path validation is S-008 (`--file-name'); a missing scope file signals
                 (list (format "no such file in mirror: %s" scope))))
       (list file))))
 
+(defconst andromacs-bridge--clock-compact-re
+  (concat "^\\([ \t]*CLOCK:[ \t]*\\)"
+          "\\(\\[\\([0-9]\\{4\\}\\)-\\([0-9]\\{2\\}\\)-\\([0-9]\\{2\\}\\)"
+          " [A-Za-z]\\{3\\} \\([0-9]\\{2\\}\\):\\([0-9]\\{2\\}\\)\\]\\)"
+          "--\\([0-9]\\{2\\}\\):\\([0-9]\\{2\\}\\)")
+  "Regexp for a legacy compact `CLOCK: [start]--HH:MM' line.
+Group 1 is the `CLOCK: ' prefix, 2 the start timestamp, 3-5 its date, 6-7
+its time, 8-9 the compact end.  Org's clock scanner accepts only
+`[start]--[end]' (or a naked `=> H:MM' duration), so these lines are
+expanded before a clocktable report (andromacs wrote same-day closes
+compactly before T-276).")
+
+(defun andromacs-bridge--clocktable-expanded-text (file)
+  "Return FILE text with legacy compact CLOCK ends expanded, or nil.
+Only lines matching `andromacs-bridge--clock-compact-re' change: the compact
+end `--HH:MM' becomes org's full `--[YYYY-MM-DD HH:MM]'.  When the end time
+is earlier than the start, the end is on the next calendar day (the legacy
+compact form was same-day, but be tolerant of hand-edited lines).  The file
+itself is only read."
+  (with-temp-buffer
+    (insert-file-contents file)
+    (let ((case-fold-search nil)
+          (changed nil))
+      (goto-char (point-min))
+      (while (re-search-forward andromacs-bridge--clock-compact-re nil t)
+        (setq changed t)
+        (let* ((prefix (match-string 1))
+               (start (match-string 2))
+               (year (string-to-number (match-string 3)))
+               (month (string-to-number (match-string 4)))
+               (day (string-to-number (match-string 5)))
+               (start-hour (string-to-number (match-string 6)))
+               (start-minute (string-to-number (match-string 7)))
+               (end-hour (string-to-number (match-string 8)))
+               (end-minute (string-to-number (match-string 9)))
+               (next-day (< (+ (* end-hour 60) end-minute)
+                             (+ (* start-hour 60) start-minute)))
+               (end-time (encode-time 0 end-minute end-hour
+                                      (+ day (if next-day 1 0))
+                                      month year nil -1 nil)))
+          (replace-match
+           (concat prefix start "--["
+                   (format-time-string "%Y-%m-%d %H:%M" end-time)
+                   "]")
+           t t)))
+      (when changed (buffer-string)))))
+
+(defun andromacs-bridge--clocktable-scan-files (files)
+  "Return (SCAN-FILES . TEMP-DIRS) for clock/table over FILES.
+A file with legacy compact CLOCK ends is replaced by a temp copy carrying
+the org-canonical full end timestamps; the copy keeps the original basename
+(the clocktable File column is derived from it).  Files without legacy
+lines are used as-is.  The mirror is never written."
+  (let ((scan-files nil)
+        (temp-dirs nil))
+    (dolist (file files)
+      (let ((text (andromacs-bridge--clocktable-expanded-text file)))
+        (if (null text)
+            (push file scan-files)
+          (let* ((dir (make-temp-file "andromacs-clocktable-" t))
+                 (copy (expand-file-name (file-name-nondirectory file) dir))
+                 (coding-system-for-write 'utf-8-unix))
+            (with-temp-file copy (insert text))
+            (push dir temp-dirs)
+            (push copy scan-files)))))
+    (cons (nreverse scan-files) (nreverse temp-dirs))))
+
 (defun andromacs-bridge--clocktable (files block step)
   "Render the org-clocktable over FILES for BLOCK with STEP; return the text.
 Read-only (S-045 FR-C1.2): org-clock is required lazily, visiting buffers
@@ -1005,11 +1072,12 @@ are dropped when unmodified so the scan re-reads current disk content
 (stale-buffer pattern T-245), and the report is built in a temp buffer
 through the standard dynamic-block writer — the same code path
 `org-clock-report' / `#+BEGIN: clocktable' use, so the text is org's own
-\(`org-clocktable-write-default' format).  The dynamic-block scaffold
-\(BEGIN/END lines) is required: `org-clocktable-steps' searches the END
-marker after each daily table, and the empty content line keeps the
-formatter's unterminated last row off the END line (org-prepare-dblock's
-`open-line')."
+\(`org-clocktable-write-default' format).  Legacy compact `--HH:MM' clock
+ends (old andromacs files) are expanded in temp copies first — the mirror
+itself is never written.  The dynamic-block scaffold (BEGIN/END lines) is
+required: `org-clocktable-steps' searches the END marker after each daily
+table, and the empty content line keeps the formatter's unterminated last
+row off the END line (org-prepare-dblock's `open-line')."
   (andromacs-bridge--org)
   (require 'org-clock)
   ;; org-id must be loaded BEFORE binding `org-id-track-globally' (a defvar
@@ -1020,30 +1088,44 @@ formatter's unterminated last row off the END line (org-prepare-dblock's
     (let ((buf (get-file-buffer file)))
       (when (and buf (not (buffer-modified-p buf)))
         (kill-buffer buf))))
-  (with-temp-buffer
-    (let ((org-inhibit-startup t)
-          (org-startup-folded nil)
-          (org-agenda-files nil)
-          (org-id-track-globally nil)
-          (org-element-cache-persistent nil)
-          (create-lockfiles nil)
-          ;; Deterministic English day names in the daily-report headers,
-          ;; whatever the device locale (the table is ASCII org output).
-          (system-time-locale "C")
-          (inhibit-message t))
-      (org-mode)
-      (insert "#+BEGIN: clocktable\n#+END:\n")
-      (goto-char (point-min))
-      (forward-line 1)
-      (open-line 1)
-      (org-dblock-write:clocktable
-       (list :scope files :block (intern block) :step (intern step)))
-      ;; The report is the dynamic-block CONTENT (between BEGIN and END).
-      (goto-char (point-min))
-      (forward-line 1)
-      (let ((beg (point)))
-        (re-search-forward "^#\\+END:")
-        (buffer-substring-no-properties beg (match-beginning 0))))))
+  (let* ((scan (andromacs-bridge--clocktable-scan-files files))
+         (scan-files (car scan))
+         (temp-dirs (cdr scan)))
+    (unwind-protect
+        (with-temp-buffer
+          (let ((org-inhibit-startup t)
+                (org-startup-folded nil)
+                (org-agenda-files nil)
+                (org-id-track-globally nil)
+                (org-element-cache-persistent nil)
+                (create-lockfiles nil)
+                ;; Deterministic English day names in the daily-report
+                ;; headers, whatever the device locale (ASCII org output).
+                (system-time-locale "C")
+                (inhibit-message t))
+            (org-mode)
+            (insert "#+BEGIN: clocktable\n#+END:\n")
+            (goto-char (point-min))
+            (forward-line 1)
+            (open-line 1)
+            (org-dblock-write:clocktable
+             (list :scope scan-files :block (intern block) :step (intern step)))
+            ;; The report is the dynamic-block CONTENT (BEGIN..END).
+            (goto-char (point-min))
+            (forward-line 1)
+            (let ((beg (point)))
+              (re-search-forward "^#\\+END:")
+              (buffer-substring-no-properties beg (match-beginning 0)))))
+      ;; Temp copies are visited by the writer; drop those buffers before
+      ;; deleting their directories (the mirror originals stay untouched).
+      (dolist (file scan-files)
+        (unless (member file files)
+          (let ((buf (find-buffer-visiting file)))
+            (when buf
+              (with-current-buffer buf (set-buffer-modified-p nil))
+              (kill-buffer buf)))))
+      (dolist (dir temp-dirs)
+        (ignore-errors (delete-directory dir t))))))
 
 (defun andromacs-bridge--bounded-table (table)
   "Result plist (:table S :truncated B) cut to the message budget.

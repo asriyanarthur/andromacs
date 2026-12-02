@@ -94,7 +94,7 @@ class ClockEngineTest {
     }
 
     @Test
-    fun `clockOut closes a same day clock compactly`() {
+    fun `clockOut closes with a full org timestamp`() {
         val buffer = EditorBuffer.fromText(
             """
             * H
@@ -108,7 +108,10 @@ class ClockEngineTest {
             ClockEngine.clockOut(buffer, LocalDateTime.of(2026, 10, 29, 11, 30)),
         )
 
-        assertEquals("  CLOCK: [2026-10-29 Thu 09:00]--11:30", result.buffer.lines[2])
+        assertEquals(
+            "  CLOCK: [2026-10-29 Thu 09:00]--[2026-10-29 Thu 11:30]",
+            result.buffer.lines[2],
+        )
         assertEquals(buffer.lines.size, result.buffer.lines.size)
     }
 
@@ -158,7 +161,7 @@ class ClockEngineTest {
     }
 
     @Test
-    fun `compact closing before the start counts as the next day`() {
+    fun `legacy compact closing before the start counts as the next day`() {
         val buffer = EditorBuffer.fromText(
             "* H\nCLOCK: [2026-10-29 Thu 23:30]--00:30\n",
         )
@@ -271,7 +274,10 @@ class ClockEngineTest {
         assertEquals(buffer.lines.size, result.buffer.lines.size)
         assertEquals(buffer.lines[0], result.buffer.lines[0])
         assertEquals(buffer.lines[1], result.buffer.lines[1])
-        assertEquals("CLOCK: [2026-10-29 Thu 09:00]--10:00", result.buffer.lines[3])
+        assertEquals(
+            "CLOCK: [2026-10-29 Thu 09:00]--[2026-10-29 Thu 10:00]",
+            result.buffer.lines[3],
+        )
         assertEquals(buffer.lines[4], result.buffer.lines[4])
     }
 }

@@ -48,7 +48,8 @@ for file in "$ADB" "$BRIDGE" "$SELFTEST" "$CAPTURE_FIXTURES/capture-olp.org" \
             "$CAPTURE_FIXTURES/refile-source.org" "$CAPTURE_FIXTURES/refile-target.org" \
             "$CAPTURE_FIXTURES/refile-last.org" "$CAPTURE_FIXTURES/refile-empty.org" \
             "$CAPTURE_FIXTURES/export-source.org" "$CAPTURE_FIXTURES/agenda-mtime.org" \
-            "$CAPTURE_FIXTURES/clock-basic.org" "$CAPTURE_FIXTURES/clock-empty.org"; do
+            "$CAPTURE_FIXTURES/clock-basic.org" "$CAPTURE_FIXTURES/clock-empty.org" \
+            "$CAPTURE_FIXTURES/clock-compact.org"; do
     [ -e "$file" ] || { echo "missing $file" >&2; exit 2; }
 done
 
