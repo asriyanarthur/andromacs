@@ -11,6 +11,7 @@
 
 | Дата | Milestone / задача | Коммит | Размер (Б) | sha256 | Примечание |
 |---|---|---|---|---|---|
+| 2026-12-02 | T-265 (S-044 FR-R4) — query-replace из outline | `0a3eb6b` | 48 356 106 | `365b2522552bd4dc…` | Буферная пара в M-x outline (29/19/7): открывает редактор того же файла на верхней видимой строке + одноразовый автодиалог literal/regex; outline не мутируется; JVM + connected OutlineScreen/EditorScreen 135/0, Maestro 00,106 PASS, visual light+dark; AC-5 ожидает dogfood |
 | 2026-12-02 | M59 dogfood-фикс (T-276) — clocktable: CLOCK-строки приложения | `59437e3` | 48 356 106 | `72c39ab78837a5cc…` | `ClockEngine` пишет полное закрытие `--[YYYY-MM-DD Day HH:MM]`; `clock/table` нормализует старые компактные `--HH:MM` в temp-копиях (зеркало read-only); образец владельца — `0:10` вместо `0:00`; core editor 352/0, core emacs 157/0, app 1019/0, selftest 248/0, Maestro 00,105 PASS |
 | 2026-12-02 | M64 (T-275) — дефолт agenda «Даты» как org-agenda | `1fd6082` | 48 356 106 | `7ce44ec424773e9f…` | Повестка при открытии — «Даты»: неделя датами + просрочка в дне сегодня (Emacs-раскладка), «Без даты» в «Неделе»/«Списке»; JVM 1019/0, AgendaScreenTest 59/0, Maestro 00,70,75,80,85 5/5, visual light+dark; AC «принимаю» 2026-12-02 |
 | 2026-12-02 | M63 (T-274) — удаление KeyBar | `c437905` | 48 356 106 | `c0c9137c896f01b6…` | Панель над клавиатурой (Esc/Ctrl/Alt/Shift/Tab + стрелки `← ↑ ↓ →`) удалена полностью по запросу владельца; аппаратные Emacs-клавиши и курсор-блок остаются; EditorScreenTest 56/0, visual light+dark с открытой IME; AC ожидает dogfood |
