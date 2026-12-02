@@ -1,7 +1,7 @@
 # T-258: org-clocktable — метод моста clock/table + буфер *Clocktable* (M59)
 
 - **ID:** T-258
-- **Статус:** `done`
+- **Статус:** `done` (2026-12-02; AC подтверждён владельцем «принимаю», M59 закрыт)
 - **Milestone / связь:** M59 / S-045 FR-C1/FR-C2 (S-043 FR-11, пункт 11);
   amend S-009 FR-3/OQ-014, S-011 (+метод), S-038 (+команда), S-041 (буфер)
 - **Исполнитель:** executor-pro (L: мост + selftest + UI-буфер, R-MODEL)
@@ -82,6 +82,7 @@ run.sh --only 00,86, затем selftest; testing-flaky п.15.) Эмулятор
 | 2026-11-24 | Создано (primary): S-045 accepted |
 | 2026-11-24 | Круг 1 (executor-pro qwen4-max-preview): реализация + тесты + флоу 105; JVM 157/0 + 961/0, selftest 241/0 ×2 (эмулятор), instrumented 10/0 + 106/0, Maestro 00,86,105 PASS (флоу 105 — 1 фикс автором: ожидание agenda-list перед свайпом), visual light+dark; статус done. Круги: 1; executor-pro qwen4-max-preview |
 | 2026-12-02 | Dogfood владельца: clocktable 0:00 на файле с CLOCK-строками приложения; root-cause — `ClockEngine` писал компактное `--HH:MM`, которое `org-clock-sum` игнорирует. Фикс — [T-276](T-276-clocktable-compact-clock-lines.md) (полное закрытие + нормализация legacy в мосте) |
+| 2026-12-02 | M59 закрыт: «принимаю» владельца — AC подтверждён, архив [M59](../history/milestones/M59.md) |
 
 ## Результат круга 1 (executor-pro qwen4-max-preview, 2026-11-24)
 

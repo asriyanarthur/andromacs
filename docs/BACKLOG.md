@@ -15,15 +15,8 @@
 > Решения владельца 2026-11-23 (S-043, пакет M56…M59): дефолты §15 приняты;
 > функционал в приоритете над перфомансом (замедления — в docs/11 § «Долг
 > производительности»); вопросы не задавать — primary решает сам;
-> APK по готовности пакета. M56/M57 закрыты 2026-12-01, M58/M60 — 2026-12-02;
-> M59 — AC ожидается.
-
-## M59 — org-clocktable (S-045; AC ожидается)
-
-| Задача | Название | Статус |
-|---|---|---|
-| [T-258](tasks/T-258-org-clocktable.md) | S-045: мост clock/table (версия 7) + буфер *Clocktable* | done (2026-11-24; emacs 157/0, app 961/0, selftest 241/0 ×2, ClocktableScreenTest 10/0, флоу 105 PASS; Круги: 1, executor-pro) |
-| [T-276](tasks/T-276-clocktable-compact-clock-lines.md) | Dogfood: clocktable не видит CLOCK-строки приложения — org-нативное закрытие + нормализация legacy | done (2026-12-02; ClockEngineTest 14/0, core editor 352/0, core emacs 157/0, app 1019/0, selftest 248/0, Maestro 00,105 PASS; Круги: 1, DeepSeek V4.1 Flash) |
+> APK по готовности пакета. M56–M60 закрыты 2026-12-01/02; пакет S-043
+> закрыт.
 
 ## M58 follow-up — замена из режима просмотра (S-044 ред. 2026-12-01)
 
