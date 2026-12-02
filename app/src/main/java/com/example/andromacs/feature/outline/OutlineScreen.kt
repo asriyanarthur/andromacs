@@ -267,6 +267,13 @@ fun OutlineRoute(
      */
     onProjectReplace: ((Boolean) -> Unit)? = null,
     /**
+     * Buffer-replace entry from the outline (S-044 FR-R4, T-265): opens the
+     * editor of the same file at `startLine` with the replace input dialog in
+     * the requested mode. `null` (direct calls/tests) — the buffer pair is
+     * hidden (FR-T5 pattern).
+     */
+    onReplaceFromOutline: ((startLine: Int, regex: Boolean) -> Unit)? = null,
+    /**
      * Clocktable entry (S-045 FR-C2.1, T-258): the shared dispatcher (AppRoot
      * opens the hoisted scope/block dialog). `null` (direct calls/tests) —
      * the command is hidden (FR-T5 pattern).
@@ -549,6 +556,8 @@ fun OutlineRoute(
         onKillBuffer = onKillBuffer,
         // S-044 FR-R2/FR-R3 (T-257): общий диспетчер проект-замены.
         onProjectReplace = onProjectReplace,
+        // S-044 FR-R4 (T-265): вход буферной пары — редактор + автодиалог.
+        onReplaceFromOutline = onReplaceFromOutline,
         // S-045 FR-C2.1 (T-258): общий диспетчер org-clocktable.
         onClocktable = onClocktable,
         listState = listState,
@@ -768,6 +777,13 @@ fun OutlineScreen(
      */
     onProjectReplace: ((Boolean) -> Unit)? = null,
     /**
+     * Buffer-replace from the outline (S-044 FR-R4, T-265): `null` — the
+     * buffer pair is hidden (FR-T5); the callback opens the editor of the
+     * same file at the given 0-based line with the replace input dialog
+     * (`regex` — regexp mode).
+     */
+    onReplaceFromOutline: ((startLine: Int, regex: Boolean) -> Unit)? = null,
+    /**
      * Clocktable entry (S-045 FR-C2.1, T-258): `null` — the command is hidden
      * (FR-T5); the callback opens the hoisted scope/block dialog.
      */
@@ -836,7 +852,7 @@ fun OutlineScreen(
     // (ред. M54, T-240): the buffer commands (list-buffers/switch-to-buffer/
     // kill-buffer) are ALWAYS visible — a null callback is a no-op, not a
     // hidden item; `occur` follows FR-T5 (no controller — no command).
-    val mxCommands = remember(onOpenAgenda, onOpenCapture, onExport, onCreateId, onOccur, onClockOut, onOpenVersions, onProjectReplace, onClocktable) {
+    val mxCommands = remember(onOpenAgenda, onOpenCapture, onExport, onCreateId, onOccur, onClockOut, onOpenVersions, onProjectReplace, onReplaceFromOutline, onClocktable) {
         MxCommands.ALL.filter { command ->
             when (command.id) {
                 MxCommands.ORG_AGENDA_LIST -> onOpenAgenda != null
@@ -853,6 +869,11 @@ fun OutlineScreen(
                 MxCommands.PROJECT_REPLACE,
                 MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
                 -> onProjectReplace != null
+                // S-044 FR-R4 (T-265): буферная пара — по живому переходу
+                // в редактор (без него команда была бы мёртвой, FR-T5).
+                MxCommands.QUERY_REPLACE,
+                MxCommands.QUERY_REPLACE_REGEXP,
+                -> onReplaceFromOutline != null
                 // S-045 FR-C2.1 (T-258): org-clocktable — по живому диспетчеру.
                 MxCommands.ORG_CLOCKTABLE -> onClocktable != null
                 else -> true
@@ -907,6 +928,20 @@ fun OutlineScreen(
             // зеркала (диалог ввода hoisted в AppRoot).
             MxCommands.PROJECT_REPLACE -> onProjectReplace?.invoke(false)
             MxCommands.PROJECT_QUERY_REPLACE_REGEXP -> onProjectReplace?.invoke(true)
+            // S-044 FR-R4 (T-265): буферная пара из outline — редактор того же
+            // файла на верхней видимой строке + автодиалог замены. Строка
+            // считается В МОМЕНТ ТАПА (не в remember): курсор просмотра мог
+            // сместиться; fallback — якорь сужения, затем 0.
+            MxCommands.QUERY_REPLACE,
+            MxCommands.QUERY_REPLACE_REGEXP,
+            -> {
+                val regex = id == MxCommands.QUERY_REPLACE_REGEXP
+                val startLine = rows.getOrNull(listState.firstVisibleItemIndex)
+                    ?.headline?.startLine
+                    ?: narrowing.focus?.startLine
+                    ?: 0
+                onReplaceFromOutline?.invoke(startLine, regex)
+            }
             // S-045 FR-C2.1 (T-258): org-clocktable — общий диспетчер
             // (диалог scope/block hoisted в AppRoot).
             MxCommands.ORG_CLOCKTABLE -> onClocktable?.invoke()

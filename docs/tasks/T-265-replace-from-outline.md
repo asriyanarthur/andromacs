@@ -1,7 +1,7 @@
 # T-265: query-replace из режима просмотра — M-x outline открывает редактор и диалог замены (M58, S-044 ред.)
 
 - **ID:** T-265
-- **Статус:** `todo`
+- **Статус:** `done` (2026-12-02; AC-5 — dogfood владельца ожидается)
 - **Milestone / связь:** M58 follow-up (M58 закрыт 2026-12-02 без этой
   задачи; остаётся в BACKLOG) / S-044 ред. 2026-12-01 FR-R4, FR-R3;
   S-038 (реестр M-x)
@@ -156,6 +156,7 @@ S (полдня).
 - `app/src/main/java/com/example/andromacs/ui/navigation/Screen.kt`
 - `app/src/main/java/com/example/andromacs/feature/editor/EditorScreen.kt`
 - `app/src/test/java/com/example/andromacs/feature/mx/MxCommandsTest.kt`
+- `app/src/test/java/com/example/andromacs/ui/navigation/NavStateTest.kt`
 - `app/src/androidTest/java/com/example/andromacs/feature/outline/OutlineScreenTest.kt`
 - `app/src/androidTest/java/com/example/andromacs/feature/editor/EditorScreenTest.kt`
 - `.maestro/106_replace_from_outline.yaml` (новый)
@@ -167,3 +168,43 @@ S (полдня).
 | Дата | Что изменилось |
 |---|---|
 | 2026-12-01 | Создано по dogfood-запросу владельца: замена доступна из режима просмотра |
+| 2026-12-02 | Круг 1 (DeepSeek V4.1 Flash): реестр 29/19/7 (буферная пара в FILE), вход из outline (строка видимой строки + режим), одноразовый автодиалог в редакторе, тесты JVM/instrumented, флоу 106; статус done. Круги: 1 |
+
+## Результат круга 1 (2026-12-02, DeepSeek V4.1 Flash)
+
+### Самопроверка по AC
+
+| AC | Где и как проверен |
+|---|---|
+| AC-1 | `MxCommandsTest`: реестр 29 (HEADING 9 + FILE 20), `forEditor` 19, `forAgenda` 7; `query-replace pair is a shared FILE entry...` — запросы `replace`/`замена` находят все четыре команды, agenda буферную пару не показывает. `OutlineScreenTest.mxPalette_showsBothReplacePairsWithLiveCallbacks` / `mxPalette_withoutReplaceCallback_hidesTheBufferPair` — FR-T5 при живом/мёртвом колбэке. |
+| AC-2 | `OutlineScreenTest.mxQueryReplace_passesTopVisibleLineAndLiteralMode_thenRegexpMode`: список прокручен, тап отдаёт `startLine` верхней видимой строки и `regex=false/true`. `EditorScreenTest.initialReplaceRegex_literal_opensDialogOnce_cancelKeepsText` / `initialReplaceRegex_regexp_opensRegexpDialog`: диалог нужного режима, отмена текст не меняет, повторно не открывается. Maestro 106: outline → M-x → query-replace → диалог → «Отмена» → текст цел → «Назад» в outline. |
+| AC-3 | Семантика FR-R1 не менялась (общий `ReplaceEngine`/сессия VM); существующие EditorScreenTest replace-тесты зелёные. `initialStartLine_positionsCursorForTheReplaceTraversal`: курсор на стартовой строке — обход без wrap-пометки. |
+| AC-4 | `:app:testDebugUnitTest` — BUILD SUCCESSFUL; `connectedDebugAndroidTest` (OutlineScreenTest + EditorScreenTest) — 135 тестов, 0 failed; Maestro `--only 00,106` — PASS=2/FAIL=0; visual sanity light+dark — палитра (4 команды) и диалог «Замена в буфере» прочитаны, читаемость и границы в порядке. |
+| AC-5 | S-044 (FR-R4/AC-5), BACKLOG, STATE, CHANGELOG обновлены; этот файл — отчёт. |
+
+### Что сделано
+
+- **Реестр M-x** (`MxCommands.kt`): `query-replace`/`query-replace-regexp`
+  перенесены из `EDITOR_FILE` в `FILE` (порядок по id после project-пары);
+  `ALL` 27 → 29, `EDITOR_FILE` 6 → 4, `forEditor` по-прежнему 19 (пара
+  подключается через `byId`), `forAgenda` не менялась (7).
+- **Outline** (`OutlineScreen.kt`): параметр `onReplaceFromOutline(startLine,
+  regex)`; буферная пара видна только при живом колбэке; в диспетчере
+  строка считается в момент тапа (`firstVisibleItemIndex` → headline →
+  fallback narrowing focus → 0), outline не мутируется.
+- **Навигация** (`Screen.kt`, `AppRoot.kt`): `Screen.Editor(initialReplaceRegex)`
+  — одноразовое поле, не кодируется (после смерти процесса — обычный
+  редактор); outline делает `push(Screen.Editor(path, line, regex))`.
+- **Редактор** (`EditorScreen.kt`): `initialReplaceRegex` проброшен до
+  `EditorContent`, где живёт диалог; одноразовый `rememberSaveable`-флаг
+  открывает существующий диалог в нужном режиме ровно один раз; отмена
+  его не переоткрывает.
+- **Тесты/флоу**: обновлены `MxCommandsTest`, `OutlineScreenTest`,
+  `EditorScreenTest`, `NavStateTest` (флаг не кодируется); новый
+  `.maestro/106_replace_from_outline.yaml` с трассировкой R-TRACE.
+
+### Отклонения от контракта
+
+Нет. `Screen.Editor.initialReplaceRegex` добавлен после `initialStartLine`
+(контракт не фиксировал порядок полей); KDoc `ScreenCodec` дополнен
+комментарием об одноразовости.

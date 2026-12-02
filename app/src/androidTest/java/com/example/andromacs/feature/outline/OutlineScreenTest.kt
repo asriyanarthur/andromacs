@@ -1,5 +1,7 @@
 package com.example.andromacs.feature.outline
 
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +25,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -160,6 +163,10 @@ class OutlineScreenTest {
         onOccur: (() -> Unit)? = null,
         onSwitchToBuffer: (() -> Unit)? = null,
         onKillBuffer: (() -> Unit)? = null,
+        onProjectReplace: ((Boolean) -> Unit)? = null,
+        onReplaceFromOutline: ((startLine: Int, regex: Boolean) -> Unit)? = null,
+        /** S-044 FR-R4: list state — верхняя видимая строка для входа replace. */
+        listState: LazyListState = rememberLazyListState(),
         narrowing: OutlineNarrowing = OutlineNarrowing(),
         onClearNarrowing: () -> Unit = {},
         onOpenVersions: (() -> Unit)? = null,
@@ -200,6 +207,9 @@ class OutlineScreenTest {
                 onOccur = onOccur,
                 onSwitchToBuffer = onSwitchToBuffer,
                 onKillBuffer = onKillBuffer,
+                onProjectReplace = onProjectReplace,
+                onReplaceFromOutline = onReplaceFromOutline,
+                listState = listState,
                 narrowing = narrowing,
                 onClearNarrowing = onClearNarrowing,
                 onOpenVersions = onOpenVersions,
@@ -2103,6 +2113,104 @@ class OutlineScreenTest {
 
         composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
         composeRule.runOnIdle { assertEquals(1, kills) }
+    }
+
+    // ------------------------------------------------------------------
+    // Query-replace из режима просмотра (S-044 FR-R4, T-265)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun mxPalette_showsBothReplacePairsWithLiveCallbacks() {
+        composeRule.setContent {
+            LoadedOutline(
+                onProjectReplace = {},
+                onReplaceFromOutline = { _, _ -> },
+            )
+        }
+
+        composeRule.onNodeWithTag("outline-mx-fab").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-input").performTextInput("replace")
+        composeRule.waitForIdle()
+        // AC-1: запрос «replace» видит все четыре команды замены — проектную
+        // и буферную пары (FR-T5: обе по живым колбэкам).
+        listOf(
+            "mx-item-project-query-replace-regexp",
+            "mx-item-project-replace",
+            "mx-item-query-replace",
+            "mx-item-query-replace-regexp",
+        ).forEach { tag ->
+            composeRule.onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed()
+        }
+        // Русский алиас «замена» тоже находит буферную пару (FR-M5).
+        composeRule.onNodeWithTag("mx-input").performTextClearance()
+        composeRule.onNodeWithTag("mx-input").performTextInput("замена")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-item-query-replace", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-query-replace-regexp", useUnmergedTree = true)
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun mxPalette_withoutReplaceCallback_hidesTheBufferPair() {
+        // FR-T5: без живого перехода в редактор команда была бы мёртвой.
+        composeRule.setContent { LoadedOutline() }
+
+        openMxCommand("query-replace")
+        composeRule.onNodeWithTag("mx-item-query-replace", useUnmergedTree = true)
+            .assertDoesNotExist()
+        composeRule.onNodeWithTag("mx-item-query-replace-regexp", useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun mxQueryReplace_passesTopVisibleLineAndLiteralMode_thenRegexpMode() {
+        var line = -1
+        var regex: Boolean? = null
+        // Документ выше viewport: список прокручивается вручную, верхняя
+        // видимая строка — не нулевая (проверяем «строку в момент тапа»).
+        val longLines = (1..40).map { index -> "* Заголовок $index" }
+        val longDocument = parseDocument(longLines, "long.org")
+        val rows = OutlineTree.flatten(longDocument.roots, emptySet())
+        val listState = LazyListState()
+        composeRule.setContent {
+            LoadedOutline(
+                document = longDocument,
+                rawText = longLines.joinToString("\n"),
+                listState = listState,
+                onReplaceFromOutline = { startLine, isRegex ->
+                    line = startLine
+                    regex = isRegex
+                },
+            )
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("outline-list").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("outline-list").performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
+        val topIndex = composeRule.runOnIdle { listState.firstVisibleItemIndex }
+        assertTrue("список прокручен: index=$topIndex", topIndex > 0)
+
+        openMxCommand("query-replace")
+        composeRule.onNodeWithTag("mx-item-query-replace", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
+        composeRule.runOnIdle {
+            assertEquals(rows[topIndex].headline.startLine, line)
+            assertEquals(false, regex)
+        }
+
+        openMxCommand("query-replace-regexp")
+        composeRule.onNodeWithTag("mx-item-query-replace-regexp", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.runOnIdle {
+            assertEquals(rows[topIndex].headline.startLine, line)
+            assertEquals(true, regex)
+        }
     }
 
     private class FakeOutlineRepository(

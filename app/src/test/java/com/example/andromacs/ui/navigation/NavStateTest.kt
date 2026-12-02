@@ -172,6 +172,27 @@ class NavStateTest {
     }
 
     @Test
+    fun codec_dropsOneShotReplaceFlagOfEditor() {
+        // T-265 (S-044 FR-R4.4): одноразовый флаг автодиалога замены не
+        // кодируется — после смерти процесса открывается обычный редактор.
+        listOf(false, true).forEach { regex ->
+            val screen = Screen.Editor(
+                path = "inbox.org",
+                initialStartLine = 15,
+                initialReplaceRegex = regex,
+            )
+            assertEquals(
+                arrayListOf<Any>("editor", "inbox.org", 15),
+                ScreenCodec.encode(screen),
+            )
+            assertEquals(
+                Screen.Editor("inbox.org", initialStartLine = 15),
+                ScreenCodec.decode(ScreenCodec.encode(screen)),
+            )
+        }
+    }
+
+    @Test
     fun saver_restoresNullForEmptyStack() {
         assertNull(NavStateSaver.restore(emptyList<Any>()))
     }

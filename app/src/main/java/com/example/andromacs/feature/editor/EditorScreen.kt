@@ -140,6 +140,14 @@ fun EditorRoute(
     /** Line to center the initial edit window on (S-029 §4, S-012 FR-9). */
     initialStartLine: Int? = null,
     /**
+     * One-shot replace entry (S-044 FR-R4, T-265): `null` — ordinary open,
+     * `false`/`true` — immediately show the buffer replace input dialog in
+     * literal/regexp mode. The flag is consumed once (cancel/recomposition
+     * never reopens it); [Screen.Editor] carries it only for the live
+     * navigation entry (not encoded, FR-R4.4).
+     */
+    initialReplaceRegex: Boolean? = null,
+    /**
      * Контекстное действие системной «Назад» для диспетчера навигации
      * (S-026 FR-3): dirty-буфер показывает диалог «Отменить изменения».
      */
@@ -355,6 +363,7 @@ fun EditorRoute(
                 onBack()
             },
             onTextChanged = viewModel::onTextChanged,
+            initialReplaceRegex = initialReplaceRegex,
             windowState = windowState,
             selectionRequest = selectionRequest,
             onWindowTextChanged = viewModel::onWindowTextChanged,
@@ -477,6 +486,13 @@ fun EditorScreen(
     onStay: () -> Unit = {},
     onDiscard: () -> Unit = {},
     onTextChanged: (String) -> Unit = {},
+    /**
+     * One-shot replace dialog entry (S-044 FR-R4, T-265): `null` — no
+     * auto-dialog; `false`/`true` — open the buffer replace input dialog
+     * once in literal/regexp mode (a cancel or recomposition does not
+     * reopen it).
+     */
+    initialReplaceRegex: Boolean? = null,
     /** Windowed editor state (S-029, T-159); `window == null` = whole file. */
     windowState: EditorWindowState = EditorWindowState(),
     /** Selection to adopt after load/undo/redo (windowed mode only). */
@@ -695,6 +711,7 @@ fun EditorScreen(
                     windowState = windowState,
                     selectionRequest = selectionRequest,
                     onTextChanged = onTextChanged,
+                    initialReplaceRegex = initialReplaceRegex,
                     onWindowTextChanged = onWindowTextChanged,
                     onSelectionChanged = onSelectionChanged,
                     onWindowScrolledToLine = onWindowScrolledToLine,
@@ -830,6 +847,11 @@ private fun EditorContent(
     windowState: EditorWindowState,
     selectionRequest: EditorSelectionRequest?,
     onTextChanged: (String) -> Unit,
+    /**
+     * One-shot replace dialog entry (S-044 FR-R4, T-265); см. [EditorScreen]:
+     * `null` — нет автодиалога, иначе режим первого открытия (literal/regexp).
+     */
+    initialReplaceRegex: Boolean? = null,
     onWindowTextChanged: (EditorWindow, String) -> Unit,
     onSelectionChanged: (Int, Int) -> Unit,
     onWindowScrolledToLine: (Int) -> Unit,
@@ -1341,6 +1363,23 @@ private fun EditorContent(
             replaceWith = ""
             replaceError = null
         }
+    }
+    // S-044 FR-R4 (T-265): одноразовый автодиалог при входе из M-x outline.
+    // `initialReplaceRegex` приходит только живой навигацией (Screen.Editor,
+    // не saveable); applied-флаг не даёт открыть диалог повторно после
+    // отмены/рекомпозиции. rememberSaveable — чтобы поворот не открыл диалог
+    // заново после отмены. Новый вход из outline создаёт новую композицию
+    // (AppRoot push), поэтому remember-состояние не переживает уход с экрана.
+    var initialReplaceApplied by rememberSaveable(initialReplaceRegex) {
+        mutableStateOf(false)
+    }
+    LaunchedEffect(initialReplaceRegex) {
+        val regex = initialReplaceRegex ?: return@LaunchedEffect
+        if (initialReplaceApplied) return@LaunchedEffect
+        initialReplaceApplied = true
+        replaceRegexMode = regex
+        replaceError = null
+        replaceDialogOpen = true
     }
     // Внешние правки буфера (ввод/undo при открытой панели) переопределяют
     // текущий матч от позиции обхода — dirty-текст источник (FR-R1.5).

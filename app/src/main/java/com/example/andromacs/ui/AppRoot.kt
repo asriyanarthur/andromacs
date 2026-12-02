@@ -819,6 +819,9 @@ internal fun AppRoot(
                 saveRepository = container.editorSaveRepository,
                 narrowingSession = container.narrowingSession,
                 initialStartLine = screen.initialStartLine,
+                // T-265 (S-044 FR-R4): вход из M-x outline — одноразовый
+                // автодиалог замены (в encode/decode не пишется).
+                initialReplaceRegex = screen.initialReplaceRegex,
                 backGuard = editorGuard,
                 onBack = pop,
                 todoKeywords = todoKeywords,
@@ -943,6 +946,18 @@ internal fun AppRoot(
                 // S-044 FR-R2/FR-R3 (T-257): проект-замена из outline — тот же
                 // общий диспетчер, что у повестки/редактора.
                 onProjectReplace = { regex -> projectReplace.openInput(regex) },
+                // S-044 FR-R4 (T-265): буферная пара из outline открывает
+                // редактор того же файла на строке просмотра + автодиалог;
+                // «Назад» возвращает в outline (push, стек растёт на один).
+                onReplaceFromOutline = { startLine, regex ->
+                    push(
+                        Screen.Editor(
+                            path = screen.path,
+                            initialStartLine = startLine,
+                            initialReplaceRegex = regex,
+                        ),
+                    )
+                },
                 // S-045 FR-C2.1 (T-258): org-clocktable из outline.
                 onClocktable = { clocktable.openInput(screen.path) },
             )

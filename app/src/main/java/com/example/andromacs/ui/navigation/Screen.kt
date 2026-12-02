@@ -58,10 +58,16 @@ sealed interface Screen {
      * @param path путь файла относительно выбранной папки
      * @param initialStartLine строка, вокруг которой центрируется стартовое
      *   окно редактора (S-029 §4, S-012 FR-9); `null` — обычное открытие
+     * @param initialReplaceRegex одноразовый вход из M-x outline (S-044
+     *   FR-R4, T-265): `null` — обычный вход, `false`/`true` — сразу открыть
+     *   диалог замены в literal/regexp-режиме. В [ScreenCodec] НЕ пишется:
+     *   после смерти процесса цель восстанавливается как обычный редактор
+     *   (FR-R4.4).
      */
     data class Editor(
         val path: String,
         val initialStartLine: Int? = null,
+        val initialReplaceRegex: Boolean? = null,
     ) : Screen
 
     /**
@@ -211,6 +217,8 @@ internal object ScreenCodec {
             screen.initialStartLine ?: NO_LINE,
             if (screen.initialFocus) 1 else 0,
         )
+        // T-265 (S-044 FR-R4): `initialReplaceRegex` is deliberately NOT
+        // encoded — a restored process opens the ordinary editor (FR-R4.4).
         is Screen.Editor -> arrayListOf(
             EDITOR,
             screen.path,

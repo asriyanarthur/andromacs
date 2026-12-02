@@ -1,0 +1,108 @@
+appId: com.example.andromacs
+name: "106 Replace from outline: M-x query-replace → редактор на строке просмотра + автодиалог → отмена (T-265, S-044 FR-R4)"
+
+---
+# Юзкейс S-044 FR-R4 (T-265): outline demo.org → FAB «M-x» → палитра
+# (29 команд ред. T-265: буферная пара переехала в FILE/ALL) → пункт
+# «Замена в буфере с подтверждением» → приложение открывает РЕДАКТОР того же
+# файла на верхней видимой строке outline и сразу показывает диалог «что/чем»
+# в literal-режиме → «Отмена» диалога текст не меняет → «Назад» возвращает
+# в outline. Замена остаётся буферной (FR-R4.3): outline не мутируется.
+#
+# Фикстура СУЩЕСТВУЮЩАЯ: .maestro/fixtures/demo.org (per-flow reseed run.sh,
+# T-215). Верхняя видимая строка outline — первый заголовок «Заголовок один»
+# (строка 3 файла, 0-based 2).
+#
+# Особенности матчеров (docs/testing-flaky.md):
+# - п.18: палитра M-x и AlertDialog — ОТДЕЛЬНЫЕ окна, testTag там не
+#   наследуется → пункт палитры тапаем по ОПИСАНИЮ, поля диалога по label
+#   «Что заменить»/«Чем заменить», кнопки по тексту;
+# - id: "outline-edit-action" и "M-x" — Compose testTags как resource-id
+#   (MainActivity testTagsAsResourceId).
+#
+# Трассировка R-TRACE — в комментариях «Состояние» после каждого шага.
+
+# Состояние: seed-папка восстановлена run.sh (demo.org исходный), приложение
+# установлено, папка выбрана флоу 00 (pm clear стирает выбор — 00 обязателен
+# в --only, R-RERUN).
+- launchApp
+# Состояние: домашний экран — повестка (S-022).
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+
+# Состояние: drawer открыт свайпом; demo.org за нижним краем списка —
+# прокручиваем до него (паттерн 103).
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+# Повторный свайп на случай, если первый не открыл drawer (флейк окружения).
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      text: "demo\\.org"
+    direction: DOWN
+    timeout: 20000
+# Состояние: demo.org открыт в outline; верхняя видимая строка — «Заголовок
+# один», ряд действий с ✎ на месте (outline-edit-action = outline, не редактор).
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 30000
+- assertVisible:
+    id: "outline-edit-action"
+
+# Состояние: палитра M-x открыта (отдельное окно). Запрос «replace» видит ВСЕ
+# четыре команды замены: проектную и буферную пары (AC-1 T-265).
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "replace"
+- extendedWaitUntil:
+    visible: ".*Замена в буфере с подтверждением.*"
+    timeout: 15000
+- assertVisible: ".*Замена в буфере по regex.*"
+- assertVisible: ".*Замена по всем файлам проекта с подтверждением.*"
+- assertVisible: ".*Замена по всем файлам проекта по regex.*"
+
+# Состояние: тап literal-пункта по описанию; sheet закрыт, AppRoot выполнил
+# push Screen.Editor(demo.org, line=2, initialReplaceRegex=false) — открыт
+# редактор того же файла, поверх него автодиалог «Замена в буфере» (literal):
+# поля «Что заменить»/«Чем заменить», кнопка «Начать», «Отмена».
+- tapOn: ".*Замена в буфере с подтверждением.*"
+- extendedWaitUntil:
+    visible: "Что заменить"
+    timeout: 15000
+- assertVisible: "Замена в буфере"
+
+# Состояние: «Отмена» закрыла диалог; текст редактора НЕ изменён (замена не
+# начиналась), редактор открыт на строке просмотра, буфер чистый (без
+# автосейва). Outline за ним не виден — верхний экран редактор.
+- tapOn: "Отмена"
+- extendedWaitUntil:
+    visible: '(?s).*Заголовок один.*'
+    timeout: 15000
+- assertNotVisible: "Что заменить"
+- assertVisible: "M-x"
+- assertVisible: '(?s).*Ещё текст.*'
+- assertNotVisible:
+    id: "outline-edit-action"
+
+# Состояние: «Назад» редактора возвращает в outline того же файла (push/pop,
+# FR-R4.2): снова видны ряд действий ✎ и заголовки; диалога замены нет.
+- tapOn: "Назад"
+- extendedWaitUntil:
+    visible:
+      id: "outline-edit-action"
+    timeout: 15000
+- assertVisible: '(?s).*Заголовок один.*'
+- assertNotVisible: "Что заменить"

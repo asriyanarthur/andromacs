@@ -329,7 +329,12 @@ class EditorScreenTest {
     }
 
     /** EditorRoute с fake-репозиториями: реальный VM + экран, как в проде. */
-    private fun setRouteContent(text: String, saveRepository: FakeRouteSaveRepository = FakeRouteSaveRepository()) {
+    private fun setRouteContent(
+        text: String,
+        saveRepository: FakeRouteSaveRepository = FakeRouteSaveRepository(),
+        initialStartLine: Int? = null,
+        initialReplaceRegex: Boolean? = null,
+    ) {
         composeRule.setContent {
             AndromacsTheme {
                 EditorRoute(
@@ -337,6 +342,8 @@ class EditorScreenTest {
                     repository = FakeRouteRepository(text),
                     saveRepository = saveRepository,
                     onBack = {},
+                    initialStartLine = initialStartLine,
+                    initialReplaceRegex = initialReplaceRegex,
                 )
             }
         }
@@ -1231,6 +1238,75 @@ class EditorScreenTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("editor-text").assertTextContains("found target", substring = true)
+    }
+
+    // ------------------------------------------------------------------
+    // Вход из outline: автодиалог замены (S-044 FR-R4, T-265)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun initialReplaceRegex_literal_opensDialogOnce_cancelKeepsText() {
+        setRouteContent("door handle\nthe door falls\n", initialReplaceRegex = false)
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("replace-input").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Литеральный режим — заголовок диалога без «(regex)».
+        composeRule.onNodeWithText(context.getString(R.string.replace_input_title))
+            .assertIsDisplayed()
+
+        // Отмена: редактор открыт, текст не изменён, буфер чист (без автосейва).
+        composeRule.onNodeWithText(context.getString(R.string.editor_date_picker_cancel))
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("replace-input").assertDoesNotExist()
+        composeRule.onNodeWithTag("editor-text").assertTextContains("the door falls", substring = true)
+        composeRule.onNodeWithText(context.getString(R.string.editor_save)).assertIsNotEnabled()
+
+        // Одноразовый флаг: рекомпозиция не открывает диалог заново.
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("replace-input").assertDoesNotExist()
+    }
+
+    @Test
+    fun initialReplaceRegex_regexp_opensRegexpDialog() {
+        setRouteContent("door handle\n", initialReplaceRegex = true)
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("replace-input").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(context.getString(R.string.replace_input_title_regex))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun editorEntryWithoutInitialReplaceRegex_doesNotOpenDialog() {
+        setRouteContent("door handle\n")
+        composeRule.onNodeWithTag("editor-text").assertIsDisplayed()
+        composeRule.onNodeWithTag("replace-input").assertDoesNotExist()
+    }
+
+    @Test
+    fun initialStartLine_positionsCursorForTheReplaceTraversal() {
+        // Курсор на строке 1 («bbb»): матч впереди — обход без wrap-пометки.
+        // Если бы позиционирование не применилось (курсор в конце текста),
+        // сессия нашла бы «bbb» только через wrap.
+        setRouteContent("aaa\nbbb\nccc\n", initialStartLine = 1, initialReplaceRegex = false)
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("replace-input").fetchSemanticsNodes().isNotEmpty()
+        }
+        fillReplaceDialog("bbb", "zzz")
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("replace-confirm").fetchSemanticsNodes().isNotEmpty()
+        }
+        val info = composeRule.onNodeWithTag("replace-info")
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.Text]
+            .joinToString("\n") { text -> text.text }
+        assertTrue("нет wrap-пометки: $info", !info.contains("с начала буфера"))
+        composeRule.onNodeWithTag("replace-confirm").performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithText("aaa\nzzz\nccc", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     // ------------------------------------------------------------------
