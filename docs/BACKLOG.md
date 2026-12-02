@@ -22,9 +22,6 @@
 
 | Задача | Название | Статус |
 |---|---|---|
-| T-279 | toggle-truncate-lines: настройка `truncate_lines` + команда M-x (S-048, M65) | done (2026-12-02; `:app:testDebugUnitTest` 1026/0; настройка+реестр+проводка; рендер — T-280; Круги: 1) |
-| T-280 | toggle-truncate-lines: рендер, видимость курсора, E2E (S-048, M65) | done (2026-12-02; EditorScreenTest 65/0, Maestro 00+108 2/2 PASS, visual light+dark ON/OFF+IME, персистентность после force-stop; Круги: 1) |
-| T-281 | toggle-truncate-lines в outline: строки просмотра + M-x оттуда (S-048 ред., M65) | done (2026-12-02; OutlineScreenTest 78/0, EditorScreenTest 65/0, Maestro 00+108 2/2, visual light+dark; Initial-проход снимает конфликт с быстрой панелью; Круги: 2) |
 | T-217 | `.maestro/run.sh`: `--only` — точное совпадение номера/имени флоу (`30` не выбирает `30a`) | done (стаб-прогон: `--only 30,30a,39,39a,39b` → ровно 5 флоу без дублей; bash -n OK; ревью primary; Круги: 1) |
 | T-225 | Гигиена документации A–G: реестр деплоев, R-ID правил, жизненный цикл OQ, диета CHANGELOG, снапшоты docs/00–14, STATE ≈1 экран, roadmap без статусов | done (2026-11-17; −891 строка нетто, 79 битых ссылок починено; Круги: 1; primary) |
 | T-226 | Гигиена документации H–I: единый архив milestone (47 файлов), docs-lint | done (2026-11-17; перенос дословный, верификация 3636 строк; docs-lint 5/5 OK; Круги: 1; primary) |
