@@ -82,3 +82,7 @@ dirty-правок) сохраняется, смена фокуса/снятие
 re-entry, widen, dirty-same-focus, windowed re-entry). Maestro
 `--only 00,107`: 2/2 PASS (новый флоу 107 — первый вход без сужения → back →
 фокус в outline → повторный вход сужён).
+
+**Деплой.** Коммит `938445e`; APK — в реестре
+[deployments](../history/deployments.md) (sha256 `ee3c4b0beaf9740a…`,
+48 356 106 Б).
