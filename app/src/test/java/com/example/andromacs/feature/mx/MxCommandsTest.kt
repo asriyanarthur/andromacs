@@ -2,7 +2,6 @@ package com.example.andromacs.feature.mx
 
 import com.example.andromacs.R
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -15,7 +14,38 @@ import org.junit.Test
 class MxCommandsTest {
 
     @Test
-    fun `the registry has twenty-nine commands, all ids unique`() {
+    fun `the single registry holds every command with its modes`() {
+        // S-049 FR-1/FR-2: one REGISTRY, one entry per command, modes as data.
+        assertEquals(35, MxCommands.REGISTRY.size)
+        assertEquals(
+            MxCommands.REGISTRY.size,
+            MxCommands.REGISTRY.map { command -> command.id }.distinct().size,
+        )
+        assertTrue(MxCommands.REGISTRY.all { command -> command.modes.isNotEmpty() })
+        assertEquals(MxCommands.ALL, MxCommands.forMode(MxMode.OUTLINE))
+        assertEquals(30, MxCommands.forMode(MxMode.OUTLINE).size)
+        assertEquals(20, MxCommands.forMode(MxMode.EDITOR).size)
+        assertEquals(7, MxCommands.forAgenda(true, true, true, true, true, true).size)
+        assertEquals(9, MxCommands.forMode(MxMode.OCCUR).size)
+        assertEquals(8, MxCommands.forMode(MxMode.CLOCKTABLE).size)
+        // byId resolves the whole registry, including editor/agenda-only ids.
+        MxCommands.REGISTRY.forEach { command ->
+            assertEquals(command, MxCommands.byId(command.id))
+        }
+        // One canonical order in every mode: heading, then file/buffer, by id.
+        MxMode.entries.forEach { mode ->
+            val commands = MxCommands.forMode(mode)
+            assertEquals(
+                commands.sortedWith(
+                    compareBy({ command -> command.kind }, { command -> command.id }),
+                ),
+                commands,
+            )
+        }
+    }
+
+    @Test
+    fun `the outline registry has thirty commands, all ids unique`() {
         // T-096: org-export joined the FILE group (16 → 17).
         // T-236: org-id-get-create joined the HEADING group (17 → 18).
         // T-240 (S-041 FR-M1): occur/list-buffers/switch-to-buffer/kill-buffer
@@ -160,13 +190,14 @@ class MxCommandsTest {
     @Test
     fun `agenda-help is an agenda-only FILE entry outside ALL`() {
         // T-249 (S-043 FR-13): кнопка «?» убрана — справка через M-x.
+        // S-049 FR-2: byId ищет по всему REGISTRY, включая agenda-only запись.
         val command = MxCommands.AGENDA_FILE.single()
         assertEquals(MxCommands.AGENDA_HELP, command.id)
         assertEquals(MxCommand.Kind.FILE, command.kind)
         assertEquals(R.string.mx_desc_agenda_help, command.descriptionRes)
         assertEquals(listOf("справка", "помощь"), command.aliases)
         assertTrue(MxCommands.ALL.none { it.id == MxCommands.AGENDA_HELP })
-        assertNull(MxCommands.byId(MxCommands.AGENDA_HELP))
+        assertEquals(command, MxCommands.byId(MxCommands.AGENDA_HELP))
         // Ищется по алиасу (FR-M5).
         assertEquals(
             MxCommands.AGENDA_HELP,
@@ -318,41 +349,51 @@ class MxCommandsTest {
 
     // ------------------------------------------------------------------
     // Ред. M54 dogfood (T-242) / dogfood-2 (T-243, S-041 FR-O9/O10):
-    // палитра/меню *Occur* — 4 команды (isearch-forward + 3 buffer)
+    // палитра/меню *Occur*; S-049 FR-4 добавляет глобальные команды.
     // ------------------------------------------------------------------
 
     @Test
-    fun `forOccur is isearch-forward plus the three buffer commands by id`() {
+    fun `forOccur is the buffer core plus the S-049 global commands by id`() {
         val commands = MxCommands.forOccur()
 
-        // FR-O9 ред. dogfood-2: isearch-forward/kill-buffer/list-buffers/
-        // switch-to-buffer, файловая группа по id.
+        // S-049 FR-4: isearch-forward + buffer core + global capture /
+        // agenda / clocktable / project pair, файловая группа по id.
         assertEquals(
             listOf(
                 MxCommands.ISEARCH_FORWARD,
                 MxCommands.KILL_BUFFER,
                 MxCommands.LIST_BUFFERS,
+                MxCommands.ORG_AGENDA_LIST,
+                MxCommands.ORG_CAPTURE,
+                MxCommands.ORG_CLOCKTABLE,
+                MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
+                MxCommands.PROJECT_REPLACE,
                 MxCommands.SWITCH_TO_BUFFER,
             ),
             commands.map { it.id },
         )
-        assertEquals(4, commands.size)
+        assertEquals(9, commands.size)
         assertTrue(commands.all { it.kind == MxCommand.Kind.FILE })
-        // Org-команды и occur неприменимы к *Occur* (нет файла/заголовков).
+        // occur itself stays hidden (results are already on screen); heading
+        // commands need a headline target and are not part of this palette.
         assertTrue(commands.none { it.id == MxCommands.OCCUR })
-        assertTrue(commands.none { it.id.startsWith("org-") })
         assertTrue(commands.none { it.kind == MxCommand.Kind.HEADING })
-        // Те же объекты реестра, что в палитре outline (byId ищет ALL).
+        // Те же объекты реестра, что в палитре outline.
         assertEquals(MxCommands.byId(MxCommands.ISEARCH_FORWARD), commands[0])
         assertEquals(MxCommands.byId(MxCommands.KILL_BUFFER), commands[1])
         assertEquals(MxCommands.byId(MxCommands.LIST_BUFFERS), commands[2])
-        assertEquals(MxCommands.byId(MxCommands.SWITCH_TO_BUFFER), commands[3])
+        assertEquals(MxCommands.byId(MxCommands.ORG_AGENDA_LIST), commands[3])
+        assertEquals(MxCommands.byId(MxCommands.ORG_CAPTURE), commands[4])
+        assertEquals(MxCommands.byId(MxCommands.ORG_CLOCKTABLE), commands[5])
+        assertEquals(MxCommands.byId(MxCommands.PROJECT_QUERY_REPLACE_REGEXP), commands[6])
+        assertEquals(MxCommands.byId(MxCommands.PROJECT_REPLACE), commands[7])
+        assertEquals(MxCommands.byId(MxCommands.SWITCH_TO_BUFFER), commands[8])
     }
 
     @Test
     fun `QUICK_OCCUR mirrors forOccur`() {
         assertEquals(MxCommands.forOccur(), MxCommands.QUICK_OCCUR)
-        assertEquals(4, MxCommands.QUICK_OCCUR.size)
+        assertEquals(9, MxCommands.QUICK_OCCUR.size)
     }
 
     @Test
@@ -369,6 +410,8 @@ class MxCommandsTest {
         // T-265: forEditor по-прежнему 19 (буферная пара переехала в ALL);
         // T-279: forEditor=20 (+toggle-truncate-lines, S-048 FR-1);
         // T-281: forEditor по-прежнему 20 (команда переехала в общий FILE).
+        // S-049 FR-4: forOccur вырос до 9 (глобальные команды), forAgenda/
+        // forEditor/ALL не изменились.
         assertEquals(30, MxCommands.ALL.size)
         assertEquals(20, MxCommands.forEditor().size)
         assertEquals(4, MxCommands.forAgenda(true, true, true).size)
@@ -836,19 +879,28 @@ class MxCommandsTest {
         MxCommands.ORG_CLOCKTABLE,
     )
 
-    /** Диспетчер *Occur* (OccurScreen.runMxCommand). */
+    /** Диспетчер *Occur* (OccurScreen.runMxCommand; S-049 FR-4). */
     private val occurDispatchers = setOf(
         MxCommands.ISEARCH_FORWARD,
         MxCommands.KILL_BUFFER,
         MxCommands.LIST_BUFFERS,
+        MxCommands.ORG_AGENDA_LIST,
+        MxCommands.ORG_CAPTURE,
+        MxCommands.ORG_CLOCKTABLE,
+        MxCommands.PROJECT_REPLACE,
+        MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
         MxCommands.SWITCH_TO_BUFFER,
     )
 
-    /** Диспетчер *Clocktable* (ClocktableScreen.runMxCommand, T-258). */
+    /** Диспетчер *Clocktable* (ClocktableScreen.runMxCommand; S-049 FR-4). */
     private val clocktableDispatchers = setOf(
         MxCommands.KILL_BUFFER,
         MxCommands.LIST_BUFFERS,
+        MxCommands.ORG_AGENDA_LIST,
+        MxCommands.ORG_CAPTURE,
         MxCommands.ORG_CLOCKTABLE,
+        MxCommands.PROJECT_REPLACE,
+        MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
         MxCommands.SWITCH_TO_BUFFER,
     )
 
@@ -921,10 +973,12 @@ class MxCommandsTest {
             command?.aliases,
         )
         // Общий диспетчер: outline (ALL), редактор (forEditor), повестка
-        // (forAgenda при живом колбэке) и сам буфер *Clocktable*.
+        // (forAgenda при живом колбэке), *Occur* (S-049 FR-4) и сам буфер
+        // *Clocktable*.
         assertTrue(command!! in MxCommands.ALL)
         assertTrue(command in MxCommands.forEditor())
         assertTrue(command in MxCommands.forAgenda(true, clocktableAvailable = true))
+        assertTrue(command in MxCommands.forOccur())
         assertTrue(command in MxCommands.forClocktable())
         // Без диспетчера повестка команду не показывает (FR-T5).
         assertTrue(MxCommands.forAgenda(true).none { it.id == MxCommands.ORG_CLOCKTABLE })
@@ -940,24 +994,29 @@ class MxCommandsTest {
     }
 
     @Test
-    fun `forClocktable is the three buffer commands plus a re-run by id`() {
+    fun `forClocktable is the buffer core plus the S-049 global commands`() {
         val commands = MxCommands.forClocktable()
 
+        // S-049 FR-4: buffer core + global capture/agenda/project pair.
         assertEquals(
             listOf(
                 MxCommands.KILL_BUFFER,
                 MxCommands.LIST_BUFFERS,
+                MxCommands.ORG_AGENDA_LIST,
+                MxCommands.ORG_CAPTURE,
                 MxCommands.ORG_CLOCKTABLE,
+                MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
+                MxCommands.PROJECT_REPLACE,
                 MxCommands.SWITCH_TO_BUFFER,
             ),
             commands.map { it.id },
         )
-        assertEquals(4, commands.size)
+        assertEquals(8, commands.size)
         assertTrue(commands.all { it.kind == MxCommand.Kind.FILE })
         // Строчные команды и isearch неприменимы к статичному отчёту.
         assertTrue(commands.none { it.kind == MxCommand.Kind.HEADING })
         assertTrue(commands.none { it.id == MxCommands.ISEARCH_FORWARD })
-        // Те же объекты реестра, что в палитре outline (byId ищет ALL).
+        // Те же объекты реестра, что в палитре outline.
         assertTrue(commands.all { it in MxCommands.ALL })
     }
 

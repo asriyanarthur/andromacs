@@ -6,24 +6,21 @@
 > [единый архив milestone](history/milestones/README.md); активные задачи —
 > [docs/BACKLOG.md](BACKLOG.md); деплои — [реестр](history/deployments.md);
 > environmental-падения — [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-03 (M65 закрыт — пакет S-048).
+> Дата последнего обновления: 2026-12-03 (M66 — S-049: единый реестр M-x).
 
 ## Сейчас
 
+- **M66 (S-049):** единый `REGISTRY` M-x + `MxMode`; первая волна выравнивания —
+  `*Occur*` 4→9, `*Clocktable*` 4→8 (T-282/T-283 done, ожидается dogfood) —
+  [S-049](specs/S-049-mx-unified-registry.md).
 - **T-278** (2026-12-02): повторный вход в редактор применяет фокус outline (S-017, регресс T-238) — [T-278](tasks/T-278-editor-reentry-narrowing.md).
-- **M64 закрыт 2026-12-02** («принимаю»): повестка по умолчанию — «Даты» как org-agenda (T-275) — [M64](history/milestones/M64.md).
-- **M63 закрыт 2026-12-02** («принимаю»): KeyBar удалён полностью (T-274) — [M63](history/milestones/M63.md).
-- **M60 закрыт 2026-12-02** («подтверждаю»): поиск на 10% + компактная agenda (T-262/T-263) — [M60](history/milestones/M60.md).
-- **M58 закрыт 2026-12-02** («подтверждаю»): replace буфера и проекта
-  (T-256/T-257) + follow-up T-265 (замена из outline; «принимаю») —
-  [M58](history/milestones/M58.md).
-- **M59 закрыт 2026-12-02** («принимаю»): org-clocktable + фикс T-276 —
-  [M59](history/milestones/M59.md); пакет S-043 (M56–M60) закрыт.
+- **Ранее закрыты M58–M60, M62–M65** — [архив milestone](history/milestones/README.md).
 - **Процесс:** быстрый режим — DEFAULT (docs/15); регресс — по
   запросу/перед релизом; история — [архив](history/STATE-archive.md).
 - **Тестовая база:** M62: JVM 2227/0, EditorScreen 56/0 + Settings 10/0,
   Maestro 7/7+5/5, check-90 PASS; T-278: EditorViewModel 68/0, Maestro 2/2;
-  M65: unit 1026/0, EditorScreen 65/0, Outline 78/0, Maestro 00+108 2/2.
+  M65: unit 1026/0, EditorScreen 65/0, Outline 78/0, Maestro 00+108 2/2;
+  M66: MxCommandsTest 41/0, Occur+Clocktable instrumented 44/0.
 - **Последний деплой:** [реестр деплоев](history/deployments.md).
 
 ## Milestones (сводка)
@@ -90,6 +87,7 @@
 | M63 | Удаление клавиатурной панели KeyBar | S-024/S-047 (ред. 2026-12-02, T-274) | закрыт 2026-12-02 («принимаю») — [архив](history/milestones/M63.md) |
 | M64 | Agenda по умолчанию как org-agenda: «Даты», неделя + просрочка | S-043 FR-13 (ред. 2026-12-02, T-275) | закрыт 2026-12-02 («принимаю») — [архив](history/milestones/M64.md) |
 | M65 | toggle-truncate-lines: обрезка строк через M-x, редактор + outline | S-048 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M65.md) |
+| M66 | M-x: единый реестр и первая волна выравнивания Occur/Clocktable | S-049 | в работе (T-282/T-283 done, AC ожидается) |
 
 ## Инфраструктура и процесс (текущее)
 

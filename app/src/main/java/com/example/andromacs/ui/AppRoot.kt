@@ -725,6 +725,19 @@ internal fun AppRoot(
                 onCloseFindPanel = closeFindPanel,
                 onSwitchToBuffer = { bufferSheetOpen = true },
                 onKillBuffer = { onBufferKill(BufferListModel.OCCUR_PATH) },
+                // S-049 FR-4: global commands from *Occur*. The clocktable
+                // scope follows the file of the occur snapshot.
+                onOpenCapture = {
+                    captureResult = 0
+                    captureSession += 1
+                    push(Screen.Capture(captureSession))
+                },
+                onClocktable = { path -> clocktable.openInput(path) },
+                onOpenAgenda = {
+                    captureResult = 0
+                    navState = navState.openAgenda()
+                },
+                onProjectReplace = { regex -> projectReplace.openInput(regex) },
             )
 
             // S-045 FR-C2.2 (T-258): *Clocktable* — read-only отчёт в слоте
@@ -737,6 +750,17 @@ internal fun AppRoot(
                 onSwitchToBuffer = { bufferSheetOpen = true },
                 onKillBuffer = { onBufferKill(BufferListModel.CLOCKTABLE_PATH) },
                 onRerun = { clocktable.openInput(currentFilePath) },
+                // S-049 FR-4: global capture/agenda/project from the report.
+                onOpenCapture = {
+                    captureResult = 0
+                    captureSession += 1
+                    push(Screen.Capture(captureSession))
+                },
+                onOpenAgenda = {
+                    captureResult = 0
+                    navState = navState.openAgenda()
+                },
+                onProjectReplace = { regex -> projectReplace.openInput(regex) },
             )
 
             Screen.CaptureTemplates -> CaptureTemplatesRoute(

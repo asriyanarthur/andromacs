@@ -106,6 +106,14 @@ fun OccurRoute(
     onCloseFindPanel: () -> Unit = {},
     onSwitchToBuffer: (() -> Unit)? = null,
     onKillBuffer: (() -> Unit)? = null,
+    /** S-049 FR-4: global capture from the buffer screen; `null` hides it. */
+    onOpenCapture: (() -> Unit)? = null,
+    /** S-049 FR-4: clocktable for the file of the occur snapshot. */
+    onClocktable: ((String?) -> Unit)? = null,
+    /** S-049 FR-4: typed navigation to the agenda. */
+    onOpenAgenda: (() -> Unit)? = null,
+    /** S-049 FR-4: project-replace pair (`true` — regexp). */
+    onProjectReplace: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: OccurViewModel = viewModel(
@@ -137,6 +145,10 @@ fun OccurRoute(
         onCloseFindPanel = onCloseFindPanel,
         onSwitchToBuffer = onSwitchToBuffer,
         onKillBuffer = onKillBuffer,
+        onOpenCapture = onOpenCapture,
+        onClocktable = onClocktable,
+        onOpenAgenda = onOpenAgenda,
+        onProjectReplace = onProjectReplace,
         modifier = modifier,
     )
 }
@@ -150,8 +162,9 @@ fun OccurRoute(
  * explained states; an invalid regex never reaches this screen (FR-O1).
  *
  * Buffer parity (FR-O9): the M-x FAB ([MxFab], `occur-mx-fab`) overlays the
- * content area and opens the [MxPaletteSheet] with [MxCommands.forOccur] (4
- * commands: isearch-forward + 3 buffer commands); a right-to-left swipe opens
+ * content area and opens the [MxPaletteSheet] with [MxCommands.forOccur]
+ * (S-049: isearch + 3 buffer commands + global capture/agenda/clocktable/
+ * project pair, 9 when every callback is live); a right-to-left swipe opens
  * the right quick menu ([RightDrawerHost] + [MxQuickPanel] with
  * [MxCommands.QUICK_OCCUR]), a left-to-right swipe closes it or opens the left
  * drawer — the OutlineScreen gesture pattern (S-038 FR-G3/G4: the horizontal
@@ -186,6 +199,14 @@ fun OccurScreen(
     onCloseFindPanel: () -> Unit = {},
     onSwitchToBuffer: (() -> Unit)? = null,
     onKillBuffer: (() -> Unit)? = null,
+    /** S-049 FR-4: global capture from the buffer screen; `null` hides it. */
+    onOpenCapture: (() -> Unit)? = null,
+    /** S-049 FR-4: clocktable for the file of the occur snapshot. */
+    onClocktable: ((String?) -> Unit)? = null,
+    /** S-049 FR-4: typed navigation to the agenda. */
+    onOpenAgenda: (() -> Unit)? = null,
+    /** S-049 FR-4: project-replace pair (`true` — regexp). */
+    onProjectReplace: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val closeLabel = stringResource(R.string.drawer_buffer_close)
@@ -262,7 +283,29 @@ fun OccurScreen(
     // isearch-forward + the three buffer commands; the dispatcher mirrors the
     // outline runMxCommand (target=buffer).
     // ------------------------------------------------------------------
-    val mxCommands = remember { MxCommands.forOccur() }
+    // S-049 FR-4: global commands join the buffer palette while their live
+    // callback exists (the FR-T5 pattern). `org-clocktable` also needs the
+    // snapshot's file — without it the command would be a dead item.
+    val mxCommands = remember(
+        snapshot,
+        onOpenCapture,
+        onClocktable,
+        onOpenAgenda,
+        onProjectReplace,
+    ) {
+        MxCommands.forOccur().filter { command ->
+            when (command.id) {
+                MxCommands.ORG_CAPTURE -> onOpenCapture != null
+                MxCommands.ORG_CLOCKTABLE ->
+                    onClocktable != null && snapshot?.sourcePath != null
+                MxCommands.ORG_AGENDA_LIST -> onOpenAgenda != null
+                MxCommands.PROJECT_REPLACE,
+                MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
+                -> onProjectReplace != null
+                else -> true
+            }
+        }
+    }
     var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
     val runMxCommand: (MxCommand) -> Unit = { command ->
         when (command.id) {
@@ -278,12 +321,26 @@ fun OccurScreen(
             MxCommands.KILL_BUFFER -> onKillBuffer?.invoke()
             MxCommands.LIST_BUFFERS -> onOpenDrawer?.invoke()
             MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
+            // S-049 FR-4: global capture / agenda / clocktable / project pair.
+            MxCommands.ORG_CAPTURE -> onOpenCapture?.invoke()
+            MxCommands.ORG_CLOCKTABLE -> onClocktable?.invoke(snapshot?.sourcePath)
+            MxCommands.ORG_AGENDA_LIST -> onOpenAgenda?.invoke()
+            MxCommands.PROJECT_REPLACE -> onProjectReplace?.invoke(false)
+            MxCommands.PROJECT_QUERY_REPLACE_REGEXP -> onProjectReplace?.invoke(true)
         }
-        // FR-O9/FR-M2: управление буферами — target=buffer; запрос палитры не
-        // логируется (приватность, паттерн S-038 FR-M4).
+        // FR-O9/FR-M2: управление буферами — target=buffer; файловые
+        // диспетчеры — target=file. Запрос палитры не логируется.
+        val target = when (command.id) {
+            MxCommands.KILL_BUFFER,
+            MxCommands.LIST_BUFFERS,
+            MxCommands.SWITCH_TO_BUFFER,
+            MxCommands.ISEARCH_FORWARD,
+            -> "buffer"
+            else -> "file"
+        }
         AppLog.event(
             "ui.mx.command",
-            attributes = mapOf("id" to command.id, "target" to "buffer"),
+            attributes = mapOf("id" to command.id, "target" to target),
         )
     }
     if (mxSheetOpen) {
@@ -555,8 +612,8 @@ fun OccurScreen(
         // S-038 FR-G3 (ред. T-228), FR-O9: the right quick menu overlays the
         // content (the AgendaScreen/OutlineScreen pattern); openness hoisted in
         // AppRoot, «Назад» closes it first (CloseQuickPanel). The composition is
-        // QUICK_OCCUR — the same four commands as the FAB palette (ред. M54
-        // dogfood-2: isearch-forward + 3 buffer commands).
+        // QUICK_OCCUR — the same commands as the FAB palette (ред. M54;
+        // S-049: the global commands are part of it too).
         RightDrawerHost(
             open = quickPanelOpen,
             onClose = onCloseQuickPanel,

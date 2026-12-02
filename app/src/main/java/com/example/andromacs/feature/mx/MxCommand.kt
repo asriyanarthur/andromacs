@@ -1,25 +1,37 @@
 package com.example.andromacs.feature.mx
 
 /**
- * One command of the M-x palette (S-038 FR-M2/FR-M3, T-209).
+ * One command of the M-x palette (S-038 FR-M2/FR-M3, T-209; S-049 FR-1).
  *
  * The [id] is the Emacs name of the command (`org-todo`, `widen`…): it is what
- * the journal writes and what the dispatch in the outline screen matches on.
+ * the journal writes and what the dispatch in the screens matches on.
  * [aliases] are the Russian search words of FR-M5 — the palette matches them
  * as well as the id (FR-M3).
  *
  * @property kind what the command needs to run: a [Kind.HEADING] command is
- *   applied to one headline (the narrowing focus or a tapped row, FR-T1/T2);
- *   a [Kind.FILE] command acts on the whole file (or navigates) immediately.
+ *   applied to one headline; a [Kind.FILE] command acts on the whole file,
+ *   the buffer or navigates immediately.
  * @property descriptionRes Russian description shown under the id in the list.
+ * @property modes the screens where the command is applicable (S-049 FR-1).
+ *   This is the single source of the per-mode palettes: a mode's list is
+ *   [MxCommands.forMode], not a hand-written list in the screen.
  */
 data class MxCommand(
     val id: String,
     val kind: Kind,
     val descriptionRes: Int,
     val aliases: List<String> = emptyList(),
+    val modes: Set<MxMode>,
 ) {
 
     /** Target of the command: a headline (FR-T) or the whole file (FR-M4). */
     enum class Kind { HEADING, FILE }
 }
+
+/**
+ * Screens with an M-x palette (S-049 FR-1).
+ *
+ * The enum is intentionally app-level, not a screen class: the registry is a
+ * pure JVM object and must stay testable without Compose (ADR-0009).
+ */
+enum class MxMode { OUTLINE, EDITOR, AGENDA, OCCUR, CLOCKTABLE }

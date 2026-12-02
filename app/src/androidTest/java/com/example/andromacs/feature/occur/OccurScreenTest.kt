@@ -143,6 +143,12 @@ class OccurScreenTest {
 
     // --- harness (the AppRoot occur wiring) ----------------------------------
 
+    // S-049 FR-4: test hooks for the global commands of *Occur*.
+    private var captureClicks = 0
+    private var agendaClicks = 0
+    private var clocktablePath: String? = null
+    private var projectRegex: Boolean? = null
+
     @Composable
     private fun Harness(initial: NavState) {
         var navState by remember { mutableStateOf(initial) }
@@ -316,6 +322,11 @@ class OccurScreenTest {
                     onCloseFindPanel = closeFindPanel,
                     onSwitchToBuffer = { bufferSheetOpen = true },
                     onKillBuffer = { killBuffer(BufferListModel.OCCUR_PATH) },
+                    // S-049 FR-4: same callbacks AppRoot wires.
+                    onOpenCapture = { captureClicks += 1 },
+                    onClocktable = { path -> clocktablePath = path },
+                    onOpenAgenda = { agendaClicks += 1 },
+                    onProjectReplace = { regex -> projectRegex = regex },
                 )
                 else -> Text("unsupported screen")
             }
@@ -342,6 +353,10 @@ class OccurScreenTest {
     // --- helpers -------------------------------------------------------------
 
     private fun setHarness(initial: NavState = NavState.of(Screen.Agenda).push(Screen.Outline("home.org"))) {
+        captureClicks = 0
+        agendaClicks = 0
+        clocktablePath = null
+        projectRegex = null
         composeRule.setContent { AndromacsTheme { Harness(initial) } }
         composeRule.waitForIdle()
     }
@@ -684,21 +699,66 @@ class OccurScreenTest {
     }
 
     @Test
-    fun occurFab_opensPaletteWithFindAndTheThreeBufferCommands() {
+    fun occurFab_opensPaletteWithTheBufferCore() {
         setHarness()
         waitOutline()
         runOccur(outlineOccur, "body")
         waitOccurList()
 
         openOccurPalette()
-        // FR-O9 ред. M54 dogfood-2 (T-243): ровно 4 команды (forOccur) —
-        // isearch-forward + 3 buffer; org-команды и occur скрыты.
+        // FR-O9 ред. M54 dogfood-2 (T-243): буферное ядро — isearch-forward +
+        // 3 buffer; S-049 добавляет глобальные команды (см. следующий тест).
+        // occur и строчные команды по-прежнему скрыты.
         composeRule.onNodeWithTag("mx-item-isearch-forward", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("mx-item-kill-buffer", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("mx-item-switch-to-buffer", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("mx-item-occur").assertDoesNotExist()
         composeRule.onNodeWithTag("mx-item-org-todo").assertDoesNotExist()
+    }
+
+    @Test
+    fun palette_showsAndDispatchesTheS049GlobalCommands() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        openOccurPalette()
+        // S-049 FR-4: capture / agenda / clocktable / project pair.
+        composeRule.onNodeWithTag("mx-item-org-capture", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-org-agenda-list", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-org-clocktable", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-project-replace", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-project-query-replace-regexp", useUnmergedTree = true)
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithTag("mx-item-org-capture", useUnmergedTree = true).performClick()
+        assertEquals(1, captureClicks)
+
+        openOccurPalette()
+        composeRule.onNodeWithTag("mx-item-org-agenda-list", useUnmergedTree = true)
+            .performClick()
+        assertEquals(1, agendaClicks)
+
+        openOccurPalette()
+        composeRule.onNodeWithTag("mx-item-org-clocktable", useUnmergedTree = true)
+            .performClick()
+        assertEquals("home.org", clocktablePath)
+
+        openOccurPalette()
+        composeRule.onNodeWithTag("mx-item-project-query-replace-regexp", useUnmergedTree = true)
+            .performClick()
+        assertEquals(true, projectRegex)
+
+        openOccurPalette()
+        composeRule.onNodeWithTag("mx-item-project-replace", useUnmergedTree = true)
+            .performClick()
+        assertEquals(false, projectRegex)
     }
 
     @Test

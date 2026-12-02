@@ -1,6 +1,10 @@
 # S-045: org-clocktable — ASCII-таблица затраченного времени (детализация S-043 FR-11)
 
 - **ID:** S-045
+- **Ред. S-049 (M66, 2026-12-03):** палитра `*Clocktable*` выровнена с
+  реестром — +`org-capture`, `org-agenda-list`, `project-replace`,
+  `project-query-replace-regexp` (4 → 8 при живых колбэках); состав задаётся
+  `forMode(CLOCKTABLE)`.
 - **Статус:** `accepted` (2026-11-23 — детализация S-043 FR-11, принята
   владельцем в составе S-043; решения primary по делегации владельца)
 - **Связанные ADR:** 0005 (Emacs опционален — clocktable требует движок,

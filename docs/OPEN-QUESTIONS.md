@@ -215,3 +215,5 @@
 | OQ-S048-2 | Тумблер truncate-lines в SettingsScreen | открыт (дефолт: нет, только M-x; пересмотр — запрос владельца) | [S-048](specs/S-048-toggle-truncate-lines.md) |
 | OQ-S048-3 | Индикация состояния режима (echo area / «(вкл)» в палитре) | открыт (дефолт: нет, визуальный эффект; пересмотр — dogfood) | [S-048](specs/S-048-toggle-truncate-lines.md) |
 | OQ-S048-4 | Outline: per-row hscroll vs общий window-hscroll как в Emacs | открыт (дефолт: per-row; пересмотр — dogfood-запрос общего скролла) | [S-048](specs/S-048-toggle-truncate-lines.md) |
+| OQ-S049-1 | Глобальный `org-clock-out`: как резолвить активный CLOCK между файлами | открыт (дефолт: отдельная задача; пока команда файловая) | [S-049](specs/S-049-mx-unified-registry.md) |
+| OQ-S049-2 | Общий `QUICK_CORE` для быстрых меню outline/occur | открыт (дефолт: после dogfood M66) | [S-049](specs/S-049-mx-unified-registry.md) |

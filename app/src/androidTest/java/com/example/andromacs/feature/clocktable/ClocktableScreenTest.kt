@@ -94,6 +94,11 @@ class ClocktableScreenTest {
         table = "Daily report: [2026-11-24 Tue]\n| File | Headline | Time |\n| ALL *Total time* | *2:30* |\n",
     )
 
+    // S-049 FR-4: test hooks for the global commands of *Clocktable*.
+    private var captureClicks = 0
+    private var agendaClicks = 0
+    private var projectRegex: Boolean? = null
+
     @Composable
     private fun Harness(initial: NavState) {
         var navState by remember { mutableStateOf(initial) }
@@ -194,6 +199,10 @@ class ClocktableScreenTest {
                     onSwitchToBuffer = {},
                     onKillBuffer = { killBuffer(BufferListModel.CLOCKTABLE_PATH) },
                     onRerun = { rerunCalls++ },
+                    // S-049 FR-4: same callbacks AppRoot wires.
+                    onOpenCapture = { captureClicks += 1 },
+                    onOpenAgenda = { agendaClicks += 1 },
+                    onProjectReplace = { regex -> projectRegex = regex },
                 )
                 else -> Text("unsupported screen")
             }
@@ -206,6 +215,9 @@ class ClocktableScreenTest {
             .push(Screen.Clocktable),
         snapshot: ClocktableSnapshot? = report,
     ) {
+        captureClicks = 0
+        agendaClicks = 0
+        projectRegex = null
         registry.setClocktable(snapshot)
         composeRule.setContent { AndromacsTheme { Harness(initial) } }
         composeRule.waitForIdle()
@@ -281,7 +293,7 @@ class ClocktableScreenTest {
     }
 
     @Test
-    fun palette_hasTheFourClocktableCommands() {
+    fun palette_hasTheClocktableBufferCore() {
         setHarness()
         waitTable()
 
@@ -293,6 +305,41 @@ class ClocktableScreenTest {
         // Строчные команды и isearch неприменимы к отчёту.
         composeRule.onNodeWithTag("mx-item-org-todo").assertDoesNotExist()
         composeRule.onNodeWithTag("mx-item-isearch-forward").assertDoesNotExist()
+    }
+
+    @Test
+    fun palette_showsAndDispatchesTheS049GlobalCommands() {
+        setHarness()
+        waitTable()
+
+        openPalette()
+        // S-049 FR-4: capture / agenda / project pair.
+        composeRule.onNodeWithTag("mx-item-org-capture", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-org-agenda-list", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-project-replace", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-project-query-replace-regexp", useUnmergedTree = true)
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithTag("mx-item-org-capture", useUnmergedTree = true).performClick()
+        assertEquals(1, captureClicks)
+
+        openPalette()
+        composeRule.onNodeWithTag("mx-item-org-agenda-list", useUnmergedTree = true)
+            .performClick()
+        assertEquals(1, agendaClicks)
+
+        openPalette()
+        composeRule.onNodeWithTag("mx-item-project-query-replace-regexp", useUnmergedTree = true)
+            .performClick()
+        assertEquals(true, projectRegex)
+
+        openPalette()
+        composeRule.onNodeWithTag("mx-item-project-replace", useUnmergedTree = true)
+            .performClick()
+        assertEquals(false, projectRegex)
     }
 
     @Test

@@ -63,6 +63,12 @@ fun ClocktableRoute(
     onSwitchToBuffer: (() -> Unit)? = null,
     onKillBuffer: (() -> Unit)? = null,
     onRerun: (() -> Unit)? = null,
+    /** S-049 FR-4: global capture from the report screen; `null` hides it. */
+    onOpenCapture: (() -> Unit)? = null,
+    /** S-049 FR-4: typed navigation to the agenda. */
+    onOpenAgenda: (() -> Unit)? = null,
+    /** S-049 FR-4: project-replace pair (`true` — regexp). */
+    onProjectReplace: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val snapshot by registry.clocktable.collectAsState()
@@ -85,6 +91,9 @@ fun ClocktableRoute(
         onSwitchToBuffer = onSwitchToBuffer,
         onKillBuffer = onKillBuffer,
         onRerun = onRerun,
+        onOpenCapture = onOpenCapture,
+        onOpenAgenda = onOpenAgenda,
+        onProjectReplace = onProjectReplace,
         modifier = modifier,
     )
 }
@@ -95,8 +104,9 @@ fun ClocktableRoute(
  * ASCII report — monospace [AppMono], no soft wrap, vertical AND horizontal
  * scroll (a wide org table stays readable). Read-only: no editor, no taps on
  * the text. Buffer parity with `*Occur*` (S-041): the M-x FAB/palette
- * ([MxCommands.forClocktable] — kill/list/switch + a re-run) and the left
- * drawer; the report participates in MRU/kill/switch through the registry.
+ * ([MxCommands.forClocktable] — kill/list/switch + a re-run, plus the global
+ * capture/agenda/project commands of S-049) and the left drawer; the report
+ * participates in MRU/kill/switch through the registry.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,14 +117,32 @@ fun ClocktableScreen(
     onSwitchToBuffer: (() -> Unit)? = null,
     onKillBuffer: (() -> Unit)? = null,
     onRerun: (() -> Unit)? = null,
+    /** S-049 FR-4: global capture from the report screen; `null` hides it. */
+    onOpenCapture: (() -> Unit)? = null,
+    /** S-049 FR-4: typed navigation to the agenda. */
+    onOpenAgenda: (() -> Unit)? = null,
+    /** S-049 FR-4: project-replace pair (`true` — regexp). */
+    onProjectReplace: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val closeLabel = stringResource(R.string.drawer_buffer_close)
     val drawerLabel = stringResource(R.string.drawer_open)
 
     // M-x palette of the buffer (the OccurScreen pattern): the dispatcher
-    // mirrors the outline runMxCommand (target=buffer).
-    val mxCommands = remember { MxCommands.forClocktable() }
+    // mirrors the outline runMxCommand (target=buffer) and, after S-049
+    // FR-4, also carries the global capture/agenda/project commands.
+    val mxCommands = remember(onOpenCapture, onOpenAgenda, onProjectReplace) {
+        MxCommands.forClocktable().filter { command ->
+            when (command.id) {
+                MxCommands.ORG_CAPTURE -> onOpenCapture != null
+                MxCommands.ORG_AGENDA_LIST -> onOpenAgenda != null
+                MxCommands.PROJECT_REPLACE,
+                MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
+                -> onProjectReplace != null
+                else -> true
+            }
+        }
+    }
     var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
     val runMxCommand: (MxCommand) -> Unit = { command ->
         when (command.id) {
@@ -123,10 +151,23 @@ fun ClocktableScreen(
             MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
             // US-88: a new report replaces the table (the session dialog).
             MxCommands.ORG_CLOCKTABLE -> onRerun?.invoke()
+            // S-049 FR-4: global capture / agenda / project pair.
+            MxCommands.ORG_CAPTURE -> onOpenCapture?.invoke()
+            MxCommands.ORG_AGENDA_LIST -> onOpenAgenda?.invoke()
+            MxCommands.PROJECT_REPLACE -> onProjectReplace?.invoke(false)
+            MxCommands.PROJECT_QUERY_REPLACE_REGEXP -> onProjectReplace?.invoke(true)
+        }
+        val target = when (command.id) {
+            MxCommands.KILL_BUFFER,
+            MxCommands.LIST_BUFFERS,
+            MxCommands.SWITCH_TO_BUFFER,
+            MxCommands.ORG_CLOCKTABLE,
+            -> "buffer"
+            else -> "file"
         }
         AppLog.event(
             "ui.mx.command",
-            attributes = mapOf("id" to command.id, "target" to "buffer"),
+            attributes = mapOf("id" to command.id, "target" to target),
         )
     }
     if (mxSheetOpen) {

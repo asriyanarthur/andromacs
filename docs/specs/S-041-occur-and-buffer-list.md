@@ -1,6 +1,10 @@
 # S-041: M-x occur и управление буферами через левую панель (как в Emacs)
 
 - **ID:** S-041
+- **Ред. S-049 (M66, 2026-12-03):** палитра `*Occur*` выровнена с реестром —
+  +`org-capture`, `org-clocktable`, `org-agenda-list`, `project-replace`,
+  `project-query-replace-regexp` (4 → 9 при живых колбэках); состав задаётся
+  `forMode(OCCUR)`, а не ручным списком.
 - **Ред. S-045 (M59, 2026-11-24):** буфер-модель пополнена read-only
   буфером `*Clocktable*` (org-clocktable, T-258) — MRU/kill/switch как
   у `*Occur*`.
