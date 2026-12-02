@@ -184,6 +184,8 @@ class AgendaEditChainTest {
         override suspend fun writeFontSize(size: FontSize) = Unit
 
         override suspend fun writeEmacsBlockCursor(enabled: Boolean) = Unit
+
+        override suspend fun writeTruncateLines(enabled: Boolean) = Unit
     }
 
     /** The SAF document: the bytes the provider holds. */

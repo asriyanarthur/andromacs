@@ -324,5 +324,9 @@ class GitVersioningTest {
         override suspend fun writeEmacsBlockCursor(enabled: Boolean) {
             settings = settings.copy(emacsBlockCursor = enabled)
         }
+
+        override suspend fun writeTruncateLines(enabled: Boolean) {
+            settings = settings.copy(truncateLines = enabled)
+        }
     }
 }

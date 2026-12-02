@@ -197,6 +197,22 @@ class DataStoreFolderSettingsRepositoryTest {
         )
     }
 
+    @Test
+    fun `truncate lines defaults to wrap and round-trips`() = runTest {
+        // S-048 FR-3 (T-279): отсутствующий ключ = false (перенос, вид 1:1).
+        assertFalse(repository.readFolderSettings().truncateLines)
+
+        repository.writeTruncateLines(true)
+        assertTrue(repository.readFolderSettings().truncateLines)
+
+        // false восстанавливает дефолт: ключ удаляется (паттерн font_size).
+        repository.writeTruncateLines(false)
+        assertFalse(repository.readFolderSettings().truncateLines)
+        assertNull(
+            dataStore.data.first()[DataStoreFolderSettingsRepository.Keys.TRUNCATE_LINES],
+        )
+    }
+
     private companion object {
         const val TREE_URI = "content://com.android.externalstorage.documents/tree/primary%3AOrg"
         const val OLD_TREE_URI = "content://com.android.externalstorage.documents/tree/primary%3AOld"

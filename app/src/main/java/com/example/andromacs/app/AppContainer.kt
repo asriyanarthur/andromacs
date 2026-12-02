@@ -152,6 +152,18 @@ class AppContainer(context: Context) {
         }
         .distinctUntilChanged()
 
+    /**
+     * The persisted editor `truncate-lines` switch as a live flow (S-048 FR-3a,
+     * T-279): AppRoot collects it into the editor route, so the M-x
+     * `toggle-truncate-lines` command re-lays out long lines immediately and
+     * the value survives process death (DataStore is the source).
+     */
+    val truncateLinesChanges: Flow<Boolean> = appContext.folderSettingsDataStore.data
+        .map { preferences ->
+            preferences[DataStoreFolderSettingsRepository.Keys.TRUNCATE_LINES] ?: false
+        }
+        .distinctUntilChanged()
+
     val folderAccess: FolderAccess = SafFolderAccess(appContext)
 
     val folderScanner: FolderScanner = SafFolderScanner(appContext)

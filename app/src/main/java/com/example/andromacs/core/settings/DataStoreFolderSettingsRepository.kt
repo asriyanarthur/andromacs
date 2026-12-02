@@ -30,7 +30,8 @@ val Context.folderSettingsDataStore: DataStore<Preferences> by preferencesDataSt
  * `todo_keywords` (String, S-021 FR-8 — the Emacs keyword set, absent = the
  * built-in one), `git_history_enabled` (Boolean, default true, S-035 FR-D),
  * `font_size` (String, S-043 FR-1/T-251 — XS/S/M/L, absent = M),
- * `emacs_block_cursor` (Boolean, default true, S-047 FR-5/T-269 — absent = on).
+ * `emacs_block_cursor` (Boolean, default true, S-047 FR-5/T-269 — absent = on),
+ * `truncate_lines` (Boolean, default false, S-048 FR-3/T-279 — absent = wrap).
  * See docs/06-data-model.md, "Настройки (DataStore Preferences)".
  */
 class DataStoreFolderSettingsRepository(
@@ -50,6 +51,7 @@ class DataStoreFolderSettingsRepository(
             gitHistoryEnabled = preferences[Keys.GIT_HISTORY_ENABLED] ?: true,
             fontSize = FontSize.fromStorageName(preferences[Keys.FONT_SIZE]),
             emacsBlockCursor = preferences[Keys.EMACS_BLOCK_CURSOR] ?: true,
+            truncateLines = preferences[Keys.TRUNCATE_LINES] ?: false,
         )
     }
 
@@ -134,6 +136,17 @@ class DataStoreFolderSettingsRepository(
         }
     }
 
+    override suspend fun writeTruncateLines(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            if (enabled) {
+                preferences[Keys.TRUNCATE_LINES] = true
+            } else {
+                // The default look (wrap): no key at all (S-048 FR-3, T-279).
+                preferences.remove(Keys.TRUNCATE_LINES)
+            }
+        }
+    }
+
     object Keys {
         const val FOLDER_URI_NAME = "folder_uri"
         const val FOLDER_ROOT_ID_NAME = "folder_root_id"
@@ -145,6 +158,7 @@ class DataStoreFolderSettingsRepository(
         const val GIT_HISTORY_ENABLED_NAME = "git_history_enabled"
         const val FONT_SIZE_NAME = "font_size"
         const val EMACS_BLOCK_CURSOR_NAME = "emacs_block_cursor"
+        const val TRUNCATE_LINES_NAME = "truncate_lines"
 
         val FOLDER_URI: Preferences.Key<String> = stringPreferencesKey(FOLDER_URI_NAME)
         val FOLDER_ROOT_ID: Preferences.Key<String> = stringPreferencesKey(FOLDER_ROOT_ID_NAME)
@@ -160,5 +174,7 @@ class DataStoreFolderSettingsRepository(
         val FONT_SIZE: Preferences.Key<String> = stringPreferencesKey(FONT_SIZE_NAME)
         val EMACS_BLOCK_CURSOR: Preferences.Key<Boolean> =
             booleanPreferencesKey(EMACS_BLOCK_CURSOR_NAME)
+        val TRUNCATE_LINES: Preferences.Key<Boolean> =
+            booleanPreferencesKey(TRUNCATE_LINES_NAME)
     }
 }

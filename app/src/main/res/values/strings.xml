@@ -210,6 +210,8 @@
     <string name="mx_desc_undo_redo">Повторить правку</string>
     <!-- S-043 FR-12 (T-255): активный timestamp сегодня в курсор. -->
     <string name="mx_desc_org_time_stamp">Вставить дату сегодня (active timestamp)</string>
+    <!-- S-048 FR-1a (T-279): toggle-truncate-lines — обрезка длинных строк. -->
+    <string name="mx_desc_toggle_truncate_lines">Обрезать длинные строки (без переноса)</string>
     <string name="editor_mx_no_headline">Под курсором нет заголовка</string>
     <!-- T-236 (S-009 §18 FR-ID7): org-id-get-create в редакторе. -->
     <string name="editor_id_exists">У заголовка уже есть ID</string>

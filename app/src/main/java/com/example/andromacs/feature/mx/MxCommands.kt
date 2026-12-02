@@ -67,6 +67,12 @@ object MxCommands {
     const val UNDO = "undo"
     const val UNDO_REDO = "undo-redo"
 
+    // S-048 FR-1 (T-279): `toggle-truncate-lines` toggles the editor long-line
+    // mode (wrap ↔ no wrap + horizontal scroll). Editor-only (display of the
+    // editor buffer), so it lives OUTSIDE `ALL` like the other EDITOR_FILE
+    // entries; the value is persisted in the settings DataStore (FR-3).
+    const val TOGGLE_TRUNCATE_LINES = "toggle-truncate-lines"
+
     // S-043 FR-12 (T-255): `org-time-stamp` (alias `insert-date`) inserts an
     // active `<YYYY-MM-DD Day>` timestamp at the editor cursor. Editor-only
     // (acts on the editor buffer), so it lives OUTSIDE `ALL` like the other
@@ -299,12 +305,13 @@ object MxCommands {
     val ALL: List<MxCommand> = HEADING + FILE
 
     /**
-     * Editor-only FILE commands (S-038 FR-E2, ред. M53, T-235; ред. T-265):
-     * **4** — `org-time-stamp`, `save-buffer`, `undo`, `undo-redo`. They map
-     * to [com.example.andromacs.feature.editor.EditorViewModel] actions
-     * (`save`/`undo`/`redo`) and are deliberately NOT part of [ALL]: the
-     * outline palette does not show them. The buffer replace pair moved to
-     * [FILE] with T-265 (S-044 FR-R4).
+     * Editor-only FILE commands (S-038 FR-E2, ред. M53, T-235; ред. T-265;
+     * ред. S-048/T-279): **5** — `org-time-stamp`, `save-buffer`,
+     * `toggle-truncate-lines`, `undo`, `undo-redo`. They map to
+     * [com.example.andromacs.feature.editor.EditorViewModel] actions
+     * (`save`/`undo`/`redo`) and display settings, and are deliberately NOT
+     * part of [ALL]: the outline palette does not show them. The buffer
+     * replace pair moved to [FILE] with T-265 (S-044 FR-R4).
      */
     val EDITOR_FILE: List<MxCommand> = listOf(
         // S-043 FR-12 (T-255): активный timestamp сегодня в курсор (алиас
@@ -320,6 +327,14 @@ object MxCommands {
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_save_buffer,
             aliases = listOf("сохранить"),
+        ),
+        // S-048 FR-1 (T-279): обрезка длинных строк — режим отображения
+        // редактора; значение живёт в настройках (FR-3).
+        MxCommand(
+            id = TOGGLE_TRUNCATE_LINES,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_toggle_truncate_lines,
+            aliases = listOf("перенос строк", "обрезать строки", "truncate", "wrap"),
         ),
         MxCommand(
             id = UNDO,
@@ -398,13 +413,14 @@ object MxCommands {
     /**
      * The editor palette (S-038 FR-E2, ред. M53, T-235; ред. T-236; ред. M54,
      * T-240; ред. M57, T-254/T-255; ред. M58, T-256/T-257; ред. M59, T-258;
-     * ред. T-265): **19 commands** — the heading commands that apply to the
-     * headline under the cursor (`org-todo`, `org-schedule`, `org-deadline`,
-     * `org-id-get-create`) and the file/buffer actions (`isearch-forward`,
-     * `kill-buffer`, `list-buffers`, `occur`, `org-clocktable`,
-     * `org-time-stamp`, `project-query-replace-regexp`, `project-replace`,
-     * `query-replace`, `query-replace-regexp`, `save-buffer`,
-     * `switch-to-buffer`, `undo`, `undo-redo`, `widen`).
+     * ред. T-265; ред. S-048/T-279): **20 commands** — the heading commands
+     * that apply to the headline under the cursor (`org-todo`, `org-schedule`,
+     * `org-deadline`, `org-id-get-create`) and the file/buffer actions
+     * (`isearch-forward`, `kill-buffer`, `list-buffers`, `occur`,
+     * `org-clocktable`, `org-time-stamp`, `project-query-replace-regexp`,
+     * `project-replace`, `query-replace`, `query-replace-regexp`, `save-buffer`,
+     * `switch-to-buffer`, `toggle-truncate-lines`, `undo`, `undo-redo`,
+     * `widen`).
      * Order follows FR-M3: heading group first, then
      * file group, each by id. The editor-only entries come from [EDITOR_FILE]
      * (they are not in [ALL]); the buffer commands, `isearch-forward` (S-043

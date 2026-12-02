@@ -238,5 +238,7 @@ class SafOrgIndexerTest {
         override suspend fun writeFontSize(size: FontSize) = Unit
 
         override suspend fun writeEmacsBlockCursor(enabled: Boolean) = Unit
+
+        override suspend fun writeTruncateLines(enabled: Boolean) = Unit
     }
 }

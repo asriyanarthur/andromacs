@@ -32,6 +32,11 @@ package com.example.andromacs.core.settings
  *   default `true`, S-047 FR-5, T-269): the caret is drawn as a translucent
  *   box over the character, like Emacs; off restores the thin Compose bar.
  *   Applied immediately and persisted across process death.
+ * @property truncateLines editor long-line mode (`truncate_lines`, default
+ *   `false` = wrap, S-048 FR-3, T-279): when on, long lines are not wrapped —
+ *   the editor scrolls horizontally (`toggle-truncate-lines` in M-x), like
+ *   Emacs `truncate-lines`. Applied immediately and persisted across process
+ *   death.
  */
 data class FolderSettings(
     val folderUri: String? = null,
@@ -44,6 +49,7 @@ data class FolderSettings(
     val gitHistoryEnabled: Boolean = true,
     val fontSize: FontSize = FontSize.M,
     val emacsBlockCursor: Boolean = true,
+    val truncateLines: Boolean = false,
 ) {
     /** `true` when a folder is selected (the root id may still be `null`). */
     val hasFolder: Boolean

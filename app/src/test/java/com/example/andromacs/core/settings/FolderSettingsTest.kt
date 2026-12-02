@@ -25,6 +25,8 @@ class FolderSettingsTest {
         assertFalse(settings.hasFolder)
         // S-043 FR-1 (T-251): the default font size is the current look.
         assertEquals(FontSize.M, settings.fontSize)
+        // S-048 FR-3 (T-279): the default is wrap (current look 1:1).
+        assertFalse(settings.truncateLines)
     }
 
     @Test

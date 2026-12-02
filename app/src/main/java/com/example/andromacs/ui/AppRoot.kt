@@ -241,6 +241,10 @@ internal fun AppRoot(
     // S-047 FR-5 (T-269): курсор-блок редактора — живая настройка (DataStore),
     // применяется сразу и переживает смерть процесса (паттерн fontSize).
     val blockCursorEnabled by container.blockCursorChanges.collectAsState(initial = true)
+    // S-048 FR-3a (T-279): truncate-lines редактора — живая настройка; M-x
+    // toggle-truncate-lines пишет её через репозиторий (паттерн blockCursor).
+    val truncateLinesEnabled by container.truncateLinesChanges.collectAsState(initial = false)
+    val settingsScope = rememberCoroutineScope()
     // S-044 FR-R2/FR-R3 (T-257): проект-замена — общий диспетчер agenda/
     // outline/editor. Сессия activity-scoped в контейнере; диалоги ввода/
     // dry-run/итога hoisted здесь (паттерн bufferSheetOpen), панель
@@ -843,6 +847,16 @@ internal fun AppRoot(
                 onClocktable = { clocktable.openInput(screen.path) },
                 // S-047 FR-5 (T-269): курсор-блок из настроек.
                 blockCursorEnabled = blockCursorEnabled,
+                // S-048 FR-3a (T-279): truncate-lines — живая настройка и
+                // запись из M-x toggle-truncate-lines (флип текущего значения).
+                truncateLinesEnabled = truncateLinesEnabled,
+                onToggleTruncateLines = {
+                    settingsScope.launch {
+                        container.folderSettingsRepository.writeTruncateLines(
+                            !truncateLinesEnabled,
+                        )
+                    }
+                },
             )
 
             is Screen.FileVersions -> FileVersionsRoute(

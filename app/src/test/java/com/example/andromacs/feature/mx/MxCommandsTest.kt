@@ -364,9 +364,10 @@ class MxCommandsTest {
         // T-256: forEditor=16 (+query-replace/query-replace-regexp, S-044 FR-R1);
         // T-257: forEditor=18 (+project-replace/project-query-replace-regexp);
         // T-258: forEditor=19 (+org-clocktable, S-045 FR-C2.1);
-        // T-265: forEditor по-прежнему 19 (буферная пара переехала в ALL).
+        // T-265: forEditor по-прежнему 19 (буферная пара переехала в ALL);
+        // T-279: forEditor=20 (+toggle-truncate-lines, S-048 FR-1).
         assertEquals(29, MxCommands.ALL.size)
-        assertEquals(19, MxCommands.forEditor().size)
+        assertEquals(20, MxCommands.forEditor().size)
         assertEquals(4, MxCommands.forAgenda(true, true, true).size)
         assertEquals(1, MxCommands.QUICK_OUTLINE.size)
         assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
@@ -392,7 +393,7 @@ class MxCommandsTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `forEditor is the nineteen commands of FR-E2 plus S-041, isearch, timestamp, replace and clocktable in stable order`() {
+    fun `forEditor is the twenty commands of FR-E2 plus S-041, isearch, timestamp, replace, clocktable and truncate in stable order`() {
         val commands = MxCommands.forEditor()
 
         // Ред. M54 (T-240): +occur/list-buffers/switch-to-buffer/kill-buffer;
@@ -401,8 +402,8 @@ class MxCommandsTest {
         // ред. M58 (T-256, S-044 FR-R1): +query-replace/query-replace-regexp;
         // ред. M58 (T-257, S-044 FR-R2): +project-replace/-regexp (общий
         // диспетчер зеркала); ред. M59 (T-258, S-045 FR-C2.1): +org-clocktable
-        // (общий диспетчер отчёта времени); FR-M3 — строчная группа, затем
-        // файловая по id.
+        // (общий диспетчер отчёта времени); ред. S-048 (T-279):
+        // +toggle-truncate-lines; FR-M3 — строчная группа, затем файловая по id.
         assertEquals(
             listOf(
                 MxCommands.ORG_DEADLINE,
@@ -421,13 +422,14 @@ class MxCommandsTest {
                 MxCommands.QUERY_REPLACE_REGEXP,
                 MxCommands.SAVE_BUFFER,
                 MxCommands.SWITCH_TO_BUFFER,
+                MxCommands.TOGGLE_TRUNCATE_LINES,
                 MxCommands.UNDO,
                 MxCommands.UNDO_REDO,
                 MxCommands.WIDEN,
             ),
             commands.map { it.id },
         )
-        assertEquals(19, commands.size)
+        assertEquals(20, commands.size)
         // Строчные — из реестра outline (те же объекты), файловые editor-only
         // и widen — kind FILE.
         assertEquals(
@@ -469,6 +471,7 @@ class MxCommandsTest {
         val editorOnly = listOf(
             MxCommands.ORG_TIME_STAMP,
             MxCommands.SAVE_BUFFER,
+            MxCommands.TOGGLE_TRUNCATE_LINES,
             MxCommands.UNDO,
             MxCommands.UNDO_REDO,
         )
@@ -480,14 +483,18 @@ class MxCommandsTest {
             assertTrue(id, MxCommands.byId(id) in MxCommands.forEditor())
             assertTrue(id, MxCommands.EDITOR_FILE.none { it.id == id })
         }
-        // editor-only записи — kind FILE с описаниями и алиасами FR-E2/FR-12.
-        assertEquals(4, MxCommands.EDITOR_FILE.size)
+        // editor-only записи — kind FILE с описаниями и алиасами FR-E2/FR-12/FR-1a.
+        assertEquals(5, MxCommands.EDITOR_FILE.size)
         assertTrue(MxCommands.EDITOR_FILE.all { it.kind == MxCommand.Kind.FILE })
         assertTrue(MxCommands.EDITOR_FILE.all { it.descriptionRes != 0 && it.aliases.isNotEmpty() })
         val byId = MxCommands.EDITOR_FILE.associateBy { it.id }
         assertEquals(listOf("сохранить"), byId[MxCommands.SAVE_BUFFER]?.aliases)
         assertEquals(listOf("отменить", "отмена"), byId[MxCommands.UNDO]?.aliases)
         assertEquals(listOf("повторить", "вернуть"), byId[MxCommands.UNDO_REDO]?.aliases)
+        assertEquals(
+            listOf("перенос строк", "обрезать строки", "truncate", "wrap"),
+            byId[MxCommands.TOGGLE_TRUNCATE_LINES]?.aliases,
+        )
         assertEquals(
             listOf("дата", "вставить дату", "insert-date", "time-stamp"),
             byId[MxCommands.ORG_TIME_STAMP]?.aliases,
@@ -507,6 +514,19 @@ class MxCommandsTest {
         // S-043 FR-5 (T-254): isearch-forward ищется по алиасу find/найти.
         assertEquals(MxCommands.ISEARCH_FORWARD, MxCommands.filter(editor, "find").first().id)
         assertEquals(MxCommands.ISEARCH_FORWARD, MxCommands.filter(editor, "найти").first().id)
+        // S-048 FR-1a (T-279): toggle-truncate-lines — по id и алиасам.
+        assertEquals(
+            MxCommands.TOGGLE_TRUNCATE_LINES,
+            MxCommands.filter(editor, "truncate").first().id,
+        )
+        assertEquals(
+            MxCommands.TOGGLE_TRUNCATE_LINES,
+            MxCommands.filter(editor, "перенос").first().id,
+        )
+        assertEquals(
+            MxCommands.TOGGLE_TRUNCATE_LINES,
+            MxCommands.filter(editor, "wrap").first().id,
+        )
         // Пустой запрос — весь состав в стабильном порядке.
         assertEquals(editor, MxCommands.filter(editor, ""))
         assertTrue(MxCommands.filter(editor, "неттакой").isEmpty())
@@ -787,6 +807,8 @@ class MxCommandsTest {
         MxCommands.PROJECT_REPLACE,
         MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
         MxCommands.ORG_CLOCKTABLE,
+        // S-048 FR-1 (T-279): toggle-truncate-lines.
+        MxCommands.TOGGLE_TRUNCATE_LINES,
     )
 
     /** Диспетчер повестки (AgendaScreen onCommand). */

@@ -85,4 +85,12 @@ interface FolderSettingsRepository {
      * default look) removes the key.
      */
     suspend fun writeEmacsBlockCursor(enabled: Boolean)
+
+    /**
+     * Enables/disables the `truncate-lines` display mode of the editor
+     * (`truncate_lines`, default `false` = wrap, S-048 FR-3, T-279). The
+     * editor observes the DataStore and re-lays out long lines immediately;
+     * `false` (the default look) removes the key.
+     */
+    suspend fun writeTruncateLines(enabled: Boolean)
 }

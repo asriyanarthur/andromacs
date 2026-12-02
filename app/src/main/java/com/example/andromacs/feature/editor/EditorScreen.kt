@@ -221,6 +221,17 @@ fun EditorRoute(
      * `false` — тонкая палочка Compose 1:1. Дефолт `true` (FR-5b).
      */
     blockCursorEnabled: Boolean = true,
+    /**
+     * Режим обрезки длинных строк (S-048 FR-3, T-279): `true` — без переноса
+     * + горизонтальный скролл, `false` — перенос 1:1 (дефолт). Значение
+     * приходит из настроек (DataStore, паттерн `blockCursorEnabled`).
+     */
+    truncateLinesEnabled: Boolean = false,
+    /**
+     * M-x `toggle-truncate-lines` (S-048 FR-1b, T-279): флип настройки и
+     * запись в DataStore. Дефолт — no-op (прямые вызовы/тесты без AppRoot).
+     */
+    onToggleTruncateLines: () -> Unit = {},
 ) {
     val viewModel: EditorViewModel = viewModel(
         key = "editor:$relativePath",
@@ -427,6 +438,9 @@ fun EditorRoute(
             // S-045 FR-C2.1 (T-258): общий диспетчер org-clocktable.
             onClocktable = onClocktable,
             blockCursorEnabled = blockCursorEnabled,
+            // S-048 FR-3a (T-279): режим обрезки строк из настроек.
+            truncateLinesEnabled = truncateLinesEnabled,
+            onToggleTruncateLines = onToggleTruncateLines,
             modifier = modifier,
         )
     }
@@ -514,6 +528,10 @@ fun EditorScreen(
     onEmacsPointTo: (Int, Int, String, String) -> Int? = { _, _, _, _ -> null },
     /** Курсор-блок редактора (S-047 FR-5, T-269); `false` — палочка 1:1. */
     blockCursorEnabled: Boolean = true,
+    /** Обрезка длинных строк (S-048 FR-3, T-279); `false` — перенос 1:1. */
+    truncateLinesEnabled: Boolean = false,
+    /** M-x `toggle-truncate-lines` (S-048 FR-1b, T-279). */
+    onToggleTruncateLines: () -> Unit = {},
     onSave: () -> Unit = {},
     onResolveConflict: (ConflictResolution) -> Unit = {},
     onSaveCopy: () -> Unit = {},
@@ -718,6 +736,8 @@ fun EditorScreen(
                     onEmacsMotion = onEmacsMotion,
                     onEmacsPointTo = onEmacsPointTo,
                     blockCursorEnabled = blockCursorEnabled,
+                    truncateLinesEnabled = truncateLinesEnabled,
+                    onToggleTruncateLines = onToggleTruncateLines,
                     onSave = onSave,
                     onUndo = onUndo,
                     onRedo = onRedo,
@@ -862,6 +882,10 @@ private fun EditorContent(
     onEmacsPointTo: (Int, Int, String, String) -> Int? = { _, _, _, _ -> null },
     /** Курсор-блок редактора (S-047 FR-5, T-269); `false` — палочка 1:1. */
     blockCursorEnabled: Boolean = true,
+    /** Обрезка длинных строк (S-048 FR-3, T-279); `false` — перенос 1:1. */
+    truncateLinesEnabled: Boolean = false,
+    /** M-x `toggle-truncate-lines` (S-048 FR-1b, T-279). */
+    onToggleTruncateLines: () -> Unit = {},
     onSave: () -> Unit = {},
     onUndo: () -> Unit = {},
     onRedo: () -> Unit = {},
@@ -1508,6 +1532,9 @@ private fun EditorContent(
             MxCommands.ORG_CLOCKTABLE -> onClocktable?.invoke()
             // FR-E4: нет сужения → no-op в VM, команда видна.
             MxCommands.WIDEN -> onShowWholeFile()
+            // S-048 FR-1b (T-279): режим обрезки длинных строк — флип
+            // настройки (запись в DataStore делает AppRoot); текст не меняется.
+            MxCommands.TOGGLE_TRUNCATE_LINES -> onToggleTruncateLines()
             // S-043 FR-12 (T-255): активный timestamp сегодня в позицию курсора
             // (один шаг undo через VM.mxInsertText); день недели EN как org.
             MxCommands.ORG_TIME_STAMP ->

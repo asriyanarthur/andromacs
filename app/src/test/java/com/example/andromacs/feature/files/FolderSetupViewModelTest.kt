@@ -1135,6 +1135,11 @@ private class FakeFolderSettingsRepository(
         if (failWrites) error("simulated DataStore write failure")
         settings = settings.copy(emacsBlockCursor = enabled)
     }
+
+    override suspend fun writeTruncateLines(enabled: Boolean) {
+        if (failWrites) error("simulated DataStore write failure")
+        settings = settings.copy(truncateLines = enabled)
+    }
 }
 
 private class FakeFolderAccess(

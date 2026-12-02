@@ -1,9 +1,11 @@
 # S-048: toggle-truncate-lines — обрезка длинных строк в редакторе через M-x
 
 - **ID:** S-048
-- **Статус:** `draft` — **proposal** по запросу владельца 2026-12-02
-  («добавь пропозал toggle-truncate-lines, вкл/выкл через M-x, настройка
-  сохраняется»). Ожидает «принимаю» → `accepted` → задачи (R-TASK).
+- **Статус:** `accepted` (2026-12-02, «apply» владельца — proposal принят;
+  задачи [T-279](../tasks/T-279-truncate-settings-command.md)/
+  [T-280](../tasks/T-280-truncate-render-a11y.md) созданы по R-TASK).
+  Proposal создан 2026-12-02 по запросу владельца («добавь пропозал
+  toggle-truncate-lines, вкл/выкл через M-x, настройка сохраняется»).
 - **Связанные ADR:** [0020](../adr/0020-windowed-editor.md) (оконный редактор —
   горизонталь работает в обоих режимах), [0013](../adr/0013-event-log-and-performance-counters.md)
   (журнал — существующее событие `ui.mx.command`), [0005](../adr/0005-emacs-is-optional-sidecar.md)
@@ -241,11 +243,15 @@
 
 ## 12. План реализации
 
-Задачи создаются после `accepted` (R-TASK). Быстрый режим — DEFAULT: цикл
-«контракт → код → unit затронутых модулей → ревью diff → коммит → деплой»
-на каждую задачу; полный гейт — не запускается (регресс по запросу).
+Задачи созданы после `accepted` 2026-12-02 (R-TASK):
+[T-279](../tasks/T-279-truncate-settings-command.md),
+[T-280](../tasks/T-280-truncate-render-a11y.md).
 
-| Этап | Задача (план) | Содержание |
+Быстрый режим — DEFAULT: цикл «контракт → код → unit затронутых модулей →
+ревью diff → коммит → деплой» на каждую задачу; полный гейт не запускается
+(регресс по запросу).
+
+| Этап | Задача | Содержание |
 |---|---|---|
 | 1 | T-279 | Настройка + команда: `FolderSettings`/DataStore/`AppContainer`/`AppRoot`/`MxCommands`/strings + unit (реестр, персистентность) |
 | 2 | T-280 | Рендер `EditorScreen` (FR-2/FR-4/FR-7) + instrumented затронутых классов + новый Maestro-флоу с одноразовым точечным прогоном (`--only 00,<новый>`, R-TRACE) + visual sanity light+dark + деплой (R-DEPLOY) |
