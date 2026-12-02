@@ -1,7 +1,7 @@
 # T-280: toggle-truncate-lines — рендер, видимость курсора, E2E
 
 - **ID:** T-280
-- **Статус:** `in-progress` → `done` после проверок
+- **Статус:** `done` (2026-12-02)
 - **Milestone:** M65
 - **Связь со спецификацией:** [S-048](../specs/S-048-toggle-truncate-lines.md)
   (FR-2, FR-2a, FR-2b, FR-2c, FR-4, FR-4a, FR-7; AC-2…AC-7)
@@ -94,5 +94,6 @@ T-279 даёт настройку `truncate_lines`, команду M-x и про
 | Дата | Что |
 |---|---|
 | 2026-12-02 | Создано (S-048 accepted 2026-12-02 «apply») |
+| 2026-12-02 | Выполнено: `horizontalScroll` при `truncateLinesEnabled` (поле меряется без ограничения ширины — без переноса), FR-4 авто-доскролл по `TextLayoutResult.getHorizontalPosition` (отступ 24dp, кламп); попутный фикс T-269: слой курсора-блока не индексирует устаревший layout (сравнение длин текста — снят краш `offset out of bounds` в C-n-тесте). Проверки: EditorScreenTest 65/0 на `emulator-5554`; Maestro `--only 00,108` 2/2 PASS; visual sanity light+dark ON/OFF + IME + force-stop персистентность; `uiautomator dump` — FAB ниже статус-бара. Деплой — в этом же цикле. |
 
 > Круги: 1; модель основной сессии (deepseek-flash).

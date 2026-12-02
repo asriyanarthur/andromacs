@@ -1,9 +1,10 @@
 # S-048: toggle-truncate-lines — обрезка длинных строк в редакторе через M-x
 
 - **ID:** S-048
-- **Статус:** `accepted` (2026-12-02, «apply» владельца — proposal принят;
-  задачи [T-279](../tasks/T-279-truncate-settings-command.md)/
-  [T-280](../tasks/T-280-truncate-render-a11y.md) созданы по R-TASK).
+- **Статус:** `implemented` (2026-12-02, M65: T-279 + T-280; AC ожидает
+  dogfood владельца). Принята 2026-12-02 («apply»);
+  [T-279](../tasks/T-279-truncate-settings-command.md)/
+  [T-280](../tasks/T-280-truncate-render-a11y.md) — по R-TASK.
   Proposal создан 2026-12-02 по запросу владельца («добавь пропозал
   toggle-truncate-lines, вкл/выкл через M-x, настройка сохраняется»).
 - **Связанные ADR:** [0020](../adr/0020-windowed-editor.md) (оконный редактор —
@@ -112,11 +113,14 @@
 
 - **FR-2.** `EditorScreen` получает prop `truncateLinesEnabled: Boolean`
   (паттерн `blockCursorEnabled`):
-  - **ON:** `BasicTextField` с `softWrap = false` + горизонтальный скролл
-    (`horizontalScroll`, вложенный в существующий `verticalScroll` — порядок
-    модификаторов: вертикальный снаружи, горизонтальный внутри, прецедент
-    `ClocktableScreen`); строка документа = одна строка layout.
-  - **OFF:** рендер 1:1 как до спеки (перенос, горизонтального скролла нет).
+  - **ON:** поле меряется **без ограничения ширины** — `BasicTextField` получает
+    `horizontalScroll` (вложенный в существующий `verticalScroll`, порядок:
+    вертикальный снаружи, горизонтальный внутри, прецедент `ClocktableScreen`).
+    У `BasicTextField` нет `softWrap`; отсутствие ограничения ширины и даёт
+    эффект `truncate-lines`: строка документа = одна строка layout, контент
+    шире экрана, горизонтальный скролл.
+  - **OFF:** рендер 1:1 как до спеки (перенос, горизонтального скролла нет —
+    поле ограничено шириной экрана).
 - **FR-2a.** Режим действует в **обоих** режимах редактора: whole-file и
   оконном (S-029/ADR-0020) — окно текста рендерится тем же полем; сдвиг окна
   по вертикали не сбрасывает горизонтальную позицию (кламп средствами
@@ -236,7 +240,7 @@
 | `truncateLines` + `writeTruncateLines` + `Keys.TRUNCATE_LINES` | `FolderSettings` / `FolderSettingsRepository` / `DataStoreFolderSettingsRepository` | FR-3: ключ `truncate_lines`, absent = false, дефолт стирает ключ |
 | `truncateLinesChanges` | `AppContainer` | FR-3a: живой поток (паттерн `blockCursorChanges`) |
 | Сбор потока + колбэк записи | `AppRoot` → `EditorRoute` | FR-3a: prop `truncateLinesEnabled` + `onToggleTruncateLines` (запись через `folderSettingsRepository`) |
-| `truncateLinesEnabled`, `softWrap`/`horizontalScroll`, горизонтальный ensure-visible | `EditorScreen` | FR-2/FR-4: рендер и видимость курсора; диспетчер `runMxCommand` (FR-1b) |
+| `truncateLinesEnabled`, `horizontalScroll`, горизонтальный ensure-visible | `EditorScreen` | FR-2/FR-4: рендер (поле без ограничения ширины) и видимость курсора; диспетчер `runMxCommand` (FR-1b) |
 
 Новых модулей, зависимостей и ADR нет. S-038 §5.6 при имплементации получает
 ревизионную отметку (палитра редактора 20 команд).

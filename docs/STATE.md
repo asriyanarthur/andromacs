@@ -6,11 +6,11 @@
 > [единый архив milestone](history/milestones/README.md); активные задачи —
 > [docs/BACKLOG.md](BACKLOG.md); деплои — [реестр](history/deployments.md);
 > environmental-падения — [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-02 (proposal S-048; пакет S-043 закрыт).
+> Дата последнего обновления: 2026-12-02 (M65 реализован; proposal S-048).
 
 ## Сейчас
 
-- **M65 (in-progress)**: S-048 toggle-truncate-lines через M-x — [T-279](tasks/T-279-truncate-settings-command.md) (настройка+команда), [T-280](tasks/T-280-truncate-render-a11y.md) (рендер+E2E) — [S-048](specs/S-048-toggle-truncate-lines.md).
+- **M65 (реализован 2026-12-02; AC ожидает dogfood)**: S-048 toggle-truncate-lines через M-x — [T-279](tasks/T-279-truncate-settings-command.md), [T-280](tasks/T-280-truncate-render-a11y.md) — [S-048](specs/S-048-toggle-truncate-lines.md).
 - **T-278** (2026-12-02): повторный вход в редактор применяет фокус outline (S-017, регресс T-238) — [T-278](tasks/T-278-editor-reentry-narrowing.md).
 - **M64 закрыт 2026-12-02** («принимаю»): повестка по умолчанию — «Даты» как org-agenda (T-275) — [M64](history/milestones/M64.md).
 - **M63 закрыт 2026-12-02** («принимаю»): KeyBar удалён полностью (T-274) — [M63](history/milestones/M63.md).
@@ -22,9 +22,9 @@
   [M59](history/milestones/M59.md); пакет S-043 (M56–M60) закрыт.
 - **Процесс:** быстрый режим — DEFAULT (docs/15); регресс — по
   запросу/перед релизом; история — [архив](history/STATE-archive.md).
-- **Тестовая база:** гейт M62 + dogfood T-272/T-273/T-274: JVM 2227/0,
-  connected EditorScreen 56/0 + Settings 10/0, Maestro 7/7+5/5, check-90 PASS;
-  T-278 — EditorViewModel 68/0, Maestro 00+107 2/2; история — в задачах/архиве.
+- **Тестовая база:** M62: JVM 2227/0, EditorScreen 56/0 + Settings 10/0,
+  Maestro 7/7+5/5, check-90 PASS; T-278: EditorViewModel 68/0, Maestro 2/2;
+  M65: app unit 1026/0, EditorScreenTest 65/0, Maestro 00+108 2/2.
 - **Последний деплой:** [реестр деплоев](history/deployments.md).
 
 ## Milestones (сводка)
@@ -90,6 +90,7 @@
 | M62 | Emacs-курсор: клавиши Emacs + курсор-блок | S-047 | закрыт 2026-12-02 («принимаю») — [архив](history/milestones/M62.md) |
 | M63 | Удаление клавиатурной панели KeyBar | S-024/S-047 (ред. 2026-12-02, T-274) | закрыт 2026-12-02 («принимаю») — [архив](history/milestones/M63.md) |
 | M64 | Agenda по умолчанию как org-agenda: «Даты», неделя + просрочка | S-043 FR-13 (ред. 2026-12-02, T-275) | закрыт 2026-12-02 («принимаю») — [архив](history/milestones/M64.md) |
+| M65 | toggle-truncate-lines: обрезка строк через M-x + персистентная настройка | S-048 | реализован 2026-12-02; AC ожидает dogfood |
 
 ## Инфраструктура и процесс (текущее)
 
@@ -108,7 +109,6 @@
 
 - **GPLv3:** юридический разбор Emacs-дистрибутива — до публичного релиза (поправка ADR-0018).
 - **Release-сборка не подписана** — выпускается только debug.
-- **Хвост T-221 закрыт (T-247, M55):** залп коалесцируется, отмена → coalesced.
 - Полный список: [docs/OPEN-QUESTIONS.md](OPEN-QUESTIONS.md).
 
 ## Текущие решения, которые можно отменить позже (temporary)

@@ -1,6 +1,7 @@
 package com.example.andromacs.feature.editor
 
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -1026,6 +1027,10 @@ private fun EditorContent(
     // сбрасывается любой другой командой, правкой, тапом, стрелками.
     var visualGoalColumn by remember { mutableStateOf<Int?>(null) }
     val scrollState = rememberScrollState()
+    // S-048 FR-2 (T-280): горизонтальный скролл truncate-lines; при OFF модификатор
+    // не подключён, состояние просто не используется (курсор доводится FR-4).
+    val hScrollState = rememberScrollState()
+    val horizontalCursorMargin = with(LocalDensity.current) { 24.dp.roundToPx() }
 
     // M-x редактора (S-038 §5.6, ред. M53, T-235): палитра (общий sheet,
     // теги mx-*), сообщение «нет заголовка» и командный DatePicker. Запросы
@@ -1726,6 +1731,40 @@ private fun EditorContent(
         onSelectionChanged(start, end)
     }
 
+    // S-048 FR-4 (T-280): при truncate-lines курсор остаётся видимым по
+    // горизонтали — минимальный сдвиг по готовому TextLayoutResult (без новых
+    // layout-проходов; при OFF механика неактивна). Источник позиции — тот же
+    // `layout`, что рисует курсор-блок; срабатывает на ввод/перемещения/прыжки
+    // selectionRequest и на measure (maxValue), идемпотентно.
+    LaunchedEffect(
+        truncateLinesEnabled,
+        fieldValue.selection,
+        fieldValue.text,
+        layout,
+        hScrollState.maxValue,
+    ) {
+        if (!truncateLinesEnabled) return@LaunchedEffect
+        val textLayout = layout ?: return@LaunchedEffect
+        val viewport = hScrollState.viewportSize
+        if (viewport <= 0) return@LaunchedEffect
+        if (fieldValue.text.isEmpty()) {
+            if (hScrollState.value != 0) hScrollState.scrollTo(0)
+            return@LaunchedEffect
+        }
+        val offset = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+        val x = textLayout
+            .getHorizontalPosition(offset, usePrimaryDirection = true)
+            .roundToInt()
+        val current = hScrollState.value
+        val target = when {
+            x < current -> x
+            x > current + viewport - horizontalCursorMargin ->
+                x - viewport + horizontalCursorMargin
+            else -> return@LaunchedEffect
+        }
+        hScrollState.scrollTo(target.coerceIn(0, maxOf(0, hScrollState.maxValue)))
+    }
+
     // ------------------------------------------------------------------
     // Emacs-клавиши редактора (S-047, T-268): аппаратные
     // Ctrl/Alt(Meta)+клавиша (FR-3). Motion-команды исполняет VM в
@@ -2043,6 +2082,18 @@ private fun EditorContent(
                     // FR-E11 (T-139): the document scrolls; the Box caps the
                     // height and padding stays inside the scrollable content.
                     .verticalScroll(scrollState)
+                    // S-048 FR-2 (T-280): truncate-lines — поле меряется без
+                    // ограничения ширины и раскладывает строку одной линией
+                    // (у BasicTextField нет softWrap); контент шире экрана,
+                    // отсюда горизонтальный скролл. Порядок: вертикальный
+                    // снаружи, горизонтальный внутри (прецедент ClocktableScreen).
+                    .then(
+                        if (truncateLinesEnabled) {
+                            Modifier.horizontalScroll(hScrollState)
+                        } else {
+                            Modifier
+                        },
+                    )
                     .padding(
                         start = 16.dp,
                         top = 16.dp,
@@ -2058,7 +2109,14 @@ private fun EditorContent(
                         if (blockCursorEnabled) {
                             val textLayout = layout
                             val fieldText = fieldValue.text
-                            if (textLayout != null) {
+                            // T-280: layout может отстать от текста на кадр
+                            // (ввод меняет fieldValue до публикации нового
+                            // TextLayoutResult). getBoundingBox требует
+                            // offset < длины layout-текста — на устаревшем
+                            // layout блок просто не рисуем (один кадр).
+                            if (textLayout != null &&
+                                textLayout.layoutInput.text.length == fieldText.length
+                            ) {
                                 val offset =
                                     fieldValue.selection.start.coerceIn(0, fieldText.length)
                                 val minWidth = 2.dp.toPx()
@@ -2145,6 +2203,10 @@ private fun EditorContent(
                     fontFamily = AppMono,
                     color = MaterialTheme.colorScheme.onSurface,
                 ),
+                // S-048 FR-2 (T-280): перенос отключается самим
+                // `horizontalScroll` выше — поле меряется без ограничения
+                // ширины и раскладывает строку одной линией; у BasicTextField
+                // параметра `softWrap` нет. OFF — прежняя ширина экрана.
                 // S-047 FR-5 (T-269): при блоке тонкая палочка скрыта.
                 cursorBrush = SolidColor(
                     if (blockCursorEnabled) Color.Transparent else MaterialTheme.colorScheme.primary,

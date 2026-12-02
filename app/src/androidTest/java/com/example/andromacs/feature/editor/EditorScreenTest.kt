@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -41,6 +42,7 @@ import com.example.andromacs.core.io.save.SaveConflict
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.feature.buffer.BufferRegistry
+import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.occur.OccurController
 import com.example.andromacs.ui.navigation.BackSignals
 import com.example.andromacs.ui.navigation.NavState
@@ -48,6 +50,7 @@ import com.example.andromacs.ui.navigation.NavigationBackHandler
 import com.example.andromacs.ui.navigation.Screen
 import com.example.andromacs.ui.theme.AndromacsTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -334,6 +337,8 @@ class EditorScreenTest {
         saveRepository: FakeRouteSaveRepository = FakeRouteSaveRepository(),
         initialStartLine: Int? = null,
         initialReplaceRegex: Boolean? = null,
+        truncateLinesEnabled: Boolean = false,
+        onToggleTruncateLines: () -> Unit = {},
     ) {
         composeRule.setContent {
             AndromacsTheme {
@@ -344,6 +349,8 @@ class EditorScreenTest {
                     onBack = {},
                     initialStartLine = initialStartLine,
                     initialReplaceRegex = initialReplaceRegex,
+                    truncateLinesEnabled = truncateLinesEnabled,
+                    onToggleTruncateLines = onToggleTruncateLines,
                 )
             }
         }
@@ -1594,5 +1601,113 @@ class EditorScreenTest {
         val offRun = maxRun(off)
         assertTrue("block must span a full cell: on=$onRun off=$offRun", onRun >= 15)
         assertTrue("bar must stay thin: on=$onRun off=$offRun", onRun > offRun + 8)
+    }
+
+    // ------------------------------------------------------------------
+    // truncate-lines (S-048 FR-2/FR-4/FR-7, T-280)
+    // ------------------------------------------------------------------
+
+    /** Semantics-ось horizontalScroll узла поля; `null` — скролла нет. */
+    private fun horizontalScrollAxis(): ScrollAxisRange? {
+        val config = composeRule.onNodeWithTag("editor-text").fetchSemanticsNode().config
+        return if (config.contains(SemanticsProperties.HorizontalScrollAxisRange)) {
+            config[SemanticsProperties.HorizontalScrollAxisRange]
+        } else {
+            null
+        }
+    }
+
+    @Test
+    fun truncateLines_on_longLine_hasHorizontalScroll() {
+        val long = "A".repeat(300)
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(EditorBuffer.fromText(long + "\nshort\n")),
+                    onBackRequested = {},
+                    truncateLinesEnabled = true,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val axis = horizontalScrollAxis()
+        assertNotNull("truncate ON must expose horizontal scroll", axis)
+        assertTrue(
+            "long line must be wider than the viewport (max=${axis!!.maxValue()})",
+            axis.maxValue() > 0f,
+        )
+    }
+
+    @Test
+    fun truncateLines_off_keepsWrapWithoutHorizontalScroll() {
+        val long = "A".repeat(300)
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(EditorBuffer.fromText(long + "\nshort\n")),
+                    onBackRequested = {},
+                    truncateLinesEnabled = false,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertNull("wrap mode must not expose horizontal scroll", horizontalScrollAxis())
+    }
+
+    @Test
+    fun truncateLines_cursorAtEnd_scrollsHorizontally() {
+        // Whole-file: начальный курсор = text.length; строка без финального \n,
+        // поэтому горизонтальная позиция у конца строки > viewport (FR-4).
+        val long = "A".repeat(300)
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(EditorBuffer.fromText(long)),
+                    onBackRequested = {},
+                    truncateLinesEnabled = true,
+                )
+            }
+        }
+        composeRule.waitUntil(5000) {
+            (horizontalScrollAxis()?.value() ?: 0f) > 0f
+        }
+        val axis = horizontalScrollAxis()
+        assertNotNull(axis)
+        assertTrue("cursor must be scrolled into view", axis!!.value() > 0f)
+    }
+
+    @Test
+    fun truncateLines_cnCp_stepLogicalLines() {
+        // С truncate ON переносов нет: C-n с конца длинной строки обязан
+        // перейти на СЛЕДУЮЩУЮ ЛОГИЧЕСКУЮ строку (регресс T-273 наоборот).
+        val long = "A".repeat(300)
+        setRouteContent(long + "\nsecond\n", truncateLinesEnabled = true)
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_E, AndroidKeyEvent.META_CTRL_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_N, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.onNodeWithTag("editor-text").performTextInput("z")
+        composeRule.onNodeWithTag("editor-text")
+            .assertTextContains("\nsecondz\n", substring = true)
+    }
+
+    @Test
+    fun mxToggleTruncateLines_dispatches() {
+        var toggles = 0
+        setRouteContent("text\n", onToggleTruncateLines = { toggles++ })
+        openPalette()
+        composeRule.onNodeWithTag("mx-input").performTextInput("truncate")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(
+            "mx-item-${MxCommands.TOGGLE_TRUNCATE_LINES}",
+            useUnmergedTree = true,
+        ).performClick()
+
+        composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(1, toggles) }
     }
 }
