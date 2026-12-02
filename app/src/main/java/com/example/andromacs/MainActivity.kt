@@ -79,7 +79,7 @@ class MainActivity : ComponentActivity() {
         // `notifyValueChanged`/open no session at all, so the document parcel
         // is never built. The app does not use autofill: no login/payment/
         // credential forms, no `autofillHints`, no network (ADR-0010). IME,
-        // typing, selection and the keybar (S-024) are untouched. Revisit if a
+        // typing, selection and date picker are untouched. Revisit if a
         // real autofill scenario (login/payment form) ever appears.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             getSystemService(AutofillManager::class.java)?.disableAutofillServices()

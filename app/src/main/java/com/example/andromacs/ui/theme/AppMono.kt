@@ -10,7 +10,7 @@ import com.example.andromacs.R
  * The bundled monospace family — Roboto Mono (S-034 rev. 2026-11-15,
  * ADR-0021 rev., T-190).
  *
- * Every monospace surface (editor, outline raw line, agenda, help, KeyBar) used
+ * Every monospace surface (editor, outline raw line, agenda, help) used
  * the system monospace family, but OEM font themes replace that family on
  * some devices with a non-monospaced face: org tables, aligned character by
  * character by `OrgTable`, then render with uneven columns (§1 of S-034).

@@ -120,7 +120,7 @@ data class ReplaceDoneEvent(val count: Int, val token: Int)
  * 150 KiB threshold, S-029 FR-6): the field then shows the whole (or narrowed)
  * document exactly as before. [startOffset] is the absolute LF offset of the
  * window's first character, so the UI can translate window-local offsets that
- * Compose gives it (tap/selection/keybar/date picker) into document offsets
+ * Compose gives it (tap/selection/date picker) into document offsets
  * without rescanning the document.
  */
 data class EditorWindowState(
@@ -288,7 +288,7 @@ class EditorViewModel(
     /**
      * Temporary goal column of consecutive Emacs vertical moves (S-047 FR-1a,
      * T-267): kept between C-n/C-p/C-v/M-v, reset by any edit or user selection
-     * report (typing, taps, keybar arrows).
+     * report (typing, taps).
      */
     private var goalColumn: Int? = null
 
@@ -612,21 +612,26 @@ class EditorViewModel(
     // --- org tables (S-033 FR-B, T-183) ------------------------------------
 
     /**
-     * `Tab` in the KeyBar on an org-table line (S-033 FR-B1, T-183): aligns the
-     * table around [absoluteOffset] in the **whole** buffer and moves the cursor
-     * to the next cell.
+     * `Tab`-операция на строке org-таблицы (S-033 FR-B1, T-183): выравнивает
+     * таблицу вокруг [absoluteOffset] во **всём** буфере и переводит курсор в
+     * следующую ячейку.
+     *
+     * С T-274 (2026-12-02) UI-триггера нет: панель KeyBar удалена по запросу
+     * владельца. Метод и его unit-тесты сохранены как табличный движок VM.
      *
      * @return `true` when the cursor sits in a table — the key is consumed and
      *   the screen must not insert a tab (an already aligned table consumes the
-     *   key too: only the cursor moves); `false` outside tables, where the
-     *   pre-S-033 `insertTab` path applies unchanged.
+     *   key too: only the cursor moves); `false` outside tables.
      */
     fun onTableTab(absoluteOffset: Int): Boolean = applyTableAction(absoluteOffset, delta = null)
 
     /**
-     * `Alt`+`←`/`→` in the KeyBar on an org-table line (S-033 FR-B2, T-183):
-     * swaps the cursor column with its neighbour ([delta] `-1`/`+1`) in every
-     * row of the table and realigns.
+     * `Alt`+`←`/`→`-операция на строке org-таблицы (S-033 FR-B2, T-183):
+     * меняет столбец курсора с соседним ([delta] `-1`/`+1`) во всех строках
+     * таблицы и перевыравнивает её.
+     *
+     * С T-274 (2026-12-02) UI-триггера нет (KeyBar удалена); метод сохранён
+     * как табличный движок VM.
      *
      * @return `true` when the cursor sits in a table — the key is consumed and
      *   the screen must not move the cursor. An edge column (first + `-1`, last
@@ -1345,7 +1350,7 @@ class EditorViewModel(
      * (`absoluteCursorOffset()`); [viewportLines] is the real viewport height
      * in lines (page commands move by `viewportLines - 2`, Emacs
      * `next-screen-context-lines` = 2); [source] is the journal attribute
-     * (`keybar`|`hardware`).
+     * (`hardware`).
      *
      * The buffer is never touched: no history, no dirty change, no save-state
      * transition (FR-4b). The window follows the point through the existing

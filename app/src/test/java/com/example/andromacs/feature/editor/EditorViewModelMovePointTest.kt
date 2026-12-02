@@ -84,7 +84,7 @@ class EditorViewModelMovePointTest {
     private fun EditorViewModel.move(
         command: EmacsMotion.Command,
         offset: Int,
-        source: String = "keybar",
+        source: String = "hardware",
     ): Boolean = movePoint(command, offset, viewportLines = 40, source = source) != null
 
     private fun EditorViewModel.request(): EditorSelectionRequest =
@@ -126,7 +126,7 @@ class EditorViewModelMovePointTest {
     fun `movePoint returns the target absolute offset for synchronous apply`() = runTest {
         // T-272: экран применяет selection синхронно из возвращённого offset.
         val viewModel = loaded("ab\ncd\n")
-        assertEquals(3, viewModel.movePoint(EmacsMotion.Command.NEXT_LINE, 0, 40, "keybar"))
+        assertEquals(3, viewModel.movePoint(EmacsMotion.Command.NEXT_LINE, 0, 40, "hardware"))
         assertEquals(2, viewModel.movePoint(EmacsMotion.Command.END_OF_LINE, 0, 40, "hardware"))
     }
 
@@ -134,7 +134,7 @@ class EditorViewModelMovePointTest {
     fun `movePointTo publishes clamped target and journals the given command`() = runTest {
         // T-273: visual-line C-n/C-p публикуются экраном через movePointTo.
         val viewModel = loaded("ab\ncd\n")
-        assertEquals(3, viewModel.movePointTo(0, 3, "keybar", "next-line"))
+        assertEquals(3, viewModel.movePointTo(0, 3, "hardware", "next-line"))
         assertEquals(3, viewModel.request().start)
         // Кламп по границам буфера и журнал с переданным именем команды.
         assertEquals(6, viewModel.movePointTo(3, 99, "hardware", "previous-line"))

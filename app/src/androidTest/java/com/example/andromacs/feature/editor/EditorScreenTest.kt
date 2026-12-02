@@ -1234,10 +1234,11 @@ class EditorScreenTest {
     }
 
     // ------------------------------------------------------------------
-    // Emacs-клавиши (S-047, T-268): аппаратный путь (FR-3) и KeyBar-путь
-    // (FR-2). Поведенческие ассерты: после перемещения курсора ввод символа
-    // показывает, ГДЕ он landed (текст — источник правды, без selection-
-    // semantics). Реальный VM через setRouteContent.
+    // Emacs-клавиши (S-047, T-268): аппаратный путь (FR-3). Поведенческие
+    // ассерты: после перемещения курсора ввод символа показывает, ГДЕ он
+    // landed (текст — источник правды, без selection-semantics). Реальный VM
+    // через setRouteContent. KeyBar-путь (FR-2) удалён вместе с панелью
+    // (T-274, 2026-12-02).
     // ------------------------------------------------------------------
 
     private fun pressKey(code: Int, metaState: Int = 0) {
@@ -1327,38 +1328,6 @@ class EditorScreenTest {
         }
         // Обход остановлен ДО замен: буфер не тронут.
         composeRule.onNodeWithTag("editor-text").assertTextContains("cat cat", substring = true)
-    }
-
-    @Test
-    fun emacsKeybar_ctrlPlusChar_consumesInsertionAndModifier() {
-        setRouteContent("ab\ncd\n")
-        emacsFocusAndHome()
-        // KeyBar видна только при открытой IME (S-024 FR-E6).
-        composeRule.waitUntil(10000) {
-            composeRule.onAllNodesWithTag("keybar-ctrl").fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("keybar-ctrl").performClick()
-        // C-n через KeyBar: символ «n» НЕ вставлен, курсор на строке «cd».
-        composeRule.onNodeWithTag("editor-text").performTextInput("n")
-        composeRule.onNodeWithTag("editor-text").assertTextContains("ab\ncd", substring = true)
-        composeRule.onNodeWithTag("editor-text").performTextInput("X")
-        composeRule.onNodeWithTag("editor-text").assertTextContains("ab\nXcd", substring = true)
-        // Ctrl потреблён: следующий «f» — литерал (не C-f).
-        composeRule.onNodeWithTag("editor-text").performTextInput("f")
-        composeRule.onNodeWithTag("editor-text").assertTextContains("ab\nXfcd", substring = true)
-    }
-
-    @Test
-    fun emacsKeybar_multiCharInsertionPassesThrough() {
-        setRouteContent("ab\ncd\n")
-        emacsFocusAndHome()
-        composeRule.waitUntil(10000) {
-            composeRule.onAllNodesWithTag("keybar-ctrl").fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("keybar-ctrl").performClick()
-        composeRule.onNodeWithTag("editor-text").performTextInput("abc")
-        // Multi-char (автокоррекция/swipe) не перехватывается (FR-2a).
-        composeRule.onNodeWithTag("editor-text").assertTextContains("abcab\ncd", substring = true)
     }
 
     @Test

@@ -10,11 +10,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
@@ -362,8 +360,6 @@ fun EditorRoute(
             onWindowTextChanged = viewModel::onWindowTextChanged,
             onSelectionChanged = viewModel::onSelectionChanged,
             onWindowScrolledToLine = viewModel::onWindowScrolledToLine,
-            onTableTab = viewModel::onTableTab,
-            onTableMoveColumn = viewModel::onTableMoveColumn,
             // S-047 FR-4 (T-268): Emacs-перемещения point — в VM.
             onEmacsMotion = viewModel::movePoint,
             // S-047 T-273: visual-line C-n/C-p — публикация point из экрана.
@@ -489,19 +485,9 @@ fun EditorScreen(
     onSelectionChanged: (Int, Int) -> Unit = { _, _ -> },
     onWindowScrolledToLine: (Int) -> Unit = {},
     /**
-     * `Tab` in the KeyBar over an org table (S-033 FR-B1, T-183): returns
-     * `true` when the key was consumed by a table operation.
-     */
-    onTableTab: (Int) -> Boolean = { false },
-    /**
-     * `Alt`+`←`/`→` in the KeyBar over an org table (S-033 FR-B2, T-183):
-     * returns `true` when the key was consumed by a table operation.
-     */
-    onTableMoveColumn: (Int, Int) -> Boolean = { _, _ -> false },
-    /**
      * Emacs point motion (S-047 FR-4, T-268): `VM.movePoint` — команда,
      * абсолютный point, высота viewport в строках, источник
-     * (`keybar`|`hardware`). Дефолт — no-op (прямые вызовы/тесты без VM).
+     * (`hardware`). Дефолт — no-op (прямые вызовы/тесты без VM).
      */
     onEmacsMotion: (EmacsMotion.Command, Int, Int, String) -> Int? =
         { _, _, _, _ -> null },
@@ -712,8 +698,6 @@ fun EditorScreen(
                     onWindowTextChanged = onWindowTextChanged,
                     onSelectionChanged = onSelectionChanged,
                     onWindowScrolledToLine = onWindowScrolledToLine,
-                    onTableTab = onTableTab,
-                    onTableMoveColumn = onTableMoveColumn,
                     onEmacsMotion = onEmacsMotion,
                     onEmacsPointTo = onEmacsPointTo,
                     blockCursorEnabled = blockCursorEnabled,
@@ -849,8 +833,6 @@ private fun EditorContent(
     onWindowTextChanged: (EditorWindow, String) -> Unit,
     onSelectionChanged: (Int, Int) -> Unit,
     onWindowScrolledToLine: (Int) -> Unit,
-    onTableTab: (Int) -> Boolean = { false },
-    onTableMoveColumn: (Int, Int) -> Boolean = { _, _ -> false },
     /** Emacs point motion (S-047 FR-4, T-268): VM.movePoint. */
     onEmacsMotion: (EmacsMotion.Command, Int, Int, String) -> Int? =
         { _, _, _, _ -> null },
@@ -927,9 +909,7 @@ private fun EditorContent(
     // VM re-validates, but the screen must never crash on a stale range).
     //
     // T-152/S-028 FR-2: the string shown by the field is built once per buffer
-    // instance (and window). Keybar modifier state (S-024) lives in this
-    // composable but is not a key here, so Esc/Ctrl/Alt/Shift taps recompose the
-    // screen without reallocating the document text.
+    // instance (and window).
     //
     // S-029/T-158: above the 150 KiB threshold the VM publishes a window; the
     // field then holds only that range. Below it `windowState.window == null`
@@ -988,7 +968,6 @@ private fun EditorContent(
     var pendingWindowSync by remember { mutableStateOf(false) }
     var pendingSelectionReport by remember { mutableStateOf<TextRange?>(null) }
     var pendingDatePick by remember { mutableStateOf<PendingDatePick?>(null) }
-    var activeModifiers by remember { mutableStateOf(emptySet<ModKey>()) }
     // S-047 FR-3c (T-268): аппаратные Emacs-комбинации перехватываются только
     // при фокусе поля редактора (поле запроса панели поиска не трогаем).
     var editorFieldFocused by remember { mutableStateOf(false) }
@@ -1041,10 +1020,6 @@ private fun EditorContent(
             mxIdExists = false
         }
     }
-
-    // The bar only exists while the software keyboard is open (FR-E6).
-    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    val shiftActive = ModKey.SHIFT in activeModifiers
 
     // S-030 FR-C2 (revision 2026-11-15, T-179): the org faces of the window
     // text are computed **off** the keystroke path. The `LaunchedEffect` keyed
@@ -1163,9 +1138,8 @@ private fun EditorContent(
     }
 
     /**
-     * Absolute document offset of the field's cursor, the coordinate space the
-     * table operations of `EditorViewModel` expect (`onTableTab` /
-     * `onTableMoveColumn`, S-033 FR-B3).
+     * Absolute document offset of the field's cursor — координатное
+     * пространство M-x-команд редактора (заголовок/TODO/ID/timestamp).
      */
     fun absoluteCursorOffset(): Int =
         fieldOrigin() + fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
@@ -1686,82 +1660,8 @@ private fun EditorContent(
         onSelectionChanged(start, end)
     }
 
-    fun logKey(key: ModKey, on: Boolean) {
-        AppLog.event(
-            "ui.editor.keybar.modifier",
-            attributes = mapOf(
-                "key" to key.logValue,
-                "state" to if (on) "on" else "off",
-            ),
-        )
-    }
-
-    fun insertTab() {
-        val start = fieldValue.selection.min
-        val end = fieldValue.selection.max
-        val newText = fieldValue.text.replaceRange(start, end, "\t")
-        fieldValue = TextFieldValue(newText, TextRange(start + 1))
-        submitText(newText)
-        reportSelection()
-    }
-
-    /** Shift+swipe (FR-E3): move the timestamp component under the cursor. */
-    fun shiftTimestamp(delta: Int) {
-        val textLayout = layout ?: return
-        val current = fieldValue.text
-        val offset = fieldValue.selection.start.coerceIn(0, current.length)
-        val lineIndex = textLayout.getLineForOffset(offset)
-        val lineStart = textLayout.getLineStart(lineIndex)
-        val lineEnd = textLayout.getLineEnd(lineIndex, visibleEnd = false)
-        val lineText = current.substring(lineStart, lineEnd)
-        val newLine = PlanningDate.adjustTimestampAt(lineText, offset - lineStart, delta)
-            ?: return
-        if (newLine == lineText) return
-        val newText = current.replaceRange(lineStart, lineEnd, newLine)
-        fieldValue = TextFieldValue(newText, TextRange(offset.coerceIn(0, newText.length)))
-        submitText(newText)
-        reportSelection()
-    }
-
-    /** ←/→ (FR-E10): collapse the selection, else move the cursor by one char. */
-    fun moveCursorHorizontal(delta: Int) {
-        visualGoalColumn = null
-        val selection = fieldValue.selection
-        val newOffset = if (!selection.collapsed) {
-            if (delta < 0) selection.min else selection.max
-        } else {
-            (selection.start + delta).coerceIn(0, fieldValue.text.length)
-        }
-        fieldValue = fieldValue.copy(selection = TextRange(newOffset))
-        reportSelection()
-    }
-
-    /** ↑/↓ (FR-E10): one visual line, keeping the horizontal position. */
-    fun moveCursorVertical(delta: Int) {
-        visualGoalColumn = null
-        val textLayout = layout ?: return
-        val offset = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
-        val line = textLayout.getLineForOffset(offset)
-        val target = line + delta
-        if (target < 0 || target >= textLayout.lineCount) return
-        // T-235 (фикс краша, найденного флоу 97): курсор в самом конце текста
-        // (offset == length — начальный курсор whole-file режима) допустим,
-        // но getBoundingBox требует offset < length. Берём коробку последнего
-        // символа; пустой текст не доходит сюда (target вне lineCount).
-        val boxOffset = offset.coerceAtMost(fieldValue.text.length - 1)
-        if (boxOffset < 0) return
-        val box = textLayout.getBoundingBox(boxOffset)
-        val x = box.center.x
-        val y = (textLayout.getLineTop(target) + textLayout.getLineBottom(target)) / 2f
-        val newOffset = textLayout.getOffsetForPosition(Offset(x, y))
-            .coerceIn(0, fieldValue.text.length)
-        fieldValue = fieldValue.copy(selection = TextRange(newOffset))
-        reportSelection()
-    }
-
     // ------------------------------------------------------------------
-    // Emacs-клавиши редактора (S-047, T-268): два пути ввода — залипший
-    // Ctrl/Alt KeyBar + однобуквенная вставка IME (FR-2) и аппаратные
+    // Emacs-клавиши редактора (S-047, T-268): аппаратные
     // Ctrl/Alt(Meta)+клавиша (FR-3). Motion-команды исполняет VM в
     // document-координатах (T-267); C-s/C-r ведут в существующую панель
     // поиска (S-043 FR-5), C-g отменяет активную операцию.
@@ -1888,10 +1788,7 @@ private fun EditorContent(
                 replaceSession != null ->
                     if (projectReplace != null) onProjectStop() else onReplaceStop()
                 findOpen -> onCloseFindPanel()
-                else -> {
-                    activeModifiers = emptySet()
-                    pendingDatePick = null
-                }
+                else -> pendingDatePick = null
             }
             else -> return false
         }
@@ -1899,29 +1796,6 @@ private fun EditorContent(
             "ui.editor.emacs_key",
             attributes = mapOf("command" to key.logName, "source" to source),
         )
-        return true
-    }
-
-    /**
-     * KeyBar-путь (S-047 FR-2): залипший Ctrl/Alt + вставка ровно одного
-     * символа в курсор = Emacs-комбинация. `true` — комбинация потреблена
-     * (текст НЕ submitting, курсор синхронизирует VM selectionRequest);
-     * потреблённый модификатор гаснет (одноразовая комбинация). Не-забинденный
-     * символ вставляется как обычно, модификаторы сбрасываются (FR-2).
-     */
-    fun tryEmacsKeybarCombo(value: TextFieldValue): Boolean {
-        val ctrl = ModKey.CTRL in activeModifiers
-        val alt = ModKey.ALT in activeModifiers
-        if (!ctrl && !alt) return false
-        val char = EmacsKey.insertedChar(fieldValue, value) ?: return false
-        val key = EmacsKey.forChar(char, ctrl, alt)
-        if (key == null) {
-            activeModifiers = activeModifiers - ModKey.CTRL - ModKey.ALT
-            return false
-        }
-        if (!runEmacsKey(key, "keybar")) return false
-        activeModifiers =
-            if (ctrl) activeModifiers - ModKey.CTRL else activeModifiers - ModKey.ALT
         return true
     }
 
@@ -2056,9 +1930,9 @@ private fun EditorContent(
             )
         }
         // FR-E1 (ред. M53): область текста с overlay-FAB «M-x» в правом
-        // нижнем углу НАД KeyBar. При открытой IME Column сжимается
-        // существующим imePadding, KeyBar остаётся под областью — FAB её не
-        // перекрывает и видна всегда в Loaded (решение владельца 2026-11-22).
+        // нижнем углу. При открытой IME Column сжимается существующим
+        // imePadding — FAB над клавиатурой и видна всегда в Loaded (решение
+        // владельца 2026-11-22).
         // S-043 FR-5 (ред. T-262): пока открыта панель поиска, скроллируемый
         // контент поля получает нижний отступ ≈ viewport − gap — иначе матч у
         // КОНЦА документа не поднимается на 10% верха (scrollTo клампится
@@ -2073,33 +1947,29 @@ private fun EditorContent(
             BasicTextField(
                 value = fieldValue,
                 onValueChange = { value ->
-                    // S-047 FR-2 (T-268): залипшая Ctrl/Alt-комбинация потребляет
-                    // однобуквенную вставку ДО обычного пути правки.
-                    if (!tryEmacsKeybarCombo(value)) {
-                        // T-272: selection-only эхо IME со старым курсором после
-                        // потреблённого commit не применяем (откат выборки).
-                        val stale = imeStaleSelection
-                        val echo = stale != null &&
-                            value.text == fieldValue.text &&
-                            (value.selection == stale ||
-                                value.selection == TextRange(stale.start + 1, stale.end + 1))
-                        if (!echo) {
-                            imeStaleSelection = null
-                            visualGoalColumn = null
-                            // Compare against the field's OWN previous text, not the VM
-                            // `text` prop (which is derived from the possibly newer
-                            // `editWindow`). Comparing to the prop produced a false
-                            // `changed` after every window publication and re-submitted the
-                            // old window text into a new coordinate space (T-162 hypothesis
-                            // 3).
-                            val changed = value.text != fieldValue.text
-                            fieldValue = value
-                            if (changed) submitText(value.text)
-                            // The VM needs the cursor in document coordinates to shift the
-                            // window when it reaches the edge (S-029 FR-4). Reported after
-                            // the edit so the new buffer is already in place.
-                            reportSelection(value)
-                        }
+                    // T-272: selection-only эхо IME со старым курсором после
+                    // потреблённого commit не применяем (откат выборки).
+                    val stale = imeStaleSelection
+                    val echo = stale != null &&
+                        value.text == fieldValue.text &&
+                        (value.selection == stale ||
+                            value.selection == TextRange(stale.start + 1, stale.end + 1))
+                    if (!echo) {
+                        imeStaleSelection = null
+                        visualGoalColumn = null
+                        // Compare against the field's OWN previous text, not the VM
+                        // `text` prop (which is derived from the possibly newer
+                        // `editWindow`). Comparing to the prop produced a false
+                        // `changed` after every window publication and re-submitted the
+                        // old window text into a new coordinate space (T-162 hypothesis
+                        // 3).
+                        val changed = value.text != fieldValue.text
+                        fieldValue = value
+                        if (changed) submitText(value.text)
+                        // The VM needs the cursor in document coordinates to shift the
+                        // window when it reaches the edge (S-029 FR-4). Reported after
+                        // the edit so the new buffer is already in place.
+                        reportSelection(value)
                     }
                 },
                 modifier = Modifier
@@ -2160,9 +2030,8 @@ private fun EditorContent(
                     }
                     // Observe gestures in the Initial pass without consuming them:
                     // the text field still moves the cursor. A tap on a planning
-                    // line opens the date picker (S-024 FR-D1); with Shift active a
-                    // vertical swipe changes the timestamp under the cursor (FR-E3).
-                    .pointerInput(shiftActive) {
+                    // line opens the date picker (S-024 FR-D1).
+                    .pointerInput(Unit) {
                         awaitEachGesture {
                             val down = awaitFirstDown(
                                 requireUnconsumed = false,
@@ -2171,13 +2040,6 @@ private fun EditorContent(
                             val up = waitForUpOrCancellation(pass = PointerEventPass.Initial)
                                 ?: return@awaitEachGesture
                             val drag = up.position - down.position
-                            if (shiftActive &&
-                                abs(drag.y) > viewConfiguration.touchSlop &&
-                                abs(drag.y) > abs(drag.x)
-                            ) {
-                                shiftTimestamp(if (drag.y < 0) 1 else -1)
-                                return@awaitEachGesture
-                            }
                             if (drag.getDistance() > viewConfiguration.touchSlop) {
                                 return@awaitEachGesture
                             }
@@ -2245,56 +2107,6 @@ private fun EditorContent(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(16.dp),
-            )
-        }
-        if (imeVisible) {
-            KeyBar(
-                active = activeModifiers,
-                onArrow = { arrow ->
-                    // S-033 FR-B2 (T-183): Alt+←/→ moves the table column when
-                    // the cursor sits in an org table; every other case keeps the
-                    // pre-S-033 cursor movement.
-                    val alt = ModKey.ALT in activeModifiers
-                    val consumedByTable =
-                        when (arrow) {
-                            ArrowKey.LEFT -> alt && onTableMoveColumn(absoluteCursorOffset(), -1)
-                            ArrowKey.RIGHT -> alt && onTableMoveColumn(absoluteCursorOffset(), 1)
-                            ArrowKey.UP, ArrowKey.DOWN -> false
-                        }
-                    if (!consumedByTable) {
-                        when (arrow) {
-                            ArrowKey.LEFT -> moveCursorHorizontal(-1)
-                            ArrowKey.RIGHT -> moveCursorHorizontal(1)
-                            ArrowKey.UP -> moveCursorVertical(-1)
-                            ArrowKey.DOWN -> moveCursorVertical(1)
-                        }
-                    }
-                    AppLog.event(
-                        "ui.editor.keybar.arrow",
-                        attributes = mapOf("key" to arrow.logValue),
-                    )
-                },
-                onKey = { key ->
-                    when (key) {
-                        ModKey.ESC -> {
-                            activeModifiers = emptySet()
-                            pendingDatePick = null
-                            logKey(ModKey.ESC, false)
-                        }
-
-                        // S-033 FR-B1 (T-183): inside an org table Tab aligns the
-                        // table and jumps to the next cell; outside it stays the
-                        // literal-tab insertion of S-024 FR-E5.
-                        ModKey.TAB -> if (!onTableTab(absoluteCursorOffset())) insertTab()
-
-                        else -> {
-                            val on = key !in activeModifiers
-                            activeModifiers =
-                                if (on) activeModifiers + key else activeModifiers - key
-                            logKey(key, on)
-                        }
-                    }
-                },
             )
         }
         // S-043 FR-5 (T-254): панель «Найти» — нижний элемент контента (паттерн
