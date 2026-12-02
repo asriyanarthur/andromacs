@@ -1,7 +1,7 @@
 # T-274: Удаление клавиатурной панели KeyBar (S-024 FR-E отозваны)
 
 - **ID:** T-274
-- **Статус:** `done` (2026-12-02; AC ожидается — dogfood владельца)
+- **Статус:** `done` (2026-12-02; AC подтверждён владельцем «принимаю», M63 закрыт)
 - **Milestone / связь:** M63 / [S-024](../specs/S-024-agenda-and-editor-improvements.md) ред., [S-033](../specs/S-033-outline-raw-view-and-org-tables.md) ред., [S-047](../specs/S-047-emacs-cursor-keys.md) ред.
 - **Движок:** не применимо (UI-слой, Org-семантика не затрагивается)
 
@@ -65,6 +65,7 @@
 |---|---|
 | 2026-12-02 | Создано по запросу владельца: «убери панель над клавиатурой с кнопками… полностью убери» |
 | 2026-12-02 | Реализовано: `KeyBar.kt` удалён; сняты вызов панели, `activeModifiers`/`shiftActive`/`imeVisible`, Shift+свайп, IME-перехват Ctrl/Alt, Tab-вставка и экранная проводка табличных операций (VM-методы и unit-тесты S-033 сохранены). Флоу `92_table_edit` и `106_emacs_keys` удалены. Проверки: `:app:testDebugUnitTest` SUCCESS (`:app` 1017/0), `EditorScreenTest` 56/0 (удалены 2 KeyBar-теста), `:app:assembleDebug` SUCCESS; visual sanity light/dark на эмуляторе с открытой IME — панели нет, текст не перекрыт, M-x FAB доступен. Круги: 1; DeepSeek V4.1 Flash (primary) |
+| 2026-12-02 | Деплой `c437905` (факты — в [реестре деплоев](../history/deployments.md)); владелец: «принимаю» — AC подтверждён, M63 закрыт, архив — [M63](../history/milestones/M63.md) |
 
 ### Самопроверка по AC
 
