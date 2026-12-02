@@ -1,14 +1,16 @@
 appId: com.example.andromacs
-name: "108 Editor: M-x toggle-truncate-lines — вкл/выкл обрезки строк (S-048, T-280)"
+name: "108 toggle-truncate-lines: outline + editor (S-048, T-280/T-281)"
 
 ---
-# Юзкейс S-048 (TC-6, AC-2/AC-7): редактор truncate.org → FAB «M-x» →
-# запрос «truncate» → команда обрезает длинные строки (без переноса) →
-# повторный вызов возвращает перенос. Поведенческие проверки wrap/скролла —
-# в instrumented EditorScreenTest (TC-3/TC-4); флоу проверяет, что команда
-# доступна из M-x, исполняется, приложение живо и настройка возвращена в
-# дефолт (OFF), чтобы не влиять на другие флоу — DataStore переживает
-# per-flow reseed файлов.
+# Юзкейс S-048 (TC-6/TC-8, AC-1/AC-2/AC-8): truncate.org открыт в outline →
+# FAB «M-x» → запрос «truncate» → команда включает обрезку строк ПРОСМОТРА
+# (без переноса; S-048 ред. T-281 — раньше команда была только в редакторе) →
+# вход в редактор: общая настройка действует и там → повторный вызов
+# возвращает перенос. Поведенческие проверки wrap/скролла — в instrumented
+# EditorScreenTest/OutlineScreenTest (TC-3/TC-4/TC-8); флоу проверяет, что
+# команда доступна из M-x обоих экранов, исполняется и настройка возвращена в
+# дефолт (OFF), чтобы не влиять на другие флоу — DataStore переживает per-flow
+# reseed файлов.
 #
 # Трассировка R-TRACE — в комментариях «Состояние» после каждого шага.
 #
@@ -51,17 +53,8 @@ name: "108 Editor: M-x toggle-truncate-lines — вкл/выкл обрезки 
     visible: ".*Длинные строки.*"
     timeout: 30000
 
-# Состояние: редактор открыт целиком (без сужения) — иконка ✎
-# (testTag outline-edit-action, S-043 FR-9).
-- tapOn:
-    id: "outline-edit-action"
-# Состояние: поле редактора загружено, FAB «M-x» видна (готовность экрана).
-- extendedWaitUntil:
-    visible: "M-x"
-    timeout: 30000
-
-# Состояние: палитра открыта; запрос «truncate» оставляет одну команду
-# toggle-truncate-lines (id — Emacs-имя, S-048 FR-1).
+# Состояние: палитра outline открыта; запрос «truncate» находит общую команду
+# (S-048 ред. T-281: запись в FILE/ALL, а не editor-only).
 - tapOn: "M-x"
 - extendedWaitUntil:
     visible: "Найти команду…"
@@ -71,16 +64,22 @@ name: "108 Editor: M-x toggle-truncate-lines — вкл/выкл обрезки 
 - extendedWaitUntil:
     visible: ".*Обрезать длинные строки.*"
     timeout: 15000
-# Состояние: тап по ОПИСАНИЮ пункта (запрос «truncate» матчит и поле ввода —
-# паттерн T-255); команда исполнена, настройка truncate_lines=true записана в
-# DataStore, палитра закрыта, длинные строки без переноса.
+# Состояние: ON из outline — строки просмотра без переноса, настройка
+# truncate_lines=true записана в DataStore, палитра закрыта.
 - tapOn: ".*Обрезать длинные строки.*"
 - extendedWaitUntil:
     visible: "M-x"
     timeout: 15000
-- assertVisible: "M-x"
 
-# Состояние: повторный вызов возвращает перенос (настройка OFF = дефолт);
+# Состояние: редактор того же файла открыт (иконка ✎); общая настройка ON —
+# режим без переноса действует и здесь (общий DataStore-поток).
+- tapOn:
+    id: "outline-edit-action"
+- extendedWaitUntil:
+    visible: "M-x"
+    timeout: 30000
+
+# Состояние: повторный вызов в редакторе возвращает перенос (OFF = дефолт) —
 # важно для изоляции следующих флоу (DataStore не сбрасывается reseed'ом).
 - tapOn: "M-x"
 - extendedWaitUntil:

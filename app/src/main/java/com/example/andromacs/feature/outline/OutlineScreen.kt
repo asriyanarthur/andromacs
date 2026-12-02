@@ -5,7 +5,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,7 +62,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -133,6 +139,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlin.math.abs
 import kotlinx.coroutines.launch
 
 /**
@@ -279,6 +286,17 @@ fun OutlineRoute(
      * the command is hidden (FR-T5 pattern).
      */
     onClocktable: (() -> Unit)? = null,
+    /**
+     * Режим обрезки длинных строк (S-048 FR-3/FR-8, T-281): `true` — строки
+     * outline без переноса + горизонтальный скролл, `false` — перенос 1:1.
+     * Значение приходит из настроек (DataStore, паттерн редактора).
+     */
+    truncateLinesEnabled: Boolean = false,
+    /**
+     * M-x `toggle-truncate-lines` из outline (S-048 FR-1b, T-281): флип
+     * настройки и запись в DataStore. Дефолт — no-op (прямые вызовы/тесты).
+     */
+    onToggleTruncateLines: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val viewModel: OutlineViewModel = viewModel(
@@ -517,6 +535,10 @@ fun OutlineRoute(
         onSearch = onSearch,
         onRetry = viewModel::retry,
         initialStartLine = initialStartLine,
+        // S-048 FR-8 (T-281): режим обрезки строк просмотра — та же настройка,
+        // что у редактора; переключение из M-x пишет в DataStore.
+        truncateLinesEnabled = truncateLinesEnabled,
+        onToggleTruncateLines = onToggleTruncateLines,
         todoKeywords = fileTodoKeywords,
         onRefile = onRefile,
         onProperties = onProperties,
@@ -794,6 +816,13 @@ fun OutlineScreen(
      * calls/tests get a fresh state (the pre-M54 behaviour).
      */
     listState: LazyListState = rememberLazyListState(),
+    /**
+     * Режим обрезки длинных строк (S-048 FR-8, T-281): `true` — raw-строки
+     * строк без переноса + горизонтальный скролл; `false` — перенос 1:1.
+     */
+    truncateLinesEnabled: Boolean = false,
+    /** M-x `toggle-truncate-lines` из outline (S-048 FR-1b, T-281). */
+    onToggleTruncateLines: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var engineDialogOpen by remember { mutableStateOf(false) }
@@ -924,6 +953,9 @@ fun OutlineScreen(
             MxCommands.LIST_BUFFERS -> onOpenDrawer?.invoke()
             MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
             MxCommands.KILL_BUFFER -> onKillBuffer?.invoke()
+            // S-048 FR-1b/FR-8 (T-281): режим обрезки строк — общий для
+            // outline и редактора (запись в DataStore делает AppRoot).
+            MxCommands.TOGGLE_TRUNCATE_LINES -> onToggleTruncateLines()
             // S-044 FR-R2/FR-R3 (T-257): проект-замена — общий диспетчер
             // зеркала (диалог ввода hoisted в AppRoot).
             MxCommands.PROJECT_REPLACE -> onProjectReplace?.invoke(false)
@@ -1133,6 +1165,9 @@ fun OutlineScreen(
     // the file drawer via onOpenDrawer. Child gestures consume vertical/taps
     // earlier (Main pass) and do not consume horizontal, so the list scroll and
     // row taps are untouched; the swipe also works over the open panel's scrim.
+    // S-048 FR-8a (T-281): в truncate-режиме длинная строка забирает
+    // горизонтальный драг в Initial-проходе (скроллит себя) — экранный свайп
+    // по ней не открывает панель; по зазорам/коротким строкам — работает.
     // The detector consumes horizontal before the parent DrawerHost's
     // anchoredDraggable. Keyed by quickPanelOpen (as agenda by filterPanelOpen)
     // so the branches see the fresh panel state; the AppRoot callbacks read
@@ -1330,6 +1365,8 @@ fun OutlineScreen(
                             onToggleFindRegex = { findRegexMode = !findRegexMode },
                             pendingCommandId = pendingCommandId,
                             onCommandTarget = runPendingOnRow,
+                            // S-048 FR-8 (T-281): режим обрезки строк просмотра.
+                            truncateLinesEnabled = truncateLinesEnabled,
                             // S-038 FR-M1 (ред. 2026-11-20, T-230): the FAB is an
                             // overlay of the LIST AREA inside OutlineContent, so the
                             // find panel below it is never covered (FR-F1).
@@ -1403,6 +1440,8 @@ private fun OutlineContent(
     pendingCommandId: String? = null,
     /** Runs the waiting command on the tapped row's headline. */
     onCommandTarget: (Headline) -> Unit = {},
+    /** Режим обрезки длинных строк (S-048 FR-8, T-281); OFF — перенос 1:1. */
+    truncateLinesEnabled: Boolean = false,
     /** Opens the M-x palette (S-038 FR-M1, ред. 2026-11-20, T-230). */
     onOpenMx: () -> Unit = {},
 ) {
@@ -1552,6 +1591,7 @@ private fun OutlineContent(
                         OutlineRow(
                             entry = entry,
                             rawLines = rawLines,
+                            truncateLinesEnabled = truncateLinesEnabled,
                             isCollapsed = folding.isCollapsed(entry.headline),
                             isFocused = focusedLine == entry.headline.startLine,
                             onToggle = onToggleFolding,
@@ -1771,6 +1811,11 @@ private fun Headline.flattenAll(): List<Headline> = listOf(this) + children.flat
 private fun OutlineRow(
     entry: OutlineEntry,
     rawLines: List<String>,
+    /**
+     * Режим обрезки длинных строк (S-048 FR-8, T-281): `true` — raw-текст
+     * строки без переноса + горизонтальный скролл; `false` — перенос 1:1.
+     */
+    truncateLinesEnabled: Boolean = false,
     isCollapsed: Boolean,
     isFocused: Boolean,
     onToggle: (Headline) -> Unit,
@@ -1882,12 +1927,60 @@ private fun OutlineRow(
             // No `maxLines`/ellipsis: the whole note is visible at once.
             // S-036 FR-A1: no chevron column any more — the text starts at the
             // level indent and takes the whole row width.
+            // S-048 FR-8 (T-281): truncate-lines ON — no wrap + per-row
+            // horizontal scroll (the text is measured unbounded, each logical
+            // line stays one visual line); OFF — the current wrap 1:1.
+            val rowScrollState = rememberScrollState()
             Text(
                 text = rawRow,
                 style = MaterialTheme.typography.bodyLarge.copy(fontFamily = AppMono),
                 color = MaterialTheme.colorScheme.onSurface,
+                softWrap = !truncateLinesEnabled,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(
+                        if (truncateLinesEnabled) {
+                            Modifier
+                                .horizontalScroll(rowScrollState)
+                                // S-048 FR-8a (T-281): экранный горизонтальный
+                                // свайп (быстрая панель/drawer, OutlineScreen
+                                // root) иначе забирает драг у строки. Строка
+                                // потребляет его в Initial-проходе (parent-детектор
+                                // слушает Main) и скроллит себя; короткие строки
+                                // (maxValue==0) и вертикальные драги не трогаем —
+                                // жест экрана работает как раньше. Fling в v1 нет.
+                                .pointerInput(rowScrollState) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(
+                                            requireUnconsumed = false,
+                                            pass = PointerEventPass.Initial,
+                                        )
+                                        var dragging = false
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                            val change = event.changes
+                                                .firstOrNull { it.id == down.id } ?: break
+                                            if (!change.pressed) break
+                                            if (!dragging && rowScrollState.maxValue > 0) {
+                                                val dx = change.position.x - down.position.x
+                                                val dy = change.position.y - down.position.y
+                                                dragging = abs(dx) > viewConfiguration.touchSlop &&
+                                                    abs(dx) > abs(dy)
+                                            }
+                                            if (dragging) {
+                                                val dx = change.positionChange().x
+                                                if (dx != 0f) {
+                                                    rowScrollState.dispatchRawDelta(-dx)
+                                                    change.consume()
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                        } else {
+                            Modifier
+                        },
+                    )
                     .testTag("outline-body-${headline.startLine}"),
             )
 

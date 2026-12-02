@@ -29,6 +29,7 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.espresso.Espresso
@@ -48,6 +49,7 @@ import com.example.andromacs.core.parser.RustOrgParserEngine
 import com.example.andromacs.feature.links.IdLinkRepository
 import com.example.andromacs.feature.links.IdResolution
 import com.example.andromacs.feature.buffer.BufferRegistry
+import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.occur.OccurController
 import com.example.andromacs.feature.properties.PropertiesFailure
 import com.example.andromacs.feature.properties.PropertiesLoad
@@ -64,6 +66,7 @@ import com.example.andromacs.ui.theme.AndromacsTheme
 import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -170,6 +173,8 @@ class OutlineScreenTest {
         narrowing: OutlineNarrowing = OutlineNarrowing(),
         onClearNarrowing: () -> Unit = {},
         onOpenVersions: (() -> Unit)? = null,
+        truncateLinesEnabled: Boolean = false,
+        onToggleTruncateLines: () -> Unit = {},
     ) {
         AndromacsTheme {
             // S-043 FR-5 (T-254): открытость панели поиска hoisted (паттерн
@@ -213,6 +218,8 @@ class OutlineScreenTest {
                 narrowing = narrowing,
                 onClearNarrowing = onClearNarrowing,
                 onOpenVersions = onOpenVersions,
+                truncateLinesEnabled = truncateLinesEnabled,
+                onToggleTruncateLines = onToggleTruncateLines,
             )
         }
     }
@@ -2220,5 +2227,80 @@ class OutlineScreenTest {
 
         override suspend fun load(relativePath: String): OutlineLoadResult =
             OutlineLoadResult.Loaded(document, rawText)
+    }
+
+    // ------------------------------------------------------------------
+    // truncate-lines в outline (S-048 FR-8, T-281)
+    // ------------------------------------------------------------------
+
+    /** Semantics-ось horizontalScroll строки outline; `null` — скролла нет. */
+    private fun outlineRowHorizontalAxis(startLine: Int): ScrollAxisRange? {
+        val config = composeRule
+            .onNodeWithTag("outline-body-$startLine", useUnmergedTree = true)
+            .fetchSemanticsNode()
+            .config
+        return if (config.contains(SemanticsProperties.HorizontalScrollAxisRange)) {
+            config[SemanticsProperties.HorizontalScrollAxisRange]
+        } else {
+            null
+        }
+    }
+
+    @Test
+    fun outlineTruncate_on_longLine_hasHorizontalScroll() {
+        val long = "A".repeat(300)
+        val lines = listOf("* $long", "* short")
+        val document = parseDocument(lines, "long.org")
+        val raw = lines.joinToString("\n")
+        composeRule.setContent {
+            LoadedOutline(
+                document = document,
+                rawText = raw,
+                truncateLinesEnabled = true,
+            )
+        }
+        composeRule.waitForIdle()
+
+        val axis = outlineRowHorizontalAxis(0)
+        assertNotNull("truncate ON must expose horizontal scroll", axis)
+        assertTrue(
+            "long row must be wider than the viewport (max=${axis!!.maxValue()})",
+            axis.maxValue() > 0f,
+        )
+    }
+
+    @Test
+    fun outlineTruncate_off_keepsWrapWithoutHorizontalScroll() {
+        val long = "A".repeat(300)
+        val lines = listOf("* $long", "* short")
+        val document = parseDocument(lines, "long.org")
+        val raw = lines.joinToString("\n")
+        composeRule.setContent {
+            LoadedOutline(
+                document = document,
+                rawText = raw,
+                truncateLinesEnabled = false,
+            )
+        }
+        composeRule.waitForIdle()
+
+        assertNull("wrap mode must not expose horizontal scroll", outlineRowHorizontalAxis(0))
+    }
+
+    @Test
+    fun mxToggleTruncateLines_dispatchesFromOutline() {
+        var toggles = 0
+        composeRule.setContent {
+            LoadedOutline(onToggleTruncateLines = { toggles++ })
+        }
+        openMxCommand("truncate")
+        composeRule.onNodeWithTag(
+            "mx-item-${MxCommands.TOGGLE_TRUNCATE_LINES}",
+            useUnmergedTree = true,
+        ).performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(1, toggles) }
     }
 }

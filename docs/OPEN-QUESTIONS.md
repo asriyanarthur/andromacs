@@ -214,3 +214,4 @@
 | OQ-S048-1 | truncate-lines: глобальная настройка vs per-buffer (Emacs buffer-local) | открыт (дефолт: глобальная персистентная; пересмотр — dogfood) | [S-048](specs/S-048-toggle-truncate-lines.md) |
 | OQ-S048-2 | Тумблер truncate-lines в SettingsScreen | открыт (дефолт: нет, только M-x; пересмотр — запрос владельца) | [S-048](specs/S-048-toggle-truncate-lines.md) |
 | OQ-S048-3 | Индикация состояния режима (echo area / «(вкл)» в палитре) | открыт (дефолт: нет, визуальный эффект; пересмотр — dogfood) | [S-048](specs/S-048-toggle-truncate-lines.md) |
+| OQ-S048-4 | Outline: per-row hscroll vs общий window-hscroll как в Emacs | открыт (дефолт: per-row; пересмотр — dogfood-запрос общего скролла) | [S-048](specs/S-048-toggle-truncate-lines.md) |

@@ -1,10 +1,13 @@
 # S-048: toggle-truncate-lines — обрезка длинных строк в редакторе через M-x
 
 - **ID:** S-048
-- **Статус:** `implemented` (2026-12-02, M65: T-279 + T-280; AC ожидает
-  dogfood владельца). Принята 2026-12-02 («apply»);
+- **Статус:** `implemented` (2026-12-02, M65: T-279 + T-280 + T-281; AC ожидает
+  dogfood владельца). Принята 2026-12-02 («apply»); ред. 2026-12-02 (dogfood):
+  режим распространён на outline — команда в общей палитре `ALL`, строки
+  просмотра тоже без переноса (T-281).
   [T-279](../tasks/T-279-truncate-settings-command.md)/
-  [T-280](../tasks/T-280-truncate-render-a11y.md) — по R-TASK.
+  [T-280](../tasks/T-280-truncate-render-a11y.md)/
+  [T-281](../tasks/T-281-truncate-outline.md) — по R-TASK.
   Proposal создан 2026-12-02 по запросу владельца («добавь пропозал
   toggle-truncate-lines, вкл/выкл через M-x, настройка сохраняется»).
 - **Связанные ADR:** [0020](../adr/0020-windowed-editor.md) (оконный редактор —
@@ -68,9 +71,11 @@
   эффект. Индикация состояния в палитре — OQ-S048-3.
 - **Команды горизонтального скролла `C-x <`/`C-x >`** (scroll-left/right) и
   fringe-индикаторы continuation (стрелки у края как в Emacs) — не v1.
-- **Экраны outline/agenda/occur не трогаем** — только редактор
-  (`EditorScreen`). `*Clocktable*` уже рендерится без переноса
-  (`softWrap=false` + horizontalScroll, S-045) — без изменений.
+- **Экраны agenda/occur/clocktable не трогаем:** их строки уже компактные и
+  однострочные (`softWrap=false` + ellipsis — прецедент agenda/Clocktable),
+  обрезка там 1:1. Outline — входит (FR-8, ред. T-281).
+- **Горизонтальный скролл outline — per-row** (каждая карточка-строка
+  скроллится независимо; общий window-hscroll как в Emacs — OQ-S048-4).
 - **Авто-hscroll «как в Emacs» по колонкам** (hscroll-margin/step) не
   эмулируем точно: курсор просто остаётся видимым (FR-4), без инерции и
   пошагового режима Emacs.
@@ -97,17 +102,21 @@
 ### 5.1. Команда M-x (FR-1)
 
 - **FR-1.** Реестр `MxCommands`: константа `TOGGLE_TRUNCATE_LINES =
-  "toggle-truncate-lines"` (id = Emacs-имя), запись `kind = FILE`,
-  **editor-only** — в группе `EDITOR_FILE` (паттерн `save-buffer`/`undo`:
-  действует на отображение редактора, поэтому НЕ входит в `ALL`; палитры
-  outline/agenda/occur/clocktable не показывают её). `forEditor()` 19→**20**
-  команд; порядок FR-M3 (файловая группа по id) сохраняется.
+  "toggle-truncate-lines"` (id = Emacs-имя), запись `kind = FILE` в **общей**
+  группе `FILE` (`ALL`) — команда видна в палитрах outline и редактора
+  (`forEditor`); палитры agenda/occur/clocktable её не показывают (там
+  компактные однострочные списки). Ред. 2026-12-02 (T-281): раньше запись
+  была editor-only — dogfood владельца показал, что режим нужен и в
+  просмотре. `ALL` 29→**30**, `FILE` 20→**21**, `EDITOR_FILE` — 4;
+  `forEditor` 20 (запись приходит из `ALL`), порядок FR-M3 сохраняется.
 - **FR-1a.** Описание `R.string.mx_desc_toggle_truncate_lines` («Обрезать
   длинные строки (без переноса)»); алиасы FR-M5: «перенос строк», «обрезать
   строки», «truncate», «wrap» — палитра ищет по смыслу и по Emacs-имени.
-- **FR-1b.** Диспетчер `runMxCommand` редактора: команда инвертирует текущее
-  значение настройки (FR-3) и пишет его в репозиторий; палитра закрывается
-  штатно. Текст буфера не меняется, `submitText` не вызывается.
+- **FR-1b.** Диспетчеры: редактор (`runMxCommand`) и outline
+  (`mxFileCommand`) инвертируют текущее значение настройки (FR-3) и пишут
+  его в репозиторий; палитра закрывается штатно. Текст буфера не меняется,
+  `submitText` не вызывается; журнал — существующий `ui.mx.command`
+  (target=editor/buffer, outline/file).
 
 ### 5.2. Отображение (FR-2)
 
@@ -166,6 +175,22 @@
 - **FR-7.** При ON переносов нет → экранная строка = логическая; визуальный
   механизм `C-n`/`C-p` (S-047 ред. T-273) и goal column работают без
   специальных случаев и регрессий. При OFF — поведение T-273 1:1.
+
+### 5.5a. Outline — обрезка строк просмотра (FR-8, ред. 2026-12-02, T-281)
+
+- **FR-8.** Outline-строка (`OutlineRow`) — raw-слайс заголовка с телом
+  (S-033) — при ON рендерится без переноса: `softWrap=false`, текст строки
+  меряется без ограничения ширины (условный `horizontalScroll`), каждая
+  логическая строка слайса — одна линия; свайп по строке скроллит её
+  горизонтально. При OFF — перенос 1:1 как раньше.
+- **FR-8a.** Скролл per-row: карточки outline независимы; позиция скролла
+  строки не переживает пересоздание композиции LazyColumn (v1; общий
+  window-hscroll — OQ-S048-4). Вертикальный скролл списка и жесты строки
+  (тап — меню, долгий — сужение) не меняются: горизонтальный драг
+  потребляется скроллом, вертикальный — списком.
+- **FR-8b.** Настройка и запись — те же, что у редактора (FR-3/FR-3a):
+  переключение из M-x outline применяется к обоим экранам сразу (общий
+  поток DataStore).
 
 ### 5.6. Журнал (FR-6)
 
@@ -241,6 +266,7 @@
 | `truncateLinesChanges` | `AppContainer` | FR-3a: живой поток (паттерн `blockCursorChanges`) |
 | Сбор потока + колбэк записи | `AppRoot` → `EditorRoute` | FR-3a: prop `truncateLinesEnabled` + `onToggleTruncateLines` (запись через `folderSettingsRepository`) |
 | `truncateLinesEnabled`, `horizontalScroll`, горизонтальный ensure-visible | `EditorScreen` | FR-2/FR-4: рендер (поле без ограничения ширины) и видимость курсора; диспетчер `runMxCommand` (FR-1b) |
+| `truncateLinesEnabled`, `onToggleTruncateLines` | `OutlineRoute`/`OutlineScreen`/`OutlineRow` | FR-8: raw-строка без переноса + per-row `horizontalScroll`; диспетчер `mxFileCommand` (FR-1b) |
 
 Новых модулей, зависимостей и ADR нет. S-038 §5.6 при имплементации получает
 ревизионную отметку (палитра редактора 20 команд).
@@ -259,14 +285,16 @@
 |---|---|---|
 | 1 | T-279 | Настройка + команда: `FolderSettings`/DataStore/`AppContainer`/`AppRoot`/`MxCommands`/strings + unit (реестр, персистентность) |
 | 2 | T-280 | Рендер `EditorScreen` (FR-2/FR-4/FR-7) + instrumented затронутых классов + новый Maestro-флоу с одноразовым точечным прогоном (`--only 00,<новый>`, R-TRACE) + visual sanity light+dark + деплой (R-DEPLOY) |
+| 3 | T-281 | Ред. 2026-12-02 (dogfood): outline — общая команда `ALL`, raw-строки без переноса + per-row hscroll (FR-8), Initial-проход снимает конфликт с экранным свайпом; тесты/флоу/visual |
 
 ## 13. Критерии приёмки
 
-- **AC-1.** `toggle-truncate-lines` есть в палитре редактора (20 команд),
-  ищется по id и алиасам; палитры outline/agenda/occur/clocktable без
-  изменений (unit).
-- **AC-2.** ON: длинные строки не переносятся, горизонтальный скролл работает;
-  OFF: перенос 1:1 как до спеки (instrumented + visual sanity).
+- **AC-1.** `toggle-truncate-lines` есть в палитрах outline (`ALL` = 30
+  команд) и редактора (`forEditor` = 20), ищется по id и алиасам; палитры
+  agenda/occur/clocktable без изменений (unit).
+- **AC-2.** ON: длинные строки не переносятся, горизонтальный скролл работает
+  в редакторе **и** в outline (строки просмотра — FR-8); OFF: перенос 1:1 как
+  до спеки (instrumented + visual sanity).
 - **AC-3.** Переключение применяется сразу, переживает поворот и смерть
   процесса; дефолт — OFF (wrap); запись в DataStore — по паттерну
   `emacs_block_cursor` (unit + instrumented).
@@ -280,6 +308,9 @@
 - **AC-7.** Журнал: `ui.mx.command` с id команды; unit затронутых модулей +
   instrumented затронутых классов + одноразовый прогон нового Maestro-флоу —
   зелёные; visual sanity light+dark.
+- **AC-8** (ред. T-281). Outline: ON — raw-строки строк без переноса и с
+  горизонтальным скроллом; OFF — перенос 1:1; переключение из M-x outline
+  пишет ту же настройку и сразу видно в редакторе (instrumented + dogfood).
 
 ## 14. Тест-кейсы
 
@@ -306,6 +337,10 @@
   обязательна, одноразовый точечный прогон автором (`--only 00,<новый>`).
 - **TC-7 (instrumented):** `C-n`/`C-p` при ON: шаг = логическая строка,
   goal-column пара возвращается на колонку (регресс T-273 не воспроизводится).
+- **TC-8 (instrumented, `OutlineScreenTest`, ред. T-281):** длинная строка
+  outline: ON — у `outline-body-<line>` semantics-ось
+  `HorizontalScrollAxisRange` задана (`maxValue>0`); OFF — оси нет; M-x
+  outline: запрос «truncate» → тап пункта → колбэк записи вызван.
 
 ## 15. Зависимости
 
@@ -332,3 +367,9 @@
   статическое описание команды (динамическое потребовало бы правки
   `MxCommand`). **Критерий пересмотра:** dogfood-непонимание «в каком режиме
   я сейчас» → индикация.
+- **OQ-S048-4 — outline: per-row vs общий window-hscroll.** Emacs скроллит
+  горизонтально всё окно (hscroll), у нас карточки outline скроллятся
+  по отдельности. **Дефолт v1:** per-row (просто и предсказуемо для карточек;
+  shared ScrollState на N модификаторов конфликтует по maxValue).
+  **Критерий пересмотра:** dogfood-запрос «скроллить все строки вместе» →
+  общий горизонтальный скролл контейнера (отдельная ревизия).

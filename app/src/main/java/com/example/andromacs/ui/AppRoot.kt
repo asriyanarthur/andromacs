@@ -974,6 +974,16 @@ internal fun AppRoot(
                 },
                 // S-045 FR-C2.1 (T-258): org-clocktable из outline.
                 onClocktable = { clocktable.openInput(screen.path) },
+                // S-048 FR-8 (T-281): truncate-lines в outline — та же
+                // настройка/запись, что у редактора (общий DataStore-поток).
+                truncateLinesEnabled = truncateLinesEnabled,
+                onToggleTruncateLines = {
+                    settingsScope.launch {
+                        container.folderSettingsRepository.writeTruncateLines(
+                            !truncateLinesEnabled,
+                        )
+                    }
+                },
             )
         }
     }

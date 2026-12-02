@@ -6,11 +6,11 @@
 > [единый архив milestone](history/milestones/README.md); активные задачи —
 > [docs/BACKLOG.md](BACKLOG.md); деплои — [реестр](history/deployments.md);
 > environmental-падения — [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-02 (M65 реализован; proposal S-048).
+> Дата последнего обновления: 2026-12-02 (M65: режим и в outline; proposal S-048).
 
 ## Сейчас
 
-- **M65 (реализован 2026-12-02; AC ожидает dogfood)**: S-048 toggle-truncate-lines через M-x — [T-279](tasks/T-279-truncate-settings-command.md), [T-280](tasks/T-280-truncate-render-a11y.md) — [S-048](specs/S-048-toggle-truncate-lines.md).
+- **M65 (реализован 2026-12-02; AC ожидает dogfood)**: S-048 toggle-truncate-lines через M-x (редактор + outline) — [T-279](tasks/T-279-truncate-settings-command.md), [T-280](tasks/T-280-truncate-render-a11y.md), [T-281](tasks/T-281-truncate-outline.md) — [S-048](specs/S-048-toggle-truncate-lines.md).
 - **T-278** (2026-12-02): повторный вход в редактор применяет фокус outline (S-017, регресс T-238) — [T-278](tasks/T-278-editor-reentry-narrowing.md).
 - **M64 закрыт 2026-12-02** («принимаю»): повестка по умолчанию — «Даты» как org-agenda (T-275) — [M64](history/milestones/M64.md).
 - **M63 закрыт 2026-12-02** («принимаю»): KeyBar удалён полностью (T-274) — [M63](history/milestones/M63.md).
@@ -24,7 +24,7 @@
   запросу/перед релизом; история — [архив](history/STATE-archive.md).
 - **Тестовая база:** M62: JVM 2227/0, EditorScreen 56/0 + Settings 10/0,
   Maestro 7/7+5/5, check-90 PASS; T-278: EditorViewModel 68/0, Maestro 2/2;
-  M65: app unit 1026/0, EditorScreenTest 65/0, Maestro 00+108 2/2.
+  M65: unit 1026/0, EditorScreen 65/0, Outline 78/0, Maestro 00+108 2/2.
 - **Последний деплой:** [реестр деплоев](history/deployments.md).
 
 ## Milestones (сводка)

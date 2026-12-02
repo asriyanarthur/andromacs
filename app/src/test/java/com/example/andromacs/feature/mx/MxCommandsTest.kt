@@ -28,9 +28,11 @@ class MxCommandsTest {
         // — общий диспетчер agenda/outline/editor.
         // T-265 (S-044 FR-R4): query-replace/query-replace-regexp moved from
         // EDITOR_FILE to the FILE group (27 → 29) — вход из outline.
-        assertEquals(29, MxCommands.ALL.size)
+        // T-281 (S-048 ред.): toggle-truncate-lines moved from EDITOR_FILE to
+        // the FILE group (29 → 30) — режим нужен и в outline.
+        assertEquals(30, MxCommands.ALL.size)
         assertEquals(9, MxCommands.HEADING.size)
-        assertEquals(20, MxCommands.FILE.size)
+        assertEquals(21, MxCommands.FILE.size)
         assertEquals(
             MxCommands.ALL.size,
             MxCommands.ALL.map { command -> command.id }.distinct().size,
@@ -110,7 +112,7 @@ class MxCommandsTest {
             command.id != MxCommands.ORG_AGENDA_LIST && command.id != MxCommands.ORG_CAPTURE
         }
 
-        assertEquals(27, withoutNavigation.size)
+        assertEquals(28, withoutNavigation.size)
         assertTrue(MxCommands.filter(withoutNavigation, "повестка").isEmpty())
         assertEquals(
             listOf(MxCommands.ORG_CAPTURE),
@@ -365,8 +367,9 @@ class MxCommandsTest {
         // T-257: forEditor=18 (+project-replace/project-query-replace-regexp);
         // T-258: forEditor=19 (+org-clocktable, S-045 FR-C2.1);
         // T-265: forEditor по-прежнему 19 (буферная пара переехала в ALL);
-        // T-279: forEditor=20 (+toggle-truncate-lines, S-048 FR-1).
-        assertEquals(29, MxCommands.ALL.size)
+        // T-279: forEditor=20 (+toggle-truncate-lines, S-048 FR-1);
+        // T-281: forEditor по-прежнему 20 (команда переехала в общий FILE).
+        assertEquals(30, MxCommands.ALL.size)
         assertEquals(20, MxCommands.forEditor().size)
         assertEquals(4, MxCommands.forAgenda(true, true, true).size)
         assertEquals(1, MxCommands.QUICK_OUTLINE.size)
@@ -458,12 +461,12 @@ class MxCommandsTest {
 
     @Test
     fun `editor-only entries do not change ALL or forAgenda`() {
-        // FR-E2: состав outline (29, ред. T-265) и agenda (4 при живых
+        // FR-E2: состав outline (30, ред. T-281) и agenda (4 при живых
         // колбэках без проект-диспетчера, T-249/T-257) зафиксирован;
         // editor-only записи в них не попадают.
-        assertEquals(29, MxCommands.ALL.size)
+        assertEquals(30, MxCommands.ALL.size)
         assertEquals(9, MxCommands.HEADING.size)
-        assertEquals(20, MxCommands.FILE.size)
+        assertEquals(21, MxCommands.FILE.size)
         assertEquals(
             listOf(MxCommands.AGENDA_HELP, MxCommands.ORG_CAPTURE),
             MxCommands.forAgenda(captureAvailable = true).map { it.id },
@@ -471,29 +474,38 @@ class MxCommandsTest {
         val editorOnly = listOf(
             MxCommands.ORG_TIME_STAMP,
             MxCommands.SAVE_BUFFER,
-            MxCommands.TOGGLE_TRUNCATE_LINES,
             MxCommands.UNDO,
             MxCommands.UNDO_REDO,
         )
         assertTrue(MxCommands.ALL.none { it.id in editorOnly })
         assertTrue(MxCommands.forAgenda(true, true, true).none { it.id in editorOnly })
+        // S-048 ред. T-281: toggle-truncate-lines — общая FILE-команда
+        // (outline + редактор), но НЕ editor-only и НЕ на повестке.
+        assertTrue(MxCommands.TOGGLE_TRUNCATE_LINES in MxCommands.ALL.map { it.id })
+        assertTrue(MxCommands.TOGGLE_TRUNCATE_LINES in MxCommands.forEditor().map { it.id })
+        assertTrue(MxCommands.EDITOR_FILE.none { it.id == MxCommands.TOGGLE_TRUNCATE_LINES })
+        assertTrue(
+            MxCommands.forAgenda(true, true, true)
+                .none { it.id == MxCommands.TOGGLE_TRUNCATE_LINES },
+        )
         // T-265: буферная пара больше НЕ editor-only — она в FILE/ALL.
         listOf(MxCommands.QUERY_REPLACE, MxCommands.QUERY_REPLACE_REGEXP).forEach { id ->
             assertTrue(id, MxCommands.byId(id) in MxCommands.FILE)
             assertTrue(id, MxCommands.byId(id) in MxCommands.forEditor())
             assertTrue(id, MxCommands.EDITOR_FILE.none { it.id == id })
         }
-        // editor-only записи — kind FILE с описаниями и алиасами FR-E2/FR-12/FR-1a.
-        assertEquals(5, MxCommands.EDITOR_FILE.size)
+        // editor-only записи — kind FILE с описаниями и алиасами FR-E2/FR-12.
+        assertEquals(4, MxCommands.EDITOR_FILE.size)
         assertTrue(MxCommands.EDITOR_FILE.all { it.kind == MxCommand.Kind.FILE })
         assertTrue(MxCommands.EDITOR_FILE.all { it.descriptionRes != 0 && it.aliases.isNotEmpty() })
         val byId = MxCommands.EDITOR_FILE.associateBy { it.id }
         assertEquals(listOf("сохранить"), byId[MxCommands.SAVE_BUFFER]?.aliases)
         assertEquals(listOf("отменить", "отмена"), byId[MxCommands.UNDO]?.aliases)
         assertEquals(listOf("повторить", "вернуть"), byId[MxCommands.UNDO_REDO]?.aliases)
+        // T-281: алиасы общей команды — в записи FILE.
         assertEquals(
             listOf("перенос строк", "обрезать строки", "truncate", "wrap"),
-            byId[MxCommands.TOGGLE_TRUNCATE_LINES]?.aliases,
+            MxCommands.byId(MxCommands.TOGGLE_TRUNCATE_LINES)?.aliases,
         )
         assertEquals(
             listOf("дата", "вставить дату", "insert-date", "time-stamp"),
@@ -771,6 +783,8 @@ class MxCommandsTest {
         MxCommands.QUERY_REPLACE,
         MxCommands.QUERY_REPLACE_REGEXP,
         MxCommands.ORG_CLOCKTABLE,
+        // S-048 ред. T-281: общая команда outline + редактор.
+        MxCommands.TOGGLE_TRUNCATE_LINES,
     )
 
     /** HEADING-диспетчер outline (OutlineScreen.mxHeadingCommand). */
