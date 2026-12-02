@@ -287,15 +287,16 @@ class AgendaViewModelTest {
         viewModel.refresh()
         advanceUntilIdle()
 
-        // T-249 (S-043 FR-13): дефолт — «Неделя» (WEEK-модель).
-        assertEquals(AgendaViewMode.WEEK, viewModel.state.value.viewMode)
-        assertEquals(2, viewModel.state.value.sections.size)
-
-        // «Даты»: датированные записи — в dateGroups, секций нет (noDate пуст).
-        viewModel.setViewMode(AgendaViewMode.DATES)
+        // T-275 (S-043 FR-13): дефолт — «Даты» (org-agenda: неделя + просрочка).
         assertEquals(AgendaViewMode.DATES, viewModel.state.value.viewMode)
         assertTrue(viewModel.state.value.sections.isEmpty())
         assertEquals(2, viewModel.state.value.dateGroups.size)
+
+        // «Неделя»: секции WEEK-модели (включая «Без даты», если она есть).
+        viewModel.setViewMode(AgendaViewMode.WEEK)
+        assertEquals(AgendaViewMode.WEEK, viewModel.state.value.viewMode)
+        assertEquals(2, viewModel.state.value.sections.size)
+        assertTrue(viewModel.state.value.dateGroups.isEmpty())
 
         // «Список»: те же секции, что и «Неделя» (дневные заголовки — на экране).
         viewModel.setViewMode(AgendaViewMode.LIST)
@@ -371,6 +372,8 @@ class AgendaViewModelTest {
         val viewModel = viewModel(repository, testScheduler)
         viewModel.refresh()
         advanceUntilIdle()
+        // T-275: дефолт — «Даты»; навигации по неделям нужен вид «Неделя».
+        viewModel.setViewMode(AgendaViewMode.WEEK)
         val callsAfterLoad = repository.calls
 
         viewModel.prevWeek()
@@ -810,6 +813,8 @@ class AgendaViewModelTest {
         val viewModel = viewModel(repository, testScheduler)
         viewModel.refresh()
         advanceUntilIdle()
+        // T-275: дефолт — «Даты» (секций нет); тест — про секции WEEK.
+        viewModel.setViewMode(AgendaViewMode.WEEK)
 
         // По умолчанию «Просрочено» свёрнуто (T-130).
         assertEquals(setOf(AgendaSection.OVERDUE), viewModel.state.value.collapsedSections)

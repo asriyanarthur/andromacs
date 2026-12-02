@@ -203,11 +203,13 @@ fun AgendaRoute(
 }
 
 /**
- * Полноэкранная повестка (S-039 FR-B, T-219; S-043 FR-13, T-249): список на всё
- * пространство → нижняя панель навигации по неделям (‹ метка › фильтры) →
- * тонкая строка состояния внизу (modeline-стиль). Верхней шапки нет (T-249):
- * drawer — свайпом, справка — M-x `agenda-help`. Управляющие контролы (режимы
- * вида, org-запрос, TODO/тег-фильтры) живут в правой выдвижной панели
+ * Полноэкранная повестка (S-039 FR-B, T-219; S-043 FR-13, T-249/T-275):
+ * список на всё пространство → нижняя панель навигации по неделям
+ * (‹ метка › фильтры) → тонкая строка состояния внизу (modeline-стиль).
+ * Вид по умолчанию — «Даты» (org-agenda: неделя + просрочка, только
+ * датированные записи). Верхней шапки нет (T-249): drawer — свайпом,
+ * справка — M-x `agenda-help`. Управляющие контролы (режимы вида,
+ * org-запрос, TODO/тег-фильтры) живут в правой выдвижной панели
  * ([AgendaFilterPanel] + [RightDrawerHost]).
  */
 @Composable
@@ -389,14 +391,21 @@ fun AgendaScreen(
                                 .testTag("agenda-list"),
                             contentPadding = PaddingValues(vertical = 8.dp),
                         ) {
-                            // T-249 (S-043 FR-13): «Даты» — все датированные
-                            // записи модели, сгруппированные по дате ↑ с
-                            // дневными заголовками (формат дня как в WEEK);
-                            // без даты — секция «Без даты» ниже (сворачиваемая).
+                            // T-249/T-275 (S-043 FR-13): «Даты» — вид по
+                            // умолчанию, только датированные записи модели,
+                            // сгруппированные по дате ↑ с дневными заголовками
+                            // (формат дня как в WEEK; просрочка — под своими
+                            // датами). Записей без даты здесь нет — они в
+                            // «Неделе»/«Списке» секцией «Без даты».
                             if (state.viewMode == AgendaViewMode.DATES) {
                                 for (day in state.dateGroups) {
                                     val date = day.date ?: continue
-                                    val entries = AgendaTimeOrder.orderDay(day.entries)
+                                    // T-275: date groups are pre-ordered by
+                                    // AgendaPresentation (overdue first on the
+                                    // today group, timed-first inside a day) —
+                                    // reordering here would move today's timed
+                                    // rows above the overdue prefix.
+                                    val entries = day.entries
                                     val timeColumnChars =
                                         entries.maxOfOrNull { timeTextOf(it).length } ?: 0
                                     item(key = "dates-day-$date") {

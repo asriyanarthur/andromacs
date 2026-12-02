@@ -253,13 +253,42 @@ class AgendaScreenTest {
     }
 
     @Test
-    fun weekView_default_showsAllSectionsWithDayHeaders() {
-        // T-249 (S-043 FR-13): дефолт — «Неделя»: все секции WEEK-модели,
-        // дневные заголовки внутри секций.
+    fun defaultView_isDates_onlyDatedEntries() {
+        // T-275 (S-043 FR-13): дефолт — «Даты»: только датированные записи,
+        // сгруппированные по датам; секций нет, «Без даты» не показывается.
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
                     state = AgendaUiState(
+                        groups = groups(),
+                        loading = false,
+                        today = today,
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-section-overdue").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-section-today").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-section-this_week").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-section-no_date").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-day-$today").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-row-a.org-0").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-row-a.org-1").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-row-a.org-2").assertIsDisplayed()
+        // Запись без даты (line 3) в «Датах» не рендерится.
+        composeRule.onNodeWithTag("agenda-row-a.org-3").assertDoesNotExist()
+    }
+
+    @Test
+    fun weekView_showsAllSectionsWithDayHeaders() {
+        // T-249 (S-043 FR-13): «Неделя» — все секции WEEK-модели, дневные
+        // заголовки внутри секций (T-275: уже не дефолт).
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        viewMode = AgendaViewMode.WEEK,
                         groups = groups(),
                         loading = false,
                         today = today,
@@ -302,9 +331,9 @@ class AgendaScreenTest {
     }
 
     @Test
-    fun datesView_groupsByDateAscending_noDateLast() {
-        // T-249: «Даты» — датированные записи по дате ↑ с дата-заголовками,
-        // без даты — секция «Без даты» в конце.
+    fun datesView_groupsByDateAscending_undatedHidden() {
+        // T-249/T-275: «Даты» — датированные записи по дате ↑ с
+        // дата-заголовками; записи без даты не показываются вовсе.
         val past = today.minusDays(2)
         val future = today.plusDays(2)
         composeRule.setContent {
@@ -325,42 +354,22 @@ class AgendaScreenTest {
             }
         }
 
-        // Дата-заголовки всех трёх дней, порядок по возрастанию.
-        val yPast = composeRule.onNodeWithTag("agenda-day-$past")
-            .fetchSemanticsNode().positionInRoot.y
+        // T-275: просрочка (Past) — в дне сегодня, как org-agenda; отдельного
+        // заголовка прошлой даты нет. Сегодняшний заголовок выше будущего.
         val yToday = composeRule.onNodeWithTag("agenda-day-$today")
             .fetchSemanticsNode().positionInRoot.y
         val yFuture = composeRule.onNodeWithTag("agenda-day-$future")
             .fetchSemanticsNode().positionInRoot.y
-        assertTrue("past day header first", yPast < yToday)
         assertTrue("today day header before future", yToday < yFuture)
-        // Секций OVERDUE/TODAY/THIS_WEEK нет — только «Без даты» в конце.
+        composeRule.onNodeWithTag("agenda-day-$past").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-row-a.org-0").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-row-a.org-1").assertIsDisplayed()
+        // Секций OVERDUE/TODAY/THIS_WEEK нет; «Без даты» в «Датах» тоже нет
+        // (T-275) — запись без даты не рендерится.
         composeRule.onNodeWithTag("agenda-section-overdue").assertDoesNotExist()
         composeRule.onNodeWithTag("agenda-section-today").assertDoesNotExist()
         composeRule.onNodeWithTag("agenda-section-this_week").assertDoesNotExist()
-        val yNoDate = composeRule.onNodeWithTag("agenda-section-no_date")
-            .fetchSemanticsNode().positionInRoot.y
-        assertTrue("no-date section last", yFuture < yNoDate)
-        composeRule.onNodeWithTag("agenda-row-a.org-3").assertIsDisplayed()
-    }
-
-    @Test
-    fun datesView_noDateSection_collapses() {
-        // S-023 сворачивание сохраняется в «Датах» для секции «Без даты».
-        composeRule.setContent {
-            AndromacsTheme {
-                AgendaScreen(
-                    state = AgendaUiState(
-                        viewMode = AgendaViewMode.DATES,
-                        groups = groups(),
-                        loading = false,
-                        today = today,
-                        collapsedSections = setOf(AgendaSection.NO_DATE),
-                    ),
-                )
-            }
-        }
-        composeRule.onNodeWithTag("agenda-section-no_date").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-section-no_date").assertDoesNotExist()
         composeRule.onNodeWithTag("agenda-row-a.org-3").assertDoesNotExist()
     }
 
@@ -585,7 +594,11 @@ class AgendaScreenTest {
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
-                    state = AgendaUiState(groups = groups(), loading = false),
+                    state = AgendaUiState(
+                        viewMode = AgendaViewMode.WEEK,
+                        groups = groups(),
+                        loading = false,
+                    ),
                     onToggleSection = { toggled = it },
                 )
             }
@@ -601,6 +614,7 @@ class AgendaScreenTest {
             AndromacsTheme {
                 AgendaScreen(
                     state = AgendaUiState(
+                        viewMode = AgendaViewMode.WEEK,
                         groups = groups(),
                         loading = false,
                         collapsedSections = setOf(AgendaSection.OVERDUE),
@@ -1309,6 +1323,7 @@ class AgendaScreenTest {
             AndromacsTheme {
                 AgendaScreen(
                     state = AgendaUiState(
+                        viewMode = AgendaViewMode.WEEK,
                         loading = false,
                         today = today,
                         groups = AgendaGroups(
@@ -1339,6 +1354,7 @@ class AgendaScreenTest {
             AndromacsTheme {
                 AgendaScreen(
                     state = AgendaUiState(
+                        viewMode = AgendaViewMode.WEEK,
                         loading = false,
                         today = today,
                         groups = AgendaGroups(
@@ -1514,9 +1530,9 @@ class AgendaScreenTest {
     }
 
     private fun groups() = AgendaGroups(
-        overdue = listOf(entry("Overdue", line = 0)),
+        overdue = listOf(entry("Overdue", line = 0, due = today.minusDays(2))),
         today = listOf(entry("Today", line = 1)),
-        thisWeek = listOf(entry("Week", line = 2)),
+        thisWeek = listOf(entry("Week", line = 2, due = today.plusDays(1))),
         noDate = listOf(entry("No date", line = 3, due = null)),
     )
 

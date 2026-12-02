@@ -163,25 +163,49 @@ class AgendaPresentationTest {
     }
 
     @Test
-    fun `dates mode groups all dated entries ascending`() {
+    fun `dates mode shows the week with overdue on today and hides undated`() {
         val groups = groups()
-        val dateGroups = AgendaPresentation.dateGroups(groups, AgendaViewMode.DATES)
-        assertEquals(
-            listOf(
-                today.minusDays(30),
-                today.minusDays(3),
-                today,
-                today.plusDays(1),
-                today.plusDays(8),
-            ),
-            dateGroups.map { it.date },
+        val dateGroups = AgendaPresentation.dateGroups(
+            groups, AgendaViewMode.DATES, weekOffset = 0, today = today,
         )
-        // Секции «Даты» — только «Без даты» в конце.
+        // Окно недели: today … today+7; +8 вне окна.
+        assertEquals(listOf(today, today.plusDays(1)), dateGroups.map { it.date })
+        // T-275 (как org-agenda): просрочка — в дне сегодня, перед Today;
+        // записи без даты не показываются.
+        assertEquals(
+            listOf("Ancient", "LastWeek", "Today"),
+            dateGroups[0].entries.map { it.headline },
+        )
+        assertEquals(
+            listOf("Tomorrow"),
+            dateGroups[1].entries.map { it.headline },
+        )
+        // Секций в «Датах» нет.
         val sections = AgendaPresentation.sections(
             groups, AgendaViewMode.DATES, weekOffset = 0, today = today,
         )
-        assertEquals(listOf(AgendaSection.NO_DATE), sections.map { it.section })
-        assertEquals(listOf("Undated"), sections.single().entries.map { it.headline })
+        assertTrue(sections.isEmpty())
+        assertTrue(dateGroups.flatMap { it.entries }.none { it.headline == "Undated" })
+    }
+
+    @Test
+    fun `dates mode shifted forward shows only that week`() {
+        val dateGroups = AgendaPresentation.dateGroups(
+            groups(), AgendaViewMode.DATES, weekOffset = 1, today = today,
+        )
+        // Окно [today+7, today+14): только NextWeek (today+8); просрочки нет.
+        assertEquals(listOf(today.plusDays(8)), dateGroups.map { it.date })
+        assertEquals(listOf("NextWeek"), dateGroups.single().entries.map { it.headline })
+    }
+
+    @Test
+    fun `dates mode shifted backward shows the past week under its dates`() {
+        val dateGroups = AgendaPresentation.dateGroups(
+            groups(), AgendaViewMode.DATES, weekOffset = -1, today = today,
+        )
+        // Окно [today-7, today): LastWeek (today-3); Ancient (-30) вне окна.
+        assertEquals(listOf(today.minusDays(3)), dateGroups.map { it.date })
+        assertEquals(listOf("LastWeek"), dateGroups.single().entries.map { it.headline })
     }
 
     @Test
@@ -190,12 +214,19 @@ class AgendaPresentationTest {
         assertTrue(
             AgendaPresentation.sections(groups, AgendaViewMode.DATES, 0, today).isEmpty(),
         )
-        assertEquals(1, AgendaPresentation.dateGroups(groups, AgendaViewMode.DATES).size)
+        assertEquals(
+            1,
+            AgendaPresentation.dateGroups(groups, AgendaViewMode.DATES, 0, today).size,
+        )
     }
 
     @Test
     fun `date groups and sections are empty outside their modes`() {
-        assertTrue(AgendaPresentation.dateGroups(groups(), AgendaViewMode.WEEK).isEmpty())
-        assertTrue(AgendaPresentation.dateGroups(groups(), AgendaViewMode.LIST).isEmpty())
+        assertTrue(
+            AgendaPresentation.dateGroups(groups(), AgendaViewMode.WEEK, 0, today).isEmpty(),
+        )
+        assertTrue(
+            AgendaPresentation.dateGroups(groups(), AgendaViewMode.LIST, 0, today).isEmpty(),
+        )
     }
 }

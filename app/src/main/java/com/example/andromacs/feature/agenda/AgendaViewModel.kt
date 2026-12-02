@@ -43,10 +43,14 @@ enum class AgendaQueryProblem {
     QUERY_FAILED,
 }
 
-/** UI state of the agenda screen (S-007, T-039; S-043 FR-13, T-249). */
+/** UI state of the agenda screen (S-007, T-039; S-043 FR-13, T-249/T-275). */
 data class AgendaUiState(
-    /** View mode (S-043 FR-13): «Неделя» (default) / «Список» / «Даты». */
-    val viewMode: AgendaViewMode = AgendaViewMode.WEEK,
+    /**
+     * View mode (S-043 FR-13, ред. T-275): «Даты» (default) / «Неделя» /
+     * «Список». «Даты» — как org-agenda: только датированные записи
+     * (просроченные под своими датами) в окне недели + просрочка.
+     */
+    val viewMode: AgendaViewMode = AgendaViewMode.DATES,
     /**
      * Week navigation offset (S-043 FR-13, T-249): the WEEK window is built
      * from `today + 7*offset`; OVERDUE/TODAY always count from the real
@@ -91,15 +95,19 @@ data class AgendaUiState(
 ) {
     /**
      * Sections visible in the selected view mode (T-249); empty sections are
-     * omitted. For [AgendaViewMode.DATES] this is only the trailing «Без даты»
-     * section — the dated rows come from [dateGroups].
+     * omitted. For [AgendaViewMode.DATES] there are no sections (T-275) — the
+     * screen renders only the dated rows from [dateGroups]; undated entries
+     * stay in WEEK/LIST.
      */
     val sections: List<AgendaSectionData>
         get() = AgendaPresentation.sections(groups, viewMode, weekOffset, today)
 
-    /** Dated groups of the «Даты» view (ascending); empty otherwise (T-249). */
+    /**
+     * Dated groups of the «Даты» view (T-249/T-275): the displayed week
+     * ascending, overdue prepended to today at offset 0; empty otherwise.
+     */
     val dateGroups: List<AgendaDayGroup>
-        get() = AgendaPresentation.dateGroups(groups, viewMode)
+        get() = AgendaPresentation.dateGroups(groups, viewMode, weekOffset, today)
 
     val isEmpty: Boolean
         get() = !loading && errorMessage == null && sections.isEmpty() && dateGroups.isEmpty()
