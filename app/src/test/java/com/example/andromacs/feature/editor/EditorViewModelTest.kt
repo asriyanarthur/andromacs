@@ -539,6 +539,78 @@ class EditorViewModelTest {
     }
 
     @Test
+    fun `re-entry applies the focus set after the buffer was loaded`() = runTest {
+        val session = NarrowingSession()
+        val repository = FakeEditorRepository(EditorLoadResult.Loaded(narrowBuffer))
+        val viewModel = viewModel(
+            repository,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            narrowingSession = session,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        assertFalse(viewModel.narrowingState.value.isNarrowed)
+
+        // The outline focuses "B" while the editor VM is alive (buffer kept).
+        session.setFocus(
+            "todo.org",
+            OutlineFocus(title = "B", level = 2, startLine = 1),
+            1..2,
+        )
+        viewModel.loadOnEnter()
+        advanceUntilIdle()
+
+        val narrowing = viewModel.narrowingState.value
+        assertEquals(EditorWindow(startLine = 1, endExclusive = 3), narrowing.window)
+        assertEquals("B", narrowing.title)
+        // T-238: the live buffer is reused — no reload.
+        assertEquals(1, repository.calls)
+    }
+
+    @Test
+    fun `re-entry widens when the outline dropped the focus`() = runTest {
+        val session = narrowedSession()
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(narrowBuffer)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            narrowingSession = session,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        assertTrue(viewModel.narrowingState.value.isNarrowed)
+
+        session.clearFocus("todo.org")
+        viewModel.loadOnEnter()
+        advanceUntilIdle()
+
+        val narrowing = viewModel.narrowingState.value
+        assertFalse(narrowing.isNarrowed)
+        assertFalse(narrowing.focusLost)
+    }
+
+    @Test
+    fun `re-entry keeps a dirty buffer's own grown window for the same focus`() = runTest {
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(narrowBuffer)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            narrowingSession = narrowedSession(),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+
+        // One line added inside the focused subtree: the local window grows.
+        viewModel.onTextChanged("* B\nbody\nadded\n")
+        assertEquals(EditorWindow(1, 4), viewModel.narrowingState.value.window)
+
+        viewModel.loadOnEnter()
+        advanceUntilIdle()
+
+        // The session still carries the stale first-load range (1..2); it must
+        // not shrink the editor window and hide the unsaved line.
+        assertEquals(EditorWindow(1, 4), viewModel.narrowingState.value.window)
+    }
+
+    @Test
     fun `narrowed edit rewrites only the window and leaves the rest byte-identical`() = runTest {
         val viewModel = viewModel(
             FakeEditorRepository(EditorLoadResult.Loaded(narrowBuffer)),
@@ -1321,6 +1393,26 @@ class EditorViewModelTest {
         assertEquals(EditorWindow(40, 140), viewModel.narrowingState.value.window)
         assertTrue(viewModel.windowState.value.window!!.startLine >= 40)
         assertTrue(viewModel.windowState.value.window!!.endExclusive <= 140)
+    }
+
+    @Test
+    fun `windowed re-entry applies a focus set after the buffer was loaded`() = runTest {
+        val session = NarrowingSession()
+        val viewModel = loadedWindowed(session = session)
+        assertFalse(viewModel.narrowingState.value.isNarrowed)
+
+        session.setFocus(
+            "todo.org",
+            OutlineFocus(title = "line 500", level = 1, startLine = 500),
+            500..599,
+        )
+        viewModel.loadOnEnter()
+        advanceUntilIdle()
+
+        assertEquals(EditorWindow(500, 600), viewModel.narrowingState.value.window)
+        val window = viewModel.windowState.value.window!!
+        assertTrue(window.startLine >= 500)
+        assertTrue(window.endExclusive <= 600)
     }
 
     @Test

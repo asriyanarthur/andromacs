@@ -397,6 +397,10 @@ class EditorViewModel(
      * FR-4) in EVERY branch: live buffer (immediately), reload (after the
      * load), released buffer (the pending jump of [load]). `null` keeps the
      * pre-T-239 re-entry behaviour.
+     *
+     * S-017 FR-3 (T-278): a live buffer also re-applies the current focus of
+     * [NarrowingSession] on every entry (see [applySessionNarrowing]); the
+     * focus is not a first-load-only property.
      */
     fun loadOnEnter(startLine: Int? = null) {
         val loaded = _state.value as? EditorState.Loaded
@@ -405,6 +409,11 @@ class EditorViewModel(
             load()
             return
         }
+        // S-017 FR-3 (T-278): the outline focus may have changed while this VM
+        // stayed alive (T-238 re-entry). Every entry re-applies the session
+        // narrowing, not only the first buffer load; the buffer itself stays
+        // untouched (a clean reload is still decided below).
+        applySessionNarrowing(loaded.buffer)
         if (loaded.buffer.isDirty) {
             if (startLine != null) applyJump(loaded.buffer, startLine)
             return
@@ -1992,6 +2001,42 @@ class EditorViewModel(
         val endExclusive = range.last + 1
         if (endExclusive > buffer.lineCount) return null
         return EditorWindow(start, endExclusive)
+    }
+
+    /**
+     * Re-applies the session focus to an already loaded buffer (S-017 FR-3,
+     * T-278). [load] resolves the focus on the first load; a live buffer kept
+     * by the T-238 re-entry path must follow the outline afterwards too,
+     * otherwise a focus picked after the first editor visit is ignored.
+     *
+     * The local window wins when it already shows the same subtree: it follows
+     * typed lines (dirty buffer) and is newer than the outline's snapshot. A
+     * different focus (or a widened editor) is resolved from the session with
+     * the usual [resolveNarrowing] validation; the buffer is never edited.
+     */
+    private fun applySessionNarrowing(buffer: EditorBuffer) {
+        val current = _narrowing.value
+        val focus = narrowingSession.current(relativePath).focus
+        if (focus == null) {
+            if (current.window == null && current.title == null && !current.focusLost) return
+            _narrowing.value = EditorNarrowingState()
+            applyNarrowingBounds(null)
+            return
+        }
+        val window = current.window
+        if (window != null && window.startLine == focus.startLine) return
+        val next = resolveNarrowing(buffer)
+        if (next == current) return
+        _narrowing.value = next
+        applyNarrowingBounds(next.window)
+    }
+
+    /** Keeps the windowed editor's outer bounds in sync with a new narrowing. */
+    private fun applyNarrowingBounds(window: EditorWindow?) {
+        val controller = windowController ?: return
+        controller.setOuterBounds(window)
+        currentEditWindow = controller.window
+        publishWindow()
     }
 
     /** Drops the window when a buffer change made the range invalid (FR-8). */
