@@ -3,8 +3,8 @@ name: "97 Editor: M-x — org-todo/org-schedule/save-buffer (T-235, S-038 §5.6)
 
 ---
 # Юзкейс S-038 ред. M53 (TC-11, AC-18/AC-19) + S-043 FR-12 (T-255): редактор
-# demo.org → курсор на задачу → FAB «M-x» (видна при открытой клавиатуре, над
-# KeyBar) → палитра (14 команд, ред. T-255: +org-time-stamp; ред. T-254:
+# demo.org → курсор на задачу → FAB «M-x» (видна при открытой клавиатуре) →
+# палитра (14 команд, ред. T-255: +org-time-stamp; ред. T-254:
 # +isearch-forward; ред. T-240: +occur/list-buffers/switch-to-buffer/kill-buffer) →
 # «todo» → ключевик сменился → «sched» → DatePicker → OK →
 # SCHEDULED в буфере → «сохр» → save-buffer → «Сохранено» → «time-stamp» →
@@ -15,8 +15,9 @@ name: "97 Editor: M-x — org-todo/org-schedule/save-buffer (T-235, S-038 §5.6)
 # TODO циклится в NEXT (дефолтный набор S-021, в demo.org нет #+TODO:).
 #
 # Постановка курсора БЕЗ геометрии: тап ниже текста ставит курсор в конец
-# буфера (строка 15/16), затем 10 нажатий «↑» в KeyBar поднимают его на строки
-# 5–6 — обе резолвятся в заголовок «Задача два» (скан вверх, FR-E3; тело и
+# буфера (строка 15/16), затем 10 аппаратных DPAD_UP (pressKey: "Remote Dpad
+# Up"; KeyBar-стрелка «↑» удалена, T-274) поднимают его на строки 5–6 — обе
+# резолвятся в заголовок «Задача два» (скан вверх, FR-E3; тело и
 # planning-строка принадлежат заголовку). Поле редактора — ОДИН многострочный
 # узел, поэтому ассерты по фрагменту — DOTALL-регэксп `(?s).*…*` (T-186).
 #
@@ -69,27 +70,30 @@ name: "97 Editor: M-x — org-todo/org-schedule/save-buffer (T-235, S-038 §5.6)
     timeout: 30000
 
 # Состояние: тап ниже текста (поле — весь экран под top bar) ставит курсор в
-# конец буфера и открывает IME + KeyBar. FAB «M-x» видна НАД KeyBar (FR-E1,
-# решение владельца: видна всегда, в т.ч. при IME) — проверяем явно.
+# конец буфера и открывает IME. FAB «M-x» видна всегда (FR-E1, решение
+# владельца: видна в т.ч. при IME) — проверяем явно. KeyBar удалён (T-274):
+# признака «Tab» больше нет, готовность редактора — по FAB «M-x».
 - tapOn:
     point: "50%, 75%"
 - extendedWaitUntil:
-    visible: "Tab"
+    visible: "M-x"
     timeout: 15000
 - assertVisible: "M-x"
 
 # Состояние: курсор поднят на строки 5–6 («* TODO Задача два» / её
-# PROPERTIES) — заголовок под курсором «Задача два» (FR-E3).
-- tapOn: "↑"
-- tapOn: "↑"
-- tapOn: "↑"
-- tapOn: "↑"
-- tapOn: "↑"
-- tapOn: "↑"
-- tapOn: "↑"
-- tapOn: "↑"
-- tapOn: "↑"
-- tapOn: "↑"
+# PROPERTIES) — заголовок под курсором «Задача два» (FR-E3). KeyBar-стрелка
+# «↑» удалена (T-274) → аппаратный DPAD_UP (pressKey: "Remote Dpad Up") двигает
+# курсор focused-поля на строку вверх; Emacs-перехватчик plain UP не трогает.
+- pressKey: "Remote Dpad Up"
+- pressKey: "Remote Dpad Up"
+- pressKey: "Remote Dpad Up"
+- pressKey: "Remote Dpad Up"
+- pressKey: "Remote Dpad Up"
+- pressKey: "Remote Dpad Up"
+- pressKey: "Remote Dpad Up"
+- pressKey: "Remote Dpad Up"
+- pressKey: "Remote Dpad Up"
+- pressKey: "Remote Dpad Up"
 
 # Состояние: палитра открыта (mx-sheet, 14 команд редактора, ред. T-255),
 # фокус в поле
@@ -167,11 +171,11 @@ name: "97 Editor: M-x — org-todo/org-schedule/save-buffer (T-235, S-038 §5.6)
 
 # Состояние: курсор в конец буфера (тап ниже текста, паттерн начала флоу) —
 # вставка org-time-stamp гарантированно НЕ внутри SCHEDULED-timestamp шага
-# org-schedule. IME открыт, FAB «M-x» видна над KeyBar.
+# org-schedule. IME открыт, FAB «M-x» видна (KeyBar удалён, T-274).
 - tapOn:
     point: "50%, 75%"
 - extendedWaitUntil:
-    visible: "Tab"
+    visible: "M-x"
     timeout: 15000
 
 # Состояние: org-time-stamp (S-043 FR-12, T-255) вставляет активный timestamp
