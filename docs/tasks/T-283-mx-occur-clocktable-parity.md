@@ -89,4 +89,4 @@ M (1–2 дня, фактически — проводка существующ�
 
 | Дата | Что изменилось |
 |---|---|
-| 2026-12-03 | Создано и реализовано: Occur 9, Clocktable 8 при живых колбэках; MxCommandsTest 41/0; OccurScreenTest+ClocktableScreenTest 44/0; Круги: 1; DeepSeek V4.1 Flash |
+| 2026-12-03 | Создано и реализовано: Occur 9, Clocktable 8 при живых колбэках; MxCommandsTest 41/0; OccurScreenTest+ClocktableScreenTest 44/0; Maestro 00,99,105 — 3/3 PASS; деплой — реестр (`eeff620`); Круги: 1; DeepSeek V4.1 Flash |
