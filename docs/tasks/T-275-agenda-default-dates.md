@@ -137,6 +137,11 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" 
 неделям (VM weekOffset/refresh), org-query, TODO/тег-фильтры, коалесинг
 T-247, save-pipeline/зеркало.
 
+### Деплой
+
+APK собран с чистого дерева (коммит `1fd6082`); имя файла, размер и
+sha256 — в [реестре деплоев](../history/deployments.md) (R-DEPLOY, п.7б).
+
 ## История
 
 | Дата | Что |
