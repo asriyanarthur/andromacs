@@ -1022,6 +1022,127 @@ class AgendaViewModelTest {
         tags = tags,
     )
 
+    // ---- Row cursor (S-053) ---------------------------------------------
+
+    private fun row(line: Int, due: LocalDate = today, title: String = "row") =
+        entry(title, due = due).copy(startLine = line)
+
+    private fun repositoryWith(vararg entries: AgendaEntry): FakeAgendaRepository =
+        FakeAgendaRepository().apply { groups = AgendaGroups(today = entries.toList()) }
+
+    @Test
+    fun cursorMovesOverRowsAndSkipsHeaders() = runTest(mainDispatcher) {
+        val repository = repositoryWith(
+            row(1, title = "one"),
+            row(2, title = "two"),
+            row(3, due = today.plusDays(1), title = "three"),
+        )
+        val vm = viewModel(repository, testScheduler)
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals("dates-a.org:1", vm.moveCursor(+1))
+        assertEquals("dates-a.org:2", vm.moveCursor(+1))
+        assertEquals("dates-a.org:3", vm.moveCursor(+1))
+        // Boundary: no wrap-around.
+        assertEquals("dates-a.org:3", vm.moveCursor(+1))
+        assertEquals("dates-a.org:2", vm.moveCursor(-1))
+    }
+
+    @Test
+    fun cursorKeepsItsEntryAcrossViewModeSwitch() = runTest(mainDispatcher) {
+        val vm = viewModel(
+            repositoryWith(row(1, title = "one"), row(2, title = "two")),
+            testScheduler,
+        )
+        vm.refresh()
+        advanceUntilIdle()
+        vm.moveCursor(+1)
+        vm.moveCursor(+1)
+        assertEquals("dates-a.org:2", vm.state.value.cursorKey)
+
+        vm.setViewMode(AgendaViewMode.WEEK)
+
+        // WEEK keys are section-prefixed; the entry identity is the same one.
+        assertEquals("a.org:2", AgendaLayout.identityOf(vm.state.value.cursorKey!!))
+    }
+
+    @Test
+    fun cursorSurvivesRefreshAndClampsWhenItsRowDisappears() = runTest(mainDispatcher) {
+        val repository = repositoryWith(row(1), row(2), row(3))
+        val vm = viewModel(repository, testScheduler)
+        vm.refresh()
+        advanceUntilIdle()
+        repeat(3) { vm.moveCursor(+1) }
+        assertEquals("dates-a.org:3", vm.state.value.cursorKey)
+
+        repository.groups = AgendaGroups(today = listOf(row(1), row(2)))
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals("dates-a.org:2", vm.state.value.cursorKey)
+    }
+
+    @Test
+    fun cursorSurvivesRefreshWhenItsRowStillExists() = runTest(mainDispatcher) {
+        val repository = repositoryWith(row(1), row(2))
+        val vm = viewModel(repository, testScheduler)
+        vm.refresh()
+        advanceUntilIdle()
+        vm.moveCursor(+1)
+        vm.moveCursor(+1)
+
+        repository.groups = AgendaGroups(today = listOf(row(1), row(2), row(3)))
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals("dates-a.org:2", vm.state.value.cursorKey)
+    }
+
+    @Test
+    fun cursorIsClearedWhenAgendaBecomesEmpty() = runTest(mainDispatcher) {
+        val repository = repositoryWith(row(1))
+        val vm = viewModel(repository, testScheduler)
+        vm.refresh()
+        advanceUntilIdle()
+        vm.moveCursor(+1)
+
+        repository.groups = AgendaGroups()
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertNull(vm.state.value.cursorKey)
+    }
+
+    @Test
+    fun collapsingTheCursorSectionDropsTheCursor() = runTest(mainDispatcher) {
+        val vm = viewModel(repositoryWith(row(1)), testScheduler)
+        vm.refresh()
+        advanceUntilIdle()
+        vm.setViewMode(AgendaViewMode.WEEK)
+        vm.moveCursor(+1)
+        assertEquals("a.org:1", AgendaLayout.identityOf(vm.state.value.cursorKey!!))
+
+        // Collapsing «Сегодня» hides its only row — the cursor cannot stay there.
+        vm.toggleSection(AgendaSection.TODAY)
+
+        assertNull(vm.state.value.cursorKey)
+    }
+
+    @Test
+    fun cursorDoesNotJournalPathsOrTitles() = runTest(mainDispatcher) {
+        val vm = viewModel(repositoryWith(row(1, title = "secret title")), testScheduler)
+        vm.refresh()
+        advanceUntilIdle()
+        vm.moveCursor(+1)
+
+        val values = AppLog.log.recentRecords()
+            .filterIsInstance<LogRecord.Event>()
+            .filter { it.name == "ui.agenda.key" }
+            .flatMap { record -> record.attributes.values }
+        assertTrue(values.none { it.contains("secret") || it.contains("a.org") })
+    }
+
     private class FakeAgendaRepository : AgendaRepository {
         var groups = AgendaGroups()
         var error: Exception? = null

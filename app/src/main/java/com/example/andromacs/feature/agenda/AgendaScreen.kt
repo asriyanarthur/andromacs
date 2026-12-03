@@ -2,6 +2,7 @@ package com.example.andromacs.feature.agenda
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
@@ -44,12 +46,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,7 +84,6 @@ import com.example.andromacs.core.parser.AgendaDays
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaSection
 import com.example.andromacs.core.parser.AgendaSectionData
-import com.example.andromacs.core.parser.AgendaTimeOrder
 import com.example.andromacs.core.parser.OrgFace
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
@@ -275,6 +287,24 @@ fun AgendaRoute(
         onSetPlanning = onSetPlanning,
         onReadPlanningDate = onReadPlanningDate,
         onClockOut = onClockOut,
+        // S-053 (T-289): курсор строки — в VM, экран только рисует/двигает.
+        onCursorMove = { delta -> viewModel.moveCursor(delta) },
+        onTodoAtCursor = {
+            val entry = viewModel.cursorEntry()
+            if (entry != null) {
+                AppLog.event(
+                    "ui.agenda.key",
+                    attributes = mapOf(
+                        "command" to AgendaKey.TODO.logName,
+                        "source" to "hardware",
+                    ),
+                )
+                onCycleTodo?.invoke(entry.filePath, entry.startLine)
+            } else {
+                // FR-3: без курсора `t` только ставит курсор на первую строку.
+                viewModel.moveCursor(+1)
+            }
+        },
         onToggleTodoKeyword = viewModel::toggleTodoKeyword,
         onToggleTag = viewModel::toggleTag,
         onToggleSection = viewModel::toggleSection,
@@ -350,6 +380,10 @@ fun AgendaScreen(
     onReadPlanningDate: (suspend (String, Int, PlanningDate.Type) -> LocalDate?)? = null,
     /** S-052: global `org-clock-out`. */
     onClockOut: (() -> Unit)? = null,
+    /** S-053 FR-2: движение курсора на [delta] строк (+1 / -1). */
+    onCursorMove: (Int) -> Unit = {},
+    /** S-053 FR-3: `org-todo` на строке под курсором (или постановка курсора). */
+    onTodoAtCursor: () -> Unit = {},
     onToggleTodoKeyword: (String) -> Unit = {},
     onToggleTag: (String) -> Unit = {},
     /** Свернуть/развернуть раздел повестки (S-023). */
@@ -509,10 +543,63 @@ fun AgendaScreen(
             },
         )
     }
+    // S-053 (T-289): курсор строки. Список рендерится из AgendaLayout, курсор —
+    // ключ строки в AgendaUiState (переживает refresh/смену вида/фильтры).
+    // Ключи — только то, что меняет состав/порядок строк: движение курсора
+    // (state.cursorKey) не пересобирает layout (NFR-2 S-053).
+    val layoutItems = remember(
+        state.groups,
+        state.viewMode,
+        state.weekOffset,
+        state.today,
+        state.collapsedSections,
+    ) {
+        AgendaLayout.items(state)
+    }
+    val listState = rememberLazyListState()
+    val agendaFocus = remember { FocusRequester() }
+    // Слой клавиш инертен, пока открыт диалог/панель: буквы принадлежат им (FR-4).
+    val keysBlocked = mxSheetOpen || filterPanelOpen || planningTarget != null
+    LaunchedEffect(state.cursorKey, layoutItems) {
+        val key = state.cursorKey ?: return@LaunchedEffect
+        val index = AgendaCursor.itemIndexOf(layoutItems, key)
+        if (index >= 0) listState.animateScrollToItem(index)
+    }
+    // Фокус возвращается повестке, когда диалоги закрылись (FR-4).
+    LaunchedEffect(keysBlocked, filterPanelOpen, mxSheetOpen, planningTarget) {
+        if (!keysBlocked) runCatching { agendaFocus.requestFocus() }
+    }
     val swipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
     Box(
         modifier = modifier
             .fillMaxSize()
+            .testTag("agenda-keyboard-root")
+            .focusRequester(agendaFocus)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) {
+                    false
+                } else {
+                    val key = AgendaKey.forHardwareKey(
+                        key = event.key,
+                        ctrl = event.isCtrlPressed,
+                        alt = event.isAltPressed || event.isMetaPressed,
+                    ) ?: return@onPreviewKeyEvent false
+                    when {
+                        // FR-4: диалоги/панель владеют клавиатурой.
+                        keysBlocked -> false
+                        // S-051: pending-row ждёт тап по строке — курсор двигаем,
+                        // `t` не пишет (иначе двойная запись без подтверждения).
+                        key == AgendaKey.NEXT_ROW -> { onCursorMove(+1); true }
+                        key == AgendaKey.PREVIOUS_ROW -> { onCursorMove(-1); true }
+                        key == AgendaKey.TODO && pendingCommand == null -> {
+                            onTodoAtCursor()
+                            true
+                        }
+                        else -> false
+                    }
+                }
+            }
             .pointerInput(filterPanelOpen) {
                 var totalDrag = 0f
                 detectHorizontalDragGestures(
@@ -564,116 +651,44 @@ fun AgendaScreen(
                         state.sections.isEmpty() && state.dateGroups.isEmpty() -> AgendaEmpty()
 
                         else -> LazyColumn(
+                            state = listState,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .testTag("agenda-list"),
                             contentPadding = PaddingValues(vertical = 8.dp),
                         ) {
-                            // T-249/T-275 (S-043 FR-13): «Даты» — вид по
-                            // умолчанию, только датированные записи модели,
-                            // сгруппированные по дате ↑ с дневными заголовками
-                            // (формат дня как в WEEK; на offset 0 просрочка — в
-                            // дне сегодня перед сегодняшними, при сдвиге окна —
-                            // под своими датами). Записей без даты здесь нет —
-                            // они в «Неделе»/«Списке» секцией «Без даты».
-                            if (state.viewMode == AgendaViewMode.DATES) {
-                                for (day in state.dateGroups) {
-                                    val date = day.date ?: continue
-                                    // T-275: date groups are pre-ordered by
-                                    // AgendaPresentation (overdue first on the
-                                    // today group, timed-first inside a day) —
-                                    // reordering here would move today's timed
-                                    // rows above the overdue prefix.
-                                    val entries = day.entries
-                                    val timeColumnChars =
-                                        entries.maxOfOrNull { timeTextOf(it).length } ?: 0
-                                    item(key = "dates-day-$date") {
-                                        AgendaDayHeader(date = date)
-                                    }
-                                    items(
-                                        items = entries,
-                                        key = { entry -> "dates-${entry.filePath}:${entry.startLine}" },
-                                    ) { entry ->
-                                        AgendaRow(
-                                            entry = entry,
-                                            today = state.today,
-                                            timeText = timeTextOf(entry),
-                                            timeColumnChars = timeColumnChars,
-                                            onOpen = { focus ->
-                                                handleRowTap(entry, focus)
-                                            },
-                                            onRefile = { onRefile(entry.filePath, entry.startLine) },
-                                            onProperties = {
-                                                onProperties(entry.filePath, entry.startLine)
-                                            },
+                            // S-053 FR-1 (T-289): ОДИН список — AgendaLayout.items.
+                            // Порядок (дни, секции, время, свёрнутые разделы)
+                            // строится чистой функцией; по этому же списку ходит
+                            // курсор, поэтому рендер и навигация не расходятся.
+                            val items = AgendaLayout.items(state)
+                            items(items = items, key = { item -> item.key }) { item ->
+                                when (item) {
+                                    is AgendaLayoutItem.DayHeader ->
+                                        AgendaDayHeader(date = item.date)
+
+                                    is AgendaLayoutItem.SectionHeader ->
+                                        AgendaSectionHeader(
+                                            section = item.section,
+                                            count = item.count,
+                                            collapsed = item.collapsed,
+                                            onToggle = { onToggleSection(item.section) },
                                         )
-                                    }
-                                }
-                            }
-                            for (section in state.sections) {
-                                val collapsed = section.section in state.collapsedSections
-                                item(key = "section-${section.section}") {
-                                    AgendaSectionHeader(
-                                        section = section,
-                                        collapsed = collapsed,
-                                        onToggle = { onToggleSection(section.section) },
+
+                                    is AgendaLayoutItem.Row -> AgendaRow(
+                                        entry = item.entry,
+                                        today = state.today,
+                                        timeText = item.timeText,
+                                        timeColumnChars = item.timeColumnChars,
+                                        cursored = item.key == state.cursorKey,
+                                        onOpen = { focus -> handleRowTap(item.entry, focus) },
+                                        onRefile = {
+                                            onRefile(item.entry.filePath, item.entry.startLine)
+                                        },
+                                        onProperties = {
+                                            onProperties(item.entry.filePath, item.entry.startLine)
+                                        },
                                     )
-                                }
-                                // Свёрнутый раздел показывает только заголовок со
-                                // счётчиком (S-023) — дневные заголовки тоже скрыты.
-                                if (!collapsed) {
-                                    // S-039 FR-A3/FR-D: порядок времени и колонка
-                                    // времени — только в дневных группах TODAY и
-                                    // THIS_WEEK; OVERDUE/NO_DATE — как раньше.
-                                    val timedSection = section.section == AgendaSection.TODAY ||
-                                        section.section == AgendaSection.THIS_WEEK
-                                    // S-031 FR-C1: дни внутри секции, NO_DATE — без
-                                    // заголовков (AgendaDays.group). T-249: «Список»
-                                    // рисует секции плоским списком — дневных
-                                    // заголовков нет (дневные группы остаются для
-                                    // порядка времени).
-                                    val dayHeaders = state.viewMode == AgendaViewMode.WEEK
-                                    for (day in AgendaDays.group(section.entries)) {
-                                        val entries = if (timedSection) {
-                                            AgendaTimeOrder.orderDay(day.entries)
-                                        } else {
-                                            day.entries
-                                        }
-                                        val timeColumnChars = if (timedSection) {
-                                            entries.maxOfOrNull { timeTextOf(it).length } ?: 0
-                                        } else {
-                                            0
-                                        }
-                                        val date = day.date
-                                        if (date != null && dayHeaders) {
-                                            item(key = "day-${section.section}-$date") {
-                                                AgendaDayHeader(date = date)
-                                            }
-                                        }
-                                        items(
-                                            items = entries,
-                                            // T-249: ключ скоупится секцией — при
-                                            // отрицательном weekOffset запись может
-                                            // быть и в OVERDUE, и в THIS_WEEK.
-                                            key = { entry ->
-                                                "${section.section}-${entry.filePath}:${entry.startLine}"
-                                            },
-                                        ) { entry ->
-                                            AgendaRow(
-                                                entry = entry,
-                                                today = state.today,
-                                                timeText = timeTextOf(entry),
-                                                timeColumnChars = timeColumnChars,
-                                                onOpen = { focus ->
-                                                    handleRowTap(entry, focus)
-                                                },
-                                                onRefile = { onRefile(entry.filePath, entry.startLine) },
-                                                onProperties = {
-                                                    onProperties(entry.filePath, entry.startLine)
-                                                },
-                                            )
-                                        }
-                                    }
                                 }
                             }
                         }
@@ -1051,17 +1066,6 @@ private fun AgendaModeline(state: AgendaUiState, indexStatus: IndexStatus) {
 }
 
 /**
- * Колонка времени строки (S-039 FR-D1): `H:MM` (час без ведущего нуля),
- * при диапазоне — `H:MM-H:MM`; пустая строка для untimed-записи.
- */
-private fun timeTextOf(entry: AgendaEntry): String {
-    val start = entry.startTime ?: return ""
-    val text = start.hour.toString() + ":" + start.minute.toString().padStart(2, '0')
-    val end = entry.endTime ?: return text
-    return text + "-" + end.hour.toString() + ":" + end.minute.toString().padStart(2, '0')
-}
-
-/**
  * Компактная строка текста (T-263, M60): `lineHeight = fontSize × 1.2`.
  *
  * M3-типографика задаёт межстрочный интервал в sp (16sp у `bodySmall`, 20sp
@@ -1087,17 +1091,18 @@ private fun TextStyle.compactLineHeight(factor: Float = 1.2f): TextStyle {
  */
 @Composable
 private fun AgendaSectionHeader(
-    section: AgendaSectionData,
+    section: AgendaSection,
+    count: Int,
     collapsed: Boolean,
     onToggle: () -> Unit,
 ) {
-    val color = when (section.section) {
+    val color = when (section) {
         AgendaSection.OVERDUE -> MaterialTheme.colorScheme.error
         AgendaSection.TODAY -> MaterialTheme.colorScheme.primary
         AgendaSection.THIS_WEEK -> MaterialTheme.colorScheme.secondary
         AgendaSection.NO_DATE -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    val title = sectionTitle(section.section)
+    val title = sectionTitle(section)
     val foldDescription = stringResource(
         if (collapsed) R.string.agenda_expand_section else R.string.agenda_collapse_section,
     )
@@ -1106,7 +1111,7 @@ private fun AgendaSectionHeader(
             .fillMaxWidth()
             .clickable(onClick = onToggle)
             .padding(horizontal = 16.dp, vertical = 4.dp)
-            .testTag("agenda-section-${section.section.name.lowercase()}"),
+            .testTag("agenda-section-${section.name.lowercase()}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -1114,13 +1119,13 @@ private fun AgendaSectionHeader(
             modifier = Modifier
                 .width(18.dp)
                 .semantics { contentDescription = foldDescription }
-                .testTag("agenda-section-toggle-${section.section.name.lowercase()}"),
+                .testTag("agenda-section-toggle-${section.name.lowercase()}"),
             style = MaterialTheme.typography.titleSmall.compactLineHeight(),
             color = color,
         )
         Spacer(Modifier.width(4.dp))
         Text(
-            text = "$title (${section.count})",
+            text = "$title ($count)",
             style = MaterialTheme.typography.titleSmall.compactLineHeight(),
             color = color,
         )
@@ -1177,6 +1182,8 @@ private fun AgendaRow(
     timeText: String = "",
     /** Ширина колонки времени в символах; 0 — колонка не рендерится. */
     timeColumnChars: Int = 0,
+    /** S-053 FR-5: строка под курсором повестки (hl-line-подобная подсветка). */
+    cursored: Boolean = false,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val faces = LocalOrgFaces.current
@@ -1190,7 +1197,15 @@ private fun AgendaRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(
+                    if (cursored) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        Color.Transparent
+                    },
+                )
                 .testTag("agenda-row-${entry.filePath}-${entry.startLine}")
+                .semantics { selected = cursored }
                 .combinedClickable(
                     // T-249 (S-043 FR-7): короткий тап — открыть БЕЗ сужения
                     // (initialFocus=false, скролл к строке заголовка); переход

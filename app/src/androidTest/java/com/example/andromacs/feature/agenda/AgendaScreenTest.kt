@@ -4,6 +4,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -51,6 +57,7 @@ import java.time.LocalTime
 import java.time.temporal.IsoFields
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -68,6 +75,7 @@ import org.junit.runner.RunWith
  * сужения, долгий — меню), верхней шапки нет — нижняя панель ‹ метка › +
  * фильтры, 3 режима вида, тег-чипы, справка через M-x `agenda-help`.
  */
+@OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class AgendaScreenTest {
 
@@ -1608,6 +1616,154 @@ class AgendaScreenTest {
                 lookup,
             )
         }
+    }
+
+    // ---- Курсор строки и клавиши f/b/t (S-053, T-289) -------------------
+
+    /**
+     * Курсор: экран владеет ключом (как VM) — подсветка/вызовы проверяются
+     * без ViewModel.
+     */
+    private fun setCursorContent(
+        onTodoAtCursor: () -> Unit = {},
+        onCycleTodo: ((String, Int) -> Unit)? = null,
+    ): () -> AgendaUiState {
+        var state by mutableStateOf(
+            AgendaUiState(
+                groups = groups(),
+                loading = false,
+                today = today,
+                viewMode = AgendaViewMode.DATES,
+            ),
+        )
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = state,
+                    onCursorMove = { delta ->
+                        state = state.copy(
+                            cursorKey = moveCursor(state, delta),
+                        )
+                    },
+                    onTodoAtCursor = {
+                        onTodoAtCursor()
+                        val entry = state.cursorKey?.let { key ->
+                            AgendaLayout.items(state)
+                                .filterIsInstance<AgendaLayoutItem.Row>()
+                                .firstOrNull { it.key == key }
+                                ?.entry
+                        }
+                        if (entry != null) onCycleTodo?.invoke(entry.filePath, entry.startLine)
+                        else state = state.copy(
+                            cursorKey = moveCursor(state, +1),
+                        )
+                    },
+                    onCycleTodo = onCycleTodo,
+                )
+            }
+        }
+        return { state }
+    }
+
+    private fun moveCursor(state: AgendaUiState, delta: Int): String? =
+        AgendaCursor.move(AgendaLayout.items(state), state.cursorKey, delta).key
+
+    @Test
+    fun cursor_fThenB_movesTheHighlight() {
+        val stateOf = setCursorContent()
+        composeRule.onNodeWithTag("agenda-keyboard-root").performSemanticsAction(
+            SemanticsActions.RequestFocus,
+        )
+        composeRule.waitForIdle()
+
+        composeRule.onRoot().performKeyInput { keyDown(Key.F); keyUp(Key.F) }
+        composeRule.waitForIdle()
+        assertEquals("dates-a.org:0", stateOf().cursorKey)
+
+        composeRule.onRoot().performKeyInput { keyDown(Key.F); keyUp(Key.F) }
+        composeRule.waitForIdle()
+        assertEquals("dates-a.org:1", stateOf().cursorKey)
+
+        composeRule.onRoot().performKeyInput { keyDown(Key.B); keyUp(Key.B) }
+        composeRule.waitForIdle()
+        assertEquals("dates-a.org:0", stateOf().cursorKey)
+    }
+
+    @Test
+    fun cursor_tWithoutCursorOnlyPlacesIt() {
+        var cycles = 0
+        val stateOf = setCursorContent(onCycleTodo = { _, _ -> cycles++ })
+        composeRule.onNodeWithTag("agenda-keyboard-root").performSemanticsAction(
+            SemanticsActions.RequestFocus,
+        )
+        composeRule.waitForIdle()
+
+        composeRule.onRoot().performKeyInput { keyDown(Key.T); keyUp(Key.T) }
+        composeRule.waitForIdle()
+
+        assertEquals(0, cycles)
+        assertEquals("dates-a.org:0", stateOf().cursorKey)
+    }
+
+    @Test
+    fun cursor_tCyclesTodoOfTheCursoredRow() {
+        val calls = mutableListOf<Pair<String, Int>>()
+        setCursorContent(onCycleTodo = { path, line -> calls += path to line })
+        composeRule.onNodeWithTag("agenda-keyboard-root").performSemanticsAction(
+            SemanticsActions.RequestFocus,
+        )
+        composeRule.waitForIdle()
+        composeRule.onRoot().performKeyInput { keyDown(Key.F); keyUp(Key.F) }
+        composeRule.onRoot().performKeyInput { keyDown(Key.F); keyUp(Key.F) }
+        composeRule.waitForIdle()
+
+        composeRule.onRoot().performKeyInput { keyDown(Key.T); keyUp(Key.T) }
+        composeRule.waitForIdle()
+
+        // Второй ряд DATES — сегодняшняя запись «Today» (line = 1).
+        assertEquals(listOf("a.org" to 1), calls)
+    }
+
+    @Test
+    fun cursor_rowUnderCursorIsSelected() {
+        setCursorContent()
+        composeRule.onNodeWithTag("agenda-keyboard-root").performSemanticsAction(
+            SemanticsActions.RequestFocus,
+        )
+        composeRule.onRoot().performKeyInput { keyDown(Key.F); keyUp(Key.F) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("agenda-row-a.org-0").assertIsSelected()
+    }
+
+    @Test
+    fun cursor_isInertWhileTheFilterPanelIsOpen() {
+        var state by mutableStateOf(
+            AgendaUiState(groups = groups(), loading = false, today = today),
+        )
+        composeRule.setContent {
+            AndromacsTheme {
+                var open by remember { mutableStateOf(true) }
+                AgendaScreen(
+                    state = state,
+                    filterPanelOpen = open,
+                    onOpenFilterPanel = { open = true },
+                    onCloseFilterPanel = { open = false },
+                    onCursorMove = { delta ->
+                        state = state.copy(cursorKey = moveCursor(state, delta))
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("agenda-keyboard-root").performSemanticsAction(
+            SemanticsActions.RequestFocus,
+        )
+        composeRule.onRoot().performKeyInput { keyDown(Key.F); keyUp(Key.F) }
+        composeRule.waitForIdle()
+
+        assertNull(state.cursorKey)
     }
 
     private fun groups() = AgendaGroups(

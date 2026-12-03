@@ -92,6 +92,13 @@ data class AgendaUiState(
      * counted from it, so the rows never depend on the wall clock.
      */
     val today: LocalDate = LocalDate.now(),
+    /**
+     * Row cursor of the agenda (S-053 FR-2/FR-8, T-288): the `LazyColumn` key
+     * of the row (`<view/section>-<filePath>:<startLine>`), `null` — no cursor
+     * yet. Lives in the state so it survives reloads, view-mode switches and
+     * filters; the screen paints the row and the keyboard layer moves it.
+     */
+    val cursorKey: String? = null,
 ) {
     /**
      * Sections visible in the selected view mode (T-249); empty sections are
@@ -150,6 +157,12 @@ class AgendaViewModel(
 
     private var loadJob: Job? = null
     private var refreshDebounceJob: Job? = null
+
+    /**
+     * Row index of the cursor at the last known layout (S-053 FR-8): the
+     * fallback anchor when the cursor's row disappears on a reload.
+     */
+    private var lastCursorIndex: Int? = null
 
     /**
      * Monotonic count of subscription invalidations (index pass / mirror sync)
@@ -268,16 +281,19 @@ class AgendaViewModel(
             loadedWeekSpan = weekSpan
             baseGroups = groups
             val filtered = AgendaFilters.apply(groups, filter)
-            _state.value = _state.value.copy(
-                loading = false,
-                groups = filtered,
-                errorMessage = null,
-                source = AgendaSource.NATIVE,
-                engineError = false,
-                engineStale = false,
-                truncated = false,
-                availableTodoKeywords = AgendaFilters.availableTodoKeywords(groups),
-                availableTags = AgendaFilters.availableTags(groups),
+            _state.value = withReanchoredCursor(
+                previous = _state.value,
+                next = _state.value.copy(
+                    loading = false,
+                    groups = filtered,
+                    errorMessage = null,
+                    source = AgendaSource.NATIVE,
+                    engineError = false,
+                    engineStale = false,
+                    truncated = false,
+                    availableTodoKeywords = AgendaFilters.availableTodoKeywords(groups),
+                    availableTags = AgendaFilters.availableTags(groups),
+                ),
             )
             // T-131: log what the user actually sees (post-filter section counts).
             AppLog.event(
@@ -312,13 +328,16 @@ class AgendaViewModel(
     }
 
     private fun applyFilter(filter: AgendaFilter) {
-        val previous = _state.value.filter
-        _state.value = _state.value.copy(
+        val previous = _state.value
+        val previousIndex = lastCursorIndex
+            ?: AgendaCursor.indexOf(AgendaLayout.items(previous), previous.cursorKey)
+        _state.value = previous.copy(
             filter = filter,
             groups = AgendaFilters.apply(baseGroups, filter),
         )
+        _state.value = reanchorTo(_state.value, previous, previousIndex)
         // A tag change reloads the groups; the default view is native (S-042).
-        if (previous.tags != filter.tags) refresh()
+        if (previous.filter.tags != filter.tags) refresh()
     }
 
     /**
@@ -450,7 +469,19 @@ class AgendaViewModel(
             "ui.agenda.mode",
             attributes = mapOf("mode" to viewMode.name.lowercase()),
         )
-        _state.value = _state.value.copy(viewMode = viewMode)
+        val previous = _state.value
+        val previousIndex = AgendaCursor.indexOf(
+            AgendaLayout.items(previous),
+            previous.cursorKey,
+        )
+        val next = previous.copy(viewMode = viewMode)
+        // S-053 FR-8: the cursor follows its entry into the new mode.
+        val reanchored = AgendaCursor.reanchor(
+            items = AgendaLayout.items(next),
+            currentKey = previous.cursorKey,
+            previousIndex = previousIndex,
+        )
+        _state.value = next.copy(cursorKey = reanchored)
     }
 
     /** Week navigation (S-043 FR-13, T-249): one week back / forward. */
@@ -475,6 +506,7 @@ class AgendaViewModel(
             attributes = mapOf("offset" to offset.toString()),
         )
         if (!_state.value.queryActive && maxOf(1, offset + 1) != loadedWeekSpan) refresh()
+        else _state.value = withReanchoredCursor(_state.value, _state.value)
     }
 
     /**
@@ -492,13 +524,18 @@ class AgendaViewModel(
             attributes = mapOf("section" to section.name.lowercase()),
         )
         val collapsed = _state.value.collapsedSections
-        _state.value = _state.value.copy(
+        val previous = _state.value
+        val previousIndex = AgendaCursor.indexOf(AgendaLayout.items(previous), previous.cursorKey)
+        val next = previous.copy(
             collapsedSections = if (section in collapsed) {
                 collapsed - section
             } else {
                 collapsed + section
             },
         )
+        // S-053 FR-8: collapsing hides the section's rows — the cursor must not
+        // stay on an invisible row.
+        _state.value = reanchorTo(next, previous, previousIndex)
     }
 
     fun retry() {
@@ -508,6 +545,94 @@ class AgendaViewModel(
         } else {
             refresh()
         }
+    }
+
+    // ---- Row cursor (S-053, T-288) --------------------------------------
+
+    /**
+     * Moves the row cursor by [delta] rows (S-053 FR-2): `+1` — next row,
+     * `-1` — previous row, no wrap-around. Without a cursor the first press
+     * lands on the first (forward) or last (backward) row. Rows only — day and
+     * section headers are skipped by construction of [AgendaLayout].
+     *
+     * Journal: `ui.agenda.key` with `command=next-row|previous-row`,
+     * `source` (keyboard path) and `boundary=true` when the cursor sits on an
+     * edge. No paths or titles — privacy (S-053 §9).
+     */
+    fun moveCursor(delta: Int, source: String = "hardware"): String? {
+        val current = _state.value
+        val items = AgendaLayout.items(current)
+        // Index of the row the cursor is on, before the move — the fallback
+        // anchor if the row disappears on the next reload.
+        val previousIndex = AgendaCursor.indexOf(items, current.cursorKey)
+        val result = AgendaCursor.move(items, current.cursorKey, delta)
+        _state.value = current.copy(cursorKey = result.key)
+        lastCursorIndex = AgendaCursor.indexOf(items, result.key).takeIf { it >= 0 }
+            ?: previousIndex
+        AppLog.event(
+            "ui.agenda.key",
+            attributes = buildMap {
+                put("command", if (delta < 0) "previous-row" else "next-row")
+                put("source", source)
+                if (result.boundary) put("boundary", "true")
+            },
+        )
+        return result.key
+    }
+
+    /** Places the cursor on [key] (a layout row key) when such a row exists. */
+    fun setCursor(key: String?) {
+        val items = AgendaLayout.items(_state.value)
+        val valid = key != null && AgendaCursor.rowKeys(items).contains(key)
+        lastCursorIndex = if (valid) AgendaCursor.indexOf(items, key) else lastCursorIndex
+        _state.value = _state.value.copy(cursorKey = if (valid) key else null)
+    }
+
+    fun clearCursor() {
+        lastCursorIndex = null
+        _state.value = _state.value.copy(cursorKey = null)
+    }
+
+    /** Entry under the cursor, or `null`. */
+    fun cursorEntry(): com.example.andromacs.core.parser.AgendaEntry? {
+        val key = _state.value.cursorKey ?: return null
+        return AgendaLayout.items(_state.value)
+            .filterIsInstance<AgendaLayoutItem.Row>()
+            .firstOrNull { it.key == key }
+            ?.entry
+    }
+
+    /**
+     * Re-anchors the cursor after the list was rebuilt (S-053 FR-8): same row
+     * key → same place; the entry moved to another section/view → follow the
+     * entry; the entry is gone (became DONE, filtered out, its day left the
+     * window) → clamp by the last known row index.
+     */
+    private fun withReanchoredCursor(
+        previous: AgendaUiState,
+        next: AgendaUiState,
+    ): AgendaUiState {
+        if (previous.cursorKey == null) return next
+        val previousIndex = lastCursorIndex
+            ?: AgendaCursor.indexOf(AgendaLayout.items(previous), previous.cursorKey)
+        return reanchorTo(next, previous, previousIndex)
+    }
+
+    /** Applies [AgendaCursor.reanchor] to [next] using [previousIndex] as fallback. */
+    private fun reanchorTo(
+        next: AgendaUiState,
+        previous: AgendaUiState,
+        previousIndex: Int,
+    ): AgendaUiState {
+        if (previous.cursorKey == null) return next
+        val items = AgendaLayout.items(next)
+        val key = AgendaCursor.reanchor(
+            items = items,
+            currentKey = previous.cursorKey,
+            previousIndex = previousIndex,
+        )
+        lastCursorIndex = AgendaCursor.indexOf(items, key).takeIf { it >= 0 }
+        return next.copy(cursorKey = key)
     }
 
     companion object {

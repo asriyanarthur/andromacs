@@ -1,0 +1,81 @@
+# T-289: Повестка — клавиши `f`/`b`/`t`, подсветка курсора, единый рендер
+
+- **ID:** T-289
+- **Статус:** `in-progress`
+- **Milestone:** M70
+- **Связь со спецификацией:** [S-053](../specs/S-053-agenda-editable-cursor.md)
+  (FR-1…FR-7; AC-2, AC-4, AC-5, AC-6)
+- **Обоснование выбора движка:** `Rust/нативно` — UI-слой клавиш и подсветки;
+  запись TODO — существующий `TodoCycleRepository` → save-pipeline (ADR-0023).
+  Emacs-sidecar не требуется.
+
+## Контекст
+
+После T-288 есть `AgendaLayout.items`, `AgendaUiState.cursorKey`,
+`AgendaViewModel.moveCursor/anchorCursor`. Экран всё ещё рисует строки двумя
+ветками и не слушает клавиатуру.
+
+## Описание работы
+
+1. `AgendaScreen`: рендер `LazyColumn` из `AgendaLayout.items(state)` —
+   `DayHeader` → `AgendaDayHeader`, `SectionHeader` → `AgendaSectionHeader`,
+   `Row` → `AgendaRow`; testTag'и (`agenda-row-*`, `agenda-day-*`,
+   `agenda-section-*`, `agenda-list`) сохраняются.
+2. `AgendaKeys.kt`: `enum class AgendaKey { NEXT_ROW, PREVIOUS_ROW, TODO }` +
+   `fun forHardwareKey(key: Key, ctrl: Boolean, alt: Boolean): AgendaKey?`
+   (`F`/`N`/`C-f`/`C-n` → NEXT; `B`/`P`/`C-b`/`C-p` → PREVIOUS; `T` без
+   модификаторов → TODO).
+3. `AgendaScreen`: `FocusRequester` + `focusable()` + `onPreviewKeyEvent` на
+   корневом `Box`; слой инертен при `mxSheetOpen`, `filterPanelOpen`,
+   `planningTarget != null`, `pendingCommand != null` (FR-4); фокус
+   возвращается через `LaunchedEffect` на закрытие диалогов.
+4. Строка курсора: фон `primaryContainer` + `semantics { selected = true }`
+   (тег строки прежний); `LazyListState` + скролл к индексу строки
+   (`animateScrollToItem` для шага 1, `scrollToItem` для держания).
+5. `t` → `onCycleTodo(entry.filePath, entry.startLine)` (S-051), курсор
+   ре-анкерится после `refreshKey` (S-051 FR-4). Без курсора `t` только
+   ставит курсор.
+6. Журнал `ui.agenda.key` (`command`, `source=hardware`, `boundary`).
+7. Instrumented-тесты `AgendaScreenTest`: `performKeyInput` для `f`/`b`/`t`,
+   инертность при M-x/панели, `t` без курсора.
+
+## Acceptance criteria
+
+- **AC-1.** `f`/`b` (и `C-f`/`C-b`, `n`/`p`) двигают курсор, подсветка
+  переезжает, строка проскроллена в видимую область.
+- **AC-2.** `t` меняет TODO строки под курсором (колбэк `onCycleTodo` с
+  `(filePath, startLine)`); без курсора `t` только ставит курсор.
+- **AC-3.** Клавиши инертны при открытом M-x/панели фильтров/DatePicker;
+  pending-row (S-051) работает как раньше; фокус возвращается после закрытия.
+- **AC-4.** Подсветка читаема в light и dark (visual sanity); `selected`
+  виден тестам.
+- **AC-5.** Журнал `ui.agenda.key` без путей/заголовков.
+- **AC-6.** `AgendaScreenTest`, `AgendaViewModelTest`, `AgendaLayoutTest`
+  зелёные; `./gradlew :app:assembleDebug` проходит.
+
+## Проверки
+
+- `./gradlew :app:testDebugUnitTest`
+- R-INSTR: `./gradlew :app:connectedDebugAndroidTest
+  -Pandroid.testInstrumentationRunnerArguments.class=com.example.andromacs.feature.agenda.AgendaScreenTest`
+- visual sanity: эмулятор, скриншоты light+dark, `uiautomator dump`.
+- `./gradlew :app:assembleDebug` перед деплоем.
+
+## Запреты
+
+- Не менять `AgendaPresentation`, M-x-реестр, pending-row-логику S-051.
+- Не менять save-pipeline/Room/parser.
+- Не добавлять зависимости и string-ресурсы (FR: новых строк нет).
+- Не ломать testTag'и, на которые опираются Maestro-флоу.
+
+## Затронутые файлы
+
+- `app/src/main/java/com/example/andromacs/feature/agenda/AgendaScreen.kt`
+- `app/src/main/java/com/example/andromacs/feature/agenda/AgendaKeys.kt` (new)
+- `app/src/androidTest/java/com/example/andromacs/feature/agenda/AgendaScreenTest.kt`
+
+## История изменений
+
+| Дата | Что изменилось |
+|---|---|
+| 2026-12-03 | Создано (S-053 accepted 2026-12-03 «принимаю») |
