@@ -91,4 +91,4 @@ L (3+ дней в терминах проекта; фактически — од
 
 | Дата | Что изменилось |
 |---|---|
-| 2026-12-03 | Создано и реализовано: forAgenda 7→15, pending-row + 8 org-действий, DatePicker, refreshKey, backGuard pending; MxCommandsTest 42/0, AgendaScreenTest 60/0, Maestro 00,70,75,80,85 5/5; Круги: 1; DeepSeek V4.1 Flash |
+| 2026-12-03 | Создано и реализовано: forAgenda 7→15, pending-row + 8 org-действий, DatePicker, refreshKey, backGuard pending; MxCommandsTest 42/0, AgendaScreenTest 60/0, Maestro 00,70,75,80,85 5/5; деплой — реестр (`bdd822b`); Круги: 1; DeepSeek V4.1 Flash |
