@@ -45,14 +45,13 @@
 > executor/executor-pro/tester/deployer — исторические
 > ([docs/15](15-agent-workflow.md) § «Роли и исполнение», R-MODEL).
 
-## M68 — M-x agenda: pending-row (S-051)
+## M69 — Глобальный clock-out + isearch Clocktable (S-052)
 
 | Задача | Название | Статус |
 |---|---|---|
-| T-285 | Agenda 7→15: pending-row + 8 org-действий, DatePicker, refresh | done (2026-12-03; MxCommandsTest 42/0, AgendaScreenTest 60/0, Maestro 00,70,75,80,85 5/5; Круги: 1; primary) |
+| T-286 | `clockOutAny` + clock-out в agenda/Occur/Clocktable + isearch Clocktable | done (2026-12-03; MxCommandsTest 42/0, MirrorClockRepositoryTest 2/0, ClocktableScreenTest 12/0, Maestro 00,99,105 3/3; Круги: 1; primary) |
 
-> Следующая волна — S-052 (глобальный `org-clock-out` + `isearch` в
-> `*Clocktable*`), после dogfood M68; в BACKLOG не заводится до спеки.
+> После dogfood M69 матрица S-049 закрыта: 30/30/16/10/10.
 
 ## Правила ведения
 

@@ -26,8 +26,8 @@ class MxCommandsTest {
         assertEquals(30, MxCommands.forMode(MxMode.OUTLINE).size)
         assertEquals(29, MxCommands.forMode(MxMode.EDITOR).size)
         assertEquals(7, MxCommands.forAgenda(true, true, true, true, true, true).size)
-        assertEquals(9, MxCommands.forMode(MxMode.OCCUR).size)
-        assertEquals(8, MxCommands.forMode(MxMode.CLOCKTABLE).size)
+        assertEquals(10, MxCommands.forMode(MxMode.OCCUR).size)
+        assertEquals(10, MxCommands.forMode(MxMode.CLOCKTABLE).size)
         // byId resolves the whole registry, including editor/agenda-only ids.
         MxCommands.REGISTRY.forEach { command ->
             assertEquals(command, MxCommands.byId(command.id))
@@ -244,6 +244,18 @@ class MxCommandsTest {
             List(8) { MxCommand.Kind.HEADING } + List(7) { MxCommand.Kind.FILE },
             commands.map { it.kind },
         )
+        // S-052: the global clock-out is the 16th command.
+        val withClockOut = MxCommands.forAgenda(
+            captureAvailable = true,
+            listBuffersAvailable = true,
+            switchBufferAvailable = true,
+            projectReplaceAvailable = true,
+            clocktableAvailable = true,
+            headingAvailable = true,
+            clockOutAvailable = true,
+        )
+        assertEquals(16, withClockOut.size)
+        assertTrue(withClockOut.any { it.id == MxCommands.ORG_CLOCK_OUT })
     }
 
     @Test
@@ -402,6 +414,7 @@ class MxCommandsTest {
                 MxCommands.LIST_BUFFERS,
                 MxCommands.ORG_AGENDA_LIST,
                 MxCommands.ORG_CAPTURE,
+                MxCommands.ORG_CLOCK_OUT,
                 MxCommands.ORG_CLOCKTABLE,
                 MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
                 MxCommands.PROJECT_REPLACE,
@@ -409,7 +422,7 @@ class MxCommandsTest {
             ),
             commands.map { it.id },
         )
-        assertEquals(9, commands.size)
+        assertEquals(10, commands.size)
         assertTrue(commands.all { it.kind == MxCommand.Kind.FILE })
         // occur itself stays hidden (results are already on screen); heading
         // commands need a headline target and are not part of this palette.
@@ -421,16 +434,17 @@ class MxCommandsTest {
         assertEquals(MxCommands.byId(MxCommands.LIST_BUFFERS), commands[2])
         assertEquals(MxCommands.byId(MxCommands.ORG_AGENDA_LIST), commands[3])
         assertEquals(MxCommands.byId(MxCommands.ORG_CAPTURE), commands[4])
-        assertEquals(MxCommands.byId(MxCommands.ORG_CLOCKTABLE), commands[5])
-        assertEquals(MxCommands.byId(MxCommands.PROJECT_QUERY_REPLACE_REGEXP), commands[6])
-        assertEquals(MxCommands.byId(MxCommands.PROJECT_REPLACE), commands[7])
-        assertEquals(MxCommands.byId(MxCommands.SWITCH_TO_BUFFER), commands[8])
+        assertEquals(MxCommands.byId(MxCommands.ORG_CLOCK_OUT), commands[5])
+        assertEquals(MxCommands.byId(MxCommands.ORG_CLOCKTABLE), commands[6])
+        assertEquals(MxCommands.byId(MxCommands.PROJECT_QUERY_REPLACE_REGEXP), commands[7])
+        assertEquals(MxCommands.byId(MxCommands.PROJECT_REPLACE), commands[8])
+        assertEquals(MxCommands.byId(MxCommands.SWITCH_TO_BUFFER), commands[9])
     }
 
     @Test
     fun `QUICK_OCCUR mirrors forOccur`() {
         assertEquals(MxCommands.forOccur(), MxCommands.QUICK_OCCUR)
-        assertEquals(9, MxCommands.QUICK_OCCUR.size)
+        assertEquals(10, MxCommands.QUICK_OCCUR.size)
     }
 
     @Test
@@ -937,6 +951,8 @@ class MxCommandsTest {
         MxCommands.ORG_REFILE,
         MxCommands.ORG_SET_PROPERTY,
         MxCommands.ORG_NARROW_TO_SUBTREE,
+        // S-052: global clock-out.
+        MxCommands.ORG_CLOCK_OUT,
     )
 
     /** Диспетчер *Occur* (OccurScreen.runMxCommand; S-049 FR-4). */
@@ -946,6 +962,7 @@ class MxCommandsTest {
         MxCommands.LIST_BUFFERS,
         MxCommands.ORG_AGENDA_LIST,
         MxCommands.ORG_CAPTURE,
+        MxCommands.ORG_CLOCK_OUT,
         MxCommands.ORG_CLOCKTABLE,
         MxCommands.PROJECT_REPLACE,
         MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
@@ -954,10 +971,12 @@ class MxCommandsTest {
 
     /** Диспетчер *Clocktable* (ClocktableScreen.runMxCommand; S-049 FR-4). */
     private val clocktableDispatchers = setOf(
+        MxCommands.ISEARCH_FORWARD,
         MxCommands.KILL_BUFFER,
         MxCommands.LIST_BUFFERS,
         MxCommands.ORG_AGENDA_LIST,
         MxCommands.ORG_CAPTURE,
+        MxCommands.ORG_CLOCK_OUT,
         MxCommands.ORG_CLOCKTABLE,
         MxCommands.PROJECT_REPLACE,
         MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
@@ -1006,6 +1025,7 @@ class MxCommandsTest {
             projectReplaceAvailable = true,
             clocktableAvailable = true,
             headingAvailable = true,
+            clockOutAvailable = true,
         ).map { it.id }.toSet()
         assertEquals(agendaDispatchers, registry)
         // Без колбэков палитра — подмножество диспетчеров (мёртвых пунктов нет).
@@ -1058,13 +1078,15 @@ class MxCommandsTest {
     fun `forClocktable is the buffer core plus the S-049 global commands`() {
         val commands = MxCommands.forClocktable()
 
-        // S-049 FR-4: buffer core + global capture/agenda/project pair.
+        // S-049 FR-4 + S-052: buffer core + isearch + global commands.
         assertEquals(
             listOf(
+                MxCommands.ISEARCH_FORWARD,
                 MxCommands.KILL_BUFFER,
                 MxCommands.LIST_BUFFERS,
                 MxCommands.ORG_AGENDA_LIST,
                 MxCommands.ORG_CAPTURE,
+                MxCommands.ORG_CLOCK_OUT,
                 MxCommands.ORG_CLOCKTABLE,
                 MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
                 MxCommands.PROJECT_REPLACE,
@@ -1072,11 +1094,11 @@ class MxCommandsTest {
             ),
             commands.map { it.id },
         )
-        assertEquals(8, commands.size)
+        assertEquals(10, commands.size)
         assertTrue(commands.all { it.kind == MxCommand.Kind.FILE })
-        // Строчные команды и isearch неприменимы к статичному отчёту.
+        // Строчные команды неприменимы к статичному отчёту; isearch — S-052.
         assertTrue(commands.none { it.kind == MxCommand.Kind.HEADING })
-        assertTrue(commands.none { it.id == MxCommands.ISEARCH_FORWARD })
+        assertTrue(commands.any { it.id == MxCommands.ISEARCH_FORWARD })
         // Те же объекты реестра, что в палитре outline.
         assertTrue(commands.all { it in MxCommands.ALL })
     }

@@ -10,17 +10,16 @@
 
 ## Сейчас
 
-- **M68 (S-051):** agenda 7→15: pending-row + 8 строчных команд, T-285 done,
-  AC ожидается — [S-051](specs/S-051-mx-agenda-parity.md).
-- **Ранее закрыты M58–M60, M62–M67; T-278** — [архив milestone](history/milestones/README.md).
+- **M69 (S-052):** глобальный `org-clock-out` + isearch в `*Clocktable*`,
+  T-286 done, AC ожидается —
+  [S-052](specs/S-052-clock-out-and-clocktable-find.md).
+- **Ранее закрыты M58–M68; T-278** — [архив milestone](history/milestones/README.md).
 - **Процесс:** быстрый режим — DEFAULT (docs/15); регресс — по
   запросу/перед релизом; история — [архив](history/STATE-archive.md).
-- **Тестовая база:** M62: JVM 2227/0, EditorScreen 56/0 + Settings 10/0,
-  Maestro 7/7+5/5, check-90 PASS; T-278: EditorViewModel 68/0, Maestro 2/2;
-  M65: unit 1026/0, EditorScreen 65/0, Outline 78/0, Maestro 00+108 2/2;
-  M66: MxCommandsTest 41/0, Occur+Clocktable instrumented 44/0, Maestro 00,99,105 3/3;
-  M67: MxCommandsTest 41/0, EditorViewModelTest 71/0, EditorScreenTest 67/0, Maestro 00,100,106,107 4/4;
-  M68: MxCommandsTest 42/0, AgendaScreenTest 60/0, Maestro 00,70,75,80,85 5/5.
+- **Тестовая база:** M66: MxCommandsTest 41/0, Occur+Clocktable 44/0, Maestro 3/3;
+  M67: EditorViewModel 71/0, EditorScreen 67/0, Maestro 4/4;
+  M68: MxCommandsTest 42/0, AgendaScreen 60/0, Maestro 5/5;
+  M69: MirrorClock 2/0, ClocktableScreen 12/0, Maestro 3/3.
 - **Последний деплой:** [реестр деплоев](history/deployments.md).
 
 ## Milestones (сводка)
@@ -89,7 +88,8 @@
 | M65 | toggle-truncate-lines: обрезка строк через M-x, редактор + outline | S-048 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M65.md) |
 | M66 | M-x: единый реестр и первая волна выравнивания Occur/Clocktable | S-049 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M66.md) |
 | M67 | M-x редактора: 20→29 команд, cross-screen clean-only + export | S-050 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M67.md) |
-| M68 | M-x agenda: pending-row + 8 org-действий (7→15) | S-051 | в работе (T-285 done, AC ожидается) |
+| M68 | M-x agenda: pending-row + 8 org-действий (7→15) | S-051 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M68.md) |
+| M69 | Глобальный org-clock-out + isearch в *Clocktable* (30/30/16/10/10) | S-052 | в работе (T-286 done, AC ожидается) |
 
 ## Инфраструктура и процесс (текущее)
 

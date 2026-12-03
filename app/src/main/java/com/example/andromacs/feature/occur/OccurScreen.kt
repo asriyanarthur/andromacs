@@ -106,6 +106,8 @@ fun OccurRoute(
     onCloseFindPanel: () -> Unit = {},
     onSwitchToBuffer: (() -> Unit)? = null,
     onKillBuffer: (() -> Unit)? = null,
+    /** S-052: global `org-clock-out` (any mirrored file). */
+    onClockOut: (() -> Unit)? = null,
     /** S-049 FR-4: global capture from the buffer screen; `null` hides it. */
     onOpenCapture: (() -> Unit)? = null,
     /** S-049 FR-4: clocktable for the file of the occur snapshot. */
@@ -145,6 +147,7 @@ fun OccurRoute(
         onCloseFindPanel = onCloseFindPanel,
         onSwitchToBuffer = onSwitchToBuffer,
         onKillBuffer = onKillBuffer,
+        onClockOut = onClockOut,
         onOpenCapture = onOpenCapture,
         onClocktable = onClocktable,
         onOpenAgenda = onOpenAgenda,
@@ -199,6 +202,8 @@ fun OccurScreen(
     onCloseFindPanel: () -> Unit = {},
     onSwitchToBuffer: (() -> Unit)? = null,
     onKillBuffer: (() -> Unit)? = null,
+    /** S-052: global `org-clock-out` (any mirrored file). */
+    onClockOut: (() -> Unit)? = null,
     /** S-049 FR-4: global capture from the buffer screen; `null` hides it. */
     onOpenCapture: (() -> Unit)? = null,
     /** S-049 FR-4: clocktable for the file of the occur snapshot. */
@@ -288,6 +293,7 @@ fun OccurScreen(
     // snapshot's file — without it the command would be a dead item.
     val mxCommands = remember(
         snapshot,
+        onClockOut,
         onOpenCapture,
         onClocktable,
         onOpenAgenda,
@@ -295,6 +301,7 @@ fun OccurScreen(
     ) {
         MxCommands.forOccur().filter { command ->
             when (command.id) {
+                MxCommands.ORG_CLOCK_OUT -> onClockOut != null
                 MxCommands.ORG_CAPTURE -> onOpenCapture != null
                 MxCommands.ORG_CLOCKTABLE ->
                     onClocktable != null && snapshot?.sourcePath != null
@@ -321,6 +328,8 @@ fun OccurScreen(
             MxCommands.KILL_BUFFER -> onKillBuffer?.invoke()
             MxCommands.LIST_BUFFERS -> onOpenDrawer?.invoke()
             MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
+            // S-052: global clock-out.
+            MxCommands.ORG_CLOCK_OUT -> onClockOut?.invoke()
             // S-049 FR-4: global capture / agenda / clocktable / project pair.
             MxCommands.ORG_CAPTURE -> onOpenCapture?.invoke()
             MxCommands.ORG_CLOCKTABLE -> onClocktable?.invoke(snapshot?.sourcePath)

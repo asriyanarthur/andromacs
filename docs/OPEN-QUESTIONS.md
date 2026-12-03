@@ -220,3 +220,5 @@
 | OQ-S050-1 | `org-query` в редакторе | открыт (дефолт: нет — результаты outline-спаны, в редакторе есть isearch/occur/replace; пересмотр — запрос владельца) | [S-050](specs/S-050-mx-parity.md) |
 | OQ-S051-1 | `org-clock-out` на agenda | открыт (S-052: нужен глобальный резолвер активного CLOCK) | [S-051](specs/S-051-mx-agenda-parity.md) |
 | OQ-S051-2 | Ошибки agenda edit-команд | открыт (v1: refresh + журнал, без диалога; пересмотр — dogfood) | [S-051](specs/S-051-mx-agenda-parity.md) |
+| OQ-S052-1 | Обратная связь при clock-out без активного CLOCK | открыт (v1: молча/журнал; пересмотр — dogfood) | [S-052](specs/S-052-clock-out-and-clocktable-find.md) |
+| OQ-S052-2 | Скролл к текущему матчу в `*Clocktable*` | открыт (v1: только подсветка/счётчик; пересмотр — длинный отчёт) | [S-052](specs/S-052-clock-out-and-clocktable-find.md) |

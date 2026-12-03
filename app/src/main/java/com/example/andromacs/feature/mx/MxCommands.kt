@@ -180,8 +180,14 @@ object MxCommands {
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_isearch_forward,
             // S-043 FR-5 (T-254): +алиас find (emacs-имя команды поиска).
+            // S-052: +*Clocktable* (панель поиска по отчёту).
             aliases = listOf("найти", "поиск", "find"),
-            modes = OUTLINE_EDITOR_OCCUR,
+            modes = setOf(
+                MxMode.OUTLINE,
+                MxMode.EDITOR,
+                MxMode.OCCUR,
+                MxMode.CLOCKTABLE,
+            ),
         ),
         MxCommand(
             id = KILL_BUFFER,
@@ -236,7 +242,7 @@ object MxCommands {
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_org_clock_out,
             aliases = listOf("отсчёт", "таймер"),
-            modes = OUTLINE_EDITOR,
+            modes = ALL_MODES,
         ),
         // S-045 FR-C2.1 (T-258): отчёт времени org-clocktable — движковая
         // команда («(Emacs)»), общий диспетчер agenda/outline/editor.
@@ -453,12 +459,14 @@ object MxCommands {
         projectReplaceAvailable: Boolean = false,
         clocktableAvailable: Boolean = false,
         headingAvailable: Boolean = false,
+        clockOutAvailable: Boolean = false,
     ): List<MxCommand> = forMode(MxMode.AGENDA).filter { command ->
         when (command.id) {
             AGENDA_HELP -> helpAvailable
             LIST_BUFFERS -> listBuffersAvailable
             ORG_CAPTURE -> captureAvailable
             ORG_CLOCKTABLE -> clocktableAvailable
+            ORG_CLOCK_OUT -> clockOutAvailable
             PROJECT_QUERY_REPLACE_REGEXP,
             PROJECT_REPLACE,
             -> projectReplaceAvailable

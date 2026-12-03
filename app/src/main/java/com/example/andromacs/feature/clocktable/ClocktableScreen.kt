@@ -3,6 +3,7 @@ package com.example.andromacs.feature.clocktable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -11,8 +12,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,9 +31,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
 import com.example.andromacs.R
 import com.example.andromacs.core.emacs.ClockTableParams
+import com.example.andromacs.core.parser.TextFind
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.buffer.ClocktableSnapshot
@@ -63,6 +69,8 @@ fun ClocktableRoute(
     onSwitchToBuffer: (() -> Unit)? = null,
     onKillBuffer: (() -> Unit)? = null,
     onRerun: (() -> Unit)? = null,
+    /** S-052: global `org-clock-out` (any mirrored file). */
+    onClockOut: (() -> Unit)? = null,
     /** S-049 FR-4: global capture from the report screen; `null` hides it. */
     onOpenCapture: (() -> Unit)? = null,
     /** S-049 FR-4: typed navigation to the agenda. */
@@ -91,6 +99,7 @@ fun ClocktableRoute(
         onSwitchToBuffer = onSwitchToBuffer,
         onKillBuffer = onKillBuffer,
         onRerun = onRerun,
+        onClockOut = onClockOut,
         onOpenCapture = onOpenCapture,
         onOpenAgenda = onOpenAgenda,
         onProjectReplace = onProjectReplace,
@@ -117,6 +126,8 @@ fun ClocktableScreen(
     onSwitchToBuffer: (() -> Unit)? = null,
     onKillBuffer: (() -> Unit)? = null,
     onRerun: (() -> Unit)? = null,
+    /** S-052: global `org-clock-out` (any mirrored file). */
+    onClockOut: (() -> Unit)? = null,
     /** S-049 FR-4: global capture from the report screen; `null` hides it. */
     onOpenCapture: (() -> Unit)? = null,
     /** S-049 FR-4: typed navigation to the agenda. */
@@ -131,9 +142,10 @@ fun ClocktableScreen(
     // M-x palette of the buffer (the OccurScreen pattern): the dispatcher
     // mirrors the outline runMxCommand (target=buffer) and, after S-049
     // FR-4, also carries the global capture/agenda/project commands.
-    val mxCommands = remember(onOpenCapture, onOpenAgenda, onProjectReplace) {
+    val mxCommands = remember(onClockOut, onOpenCapture, onOpenAgenda, onProjectReplace) {
         MxCommands.forClocktable().filter { command ->
             when (command.id) {
+                MxCommands.ORG_CLOCK_OUT -> onClockOut != null
                 MxCommands.ORG_CAPTURE -> onOpenCapture != null
                 MxCommands.ORG_AGENDA_LIST -> onOpenAgenda != null
                 MxCommands.PROJECT_REPLACE,
@@ -144,6 +156,26 @@ fun ClocktableScreen(
         }
     }
     var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
+    // S-052: inplace find over the report text (the isearch-forward command).
+    var findOpen by rememberSaveable { mutableStateOf(false) }
+    var findQuery by rememberSaveable { mutableStateOf("") }
+    var currentMatch by remember { mutableStateOf(0) }
+    LaunchedEffect(findOpen) {
+        if (!findOpen) findQuery = ""
+    }
+    val findMatches = remember(snapshot?.table, findQuery) {
+        val table = snapshot?.table
+        if (table.isNullOrBlank() || findQuery.isBlank()) {
+            emptyList()
+        } else {
+            TextFind.matches(table, findQuery)
+        }
+    }
+    LaunchedEffect(findQuery) { currentMatch = 0 }
+    LaunchedEffect(findMatches.size) {
+        if (findMatches.isEmpty()) currentMatch = 0
+        else currentMatch = currentMatch.coerceIn(0, findMatches.lastIndex)
+    }
     val runMxCommand: (MxCommand) -> Unit = { command ->
         when (command.id) {
             MxCommands.KILL_BUFFER -> onKillBuffer?.invoke()
@@ -151,6 +183,10 @@ fun ClocktableScreen(
             MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
             // US-88: a new report replaces the table (the session dialog).
             MxCommands.ORG_CLOCKTABLE -> onRerun?.invoke()
+            // S-052: inplace find over the static report.
+            MxCommands.ISEARCH_FORWARD -> findOpen = true
+            // S-052: global clock-out.
+            MxCommands.ORG_CLOCK_OUT -> onClockOut?.invoke()
             // S-049 FR-4: global capture / agenda / project pair.
             MxCommands.ORG_CAPTURE -> onOpenCapture?.invoke()
             MxCommands.ORG_AGENDA_LIST -> onOpenAgenda?.invoke()
@@ -162,6 +198,7 @@ fun ClocktableScreen(
             MxCommands.LIST_BUFFERS,
             MxCommands.SWITCH_TO_BUFFER,
             MxCommands.ORG_CLOCKTABLE,
+            MxCommands.ISEARCH_FORWARD,
             -> "buffer"
             else -> "file"
         }
@@ -264,6 +301,84 @@ fun ClocktableScreen(
                                 .testTag("clocktable-truncated"),
                         )
                     }
+                    if (findOpen) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .testTag("clocktable-find-panel"),
+                        ) {
+                            OutlinedTextField(
+                                value = findQuery,
+                                onValueChange = { findQuery = it },
+                                singleLine = true,
+                                label = { Text(stringResource(R.string.outline_find_hint)) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("clocktable-find-input"),
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = if (findMatches.isEmpty()) {
+                                        "0/0"
+                                    } else {
+                                        "${currentMatch + 1}/${findMatches.size}"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("clocktable-find-count"),
+                                )
+                                TextButton(
+                                    onClick = {
+                                        if (findMatches.isNotEmpty()) {
+                                            currentMatch = (currentMatch - 1 + findMatches.size) %
+                                                findMatches.size
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("clocktable-find-prev"),
+                                ) { Text("‹") }
+                                TextButton(
+                                    onClick = {
+                                        if (findMatches.isNotEmpty()) {
+                                            currentMatch = (currentMatch + 1) % findMatches.size
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("clocktable-find-next"),
+                                ) { Text("›") }
+                                TextButton(
+                                    onClick = { findOpen = false },
+                                    modifier = Modifier.testTag("clocktable-find-close"),
+                                ) { Text("✕") }
+                            }
+                        }
+                    }
+                    val matchColor = MaterialTheme.colorScheme.primaryContainer
+                    val currentColor = MaterialTheme.colorScheme.primary
+                    val reportText = remember(
+                        snapshot.table,
+                        findMatches,
+                        currentMatch,
+                        matchColor,
+                        currentColor,
+                    ) {
+                        buildAnnotatedString {
+                            append(snapshot.table)
+                            findMatches.forEachIndexed { index, range ->
+                                addStyle(
+                                    SpanStyle(
+                                        background = if (index == currentMatch) {
+                                            currentColor
+                                        } else {
+                                            matchColor
+                                        },
+                                    ),
+                                    range.first,
+                                    range.last + 1,
+                                )
+                            }
+                        }
+                    }
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         if (snapshot.table.isBlank()) {
                             // Defensive: org normally returns a zero table for
@@ -290,7 +405,7 @@ fun ClocktableScreen(
                                     .padding(16.dp),
                             ) {
                                 Text(
-                                    text = snapshot.table,
+                                    text = reportText,
                                     fontFamily = AppMono,
                                     style = MaterialTheme.typography.bodyMedium,
                                     softWrap = false,

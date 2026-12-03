@@ -10,11 +10,11 @@ import com.example.andromacs.core.io.mirror.FileStateStore
 import com.example.andromacs.core.io.mirror.MirrorStore
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveOutcome
-import com.example.andromacs.core.mirror.SafSavePipeline
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgDocumentReader
 import com.example.andromacs.core.settings.FolderSettingsRepository
+import com.example.andromacs.feature.editor.EditorSaveRepository
 import java.io.IOException
 import java.time.Duration
 import java.time.LocalDateTime
@@ -36,7 +36,7 @@ import kotlinx.coroutines.withContext
 class MirrorClockRepository(
     private val settingsRepository: FolderSettingsRepository,
     private val mirrorStore: MirrorStore,
-    private val saveRepository: SafSavePipeline,
+    private val saveRepository: EditorSaveRepository,
     private val now: () -> LocalDateTime = { LocalDateTime.now() },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ClockRepository {
@@ -72,6 +72,35 @@ class MirrorClockRepository(
                 ClockResult.MalformedLogbook -> ClockOutcome.Failed(ClockFailure.MALFORMED_LOGBOOK)
             }
         }
+
+    /**
+     * S-052 FR-1: closes the active clock in ANY mirrored file. The manifest
+     * gives the set of tracked org files; the first file with an open CLOCK is
+     * saved through the same pipeline (conflict detection included).
+     */
+    override suspend fun clockOutAny(): ClockOutcome = withContext(ioDispatcher) {
+        val rootId = currentRootId()
+            ?: return@withContext ClockOutcome.Failed(ClockFailure.LOAD_FAILED)
+        val manifest = FileStateStore(mirrorStore, rootId).load()
+        var malformed = false
+        for (path in manifest.files.keys.sorted()) {
+            val bytes = readBytes(rootId, path) ?: continue
+            val buffer = EditorBuffer.fromBytes(bytes)
+            when (val result = ClockEngine.clockOut(buffer, now())) {
+                is ClockResult.Success -> return@withContext apply(path, result.buffer)
+                ClockResult.NoActiveClock -> Unit
+                ClockResult.MalformedLogbook -> malformed = true
+                ClockResult.AlreadyClocked,
+                ClockResult.HeadlineMissing,
+                -> Unit
+            }
+        }
+        if (malformed) {
+            ClockOutcome.Failed(ClockFailure.MALFORMED_LOGBOOK)
+        } else {
+            ClockOutcome.Failed(ClockFailure.NO_ACTIVE_CLOCK)
+        }
+    }
 
     override suspend fun totals(relativePath: String): Map<Int, Duration> =
         withContext(ioDispatcher) {

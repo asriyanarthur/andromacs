@@ -713,6 +713,12 @@ internal fun AppRoot(
                         agendaRefresh += 1
                     }
                 },
+                onClockOut = {
+                    settingsScope.launch {
+                        container.clockRepository.clockOutAny()
+                        agendaRefresh += 1
+                    }
+                },
                 refreshKey = agendaRefresh,
                 filterPanelOpen = filterPanelOpen,
                 onOpenFilterPanel = openFilterPanel,
@@ -780,6 +786,10 @@ internal fun AppRoot(
                 onCloseFindPanel = closeFindPanel,
                 onSwitchToBuffer = { bufferSheetOpen = true },
                 onKillBuffer = { onBufferKill(BufferListModel.OCCUR_PATH) },
+                // S-052: global clock-out from the buffer screen.
+                onClockOut = {
+                    settingsScope.launch { container.clockRepository.clockOutAny() }
+                },
                 // S-049 FR-4: global commands from *Occur*. The clocktable
                 // scope follows the file of the occur snapshot.
                 onOpenCapture = {
@@ -805,6 +815,10 @@ internal fun AppRoot(
                 onSwitchToBuffer = { bufferSheetOpen = true },
                 onKillBuffer = { onBufferKill(BufferListModel.CLOCKTABLE_PATH) },
                 onRerun = { clocktable.openInput(currentFilePath) },
+                // S-052: global clock-out from the report screen.
+                onClockOut = {
+                    settingsScope.launch { container.clockRepository.clockOutAny() }
+                },
                 // S-049 FR-4: global capture/agenda/project from the report.
                 onOpenCapture = {
                     captureResult = 0

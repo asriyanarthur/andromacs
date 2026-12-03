@@ -137,6 +137,8 @@ fun AgendaRoute(
     onClockIn: ((String, Int) -> Unit)? = null,
     onCreateId: ((String, Int) -> Unit)? = null,
     onSetPlanning: ((String, Int, PlanningDate.Type, LocalDate?) -> Unit)? = null,
+    /** S-052: global `org-clock-out` (any mirrored file). */
+    onClockOut: (() -> Unit)? = null,
     /** S-051 FR-4: increment → перезагрузить повестку после edit-команды. */
     refreshKey: Int = 0,
     emacsAgendaSource: EmacsAgendaSource? = null,
@@ -261,6 +263,7 @@ fun AgendaRoute(
         onClockIn = onClockIn,
         onCreateId = onCreateId,
         onSetPlanning = onSetPlanning,
+        onClockOut = onClockOut,
         onToggleTodoKeyword = viewModel::toggleTodoKeyword,
         onToggleTag = viewModel::toggleTag,
         onToggleSection = viewModel::toggleSection,
@@ -332,6 +335,8 @@ fun AgendaScreen(
     onClockIn: ((String, Int) -> Unit)? = null,
     onCreateId: ((String, Int) -> Unit)? = null,
     onSetPlanning: ((String, Int, PlanningDate.Type, LocalDate?) -> Unit)? = null,
+    /** S-052: global `org-clock-out`. */
+    onClockOut: (() -> Unit)? = null,
     onToggleTodoKeyword: (String) -> Unit = {},
     onToggleTag: (String) -> Unit = {},
     /** Свернуть/развернуть раздел повестки (S-023). */
@@ -431,6 +436,7 @@ fun AgendaScreen(
                 projectReplaceAvailable = onProjectReplace != null,
                 clocktableAvailable = onClocktable != null,
                 headingAvailable = headingAvailable,
+                clockOutAvailable = onClockOut != null,
             ),
             onDismiss = { mxSheetOpen = false },
             onCommand = { command ->
@@ -458,6 +464,8 @@ fun AgendaScreen(
                         MxCommands.PROJECT_QUERY_REPLACE_REGEXP -> onProjectReplace?.invoke(true)
                         // S-045 FR-C2.1 (T-258): org-clocktable с повестки.
                         MxCommands.ORG_CLOCKTABLE -> onClocktable?.invoke()
+                        // S-052: global clock-out.
+                        MxCommands.ORG_CLOCK_OUT -> onClockOut?.invoke()
                         MxCommands.ORG_CAPTURE -> onOpenCapture?.invoke()
                     }
                 }

@@ -41,6 +41,14 @@ interface ClockRepository {
 
     suspend fun clockOut(relativePath: String): ClockOutcome
 
+    /**
+     * S-052 FR-1: closes the active clock in ANY mirrored file. The default
+     * implementation (fakes/tests) reports no active clock; the mirror
+     * implementation scans the manifest.
+     */
+    suspend fun clockOutAny(): ClockOutcome =
+        ClockOutcome.Failed(ClockFailure.NO_ACTIVE_CLOCK)
+
     /** Total closed time per headline, keyed by headline `startLine`. */
     suspend fun totals(relativePath: String): Map<Int, Duration>
 }

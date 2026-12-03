@@ -23,6 +23,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
@@ -302,9 +303,28 @@ class ClocktableScreenTest {
         composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("mx-item-org-clocktable", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("mx-item-switch-to-buffer", useUnmergedTree = true).assertIsDisplayed()
-        // Строчные команды и isearch неприменимы к отчёту.
+        // S-052: isearch теперь применим к отчёту; строчные — нет.
+        composeRule.onNodeWithTag("mx-item-isearch-forward", useUnmergedTree = true)
+            .assertIsDisplayed()
         composeRule.onNodeWithTag("mx-item-org-todo").assertDoesNotExist()
-        composeRule.onNodeWithTag("mx-item-isearch-forward").assertDoesNotExist()
+    }
+
+    @Test
+    fun mxIsearch_opensFindPanelOverReport() {
+        // S-052: isearch-forward в *Clocktable* — панель, счётчик, закрытие.
+        setHarness()
+        waitTable()
+
+        openPalette()
+        composeRule.onNodeWithTag("mx-input").performTextInput("isearch")
+        composeRule.onNodeWithTag("mx-item-isearch-forward", useUnmergedTree = true)
+            .performClick()
+        composeRule.onNodeWithTag("clocktable-find-panel").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("clocktable-find-input").performTextInput("Daily")
+        composeRule.onNodeWithTag("clocktable-find-count").assertTextContains("1/1")
+        composeRule.onNodeWithTag("clocktable-find-close").performClick()
+        composeRule.onNodeWithTag("clocktable-find-panel").assertDoesNotExist()
     }
 
     @Test
