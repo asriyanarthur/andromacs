@@ -83,4 +83,4 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME="$HOME/Library/Android/sdk" 
 | Дата | Что |
 |---|---|
 | 2026-12-03 | Создано: ревью пакета S-049…S-052, исправление подтверждённых дефектов |
-| 2026-12-03 | Готово: stale/malformed clockOutAny, DatePicker существующей даты, outcome/журнал agenda-edit, target журнала редактора, счётчик/a11y Clocktable, QUICK_OCCUR 4, матрица 30/29; unit + Clocktable 13/0 + Agenda 61/0 instrumented, Maestro 00,105 2/2, visual isearch light+dark, lint docs-lint SUCCESS; Круги: 1; DeepSeek V4.1 Flash |
+| 2026-12-03 | Готово: stale/malformed clockOutAny, DatePicker существующей даты, outcome/журнал agenda-edit, target журнала редактора, счётчик/a11y Clocktable, QUICK_OCCUR 4, матрица 30/29; unit + Clocktable 13/0 + Agenda 61/0 instrumented, Maestro 00,105 2/2, visual isearch light+dark, lint docs-lint SUCCESS; деплой — реестр (`44fed46`); Круги: 1; DeepSeek V4.1 Flash |
