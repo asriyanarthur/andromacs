@@ -45,13 +45,12 @@
 > executor/executor-pro/tester/deployer — исторические
 > ([docs/15](15-agent-workflow.md) § «Роли и исполнение», R-MODEL).
 
-## M69 — Глобальный clock-out + isearch Clocktable (S-052)
+## M-x (S-049) — пакет закрыт
 
-| Задача | Название | Статус |
-|---|---|---|
-| T-286 | `clockOutAny` + clock-out в agenda/Occur/Clocktable + isearch Clocktable | done (2026-12-03; MxCommandsTest 42/0, MirrorClockRepositoryTest 2/0, ClocktableScreenTest 12/0, Maestro 00,99,105 3/3; Круги: 1; primary) |
+Матрица M-x **30/30/16/10/10** закрыта владельцем 2026-12-03 («принимаю»);
+M66–M69 в [архиве](history/milestones/README.md). Активных задач нет.
 
-> После dogfood M69 матрица S-049 закрыта: 30/30/16/10/10.
+> Дальше — по новому запросу: новая спека → task-файлы → реализация.
 
 ## Правила ведения
 
