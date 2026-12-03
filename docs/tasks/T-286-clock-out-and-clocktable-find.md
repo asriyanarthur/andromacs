@@ -89,4 +89,4 @@ M (1–2 дня).
 
 | Дата | Что изменилось |
 |---|---|
-| 2026-12-03 | Создано и реализовано: `clockOutAny` + clock-out в agenda/Occur/Clocktable + isearch Clocktable; MxCommandsTest 42/0, MirrorClockRepositoryTest 2/0, ClocktableScreenTest 12/0, Maestro 00,99,105 3/3; Круги: 1; DeepSeek V4.1 Flash |
+| 2026-12-03 | Создано и реализовано: `clockOutAny` + clock-out в agenda/Occur/Clocktable + isearch Clocktable; MxCommandsTest 42/0, MirrorClockRepositoryTest 2/0, ClocktableScreenTest 12/0, Maestro 00,99,105 3/3; деплой — реестр (`8f6fb80`); Круги: 1; DeepSeek V4.1 Flash |
