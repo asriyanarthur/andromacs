@@ -74,6 +74,51 @@
 - `app/src/main/java/com/example/andromacs/feature/agenda/AgendaKeys.kt` (new)
 - `app/src/androidTest/java/com/example/andromacs/feature/agenda/AgendaScreenTest.kt`
 
+## Ревизия 2026-12-03 (ночь): команды с экранной клавиатуры не зависят от раскладки
+
+- **Статус:** `done` (2026-12-03, ночь; dogfood-фикс, третий круг T-289)
+- **Корень (проверено на устройстве владельца CPH2747 по wifi-отладке):**
+  IME владельца — Unexpected Keyboard (`juloo.keyboard2`) в русской раскладке
+  ЙЦУКЕН. Тап по клавише на позиции `f` коммитит кириллическую «а», на позиции
+  `b` — «и»; `runImeText` знает только ASCII `f/b/n/p/t` и молча игнорирует
+  остальные символы (`else -> Unit`). Журнал устройства: тапы f/b-позиций не
+  дают ни `ui.agenda.week_shift`, ни `ui.agenda.key`; инжект `KEYCODE_F`
+  (аппаратный путь, раскладко-независимый) листает неделю повторно без проблем
+  (offset 1→2→3). Эмулятор с Gboard (латиница) баг не воспроизводит.
+  Единичные «шаги» в журнале владельца — `next-row` (строка, не неделя) и
+  сдвиги от кнопок ‹ ›; недельные клавиши в русской раскладке мертвы.
+  Второй механизм («один шаг и тишина», воспроизведён instrumented-тестом
+  `imeRepeatedWeekPressesAccumulateTheOffset`: 3 коммита «f» → offset 1):
+  legacy `BasicTextField(value, onValueChange)` не сбрасывает внутреннее
+  состояние, когда параметр `value` не меняется (всегда `""`) — повторный
+  коммит ТОГО ЖЕ символа не меняет поле, `onValueChange` не звался.
+  Unexpected Keyboard коммитит заменой → первое нажатие проходит, повторные
+  теряются; Gboard на эмуляторе баг не воспроизводил.
+- **Работа:** (1) невидимое поле переведено на `TextFieldState`
+  (`rememberTextFieldState`): коллектор `snapshotFlow` разбирает коммит и
+  ЯВНО очищает буфер (`edit { replace(0, length, "") }`) до исполнения команд —
+  повторный коммит того же символа снова меняет состояние; обработчик свежий
+  через `rememberUpdatedState` (R-DISCIPLINE). (2) маппинг IME-символа по
+  ФИЗИЧЕСКОЙ позиции клавиши (как org-agenda): `AgendaKeys.imeCommandChar`
+  нормализует кириллицу ЙЦУКЕН `а/и/т/з/е` (позиции f/b/n/p/t) в латинские
+  команды; `runImeText` использует её. Аппаратный путь (`forHardwareKey`,
+  физические `Key`) не меняется.
+- **Файлы:** `AgendaKeys.kt`, `AgendaScreen.kt` (runImeText),
+  `AgendaKeysTest` (new, unit), `AgendaScreenTest` (instrumented).
+- **AC:**
+  - **AC-R1.** `performTextInput("а")` листает неделю вперёд, повторные —
+    накапливают offset; «и» — назад; «т»/«з» — строки; «е» — TODO.
+  - **AC-R2.** Латиница работает как раньше (f/b — неделя, n/p — строки,
+    t — TODO); регистр не важен; прочие символы игнорируются.
+  - **AC-R3.** На устройстве владельца тап f-позиции в русской раскладке
+    листает неделю повторно (проверка по wifi-adb + журнал).
+  - **AC-R4.** unit затронутых + R-INSTR `AgendaScreenTest`, `AgendaKeysTest`
+    зелёные; assembleDebug проходит.
+- **Запреты:** не менять `forHardwareKey`, `AgendaPresentation`, семантику
+  `C-f`/`C-b` (алиасы строк, ред. 2026-12-03); не трогать testTag'и Maestro.
+- **Проверки:** `./gradlew :app:testDebugUnitTest --tests '*AgendaKeysTest*'`;
+  R-INSTR `AgendaScreenTest` + `AgendaKeysTest`; деплой + тапы на устройстве.
+
 ## История изменений
 
 | Дата | Что изменилось |
@@ -84,3 +129,4 @@
 > Круги: 1; модель основной сессии (DeepSeek V4.1 Flash 1017).
 | 2026-12-03 | Ревью независимым тестировщиком (docs/reviews/S-053-review-cursor.md): 6 дефектов (D-1 blocker — краш LazyColumn на повторном `file:line`; D-2/D-3 курсор; D-4 слепая запись с экрана ошибки; D-5 журнал `ui.mx.command`; D-6 журнал на пустой повестке). Все исправлены в `79bcbc9`, тесты ревьюера (`AgendaCursorContractTest`, `AgendaCursorFocusTest`, `AgendaFocusRestorationTest`) — в регрессе. Итог: unit 1075/0, agenda instrumented 84/0. Круги: 2. |
 | 2026-12-03 | Dogfood владельца: семантика `f`/`b` исправлена на org-agenda-later/earlier (листают неделю), строки — `n`/`p` (`C-f`/`C-b` — алиасы строк). Клавиатура/фокус переживают сдвиг недели и пустую неделю. unit 1078/0, agenda instrumented 87/0, Maestro 00,70,75,80,85 — 5/5. |
+| 2026-12-03 (ночь) | Dogfood владельца: «f/b — один шаг и тишина». Корень проверен на устройстве по wifi-adb: (1) legacy-поле не сбрасывало буфер → повторные коммиты того же символа терялись; (2) ЙЦУКЕН-кириллица игнорировалась маппингом. Фикс: `TextFieldState` + явная очистка буфера, `AgendaKeys.imeCommandChar` (позиции f/b/n/p/t в обеих раскладках). unit 1084/0 (+`AgendaKeysTest` 6), `AgendaScreenTest` 71/71 (эмулятор, `am instrument` — после инцидента с connected-прогоном на телефоне владельца прогоны только адресно на эмулятор), visual light+dark, подтверждение владельца на устройстве. Круги: 3. |

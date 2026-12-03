@@ -50,5 +50,27 @@ enum class AgendaKey(val logName: String) {
                 else -> null
             }
         }
+
+        /**
+         * Normalizes a character committed by the software keyboard to the
+         * command letter of its PHYSICAL QWERTY position (S-053 FR-10,
+         * dogfood-ревизия 2026-12-03 ночи).
+         *
+         * The IME commits layout characters, not key codes: on the Russian
+         * ЙЦУКЕН layout the f/b/n/p/t positions arrive as «а/и/т/з/е», and an
+         * ASCII-only mapping silently dropped them — the week keys looked
+         * dead on the owner's Unexpected Keyboard (verified on-device). The
+         * agenda has no text input: every letter is a command bound to the
+         * physical position, like org-agenda, so both layouts must work.
+         * Unmapped characters pass through lowercased and stay inert.
+         */
+        fun imeCommandChar(char: Char): Char = when (val lower = char.lowercaseChar()) {
+            'а' -> 'f'
+            'и' -> 'b'
+            'т' -> 'n'
+            'з' -> 'p'
+            'е' -> 't'
+            else -> lower
+        }
     }
 }

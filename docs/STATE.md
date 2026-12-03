@@ -13,7 +13,9 @@
 - **M70 (S-053) реализован 2026-12-03:** повестка открывается сразу в режиме
   ввода — курсор и клавиатура; `f`/`b` — неделя, `n`/`p` — строки,
   `t` = org-todo; единый
-  `AgendaLayout`. **AC ожидает dogfood** — [S-053](specs/S-053-agenda-editable-cursor.md).
+  `AgendaLayout`. Ночная ревизия T-289: недельные клавиши не теряют повторные
+  нажатия и работают в русской раскладке (TextFieldState + маппинг позиций).
+  **AC ожидает dogfood** — [S-053](specs/S-053-agenda-editable-cursor.md).
 - **Пакет S-049 закрыт 2026-12-03** («принимаю»): M-x 30/29/16/10/10
   (M66–M69), ранее M58–M69 и T-278 — [архив](history/milestones/README.md).
 - **Ревью 2026-12-03:** [T-287](tasks/T-287-day-review-fixes.md) — agenda/clocktable.

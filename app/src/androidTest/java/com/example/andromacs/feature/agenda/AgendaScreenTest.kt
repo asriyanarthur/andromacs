@@ -1846,6 +1846,102 @@ class AgendaScreenTest {
     }
 
     @Test
+    fun imeRussianLayoutLettersCommandLikeLatin() {
+        // Dogfood-ревизия 2026-12-03 (ночь): Unexpected Keyboard владельца
+        // коммитит ЙЦУКЕН — «а/и/т/з/е» на позициях f/b/n/p/t обязаны работать
+        // как латиница (AC-R1), иначе недельные клавиши мертвы в русской раскладке.
+        val calls = mutableListOf<Pair<String, Int>>()
+        var nextWeeks = 0
+        var prevWeeks = 0
+        var state by mutableStateOf(
+            AgendaUiState(groups = groups(), loading = false, today = today),
+        )
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = state,
+                    onNextWeek = { nextWeeks++ },
+                    onPrevWeek = { prevWeeks++ },
+                    onCursorMove = { delta ->
+                        state = state.copy(
+                            cursorKey = AgendaCursor.move(
+                                AgendaLayout.items(state),
+                                state.cursorKey,
+                                delta,
+                            ).key,
+                        )
+                    },
+                    onTodoAtCursor = {
+                        val entry = state.cursorKey?.let { key ->
+                            AgendaLayout.items(state)
+                                .filterIsInstance<AgendaLayoutItem.Row>()
+                                .firstOrNull { it.key == key }
+                                ?.entry
+                        }
+                        if (entry != null) calls += entry.filePath to entry.startLine
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("agenda-ime-field").performTextInput("а")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-ime-field").performTextInput("А")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-ime-field").performTextInput("и")
+        composeRule.waitForIdle()
+        composeRule.runOnIdle {
+            assertEquals(2, nextWeeks)
+            assertEquals(1, prevWeeks)
+        }
+
+        // «т» — строка вперёд, «е» — TODO на строке под курсором.
+        composeRule.onNodeWithTag("agenda-ime-field").performTextInput("т")
+        composeRule.waitForIdle()
+        assertEquals("dates-$today-a.org:0", state.cursorKey)
+        composeRule.onNodeWithTag("agenda-ime-field").performTextInput("е")
+        composeRule.waitForIdle()
+        assertEquals(listOf("a.org" to 0), calls)
+        composeRule.onNodeWithTag("agenda-ime-field").assertTextEquals("")
+    }
+
+    @Test
+    fun imeRepeatedWeekPressesAccumulateTheOffset() {
+        // AC-R1: повторные нажатия листают неделю дальше, а не останавливаются
+        // после первого шага (жалоба dogfood 2026-12-03 ночи).
+        var state by mutableStateOf(
+            AgendaUiState(groups = groups(), loading = false, today = today),
+        )
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = state,
+                    onNextWeek = { state = state.copy(weekOffset = state.weekOffset + 1) },
+                    onPrevWeek = { state = state.copy(weekOffset = state.weekOffset - 1) },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        repeat(3) {
+            composeRule.onNodeWithTag("agenda-ime-field").performTextInput("f")
+            composeRule.waitForIdle()
+        }
+        assertEquals(3, state.weekOffset)
+        val forward = today.plusDays(21).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+        composeRule.onNodeWithTag("agenda-week-label").assertTextEquals("Неделя W$forward")
+
+        repeat(2) {
+            composeRule.onNodeWithTag("agenda-ime-field").performTextInput("и")
+            composeRule.waitForIdle()
+        }
+        assertEquals(1, state.weekOffset)
+        val back = today.plusDays(7).get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+        composeRule.onNodeWithTag("agenda-week-label").assertTextEquals("Неделя W$back")
+    }
+
+    @Test
     fun cursor_tCyclesTodoOfTheCursoredRow() {
         val calls = mutableListOf<Pair<String, Int>>()
         setCursorContent(onCycleTodo = { path, line -> calls += path to line })

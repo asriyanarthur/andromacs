@@ -47,11 +47,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -580,7 +581,12 @@ fun AgendaScreen(
     val listState = rememberLazyListState()
     // S-053 FR-9/FR-10 (ред. 2026-12-03): IME-поле невидимо — оно лишь держит
     // фокус и поднимает системную клавиатуру; введённая буква уходит в команду.
-    var imeText by rememberSaveable { mutableStateOf("") }
+    // Ревизия 2026-12-03 (ночь): TextFieldState вместо value/onValueChange —
+    // legacy-обёртка не сбрасывала внутреннее состояние при неизменном value
+    // (всегда ""), и повторный коммит ТОГО ЖЕ символа не менял поле: onValueChange
+    // не звался, нажатие терялось («один шаг и тишина» на Unexpected Keyboard).
+    // Здесь буфер очищается ЯВНО в том же проходе, что и разбор команд.
+    val imeState = rememberTextFieldState()
     val imeFocus = remember { FocusRequester() }
     // Держатель фокуса экрана для диспетчера «Назад» (см. LaunchedEffect ниже).
     val rootFocus = remember { FocusRequester() }
@@ -685,7 +691,9 @@ fun AgendaScreen(
      */
     fun runImeText(text: String) {
         for (char in text) {
-            val command = char.lowercaseChar()
+            // Физическая позиция клавиши, а не символ раскладки: кириллица
+            // ЙЦУКЕН на позициях f/b/n/p/t — те же команды (ревизия 2026-12-03).
+            val command = AgendaKey.imeCommandChar(char)
             // Неделю листаем и на пустой неделе (`f` → пусто → `b` должен
             // вернуть): блокируют только диалоги/панели. Строки и `t` требуют
             // видимого списка (§7).
@@ -703,6 +711,18 @@ fun AgendaScreen(
                 // (не-цель S-053), and the hidden buffer must stay empty.
                 else -> Unit
             }
+        }
+    }
+    // Разбор коммитов IME: буфер очищается ДО исполнения команд — следующий
+    // коммит того же символа снова меняет состояние и снова разбирается.
+    // rememberUpdatedState: коллектор живёт в одном LaunchedEffect, а команды
+    // читают свежие keysBlocked/pendingCommand каждой рекомпозиции (R-DISCIPLINE).
+    val imeHandler by rememberUpdatedState({ text: String -> runImeText(text) })
+    LaunchedEffect(imeState) {
+        snapshotFlow { imeState.text.toString() }.collect { text ->
+            if (text.isEmpty()) return@collect
+            imeState.edit { replace(0, length, "") }
+            imeHandler(text)
         }
     }
     val swipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
@@ -793,16 +813,9 @@ fun AgendaScreen(
             ) {
                 // S-053 FR-9/FR-10: невидимое поле — держатель фокуса ввода.
                 // Размер 0: не занимает место и не рисуется; textAlign/цвет не
-                // важны. Буквы перехватываются в onValueChange и обнуляются.
+                // важны. Коммиты разбирает коллектор imeState и очищает буфер.
                 BasicTextField(
-                    value = imeText,
-                    onValueChange = { value ->
-                        if (value != imeText) {
-                            val typed = value.removePrefix(imeText)
-                            imeText = ""
-                            runImeText(typed)
-                        }
-                    },
+                    state = imeState,
                     modifier = Modifier
                         .size(1.dp)
                         .focusRequester(imeFocus)
@@ -812,7 +825,6 @@ fun AgendaScreen(
                         imeAction = ImeAction.None,
                         autoCorrectEnabled = false,
                     ),
-                    keyboardActions = KeyboardActions(),
                 )
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     when {
