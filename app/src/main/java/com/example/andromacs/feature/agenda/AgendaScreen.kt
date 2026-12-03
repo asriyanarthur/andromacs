@@ -22,10 +22,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,12 +58,14 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
+import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.emacs.AgendaSource
 import com.example.andromacs.core.emacs.EmacsAgendaSource
 import com.example.andromacs.core.index.IndexStatus
 import com.example.andromacs.core.index.IndexStatusStore
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.mirror.MirrorStatusStore
+import com.example.andromacs.core.parser.AgendaDateKind
 import com.example.andromacs.core.parser.AgendaDays
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaSection
@@ -75,7 +81,9 @@ import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AppMono
 import com.example.andromacs.ui.theme.LocalOrgFaces
 import com.example.andromacs.ui.theme.spanStyle
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.temporal.IsoFields
 import java.util.Locale
 
@@ -121,6 +129,16 @@ fun AgendaRoute(
      * (FR-T5 pattern).
      */
     onClocktable: (() -> Unit)? = null,
+    /**
+     * S-051: редактирующие команды agenda (pending-row). `null` — вся
+     * heading-группа палитры скрыта (`headingAvailable=false`).
+     */
+    onCycleTodo: ((String, Int) -> Unit)? = null,
+    onClockIn: ((String, Int) -> Unit)? = null,
+    onCreateId: ((String, Int) -> Unit)? = null,
+    onSetPlanning: ((String, Int, PlanningDate.Type, LocalDate?) -> Unit)? = null,
+    /** S-051 FR-4: increment → перезагрузить повестку после edit-команды. */
+    refreshKey: Int = 0,
     emacsAgendaSource: EmacsAgendaSource? = null,
     /** Открыта ли правая панель фильтров (S-039 FR-C5; hoisted в AppRoot). */
     filterPanelOpen: Boolean = false,
@@ -154,6 +172,24 @@ fun AgendaRoute(
     // повестка закрыта, и это событие не должно теряться.
     val state by viewModel.state.collectAsState()
     val indexStatus by indexStatusStore.status.collectAsState()
+    // S-051: pending-row — выбранная строчная команда ждёт тапа по строке.
+    var pendingCommandId by rememberSaveable { mutableStateOf<String?>(null) }
+    val pendingCommand = pendingCommandId?.let { id -> MxCommands.byId(id) }
+    // All eight org actions need their live edit callbacks; otherwise the
+    // heading group is hidden (the existing 7-command agenda palette).
+    val headingAvailable = onCycleTodo != null && onClockIn != null &&
+        onCreateId != null && onSetPlanning != null
+    // S-051 FR-4: an edit command finished → reload the agenda (filters/view
+    // survive: AgendaViewModel.refresh keeps them).
+    LaunchedEffect(refreshKey) {
+        if (refreshKey > 0) {
+            AppLog.event(
+                "perf.agenda.refresh_trigger",
+                attributes = mapOf("source" to "edit"),
+            )
+            viewModel.refresh()
+        }
+    }
 
     // Системная «Назад» — единственный диспетчер в корне (S-026 FR-3):
     // повестка сообщает об активном запросе/фильтре и отменяет его сама
@@ -163,10 +199,21 @@ fun AgendaRoute(
     // повестку (ViewModel activity-scoped, фильтры переживают навигацию).
     // requestBack читает state через делегат — всегда актуальное значение.
     val agendaGuard = backGuard ?: remember { ScreenBackGuard() }
-    LaunchedEffect(state.queryActive, state.filter.isActive) {
-        agendaGuard.active = state.queryActive || state.filter.isActive
+    LaunchedEffect(state.queryActive, state.filter.isActive, pendingCommandId) {
+        agendaGuard.active = pendingCommandId != null ||
+            state.queryActive || state.filter.isActive
         agendaGuard.requestBack = {
-            if (state.queryActive) viewModel.clearQuery() else viewModel.clearFilters()
+            when {
+                pendingCommandId != null -> {
+                    AppLog.event(
+                        "ui.agenda.pending.cancel",
+                        attributes = mapOf("id" to pendingCommandId.orEmpty()),
+                    )
+                    pendingCommandId = null
+                }
+                state.queryActive -> viewModel.clearQuery()
+                else -> viewModel.clearFilters()
+            }
         }
     }
 
@@ -189,6 +236,31 @@ fun AgendaRoute(
         onSwitchToBuffer = onSwitchToBuffer,
         onProjectReplace = onProjectReplace,
         onClocktable = onClocktable,
+        // S-051: pending-row + edit actions.
+        headingAvailable = headingAvailable,
+        pendingCommand = pendingCommand,
+        onPendingCommand = { command ->
+            pendingCommandId = command?.id
+            if (command != null) {
+                AppLog.event(
+                    "ui.mx.command",
+                    attributes = mapOf("id" to command.id, "target" to "row"),
+                )
+            }
+        },
+        onCancelPending = {
+            if (pendingCommandId != null) {
+                AppLog.event(
+                    "ui.agenda.pending.cancel",
+                    attributes = mapOf("id" to pendingCommandId.orEmpty()),
+                )
+            }
+            pendingCommandId = null
+        },
+        onCycleTodo = onCycleTodo,
+        onClockIn = onClockIn,
+        onCreateId = onCreateId,
+        onSetPlanning = onSetPlanning,
         onToggleTodoKeyword = viewModel::toggleTodoKeyword,
         onToggleTag = viewModel::toggleTag,
         onToggleSection = viewModel::toggleSection,
@@ -250,6 +322,16 @@ fun AgendaScreen(
      * (FR-T5); the callback opens the hoisted scope/block dialog.
      */
     onClocktable: (() -> Unit)? = null,
+    /** S-051: heading group of the palette (8 org actions on a row). */
+    headingAvailable: Boolean = false,
+    /** S-051: selected heading command awaiting a row tap. */
+    pendingCommand: MxCommand? = null,
+    onPendingCommand: (MxCommand?) -> Unit = {},
+    onCancelPending: () -> Unit = {},
+    onCycleTodo: ((String, Int) -> Unit)? = null,
+    onClockIn: ((String, Int) -> Unit)? = null,
+    onCreateId: ((String, Int) -> Unit)? = null,
+    onSetPlanning: ((String, Int, PlanningDate.Type, LocalDate?) -> Unit)? = null,
     onToggleTodoKeyword: (String) -> Unit = {},
     onToggleTag: (String) -> Unit = {},
     /** Свернуть/развернуть раздел повестки (S-023). */
@@ -270,6 +352,50 @@ fun AgendaScreen(
     // S-038 FR-G2 (ред. M47, T-227): палитра M-x на повестке — только применимые
     // команды (org-capture). rememberSaveable: поворот экрана сохраняет sheet.
     var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
+    // S-051: DatePicker цели pending-row (schedule/deadline).
+    var planningTarget by remember { mutableStateOf<AgendaPlanningTarget?>(null) }
+    val handleRowTap: (AgendaEntry, Boolean) -> Unit = { entry, focus ->
+        val pending = pendingCommand
+        if (!focus && pending != null) {
+            when (pending.id) {
+                MxCommands.ORG_TODO ->
+                    onCycleTodo?.invoke(entry.filePath, entry.startLine)
+                MxCommands.ORG_CLOCK_IN ->
+                    onClockIn?.invoke(entry.filePath, entry.startLine)
+                MxCommands.ORG_ID_GET_CREATE ->
+                    onCreateId?.invoke(entry.filePath, entry.startLine)
+                MxCommands.ORG_REFILE ->
+                    onRefile(entry.filePath, entry.startLine)
+                MxCommands.ORG_SET_PROPERTY ->
+                    onProperties(entry.filePath, entry.startLine)
+                MxCommands.ORG_NARROW_TO_SUBTREE ->
+                    onOpen(entry.filePath, entry.startLine, true)
+                MxCommands.ORG_SCHEDULE, MxCommands.ORG_DEADLINE -> {
+                    val type = if (pending.id == MxCommands.ORG_SCHEDULE) {
+                        PlanningDate.Type.SCHEDULED
+                    } else {
+                        PlanningDate.Type.DEADLINE
+                    }
+                    val kind = if (type == PlanningDate.Type.SCHEDULED) {
+                        AgendaDateKind.SCHEDULED
+                    } else {
+                        AgendaDateKind.DEADLINE
+                    }
+                    val existing = entry.dueDate.takeIf { entry.dateKind == kind }
+                    planningTarget = AgendaPlanningTarget(
+                        filePath = entry.filePath,
+                        startLine = entry.startLine,
+                        type = type,
+                        initialDate = existing ?: LocalDate.now(),
+                        removable = existing != null,
+                    )
+                }
+            }
+            onPendingCommand(null)
+        } else {
+            onOpen(entry.filePath, entry.startLine, focus)
+        }
+    }
     // T-219 (круг 3) / T-222: без Scaffold фон и контент-цвет экрана даёт
     // Surface(color = background): LocalContentColor = onBackground — Text без
     // явного color читается и в dark-теме (догфид T-222: после удаления
@@ -304,29 +430,36 @@ fun AgendaScreen(
                 switchBufferAvailable = onSwitchToBuffer != null,
                 projectReplaceAvailable = onProjectReplace != null,
                 clocktableAvailable = onClocktable != null,
+                headingAvailable = headingAvailable,
             ),
             onDismiss = { mxSheetOpen = false },
             onCommand = { command ->
                 mxSheetOpen = false
-                val target = when (command.id) {
-                    MxCommands.LIST_BUFFERS, MxCommands.SWITCH_TO_BUFFER -> "buffer"
-                    else -> "file"
-                }
-                AppLog.event(
-                    "ui.mx.command",
-                    attributes = mapOf("id" to command.id, "target" to target),
-                )
-                when (command.id) {
-                    MxCommands.LIST_BUFFERS -> onOpenDrawer?.invoke()
-                    MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
-                    // T-249 (S-043 FR-13): справка переехала из «?» шапки в M-x.
-                    MxCommands.AGENDA_HELP -> onOpenHelp()
-                    // S-044 FR-R2/FR-R3 (T-257): проект-замена с повестки.
-                    MxCommands.PROJECT_REPLACE -> onProjectReplace?.invoke(false)
-                    MxCommands.PROJECT_QUERY_REPLACE_REGEXP -> onProjectReplace?.invoke(true)
-                    // S-045 FR-C2.1 (T-258): org-clocktable с повестки.
-                    MxCommands.ORG_CLOCKTABLE -> onClocktable?.invoke()
-                    else -> onOpenCapture?.invoke()
+                // S-051: heading commands wait for a row tap; file/buffer
+                // commands run immediately as before.
+                if (command.kind == MxCommand.Kind.HEADING) {
+                    onPendingCommand(command)
+                } else {
+                    val target = when (command.id) {
+                        MxCommands.LIST_BUFFERS, MxCommands.SWITCH_TO_BUFFER -> "buffer"
+                        else -> "file"
+                    }
+                    AppLog.event(
+                        "ui.mx.command",
+                        attributes = mapOf("id" to command.id, "target" to target),
+                    )
+                    when (command.id) {
+                        MxCommands.LIST_BUFFERS -> onOpenDrawer?.invoke()
+                        MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
+                        // T-249 (S-043 FR-13): справка переехала из «?» шапки в M-x.
+                        MxCommands.AGENDA_HELP -> onOpenHelp()
+                        // S-044 FR-R2/FR-R3 (T-257): проект-замена с повестки.
+                        MxCommands.PROJECT_REPLACE -> onProjectReplace?.invoke(false)
+                        MxCommands.PROJECT_QUERY_REPLACE_REGEXP -> onProjectReplace?.invoke(true)
+                        // S-045 FR-C2.1 (T-258): org-clocktable с повестки.
+                        MxCommands.ORG_CLOCKTABLE -> onClocktable?.invoke()
+                        MxCommands.ORG_CAPTURE -> onOpenCapture?.invoke()
+                    }
                 }
             },
         )
@@ -422,7 +555,7 @@ fun AgendaScreen(
                                             timeText = timeTextOf(entry),
                                             timeColumnChars = timeColumnChars,
                                             onOpen = { focus ->
-                                                onOpen(entry.filePath, entry.startLine, focus)
+                                                handleRowTap(entry, focus)
                                             },
                                             onRefile = { onRefile(entry.filePath, entry.startLine) },
                                             onProperties = {
@@ -487,7 +620,7 @@ fun AgendaScreen(
                                                 timeText = timeTextOf(entry),
                                                 timeColumnChars = timeColumnChars,
                                                 onOpen = { focus ->
-                                                    onOpen(entry.filePath, entry.startLine, focus)
+                                                    handleRowTap(entry, focus)
                                                 },
                                                 onRefile = { onRefile(entry.filePath, entry.startLine) },
                                                 onProperties = {
@@ -497,6 +630,34 @@ fun AgendaScreen(
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+                    // S-051: pending-row banner (over the list, below the FAB
+                    // in z-order — it is drawn before the FAB).
+                    if (pendingCommand != null) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .testTag("agenda-mx-target-banner"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.mx_target_banner,
+                                    pendingCommand.id,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                onClick = onCancelPending,
+                                modifier = Modifier.testTag("agenda-mx-target-cancel"),
+                            ) {
+                                Text(stringResource(R.string.mx_cancel))
                             }
                         }
                     }
@@ -550,6 +711,107 @@ fun AgendaScreen(
                 onClearFilters = onClearFilters,
                 onOpenHelp = onOpenHelp,
                 onClose = onCloseFilterPanel,
+            )
+        }
+    }
+
+    // S-051: planning DatePicker of the pending-row commands.
+    planningTarget?.let { target ->
+        AgendaPlanningDialog(
+            type = target.type,
+            initialDate = target.initialDate,
+            removable = target.removable,
+            onDismiss = { planningTarget = null },
+            onConfirm = { date ->
+                onSetPlanning?.invoke(target.filePath, target.startLine, target.type, date)
+                planningTarget = null
+            },
+            onRemove = {
+                onSetPlanning?.invoke(target.filePath, target.startLine, target.type, null)
+                planningTarget = null
+            },
+        )
+    }
+}
+
+/** S-051: one pending-row schedule/deadline DatePicker target. */
+private data class AgendaPlanningTarget(
+    val filePath: String,
+    val startLine: Int,
+    val type: PlanningDate.Type,
+    val initialDate: LocalDate,
+    val removable: Boolean,
+)
+
+/**
+ * S-051: schedule/deadline DatePicker of the agenda pending-row. Same flow as
+ * the outline/editor planning dialog (S-024/S-038): OK writes, «Убрать дату»
+ * removes, Cancel leaves the file untouched.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AgendaPlanningDialog(
+    type: PlanningDate.Type,
+    initialDate: LocalDate,
+    removable: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (LocalDate) -> Unit,
+    onRemove: () -> Unit,
+) {
+    val dateState = rememberDatePickerState(
+        initialSelectedDateMillis = initialDate
+            .atStartOfDay(ZoneOffset.UTC)
+            .toInstant()
+            .toEpochMilli(),
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                val millis = dateState.selectedDateMillis
+                if (millis != null) {
+                    onConfirm(
+                        Instant.ofEpochMilli(millis)
+                            .atZone(ZoneOffset.UTC)
+                            .toLocalDate(),
+                    )
+                } else {
+                    onDismiss()
+                }
+            }) {
+                Text(stringResource(R.string.editor_date_picker_ok))
+            }
+        },
+        dismissButton = {
+            Row {
+                if (removable) {
+                    TextButton(
+                        onClick = onRemove,
+                        modifier = Modifier.testTag("agenda-mx-planning-remove"),
+                    ) {
+                        Text(stringResource(R.string.outline_planning_remove))
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.editor_date_picker_cancel))
+                }
+            }
+        },
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
+            Text(
+                text = stringResource(
+                    if (type == PlanningDate.Type.SCHEDULED) {
+                        R.string.outline_schedule_title
+                    } else {
+                        R.string.outline_deadline_title
+                    },
+                ),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            DatePicker(
+                state = dateState,
+                modifier = Modifier.testTag("agenda-mx-date-picker"),
             )
         }
     }

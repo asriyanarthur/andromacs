@@ -45,15 +45,14 @@
 > executor/executor-pro/tester/deployer — исторические
 > ([docs/15](15-agent-workflow.md) § «Роли и исполнение», R-MODEL).
 
-## M67 — M-x редактора: полный паритет (S-050)
+## M68 — M-x agenda: pending-row (S-051)
 
 | Задача | Название | Статус |
 |---|---|---|
-| T-284 | Editor 20→29: narrow/clock-in/out, cross-screen clean-only, export | done (2026-12-03; MxCommandsTest 41/0, EditorViewModelTest 71/0, EditorScreenTest 67/0; Круги: 1; primary) |
+| T-285 | Agenda 7→15: pending-row + 8 org-действий, DatePicker, refresh | done (2026-12-03; MxCommandsTest 42/0, AgendaScreenTest 60/0, Maestro 00,70,75,80,85 5/5; Круги: 1; primary) |
 
-> Следующие волны — S-051 (agenda 7→16: pending-row + 8 строчных команд) и
-> S-052 (глобальный `org-clock-out` + `isearch` в `*Clocktable*`) после
-> dogfood M67; в BACKLOG не заводятся до спек.
+> Следующая волна — S-052 (глобальный `org-clock-out` + `isearch` в
+> `*Clocktable*`), после dogfood M68; в BACKLOG не заводится до спеки.
 
 ## Правила ведения
 

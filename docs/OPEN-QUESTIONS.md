@@ -218,3 +218,5 @@
 | OQ-S049-1 | Глобальный `org-clock-out`: как резолвить активный CLOCK между файлами | открыт (дефолт: отдельная задача; пока команда файловая) | [S-049](specs/S-049-mx-unified-registry.md) |
 | OQ-S049-2 | Общий `QUICK_CORE` для быстрых меню outline/occur | открыт (дефолт: после dogfood M66) | [S-049](specs/S-049-mx-unified-registry.md) |
 | OQ-S050-1 | `org-query` в редакторе | открыт (дефолт: нет — результаты outline-спаны, в редакторе есть isearch/occur/replace; пересмотр — запрос владельца) | [S-050](specs/S-050-mx-parity.md) |
+| OQ-S051-1 | `org-clock-out` на agenda | открыт (S-052: нужен глобальный резолвер активного CLOCK) | [S-051](specs/S-051-mx-agenda-parity.md) |
+| OQ-S051-2 | Ошибки agenda edit-команд | открыт (v1: refresh + журнал, без диалога; пересмотр — dogfood) | [S-051](specs/S-051-mx-agenda-parity.md) |

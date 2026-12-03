@@ -36,6 +36,7 @@ import com.example.andromacs.core.parser.AgendaDays
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaGroups
 import com.example.andromacs.core.parser.AgendaSection
+import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.ui.navigation.BackOutcome
 import com.example.andromacs.ui.navigation.BackRouting
 import com.example.andromacs.ui.navigation.BackSignals
@@ -1527,6 +1528,40 @@ class AgendaScreenTest {
                 BackRouting.route(navState, BackSignals(agendaFilterUndoActive = guard.active)),
             )
         }
+    }
+
+    @Test
+    fun mxHeadingCommand_usesPendingRowAndRunsOnRowTap() {
+        // S-051: выбор org-todo не выполняет команду сразу — баннер ждёт тап
+        // по строке; тап вызывает callback с путём и startLine.
+        var cycled: Pair<String, Int>? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                var pending by remember { mutableStateOf<MxCommand?>(null) }
+                AgendaScreen(
+                    state = AgendaUiState(groups = groups(), loading = false),
+                    headingAvailable = true,
+                    pendingCommand = pending,
+                    onPendingCommand = { pending = it },
+                    onCancelPending = { pending = null },
+                    onCycleTodo = { path, line -> cycled = path to line },
+                    onClockIn = { _, _ -> },
+                    onCreateId = { _, _ -> },
+                    onSetPlanning = { _, _, _, _ -> },
+                )
+            }
+        }
+        composeRule.onNodeWithTag("agenda-mx-fab").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("mx-input").performTextInput("org-todo")
+        composeRule.onNodeWithTag("mx-item-org-todo", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithTag("agenda-mx-target-banner").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("agenda-row-a.org-1").performClick()
+        composeRule.runOnIdle { assertEquals("a.org" to 1, cycled) }
+        composeRule.onNodeWithTag("agenda-mx-target-banner").assertDoesNotExist()
     }
 
     private fun groups() = AgendaGroups(

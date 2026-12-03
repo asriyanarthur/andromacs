@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import com.example.andromacs.R
 import com.example.andromacs.app.AppContainer
+import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
 import com.example.andromacs.core.parser.TodoKeywordSet
@@ -52,7 +53,9 @@ import com.example.andromacs.feature.projectreplace.ProjectReplaceDoneDialog
 import com.example.andromacs.feature.projectreplace.ProjectReplaceInputDialog
 import com.example.andromacs.feature.projectreplace.ProjectReplacePhase
 import com.example.andromacs.feature.projectreplace.ProjectReplacePreviewDialog
+import com.example.andromacs.feature.properties.PropertiesLoad
 import com.example.andromacs.feature.properties.PropertiesRoute
+import com.example.andromacs.feature.properties.PropertyRow
 import com.example.andromacs.feature.refile.RefileRoute
 import com.example.andromacs.feature.search.SearchRoute
 import com.example.andromacs.feature.settings.SettingsRoute
@@ -72,6 +75,7 @@ import com.example.andromacs.ui.navigation.isExpandedDrawer
 import com.example.andromacs.ui.navigation.openAgenda
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 /**
  * Корневая композиция приложения (S-026, ADR-0019).
@@ -123,6 +127,8 @@ internal fun AppRoot(
     // Навигационные НЕ-флаги (S-026 FR-5): обновление outline, результат
     // быстрой заметки и счётчики ключей ViewModel.
     var outlineRefresh by rememberSaveable { mutableStateOf(0) }
+    // S-051: edit commands of the agenda pending-row bump this key.
+    var agendaRefresh by rememberSaveable { mutableStateOf(0) }
     var captureResult by rememberSaveable { mutableStateOf(0) }
     var captureSession by rememberSaveable { mutableStateOf(0) }
     var propertiesSession by rememberSaveable { mutableStateOf(0) }
@@ -659,6 +665,55 @@ internal fun AppRoot(
                 // S-045 FR-C2.1 (T-258): org-clocktable с повестки — текущий
                 // файл стека (если есть), иначе область «все файлы».
                 onClocktable = { clocktable.openInput(currentFilePath) },
+                // S-051: edit actions of the pending-row. Every completed
+                // call bumps agendaRefresh (the route reloads the list).
+                onCycleTodo = { path, line ->
+                    settingsScope.launch {
+                        container.todoCycleRepository.cycle(path, line)
+                        agendaRefresh += 1
+                    }
+                },
+                onClockIn = { path, line ->
+                    settingsScope.launch {
+                        container.clockRepository.clockIn(path, line)
+                        agendaRefresh += 1
+                    }
+                },
+                onCreateId = { path, line ->
+                    settingsScope.launch {
+                        val load = container.propertiesRepository.load(path, line)
+                        if (load is PropertiesLoad.Loaded) {
+                            val hasId = load.properties.any { row ->
+                                row.key.equals("ID", ignoreCase = true)
+                            }
+                            if (!hasId) {
+                                container.propertiesRepository.save(
+                                    path,
+                                    line,
+                                    load.raw,
+                                    load.properties + PropertyRow(
+                                        "ID",
+                                        UUID.randomUUID().toString(),
+                                    ),
+                                )
+                            }
+                            AppLog.event(
+                                "ui.id.create",
+                                attributes = mapOf(
+                                    "outcome" to if (hasId) "exists" else "created",
+                                ),
+                            )
+                        }
+                        agendaRefresh += 1
+                    }
+                },
+                onSetPlanning = { path, line, type, date ->
+                    settingsScope.launch {
+                        container.planningRepository.setPlanning(path, line, type, date)
+                        agendaRefresh += 1
+                    }
+                },
+                refreshKey = agendaRefresh,
                 filterPanelOpen = filterPanelOpen,
                 onOpenFilterPanel = openFilterPanel,
                 onCloseFilterPanel = closeFilterPanel,

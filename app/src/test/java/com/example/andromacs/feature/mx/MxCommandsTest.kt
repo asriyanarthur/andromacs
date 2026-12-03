@@ -210,6 +210,43 @@ class MxCommandsTest {
     // ------------------------------------------------------------------
 
     @Test
+    fun `forAgenda with headingAvailable is the fifteen S-051 commands in canonical order`() {
+        val commands = MxCommands.forAgenda(
+            captureAvailable = true,
+            listBuffersAvailable = true,
+            switchBufferAvailable = true,
+            projectReplaceAvailable = true,
+            clocktableAvailable = true,
+            headingAvailable = true,
+        )
+        assertEquals(
+            listOf(
+                MxCommands.ORG_CLOCK_IN,
+                MxCommands.ORG_DEADLINE,
+                MxCommands.ORG_ID_GET_CREATE,
+                MxCommands.ORG_NARROW_TO_SUBTREE,
+                MxCommands.ORG_REFILE,
+                MxCommands.ORG_SCHEDULE,
+                MxCommands.ORG_SET_PROPERTY,
+                MxCommands.ORG_TODO,
+                MxCommands.AGENDA_HELP,
+                MxCommands.LIST_BUFFERS,
+                MxCommands.ORG_CAPTURE,
+                MxCommands.ORG_CLOCKTABLE,
+                MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
+                MxCommands.PROJECT_REPLACE,
+                MxCommands.SWITCH_TO_BUFFER,
+            ),
+            commands.map { it.id },
+        )
+        assertEquals(15, commands.size)
+        assertEquals(
+            List(8) { MxCommand.Kind.HEADING } + List(7) { MxCommand.Kind.FILE },
+            commands.map { it.kind },
+        )
+    }
+
+    @Test
     fun `forAgenda with every callback is the seven commands of FR-M1 plus help, project and clocktable`() {
         val commands = MxCommands.forAgenda(
             captureAvailable = true,
@@ -891,6 +928,15 @@ class MxCommandsTest {
         MxCommands.PROJECT_REPLACE,
         MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
         MxCommands.ORG_CLOCKTABLE,
+        // S-051: pending-row org actions.
+        MxCommands.ORG_TODO,
+        MxCommands.ORG_SCHEDULE,
+        MxCommands.ORG_DEADLINE,
+        MxCommands.ORG_ID_GET_CREATE,
+        MxCommands.ORG_CLOCK_IN,
+        MxCommands.ORG_REFILE,
+        MxCommands.ORG_SET_PROPERTY,
+        MxCommands.ORG_NARROW_TO_SUBTREE,
     )
 
     /** Диспетчер *Occur* (OccurScreen.runMxCommand; S-049 FR-4). */
@@ -959,6 +1005,7 @@ class MxCommandsTest {
             true,
             projectReplaceAvailable = true,
             clocktableAvailable = true,
+            headingAvailable = true,
         ).map { it.id }.toSet()
         assertEquals(agendaDispatchers, registry)
         // Без колбэков палитра — подмножество диспетчеров (мёртвых пунктов нет).

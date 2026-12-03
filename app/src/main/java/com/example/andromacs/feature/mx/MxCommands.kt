@@ -86,6 +86,8 @@ object MxCommands {
     // ------------------------------------------------------------------
     private val OUTLINE = setOf(MxMode.OUTLINE)
     private val OUTLINE_EDITOR = setOf(MxMode.OUTLINE, MxMode.EDITOR)
+    private val OUTLINE_EDITOR_AGENDA =
+        setOf(MxMode.OUTLINE, MxMode.EDITOR, MxMode.AGENDA)
     private val OUTLINE_EDITOR_OCCUR =
         setOf(MxMode.OUTLINE, MxMode.EDITOR, MxMode.OCCUR)
     private val BUFFER_MODES = setOf(
@@ -111,7 +113,7 @@ object MxCommands {
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_clock_in,
             aliases = listOf("отсчёт", "таймер"),
-            modes = OUTLINE_EDITOR,
+            modes = OUTLINE_EDITOR_AGENDA,
         ),
         MxCommand(
             id = ORG_CYCLE,
@@ -125,7 +127,7 @@ object MxCommands {
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_deadline,
             aliases = listOf("срок", "дедлайн"),
-            modes = OUTLINE_EDITOR,
+            modes = OUTLINE_EDITOR_AGENDA,
         ),
         // T-236 (S-009 §18 FR-ID7): UUID-свойство :ID: заголовка — только при
         // отсутствии (существующий не перезаписывается).
@@ -134,42 +136,42 @@ object MxCommands {
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_id_get_create,
             aliases = listOf("ид", "идентификатор", "айди"),
-            modes = OUTLINE_EDITOR,
+            modes = OUTLINE_EDITOR_AGENDA,
         ),
         MxCommand(
             id = ORG_NARROW_TO_SUBTREE,
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_narrow_to_subtree,
             aliases = listOf("сузить", "фокус"),
-            modes = OUTLINE_EDITOR,
+            modes = OUTLINE_EDITOR_AGENDA,
         ),
         MxCommand(
             id = ORG_REFILE,
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_refile,
             aliases = listOf("перенести"),
-            modes = OUTLINE_EDITOR,
+            modes = OUTLINE_EDITOR_AGENDA,
         ),
         MxCommand(
             id = ORG_SCHEDULE,
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_schedule,
             aliases = listOf("запланировать", "расписание"),
-            modes = OUTLINE_EDITOR,
+            modes = OUTLINE_EDITOR_AGENDA,
         ),
         MxCommand(
             id = ORG_SET_PROPERTY,
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_set_property,
             aliases = listOf("свойства"),
-            modes = OUTLINE_EDITOR,
+            modes = OUTLINE_EDITOR_AGENDA,
         ),
         MxCommand(
             id = ORG_TODO,
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_todo,
             aliases = listOf("статус", "пометить"),
-            modes = OUTLINE_EDITOR,
+            modes = OUTLINE_EDITOR_AGENDA,
         ),
 
         // ---- FILE / buffer ---------------------------------------------
@@ -450,6 +452,7 @@ object MxCommands {
         helpAvailable: Boolean = true,
         projectReplaceAvailable: Boolean = false,
         clocktableAvailable: Boolean = false,
+        headingAvailable: Boolean = false,
     ): List<MxCommand> = forMode(MxMode.AGENDA).filter { command ->
         when (command.id) {
             AGENDA_HELP -> helpAvailable
@@ -460,6 +463,16 @@ object MxCommands {
             PROJECT_REPLACE,
             -> projectReplaceAvailable
             SWITCH_TO_BUFFER -> switchBufferAvailable
+            // S-051: the eight org actions run on a tapped agenda row.
+            ORG_TODO,
+            ORG_SCHEDULE,
+            ORG_DEADLINE,
+            ORG_ID_GET_CREATE,
+            ORG_CLOCK_IN,
+            ORG_REFILE,
+            ORG_SET_PROPERTY,
+            ORG_NARROW_TO_SUBTREE,
+            -> headingAvailable
             else -> false
         }
     }

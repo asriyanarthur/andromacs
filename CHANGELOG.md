@@ -20,6 +20,9 @@
 
 ### Changed
 
+- **M-x на повестке: org-действия по строке** (S-051, T-285): выбрали команду
+  (`org-todo`, schedule/deadline, clock-in, refile, properties, id, narrow) →
+  тапнули строку → действие выполнилось; повестка обновилась.
 - **M-x в редакторе: 29 команд** (S-050, T-284): добавлены narrow-to-subtree,
   clock-in/out по живому буферу, refile/properties/agenda/capture/версии/экспорт
   (последние — только на сохранённом буфере).
