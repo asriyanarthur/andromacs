@@ -1,0 +1,694 @@
+package com.example.andromacs.feature.agenda
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
+import androidx.test.espresso.Espresso
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.andromacs.core.index.IndexStatusStore
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.EventLog
+import com.example.andromacs.core.logging.LogRecord
+import com.example.andromacs.core.mirror.MirrorStatusStore
+import com.example.andromacs.core.parser.AgendaEntry
+import com.example.andromacs.core.parser.AgendaGroups
+import com.example.andromacs.feature.mx.MxCommands
+import com.example.andromacs.ui.theme.AndromacsTheme
+import java.time.LocalDate
+import java.time.LocalTime
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Independent reviewer tests for the agenda key layer (S-053 FR-1/FR-4/FR-7,
+ * T-289): render/layout parity (TC-2), Ctrl aliases, inertness with the M-x
+ * sheet and the pending-row banner, focus restoration and the journal on an
+ * empty agenda.
+ *
+ * The `cursor_*` reproducers of the S-053 review
+ * (docs/reviews/S-053-review-cursor.md) stay as regression guards after the
+ * D-1…D-6 fixes.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class AgendaCursorFocusTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val today = LocalDate.of(2026, 3, 10)
+    private val tomorrow = today.plusDays(1)
+
+    @Before
+    fun setUp() {
+        AppLog.install(EventLog())
+    }
+
+    private fun entry(
+        title: String,
+        line: Int,
+        due: LocalDate? = today,
+        start: LocalTime? = null,
+    ) = AgendaEntry(
+        headline = title,
+        filePath = "a.org",
+        startLine = line,
+        dueDate = due,
+        todoKeyword = "TODO",
+        isOverdue = due != null && due.isBefore(today),
+        isToday = due == today,
+        isThisWeek = due == today,
+        startTime = start,
+    )
+
+    private fun groups() = AgendaGroups(
+        overdue = listOf(entry("Overdue", line = 0, due = today.minusDays(2))),
+        today = listOf(entry("Today", line = 1)),
+        thisWeek = listOf(entry("Week", line = 2, due = tomorrow)),
+        noDate = listOf(entry("No date", line = 3, due = null)),
+    )
+
+    private fun keyEvents(): List<LogRecord.Event> =
+        AppLog.log.recentRecords()
+            .filterIsInstance<LogRecord.Event>()
+            .filter { it.name == "ui.agenda.key" }
+
+    private fun focusAgenda() {
+        composeRule.onNodeWithTag("agenda-keyboard-root")
+            .performSemanticsAction(SemanticsActions.RequestFocus)
+        composeRule.waitForIdle()
+    }
+
+    // ---- TC-2 / FR-1: rendered rows == AgendaLayout.items -----------------
+
+    @Test
+    fun render_matchesTheLayoutInDatesAndWeek() {
+        var mode by mutableStateOf(AgendaViewMode.DATES)
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        viewMode = mode,
+                        groups = groups(),
+                        loading = false,
+                        today = today,
+                    ),
+                )
+            }
+        }
+
+        for (candidate in listOf(AgendaViewMode.DATES, AgendaViewMode.WEEK, AgendaViewMode.LIST)) {
+            composeRule.runOnUiThread { mode = candidate }
+            composeRule.waitForIdle()
+
+            val state = AgendaUiState(
+                viewMode = candidate,
+                groups = groups(),
+                loading = false,
+                today = today,
+            )
+            val expected = AgendaLayout.items(state)
+                .filterIsInstance<AgendaLayoutItem.Row>()
+                .map { item -> "agenda-row-${item.entry.filePath}-${item.entry.startLine}" }
+
+            // Every expected row exists exactly once (no lost/duplicated rows).
+            for (tag in expected) {
+                val nodes = composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes()
+                assertEquals("$candidate: $tag must be rendered exactly once", 1, nodes.size)
+            }
+            // And the visual order is the layout order.
+            val ys = expected.map { tag ->
+                composeRule.onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.y
+            }
+            assertEquals("$candidate: rows must be in layout order", ys.sorted(), ys)
+        }
+    }
+
+    @Test
+    fun render_datesHasNoSectionHeaders() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        viewMode = AgendaViewMode.DATES,
+                        groups = groups(),
+                        loading = false,
+                        today = today,
+                    ),
+                )
+            }
+        }
+        composeRule.onNodeWithTag("agenda-section-today").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-day-$today").assertIsDisplayed()
+    }
+
+    // ---- FR-2: Ctrl aliases reach the same handler -----------------------
+
+    @Test
+    fun keys_ctrlAliasesMoveTheCursor() {
+        var state by mutableStateOf(
+            AgendaUiState(groups = groups(), loading = false, today = today),
+        )
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = state,
+                    onCursorMove = { delta ->
+                        state = state.copy(
+                            cursorKey = AgendaCursor.move(
+                                AgendaLayout.items(state),
+                                state.cursorKey,
+                                delta,
+                            ).key,
+                        )
+                    },
+                )
+            }
+        }
+        focusAgenda()
+
+        composeRule.onRoot().performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.F)
+            keyUp(Key.F)
+            keyUp(Key.CtrlLeft)
+        }
+        composeRule.waitForIdle()
+        assertEquals("dates-$today-a.org:0", state.cursorKey)
+
+        composeRule.onRoot().performKeyInput { pressKey(Key.CtrlLeft) }
+        composeRule.onRoot().performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.N)
+            keyUp(Key.N)
+            keyUp(Key.CtrlLeft)
+        }
+        composeRule.waitForIdle()
+        assertEquals("dates-$today-a.org:1", state.cursorKey)
+
+        composeRule.onRoot().performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.B)
+            keyUp(Key.B)
+            keyUp(Key.CtrlLeft)
+        }
+        composeRule.waitForIdle()
+        assertEquals("dates-$today-a.org:0", state.cursorKey)
+
+        composeRule.onRoot().performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.P)
+            keyUp(Key.P)
+            keyUp(Key.CtrlLeft)
+        }
+        composeRule.waitForIdle()
+        assertEquals("dates-$today-a.org:0", state.cursorKey) // clamped at the first row
+    }
+
+    // ---- FR-4: M-x sheet owns the letters --------------------------------
+
+    @Test
+    fun keys_areInertWhileMxSheetIsOpen_andWorkAgainAfterClose() {
+        val cycles = mutableListOf<Pair<String, Int>>()
+        composeRule.setContent {
+            AndromacsTheme {
+                var cursor by remember { mutableStateOf<String?>(null) }
+                AgendaScreen(
+                    state = AgendaUiState(
+                        groups = groups(),
+                        loading = false,
+                        today = today,
+                        cursorKey = cursor,
+                    ),
+                    onOpenCapture = {},
+                    onCursorMove = { delta ->
+                        cursor = AgendaCursor.move(
+                            AgendaLayout.items(
+                                AgendaUiState(
+                                    groups = groups(),
+                                    loading = false,
+                                    today = today,
+                                    cursorKey = cursor,
+                                ),
+                            ),
+                            cursor,
+                            delta,
+                        ).key
+                    },
+                    onTodoAtCursor = {
+                        cursor?.let { key ->
+                            AgendaLayout.items(
+                                AgendaUiState(
+                                    groups = groups(),
+                                    loading = false,
+                                    today = today,
+                                    cursorKey = cursor,
+                                ),
+                            ).filterIsInstance<AgendaLayoutItem.Row>()
+                                .firstOrNull { it.key == key }
+                                ?.entry?.let { cycles += it.filePath to it.startLine }
+                        }
+                    },
+                )
+            }
+        }
+        focusAgenda()
+
+        // Cursor on the first row, then open the M-x sheet.
+        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.waitForIdle()
+        composeRule.onRoot().performKeyInput { pressKey(Key.T) }
+        composeRule.waitForIdle()
+        assertEquals(1, cycles.size)
+
+        composeRule.onNodeWithTag("agenda-mx-fab").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-keyboard-root").performKeyInput { pressKey(Key.T) }
+        composeRule.onNodeWithTag("agenda-keyboard-root").performKeyInput { pressKey(Key.F) }
+        composeRule.waitForIdle()
+        assertEquals("sheet open: t must not write", 1, cycles.size)
+
+        // Close the sheet — the agenda must take the keys back without a tap.
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
+        composeRule.onRoot().performKeyInput { pressKey(Key.T) }
+        composeRule.waitForIdle()
+        assertEquals("after the sheet closed t must write again", 2, cycles.size)
+    }
+
+    // ---- FR-4: pending-row ------------------------------------------------
+
+    @Test
+    fun keys_pendingRow_movesTheCursorButNeverWrites() {
+        val cycles = mutableListOf<Pair<String, Int>>()
+        var state by mutableStateOf(
+            AgendaUiState(groups = groups(), loading = false, today = today),
+        )
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = state,
+                    pendingCommand = MxCommands.byId(MxCommands.ORG_TODO),
+                    onCursorMove = { delta ->
+                        state = state.copy(
+                            cursorKey = AgendaCursor.move(
+                                AgendaLayout.items(state),
+                                state.cursorKey,
+                                delta,
+                            ).key,
+                        )
+                    },
+                    onTodoAtCursor = {
+                        state.cursorKey?.let { key ->
+                            AgendaLayout.items(state)
+                                .filterIsInstance<AgendaLayoutItem.Row>()
+                                .firstOrNull { it.key == key }
+                                ?.entry?.let { cycles += it.filePath to it.startLine }
+                        }
+                    },
+                    onCycleTodo = { path, line -> cycles += path to line },
+                )
+            }
+        }
+        composeRule.onNodeWithTag("agenda-mx-target-banner").assertIsDisplayed()
+        focusAgenda()
+
+        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.waitForIdle()
+        assertEquals("pending-row: f still moves the cursor", "dates-$today-a.org:0", state.cursorKey)
+
+        composeRule.onRoot().performKeyInput { pressKey(Key.T) }
+        composeRule.waitForIdle()
+        assertTrue("pending-row: t must not write", cycles.isEmpty())
+    }
+
+    // ---- §7: empty agenda -------------------------------------------------
+
+    /**
+     * §7: «Пустая повестка/ошибка/загрузка: клавиши инертны (нет строк — нет
+     * курсора), журнал `boundary` не пишется». End-to-end through
+     * [AgendaRoute], which is where the journal is written.
+     */
+    @Test
+    fun cursor_emptyAgendaDoesNotJournalKeyPresses() {
+        val repository = object : AgendaRepository {
+            override suspend fun load(today: LocalDate, weekEnd: LocalDate) =
+                AgendaGroups()
+        }
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaRoute(
+                    repository = repository,
+                    indexStatusStore = IndexStatusStore(),
+                    mirrorStatusStore = MirrorStatusStore(),
+                    onBack = null,
+                    onOpen = { _, _, _ -> },
+                )
+            }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("agenda-empty").fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithTag("agenda-list").fetchSemanticsNodes().isNotEmpty()
+        }
+        focusAgenda()
+
+        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.onRoot().performKeyInput { pressKey(Key.T) }
+        composeRule.onRoot().performKeyInput { pressKey(Key.B) }
+        composeRule.waitForIdle()
+
+        assertEquals(
+            "no ui.agenda.key records on an empty agenda",
+            emptyList<LogRecord.Event>(),
+            keyEvents(),
+        )
+    }
+
+    /**
+     * §7: «Пустая повестка/**ошибка**/загрузка: клавиши инертны». A failed
+     * reload keeps the previous rows in the model but the screen renders
+     * [AgendaError] instead of the list; `t` must not write to a row the user
+     * cannot see and `f`/`b` must not journal.
+     */
+    @Test
+    fun cursor_errorStateDoesNotWriteBlindly() {
+        val cycles = mutableListOf<Pair<String, Int>>()
+        var state by mutableStateOf(
+            AgendaUiState(
+                groups = groups(),
+                loading = false,
+                today = today,
+                cursorKey = "dates-$today-a.org:0",
+                errorMessage = "Agenda failed",
+            ),
+        )
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = state,
+                    onCursorMove = { delta ->
+                        state = state.copy(
+                            cursorKey = AgendaCursor.move(
+                                AgendaLayout.items(state),
+                                state.cursorKey,
+                                delta,
+                            ).key,
+                        )
+                    },
+                    onTodoAtCursor = {
+                        state.cursorKey?.let { key ->
+                            AgendaLayout.items(state)
+                                .filterIsInstance<AgendaLayoutItem.Row>()
+                                .firstOrNull { it.key == key }
+                                ?.entry?.let { cycles += it.filePath to it.startLine }
+                        }
+                    },
+                    onCycleTodo = { path, line -> cycles += path to line },
+                )
+            }
+        }
+        composeRule.onAllNodesWithText(context.getString(com.example.andromacs.R.string.agenda_error))
+            .fetchSemanticsNodes()
+        focusAgenda()
+
+        composeRule.onRoot().performKeyInput { pressKey(Key.T) }
+        composeRule.waitForIdle()
+
+        assertTrue("error state: t must not write to an invisible row, got $cycles", cycles.isEmpty())
+        assertEquals(
+            "error state: no ui.agenda.key records",
+            emptyList<LogRecord.Event>(),
+            keyEvents(),
+        )
+    }
+
+    // ---- FR-5: a row under the cursor is selected ------------------------
+
+    @Test
+    fun cursor_selectedRowIsTheOneUnderTheKey() {
+        var state by mutableStateOf(
+            AgendaUiState(groups = groups(), loading = false, today = today),
+        )
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = state,
+                    onCursorMove = { delta ->
+                        state = state.copy(
+                            cursorKey = AgendaCursor.move(
+                                AgendaLayout.items(state),
+                                state.cursorKey,
+                                delta,
+                            ).key,
+                        )
+                    },
+                )
+            }
+        }
+        focusAgenda()
+        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.waitForIdle()
+        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("agenda-row-a.org-1").assertIsSelected()
+        composeRule.onNodeWithTag("agenda-row-a.org-2").assertIsNotSelected()
+    }
+
+    // ---- FR-4: focus is taken by the screen itself -----------------------
+    /**
+     * FR-4: «`AgendaScreen` (корневой `Box`) получает `focusRequester` +
+     * `focusable()` + `onPreviewKeyEvent`»; US-5: «после закрытия панели
+     * клавиши снова работают без повторного тапа по экрану». Coming back from
+     * another screen (or entering the agenda) must not require a tap on the
+     * list: the root requests focus when no dialog is open.
+     */
+    @Test
+    fun agendaTakesKeyboardFocusWithoutATap() {
+        var state by mutableStateOf(
+            AgendaUiState(groups = groups(), loading = false, today = today),
+        )
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = state,
+                    // No RequestFocus semantics action is performed by the test:
+                    // the screen must own the focus on its own (FR-4/US-5).
+                    onCursorMove = { delta ->
+                        state = state.copy(
+                            cursorKey = AgendaCursor.move(
+                                AgendaLayout.items(state),
+                                state.cursorKey,
+                                delta,
+                            ).key,
+                        )
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.waitForIdle()
+
+        assertEquals(
+            "f must move the cursor right after the screen is shown (no tap)",
+            "dates-$today-a.org:0",
+            state.cursorKey,
+        )
+    }
+
+    // ---- FR-4: DatePicker (pending-row) owns the keyboard -----------------
+
+    @Test
+    fun keys_areInertWhileThePlanningDatePickerIsOpen() {
+        val cycles = mutableListOf<Pair<String, Int>>()
+        var state by mutableStateOf(
+            AgendaUiState(groups = groups(), loading = false, today = today),
+        )
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = state,
+                    pendingCommand = MxCommands.byId(MxCommands.ORG_SCHEDULE),
+                    onCursorMove = { delta ->
+                        state = state.copy(
+                            cursorKey = AgendaCursor.move(
+                                AgendaLayout.items(state),
+                                state.cursorKey,
+                                delta,
+                            ).key,
+                        )
+                    },
+                    onCycleTodo = { path, line -> cycles += path to line },
+                    onSetPlanning = { _, _, _, _ -> },
+                    onReadPlanningDate = { _, _, _ -> null },
+                )
+            }
+        }
+        focusAgenda()
+        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.waitForIdle()
+        val cursorBeforePicker = state.cursorKey
+
+        // Tap the row -> the DatePicker dialog opens (pending-row schedule).
+        composeRule.onNodeWithTag("agenda-row-a.org-0").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("agenda-mx-date-picker")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // The dialog lives in its own window; the agenda root is exercised
+        // directly to prove the `planningTarget != null` gate of FR-4.
+        composeRule.onNodeWithTag("agenda-keyboard-root").performKeyInput { pressKey(Key.F) }
+        composeRule.onNodeWithTag("agenda-keyboard-root").performKeyInput { pressKey(Key.T) }
+        composeRule.waitForIdle()
+
+        assertEquals("DatePicker open: f must not move the cursor", cursorBeforePicker, state.cursorKey)
+        assertTrue("DatePicker open: t must not write", cycles.isEmpty())
+    }
+
+    // ---- FR-7: the execution of `t` is journaled as ui.mx.command ---------
+    /**
+     * FR-7: «Факт исполнения `org-todo` дополнительно журналируется
+     * существующим `ui.mx.command` (`id=org-todo`, `target=agenda-row`)».
+     */
+    @Test
+    fun cursor_todoFromCursorJournalsMxCommand() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaRoute(
+                    repository = object : AgendaRepository {
+                        override suspend fun load(today: LocalDate, weekEnd: LocalDate) =
+                            groups()
+                    },
+                    indexStatusStore = IndexStatusStore(),
+                    mirrorStatusStore = MirrorStatusStore(),
+                    onBack = null,
+                    onOpen = { _, _, _ -> },
+                    onCycleTodo = { _, _ -> },
+                    onClockIn = { _, _ -> },
+                    onCreateId = { _, _ -> },
+                    onSetPlanning = { _, _, _, _ -> },
+                )
+            }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("agenda-list").fetchSemanticsNodes().isNotEmpty()
+        }
+        focusAgenda()
+        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.onRoot().performKeyInput { pressKey(Key.T) }
+        composeRule.waitForIdle()
+
+        val mxCommands = AppLog.log.recentRecords()
+            .filterIsInstance<LogRecord.Event>()
+            .filter { it.name == "ui.mx.command" }
+        assertTrue(
+            "t on a row must journal ui.mx.command(id=org-todo, target=agenda-row); got $mxCommands",
+            mxCommands.any {
+                it.attributes["id"] == MxCommands.ORG_TODO &&
+                    it.attributes["target"] == "agenda-row"
+            },
+        )
+    }
+
+    // ---- FR-6: the cursor row is scrolled into view ----------------------
+
+    /**
+     * FR-1 (US-6): the row key is `filePath:startLine` and it is also the
+     * `LazyColumn` key. An org-query answer from the Emacs bridge emits one
+     * item per planned date, so the same headline legitimately appears on two
+     * days — with the same `file:line`. Two identical LazyColumn keys crash
+     * the list (`Key ... was already used`).
+     */
+    @Test
+    fun cursor_engineRowsForTwoDaysDoNotCrashTheList() {
+        val engineRows = listOf(
+            entry("Range", line = 5, due = today),
+            entry("Range", line = 5, due = tomorrow),
+        )
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        groups = AgendaGroups(today = engineRows),
+                        loading = false,
+                        today = today,
+                    ),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        // The list must render both days, not throw.
+        composeRule.onNodeWithTag("agenda-day-$today").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-day-$tomorrow").assertIsDisplayed()
+    }
+
+    @Test
+    fun cursor_movesTheListSoTheRowStaysVisible() {
+        // A list much taller than the screen: the last page must be reachable.
+        val rows = (0 until 80).map { index -> entry("Row $index", line = index, due = today) }
+        var state by mutableStateOf(
+            AgendaUiState(
+                groups = AgendaGroups(today = rows),
+                loading = false,
+                today = today,
+            ),
+        )
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = state,
+                    onCursorMove = { delta ->
+                        state = state.copy(
+                            cursorKey = AgendaCursor.move(
+                                AgendaLayout.items(state),
+                                state.cursorKey,
+                                delta,
+                            ).key,
+                        )
+                    },
+                )
+            }
+        }
+        focusAgenda()
+        repeat(60) {
+            composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+            composeRule.waitForIdle()
+        }
+        val cursorTag = AgendaLayout.identityOf(state.cursorKey!!).replaceFirst(":", "-")
+        val node = composeRule.onNodeWithTag("agenda-row-$cursorTag").fetchSemanticsNode()
+        val bounds = node.boundsInRoot
+        val listBounds = composeRule.onNodeWithTag("agenda-list")
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "cursor row must be inside the list viewport: row=$bounds list=$listBounds",
+            bounds.top >= listBounds.top && bounds.bottom <= listBounds.bottom,
+        )
+    }
+}

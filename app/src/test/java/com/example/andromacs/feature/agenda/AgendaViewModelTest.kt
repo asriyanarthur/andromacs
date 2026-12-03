@@ -1041,12 +1041,15 @@ class AgendaViewModelTest {
         vm.refresh()
         advanceUntilIdle()
 
-        assertEquals("dates-a.org:1", vm.moveCursor(+1))
-        assertEquals("dates-a.org:2", vm.moveCursor(+1))
-        assertEquals("dates-a.org:3", vm.moveCursor(+1))
+        assertEquals("dates-$today-a.org:1", vm.moveCursor(+1))
+        assertEquals("dates-$today-a.org:2", vm.moveCursor(+1))
+        // DATES groups by due date, so the third (tomorrow-dated) row renders
+        // under tomorrow's header — the key's day prefix follows that group (D-1).
+        val tomorrow = today.plusDays(1)
+        assertEquals("dates-$tomorrow-a.org:3", vm.moveCursor(+1))
         // Boundary: no wrap-around.
-        assertEquals("dates-a.org:3", vm.moveCursor(+1))
-        assertEquals("dates-a.org:2", vm.moveCursor(-1))
+        assertEquals("dates-$tomorrow-a.org:3", vm.moveCursor(+1))
+        assertEquals("dates-$today-a.org:2", vm.moveCursor(-1))
     }
 
     @Test
@@ -1059,7 +1062,7 @@ class AgendaViewModelTest {
         advanceUntilIdle()
         vm.moveCursor(+1)
         vm.moveCursor(+1)
-        assertEquals("dates-a.org:2", vm.state.value.cursorKey)
+        assertEquals("dates-$today-a.org:2", vm.state.value.cursorKey)
 
         vm.setViewMode(AgendaViewMode.WEEK)
 
@@ -1074,13 +1077,13 @@ class AgendaViewModelTest {
         vm.refresh()
         advanceUntilIdle()
         repeat(3) { vm.moveCursor(+1) }
-        assertEquals("dates-a.org:3", vm.state.value.cursorKey)
+        assertEquals("dates-$today-a.org:3", vm.state.value.cursorKey)
 
         repository.groups = AgendaGroups(today = listOf(row(1), row(2)))
         vm.refresh()
         advanceUntilIdle()
 
-        assertEquals("dates-a.org:2", vm.state.value.cursorKey)
+        assertEquals("dates-$today-a.org:2", vm.state.value.cursorKey)
     }
 
     @Test
@@ -1096,7 +1099,7 @@ class AgendaViewModelTest {
         vm.refresh()
         advanceUntilIdle()
 
-        assertEquals("dates-a.org:2", vm.state.value.cursorKey)
+        assertEquals("dates-$today-a.org:2", vm.state.value.cursorKey)
     }
 
     @Test

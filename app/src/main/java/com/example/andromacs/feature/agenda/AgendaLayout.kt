@@ -74,26 +74,41 @@ object AgendaLayout {
     /** Entry identity carried by the cursor (`<filePath>:<startLine>`, FR-2/FR-8). */
     fun rowKeyOf(entry: AgendaEntry): String = "${entry.filePath}:${entry.startLine}"
 
-    /** LazyColumn key of a row — byte-identical to the pre-T-289 render. */
-    fun lazyKeyOf(entry: AgendaEntry, section: AgendaSection?): String =
-        if (section == null) {
-            "dates-${rowKeyOf(entry)}"
-        } else {
-            "${section.name}-${rowKeyOf(entry)}"
-        }
+    /**
+     * LazyColumn key of a row (D-1, S-053 review 2026-12-03).
+     *
+     * The Emacs bridge legitimately returns one item **per planned date** of a
+     * headline, so the same `file:line` can appear in two days of the DATES
+     * view. The key therefore carries the day, otherwise `LazyColumn` throws
+     * `Key ... was already used` and the whole list crashes.
+     */
+    fun lazyKeyOf(
+        entry: AgendaEntry,
+        section: AgendaSection?,
+        day: LocalDate?,
+    ): String {
+        val prefix = if (section == null) "dates" else section.name
+        val dayPart = day?.let { "$it-" }.orEmpty()
+        return "$prefix-$dayPart${rowKeyOf(entry)}"
+    }
+
+    /** `yyyy-MM-dd-` prefix of [lazyKeyOf]; undated rows have none. */
+    private val DAY_PREFIX = Regex("^\\d{4}-\\d{2}-\\d{2}-")
 
     /**
-     * Entry identity of a row key: strips the view/section prefix of
-     * [lazyKeyOf], leaving `<filePath>:<startLine>`. File paths may contain
-     * `-`, so only the known prefixes are stripped.
+     * Entry identity of a row key: strips the view/section prefix and the day
+     * of [lazyKeyOf], leaving `<filePath>:<startLine>`. File paths may contain
+     * `-`, so only the known prefixes and a real date are stripped.
      */
     fun identityOf(rowKey: String): String {
-        if (rowKey.startsWith("dates-")) return rowKey.removePrefix("dates-")
-        for (section in AgendaSection.entries) {
-            val prefix = "${section.name}-"
-            if (rowKey.startsWith(prefix)) return rowKey.removePrefix(prefix)
+        val rest = when {
+            rowKey.startsWith("dates-") -> rowKey.removePrefix("dates-")
+            else -> AgendaSection.entries
+                .firstOrNull { rowKey.startsWith("${it.name}-") }
+                ?.let { rowKey.removePrefix("${it.name}-") }
+                ?: return rowKey
         }
-        return rowKey
+        return DAY_PREFIX.replace(rest, "")
     }
 
     fun items(state: AgendaUiState): List<AgendaLayoutItem> =
@@ -106,15 +121,27 @@ object AgendaLayout {
     /** «Даты» (T-275): only dated groups; no section headers. */
     private fun datesItems(state: AgendaUiState): List<AgendaLayoutItem> {
         val out = ArrayList<AgendaLayoutItem>(state.dateGroups.size * 4)
+        // The selector puts a row into its bucket (TODAY/THIS_WEEK) by kind, not
+        // strictly by date, so a day-0 bucket may carry a row dated tomorrow.
+        // Such a row is rendered under its OWN date below — drawing it in the
+        // bucket as well would duplicate it (S-053 review D-1: two rows, and
+        // before the day-prefixed keys even a LazyColumn crash).
+        val window = state.dateGroups.mapNotNull { it.date }
+        val firstDay = window.firstOrNull()
+        val lastDay = window.lastOrNull()
         for (day in state.dateGroups) {
             val date = day.date ?: continue
-            val entries = day.entries
+            val entries = day.entries.filter { entry ->
+                val due = entry.dueDate
+                due == null || due == date ||
+                    !inWindow(due, firstDay, lastDay)
+            }
             if (entries.isEmpty()) continue
             val timeChars = entries.maxOfOrNull { timeTextOf(it).length } ?: 0
             out += AgendaLayoutItem.DayHeader(key = "dates-day-$date", date = date)
             for (entry in entries) {
                 out += AgendaLayoutItem.Row(
-                    key = lazyKeyOf(entry, section = null),
+                    key = lazyKeyOf(entry, section = null, day = date),
                     entry = entry,
                     section = null,
                     timeText = timeTextOf(entry),
@@ -162,7 +189,7 @@ object AgendaLayout {
                 }
                 for (entry in entries) {
                     out += AgendaLayoutItem.Row(
-                        key = lazyKeyOf(entry, section),
+                        key = lazyKeyOf(entry, section, day = date),
                         entry = entry,
                         section = section,
                         timeText = if (timed) timeTextOf(entry) else "",
@@ -172,6 +199,12 @@ object AgendaLayout {
             }
         }
         return out
+    }
+
+    /** Whether [date] is a rendered day of the DATES window. */
+    private fun inWindow(date: LocalDate, first: LocalDate?, last: LocalDate?): Boolean {
+        if (first == null || last == null) return false
+        return date >= first && date <= last
     }
 
     /**
@@ -237,13 +270,18 @@ object AgendaCursor {
         items: List<AgendaLayoutItem>,
         currentKey: String?,
         previousIndex: Int,
+        currentDate: LocalDate? = null,
     ): String? {
         val rows = items.filterIsInstance<AgendaLayoutItem.Row>()
         if (rows.isEmpty()) return null
         if (currentKey == null) return null
         if (rows.any { it.key == currentKey }) return currentKey
         val identity = AgendaLayout.identityOf(currentKey)
-        rows.firstOrNull { AgendaLayout.rowKeyOf(it.entry) == identity }?.let { return it.key }
+        val sameEntry = rows.filter { AgendaLayout.rowKeyOf(it.entry) == identity }
+        // An engine row may be listed once per planned date (D-1): prefer the
+        // row of the same day, otherwise the first occurrence of the entry.
+        sameEntry.firstOrNull { it.entry.dueDate == currentDate }?.let { return it.key }
+        sameEntry.firstOrNull()?.let { return it.key }
         return rows[previousIndex.coerceIn(0, rows.lastIndex)].key
     }
 

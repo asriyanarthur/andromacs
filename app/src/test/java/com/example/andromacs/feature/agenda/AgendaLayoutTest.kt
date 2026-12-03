@@ -63,10 +63,10 @@ class AgendaLayoutTest {
         assertEquals(
             listOf(
                 "dates-day-$today",
-                "dates-a.org:1",
-                "dates-a.org:2",
+                "dates-$today-a.org:1",
+                "dates-$today-a.org:2",
                 "dates-day-$tomorrow",
-                "dates-a.org:3",
+                "dates-$tomorrow-a.org:3",
             ),
             items.map { it.key },
         )
@@ -98,7 +98,7 @@ class AgendaLayoutTest {
             listOf(
                 "section-${AgendaSection.TODAY}",
                 "day-${AgendaSection.TODAY}-$today",
-                "${AgendaSection.TODAY.name}-a.org:1",
+                "${AgendaSection.TODAY.name}-$today-a.org:1",
             ),
             items.map { it.key },
         )
@@ -112,7 +112,7 @@ class AgendaLayoutTest {
         assertEquals(
             listOf(
                 "section-${AgendaSection.TODAY}",
-                "${AgendaSection.TODAY.name}-a.org:1",
+                "${AgendaSection.TODAY.name}-$today-a.org:1",
             ),
             items.map { it.key },
         )
@@ -273,7 +273,9 @@ class AgendaLayoutTest {
         assertEquals("a.org:12", AgendaLayout.identityOf("dates-a.org:12"))
         assertEquals(
             "dir-with-dash/a.org:12",
-            AgendaLayout.identityOf("${AgendaSection.THIS_WEEK.name}-dir-with-dash/a.org:12"),
+            AgendaLayout.identityOf(
+                "${AgendaSection.THIS_WEEK.name}-2026-03-10-dir-with-dash/a.org:12",
+            ),
         )
         assertEquals("raw.org:1", AgendaLayout.identityOf("raw.org:1"))
     }
@@ -312,7 +314,12 @@ class AgendaLayoutTest {
             .filterIsInstance<AgendaLayoutItem.Row>()
             .map { it.key }
 
-        assertEquals(listOf("dates-a.org:1", "dates-a.org:2"), keys)
+        // Ключ несёт день ГРУППЫ (D-1): просрочка рисуется в дне today
+        // (так её кладёт AgendaPresentation), поэтому оба ключа — с today.
+        assertEquals(
+            listOf("dates-$today-a.org:1", "dates-$today-a.org:2"),
+            keys,
+        )
     }
 
     @Test

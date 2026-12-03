@@ -391,18 +391,24 @@ class AgendaViewModel(
             _state.value = when (result) {
                 is EmacsAgendaLoad.Loaded -> {
                     baseGroups = result.groups
-                    _state.value.copy(
-                        loading = false,
-                        groups = result.groups,
-                        source = AgendaSource.EMACS,
-                        engineError = false,
-                        engineStale = false,
-                        truncated = result.truncated,
-                        queryActive = true,
-                        queryProblem = null,
-                        availableTodoKeywords =
-                            AgendaFilters.availableTodoKeywords(result.groups),
-                        availableTags = AgendaFilters.availableTags(result.groups),
+                    // D-2 (S-053 review): the engine answer REPLACES the list —
+                    // re-anchor the cursor like refresh() does (FR-8/US-6),
+                    // otherwise it dangles on a key that no longer exists.
+                    withReanchoredCursor(
+                        previous = _state.value,
+                        next = _state.value.copy(
+                            loading = false,
+                            groups = result.groups,
+                            source = AgendaSource.EMACS,
+                            engineError = false,
+                            engineStale = false,
+                            truncated = result.truncated,
+                            queryActive = true,
+                            queryProblem = null,
+                            availableTodoKeywords =
+                                AgendaFilters.availableTodoKeywords(result.groups),
+                            availableTags = AgendaFilters.availableTags(result.groups),
+                        ),
                     )
                 }
 
@@ -475,12 +481,19 @@ class AgendaViewModel(
             previous.cursorKey,
         )
         val next = previous.copy(viewMode = viewMode)
+        val nextItems = AgendaLayout.items(next)
+        val previousEntry = cursorEntryOf(previous)
         // S-053 FR-8: the cursor follows its entry into the new mode.
         val reanchored = AgendaCursor.reanchor(
-            items = AgendaLayout.items(next),
+            items = nextItems,
             currentKey = previous.cursorKey,
             previousIndex = previousIndex,
+            currentDate = previousEntry?.dueDate,
         )
+        // D-3 (S-053 review): the fallback ordinal must belong to the NEW
+        // layout, otherwise the next reload clamps to a position from the mode
+        // the cursor no longer lives in.
+        lastCursorIndex = AgendaCursor.indexOf(nextItems, reanchored).takeIf { it >= 0 }
         _state.value = next.copy(cursorKey = reanchored)
     }
 
@@ -559,9 +572,21 @@ class AgendaViewModel(
      * `source` (keyboard path) and `boundary=true` when the cursor sits on an
      * edge. No paths or titles — privacy (S-053 §9).
      */
-    fun moveCursor(delta: Int, source: String = "hardware"): String? {
+    fun moveCursor(
+        delta: Int,
+        source: String = "hardware",
+        command: String? = null,
+    ): String? {
         val current = _state.value
         val items = AgendaLayout.items(current)
+        // D-6 (S-053 review): an empty agenda has no cursor — keys are inert
+        // and nothing is journalled (§7).
+        if (AgendaCursor.rowKeys(items).isEmpty()) {
+            if (current.cursorKey != null) {
+                _state.value = current.copy(cursorKey = null)
+            }
+            return null
+        }
         // Index of the row the cursor is on, before the move — the fallback
         // anchor if the row disappears on the next reload.
         val previousIndex = AgendaCursor.indexOf(items, current.cursorKey)
@@ -572,12 +597,21 @@ class AgendaViewModel(
         AppLog.event(
             "ui.agenda.key",
             attributes = buildMap {
-                put("command", if (delta < 0) "previous-row" else "next-row")
+                put("command", command ?: if (delta < 0) "previous-row" else "next-row")
                 put("source", source)
                 if (result.boundary) put("boundary", "true")
             },
         )
         return result.key
+    }
+
+    /** Entry under the cursor of [state] (S-053 FR-3), or `null`. */
+    fun cursorEntryOf(state: AgendaUiState): com.example.andromacs.core.parser.AgendaEntry? {
+        val key = state.cursorKey ?: return null
+        return AgendaLayout.items(state)
+            .filterIsInstance<AgendaLayoutItem.Row>()
+            .firstOrNull { it.key == key }
+            ?.entry
     }
 
     /** Places the cursor on [key] (a layout row key) when such a row exists. */
@@ -594,13 +628,8 @@ class AgendaViewModel(
     }
 
     /** Entry under the cursor, or `null`. */
-    fun cursorEntry(): com.example.andromacs.core.parser.AgendaEntry? {
-        val key = _state.value.cursorKey ?: return null
-        return AgendaLayout.items(_state.value)
-            .filterIsInstance<AgendaLayoutItem.Row>()
-            .firstOrNull { it.key == key }
-            ?.entry
-    }
+    fun cursorEntry(): com.example.andromacs.core.parser.AgendaEntry? =
+        cursorEntryOf(_state.value)
 
     /**
      * Re-anchors the cursor after the list was rebuilt (S-053 FR-8): same row
@@ -630,6 +659,7 @@ class AgendaViewModel(
             items = items,
             currentKey = previous.cursorKey,
             previousIndex = previousIndex,
+            currentDate = cursorEntryOf(previous)?.dueDate,
         )
         lastCursorIndex = AgendaCursor.indexOf(items, key).takeIf { it >= 0 }
         return next.copy(cursorKey = key)

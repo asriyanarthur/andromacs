@@ -299,10 +299,19 @@ fun AgendaRoute(
                         "source" to "hardware",
                     ),
                 )
+                // FR-7 (D-5, ревью S-053): исполнение `t` журналируется тем же
+                // событием, что и M-x-команды, — с row-таргетом.
+                AppLog.event(
+                    "ui.mx.command",
+                    attributes = mapOf(
+                        "id" to MxCommands.ORG_TODO,
+                        "target" to "agenda-row",
+                    ),
+                )
                 onCycleTodo?.invoke(entry.filePath, entry.startLine)
             } else {
                 // FR-3: без курсора `t` только ставит курсор на первую строку.
-                viewModel.moveCursor(+1)
+                viewModel.moveCursor(+1, command = AgendaKey.TODO.logName)
             }
         },
         onToggleTodoKeyword = viewModel::toggleTodoKeyword,
@@ -559,7 +568,11 @@ fun AgendaScreen(
     val listState = rememberLazyListState()
     val agendaFocus = remember { FocusRequester() }
     // Слой клавиш инертен, пока открыт диалог/панель: буквы принадлежат им (FR-4).
-    val keysBlocked = mxSheetOpen || filterPanelOpen || planningTarget != null
+    // D-4 (ревью S-053): на экране ошибки/загрузки списка нет — писать `t`
+    // в невидимую строку нельзя (§7).
+    val listVisible = !state.loading && state.errorMessage == null
+    val keysBlocked = !listVisible ||
+        mxSheetOpen || filterPanelOpen || planningTarget != null
     LaunchedEffect(state.cursorKey, layoutItems) {
         val key = state.cursorKey ?: return@LaunchedEffect
         val index = AgendaCursor.itemIndexOf(layoutItems, key)

@@ -1678,15 +1678,17 @@ class AgendaScreenTest {
 
         composeRule.onRoot().performKeyInput { keyDown(Key.F); keyUp(Key.F) }
         composeRule.waitForIdle()
-        assertEquals("dates-a.org:0", stateOf().cursorKey)
+        // Первая строка DATES — просроченная запись; org-agenda рисует
+        // просрочку в дне сегодня, поэтому день группы — today.
+        assertEquals("dates-$today-a.org:0", stateOf().cursorKey)
 
         composeRule.onRoot().performKeyInput { keyDown(Key.F); keyUp(Key.F) }
         composeRule.waitForIdle()
-        assertEquals("dates-a.org:1", stateOf().cursorKey)
+        assertEquals("dates-$today-a.org:1", stateOf().cursorKey)
 
         composeRule.onRoot().performKeyInput { keyDown(Key.B); keyUp(Key.B) }
         composeRule.waitForIdle()
-        assertEquals("dates-a.org:0", stateOf().cursorKey)
+        assertEquals("dates-$today-a.org:0", stateOf().cursorKey)
     }
 
     @Test
@@ -1702,7 +1704,7 @@ class AgendaScreenTest {
         composeRule.waitForIdle()
 
         assertEquals(0, cycles)
-        assertEquals("dates-a.org:0", stateOf().cursorKey)
+        assertEquals("dates-$today-a.org:0", stateOf().cursorKey)
     }
 
     @Test

@@ -1,0 +1,185 @@
+package com.example.andromacs.feature.agenda
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.test.espresso.Espresso
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.andromacs.core.parser.AgendaEntry
+import com.example.andromacs.core.parser.AgendaGroups
+import com.example.andromacs.ui.theme.AndromacsTheme
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Focus ownership of the agenda keyboard layer (S-053 FR-4, US-5/T-289 AC-3):
+ * the screen takes the keyboard itself (no tap), gives it to the M-x sheet and
+ * the filter panel, and takes it back when they close.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class AgendaFocusRestorationTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val today = LocalDate.of(2026, 3, 10)
+
+    private fun entry(title: String, line: Int) = AgendaEntry(
+        headline = title,
+        filePath = "a.org",
+        startLine = line,
+        dueDate = today,
+        todoKeyword = "TODO",
+        isOverdue = false,
+        isToday = true,
+        isThisWeek = true,
+    )
+
+    private fun groups() = AgendaGroups(today = listOf(entry("One", 1), entry("Two", 2)))
+
+    @Test
+    fun rootIsFocusedOnEntry() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(groups = groups(), loading = false, today = today),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-keyboard-root").assertIsFocused()
+    }
+
+    @Test
+    fun focusReturnsAfterTheMxSheetCloses() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(groups = groups(), loading = false, today = today),
+                    onOpenCapture = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-mx-fab").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-sheet").assertIsDisplayed()
+
+        Espresso.pressBack()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-keyboard-root").assertIsFocused()
+    }
+
+    @Test
+    fun focusReturnsAfterTheFilterPanelCloses() {
+        composeRule.setContent {
+            AndromacsTheme {
+                var open by androidx.compose.runtime.remember { mutableStateOf(false) }
+                AgendaScreen(
+                    state = AgendaUiState(groups = groups(), loading = false, today = today),
+                    filterPanelOpen = open,
+                    onOpenFilterPanel = { open = true },
+                    onCloseFilterPanel = { open = false },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-filter-panel-button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-filter-panel").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("agenda-filter-panel-close").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-keyboard-root").assertIsFocused()
+    }
+
+    @Test
+    fun keysWorkAfterReturningToTheAgendaScreen() {
+        var onAgenda by mutableStateOf(false)
+        var cursor by mutableStateOf<String?>(null)
+        composeRule.setContent {
+            AndromacsTheme {
+                if (onAgenda) {
+                    AgendaScreen(
+                        state = AgendaUiState(
+                            groups = groups(),
+                            loading = false,
+                            today = today,
+                            cursorKey = cursor,
+                        ),
+                        onCursorMove = { delta ->
+                            cursor = AgendaCursor.move(
+                                AgendaLayout.items(
+                                    AgendaUiState(
+                                        groups = groups(),
+                                        loading = false,
+                                        today = today,
+                                        cursorKey = cursor,
+                                    ),
+                                ),
+                                cursor,
+                                delta,
+                            ).key
+                        },
+                    )
+                } else {
+                    // «Другой экран»: ничего не фокусирует.
+                    androidx.compose.material3.Text("other screen")
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.runOnUiThread { onAgenda = true }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("agenda-keyboard-root").assertIsFocused()
+        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.waitForIdle()
+        assertEquals("dates-$today-a.org:1", cursor)
+
+        // Back to the other screen and to the agenda again.
+        composeRule.runOnUiThread { onAgenda = false }
+        composeRule.waitForIdle()
+        composeRule.runOnUiThread { onAgenda = true }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-keyboard-root").assertIsFocused()
+        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.waitForIdle()
+        assertEquals("dates-$today-a.org:2", cursor)
+    }
+
+    @Test
+    fun emptyAgendaKeepsTheFocusSoKeysDoNotCrash() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(state = AgendaUiState(groups = AgendaGroups(), loading = false))
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-keyboard-root").assertIsFocused()
+        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.waitForIdle()
+        // No crash is the assertion; the list is absent.
+        composeRule.onAllNodesWithTag("agenda-list").fetchSemanticsNodes().isEmpty()
+    }
+}
