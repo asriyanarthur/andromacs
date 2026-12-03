@@ -277,7 +277,7 @@ class AgendaCursorFocusTest {
         focusAgenda()
 
         // Cursor on the first row, then open the M-x sheet.
-        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
         composeRule.waitForIdle()
         composeRule.onRoot().performKeyInput { pressKey(Key.T) }
         composeRule.waitForIdle()
@@ -287,7 +287,7 @@ class AgendaCursorFocusTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("mx-sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("agenda-keyboard-root").performKeyInput { pressKey(Key.T) }
-        composeRule.onNodeWithTag("agenda-keyboard-root").performKeyInput { pressKey(Key.F) }
+        composeRule.onNodeWithTag("agenda-keyboard-root").performKeyInput { pressKey(Key.N) }
         composeRule.waitForIdle()
         assertEquals("sheet open: t must not write", 1, cycles.size)
 
@@ -337,9 +337,9 @@ class AgendaCursorFocusTest {
         composeRule.onNodeWithTag("agenda-mx-target-banner").assertIsDisplayed()
         focusAgenda()
 
-        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
         composeRule.waitForIdle()
-        assertEquals("pending-row: f still moves the cursor", "dates-$today-a.org:0", state.cursorKey)
+        assertEquals("pending-row: n still moves the cursor", "dates-$today-a.org:0", state.cursorKey)
 
         composeRule.onRoot().performKeyInput { pressKey(Key.T) }
         composeRule.waitForIdle()
@@ -376,7 +376,7 @@ class AgendaCursorFocusTest {
         }
         focusAgenda()
 
-        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
         composeRule.onRoot().performKeyInput { pressKey(Key.T) }
         composeRule.onRoot().performKeyInput { pressKey(Key.B) }
         composeRule.waitForIdle()
@@ -470,9 +470,9 @@ class AgendaCursorFocusTest {
             }
         }
         focusAgenda()
-        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
         composeRule.waitForIdle()
-        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("agenda-row-a.org-1").assertIsSelected()
@@ -512,7 +512,7 @@ class AgendaCursorFocusTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
         composeRule.waitForIdle()
 
         assertEquals(
@@ -551,7 +551,7 @@ class AgendaCursorFocusTest {
             }
         }
         focusAgenda()
-        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
         composeRule.waitForIdle()
         val cursorBeforePicker = state.cursorKey
 
@@ -564,7 +564,7 @@ class AgendaCursorFocusTest {
 
         // The dialog lives in its own window; the agenda root is exercised
         // directly to prove the `planningTarget != null` gate of FR-4.
-        composeRule.onNodeWithTag("agenda-keyboard-root").performKeyInput { pressKey(Key.F) }
+        composeRule.onNodeWithTag("agenda-keyboard-root").performKeyInput { pressKey(Key.N) }
         composeRule.onNodeWithTag("agenda-keyboard-root").performKeyInput { pressKey(Key.T) }
         composeRule.waitForIdle()
 
@@ -601,7 +601,7 @@ class AgendaCursorFocusTest {
             composeRule.onAllNodesWithTag("agenda-list").fetchSemanticsNodes().isNotEmpty()
         }
         focusAgenda()
-        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
         composeRule.onRoot().performKeyInput { pressKey(Key.T) }
         composeRule.waitForIdle()
 
@@ -678,7 +678,7 @@ class AgendaCursorFocusTest {
         }
         focusAgenda()
         repeat(60) {
-            composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+            composeRule.onRoot().performKeyInput { pressKey(Key.N) }
             composeRule.waitForIdle()
         }
         val cursorTag = AgendaLayout.identityOf(state.cursorKey!!).replaceFirst(":", "-")

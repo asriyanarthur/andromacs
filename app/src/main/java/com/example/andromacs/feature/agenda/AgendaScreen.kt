@@ -632,7 +632,17 @@ fun AgendaScreen(
     val listSettledEmpty = !state.loading && state.errorMessage == null &&
         state.sections.isEmpty() && state.dateGroups.isEmpty()
     LaunchedEffect(listSettledEmpty) {
-        if (listSettledEmpty) runCatching { rootFocus.requestFocus() }
+        // В режиме ввода фокус остаётся у держателя, даже если неделя пуста:
+        // иначе после `f`/`b` на пустой неделе ввод терялся и листать было
+        // нечем (dogfood 2026-12-03).
+        if (listSettledEmpty && !imeRequested) runCatching { rootFocus.requestFocus() }
+    }
+    // Перезагрузка после сдвига недели (`f`/`b`) или правки (`t`) пересоздаёт
+    // список и снимает фокус — возвращаем его держателю ввода, иначе
+    // клавиатура закрывается и следующая буква теряется.
+    LaunchedEffect(state.groups, state.viewMode, state.weekOffset, state.loading) {
+        if (!imeRequested || dialogOpenNow || state.loading) return@LaunchedEffect
+        runCatching { imeFocus.requestFocus() }
     }
     // Аппаратная клавиатура подключена — экранную не навязываем (она только
     // закрывает половину повестки): буквы и так идут с физической (FR-2).
@@ -675,10 +685,20 @@ fun AgendaScreen(
      */
     fun runImeText(text: String) {
         for (char in text) {
-            when (char.lowercaseChar()) {
-                'f' -> onCursorMove(+1)
-                'b' -> onCursorMove(-1)
-                't' -> onTodoAtCursor()
+            val command = char.lowercaseChar()
+            // Неделю листаем и на пустой неделе (`f` → пусто → `b` должен
+            // вернуть): блокируют только диалоги/панели. Строки и `t` требуют
+            // видимого списка (§7).
+            val weekCommand = command == 'f' || command == 'b'
+            if (dialogOpenNow || (!weekCommand && keysBlocked)) continue
+            when (command) {
+                // org-agenda: f/b — период (неделя), n/p — строки.
+                'f' -> onNextWeek()
+                'b' -> onPrevWeek()
+                'n' -> onCursorMove(+1)
+                'p' -> onCursorMove(-1)
+                // S-051: pending-row ждёт тап по строке — `t` не пишет.
+                't' -> if (pendingCommand == null) onTodoAtCursor()
                 // Any other character is ignored: the field is not a text input
                 // (не-цель S-053), and the hidden buffer must stay empty.
                 else -> Unit
@@ -702,8 +722,23 @@ fun AgendaScreen(
                         alt = event.isAltPressed || event.isMetaPressed,
                     ) ?: return@onPreviewKeyEvent false
                     when {
-                        // FR-4: диалоги/панель владеют клавиатурой.
+                        // FR-4: диалоги/панель владеют клавиатурой, но неделю
+                        // можно листать и на пустой неделе (иначе `f`/`b`
+                        // заводят в тупик: список пуст — все клавиши инертны).
+                        key == AgendaKey.NEXT_WEEK && !dialogOpenNow -> {
+                            onNextWeek()
+                            true
+                        }
+                        key == AgendaKey.PREVIOUS_WEEK && !dialogOpenNow -> {
+                            onPrevWeek()
+                            true
+                        }
                         keysBlocked -> false
+                        // S-053 FR-2 (ред. 2026-12-03): в org-agenda `f`/`b` —
+                        // это later/earlier, т.е. листание ПЕРИОДА (недели), а
+                        // строки двигают `n`/`p`.
+                        key == AgendaKey.NEXT_WEEK -> { onNextWeek(); true }
+                        key == AgendaKey.PREVIOUS_WEEK -> { onPrevWeek(); true }
                         // S-051: pending-row ждёт тап по строке — курсор двигаем,
                         // `t` не пишет (иначе двойная запись без подтверждения).
                         key == AgendaKey.NEXT_ROW -> { onCursorMove(+1); true }
@@ -765,7 +800,7 @@ fun AgendaScreen(
                         if (value != imeText) {
                             val typed = value.removePrefix(imeText)
                             imeText = ""
-                            if (!keysBlocked) runImeText(typed)
+                            runImeText(typed)
                         }
                     },
                     modifier = Modifier

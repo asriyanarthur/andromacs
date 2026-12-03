@@ -155,7 +155,7 @@ class AgendaFocusRestorationTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("agenda-ime-field").assertIsFocused()
-        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
         composeRule.waitForIdle()
         assertEquals("dates-$today-a.org:1", cursor)
 
@@ -165,7 +165,7 @@ class AgendaFocusRestorationTest {
         composeRule.runOnUiThread { onAgenda = true }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("agenda-ime-field").assertIsFocused()
-        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
         composeRule.waitForIdle()
         assertEquals("dates-$today-a.org:2", cursor)
     }
@@ -179,7 +179,7 @@ class AgendaFocusRestorationTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("agenda-keyboard-root").assertIsFocused()
-        composeRule.onRoot().performKeyInput { pressKey(Key.F) }
+        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
         composeRule.waitForIdle()
         // No crash is the assertion; the list is absent.
         composeRule.onAllNodesWithTag("agenda-list").fetchSemanticsNodes().isEmpty()

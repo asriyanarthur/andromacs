@@ -83,3 +83,4 @@
 
 > Круги: 1; модель основной сессии (DeepSeek V4.1 Flash 1017).
 | 2026-12-03 | Ревью независимым тестировщиком (docs/reviews/S-053-review-cursor.md): 6 дефектов (D-1 blocker — краш LazyColumn на повторном `file:line`; D-2/D-3 курсор; D-4 слепая запись с экрана ошибки; D-5 журнал `ui.mx.command`; D-6 журнал на пустой повестке). Все исправлены в `79bcbc9`, тесты ревьюера (`AgendaCursorContractTest`, `AgendaCursorFocusTest`, `AgendaFocusRestorationTest`) — в регрессе. Итог: unit 1075/0, agenda instrumented 84/0. Круги: 2. |
+| 2026-12-03 | Dogfood владельца: семантика `f`/`b` исправлена на org-agenda-later/earlier (листают неделю), строки — `n`/`p` (`C-f`/`C-b` — алиасы строк). Клавиатура/фокус переживают сдвиг недели и пустую неделю. unit 1078/0, agenda instrumented 87/0, Maestro 00,70,75,80,85 — 5/5. |

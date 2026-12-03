@@ -5,12 +5,18 @@ import androidx.compose.ui.input.key.Key
 /**
  * Letter keys of the editable agenda (S-053 FR-2/FR-3, T-289).
  *
- * Emacs `org-agenda` moves with `f`/`b` (and `n`/`p`) and switches the TODO
- * state of the current line with `t`. The mapping is intentionally tiny and
- * separate from the editor's `EmacsKey`/`EmacsMotion`: the agenda navigates
- * rows, not characters.
+ * Emacs `org-agenda` semantics:
+ * - `f` / `b` — `org-agenda-later` / `org-agenda-earlier`: move the displayed
+ *   period one week forward/backward;
+ * - `n` / `p` (and `C-n` / `C-p`) — next/previous agenda line;
+ * - `t` — `org-agenda-todo` on the line at point.
+ *
+ * Separate from the editor's `EmacsKey`/`EmacsMotion`: the agenda navigates
+ * weeks and rows, not characters.
  */
 enum class AgendaKey(val logName: String) {
+    NEXT_WEEK("next-week"),
+    PREVIOUS_WEEK("previous-week"),
     NEXT_ROW("next-row"),
     PREVIOUS_ROW("previous-row"),
     TODO("org-todo"),
@@ -23,8 +29,9 @@ enum class AgendaKey(val logName: String) {
          * S-047 FR-3): Android reports no `utf16CodePoint` while Ctrl is held,
          * so the Compose [Key] is the reliable source.
          *
-         * `f`/`C-f`/`n` — forward, `b`/`C-b`/`p` — backward, `t` — TODO.
-         * Alt/Meta combinations are never consumed (system/Latin input).
+         * `f`/`b` — week ±1 (unmodified, as in org-agenda); `n`/`p` and
+         * `C-f`/`C-b`/`C-n`/`C-p` — row step; `t` — TODO. Alt/Meta
+         * combinations are never consumed (system/Latin input).
          */
         fun forHardwareKey(
             key: Key,
@@ -33,8 +40,12 @@ enum class AgendaKey(val logName: String) {
         ): AgendaKey? {
             if (alt) return null
             return when (key) {
-                Key.F, Key.N -> NEXT_ROW
-                Key.B, Key.P -> PREVIOUS_ROW
+                // Unmodified f/b shift the period (org-agenda-later/earlier);
+                // with Ctrl they keep the familiar "move by one row" meaning.
+                Key.F -> if (ctrl) NEXT_ROW else NEXT_WEEK
+                Key.B -> if (ctrl) PREVIOUS_ROW else PREVIOUS_WEEK
+                Key.N -> NEXT_ROW
+                Key.P -> PREVIOUS_ROW
                 Key.T -> if (ctrl) null else TODO
                 else -> null
             }

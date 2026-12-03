@@ -718,6 +718,8 @@ class AgendaScreenTest {
             ),
         )
 
+        Espresso.closeSoftKeyboard()
+        composeRule.waitForIdle()
         // Закрытая панель не компонует контролы; маркера активности нет.
         composeRule.onNodeWithTag("agenda-mode-week").assertDoesNotExist()
         composeRule.onNodeWithContentDescription(
@@ -986,6 +988,10 @@ class AgendaScreenTest {
 
     @Test
     fun mxFab_isVisible_inList() {
+        // FR-9 поднимает клавиатуру на входе; в тестовом хосте инсеты IME не
+        // приходят, и она накрывает нижние панели — для проверки раскладки
+        // закрываем её (на устройстве панель уезжает над клавиатурой, imePadding).
+        Espresso.closeSoftKeyboard()
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(state = AgendaUiState(groups = groups(), loading = false))
@@ -1670,8 +1676,60 @@ class AgendaScreenTest {
         AgendaCursor.move(AgendaLayout.items(state), state.cursorKey, delta).key
 
     @Test
-    fun cursor_fThenB_movesTheHighlight() {
+    fun cursor_nThenP_movesTheHighlight() {
         val stateOf = setCursorContent()
+        composeRule.onNodeWithTag("agenda-keyboard-root").performSemanticsAction(
+            SemanticsActions.RequestFocus,
+        )
+        composeRule.waitForIdle()
+
+        composeRule.onRoot().performKeyInput { keyDown(Key.N); keyUp(Key.N) }
+        composeRule.waitForIdle()
+        // Первая строка DATES — просроченная запись; org-agenda рисует
+        // просрочку в дне сегодня, поэтому день группы — today.
+        assertEquals("dates-$today-a.org:0", stateOf().cursorKey)
+
+        composeRule.onRoot().performKeyInput { keyDown(Key.N); keyUp(Key.N) }
+        composeRule.waitForIdle()
+        assertEquals("dates-$today-a.org:1", stateOf().cursorKey)
+
+        composeRule.onRoot().performKeyInput { keyDown(Key.P); keyUp(Key.P) }
+        composeRule.waitForIdle()
+        assertEquals("dates-$today-a.org:0", stateOf().cursorKey)
+    }
+
+    @Test
+    fun week_fThenB_shiftsThePeriodInsteadOfTheRow() {
+        // S-053 FR-2 ред. 2026-12-03: `f`/`b` = org-agenda-later/earlier —
+        // листают неделю, а не строку; курсор при этом не двигается.
+        var next = 0
+        var prev = 0
+        var state by mutableStateOf(
+            AgendaUiState(
+                groups = groups(),
+                loading = false,
+                today = today,
+                cursorKey = "dates-$today-a.org:0",
+            ),
+        )
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = state,
+                    onNextWeek = { next++ },
+                    onPrevWeek = { prev++ },
+                    onCursorMove = { delta ->
+                        state = state.copy(
+                            cursorKey = AgendaCursor.move(
+                                AgendaLayout.items(state),
+                                state.cursorKey,
+                                delta,
+                            ).key,
+                        )
+                    },
+                )
+            }
+        }
         composeRule.onNodeWithTag("agenda-keyboard-root").performSemanticsAction(
             SemanticsActions.RequestFocus,
         )
@@ -1679,17 +1737,14 @@ class AgendaScreenTest {
 
         composeRule.onRoot().performKeyInput { keyDown(Key.F); keyUp(Key.F) }
         composeRule.waitForIdle()
-        // Первая строка DATES — просроченная запись; org-agenda рисует
-        // просрочку в дне сегодня, поэтому день группы — today.
-        assertEquals("dates-$today-a.org:0", stateOf().cursorKey)
-
-        composeRule.onRoot().performKeyInput { keyDown(Key.F); keyUp(Key.F) }
-        composeRule.waitForIdle()
-        assertEquals("dates-$today-a.org:1", stateOf().cursorKey)
-
         composeRule.onRoot().performKeyInput { keyDown(Key.B); keyUp(Key.B) }
         composeRule.waitForIdle()
-        assertEquals("dates-$today-a.org:0", stateOf().cursorKey)
+
+        composeRule.runOnIdle {
+            assertEquals(1, next)
+            assertEquals(1, prev)
+        }
+        assertEquals("dates-$today-a.org:0", state.cursorKey)
     }
 
     @Test
@@ -1729,13 +1784,14 @@ class AgendaScreenTest {
         // the first row must be reachable by a single `f`/`b` press, and the
         // IME field must hold the input focus so the software keyboard shows.
         composeRule.onNodeWithTag("agenda-ime-field").assertExists()
-        composeRule.onRoot().performKeyInput { keyDown(Key.F); keyUp(Key.F) }
+        composeRule.onRoot().performKeyInput { keyDown(Key.N); keyUp(Key.N) }
         composeRule.waitForIdle()
     }
 
     @Test
     fun imeLettersBecomeCommandsAndNeverReachTheField() {
         val calls = mutableListOf<Pair<String, Int>>()
+        var nextWeeks = 0
         var state by mutableStateOf(
             AgendaUiState(groups = groups(), loading = false, today = today),
         )
@@ -1752,6 +1808,7 @@ class AgendaScreenTest {
                             ).key,
                         )
                     },
+                    onNextWeek = { nextWeeks++ },
                     onTodoAtCursor = {
                         val entry = state.cursorKey?.let { key ->
                             AgendaLayout.items(state)
@@ -1766,10 +1823,17 @@ class AgendaScreenTest {
         }
         composeRule.waitForIdle()
 
+        // org-agenda: `f` листает неделю вперёд и НЕ трогает курсор.
+        // (Курсор в этом тесте ставит не экран, а VM — здесь его нет.)
         composeRule.onNodeWithTag("agenda-ime-field").performTextInput("f")
         composeRule.waitForIdle()
-        assertEquals("dates-$today-a.org:0", state.cursorKey)
+        composeRule.runOnIdle { assertEquals(1, nextWeeks) }
+        assertNull(state.cursorKey)
 
+        // `n` — строка вперёд; `t` — TODO на строке под курсором.
+        composeRule.onNodeWithTag("agenda-ime-field").performTextInput("n")
+        composeRule.waitForIdle()
+        assertEquals("dates-$today-a.org:0", state.cursorKey)
         composeRule.onNodeWithTag("agenda-ime-field").performTextInput("t")
         composeRule.waitForIdle()
         assertEquals(listOf("a.org" to 0), calls)
@@ -1789,8 +1853,8 @@ class AgendaScreenTest {
             SemanticsActions.RequestFocus,
         )
         composeRule.waitForIdle()
-        composeRule.onRoot().performKeyInput { keyDown(Key.F); keyUp(Key.F) }
-        composeRule.onRoot().performKeyInput { keyDown(Key.F); keyUp(Key.F) }
+        composeRule.onRoot().performKeyInput { keyDown(Key.N); keyUp(Key.N) }
+        composeRule.onRoot().performKeyInput { keyDown(Key.N); keyUp(Key.N) }
         composeRule.waitForIdle()
 
         composeRule.onRoot().performKeyInput { keyDown(Key.T); keyUp(Key.T) }
@@ -1806,7 +1870,7 @@ class AgendaScreenTest {
         composeRule.onNodeWithTag("agenda-keyboard-root").performSemanticsAction(
             SemanticsActions.RequestFocus,
         )
-        composeRule.onRoot().performKeyInput { keyDown(Key.F); keyUp(Key.F) }
+        composeRule.onRoot().performKeyInput { keyDown(Key.N); keyUp(Key.N) }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("agenda-row-a.org-0").assertIsSelected()
@@ -1836,7 +1900,7 @@ class AgendaScreenTest {
         composeRule.onNodeWithTag("agenda-keyboard-root").performSemanticsAction(
             SemanticsActions.RequestFocus,
         )
-        composeRule.onRoot().performKeyInput { keyDown(Key.F); keyUp(Key.F) }
+        composeRule.onRoot().performKeyInput { keyDown(Key.N); keyUp(Key.N) }
         composeRule.waitForIdle()
 
         assertNull(state.cursorKey)

@@ -115,11 +115,14 @@ class AgendaCursorContractTest {
 
     @Test
     fun keys_mapExactContract() {
-        assertEquals(AgendaKey.NEXT_ROW, AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.F, false, false))
+        // org-agenda: unmodified f/b = later/earlier (week ±1), not a row step.
+        assertEquals(AgendaKey.NEXT_WEEK, AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.F, false, false))
+        assertEquals(AgendaKey.PREVIOUS_WEEK, AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.B, false, false))
+        // Ctrl keeps the "one row" alias.
         assertEquals(AgendaKey.NEXT_ROW, AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.F, true, false))
-        assertEquals(AgendaKey.NEXT_ROW, AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.N, false, false))
-        assertEquals(AgendaKey.PREVIOUS_ROW, AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.B, false, false))
         assertEquals(AgendaKey.PREVIOUS_ROW, AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.B, true, false))
+        // Rows: n/p (and C-n/C-p).
+        assertEquals(AgendaKey.NEXT_ROW, AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.N, false, false))
         assertEquals(AgendaKey.PREVIOUS_ROW, AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.P, false, false))
         assertEquals(AgendaKey.TODO, AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.T, false, false))
         // `t` must be plain: `C-t` is a different (non-v1) command.
