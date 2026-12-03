@@ -89,7 +89,7 @@
 | M67 | M-x редактора: 20→29 команд, cross-screen clean-only + export | S-050 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M67.md) |
 | M68 | M-x agenda: pending-row + 8 org-действий (7→15) | S-051 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M68.md) |
 | M69 | Глобальный org-clock-out + isearch в *Clocktable* (30/29/16/10/10) | S-052 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M69.md) |
-| M70 | Редактируемая agenda: курсор строки, `f`/`b`, `t` | S-053 | реализован 2026-12-03; AC ожидает dogfood |
+| M70 | Редактируемая agenda: курсор строки, `f`/`b`, `t` | S-053 | реализован 2026-12-03; AC ожидает dogfood — [архив](history/milestones/M70.md) |
 
 ## Инфраструктура и процесс (текущее)
 
