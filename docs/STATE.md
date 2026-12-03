@@ -6,22 +6,22 @@
 > [единый архив milestone](history/milestones/README.md); активные задачи —
 > [docs/BACKLOG.md](BACKLOG.md); деплои — [реестр](history/deployments.md);
 > environmental-падения — [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-03 (M66 — S-049: единый реестр M-x).
+> Дата последнего обновления: 2026-12-03 (proposal S-053; пакет S-049 закрыт).
 
 ## Сейчас
 
+- **S-053 proposal (`draft`)**: редактируемая повестка — курсор, `f`/`b`, `t`
+  (TODO); задачи — после accepted (R-TASK) — [S-053](specs/S-053-agenda-editable-cursor.md).
 - **Пакет S-049 закрыт 2026-12-03** («принимаю»): M-x 30/29/16/10/10
-  (M66–M69) — [S-049](specs/S-049-mx-unified-registry.md).
-- **Ревью 2026-12-03:** [T-287](tasks/T-287-day-review-fixes.md) — stale/
-  malformed clockOutAny, дата pending-строк, журнал agenda-edit, isearch Clocktable.
-- **Ранее закрыты M58–M69; T-278** — [архив milestone](history/milestones/README.md).
+  (M66–M69), ранее M58–M69 и T-278 — [архив](history/milestones/README.md).
+- **Ревью 2026-12-03:** [T-287](tasks/T-287-day-review-fixes.md) — clockOutAny,
+  pending-даты, журнал agenda-edit, isearch Clocktable.
 - **Процесс:** быстрый режим — DEFAULT (docs/15); регресс — по
   запросу/перед релизом; история — [архив](history/STATE-archive.md).
-- **Тестовая база:** M66: MxCommandsTest 41/0, Occur+Clocktable 44/0, Maestro 3/3;
-  M67: EditorViewModel 71/0, EditorScreen 67/0, Maestro 4/4;
-  M68: MxCommandsTest 42/0, AgendaScreen 60/0, Maestro 5/5;
-  M69: MirrorClock 2/0, ClocktableScreen 12/0, Maestro 3/3.
-- **Последний деплой:** [реестр деплоев](history/deployments.md).
+- **Тестовая база:** M66 41/0 + 44/0; M67 EditorViewModel 71/0,
+  EditorScreen 67/0; M68 MxCommands 42/0, AgendaScreen 60/0;
+  M69 MirrorClock 2/0, ClocktableScreen 12/0 (Maestro — в архиве).
+- **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (сводка)
 

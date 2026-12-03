@@ -222,3 +222,8 @@
 | OQ-S051-2 | Ошибки agenda edit-команд | открыт (v1: refresh + журнал, без диалога; пересмотр — dogfood) | [S-051](specs/S-051-mx-agenda-parity.md) |
 | OQ-S052-1 | Обратная связь при clock-out без активного CLOCK | открыт (v1: молча/журнал; пересмотр — dogfood) | [S-052](specs/S-052-clock-out-and-clocktable-find.md) |
 | OQ-S052-2 | Скролл к текущему матчу в `*Clocktable*` | открыт (v1: только подсветка/счётчик; пересмотр — длинный отчёт) | [S-052](specs/S-052-clock-out-and-clocktable-find.md) |
+| OQ-S053-1 | Полный org-agenda keymap на повестке | открыт (v1: только `f`/`b`/`t`; пересмотр — dogfood) | [S-053](specs/S-053-agenda-editable-cursor.md) |
+| OQ-S053-2 | `RET` — открыть строку под курсором | открыт (не v1; вероятный первый follow-up) | [S-053](specs/S-053-agenda-editable-cursor.md) |
+| OQ-S053-3 | Тач-путь без аппаратной клавиатуры | открыт (v1: только M-x pending-row; решить после dogfood) | [S-053](specs/S-053-agenda-editable-cursor.md) |
+| OQ-S053-4 | Maestro и буквенные клавиши (`pressKey: "f"/"t"`) | открыт (fallback: instrumented `performKeyInput` + visual) | [S-053](specs/S-053-agenda-editable-cursor.md) |
+| OQ-S053-5 | `t` на строках из Emacs-движка (нет `startLine`) | открыт (v1: только нативные строки; engine-строки — no-op) | [S-053](specs/S-053-agenda-editable-cursor.md) |
