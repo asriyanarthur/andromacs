@@ -111,7 +111,7 @@ object MxCommands {
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_clock_in,
             aliases = listOf("отсчёт", "таймер"),
-            modes = OUTLINE,
+            modes = OUTLINE_EDITOR,
         ),
         MxCommand(
             id = ORG_CYCLE,
@@ -141,14 +141,14 @@ object MxCommands {
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_narrow_to_subtree,
             aliases = listOf("сузить", "фокус"),
-            modes = OUTLINE,
+            modes = OUTLINE_EDITOR,
         ),
         MxCommand(
             id = ORG_REFILE,
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_refile,
             aliases = listOf("перенести"),
-            modes = OUTLINE,
+            modes = OUTLINE_EDITOR,
         ),
         MxCommand(
             id = ORG_SCHEDULE,
@@ -162,7 +162,7 @@ object MxCommands {
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_set_property,
             aliases = listOf("свойства"),
-            modes = OUTLINE,
+            modes = OUTLINE_EDITOR,
         ),
         MxCommand(
             id = ORG_TODO,
@@ -204,6 +204,7 @@ object MxCommands {
             aliases = listOf("повестка", "агенда"),
             modes = setOf(
                 MxMode.OUTLINE,
+                MxMode.EDITOR,
                 MxMode.OCCUR,
                 MxMode.CLOCKTABLE,
             ),
@@ -222,6 +223,7 @@ object MxCommands {
             aliases = listOf("захват", "заметка"),
             modes = setOf(
                 MxMode.OUTLINE,
+                MxMode.EDITOR,
                 MxMode.AGENDA,
                 MxMode.OCCUR,
                 MxMode.CLOCKTABLE,
@@ -232,7 +234,7 @@ object MxCommands {
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_org_clock_out,
             aliases = listOf("отсчёт", "таймер"),
-            modes = OUTLINE,
+            modes = OUTLINE_EDITOR,
         ),
         // S-045 FR-C2.1 (T-258): отчёт времени org-clocktable — движковая
         // команда («(Emacs)»), общий диспетчер agenda/outline/editor.
@@ -256,7 +258,7 @@ object MxCommands {
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_org_export,
             aliases = listOf("экспорт", "html", "сохранить как"),
-            modes = OUTLINE,
+            modes = OUTLINE_EDITOR,
         ),
         MxCommand(
             id = ORG_MATCH_SPARSE_TREE,
@@ -287,7 +289,7 @@ object MxCommands {
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_org_version_history,
             aliases = listOf("версии", "история версий", "versions"),
-            modes = OUTLINE,
+            modes = OUTLINE_EDITOR,
         ),
         MxCommand(
             id = OUTLINE_HIDE_SUBALL,

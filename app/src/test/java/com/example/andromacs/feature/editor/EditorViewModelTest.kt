@@ -962,6 +962,55 @@ class EditorViewModelTest {
     }
 
     @Test
+    fun `mx narrow-to-subtree narrows the editor and widen restores the file`() = runTest {
+        val buffer = EditorBuffer.fromText("* A\none\n* B\ntwo\n")
+        val viewModel = loadedMx(buffer = buffer)
+
+        assertTrue(viewModel.mxNarrowToSubtree(0))
+
+        assertEquals(EditorWindow(0, 2), viewModel.narrowingState.value.window)
+        assertEquals("A", viewModel.narrowingState.value.title)
+        assertFalse("narrowing must not dirty the buffer", viewModel.isDirty)
+
+        viewModel.showWholeFile()
+        assertNull(viewModel.narrowingState.value.window)
+    }
+
+    @Test
+    fun `mx clock-in and clock-out change the live buffer as undoable edits`() = runTest {
+        val viewModel = loadedMx(buffer = EditorBuffer.fromText("* Task\nBody\n"))
+
+        assertEquals(MxClockResult.OK, viewModel.mxClockIn(0))
+        val withClock = (viewModel.state.value as EditorState.Loaded).buffer.text()
+        assertTrue(withClock, withClock.contains(":LOGBOOK:"))
+        assertTrue(withClock, withClock.contains("CLOCK: ["))
+        assertTrue(viewModel.isDirty)
+        assertEquals(MxClockResult.ALREADY, viewModel.mxClockIn(0))
+
+        assertEquals(MxClockResult.OK, viewModel.mxClockOut())
+        val closed = (viewModel.state.value as EditorState.Loaded).buffer.text()
+        assertTrue(closed, closed.contains("--["))
+        assertEquals(MxClockResult.NO_ACTIVE, viewModel.mxClockOut())
+
+        // Each clock action is one undo step; the first undo removes the close.
+        assertTrue(viewModel.undo())
+        val reopened = (viewModel.state.value as EditorState.Loaded).buffer.text()
+        assertFalse(reopened, reopened.contains("--["))
+    }
+
+    @Test
+    fun `mx clock and narrow commands without a headline leave the buffer untouched`() = runTest {
+        val plain = EditorBuffer.fromText("plain text\n")
+        val viewModel = loadedMx(buffer = plain)
+
+        assertFalse(viewModel.mxNarrowToSubtree(0))
+        assertEquals(MxClockResult.NO_HEADLINE, viewModel.mxClockIn(0))
+        assertEquals(MxClockResult.NO_ACTIVE, viewModel.mxClockOut())
+        assertSame(plain, (viewModel.state.value as EditorState.Loaded).buffer)
+        assertFalse(viewModel.isDirty)
+    }
+
+    @Test
     fun `mx org-todo uses the file directive over the app fallback`() = runTest {
         val buffer = EditorBuffer.fromText("#+TODO: OPEN | CLOSED\n* OPEN Task\n")
         val viewModel = loadedMx(buffer = buffer)

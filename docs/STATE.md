@@ -10,9 +10,10 @@
 
 ## Сейчас
 
-- **M66 (S-049):** единый `REGISTRY` M-x + `MxMode`; первая волна выравнивания —
-  `*Occur*` 4→9, `*Clocktable*` 4→8 (T-282/T-283 done, ожидается dogfood) —
-  [S-049](specs/S-049-mx-unified-registry.md).
+- **M66 закрыт 2026-12-03** («принимаю»): единый `REGISTRY` M-x + `MxMode`;
+  `*Occur*` 4→9, `*Clocktable*` 4→8 — [M66](history/milestones/M66.md).
+- **M67 (S-050):** M-x редактора 20→29, T-284 done, AC ожидается —
+  [S-050](specs/S-050-mx-parity.md).
 - **T-278** (2026-12-02): повторный вход в редактор применяет фокус outline (S-017, регресс T-238) — [T-278](tasks/T-278-editor-reentry-narrowing.md).
 - **Ранее закрыты M58–M60, M62–M65** — [архив milestone](history/milestones/README.md).
 - **Процесс:** быстрый режим — DEFAULT (docs/15); регресс — по
@@ -20,7 +21,8 @@
 - **Тестовая база:** M62: JVM 2227/0, EditorScreen 56/0 + Settings 10/0,
   Maestro 7/7+5/5, check-90 PASS; T-278: EditorViewModel 68/0, Maestro 2/2;
   M65: unit 1026/0, EditorScreen 65/0, Outline 78/0, Maestro 00+108 2/2;
-  M66: MxCommandsTest 41/0, Occur+Clocktable instrumented 44/0, Maestro 00,99,105 3/3.
+  M66: MxCommandsTest 41/0, Occur+Clocktable instrumented 44/0, Maestro 00,99,105 3/3;
+  M67: MxCommandsTest 41/0, EditorViewModelTest 71/0, EditorScreenTest 67/0.
 - **Последний деплой:** [реестр деплоев](history/deployments.md).
 
 ## Milestones (сводка)
@@ -87,7 +89,8 @@
 | M63 | Удаление клавиатурной панели KeyBar | S-024/S-047 (ред. 2026-12-02, T-274) | закрыт 2026-12-02 («принимаю») — [архив](history/milestones/M63.md) |
 | M64 | Agenda по умолчанию как org-agenda: «Даты», неделя + просрочка | S-043 FR-13 (ред. 2026-12-02, T-275) | закрыт 2026-12-02 («принимаю») — [архив](history/milestones/M64.md) |
 | M65 | toggle-truncate-lines: обрезка строк через M-x, редактор + outline | S-048 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M65.md) |
-| M66 | M-x: единый реестр и первая волна выравнивания Occur/Clocktable | S-049 | в работе (T-282/T-283 done, AC ожидается) |
+| M66 | M-x: единый реестр и первая волна выравнивания Occur/Clocktable | S-049 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M66.md) |
+| M67 | M-x редактора: 20→29 команд, cross-screen clean-only + export | S-050 | в работе (T-284 done, AC ожидается) |
 
 ## Инфраструктура и процесс (текущее)
 

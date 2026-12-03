@@ -1,5 +1,7 @@
 package com.example.andromacs.feature.editor
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -82,6 +84,8 @@ import com.example.andromacs.R
 import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.editor.EditorWindow
 import com.example.andromacs.core.editor.EmacsMotion
+import com.example.andromacs.core.emacs.EmacsEngine
+import com.example.andromacs.core.emacs.EmacsExportPath
 import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveErrorCode
@@ -95,6 +99,10 @@ import com.example.andromacs.core.parser.FindResult
 import com.example.andromacs.core.parser.RegexFind
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.buffer.BufferView
+import com.example.andromacs.feature.export.EmacsExportDialogs
+import com.example.andromacs.feature.export.EmacsExportPhase
+import com.example.andromacs.feature.export.EmacsExportRepository
+import com.example.andromacs.feature.export.EmacsExportViewModel
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.mx.MxFab
@@ -203,6 +211,22 @@ fun EditorRoute(
      * the AppRoot kill pipeline (the dirty dialog of T-238). `null` — no-op.
      */
     onKillBuffer: (() -> Unit)? = null,
+    /** S-050 FR-3: agenda navigation from the editor (clean buffer only). */
+    onOpenAgenda: (() -> Unit)? = null,
+    /** S-050 FR-3: capture from the editor (clean buffer only). */
+    onOpenCapture: (() -> Unit)? = null,
+    /** S-050 FR-3: refile of the headline under the cursor. */
+    onRefile: ((Int) -> Unit)? = null,
+    /** S-050 FR-3: properties of the headline under the cursor. */
+    onProperties: ((Int) -> Unit)? = null,
+    /** S-050 FR-3: file version history; `null` hides the command. */
+    onOpenVersions: (() -> Unit)? = null,
+    /**
+     * S-050 FR-5: the Emacs export flow (the outline pattern). `null` hides
+     * `org-export`; [engine] resolves the current engine per call.
+     */
+    exportRepository: EmacsExportRepository? = null,
+    engine: (() -> EmacsEngine)? = null,
     /**
      * Project-replace session (S-044 FR-R2/FR-R3, T-257): the shared
      * activity-scoped holder. The route reports the live VM to it
@@ -245,6 +269,17 @@ fun EditorRoute(
             bufferRegistry = bufferRegistry,
         ),
     )
+    // S-050 FR-5: the Emacs export flow is the same ViewModel/dialogs as the
+    // outline (S-016 US-23), keyed by path so reopening starts a fresh flow.
+    val exportViewModel: EmacsExportViewModel? =
+        if (exportRepository != null && engine != null) {
+            viewModel(
+                key = "editor-export:$relativePath",
+                factory = EmacsExportViewModel.factory(exportRepository, engine, relativePath),
+            )
+        } else {
+            null
+        }
     // S-041 FR-B5 (T-238): re-entry keeps a live buffer (edits/undo/dirty);
     // only a clean buffer whose mirror revision moved is reloaded.
     // S-041 FR-O4 (T-239): an occur jump line re-centers the window/cursor
@@ -401,6 +436,17 @@ fun EditorRoute(
             onMxCreateId = viewModel::mxCreateId,
             // S-043 FR-12 (T-255): org-time-stamp — вставка в курсор через VM.
             onMxInsertText = viewModel::mxInsertText,
+            // S-050 FR-2: локальные команды редактора.
+            onMxNarrowToSubtree = viewModel::mxNarrowToSubtree,
+            onMxClockIn = viewModel::mxClockIn,
+            onMxClockOut = viewModel::mxClockOut,
+            // S-050 FR-3: cross-screen команды (clean-only в EditorContent).
+            onOpenAgenda = onOpenAgenda,
+            onOpenCapture = onOpenCapture,
+            onRefile = onRefile,
+            onProperties = onProperties,
+            onOpenVersions = onOpenVersions,
+            onExport = exportViewModel?.let { vm -> { vm.start() } },
             knownDirty = dirty,
             todoKeywords = todoKeywords,
             onOpenDrawer = onOpenDrawer,
@@ -443,6 +489,38 @@ fun EditorRoute(
             truncateLinesEnabled = truncateLinesEnabled,
             onToggleTruncateLines = onToggleTruncateLines,
             modifier = modifier,
+        )
+    }
+
+    // S-050 FR-5: the same export flow as the outline (S-016 US-23).
+    if (exportViewModel != null) {
+        val exportState by exportViewModel.state.collectAsState()
+        val htmlSafLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("text/html"),
+        ) { uri -> exportViewModel.onSafResult(uri) }
+        val txtSafLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("text/plain"),
+        ) { uri -> exportViewModel.onSafResult(uri) }
+        var handledSafRequest by rememberSaveable(relativePath) { mutableStateOf(0) }
+        LaunchedEffect(exportState.safRequest, exportState.phase) {
+            if (exportState.phase == EmacsExportPhase.AwaitingSaf &&
+                exportState.safRequest > handledSafRequest
+            ) {
+                handledSafRequest = exportState.safRequest
+                val name = exportState.displayName ?: "export"
+                if (exportState.format == EmacsExportPath.FORMAT_TXT) {
+                    txtSafLauncher.launch(name)
+                } else {
+                    htmlSafLauncher.launch(name)
+                }
+            }
+        }
+        EmacsExportDialogs(
+            state = exportState,
+            onChooseFormat = exportViewModel::choose,
+            onSaveText = exportViewModel::saveText,
+            onCancel = exportViewModel::cancel,
+            onDismiss = exportViewModel::dismiss,
         )
     }
 
@@ -562,6 +640,20 @@ fun EditorScreen(
      * буфер не загружен/текст пуст. Дефолт — no-op (прямые вызовы/тесты без VM).
      */
     onMxInsertText: (Int, String) -> Boolean = { _, _ -> false },
+    /** S-050 FR-2: narrow the editor to the headline under the cursor. */
+    onMxNarrowToSubtree: (Int) -> Boolean = { false },
+    /** S-050 FR-2: `org-clock-in` on the headline under the cursor. */
+    onMxClockIn: (Int) -> MxClockResult = { MxClockResult.NO_HEADLINE },
+    /** S-050 FR-2: `org-clock-out` anywhere in the live buffer. */
+    onMxClockOut: () -> MxClockResult = { MxClockResult.NO_ACTIVE },
+    /** S-050 FR-3: cross-screen commands (clean buffer only). */
+    onOpenAgenda: (() -> Unit)? = null,
+    onOpenCapture: (() -> Unit)? = null,
+    onRefile: ((Int) -> Unit)? = null,
+    onProperties: ((Int) -> Unit)? = null,
+    onOpenVersions: (() -> Unit)? = null,
+    /** S-050 FR-5: export flow; `null` hides `org-export`. */
+    onExport: (() -> Unit)? = null,
     /**
      * Dirty flag already computed by the route (T-152, S-028 FR-1): the screen
      * must not serialise the buffer a second time. `null` means standalone use
@@ -750,6 +842,15 @@ fun EditorScreen(
                     onMxSetPlanning = onMxSetPlanning,
                     onMxCreateId = onMxCreateId,
                     onMxInsertText = onMxInsertText,
+                    onMxNarrowToSubtree = onMxNarrowToSubtree,
+                    onMxClockIn = onMxClockIn,
+                    onMxClockOut = onMxClockOut,
+                    onOpenAgenda = onOpenAgenda,
+                    onOpenCapture = onOpenCapture,
+                    onRefile = onRefile,
+                    onProperties = onProperties,
+                    onOpenVersions = onOpenVersions,
+                    onExport = onExport,
                     todoKeywords = todoKeywords,
                     // S-041 FR-M2 (T-240): the M-x buffer commands dispatch
                     // through the route callbacks (occur — T-239 dialog).
@@ -899,6 +1000,18 @@ private fun EditorContent(
     onMxCreateId: (Int) -> MxCreateIdResult = { MxCreateIdResult.NO_HEADLINE },
     /** M-x `org-time-stamp` (S-043 FR-12, T-255): вставка текста в курсор (VM). */
     onMxInsertText: (Int, String) -> Boolean = { _, _ -> false },
+    /** S-050 FR-2: local editor commands. */
+    onMxNarrowToSubtree: (Int) -> Boolean = { false },
+    onMxClockIn: (Int) -> MxClockResult = { MxClockResult.NO_HEADLINE },
+    onMxClockOut: () -> MxClockResult = { MxClockResult.NO_ACTIVE },
+    /** S-050 FR-3: cross-screen commands (clean buffer only). */
+    onOpenAgenda: (() -> Unit)? = null,
+    onOpenCapture: (() -> Unit)? = null,
+    onRefile: ((Int) -> Unit)? = null,
+    onProperties: ((Int) -> Unit)? = null,
+    onOpenVersions: (() -> Unit)? = null,
+    /** S-050 FR-5: export flow. */
+    onExport: (() -> Unit)? = null,
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
     /**
      * M-x buffer commands (S-041 FR-M2, T-240): `list-buffers` opens the left
@@ -1046,7 +1159,17 @@ private fun EditorContent(
     // S-044 FR-R1, +project-replace/-regexp S-044 FR-R2, +org-clocktable
     // S-045 FR-C2.1); `occur`, проект-пара и clocktable видны только при живом
     // колбэке (FR-T5), команды буферов видны всегда (FR-M3).
-    val mxCommands = remember(onOccur, onProjectReplace, onClocktable) {
+    val mxCommands = remember(
+        onOccur,
+        onProjectReplace,
+        onClocktable,
+        onOpenAgenda,
+        onOpenCapture,
+        onRefile,
+        onProperties,
+        onOpenVersions,
+        onExport,
+    ) {
         MxCommands.forEditor().filter { command ->
             when (command.id) {
                 MxCommands.OCCUR -> onOccur != null
@@ -1055,10 +1178,20 @@ private fun EditorContent(
                 -> onProjectReplace != null
                 // S-045 FR-C2.1 (T-258): org-clocktable — по живому диспетчеру.
                 MxCommands.ORG_CLOCKTABLE -> onClocktable != null
+                // S-050 FR-3/FR-5: cross-screen commands need a live route.
+                MxCommands.ORG_AGENDA_LIST -> onOpenAgenda != null
+                MxCommands.ORG_CAPTURE -> onOpenCapture != null
+                MxCommands.ORG_REFILE -> onRefile != null
+                MxCommands.ORG_SET_PROPERTY -> onProperties != null
+                MxCommands.ORG_VERSION_HISTORY -> onOpenVersions != null
+                MxCommands.ORG_EXPORT -> onExport != null
                 else -> true
             }
         }
     }
+    // S-050: one auto-hiding banner for clock/dirty messages (the existing
+    // no-headline/id-exists banners keep their own tags for tests).
+    var mxMessageRes by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(mxNoHeadline) {
         if (mxNoHeadline) {
             delay(MX_NO_HEADLINE_TIMEOUT_MS)
@@ -1069,6 +1202,12 @@ private fun EditorContent(
         if (mxIdExists) {
             delay(MX_NO_HEADLINE_TIMEOUT_MS)
             mxIdExists = false
+        }
+    }
+    LaunchedEffect(mxMessageRes) {
+        if (mxMessageRes != null) {
+            delay(MX_NO_HEADLINE_TIMEOUT_MS)
+            mxMessageRes = null
         }
     }
 
@@ -1590,6 +1729,59 @@ private fun EditorContent(
                     )
                 }
             }
+            // S-050 FR-2: local commands over the live buffer.
+            MxCommands.ORG_NARROW_TO_SUBTREE ->
+                if (!onMxNarrowToSubtree(absoluteCursorOffset())) mxNoHeadline = true
+            MxCommands.ORG_CLOCK_IN ->
+                mxMessageRes = when (onMxClockIn(absoluteCursorOffset())) {
+                    MxClockResult.OK -> null
+                    MxClockResult.NO_HEADLINE -> R.string.editor_mx_no_headline
+                    MxClockResult.ALREADY -> R.string.clock_error_already
+                    MxClockResult.MALFORMED -> R.string.clock_error_malformed
+                    MxClockResult.NO_ACTIVE -> R.string.clock_error_no_active
+                }
+            MxCommands.ORG_CLOCK_OUT ->
+                mxMessageRes = when (onMxClockOut()) {
+                    MxClockResult.OK -> null
+                    MxClockResult.NO_ACTIVE -> R.string.clock_error_no_active
+                    MxClockResult.MALFORMED -> R.string.clock_error_malformed
+                    MxClockResult.NO_HEADLINE -> R.string.editor_mx_no_headline
+                    MxClockResult.ALREADY -> R.string.clock_error_already
+                }
+            // S-050 FR-3: cross-screen commands are clean-buffer only.
+            MxCommands.ORG_AGENDA_LIST ->
+                if (buffer.isDirty) {
+                    mxMessageRes = R.string.editor_mx_save_first
+                } else {
+                    onOpenAgenda?.invoke()
+                }
+            MxCommands.ORG_CAPTURE ->
+                if (buffer.isDirty) {
+                    mxMessageRes = R.string.editor_mx_save_first
+                } else {
+                    onOpenCapture?.invoke()
+                }
+            MxCommands.ORG_VERSION_HISTORY ->
+                if (buffer.isDirty) {
+                    mxMessageRes = R.string.editor_mx_save_first
+                } else {
+                    onOpenVersions?.invoke()
+                }
+            MxCommands.ORG_EXPORT ->
+                if (buffer.isDirty) {
+                    mxMessageRes = R.string.editor_mx_save_first
+                } else {
+                    onExport?.invoke()
+                }
+            MxCommands.ORG_REFILE, MxCommands.ORG_SET_PROPERTY -> {
+                val line = onMxHeadingLine(absoluteCursorOffset())
+                when {
+                    line == null -> mxNoHeadline = true
+                    buffer.isDirty -> mxMessageRes = R.string.editor_mx_save_first
+                    command.id == MxCommands.ORG_REFILE -> onRefile?.invoke(line)
+                    else -> onProperties?.invoke(line)
+                }
+            }
         }
     }
 
@@ -2006,6 +2198,18 @@ private fun EditorContent(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .testTag("editor-id-exists"),
+            )
+        }
+        // S-050: clock/dirty message (same auto-hiding banner pattern).
+        mxMessageRes?.let { message ->
+            Text(
+                text = stringResource(message),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("editor-mx-message"),
             )
         }
         // T-256 (S-044 FR-R1): отчёт завершённого обхода «Заменено: N».

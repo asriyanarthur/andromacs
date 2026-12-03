@@ -3,6 +3,9 @@ package com.example.andromacs.feature.editor
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.andromacs.core.editor.ClockEngine
+import com.example.andromacs.core.editor.ClockResult
+import com.example.andromacs.core.editor.ClockTarget
 import com.example.andromacs.core.editor.EditHistory
 import com.example.andromacs.core.editor.EditWindowController
 import com.example.andromacs.core.editor.EditWindowPolicy
@@ -34,6 +37,7 @@ import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.outline.NarrowingSession
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -62,6 +66,15 @@ data class EditorHistoryState(
  * `editor_mx_no_headline`).
  */
 enum class MxCreateIdResult { CREATED, EXISTS, NO_HEADLINE }
+
+/**
+ * Outcome of the editor clock commands (S-050 FR-2): [OK] — one buffer change;
+ * [NO_HEADLINE] — no headline under the cursor; [ALREADY] — another open
+ * `CLOCK:` exists; [NO_ACTIVE] — `clock-out` found nothing to close;
+ * [MALFORMED] — broken `:LOGBOOK:` drawer. The screen shows the matching
+ * banner; the buffer stays untouched on every non-OK result.
+ */
+enum class MxClockResult { OK, NO_HEADLINE, ALREADY, NO_ACTIVE, MALFORMED }
 
 /**
  * Current match of the editor query-replace session (S-044 FR-R1, T-256):
@@ -952,6 +965,89 @@ class EditorViewModel(
         _selectionRequest.value = EditorSelectionRequest(cursor, cursor, selectionToken)
         return true
     }
+
+    /**
+     * `org-narrow-to-subtree` of the editor palette (S-050 FR-2): narrows the
+     * editor to the subtree of the headline under the cursor. The buffer is
+     * NOT modified (Emacs narrowing is a view operation); [widen]/[showWholeFile]
+     * returns to the whole file. `false` when there is no headline.
+     *
+     * The narrowing is local to the editor session: it deliberately does not
+     * write [NarrowingSession] focus, because the command acts on the raw
+     * buffer cursor and must not change the outline filter as a side effect.
+     */
+    fun mxNarrowToSubtree(absoluteCursorOffset: Int): Boolean {
+        val loaded = _state.value as? EditorState.Loaded ?: return false
+        val buffer = loaded.buffer
+        val line = mxHeadingLine(absoluteCursorOffset) ?: return false
+        val target = mxPropertiesTarget(buffer, line)
+        if (target.endLineExclusive <= target.startLine) return false
+        val window = EditorWindow(target.startLine, target.endLineExclusive)
+        _narrowing.value = EditorNarrowingState(
+            window = window,
+            title = mxHeadlineTitle(buffer[line]),
+        )
+        applyNarrowingBounds(window)
+        AppLog.event(
+            "ui.editor.narrow_subtree",
+            attributes = mapOf("line" to line.toString()),
+        )
+        return true
+    }
+
+    /**
+     * `org-clock-in` of the editor palette (S-050 FR-2): starts a clock on the
+     * headline under the cursor through the pure [ClockEngine] over the live
+     * buffer. ONE buffer change (dirty, one undo step, no forced save).
+     */
+    fun mxClockIn(absoluteCursorOffset: Int): MxClockResult {
+        val loaded = _state.value as? EditorState.Loaded ?: return MxClockResult.NO_HEADLINE
+        val buffer = loaded.buffer
+        val line = mxHeadingLine(absoluteCursorOffset) ?: return MxClockResult.NO_HEADLINE
+        val target = mxPropertiesTarget(buffer, line)
+        return when (
+            val result = ClockEngine.clockIn(
+                buffer,
+                ClockTarget(target.startLine, target.endLineExclusive),
+                LocalDateTime.now(),
+            )
+        ) {
+            is ClockResult.Success -> {
+                applyMxEdit(result.buffer, editedLine = line)
+                MxClockResult.OK
+            }
+
+            ClockResult.AlreadyClocked -> MxClockResult.ALREADY
+            ClockResult.MalformedLogbook -> MxClockResult.MALFORMED
+            ClockResult.HeadlineMissing -> MxClockResult.NO_HEADLINE
+            ClockResult.NoActiveClock -> MxClockResult.NO_ACTIVE
+        }
+    }
+
+    /**
+     * `org-clock-out` of the editor palette (S-050 FR-2): closes the open clock
+     * anywhere in the live buffer. ONE buffer change; no active clock leaves
+     * the buffer untouched ([MxClockResult.NO_ACTIVE]).
+     */
+    fun mxClockOut(): MxClockResult {
+        val loaded = _state.value as? EditorState.Loaded ?: return MxClockResult.NO_ACTIVE
+        return when (val result = ClockEngine.clockOut(loaded.buffer, LocalDateTime.now())) {
+            is ClockResult.Success -> {
+                applyMxEdit(result.buffer, editedLine = 0)
+                MxClockResult.OK
+            }
+
+            ClockResult.NoActiveClock -> MxClockResult.NO_ACTIVE
+            ClockResult.AlreadyClocked,
+            ClockResult.MalformedLogbook,
+            ClockResult.HeadlineMissing,
+            -> MxClockResult.MALFORMED
+        }
+    }
+
+    /** Headline text without leading stars, for the narrowing banner. */
+    private fun mxHeadlineTitle(line: String): String =
+        line.dropWhile { char -> char == '*' }.trim()
 
     // --- query-replace буфера (S-044 FR-R1, T-256) --------------------------
 

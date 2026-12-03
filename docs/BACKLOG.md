@@ -45,16 +45,15 @@
 > executor/executor-pro/tester/deployer — исторические
 > ([docs/15](15-agent-workflow.md) § «Роли и исполнение», R-MODEL).
 
-## M66 — M-x: единый реестр и выравнивание (S-049)
+## M67 — M-x редактора: полный паритет (S-050)
 
 | Задача | Название | Статус |
 |---|---|---|
-| T-282 | Единый `REGISTRY` + `MxMode`/`forMode`, поведение палитр без изменений | done (2026-12-03; MxCommandsTest 41/0; Круги: 1; primary) |
-| T-283 | Первая волна: `*Occur*` 4→9, `*Clocktable*` 4→8 (capture/agenda/clocktable/project-пара) | done (2026-12-03; MxCommandsTest 41/0 + Occur/Clocktable instrumented 44/0; Круги: 1; primary) |
+| T-284 | Editor 20→29: narrow/clock-in/out, cross-screen clean-only, export | done (2026-12-03; MxCommandsTest 41/0, EditorViewModelTest 71/0, EditorScreenTest 67/0; Круги: 1; primary) |
 
-> Следующая волна (editor до 30, agenda до 16, глобальный `org-clock-out`,
-> `isearch` в `*Clocktable*`) — S-050 после dogfood M66; в BACKLOG не
-> заводится до спеки.
+> Следующие волны — S-051 (agenda 7→16: pending-row + 8 строчных команд) и
+> S-052 (глобальный `org-clock-out` + `isearch` в `*Clocktable*`) после
+> dogfood M67; в BACKLOG не заводятся до спек.
 
 ## Правила ведения
 

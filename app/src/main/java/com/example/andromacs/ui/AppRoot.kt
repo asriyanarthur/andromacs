@@ -869,6 +869,33 @@ internal fun AppRoot(
                 projectReplaceSession = projectReplace,
                 // S-045 FR-C2.1 (T-258): org-clocktable из редактора.
                 onClocktable = { clocktable.openInput(screen.path) },
+                // S-050 FR-3: cross-screen M-x actions (clean buffer only —
+                // the editor screen gates them before invoking).
+                onOpenAgenda = {
+                    captureResult = 0
+                    navState = navState.openAgenda()
+                },
+                onOpenCapture = {
+                    captureResult = 0
+                    captureSession += 1
+                    push(Screen.Capture(captureSession))
+                },
+                onRefile = { line ->
+                    refileSession += 1
+                    push(Screen.Refile(screen.path, line, refileSession))
+                },
+                onProperties = { line ->
+                    propertiesSession += 1
+                    push(Screen.Properties(screen.path, line, propertiesSession))
+                },
+                onOpenVersions = if (versionsAvailable) {
+                    { push(Screen.FileVersions(screen.path)) }
+                } else {
+                    null
+                },
+                // S-050 FR-5: the outline export flow, keyed by editor path.
+                exportRepository = container.emacsExportRepository,
+                engine = { container.emacsEngine },
                 // S-047 FR-5 (T-269): курсор-блок из настроек.
                 blockCursorEnabled = blockCursorEnabled,
                 // S-048 FR-3a (T-279): truncate-lines — живая настройка и

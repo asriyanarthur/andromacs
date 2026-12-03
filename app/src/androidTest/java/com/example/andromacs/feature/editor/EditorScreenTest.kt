@@ -339,6 +339,7 @@ class EditorScreenTest {
         initialReplaceRegex: Boolean? = null,
         truncateLinesEnabled: Boolean = false,
         onToggleTruncateLines: () -> Unit = {},
+        onOpenAgenda: (() -> Unit)? = null,
     ) {
         composeRule.setContent {
             AndromacsTheme {
@@ -351,6 +352,7 @@ class EditorScreenTest {
                     initialReplaceRegex = initialReplaceRegex,
                     truncateLinesEnabled = truncateLinesEnabled,
                     onToggleTruncateLines = onToggleTruncateLines,
+                    onOpenAgenda = onOpenAgenda,
                 )
             }
         }
@@ -700,6 +702,52 @@ class EditorScreenTest {
         composeRule.onNodeWithTag("mx-item-widen").performClick()
 
         composeRule.runOnIdle { assertEquals(1, widened) }
+    }
+
+    @Test
+    fun mxNarrowToSubtree_narrowsTheEditorAndWidenRestoresIt() {
+        // S-050 FR-2: локальная команда редактора — поддерево заголовка
+        // под курсором; буфер не меняется, widen возвращает весь файл.
+        setRouteContent("* A\none\n* B\ntwo\n")
+
+        openMxCommand("org-narrow-to-subtree")
+        composeRule.onNodeWithTag("mx-item-org-narrow-to-subtree", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("editor-narrow-banner").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Курсор после загрузки — в конце текста, то есть в поддереве B.
+        composeRule.onNodeWithTag("editor-text").assertTextContains("two", substring = true)
+
+        openMxCommand("widen")
+        composeRule.onNodeWithTag("mx-item-widen", useUnmergedTree = true).performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("editor-narrow-banner").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag("editor-text").assertTextContains("one", substring = true)
+    }
+
+    @Test
+    fun mxCrossScreenCommand_isBlockedWhileDirty_andRunsWhenClean() {
+        // S-050 FR-3: agenda/capture/refile/properties/versions/export
+        // выполняются только на чистом буфере; dirty показывает баннер.
+        var opened = 0
+        setRouteContent("* Task\nBody\n", onOpenAgenda = { opened += 1 })
+
+        openMxCommand("org-agenda-list")
+        composeRule.onNodeWithTag("mx-item-org-agenda-list", useUnmergedTree = true)
+            .performClick()
+        composeRule.runOnIdle { assertEquals(1, opened) }
+
+        composeRule.onNodeWithTag("editor-text").performTextInput("x")
+        composeRule.waitForIdle()
+
+        openMxCommand("org-agenda-list")
+        composeRule.onNodeWithTag("mx-item-org-agenda-list", useUnmergedTree = true)
+            .performClick()
+        composeRule.onNodeWithTag("editor-mx-message")
+            .assertTextEquals(context.getString(R.string.editor_mx_save_first))
+        composeRule.runOnIdle { assertEquals("dirty buffer is blocked", 1, opened) }
     }
 
     @Test

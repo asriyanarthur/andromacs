@@ -24,7 +24,7 @@ class MxCommandsTest {
         assertTrue(MxCommands.REGISTRY.all { command -> command.modes.isNotEmpty() })
         assertEquals(MxCommands.ALL, MxCommands.forMode(MxMode.OUTLINE))
         assertEquals(30, MxCommands.forMode(MxMode.OUTLINE).size)
-        assertEquals(20, MxCommands.forMode(MxMode.EDITOR).size)
+        assertEquals(29, MxCommands.forMode(MxMode.EDITOR).size)
         assertEquals(7, MxCommands.forAgenda(true, true, true, true, true, true).size)
         assertEquals(9, MxCommands.forMode(MxMode.OCCUR).size)
         assertEquals(8, MxCommands.forMode(MxMode.CLOCKTABLE).size)
@@ -409,11 +409,11 @@ class MxCommandsTest {
         // T-258: forEditor=19 (+org-clocktable, S-045 FR-C2.1);
         // T-265: forEditor по-прежнему 19 (буферная пара переехала в ALL);
         // T-279: forEditor=20 (+toggle-truncate-lines, S-048 FR-1);
-        // T-281: forEditor по-прежнему 20 (команда переехала в общий FILE).
-        // S-049 FR-4: forOccur вырос до 9 (глобальные команды), forAgenda/
-        // forEditor/ALL не изменились.
+        // T-281: forEditor=20 (команда переехала в общий FILE).
+        // S-049 FR-4: forOccur вырос до 9 (глобальные команды).
+        // S-050: forEditor=29 (editor-паритет), ALL/forAgenda не изменились.
         assertEquals(30, MxCommands.ALL.size)
-        assertEquals(20, MxCommands.forEditor().size)
+        assertEquals(29, MxCommands.forEditor().size)
         assertEquals(4, MxCommands.forAgenda(true, true, true).size)
         assertEquals(1, MxCommands.QUICK_OUTLINE.size)
         assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
@@ -439,7 +439,7 @@ class MxCommandsTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `forEditor is the twenty commands of FR-E2 plus S-041, isearch, timestamp, replace, clocktable and truncate in stable order`() {
+    fun `forEditor is the twenty-nine S-050 commands in stable order`() {
         val commands = MxCommands.forEditor()
 
         // Ред. M54 (T-240): +occur/list-buffers/switch-to-buffer/kill-buffer;
@@ -452,16 +452,25 @@ class MxCommandsTest {
         // +toggle-truncate-lines; FR-M3 — строчная группа, затем файловая по id.
         assertEquals(
             listOf(
+                MxCommands.ORG_CLOCK_IN,
                 MxCommands.ORG_DEADLINE,
                 MxCommands.ORG_ID_GET_CREATE,
+                MxCommands.ORG_NARROW_TO_SUBTREE,
+                MxCommands.ORG_REFILE,
                 MxCommands.ORG_SCHEDULE,
+                MxCommands.ORG_SET_PROPERTY,
                 MxCommands.ORG_TODO,
                 MxCommands.ISEARCH_FORWARD,
                 MxCommands.KILL_BUFFER,
                 MxCommands.LIST_BUFFERS,
                 MxCommands.OCCUR,
+                MxCommands.ORG_AGENDA_LIST,
+                MxCommands.ORG_CAPTURE,
+                MxCommands.ORG_CLOCK_OUT,
                 MxCommands.ORG_CLOCKTABLE,
+                MxCommands.ORG_EXPORT,
                 MxCommands.ORG_TIME_STAMP,
+                MxCommands.ORG_VERSION_HISTORY,
                 MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
                 MxCommands.PROJECT_REPLACE,
                 MxCommands.QUERY_REPLACE,
@@ -475,31 +484,26 @@ class MxCommandsTest {
             ),
             commands.map { it.id },
         )
-        assertEquals(20, commands.size)
+        assertEquals(29, commands.size)
         // Строчные — из реестра outline (те же объекты), файловые editor-only
         // и widen — kind FILE.
         assertEquals(
-            listOf(
-                MxCommand.Kind.HEADING,
-                MxCommand.Kind.HEADING,
-                MxCommand.Kind.HEADING,
-                MxCommand.Kind.HEADING,
-            ),
-            commands.take(4).map { it.kind },
+            List(8) { MxCommand.Kind.HEADING },
+            commands.take(8).map { it.kind },
         )
-        assertTrue(commands.drop(4).all { it.kind == MxCommand.Kind.FILE })
-        assertEquals(MxCommands.byId(MxCommands.ORG_TODO), commands[3])
+        assertTrue(commands.drop(8).all { it.kind == MxCommand.Kind.FILE })
+        assertEquals(MxCommands.byId(MxCommands.ORG_TODO), commands[7])
         assertEquals(MxCommands.byId(MxCommands.WIDEN), commands.last())
         // Буферные команды — те же объекты реестра (byId ищет ALL).
-        assertEquals(MxCommands.byId(MxCommands.OCCUR), commands[7])
-        assertEquals(MxCommands.byId(MxCommands.KILL_BUFFER), commands[5])
+        assertEquals(MxCommands.byId(MxCommands.OCCUR), commands[11])
+        assertEquals(MxCommands.byId(MxCommands.KILL_BUFFER), commands[9])
         // isearch-forward — общий объект реестра (S-043 FR-5).
-        assertEquals(MxCommands.byId(MxCommands.ISEARCH_FORWARD), commands[4])
+        assertEquals(MxCommands.byId(MxCommands.ISEARCH_FORWARD), commands[8])
         // org-time-stamp — editor-only запись EDITOR_FILE (S-043 FR-12).
-        assertEquals(MxCommands.ORG_TIME_STAMP, commands[9].id)
-        assertTrue(commands[9] in MxCommands.EDITOR_FILE)
+        assertEquals(MxCommands.ORG_TIME_STAMP, commands[17].id)
+        assertTrue(commands[17] in MxCommands.EDITOR_FILE)
         // org-clocktable — общая запись реестра (S-045 FR-C2.1).
-        assertEquals(MxCommands.byId(MxCommands.ORG_CLOCKTABLE), commands[8])
+        assertEquals(MxCommands.byId(MxCommands.ORG_CLOCKTABLE), commands[15])
     }
 
     @Test
@@ -632,7 +636,7 @@ class MxCommandsTest {
             MxCommands.ORG_ID_GET_CREATE,
             MxCommands.filter(editor, "идентификатор").first().id,
         )
-        assertEquals(MxCommands.byId(MxCommands.ORG_ID_GET_CREATE), editor[1])
+        assertEquals(MxCommands.byId(MxCommands.ORG_ID_GET_CREATE), editor[2])
         // forAgenda/QUICK_OUTLINE не меняются (T-236; T-249: +agenda-help).
         assertEquals(
             listOf(MxCommands.AGENDA_HELP, MxCommands.ORG_CAPTURE),
@@ -866,6 +870,16 @@ class MxCommandsTest {
         MxCommands.ORG_CLOCKTABLE,
         // S-048 FR-1 (T-279): toggle-truncate-lines.
         MxCommands.TOGGLE_TRUNCATE_LINES,
+        // S-050: editor parity (local + cross-screen + export).
+        MxCommands.ORG_NARROW_TO_SUBTREE,
+        MxCommands.ORG_CLOCK_IN,
+        MxCommands.ORG_CLOCK_OUT,
+        MxCommands.ORG_REFILE,
+        MxCommands.ORG_SET_PROPERTY,
+        MxCommands.ORG_VERSION_HISTORY,
+        MxCommands.ORG_AGENDA_LIST,
+        MxCommands.ORG_CAPTURE,
+        MxCommands.ORG_EXPORT,
     )
 
     /** Диспетчер повестки (AgendaScreen onCommand). */
