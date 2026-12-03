@@ -62,6 +62,7 @@ M66–M69 в [архиве](history/milestones/README.md). Активных за
 | [T-289](tasks/T-289-agenda-keys-cursor-ui.md) | клавиши `f`/`b`/`t`, подсветка, единый рендер | done (AgendaScreenTest 66/0) |
 | [T-290](tasks/T-290-agenda-cursor-maestro.md) | Maestro-разведка + документы | done (флоу не нужен: Maestro не умеет буквы) |
 | [T-291](tasks/T-291-agenda-editable-on-entry.md) | Курсор и клавиатура сразу при входе на повестку (dogfood) | done (unit 1078/0, agenda 86/0, Maestro 5/5) |
+| [T-292](tasks/T-292-agenda-tag-filter-keyboard.md) | После тег-фильтра клавиатура возвращается (dogfood) | done (agenda 90/0, visual sanity) |
 
 > AC S-053 ожидает dogfood владельца (R-DEBT: 1 milestone).
 

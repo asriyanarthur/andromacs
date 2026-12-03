@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -88,7 +89,9 @@ class AgendaFocusRestorationTest {
         Espresso.pressBack()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
-        composeRule.onNodeWithTag("agenda-keyboard-root").assertIsFocused()
+        // T-292 (S-053 FR-9 ред.): после закрытия диалога ввод возвращается
+        // держателю, а не корню — иначе клавиатура пропадает.
+        composeRule.onNodeWithTag("agenda-ime-field").assertIsFocused()
     }
 
     @Test
@@ -112,7 +115,61 @@ class AgendaFocusRestorationTest {
         composeRule.onNodeWithTag("agenda-filter-panel-close").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
-        composeRule.onNodeWithTag("agenda-keyboard-root").assertIsFocused()
+        // T-292: клавиатура остаётся включённой — фокус у держателя ввода.
+        composeRule.onNodeWithTag("agenda-ime-field").assertIsFocused()
+    }
+
+    @Test
+    fun tagFilterKeepsTheKeyboardAfterClosingThePanel() {
+        // Dogfood 2026-12-04 (T-292): тег-фильтр панель не закрывает
+        // (S-039 FR-C3); после её закрытия `f`/`b` должны снова набираться с
+        // экранной клавиатуры, а не теряться вместе с фокусом.
+        var state by mutableStateOf(
+            AgendaUiState(
+                groups = groups(),
+                loading = false,
+                today = today,
+                availableTags = listOf("work"),
+            ),
+        )
+        var open by mutableStateOf(false)
+        var nextWeeks = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = state,
+                    filterPanelOpen = open,
+                    onOpenFilterPanel = { open = true },
+                    onCloseFilterPanel = { open = false },
+                    onToggleTag = { tag ->
+                        state = state.copy(
+                            filter = state.filter.copy(tags = state.filter.tags + tag),
+                        )
+                    },
+                    onNextWeek = { nextWeeks++ },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-ime-field").assertIsFocused()
+
+        composeRule.onNodeWithTag("agenda-filter-panel-button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-filter-panel").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("agenda-filter-tag-work").performClick()
+        composeRule.waitForIdle()
+        // Панель остаётся открытой (её закрывает отдельное действие).
+        composeRule.onNodeWithTag("agenda-filter-panel").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("agenda-filter-panel-close").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-ime-field").assertIsFocused()
+
+        composeRule.onNodeWithTag("agenda-ime-field").performTextInput("f")
+        composeRule.waitForIdle()
+        assertEquals(1, nextWeeks)
     }
 
     @Test

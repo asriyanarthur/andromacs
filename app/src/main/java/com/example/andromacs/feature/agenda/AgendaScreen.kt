@@ -674,14 +674,32 @@ fun AgendaScreen(
     // Клавиатуру убирают только панель/диалоги: перезагрузка списка после
     // правки (`t` → refresh) не должна её сворачивать — пользователь
     // продолжает работать с повестки.
+    //
+    // T-292 (S-053 FR-9 ред. 2026-12-04, dogfood владельца): после ЗАКРЫТИЯ
+    // панели/диалога фокус и экранная клавиатура возвращаются держателю
+    // ввода, а не корню. Раньше фокус уходил корню навсегда: тег-фильтр
+    // панель не закрывает (S-039 FR-C3), его закрыли — и `f`/`b` на телефоне
+    // без аппаратной клавиатуры набрать было нечем (видимого поля на
+    // повестке нет). Поле уже в композиции, окно в фокусе — достаточно
+    // одного запроса (без цикла: повторный show() после закрытия клавиатуры
+    // пользователем снова её поднимал).
     val dialogOpen = mxSheetOpen || filterPanelOpen || planningTarget != null
     LaunchedEffect(dialogOpen) {
-        if (dialogOpen) keyboard?.hide()
-        // После диалога фокус — корню: системный «Назад» должен доходить до
-        // диспетчера (S-039 FR-C7), а не закрывать IME. Аппаратные клавиши
-        // работают и с корня. На входе этот эффект не трогает держатель ввода
-        // (dialogOpen=false в первом кадре — повторный запрос безвреден).
-        if (dialogOpen || imeRequested) rootFocus.requestFocus()
+        when {
+            dialogOpen -> {
+                keyboard?.hide()
+                rootFocus.requestFocus()
+            }
+            // Ввод уже включался на этом экране и клавиатура не физическая.
+            imeRequested && !hardwareKeyboard -> {
+                runCatching { imeFocus.requestFocus() }
+                keyboard?.show()
+            }
+            // Аппаратная клавиатура или режим ввода не включался: экранную не
+            // навязываем, фокус — корню, чтобы «Назад» доходил до диспетчера
+            // (S-039 FR-C7).
+            else -> if (imeRequested) rootFocus.requestFocus()
+        }
     }
 
     /**
@@ -778,13 +796,19 @@ fun AgendaScreen(
                     onDragCancel = { totalDrag = 0f },
                     onDragEnd = {
                         if (totalDrag > swipeThresholdPx) {
-                            // Панель открыта + вправо → закрыть панель;
-                            // панель закрыта + вправо → левый файловый drawer.
+                            // Панель открыта + вправо → закрыть панель
+                            // (T-292: фокус/клавиатуру вернёт эффект закрытия
+                            // панели — вручную не забираем).
+                            // Панель закрыта + вправо → левый файловый drawer.
                             // S-053 FR-9: клавиатура уходит — иначе перекрывает
                             // нижнюю часть drawer (Maestro 00/70 и выбор файла).
-                            keyboard?.hide()
-                            rootFocus.requestFocus()
-                            if (filterPanelOpen) onCloseFilterPanel() else onOpenDrawer?.invoke()
+                            if (filterPanelOpen) {
+                                onCloseFilterPanel()
+                            } else {
+                                keyboard?.hide()
+                                rootFocus.requestFocus()
+                                onOpenDrawer?.invoke()
+                            }
                         } else if (totalDrag < -swipeThresholdPx && !filterPanelOpen) {
                             // Панель закрыта + влево → правая панель фильтров.
                             keyboard?.hide()

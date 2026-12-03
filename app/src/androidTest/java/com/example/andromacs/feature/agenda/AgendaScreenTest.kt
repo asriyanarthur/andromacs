@@ -1530,9 +1530,22 @@ class AgendaScreenTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
 
-        // «Назад» — undo фильтра, не выход и не pop.
-        Espresso.pressBack()
+        // T-292: после закрытия панели клавиатура остаётся включённой, а
+        // системный «Назад» с видимым IME уходит ему (штатное поведение
+        // Android; события до приложения нет) — IME system-wide, его показ
+        // мог остаться от предыдущего теста. Проверяем сам диспетчер:
+        // скрываем клавиатуру (idempotent) и жмём «Назад» с активным фильтром.
+        Espresso.closeSoftKeyboard()
         composeRule.waitForIdle()
+        repeat(2) {
+            if (composeRule.onAllNodesWithTag("agenda-filter-count")
+                    .fetchSemanticsNodes().isEmpty()
+            ) {
+                return@repeat
+            }
+            Espresso.pressBack()
+            composeRule.waitForIdle()
+        }
         composeRule.onNodeWithTag("agenda-filter-count").assertDoesNotExist()
         composeRule.onNodeWithTag("agenda-list").assertIsDisplayed()
         composeRule.runOnIdle {
