@@ -215,10 +215,10 @@
 | OQ-S048-2 | Тумблер truncate-lines в SettingsScreen | открыт (дефолт: нет, только M-x; пересмотр — запрос владельца) | [S-048](specs/S-048-toggle-truncate-lines.md) |
 | OQ-S048-3 | Индикация состояния режима (echo area / «(вкл)» в палитре) | открыт (дефолт: нет, визуальный эффект; пересмотр — dogfood) | [S-048](specs/S-048-toggle-truncate-lines.md) |
 | OQ-S048-4 | Outline: per-row hscroll vs общий window-hscroll как в Emacs | открыт (дефолт: per-row; пересмотр — dogfood-запрос общего скролла) | [S-048](specs/S-048-toggle-truncate-lines.md) |
-| OQ-S049-1 | Глобальный `org-clock-out`: как резолвить активный CLOCK между файлами | открыт (дефолт: отдельная задача; пока команда файловая) | [S-049](specs/S-049-mx-unified-registry.md) |
+| OQ-S049-1 | Глобальный `org-clock-out`: как резолвить активный CLOCK между файлами | **закрыт 2026-12-03**: `clockOutAny` по манифесту зеркала (S-052/T-286) | [S-049](specs/S-049-mx-unified-registry.md), [S-052](specs/S-052-clock-out-and-clocktable-find.md) |
 | OQ-S049-2 | Общий `QUICK_CORE` для быстрых меню outline/occur | открыт (дефолт: после dogfood M66) | [S-049](specs/S-049-mx-unified-registry.md) |
 | OQ-S050-1 | `org-query` в редакторе | открыт (дефолт: нет — результаты outline-спаны, в редакторе есть isearch/occur/replace; пересмотр — запрос владельца) | [S-050](specs/S-050-mx-parity.md) |
-| OQ-S051-1 | `org-clock-out` на agenda | открыт (S-052: нужен глобальный резолвер активного CLOCK) | [S-051](specs/S-051-mx-agenda-parity.md) |
+| OQ-S051-1 | `org-clock-out` на agenda | **закрыт 2026-12-03**: глобальный `clockOutAny` (S-052/T-286) | [S-051](specs/S-051-mx-agenda-parity.md), [S-052](specs/S-052-clock-out-and-clocktable-find.md) |
 | OQ-S051-2 | Ошибки agenda edit-команд | открыт (v1: refresh + журнал, без диалога; пересмотр — dogfood) | [S-051](specs/S-051-mx-agenda-parity.md) |
 | OQ-S052-1 | Обратная связь при clock-out без активного CLOCK | открыт (v1: молча/журнал; пересмотр — dogfood) | [S-052](specs/S-052-clock-out-and-clocktable-find.md) |
 | OQ-S052-2 | Скролл к текущему матчу в `*Clocktable*` | открыт (v1: только подсветка/счётчик; пересмотр — длинный отчёт) | [S-052](specs/S-052-clock-out-and-clocktable-find.md) |
