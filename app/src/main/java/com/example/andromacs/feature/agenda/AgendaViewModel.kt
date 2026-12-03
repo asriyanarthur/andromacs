@@ -632,6 +632,18 @@ class AgendaViewModel(
         cursorEntryOf(_state.value)
 
     /**
+     * Places the cursor on the first row when it has none (S-053 FR-9): the
+     * agenda opens in the editable mode, so `f`/`b`/`t` work right away.
+     */
+    private fun cursorFirstRow(state: AgendaUiState): AgendaUiState {
+        if (state.cursorKey != null) return state
+        val items = AgendaLayout.items(state)
+        val first = items.firstOrNull { it is AgendaLayoutItem.Row } ?: return state
+        lastCursorIndex = AgendaCursor.indexOf(items, first.key).takeIf { it >= 0 }
+        return state.copy(cursorKey = first.key)
+    }
+
+    /**
      * Re-anchors the cursor after the list was rebuilt (S-053 FR-8): same row
      * key → same place; the entry moved to another section/view → follow the
      * entry; the entry is gone (became DONE, filtered out, its day left the
@@ -641,7 +653,9 @@ class AgendaViewModel(
         previous: AgendaUiState,
         next: AgendaUiState,
     ): AgendaUiState {
-        if (previous.cursorKey == null) return next
+        // S-053 FR-9 (ред. 2026-12-03): the agenda opens in the editable mode —
+        // the first row is cursored as soon as the list has rows.
+        if (previous.cursorKey == null) return cursorFirstRow(next)
         val previousIndex = lastCursorIndex
             ?: AgendaCursor.indexOf(AgendaLayout.items(previous), previous.cursorKey)
         return reanchorTo(next, previous, previousIndex)
@@ -653,7 +667,7 @@ class AgendaViewModel(
         previous: AgendaUiState,
         previousIndex: Int,
     ): AgendaUiState {
-        if (previous.cursorKey == null) return next
+        if (previous.cursorKey == null) return cursorFirstRow(next)
         val items = AgendaLayout.items(next)
         val key = AgendaCursor.reanchor(
             items = items,

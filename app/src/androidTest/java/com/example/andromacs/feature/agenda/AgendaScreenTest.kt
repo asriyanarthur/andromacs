@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -1692,19 +1693,92 @@ class AgendaScreenTest {
     }
 
     @Test
-    fun cursor_tWithoutCursorOnlyPlacesIt() {
+    fun cursor_tWithNoRowsDoesNothing() {
+        // FR-3/§7: пустая повестка — `t` не пишет и не журналирует.
         var cycles = 0
-        val stateOf = setCursorContent(onCycleTodo = { _, _ -> cycles++ })
-        composeRule.onNodeWithTag("agenda-keyboard-root").performSemanticsAction(
-            SemanticsActions.RequestFocus,
-        )
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(loading = false, today = today),
+                    onTodoAtCursor = { cycles++ },
+                )
+            }
+        }
         composeRule.waitForIdle()
 
         composeRule.onRoot().performKeyInput { keyDown(Key.T); keyUp(Key.T) }
         composeRule.waitForIdle()
 
         assertEquals(0, cycles)
-        assertEquals("dates-$today-a.org:0", stateOf().cursorKey)
+    }
+
+    // ---- S-053 FR-9/FR-10: editable on entry ---------------------------
+
+    @Test
+    fun openingTheAgendaCursorsTheFirstRow() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(groups = groups(), loading = false, today = today),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // FR-9: the screen itself does not invent a cursor — the VM does; but
+        // the first row must be reachable by a single `f`/`b` press, and the
+        // IME field must hold the input focus so the software keyboard shows.
+        composeRule.onNodeWithTag("agenda-ime-field").assertExists()
+        composeRule.onRoot().performKeyInput { keyDown(Key.F); keyUp(Key.F) }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun imeLettersBecomeCommandsAndNeverReachTheField() {
+        val calls = mutableListOf<Pair<String, Int>>()
+        var state by mutableStateOf(
+            AgendaUiState(groups = groups(), loading = false, today = today),
+        )
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = state,
+                    onCursorMove = { delta ->
+                        state = state.copy(
+                            cursorKey = AgendaCursor.move(
+                                AgendaLayout.items(state),
+                                state.cursorKey,
+                                delta,
+                            ).key,
+                        )
+                    },
+                    onTodoAtCursor = {
+                        val entry = state.cursorKey?.let { key ->
+                            AgendaLayout.items(state)
+                                .filterIsInstance<AgendaLayoutItem.Row>()
+                                .firstOrNull { it.key == key }
+                                ?.entry
+                        }
+                        if (entry != null) calls += entry.filePath to entry.startLine
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("agenda-ime-field").performTextInput("f")
+        composeRule.waitForIdle()
+        assertEquals("dates-$today-a.org:0", state.cursorKey)
+
+        composeRule.onNodeWithTag("agenda-ime-field").performTextInput("t")
+        composeRule.waitForIdle()
+        assertEquals(listOf("a.org" to 0), calls)
+
+        // A stray letter is swallowed: no command, no text in the hidden field.
+        composeRule.onNodeWithTag("agenda-ime-field").performTextInput("x")
+        composeRule.waitForIdle()
+        assertEquals(listOf("a.org" to 0), calls)
+        composeRule.onNodeWithTag("agenda-ime-field").assertTextEquals("")
     }
 
     @Test

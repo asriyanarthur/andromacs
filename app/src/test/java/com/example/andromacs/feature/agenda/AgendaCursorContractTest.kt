@@ -139,15 +139,17 @@ class AgendaCursorContractTest {
         viewModel.refresh()
         advanceUntilIdle()
 
-        viewModel.moveCursor(+1) // first row, no boundary
+        // FR-9: the first row is already cursored on entry, so the first press
+        // backwards is a boundary and the first forwards a plain step.
+        assertEquals("dates-$today-a.org:1", viewModel.state.value.cursorKey)
         viewModel.moveCursor(-1) // already at the first row -> boundary
         viewModel.moveCursor(+1) // second row
         viewModel.moveCursor(+1) // already at the last row -> boundary
 
         val events = keyEvents()
-        assertEquals(4, events.size)
+        assertEquals(3, events.size)
         assertEquals(
-            listOf(false, true, false, true),
+            listOf(true, false, true),
             events.map { it.attributes["boundary"] == "true" },
         )
         assertTrue(events.all { it.attributes["source"] == "hardware" })
@@ -165,7 +167,8 @@ class AgendaCursorContractTest {
         )
         viewModel.refresh()
         advanceUntilIdle()
-        repeat(3) { viewModel.moveCursor(+1) }
+        // FR-9: row 1 is already cursored → two steps reach row 3.
+        repeat(2) { viewModel.moveCursor(+1) }
         val before = viewModel.state.value.cursorKey
         assertNotNull(before)
 
@@ -219,7 +222,7 @@ class AgendaCursorContractTest {
         viewModel.refresh()
         advanceUntilIdle()
         viewModel.setViewMode(AgendaViewMode.WEEK)
-        viewModel.moveCursor(+1)
+        // FR-9: the first row is cursored as soon as the list is rendered.
         assertEquals("TODAY-$today-a.org:1", viewModel.state.value.cursorKey)
 
         engine.setAvailability(EngineAvailability.AVAILABLE)
@@ -258,13 +261,9 @@ class AgendaCursorContractTest {
         viewModel.refresh()
         advanceUntilIdle()
         viewModel.setViewMode(AgendaViewMode.WEEK)
+        // FR-9: row 1 is cursored on entry; one step forward reaches row 2.
         viewModel.moveCursor(+1)
-        assertEquals("TODAY-$today-a.org:2", AgendaCursor.move(
-            AgendaLayout.items(viewModel.state.value),
-            viewModel.state.value.cursorKey,
-            +1,
-        ).key)
-        viewModel.moveCursor(+1)
+        assertEquals("TODAY-$today-a.org:2", viewModel.state.value.cursorKey)
         val entryBefore = viewModel.cursorEntry()
         assertNotNull(entryBefore)
 
@@ -313,8 +312,9 @@ class AgendaCursorContractTest {
         )
         viewModel.refresh()
         advanceUntilIdle()
-        // DATES: 4 overdue rows are prepended to today -> a.org:3 is row index 5.
-        repeat(6) { viewModel.moveCursor(+1) }
+        // DATES: 4 overdue rows, then today's rows; row 1 is cursored on entry
+        // (FR-9), so a.org:3 (index 5) is five steps from there.
+        repeat(5) { viewModel.moveCursor(+1) }
         assertEquals("dates-$today-a.org:3", viewModel.state.value.cursorKey)
 
         viewModel.setViewMode(AgendaViewMode.WEEK)

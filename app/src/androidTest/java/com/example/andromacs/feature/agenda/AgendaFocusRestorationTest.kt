@@ -65,7 +65,9 @@ class AgendaFocusRestorationTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("agenda-keyboard-root").assertIsFocused()
+        // FR-9: на непустом списке ввод держит невидимое поле (оно поднимает
+        // клавиатуру); корень принимает фокус, когда списка нет.
+        composeRule.onNodeWithTag("agenda-ime-field").assertIsFocused()
     }
 
     @Test
@@ -152,7 +154,7 @@ class AgendaFocusRestorationTest {
         composeRule.runOnUiThread { onAgenda = true }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("agenda-keyboard-root").assertIsFocused()
+        composeRule.onNodeWithTag("agenda-ime-field").assertIsFocused()
         composeRule.onRoot().performKeyInput { pressKey(Key.F) }
         composeRule.waitForIdle()
         assertEquals("dates-$today-a.org:1", cursor)
@@ -162,7 +164,7 @@ class AgendaFocusRestorationTest {
         composeRule.waitForIdle()
         composeRule.runOnUiThread { onAgenda = true }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("agenda-keyboard-root").assertIsFocused()
+        composeRule.onNodeWithTag("agenda-ime-field").assertIsFocused()
         composeRule.onRoot().performKeyInput { pressKey(Key.F) }
         composeRule.waitForIdle()
         assertEquals("dates-$today-a.org:2", cursor)

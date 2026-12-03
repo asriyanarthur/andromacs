@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -41,11 +42,16 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -57,14 +63,19 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import android.content.res.Configuration
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
@@ -100,6 +111,7 @@ import java.time.ZoneOffset
 import java.time.temporal.IsoFields
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Agenda route (S-007, T-039; S-022 — повестка как домашний экран). */
@@ -566,28 +578,119 @@ fun AgendaScreen(
         AgendaLayout.items(state)
     }
     val listState = rememberLazyListState()
-    val agendaFocus = remember { FocusRequester() }
+    // S-053 FR-9/FR-10 (ред. 2026-12-03): IME-поле невидимо — оно лишь держит
+    // фокус и поднимает системную клавиатуру; введённая буква уходит в команду.
+    var imeText by rememberSaveable { mutableStateOf("") }
+    val imeFocus = remember { FocusRequester() }
+    // Держатель фокуса экрана для диспетчера «Назад» (см. LaunchedEffect ниже).
+    val rootFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     // Слой клавиш инертен, пока открыт диалог/панель: буквы принадлежат им (FR-4).
     // D-4 (ревью S-053): на экране ошибки/загрузки списка нет — писать `t`
     // в невидимую строку нельзя (§7).
-    val listVisible = !state.loading && state.errorMessage == null
+    // §7 (ревью S-053 D-4): нет строк — нет курсора и нет записи `t`.
+    val listVisible = !state.loading && state.errorMessage == null &&
+        !(state.sections.isEmpty() && state.dateGroups.isEmpty())
     val keysBlocked = !listVisible ||
         mxSheetOpen || filterPanelOpen || planningTarget != null
+    // Авто-скролл — только вслед за ДВИЖЕНИЕМ курсора (f/b/t), а не при
+    // входе/перезагрузке: иначе первая строка поднимается к верху и прячет
+    // дневной/секционный заголовок (найдено Maestro 75: «Просрочено» уезжал
+    // за край).
+    var lastCursorIndex by remember { mutableStateOf(-1) }
     LaunchedEffect(state.cursorKey, layoutItems) {
         val key = state.cursorKey ?: return@LaunchedEffect
         val index = AgendaCursor.itemIndexOf(layoutItems, key)
-        if (index >= 0) listState.animateScrollToItem(index)
+        val previous = lastCursorIndex
+        lastCursorIndex = index
+        // Скроллим только когда курсор шагнул на соседнюю строку (f/b/t).
+        // Вход на экран, смена вида и фильтры меняют индекс скачком — тогда
+        // список остаётся как был, заголовки дня/секции не уезжают за край.
+        if (index >= 0 && previous >= 0 && kotlin.math.abs(index - previous) == 1) {
+            listState.animateScrollToItem(index)
+        }
     }
-    // Фокус возвращается повестке, когда диалоги закрылись (FR-4).
-    LaunchedEffect(keysBlocked, filterPanelOpen, mxSheetOpen, planningTarget) {
-        if (!keysBlocked) runCatching { agendaFocus.requestFocus() }
+    // S-053 FR-9 (ред. 2026-12-03): повестка открывается в редактируемом режиме —
+    // курсор уже стоит, а системная клавиатура поднимается САМА, один раз при
+    // входе на экран. Панель/диалог забирают клавиатуру и фокус себе; после их
+    // закрытия фокус возвращается КОРНЮ, а не полю ввода: иначе Compose снова
+    // показывает IME, и первый системный «Назад» съедается закрытием
+    // клавиатуры вместо undo фильтра (S-039 FR-C7).
+    // Один раз на вход: ждём первую непустую отрисовку списка — раньше
+    // держатель ввода ещё не в композиции, и фокус молча теряется. Повторно
+    // после панели/диалога клавиатура не навязывается (см. ниже).
+    var imeRequested by rememberSaveable { mutableStateOf(false) }
+    // Панель/диалог в любой момент: цикл запроса фокуса обязан остановиться,
+    // иначе отберёт ввод у поля панели.
+    val dialogOpenNow by rememberUpdatedState(
+        mxSheetOpen || filterPanelOpen || planningTarget != null,
+    )
+    // Пустой список/ошибка: держателя ввода нет — фокус берёт корень экрана,
+    // чтобы системный «Назад» и аппаратные клавиши работали. Во время
+    // перезагрузки (loading=true) фокус НЕ трогаем: иначе `t` → refresh
+    // закрывал бы клавиатуру на каждом нажатии.
+    val listSettledEmpty = !state.loading && state.errorMessage == null &&
+        state.sections.isEmpty() && state.dateGroups.isEmpty()
+    LaunchedEffect(listSettledEmpty) {
+        if (listSettledEmpty) runCatching { rootFocus.requestFocus() }
+    }
+    // Аппаратная клавиатура подключена — экранную не навязываем (она только
+    // закрывает половину повестки): буквы и так идут с физической (FR-2).
+    val hardwareKeyboard = LocalConfiguration.current.hardKeyboardHidden ==
+        Configuration.HARDKEYBOARDHIDDEN_NO
+    LaunchedEffect(listVisible) {
+        if (!listVisible || imeRequested) return@LaunchedEffect
+        // Флаг НЕ входит в ключи эффекта: его запись иначе отменила бы сам
+        // эффект до запроса фокуса (ключ изменился → перезапуск → ранний выход).
+        imeRequested = true
+        if (hardwareKeyboard) return@LaunchedEffect
+        // Окно получает фокус асинхронно после старта: первый show() до этого
+        // молча теряется, поэтому просим несколько раз с короткой паузой.
+        repeat(6) {
+            if (dialogOpenNow) return@LaunchedEffect
+            runCatching { imeFocus.requestFocus() }
+            keyboard?.show()
+            delay(120)
+        }
+    }
+    // Диалоги/панель: убрать клавиатуру и отдать фокус корню, чтобы «Назад»
+    // доходил до диспетчера (аппаратные клавиши работают и с фокуса корня).
+    // Клавиатуру убирают только панель/диалоги: перезагрузка списка после
+    // правки (`t` → refresh) не должна её сворачивать — пользователь
+    // продолжает работать с повестки.
+    val dialogOpen = mxSheetOpen || filterPanelOpen || planningTarget != null
+    LaunchedEffect(dialogOpen) {
+        if (dialogOpen) keyboard?.hide()
+        // После диалога фокус — корню: системный «Назад» должен доходить до
+        // диспетчера (S-039 FR-C7), а не закрывать IME. Аппаратные клавиши
+        // работают и с корня. На входе этот эффект не трогает держатель ввода
+        // (dialogOpen=false в первом кадре — повторный запрос безвреден).
+        if (dialogOpen || imeRequested) rootFocus.requestFocus()
+    }
+
+    /**
+     * FR-10: a letter typed on the software keyboard becomes a command and
+     * never reaches the field. The sweep in [onValueChange] may deliver a few
+     * characters at once, so every one is mapped independently.
+     */
+    fun runImeText(text: String) {
+        for (char in text) {
+            when (char.lowercaseChar()) {
+                'f' -> onCursorMove(+1)
+                'b' -> onCursorMove(-1)
+                't' -> onTodoAtCursor()
+                // Any other character is ignored: the field is not a text input
+                // (не-цель S-053), and the hidden buffer must stay empty.
+                else -> Unit
+            }
+        }
     }
     val swipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
     Box(
         modifier = modifier
             .fillMaxSize()
             .testTag("agenda-keyboard-root")
-            .focusRequester(agendaFocus)
+            .focusRequester(rootFocus)
             .focusable()
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) {
@@ -622,9 +725,14 @@ fun AgendaScreen(
                         if (totalDrag > swipeThresholdPx) {
                             // Панель открыта + вправо → закрыть панель;
                             // панель закрыта + вправо → левый файловый drawer.
+                            // S-053 FR-9: клавиатура уходит — иначе перекрывает
+                            // нижнюю часть drawer (Maestro 00/70 и выбор файла).
+                            keyboard?.hide()
+                            rootFocus.requestFocus()
                             if (filterPanelOpen) onCloseFilterPanel() else onOpenDrawer?.invoke()
                         } else if (totalDrag < -swipeThresholdPx && !filterPanelOpen) {
                             // Панель закрыта + влево → правая панель фильтров.
+                            keyboard?.hide()
                             onOpenFilterPanel()
                         }
                         totalDrag = 0f
@@ -640,7 +748,37 @@ fun AgendaScreen(
             // T-219 (круг 2): экран без Scaffold при enableEdgeToEdge — шапка
             // иначе рисуется под статус-баром, а modeline под gesture-баром
             // (блокер T-220). systemBarsPadding: статус-бар сверху + навбар снизу.
-            Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
+            // S-053 FR-9: клавиатура поднимается сама, поэтому панель недель и
+            // modeline сдвигаются над IME (иначе нижняя панель недоступна).
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .systemBarsPadding()
+                    .imePadding(),
+            ) {
+                // S-053 FR-9/FR-10: невидимое поле — держатель фокуса ввода.
+                // Размер 0: не занимает место и не рисуется; textAlign/цвет не
+                // важны. Буквы перехватываются в onValueChange и обнуляются.
+                BasicTextField(
+                    value = imeText,
+                    onValueChange = { value ->
+                        if (value != imeText) {
+                            val typed = value.removePrefix(imeText)
+                            imeText = ""
+                            if (!keysBlocked) runImeText(typed)
+                        }
+                    },
+                    modifier = Modifier
+                        .size(1.dp)
+                        .focusRequester(imeFocus)
+                        .testTag("agenda-ime-field"),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Ascii,
+                        imeAction = ImeAction.None,
+                        autoCorrectEnabled = false,
+                    ),
+                    keyboardActions = KeyboardActions(),
+                )
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     when {
                         state.loading && state.sections.isEmpty() && state.dateGroups.isEmpty() -> {

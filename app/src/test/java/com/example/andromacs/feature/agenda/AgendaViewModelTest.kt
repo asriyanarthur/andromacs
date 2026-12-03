@@ -35,6 +35,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -1041,7 +1042,9 @@ class AgendaViewModelTest {
         vm.refresh()
         advanceUntilIdle()
 
-        assertEquals("dates-$today-a.org:1", vm.moveCursor(+1))
+        // FR-9: the agenda opens with the first row cursored, so the first
+        // press already steps to row 2.
+        assertEquals("dates-$today-a.org:1", vm.state.value.cursorKey)
         assertEquals("dates-$today-a.org:2", vm.moveCursor(+1))
         // DATES groups by due date, so the third (tomorrow-dated) row renders
         // under tomorrow's header — the key's day prefix follows that group (D-1).
@@ -1144,6 +1147,38 @@ class AgendaViewModelTest {
             .filter { it.name == "ui.agenda.key" }
             .flatMap { record -> record.attributes.values }
         assertTrue(values.none { it.contains("secret") || it.contains("a.org") })
+    }
+
+    // ---- S-053 FR-9: editable on entry ----------------------------------
+
+    @Test
+    fun agendaOpensWithTheFirstRowCursored() = runTest(mainDispatcher) {
+        val vm = viewModel(repositoryWith(row(1), row(2)), testScheduler)
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals("dates-$today-a.org:1", vm.state.value.cursorKey)
+        assertNotNull(vm.cursorEntry())
+    }
+
+    @Test
+    fun emptyAgendaOpensWithoutCursor() = runTest(mainDispatcher) {
+        val vm = viewModel(FakeAgendaRepository(), testScheduler)
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertNull(vm.state.value.cursorKey)
+    }
+
+    @Test
+    fun autoCursorFollowsTheFirstRowIntoAnotherMode() = runTest(mainDispatcher) {
+        val vm = viewModel(repositoryWith(row(1)), testScheduler)
+        vm.refresh()
+        advanceUntilIdle()
+
+        vm.setViewMode(AgendaViewMode.WEEK)
+
+        assertEquals("a.org:1", AgendaLayout.identityOf(vm.state.value.cursorKey!!))
     }
 
     private class FakeAgendaRepository : AgendaRepository {
