@@ -96,4 +96,4 @@ M (1–2 дня).
 
 | Дата | Что изменилось |
 |---|---|
-| 2026-12-03 | Создано и реализовано: forEditor 20→29; narrow/clock-in/out в VM; cross-screen clean-only; export flow; MxCommandsTest 41/0, EditorViewModelTest 71/0, EditorScreenTest 67/0; Круги: 1; DeepSeek V4.1 Flash |
+| 2026-12-03 | Создано и реализовано: forEditor 20→29; narrow/clock-in/out в VM; cross-screen clean-only; export flow; MxCommandsTest 41/0, EditorViewModelTest 71/0, EditorScreenTest 67/0, Maestro 00,100,106,107 4/4; деплой — реестр (`d535711`); Круги: 1; DeepSeek V4.1 Flash |

@@ -22,7 +22,7 @@
   Maestro 7/7+5/5, check-90 PASS; T-278: EditorViewModel 68/0, Maestro 2/2;
   M65: unit 1026/0, EditorScreen 65/0, Outline 78/0, Maestro 00+108 2/2;
   M66: MxCommandsTest 41/0, Occur+Clocktable instrumented 44/0, Maestro 00,99,105 3/3;
-  M67: MxCommandsTest 41/0, EditorViewModelTest 71/0, EditorScreenTest 67/0.
+  M67: MxCommandsTest 41/0, EditorViewModelTest 71/0, EditorScreenTest 67/0, Maestro 00,100,106,107 4/4.
 - **Последний деплой:** [реестр деплоев](history/deployments.md).
 
 ## Milestones (сводка)
