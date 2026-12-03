@@ -10,17 +10,15 @@
 
 ## Сейчас
 
-- **S-053 proposal (`draft`)**: редактируемая повестка — курсор, `f`/`b`, `t`
-  (TODO); задачи — после accepted (R-TASK) — [S-053](specs/S-053-agenda-editable-cursor.md).
+- **M70 (S-053) реализован 2026-12-03:** повестка редактируемая — курсор
+  строки, `f`/`b` (и `C-f`/`C-b`/`n`/`p`), `t` = org-todo; единый
+  `AgendaLayout`. **AC ожидает dogfood** — [S-053](specs/S-053-agenda-editable-cursor.md).
 - **Пакет S-049 закрыт 2026-12-03** («принимаю»): M-x 30/29/16/10/10
   (M66–M69), ранее M58–M69 и T-278 — [архив](history/milestones/README.md).
-- **Ревью 2026-12-03:** [T-287](tasks/T-287-day-review-fixes.md) — clockOutAny,
-  pending-даты, журнал agenda-edit, isearch Clocktable.
+- **Ревью 2026-12-03:** [T-287](tasks/T-287-day-review-fixes.md) — agenda/clocktable.
 - **Процесс:** быстрый режим — DEFAULT (docs/15); регресс — по
   запросу/перед релизом; история — [архив](history/STATE-archive.md).
-- **Тестовая база:** M66 41/0 + 44/0; M67 EditorViewModel 71/0,
-  EditorScreen 67/0; M68 MxCommands 42/0, AgendaScreen 60/0;
-  M69 MirrorClock 2/0, ClocktableScreen 12/0 (Maestro — в архиве).
+- **Тестовая база:** M70 unit 1063/0, AgendaScreenTest 66/0; M66–M69 — в архиве.
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (сводка)
@@ -91,6 +89,7 @@
 | M67 | M-x редактора: 20→29 команд, cross-screen clean-only + export | S-050 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M67.md) |
 | M68 | M-x agenda: pending-row + 8 org-действий (7→15) | S-051 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M68.md) |
 | M69 | Глобальный org-clock-out + isearch в *Clocktable* (30/29/16/10/10) | S-052 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M69.md) |
+| M70 | Редактируемая agenda: курсор строки, `f`/`b`, `t` | S-053 | реализован 2026-12-03; AC ожидает dogfood |
 
 ## Инфраструктура и процесс (текущее)
 

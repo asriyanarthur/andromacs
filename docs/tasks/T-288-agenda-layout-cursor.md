@@ -1,7 +1,7 @@
 # T-288: AgendaLayout и курсор — единый порядок строк, `cursorKey` в VM
 
 - **ID:** T-288
-- **Статус:** `in-progress`
+- **Статус:** `done` (2026-12-03)
 - **Milestone:** M70
 - **Связь со спецификацией:** [S-053](../specs/S-053-agenda-editable-cursor.md)
   (FR-1, FR-2, FR-8; AC-1…AC-4)
@@ -88,3 +88,6 @@ S-053 принята 2026-12-03. Порядок строк повестки се
 | Дата | Что изменилось |
 |---|---|
 | 2026-12-03 | Создано (S-053 accepted 2026-12-03 «принимаю») |
+| 2026-12-03 | Выполнено: `AgendaLayout` (items/rowKeyOf/lazyKeyOf/identityOf) + `AgendaCursor` (move/reanchor/indexOf) + `cursorKey`/`moveCursor`/`cursorEntry`/ре-анкер в VM; AgendaLayoutTest 19/0, AgendaViewModelTest 44/0, весь `:app:testDebugUnitTest` 1063/0. |
+
+> Круги: 1; модель основной сессии (DeepSeek V4.1 Flash 1017).

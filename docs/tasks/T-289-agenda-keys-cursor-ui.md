@@ -1,7 +1,7 @@
 # T-289: Повестка — клавиши `f`/`b`/`t`, подсветка курсора, единый рендер
 
 - **ID:** T-289
-- **Статус:** `in-progress`
+- **Статус:** `done` (2026-12-03)
 - **Milestone:** M70
 - **Связь со спецификацией:** [S-053](../specs/S-053-agenda-editable-cursor.md)
   (FR-1…FR-7; AC-2, AC-4, AC-5, AC-6)
@@ -79,3 +79,6 @@
 | Дата | Что изменилось |
 |---|---|
 | 2026-12-03 | Создано (S-053 accepted 2026-12-03 «принимаю») |
+| 2026-12-03 | Выполнено: рендер из `AgendaLayout.items`, `AgendaKey` + `onPreviewKeyEvent` (f/b/n/p, C-f/C-b, t), подсветка `primaryContainer` + `selected`, авто-скролл к курсору, инертность при M-x/панели/DatePicker; AgendaScreenTest 66/0; visual light+dark на устройстве (`t`: TODO→NEXT). |
+
+> Круги: 1; модель основной сессии (DeepSeek V4.1 Flash 1017).

@@ -54,10 +54,15 @@ M66–M69 в [архиве](history/milestones/README.md). Активных за
 
 | Спека | Суть | Статус |
 |---|---|---|
-| [S-053](specs/S-053-agenda-editable-cursor.md) | Курсор строки повестки + `f`/`b` + `t` (org-todo); единый `AgendaLayout` для рендера и курсора | draft (proposal 2026-12-03) |
+| [S-053](specs/S-053-agenda-editable-cursor.md) | Курсор строки повестки + `f`/`b` + `t` (org-todo); единый `AgendaLayout` для рендера и курсора | implemented (2026-12-03; M70) |
 
-> После «принимаю» — задачи T-288…T-290 (R-TASK): layout/курсор → клавиши и
-> подсветка → Maestro и документы.
+| Задача | Название | Статус |
+|---|---|---|
+| [T-288](tasks/T-288-agenda-layout-cursor.md) | `AgendaLayout` + курсор в VM | done (AgendaLayoutTest 19/0, AgendaViewModelTest 44/0) |
+| [T-289](tasks/T-289-agenda-keys-cursor-ui.md) | клавиши `f`/`b`/`t`, подсветка, единый рендер | done (AgendaScreenTest 66/0) |
+| [T-290](tasks/T-290-agenda-cursor-maestro.md) | Maestro-флоу + документы | todo |
+
+> AC S-053 ожидает dogfood владельца (R-DEBT: 1 milestone).
 
 > Дальше — по новому запросу: новая спека → task-файлы → реализация.
 
