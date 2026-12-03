@@ -1,5 +1,14 @@
 # Ревью S-053 «Редактируемая повестка» (T-288/T-289) — отчёт независимого тестировщика
 
+> **Итог фиксов (2026-12-03, коммит `79bcbc9`).** D-1…D-6 исправлены, тесты
+> ревьюера переименованы из `defect_*` в `cursor_*` и включены в регресс.
+> Проверки: unit 1075/0, agenda instrumented 84/0 (AgendaScreenTest 66,
+> AgendaCursorFocusTest 13, AgendaFocusRestorationTest 5).
+> Уточнение по D-1: причиной дублей был не только ключ — `AgendaPresentation`
+> отдаёт запись и в бакете «Сегодня», и под её собственной датой; `AgendaLayout`
+> теперь рисует строку один раз (под своей датой), а ключ несёт день группы.
+
+
 - **Репозиторий:** `/Users/asriyanarthur/andromacs`, HEAD `9907538` (main).
 - **Проверяемая фича:** `adc7fc6` — `AgendaLayout`/`AgendaCursor`, `cursorKey` в VM,
   `f`/`b`/`t` в `AgendaScreen`.

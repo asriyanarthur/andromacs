@@ -82,3 +82,4 @@
 | 2026-12-03 | Выполнено: рендер из `AgendaLayout.items`, `AgendaKey` + `onPreviewKeyEvent` (f/b/n/p, C-f/C-b, t), подсветка `primaryContainer` + `selected`, авто-скролл к курсору, инертность при M-x/панели/DatePicker; AgendaScreenTest 66/0; visual light+dark на устройстве (`t`: TODO→NEXT). |
 
 > Круги: 1; модель основной сессии (DeepSeek V4.1 Flash 1017).
+| 2026-12-03 | Ревью независимым тестировщиком (docs/reviews/S-053-review-cursor.md): 6 дефектов (D-1 blocker — краш LazyColumn на повторном `file:line`; D-2/D-3 курсор; D-4 слепая запись с экрана ошибки; D-5 журнал `ui.mx.command`; D-6 журнал на пустой повестке). Все исправлены в `79bcbc9`, тесты ревьюера (`AgendaCursorContractTest`, `AgendaCursorFocusTest`, `AgendaFocusRestorationTest`) — в регрессе. Итог: unit 1075/0, agenda instrumented 84/0. Круги: 2. |
