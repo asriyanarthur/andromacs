@@ -89,6 +89,70 @@ class MirrorClockRepositoryTest {
         assertEquals(0, save.calls)
     }
 
+    @Test
+    fun `clockOutAny reports a broken logbook without an active clock`() = runTest {
+        writeMirror("a.org", "* Задача", ":LOGBOOK:", "CLOCK: [2026-03-10 Tue 10:00]--[2026-03-10 Tue 11:00]")
+
+        assertEquals(
+            ClockOutcome.Failed(ClockFailure.MALFORMED_LOGBOOK),
+            repository.clockOutAny(),
+        )
+        assertEquals(0, save.calls)
+    }
+
+    @Test
+    fun `clockOutAny refuses an active clock inside a broken logbook`() = runTest {
+        writeMirror("a.org", "* Задача", ":LOGBOOK:", "CLOCK: [2026-03-10 Tue 10:00]")
+
+        assertEquals(
+            ClockOutcome.Failed(ClockFailure.MALFORMED_LOGBOOK),
+            repository.clockOutAny(),
+        )
+        assertEquals(0, save.calls)
+    }
+
+    @Test
+    fun `clockOutAny reports a save conflict and does not touch the file`() = runTest {
+        writeMirror("b.org", "* Задача", ":LOGBOOK:", "CLOCK: [2026-03-10 Tue 10:00]", ":END:")
+        save.outcome = SaveOutcome.Conflict(
+            SaveConflict(
+                relativePath = "b.org",
+                manifestFingerprint = null,
+                externalFingerprint = FileFingerprint.of(ByteArray(0)),
+            ),
+        )
+
+        assertEquals(
+            ClockOutcome.Failed(ClockFailure.CONFLICT),
+            repository.clockOutAny(),
+        )
+        assertEquals(1, save.calls)
+    }
+
+    @Test
+    fun `clockOutAny refuses a stale mirror buffer with an active clock`() = runTest {
+        val original = "* Задача\n:LOGBOOK:\nCLOCK: [2026-03-10 Tue 10:00]\n:END:\n"
+        writeMirror("b.org", "* Задача", ":LOGBOOK:", "CLOCK: [2026-03-10 Tue 10:00]", ":END:")
+        // The manifest still tracks the original bytes; the mirror file drifted.
+        mirrorStore.writeAtomically(rootId, "b.org", (original + "drift\n").toByteArray())
+
+        assertEquals(
+            ClockOutcome.Failed(ClockFailure.MIRROR_STALE),
+            repository.clockOutAny(),
+        )
+        assertEquals(0, save.calls)
+    }
+
+    @Test
+    fun `clockOutAny closes the first active clock by path order`() = runTest {
+        writeMirror("b.org", "* B", ":LOGBOOK:", "CLOCK: [2026-03-10 Tue 10:00]", ":END:")
+        writeMirror("c.org", "* C", ":LOGBOOK:", "CLOCK: [2026-03-10 Tue 10:05]", ":END:")
+
+        assertEquals(ClockOutcome.Saved, repository.clockOutAny())
+        assertEquals("b.org", save.lastPath)
+        assertEquals(1, save.calls)
+    }
+
     private fun writeMirror(relativePath: String, vararg lines: String) {
         val bytes = lines.joinToString("\n").toByteArray()
         mirrorStore.writeAtomically(rootId, relativePath, bytes)

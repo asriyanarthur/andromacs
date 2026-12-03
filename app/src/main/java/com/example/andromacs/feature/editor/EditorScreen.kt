@@ -1641,9 +1641,24 @@ private fun EditorContent(
      * `ui.mx.command` target=buffer (FR-E5), запрос палитры не логируется.
      */
     val runMxCommand: (MxCommand) -> Unit = { command ->
+        // S-050 FR-6: local commands are buffer commands; cross-screen
+        // navigation, export and the shared file dialogs are file commands.
+        val target = when (command.id) {
+            MxCommands.ORG_AGENDA_LIST,
+            MxCommands.ORG_CAPTURE,
+            MxCommands.ORG_REFILE,
+            MxCommands.ORG_SET_PROPERTY,
+            MxCommands.ORG_VERSION_HISTORY,
+            MxCommands.ORG_EXPORT,
+            MxCommands.ORG_CLOCKTABLE,
+            MxCommands.PROJECT_REPLACE,
+            MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
+            -> "file"
+            else -> "buffer"
+        }
         AppLog.event(
             "ui.mx.command",
-            attributes = mapOf("id" to command.id, "target" to "buffer"),
+            attributes = mapOf("id" to command.id, "target" to target),
         )
         when (command.id) {
             MxCommands.SAVE_BUFFER -> onSave()

@@ -486,9 +486,9 @@ object MxCommands {
     }
 
     /**
-     * The editor palette (S-038 §5.6; S-041; S-043; S-044; S-045; S-048):
-     * heading commands for the headline under the cursor plus file/buffer
-     * actions. 20 commands with the current mode set.
+     * The editor palette (S-038 §5.6; S-041; S-043; S-044; S-045; S-048;
+     * S-050): heading commands for the headline under the cursor plus
+     * file/buffer actions. 29 commands with the current mode set.
      */
     fun forEditor(): List<MxCommand> = forMode(MxMode.EDITOR)
 
@@ -501,16 +501,26 @@ object MxCommands {
 
     /**
      * The `*Occur*` palette (S-041 FR-O9): `isearch-forward` + the three
-     * buffer commands, by id.
+     * buffer commands + the S-049 global commands (10 entries).
      */
     fun forOccur(): List<MxCommand> = forMode(MxMode.OCCUR)
 
-    /** The `*Occur*` quick menu mirrors [forOccur] (S-041 FR-O9). */
-    val QUICK_OCCUR: List<MxCommand> = forOccur()
+    /**
+     * The `*Occur*` quick menu (S-041 FR-O9). S-049 FR-6 keeps its composition
+     * as it was: only the four buffer commands, not the global palette
+     * additions (the FAB palette carries those).
+     */
+    val QUICK_OCCUR: List<MxCommand> = forOccur().filter { command ->
+        command.id == ISEARCH_FORWARD ||
+            command.id == KILL_BUFFER ||
+            command.id == LIST_BUFFERS ||
+            command.id == SWITCH_TO_BUFFER
+    }
 
     /**
-     * The `*Clocktable*` palette (S-045 FR-C2.2): `kill-buffer`,
-     * `list-buffers`, `org-clocktable` and `switch-to-buffer`, by id.
+     * The `*Clocktable*` palette (S-045 FR-C2.2; S-049 FR-4; S-052):
+     * `isearch-forward`, the buffer commands, the global commands and the
+     * global `org-clock-out` — 10 entries with the current mode set.
      */
     fun forClocktable(): List<MxCommand> = forMode(MxMode.CLOCKTABLE)
 }

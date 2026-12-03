@@ -39,6 +39,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -86,6 +87,8 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.temporal.IsoFields
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /** Agenda route (S-007, T-039; S-022 — повестка как домашний экран). */
 @Composable
@@ -137,6 +140,13 @@ fun AgendaRoute(
     onClockIn: ((String, Int) -> Unit)? = null,
     onCreateId: ((String, Int) -> Unit)? = null,
     onSetPlanning: ((String, Int, PlanningDate.Type, LocalDate?) -> Unit)? = null,
+    /**
+     * S-051 FR-3: existing date of [type] in the file (the agenda entry keeps
+     * only ONE selected date — deadline wins over scheduled, so the other
+     * type must be read from the headline). `null` — direct calls/tests use
+     * the agenda entry as before.
+     */
+    onReadPlanningDate: (suspend (String, Int, PlanningDate.Type) -> LocalDate?)? = null,
     /** S-052: global `org-clock-out` (any mirrored file). */
     onClockOut: (() -> Unit)? = null,
     /** S-051 FR-4: increment → перезагрузить повестку после edit-команды. */
@@ -263,6 +273,7 @@ fun AgendaRoute(
         onClockIn = onClockIn,
         onCreateId = onCreateId,
         onSetPlanning = onSetPlanning,
+        onReadPlanningDate = onReadPlanningDate,
         onClockOut = onClockOut,
         onToggleTodoKeyword = viewModel::toggleTodoKeyword,
         onToggleTag = viewModel::toggleTag,
@@ -335,6 +346,8 @@ fun AgendaScreen(
     onClockIn: ((String, Int) -> Unit)? = null,
     onCreateId: ((String, Int) -> Unit)? = null,
     onSetPlanning: ((String, Int, PlanningDate.Type, LocalDate?) -> Unit)? = null,
+    /** S-051 FR-3: existing date of the clicked type, read from the file. */
+    onReadPlanningDate: (suspend (String, Int, PlanningDate.Type) -> LocalDate?)? = null,
     /** S-052: global `org-clock-out`. */
     onClockOut: (() -> Unit)? = null,
     onToggleTodoKeyword: (String) -> Unit = {},
@@ -359,6 +372,7 @@ fun AgendaScreen(
     var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
     // S-051: DatePicker цели pending-row (schedule/deadline).
     var planningTarget by remember { mutableStateOf<AgendaPlanningTarget?>(null) }
+    val planningScope = rememberCoroutineScope()
     val handleRowTap: (AgendaEntry, Boolean) -> Unit = { entry, focus ->
         val pending = pendingCommand
         if (!focus && pending != null) {
@@ -386,14 +400,37 @@ fun AgendaScreen(
                     } else {
                         AgendaDateKind.DEADLINE
                     }
-                    val existing = entry.dueDate.takeIf { entry.dateKind == kind }
-                    planningTarget = AgendaPlanningTarget(
-                        filePath = entry.filePath,
-                        startLine = entry.startLine,
-                        type = type,
-                        initialDate = existing ?: LocalDate.now(),
-                        removable = existing != null,
-                    )
+                    // S-051 FR-3: the agenda row carries only the SELECTED
+                    // planning date (deadline wins over scheduled), so the
+                    // existing date of the requested type is read from the
+                    // file when the row's selected kind is the other one.
+                    fun openPicker(existing: LocalDate?) {
+                        planningTarget = AgendaPlanningTarget(
+                            filePath = entry.filePath,
+                            startLine = entry.startLine,
+                            type = type,
+                            initialDate = existing ?: LocalDate.now(),
+                            removable = existing != null,
+                        )
+                    }
+                    val selected = entry.dueDate.takeIf { entry.dateKind == kind }
+                    if (selected != null || onReadPlanningDate == null) {
+                        // The row already carries this type, or a direct
+                        // call/test without the file reader: keep the old
+                        // entry fallback.
+                        openPicker(selected)
+                    } else {
+                        planningScope.launch {
+                            val existing = try {
+                                onReadPlanningDate.invoke(entry.filePath, entry.startLine, type)
+                            } catch (cancellation: CancellationException) {
+                                throw cancellation
+                            } catch (_: Exception) {
+                                null
+                            }
+                            openPicker(existing)
+                        }
+                    }
                 }
             }
             onPendingCommand(null)

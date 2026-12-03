@@ -320,11 +320,34 @@ class ClocktableScreenTest {
         composeRule.onNodeWithTag("mx-item-isearch-forward", useUnmergedTree = true)
             .performClick()
         composeRule.onNodeWithTag("clocktable-find-panel").assertIsDisplayed()
+        // S-052 FR-4: the counter is hidden while the query is empty.
+        composeRule.onNodeWithTag("clocktable-find-count").assertDoesNotExist()
 
         composeRule.onNodeWithTag("clocktable-find-input").performTextInput("Daily")
         composeRule.onNodeWithTag("clocktable-find-count").assertTextContains("1/1")
         composeRule.onNodeWithTag("clocktable-find-close").performClick()
         composeRule.onNodeWithTag("clocktable-find-panel").assertDoesNotExist()
+    }
+
+    @Test
+    fun mxIsearch_navigatesMatchesWithWrapAround() {
+        // S-052 §14 TC-4: ‹ › switch the current match and wrap around.
+        setHarness(snapshot = report.copy(table = "alpha beta alpha\n"))
+        waitTable()
+
+        openPalette()
+        composeRule.onNodeWithTag("mx-input").performTextInput("isearch")
+        composeRule.onNodeWithTag("mx-item-isearch-forward", useUnmergedTree = true)
+            .performClick()
+        composeRule.onNodeWithTag("clocktable-find-input").performTextInput("alpha")
+        composeRule.onNodeWithTag("clocktable-find-count").assertTextContains("1/2")
+
+        composeRule.onNodeWithTag("clocktable-find-next").performClick()
+        composeRule.onNodeWithTag("clocktable-find-count").assertTextContains("2/2")
+        composeRule.onNodeWithTag("clocktable-find-next").performClick()
+        composeRule.onNodeWithTag("clocktable-find-count").assertTextContains("1/2")
+        composeRule.onNodeWithTag("clocktable-find-prev").performClick()
+        composeRule.onNodeWithTag("clocktable-find-count").assertTextContains("2/2")
     }
 
     @Test

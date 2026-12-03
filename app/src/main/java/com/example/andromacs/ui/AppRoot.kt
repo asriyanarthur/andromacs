@@ -25,7 +25,12 @@ import com.example.andromacs.app.AppContainer
 import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
+import com.example.andromacs.core.parser.AgendaDateParser
+import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.TodoKeywordSet
+import com.example.andromacs.feature.clock.ClockOutcome
+import com.example.andromacs.feature.planning.PlanningOutcome
+import com.example.andromacs.feature.todo.TodoCycleOutcome
 import com.example.andromacs.core.git.HistoryStatus
 import com.example.andromacs.feature.agenda.AgendaHelpScreen
 import com.example.andromacs.feature.agenda.AgendaRoute
@@ -46,8 +51,10 @@ import com.example.andromacs.feature.files.FileDrawerContent
 import com.example.andromacs.feature.files.FolderSetupRoute
 import com.example.andromacs.feature.files.FolderSetupViewModel
 import com.example.andromacs.feature.mx.MxBufferSheet
+import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.occur.OccurController
 import com.example.andromacs.feature.occur.OccurRoute
+import com.example.andromacs.feature.outline.OutlineLoadResult
 import com.example.andromacs.feature.outline.OutlineRoute
 import com.example.andromacs.feature.projectreplace.ProjectReplaceDoneDialog
 import com.example.andromacs.feature.projectreplace.ProjectReplaceInputDialog
@@ -55,6 +62,7 @@ import com.example.andromacs.feature.projectreplace.ProjectReplacePhase
 import com.example.andromacs.feature.projectreplace.ProjectReplacePreviewDialog
 import com.example.andromacs.feature.properties.PropertiesLoad
 import com.example.andromacs.feature.properties.PropertiesRoute
+import com.example.andromacs.feature.properties.PropertiesSave
 import com.example.andromacs.feature.properties.PropertyRow
 import com.example.andromacs.feature.refile.RefileRoute
 import com.example.andromacs.feature.search.SearchRoute
@@ -73,8 +81,12 @@ import com.example.andromacs.ui.navigation.SearchOrigin
 import com.example.andromacs.ui.navigation.StartDestination
 import com.example.andromacs.ui.navigation.isExpandedDrawer
 import com.example.andromacs.ui.navigation.openAgenda
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -251,6 +263,30 @@ internal fun AppRoot(
     // toggle-truncate-lines пишет её через репозиторий (паттерн blockCursor).
     val truncateLinesEnabled by container.truncateLinesChanges.collectAsState(initial = false)
     val settingsScope = rememberCoroutineScope()
+    /**
+     * S-051 FR-3: the agenda row carries only the selected planning date
+     * (deadline wins over scheduled), so the pending `org-schedule`/
+     * `org-deadline` DatePicker reads the existing date of the requested type
+     * from the headline. `null` — no such date / file unavailable.
+     */
+    val readPlanningDate: suspend (String, Int, PlanningDate.Type) -> LocalDate? =
+        { path, line, type ->
+            withContext(Dispatchers.IO) {
+                when (val loaded = container.outlineRepository.load(path)) {
+                    is OutlineLoadResult.Loaded -> {
+                        val headline = findHeadlineAt(loaded.document.roots, line)
+                        val raw = if (type == PlanningDate.Type.SCHEDULED) {
+                            headline?.planning?.scheduled
+                        } else {
+                            headline?.planning?.deadline
+                        }
+                        AgendaDateParser.parseDate(raw)
+                    }
+
+                    is OutlineLoadResult.Failure -> null
+                }
+            }
+        }
     // S-044 FR-R2/FR-R3 (T-257): проект-замена — общий диспетчер agenda/
     // outline/editor. Сессия activity-scoped в контейнере; диалоги ввода/
     // dry-run/итога hoisted здесь (паттерн bufferSheetOpen), панель
@@ -669,39 +705,74 @@ internal fun AppRoot(
                 // call bumps agendaRefresh (the route reloads the list).
                 onCycleTodo = { path, line ->
                     settingsScope.launch {
-                        container.todoCycleRepository.cycle(path, line)
+                        val saved = try {
+                            container.todoCycleRepository.cycle(path, line) is
+                                TodoCycleOutcome.Saved
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (!saved) logAgendaEditFailure(MxCommands.ORG_TODO)
                         agendaRefresh += 1
                     }
                 },
                 onClockIn = { path, line ->
                     settingsScope.launch {
-                        container.clockRepository.clockIn(path, line)
+                        val saved = try {
+                            container.clockRepository.clockIn(path, line) is ClockOutcome.Saved
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (!saved) logAgendaEditFailure(MxCommands.ORG_CLOCK_IN)
                         agendaRefresh += 1
                     }
                 },
                 onCreateId = { path, line ->
                     settingsScope.launch {
-                        val load = container.propertiesRepository.load(path, line)
-                        if (load is PropertiesLoad.Loaded) {
-                            val hasId = load.properties.any { row ->
-                                row.key.equals("ID", ignoreCase = true)
+                        var outcome = "failed"
+                        try {
+                            when (val load = container.propertiesRepository.load(path, line)) {
+                                is PropertiesLoad.Loaded -> {
+                                    val hasId = load.properties.any { row ->
+                                        row.key.equals("ID", ignoreCase = true)
+                                    }
+                                    if (hasId) {
+                                        outcome = "exists"
+                                    } else {
+                                        val properties = load.properties + PropertyRow(
+                                            "ID",
+                                            UUID.randomUUID().toString(),
+                                        )
+                                        when (
+                                            container.propertiesRepository.save(
+                                                path,
+                                                line,
+                                                load.raw,
+                                                properties,
+                                            )
+                                        ) {
+                                            PropertiesSave.Saved -> outcome = "created"
+                                            is PropertiesSave.Failed -> Unit
+                                        }
+                                    }
+                                }
+
+                                is PropertiesLoad.Failed -> Unit
                             }
-                            if (!hasId) {
-                                container.propertiesRepository.save(
-                                    path,
-                                    line,
-                                    load.raw,
-                                    load.properties + PropertyRow(
-                                        "ID",
-                                        UUID.randomUUID().toString(),
-                                    ),
-                                )
-                            }
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (_: Exception) {
+                            // outcome stays failed
+                        }
+                        if (outcome == "failed") {
+                            logAgendaEditFailure(MxCommands.ORG_ID_GET_CREATE)
+                        } else {
                             AppLog.event(
                                 "ui.id.create",
-                                attributes = mapOf(
-                                    "outcome" to if (hasId) "exists" else "created",
-                                ),
+                                attributes = mapOf("outcome" to outcome),
                             )
                         }
                         agendaRefresh += 1
@@ -709,16 +780,38 @@ internal fun AppRoot(
                 },
                 onSetPlanning = { path, line, type, date ->
                     settingsScope.launch {
-                        container.planningRepository.setPlanning(path, line, type, date)
+                        val saved = try {
+                            container.planningRepository.setPlanning(path, line, type, date) is
+                                PlanningOutcome.Saved
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (!saved) logAgendaEditFailure(
+                            if (type == PlanningDate.Type.SCHEDULED) {
+                                MxCommands.ORG_SCHEDULE
+                            } else {
+                                MxCommands.ORG_DEADLINE
+                            },
+                        )
                         agendaRefresh += 1
                     }
                 },
                 onClockOut = {
                     settingsScope.launch {
-                        container.clockRepository.clockOutAny()
+                        val saved = try {
+                            container.clockRepository.clockOutAny() is ClockOutcome.Saved
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (!saved) logAgendaEditFailure(MxCommands.ORG_CLOCK_OUT)
                         agendaRefresh += 1
                     }
                 },
+                onReadPlanningDate = readPlanningDate,
                 refreshKey = agendaRefresh,
                 filterPanelOpen = filterPanelOpen,
                 onOpenFilterPanel = openFilterPanel,
@@ -852,6 +945,7 @@ internal fun AppRoot(
                 onSaved = {
                     pop()
                     outlineRefresh += 1
+                    agendaRefresh += 1
                 },
             )
 
@@ -864,6 +958,7 @@ internal fun AppRoot(
                 onMoved = {
                     pop()
                     outlineRefresh += 1
+                    agendaRefresh += 1
                 },
                 emacsEngine = emacsEngine,
                 emacsWriter = container.emacsRefileWriter,
@@ -1255,6 +1350,23 @@ private fun Screen.logName(): String = when (this) {
     is Screen.VersionView -> "version_view"
     Screen.Occur -> "occur"
     Screen.Clocktable -> "clocktable"
+}
+
+/** S-051 §6: one failure record per failed agenda edit (no path/date/UUID). */
+private fun logAgendaEditFailure(id: String) {
+    AppLog.event(
+        "ui.agenda.edit",
+        attributes = mapOf("id" to id, "outcome" to "failed"),
+    )
+}
+
+/** S-051 FR-3: recursive headline lookup by its document line. */
+private fun findHeadlineAt(roots: List<Headline>, startLine: Int): Headline? {
+    for (headline in roots) {
+        if (headline.startLine == startLine) return headline
+        findHeadlineAt(headline.children, startLine)?.let { return it }
+    }
+    return null
 }
 
 /** Верхний открытый файл стека (для подсветки панели и поиска). */

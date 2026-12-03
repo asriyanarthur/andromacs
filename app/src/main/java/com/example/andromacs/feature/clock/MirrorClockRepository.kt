@@ -83,11 +83,27 @@ class MirrorClockRepository(
             ?: return@withContext ClockOutcome.Failed(ClockFailure.LOAD_FAILED)
         val manifest = FileStateStore(mirrorStore, rootId).load()
         var malformed = false
+        var stale = false
         for (path in manifest.files.keys.sorted()) {
             val bytes = readBytes(rootId, path) ?: continue
             val buffer = EditorBuffer.fromBytes(bytes)
+            // S-052 FR-1: `ClockEngine.clockOut` only looks for an open
+            // `CLOCK:` line and cannot report a broken drawer, so the global
+            // resolver checks the structure itself before touching the file.
+            if (hasMalformedLogbook(buffer)) {
+                malformed = true
+                continue
+            }
+            val current = isCurrent(manifest, path, bytes)
             when (val result = ClockEngine.clockOut(buffer, now())) {
-                is ClockResult.Success -> return@withContext apply(path, result.buffer)
+                is ClockResult.Success -> {
+                    // Never write a stale mirror buffer over a newer external
+                    // file: SavePipeline compares the external file with the
+                    // manifest, not with the bytes passed here.
+                    if (current) return@withContext apply(path, result.buffer)
+                    stale = true
+                }
+
                 ClockResult.NoActiveClock -> Unit
                 ClockResult.MalformedLogbook -> malformed = true
                 ClockResult.AlreadyClocked,
@@ -95,11 +111,27 @@ class MirrorClockRepository(
                 -> Unit
             }
         }
-        if (malformed) {
-            ClockOutcome.Failed(ClockFailure.MALFORMED_LOGBOOK)
-        } else {
-            ClockOutcome.Failed(ClockFailure.NO_ACTIVE_CLOCK)
+        when {
+            malformed -> ClockOutcome.Failed(ClockFailure.MALFORMED_LOGBOOK)
+            stale -> ClockOutcome.Failed(ClockFailure.MIRROR_STALE)
+            else -> ClockOutcome.Failed(ClockFailure.NO_ACTIVE_CLOCK)
         }
+    }
+
+    /**
+     * A `:LOGBOOK:` drawer without a closing `:END:` (S-052 FR-1). Line-based,
+     * like the engine's own drawer lookup; a literal `:LOGBOOK:` inside a src
+     * block is a documented v1 limit of the same scanner.
+     */
+    private fun hasMalformedLogbook(buffer: EditorBuffer): Boolean {
+        var open = 0
+        for (index in 0 until buffer.lineCount) {
+            when {
+                buffer[index].trim().equals(LOGBOOK, ignoreCase = true) -> open++
+                open > 0 && buffer[index].trim().equals(DRAWER_END, ignoreCase = true) -> open--
+            }
+        }
+        return open > 0
     }
 
     override suspend fun totals(relativePath: String): Map<Int, Duration> =
@@ -195,5 +227,10 @@ class MirrorClockRepository(
         throw cancellation
     } catch (_: Exception) {
         null
+    }
+
+    private companion object {
+        private const val LOGBOOK = ":LOGBOOK:"
+        private const val DRAWER_END = ":END:"
     }
 }

@@ -10,8 +10,10 @@
 
 ## Сейчас
 
-- **Пакет S-049 закрыт 2026-12-03** («принимаю»): M-x 30/30/16/10/10
+- **Пакет S-049 закрыт 2026-12-03** («принимаю»): M-x 30/29/16/10/10
   (M66–M69) — [S-049](specs/S-049-mx-unified-registry.md).
+- **Ревью 2026-12-03:** [T-287](tasks/T-287-day-review-fixes.md) — stale/
+  malformed clockOutAny, дата pending-строк, журнал agenda-edit, isearch Clocktable.
 - **Ранее закрыты M58–M69; T-278** — [архив milestone](history/milestones/README.md).
 - **Процесс:** быстрый режим — DEFAULT (docs/15); регресс — по
   запросу/перед релизом; история — [архив](history/STATE-archive.md).
@@ -88,7 +90,7 @@
 | M66 | M-x: единый реестр и первая волна выравнивания Occur/Clocktable | S-049 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M66.md) |
 | M67 | M-x редактора: 20→29 команд, cross-screen clean-only + export | S-050 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M67.md) |
 | M68 | M-x agenda: pending-row + 8 org-действий (7→15) | S-051 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M68.md) |
-| M69 | Глобальный org-clock-out + isearch в *Clocktable* (30/30/16/10/10) | S-052 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M69.md) |
+| M69 | Глобальный org-clock-out + isearch в *Clocktable* (30/29/16/10/10) | S-052 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M69.md) |
 
 ## Инфраструктура и процесс (текущее)
 

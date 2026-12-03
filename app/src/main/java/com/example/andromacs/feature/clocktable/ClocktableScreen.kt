@@ -4,6 +4,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,7 +16,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -138,6 +138,9 @@ fun ClocktableScreen(
 ) {
     val closeLabel = stringResource(R.string.drawer_buffer_close)
     val drawerLabel = stringResource(R.string.drawer_open)
+    val findPreviousLabel = stringResource(R.string.outline_find_prev)
+    val findNextLabel = stringResource(R.string.outline_find_next)
+    val findCloseLabel = stringResource(R.string.outline_find_close)
 
     // M-x palette of the buffer (the OccurScreen pattern): the dispatcher
     // mirrors the outline runMxCommand (target=buffer) and, after S-049
@@ -318,37 +321,56 @@ fun ClocktableScreen(
                                     .testTag("clocktable-find-input"),
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = if (findMatches.isEmpty()) {
-                                        "0/0"
-                                    } else {
-                                        "${currentMatch + 1}/${findMatches.size}"
+                                if (findQuery.isNotBlank()) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.outline_find_count,
+                                            if (findMatches.isEmpty()) {
+                                                0
+                                            } else {
+                                                currentMatch.coerceIn(
+                                                    0,
+                                                    findMatches.lastIndex,
+                                                ) + 1
+                                            },
+                                            findMatches.size,
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("clocktable-find-count"),
+                                    )
+                                } else {
+                                    // S-052 FR-4: an empty query shows no
+                                    // counter; no matches shows 0/0.
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                                IconButton(
+                                    onClick = {
+                                        currentMatch = (currentMatch - 1 + findMatches.size) %
+                                            findMatches.size
                                     },
-                                    style = MaterialTheme.typography.bodySmall,
+                                    enabled = findMatches.isNotEmpty(),
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("clocktable-find-count"),
-                                )
-                                TextButton(
-                                    onClick = {
-                                        if (findMatches.isNotEmpty()) {
-                                            currentMatch = (currentMatch - 1 + findMatches.size) %
-                                                findMatches.size
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("clocktable-find-prev"),
+                                        .testTag("clocktable-find-prev")
+                                        .semantics {
+                                            contentDescription = findPreviousLabel
+                                        },
                                 ) { Text("‹") }
-                                TextButton(
+                                IconButton(
                                     onClick = {
-                                        if (findMatches.isNotEmpty()) {
-                                            currentMatch = (currentMatch + 1) % findMatches.size
-                                        }
+                                        currentMatch = (currentMatch + 1) % findMatches.size
                                     },
-                                    modifier = Modifier.testTag("clocktable-find-next"),
+                                    enabled = findMatches.isNotEmpty(),
+                                    modifier = Modifier
+                                        .testTag("clocktable-find-next")
+                                        .semantics { contentDescription = findNextLabel },
                                 ) { Text("›") }
-                                TextButton(
+                                IconButton(
                                     onClick = { findOpen = false },
-                                    modifier = Modifier.testTag("clocktable-find-close"),
+                                    modifier = Modifier
+                                        .testTag("clocktable-find-close")
+                                        .semantics { contentDescription = findCloseLabel },
                                 ) { Text("✕") }
                             }
                         }

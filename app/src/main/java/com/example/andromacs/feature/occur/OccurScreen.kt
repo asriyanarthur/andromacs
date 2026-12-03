@@ -166,8 +166,8 @@ fun OccurRoute(
  *
  * Buffer parity (FR-O9): the M-x FAB ([MxFab], `occur-mx-fab`) overlays the
  * content area and opens the [MxPaletteSheet] with [MxCommands.forOccur]
- * (S-049: isearch + 3 buffer commands + global capture/agenda/clocktable/
- * project pair, 9 when every callback is live); a right-to-left swipe opens
+ * (S-049: isearch + 3 buffer commands + global capture/agenda/clock-out/
+ * clocktable/project pair, 10 when every callback is live); a right-to-left swipe opens
  * the right quick menu ([RightDrawerHost] + [MxQuickPanel] with
  * [MxCommands.QUICK_OCCUR]), a left-to-right swipe closes it or opens the left
  * drawer — the OutlineScreen gesture pattern (S-038 FR-G3/G4: the horizontal
@@ -621,8 +621,8 @@ fun OccurScreen(
         // S-038 FR-G3 (ред. T-228), FR-O9: the right quick menu overlays the
         // content (the AgendaScreen/OutlineScreen pattern); openness hoisted in
         // AppRoot, «Назад» closes it first (CloseQuickPanel). The composition is
-        // QUICK_OCCUR — the same commands as the FAB palette (ред. M54;
-        // S-049: the global commands are part of it too).
+        // QUICK_OCCUR — the four buffer commands of S-041 FR-O9; S-049 FR-6
+        // deliberately does not add the global FAB-palette commands here.
         RightDrawerHost(
             open = quickPanelOpen,
             onClose = onCloseQuickPanel,

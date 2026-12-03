@@ -28,6 +28,7 @@ import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
+import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.emacs.AgendaSource
 import com.example.andromacs.core.index.IndexStatusStore
 import com.example.andromacs.core.mirror.MirrorStatusStore
@@ -1562,6 +1563,51 @@ class AgendaScreenTest {
         composeRule.onNodeWithTag("agenda-row-a.org-1").performClick()
         composeRule.runOnIdle { assertEquals("a.org" to 1, cycled) }
         composeRule.onNodeWithTag("agenda-mx-target-banner").assertDoesNotExist()
+    }
+
+    @Test
+    fun mxSchedule_readsTheExistingDateOfTheRequestedType() {
+        // S-051 FR-3: the agenda row keeps only the selected date, so the
+        // DatePicker asks the file for the date of the COMMAND's type.
+        var lookup: Triple<String, Int, PlanningDate.Type>? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                var pending by remember { mutableStateOf<MxCommand?>(null) }
+                AgendaScreen(
+                    state = AgendaUiState(groups = groups(), loading = false),
+                    headingAvailable = true,
+                    pendingCommand = pending,
+                    onPendingCommand = { pending = it },
+                    onCancelPending = { pending = null },
+                    onCycleTodo = { _, _ -> },
+                    onClockIn = { _, _ -> },
+                    onCreateId = { _, _ -> },
+                    onSetPlanning = { _, _, _, _ -> },
+                    onReadPlanningDate = { path, line, type ->
+                        lookup = Triple(path, line, type)
+                        LocalDate.of(2026, 12, 5)
+                    },
+                )
+            }
+        }
+        composeRule.onNodeWithTag("agenda-mx-fab").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("mx-input").performTextInput("org-schedule")
+        composeRule.onNodeWithTag("mx-item-org-schedule", useUnmergedTree = true)
+            .performClick()
+        composeRule.onNodeWithTag("agenda-row-a.org-1").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("agenda-mx-date-picker")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.runOnIdle {
+            assertEquals(
+                Triple("a.org", 1, PlanningDate.Type.SCHEDULED),
+                lookup,
+            )
+        }
     }
 
     private fun groups() = AgendaGroups(

@@ -442,9 +442,18 @@ class MxCommandsTest {
     }
 
     @Test
-    fun `QUICK_OCCUR mirrors forOccur`() {
-        assertEquals(MxCommands.forOccur(), MxCommands.QUICK_OCCUR)
-        assertEquals(10, MxCommands.QUICK_OCCUR.size)
+    fun `QUICK_OCCUR keeps the four buffer commands of S-041 FR-O9`() {
+        // S-049 FR-6: the quick panel is not widened by the global additions
+        // of the FAB palette.
+        assertEquals(
+            listOf(
+                MxCommands.ISEARCH_FORWARD,
+                MxCommands.KILL_BUFFER,
+                MxCommands.LIST_BUFFERS,
+                MxCommands.SWITCH_TO_BUFFER,
+            ),
+            MxCommands.QUICK_OCCUR.map { command -> command.id },
+        )
     }
 
     @Test
