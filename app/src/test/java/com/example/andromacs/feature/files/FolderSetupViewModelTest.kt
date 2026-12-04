@@ -1121,6 +1121,11 @@ private class FakeFolderSettingsRepository(
         settings = settings.copy(todoKeywords = keywords)
     }
 
+    override suspend fun writeTagsExcludeFromInheritance(value: String?) {
+        if (failWrites) error("simulated DataStore write failure")
+        settings = settings.copy(tagsExcludeFromInheritance = value)
+    }
+
     override suspend fun writeGitHistoryEnabled(enabled: Boolean) {
         if (failWrites) error("simulated DataStore write failure")
         settings = settings.copy(gitHistoryEnabled = enabled)

@@ -1,7 +1,7 @@
 # T-300: настройка «Не наследуемые теги в поиске» — UI, хранение, проводка (S-054 FR-2/3/5/7)
 
 - **ID:** T-300
-- **Статус:** `todo`
+- **Статус:** `in-progress` (реализовано, ожидает независимого ревью R-REVIEW-IND)
 - **Milestone:** M73
 - **Связь со спецификацией:** [S-054](../specs/S-054-tags-exclude-from-inheritance.md) FR-2, FR-3, FR-5, FR-7
 - **Обоснование выбора движка:** `Emacs-sidecar` (применение списка —
@@ -152,3 +152,67 @@ M (1–2 дня: 8 main-файлов + 4 тестовых).
 | Дата | Что изменилось |
 |---|---|
 | 2026-12-04 | Создано (S-054 accepted; исполнитель — deepseek 4.1 flash, selectel) |
+| 2026-12-04 | Реализовано (круг 1, 2 дефекта тестовой обвязки — см. ниже): модель+репозиторий+DataStore (ключ `tags_exclude_from_inheritance`, пустая строка сохраняется), `SettingsViewModel` (draft/error/save/reset + callback, различие null/""), раздел экрана настроек (testTags `tags-exclude-input/-save/-reset`), проводка `AppContainer` (после hello → до reconcile; callback) + `AppRoot`, строки и справка `agenda_help_tags_body`. Unit/Robolectric зелёные, `SettingsScreenTest` 12/12, visual sanity light+dark. |
+
+## Проверки (факт)
+
+- `. scripts/env.sh && ./gradlew :app:testDebugUnitTest` — BUILD SUCCESSFUL,
+  **1094 теста, 0 падений** (включая `SettingsViewModelTest` +7 кейсов,
+  `DataStoreFolderSettingsRepositoryTest` +1, `FolderSettingsTest` — дефолт).
+- `./gradlew :app:connectedDebugAndroidTest -P…class=…SettingsScreenTest` —
+  BUILD SUCCESSFUL, **12/12** (включая 2 новых кейса раздела).
+- `./scripts/visual-sanity.sh --device emulator-5554` + ручной снимок экрана
+  настроек light+dark: раздел «Не наследуемые теги в поиске» читаем, контраст
+  нормальный, bounds `tags-exclude-input` `[42,1782][1038,2003]`,
+  save `[42,2004][434,2130]`, reset `[455,2004][684,2130]` — ниже
+  статус-бара; ввод текста и hideKeyboard работают (Maestro-шаг).
+- Круги: 2 (оба — `дефект` тестовой обвязки, не контракта/спеки):
+  1) новые тестовые фейки `FolderSettingsRepository` в 8 существующих
+     тест-файлах не компилировались без нового абстрактного метода —
+     добавлены тривиальные реализации (контракт интерфейса, не поведение);
+  2) `SettingsScreenTest` падал на `assertIsDisplayed` кнопки без
+     `performScrollTo` (раздел ниже сгиба) — добавлен `performScrollTo`, как
+     в существующих кейсах экрана.
+  Модель: deepseek 4.1 flash (selectel).
+
+## Самопроверка по AC (R-REVIEW)
+
+- AC-1: `SettingsViewModelTest.the stored tags-exclude list is shown`,
+  `a valid tags-exclude list is stored and applied` (draft/current/
+  `savedTagsExclude`), `DataStoreFolderSettingsRepositoryTest` round-trip
+  (значение читается после записи — персистентность DataStore);
+  `SettingsScreenTest.tagsExclude_sectionShowsTheCurrentListAndSaves`.
+- AC-2: `an empty tags-exclude draft is stored as an empty string`
+  (`""` сохраняется как есть, `currentTagsExclude == ""`),
+  `reset removes the tags-exclude key and applies the default`
+  (ключ удалён → `ARCHIVE`); репозиторий — пустая строка НЕ стирается,
+  `null` удаляет ключ.
+- AC-3: `an invalid tags-exclude list is not stored and shows the reason`
+  (`bad:tag` → `INVALID_CHAR`, 0 записей, callback не вызван);
+  `SettingsScreenTest.tagsExclude_invalidDraftShowsTheReasonAndDisablesSave`
+  (кнопка disabled). `a+b` покрыт `OrgTagsExclusionTest` (T-297).
+- AC-4: `AppContainer.applyTagsExcludeFromInheritance` — `configSet` с
+  эффективным списком, try/catch best-effort (лог, не ломает сохранение);
+  `activateEmacsEngine` после успешного `hello` читает настройку и вызывает
+  его ДО `reconcileCurrent` (FR-5). Unit-проверка поведения отправки —
+  интеграционная (движок), проверена self-test-ом моста T-299 (`config/set`)
+  и Maestro 109 (T-301); отдельного JVM-теста `AppContainer` нет (класс
+  Android/DataStore — вне скоупа «Необходимые тесты»).
+- AC-5: `applyTagsExcludeFromInheritance` возвращается сразу при
+  `NoopEmacsEngine` (no-op); сохранение — чистый DataStore-путь, не зависит
+  от движка; query-режим `ENGINE_REQUIRED` не менялся (T-092 существующий).
+- AC-6: `agenda_help_tags_body` дополнен абзацем про наследование и настройку
+  (умолчание `ARCHIVE`, локальный тег матчится всегда).
+- AC-7: `:app:testDebugUnitTest` 1094/0; `SettingsScreenTest` 12/12;
+  visual sanity light+dark — снимки прочитаны, bounds ниже статус-бара.
+
+## Отклонения / решения (обоснование)
+
+- `resetTagsExclude` реализован отдельным suspend-методом (не через
+  `onTagsExcludeChanged("") + saveTagsExclude()` как в TODO-ключах): там
+  пустое поле ЗНАЧИТ умолчание, здесь пустая строка — осмысленное значение
+  («ничего не исключается»), поэтому «Сбросить» обязан удалить ключ, а не
+  записать `""` (S-054 FR-2/FR-3).
+- Константы testTag раздела вынесены в `SettingsScreen.kt`
+  (`TAGS_EXCLUDE_INPUT_TAG` и др.) — их используют и экран, и instrumented-
+  тест (единый источник строк).

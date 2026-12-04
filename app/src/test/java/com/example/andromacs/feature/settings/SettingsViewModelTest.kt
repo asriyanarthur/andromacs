@@ -7,6 +7,7 @@ import com.example.andromacs.core.emacs.EngineAvailability
 import com.example.andromacs.core.emacs.EngineResult
 import com.example.andromacs.core.emacs.HelloResult
 import com.example.andromacs.core.emacs.NoopEmacsEngine
+import com.example.andromacs.core.parser.TagsExclusionError
 import com.example.andromacs.core.parser.TodoKeywordError
 import com.example.andromacs.core.settings.FontSize
 import com.example.andromacs.core.settings.FolderSettings
@@ -285,6 +286,123 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `the stored tags-exclude list is shown`() = runTest {
+        val viewModel = viewModel(
+            FakeSettingsRepository(
+                FolderSettings(tagsExcludeFromInheritance = "ARCHIVE project"),
+            ),
+            FakeEngine(),
+        )
+        advanceUntilIdle()
+
+        assertEquals("ARCHIVE project", viewModel.state.value.tagsExcludeDraft)
+        assertEquals("ARCHIVE project", viewModel.state.value.currentTagsExclude)
+        assertNull(viewModel.state.value.tagsExcludeError)
+    }
+
+    @Test
+    fun `nothing stored means the archive default is shown as the hint`() = runTest {
+        val viewModel = viewModel(FakeSettingsRepository(), FakeEngine())
+        advanceUntilIdle()
+
+        assertEquals("", viewModel.state.value.tagsExcludeDraft)
+        assertEquals("ARCHIVE", viewModel.state.value.currentTagsExclude)
+    }
+
+    @Test
+    fun `a valid tags-exclude list is stored and applied`() = runTest {
+        val repository = FakeSettingsRepository()
+        val viewModel = viewModel(repository, FakeEngine())
+        advanceUntilIdle()
+
+        viewModel.onTagsExcludeChanged("ARCHIVE project")
+        assertNull(viewModel.state.value.tagsExcludeError)
+
+        viewModel.saveTagsExclude()
+        advanceUntilIdle()
+
+        assertEquals(1, repository.tagsExcludeWrites)
+        assertEquals("ARCHIVE project", repository.settings.tagsExcludeFromInheritance)
+        assertEquals(listOf<String?>("ARCHIVE project"), appliedTagsExclude)
+        assertTrue(viewModel.state.value.tagsExcludeSaved)
+        assertEquals("ARCHIVE project", viewModel.state.value.currentTagsExclude)
+    }
+
+    @Test
+    fun `an invalid tags-exclude list is not stored and shows the reason`() = runTest {
+        val repository = FakeSettingsRepository()
+        val viewModel = viewModel(repository, FakeEngine())
+        advanceUntilIdle()
+
+        viewModel.onTagsExcludeChanged("bad:tag")
+        assertEquals(
+            TagsExclusionError.INVALID_CHAR,
+            viewModel.state.value.tagsExcludeError,
+        )
+        assertFalse(viewModel.state.value.canSaveTagsExclude)
+
+        viewModel.saveTagsExclude()
+        advanceUntilIdle()
+
+        assertEquals(0, repository.tagsExcludeWrites)
+        assertNull(repository.settings.tagsExcludeFromInheritance)
+        assertTrue(appliedTagsExclude.isEmpty())
+    }
+
+    @Test
+    fun `an empty tags-exclude draft is stored as an empty string`() = runTest {
+        val repository = FakeSettingsRepository()
+        val viewModel = viewModel(repository, FakeEngine())
+        advanceUntilIdle()
+
+        viewModel.onTagsExcludeChanged("")
+        assertNull(viewModel.state.value.tagsExcludeError)
+
+        viewModel.saveTagsExclude()
+        advanceUntilIdle()
+
+        assertEquals(1, repository.tagsExcludeWrites)
+        assertEquals("", repository.settings.tagsExcludeFromInheritance)
+        assertEquals(listOf<String?>(""), appliedTagsExclude)
+        assertEquals("", viewModel.state.value.currentTagsExclude)
+    }
+
+    @Test
+    fun `reset removes the tags-exclude key and applies the default`() = runTest {
+        val repository = FakeSettingsRepository(
+            FolderSettings(tagsExcludeFromInheritance = "ARCHIVE project"),
+        )
+        val viewModel = viewModel(repository, FakeEngine())
+        advanceUntilIdle()
+
+        viewModel.resetTagsExclude()
+        advanceUntilIdle()
+
+        assertEquals(1, repository.tagsExcludeWrites)
+        assertNull(repository.settings.tagsExcludeFromInheritance)
+        assertEquals(listOf<String?>(null), appliedTagsExclude)
+        assertEquals("", viewModel.state.value.tagsExcludeDraft)
+        assertEquals("ARCHIVE", viewModel.state.value.currentTagsExclude)
+    }
+
+    @Test
+    fun `saving the same effective tags-exclude list does not call the engine`() = runTest {
+        val repository = FakeSettingsRepository(
+            FolderSettings(tagsExcludeFromInheritance = "ARCHIVE"),
+        )
+        val viewModel = viewModel(repository, FakeEngine())
+        advanceUntilIdle()
+
+        viewModel.onTagsExcludeChanged("ARCHIVE")
+        viewModel.saveTagsExclude()
+        advanceUntilIdle()
+
+        assertEquals(1, repository.tagsExcludeWrites)
+        // The stored text != null, but the EFFECTIVE list is the same default.
+        assertTrue(appliedTagsExclude.isEmpty())
+    }
+
+    @Test
     fun `git history is on by default and shown in the state`() = runTest {
         val repository = FakeSettingsRepository()
         val viewModel = viewModel(repository, FakeEngine())
@@ -394,6 +512,7 @@ class SettingsViewModelTest {
     private var refreshCount = 0
     private var restartCount = 0
     private var appliedKeywords: String? = null
+    private val appliedTagsExclude = mutableListOf<String?>()
 
     private fun viewModel(
         repository: FolderSettingsRepository,
@@ -411,6 +530,9 @@ class SettingsViewModelTest {
         },
         applyTodoKeywords = { keywords ->
             appliedKeywords = keywords
+        },
+        applyTagsExcludeFromInheritance = { value ->
+            appliedTagsExclude += value
         },
         helloTimeout = 50.milliseconds,
         shutdownTimeout = 50.milliseconds,
@@ -449,6 +571,7 @@ class SettingsViewModelTest {
         var settings: FolderSettings = initial
         var emacsWrites = 0
         var todoKeywordWrites = 0
+        var tagsExcludeWrites = 0
         var gitHistoryWrites = 0
         var fontSizeWrites = 0
 
@@ -479,6 +602,11 @@ class SettingsViewModelTest {
         override suspend fun writeTodoKeywords(keywords: String?) {
             todoKeywordWrites++
             settings = settings.copy(todoKeywords = keywords)
+        }
+
+        override suspend fun writeTagsExcludeFromInheritance(value: String?) {
+            tagsExcludeWrites++
+            settings = settings.copy(tagsExcludeFromInheritance = value)
         }
 
         override suspend fun writeGitHistoryEnabled(enabled: Boolean) {

@@ -40,6 +40,8 @@ import com.example.andromacs.core.emacs.EmacsCommandValidation
 import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EngineAvailability
 import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.parser.OrgTagsExclusion
+import com.example.andromacs.core.parser.TagsExclusionError
 import com.example.andromacs.core.parser.TodoKeywordError
 import com.example.andromacs.core.settings.FontSize
 import com.example.andromacs.core.settings.FolderSettingsRepository
@@ -56,6 +58,7 @@ fun SettingsRoute(
     refreshEngine: suspend () -> Boolean,
     restartEngine: suspend () -> Boolean,
     applyTodoKeywords: suspend (String?) -> Unit = {},
+    applyTagsExcludeFromInheritance: suspend (String?) -> Unit = {},
     bundledStatus: () -> com.example.andromacs.core.emacs.BundledEmacsStatus = {
         com.example.andromacs.core.emacs.BundledEmacsStatus()
     },
@@ -72,6 +75,7 @@ fun SettingsRoute(
             refreshEngine = refreshEngine,
             restartEngine = restartEngine,
             applyTodoKeywords = applyTodoKeywords,
+            applyTagsExcludeFromInheritance = applyTagsExcludeFromInheritance,
             bundledStatus = bundledStatus,
         ),
     )
@@ -91,6 +95,9 @@ fun SettingsRoute(
         onTodoKeywordsChange = viewModel::onTodoKeywordsChanged,
         onSaveTodoKeywords = viewModel::saveTodoKeywords,
         onResetTodoKeywords = viewModel::resetTodoKeywords,
+        onTagsExcludeChange = viewModel::onTagsExcludeChanged,
+        onSaveTagsExclude = viewModel::saveTagsExclude,
+        onResetTagsExclude = viewModel::resetTagsExclude,
         onGitHistoryEnabledChange = viewModel::onGitHistoryEnabledChange,
         onFontSizeChange = viewModel::onFontSizeChange,
         onBlockCursorChange = viewModel::onBlockCursorChange,
@@ -106,6 +113,14 @@ fun SettingsRoute(
     )
 }
 
+/**
+ * testTags of the non-inherited tag list (S-054 FR-3); Maestro flow 109 and
+ * `SettingsScreenTest` use the same strings.
+ */
+const val TAGS_EXCLUDE_INPUT_TAG: String = "tags-exclude-input"
+const val TAGS_EXCLUDE_SAVE_TAG: String = "tags-exclude-save"
+const val TAGS_EXCLUDE_RESET_TAG: String = "tags-exclude-reset"
+
 /** Settings/status screen for the optional Emacs engine (S-008, T-047). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -120,6 +135,9 @@ fun SettingsScreen(
     onTodoKeywordsChange: (String) -> Unit = {},
     onSaveTodoKeywords: () -> Unit = {},
     onResetTodoKeywords: () -> Unit = {},
+    onTagsExcludeChange: (String) -> Unit = {},
+    onSaveTagsExclude: () -> Unit = {},
+    onResetTagsExclude: () -> Unit = {},
     onGitHistoryEnabledChange: (Boolean) -> Unit = {},
     onFontSizeChange: (FontSize) -> Unit = {},
     onBlockCursorChange: (Boolean) -> Unit = {},
@@ -334,6 +352,73 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.testTag("settings-todo-keywords-notice"),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+
+            // S-054 FR-3 (T-300): теги, не наследуемые детьми в org-запросах
+            // (org-tags-exclude-from-inheritance). Пустая строка — валидное
+            // значение: «наследуется всё»; «Сбросить» — умолчание ARCHIVE.
+            Text(
+                text = stringResource(R.string.settings_tags_exclude_section),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.settings_tags_exclude_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = state.tagsExcludeDraft,
+                onValueChange = onTagsExcludeChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(TAGS_EXCLUDE_INPUT_TAG),
+                label = { Text(text = stringResource(R.string.settings_tags_exclude_label)) },
+                singleLine = true,
+                isError = state.tagsExcludeError != null,
+                supportingText = {
+                    val error = state.tagsExcludeError
+                    if (error != null) {
+                        Text(text = stringResource(tagsExcludeErrorMessage(error)))
+                    } else {
+                        Text(
+                            text = stringResource(
+                                R.string.settings_tags_exclude_current,
+                                currentTagsExcludeText(state.currentTagsExclude),
+                            ),
+                        )
+                    }
+                },
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = onSaveTagsExclude,
+                    enabled = state.canSaveTagsExclude,
+                    modifier = Modifier.testTag(TAGS_EXCLUDE_SAVE_TAG),
+                ) {
+                    Text(text = stringResource(R.string.settings_tags_exclude_save))
+                }
+                TextButton(
+                    onClick = onResetTagsExclude,
+                    modifier = Modifier.testTag(TAGS_EXCLUDE_RESET_TAG),
+                ) {
+                    Text(text = stringResource(R.string.settings_tags_exclude_reset))
+                }
+            }
+            if (state.tagsExcludeSaved) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.settings_tags_exclude_saved),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("tags-exclude-saved"),
                 )
             }
             Spacer(Modifier.height(12.dp))
@@ -571,6 +656,24 @@ private fun validationMessage(reason: EmacsCommandValidation.Reason): Int = when
 }
 
 /** The message of an invalid TODO keyword set (S-021 FR-3). */
+/**
+ * The "Сейчас: …" value of the non-inherited tag list (S-054 FR-3): an empty
+ * effective list says so explicitly, the Org default is marked AS the default.
+ */
+@Composable
+private fun currentTagsExcludeText(current: String): String = when {
+    current.isEmpty() -> stringResource(R.string.settings_tags_exclude_current_empty)
+    current == OrgTagsExclusion.format(OrgTagsExclusion.DEFAULT) ->
+        stringResource(R.string.settings_tags_exclude_current_default, current)
+
+    else -> current
+}
+
+private fun tagsExcludeErrorMessage(reason: TagsExclusionError): Int = when (reason) {
+    TagsExclusionError.INVALID_CHAR -> R.string.settings_tags_exclude_error_invalid
+    TagsExclusionError.TOO_LONG -> R.string.settings_tags_exclude_error_too_long
+}
+
 private fun todoKeywordsErrorMessage(reason: TodoKeywordError): Int = when (reason) {
     TodoKeywordError.EMPTY -> R.string.settings_todo_keywords_error_empty
     TodoKeywordError.NO_ACTIVE_KEYWORDS -> R.string.settings_todo_keywords_error_no_active

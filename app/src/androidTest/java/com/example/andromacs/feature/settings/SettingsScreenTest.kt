@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.andromacs.app.AppVersion
 import com.example.andromacs.core.emacs.EmacsCommandValidation
@@ -205,6 +206,60 @@ class SettingsScreenTest {
 
         composeRule.onNodeWithTag("settings-font-size-s").assertIsSelected()
         composeRule.onNodeWithTag("settings-font-size-m").assertIsNotSelected()
+    }
+
+    @Test
+    fun tagsExclude_sectionShowsTheCurrentListAndSaves() {
+        var draft by mutableStateOf("")
+        var saved = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                SettingsScreen(
+                    state = SettingsUiState(
+                        loading = false,
+                        tagsExcludeDraft = draft,
+                        currentTagsExclude = "ARCHIVE",
+                    ),
+                    onTagsExcludeChange = { draft = it },
+                    onSaveTagsExclude = { saved++ },
+                )
+            }
+        }
+
+        // S-054 FR-3 (T-300): the section is below the TODO keywords; the
+        // «Сейчас: …» hint names the current effective list.
+        composeRule.onNodeWithTag(TAGS_EXCLUDE_INPUT_TAG).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(TAGS_EXCLUDE_SAVE_TAG).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(TAGS_EXCLUDE_RESET_TAG).assertIsDisplayed()
+        composeRule.onNodeWithText("Сейчас: ARCHIVE (умолчание)").assertIsDisplayed()
+
+        composeRule.onNodeWithTag(TAGS_EXCLUDE_INPUT_TAG)
+            .performTextInput("ARCHIVE project")
+        composeRule.onNodeWithTag(TAGS_EXCLUDE_SAVE_TAG).performClick()
+
+        composeRule.runOnIdle {
+            assertEquals("ARCHIVE project", draft)
+            assertEquals(1, saved)
+        }
+    }
+
+    @Test
+    fun tagsExclude_invalidDraftShowsTheReasonAndDisablesSave() {
+        composeRule.setContent {
+            AndromacsTheme {
+                SettingsScreen(
+                    state = SettingsUiState(
+                        loading = false,
+                        tagsExcludeDraft = "bad:tag",
+                        tagsExcludeError =
+                            com.example.andromacs.core.parser.TagsExclusionError.INVALID_CHAR,
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag(TAGS_EXCLUDE_INPUT_TAG).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(TAGS_EXCLUDE_SAVE_TAG).assertIsNotEnabled()
     }
 
     @Test

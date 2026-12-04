@@ -12,6 +12,7 @@ import com.example.andromacs.core.emacs.BundledEmacsInstall
 import com.example.andromacs.core.emacs.BundledEmacsInstaller
 import com.example.andromacs.core.emacs.EmacsAgendaSource
 import com.example.andromacs.core.emacs.EmacsClocktableSource
+import com.example.andromacs.core.emacs.ConfigSetParams
 import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EmacsEngineConfig
 import com.example.andromacs.core.emacs.EmacsEngineFactory
@@ -23,6 +24,7 @@ import com.example.andromacs.core.emacs.InstrumentedEmacsEngine
 import com.example.andromacs.core.emacs.MirrorEngineSyncOutcome
 import com.example.andromacs.core.emacs.JvmProcessLauncher
 import com.example.andromacs.core.emacs.NoopEmacsEngine
+import com.example.andromacs.core.parser.OrgTagsExclusion
 import com.example.andromacs.core.parser.RustParseCache
 import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.core.parser.TodoKeywordSpec
@@ -364,6 +366,20 @@ class AppContainer(context: Context) {
                     "emacs engine ready: ${hello.value.engineVersion} " +
                         "(protocol ${hello.value.protocolVersion})",
                 )
+                // S-054 FR-5 (T-300): the engine starts with its own defaults;
+                // the app's non-inherited tag list is applied BEFORE the mirror
+                // is reconciled, so every query of this session sees it. A
+                // failure is only logged (the bridge keeps its current list).
+                try {
+                    applyTagsExcludeFromInheritance(
+                        folderSettingsRepository.readFolderSettings()
+                            .tagsExcludeFromInheritance,
+                    )
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Exception) {
+                    Log.w(TAG, "cannot apply tagsExcludeFromInheritance: ${error.message}")
+                }
                 try {
                     when (val outcome = emacsMirrorIndexer.reconcileCurrent()) {
                         is MirrorEngineSyncOutcome.Synced -> Log.i(
@@ -408,6 +424,43 @@ class AppContainer(context: Context) {
                 Log.w(TAG, "mirror reconciliation failed ($trigger): ${outcome.reason}")
 
             null -> Unit
+        }
+    }
+
+    /**
+     * Applies the non-inherited tag list to the engine (S-054 FR-5, T-300).
+     *
+     * The effective list (`null` → the Org default `ARCHIVE`, `""` → nothing
+     * is excluded) is sent with `config/set`; the engine then uses it in the
+     * next MATCH scan (`agenda/build` with a query, `outline/query`). No
+     * re-index is needed: the wire agenda entries carry no tags and MATCH
+     * re-reads the files.
+     *
+     * Best-effort: a failed call is logged and the previous list stays in
+     * effect; the value is re-sent after the next handshake (FR-5).
+     */
+    suspend fun applyTagsExcludeFromInheritance(value: String?) {
+        val engine = emacsEngine
+        // The engine is optional (ADR-0005): with no engine the setting is
+        // only stored and will be applied by `activateEmacsEngine` later.
+        if (engine is NoopEmacsEngine) return
+        val effective = OrgTagsExclusion.fromStorageOrDefault(value)
+        try {
+            when (val result = engine.configSet(ConfigSetParams(effective))) {
+                is EngineResult.Success -> Log.i(
+                    TAG,
+                    "config/set tagsExcludeFromInheritance: ${effective.size} tag(s)",
+                )
+
+                is EngineResult.Failure -> Log.w(
+                    TAG,
+                    "config/set tagsExcludeFromInheritance failed: ${result.error.message}",
+                )
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            Log.w(TAG, "config/set tagsExcludeFromInheritance failed: ${error.message}")
         }
     }
 

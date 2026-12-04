@@ -22,6 +22,13 @@ package com.example.andromacs.core.settings
  *   (`todo_keywords`, default `null` = the built-in set, S-021 FR-8): the
  *   keywords before the `|` separator are active, the ones after it are done.
  *   The file's own `#+TODO:` line wins over this value (S-021 FR-4).
+ * @property tagsExcludeFromInheritance the tags that are **not** inherited by
+ *   child headlines in org queries (`tags_exclude_from_inheritance`, S-054
+ *   FR-2, T-300) — the Emacs format `org-tags-exclude-from-inheritance`
+ *   (tags separated by whitespace). `null` (no key) = the Org default
+ *   `ARCHIVE`; an empty string is a **valid** stored value and means "nothing
+ *   is excluded, every tag is inherited" (Org `nil`) — unlike
+ *   [todoKeywords] where an empty string means "the default".
  * @property gitHistoryEnabled local git history switch (`git_history_enabled`,
  *   default `true`, S-035 FR-D, T-193). Off means no auto-commits; the history
  *   is also unavailable while [mirrorEnabled] is off or no folder is selected.
@@ -46,6 +53,7 @@ data class FolderSettings(
     val emacsEngineEnabled: Boolean = false,
     val emacsEngineCommand: String? = null,
     val todoKeywords: String? = null,
+    val tagsExcludeFromInheritance: String? = null,
     val gitHistoryEnabled: Boolean = true,
     val fontSize: FontSize = FontSize.M,
     val emacsBlockCursor: Boolean = true,

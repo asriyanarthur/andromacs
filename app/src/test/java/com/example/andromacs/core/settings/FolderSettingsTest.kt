@@ -27,6 +27,8 @@ class FolderSettingsTest {
         assertEquals(FontSize.M, settings.fontSize)
         // S-048 FR-3 (T-279): the default is wrap (current look 1:1).
         assertFalse(settings.truncateLines)
+        // S-054 FR-2 (T-300): no key = the Org default ARCHIVE is not inherited.
+        assertNull(settings.tagsExcludeFromInheritance)
     }
 
     @Test

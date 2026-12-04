@@ -971,6 +971,10 @@ internal fun AppRoot(
                 restartEngine = { container.restartEmacsEngine() },
                 // A changed keyword set invalidates the cached index (S-021 FR-10).
                 applyTodoKeywords = { container.applyTodoKeywords(it) },
+                // A changed tag-exclusion list is re-sent to the engine (S-054 FR-5).
+                applyTagsExcludeFromInheritance = {
+                    container.applyTagsExcludeFromInheritance(it)
+                },
                 bundledStatus = { container.bundledEmacsInstaller.status() },
                 onOpenCaptureTemplates = { push(Screen.CaptureTemplates) },
                 onOpenDiagnostics = { push(Screen.Diagnostics) },

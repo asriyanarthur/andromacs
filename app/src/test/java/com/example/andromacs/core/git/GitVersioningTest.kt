@@ -313,6 +313,10 @@ class GitVersioningTest {
             settings = settings.copy(todoKeywords = keywords)
         }
 
+        override suspend fun writeTagsExcludeFromInheritance(value: String?) {
+            settings = settings.copy(tagsExcludeFromInheritance = value)
+        }
+
         override suspend fun writeGitHistoryEnabled(enabled: Boolean) {
             settings = settings.copy(gitHistoryEnabled = enabled)
         }

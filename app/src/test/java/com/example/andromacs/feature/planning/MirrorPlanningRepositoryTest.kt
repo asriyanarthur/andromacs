@@ -261,6 +261,7 @@ class MirrorPlanningRepositoryTest {
         override suspend fun writeEmacsEngineCommand(command: String?) = Unit
 
         override suspend fun writeTodoKeywords(keywords: String?) = Unit
+        override suspend fun writeTagsExcludeFromInheritance(value: String?) = Unit
 
         override suspend fun writeGitHistoryEnabled(enabled: Boolean) = Unit
 

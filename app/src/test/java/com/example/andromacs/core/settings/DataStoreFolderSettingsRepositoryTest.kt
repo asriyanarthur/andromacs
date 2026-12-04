@@ -144,6 +144,37 @@ class DataStoreFolderSettingsRepositoryTest {
     }
 
     @Test
+    fun `tags exclude from inheritance defaults to none and keeps an empty string`() = runTest {
+        assertNull(repository.readFolderSettings().tagsExcludeFromInheritance)
+
+        repository.writeTagsExcludeFromInheritance("ARCHIVE project")
+        assertEquals(
+            "ARCHIVE project",
+            repository.readFolderSettings().tagsExcludeFromInheritance,
+        )
+
+        // S-054 FR-2: an empty string is a MEANINGFUL value (empty list) —
+        // unlike todo_keywords it must NOT be dropped.
+        repository.writeTagsExcludeFromInheritance("")
+        assertEquals("", repository.readFolderSettings().tagsExcludeFromInheritance)
+        assertEquals(
+            "",
+            dataStore.data.first()[
+                DataStoreFolderSettingsRepository.Keys.TAGS_EXCLUDE_FROM_INHERITANCE
+            ],
+        )
+
+        // null removes the key (the Org default ARCHIVE applies again).
+        repository.writeTagsExcludeFromInheritance(null)
+        assertNull(repository.readFolderSettings().tagsExcludeFromInheritance)
+        assertNull(
+            dataStore.data.first()[
+                DataStoreFolderSettingsRepository.Keys.TAGS_EXCLUDE_FROM_INHERITANCE
+            ],
+        )
+    }
+
+    @Test
     fun `git history flag defaults to true and round-trips`() = runTest {
         assertTrue(repository.readFolderSettings().gitHistoryEnabled)
 

@@ -28,7 +28,10 @@ val Context.folderSettingsDataStore: DataStore<Preferences> by preferencesDataSt
  * `mirror_enabled` (Boolean, default true), `emacs_engine_enabled` (Boolean,
  * default false, T-046), `emacs_engine_command` (String, T-046),
  * `todo_keywords` (String, S-021 FR-8 — the Emacs keyword set, absent = the
- * built-in one), `git_history_enabled` (Boolean, default true, S-035 FR-D),
+ * built-in one), `tags_exclude_from_inheritance` (String, S-054 FR-2/T-300 —
+ * non-inherited tags; absent = the Org default `ARCHIVE`, an empty string is
+ * kept and means "nothing is excluded"),
+ * `git_history_enabled` (Boolean, default true, S-035 FR-D),
  * `font_size` (String, S-043 FR-1/T-251 — XS/S/M/L, absent = M),
  * `emacs_block_cursor` (Boolean, default true, S-047 FR-5/T-269 — absent = on),
  * `truncate_lines` (Boolean, default false, S-048 FR-3/T-279 — absent = wrap).
@@ -48,6 +51,7 @@ class DataStoreFolderSettingsRepository(
             emacsEngineEnabled = preferences[Keys.EMACS_ENGINE_ENABLED] ?: false,
             emacsEngineCommand = preferences[Keys.EMACS_ENGINE_COMMAND],
             todoKeywords = preferences[Keys.TODO_KEYWORDS],
+            tagsExcludeFromInheritance = preferences[Keys.TAGS_EXCLUDE_FROM_INHERITANCE],
             gitHistoryEnabled = preferences[Keys.GIT_HISTORY_ENABLED] ?: true,
             fontSize = FontSize.fromStorageName(preferences[Keys.FONT_SIZE]),
             emacsBlockCursor = preferences[Keys.EMACS_BLOCK_CURSOR] ?: true,
@@ -108,6 +112,18 @@ class DataStoreFolderSettingsRepository(
         }
     }
 
+    override suspend fun writeTagsExcludeFromInheritance(value: String?) {
+        dataStore.edit { preferences ->
+            // Unlike `todo_keywords`, a blank string is a MEANINGFUL value here
+            // (S-054 FR-2): an empty exclusion list (Org nil) — store it as is.
+            if (value == null) {
+                preferences.remove(Keys.TAGS_EXCLUDE_FROM_INHERITANCE)
+            } else {
+                preferences[Keys.TAGS_EXCLUDE_FROM_INHERITANCE] = value
+            }
+        }
+    }
+
     override suspend fun writeGitHistoryEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[Keys.GIT_HISTORY_ENABLED] = enabled
@@ -155,6 +171,7 @@ class DataStoreFolderSettingsRepository(
         const val EMACS_ENGINE_ENABLED_NAME = "emacs_engine_enabled"
         const val EMACS_ENGINE_COMMAND_NAME = "emacs_engine_command"
         const val TODO_KEYWORDS_NAME = "todo_keywords"
+        const val TAGS_EXCLUDE_FROM_INHERITANCE_NAME = "tags_exclude_from_inheritance"
         const val GIT_HISTORY_ENABLED_NAME = "git_history_enabled"
         const val FONT_SIZE_NAME = "font_size"
         const val EMACS_BLOCK_CURSOR_NAME = "emacs_block_cursor"
@@ -169,6 +186,8 @@ class DataStoreFolderSettingsRepository(
         val EMACS_ENGINE_COMMAND: Preferences.Key<String> =
             stringPreferencesKey(EMACS_ENGINE_COMMAND_NAME)
         val TODO_KEYWORDS: Preferences.Key<String> = stringPreferencesKey(TODO_KEYWORDS_NAME)
+        val TAGS_EXCLUDE_FROM_INHERITANCE: Preferences.Key<String> =
+            stringPreferencesKey(TAGS_EXCLUDE_FROM_INHERITANCE_NAME)
         val GIT_HISTORY_ENABLED: Preferences.Key<Boolean> =
             booleanPreferencesKey(GIT_HISTORY_ENABLED_NAME)
         val FONT_SIZE: Preferences.Key<String> = stringPreferencesKey(FONT_SIZE_NAME)

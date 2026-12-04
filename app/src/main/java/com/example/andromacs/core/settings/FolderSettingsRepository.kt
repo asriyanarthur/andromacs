@@ -62,6 +62,18 @@ interface FolderSettingsRepository {
     suspend fun writeTodoKeywords(keywords: String?)
 
     /**
+     * Stores the tags that are **not** inherited by child headlines in org
+     * queries (`tags_exclude_from_inheritance`, S-054 FR-2, T-300).
+     *
+     * The value is the Emacs format: `ARCHIVE project` — tags separated by
+     * whitespace. `null` removes the key (the Org default `ARCHIVE` applies);
+     * an **empty string is stored as is** and means "nothing is excluded"
+     * (Org `nil`), unlike [writeTodoKeywords] where an empty string restores
+     * the built-in set.
+     */
+    suspend fun writeTagsExcludeFromInheritance(value: String?)
+
+    /**
      * Enables/disables the local git history of org files
      * (`git_history_enabled`, default `true`, S-035 FR-D, T-193).
      *

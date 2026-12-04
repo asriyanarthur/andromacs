@@ -375,7 +375,7 @@
     <string name="agenda_help_keyword_title">Фильтры по ключевому слову</string>
     <string name="agenda_help_keyword_body">TODO=\"NEXT\" — задачи с ключом NEXT\nTODO=\"TODO\" — задачи с ключом TODO\nTODO=\"TODO\"|TODO=\"NEXT\" — любые из двух ключей\nTODO={WAIT} — ключ по фрагменту (WAITING)</string>
     <string name="agenda_help_tags_title">Фильтры по тегам</string>
-    <string name="agenda_help_tags_body">+work — только задачи с тегом :work:\n-home — исключить задачи с тегом :home:\n+work-home — есть :work:, но нет :home:\nwork|home — :work: или :home:</string>
+    <string name="agenda_help_tags_body">+work — только задачи с тегом :work:\n-home — исключить задачи с тегом :home:\n+work-home — есть :work:, но нет :home:\nwork|home — :work: или :home:\n\nТеги наследуются детьми: по +work матчится и ребёнок без своего :work:, если тег есть у родителя. Исключение — теги из настройки «Не наследуемые теги в поиске» (по умолчанию ARCHIVE). Собственный тег заголовка матчится всегда.</string>
     <string name="agenda_help_dates_title">Фильтры по дате</string>
     <string name="agenda_help_dates_body">SCHEDULED&gt;=\"&lt;2026-01-01&gt;\"\nDEADLINE&lt;=\"&lt;2026-12-31&gt;\"\nDEADLINE&lt;\"&lt;today&gt;\" — просроченные\nSCHEDULED&gt;=\"&lt;today&gt;\" — на сегодня и позже</string>
     <string name="agenda_help_file_title">Фильтры по файлу и категории</string>
@@ -611,6 +611,19 @@
     <string name="settings_todo_keywords_error_no_active">Нужно хотя бы одно активное ключевое слово</string>
     <string name="settings_todo_keywords_error_duplicate">Ключевое слово повторяется</string>
     <string name="settings_todo_keywords_error_too_long">Слишком длинная строка</string>
+
+    <!-- S-054 FR-3 (T-300): не наследуемые теги org-запросов -->
+    <string name="settings_tags_exclude_section">Не наследуемые теги в поиске</string>
+    <string name="settings_tags_exclude_label">Теги через пробел</string>
+    <string name="settings_tags_exclude_hint">Теги, которые дети не наследуют от родителя в org-запросах (org-tags-exclude-from-inheritance). Пример: ARCHIVE project. Регистр важен: archive и ARCHIVE — разные теги. Пустое значение — наследуется всё; «Сбросить» — умолчание ARCHIVE.</string>
+    <string name="settings_tags_exclude_save">Сохранить теги</string>
+    <string name="settings_tags_exclude_reset">Сбросить</string>
+    <string name="settings_tags_exclude_saved">Теги сохранены</string>
+    <string name="settings_tags_exclude_current">Сейчас: %1$s</string>
+    <string name="settings_tags_exclude_current_default">%1$s (умолчание)</string>
+    <string name="settings_tags_exclude_current_empty">ничего не исключается</string>
+    <string name="settings_tags_exclude_error_invalid">Недопустимый тег: разрешены буквы, цифры, _ @ # %; «:», пробел внутри тега и символы запроса (+ - | { }) нельзя</string>
+    <string name="settings_tags_exclude_error_too_long">Слишком длинная строка</string>
     <string name="emacs_settings_section">Emacs-движок</string>
     <string name="emacs_settings_experimental">Экспериментально: приложение полностью работает и без движка. По умолчанию используется встроенный Emacs; внешняя команда нужна только для отладки.</string>
     <string name="emacs_enabled_label">Включить Emacs-движок</string>

@@ -15,8 +15,9 @@
   список не наследуемых тегов в org-запросах; задачи
   T-297…T-301 — [S-054](specs/S-054-tags-exclude-from-inheritance.md).
   T-297 (`OrgTagsExclusion`) — done; T-298 (`config/set` wire), T-299 (мост v8,
-  self-test 262/0 на эмуляторе) — реализовано, ожидают R-REVIEW-IND;
-  T-300/T-301 — в работе (deepseek 4.1 flash, selectel).
+  self-test 262/0 на эмуляторе), T-300 (настройка: UI/хранение/проводка) —
+  реализовано, ожидают R-REVIEW-IND; T-301 (гейт/деплой) — в работе
+  (deepseek 4.1 flash, selectel).
 - **M72 (S-053 FR-7) закрыт 2026-12-04** (проверка T-293): журнал пишет
   `source=ime`, флейк R-INSTR устранён — [T-294](tasks/T-294-agenda-key-journal-source.md).
 - **Справка по org-запросу** (T-295): разделы «Файл и категория», «Приоритет и уровень», «Текст заголовка».

@@ -13,6 +13,9 @@ import com.example.andromacs.core.emacs.NoopEmacsEngine
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.TodoKeywordError
 import com.example.andromacs.core.parser.TodoKeywordParseResult
+import com.example.andromacs.core.parser.OrgTagsExclusion
+import com.example.andromacs.core.parser.TagsExclusionError
+import com.example.andromacs.core.parser.TagsExclusionParseResult
 import com.example.andromacs.core.parser.TodoKeywordSpec
 import com.example.andromacs.core.settings.FontSize
 import com.example.andromacs.core.settings.FolderSettingsRepository
@@ -61,6 +64,21 @@ data class SettingsUiState(
     val savedTodoKeywords: String? = null,
     /** The keyword set was stored (the message shows under the field). */
     val todoKeywordsSaved: Boolean = false,
+    /**
+     * The non-inherited tag list of org queries (S-054 FR-2/FR-3, T-300) in
+     * the Emacs format: `ARCHIVE project`. Empty means "the stored empty
+     * value" (nothing is excluded, every tag is inherited) — the default
+     * (`ARCHIVE`, no key) is shown as a hint, not as the draft.
+     */
+    val tagsExcludeDraft: String = "",
+    /** The effective list, for the hint: `ARCHIVE`, `ARCHIVE project`, `""`. */
+    val currentTagsExclude: String = OrgTagsExclusion.format(OrgTagsExclusion.DEFAULT),
+    /** Why the draft is invalid; `null` when it can be saved. */
+    val tagsExcludeError: TagsExclusionError? = null,
+    /** The stored value: `null` = no key (the Org default), `""` = empty list. */
+    val savedTagsExclude: String? = null,
+    /** The tag list was stored (the message shows under the field). */
+    val tagsExcludeSaved: Boolean = false,
     /** Local git history of org files (S-035 FR-D, T-193; default on). */
     val gitHistoryEnabled: Boolean = true,
     /** UI font size (S-043 FR-1, T-251); M = the current look 1:1. */
@@ -84,6 +102,10 @@ data class SettingsUiState(
     /** The keyword set can be saved when it is valid (S-021 FR-3). */
     val canSaveTodoKeywords: Boolean
         get() = !loading && todoKeywordsError == null
+
+    /** The tag list can be saved when it is valid (S-054 FR-3). */
+    val canSaveTagsExclude: Boolean
+        get() = !loading && tagsExcludeError == null
 }
 
 /**
@@ -105,6 +127,11 @@ class SettingsViewModel(
      * depend on the set.
      */
     private val applyTodoKeywords: suspend (String?) -> Unit = {},
+    /**
+     * Called after the non-inherited tag list was stored (S-054 FR-5): the app
+     * sends `config/set` to the engine (best-effort; a failure is only logged).
+     */
+    private val applyTagsExcludeFromInheritance: suspend (String?) -> Unit = {},
     private val bundledStatus: () -> BundledEmacsStatus = { BundledEmacsStatus() },
     private val helloTimeout: Duration = 2.seconds,
     private val shutdownTimeout: Duration = 2.seconds,
@@ -211,6 +238,96 @@ class SettingsViewModel(
     }
 
     /**
+     * The non-inherited tag list (S-054 FR-3, T-300). An empty draft is valid:
+     * it is stored as an empty string — "nothing is excluded" (Org `nil`),
+     * unlike the TODO keywords where an empty string means "the default".
+     */
+    fun onTagsExcludeChanged(text: String) {
+        _state.update { current ->
+            current.copy(
+                tagsExcludeDraft = text,
+                tagsExcludeError = tagsErrorOf(text),
+                tagsExcludeSaved = false,
+                notice = null,
+            )
+        }
+    }
+
+    /**
+     * Stores the non-inherited tag list (S-054 FR-2/FR-3). An invalid draft is
+     * **not** stored: the reason is shown under the field. The engine is told
+     * about the change only when the effective list really changed (FR-5).
+     */
+    fun saveTagsExclude() {
+        val draft = _state.value.tagsExcludeDraft
+        val error = tagsErrorOf(draft)
+        if (error != null) {
+            _state.update { it.copy(tagsExcludeError = error, notice = null) }
+            return
+        }
+        viewModelScope.launch {
+            // An empty draft is stored as "" (a meaningful value, S-054 FR-2).
+            val value = draft.trim()
+            try {
+                settingsRepository.writeTagsExcludeFromInheritance(value)
+                AppLog.event("ui.settings.tags_exclude_save")
+                val previous = _state.value.savedTagsExclude
+                if (OrgTagsExclusion.fromStorageOrDefault(value) !=
+                    OrgTagsExclusion.fromStorageOrDefault(previous)
+                ) {
+                    applyTagsExcludeFromInheritance(value)
+                }
+                _state.update {
+                    it.copy(
+                        savedTagsExclude = value,
+                        currentTagsExclude = OrgTagsExclusion.format(
+                            OrgTagsExclusion.fromStorageOrDefault(value),
+                        ),
+                        tagsExcludeError = null,
+                        tagsExcludeSaved = true,
+                    )
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(errorMessage = error.message ?: "Cannot save settings")
+                }
+            }
+        }
+    }
+
+    /** Restores the Org default (`ARCHIVE`): removes the key (S-054 FR-3). */
+    fun resetTagsExclude() {
+        viewModelScope.launch {
+            try {
+                settingsRepository.writeTagsExcludeFromInheritance(null)
+                AppLog.event("ui.settings.tags_exclude_reset")
+                if (OrgTagsExclusion.fromStorageOrDefault(null) !=
+                    OrgTagsExclusion.fromStorageOrDefault(_state.value.savedTagsExclude)
+                ) {
+                    applyTagsExcludeFromInheritance(null)
+                }
+                _state.update {
+                    it.copy(
+                        tagsExcludeDraft = "",
+                        savedTagsExclude = null,
+                        currentTagsExclude = OrgTagsExclusion.format(OrgTagsExclusion.DEFAULT),
+                        tagsExcludeError = null,
+                        tagsExcludeSaved = true,
+                    )
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(errorMessage = error.message ?: "Cannot save settings")
+                }
+            }
+        }
+    }
+
+    /**
      * Local git history switch (S-035 FR-D, T-193). Applied immediately — the
      * service reads the setting before every commit, so no restart is needed.
      */
@@ -302,6 +419,13 @@ class SettingsViewModel(
             is TodoKeywordParseResult.Error -> result.reason
         }
     }
+
+    /** The reason why [text] is not a valid tag list; `null` when it is. */
+    private fun tagsErrorOf(text: String): TagsExclusionError? =
+        when (val result = OrgTagsExclusion.parse(text)) {
+            is TagsExclusionParseResult.Ok -> null
+            is TagsExclusionParseResult.Error -> result.reason
+        }
 
     /** Persists the switch + command and applies them immediately. */
     fun save() {
@@ -443,6 +567,16 @@ class SettingsViewModel(
                     ),
                     savedTodoKeywords = settings.todoKeywords,
                     todoKeywordsError = errorOf(settings.todoKeywords.orEmpty()),
+                    tagsExcludeDraft = settings.tagsExcludeFromInheritance.orEmpty(),
+                    savedTagsExclude = settings.tagsExcludeFromInheritance,
+                    currentTagsExclude = OrgTagsExclusion.format(
+                        OrgTagsExclusion.fromStorageOrDefault(
+                            settings.tagsExcludeFromInheritance,
+                        ),
+                    ),
+                    tagsExcludeError = tagsErrorOf(
+                        settings.tagsExcludeFromInheritance.orEmpty(),
+                    ),
                     gitHistoryEnabled = settings.gitHistoryEnabled,
                     fontSize = settings.fontSize,
                     emacsBlockCursor = settings.emacsBlockCursor,
@@ -526,6 +660,7 @@ class SettingsViewModel(
             refreshEngine: suspend () -> Boolean,
             restartEngine: suspend () -> Boolean,
             applyTodoKeywords: suspend (String?) -> Unit = {},
+            applyTagsExcludeFromInheritance: suspend (String?) -> Unit = {},
             bundledStatus: () -> BundledEmacsStatus = { BundledEmacsStatus() },
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -539,6 +674,7 @@ class SettingsViewModel(
                     refreshEngine = refreshEngine,
                     restartEngine = restartEngine,
                     applyTodoKeywords = applyTodoKeywords,
+                    applyTagsExcludeFromInheritance = applyTagsExcludeFromInheritance,
                     bundledStatus = bundledStatus,
                 ) as T
             }
