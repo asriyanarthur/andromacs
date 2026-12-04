@@ -1,7 +1,7 @@
 # T-297: OrgTagsExclusion — модель списка не наследуемых тегов (S-054 FR-1)
 
 - **ID:** T-297
-- **Статус:** `todo`
+- **Статус:** `done`
 - **Milestone / связь:** M73 / [S-054](../specs/S-054-tags-exclude-from-inheritance.md) FR-1
 - **Движок:** `Rust/нативно` (чистая JVM-модель org-синтаксиса, без Android и
   без движка; семантика наследования применяется движком в T-299 — R-ENGINE)
@@ -74,3 +74,22 @@ S-054 и валидации wire-параметров T-298.
 | Дата | Что |
 |---|---|
 | 2026-12-04 | Создано (S-054 accepted; исполнитель — deepseek 4.1 flash, selectel, по решению владельца) |
+| 2026-12-04 | Реализовано (круг 1): `OrgTagsExclusion` + `OrgTagsExclusionTest` (12 тестов). `:core:parser:test` зелёный (BUILD SUCCESSFUL, весь модуль). Других файлов не тронуто. |
+
+## Проверки (факт)
+
+- `. scripts/env.sh && ./gradlew :core:parser:test` — BUILD SUCCESSFUL;
+  `OrgTagsExclusionTest` — 12 тестов, 0 падений; остальные тесты модуля не
+  сломаны (задача `:core:parser:test` — up-to-date после прогона класса,
+  затем полный прогон модуля — зелёный).
+- Круги: 1; deepseek 4.1 flash (selectel).
+
+## Самопроверка по AC (R-REVIEW)
+
+- AC-1: `parses tags separated by whitespace` (accepted/expected `Ok(["ARCHIVE","project"])`), `empty and blank strings are a valid empty list`, `duplicates collapse keeping the first occurrence` — `OrgTagsExclusionTest`.
+- AC-2: `invalid characters are rejected` (`bad:tag`, `a+b`, `a|b`, `{x}` → `Error(INVALID_CHAR)`), `too long strings are rejected` (>200 → `Error(TOO_LONG)`).
+- AC-3: `fromStorageOrDefault distinguishes null from empty` (null → DEFAULT, "" → [], кириллица, невалидное → DEFAULT).
+- AC-4: `isValidTag accepts org tag characters` / `isValidTag rejects forbidden input` (`_@#%`, кириллица, цифры; `:`, пробел, `+ - | { }`, пустая строка).
+- AC-5: `:core:parser:test` — BUILD SUCCESSFUL (весь модуль).
+
+Отклонений от контракта нет: созданы ровно 2 файла из раздела «Файлы».
