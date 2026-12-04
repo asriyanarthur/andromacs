@@ -494,6 +494,24 @@ fun AgendaScreen(
             onOpen(entry.filePath, entry.startLine, focus)
         }
     }
+    /**
+     * FR-11 (T-293): `RET`/Enter opens the row under the cursor exactly like a
+     * short tap — same [handleRowTap] path, so the pending-row branch (S-051)
+     * and the plain open cannot diverge from the finger. No cursor / no rows →
+     * inert: nothing opens and nothing is journalled (S-053 §7/§9).
+     */
+    val openRowAtCursor: (String) -> Unit = open@{ source ->
+        val key = state.cursorKey ?: return@open
+        val entry = AgendaLayout.items(state)
+            .filterIsInstance<AgendaLayoutItem.Row>()
+            .firstOrNull { it.key == key }
+            ?.entry ?: return@open
+        AppLog.event(
+            "ui.agenda.key",
+            attributes = mapOf("command" to AgendaKey.OPEN.logName, "source" to source),
+        )
+        handleRowTap(entry, false)
+    }
     // T-219 (круг 3) / T-222: без Scaffold фон и контент-цвет экрана даёт
     // Surface(color = background): LocalContentColor = onBackground — Text без
     // явного color читается и в dark-теме (догфид T-222: после удаления
@@ -712,6 +730,9 @@ fun AgendaScreen(
             // Физическая позиция клавиши, а не символ раскладки: кириллица
             // ЙЦУКЕН на позициях f/b/n/p/t — те же команды (ревизия 2026-12-03).
             val command = AgendaKey.imeCommandChar(char)
+            // FR-11 (T-293): Enter на экранной клавиатуре приходит как '\n'
+            // (imeCommandChar нормализует '\r'). Это «то же, что тап», но, в
+            // отличие от недели, требует строки под курсором — иначе инертен.
             // Неделю листаем и на пустой неделе (`f` → пусто → `b` должен
             // вернуть): блокируют только диалоги/панели. Строки и `t` требуют
             // видимого списка (§7).
@@ -725,6 +746,8 @@ fun AgendaScreen(
                 'p' -> onCursorMove(-1)
                 // S-051: pending-row ждёт тап по строке — `t` не пишет.
                 't' -> if (pendingCommand == null) onTodoAtCursor()
+                // FR-11: RET/Enter — открыть строку как коротким тапом.
+                '\n' -> openRowAtCursor("ime")
                 // Any other character is ignored: the field is not a text input
                 // (не-цель S-053), and the hidden buffer must stay empty.
                 else -> Unit
@@ -785,6 +808,11 @@ fun AgendaScreen(
                             onTodoAtCursor()
                             true
                         }
+                        // FR-11 (T-293): Enter — открыть строку под курсором,
+                        // как короткий тап (`focus = false`). Без курсора —
+                        // ключ всё равно потребляем: не отдаём Enter системе,
+                        // когда повестка активна и список виден.
+                        key == AgendaKey.OPEN -> { openRowAtCursor("hardware"); true }
                         else -> false
                     }
                 }
@@ -846,6 +874,11 @@ fun AgendaScreen(
                         .testTag("agenda-ime-field"),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Ascii,
+                        // FR-11 (T-293): ImeAction остаётся None (проверенный
+                        // путь T-289/T-292: он не перехватывает буквы), Enter
+                        // экранной клавиатуры приходит в buffer как '\n' и
+                        // разбирается как `ret`; коллектор imeState очищает
+                        // буфер, поэтому строка не накапливается.
                         imeAction = ImeAction.None,
                         autoCorrectEnabled = false,
                     ),

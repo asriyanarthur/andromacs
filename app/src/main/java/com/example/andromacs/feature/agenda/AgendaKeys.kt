@@ -9,7 +9,9 @@ import androidx.compose.ui.input.key.Key
  * - `f` / `b` — `org-agenda-later` / `org-agenda-earlier`: move the displayed
  *   period one week forward/backward;
  * - `n` / `p` (and `C-n` / `C-p`) — next/previous agenda line;
- * - `t` — `org-agenda-todo` on the line at point.
+ * - `t` — `org-agenda-todo` on the line at point;
+ * - `RET` — `org-agenda-switch-to`: open the line at point (FR-11, T-293),
+ *   exactly like a short tap.
  *
  * Separate from the editor's `EmacsKey`/`EmacsMotion`: the agenda navigates
  * weeks and rows, not characters.
@@ -20,6 +22,7 @@ enum class AgendaKey(val logName: String) {
     NEXT_ROW("next-row"),
     PREVIOUS_ROW("previous-row"),
     TODO("org-todo"),
+    OPEN("ret"),
     ;
 
     companion object {
@@ -30,8 +33,9 @@ enum class AgendaKey(val logName: String) {
          * so the Compose [Key] is the reliable source.
          *
          * `f`/`b` — week ±1 (unmodified, as in org-agenda); `n`/`p` and
-         * `C-f`/`C-b`/`C-n`/`C-p` — row step; `t` — TODO. Alt/Meta
-         * combinations are never consumed (system/Latin input).
+         * `C-f`/`C-b`/`C-n`/`C-p` — row step; `t` — TODO; `RET`/`Enter` —
+         * open the row (FR-11, T-293: `org-agenda-switch-to`, like a tap).
+         * Alt/Meta combinations are never consumed (system/Latin input).
          */
         fun forHardwareKey(
             key: Key,
@@ -47,6 +51,9 @@ enum class AgendaKey(val logName: String) {
                 Key.N -> NEXT_ROW
                 Key.P -> PREVIOUS_ROW
                 Key.T -> if (ctrl) null else TODO
+                // FR-11: Enter opens the row under the cursor, exactly like a
+                // short tap. `C-Enter`/`M-Enter` stay unbound (no v1 command).
+                Key.Enter, Key.NumPadEnter -> if (ctrl) null else OPEN
                 else -> null
             }
         }
@@ -63,14 +70,22 @@ enum class AgendaKey(val logName: String) {
          * agenda has no text input: every letter is a command bound to the
          * physical position, like org-agenda, so both layouts must work.
          * Unmapped characters pass through lowercased and stay inert.
+         *
+         * Enter (FR-11, T-293) is committed as `'\n'` (or `'\r'` from some
+         * keyboards) and keeps that shape: [imeCommandChar] is an identity
+         * map for whitespace-free commands, and `runImeText` reads the line
+         * break as the `ret` command.
          */
-        fun imeCommandChar(char: Char): Char = when (val lower = char.lowercaseChar()) {
-            'а' -> 'f'
-            'и' -> 'b'
-            'т' -> 'n'
-            'з' -> 'p'
-            'е' -> 't'
-            else -> lower
+        fun imeCommandChar(char: Char): Char = when (char) {
+            '\n', '\r' -> '\n'
+            else -> when (val lower = char.lowercaseChar()) {
+                'а' -> 'f'
+                'и' -> 'b'
+                'т' -> 'n'
+                'з' -> 'p'
+                'е' -> 't'
+                else -> lower
+            }
         }
     }
 }

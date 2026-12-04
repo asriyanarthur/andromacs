@@ -223,7 +223,7 @@
 | OQ-S052-1 | Обратная связь при clock-out без активного CLOCK | открыт (v1: молча/журнал; пересмотр — dogfood) | [S-052](specs/S-052-clock-out-and-clocktable-find.md) |
 | OQ-S052-2 | Скролл к текущему матчу в `*Clocktable*` | открыт (v1: только подсветка/счётчик; пересмотр — длинный отчёт) | [S-052](specs/S-052-clock-out-and-clocktable-find.md) |
 | OQ-S053-1 | Полный org-agenda keymap на повестке | открыт (v1: только `f`/`b`/`t`; пересмотр — dogfood) | [S-053](specs/S-053-agenda-editable-cursor.md) |
-| OQ-S053-2 | `RET` — открыть строку под курсором | открыт (не v1; вероятный первый follow-up) | [S-053](specs/S-053-agenda-editable-cursor.md) |
+| OQ-S053-2 | `RET` — открыть строку под курсором | **закрыт 2026-12-04**: вошёл в v1 (FR-11, T-293) — `RET`/Enter = короткий тап (`onOpen(..., false)`) | [S-053](specs/S-053-agenda-editable-cursor.md) |
 | OQ-S053-3 | Тач-путь без аппаратной клавиатуры | открыт (v1: только M-x pending-row; решить после dogfood) | [S-053](specs/S-053-agenda-editable-cursor.md) |
 | OQ-S053-4 | Maestro и буквенные клавиши (`pressKey: "f"/"t"`) | **закрыт 2026-12-03**: Maestro не умеет произвольные буквы (`Parsing Failed`) → instrumented `performKeyInput` + visual | [S-053](specs/S-053-agenda-editable-cursor.md) |
 | OQ-S053-5 | `t` на строках из Emacs-движка (нет `startLine`) | открыт (v1: только нативные строки; engine-строки — no-op) | [S-053](specs/S-053-agenda-editable-cursor.md) |

@@ -36,6 +36,27 @@ class AgendaKeysTest {
     }
 
     @Test
+    fun hardwareEnterOpensTheRowUnderTheCursor() {
+        // FR-11 (T-293): RET/Enter = org-agenda-switch-to, как короткий тап.
+        assertEquals(AgendaKey.OPEN, AgendaKey.forHardwareKey(Key.Enter, ctrl = false, alt = false))
+        assertEquals(
+            AgendaKey.OPEN,
+            AgendaKey.forHardwareKey(Key.NumPadEnter, ctrl = false, alt = false),
+        )
+        // C-Enter/M-Enter — не v1-команды, не потребляются.
+        assertNull(AgendaKey.forHardwareKey(Key.Enter, ctrl = true, alt = false))
+        assertNull(AgendaKey.forHardwareKey(Key.Enter, ctrl = false, alt = true))
+    }
+
+    @Test
+    fun imeEnterStaysALineBreakAndIsTheRetCommand() {
+        // Enter экранной клавиатуры: '\n', у части клавиатур '\r'.
+        assertEquals('\n', AgendaKey.imeCommandChar('\n'))
+        assertEquals('\n', AgendaKey.imeCommandChar('\r'))
+        assertEquals("ret", AgendaKey.OPEN.logName)
+    }
+
+    @Test
     fun imeLatinLettersPassThroughLowercased() {
         assertEquals('f', AgendaKey.imeCommandChar('f'))
         assertEquals('f', AgendaKey.imeCommandChar('F'))

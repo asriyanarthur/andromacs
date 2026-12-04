@@ -127,6 +127,8 @@ class AgendaCursorContractTest {
         assertEquals(AgendaKey.TODO, AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.T, false, false))
         // `t` must be plain: `C-t` is a different (non-v1) command.
         assertNull(AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.T, true, false))
+        // FR-11 (T-293): RET opens the row like a short tap.
+        assertEquals(AgendaKey.OPEN, AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.Enter, false, false))
         // Alt/Meta never consumed.
         assertNull(AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.F, false, true))
         assertNull(AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.T, false, true))

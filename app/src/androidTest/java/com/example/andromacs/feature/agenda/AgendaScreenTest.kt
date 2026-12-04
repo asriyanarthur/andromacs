@@ -45,6 +45,7 @@ import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaGroups
 import com.example.andromacs.core.parser.AgendaSection
 import com.example.andromacs.feature.mx.MxCommand
+import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.ui.navigation.BackOutcome
 import com.example.andromacs.ui.navigation.BackRouting
 import com.example.andromacs.ui.navigation.BackSignals
@@ -1778,6 +1779,144 @@ class AgendaScreenTest {
         composeRule.waitForIdle()
 
         assertEquals(0, cycles)
+    }
+
+    // ---- S-053 FR-11 (T-293): RET opens the row like a tap ---------------
+
+    @Test
+    fun ret_opensTheRowUnderTheCursorLikeAShortTap() {
+        var opened: Triple<String, Int, Boolean>? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        groups = groups(),
+                        loading = false,
+                        today = today,
+                        cursorKey = "dates-$today-a.org:1",
+                    ),
+                    onOpen = { file, line, focus -> opened = Triple(file, line, focus) },
+                )
+            }
+        }
+        composeRule.onNodeWithTag("agenda-keyboard-root").performSemanticsAction(
+            SemanticsActions.RequestFocus,
+        )
+        composeRule.waitForIdle()
+
+        composeRule.onRoot().performKeyInput { keyDown(Key.Enter); keyUp(Key.Enter) }
+        composeRule.waitForIdle()
+
+        // Ровно одна короткая ветка хендлера: focus=false (S-043 FR-7).
+        assertEquals(Triple("a.org", 1, false), opened)
+    }
+
+    @Test
+    fun ret_withoutRowsIsInert() {
+        var openCalls = 0
+        var todoCalls = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(loading = false, today = today),
+                    onOpen = { _, _, _ -> openCalls++ },
+                    onTodoAtCursor = { todoCalls++ },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onRoot().performKeyInput { keyDown(Key.Enter); keyUp(Key.Enter) }
+        composeRule.waitForIdle()
+
+        assertEquals(0, openCalls)
+        assertEquals(0, todoCalls)
+    }
+
+    @Test
+    fun ret_withPendingRowRunsTheCommandInsteadOfOpening() {
+        // S-051: pending-row ждёт тап по строке; RET — тот же путь, что тап.
+        val cycles = mutableListOf<Pair<String, Int>>()
+        var openCalls = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        groups = groups(),
+                        loading = false,
+                        today = today,
+                        cursorKey = "dates-$today-a.org:1",
+                    ),
+                    headingAvailable = true,
+                    pendingCommand = MxCommands.byId(MxCommands.ORG_TODO),
+                    onCycleTodo = { file, line -> cycles += file to line },
+                    onOpen = { _, _, _ -> openCalls++ },
+                )
+            }
+        }
+        composeRule.onNodeWithTag("agenda-keyboard-root").performSemanticsAction(
+            SemanticsActions.RequestFocus,
+        )
+        composeRule.waitForIdle()
+
+        composeRule.onRoot().performKeyInput { keyDown(Key.Enter); keyUp(Key.Enter) }
+        composeRule.waitForIdle()
+
+        assertEquals(listOf("a.org" to 1), cycles)
+        assertEquals(0, openCalls)
+    }
+
+    @Test
+    fun ret_imeEnterOpensTheRowAndKeepsTheBufferEmpty() {
+        var opened: Triple<String, Int, Boolean>? = null
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        groups = groups(),
+                        loading = false,
+                        today = today,
+                        cursorKey = "dates-$today-a.org:1",
+                    ),
+                    onOpen = { file, line, focus -> opened = Triple(file, line, focus) },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("agenda-ime-field").performTextInput("\n")
+        composeRule.waitForIdle()
+
+        assertEquals(Triple("a.org", 1, false), opened)
+        composeRule.onNodeWithTag("agenda-ime-field").assertTextEquals("")
+    }
+
+    @Test
+    fun ret_isInertWhileTheFilterPanelIsOpen() {
+        var openCalls = 0
+        var panelOpen by mutableStateOf(false)
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        groups = groups(),
+                        loading = false,
+                        today = today,
+                        cursorKey = "dates-$today-a.org:1",
+                    ),
+                    filterPanelOpen = panelOpen,
+                    onOpen = { _, _, _ -> openCalls++ },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        panelOpen = true
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("agenda-ime-field").performTextInput("\n")
+        composeRule.waitForIdle()
+
+        assertEquals(0, openCalls)
     }
 
     // ---- S-053 FR-9/FR-10: editable on entry ---------------------------
