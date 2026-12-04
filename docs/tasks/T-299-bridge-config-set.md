@@ -1,7 +1,7 @@
 # T-299: мост v8 — config/set применяет org-tags-exclude-from-inheritance (S-054 FR-4/FR-6/FR-8)
 
 - **ID:** T-299
-- **Статус:** `todo`
+- **Статус:** `in-progress` (реализовано, ожидает независимого ревью R-REVIEW-IND)
 - **Milestone:** M73
 - **Связь со спецификацией:** [S-054](../specs/S-054-tags-exclude-from-inheritance.md) FR-4, FR-6, FR-8
 - **Обоснование выбора движка:** `Emacs-sidecar` — setq org-переменной внутри
@@ -118,3 +118,50 @@ M (≤ 1 дня: обработчик + self-test + фикстура + скри�
 | Дата | Что изменилось |
 |---|---|
 | 2026-12-04 | Создано (S-054 accepted; исполнитель — deepseek 4.1 flash, selectel) |
+| 2026-12-04 | Реализовано (круг 1): bridge 8, `andromacs-bridge--handle-config-set` + ветка диспетчера, фикстура `tags-inherit.org`, self-test-блок (14 проверок), `scripts/emacs-bridge-selftest.sh` (+ фикстура в списке и `cp`). Self-test на эмуляторе: **262 checks, 0 failures**. |
+
+## Проверки (факт)
+
+- `./gradlew :app:assembleDebug` — BUILD SUCCESSFUL.
+- APK установлен, движок включён (Maestro-шаг: тумблер `emacs-enabled`,
+  «Emacs-движок: доступен»), `./scripts/emacs-bridge-selftest.sh` —
+  `# 262 checks, 0 failures` / `self-test: PASS`.
+- Новые кейсы: ok 4/5 (bridge 8), ok 53…66 (config/set + семантика наследования).
+- Круги: 1; deepseek 4.1 flash (selectel).
+
+## Отклонения / решения (обоснование)
+
+1. **Дефолт переменной в bundled org.** В данных Termux Emacs 31.1-3
+   (`app/build/emacs-dist/assets/emacs/emacs-31.1-3-data.zip`) `defcustom
+   org-tags-exclude-from-inheritance` объявлен с **`nil`**, а не `("ARCHIVE")`
+   (проверено на распакованном `org.elc`: `(default-value …)` → `nil`). Спека
+   FR-1/§8 требует «дефолт org `ARCHIVE` не наследуется»; приложение всё равно
+   шлёт `config/set ["ARCHIVE"]` после hello (T-300), но «голый» скан
+   (self-test/сторонний клиент) расходился бы с приложением. Поэтому
+   `andromacs-bridge--org` при первом `require` ставит умолчание
+   `("ARCHIVE")`, **если переменная ещё `nil`** (пользовательское/движковое
+   значение не перетирается). Это зафиксировано в KDoc.
+2. **Самопроверка AC-1**: «существующие self-test-кейсы зелёные без изменений
+   ожиданий» — два ожидания версии моста (**ok 4/5**) пришлось обновить
+   `7 → 8`: они проверяют `andromacs-bridge 7` в `engineVersion`, а контракт
+   задачи и FR-4 спеки требуют `andromacs-bridge-version → "8"`. Это прямое
+   следствие контракта, а не изменение семантики; остальные 248 кейсов
+   не тронуты.
+3. **Локальный прогон без устройства** (host Emacs 31.1 + org 9.8) даёт 7
+   environmental-падений, существующих и на HEAD (export/run ×4, clock/table
+   legacy ×3) — сверено с `git show HEAD:…`. На устройстве (bundled Emacs)
+   всё зелёное.
+
+## Самопроверка по AC (R-REVIEW)
+
+- AC-1: ok 4/5 — `hello`/`status` сообщают bridge 8; все прочие кейсы (248)
+  прошли без изменения ожиданий.
+- AC-2: ok 53 (дефолт: `+ARCHIVE` → `(0)`), ok 54 (`+project` → `(0 1 2)`),
+  ok 55 (`+work` → `(3 4)`), ok 56 (`-ARCHIVE` → `(1 2 3 4)`), ok 57/58
+  (свой список `["ARCHIVE","project"]` → `+project` → `(0 2)`), ok 60/61
+  (пустой список → `+ARCHIVE` → `(0 1 2)`), ok 62…65 (ошибки -32602:
+  нет ключа / не массив / элемент не строка / `bad:tag`).
+- AC-3: ok 59 — повторный `config/set` с тем же списком → `(:ok t)`.
+- AC-4: entry-limit/бюджеты не тронуты (ok 67/68 — существующие кейсы
+  лимита зелёные); wire-форматы существующих методов не менялись (только
+  новая ветка диспетчера и новый ключ).

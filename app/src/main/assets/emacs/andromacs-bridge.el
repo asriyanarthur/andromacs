@@ -50,6 +50,8 @@
 ;;                  the path; the source is only read, ADR-0023 §3)
 ;;   clock/table    read-only org-clocktable report (scope file/all, block
 ;;                  today/thisweek, step day) as ASCII text (S-045, T-258)
+;;   config/set     apply app settings to Org: the list of tags that are not
+;;                  inherited in a MATCH scan (S-054, bridge 8)
 ;;   cancel         no-op (everything is synchronous)
 ;;   shutdown       reply, then exit
 ;;
@@ -81,7 +83,7 @@
 (defconst andromacs-bridge-protocol-version "1"
   "Protocol version implemented by this bridge (S-008).")
 
-(defconst andromacs-bridge-version "7"
+(defconst andromacs-bridge-version "8"
   "Bridge implementation version, reported by `hello'/`status'.
 2 = semantic methods from S-011 (agenda/index/outline).
 3 = capture/render write-proposal (ADR-0023, T-094): the engine fills an
@@ -92,7 +94,9 @@ and simulates org-refile's cut/paste for two files, but never writes.
 inside `.exports/' — the bridge's only write; the source is only read.
 6 = agenda/build (empty query) from the in-memory index (S-042 FR-1, T-245).
 7 = clock/table read-only org-clocktable report (S-045 FR-C1, T-258): ASCII
-time table over one mirror file or the whole mirror, block today/thisweek.")
+time table over one mirror file or the whole mirror, block today/thisweek.
+8 = config/set: org-tags-exclude-from-inheritance (S-054, T-299) — the list of
+tags that child headlines do not inherit in an org MATCH scan.")
 
 (defconst andromacs-bridge-entry-limit 2000
   "Upper bound on entries built for one response (S-011 FR-3).
@@ -184,6 +188,13 @@ used by refile/plan to mark `same-file'/`too-large' refusals, T-095)."
   (unless andromacs-bridge--org-ready
     (require 'org)
     (require 'org-element)
+    ;; S-054 FR-1: the app's default non-inherited list is (\"ARCHIVE\") and it
+    ;; is re-sent by `config/set' after every hello.  org 9.8 ships the
+    ;; variable as nil (ARCHIVE inherited), so a bare scan would differ from
+    ;; the app; mirror the app default here when nobody has set it.  A
+    ;; non-nil value (user/engine config) is left alone.
+    (unless org-tags-exclude-from-inheritance
+      (setq org-tags-exclude-from-inheritance '("ARCHIVE")))
     (setq andromacs-bridge--org-ready t)))
 
 (defun andromacs-bridge--mirror-root ()
@@ -1171,6 +1182,30 @@ default).  A broken scope/block/step is -32602, an unsafe path -32001."
 
 ;;; Handlers -----------------------------------------------------------------
 
+(defun andromacs-bridge--handle-config-set (params)
+  "Handle `config/set' (S-054 FR-4, T-299): apply app settings to Org.
+v1 accepts one whitelisted key, `tagsExcludeFromInheritance' — the list of
+tags that are not inherited by child headlines in an org MATCH scan
+\(`org-tags-exclude-from-inheritance').  The value must be an array of valid
+org tags (empty is allowed and means \"inherit everything\"); anything else is
+-32602.  Idempotent: `setq' of the same list is harmless (retries are fine)."
+  (let ((raw (alist-get 'tagsExcludeFromInheritance params)))
+    (unless (and raw (or (vectorp raw) (consp raw)))
+      (signal 'andromacs-bridge-invalid-params
+              '("tagsExcludeFromInheritance must be an array of tags")))
+    (let ((tags (append raw nil)))
+      (dolist (tag tags)
+        (unless (and (stringp tag)
+                     (string-match-p "\\`[[:alnum:]_@#%]+\\'" tag))
+          (signal 'andromacs-bridge-invalid-params
+                  (list (format "invalid tag in tagsExcludeFromInheritance: %S"
+                                tag)))))
+      ;; `org' must be loaded before the variable is set (it is a defcustom
+      ;; of org.el); the scan itself reads the variable, so no re-index.
+      (andromacs-bridge--org)
+      (setq org-tags-exclude-from-inheritance (append tags nil))
+      (list :ok t))))
+
 (defun andromacs-bridge--handle-hello (_params)
   "Handle the `hello' handshake (idempotent, no side effects)."
   (list :protocolVersion andromacs-bridge-protocol-version
@@ -1289,6 +1324,9 @@ keeps the full `org-map-entries' scan: MATCH semantics belong to org."
        ((string= method "clock/table")
         (andromacs-bridge--result
          id (andromacs-bridge--handle-clock-table params)))
+       ((string= method "config/set")
+        (andromacs-bridge--result
+         id (andromacs-bridge--handle-config-set params)))
        (t (signal 'andromacs-bridge-unsupported (list method))))
     (andromacs-bridge-unsupported
      (andromacs-bridge--error id -32601

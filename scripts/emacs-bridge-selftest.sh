@@ -49,7 +49,7 @@ for file in "$ADB" "$BRIDGE" "$SELFTEST" "$CAPTURE_FIXTURES/capture-olp.org" \
             "$CAPTURE_FIXTURES/refile-last.org" "$CAPTURE_FIXTURES/refile-empty.org" \
             "$CAPTURE_FIXTURES/export-source.org" "$CAPTURE_FIXTURES/agenda-mtime.org" \
             "$CAPTURE_FIXTURES/clock-basic.org" "$CAPTURE_FIXTURES/clock-empty.org" \
-            "$CAPTURE_FIXTURES/clock-compact.org"; do
+            "$CAPTURE_FIXTURES/clock-compact.org" "$CAPTURE_FIXTURES/tags-inherit.org"; do
     [ -e "$file" ] || { echo "missing $file" >&2; exit 2; }
 done
 
@@ -92,6 +92,7 @@ cp "$CAPTURE_FIXTURES/refile-last.org" "$STAGE_LOCAL/mirror/root/"
 cp "$CAPTURE_FIXTURES/refile-empty.org" "$STAGE_LOCAL/mirror/root/"
 cp "$CAPTURE_FIXTURES/export-source.org" "$STAGE_LOCAL/mirror/root/"
 cp "$CAPTURE_FIXTURES/agenda-mtime.org" "$STAGE_LOCAL/mirror/root/"
+cp "$CAPTURE_FIXTURES/tags-inherit.org" "$STAGE_LOCAL/mirror/root/"
 # clock/table fixtures (T-258, S-045): bridge-only, like the capture ones.
 for f in "$CAPTURE_FIXTURES"/clock-*.org; do
     cp "$f" "$STAGE_LOCAL/mirror/root/"

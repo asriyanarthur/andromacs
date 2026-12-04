@@ -401,10 +401,10 @@ Applying the plan in memory must reproduce org's resulting source AND target."
       (ast--equal "hello protocol version" "1" (plist-get hello :protocolVersion))
       (ast--check "hello engine version mentions Emacs"
                   (string-match-p "GNU Emacs" (plist-get hello :engineVersion)))
-      (ast--check "hello reports bridge version 7 (clock/table report)"
-                  (string-match-p "andromacs-bridge 7" (plist-get hello :engineVersion)))
-      (ast--check "status reports bridge version 7"
-                  (string-match-p "andromacs-bridge 7" (plist-get status :engineVersion)))
+      (ast--check "hello reports bridge version 8 (config/set)"
+                  (string-match-p "andromacs-bridge 8" (plist-get hello :engineVersion)))
+      (ast--check "status reports bridge version 8"
+                  (string-match-p "andromacs-bridge 8" (plist-get status :engineVersion)))
       (ast--equal "status is available" t (plist-get status :available))
       (ast--equal "status is not busy" :false (plist-get status :busy)))
 
@@ -633,6 +633,79 @@ Applying the plan in memory must reproduce org's resulting source AND target."
                 '(15) (ast--outline-lines
                        "planning.org"
                        "SCHEDULED>=\"<2026-03-02>\"+TODO=\"NEXT\""))
+
+    ;; --- config/set: org-tags-exclude-from-inheritance (S-054, T-299) ----
+    ;; Fixture tags-inherit.org (0-based lines):
+    ;;   0 * Archived parent :ARCHIVE:project:
+    ;;   1 ** Child one                      (no local tag)
+    ;;   2 ** Child two :project:            (local tag)
+    ;;   3 * Plain parent :work:
+    ;;   4 ** Plain child                    (no local tag)
+    ;; The org default is ("ARCHIVE"): `ARCHIVE' is not inherited.
+    (let ((restore (lambda ()
+                     (ast--result
+                      (json-serialize
+                       (list :jsonrpc "2.0" :id 60 :method "config/set"
+                             :params (list :tagsExcludeFromInheritance
+                                           (vector "ARCHIVE"))))))))
+      (unwind-protect
+          (progn
+            ;; Default exclusion: ARCHIVE is NOT inherited by Child one/two.
+            (ast--equal "tags-exclude default: +ARCHIVE matches the parent only"
+                        '(0) (ast--outline-lines "tags-inherit.org" "+ARCHIVE"))
+            (ast--equal "tags-exclude default: +project inherits to children"
+                        '(0 1 2) (ast--outline-lines "tags-inherit.org" "+project"))
+            (ast--equal "tags-exclude default: +work inherits"
+                        '(3 4) (ast--outline-lines "tags-inherit.org" "+work"))
+            (ast--equal "tags-exclude default: -ARCHIVE does not drop the children"
+                        '(1 2 3 4) (ast--outline-lines "tags-inherit.org" "-ARCHIVE"))
+            ;; A custom list: project is excluded, so Child one drops out.
+            (ast--equal "config/set with a custom list answers ok"
+                        t (plist-get
+                           (ast--result
+                            (json-serialize
+                             (list :jsonrpc "2.0" :id 61 :method "config/set"
+                                   :params (list :tagsExcludeFromInheritance
+                                                 (vector "ARCHIVE" "project")))))
+                           :ok))
+            (ast--equal "config/set custom: +project keeps parent and local tag only"
+                        '(0 2) (ast--outline-lines "tags-inherit.org" "+project"))
+            ;; Idempotent: the same list again is still ok.
+            (ast--equal "config/set is idempotent"
+                        t (plist-get
+                           (ast--result
+                            (json-serialize
+                             (list :jsonrpc "2.0" :id 62 :method "config/set"
+                                   :params (list :tagsExcludeFromInheritance
+                                                 (vector "ARCHIVE" "project")))))
+                           :ok))
+            ;; An empty list: nothing is excluded, ARCHIVE is inherited.
+            (ast--equal "config/set empty list answers ok"
+                        t (plist-get
+                           (ast--result
+                            (json-serialize
+                             (list :jsonrpc "2.0" :id 63 :method "config/set"
+                                   :params (list :tagsExcludeFromInheritance (vector)))))
+                           :ok))
+            (ast--equal "tags-exclude empty: +ARCHIVE inherits to children"
+                        '(0 1 2) (ast--outline-lines "tags-inherit.org" "+ARCHIVE"))
+            ;; Invalid params are -32602 and never change the variable.
+            (ast--equal "config/set without the key is -32602" -32602
+                        (ast--error-code
+                         "{\"jsonrpc\":\"2.0\",\"id\":64,\"method\":\"config/set\",\"params\":{}}"))
+            (ast--equal "config/set with a non-array is -32602" -32602
+                        (ast--error-code
+                         "{\"jsonrpc\":\"2.0\",\"id\":65,\"method\":\"config/set\",\"params\":{\"tagsExcludeFromInheritance\":\"ARCHIVE\"}}"))
+            (ast--equal "config/set with a non-string element is -32602" -32602
+                        (ast--error-code
+                         "{\"jsonrpc\":\"2.0\",\"id\":66,\"method\":\"config/set\",\"params\":{\"tagsExcludeFromInheritance\":[1]}}"))
+            (ast--equal "config/set with an invalid tag is -32602" -32602
+                        (ast--error-code
+                         "{\"jsonrpc\":\"2.0\",\"id\":67,\"method\":\"config/set\",\"params\":{\"tagsExcludeFromInheritance\":[\"bad:tag\"]}}")))
+        (funcall restore))
+      ;; The restore above put the org default back.
+      (ast--equal "tags-exclude restored to the default after the block"
+                  '(0) (ast--outline-lines "tags-inherit.org" "+ARCHIVE")))
 
     ;; --- limits and errors ----------------------------------------------
     (let ((saved andromacs-bridge-entry-limit))
