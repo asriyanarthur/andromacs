@@ -7,10 +7,13 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-04 (T-296 — улучшения процесса).
+> Дата последнего обновления: 2026-12-04 (proposal S-054).
 
 ## Сейчас
 
+- **S-054 proposal (`draft`)**: настройка `org-tags-exclude-from-inheritance` —
+  список не наследуемых тегов в org-запросах; задачи — после accepted (R-TASK) —
+  [S-054](specs/S-054-tags-exclude-from-inheritance.md).
 - **M72 (S-053 FR-7) закрыт 2026-12-04** (проверка T-293): журнал пишет
   `source=ime`, флейк R-INSTR устранён — [T-294](tasks/T-294-agenda-key-journal-source.md).
 - **Справка по org-запросу** (T-295): разделы «Файл и категория», «Приоритет и уровень», «Текст заголовка».
