@@ -25,6 +25,7 @@ class EmacsEngineTest {
             engine.captureRender(CaptureRenderParams("inbox.org", "* %?", revision = 1, hash = "sha")),
             engine.refilePlan(RefilePlanParams("a.org", 1, "b.org", 2, 5, "sha", 7, "sha")),
             engine.exportRun(ExportRunParams("a.org", "html")),
+            engine.configSet(ConfigSetParams(listOf("ARCHIVE"))),
             engine.cancel(7),
             engine.shutdown(),
         )
@@ -85,6 +86,18 @@ class EmacsEngineTest {
         engine.enqueueSuccess(AckResult())
         assertIs<EngineResult.Success<*>>(engine.shutdown())
         assertEquals(EngineAvailability.UNAVAILABLE, engine.availability.value)
+    }
+
+    @Test
+    fun `fake runs config set successfully`() = runBlocking {
+        val engine = FakeEmacsEngine()
+        engine.enqueueSuccess(AckResult())
+
+        assertEquals(AckResult(), success(engine.configSet(ConfigSetParams(listOf("ARCHIVE", "project")))))
+
+        // Both calls were served from the queue.
+        val empty = assertIs<EngineResult.Failure>(engine.configSet(ConfigSetParams(emptyList())))
+        assertEquals(EmacsErrorCode.CRASHED.code, empty.error.code)
     }
 
     @Test

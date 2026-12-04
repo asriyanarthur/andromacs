@@ -96,6 +96,12 @@ class InstrumentedEmacsEngine(
     ): EngineResult<ClockTableResult> =
         logged(EmacsMethods.CLOCK_TABLE) { delegate.clockTable(request, timeout) }
 
+    override suspend fun configSet(
+        request: ConfigSetParams,
+        timeout: Duration,
+    ): EngineResult<AckResult> =
+        logged(EmacsMethods.CONFIG_SET) { delegate.configSet(request, timeout) }
+
     override suspend fun cancel(
         requestId: Long?,
         timeout: Duration,

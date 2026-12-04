@@ -113,6 +113,12 @@ class EmacsEngineClient(
     ): EngineResult<ClockTableResult> =
         call(EmacsCall.ClockTable(request), timeout, true, EmacsResultCodec::clockTable)
 
+    override suspend fun configSet(
+        request: ConfigSetParams,
+        timeout: Duration,
+    ): EngineResult<AckResult> =
+        call(EmacsCall.ConfigSet(request), timeout, true, EmacsResultCodec::ack)
+
     override suspend fun cancel(
         requestId: Long?,
         timeout: Duration,

@@ -76,6 +76,16 @@ interface EmacsEngine {
         timeout: Duration = DEFAULT_TIMEOUT,
     ): EngineResult<ClockTableResult>
 
+    /**
+     * Applies the app settings to the engine's Org configuration
+     * (`config/set`, S-054 FR-4). Idempotent — a retry with the same list is
+     * harmless; v1 carries only the non-inherited tag list.
+     */
+    suspend fun configSet(
+        request: ConfigSetParams,
+        timeout: Duration = DEFAULT_TIMEOUT,
+    ): EngineResult<AckResult>
+
     suspend fun cancel(
         requestId: Long? = null,
         timeout: Duration = DEFAULT_TIMEOUT,

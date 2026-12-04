@@ -22,7 +22,7 @@ task-файлы → реализация.
 
 | Задача | Суть | Спека | Статус |
 |---|---|---|---|
-| [T-298](tasks/T-298-config-set-wire.md) | wire `config/set` (`:core:emacs`) | S-054 FR-4 | todo |
+| [T-298](tasks/T-298-config-set-wire.md) | wire `config/set` (`:core:emacs`) | S-054 FR-4 | in-progress (реализовано, R-REVIEW-IND) |
 | [T-299](tasks/T-299-bridge-config-set.md) | мост v8 + self-test + фикстура | S-054 FR-4/6/8 | todo |
 | [T-300](tasks/T-300-tags-exclude-settings.md) | настройка: UI/хранение/проводка/справка | S-054 FR-2/3/5/7 | todo |
 | [T-301](tasks/T-301-m73-gate-deploy.md) | гейт: Maestro 109, visual, деплой, документы | S-054 AC-6/7 | todo |

@@ -206,6 +206,30 @@ class EmacsEngineClientTest {
     }
 
     @Test
+    fun `config set is sent idempotently and decodes ack`() = runBlocking {
+        val transport = LineTransport()
+        transport.enqueueResponse(
+            RpcResponse(id = 1, error = RpcError.of(EmacsErrorCode.CRASHED, "restart")),
+        )
+        transport.enqueueResponse(
+            RpcResponse(id = 2, result = jsonObject("ok" to JsonValue.Bool(true))),
+        )
+        val client = EmacsEngineClient(transport, maxAttempts = 2, retryDelay = { Duration.ZERO })
+
+        assertTrue(
+            success(client.configSet(ConfigSetParams(listOf("ARCHIVE", "project")))).ok,
+        )
+
+        val sent = mutableListOf<String>()
+        while (true) {
+            sent += transport.sent.tryReceive().getOrNull() ?: break
+        }
+        assertEquals(2, sent.size)
+        assertTrue(sent.all { it.contains("\"method\":\"config/set\"") })
+        assertTrue(sent.all { it.contains("\"tagsExcludeFromInheritance\":[\"ARCHIVE\",\"project\"]") })
+    }
+
+    @Test
     fun `cancel aborts active request and calls transport cancel`() = runBlocking {
         val transport = LineTransport()
         val client = EmacsEngineClient(transport, maxAttempts = 1)

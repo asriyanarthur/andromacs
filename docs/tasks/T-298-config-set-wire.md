@@ -1,7 +1,7 @@
 # T-298: wire-метод config/set — список исключений в протокол (S-054 FR-4)
 
 - **ID:** T-298
-- **Статус:** `todo`
+- **Статус:** `in-progress` (реализовано, ожидает независимого ревью R-REVIEW-IND)
 - **Milestone:** M73
 - **Связь со спецификацией:** [S-054](../specs/S-054-tags-exclude-from-inheritance.md) FR-4
 - **Обоснование выбора движка:** `Emacs-sidecar` — метод конфигурирует
@@ -95,3 +95,23 @@ S/M (≤ полдня, 6 файлов — механическое расшир�
 | Дата | Что изменилось |
 |---|---|
 | 2026-12-04 | Создано (S-054 accepted; исполнитель — deepseek 4.1 flash, selectel) |
+| 2026-12-04 | Реализовано (круг 1): `CONFIG_SET`, `ConfigSetParams` (валидация `OrgTagsExclusion.isValidTag`), `EmacsCall.ConfigSet`, `EmacsEngine.configSet` + Client/Fake/Noop/Instrumented; тесты: JsonRpcCodecTest (+2), EmacsEngineTest (+1), EmacsEngineClientTest (+1 идемпотентность/содержимое wire), InstrumentedEmacsEngineTest (расширен). `:core:emacs:test` 154+ тестов зелёный; `:app:testDebugUnitTest` зелёный. |
+
+## Проверки (факт)
+
+- `. scripts/env.sh && ./gradlew :core:emacs:test` — BUILD SUCCESSFUL (1 круг
+  упал на JUnit-signature из-за тестового хелпера `assertIs` возвращающего
+  значение — исправлено до коммита; см. ниже «самопроверка»).
+- `. scripts/env.sh && ./gradlew :app:testDebugUnitTest` — BUILD SUCCESSFUL.
+- Круги: 1 (дефект тестовой обвязки, не контракта); deepseek 4.1 flash (selectel).
+
+## Самопроверка по AC (R-REVIEW)
+
+- AC-1: `JsonRpcCodecTest.config set params use the wire key and allow an empty list` — method `config/set`, params `{"tagsExcludeFromInheritance":["ARCHIVE","project"]}`, пустой → `[]`.
+- AC-2: `JsonRpcCodecTest.config set params reject an invalid tag` — `ConfigSetParams(listOf("bad:tag"))` → `IllegalArgumentException`; пустой список валиден.
+- AC-3: `EmacsEngineClientTest.config set is sent idempotently and decodes ack` — CRASHED → retry (2 отправки), обе с `config/set` и тем же массивом; `EmacsEngineTest.fake runs config set successfully`; Noop покрыт `noop is unavailable and fails every method` (добавлен вызов); Instrumented — `every method logs its wire name and delegates results` (+ `CONFIG_SET` в списке методов).
+- AC-4: `:core:emacs:test` и `:app:testDebugUnitTest` — BUILD SUCCESSFUL.
+
+Отклонений от контракта нет; все 8 файлов из «Затронутые файлы» изменены
+ровно по назначению (плюс `InstrumentedEmacsEngineTest.kt` — тестовое
+покрытие изменения, разрешено разделом «Необходимые тесты»/R-INSTR).

@@ -179,7 +179,7 @@ class InstrumentedEmacsEngineTest {
         val capture = CaptureRenderResult("* Note\n", 2)
         val refile = RefilePlanResult(0, 3, 5, "** Moved\nbody\n")
         val export = ExportRunResult(".exports/a.html")
-        listOf(hello, status, index, ack, outline, agenda, capture, refile, export, ack, ack)
+        listOf(hello, status, index, ack, outline, agenda, capture, refile, export, ack, ack, ack)
             .forEach(fake::enqueueSuccess)
         val engine = InstrumentedEmacsEngine(fake)
 
@@ -192,6 +192,7 @@ class InstrumentedEmacsEngineTest {
         assertSame(capture, assertSuccess(engine.captureRender(CaptureRenderParams("inbox.org", "* %?", revision = 1, hash = "sha"))))
         assertSame(refile, assertSuccess(engine.refilePlan(RefilePlanParams("a.org", 1, "b.org", 2, 5, "sha", 7, "sha"))))
         assertSame(export, assertSuccess(engine.exportRun(ExportRunParams("a.org", "html"))))
+        assertSame(ack, assertSuccess(engine.configSet(ConfigSetParams(listOf("ARCHIVE")))))
         assertSame(ack, assertSuccess(engine.cancel(7)))
         assertSame(ack, assertSuccess(engine.shutdown()))
 
@@ -207,6 +208,7 @@ class InstrumentedEmacsEngineTest {
                 EmacsMethods.CAPTURE_RENDER,
                 EmacsMethods.REFILE_PLAN,
                 EmacsMethods.EXPORT_RUN,
+                EmacsMethods.CONFIG_SET,
                 EmacsMethods.CANCEL,
                 EmacsMethods.SHUTDOWN,
             ),

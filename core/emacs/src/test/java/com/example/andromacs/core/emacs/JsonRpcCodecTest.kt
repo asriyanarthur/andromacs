@@ -31,6 +31,8 @@ class JsonRpcCodecTest {
                 RefilePlanParams("a.org", 1, "b.org", 2, 5, "sha256:a", 7, "sha256:b"),
             ),
             EmacsCall.ExportRun(ExportRunParams("a.org", "html", "out/a.html")),
+            EmacsCall.ClockTable(ClockTableParams("all", "today")),
+            EmacsCall.ConfigSet(ConfigSetParams(listOf("ARCHIVE", "project"))),
             EmacsCall.Cancel(CancelParams(42)),
             EmacsCall.Shutdown(ShutdownParams(force = true)),
         )
@@ -122,6 +124,35 @@ class JsonRpcCodecTest {
             val failure = assertIs<DecodeResult.Failure>(JsonRpcCodec.decode(line))
             assertEquals(EmacsErrorCode.PARSE.code, failure.error.code)
         }
+    }
+
+    @Test
+    fun `config set params use the wire key and allow an empty list`() {
+        val request = EmacsCall.ConfigSet(ConfigSetParams(listOf("ARCHIVE", "project"))).toRequest(1)
+        assertEquals(EmacsMethods.CONFIG_SET, request.method)
+        assertEquals(
+            jsonObject(
+                "tagsExcludeFromInheritance" to jsonArray(JsonValue.Str("ARCHIVE"), JsonValue.Str("project")),
+            ),
+            request.params,
+        )
+
+        val empty = EmacsCall.ConfigSet(ConfigSetParams(emptyList())).toRequest(2)
+        assertEquals(
+            jsonObject("tagsExcludeFromInheritance" to jsonArray()),
+            empty.params,
+        )
+    }
+
+    @Test
+    fun `config set params reject an invalid tag`() {
+        val failure = assertFailsWith<IllegalArgumentException> {
+            ConfigSetParams(listOf("ARCHIVE", "bad:tag"))
+        }
+        assert(failure.message.orEmpty().contains("bad:tag")) { failure.message.orEmpty() }
+
+        // An empty list is valid — all tags are inherited.
+        assertEquals(emptyList(), ConfigSetParams(emptyList()).tags)
     }
 
     @Test

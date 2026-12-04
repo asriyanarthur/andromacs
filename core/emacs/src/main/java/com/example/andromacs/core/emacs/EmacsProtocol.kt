@@ -1,5 +1,7 @@
 package com.example.andromacs.core.emacs
 
+import com.example.andromacs.core.parser.OrgTagsExclusion
+
 /** Wire method names for protocol v1 (S-008 FR-3). */
 object EmacsMethods {
     const val HELLO = "hello"
@@ -31,6 +33,14 @@ object EmacsMethods {
      * Additive to protocol v1 (bridge version 7).
      */
     const val CLOCK_TABLE = "clock/table"
+
+    /**
+     * Engine org configuration (S-054 FR-4, T-298): applies the app's settings
+     * to Org variables of the engine. v1 accepts one whitelisted key —
+     * `tagsExcludeFromInheritance` (`org-tags-exclude-from-inheritance`).
+     * Additive to protocol v1 (bridge version 8).
+     */
+    const val CONFIG_SET = "config/set"
     const val CANCEL = "cancel"
     const val SHUTDOWN = "shutdown"
 }
@@ -304,6 +314,27 @@ data class CancelParams(val requestId: Long? = null)
 
 data class ShutdownParams(val force: Boolean = false)
 
+/**
+ * Params of `config/set` (S-054 FR-4, T-298): the tags that are **not**
+ * inherited by child headlines in Org queries
+ * (`org-tags-exclude-from-inheritance`).
+ *
+ * An empty list is valid — nothing is excluded (Org `nil`), all tags are
+ * inherited. Each tag is validated with [OrgTagsExclusion.isValidTag]
+ * (`:core:parser`), so the wire never carries a malformed tag.
+ */
+data class ConfigSetParams(
+    val tags: List<String>,
+) {
+    init {
+        tags.forEach { tag ->
+            require(OrgTagsExclusion.isValidTag(tag)) {
+                "invalid tag for tagsExcludeFromInheritance: $tag"
+            }
+        }
+    }
+}
+
 /** Typed v1 calls; [toRequest] applies payload guards. */
 sealed interface EmacsCall {
     val method: String
@@ -409,6 +440,14 @@ sealed interface EmacsCall {
             "scope" to JsonValue.Str(params.scope),
             "block" to JsonValue.Str(params.block),
             "step" to (params.step?.let(JsonValue::Str) ?: JsonValue.Null),
+        )
+    }
+
+    data class ConfigSet(val params: ConfigSetParams) : EmacsCall {
+        override val method: String = EmacsMethods.CONFIG_SET
+        override fun paramsJson(): JsonValue = jsonObject(
+            "tagsExcludeFromInheritance" to
+                JsonValue.Arr(params.tags.map(JsonValue::Str)),
         )
     }
 
