@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -731,8 +732,37 @@ class AgendaScreenTest {
         composeRule.onNodeWithTag("agenda-help-screen").assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.agenda_help_keyword_title))
             .assertIsDisplayed()
+        // T-295: разделы «файл/категория», «приоритет/уровень» и «текст
+        // заголовка» — в LazyColumn, поэтому прокручиваем до каждого.
+        listOf(
+            R.string.agenda_help_file_title,
+            R.string.agenda_help_priority_title,
+            R.string.agenda_help_item_title,
+            R.string.agenda_help_examples_title,
+        ).forEach { titleRes ->
+            composeRule.onNodeWithTag("agenda-help-screen")
+                .performScrollToNode(hasText(context.getString(titleRes)))
+            composeRule.onNodeWithText(context.getString(titleRes)).assertIsDisplayed()
+        }
         composeRule.onNodeWithText(context.getString(R.string.agenda_back)).performClick()
         composeRule.runOnIdle { assertEquals(1, backs) }
+    }
+
+    @Test
+    fun helpScreen_fileFilterExamplesUseCategory() {
+        // T-295: пользователь искал «фильтр по файлу» — в справке должен быть
+        // готовый пример CATEGORY/CATEGORY=<>, а не только теги и даты.
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaHelpScreen(onBack = {})
+            }
+        }
+        composeRule.onNodeWithTag("agenda-help-screen")
+            .performScrollToNode(hasText(context.getString(R.string.agenda_help_file_title)))
+        composeRule.onNodeWithText(
+            context.getString(R.string.agenda_help_file_body),
+            substring = true,
+        ).assertIsDisplayed()
     }
 
     // --- S-039 (T-219): правая панель фильтров -----------------------------

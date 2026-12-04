@@ -371,15 +371,21 @@
     <string name="agenda_back">Назад</string>
     <string name="agenda_help_title">Синтаксис org-запроса</string>
     <string name="agenda_help_label">Справка по поиску</string>
-    <string name="agenda_help_intro">Поле org-запроса в повестке отправляет команду встроенному Emacs-движку. Поддерживается синтаксис стандартного org-agenda. Без движка запрос не выполняется — остаётся нативный список.</string>
+    <string name="agenda_help_intro">Поле org-запроса в повестке отправляет команду встроенному Emacs-движку. Поддерживается синтаксис стандартного org-agenda: условия соединяются «+» (и), «-» (не), «|» (или). Без движка запрос не выполняется — остаётся нативный список.</string>
     <string name="agenda_help_keyword_title">Фильтры по ключевому слову</string>
-    <string name="agenda_help_keyword_body">TODO="NEXT"        — задачи с ключом NEXT\nTODO="TODO"        — задачи с ключом TODO</string>
+    <string name="agenda_help_keyword_body">TODO=\"NEXT\" — задачи с ключом NEXT\nTODO=\"TODO\" — задачи с ключом TODO\nTODO=\"TODO\"|TODO=\"NEXT\" — любые из двух ключей\nTODO={WAIT} — ключ по фрагменту (WAITING)</string>
     <string name="agenda_help_tags_title">Фильтры по тегам</string>
-    <string name="agenda_help_tags_body">+work              — только задачи с тегом :work:\n-home              — исключить задачи с тегом :home:\n+work-home         — есть :work:, но нет :home:</string>
+    <string name="agenda_help_tags_body">+work — только задачи с тегом :work:\n-home — исключить задачи с тегом :home:\n+work-home — есть :work:, но нет :home:\nwork|home — :work: или :home:</string>
     <string name="agenda_help_dates_title">Фильтры по дате</string>
-    <string name="agenda_help_dates_body">SCHEDULED&gt;="&lt;2026-01-01&gt;"\nDEADLINE&lt;="&lt;2026-12-31&gt;"</string>
+    <string name="agenda_help_dates_body">SCHEDULED&gt;=\"&lt;2026-01-01&gt;\"\nDEADLINE&lt;=\"&lt;2026-12-31&gt;\"\nDEADLINE&lt;\"&lt;today&gt;\" — просроченные\nSCHEDULED&gt;=\"&lt;today&gt;\" — на сегодня и позже</string>
+    <string name="agenda_help_file_title">Фильтры по файлу и категории</string>
+    <string name="agenda_help_file_body">CATEGORY=\"work\" — файл work.org (без папки и .org)\nCATEGORY={work} — то же, но без учёта регистра\nCATEGORY=\"work\"|CATEGORY=\"home\" — два файла\nCATEGORY&lt;&gt;\"work\" — все файлы, кроме work\nFILE={nested.org} — по имени файла в зеркале\n\nВнимание: «=» сравнивает точно и с учётом регистра, «{...}» — подстрока/регулярка без учёта регистра. Если в файле есть «#+CATEGORY:», побеждает он.\nСлэш внутри {...} ломает запрос — ищите по CATEGORY, то есть по имени файла.</string>
+    <string name="agenda_help_priority_title">Приоритет и уровень</string>
+    <string name="agenda_help_priority_body">PRIORITY=\"A\" — задачи [#A]\nPRIORITY=\"A\"|PRIORITY=\"C\" — [#A] или [#C]\nLEVEL=1 — только верхний уровень\nLEVEL&gt;1 — только подзадачи</string>
+    <string name="agenda_help_item_title">Фильтр по тексту заголовка</string>
+    <string name="agenda_help_item_body">ITEM={отчёт} — подстрока заголовка, без учёта регистра\nITEM=\"Отчёт за декабрь\" — точный заголовок\nITEM={^Отчёт} — заголовок начинается с «Отчёт»</string>
     <string name="agenda_help_examples_title">Примеры</string>
-    <string name="agenda_help_examples_body">+urgent+TODO="NEXT"\nSCHEDULED&gt;="&lt;2026-01-01&gt;"+project\nTODO="WAITING"-delegated</string>
+    <string name="agenda_help_examples_body">CATEGORY={work}+TODO=\"TODO\" — активные задачи work.org\nCATEGORY=\"work\"|CATEGORY=\"home\" — всё из двух файлов\nCATEGORY={work}-TODO=\"NEXT\" — work.org без NEXT\n+urgent+TODO=\"NEXT\" — срочное и следующее\nSCHEDULED&gt;=\"&lt;today&gt;\"-TODO=\"DONE\" — на сегодня и позже\nCATEGORY={tags}+work-@home — из tags.org без :@home:\nDEADLINE&lt;\"&lt;today&gt;\"+PRIORITY=\"A\" — просроченное [#A]\nITEM={отчёт}-ITEM={декабрь} — отчёты, кроме декабрьского</string>
     <string name="agenda_today">Сегодня</string>
     <string name="agenda_week">Неделя</string>
     <string name="agenda_mode_no_date">Без даты</string>

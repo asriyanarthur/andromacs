@@ -79,6 +79,24 @@ fun AgendaHelpScreen(
             }
             item {
                 HelpSection(
+                    title = stringResource(R.string.agenda_help_file_title),
+                    body = stringResource(R.string.agenda_help_file_body),
+                )
+            }
+            item {
+                HelpSection(
+                    title = stringResource(R.string.agenda_help_priority_title),
+                    body = stringResource(R.string.agenda_help_priority_body),
+                )
+            }
+            item {
+                HelpSection(
+                    title = stringResource(R.string.agenda_help_item_title),
+                    body = stringResource(R.string.agenda_help_item_body),
+                )
+            }
+            item {
+                HelpSection(
                     title = stringResource(R.string.agenda_help_examples_title),
                     body = stringResource(R.string.agenda_help_examples_body),
                 )
