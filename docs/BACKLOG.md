@@ -15,17 +15,23 @@
 
 ## Активные задачи
 
-Нет. Дальше — по новому запросу: новая спека → task-файлы → реализация.
+M73 (S-054) — таблица ниже. Дальше — по новому запросу: новая спека →
+task-файлы → реализация.
 
-## Не наследуемые теги в поиске (S-054) — proposal
+## Не наследуемые теги в поиске (S-054, M73)
 
-| Спека | Суть | Статус |
-|---|---|---|
-| [S-054](specs/S-054-tags-exclude-from-inheritance.md) | Настройка `org-tags-exclude-from-inheritance`: список тегов, не наследуемых детьми в org-запросах (query повестки, outline find); аддитивный `config/set` моста (v8) | draft (proposal 2026-12-04) |
+| Задача | Суть | Спека | Статус |
+|---|---|---|---|
+| [T-297](tasks/T-297-tags-exclusion-model.md) | `OrgTagsExclusion`: модель/валидация (`:core:parser`) | S-054 FR-1 | todo |
+| [T-298](tasks/T-298-config-set-wire.md) | wire `config/set` (`:core:emacs`) | S-054 FR-4 | todo |
+| [T-299](tasks/T-299-bridge-config-set.md) | мост v8 + self-test + фикстура | S-054 FR-4/6/8 | todo |
+| [T-300](tasks/T-300-tags-exclude-settings.md) | настройка: UI/хранение/проводка/справка | S-054 FR-2/3/5/7 | todo |
+| [T-301](tasks/T-301-m73-gate-deploy.md) | гейт: Maestro 109, visual, деплой, документы | S-054 AC-6/7 | todo |
 
-> После «принимаю» — задачи T-297…T-301 (R-TASK): модель/валидация → wire
-> `config/set` → мост v8 + self-test → настройка UI/проводка/справка →
-> гейт (Maestro 109) и деплой.
+> S-054 accepted 2026-12-04 (владелец: «создай таск файлы и передай на
+> реализацию модели deepseek 4.1 flash от selectel»). Исполнитель —
+> deepseek 4.1 flash (selectel), задачи последовательно (R-PARALLEL);
+> ревью R-REVIEW-IND — до закрытия M73.
 
 ## Закрытые пакеты (указатели, без деталей)
 

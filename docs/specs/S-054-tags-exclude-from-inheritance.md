@@ -1,10 +1,12 @@
 # S-054: Не наследуемые теги в org-запросах (org-tags-exclude-from-inheritance)
 
 - **ID:** S-054
-- **Статус:** `draft` (proposal 2026-12-04 по запросу владельца: «сделай
-  пропозал на настройку которая управляет списком не наследуемых тегов
-  в поиске: org-tags-exclude-from-inheritance»). Задачи — после `accepted`
-  (R-TASK).
+- **Статус:** `accepted` (2026-12-04, решение владельца: «создай таск файлы
+  и передай на реализацию модели deepseek 4.1 flash от selectel»).
+  Proposal создан 2026-12-04 по запросу владельца («сделай пропозал на
+  настройку которая управляет списком не наследуемых тегов в поиске:
+  org-tags-exclude-from-inheritance»). Задачи T-297…T-301 созданы (R-TASK);
+  исполнитель — deepseek 4.1 flash (selectel), последовательно (R-PARALLEL).
 - **Связанные ADR:** [0018](../adr/0018-emacs-stays-org-query-engine.md)
   (org-запросы — только движок; нативный MATCH-матчер отложен),
   [0005](../adr/0005-emacs-is-optional-sidecar.md) (движок опционален),
@@ -224,19 +226,23 @@ tag match inherits to children»): дочерний заголовок без с
 
 ## 12. План реализации
 
-Задачи создаются после `accepted` (R-TASK, компактные контракты):
+Задачи созданы 2026-12-04 (R-TASK, компактные контракты); исполнитель —
+deepseek 4.1 flash (selectel) по решению владельца, последовательно (R-PARALLEL):
 
-1. **T-297 (план)** — `OrgTagsExclusion` + тесты (`:core:parser`).
-2. **T-298 (план)** — wire `config/set`: params/codec/client/Fake/Noop/
-   Instrumented + тесты (`:core:emacs`).
-3. **T-299 (план)** — мост v8: обработчик `config/set`, self-test-кейсы,
-   фикстура `tags-inherit.org`, правка selftest-скрипта.
-4. **T-300 (план)** — настройка: DataStore/UI/проводка/справка (`:app`) +
-   тесты (unit/Robolectric, instrumented затронутых классов).
-5. **T-301 (план)** — гейт: Maestro-флоу `109_tags_exclude_inheritance`
-   (новый — обязательный одноразовый прогон `--only 00,109`, R-RERUN;
-   трассировка R-TRACE), visual sanity light+dark, деплой + dogfood-чек-лист
-   (R-DEPLOY), документы.
+1. [T-297](../tasks/T-297-tags-exclusion-model.md) — `OrgTagsExclusion` +
+   тесты (`:core:parser`).
+2. [T-298](../tasks/T-298-config-set-wire.md) — wire `config/set`:
+   params/codec/client/Fake/Noop/Instrumented + тесты (`:core:emacs`).
+3. [T-299](../tasks/T-299-bridge-config-set.md) — мост v8: обработчик
+   `config/set`, self-test-кейсы, фикстура `tags-inherit.org`, правка
+   selftest-скрипта.
+4. [T-300](../tasks/T-300-tags-exclude-settings.md) — настройка:
+   DataStore/UI/проводка/справка (`:app`) + тесты (unit/Robolectric,
+   instrumented затронутых классов).
+5. [T-301](../tasks/T-301-m73-gate-deploy.md) — гейт: Maestro-флоу
+   `109_tags_exclude_inheritance` (новый — обязательный одноразовый прогон
+   `--only 00,109`, R-RERUN; трассировка R-TRACE), visual sanity light+dark,
+   деплой + dogfood-чек-лист (R-DEPLOY), документы.
 
 Фикстуры и count-ожидания (R-RERUN): `tags-inherit.org` для Maestro кладётся
 в `.maestro/fixtures/` **без TODO-ключей и дат** — count-ожидания повестки

@@ -1,0 +1,154 @@
+# T-300: настройка «Не наследуемые теги в поиске» — UI, хранение, проводка (S-054 FR-2/3/5/7)
+
+- **ID:** T-300
+- **Статус:** `todo`
+- **Milestone:** M73
+- **Связь со спецификацией:** [S-054](../specs/S-054-tags-exclude-from-inheritance.md) FR-2, FR-3, FR-5, FR-7
+- **Обоснование выбора движка:** `Emacs-sidecar` (применение списка —
+  `config/set` движка, T-298/T-299); UI/хранение — нативные. Без движка
+  настройка сохраняется, query-режим — штатный `ENGINE_REQUIRED` (ADR-0005).
+
+## Контекст
+
+Паттерн настройки Emacs-формата — `todo_keywords` (S-021): `FolderSettings` →
+DataStore → `SettingsViewModel` (draft/error/save/reset + callback применения)
+→ `SettingsScreen` → `AppContainer`. Отличие S-054: **пустая строка —
+валидное сохранённое значение** (пустой список, org `nil`), а не «умолчание»;
+умолчание — только отсутствие ключа (S-054 FR-2, OQ-S054-1).
+
+## Описание работы
+
+1. `app/.../core/settings/FolderSettings.kt`:
+   `val tagsExcludeFromInheritance: String? = null` + KDoc (null = умолчание
+   ARCHIVE; "" = ничего не исключается).
+2. `FolderSettingsRepository.kt`:
+   `suspend fun writeTagsExcludeFromInheritance(value: String?)`.
+3. `DataStoreFolderSettingsRepository.kt`:
+   - `Keys.TAGS_EXCLUDE_FROM_INHERITANCE_NAME = "tags_exclude_from_inheritance"`
+     + `stringPreferencesKey`;
+   - read: `tagsExcludeFromInheritance = preferences[Keys.TAGS_EXCLUDE_FROM_INHERITANCE]`;
+   - write: `null` → `preferences.remove(key)`; **иначе сохранить значение
+     как есть, включая пустую строку** (НЕ повторять `writeTodoKeywords`,
+     который стирает blank — здесь blank осмысленен);
+   - KDoc-список ключей дополнить.
+4. `SettingsViewModel.kt`:
+   - `SettingsUiState`: `tagsExcludeDraft: String = ""`,
+     `currentTagsExclude: String` (эффективный список для подсказки),
+     `tagsExcludeError: TagsExclusionError? = null`,
+     `savedTagsExclude: String? = null`, `tagsExcludeSaved: Boolean = false`,
+     `canSaveTagsExclude` (по паттерну `canSaveTodoKeywords`);
+   - `onTagsExcludeChanged(text)` — draft + `OrgTagsExclusion.parse` ошибка;
+   - `saveTagsExclude()` — невалидное не сохранять; trim; пустой draft →
+     сохранить `""`; `writeTagsExcludeFromInheritance(value)`;
+     `AppLog.event("ui.settings.tags_exclude_save")`; callback
+     `applyTagsExcludeFromInheritance(value)` только если эффективный список
+     изменился (`fromStorageOrDefault(new) != fromStorageOrDefault(saved)`);
+   - `resetTagsExclude()` — `writeTagsExcludeFromInheritance(null)` + callback
+     (умолчание ARCHIVE), draft очистить;
+   - конструктор/factory: `applyTagsExcludeFromInheritance: suspend (String?) -> Unit = {}`
+     (паттерн `applyTodoKeywords`, строки 107/528);
+   - `load()` — заполнить draft/saved/current из репозитория.
+5. `SettingsScreen.kt`: раздел после «Ключевые слова TODO» (строка ~339),
+   до Emacs-секции: заголовок, подсказка, `OutlinedTextField` (singleLine,
+   isError, supportingText: ошибка / «Сейчас: …»), кнопки «Сохранить теги» /
+   «Сбросить», notice «Теги сохранены». testTags: `tags-exclude-input`,
+   `tags-exclude-save`, `tags-exclude-reset`. Параметры-лямбды и проброс из
+   `AppRoot.kt` (паттерн `applyTodoKeywords`, AppRoot ~973).
+6. `AppContainer.kt`:
+   - `suspend fun applyTagsExcludeFromInheritance(value: String?)`:
+     effective = `OrgTagsExclusion.fromStorageOrDefault(value)`; если
+     `emacsEngine !is NoopEmacsEngine` → `engine.configSet(ConfigSetParams(effective))`
+     best-effort (try/catch, лог; ошибка не ломает сохранение);
+   - `activateEmacsEngine()` (строка 348): после успешного `hello`, ДО
+     reconcile — прочитать настройку и отправить `configSet` (best-effort);
+     покрывает старт/рестарт движка (S-054 FR-5).
+7. `strings.xml`: строки раздела (`settings_tags_exclude_section` =
+   «Не наследуемые теги в поиске», label/hint/save/reset/saved/current,
+   ошибки INVALID_CHAR/TOO_LONG, маркеры «ARCHIVE (умолчание)» /
+   «ничего не исключается»); подсказка объясняет: пусто = наследуется всё,
+   «Сбросить» = умолчание ARCHIVE, регистр важен.
+8. Справка (FR-7): `agenda_help_tags_body` дополнить абзацем: теги
+   наследуются детьми, кроме тегов из настройки «Не наследуемые теги
+   в поиске» (умолчание `ARCHIVE`); локальный тег матчится всегда.
+
+## Acceptance criteria
+
+- AC-1: раздел виден в настройках; `ARCHIVE project` сохраняется, переживает
+  перезапуск процесса; «Сейчас: ARCHIVE project».
+- AC-2: пустое поле + «Сохранить теги» → сохранена пустая строка, «Сейчас:
+  ничего не исключается»; «Сбросить» → ключ удалён, «Сейчас: ARCHIVE (умолчание)».
+- AC-3: `bad:tag` / `a+b` → ошибка под полем, значение не сохранено.
+- AC-4: при доступном движке сохранение отправляет `config/set` с эффективным
+  списком; после рестарта движка список применяется после hello (FR-5);
+  ошибка отправки не ломает сохранение (лог).
+- AC-5: движок выключен — сохранение работает, `config/set` не вызывается
+  (Noop), query-режим по-прежнему `ENGINE_REQUIRED`.
+- AC-6: справка org-запроса содержит абзац про наследование и настройку.
+- AC-7: unit/Robolectric зелёные; instrumented `SettingsScreenTest` (затронутый
+  класс) зелёный; visual sanity light+dark (UI-изменение, docs/15 §2).
+
+## Definition of done
+
+- AC выполнены; тесты зелёные; сборка не сломана.
+- Обновлены: STATE.md, BACKLOG.md, этот файл; CHANGELOG.md (≤3 строк,
+  что изменилось для пользователя + S-054/T-300).
+- Коммит `feat(app): настройка не наследуемых тегов org-запросов (S-054, T-300)`.
+- M/L-задача: независимое ревью R-REVIEW-IND до закрытия M73 (организует primary).
+
+## Dogfood-чек-лист
+
+Полный чек-лист владельца — в T-301 (деплой). Здесь: не применимо (без деплоя).
+
+## Необходимые тесты
+
+- unit: `SettingsViewModelTest` — save/reset/валидация/callback (включая
+  различие null vs "" и «список не изменился → callback не вызван»);
+  `DataStoreFolderSettingsRepositoryTest` — null удаляет ключ, "" сохраняется,
+  значение читается; `FolderSettingsTest` — дефолт поля.
+- instrumented: `SettingsScreenTest` — ввод/сохранение/notice (R-INSTR:
+  только этот класс).
+
+## Проверки
+
+- `. scripts/env.sh && ./gradlew :core:parser:test :core:emacs:test :app:testDebugUnitTest`
+- `./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.example.andromacs.feature.settings.SettingsScreenTest`
+- `./scripts/visual-sanity.sh` (скриншоты light+dark прочитать, bounds новых
+  контролов ниже статус-бара).
+- НЕ запускать: полный connected-сьют, Maestro, check-90 (быстрый режим).
+
+## Риски
+
+- Пустая строка стирается по инерции паттерна `writeTodoKeywords` → явный
+  запрет в контракте (п.3) + тест AC-2.
+- Hoisting состояния Compose (R-DISCIPLINE, прецедент T-214): draft живёт в
+  ViewModel, не в `remember` экрана.
+- Callback применения не должен блокировать UI на ошибке движка → best-effort.
+
+## Зависимости
+
+- От: T-297 (модель), T-298 (configSet), T-299 (мост отвечает). На: T-301 (гейт).
+
+## Оценка сложности
+
+M (1–2 дня: 8 main-файлов + 4 тестовых).
+
+## Затронутые файлы
+
+- `app/src/main/java/com/example/andromacs/core/settings/FolderSettings.kt`
+- `app/src/main/java/com/example/andromacs/core/settings/FolderSettingsRepository.kt`
+- `app/src/main/java/com/example/andromacs/core/settings/DataStoreFolderSettingsRepository.kt`
+- `app/src/main/java/com/example/andromacs/feature/settings/SettingsViewModel.kt`
+- `app/src/main/java/com/example/andromacs/feature/settings/SettingsScreen.kt`
+- `app/src/main/java/com/example/andromacs/app/AppContainer.kt`
+- `app/src/main/java/com/example/andromacs/ui/AppRoot.kt`
+- `app/src/main/res/values/strings.xml`
+- `app/src/test/java/com/example/andromacs/feature/settings/SettingsViewModelTest.kt`
+- `app/src/test/java/com/example/andromacs/core/settings/DataStoreFolderSettingsRepositoryTest.kt`
+- `app/src/test/java/com/example/andromacs/core/settings/FolderSettingsTest.kt`
+- `app/src/androidTest/java/com/example/andromacs/feature/settings/SettingsScreenTest.kt`
+
+## История изменений
+
+| Дата | Что изменилось |
+|---|---|
+| 2026-12-04 | Создано (S-054 accepted; исполнитель — deepseek 4.1 flash, selectel) |
