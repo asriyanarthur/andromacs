@@ -50,21 +50,12 @@
 Матрица M-x **30/29/16/10/10** закрыта владельцем 2026-12-03 («принимаю»);
 M66–M69 в [архиве](history/milestones/README.md). Активных задач нет.
 
-## Редактируемая повестка (S-053) — proposal
+## Редактируемая повестка (S-053) — пакет закрыт
 
-| Спека | Суть | Статус |
-|---|---|---|
-| [S-053](specs/S-053-agenda-editable-cursor.md) | Курсор строки повестки + `f`/`b` + `t` (org-todo); единый `AgendaLayout` для рендера и курсора | implemented (2026-12-03; M70) |
-
-| Задача | Название | Статус |
-|---|---|---|
-| [T-288](tasks/T-288-agenda-layout-cursor.md) | `AgendaLayout` + курсор в VM | done (AgendaLayoutTest 19/0, AgendaViewModelTest 44/0) |
-| [T-289](tasks/T-289-agenda-keys-cursor-ui.md) | клавиши `f`/`b`/`t`, подсветка, единый рендер | done (AgendaScreenTest 66/0) |
-| [T-290](tasks/T-290-agenda-cursor-maestro.md) | Maestro-разведка + документы | done (флоу не нужен: Maestro не умеет буквы) |
-| [T-291](tasks/T-291-agenda-editable-on-entry.md) | Курсор и клавиатура сразу при входе на повестку (dogfood) | done (unit 1078/0, agenda 86/0, Maestro 5/5) |
-| [T-292](tasks/T-292-agenda-tag-filter-keyboard.md) | После тег-фильтра клавиатура возвращается (dogfood) | done (agenda 90/0, visual sanity) |
-
-> AC S-053 ожидает dogfood владельца (R-DEBT: 1 milestone).
+M70 закрыт владельцем 2026-12-04 («принимаю»): курсор строки, `f`/`b`,
+`t` (org-todo), клавиатура на входе и после тег-фильтра. Задачи
+T-288…T-292 и нарратив — в [архиве](history/milestones/M70.md).
+Активных задач нет.
 
 > Дальше — по новому запросу: новая спека → task-файлы → реализация.
 
