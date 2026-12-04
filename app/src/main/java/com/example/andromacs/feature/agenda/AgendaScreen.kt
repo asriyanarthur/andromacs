@@ -301,15 +301,17 @@ fun AgendaRoute(
         onReadPlanningDate = onReadPlanningDate,
         onClockOut = onClockOut,
         // S-053 (T-289): курсор строки — в VM, экран только рисует/двигает.
-        onCursorMove = { delta -> viewModel.moveCursor(delta) },
-        onTodoAtCursor = {
+        // FR-7 (ред. T-294): источник нажатия (`hardware`/`ime`) приходит из
+        // экрана, иначе журнал врал бы `hardware` для экранной клавиатуры.
+        onCursorMove = { delta, source -> viewModel.moveCursor(delta, source = source) },
+        onTodoAtCursor = { source ->
             val entry = viewModel.cursorEntry()
             if (entry != null) {
                 AppLog.event(
                     "ui.agenda.key",
                     attributes = mapOf(
                         "command" to AgendaKey.TODO.logName,
-                        "source" to "hardware",
+                        "source" to source,
                     ),
                 )
                 // FR-7 (D-5, ревью S-053): исполнение `t` журналируется тем же
@@ -324,7 +326,7 @@ fun AgendaRoute(
                 onCycleTodo?.invoke(entry.filePath, entry.startLine)
             } else {
                 // FR-3: без курсора `t` только ставит курсор на первую строку.
-                viewModel.moveCursor(+1, command = AgendaKey.TODO.logName)
+                viewModel.moveCursor(+1, source = source, command = AgendaKey.TODO.logName)
             }
         },
         onToggleTodoKeyword = viewModel::toggleTodoKeyword,
@@ -402,10 +404,17 @@ fun AgendaScreen(
     onReadPlanningDate: (suspend (String, Int, PlanningDate.Type) -> LocalDate?)? = null,
     /** S-052: global `org-clock-out`. */
     onClockOut: (() -> Unit)? = null,
-    /** S-053 FR-2: движение курсора на [delta] строк (+1 / -1). */
-    onCursorMove: (Int) -> Unit = {},
-    /** S-053 FR-3: `org-todo` на строке под курсором (или постановка курсора). */
-    onTodoAtCursor: () -> Unit = {},
+    /**
+     * S-053 FR-2: движение курсора на [delta] строк (+1 / -1). Второй аргумент —
+     * источник нажатия для журнала FR-7 (`hardware` | `ime`): буква `n`/`p` с
+     * экранной клавиатуры — не аппаратная клавиша, и журнал обязан это различать.
+     */
+    onCursorMove: (Int, String) -> Unit = { _, _ -> },
+    /**
+     * S-053 FR-3: `org-todo` на строке под курсором (или постановка курсора).
+     * Аргумент — источник нажатия для журнала FR-7 (`hardware` | `ime`).
+     */
+    onTodoAtCursor: (String) -> Unit = {},
     onToggleTodoKeyword: (String) -> Unit = {},
     onToggleTag: (String) -> Unit = {},
     /** Свернуть/развернуть раздел повестки (S-023). */
@@ -742,10 +751,12 @@ fun AgendaScreen(
                 // org-agenda: f/b — период (неделя), n/p — строки.
                 'f' -> onNextWeek()
                 'b' -> onPrevWeek()
-                'n' -> onCursorMove(+1)
-                'p' -> onCursorMove(-1)
+                // FR-7 (ред. T-294): источник — `ime`, иначе журнал врал бы
+                // `hardware` для буквы с экранной клавиатуры.
+                'n' -> onCursorMove(+1, "ime")
+                'p' -> onCursorMove(-1, "ime")
                 // S-051: pending-row ждёт тап по строке — `t` не пишет.
-                't' -> if (pendingCommand == null) onTodoAtCursor()
+                't' -> if (pendingCommand == null) onTodoAtCursor("ime")
                 // FR-11: RET/Enter — открыть строку как коротким тапом.
                 '\n' -> openRowAtCursor("ime")
                 // Any other character is ignored: the field is not a text input
@@ -802,10 +813,10 @@ fun AgendaScreen(
                         key == AgendaKey.PREVIOUS_WEEK -> { onPrevWeek(); true }
                         // S-051: pending-row ждёт тап по строке — курсор двигаем,
                         // `t` не пишет (иначе двойная запись без подтверждения).
-                        key == AgendaKey.NEXT_ROW -> { onCursorMove(+1); true }
-                        key == AgendaKey.PREVIOUS_ROW -> { onCursorMove(-1); true }
+                        key == AgendaKey.NEXT_ROW -> { onCursorMove(+1, "hardware"); true }
+                        key == AgendaKey.PREVIOUS_ROW -> { onCursorMove(-1, "hardware"); true }
                         key == AgendaKey.TODO && pendingCommand == null -> {
-                            onTodoAtCursor()
+                            onTodoAtCursor("hardware")
                             true
                         }
                         // FR-11 (T-293): Enter — открыть строку под курсором,

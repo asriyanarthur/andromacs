@@ -58,6 +58,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.temporal.IsoFields
 import java.util.Locale
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -88,6 +89,19 @@ class AgendaScreenTest {
     private val today = LocalDate.of(2026, 3, 10)
 
     /**
+     * FR-9 (S-053) сама поднимает системную клавиатуру при входе на повестку,
+     * а тестовый хост не доставляет IME-инсеты: открытая клавиатура остаётся
+     * поверх низа экрана и перекрывает FAB/палитру СЛЕДУЮЩЕГО теста (флейк
+     * `mx-*`/`mxFab_*`/`verticalScroll_*` ~70% прогонов класса). Клавиатура —
+     * системный ресурс на весь процесс, поэтому гасим её после каждого теста.
+     */
+    @After
+    fun closeSoftKeyboard() {
+        runCatching { Espresso.closeSoftKeyboard() }
+        runCatching { composeRule.waitForIdle() }
+    }
+
+    /**
      * Контент с hoisted-состоянием панели (как в AppRoot, S-039 FR-C5):
      * открытие/закрытие реально меняет композицию, а не просто колбэки.
      */
@@ -116,6 +130,20 @@ class AgendaScreenTest {
                 )
             }
         }
+    }
+
+    /**
+     * FR-9 (S-053) поднимает системную клавиатуру уже ПОСЛЕ первой композиции.
+     * В тестовом хосте IME-инсеты не доставляются, поэтому `imePadding` = 0 и
+     * открытая клавиатура перекрывает низ экрана: тап по FAB уходит в окно IME,
+     * а палитра/нижние панели «не отображаются». Закрываем клавиатуру ПОСЛЕ
+     * `setContent` (+ waitForIdle), а не до него — иначе отложенный `show()`
+     * композиции выигрывает гонку (флейк `mx-*`/`mxFab_*`, ~15–20 % прогонов).
+     */
+    private fun hideImeAfterCompose() {
+        composeRule.waitForIdle()
+        runCatching { Espresso.closeSoftKeyboard() }
+        composeRule.waitForIdle()
     }
 
     private fun openPanel() {
@@ -973,6 +1001,7 @@ class AgendaScreenTest {
                 )
             }
         }
+        hideImeAfterCompose()
         composeRule.onNodeWithTag("agenda-row-a.org-10").assertIsDisplayed()
 
         composeRule.onNodeWithTag("agenda-list").performTouchInput { swipeUp() }
@@ -1005,10 +1034,16 @@ class AgendaScreenTest {
             .fetchSemanticsNode().boundsInRoot
         val modelineTop = composeRule.onNodeWithTag("agenda-source")
             .fetchSemanticsNode().boundsInRoot.top
-        assertTrue("the M-x FAB is above the modeline", fabBounds.bottom <= modelineTop)
+        assertTrue(
+            "the M-x FAB is above the modeline (fab=${fabBounds.bottom}, modeline=$modelineTop)",
+            fabBounds.bottom <= modelineTop,
+        )
         val weekBarTop = composeRule.onNodeWithTag("agenda-week-label")
             .fetchSemanticsNode().boundsInRoot.top
-        assertTrue("the M-x FAB is above the week bar", fabBounds.bottom <= weekBarTop)
+        assertTrue(
+            "the M-x FAB is above the week bar (fab=${fabBounds.bottom}, weekBar=$weekBarTop)",
+            fabBounds.bottom <= weekBarTop,
+        )
     }
 
     @Test
@@ -1055,6 +1090,7 @@ class AgendaScreenTest {
                 )
             }
         }
+        hideImeAfterCompose()
 
         // Тап по FAB открывает палитру (FR-G1 ред. 2026-11-20, T-230).
         composeRule.onNodeWithTag("agenda-mx-fab").performClick()
@@ -1084,6 +1120,7 @@ class AgendaScreenTest {
                 )
             }
         }
+        hideImeAfterCompose()
 
         // Тап по кнопке открывает палитру (FR-M1 ред. 2026-11-20, T-230).
         composeRule.onNodeWithTag("agenda-mx-fab").performClick()
@@ -1108,6 +1145,7 @@ class AgendaScreenTest {
                 )
             }
         }
+        hideImeAfterCompose()
 
         composeRule.onNodeWithTag("agenda-mx-fab").performClick()
         composeRule.waitForIdle()
@@ -1139,6 +1177,7 @@ class AgendaScreenTest {
                 )
             }
         }
+        hideImeAfterCompose()
 
         composeRule.onNodeWithTag("agenda-mx-fab").performClick()
         composeRule.waitForIdle()
@@ -1162,6 +1201,7 @@ class AgendaScreenTest {
                 )
             }
         }
+        hideImeAfterCompose()
 
         composeRule.onNodeWithTag("agenda-mx-fab").performClick()
         composeRule.waitForIdle()
@@ -1184,6 +1224,7 @@ class AgendaScreenTest {
                 )
             }
         }
+        hideImeAfterCompose()
 
         composeRule.onNodeWithTag("agenda-mx-fab").performClick()
         composeRule.waitForIdle()
@@ -1581,6 +1622,7 @@ class AgendaScreenTest {
                 )
             }
         }
+        hideImeAfterCompose()
         composeRule.onNodeWithTag("agenda-mx-fab").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
@@ -1619,6 +1661,7 @@ class AgendaScreenTest {
                 )
             }
         }
+        hideImeAfterCompose()
         composeRule.onNodeWithTag("agenda-mx-fab").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
@@ -1661,12 +1704,12 @@ class AgendaScreenTest {
             AndromacsTheme {
                 AgendaScreen(
                     state = state,
-                    onCursorMove = { delta ->
+                    onCursorMove = { delta, _ ->
                         state = state.copy(
                             cursorKey = moveCursor(state, delta),
                         )
                     },
-                    onTodoAtCursor = {
+                    onTodoAtCursor = { _ ->
                         onTodoAtCursor()
                         val entry = state.cursorKey?.let { key ->
                             AgendaLayout.items(state)
@@ -1732,7 +1775,7 @@ class AgendaScreenTest {
                     state = state,
                     onNextWeek = { next++ },
                     onPrevWeek = { prev++ },
-                    onCursorMove = { delta ->
+                    onCursorMove = { delta, _ ->
                         state = state.copy(
                             cursorKey = AgendaCursor.move(
                                 AgendaLayout.items(state),
@@ -1769,7 +1812,7 @@ class AgendaScreenTest {
             AndromacsTheme {
                 AgendaScreen(
                     state = AgendaUiState(loading = false, today = today),
-                    onTodoAtCursor = { cycles++ },
+                    onTodoAtCursor = { _ -> cycles++ },
                 )
             }
         }
@@ -1820,7 +1863,7 @@ class AgendaScreenTest {
                 AgendaScreen(
                     state = AgendaUiState(loading = false, today = today),
                     onOpen = { _, _, _ -> openCalls++ },
-                    onTodoAtCursor = { todoCalls++ },
+                    onTodoAtCursor = { _ -> todoCalls++ },
                 )
             }
         }
@@ -1951,7 +1994,7 @@ class AgendaScreenTest {
             AndromacsTheme {
                 AgendaScreen(
                     state = state,
-                    onCursorMove = { delta ->
+                    onCursorMove = { delta, _ ->
                         state = state.copy(
                             cursorKey = AgendaCursor.move(
                                 AgendaLayout.items(state),
@@ -1961,7 +2004,7 @@ class AgendaScreenTest {
                         )
                     },
                     onNextWeek = { nextWeeks++ },
-                    onTodoAtCursor = {
+                    onTodoAtCursor = { _ ->
                         val entry = state.cursorKey?.let { key ->
                             AgendaLayout.items(state)
                                 .filterIsInstance<AgendaLayoutItem.Row>()
@@ -2014,7 +2057,7 @@ class AgendaScreenTest {
                     state = state,
                     onNextWeek = { nextWeeks++ },
                     onPrevWeek = { prevWeeks++ },
-                    onCursorMove = { delta ->
+                    onCursorMove = { delta, _ ->
                         state = state.copy(
                             cursorKey = AgendaCursor.move(
                                 AgendaLayout.items(state),
@@ -2023,7 +2066,7 @@ class AgendaScreenTest {
                             ).key,
                         )
                     },
-                    onTodoAtCursor = {
+                    onTodoAtCursor = { _ ->
                         val entry = state.cursorKey?.let { key ->
                             AgendaLayout.items(state)
                                 .filterIsInstance<AgendaLayoutItem.Row>()
@@ -2137,7 +2180,7 @@ class AgendaScreenTest {
                     filterPanelOpen = open,
                     onOpenFilterPanel = { open = true },
                     onCloseFilterPanel = { open = false },
-                    onCursorMove = { delta ->
+                    onCursorMove = { delta, _ ->
                         state = state.copy(cursorKey = moveCursor(state, delta))
                     },
                 )

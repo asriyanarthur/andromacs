@@ -23,6 +23,7 @@ import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaGroups
 import com.example.andromacs.ui.theme.AndromacsTheme
 import java.time.LocalDate
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +43,18 @@ class AgendaFocusRestorationTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val today = LocalDate.of(2026, 3, 10)
+
+    /**
+     * FR-9 поднимает системную клавиатуру при входе на повестку; в тестовом
+     * хосте IME-инсеты не приходят, и открытая клавиатура перекрывает низ
+     * экрана следующего теста (флейк `mx-*`/`mxFab_*`). Гасим после каждого
+     * теста — клавиатура системный ресурс на весь процесс.
+     */
+    @After
+    fun closeSoftKeyboard() {
+        runCatching { Espresso.closeSoftKeyboard() }
+        runCatching { composeRule.waitForIdle() }
+    }
 
     private fun entry(title: String, line: Int) = AgendaEntry(
         headline = title,
@@ -186,7 +199,7 @@ class AgendaFocusRestorationTest {
                             today = today,
                             cursorKey = cursor,
                         ),
-                        onCursorMove = { delta ->
+                        onCursorMove = { delta, _ ->
                             cursor = AgendaCursor.move(
                                 AgendaLayout.items(
                                     AgendaUiState(

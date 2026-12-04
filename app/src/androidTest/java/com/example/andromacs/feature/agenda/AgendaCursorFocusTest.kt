@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -33,6 +34,7 @@ import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.ui.theme.AndromacsTheme
 import java.time.LocalDate
 import java.time.LocalTime
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -64,6 +66,19 @@ class AgendaCursorFocusTest {
     @Before
     fun setUp() {
         AppLog.install(EventLog())
+    }
+
+    /**
+     * FR-9 поднимает системную клавиатуру при входе на повестку; в тестовом
+     * хосте IME-инсеты не приходят, и открытая клавиатура перекрывает низ
+     * экрана следующего теста. Клавиатура — системный ресурс на процесс,
+     * поэтому гасим её после каждого теста (тот же флейк, что вычищен в
+     * [AgendaScreenTest]).
+     */
+    @After
+    fun closeSoftKeyboard() {
+        runCatching { Espresso.closeSoftKeyboard() }
+        runCatching { composeRule.waitForIdle() }
     }
 
     private fun entry(
@@ -175,7 +190,7 @@ class AgendaCursorFocusTest {
             AndromacsTheme {
                 AgendaScreen(
                     state = state,
-                    onCursorMove = { delta ->
+                    onCursorMove = { delta, _ ->
                         state = state.copy(
                             cursorKey = AgendaCursor.move(
                                 AgendaLayout.items(state),
@@ -243,7 +258,7 @@ class AgendaCursorFocusTest {
                         cursorKey = cursor,
                     ),
                     onOpenCapture = {},
-                    onCursorMove = { delta ->
+                    onCursorMove = { delta, _ ->
                         cursor = AgendaCursor.move(
                             AgendaLayout.items(
                                 AgendaUiState(
@@ -257,7 +272,7 @@ class AgendaCursorFocusTest {
                             delta,
                         ).key
                     },
-                    onTodoAtCursor = {
+                    onTodoAtCursor = { _ ->
                         cursor?.let { key ->
                             AgendaLayout.items(
                                 AgendaUiState(
@@ -313,7 +328,7 @@ class AgendaCursorFocusTest {
                 AgendaScreen(
                     state = state,
                     pendingCommand = MxCommands.byId(MxCommands.ORG_TODO),
-                    onCursorMove = { delta ->
+                    onCursorMove = { delta, _ ->
                         state = state.copy(
                             cursorKey = AgendaCursor.move(
                                 AgendaLayout.items(state),
@@ -322,7 +337,7 @@ class AgendaCursorFocusTest {
                             ).key,
                         )
                     },
-                    onTodoAtCursor = {
+                    onTodoAtCursor = { _ ->
                         state.cursorKey?.let { key ->
                             AgendaLayout.items(state)
                                 .filterIsInstance<AgendaLayoutItem.Row>()
@@ -410,7 +425,7 @@ class AgendaCursorFocusTest {
             AndromacsTheme {
                 AgendaScreen(
                     state = state,
-                    onCursorMove = { delta ->
+                    onCursorMove = { delta, _ ->
                         state = state.copy(
                             cursorKey = AgendaCursor.move(
                                 AgendaLayout.items(state),
@@ -419,7 +434,7 @@ class AgendaCursorFocusTest {
                             ).key,
                         )
                     },
-                    onTodoAtCursor = {
+                    onTodoAtCursor = { _ ->
                         state.cursorKey?.let { key ->
                             AgendaLayout.items(state)
                                 .filterIsInstance<AgendaLayoutItem.Row>()
@@ -457,7 +472,7 @@ class AgendaCursorFocusTest {
             AndromacsTheme {
                 AgendaScreen(
                     state = state,
-                    onCursorMove = { delta ->
+                    onCursorMove = { delta, _ ->
                         state = state.copy(
                             cursorKey = AgendaCursor.move(
                                 AgendaLayout.items(state),
@@ -498,7 +513,7 @@ class AgendaCursorFocusTest {
                     state = state,
                     // No RequestFocus semantics action is performed by the test:
                     // the screen must own the focus on its own (FR-4/US-5).
-                    onCursorMove = { delta ->
+                    onCursorMove = { delta, _ ->
                         state = state.copy(
                             cursorKey = AgendaCursor.move(
                                 AgendaLayout.items(state),
@@ -535,7 +550,7 @@ class AgendaCursorFocusTest {
                 AgendaScreen(
                     state = state,
                     pendingCommand = MxCommands.byId(MxCommands.ORG_SCHEDULE),
-                    onCursorMove = { delta ->
+                    onCursorMove = { delta, _ ->
                         state = state.copy(
                             cursorKey = AgendaCursor.move(
                                 AgendaLayout.items(state),
@@ -617,6 +632,57 @@ class AgendaCursorFocusTest {
         )
     }
 
+    /**
+     * FR-7 (ред. T-293): буква с ЭКРАННОЙ клавиатуры журналируется
+     * `source=ime`, а не `hardware`. Раньше `n`/`p`/`t` всегда писали
+     * `hardware`, и журнал не отличал телефон от физической клавиатуры —
+     * `ret` при этом уже был честным. Проверяем через [AgendaRoute], где
+     * журнал реально пишется.
+     */
+    @Test
+    fun cursor_imeKeysJournalSourceIme() {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaRoute(
+                    repository = object : AgendaRepository {
+                        override suspend fun load(today: LocalDate, weekEnd: LocalDate) =
+                            groups()
+                    },
+                    indexStatusStore = IndexStatusStore(),
+                    mirrorStatusStore = MirrorStatusStore(),
+                    onBack = null,
+                    onOpen = { _, _, _ -> },
+                    onCycleTodo = { _, _ -> },
+                    onClockIn = { _, _ -> },
+                    onCreateId = { _, _ -> },
+                    onSetPlanning = { _, _, _, _ -> },
+                )
+            }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("agenda-list").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForIdle()
+
+        // `n`, затем `t` — оба набраны в невидимом IME-поле (FR-10).
+        composeRule.onNodeWithTag("agenda-ime-field").performTextInput("n")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-ime-field").performTextInput("t")
+        composeRule.waitForIdle()
+
+        val keys = keyEvents()
+        assertTrue("no ui.agenda.key records; got $keys", keys.isNotEmpty())
+        assertTrue(
+            "IME-built letters must journal source=ime, got ${keys.map { it.attributes["source"] }}",
+            keys.all { it.attributes["source"] == "ime" },
+        )
+        assertTrue(
+            "n/t must be journalled as next-row/org-todo",
+            keys.mapNotNull { it.attributes["command"] }.toSet() ==
+                setOf("next-row", "org-todo"),
+        )
+    }
+
     // ---- FR-6: the cursor row is scrolled into view ----------------------
 
     /**
@@ -664,7 +730,7 @@ class AgendaCursorFocusTest {
             AndromacsTheme {
                 AgendaScreen(
                     state = state,
-                    onCursorMove = { delta ->
+                    onCursorMove = { delta, _ ->
                         state = state.copy(
                             cursorKey = AgendaCursor.move(
                                 AgendaLayout.items(state),
