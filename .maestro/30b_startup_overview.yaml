@@ -21,7 +21,8 @@ name: "30b Outline: #+STARTUP — overview свёрнут при открыти�
     timeout: 60000
 
 # --- Шаг 1: открыть startup-overview.org через drawer (паттерн 39a) ---------
-# Drawer: файлов .org теперь 12 (keywords.org, T-232; до этого 11 —
+# Drawer: файлов .org теперь 13 (tags-inherit.org, T-301; до этого 12 —
+# keywords.org, T-232; раньше 11 —
 # startup-фикстуры, T-231) — файл за нижним краем списка, прокручиваем до
 # него (T-196).
 # T-249 (S-043 FR-13): «☰» повестки убран — drawer открывается свайпом
@@ -44,7 +45,7 @@ name: "30b Outline: #+STARTUP — overview свёрнут при открыти�
           start: "10%, 50%"
           end: "90%, 50%"
           duration: 500
-# Состояние: drawer открыт, список .org (12 файлов).
+# Состояние: drawer открыт, список .org (13 файлов).
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000

@@ -24,7 +24,8 @@ name: "39a Outline: M-x — палитра, развернуть/свернут�
 - extendedWaitUntil:
     visible: "Agenda: .*"
     timeout: 60000
-# Drawer: файлов .org теперь 12 (keywords.org, T-232; до этого 11 —
+# Drawer: файлов .org теперь 13 (tags-inherit.org, T-301; до этого 12 —
+# keywords.org, T-232; раньше 11 —
 # startup-overview.org и startup-levels.org, T-231) — demo.org за нижним
 # краем списка, прокручиваем до него (T-196).
 # T-249 (S-043 FR-13): «☰» повестки убран — drawer открывается свайпом

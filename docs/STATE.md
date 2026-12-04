@@ -14,10 +14,10 @@
 - **S-054 accepted (M73)**: настройка `org-tags-exclude-from-inheritance` —
   список не наследуемых тегов в org-запросах; задачи
   T-297…T-301 — [S-054](specs/S-054-tags-exclude-from-inheritance.md).
-  T-297 (`OrgTagsExclusion`) — done; T-298 (`config/set` wire), T-299 (мост v8,
-  self-test 262/0 на эмуляторе), T-300 (настройка: UI/хранение/проводка) —
-  реализовано, ожидают R-REVIEW-IND; T-301 (гейт/деплой) — в работе
-  (deepseek 4.1 flash, selectel).
+  T-297 (`OrgTagsExclusion`) — done; T-298…T-301 реализованы (мост v8:
+  self-test 262/0; настройка; Maestro 109 `--only 00,109` 2/2; деплой) —
+  ожидают R-REVIEW-IND; M73 — «AC ожидается» (dogfood владельца).
+  Исполнитель — deepseek 4.1 flash (selectel).
 - **M72 (S-053 FR-7) закрыт 2026-12-04** (проверка T-293): журнал пишет
   `source=ime`, флейк R-INSTR устранён — [T-294](tasks/T-294-agenda-key-journal-source.md).
 - **Справка по org-запросу** (T-295): разделы «Файл и категория», «Приоритет и уровень», «Текст заголовка».
@@ -28,7 +28,8 @@
 - **Ревью 2026-12-03:** [T-287](tasks/T-287-day-review-fixes.md) — agenda/clocktable.
 - **Процесс (T-296, 2026-12-04):** быстрый режим — DEFAULT; независимое ревью
   R-REVIEW-IND; еженедельный регресс-гейт по расписанию; запрет субагентов снят.
-- **Тестовая база:** M72 unit 1086/0, connected 407/407, agenda 96/96.
+- **Тестовая база:** M73 unit 1094/0 (`:app`), bridge self-test 262/0,
+  Maestro 109 `--only 00,109` 2/2; M72: connected 407/407, agenda 96/96.
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)
@@ -38,11 +39,11 @@
 
 | Milestone | Суть | Спека/ADR | Статус |
 |---|---|---|---|
-| M68 | M-x agenda: pending-row + 8 org-действий (7→15) | S-051 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M68.md) |
 | M69 | Глобальный org-clock-out + isearch в *Clocktable* (30/29/16/10/10) | S-052 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M69.md) |
 | M70 | Редактируемая agenda: курсор строки, `f`/`b`, `t` | S-053 | закрыт 2026-12-04 («принимаю») — [архив](history/milestones/M70.md) |
 | M71 | Повестка: `RET`/Enter открывает строку как тап | S-053 FR-11 | закрыт 2026-12-04 («подтверждаю», T-293) — [архив](history/milestones/M71.md) |
 | M72 | Повестка: честный `source` в журнале клавиш, стабильный R-INSTR | S-053 FR-7 | закрыт 2026-12-04 (T-294) — [архив](history/milestones/M72.md) |
+| M73 | Не наследуемые теги в поиске (`org-tags-exclude-from-inheritance`) | S-054 | AC ожидается (dogfood владельца); T-298…T-301 ждут R-REVIEW-IND — [T-301](tasks/T-301-m73-gate-deploy.md) |
 
 ## Инфраструктура и процесс (текущее)
 

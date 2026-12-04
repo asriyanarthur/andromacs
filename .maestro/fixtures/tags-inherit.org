@@ -1,0 +1,5 @@
+* Archived parent :ARCHIVE:project:
+** Child one
+** Child two :project:
+* Plain parent :work:
+** Plain child
