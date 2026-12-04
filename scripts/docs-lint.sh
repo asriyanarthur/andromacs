@@ -4,12 +4,14 @@
 #
 # Дешёвые проверки согласованности документов (без сборки/тестов):
 #   1. битые относительные md-ссылки (docs/ + CHANGELOG.md);
-#   2. STATE.md ≤ 120 строк («≈1 экран», docs/15 п.7a);
+#   2. STATE.md ≤ 80 строк и таблица milestone ≤ 5 последних (docs/15 п.7a,
+#      ред. T-296);
 #   3. деплой-факты (коммиты/sha из реестра) не копируются в живые документы
 #      (STATE/BACKLOG/спеки/CHANGELOG/docs 00–14) — только ссылки;
 #   4. все spec-локальные OQ-Sxxx есть в реестре OPEN-QUESTIONS.md;
 #   5. в живых документах нет ссылок на правила делегирования по номерам
-#      (только R-ID; исторические task-файлы не проверяются).
+#      (только R-ID; исторические task-файлы не проверяются);
+#   6. BACKLOG.md без done-строк в таблицах (T-296: закрытое — в архиве).
 #
 # Скрипт никогда не фальсифицирует успех: проваленные проверки дают exit 1.
 # Не входит в check.sh (docs-гейт не блокирует сборку); запуск — вручную
@@ -68,12 +70,20 @@ else
   step_skip "md-ссылки (нет python3)"
 fi
 
-# --- 2. Размер STATE -----------------------------------------------------
+# --- 2. Размер STATE и таблица milestone ----------------------------------
 STATE_LINES=$(wc -l < docs/STATE.md | tr -d ' ')
-if [ "$STATE_LINES" -le 120 ]; then
-  step_ok "STATE.md: $STATE_LINES строк (≤120)"
+if [ "$STATE_LINES" -le 80 ]; then
+  step_ok "STATE.md: $STATE_LINES строк (≤80)"
 else
-  step_fail "STATE.md: $STATE_LINES строк (>120 — «≈1 экран», docs/15 п.7a)"
+  step_fail "STATE.md: $STATE_LINES строк (>80 — docs/15 п.7a, ред. T-296)"
+fi
+# В STATE — только последние 5 milestone (строки таблицы «| M<N> |…»);
+# ранние — в архиве history/milestones/README.md.
+STATE_MS=$(grep -cE '^\| M[0-9]' docs/STATE.md || true)
+if [ "$STATE_MS" -le 5 ]; then
+  step_ok "STATE.md: milestone-строк $STATE_MS (≤5, остальное в архиве)"
+else
+  step_fail "STATE.md: milestone-строк $STATE_MS (>5 — перенести ранние в history/milestones/README.md)"
 fi
 
 # --- 3. Деплой-факты только в реестре ------------------------------------
@@ -131,6 +141,17 @@ if [ -z "$RULE_HITS" ]; then
 else
   step_fail "ссылки на правила делегирования по номерам (docs/15 — только R-ID)"
   printf '%s' "$RULE_HITS"
+fi
+
+# --- 6. BACKLOG без done-строк (T-296) -------------------------------------
+# Закрытые задачи живут в архиве; в BACKLOG — только активные/запланированные.
+# Проверяется последняя ячейка таблицных строк (статус).
+BACKLOG_DONE="$(awk -F'|' '/^\|/ { s=$(NF-1); gsub(/^[ \t]+|[ \t]+$/, "", s); if (s ~ /^done/) print NR": "$0 }' docs/BACKLOG.md)"
+if [ -z "$BACKLOG_DONE" ]; then
+  step_ok "BACKLOG.md: done-строк нет (закрытое — в архиве)"
+else
+  step_fail "BACKLOG.md: done-строки (docs/15 п.7a — перенести в history/milestones/)"
+  printf '%s\n' "$BACKLOG_DONE" | sed 's/^/       /'
 fi
 
 # --- Итог ----------------------------------------------------------------

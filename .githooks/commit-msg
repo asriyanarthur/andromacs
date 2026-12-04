@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+#
+# commit-msg hook (T-296) — fixture-guard (docs/15 R-RERUN).
+#
+# Правка seed-фикстур меняет count-ожидания Maestro-флоу (прецедент
+# testing-flaky п.21: M61 добавил фикстуру — флоу 104 упал на следующем
+# гейте). Поэтому коммит, затрагивающий seed-набор, обязан содержать в
+# сообщении трейлер:
+#
+#   Fixture-Check: <прогнанные флоу, напр. «--only 00,104 — 2/2 PASS»>
+#   Fixture-Check: не требуется — <обоснование>
+#
+# Seed-набор: .maestro/fixtures/*, test-fixtures/org/id-*.org,
+# test-fixtures/org/large-400k.org, test-fixtures/perf/* (всё, что run.sh
+# кладёт в /sdcard/Documents/org-e2e).
+#
+# Активация: scripts/install-hooks.sh. Обход: git commit --no-verify.
+#
+set -uo pipefail
+
+MSG_FILE="${1:?commit-msg: no message file argument}"
+
+STAGED="$(git diff --cached --name-only --diff-filter=ACMR)"
+if ! printf '%s\n' "$STAGED" | grep -qE '^\.maestro/fixtures/|^test-fixtures/org/(id-[^/]*|large-400k)\.org$|^test-fixtures/perf/'; then
+    exit 0  # seed-фикстуры не тронуты
+fi
+
+if grep -qE '^Fixture-Check:[[:space:]]*[^[:space:]]' "$MSG_FILE"; then
+    exit 0
+fi
+
+echo "commit-msg: изменены seed-фикстуры — нужен трейлер в сообщении коммита:" >&2
+echo "  Fixture-Check: <прогнанные флоу (--only 00,<затронутые>) | «не требуется — обоснование»>" >&2
+echo "Правило: docs/15 R-RERUN (прецедент testing-flaky п.21)." >&2
+echo "Обход (осознанный): git commit --no-verify" >&2
+exit 1
