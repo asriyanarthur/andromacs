@@ -61,7 +61,7 @@ T-288…T-292 и нарратив — в [архиве](history/milestones/M70.m
 
 | Задача | Название | Статус |
 |---|---|---|
-| [T-293](tasks/T-293-agenda-ret-opens-row.md) | `RET`/Enter открывает строку под курсором как короткий тап | in-progress (AC ожидает dogfood, 2026-12-04) |
+| [T-293](tasks/T-293-agenda-ret-opens-row.md) | `RET`/Enter открывает строку под курсором как короткий тап | done (2026-12-04; AC ожидает dogfood владельца) |
 
 Нарратив — [M71](history/milestones/M71.md).
 
