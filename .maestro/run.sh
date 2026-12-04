@@ -34,9 +34,10 @@ set -uo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$DIR/.." && pwd)"
 
-export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17}"
-export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
-export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+# Окружение (T-296): общий автодетект JDK/SDK/adb — scripts/env.sh
+# (явно заданные JAVA_HOME/ANDROID_HOME сохраняются, если рабочие).
+# shellcheck source=../scripts/env.sh
+. "$REPO_ROOT/scripts/env.sh"
 export MAESTRO_CLI_NO_ANALYTICS=true
 
 APP_ID="com.example.andromacs"
