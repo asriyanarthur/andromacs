@@ -78,6 +78,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -119,6 +121,7 @@ import com.example.andromacs.feature.projectreplace.ProjectReplaceConfirmPanel
 import com.example.andromacs.feature.projectreplace.ProjectReplacePhase
 import com.example.andromacs.feature.projectreplace.ProjectReplaceSession
 import com.example.andromacs.feature.projectreplace.ProjectReplaceState
+import com.example.andromacs.ui.edit.Region
 import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.scroll.MatchScrollPosition
 import com.example.andromacs.ui.theme.AppMono
@@ -126,6 +129,7 @@ import com.example.andromacs.ui.theme.AndromacsTheme
 import com.example.andromacs.ui.theme.LocalOrgFaces
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -424,6 +428,13 @@ fun EditorRoute(
             onEmacsMotion = viewModel::movePoint,
             // S-047 T-273: visual-line C-n/C-p — публикация point из экрана.
             onEmacsPointTo = viewModel::movePointTo,
+            // S-059 (T-314): mark/region + kill-ring.
+            markState = viewModel.markState,
+            onSetMark = viewModel::setMark,
+            onKillRingSave = viewModel::killRingSave,
+            onYank = viewModel::yank,
+            onYankPop = viewModel::yankPop,
+            onClearMark = viewModel::clearMark,
             onSave = viewModel::save,
             onResolveConflict = viewModel::resolveConflict,
             onSaveCopy = viewModel::saveCopy,
@@ -609,6 +620,16 @@ fun EditorScreen(
      * считает экран по своему layout; VM двигает окно/selection/журнал.
      */
     onEmacsPointTo: (Int, Int, String, String) -> Int? = { _, _, _, _ -> null },
+    /**
+     * Mark/region + kill-ring (S-059 FR-1…FR-6, T-314): состояние из VM и
+     * пять команд. Дефолты — no-op (прямые вызовы/тесты без VM).
+     */
+    markState: StateFlow<MarkState>? = null,
+    onSetMark: (Int) -> Boolean = { false },
+    onKillRingSave: (Int, Int) -> String? = { _, _ -> null },
+    onYank: (Int) -> Region? = { null },
+    onYankPop: () -> Region? = { null },
+    onClearMark: () -> Unit = {},
     /** Курсор-блок редактора (S-047 FR-5, T-269); `false` — палочка 1:1. */
     blockCursorEnabled: Boolean = true,
     /** Обрезка длинных строк (S-048 FR-3, T-279); `false` — перенос 1:1. */
@@ -836,6 +857,12 @@ fun EditorScreen(
                     onWindowScrolledToLine = onWindowScrolledToLine,
                     onEmacsMotion = onEmacsMotion,
                     onEmacsPointTo = onEmacsPointTo,
+                    markState = markState?.collectAsState()?.value ?: MarkState(),
+                    onSetMark = onSetMark,
+                    onKillRingSave = onKillRingSave,
+                    onYank = onYank,
+                    onYankPop = onYankPop,
+                    onClearMark = onClearMark,
                     blockCursorEnabled = blockCursorEnabled,
                     truncateLinesEnabled = truncateLinesEnabled,
                     onToggleTruncateLines = onToggleTruncateLines,
@@ -998,6 +1025,13 @@ private fun EditorContent(
         { _, _, _, _ -> null },
     /** Visual-line point publish (S-047 T-273): VM.movePointTo. */
     onEmacsPointTo: (Int, Int, String, String) -> Int? = { _, _, _, _ -> null },
+    /** Mark/region + kill-ring (S-059, T-314): состояние и команды из VM. */
+    markState: MarkState = MarkState(),
+    onSetMark: (Int) -> Boolean = { false },
+    onKillRingSave: (Int, Int) -> String? = { _, _ -> null },
+    onYank: (Int) -> Region? = { null },
+    onYankPop: () -> Region? = { null },
+    onClearMark: () -> Unit = {},
     /** Курсор-блок редактора (S-047 FR-5, T-269); `false` — палочка 1:1. */
     blockCursorEnabled: Boolean = true,
     /** Обрезка длинных строк (S-048 FR-3, T-279); `false` — перенос 1:1. */
@@ -1179,6 +1213,16 @@ private fun EditorContent(
     // баннер, что и «нет заголовка» (буфер не меняется).
     var mxIdExists by remember { mutableStateOf(false) }
     var mxPlanning by remember { mutableStateOf<MxPlanningTarget?>(null) }
+    // S-059 FR-4/§7 (T-314): «Mark is not set» — авто-скрывающийся баннер
+    // (паттерн editor-mx-no-headline), без модального диалога.
+    var noMarkBanner by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    LaunchedEffect(noMarkBanner) {
+        if (noMarkBanner) {
+            delay(MX_NO_HEADLINE_TIMEOUT_MS)
+            noMarkBanner = false
+        }
+    }
     // S-041 FR-M1/M3 (ред. M54, T-240; ред. M57, T-254/T-255; ред. M58,
     // T-256/T-257; ред. M59, T-258): 19 команд реестра (+query-replace/-regexp
     // S-044 FR-R1, +project-replace/-regexp S-044 FR-R2, +org-clocktable
@@ -1358,6 +1402,19 @@ private fun EditorContent(
      */
     fun absoluteCursorOffset(): Int =
         fieldOrigin() + fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+
+    /**
+     * Применяет к полю результат `C-y`/`M-y` из VM (S-059 FR-5/FR-6): точка
+     * сразу после вставки, синхронно — как Emacs-команды T-272. Окно S-029
+     * VM уже сдвинул; selectionRequest приходит следом и подтверждает.
+     */
+    fun applyInsertedRegion(inserted: Region) {
+        val local = (inserted.endExclusive - fieldOrigin()).coerceIn(0, fieldValue.text.length)
+        imeStaleSelection = fieldValue.selection
+        fieldValue = fieldValue.copy(selection = TextRange(local))
+        absoluteSelection = TextRange(inserted.endExclusive, inserted.endExclusive)
+    }
+
 
     // ------------------------------------------------------------------
     // Inplace-поиск буфера (S-043 FR-5, T-254; паттерн S-037 FR-S / S-041
@@ -1731,6 +1788,29 @@ private fun EditorContent(
             MxCommands.LIST_BUFFERS -> onOpenDrawer?.invoke()
             MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
             MxCommands.KILL_BUFFER -> onKillBuffer?.invoke()
+            // S-059 FR-2/FR-4/FR-5/FR-6 (T-314): запасной вход — те же
+            // команды, что клавишами C-SPC/M-w/C-y/M-y.
+            MxCommands.SET_MARK_COMMAND -> {
+                val point = absoluteCursorOffset()
+                if (onSetMark(point)) {
+                    imeStaleSelection = fieldValue.selection
+                    val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
+                    fieldValue = fieldValue.copy(selection = TextRange(local))
+                    absoluteSelection = TextRange(point, point)
+                }
+            }
+            MxCommands.KILL_RING_SAVE -> {
+                val selection = fieldValue.selection
+                val (start, end) = if (selection.collapsed) {
+                    markState.start to markState.endExclusive
+                } else {
+                    fieldOrigin() + selection.min to fieldOrigin() + selection.max
+                }
+                val copied = onKillRingSave(start, end)
+                if (copied == null) noMarkBanner = true else clipboard.setText(AnnotatedString(copied))
+            }
+            MxCommands.YANK -> onYank(absoluteCursorOffset())?.let { applyInsertedRegion(it) }
+            MxCommands.YANK_POP -> onYankPop()?.let { applyInsertedRegion(it) }
             MxCommands.ORG_TODO ->
                 if (!onMxCycleTodo(absoluteCursorOffset())) mxNoHeadline = true
             // T-236 (S-009 §18 FR-ID7): UUID только при отсутствии :ID:;
@@ -2158,7 +2238,49 @@ private fun EditorContent(
                 replaceSession != null ->
                     if (projectReplace != null) onProjectStop() else onReplaceStop()
                 findOpen -> onCloseFindPanel()
-                else -> pendingDatePick = null
+                else -> {
+                    pendingDatePick = null
+                    // S-059 FR-2: C-g снимает mark/регион.
+                    onClearMark()
+                }
+            }
+            // S-059 FR-2 (T-314): mark = point; следующие движения расширяют
+            // регион через VM (publishPoint публикует диапазон).
+            EmacsKey.SET_MARK -> {
+                val point = absoluteCursorOffset()
+                if (!onSetMark(point)) return false
+                // Поле получает схлопнутый регион синхронно (mark == point).
+                imeStaleSelection = fieldValue.selection
+                val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
+                fieldValue = fieldValue.copy(selection = TextRange(local))
+                absoluteSelection = TextRange(point, point)
+            }
+            // S-059 FR-4: M-w — в системный буфер обмена + внутренний ring.
+            // Источник — тач-выделение поля, иначе mark/point регион. Без
+            // региона — «Mark is not set», копии нет.
+            EmacsKey.KILL_RING_SAVE -> {
+                val selection = fieldValue.selection
+                val (start, end) = if (selection.collapsed) {
+                    markState.start to markState.endExclusive
+                } else {
+                    fieldOrigin() + selection.min to fieldOrigin() + selection.max
+                }
+                val copied = onKillRingSave(start, end)
+                if (copied == null) {
+                    noMarkBanner = true
+                } else {
+                    clipboard.setText(AnnotatedString(copied))
+                }
+            }
+            // S-059 FR-5: C-y — вставка головы ring в point (регион заменяется).
+            EmacsKey.YANK -> {
+                val inserted = onYank(absoluteCursorOffset()) ?: return false
+                applyInsertedRegion(inserted)
+            }
+            // S-059 FR-6: M-y — замена последней вставки более старым элементом.
+            EmacsKey.YANK_POP -> {
+                val inserted = onYankPop() ?: return false
+                applyInsertedRegion(inserted)
             }
             else -> return false
         }
@@ -2263,6 +2385,32 @@ private fun EditorContent(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .testTag("editor-mx-no-headline"),
+            )
+        }
+        // S-059 FR-4/§7 (T-314): «Región/Mark» — modeline-строка при активном
+        // регионе (список выделенного и длина). Тап/набор снимут регион.
+        if (markState.active) {
+            val regionLength = markState.length
+            Text(
+                text = stringResource(R.string.editor_mark_region, regionLength),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .testTag("editor-mark-modeline"),
+            )
+        }
+        // S-059 FR-4/§7 (T-314): «Mark is not set» — авто-скрывающийся баннер.
+        if (noMarkBanner) {
+            Text(
+                text = stringResource(R.string.editor_no_mark),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("editor-no-mark"),
             )
         }
         // T-236 (FR-ID7): «уже есть ID» — сообщение тем же паттерном баннера.

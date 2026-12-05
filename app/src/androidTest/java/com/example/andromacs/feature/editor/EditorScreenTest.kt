@@ -1882,4 +1882,105 @@ class EditorScreenTest {
         composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
         composeRule.runOnIdle { assertEquals(1, toggles) }
     }
+
+    // ------------------------------------------------------------------
+    // Mark/region + kill-ring (S-059, T-314): аппаратный путь C-SPC/M-w/
+    // C-y/M-y. Текст поля — источник правды; буфер обмена — через ClipboardManager.
+    // ------------------------------------------------------------------
+
+    private fun clipboardText(): String? {
+        val manager = InstrumentationRegistry.getInstrumentation().targetContext
+            .getSystemService(android.content.ClipboardManager::class.java)
+        val clip = manager.primaryClip ?: return null
+        if (clip.itemCount == 0) return null
+        return clip.getItemAt(0).coerceToText(InstrumentationRegistry.getInstrumentation().targetContext)
+            .toString()
+    }
+
+    private fun clearClipboard() {
+        val manager = InstrumentationRegistry.getInstrumentation().targetContext
+            .getSystemService(android.content.ClipboardManager::class.java)
+        manager.setPrimaryClip(
+            android.content.ClipData.newPlainText("test", ""),
+        )
+    }
+
+    @Test
+    fun emacsMark_ctrlSpaceWordForward_killRingSave_copiesRegion() {
+        clearClipboard()
+        setRouteContent("hello world\n")
+        emacsFocusAndHome()
+        // C-SPC → M-f → M-w: mark в 0, point после «hello», копия региону.
+        pressKey(AndroidKeyEvent.KEYCODE_SPACE, AndroidKeyEvent.META_CTRL_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_F, AndroidKeyEvent.META_ALT_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_W, AndroidKeyEvent.META_ALT_ON)
+        composeRule.waitForIdle()
+        assertEquals("hello", clipboardText())
+        // Копия не меняет буфер.
+        composeRule.onNodeWithTag("editor-text").assertTextContains("hello world", substring = true)
+        // Modeline региона виден (S-059 §7).
+        composeRule.onNodeWithTag("editor-mark-modeline").assertIsDisplayed()
+    }
+
+    @Test
+    fun emacsKillRingSave_withoutMark_showsBanner() {
+        clearClipboard()
+        setRouteContent("hello world\n")
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_W, AndroidKeyEvent.META_ALT_ON)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-no-mark").assertIsDisplayed()
+        assertEquals("", clipboardText())
+    }
+
+    @Test
+    fun emacsYank_insertsTheCopiedRegion() {
+        clearClipboard()
+        setRouteContent("hello world\n")
+        emacsFocusAndHome()
+        // Копируем «hello» и вставляем в точку 0 (начало буфера).
+        pressKey(AndroidKeyEvent.KEYCODE_SPACE, AndroidKeyEvent.META_CTRL_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_F, AndroidKeyEvent.META_ALT_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_W, AndroidKeyEvent.META_ALT_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_COMMA, AndroidKeyEvent.META_ALT_ON or AndroidKeyEvent.META_SHIFT_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_Y, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.onNodeWithTag("editor-text")
+            .assertTextContains("hellohello world", substring = true)
+    }
+
+    @Test
+    fun emacsYankPop_replacesTheLastYankWithAnOlderRingItem() {
+        clearClipboard()
+        setRouteContent("one two\n")
+        emacsFocusAndHome()
+        // Два kill-а: «one» (mark 0 → M-f), затем «two» (mark 7 → M-b);
+        // C-g между ними снимает регион — M-w оставляет mark активным.
+        pressKey(AndroidKeyEvent.KEYCODE_SPACE, AndroidKeyEvent.META_CTRL_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_F, AndroidKeyEvent.META_ALT_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_W, AndroidKeyEvent.META_ALT_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_G, AndroidKeyEvent.META_CTRL_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_COMMA, AndroidKeyEvent.META_ALT_ON or AndroidKeyEvent.META_SHIFT_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_F, AndroidKeyEvent.META_ALT_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_F, AndroidKeyEvent.META_ALT_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_SPACE, AndroidKeyEvent.META_CTRL_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_B, AndroidKeyEvent.META_ALT_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_W, AndroidKeyEvent.META_ALT_ON)
+        // В конец буфера (M-> — точка 8, перед финальным `\n`): C-y вставляет
+        // «two» в строку, M-y — заменяет её более старым kill-ом «one».
+        pressKey(AndroidKeyEvent.KEYCODE_PERIOD, AndroidKeyEvent.META_ALT_ON or AndroidKeyEvent.META_SHIFT_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_Y, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.onNodeWithTag("editor-text").assertTextContains("one twotwo", substring = true)
+        pressKey(AndroidKeyEvent.KEYCODE_Y, AndroidKeyEvent.META_ALT_ON)
+        composeRule.onNodeWithTag("editor-text").assertTextContains("one twoone", substring = true)
+    }
+
+    @Test
+    fun emacsCtrlG_clearsTheMarkRegion() {
+        setRouteContent("hello world\n")
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_SPACE, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.onNodeWithTag("editor-mark-modeline").assertIsDisplayed()
+        pressKey(AndroidKeyEvent.KEYCODE_G, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.onNodeWithTag("editor-mark-modeline").assertDoesNotExist()
+    }
 }

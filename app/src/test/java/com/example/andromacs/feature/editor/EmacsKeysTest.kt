@@ -108,6 +108,60 @@ class EmacsKeysTest {
         assertEquals("keyboard-quit", EmacsKey.KEYBOARD_QUIT.logName)
     }
 
+    // --- S-059 (T-314): mark / kill-ring keys -------------------------------
+
+    @Test
+    fun markAndKillRingKeysMapOnBothPaths() {
+        // C-SPC: Ctrl+Space (Compose reports ' ') and C-@ (NUL / Ctrl+2).
+        assertEquals(EmacsKey.SET_MARK, EmacsKey.forChar(' ', ctrl = true, alt = false))
+        assertEquals(EmacsKey.SET_MARK, EmacsKey.forChar('@', ctrl = true, alt = false))
+        assertEquals(EmacsKey.SET_MARK, EmacsKey.forChar('\u0000', ctrl = true, alt = false))
+        assertEquals(
+            EmacsKey.SET_MARK,
+            EmacsKey.forHardwareKey(Key.Spacebar, shift = false, ctrl = true, alt = false),
+        )
+        assertEquals(
+            EmacsKey.SET_MARK,
+            EmacsKey.forHardwareKey(Key.Two, shift = true, ctrl = true, alt = false),
+        )
+        // M-w / M-y — kill-ring-save / yank-pop.
+        assertEquals(EmacsKey.KILL_RING_SAVE, EmacsKey.forChar('w', ctrl = false, alt = true))
+        assertEquals(EmacsKey.YANK_POP, EmacsKey.forChar('y', ctrl = false, alt = true))
+        assertEquals(
+            EmacsKey.KILL_RING_SAVE,
+            EmacsKey.forHardwareKey(Key.W, shift = false, ctrl = false, alt = true),
+        )
+        assertEquals(
+            EmacsKey.YANK_POP,
+            EmacsKey.forHardwareKey(Key.Y, shift = false, ctrl = false, alt = true),
+        )
+        // C-y — yank.
+        assertEquals(EmacsKey.YANK, EmacsKey.forChar('y', ctrl = true, alt = false))
+        assertEquals(
+            EmacsKey.YANK,
+            EmacsKey.forHardwareKey(Key.Y, shift = false, ctrl = true, alt = false),
+        )
+    }
+
+    @Test
+    fun markAndKillRingKeysCarryNoMotionAndUseEmacsLogNames() {
+        assertEquals("set-mark-command", EmacsKey.SET_MARK.logName)
+        assertEquals("kill-ring-save", EmacsKey.KILL_RING_SAVE.logName)
+        assertEquals("yank", EmacsKey.YANK.logName)
+        assertEquals("yank-pop", EmacsKey.YANK_POP.logName)
+        assertNull(EmacsKey.SET_MARK.motion)
+        assertNull(EmacsKey.KILL_RING_SAVE.motion)
+        assertNull(EmacsKey.YANK.motion)
+        assertNull(EmacsKey.YANK_POP.motion)
+    }
+
+    @Test
+    fun ctrlSpaceWithoutCtrlStaysUnbound() {
+        assertNull(EmacsKey.forChar(' ', ctrl = false, alt = false))
+        assertNull(EmacsKey.forChar('w', ctrl = true, alt = false))
+        assertNull(EmacsKey.forChar('w', ctrl = false, alt = false))
+    }
+
     // --- insertedChar ---------------------------------------------------------
 
     private fun value(text: String, cursor: Int) = TextFieldValue(text, TextRange(cursor))

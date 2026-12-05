@@ -16,7 +16,8 @@ class MxCommandsTest {
     @Test
     fun `the single registry holds every command with its modes`() {
         // S-049 FR-1/FR-2: one REGISTRY, one entry per command, modes as data.
-        assertEquals(35, MxCommands.REGISTRY.size)
+        // S-059 (T-314): +set-mark-command/kill-ring-save/yank/yank-pop (35 → 39).
+        assertEquals(39, MxCommands.REGISTRY.size)
         assertEquals(
             MxCommands.REGISTRY.size,
             MxCommands.REGISTRY.map { command -> command.id }.distinct().size,
@@ -24,7 +25,8 @@ class MxCommandsTest {
         assertTrue(MxCommands.REGISTRY.all { command -> command.modes.isNotEmpty() })
         assertEquals(MxCommands.ALL, MxCommands.forMode(MxMode.OUTLINE))
         assertEquals(30, MxCommands.forMode(MxMode.OUTLINE).size)
-        assertEquals(29, MxCommands.forMode(MxMode.EDITOR).size)
+        // S-059 (T-314): +4 mark/kill-ring команды (29 → 33).
+        assertEquals(33, MxCommands.forMode(MxMode.EDITOR).size)
         assertEquals(7, MxCommands.forAgenda(true, true, true, true, true, true).size)
         assertEquals(10, MxCommands.forMode(MxMode.OCCUR).size)
         assertEquals(10, MxCommands.forMode(MxMode.CLOCKTABLE).size)
@@ -472,8 +474,9 @@ class MxCommandsTest {
         // T-281: forEditor=20 (команда переехала в общий FILE).
         // S-049 FR-4: forOccur вырос до 9 (глобальные команды).
         // S-050: forEditor=29 (editor-паритет), ALL/forAgenda не изменились.
+        // S-059 (T-314): forEditor=33 (+mark/kill-ring, только EDITOR).
         assertEquals(30, MxCommands.ALL.size)
-        assertEquals(29, MxCommands.forEditor().size)
+        assertEquals(33, MxCommands.forEditor().size)
         assertEquals(4, MxCommands.forAgenda(true, true, true).size)
         assertEquals(1, MxCommands.QUICK_OUTLINE.size)
         assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
@@ -499,7 +502,7 @@ class MxCommandsTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `forEditor is the twenty-nine S-050 commands in stable order`() {
+    fun `forEditor is the thirty-three S-050 S-059 commands in stable order`() {
         val commands = MxCommands.forEditor()
 
         // Ред. M54 (T-240): +occur/list-buffers/switch-to-buffer/kill-buffer;
@@ -522,6 +525,7 @@ class MxCommandsTest {
                 MxCommands.ORG_TODO,
                 MxCommands.ISEARCH_FORWARD,
                 MxCommands.KILL_BUFFER,
+                MxCommands.KILL_RING_SAVE,
                 MxCommands.LIST_BUFFERS,
                 MxCommands.OCCUR,
                 MxCommands.ORG_AGENDA_LIST,
@@ -536,15 +540,19 @@ class MxCommandsTest {
                 MxCommands.QUERY_REPLACE,
                 MxCommands.QUERY_REPLACE_REGEXP,
                 MxCommands.SAVE_BUFFER,
+                MxCommands.SET_MARK_COMMAND,
                 MxCommands.SWITCH_TO_BUFFER,
                 MxCommands.TOGGLE_TRUNCATE_LINES,
                 MxCommands.UNDO,
                 MxCommands.UNDO_REDO,
                 MxCommands.WIDEN,
+                MxCommands.YANK,
+                MxCommands.YANK_POP,
             ),
             commands.map { it.id },
         )
-        assertEquals(29, commands.size)
+        // S-059 (T-314): +4 mark/kill-ring (29 → 33).
+        assertEquals(33, commands.size)
         // Строчные — из реестра outline (те же объекты), файловые editor-only
         // и widen — kind FILE.
         assertEquals(
@@ -553,17 +561,18 @@ class MxCommandsTest {
         )
         assertTrue(commands.drop(8).all { it.kind == MxCommand.Kind.FILE })
         assertEquals(MxCommands.byId(MxCommands.ORG_TODO), commands[7])
-        assertEquals(MxCommands.byId(MxCommands.WIDEN), commands.last())
+        assertEquals(MxCommands.byId(MxCommands.YANK_POP), commands.last())
         // Буферные команды — те же объекты реестра (byId ищет ALL).
-        assertEquals(MxCommands.byId(MxCommands.OCCUR), commands[11])
+        assertEquals(MxCommands.byId(MxCommands.OCCUR), commands[12])
         assertEquals(MxCommands.byId(MxCommands.KILL_BUFFER), commands[9])
         // isearch-forward — общий объект реестра (S-043 FR-5).
         assertEquals(MxCommands.byId(MxCommands.ISEARCH_FORWARD), commands[8])
         // org-time-stamp — editor-only запись EDITOR_FILE (S-043 FR-12).
-        assertEquals(MxCommands.ORG_TIME_STAMP, commands[17].id)
-        assertTrue(commands[17] in MxCommands.EDITOR_FILE)
+        // S-059: kill-ring-save вставился в FILE-группу (сдвиг индексов на 1).
+        assertEquals(MxCommands.ORG_TIME_STAMP, commands[18].id)
+        assertTrue(commands[18] in MxCommands.EDITOR_FILE)
         // org-clocktable — общая запись реестра (S-045 FR-C2.1).
-        assertEquals(MxCommands.byId(MxCommands.ORG_CLOCKTABLE), commands[15])
+        assertEquals(MxCommands.byId(MxCommands.ORG_CLOCKTABLE), commands[16])
     }
 
     @Test
@@ -602,7 +611,8 @@ class MxCommandsTest {
             assertTrue(id, MxCommands.EDITOR_FILE.none { it.id == id })
         }
         // editor-only записи — kind FILE с описаниями и алиасами FR-E2/FR-12.
-        assertEquals(4, MxCommands.EDITOR_FILE.size)
+        // S-059 (T-314): +4 mark/kill-ring команды (4 → 8).
+        assertEquals(8, MxCommands.EDITOR_FILE.size)
         assertTrue(MxCommands.EDITOR_FILE.all { it.kind == MxCommand.Kind.FILE })
         assertTrue(MxCommands.EDITOR_FILE.all { it.descriptionRes != 0 && it.aliases.isNotEmpty() })
         val byId = MxCommands.EDITOR_FILE.associateBy { it.id }
@@ -940,6 +950,11 @@ class MxCommandsTest {
         MxCommands.ORG_AGENDA_LIST,
         MxCommands.ORG_CAPTURE,
         MxCommands.ORG_EXPORT,
+        // S-059 (T-314): mark/region + kill-ring (запасной вход M-x).
+        MxCommands.SET_MARK_COMMAND,
+        MxCommands.KILL_RING_SAVE,
+        MxCommands.YANK,
+        MxCommands.YANK_POP,
     )
 
     /** Диспетчер повестки (AgendaScreen onCommand). */

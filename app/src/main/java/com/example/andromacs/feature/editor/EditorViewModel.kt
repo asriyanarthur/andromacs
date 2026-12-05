@@ -36,6 +36,8 @@ import com.example.andromacs.core.parser.OrgTodoKeywords
 import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.outline.NarrowingSession
+import com.example.andromacs.ui.edit.KillRing
+import com.example.andromacs.ui.edit.Region
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
@@ -155,6 +157,27 @@ data class EditorSelectionRequest(
     val end: Int,
     val token: Int,
 )
+
+/**
+ * Публичное состояние mark/региона редактора (S-059 FR-2/§7, T-314).
+ *
+ * [mark] — абсолютный LF-offset mark-а (`null` — региона нет); [start] и
+ * [endExclusive] — нормализованный регион в координатах LF-текста;
+ * [yankPopAvailable] — цикл `M-y` открыт (был `C-y`/`M-y` без других команд).
+ * [token] монотонно растёт на реальных изменениях региона.
+ */
+data class MarkState(
+    val mark: Int? = null,
+    val start: Int = 0,
+    val endExclusive: Int = 0,
+    val yankPopAvailable: Boolean = false,
+    val token: Int = 0,
+) {
+    val active: Boolean get() = mark != null
+
+    /** Длина региона в символах (для modeline «Регион: N»). */
+    val length: Int get() = (endExclusive - start).coerceAtLeast(0)
+}
 
 /**
  * Owns the editable buffer of one file (S-005 FR-1, T-028).
@@ -312,6 +335,37 @@ class EditorViewModel(
      */
     private var motionDocumentCache: Pair<EditorBuffer, MotionDocument>? = null
 
+    /**
+     * Kill-ring редактора (S-059 FR-5/FR-6, T-314). Живёт в памяти VM, то есть
+     * переживает смену экрана до выгрузки буфера (S-059 §6 «ring — переживает
+     * (до выхода)»); регион — нет, он сбрасывается на любой не-Emacs ввод.
+     */
+    private val killRing = KillRing()
+
+    /**
+     * Mark активного региона в абсолютных LF-offset-ах (S-059 FR-2, T-314);
+     * `null` — региона нет. Регион = `[mark, point]`, point — курсор поля.
+     */
+    private var mark: Int? = null
+
+    /**
+     * Начало последней вставки `C-y` для yank-pop (S-059 FR-6): после вставки
+     * `older` заменяет ровно этот диапазон. Любая другая команда/правка/тап
+     * сбрасывает цикл.
+     */
+    private var lastYank: Region? = null
+
+    /**
+     * Монотонный токен изменения региона (S-059 FR-2): экран перерисовывает
+     * подсветку региона только на реальных изменениях, не на каждой уступке.
+     */
+    private val _markState = MutableStateFlow(MarkState())
+
+    /** Текущий mark/регион и доступность yank-pop для панели/подсветки. */
+    val markState: StateFlow<MarkState> = _markState.asStateFlow()
+
+    private var markToken: Int = 0
+
     private var loadJob: Job? = null
     private var saveJob: Job? = null
 
@@ -354,6 +408,7 @@ class EditorViewModel(
             replaceSession = null
             _replaceState.value = null
             _replaceDone.value = null
+            resetMark()
             publishHistory()
             val result = try {
                 AppLog.measureSuspend(PERF_EDITOR_LOAD) {
@@ -513,6 +568,7 @@ class EditorViewModel(
         _confirmDiscard.value = false
         _saveState.value = EditorSaveState.Idle
         _narrowing.value = EditorNarrowingState()
+        resetMark()
         _state.value = EditorState.Loading
         publishHistory()
     }
@@ -553,6 +609,8 @@ class EditorViewModel(
         trimWindowHistory()
         _state.value = EditorState.Loaded(updated)
         revalidateWindow(updated)
+        // S-059 FR-2/FR-6: набор завершает регион и цикл yank-pop.
+        clearMarkCycle()
         publishHistory()
         if (_saveState.value !is EditorSaveState.Saving) {
             _saveState.value = EditorSaveState.Idle
@@ -617,6 +675,7 @@ class EditorViewModel(
         // (smaller) visible window.
         keepNarrowingCoveringWindow(edit.buffer, oldLineCount)
         revalidateWindow(updated)
+        clearMarkCycle()
 
         windowDocument?.update(updated)
         controller.onDocumentChanged(oldLineCount, updated.lineCount)
@@ -1439,8 +1498,22 @@ class EditorViewModel(
         // User-driven selection (typing/taps/arrows) resets the Emacs goal
         // column (S-047 FR-1a); movePoint publishes without this path.
         goalColumn = null
+        // S-059 FR-2: тап/набор/стрелки снимают mark (Emacs deactivate-mark).
+        // Собственные публикации VM сюда не заходят — они идут мимо экрана.
+        val hadRegion = mark != null || lastYank != null
+        if (hadRegion) {
+            mark = null
+            lastYank = null
+        }
         selectionStart = start.coerceAtLeast(0)
         selectionEnd = end.coerceAtLeast(0)
+        // S-059: состояние региона следует за выделением пользователя (тач-
+        // выделение — законный источник `M-w`), регион из mark снят.
+        if (hadRegion || _markState.value.start != selectionStart ||
+            _markState.value.endExclusive != selectionEnd
+        ) {
+            publishMarkState(null, maxOf(selectionStart, selectionEnd))
+        }
         val controller = windowController ?: return
         if (currentEditWindow == null) return
         val line = windowDocument?.lineOfOffset(maxOf(selectionStart, selectionEnd)) ?: return
@@ -1524,24 +1597,199 @@ class EditorViewModel(
     /** Window follow + selection publish + journal of a point motion (T-273). */
     private fun publishPoint(target: Int, source: String, logName: String) {
         val controller = windowController
+        val activeMark = mark
         if (controller != null && currentEditWindow != null) {
             val document = motionDocument((_state.value as EditorState.Loaded).buffer)
             val line = document.lineOfOffset(target)
             controller.ensureVisible(EditorWindow(line, line))
             currentEditWindow = controller.window
             publishWindow()
+            if (activeMark != null) {
+                // S-059 FR-3: с mark движение расширяет регион — поле получает
+                // диапазон [mark, point], а не схлопнутый курсор.
+                publishRegion(activeMark, target)
+            }
+            // Схлопнутый курсор публикует selectionRequest и в оконном режиме
+            // (T-272: экран применяет его СИНХРОННО по возвращённому offset,
+            // а оконный сдвиг окна делает ensureVisible выше).
             publishSelection(target, target)
         } else {
             // Whole-file path: the applyJump convention (T-183) — the field
             // honours the request below the windowed threshold too.
-            selectionStart = target
-            selectionEnd = target
+            selectionStart = if (activeMark != null) minOf(activeMark, target) else target
+            selectionEnd = if (activeMark != null) maxOf(activeMark, target) else target
             selectionToken++
-            _selectionRequest.value = EditorSelectionRequest(target, target, selectionToken)
+            _selectionRequest.value = EditorSelectionRequest(
+                start = selectionStart,
+                end = selectionEnd,
+                token = selectionToken,
+            )
         }
+        // Состояние региона публикуется всегда: без mark start == end == point,
+        // чтобы экран не читал устаревший диапазон в `M-w`.
+        publishMarkState(activeMark, target)
         AppLog.event(
             "ui.editor.emacs_key",
             attributes = mapOf("command" to logName, "source" to source),
+        )
+    }
+
+    // --- mark / region / kill-ring (S-059, T-314) ---------------------------
+
+    /**
+     * `C-SPC` — `set-mark-command` (S-059 FR-2): mark = [point], регион пуст;
+     * повторный `C-SPC` переносит mark в текущий point (Emacs). `false` —
+     * буфер не загружен. Журнал — вызывающая сторона (экран/диспетчер).
+     */
+    fun setMark(point: Int): Boolean {
+        val loaded = _state.value as? EditorState.Loaded ?: return false
+        val limit = loaded.buffer.editableText().length
+        val target = point.coerceIn(0, limit)
+        // Emacs: повторный C-SPC на уже стоящем mark снимает его (deactivate);
+        // здесь проще и предсказуемее — mark переставляется в point. Спека
+        // S-059 FR-2 требует именно перестановку.
+        mark = target
+        lastYank = null
+        publishMarkState(target, target)
+        return true
+    }
+
+    /**
+     * `M-w` — `kill-ring-save` (S-059 FR-4): копирует диапазон
+     * `[start, endExclusive]` в kill-ring и возвращает текст для системного
+     * буфера обмена. `null` — регион пуст (Emacs: пустой регион — no-op,
+     * S-059 §8), ring не меняется, экран показывает «Mark is not set».
+     */
+    fun killRingSave(start: Int, endExclusive: Int): String? {
+        val loaded = _state.value as? EditorState.Loaded ?: return null
+        val full = loaded.buffer.editableText()
+        val region = Region(start, endExclusive).clampTo(full.length)
+        if (region.isEmpty) return null
+        val text = region.text(full)
+        if (text.isEmpty()) return null
+        killRing.push(text)
+        lastYank = null
+        publishMarkState(mark ?: region.start, region.endExclusive)
+        return text
+    }
+
+    /** Голова ring — текст `C-y`; `null` — ring пуст. */
+    fun killRingHead(): String? = killRing.head()
+
+    /**
+     * `C-y` — `yank` (S-059 FR-5): вставляет голову ring в [point] как ОДНУ
+     * правку (undo, dirty, окно — путь [mxInsertText]); активный регион
+     * заменяется вставкой (S-059 §8). Возвращает регион вставки для `M-y` и
+     * сдвига курсора; `null` — ring пуст / буфер не загружен.
+     */
+    fun yank(point: Int): Region? {
+        val text = killRing.head() ?: return null
+        val start = minOf(mark ?: point, point)
+        val end = maxOf(mark ?: point, point)
+        val inserted = replaceRange(start, end, text) ?: return null
+        lastYank = inserted
+        // Вставка — «новая» точка: mark снимается, как в Emacs (yank
+        // деактивирует регион).
+        mark = null
+        publishMarkState(null, inserted.endExclusive)
+        return inserted
+    }
+
+    /**
+     * `M-y` — `yank-pop` (S-059 FR-6): заменяет предыдущую вставку `C-y`/`M-y`
+     * следующим более старым элементом ring. Вне цикла (`lastYank == null`,
+     * после любой другой команды/правки/тапа) — инертен, `null`.
+     */
+    fun yankPop(): Region? {
+        val previous = lastYank ?: return null
+        val text = killRing.older() ?: return null
+        val inserted = replaceRange(previous.start, previous.endExclusive, text) ?: return null
+        lastYank = inserted
+        publishMarkState(null, inserted.endExclusive)
+        return inserted
+    }
+
+    /** Цикл `M-y` открыт (после `C-y`/`M-y`, без других команд). */
+    val yankPopAvailable: Boolean get() = lastYank != null
+
+    /**
+     * `C-g`/тап/набор/смена буфера — снять регион (S-059 FR-2). Идемпотентно.
+     */
+    fun clearMark() {
+        clearMarkCycle()
+    }
+
+    /**
+     * Общая замена диапазона [start, endExclusive) на [text] одним изменением
+     * буфера (S-059 FR-5: «вставка — через существующий путь правки»).
+     * `null` — буфер не загружен или правка невозможна.
+     */
+    private fun replaceRange(start: Int, endExclusive: Int, text: String): Region? {
+        val loaded = _state.value as? EditorState.Loaded ?: return null
+        val buffer = loaded.buffer
+        val full = buffer.editableText()
+        val from = start.coerceIn(0, full.length)
+        val to = endExclusive.coerceIn(from, full.length)
+        val next = buffer.withEditableText(
+            full.substring(0, from) + text + full.substring(to),
+        )
+        if (next === buffer) return null
+        applyMxEdit(next, editedLine = lineOfAbsoluteOffset(buffer, from))
+        val after = (from + text.length).coerceAtMost(next.editableText().length)
+        selectionStart = after
+        selectionEnd = after
+        selectionToken++
+        _selectionRequest.value = EditorSelectionRequest(after, after, selectionToken)
+        if (currentEditWindow != null) {
+            // Окно S-029 следует за курсором — существующий путь.
+            val document = motionDocument(next)
+            val line = document.lineOfOffset(after)
+            windowController?.ensureVisible(EditorWindow(line, line))
+            currentEditWindow = windowController?.window
+            publishWindow()
+        }
+        return Region(from, after)
+    }
+
+    /** Публикует регион [mark, point] полю (оба режима, S-059 FR-3). */
+    private fun publishRegion(markOffset: Int, point: Int) {
+        val start = minOf(markOffset, point)
+        val end = maxOf(markOffset, point)
+        selectionStart = start
+        selectionEnd = end
+        selectionToken++
+        _selectionRequest.value = EditorSelectionRequest(start, end, selectionToken)
+    }
+
+    /**
+     * Снимает регион и цикл yank-pop без публикации (S-059 FR-2/FR-6): набор,
+     * загрузка/выгрузка буфера, undo. Отдельный от [clearMark] вход, чтобы
+     * правки не платили лишней публикацией состояния.
+     */
+    private fun clearMarkCycle() {
+        if (mark == null && lastYank == null) return
+        mark = null
+        lastYank = null
+        publishMarkState(null, selectionEnd)
+    }
+
+    /** Сбрасывает регион/цикл и публикует состояние снятия (загрузка буфера). */
+    private fun resetMark() {
+        mark = null
+        lastYank = null
+        publishMarkState(null, 0)
+    }
+
+    private fun publishMarkState(markOffset: Int?, point: Int) {
+        val start = if (markOffset == null) selectionStart else minOf(markOffset, point)
+        val end = if (markOffset == null) selectionEnd else maxOf(markOffset, point)
+        markToken++
+        _markState.value = MarkState(
+            mark = markOffset,
+            start = start,
+            endExclusive = end,
+            yankPopAvailable = lastYank != null,
+            token = markToken,
         )
     }
 
@@ -2002,7 +2250,8 @@ class EditorViewModel(
     private fun publishSelection(start: Int, end: Int) {
         selectionStart = start
         selectionEnd = end
-        if (currentEditWindow == null) return
+        // S-059 FR-3 (T-314): в оконном режиме публикуем тоже — экран держит
+        // selectionRequest как источник истины и для синхронной правки.
         selectionToken++
         _selectionRequest.value = EditorSelectionRequest(start, end, selectionToken)
     }

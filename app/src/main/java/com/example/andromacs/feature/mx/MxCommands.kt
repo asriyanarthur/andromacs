@@ -65,6 +65,13 @@ object MxCommands {
     // active `<YYYY-MM-DD Day>` timestamp at the editor cursor.
     const val ORG_TIME_STAMP = "org-time-stamp"
 
+    // S-059 FR-2/FR-4/FR-5/FR-6 (T-314): mark/region и kill-ring редактора —
+    // запасной вход в M-x (Emacs-имена команд). Регистр/id — Emacs.
+    const val SET_MARK_COMMAND = "set-mark-command"
+    const val KILL_RING_SAVE = "kill-ring-save"
+    const val YANK = "yank"
+    const val YANK_POP = "yank-pop"
+
     // S-044 FR-R1/FR-R3 (T-256; ред. T-265): interactive buffer replacement
     // from the cursor. `replace-string` is an ALIAS of query-replace.
     const val QUERY_REPLACE = "query-replace"
@@ -363,6 +370,36 @@ object MxCommands {
         ),
 
         // ---- EDITOR-only ------------------------------------------------
+        // S-059 FR-2/FR-4/FR-5/FR-6 (T-314): mark/region и kill-ring —
+        // запасной вход, когда клавиатура без Ctrl/Alt (aliases — по смыслу).
+        MxCommand(
+            id = KILL_RING_SAVE,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_kill_ring_save,
+            aliases = listOf("копировать", "скопировать регион", "copy", "m-w"),
+            modes = setOf(MxMode.EDITOR),
+        ),
+        MxCommand(
+            id = SET_MARK_COMMAND,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_set_mark_command,
+            aliases = listOf("выделить", "начать выделение", "mark", "c-spc"),
+            modes = setOf(MxMode.EDITOR),
+        ),
+        MxCommand(
+            id = YANK,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_yank,
+            aliases = listOf("вставить", "вставка", "paste", "c-y"),
+            modes = setOf(MxMode.EDITOR),
+        ),
+        MxCommand(
+            id = YANK_POP,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_yank_pop,
+            aliases = listOf("история вставок", "предыдущая вставка", "yank-pop", "m-y"),
+            modes = setOf(MxMode.EDITOR),
+        ),
         // S-043 FR-12 (T-255): активный timestamp сегодня в курсор (алиас
         // insert-date — emacs-имя org-time-stamp остаётся id).
         MxCommand(
@@ -419,8 +456,9 @@ object MxCommands {
 
     /**
      * Editor-only entries: commands whose only mode is [MxMode.EDITOR]
-     * (`org-time-stamp`, `save-buffer`, `undo`, `undo-redo`). Derived from the
-     * registry; kept as a named view for the S-038 §5.6 tests/comments.
+     * (`org-time-stamp`, `save-buffer`, `undo`, `undo-redo`, and the S-059
+     * mark/kill-ring quartet). Derived from the registry; kept as a named view
+     * for the S-038 §5.6 tests/comments.
      */
     val EDITOR_FILE: List<MxCommand> =
         REGISTRY.filter { it.modes == setOf(MxMode.EDITOR) }

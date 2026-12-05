@@ -34,6 +34,21 @@ enum class EmacsKey(val logName: String, val motion: EmacsMotion.Command?) {
      * point to center / top / bottom of the window. Point does not move.
      */
     RECENTER("recenter-top-bottom", null),
+
+    /**
+     * `C-SPC` (`C-@` alias) — `set-mark-command` (S-059 FR-2, T-314): mark =
+     * point; the following motions extend the region.
+     */
+    SET_MARK("set-mark-command", null),
+
+    /** `M-w` — `kill-ring-save` (S-059 FR-4, T-314): region → clipboard + ring. */
+    KILL_RING_SAVE("kill-ring-save", null),
+
+    /** `C-y` — `yank` (S-059 FR-5, T-314): insert the ring head at point. */
+    YANK("yank", null),
+
+    /** `M-y` — `yank-pop` (S-059 FR-6, T-314): replace the last yank with an older one. */
+    YANK_POP("yank-pop", null),
     ;
 
     companion object {
@@ -58,6 +73,11 @@ enum class EmacsKey(val logName: String, val motion: EmacsMotion.Command?) {
                     'r' -> ISEARCH_BACKWARD
                     'g' -> KEYBOARD_QUIT
                     'l' -> RECENTER
+                    'y' -> YANK
+                    // C-SPC: on Android/Compose the space key reports `' '` with
+                    // Ctrl held; `C-@` (NUL) is Emacs' alias of the same command
+                    // (S-059 FR-2). Both map to the mark command.
+                    ' ', '@', '\u0000' -> SET_MARK
                     else -> null
                 }
             } else if (alt) {
@@ -67,6 +87,8 @@ enum class EmacsKey(val logName: String, val motion: EmacsMotion.Command?) {
                     'v' -> SCROLL_DOWN
                     '<' -> BEGINNING_OF_BUFFER
                     '>' -> END_OF_BUFFER
+                    'w' -> KILL_RING_SAVE
+                    'y' -> YANK_POP
                     else -> null
                 }
             } else {
@@ -96,6 +118,9 @@ enum class EmacsKey(val logName: String, val motion: EmacsMotion.Command?) {
                     Key.R -> ISEARCH_BACKWARD
                     Key.G -> KEYBOARD_QUIT
                     Key.L -> RECENTER
+                    Key.Y -> YANK
+                    // Ctrl+Space / Ctrl+2 (US `@`) — `C-SPC`/`C-@` (S-059 FR-2).
+                    Key.Spacebar, Key.Two -> SET_MARK
                     else -> null
                 }
             } else if (alt) {
@@ -105,6 +130,8 @@ enum class EmacsKey(val logName: String, val motion: EmacsMotion.Command?) {
                     key == Key.V -> SCROLL_DOWN
                     key == Key.Comma && shift -> BEGINNING_OF_BUFFER
                     key == Key.Period && shift -> END_OF_BUFFER
+                    key == Key.W -> KILL_RING_SAVE
+                    key == Key.Y -> YANK_POP
                     else -> null
                 }
             } else {

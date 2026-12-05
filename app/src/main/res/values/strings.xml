@@ -217,6 +217,13 @@
     <string name="editor_mx_save_first">Сохраните буфер перед переходом</string>
     <!-- T-236 (S-009 §18 FR-ID7): org-id-get-create в редакторе. -->
     <string name="editor_id_exists">У заголовка уже есть ID</string>
+    <!-- S-059 FR-4/§7 (T-314): mark/region + kill-ring редактора. -->
+    <string name="editor_no_mark">Mark is not set</string>
+    <string name="editor_mark_region">Mark · регион %1$d</string>
+    <string name="mx_desc_set_mark_command">Поставить mark (начало региона)</string>
+    <string name="mx_desc_kill_ring_save">Скопировать регион</string>
+    <string name="mx_desc_yank">Вставить последнее скопированное</string>
+    <string name="mx_desc_yank_pop">Вставить предыдущее из истории</string>
     <!-- S-044 FR-R1/FR-R3 (T-256): query-replace буфера через M-x. -->
     <string name="mx_desc_query_replace">Замена в буфере с подтверждением</string>
     <string name="mx_desc_query_replace_regexp">Замена в буфере по regex (Java)</string>

@@ -1,0 +1,298 @@
+package com.example.andromacs.feature.editor
+
+import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.editor.EmacsMotion
+import com.example.andromacs.core.io.FileFingerprint
+import com.example.andromacs.core.io.save.SaveOutcome
+import com.example.andromacs.core.io.save.SaveSuccess
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.LogRecord
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * JVM tests of the editor mark/region and kill-ring (S-059 FR-1…FR-6,
+ * AC-1/AC-2, T-314): `C-SPC` starts/extends the region, `M-w` copies,
+ * `C-y`/`M-y` yank and yank-pop as ordinary edits, and the cycle ends on any
+ * other input.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class EditorViewModelMarkTest {
+
+    private val mainDispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(mainDispatcher)
+        AppLog.reset()
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+        AppLog.reset()
+    }
+
+    private class FakeEditorRepository(private val text: String) : EditorDocumentRepository {
+        override suspend fun load(relativePath: String): EditorLoadResult =
+            EditorLoadResult.Loaded(EditorBuffer.fromText(text))
+
+        override suspend fun revision(relativePath: String): Long? = 5L
+    }
+
+    private class FakeSaveRepository : EditorSaveRepository {
+        override suspend fun save(relativePath: String, bytes: ByteArray): SaveOutcome =
+            SaveOutcome.Saved(
+                SaveSuccess(relativePath, FileFingerprint.of(bytes), revision = 6L, usedFallback = false),
+            )
+    }
+
+    private fun TestScope.loaded(text: String): EditorViewModel {
+        val viewModel = EditorViewModel(
+            relativePath = "todo.org",
+            repository = FakeEditorRepository(text),
+            saveRepository = FakeSaveRepository(),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        return viewModel
+    }
+
+    private fun EditorViewModel.text(): String =
+        (state.value as EditorState.Loaded).buffer.editableText()
+
+    private fun EditorViewModel.move(command: EmacsMotion.Command, offset: Int): Int =
+        requireNotNull(movePoint(command, offset, viewportLines = 40, source = "hardware"))
+
+    // --- mark / region ------------------------------------------------------
+
+    @Test
+    fun `setMark starts an empty region and publishes it`() = runTest {
+        val viewModel = loaded("hello world\n")
+        assertFalse(viewModel.markState.value.active)
+        assertTrue(viewModel.setMark(6))
+        val mark = viewModel.markState.value
+        assertTrue(mark.active)
+        assertEquals(6, mark.mark)
+        assertEquals(6, mark.start)
+        assertEquals(6, mark.endExclusive)
+        assertEquals(0, mark.length)
+    }
+
+    @Test
+    fun `motion with an active mark extends the published region`() = runTest {
+        val viewModel = loaded("hello world\n")
+        viewModel.setMark(0)
+        val point = viewModel.move(EmacsMotion.Command.FORWARD_WORD, 0)
+        assertEquals(5, point)
+        val mark = viewModel.markState.value
+        assertEquals(0, mark.mark)
+        assertEquals(0, mark.start)
+        assertEquals(5, mark.endExclusive)
+        assertEquals(5, mark.length)
+        // The field receives the region, not a collapsed cursor.
+        val request = requireNotNull(viewModel.selectionRequest.value)
+        assertEquals(0, request.start)
+        assertEquals(5, request.end)
+    }
+
+    @Test
+    fun `region stays sorted when point moves before the mark`() = runTest {
+        val viewModel = loaded("hello world\n")
+        viewModel.setMark(6)
+        viewModel.move(EmacsMotion.Command.BACKWARD_WORD, 6)
+        val mark = viewModel.markState.value
+        assertEquals(6, mark.mark)
+        assertEquals(0, mark.start)
+        assertEquals(6, mark.endExclusive)
+    }
+
+    @Test
+    fun `user selection report clears the mark`() = runTest {
+        val viewModel = loaded("hello world\n")
+        viewModel.setMark(0)
+        viewModel.move(EmacsMotion.Command.FORWARD_WORD, 0)
+        // A tap/typing report arrives through the screen's onSelectionChanged.
+        viewModel.onSelectionChanged(2, 2)
+        assertFalse(viewModel.markState.value.active)
+        // The next motion is a plain cursor move again.
+        val point = viewModel.move(EmacsMotion.Command.FORWARD_CHAR, 2)
+        assertEquals(3, point)
+        assertEquals(3, viewModel.markState.value.start)
+        assertEquals(3, viewModel.markState.value.endExclusive)
+    }
+
+    @Test
+    fun `editing the buffer clears the mark`() = runTest {
+        val viewModel = loaded("hello world\n")
+        viewModel.setMark(0)
+        viewModel.onTextChanged("hello world!\n")
+        assertFalse(viewModel.markState.value.active)
+    }
+
+    @Test
+    fun `repeated setMark moves the mark to the new point`() = runTest {
+        val viewModel = loaded("hello world\n")
+        viewModel.setMark(0)
+        viewModel.setMark(6)
+        assertEquals(6, viewModel.markState.value.mark)
+        assertEquals(6, viewModel.markState.value.start)
+    }
+
+    // --- M-w / C-y / M-y ----------------------------------------------------
+
+    @Test
+    fun `killRingSave copies the region and pushes the ring`() = runTest {
+        val viewModel = loaded("hello world\n")
+        viewModel.setMark(0)
+        viewModel.move(EmacsMotion.Command.FORWARD_WORD, 0)
+        val copied = viewModel.killRingSave(0, 5)
+        assertEquals("hello", copied)
+        assertEquals("hello", viewModel.killRingHead())
+        // Copy does not touch the buffer.
+        assertEquals("hello world\n", viewModel.text())
+        assertFalse(viewModel.isDirty)
+    }
+
+    @Test
+    fun `killRingSave of an empty or missing region is a no-op`() = runTest {
+        val viewModel = loaded("hello world\n")
+        assertNull(viewModel.killRingSave(3, 3))
+        assertNull(viewModel.killRingHead())
+        // Out-of-range clamp collapses to empty as well.
+        assertNull(viewModel.killRingSave(500, 600))
+    }
+
+    @Test
+    fun `yank inserts the ring head at point as one edit`() = runTest {
+        val viewModel = loaded("hello world\n")
+        viewModel.killRingSave(0, 5)
+        val inserted = requireNotNull(viewModel.yank(11))
+        assertEquals(11, inserted.start)
+        assertEquals(16, inserted.endExclusive)
+        assertEquals("hello worldhello\n", viewModel.text())
+        assertTrue(viewModel.isDirty)
+        assertTrue(viewModel.historyState.value.canUndo)
+        // Undo restores the pre-yank buffer in one step.
+        viewModel.undo()
+        assertEquals("hello world\n", viewModel.text())
+    }
+
+    @Test
+    fun `yank with an active region replaces it`() = runTest {
+        val viewModel = loaded("aaa bbb\n")
+        viewModel.killRingSave(4, 7) // "bbb"
+        viewModel.setMark(0)
+        viewModel.movePoint(EmacsMotion.Command.FORWARD_WORD, 0, 40, "hardware") // 0..3
+        val inserted = requireNotNull(viewModel.yank(3))
+        assertEquals("bbb bbb\n", viewModel.text())
+        assertEquals(0, inserted.start)
+        assertEquals(3, inserted.endExclusive)
+        // The region is deactivated by yank.
+        assertFalse(viewModel.markState.value.active)
+    }
+
+    @Test
+    fun `yank of an empty ring is inert`() = runTest {
+        val viewModel = loaded("hello\n")
+        assertNull(viewModel.yank(0))
+        assertEquals("hello\n", viewModel.text())
+        assertFalse(viewModel.isDirty)
+    }
+
+    @Test
+    fun `yankPop replaces the last yank with an older ring item`() = runTest {
+        val viewModel = loaded("one two three\n")
+        viewModel.killRingSave(0, 3) // "one"
+        viewModel.killRingSave(4, 7) // "two"
+        // Head is "two".
+        // Point 13 = end of the first line: the yank appends before `\n`.
+        val first = requireNotNull(viewModel.yank(13))
+        assertEquals("one two threetwo\n", viewModel.text())
+        assertEquals("two", viewModel.text().substring(first.start, first.endExclusive))
+        // M-y swaps the insertion for the previous kill "one".
+        val popped = requireNotNull(viewModel.yankPop())
+        assertEquals("one two threeone\n", viewModel.text())
+        assertEquals("one", viewModel.text().substring(popped.start, popped.endExclusive))
+        assertEquals(first.start, popped.start)
+        // One undo step per replacement: undo brings "two" back.
+        viewModel.undo()
+        assertEquals("one two threetwo\n", viewModel.text())
+    }
+
+    @Test
+    fun `yankPop outside the cycle is inert`() = runTest {
+        val viewModel = loaded("hello\n")
+        viewModel.killRingSave(0, 5)
+        assertNull(viewModel.yankPop())
+        assertEquals("hello\n", viewModel.text())
+    }
+
+    @Test
+    fun `any other edit ends the yank cycle`() = runTest {
+        val viewModel = loaded("one two\n")
+        viewModel.killRingSave(0, 3) // "one"
+        viewModel.killRingSave(4, 7) // "two"
+        viewModel.yank(7)
+        assertTrue(viewModel.yankPopAvailable)
+        // Typing after the yank closes the cycle (Emacs: yank-pop not allowed).
+        viewModel.onTextChanged(viewModel.text() + "x")
+        assertFalse(viewModel.yankPopAvailable)
+        assertNull(viewModel.yankPop())
+    }
+
+    @Test
+    fun `clearMark drops the region and the yank cycle`() = runTest {
+        val viewModel = loaded("hello\n")
+        viewModel.killRingSave(0, 5)
+        viewModel.yank(5)
+        viewModel.setMark(2)
+        viewModel.clearMark()
+        assertFalse(viewModel.markState.value.active)
+        assertFalse(viewModel.yankPopAvailable)
+    }
+
+    @Test
+    fun `kill ring survives a buffer reload but the mark does not`() = runTest {
+        val viewModel = loaded("hello\n")
+        viewModel.killRingSave(0, 5)
+        viewModel.setMark(1)
+        viewModel.load()
+        advanceUntilIdle()
+        // S-059 §6: the ring lives in the VM; the region does not survive.
+        assertEquals("hello", viewModel.killRingHead())
+        assertFalse(viewModel.markState.value.active)
+    }
+
+    @Test
+    fun `movement commands keep journaling without buffer content`() = runTest {
+        val viewModel = loaded("secret-content\n")
+        viewModel.setMark(0)
+        viewModel.move(EmacsMotion.Command.FORWARD_WORD, 0)
+        val events = AppLog.log.recentRecords().filterIsInstance<LogRecord.Event>()
+            .filter { it.name == "ui.editor.emacs_key" }
+        assertEquals("forward-word", events.last().attributes["command"])
+        for (record in AppLog.log.recentRecords()) {
+            for (value in record.attributes.values) {
+                assertFalse(value.contains("secret-content"))
+            }
+        }
+        assertNotNull(viewModel.selectionRequest.value)
+    }
+}
