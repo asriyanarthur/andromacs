@@ -1,7 +1,7 @@
 # T-312: isearch во всех режимах
 
 - **ID:** T-312
-- **Статус:** `in_progress`
+- **Статус:** `todo`
 - **Milestone:** M79
 - **Связь со спецификацией:** [S-058](../specs/S-058-emacs-keys-all-modes.md)
   FR-1/FR-5

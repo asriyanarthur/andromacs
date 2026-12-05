@@ -1,7 +1,7 @@
 # T-313: `M-s o` — occur из Emacs
 
 - **ID:** T-313
-- **Статус:** `in_progress`
+- **Статус:** `todo`
 - **Milestone:** M79
 - **Связь со спецификацией:** [S-058](../specs/S-058-emacs-keys-all-modes.md)
   FR-6

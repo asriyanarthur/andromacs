@@ -7,12 +7,14 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-06 (M76/M77/M78 закрыты).
+> Дата последнего обновления: 2026-12-06 (M79/M80 запланированы, код не начат).
 
 ## Сейчас
 
-- **M79/M80 (2026-12-06):** спеки S-058/S-059 приняты; задачи T-310…T-316 в
-  работе — [T-310](tasks/T-310-screen-keyboard-layer.md)…[T-316](tasks/T-316-version-point-mark.md).
+- **M79/M80 (2026-12-06):** спеки S-058/S-059 приняты; задачи T-310…T-316
+  запланированы, код не начат — точка возобновления:
+  [HANDOFF](HANDOFF.md); [T-310](tasks/T-310-screen-keyboard-layer.md)…
+  [T-316](tasks/T-316-version-point-mark.md).
 - **M75/M74/M73** закрыты 2026-12-05; **M72/M71/M70, S-049, T-295** — ранее —
   [архив](history/milestones/README.md).
 - **Процесс (T-296, 2026-12-04):** быстрый режим — DEFAULT; R-REVIEW-IND; регресс-гейт; субагенты разрешены.
@@ -40,8 +42,8 @@
   умолчанию; субагенты разрешены (2026-12-04), независимое ревью R-REVIEW-IND;
   машинное (пути, RAM, ntfy) — `~/.config/opencode/AGENTS.md` (не коммитится).
 - **Гейты и проверки:** docs/15 § «Инфраструктура проверок». Хуки: pre-commit
-  (docs-lint) + commit-msg (fixture-guard) — активны (T-296); pre-push **спит**
-  (git remote нет; бэкап-remote владелец сделает позже).
+  (docs-lint) + commit-msg (fixture-guard) + pre-push (`check.sh`) — активны
+  (T-296); remote — GitHub по SSH (2026-12-06).
 - **Окружение:** `scripts/env.sh` — автодетект JDK/SDK/adb; visual sanity —
   `scripts/visual-sanity.sh` (артефакты light/dark + hierarchy).
 - **Перф-базы:** канон — эмулятор (OQ-018 закрыт); цифры —
@@ -53,7 +55,7 @@
 
 - **GPLv3:** юридический разбор Emacs-дистрибутива — до публичного релиза (поправка ADR-0018).
 - **Release-сборка не подписана** — выпускается только debug.
-- **Бэкап/CI:** git remote появится позже (решение владельца 2026-12-04, п.2 ревью).
+- **Бэкап/CI:** remote GitHub есть (SSH, 2026-12-06); CI не настроен.
 - Полный список: [docs/OPEN-QUESTIONS.md](OPEN-QUESTIONS.md).
 
 ## Текущие решения, которые можно отменить позже (temporary)

@@ -1,7 +1,7 @@
 # T-314: Kill-ring и mark/region в редакторе
 
 - **ID:** T-314
-- **Статус:** `in_progress`
+- **Статус:** `todo`
 - **Milestone:** M80
 - **Связь со спецификацией:** [S-059](../specs/S-059-mark-copy-yank.md)
   FR-1…FR-6

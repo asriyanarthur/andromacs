@@ -1,7 +1,7 @@
 # T-316: Просмотр версии — read-only point/mark
 
 - **ID:** T-316
-- **Статус:** `in_progress`
+- **Статус:** `todo`
 - **Milestone:** M80
 - **Связь со спецификацией:** [S-059](../specs/S-059-mark-copy-yank.md)
   FR-8, FR-1…FR-6
