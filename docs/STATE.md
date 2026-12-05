@@ -7,18 +7,18 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-05 (ревью M73 пройдено; T-302 — фикс IME/drawer).
+> Дата последнего обновления: 2026-12-05 (M73/M74 закрыты — «принимаю»).
 
 ## Сейчас
 
-- **S-054 (M73) — ревью пройдено, AC ожидается**: настройка
-  `org-tags-exclude-from-inheritance`; T-297…T-300 — done, T-301 — dogfood
-  владельца. Ревью R-REVIEW-IND 2026-12-05: 0 blocker/major, 4 minor —
-  [отчёт](reviews/S-054-review-tags-exclusion.md) (D-1/D-2/D-4 исправлены,
-  D-3 → T-302). Исполнитель — deepseek 4.1 flash (selectel).
-- **T-302 (M74, AC ожидается)**: файловый drawer входит в подавление IME
-  повестки (ревью M73 D-3); тест-обход T-301 снят с флоу 00/109; деплой
-  `1d621c6` — [T-302](tasks/T-302-drawer-ime-fix.md).
+- **M74 закрыт 2026-12-05** («принимаю»): IME повестки не перекрывает
+  файловый drawer — `fileDrawerOpen` в подавлении ввода; тест-обход T-301
+  снят — [T-302](tasks/T-302-drawer-ime-fix.md), [архив](history/milestones/M74.md).
+- **M73 закрыт 2026-12-05** («принимаю»): настройка
+  `org-tags-exclude-from-inheritance` (список не наследуемых тегов в
+  org-запросах); ревью R-REVIEW-IND — 0 blocker/major —
+  [отчёт](reviews/S-054-review-tags-exclusion.md), [архив](history/milestones/M73.md).
+  Исполнитель — deepseek 4.1 flash (selectel).
 - **M72 (S-053 FR-7) закрыт 2026-12-04** (проверка T-293): журнал пишет
   `source=ime`, флейк R-INSTR устранён — [T-294](tasks/T-294-agenda-key-journal-source.md).
 - **Справка по org-запросу** (T-295): разделы «Файл и категория», «Приоритет и уровень», «Текст заголовка».
@@ -30,7 +30,9 @@
 - **Процесс (T-296, 2026-12-04):** быстрый режим — DEFAULT; независимое ревью
   R-REVIEW-IND; еженедельный регресс-гейт по расписанию; запрет субагентов снят.
 - **Тестовая база:** M73 unit 1094/0 (`:app`), bridge self-test 262/0,
-  Maestro 109 `--only 00,109` 2/2; M72: connected 407/407, agenda 96/96.
+  Maestro 109 `--only 00,109` 2/2; M74: unit `:app` зелёный,
+  `AgendaScreenTest` 78/78, Maestro 00/109 2/2 без обхода; M72: connected
+  407/407, agenda 96/96.
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)
@@ -40,11 +42,11 @@
 
 | Milestone | Суть | Спека/ADR | Статус |
 |---|---|---|---|
-| M69 | Глобальный org-clock-out + isearch в *Clocktable* (30/29/16/10/10) | S-052 | закрыт 2026-12-03 («принимаю») — [архив](history/milestones/M69.md) |
 | M70 | Редактируемая agenda: курсор строки, `f`/`b`, `t` | S-053 | закрыт 2026-12-04 («принимаю») — [архив](history/milestones/M70.md) |
 | M71 | Повестка: `RET`/Enter открывает строку как тап | S-053 FR-11 | закрыт 2026-12-04 («подтверждаю», T-293) — [архив](history/milestones/M71.md) |
 | M72 | Повестка: честный `source` в журнале клавиш, стабильный R-INSTR | S-053 FR-7 | закрыт 2026-12-04 (T-294) — [архив](history/milestones/M72.md) |
-| M73 | Не наследуемые теги в поиске (`org-tags-exclude-from-inheritance`) | S-054 | AC ожидается (dogfood владельца); T-298…T-301 ждут R-REVIEW-IND — [T-301](tasks/T-301-m73-gate-deploy.md) |
+| M73 | Не наследуемые теги в поиске (`org-tags-exclude-from-inheritance`) | S-054 | закрыт 2026-12-05 («принимаю»; ревью 0 blocker/major) — [архив](history/milestones/M73.md) |
+| M74 | IME повестки не перекрывает файловый drawer | T-302 (ревью M73 D-3) | закрыт 2026-12-05 («принимаю») — [архив](history/milestones/M74.md) |
 
 ## Инфраструктура и процесс (текущее)
 

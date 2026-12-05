@@ -1,10 +1,9 @@
 # T-301: гейт M73 — Maestro 109, visual sanity, деплой, документы (S-054 AC-6/AC-7)
 
 - **ID:** T-301
-- **Статус:** `in-progress` (ревью R-REVIEW-IND пройдено 2026-12-05 —
-  [отчёт](../reviews/S-054-review-tags-exclusion.md), 0 blocker/major;
-  minor D-1/D-2 исправлены primary, D-3 → [T-302](T-302-drawer-ime-fix.md);
-  AC-5 ожидается — dogfood владельца, milestone закрывает primary)
+- **Статус:** `done` (2026-12-05; AC-1…AC-6 подтверждены проверками, AC-7 —
+  владелец «принимаю» по dogfood-чек-листу; M73 закрыт, архив
+  [M73](../history/milestones/M73.md))
 - **Milestone:** M73
 - **Связь со спецификацией:** [S-054](../specs/S-054-tags-exclude-from-inheritance.md) AC-6, AC-7
 - **Обоснование выбора движка:** `Emacs-sidecar` (флоу проверяет org-запросы

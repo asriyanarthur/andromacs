@@ -1,12 +1,15 @@
 # S-054: Не наследуемые теги в org-запросах (org-tags-exclude-from-inheritance)
 
 - **ID:** S-054
-- **Статус:** `accepted` (2026-12-04, решение владельца: «создай таск файлы
-  и передай на реализацию модели deepseek 4.1 flash от selectel»).
-  Proposal создан 2026-12-04 по запросу владельца («сделай пропозал на
-  настройку которая управляет списком не наследуемых тегов в поиске:
-  org-tags-exclude-from-inheritance»). Задачи T-297…T-301 созданы (R-TASK);
-  исполнитель — deepseek 4.1 flash (selectel), последовательно (R-PARALLEL).
+- **Статус:** `implemented` (2026-12-05, M73 закрыт: AC-1…AC-7 подтверждены
+  проверками, AC-7 — владельцем «принимаю» по dogfood-чек-листу T-301;
+  ревью R-REVIEW-IND — [отчёт](../reviews/S-054-review-tags-exclusion.md),
+  0 blocker/major; D-3 → M74/T-302). Accepted 2026-12-04, решение владельца:
+  «создай таск файлы и передай на реализацию модели deepseek 4.1 flash от
+  selectel». Proposal создан 2026-12-04 по запросу владельца («сделай пропозал
+  на настройку которая управляет списком не наследуемых тегов в поиске:
+  org-tags-exclude-from-inheritance»). Задачи T-297…T-301; исполнитель —
+  deepseek 4.1 flash (selectel), последовательно (R-PARALLEL).
 - **Связанные ADR:** [0018](../adr/0018-emacs-stays-org-query-engine.md)
   (org-запросы — только движок; нативный MATCH-матчер отложен),
   [0005](../adr/0005-emacs-is-optional-sidecar.md) (движок опционален),
