@@ -174,8 +174,10 @@ enum class AgendaDateKind {
     DEADLINE,
     /**
      * An active timestamp taken from the entry **body** because the headline
-     * has no planning date (S-031 FR-A5, T-303). It behaves like scheduled for
-     * the overdue tag (`Sched. Nx:`), as Emacs does for a dated body.
+     * has no planning date (S-031 FR-A5, T-303). It dates the row — the task
+     * appears under that date — but it is **not** a schedule: Emacs never puts
+     * such a row into its overdue section, so [AgendaEntry.isOverdue] is
+     * `false` for it and no `Sched. Nx:` suffix is built (T-305, S-031 FR-A6).
      */
     BODY,
 }
@@ -317,13 +319,17 @@ object AgendaEntryMapper {
         isDone: Boolean = false,
     ): AgendaEntry {
         require(!weekEnd.isBefore(today)) { "weekEnd must not be before today" }
+        // T-305: a plain body timestamp is a dated row, not a schedule — Emacs
+        // never treats it as overdue, so neither the `Sched. Nx:` suffix nor the
+        // warning should ever be built for it.
+        val overdue = dueDate != null && dueDate.isBefore(today) && dateKind != AgendaDateKind.BODY
         return AgendaEntry(
             headline = headline,
             filePath = filePath,
             startLine = startLine,
             dueDate = dueDate,
             todoKeyword = todoKeyword,
-            isOverdue = dueDate != null && dueDate.isBefore(today),
+            isOverdue = overdue,
             isToday = dueDate != null && dueDate == today,
             isThisWeek = dueDate != null && !dueDate.isBefore(today) && dueDate.isBefore(weekEnd),
             tags = tags,

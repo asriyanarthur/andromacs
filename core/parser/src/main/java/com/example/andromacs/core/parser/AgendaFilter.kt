@@ -41,6 +41,7 @@ object AgendaFilters {
             today = groups.today.filter(filter::matches),
             thisWeek = groups.thisWeek.filter(filter::matches),
             noDate = groups.noDate.filter(filter::matches),
+            pastBody = groups.pastBody.filter(filter::matches),
         )
     }
 
@@ -67,5 +68,5 @@ object AgendaFilters {
             .sorted()
 
     private fun allEntries(groups: AgendaGroups): List<AgendaEntry> =
-        groups.overdue + groups.today + groups.thisWeek + groups.noDate
+        groups.overdue + groups.today + groups.thisWeek + groups.noDate + groups.pastBody
 }

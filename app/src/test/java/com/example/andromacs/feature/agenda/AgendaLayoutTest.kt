@@ -56,6 +56,40 @@ class AgendaLayoutTest {
     )
 
     @Test
+    fun dates_pastBodyRowIsNotPrintedOnTheTodayLine() {
+        // T-305: Emacs takes overdue from scheduled/deadline only; a past body
+        // timestamp stays outside the current window and must not appear on
+        // today's line (the dogfood bug).
+        val groups = AgendaGroups(
+            pastBody = listOf(entry(line = 9, due = today.minusDays(2500), kind = AgendaDateKind.BODY)),
+            today = listOf(entry(line = 1)),
+        )
+        val items = AgendaLayout.items(state(groups, AgendaViewMode.DATES))
+
+        val keys = items.filterIsInstance<AgendaLayoutItem.Row>().map { it.key }
+        assertEquals(listOf("dates-$today-a.org:1"), keys)
+        assertTrue(items.none { it.key == "dates-$today-a.org:9" })
+    }
+
+    @Test
+    fun dates_pastBodyRowIsShownUnderItsOwnDateInAShiftedWindow() {
+        // ... and it is still a dated row: a window containing its date prints
+        // it under that day, with no leader (Emacs parity).
+        val date = today.minusDays(14)
+        val windowOffset = -2
+        val groups = AgendaGroups(
+            pastBody = listOf(entry(line = 9, due = date, kind = AgendaDateKind.BODY)),
+        )
+        val items = AgendaLayout.items(
+            state(groups, AgendaViewMode.DATES).copy(weekOffset = windowOffset),
+        )
+
+        val row = items.filterIsInstance<AgendaLayoutItem.Row>().single()
+        assertEquals("dates-$date-a.org:9", row.key)
+        assertEquals("", row.leader)
+    }
+
+    @Test
     fun dates_rendersAllSevenDayHeadersAndRowsInGroupOrder() {
         // S-055 FR-W2: the week view prints every day of the window, even an
         // empty one; a day with rows keeps them right under its header.

@@ -118,7 +118,7 @@ object AgendaPresentation {
         if (viewMode != AgendaViewMode.DATES) return emptyList()
         val start = weekStart(today, weekOffset)
         val end = start.plusDays(7)
-        val dated = (groups.overdue + groups.today + groups.thisWeek)
+        val dated = (groups.overdue + groups.today + groups.thisWeek + groups.pastBody)
             .filter { entry -> entry.dueDate != null }
         val byDate = dated.groupBy { entry -> entry.dueDate as LocalDate }
         val result = mutableListOf<AgendaDayGroup>()
@@ -171,7 +171,7 @@ object AgendaPresentation {
     ): List<AgendaEntry> {
         val start = weekStart(today, weekOffset)
         val end = start.plusDays(7)
-        return (groups.overdue + groups.today + groups.thisWeek)
+        return (groups.overdue + groups.today + groups.thisWeek + groups.pastBody)
             .filter { entry ->
                 val due = entry.dueDate
                 due != null && !due.isBefore(start) && due.isBefore(end)

@@ -1,5 +1,6 @@
 package com.example.andromacs.feature.agenda
 
+import com.example.andromacs.core.parser.AgendaDateKind
 import com.example.andromacs.core.parser.AgendaDays
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaSection
@@ -194,12 +195,16 @@ object AgendaLayout {
 
         val byDate = LinkedHashMap<LocalDate, MutableList<AgendaEntry>>()
         val seen = HashSet<String>()
-        val source = state.groups.overdue + state.groups.today + state.groups.thisWeek
+        val source = state.groups.overdue + state.groups.today +
+            state.groups.thisWeek + state.groups.pastBody
         for (entry in source) {
             val due = entry.dueDate ?: continue
-            // Emacs prints a past row on today's line; in a shifted window the
-            // row keeps its own date and is dropped when outside the window.
-            val date = if (currentWeek && due.isBefore(today)) today else due
+            // Emacs prints a past PLANNED row on today's line; a past body
+            // timestamp is not a plan, so it stays under its own date and
+            // simply falls out of the current window (T-305). In a shifted
+            // window every row keeps its own date.
+            val planned = entry.dateKind != AgendaDateKind.BODY
+            val date = if (currentWeek && planned && due.isBefore(today)) today else due
             if (date !in window) continue
             // The buckets are disjoint by construction, but an engine answer
             // may repeat one `file:line`; a repeated LazyColumn key crashes the
@@ -214,7 +219,9 @@ object AgendaLayout {
                 // Overdue rows first on today's line, in DATE order (D-1 of the
                 // S-055 review: a timed overdue row must not jump over an
                 // untimed one — Emacs keeps the day's rows in date order).
-                val (past, own) = entries.partition { it.dueDate?.isBefore(today) == true }
+                val (past, own) = entries.partition {
+                    it.dateKind != AgendaDateKind.BODY && it.dueDate?.isBefore(today) == true
+                }
                 past.sortedWith(DATED_ORDER) + AgendaTimeOrder.orderDay(own)
             } else {
                 AgendaTimeOrder.orderDay(entries)

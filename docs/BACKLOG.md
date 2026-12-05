@@ -18,6 +18,7 @@
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
 | [T-304](tasks/T-304-agenda-week-emacs-output.md) — повестка «Даты»: недельный вывод как в org-agenda | [S-055](specs/S-055-agenda-week-emacs-output.md) | M76 | `in-progress` (AC-8 — dogfood) |
+| [T-305](tasks/T-305-overdue-scheduled-only.md) — «Просрочено» только для SCHEDULED/DEADLINE | [S-031](specs/S-031-emacs-like-agenda.md) FR-A6 | M76 | `in-progress` (AC-6 — dogfood) |
 
 Дальше — по новому запросу: новая спека → task-файлы → реализация.
 M75 (T-303) закрыт 2026-12-05 («принимаю»);

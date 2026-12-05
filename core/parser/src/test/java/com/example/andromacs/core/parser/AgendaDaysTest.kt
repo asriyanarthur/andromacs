@@ -186,6 +186,7 @@ class AgendaDaysTest {
         // Emacs prints no leader for a row without SCHEDULED/DEADLINE; an
         // engine row has no kind at all (S-055 §8, review D-3).
         assertNull(AgendaDays.weekLeader(entry("b", today, AgendaDateKind.BODY), today))
+        assertNull(AgendaDays.weekLeader(entry("b", today.minusDays(2), AgendaDateKind.BODY), today))
         assertNull(AgendaDays.weekLeader(entry("e", null, null), today))
         assertNull(AgendaDays.weekLeader(entry("legacy", today, null), today))
         // An overdue engine row still gets the scheduled warning: the row must
@@ -242,14 +243,15 @@ class AgendaDaysTest {
     }
 
     @Test
-    fun `body kind uses the scheduled suffix (T-303)`() {
+    fun `body kind has no overdue suffix (T-305)`() {
+        // Emacs takes overdue from scheduled/deadline only: a body timestamp
+        // dates the row but never makes it overdue, so no `Sched. Nx:`.
         val suffix = AgendaDays.overdueSuffix(
             entry("body", LocalDate.of(2026, 11, 14), AgendaDateKind.BODY),
             today = LocalDate.of(2026, 11, 15),
         )
 
-        assertEquals("Sched. 2x: <2026-11-14 Sat>", suffix?.text)
-        assertEquals(OrgFace.SCHED, suffix?.face)
+        assertNull(suffix)
     }
 
     @Test

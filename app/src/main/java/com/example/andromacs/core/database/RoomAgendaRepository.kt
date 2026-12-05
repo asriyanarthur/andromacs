@@ -40,6 +40,7 @@ class RoomAgendaRepository(
                 "today" to groups.todayCount.toString(),
                 "this_week" to groups.thisWeekCount.toString(),
                 "no_date" to groups.noDateCount.toString(),
+                "past_body" to groups.pastBodyCount.toString(),
                 "beyond_week" to groups.droppedBeyondWeek.toString(),
             ),
         )

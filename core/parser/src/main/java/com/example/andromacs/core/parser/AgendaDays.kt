@@ -126,6 +126,10 @@ object AgendaDays {
         val days = ChronoUnit.DAYS.between(date, day)
         return when {
             days > 0 -> when (entry.dateKind) {
+                // A body timestamp is not a schedule: no overdue leader at all
+                // (Emacs never prints such a row in the overdue block, T-305).
+                AgendaDateKind.BODY -> null
+
                 AgendaDateKind.DEADLINE ->
                     AgendaLeader(text = days.toString().padStart(2) + " d. ago:  ", face = OrgFace.WARNING)
 
@@ -162,7 +166,8 @@ object AgendaDays {
      *
      * - scheduled / unknown kind → `Sched. Nx: <yyyy-MM-dd Ddd>`, `N = days + 1`;
      * - deadline → `-Nd.: <yyyy-MM-dd Ddd>`, `N = days`;
-     * - no date or a date on/after [today] → `null` (nothing is overdue).
+     * - body timestamp and no date / a date on/after [today] → `null`:
+     *   Emacs takes overdue from scheduled/deadline only (T-305, FR-A6).
      *
      * `Ddd` is the English 3-letter weekday, as printed by Org.
      */
@@ -176,8 +181,11 @@ object AgendaDays {
             AgendaDateKind.DEADLINE ->
                 OverdueSuffix(text = "-${days}d.: $timestamp", face = OrgFace.WARNING)
 
-            AgendaDateKind.SCHEDULED, AgendaDateKind.BODY, null ->
+            AgendaDateKind.SCHEDULED, null ->
                 OverdueSuffix(text = "Sched. ${days + 1}x: $timestamp", face = OrgFace.SCHED)
+
+            AgendaDateKind.BODY ->
+                null
         }
     }
 

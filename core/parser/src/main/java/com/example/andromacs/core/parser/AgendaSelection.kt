@@ -21,6 +21,15 @@ data class AgendaGroups(
     val today: List<AgendaEntry> = emptyList(),
     val thisWeek: List<AgendaEntry> = emptyList(),
     val noDate: List<AgendaEntry> = emptyList(),
+    /**
+     * Dated rows in the past whose date is not a planning date (T-305):
+     * `dateKind == BODY` — a plain timestamp inside the task text. Emacs never
+     * puts such a row into its overdue section (`overdue = scheduled only`),
+     * and in the current window it is not printed at all; a shifted «Даты»
+     * window still shows it under its own date. Kept apart from [overdue] so
+     * the today line can never print it there.
+     */
+    val pastBody: List<AgendaEntry> = emptyList(),
     /** T-131: candidates received from the index. */
     val candidatesTotal: Int = 0,
     /** T-131: dropped by [AgendaSelector.isActiveTodo] (per-file done flag or no keyword). */
@@ -32,7 +41,9 @@ data class AgendaGroups(
     val todayCount: Int get() = today.size
     val thisWeekCount: Int get() = thisWeek.size
     val noDateCount: Int get() = noDate.size
-    val totalCount: Int get() = overdue.size + today.size + thisWeek.size + noDate.size
+    val pastBodyCount: Int get() = pastBody.size
+    val totalCount: Int get() =
+        overdue.size + today.size + thisWeek.size + noDate.size + pastBody.size
     /** T-131: sum of all groups, for diagnostics. */
     val groupedTotal: Int get() = totalCount
 }
@@ -48,7 +59,9 @@ data class AgendaGroups(
  *   setting fallback → default), so the agenda mixes files with different
  *   workflows correctly — no global keyword set participates here. Keywords
  *   unknown to the file's set stay active (the flag is `false` for them).
- * - `Overdue`: due date < [today];
+ * - `Overdue`: **planning** date (SCHEDULED/DEADLINE) < [today] — Emacs takes
+ *   overdue from scheduled/deadline only (T-305); a plain body timestamp in
+ *   the past is [AgendaGroups.pastBody], never [AgendaGroups.overdue];
  * - `Today`: due date == [today];
  * - `ThisWeek`: due date > today and < [weekEnd] (default `today + 7`,
  *   exclusive, matching [AgendaEntryMapper]);
@@ -73,8 +86,21 @@ object AgendaSelector {
 
         val droppedByDone = rows.size - candidates.size
 
+        // T-305: only a PLANNING date can be overdue (Emacs `org-agenda`:
+        // "scheduled tasks only"). An unknown kind (engine row, old index) keeps
+        // the previous behaviour — it lands in overdue, as S-031 §8 requires.
         val overdue = candidates
             .filter { entry -> entry.dueDate?.isBefore(today) == true }
+            .filter { entry -> entry.dateKind != AgendaDateKind.BODY }
+            .sortedWith(AGENDA_ORDER)
+
+        // A past body timestamp is not overdue at all: Emacs prints it under
+        // its own date, so it only shows up in a «Даты» window that contains
+        // that date (and in WEEK/LIST's dated groups it never was — its date
+        // is in the past).
+        val pastBody = candidates
+            .filter { entry -> entry.dueDate?.isBefore(today) == true }
+            .filter { entry -> entry.dateKind == AgendaDateKind.BODY }
             .sortedWith(AGENDA_ORDER)
 
         val todayEntries = candidates
@@ -100,6 +126,7 @@ object AgendaSelector {
             today = todayEntries,
             thisWeek = thisWeek,
             noDate = noDate,
+            pastBody = pastBody,
             candidatesTotal = rows.size,
             droppedByDoneKeyword = droppedByDone,
             droppedBeyondWeek = droppedBeyondWeek,

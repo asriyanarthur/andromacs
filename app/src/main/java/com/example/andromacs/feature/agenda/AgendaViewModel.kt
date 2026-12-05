@@ -317,6 +317,7 @@ class AgendaViewModel(
                     "today" to filtered.todayCount.toString(),
                     "this_week" to filtered.thisWeekCount.toString(),
                     "no_date" to filtered.noDateCount.toString(),
+                    "past_body" to filtered.pastBodyCount.toString(),
                     "total" to filtered.totalCount.toString(),
                     "filtered" to filter.isActive.toString(),
                 ),

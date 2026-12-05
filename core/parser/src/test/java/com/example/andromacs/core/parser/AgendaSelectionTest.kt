@@ -4,6 +4,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Agenda selection/grouping tests (T-038). */
@@ -160,6 +161,41 @@ class AgendaSelectionTest {
         assertEquals(emptyList<String>(), groups.noDate.map { it.headline })
         assertEquals(AgendaDateKind.BODY, groups.today.single().dateKind)
         assertEquals(LocalTime.of(19, 0), groups.thisWeek.single().startTime)
+    }
+
+    /** T-305 (S-031 FR-A6): a body timestamp is not a schedule — never overdue. */
+    @Test
+    fun `a past body date is not overdue but scheduled and deadline are`() {
+        val groups = AgendaSelector.select(
+            rows = listOf(
+                row("Body past", due = "<2026-03-01 Sun>", kind = "body", start = 1),
+                row("Sched past", due = "<2026-03-02 Mon>", kind = "scheduled", start = 2),
+                row("Deadline past", due = "<2026-03-03 Tue>", kind = "deadline", start = 3),
+                row("Body today", due = "<2026-03-10 Tue>", kind = "body", start = 4),
+            ),
+            today = today,
+        )
+
+        assertEquals(listOf("Sched past", "Deadline past"), groups.overdue.map { it.headline })
+        assertEquals(listOf("Body past"), groups.pastBody.map { it.headline })
+        assertEquals(listOf("Body today"), groups.today.map { it.headline })
+        assertEquals(1, groups.pastBodyCount)
+        assertEquals(4, groups.totalCount)
+        assertFalse(groups.pastBody.single().isOverdue)
+        assertFalse(groups.overdue.any { it.dateKind == AgendaDateKind.BODY })
+    }
+
+    /** T-305: a body date in the past is not printed on the today line (Emacs). */
+    @Test
+    fun `a body date never lands on the today line`() {
+        val groups = AgendaSelector.select(
+            rows = listOf(row("Body past", due = "<2026-03-01 Sun>", kind = "body")),
+            today = today,
+        )
+
+        assertTrue(groups.today.isEmpty())
+        assertTrue(groups.overdue.isEmpty())
+        assertEquals(listOf("Body past"), groups.pastBody.map { it.headline })
     }
 
     @Test
