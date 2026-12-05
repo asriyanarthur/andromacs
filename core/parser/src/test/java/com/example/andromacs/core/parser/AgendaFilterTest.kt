@@ -150,6 +150,21 @@ class AgendaFilterTest {
         assertEquals(listOf("TODO"), AgendaFilters.availableTodoKeywords(groups))
     }
 
+    /**
+     * T-305 review D-6: a past body row is outside the rendered window, so it
+     * never contributes a chip — otherwise picking it would show an empty list.
+     */
+    @Test
+    fun `past body rows do not contribute chips`() {
+        val groups = AgendaGroups(
+            today = listOf(entry("Visible", todo = "TODO", tags = listOf("visible"))),
+            pastBody = listOf(entry("Past body", todo = "CAL", tags = listOf("calendar"))),
+        )
+
+        assertEquals(listOf("TODO"), AgendaFilters.availableTodoKeywords(groups))
+        assertEquals(listOf("visible"), AgendaFilters.availableTags(groups))
+    }
+
     @Test
     fun `tag json decodes escaped values and rejects corruption`() {
         val tags = listOf("дом", "with space", "quote\"tag", "slash\\tag", "tab\there")

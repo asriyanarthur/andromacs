@@ -1,7 +1,7 @@
 # T-305: Повестка — «просрочка» только для SCHEDULED/DEADLINE
 
 - **ID:** T-305
-- **Статус:** `in-progress`
+- **Статус:** `in-progress` (ревью R-REVIEW-IND: 0 blocker, 1 major — исправлен)
 - **Milestone / связь:** M76 (уточнение к T-304) /
   [S-031](../specs/S-031-emacs-like-agenda.md) FR-A5/FR-A6 (ред. 2026-12-05)
 - **Движок:** `Rust/нативно` — модель v1 (`Headline.body`, `Planning`),
@@ -106,6 +106,7 @@ Saturday   29 August 2026
 | Дата | Что |
 |---|---|
 | 2026-12-05 | Создано: dogfood T-304 — body-таймстамп в «Просрочено»; сверка с живым org-agenda |
-| 2026-12-05 | Реализовано: группа `pastBody`, `isOverdue=false` для `BODY`, без лидера/суффикса; unit 443/0 + 1122/0, `AgendaScreenTest` 83/83, Maestro 6/6; деплой `31ca3af` (реестр `fa11a3f`). AC ждёт dogfood |
+| 2026-12-05 | Реализовано: группа `pastBody`, `isOverdue=false` для `BODY`, без лидера/суффикса; unit 446/0 + 1124/0, `AgendaScreenTest` 83/83, Maestro 6/6; деплой `31ca3af` (реестр `fa11a3f`). AC ждёт dogfood |
+| 2026-12-05 | Независимое ревью: 0 blocker, 1 major (`droppedBeyondWeek`) — исправлен; D-2…D-4, D-6 закрыты, D-5 — долг OQ-S031-3. Отчёт: [S-031-review](../reviews/S-031-review-overdue-scheduled-only.md) |
 
 Круги: 1; DeepSeek V4.1 Flash 1017 (primary).

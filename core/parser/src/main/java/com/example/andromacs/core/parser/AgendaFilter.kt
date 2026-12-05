@@ -53,20 +53,25 @@ object AgendaFilters {
      * keeps it active. Order is first appearance across the groups
      * (overdue → today → thisWeek → noDate), deduplicated; stable because the
      * groups themselves are deterministically ordered.
+     *
+     * `pastBody` is deliberately not a source (T-305 review D-6): such a row
+     * keeps its own past date, so it is not rendered in the current «Даты»
+     * window — a chip built from it would offer a filter that shows nothing.
      */
     fun availableTodoKeywords(groups: AgendaGroups): List<String> =
-        allEntries(groups)
+        visibleEntries(groups)
             .mapNotNull { entry -> entry.todoKeyword?.trim()?.takeIf { it.isNotEmpty() } }
             .distinct()
 
-    /** Distinct tags present in [groups], sorted. */
+    /** Distinct tags present in the visible rows of [groups], sorted. */
     fun availableTags(groups: AgendaGroups): List<String> =
-        allEntries(groups)
+        visibleEntries(groups)
             .flatMap { entry -> entry.tags }
             .filter { tag -> tag.isNotBlank() }
             .distinct()
             .sorted()
 
-    private fun allEntries(groups: AgendaGroups): List<AgendaEntry> =
-        groups.overdue + groups.today + groups.thisWeek + groups.noDate + groups.pastBody
+    /** Rows the screen can print; past body rows are outside the window (D-6). */
+    private fun visibleEntries(groups: AgendaGroups): List<AgendaEntry> =
+        groups.overdue + groups.today + groups.thisWeek + groups.noDate
 }

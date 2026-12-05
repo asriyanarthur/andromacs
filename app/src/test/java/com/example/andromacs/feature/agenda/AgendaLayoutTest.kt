@@ -75,6 +75,10 @@ class AgendaLayoutTest {
     fun dates_pastBodyRowIsShownUnderItsOwnDateInAShiftedWindow() {
         // ... and it is still a dated row: a window containing its date prints
         // it under that day, with no leader (Emacs parity).
+        //
+        // Known limitation (T-305 review D-5): the repeater is not expanded, so
+        // `<2019-08-29 +1y>` stands under 2019-08-29 while Emacs prints its
+        // nearest occurrence; recorded in OPEN-QUESTIONS as OQ-S031-3.
         val date = today.minusDays(14)
         val windowOffset = -2
         val groups = AgendaGroups(
@@ -295,6 +299,22 @@ class AgendaLayoutTest {
             .filterIsInstance<AgendaLayoutItem.Row>()
 
         assertEquals(listOf(" 9:00......", "14:30-16:00"), rows.map { it.timeCell })
+    }
+
+    @Test
+    fun week_pastBodyRowIsNotShownAtOffsetZero() {
+        // T-305 review D-4: the WEEK/LIST views keep the previous behaviour —
+        // a past body date is not one of their dated groups, so it is absent
+        // until the user opens the window of that date (Emacs parity).
+        val groups = AgendaGroups(
+            pastBody = listOf(entry(line = 9, due = today.minusDays(14), kind = AgendaDateKind.BODY)),
+            today = listOf(entry(line = 1)),
+        )
+        val items = AgendaLayout.items(state(groups, AgendaViewMode.WEEK))
+
+        assertEquals(listOf("a.org:1"), items.filterIsInstance<AgendaLayoutItem.Row>().map { "${it.entry.filePath}:${it.entry.startLine}" })
+        val listItems = AgendaLayout.items(state(groups, AgendaViewMode.LIST))
+        assertEquals(listOf("a.org:1"), listItems.filterIsInstance<AgendaLayoutItem.Row>().map { "${it.entry.filePath}:${it.entry.startLine}" })
     }
 
     @Test

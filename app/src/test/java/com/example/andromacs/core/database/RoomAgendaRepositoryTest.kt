@@ -203,6 +203,46 @@ class RoomAgendaRepositoryTest {
         assertEquals(0, groups.noDate.size)
     }
 
+    /**
+     * T-305 (S-031 FR-A6): a body date in the past is not overdue — it lands in
+     * the dedicated `pastBody` bucket and keeps `isOverdue = false`, so the
+     * today line can never print it with a `Sched. Nx:` tag.
+     */
+    @Test
+    fun `past body row goes to pastBody and is not overdue`() = runTest {
+        dao.replaceFile(
+            file("calendar.org", "sha-c"),
+            listOf(
+                headline(
+                    "calendar.org",
+                    0,
+                    0,
+                    "День рождения",
+                    todo = "TODO",
+                    planned = "<2019-08-29 Thu +1y>",
+                    kind = "body",
+                ),
+                headline(
+                    "calendar.org",
+                    1,
+                    2,
+                    "Просроченная",
+                    todo = "TODO",
+                    planned = "<2026-03-01 Sun>",
+                    kind = "scheduled",
+                ),
+            ),
+        )
+
+        val groups = repository().load(today)
+
+        assertEquals(listOf("Просроченная"), groups.overdue.map { it.headline })
+        assertEquals(listOf("День рождения"), groups.pastBody.map { it.headline })
+        assertEquals(false, groups.pastBody.single().isOverdue)
+        assertEquals(0, groups.today.size)
+        assertEquals(0, groups.droppedBeyondWeek)
+    }
+
     /** T-249 (S-043 FR-13): a widened weekEnd loads future weeks into THIS_WEEK. */
     @Test
     fun `widened weekEnd includes future weeks while overdue stays anchored`() = runTest {

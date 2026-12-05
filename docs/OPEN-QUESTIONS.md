@@ -167,6 +167,7 @@
 | OQ-S030-2 | Переход на Rust tree-sitter-спаны | отложено (критерий: качество сканера / NFR-1) | [S-030](specs/S-030-org-faces-and-highlighting.md) |
 | OQ-S031-1 | Time-of-day в agenda | частично пересмотрен S-039: время для отображения/сортировки; repeaters — вне скоупа | [S-031](specs/S-031-emacs-like-agenda.md), [S-039](specs/S-039-fullscreen-agenda-right-panel-time.md) |
 | OQ-S031-2 | Правое выравнивание тегов | отклонено для узкого экрана; пересмотр — планшет | [S-031](specs/S-031-emacs-like-agenda.md) |
+| OQ-S031-3 | Повторитель (`+1y`) даты из тела не разворачивается | открыт: строка стоит под датой первого вхождения; развёртывание repeater — долг (T-305, review D-5) | [S-031](specs/S-031-emacs-like-agenda.md) |
 | OQ-S033-1 | `\|` в ячейках и display-width CJK | открыт (ограничение v1) | [S-033](specs/S-033-outline-raw-view-and-org-tables.md) |
 | OQ-S033-2 | Clock-итог производной строкой | открыт (убрать по запросу «строго как файл») | [S-033](specs/S-033-outline-raw-view-and-org-tables.md) |
 | OQ-S034-1 | Настройка шрифта пользователем | открыт (backlog при запросе) | [S-034](specs/S-034-bundled-monospace-font.md) |

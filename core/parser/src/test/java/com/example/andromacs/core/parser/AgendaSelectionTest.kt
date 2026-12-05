@@ -181,6 +181,9 @@ class AgendaSelectionTest {
         assertEquals(listOf("Body today"), groups.today.map { it.headline })
         assertEquals(1, groups.pastBodyCount)
         assertEquals(4, groups.totalCount)
+        // D-1 of the T-305 review: a dated past body row is grouped, not
+        // "beyond week" — the diagnostic counter must stay honest.
+        assertEquals(0, groups.droppedBeyondWeek)
         assertFalse(groups.pastBody.single().isOverdue)
         assertFalse(groups.overdue.any { it.dateKind == AgendaDateKind.BODY })
     }

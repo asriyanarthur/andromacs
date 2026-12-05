@@ -118,7 +118,11 @@ object AgendaSelector {
             .filter { entry -> entry.dueDate == null }
             .sortedWith(AGENDA_ORDER)
 
-        val groupedSum = overdue.size + todayEntries.size + thisWeek.size + noDate.size
+        // T-305: `pastBody` is a dated bucket of its own, so it counts towards
+        // the grouped sum — otherwise `droppedBeyondWeek` (dates at/after the
+        // week end) would silently absorb every past body row (review D-1).
+        val groupedSum = overdue.size + todayEntries.size + thisWeek.size +
+            noDate.size + pastBody.size
         val droppedBeyondWeek = candidates.size - groupedSum
 
         return AgendaGroups(
