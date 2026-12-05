@@ -40,7 +40,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.andromacs.ui.theme.AppMono
 import com.example.andromacs.R
 import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EmacsRefileSource
@@ -48,6 +47,7 @@ import com.example.andromacs.core.emacs.NoopEmacsEngine
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgDocument
+import com.example.andromacs.ui.theme.AppMono
 
 /** Refile route (S-009 FR-1, T-050; Emacs mode T-095, S-016 US-22). */
 @Composable

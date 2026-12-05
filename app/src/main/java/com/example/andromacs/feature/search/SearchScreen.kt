@@ -176,8 +176,12 @@ fun SearchScreen(
                     )
                 },
                 leadingIcon = {
-                        Text("⌕", style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Default)
-                    },
+                    Text(
+                        "⌕",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontFamily = FontFamily.Default,
+                    )
+                },
                 singleLine = true,
             )
             if (state.regexError != null) {

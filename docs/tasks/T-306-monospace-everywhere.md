@@ -16,12 +16,12 @@
 - `app/src/main/java/com/example/andromacs/ui/theme/FontScale.kt` — новый
   `Typography.withFamily`;
 - `app/src/main/java/com/example/andromacs/ui/theme/Theme.kt` — проводка;
-- иконочные `Text` (FR-2 спеки), 26 мест:
+- иконочные `Text` (FR-2 спеки), 19 мест в 9 файлах:
   `feature/agenda/AgendaFilterPanel.kt`, `feature/agenda/AgendaScreen.kt`,
-  `feature/clocktable/ClocktableScreen.kt`, `feature/editor/EditorFindPanel.kt`,
+  `feature/clocktable/ClocktableScreen.kt`,
   `feature/editor/EditorScreen.kt`, `feature/files/FileDrawerContent.kt`,
-  `feature/mx/MxQuickPanel.kt`, `feature/occur/OccurFindPanel.kt`,
-  `feature/occur/OccurScreen.kt`, `feature/outline/OutlineFindPanel.kt`,
+  `feature/mx/MxQuickPanel.kt`,
+  `feature/occur/OccurScreen.kt`,
   `feature/outline/OutlineScreen.kt`, `feature/search/SearchScreen.kt`;
 - `feature/capture/EmacsCaptureScreen.kt`, `feature/refile/RefileScreen.kt` —
   `FontFamily.Monospace` → `AppMono`;
@@ -95,5 +95,6 @@
 | Дата | Что |
 |---|---|
 | 2026-12-05 | Создано по решению владельца (P-001: системные иконки, все экраны, безусловно) |
+| 2026-12-05 | Независимое ревью: 0 blocker, 1 major (5 глифов вне шрифта) — исправлен в `1e9ac40` (+ `IconGlyphCoverageTest`); D-2 — документированное исключение, D-3…D-6 закрыты. Отчёт: [S-056-review](../reviews/S-056-review-monospace-everywhere.md) |
 
 Круги: 1; DeepSeek V4.1 Flash 1017 (primary).

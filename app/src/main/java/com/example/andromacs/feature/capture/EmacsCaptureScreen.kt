@@ -32,10 +32,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.andromacs.ui.theme.AppMono
 import com.example.andromacs.R
 import com.example.andromacs.core.emacs.EmacsCaptureSource
 import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.ui.theme.AppMono
 
 /** Emacs capture route (T-094, S-016 US-21); calls [onSaved] once written. */
 @Composable
