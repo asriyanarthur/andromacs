@@ -11,7 +11,9 @@ import androidx.compose.ui.input.key.Key
  * - `n` / `p` (and `C-n` / `C-p`) — next/previous agenda line;
  * - `t` — `org-agenda-todo` on the line at point;
  * - `RET` — `org-agenda-switch-to`: open the line at point (FR-11, T-293),
- *   exactly like a short tap.
+ *   exactly like a short tap;
+ * - `C-l` — `recenter-top-bottom` (S-057, T-308): the line at point moves to
+ *   center / top / bottom of the window, the cursor stays put.
  *
  * Separate from the editor's `EmacsKey`/`EmacsMotion`: the agenda navigates
  * weeks and rows, not characters.

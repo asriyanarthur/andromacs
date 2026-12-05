@@ -34,9 +34,9 @@ undo-стек и dirty-флаг не меняются.
 4. Point/selection не меняются; `onSelectionChanged` не вызывается; journal
    `ui.editor.emacs_key command=recenter-top-bottom`.
 5. Позиция сбрасывается в `CENTER` при смене файла/окна буфера.
-6. Команда доступна при фокусе поля редактора; при открытой панели поиска —
-   по существующим правилам (навигационные команды разрешены, см. FR-3c
-   S-047), но панель не теряет фокус.
+6. Команда доступна только при фокусе поля редактора. При открытой панели
+   поиска/замены `C-l` инертен (S-057 FR-6/§8): существующее исключение
+   S-047 FR-3c разрешает без фокуса лишь `C-s`/`C-r`/`C-g`, не навигацию.
 
 ## AC
 
@@ -45,7 +45,7 @@ undo-стек и dirty-флаг не меняются.
 - AC-2: JVM — целевой offset для центра/верха/низа и клампинг по краям.
 - AC-3: instrumented — `C-l` центрирует строку под point; текст, point и
   selection не изменились; dirty-флаг прежний.
-- AC-4: `EditorScreenTest` 68/68; `AgendaScreenTest` 85/85 (общие компоненты).
+- AC-4: `EditorScreenTest` 69/69; `AgendaScreenTest` 85/85 (общие компоненты).
 - AC-5: dogfood.
 
 ## Проверки
@@ -76,5 +76,6 @@ undo-стек и dirty-флаг не меняются.
 |---|---|
 | 2026-12-05 | Создано по решению владельца (P-002, «как в emacs») |
 | 2026-12-05 | Реализовано: `EmacsKey.RECENTER` (`'l'`/`Key.L`+Ctrl, motion=null), позиция строки — визуальная (`getLineForOffset`), координата включает верхний padding поля (16.dp); point/selection не меняются. `EmacsKeysTest` 14/14, `EditorScreenTest` 68/68. Dogfood ждёт владельца |
+| 2026-12-06 | Независимое ревью: 0 blocker, 2 major. D-2 (`C-l` работал при панели поиска) — инертность закреплена + instrumented-guard; D-5 (мгновенный `scrollTo` вместо анимации) — `animateScrollTo`; D-7 — KDoc/имя теста/счётчики поправлены. Отчёт: [S-057-review](../reviews/S-057-review-recenter-c-l.md) |
 
 Круги: 1; DeepSeek V4.1 Flash 1017 (primary).

@@ -1639,6 +1639,33 @@ class EditorScreenTest {
     }
 
     @Test
+    fun emacsHardware_ctrlL_isInertWhileFindPanelIsOpen() {
+        // S-057 FR-6 / §8: при открытой панели поиска C-l не перехватывается
+        // (D-2 ревью S-057): фокус в поле запроса, поле редактора не едет.
+        val text = buildString { for (i in 0 until 200) append("* line $i\n") }
+        setFindRouteContent(text)
+        emacsFocusAndHome()
+        repeat(2) { pressKey(AndroidKeyEvent.KEYCODE_V, AndroidKeyEvent.META_CTRL_ON) }
+        composeRule.waitForIdle()
+
+        // C-s открывает панель поиска и уводит фокус в поле запроса.
+        pressKey(AndroidKeyEvent.KEYCODE_S, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("editor-find-bar").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        val before = fieldGeometry().scroll
+        pressKey(AndroidKeyEvent.KEYCODE_L, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.waitForIdle()
+        assertEquals(
+            "C-l при открытой панели поиска не должен прокручивать поле",
+            before,
+            fieldGeometry().scroll,
+            0.5f,
+        )
+    }
+
+    @Test
     fun blockCursor_toggle_changesRender() {
         var block by mutableStateOf(true)
         composeRule.setContent {

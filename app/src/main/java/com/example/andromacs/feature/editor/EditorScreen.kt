@@ -2122,6 +2122,10 @@ private fun EditorContent(
                 findMatches.isNotEmpty() -> findPrev()
             }
             EmacsKey.RECENTER -> {
+                // S-057 FR-6/§8: открытая панель поиска/замены владеет
+                // клавиатурой — C-l инертен, даже если фокус ещё в поле
+                // редактора (D-2 ревью S-057).
+                if (findOpen || replaceSession != null) return false
                 // S-057 (T-309): визуальная строка под point (паритет C-n/C-p).
                 val textLayout = layout
                 if (textLayout == null || fieldValue.text.isEmpty() || scrollState.viewportSize <= 0) {
@@ -2146,7 +2150,9 @@ private fun EditorContent(
                     maxScroll = maxOf(0, scrollState.maxValue),
                 )
                 recenterPosition = recenterPosition.next()
-                recenterScope.launch { scrollState.scrollTo(target) }
+                // S-057 §6: прокрутка — анимированная, как в повестке
+                // (D-5 ревью S-057), а не мгновенный прыжок.
+                recenterScope.launch { scrollState.animateScrollTo(target) }
             }
             EmacsKey.KEYBOARD_QUIT -> when {
                 replaceSession != null ->
@@ -2230,10 +2236,14 @@ private fun EditorContent(
                         if (key == null) {
                             false
                         } else {
-                            // Motion — только при фокусе поля редактора; экранные
-                            // команды — также при открытой панели/обходе (FR-3c).
+                            // Motion и навигация (C-l) — только при фокусе поля
+                            // редактора; при открытой панели/обходе S-047 FR-3c
+                            // разрешает лишь isearch и C-g (S-057 FR-6, D-2).
+                            val screenKeyWhilePanel = key == EmacsKey.ISEARCH_FORWARD ||
+                                key == EmacsKey.ISEARCH_BACKWARD ||
+                                key == EmacsKey.KEYBOARD_QUIT
                             val allowed = editorFieldFocused ||
-                                (key.motion == null && (findOpen || replaceSession != null))
+                                (screenKeyWhilePanel && (findOpen || replaceSession != null))
                             allowed && runEmacsKey(key, "hardware")
                         }
                     }

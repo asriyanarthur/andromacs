@@ -26,7 +26,7 @@ class EmacsKeysTest {
     }
 
     @Test
-    fun ctrlMapsAllTenCommands() {
+    fun ctrlMapsAllCommands() {
         val expected = mapOf(
             'f' to EmacsKey.FORWARD_CHAR,
             'b' to EmacsKey.BACKWARD_CHAR,

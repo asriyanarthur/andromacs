@@ -60,8 +60,9 @@
 - **FR-4. Границы.** Если строку нельзя поставить в позицию (мало строк
   выше/ниже), прокрутка упирается в край списка/буфера — без ошибок и без
   скачка на другую строку.
-- **FR-5. Клавиша.** Повестка: `C-l` через `AgendaKey` (аппаратный путь
-  `forHardwareKey` + символьный fallback). Редактор: `EmacsKey.RECENTER` в
+- **FR-5. Клавиша.** Повестка: `C-l` через `AgendaKey.forHardwareKey`
+  (Ctrl приходит в key-событии — и с аппаратной, и с экранной клавиатуры;
+  одиночная `l` остаётся инертной). Редактор: `EmacsKey.RECENTER` в
   `forChar`/`forHardwareKey`. Обе поверхности: журнал
   `ui.agenda.key command=recenter` / `ui.editor.emacs_key command=recenter-top-bottom`.
 - **FR-6. Инертность.** Как прочие навигационные клавиши: при открытой панели
@@ -107,7 +108,9 @@
 
 - **AC-1.** JVM: `RecenterPosition.next()` — цикл из трёх, возврат в `CENTER`.
 - **AC-2.** JVM: чистая функция целевого смещения для повестки и редактора
-  (центр/верх/низ) на заданной геометрии; клампинг по краям.
+  (центр/верх/низ) на заданной геометрии; клампинг редактора по краям
+  (повестку клампит `LazyListState` — проверяется instrumented на крайней
+  строке).
 - **AC-3.** JVM: `AgendaKey.forHardwareKey(Key.L, ctrl=true)` →
   `RECENTER`; `EmacsKey.forChar('l', ctrl=true)` → `RECENTER`.
 - **AC-4.** Instrumented: повестка — `C-l` центрирует строку под курсором
@@ -115,7 +118,7 @@
 - **AC-5.** Instrumented: редактор — `C-l` центрирует визуальную строку,
   point и текст не изменились.
 - **AC-6.** `AgendaScreenTest` 85/85, `AgendaCursorFocusTest` 14/14,
-  `EditorScreenTest` 68/68; `check.sh`, `docs-lint` SUCCESS.
+  `EditorScreenTest` 69/69; `check.sh`, `docs-lint` SUCCESS.
 - **AC-7.** Dogfood владельца на устройстве с Unexpected Keyboard: `Ctrl`
   на экранной клавиатуре даёт `C-l`.
 

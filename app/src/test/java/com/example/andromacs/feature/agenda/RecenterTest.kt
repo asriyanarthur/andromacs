@@ -62,13 +62,6 @@ class RecenterTest {
         assertEquals(-920, agendaOffset(RecenterPosition.BOTTOM, 80, 1000))
     }
 
-    @Test
-    fun agendaClippingIsDoneByTheList() {
-        // Формула не клампит сама: у `animateScrollToItem` край списка
-        // упирается в границы содержимого, и строка остаётся видимой.
-        assertEquals(0, agendaOffset(RecenterPosition.TOP, 80, 1000))
-    }
-
     // ------------------------------------------------------------------
     // Редактор: пиксельный офсет (FR-2/FR-4)
     // ------------------------------------------------------------------

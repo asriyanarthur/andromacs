@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
@@ -64,6 +65,7 @@ import java.time.temporal.IsoFields
 import java.util.Locale
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -2446,26 +2448,42 @@ class AgendaScreenTest {
         composeRule.onNodeWithTag("agenda-list").fetchSemanticsNode().boundsInRoot.height
 
     /**
-     * Ждёт, пока IME перестанет менять высоту списка: восемь подряд
-     * одинаковых замеров подряд (~0.8 с), иначе показ клавиатуры (6×120 мс)
-     * может прийтись ровно между нажатием C-l и проверкой положения строки.
+     * Ждёт, пока IME перестанет менять высоту списка (показ клавиатуры —
+     * 6×120 мс): восемь подряд одинаковых замеров. Ожидание — через
+     * `composeRule.waitUntil` (опирается на idle-цикл Compose), без
+     * `Thread.sleep`: сон маскировал гонку «клавиатура меняет viewport во
+     * время C-l» (D-6 ревью S-057).
      */
     private fun awaitStableListHeight(timeoutMs: Long = 6000): Float {
-        val deadline = System.currentTimeMillis() + timeoutMs
         var previous = -1f
         var stable = 0
-        while (System.currentTimeMillis() < deadline) {
+        composeRule.waitUntil(timeoutMs) {
             val height = listHeight()
             if (height == previous) {
                 stable += 1
-                if (stable >= 8) return height
             } else {
                 previous = height
                 stable = 0
             }
-            Thread.sleep(100)
+            stable >= 8
         }
         return previous
+    }
+
+    /** Текущее положение прокрутки списка повестки (семантика LazyColumn). */
+    private fun agendaScrollValue(): Float =
+        composeRule.onNodeWithTag("agenda-list").fetchSemanticsNode()
+            .config[SemanticsProperties.VerticalScrollAxisRange].value()
+
+    /** `Ctrl+L` (C-l) с корня повестки — аппаратный путь. */
+    private fun pressCtrlL() {
+        composeRule.onRoot().performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.L)
+            keyUp(Key.L)
+            keyUp(Key.CtrlLeft)
+        }
+        composeRule.waitForIdle()
     }
 
     /** Много строк одного дня: список длиннее экрана, прокрутка возможна. */
@@ -2519,16 +2537,6 @@ class AgendaScreenTest {
         fun bounds(tag: String) =
             composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
 
-        fun pressCtrlL() {
-            composeRule.onRoot().performKeyInput {
-                keyDown(Key.CtrlLeft)
-                keyDown(Key.L)
-                keyUp(Key.L)
-                keyUp(Key.CtrlLeft)
-            }
-            composeRule.waitForIdle()
-        }
-
         // Экранная клавиатура появляется после первого нажатия и меняет
         // высоту списка — границы читаем перед КАЖДОЙ проверкой.
         // 1) центр: строка под курсором — в середине окна.
@@ -2559,11 +2567,36 @@ class AgendaScreenTest {
             bottom.bottom >= listForBottom.bottom - bottom.height,
         )
         assertEquals(cursorKey, state.cursorKey)
+
+        // Край списка (D-8 ревью S-057): у первой строки прокрутка упирается
+        // в начало — клампит LazyListState, строка остаётся видимой, курсор
+        // не сдвигается.
+        val firstRow = AgendaLayout.items(state)
+            .filterIsInstance<AgendaLayoutItem.Row>()
+            .first()
+        state = state.copy(cursorKey = firstRow.key)
+        composeRule.waitForIdle()
+        val firstTag = "agenda-row-${firstRow.entry.filePath}-${firstRow.entry.startLine}"
+        repeat(3) {
+            pressCtrlL()
+            val rowBounds = bounds(firstTag)
+            val listBounds = bounds("agenda-list")
+            assertTrue(
+                "край: строка ${rowBounds.top}..${rowBounds.bottom}, " +
+                    "список ${listBounds.top}..${listBounds.bottom}",
+                rowBounds.bottom > listBounds.top && rowBounds.top < listBounds.bottom,
+            )
+        }
+        assertEquals(firstRow.key, state.cursorKey)
     }
 
     @Test
     fun recenter_isInertWhileTheFilterPanelIsOpen() {
         // S-057 FR-6: панель владеет клавиатурой — C-l не прокручивает.
+        // Курсор стоит на средней строке, поэтому эффект recenter «готов»
+        // сработать: инертность обеспечивает именно `keysBlocked`, а не
+        // отсутствие цели (D-4 ревью S-057).
+        var panelOpen by mutableStateOf(true)
         var state by mutableStateOf(
             AgendaUiState(
                 groups = manyRowsGroups(),
@@ -2574,38 +2607,48 @@ class AgendaScreenTest {
         )
         composeRule.setContent {
             AndromacsTheme {
-                var open by remember { mutableStateOf(true) }
                 AgendaScreen(
                     state = state,
-                    filterPanelOpen = open,
-                    onOpenFilterPanel = { open = true },
-                    onCloseFilterPanel = { open = false },
+                    filterPanelOpen = panelOpen,
+                    onOpenFilterPanel = { panelOpen = true },
+                    onCloseFilterPanel = { panelOpen = false },
                     onCursorMove = { delta, _ ->
                         state = state.copy(cursorKey = moveCursor(state, delta))
                     },
                 )
             }
         }
+        hideImeAfterCompose()
+        composeRule.onNodeWithTag("agenda-keyboard-root").performSemanticsAction(
+            SemanticsActions.RequestFocus,
+        )
         composeRule.waitForIdle()
-        val listBefore = composeRule.onNodeWithTag("agenda-list")
-            .fetchSemanticsNode().boundsInRoot
-        composeRule.onRoot().performKeyInput {
-            keyDown(Key.CtrlLeft)
-            keyDown(Key.L)
-            keyUp(Key.L)
-            keyUp(Key.CtrlLeft)
-        }
+        awaitStableListHeight()
+
+        val cursorRow = AgendaLayout.items(state)
+            .filterIsInstance<AgendaLayoutItem.Row>()
+            .get(100)
+        state = state.copy(cursorKey = cursorRow.key)
         composeRule.waitForIdle()
-        val listAfter = composeRule.onNodeWithTag("agenda-list")
-            .fetchSemanticsNode().boundsInRoot
-        // Список не сдвинулся: положения строк те же.
-        val row = composeRule.onNodeWithTag("agenda-row-a.org-0")
-            .fetchSemanticsNode().boundsInRoot
-        assertTrue(
-            "панель фильтра: C-l не должен прокручивать список",
-            listBefore.top == listAfter.top &&
-                row.top >= listAfter.top &&
-                row.top < listAfter.top + listAfter.height,
+
+        val before = agendaScrollValue()
+        pressCtrlL()
+        assertEquals(
+            "панель фильтра: C-l инертен — список не прокручивается",
+            before,
+            agendaScrollValue(),
+            0.001f,
+        )
+
+        // Контрольный positive-case: та же клавиша без панели двигает список.
+        panelOpen = false
+        composeRule.waitForIdle()
+        pressCtrlL()
+        assertNotEquals(
+            "без панели C-l обязан прокрутить список",
+            before,
+            agendaScrollValue(),
+            0.001f,
         )
     }
 

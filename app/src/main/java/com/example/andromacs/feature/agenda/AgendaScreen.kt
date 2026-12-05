@@ -697,10 +697,11 @@ fun AgendaScreen(
     // поэтому прокрутка остаётся одной анимацией-продолжением.
     LaunchedEffect(recenterRequest) {
         if (recenterRequest == 0) return@LaunchedEffect
-        // Позиция СНИМАЕТСЯ до прокрутки: каждое нажатие ставит строку в
-        // текущую стойку, следующая — только для следующего нажатия
-        // (порядок центр → верх → низ → центр).
+        // Позиция снимается и СРАЗУ сдвигается: новое нажатие во время
+        // анимации отменяет эффект, но стойка уже учтена — цикл не застревает
+        // (иначе авто-повтор `C-l` повторял бы центр, D-3 ревью S-057).
         val position = recenterPosition
+        recenterPosition = position.next()
         val key = state.cursorKey ?: return@LaunchedEffect
         val index = AgendaCursor.itemIndexOf(layoutItems, key)
         if (index < 0) return@LaunchedEffect
@@ -718,15 +719,17 @@ fun AgendaScreen(
             -Recenter.lineTopInViewport(position, estimate, viewport),
         )
         // Доводка: строка могла быть за экраном (высота — оценка) или список
-        // упёрся в край. Фактическое положение даёт layout после анимации.
-        val actual = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
-        if (actual != null) {
-            val currentTop = actual.offset - listState.layoutInfo.viewportStartOffset
-            val targetTop = Recenter.lineTopInViewport(position, actual.size, viewport)
+        // упёрся в край. Высота viewport перечитывается после анимации: за это
+        // время IME/панель могли её изменить (D-6 ревью S-057).
+        val after = listState.layoutInfo
+        val viewportAfter = after.viewportEndOffset - after.viewportStartOffset
+        val actual = after.visibleItemsInfo.firstOrNull { it.index == index }
+        if (actual != null && viewportAfter > 0) {
+            val currentTop = actual.offset - after.viewportStartOffset
+            val targetTop = Recenter.lineTopInViewport(position, actual.size, viewportAfter)
             val delta = currentTop - targetTop
             if (delta != 0) listState.animateScrollBy(delta.toFloat())
         }
-        recenterPosition = position.next()
     }
     // S-053 FR-9 (ред. 2026-12-03): повестка открывается в редактируемом режиме —
     // курсор уже стоит, а системная клавиатура поднимается САМА, один раз при
@@ -914,6 +917,13 @@ fun AgendaScreen(
                         key == AgendaKey.OPEN -> { openRowAtCursor("hardware"); true }
                         // S-057 (T-308): `C-l` — recenter-top-bottom.
                         key == AgendaKey.RECENTER -> {
+                            AppLog.event(
+                                "ui.agenda.key",
+                                attributes = mapOf(
+                                    "command" to AgendaKey.RECENTER.logName,
+                                    "source" to "hardware",
+                                ),
+                            )
                             recenterRequest += 1
                             true
                         }

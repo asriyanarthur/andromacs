@@ -5,9 +5,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import com.example.andromacs.core.editor.EmacsMotion
 
 /**
- * The 15 Emacs key commands of the editor (S-047 FR-1, T-268): 12 point
- * motions executed by the VM plus 3 screen-level commands (isearch through
- * the find panel, keyboard-quit).
+ * The 16 Emacs key commands of the editor (S-047 FR-1, T-268; S-057 adds
+ * `C-l`): 12 point motions executed by the VM plus 4 screen-level commands
+ * (isearch through the find panel, keyboard-quit, recenter-top-bottom).
  *
  * [logName] is the `ui.editor.emacs_key` journal value; [motion] is the VM
  * command (`null` for screen-level commands).
