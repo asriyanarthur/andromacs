@@ -27,9 +27,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -1539,6 +1541,101 @@ class EditorScreenTest {
         val text2 = composeRule.onNodeWithTag("editor-text")
             .fetchSemanticsNode().config[SemanticsProperties.EditableText].text
         assertEquals("goal column must survive the C-n/C-p pair", zi + 1, text2.indexOf('w'))
+    }
+
+    // ------------------------------------------------------------------
+    // C-l recenter-top-bottom (S-057, T-309)
+    // ------------------------------------------------------------------
+
+    /** Текущий layout поля, прокрутка и высота видимой области. */
+    private data class FieldGeometry(
+        val scroll: Float,
+        val lineTop: Int,
+        val lineBottom: Int,
+        val viewport: Float,
+        val selection: TextRange,
+        val text: String,
+    )
+
+    private fun fieldGeometry(): FieldGeometry {
+        val node = composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val layout = layouts.first()
+        val scroll = node.config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val plain = layout.layoutInput.text.text
+        val selection = if (node.config.contains(SemanticsProperties.TextSelectionRange)) {
+            node.config[SemanticsProperties.TextSelectionRange]
+        } else {
+            TextRange.Zero
+        }
+        val line = layout.getLineForOffset(
+            selection.start.coerceIn(0, maxOf(0, plain.length - 1)),
+        )
+        return FieldGeometry(
+            scroll = scroll,
+            // Координаты строки в видимой области поля (не в тексте).
+            lineTop = (layout.getLineTop(line) - scroll).toInt(),
+            lineBottom = (layout.getLineBottom(line) - scroll).toInt(),
+            viewport = node.boundsInRoot.height,
+            selection = selection,
+            text = plain,
+        )
+    }
+
+    @Test
+    fun emacsHardware_ctrlL_cyclesCenterTopBottomWithoutMovingPoint() {
+        // S-057: C-l ставит визуальную строку под point в центр → верх → низ;
+        // point/selection/текст не меняются. 200 строк: после трёх C-v точка
+        // в середине буфера, и все три стойки достижимы без клампинга.
+        val text = buildString { for (i in 0 until 200) append("* line $i\n") }
+        setRouteContent(text)
+        emacsFocusAndHome()
+        repeat(3) { pressKey(AndroidKeyEvent.KEYCODE_V, AndroidKeyEvent.META_CTRL_ON) }
+        composeRule.waitForIdle()
+
+        val before = fieldGeometry()
+        // Текст поля начинается с верхнего padding 16 dp (см. обработчик).
+        val pad = 16f * composeRule.density.density
+
+        fun pressCtrlL() {
+            pressKey(AndroidKeyEvent.KEYCODE_L, AndroidKeyEvent.META_CTRL_ON)
+            composeRule.waitForIdle()
+        }
+
+        fun lineHeight(g: FieldGeometry) = (g.lineBottom - g.lineTop).toFloat()
+
+        // 1) Центр: середина строки — на середине видимой области.
+        pressCtrlL()
+        val centered = fieldGeometry()
+        assertTrue(
+            "центр: строка ${centered.lineTop}..${centered.lineBottom}, " +
+                "viewport=${centered.viewport}",
+            kotlin.math.abs(
+                (centered.lineTop + centered.lineBottom) / 2f + pad - centered.viewport / 2f,
+            ) <= lineHeight(centered),
+        )
+
+        // 2) Верх: строка у верхнего края.
+        pressCtrlL()
+        val top = fieldGeometry()
+        assertTrue(
+            "верх: top=${top.lineTop}, viewport=${top.viewport}",
+            kotlin.math.abs(top.lineTop + pad) <= lineHeight(top),
+        )
+
+        // 3) Низ: строка у нижнего края.
+        pressCtrlL()
+        val bottom = fieldGeometry()
+        assertTrue(
+            "низ: bottom=${bottom.lineBottom}, viewport=${bottom.viewport}",
+            kotlin.math.abs(bottom.lineBottom + pad - bottom.viewport) <= lineHeight(bottom),
+        )
+
+        // Позиция не двигалась и текст не изменился.
+        val after = fieldGeometry()
+        assertEquals(before.selection, after.selection)
+        assertEquals(before.text, after.text)
     }
 
     @Test

@@ -23,6 +23,12 @@ enum class AgendaKey(val logName: String) {
     PREVIOUS_ROW("previous-row"),
     TODO("org-todo"),
     OPEN("ret"),
+
+    /**
+     * `C-l` — `recenter-top-bottom` (S-057, T-308): move the current line to
+     * center / top / bottom of the window. The cursor does not move.
+     */
+    RECENTER("recenter"),
     ;
 
     companion object {
@@ -51,6 +57,8 @@ enum class AgendaKey(val logName: String) {
                 Key.N -> NEXT_ROW
                 Key.P -> PREVIOUS_ROW
                 Key.T -> if (ctrl) null else TODO
+                // S-057: Emacs `recenter-top-bottom`, cursor stays put.
+                Key.L -> if (ctrl) RECENTER else null
                 // FR-11: Enter opens the row under the cursor, exactly like a
                 // short tap. `C-Enter`/`M-Enter` stay unbound (no v1 command).
                 Key.Enter, Key.NumPadEnter -> if (ctrl) null else OPEN

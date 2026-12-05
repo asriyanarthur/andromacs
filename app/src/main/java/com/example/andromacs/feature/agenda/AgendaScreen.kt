@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -648,6 +649,10 @@ fun AgendaScreen(
     var lastCursorIndex by remember { mutableStateOf(-1) }
     // Ключ предыдущего курсора — для проверки смежности ПО СТРОКАМ (T-307).
     var previousKey by remember { mutableStateOf<String?>(null) }
+    // S-057 (T-308): позиция recenter-top-bottom и счётчик нажатий — каждое
+    // `C-l` двигает строку к следующей позиции (центр → верх → низ → центр).
+    var recenterPosition by remember { mutableStateOf(RecenterPosition.CENTER) }
+    var recenterRequest by remember { mutableStateOf(0) }
     var lastViewKey by remember { mutableStateOf(state.viewMode to state.weekOffset) }
     LaunchedEffect(state.viewMode, state.weekOffset) {
         val key = state.viewMode to state.weekOffset
@@ -655,6 +660,8 @@ fun AgendaScreen(
         lastViewKey = key
         lastCursorIndex = -1
         previousKey = null
+        // S-057 FR-1: смена вида/недели — позиция recenter снова «центр».
+        recenterPosition = RecenterPosition.CENTER
         runCatching { listState.scrollToItem(0) }
     }
     LaunchedEffect(state.cursorKey, layoutItems) {
@@ -675,6 +682,51 @@ fun AgendaScreen(
             listState.animateScrollToItem(index)
         }
         previousKey = key
+    }
+    // S-057 (T-308): `C-l` — поставить строку под курсором в центр / верх /
+    // низ окна, как `recenter-top-bottom`. Курсор не двигается: прокручивается
+    // только список. Строка-цель — элемент курсора в LazyColumn, поэтому
+    // скролл идёт к нему с отрицательным офсетом (строка ниже собственной
+    // позиции на нужное число пикселей).
+    //
+    // Два прохода: высота строки нужна для центра/низа, но её знает только
+    // layout. Если строка уже видна, высота берётся сразу; иначе первый
+    // проход анимирует её к оценке (по минимальной видимой строке — высота
+    // заголовков/часовых линий не годится), второй — доводит по фактической
+    // высоте. Оба прохода — те же `animateScrollToItem`/`animateScrollBy`,
+    // поэтому прокрутка остаётся одной анимацией-продолжением.
+    LaunchedEffect(recenterRequest) {
+        if (recenterRequest == 0) return@LaunchedEffect
+        // Позиция СНИМАЕТСЯ до прокрутки: каждое нажатие ставит строку в
+        // текущую стойку, следующая — только для следующего нажатия
+        // (порядок центр → верх → низ → центр).
+        val position = recenterPosition
+        val key = state.cursorKey ?: return@LaunchedEffect
+        val index = AgendaCursor.itemIndexOf(layoutItems, key)
+        if (index < 0) return@LaunchedEffect
+        val info = listState.layoutInfo
+        val viewport = info.viewportEndOffset - info.viewportStartOffset
+        if (viewport <= 0) return@LaunchedEffect
+        val known = info.visibleItemsInfo.firstOrNull { it.index == index }?.size
+        val estimate = known ?: info.visibleItemsInfo
+            .filter { layoutItems.getOrNull(it.index) is AgendaLayoutItem.Row && it.size > 0 }
+            .map { it.size }
+            .minOrNull()
+            ?: 0
+        listState.animateScrollToItem(
+            index,
+            -Recenter.lineTopInViewport(position, estimate, viewport),
+        )
+        // Доводка: строка могла быть за экраном (высота — оценка) или список
+        // упёрся в край. Фактическое положение даёт layout после анимации.
+        val actual = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+        if (actual != null) {
+            val currentTop = actual.offset - listState.layoutInfo.viewportStartOffset
+            val targetTop = Recenter.lineTopInViewport(position, actual.size, viewport)
+            val delta = currentTop - targetTop
+            if (delta != 0) listState.animateScrollBy(delta.toFloat())
+        }
+        recenterPosition = position.next()
     }
     // S-053 FR-9 (ред. 2026-12-03): повестка открывается в редактируемом режиме —
     // курсор уже стоит, а системная клавиатура поднимается САМА, один раз при
@@ -860,6 +912,11 @@ fun AgendaScreen(
                         // ключ всё равно потребляем: не отдаём Enter системе,
                         // когда повестка активна и список виден.
                         key == AgendaKey.OPEN -> { openRowAtCursor("hardware"); true }
+                        // S-057 (T-308): `C-l` — recenter-top-bottom.
+                        key == AgendaKey.RECENTER -> {
+                            recenterRequest += 1
+                            true
+                        }
                         else -> false
                     }
                 }

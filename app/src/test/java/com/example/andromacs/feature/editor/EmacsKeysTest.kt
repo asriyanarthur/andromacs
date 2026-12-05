@@ -17,6 +17,15 @@ class EmacsKeysTest {
     // --- forChar -------------------------------------------------------------
 
     @Test
+    fun ctrlLBindsRecenterOnlyWithCtrl() {
+        assertEquals(EmacsKey.RECENTER, EmacsKey.forChar('l', ctrl = true, alt = false))
+        assertNull(EmacsKey.forChar('l', ctrl = false, alt = false))
+        assertNull(EmacsKey.forChar('l', ctrl = false, alt = true))
+        assertEquals(EmacsKey.RECENTER, EmacsKey.forHardwareKey(Key.L, shift = false, ctrl = true, alt = false))
+        assertNull(EmacsKey.forHardwareKey(Key.L, shift = false, ctrl = false, alt = false))
+    }
+
+    @Test
     fun ctrlMapsAllTenCommands() {
         val expected = mapOf(
             'f' to EmacsKey.FORWARD_CHAR,
@@ -29,6 +38,8 @@ class EmacsKeysTest {
             's' to EmacsKey.ISEARCH_FORWARD,
             'r' to EmacsKey.ISEARCH_BACKWARD,
             'g' to EmacsKey.KEYBOARD_QUIT,
+            // S-057 (T-309): recenter-top-bottom.
+            'l' to EmacsKey.RECENTER,
         )
         for ((char, key) in expected) {
             assertEquals(key, EmacsKey.forChar(char, ctrl = true, alt = false))

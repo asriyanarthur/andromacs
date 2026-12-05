@@ -2439,6 +2439,176 @@ class AgendaScreenTest {
         assertNull(state.cursorKey)
     }
 
+    // ---- C-l recenter-top-bottom (S-057, T-308) -------------------------
+
+    /** Высота видимой области повестки в текущий момент. */
+    private fun listHeight(): Float =
+        composeRule.onNodeWithTag("agenda-list").fetchSemanticsNode().boundsInRoot.height
+
+    /**
+     * Ждёт, пока IME перестанет менять высоту списка: восемь подряд
+     * одинаковых замеров подряд (~0.8 с), иначе показ клавиатуры (6×120 мс)
+     * может прийтись ровно между нажатием C-l и проверкой положения строки.
+     */
+    private fun awaitStableListHeight(timeoutMs: Long = 6000): Float {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var previous = -1f
+        var stable = 0
+        while (System.currentTimeMillis() < deadline) {
+            val height = listHeight()
+            if (height == previous) {
+                stable += 1
+                if (stable >= 8) return height
+            } else {
+                previous = height
+                stable = 0
+            }
+            Thread.sleep(100)
+        }
+        return previous
+    }
+
+    /** Много строк одного дня: список длиннее экрана, прокрутка возможна. */
+    private fun manyRowsGroups(count: Int = 200) = AgendaGroups(
+        overdue = emptyList(),
+        today = (0 until count).map { entry("Row $it", line = it) },
+        thisWeek = emptyList(),
+        noDate = emptyList(),
+    )
+
+    @Test
+    fun recenter_cL_cyclesCenterTopBottomAndKeepsTheCursor() {
+        var state by mutableStateOf(
+            AgendaUiState(
+                groups = manyRowsGroups(),
+                loading = false,
+                today = today,
+                viewMode = AgendaViewMode.DATES,
+            ),
+        )
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = state,
+                    onCursorMove = { delta, _ ->
+                        state = state.copy(cursorKey = moveCursor(state, delta))
+                    },
+                )
+            }
+        }
+        hideImeAfterCompose()
+        composeRule.onNodeWithTag("agenda-keyboard-root").performSemanticsAction(
+            SemanticsActions.RequestFocus,
+        )
+        composeRule.waitForIdle()
+        // S-053: экран сам поднимает IME (эффект с шестью показами, ~0.7 с).
+        // Ждём, пока высота списка перестанет меняться: C-l считает центр по
+        // viewport на момент нажатия, и клавиатура не должна появиться между
+        // нажатием и проверкой (иначе центр посчитан для другого окна).
+        awaitStableListHeight()
+
+        // Курсор на 101-й строке: выше и ниже хватает места на все три стойки.
+        val cursorRow = AgendaLayout.items(state)
+            .filterIsInstance<AgendaLayoutItem.Row>()
+            .get(100)
+        val cursorKey = cursorRow.key
+        state = state.copy(cursorKey = cursorKey)
+        composeRule.waitForIdle()
+        val rowTag = "agenda-row-${cursorRow.entry.filePath}-${cursorRow.entry.startLine}"
+
+        fun bounds(tag: String) =
+            composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+
+        fun pressCtrlL() {
+            composeRule.onRoot().performKeyInput {
+                keyDown(Key.CtrlLeft)
+                keyDown(Key.L)
+                keyUp(Key.L)
+                keyUp(Key.CtrlLeft)
+            }
+            composeRule.waitForIdle()
+        }
+
+        // Экранная клавиатура появляется после первого нажатия и меняет
+        // высоту списка — границы читаем перед КАЖДОЙ проверкой.
+        // 1) центр: строка под курсором — в середине окна.
+        pressCtrlL()
+        val centered = bounds(rowTag)
+        val listForCenter = bounds("agenda-list")
+        assertTrue(
+            "центр: строка ${centered.center.y}, окно ${listForCenter.center.y}",
+            kotlin.math.abs(centered.center.y - listForCenter.center.y) <= centered.height,
+        )
+        assertEquals("курсор не двигается на C-l", cursorKey, state.cursorKey)
+
+        // 2) верх: та же строка у верхнего края (плюс отступ списка).
+        pressCtrlL()
+        val top = bounds(rowTag)
+        val listForTop = bounds("agenda-list")
+        assertTrue(
+            "верх: top=${top.top}, listTop=${listForTop.top}",
+            top.top <= listForTop.top + top.height,
+        )
+
+        // 3) низ: та же строка у нижнего края.
+        pressCtrlL()
+        val bottom = bounds(rowTag)
+        val listForBottom = bounds("agenda-list")
+        assertTrue(
+            "низ: bottom=${bottom.bottom}, listBottom=${listForBottom.bottom}",
+            bottom.bottom >= listForBottom.bottom - bottom.height,
+        )
+        assertEquals(cursorKey, state.cursorKey)
+    }
+
+    @Test
+    fun recenter_isInertWhileTheFilterPanelIsOpen() {
+        // S-057 FR-6: панель владеет клавиатурой — C-l не прокручивает.
+        var state by mutableStateOf(
+            AgendaUiState(
+                groups = manyRowsGroups(),
+                loading = false,
+                today = today,
+                viewMode = AgendaViewMode.DATES,
+            ),
+        )
+        composeRule.setContent {
+            AndromacsTheme {
+                var open by remember { mutableStateOf(true) }
+                AgendaScreen(
+                    state = state,
+                    filterPanelOpen = open,
+                    onOpenFilterPanel = { open = true },
+                    onCloseFilterPanel = { open = false },
+                    onCursorMove = { delta, _ ->
+                        state = state.copy(cursorKey = moveCursor(state, delta))
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        val listBefore = composeRule.onNodeWithTag("agenda-list")
+            .fetchSemanticsNode().boundsInRoot
+        composeRule.onRoot().performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.L)
+            keyUp(Key.L)
+            keyUp(Key.CtrlLeft)
+        }
+        composeRule.waitForIdle()
+        val listAfter = composeRule.onNodeWithTag("agenda-list")
+            .fetchSemanticsNode().boundsInRoot
+        // Список не сдвинулся: положения строк те же.
+        val row = composeRule.onNodeWithTag("agenda-row-a.org-0")
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "панель фильтра: C-l не должен прокручивать список",
+            listBefore.top == listAfter.top &&
+                row.top >= listAfter.top &&
+                row.top < listAfter.top + listAfter.height,
+        )
+    }
+
     private fun groups() = AgendaGroups(
         overdue = listOf(entry("Overdue", line = 0, due = today.minusDays(2))),
         today = listOf(entry("Today", line = 1)),

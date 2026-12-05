@@ -7,10 +7,13 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-05 (M75 закрыт — «принимаю»).
+> Дата последнего обновления: 2026-12-05 (M78 — `C-l`, AC ждёт dogfood).
 
 ## Сейчас
 
+- **T-308/T-309 / M78 (2026-12-05):** `C-l` (recenter-top-bottom) в повестке и
+  редакторе — центр → верх → низ, точка не двигается —
+  [S-057](specs/S-057-recenter-c-l.md). AC ждёт dogfood.
 - **T-307 / M76 (2026-12-05):** курсор повестки не уезжает за экран при
   проходе через сетку времени — смежность считается по строкам —
   [T-307](tasks/T-307-agenda-cursor-scroll-grid.md). AC ждёт dogfood.
@@ -26,15 +29,12 @@
   (7 дней, сетка часов и `now` у сегодня, лидеры в колонке времени) —
   [T-304](tasks/T-304-agenda-week-emacs-output.md),
   [S-055](specs/S-055-agenda-week-emacs-output.md). AC ждёт dogfood.
-- **T-303 (2026-12-05):** задача с датой только в теле (`<2026-12-14 Mon 19:00>`)
-  попадает в повестку — «принимаю», M75 — [T-303](tasks/T-303-agenda-body-date.md),
-  [реестр](history/deployments.md).
-- **M74/M73** закрыты 2026-12-05 («принимаю») — [архив](history/milestones/README.md).
-- **M72/M71/M70, S-049, справка T-295** закрыты ранее — [архив](history/milestones/README.md).
-- **Процесс (T-296, 2026-12-04):** быстрый режим — DEFAULT; независимое ревью
-  R-REVIEW-IND; еженедельный регресс-гейт по расписанию; запрет субагентов снят.
-- **Тестовая база:** unit `:core:parser` 446/0, `:app` 1127/0;
-  `AgendaScreenTest` 83/83, cursor/focus 20/20; Maestro 6/6.
+- **M75/M74/M73** закрыты 2026-12-05; **M72/M71/M70, S-049, T-295** — ранее —
+  [архив](history/milestones/README.md).
+- **Процесс (T-296, 2026-12-04):** быстрый режим — DEFAULT; R-REVIEW-IND; регресс-гейт; субагенты разрешены.
+- **Тестовая база:** unit `:core:parser` 446/0, `:app` 1147/0;
+  `AgendaScreenTest` 85/85, cursor/focus 14/14, `EditorScreenTest` 68/68;
+  Maestro 6/6.
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)
@@ -44,11 +44,11 @@
 
 | Milestone | Суть | Спека/ADR | Статус |
 |---|---|---|---|
-| M73 | Не наследуемые теги в поиске (`org-tags-exclude-from-inheritance`) | S-054 | закрыт 2026-12-05 («принимаю»; ревью 0 blocker/major) — [архив](history/milestones/M73.md) |
 | M74 | IME повестки не перекрывает файловый drawer | T-302 (ревью M73 D-3) | закрыт 2026-12-05 («принимаю») — [архив](history/milestones/M74.md) |
 | M75 | Повестка: задача с датой только в теле попадает в агенду | S-031 FR-A5 (T-303) | закрыт 2026-12-05 («принимаю») — [архив](history/milestones/M75.md) |
 | M76 | Повестка «Даты» как в org-agenda + просрочка только scheduled/deadline | S-055 (T-304), S-031 FR-A6 (T-305) | AC ожидает dogfood — [T-304](tasks/T-304-agenda-week-emacs-output.md) |
 | M77 | Моноширинный шрифт во всём интерфейсе | S-056 (T-306) | AC ожидает dogfood — [T-306](tasks/T-306-monospace-everywhere.md) |
+| M78 | `C-l` (recenter-top-bottom) в повестке и редакторе | S-057 (T-308, T-309) | AC ожидает dogfood — [S-057](specs/S-057-recenter-c-l.md) |
 
 ## Инфраструктура и процесс (текущее)
 

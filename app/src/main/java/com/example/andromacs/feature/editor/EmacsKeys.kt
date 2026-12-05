@@ -28,6 +28,12 @@ enum class EmacsKey(val logName: String, val motion: EmacsMotion.Command?) {
     ISEARCH_FORWARD("isearch-forward", null),
     ISEARCH_BACKWARD("isearch-backward", null),
     KEYBOARD_QUIT("keyboard-quit", null),
+
+    /**
+     * `C-l` — `recenter-top-bottom` (S-057, T-309): put the visual line at
+     * point to center / top / bottom of the window. Point does not move.
+     */
+    RECENTER("recenter-top-bottom", null),
     ;
 
     companion object {
@@ -51,6 +57,7 @@ enum class EmacsKey(val logName: String, val motion: EmacsMotion.Command?) {
                     's' -> ISEARCH_FORWARD
                     'r' -> ISEARCH_BACKWARD
                     'g' -> KEYBOARD_QUIT
+                    'l' -> RECENTER
                     else -> null
                 }
             } else if (alt) {
@@ -88,6 +95,7 @@ enum class EmacsKey(val logName: String, val motion: EmacsMotion.Command?) {
                     Key.S -> ISEARCH_FORWARD
                     Key.R -> ISEARCH_BACKWARD
                     Key.G -> KEYBOARD_QUIT
+                    Key.L -> RECENTER
                     else -> null
                 }
             } else if (alt) {

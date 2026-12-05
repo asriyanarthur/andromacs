@@ -98,6 +98,8 @@ import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.core.parser.TextFind
 import com.example.andromacs.core.parser.FindResult
 import com.example.andromacs.core.parser.RegexFind
+import com.example.andromacs.feature.agenda.Recenter
+import com.example.andromacs.feature.agenda.RecenterPosition
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.buffer.BufferView
 import com.example.andromacs.feature.export.EmacsExportDialogs
@@ -124,6 +126,7 @@ import com.example.andromacs.ui.theme.AndromacsTheme
 import com.example.andromacs.ui.theme.LocalOrgFaces
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
@@ -819,6 +822,9 @@ fun EditorScreen(
                 EditorState.Loading -> EditorLoading()
                 is EditorState.Loaded -> EditorContent(
                     buffer = state.buffer,
+                    // S-057 FR-1: recenter сбрасывается при смене файла, а не
+                    // при каждой правке (EditorBuffer — новая копия на edit).
+                    fileKey = relativePath,
                     saveState = saveState,
                     narrowing = narrowing,
                     windowState = windowState,
@@ -963,9 +969,17 @@ private fun effectiveTodoKeywords(buffer: EditorBuffer, fallback: TodoKeywordSet
     return fallback
 }
 
+/**
+ * Внутренний отступ содержимого поля редактора (S-057/T-309): по нему же
+ * recenter переводит координаты строки `TextLayout` в позиции видимой области.
+ */
+private val EditorContentPadding = 16.dp
+
 @Composable
 private fun EditorContent(
     buffer: EditorBuffer,
+    /** S-057 FR-1: идентичность открытого файла для сброса recenter. */
+    fileKey: Any? = null,
     saveState: EditorSaveState,
     narrowing: EditorNarrowingState,
     windowState: EditorWindowState,
@@ -1142,6 +1156,15 @@ private fun EditorContent(
     // сбрасывается любой другой командой, правкой, тапом, стрелками.
     var visualGoalColumn by remember { mutableStateOf<Int?>(null) }
     val scrollState = rememberScrollState()
+    // S-057 (T-309): `C-l` — recenter-top-bottom. Позиция сбрасывается в центр
+    // при смене файла/окна, как требуется контрактом.
+    var recenterPosition by remember { mutableStateOf(RecenterPosition.CENTER) }
+    val recenterScope = rememberCoroutineScope()
+    // S-057 FR-1: новый файл — снова «центр», как в новом окне Emacs.
+    LaunchedEffect(fileKey) { recenterPosition = RecenterPosition.CENTER }
+    // S-057 (T-309): строки `TextLayout` считаются от 0, а содержимое поля
+    // начинается с верхнего `EditorContentPadding` (см. `padding` ниже).
+    val contentTopPadPx = with(LocalDensity.current) { EditorContentPadding.roundToPx() }
     // S-048 FR-2 (T-280): горизонтальный скролл truncate-lines; при OFF модификатор
     // не подключён, состояние просто не используется (курсор доводится FR-4).
     val hScrollState = rememberScrollState()
@@ -2098,6 +2121,33 @@ private fun EditorContent(
                 }
                 findMatches.isNotEmpty() -> findPrev()
             }
+            EmacsKey.RECENTER -> {
+                // S-057 (T-309): визуальная строка под point (паритет C-n/C-p).
+                val textLayout = layout
+                if (textLayout == null || fieldValue.text.isEmpty() || scrollState.viewportSize <= 0) {
+                    return false
+                }
+                val local = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+                val probe = if (local < fieldValue.text.length && fieldValue.text[local] == '\n') {
+                    local - 1
+                } else {
+                    local.coerceAtMost(fieldValue.text.length - 1)
+                }
+                if (probe < 0) return false
+                val line = textLayout.getLineForOffset(probe)
+                // Строки `TextLayout` начинаются с 0, а содержимое поля —
+                // с верхнего padding: чтобы «верх/центр/низ» были позициями
+                // ВИДИМОЙ области, координата строки — вместе с отступом.
+                val target = Recenter.editorScrollOffset(
+                    position = recenterPosition,
+                    lineTop = textLayout.getLineTop(line).roundToInt() + contentTopPadPx,
+                    lineBottom = textLayout.getLineBottom(line).roundToInt() + contentTopPadPx,
+                    viewportHeight = scrollState.viewportSize,
+                    maxScroll = maxOf(0, scrollState.maxValue),
+                )
+                recenterPosition = recenterPosition.next()
+                recenterScope.launch { scrollState.scrollTo(target) }
+            }
             EmacsKey.KEYBOARD_QUIT -> when {
                 replaceSession != null ->
                     if (projectReplace != null) onProjectStop() else onReplaceStop()
@@ -2316,11 +2366,11 @@ private fun EditorContent(
                         },
                     )
                     .padding(
-                        start = 16.dp,
-                        top = 16.dp,
-                        end = 16.dp,
+                        start = EditorContentPadding,
+                        top = EditorContentPadding,
+                        end = EditorContentPadding,
                         // T-262: нижний отступ под панель поиска (обычно 16 dp).
-                        bottom = 16.dp + findBottomPad,
+                        bottom = EditorContentPadding + findBottomPad,
                     )
                     // S-047 FR-5 (T-269): курсор-блок рисуется ПОД содержимым
                     // поля в координатах текста (скроллится вместе с ним);
