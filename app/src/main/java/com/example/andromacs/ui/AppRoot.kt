@@ -678,6 +678,9 @@ internal fun AppRoot(
                 // null → домашний экран: «Назад» выходит из приложения.
                 onBack = if (navState.canPop) pop else null,
                 onOpenDrawer = drawerOnOpen,
+                // T-302 (ревью M73 D-3): файловый drawer подавляет ввод/IME
+                // повестки — клавиатура FR-9 не перекрывает низ панели.
+                fileDrawerOpen = drawerOpen,
                 // Справка открывается поверх повестки: панель закрывается,
                 // чтобы «Назад» из справки снимал экран, а не панель под ним.
                 onOpenHelp = {

@@ -179,6 +179,12 @@ fun AgendaRoute(
     emacsAgendaSource: EmacsAgendaSource? = null,
     /** Открыта ли правая панель фильтров (S-039 FR-C5; hoisted в AppRoot). */
     filterPanelOpen: Boolean = false,
+    /**
+     * Открыт ли ЛЕВЫЙ файловый drawer (T-302, ревью M73 D-3; hoisted
+     * `drawerOpen` AppRoot). Входит в подавление ввода повестки: клавиатура
+     * FR-9 не перекрывает низ панели при любом пути открытия.
+     */
+    fileDrawerOpen: Boolean = false,
     onOpenFilterPanel: () -> Unit = {},
     onCloseFilterPanel: () -> Unit = {},
     /**
@@ -336,6 +342,7 @@ fun AgendaRoute(
         onRunQuery = viewModel::runQuery,
         onClearQuery = viewModel::clearQuery,
         filterPanelOpen = filterPanelOpen,
+        fileDrawerOpen = fileDrawerOpen,
         onOpenFilterPanel = onOpenFilterPanel,
         onCloseFilterPanel = onCloseFilterPanel,
         modifier = modifier,
@@ -424,6 +431,8 @@ fun AgendaScreen(
     onClearQuery: () -> Unit = {},
     /** Открыта ли правая панель фильтров (S-039 FR-C5; hoisted в AppRoot). */
     filterPanelOpen: Boolean = false,
+    /** Открыт ли левый файловый drawer (T-302; подавление ввода повестки). */
+    fileDrawerOpen: Boolean = false,
     onOpenFilterPanel: () -> Unit = {},
     onCloseFilterPanel: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -625,7 +634,7 @@ fun AgendaScreen(
     val listVisible = !state.loading && state.errorMessage == null &&
         !(state.sections.isEmpty() && state.dateGroups.isEmpty())
     val keysBlocked = !listVisible ||
-        mxSheetOpen || filterPanelOpen || planningTarget != null
+        mxSheetOpen || filterPanelOpen || planningTarget != null || fileDrawerOpen
     // Авто-скролл — только вслед за ДВИЖЕНИЕМ курсора (f/b/t), а не при
     // входе/перезагрузке: иначе первая строка поднимается к верху и прячет
     // дневной/секционный заголовок (найдено Maestro 75: «Просрочено» уезжал
@@ -656,7 +665,7 @@ fun AgendaScreen(
     // Панель/диалог в любой момент: цикл запроса фокуса обязан остановиться,
     // иначе отберёт ввод у поля панели.
     val dialogOpenNow by rememberUpdatedState(
-        mxSheetOpen || filterPanelOpen || planningTarget != null,
+        mxSheetOpen || filterPanelOpen || planningTarget != null || fileDrawerOpen,
     )
     // Пустой список/ошибка: держателя ввода нет — фокус берёт корень экрана,
     // чтобы системный «Назад» и аппаратные клавиши работали. Во время
@@ -698,6 +707,9 @@ fun AgendaScreen(
     }
     // Диалоги/панель: убрать клавиатуру и отдать фокус корню, чтобы «Назад»
     // доходил до диспетчера (аппаратные клавиши работают и с фокуса корня).
+    // T-302 (ревью M73 D-3): файловый drawer — тоже «панель»: открытие ЛЮБЫМ
+    // путём (включая edge-жест самого drawer) гасит IME, а перезапрос после
+    // обновления списка (dialogOpenNow выше) не поднимает её поверх панели.
     // Клавиатуру убирают только панель/диалоги: перезагрузка списка после
     // правки (`t` → refresh) не должна её сворачивать — пользователь
     // продолжает работать с повестки.
@@ -710,7 +722,7 @@ fun AgendaScreen(
     // повестке нет). Поле уже в композиции, окно в фокусе — достаточно
     // одного запроса (без цикла: повторный show() после закрытия клавиатуры
     // пользователем снова её поднимал).
-    val dialogOpen = mxSheetOpen || filterPanelOpen || planningTarget != null
+    val dialogOpen = mxSheetOpen || filterPanelOpen || planningTarget != null || fileDrawerOpen
     LaunchedEffect(dialogOpen) {
         when {
             dialogOpen -> {

@@ -1786,6 +1786,53 @@ class AgendaScreenTest {
     }
 
     @Test
+    fun cursor_hardwareKeysAreBlockedWhileTheFileDrawerIsOpen() {
+        // T-302 (ревью M73 D-3): файловый drawer входит в подавление ввода
+        // повестки — аппаратные буквы принадлежат полю фильтра drawer,
+        // а не командам; закрытие drawer снимает блокировку.
+        var moves = 0
+        var state by mutableStateOf(
+            AgendaUiState(
+                groups = groups(),
+                loading = false,
+                today = today,
+                viewMode = AgendaViewMode.DATES,
+            ),
+        )
+        var drawerOpen by mutableStateOf(true)
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = state,
+                    fileDrawerOpen = drawerOpen,
+                    onCursorMove = { delta, _ ->
+                        moves += 1
+                        state = state.copy(cursorKey = moveCursor(state, delta))
+                    },
+                )
+            }
+        }
+        hideImeAfterCompose()
+        composeRule.onNodeWithTag("agenda-keyboard-root").performSemanticsAction(
+            SemanticsActions.RequestFocus,
+        )
+        composeRule.waitForIdle()
+
+        composeRule.onRoot().performKeyInput { keyDown(Key.N); keyUp(Key.N) }
+        composeRule.waitForIdle()
+        assertEquals(0, moves)
+        assertNull(state.cursorKey)
+
+        // Drawer закрыт — клавиши снова работают (блокировка снята).
+        drawerOpen = false
+        composeRule.waitForIdle()
+        composeRule.onRoot().performKeyInput { keyDown(Key.N); keyUp(Key.N) }
+        composeRule.waitForIdle()
+        assertEquals(1, moves)
+        assertEquals("dates-$today-a.org:0", state.cursorKey)
+    }
+
+    @Test
     fun week_fThenB_shiftsThePeriodInsteadOfTheRow() {
         // S-053 FR-2 ред. 2026-12-03: `f`/`b` = org-agenda-later/earlier —
         // листают неделю, а не строку; курсор при этом не двигается.
