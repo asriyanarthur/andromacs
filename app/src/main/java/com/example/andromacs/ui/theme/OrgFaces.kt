@@ -67,6 +67,10 @@ data class OrgFaces(
     val upcomingDeadline: Color,
     val warning: Color,
     val agendaStructure: Color,
+    /** Time-grid line of the week view (`org-time-grid`, S-055). */
+    val timeGrid: Color,
+    /** The `now` line of the time grid (`org-agenda-current-time`, S-055). */
+    val currentTime: Color,
 ) {
     init {
         require(headingLevels.size == HEADING_LEVEL_COUNT) {
@@ -119,6 +123,9 @@ data class OrgFaces(
             upcomingDeadline = Color(0xFFB22222),
             warning = Color(0xFFFF0000),
             agendaStructure = onSurface,
+            // org-time-grid / org-agenda-current-time (LightGoldenrod-like).
+            timeGrid = Color(0xFFB8860B),
+            currentTime = Color(0xFFB8860B),
         )
 
         /**
@@ -156,6 +163,9 @@ data class OrgFaces(
             upcomingDeadline = Color(0xFFFF7B72),
             warning = Color(0xFFFF6B6B),
             agendaStructure = onSurface,
+            // org-time-grid / org-agenda-current-time (LightGoldenrod).
+            timeGrid = Color(0xFFEEDD82),
+            currentTime = Color(0xFFEEDD82),
         )
     }
 }
@@ -267,4 +277,10 @@ fun OrgFaces.spanStyle(face: OrgFace, level: Int = 0): SpanStyle = when (face) {
         color = agendaStructure,
         fontWeight = FontWeight.Bold,
     )
+
+    // Week-view time grid (S-055): a plain colour, no weight — same as
+    // `org-time-grid` and its `org-agenda-current-time` heir.
+    OrgFace.TIME_GRID -> SpanStyle(color = timeGrid)
+
+    OrgFace.AGENDA_CURRENT_TIME -> SpanStyle(color = currentTime)
 }

@@ -28,6 +28,7 @@ import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventLog
 import com.example.andromacs.core.logging.LogRecord
 import com.example.andromacs.core.mirror.MirrorStatusStore
+import com.example.andromacs.core.parser.AgendaDateKind
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaGroups
 import com.example.andromacs.feature.mx.MxCommands
@@ -96,6 +97,7 @@ class AgendaCursorFocusTest {
         isToday = due == today,
         isThisWeek = due == today,
         startTime = start,
+        dateKind = AgendaDateKind.SCHEDULED,
     )
 
     private fun groups() = AgendaGroups(

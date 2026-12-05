@@ -99,6 +99,12 @@ enum class OrgFace {
 
     /** Agenda structural text: dates, file names, `org-agenda-structure`. */
     AGENDA_STRUCTURE,
+
+    /** A time-grid line of the week agenda (`org-time-grid`, S-055 FR-R5). */
+    TIME_GRID,
+
+    /** The `now` line of the time grid (`org-agenda-current-time`, S-055). */
+    AGENDA_CURRENT_TIME,
 }
 
 /**

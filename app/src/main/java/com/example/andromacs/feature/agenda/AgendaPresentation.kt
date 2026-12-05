@@ -60,6 +60,16 @@ object AgendaPresentation {
         today.plusDays(7L * weekOffset)
 
     /**
+     * The seven days of the «Даты» window (S-055 FR-W2): `weekStart … +6`.
+     * The week view prints every day of the window, even an empty one — as
+     * `org-agenda` does.
+     */
+    fun datesWindow(today: LocalDate, weekOffset: Int): List<LocalDate> {
+        val start = weekStart(today, weekOffset)
+        return (0L until 7L).map { start.plusDays(it) }
+    }
+
+    /**
      * Sections visible in [viewMode]; empty sections are omitted (as before).
      * [AgendaViewMode.DATES] has no sections at all (T-275): the dated rows
      * are rendered from [dateGroups], and undated entries are available only

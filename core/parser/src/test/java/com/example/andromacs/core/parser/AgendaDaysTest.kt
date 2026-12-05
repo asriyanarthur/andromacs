@@ -109,6 +109,86 @@ class AgendaDaysTest {
     }
 
     // ------------------------------------------------------------------
+    // weekHeader (S-055 FR-W1)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `week header follows the emacs aligned date format`() {
+        assertEquals(
+            "Saturday    5 December 2026 W49",
+            AgendaDays.weekHeader(LocalDate.of(2026, 12, 5), Locale.ENGLISH, withWeek = true),
+        )
+        assertEquals(
+            "Sunday      6 December 2026",
+            AgendaDays.weekHeader(LocalDate.of(2026, 12, 6), Locale.ENGLISH, withWeek = false),
+        )
+    }
+
+    @Test
+    fun `week header uses the locale month names`() {
+        // Пропуски, а не перевод: ширина `%-10s` считается в символах строки.
+        val header = AgendaDays.weekHeader(LocalDate.of(2026, 12, 5), Locale.forLanguageTag("ru"), true)
+        assertTrue(header.startsWith("Суббота"))
+        assertTrue(header.contains(" 5 декабря 2026"))
+        assertTrue(header.endsWith(" W49"))
+        // `%-10s` + space + `%2d`: the digit sits in the second day cell.
+        assertEquals(AgendaDays.WEEKDAY_WIDTH + 2, header.indexOf("5 "))
+    }
+
+    @Test
+    fun `week header pads a one digit day and a short month name`() {
+        val header = AgendaDays.weekHeader(LocalDate.of(2026, 1, 1), Locale.ENGLISH, false)
+        assertEquals("Thursday    1 January 2026", header)
+    }
+
+    // ------------------------------------------------------------------
+    // weekLeader (S-055 FR-R3)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `week leader prints Scheduled and Deadline on the task day`() {
+        val today = LocalDate.of(2026, 12, 5)
+        assertEquals("Scheduled:  ", AgendaDays.weekLeader(entry("s", today, AgendaDateKind.SCHEDULED), today)?.text)
+        assertEquals("Deadline:   ", AgendaDays.weekLeader(entry("d", today, AgendaDateKind.DEADLINE), today)?.text)
+        assertEquals(OrgFace.SCHED, AgendaDays.weekLeader(entry("s", today, AgendaDateKind.SCHEDULED), today)?.face)
+    }
+
+    @Test
+    fun `week leader counts elapsed days for overdue rows`() {
+        val today = LocalDate.of(2026, 12, 5)
+        val scheduled = AgendaDays.weekLeader(
+            entry("past", LocalDate.of(2026, 2, 3), AgendaDateKind.SCHEDULED),
+            today,
+        )
+        assertEquals("Sched.305x:  ", scheduled?.text)
+        assertEquals(OrgFace.WARNING, scheduled?.face)
+        // `Sched.%2dx:` keeps the two-digit field, a long overdue counter grows.
+        assertEquals("Sched. 1x:  ", AgendaDays.weekLeader(entry("p", today.minusDays(1)), today)?.text)
+        assertEquals(
+            " 2 d. ago:  ",
+            AgendaDays.weekLeader(entry("d", today.minusDays(2), AgendaDateKind.DEADLINE), today)?.text,
+        )
+    }
+
+    @Test
+    fun `week leader warns ahead of a future deadline`() {
+        val today = LocalDate.of(2026, 12, 5)
+        assertEquals(
+            "In   3 d.:  ",
+            AgendaDays.weekLeader(entry("f", today.plusDays(3), AgendaDateKind.DEADLINE), today)?.text,
+        )
+        assertNull(AgendaDays.weekLeader(entry("f", today.plusDays(3), AgendaDateKind.SCHEDULED), today))
+    }
+
+    @Test
+    fun `week leader is absent for a body dated row and for an unknown kind`() {
+        val today = LocalDate.of(2026, 12, 5)
+        assertNull(AgendaDays.weekLeader(entry("b", today, AgendaDateKind.BODY), today))
+        assertNull(AgendaDays.weekLeader(entry("e", null, null), today))
+        assertEquals("Scheduled:  ", AgendaDays.weekLeader(entry("legacy", today, null), today)?.text)
+    }
+
+    // ------------------------------------------------------------------
     // overdueSuffix (FR-D1, TC-5)
     // ------------------------------------------------------------------
 

@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.LocalTime
 
 /** Why a custom org-query could not be shown (T-055). */
 enum class AgendaQueryProblem {
@@ -93,6 +94,12 @@ data class AgendaUiState(
      */
     val today: LocalDate = LocalDate.now(),
     /**
+     * Wall-clock time of the `now` line of the week view (S-055 FR-G2): set
+     * by the last load next to [today], `null` — no `now` line (tests,
+     * engine-query refreshes that keep the previous layout).
+     */
+    val now: LocalTime? = null,
+    /**
      * Row cursor of the agenda (S-053 FR-2/FR-8, T-288): the `LazyColumn` key
      * of the row (`<view/section>-<filePath>:<startLine>`), `null` — no cursor
      * yet. Lives in the state so it survives reloads, view-mode switches and
@@ -140,6 +147,8 @@ class AgendaViewModel(
     private val repository: AgendaRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val todayProvider: () -> LocalDate = { LocalDate.now() },
+    /** Clock of the week-view `now` line (S-055 FR-G2); tests inject it. */
+    private val nowProvider: () -> LocalTime = { LocalTime.now() },
     private val emacsAgendaSource: EmacsAgendaSource? = null,
     /** Completed index passes (T-129); `null` → no subscription (tests). */
     private val indexStatusStore: IndexStatusStore? = null,
@@ -247,7 +256,8 @@ class AgendaViewModel(
             val seqAtStart = invalidationSeq
             val today = todayProvider()
             // S-031 FR-D1: the overdue tags count from this very date.
-            _state.value = _state.value.copy(today = today)
+            // S-055 FR-G2: the week view's `now` line is the load's clock.
+            _state.value = _state.value.copy(today = today, now = nowProvider())
             val filter = _state.value.filter
             // T-249 (S-043 FR-13): forward week navigation widens the loaded
             // window (today + 7*max(1, offset+1)); overdue/today stay anchored

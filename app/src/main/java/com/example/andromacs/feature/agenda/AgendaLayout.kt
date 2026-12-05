@@ -5,7 +5,9 @@ import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaSection
 import com.example.andromacs.core.parser.AgendaSectionData
 import com.example.andromacs.core.parser.AgendaTimeOrder
+import com.example.andromacs.core.parser.OrgFace
 import java.time.LocalDate
+import java.time.LocalTime
 
 /**
  * One visual item of the agenda list (S-053 FR-1, T-288): a day header, a
@@ -21,10 +23,19 @@ sealed interface AgendaLayoutItem {
     /** Stable identity of the item in the layout (== LazyColumn key). */
     val key: String
 
-    /** Day header: DATES view (`dates-day-<date>`) and WEEK (`day-<section>-<date>`). */
+    /**
+     * Day header: DATES view (`dates-day-<date>`) and WEEK
+     * (`day-<section>-<date>`).
+     *
+     * [withWeek] — the ISO week tag (`W##`) is printed on the first displayed
+     * day of the «Даты» window only, as `org-agenda` does (S-055 FR-W2);
+     * [isToday] marks the `org-agenda-date-today` face (bold italic).
+     */
     data class DayHeader(
         override val key: String,
         val date: LocalDate,
+        val withWeek: Boolean = false,
+        val isToday: Boolean = false,
     ) : AgendaLayoutItem
 
     /** Section header of WEEK/LIST; a collapsed section yields no rows below it. */
@@ -39,6 +50,11 @@ sealed interface AgendaLayoutItem {
      * An agenda row. [section] is `null` in the DATES view (there are no
      * sections there, T-275); [timeText]/[timeColumnChars] carry the time
      * column of the group the row belongs to (S-039 FR-D).
+     *
+     * The week view («Даты», S-055) additionally carries its Emacs columns:
+     * [categoryWidth] (window-wide `%-12:c` equivalent), [timeCell]
+     * (`" 9:00......"` / `"20:30-21:30"` / empty), [leader] (`Scheduled: `,
+     * `Sched.306x: ` …) and the leader's [leaderFace].
      */
     data class Row(
         override val key: String,
@@ -46,6 +62,31 @@ sealed interface AgendaLayoutItem {
         val section: AgendaSection?,
         val timeText: String,
         val timeColumnChars: Int,
+        val categoryWidth: Int = 0,
+        val timeCell: String = "",
+        val leader: String = "",
+        val leaderFace: OrgFace? = null,
+    ) : AgendaLayoutItem
+
+    /**
+     * A time-grid hour of the «Даты» week view (S-055 FR-G1):
+     * `8:00...... ----------------`. Not a task row — the cursor skips it.
+     */
+    data class GridHour(
+        override val key: String,
+        val date: LocalDate,
+        val hour: Int,
+        val text: String,
+    ) : AgendaLayoutItem
+
+    /**
+     * The `now` line of the «Даты» week view (S-055 FR-G2):
+     * `13:15...... now - - - …`. Not a task row.
+     */
+    data class NowLine(
+        override val key: String,
+        val date: LocalDate,
+        val text: String,
     ) : AgendaLayoutItem
 }
 
@@ -118,38 +159,155 @@ object AgendaLayout {
             sectionItems(state)
         }
 
-    /** «Даты» (T-275): only dated groups; no section headers. */
+    /**
+     * «Даты» — the org-agenda week view (S-055; T-275 for the window rule):
+     * every day of the seven-day window gets its header, even an empty one;
+     * only the row-bearing days carry tasks. The current day additionally
+     * renders the `org-agenda-time-grid` (hour lines) with the `now` line
+     * interleaved by time, and the untimed rows below it — but only when the
+     * week has timed rows at all (`today require-timed`).
+     *
+     * Overdue rows are printed on today's line (Emacs), both in the current
+     * and in a shifted week; at a shifted window they fall under their own
+     * dates when they lie inside it. An empty window yields no items at all,
+     * so the screen keeps its empty state.
+     */
     private fun datesItems(state: AgendaUiState): List<AgendaLayoutItem> {
-        val out = ArrayList<AgendaLayoutItem>(state.dateGroups.size * 4)
-        // The selector puts a row into its bucket (TODAY/THIS_WEEK) by kind, not
-        // strictly by date, so a day-0 bucket may carry a row dated tomorrow.
-        // Such a row is rendered under its OWN date below — drawing it in the
-        // bucket as well would duplicate it (S-053 review D-1: two rows, and
-        // before the day-prefixed keys even a LazyColumn crash).
-        val window = state.dateGroups.mapNotNull { it.date }
-        val firstDay = window.firstOrNull()
-        val lastDay = window.lastOrNull()
-        for (day in state.dateGroups) {
-            val date = day.date ?: continue
-            val entries = day.entries.filter { entry ->
-                val due = entry.dueDate
-                due == null || due == date ||
-                    !inWindow(due, firstDay, lastDay)
+        val window = AgendaPresentation.datesWindow(state.today, state.weekOffset)
+        val today = state.today
+        val currentWeek = state.weekOffset == 0
+
+        val byDate = LinkedHashMap<LocalDate, MutableList<AgendaEntry>>()
+        val seen = HashSet<String>()
+        val source = state.groups.overdue + state.groups.today + state.groups.thisWeek
+        for (entry in source) {
+            val due = entry.dueDate ?: continue
+            // Emacs prints a past row on today's line; in a shifted window the
+            // row keeps its own date and is dropped when outside the window.
+            val date = if (currentWeek && due.isBefore(today)) today else due
+            if (date !in window) continue
+            // The buckets are disjoint by construction, but an engine answer
+            // may repeat one `file:line`; a repeated LazyColumn key crashes the
+            // list (S-053 review D-1), so a day keeps one row per identity.
+            if (!seen.add(date.toString() + "|" + rowKeyOf(entry))) continue
+            byDate.getOrPut(date) { mutableListOf() } += entry
+        }
+        if (byDate.isEmpty()) return emptyList()
+
+        val ordered = byDate.mapValues { (date, entries) ->
+            val sorted = if (currentWeek && date == today) {
+                // Overdue rows first on today's line, as the old DATES view did.
+                val (past, own) = entries.partition { it.dueDate?.isBefore(today) == true }
+                past.sortedWith(DATED_ORDER) + AgendaTimeOrder.orderDay(own)
+            } else {
+                AgendaTimeOrder.orderDay(entries)
             }
-            if (entries.isEmpty()) continue
-            val timeChars = entries.maxOfOrNull { timeTextOf(it).length } ?: 0
-            out += AgendaLayoutItem.DayHeader(key = "dates-day-$date", date = date)
-            for (entry in entries) {
-                out += AgendaLayoutItem.Row(
-                    key = lazyKeyOf(entry, section = null, day = date),
-                    entry = entry,
-                    section = null,
-                    timeText = timeTextOf(entry),
-                    timeColumnChars = timeChars,
-                )
+            sorted
+        }
+        val allRows = window.flatMap { ordered[it].orEmpty() }
+        val categoryWidth = AgendaWeekText.categoryWidth(allRows)
+        val hasTimed = allRows.any { it.startTime != null }
+
+        val out = ArrayList<AgendaLayoutItem>(window.size * 6 + allRows.size)
+        window.forEachIndexed { index, date ->
+            val entries = ordered[date].orEmpty()
+            val grid = currentWeek && date == today && hasTimed
+            // A day with neither tasks nor the time grid is still printed.
+            out += AgendaLayoutItem.DayHeader(
+                key = "dates-day-$date",
+                date = date,
+                withWeek = index == 0,
+                isToday = currentWeek && date == today,
+            )
+            val timed = entries.filter { it.startTime != null }
+            if (grid) {
+                out += gridItems(date, categoryWidth, timed, state.now)
+                val untimed = entries.filter { it.startTime == null }
+                out += rowsOf(untimed, date, categoryWidth)
+            } else {
+                out += rowsOf(AgendaTimeOrder.orderDay(entries), date, categoryWidth)
             }
         }
         return out
+    }
+
+    /**
+     * Hour lines of the `org-agenda-time-grid`, the timed rows and the `now`
+     * line, merged by time (S-055 FR-G1/G2/G5). At an equal time an agenda
+     * row comes before the hour line, as org-agenda sorts them; `now` goes
+     * after both.
+     */
+    private fun gridItems(
+        date: LocalDate,
+        categoryWidth: Int,
+        timed: List<AgendaEntry>,
+        now: LocalTime?,
+    ): List<AgendaLayoutItem> {
+        data class Slot(val time: LocalTime, val rank: Int, val item: AgendaLayoutItem)
+
+        val slots = ArrayList<Slot>(timed.size + AgendaWeekText.GRID_HOURS.size + 1)
+        for (entry in timed) {
+            val start = entry.startTime ?: continue
+            slots += Slot(
+                time = start,
+                rank = 0,
+                item = rowItem(entry, date, categoryWidth),
+            )
+        }
+        for (hour in AgendaWeekText.GRID_HOURS) {
+            slots += Slot(
+                time = LocalTime.of(hour, 0),
+                rank = 1,
+                item = AgendaLayoutItem.GridHour(
+                    key = "dates-grid-$date-" + hour.toString().padStart(2, '0') + "00",
+                    date = date,
+                    hour = hour,
+                    text = AgendaWeekText.gridLine(
+                        categoryWidth,
+                        AgendaWeekText.gridCell(hour),
+                    ),
+                ),
+            )
+        }
+        if (now != null) {
+            slots += Slot(
+                time = now,
+                rank = 2,
+                item = AgendaLayoutItem.NowLine(
+                    key = "dates-now-$date",
+                    date = date,
+                    text = AgendaWeekText.nowLine(categoryWidth, AgendaWeekText.nowCell(now)),
+                ),
+            )
+        }
+        slots.sortWith(compareBy<Slot> { it.time }.thenBy { it.rank })
+        return slots.map { it.item }
+    }
+
+    /** Week-view row items of [entries], in the given order. */
+    private fun rowsOf(
+        entries: List<AgendaEntry>,
+        date: LocalDate,
+        categoryWidth: Int,
+    ): List<AgendaLayoutItem> = entries.map { entry -> rowItem(entry, date, categoryWidth) }
+
+    private fun rowItem(
+        entry: AgendaEntry,
+        date: LocalDate,
+        categoryWidth: Int,
+    ): AgendaLayoutItem.Row {
+        val leader = AgendaDays.weekLeader(entry, date)
+        return AgendaLayoutItem.Row(
+            key = lazyKeyOf(entry, section = null, day = date),
+            entry = entry,
+            section = null,
+            timeText = timeTextOf(entry),
+            timeColumnChars = 0,
+            categoryWidth = categoryWidth,
+            timeCell = AgendaWeekText.timeCell(entry),
+            leader = leader?.text.orEmpty(),
+            leaderFace = leader?.face,
+        )
     }
 
     /** WEEK/LIST: sections (canonical order), day headers only in WEEK. */
@@ -201,11 +359,11 @@ object AgendaLayout {
         return out
     }
 
-    /** Whether [date] is a rendered day of the DATES window. */
-    private fun inWindow(date: LocalDate, first: LocalDate?, last: LocalDate?): Boolean {
-        if (first == null || last == null) return false
-        return date >= first && date <= last
-    }
+    /** Date/file/line order of the overdue rows on today's line (T-275). */
+    private val DATED_ORDER: Comparator<AgendaEntry> =
+        compareBy<AgendaEntry> { entry -> entry.dueDate }
+            .thenBy { entry -> entry.filePath }
+            .thenBy { entry -> entry.startLine }
 
     /**
      * Time column of a row (S-039 FR-D1): `H:MM`, a range as `H:MM-H:MM`,

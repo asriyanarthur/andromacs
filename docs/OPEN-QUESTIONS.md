@@ -228,6 +228,10 @@
 | OQ-S053-4 | Maestro и буквенные клавиши (`pressKey: "f"/"t"`) | **закрыт 2026-12-03**: Maestro не умеет произвольные буквы (`Parsing Failed`) → instrumented `performKeyInput` + visual | [S-053](specs/S-053-agenda-editable-cursor.md) |
 | OQ-S053-5 | `t` на строках из Emacs-движка (нет `startLine`) | открыт (v1: только нативные строки; engine-строки — no-op) | [S-053](specs/S-053-agenda-editable-cursor.md) |
 | OQ-S054-1 | Пустое поле списка исключений: умолчание vs «ничего не исключается» (org nil) | открыт (дефолт: ключа нет → ARCHIVE; пустая строка → nil; пересмотр — dogfood) | [S-054](specs/S-054-tags-exclude-from-inheritance.md) |
+| OQ-S055-1 | Начало недели «Дат»: окно `today..today+6` vs пн–вс как в Emacs | открыт (дефолт: текущее окно от today; пересмотр — запрос владельца) | [S-055](specs/S-055-agenda-week-emacs-output.md) |
+| OQ-S055-2 | Правое выравнивание тегов (`org-agenda-align-tags`) в «Датах» | открыт (дефолт: сразу после заголовка; пересмотр — планшет) | [S-055](specs/S-055-agenda-week-emacs-output.md) |
+| OQ-S055-3 | Настройка часов сетки (`org-agenda-time-grid`) | открыт (дефолт: фиксированные 8…20; пересмотр — запрос владельца) | [S-055](specs/S-055-agenda-week-emacs-output.md) |
+| OQ-S055-4 | Обновление строки `now` по таймеру | открыт (дефолт: на момент сборки раскладки; пересмотр — «живые часы») | [S-055](specs/S-055-agenda-week-emacs-output.md) |
 | OQ-S054-2 | M-x-команда просмотра/правки списка исключений | открыт (дефолт: не v1, только настройки; пересмотр — запрос владельца) | [S-054](specs/S-054-tags-exclude-from-inheritance.md) |
 | OQ-S054-3 | Авто-перезапуск текущего запроса при смене настройки | открыт (дефолт: нет, следующий запуск; пересмотр — dogfood) | [S-054](specs/S-054-tags-exclude-from-inheritance.md) |
 | OQ-S054-4 | config/set: второй org-ключ vs per-request параметры запросов | открыт (дефолт: config/set, один whitelisted-ключ; вторая переменная → ревизия) | [S-054](specs/S-054-tags-exclude-from-inheritance.md) |

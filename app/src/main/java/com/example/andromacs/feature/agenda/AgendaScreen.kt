@@ -75,6 +75,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import android.content.res.Configuration
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -610,6 +611,7 @@ fun AgendaScreen(
         state.viewMode,
         state.weekOffset,
         state.today,
+        state.now,
         state.collapsedSections,
     ) {
         AgendaLayout.items(state)
@@ -639,7 +641,19 @@ fun AgendaScreen(
     // входе/перезагрузке: иначе первая строка поднимается к верху и прячет
     // дневной/секционный заголовок (найдено Maestro 75: «Просрочено» уезжал
     // за край).
+    // S-055: вид и неделя задают другое содержимое списка — после смены
+    // вида/недели список начинается с первого дня окна (иначе прокрутка
+    // «Списка» уносит заголовок дня «Дат» за экран). Движение курсора
+    // внутри вида по-прежнему не трогает скролл.
     var lastCursorIndex by remember { mutableStateOf(-1) }
+    var lastViewKey by remember { mutableStateOf(state.viewMode to state.weekOffset) }
+    LaunchedEffect(state.viewMode, state.weekOffset) {
+        val key = state.viewMode to state.weekOffset
+        if (key == lastViewKey) return@LaunchedEffect
+        lastViewKey = key
+        lastCursorIndex = -1
+        runCatching { listState.scrollToItem(0) }
+    }
     LaunchedEffect(state.cursorKey, layoutItems) {
         val key = state.cursorKey ?: return@LaunchedEffect
         val index = AgendaCursor.itemIndexOf(layoutItems, key)
@@ -943,7 +957,12 @@ fun AgendaScreen(
                             items(items = items, key = { item -> item.key }) { item ->
                                 when (item) {
                                     is AgendaLayoutItem.DayHeader ->
-                                        AgendaDayHeader(date = item.date)
+                                        AgendaDayHeader(
+                                            date = item.date,
+                                            withWeek = item.withWeek,
+                                            isToday = item.isToday,
+                                            weekView = state.viewMode == AgendaViewMode.DATES,
+                                        )
 
                                     is AgendaLayoutItem.SectionHeader ->
                                         AgendaSectionHeader(
@@ -953,20 +972,53 @@ fun AgendaScreen(
                                             onToggle = { onToggleSection(item.section) },
                                         )
 
-                                    is AgendaLayoutItem.Row -> AgendaRow(
-                                        entry = item.entry,
-                                        today = state.today,
-                                        timeText = item.timeText,
-                                        timeColumnChars = item.timeColumnChars,
-                                        cursored = item.key == state.cursorKey,
-                                        onOpen = { focus -> handleRowTap(item.entry, focus) },
-                                        onRefile = {
-                                            onRefile(item.entry.filePath, item.entry.startLine)
-                                        },
-                                        onProperties = {
-                                            onProperties(item.entry.filePath, item.entry.startLine)
-                                        },
+                                    // S-055 FR-G1/G2: time-grid and `now` lines of
+                                    // the week view — structural text, no gestures,
+                                    // no cursor (FR-G4).
+                                    is AgendaLayoutItem.GridHour -> AgendaWeekLine(
+                                        text = item.text,
+                                        face = OrgFace.TIME_GRID,
+                                        testTag = "agenda-grid-${item.key}",
                                     )
+
+                                    is AgendaLayoutItem.NowLine -> AgendaWeekLine(
+                                        text = item.text,
+                                        face = OrgFace.AGENDA_CURRENT_TIME,
+                                        testTag = "agenda-now",
+                                    )
+
+                                    is AgendaLayoutItem.Row -> if (state.viewMode == AgendaViewMode.DATES) {
+                                        AgendaWeekRow(
+                                            entry = item.entry,
+                                            categoryWidth = item.categoryWidth,
+                                            timeCell = item.timeCell,
+                                            leader = item.leader,
+                                            leaderFace = item.leaderFace,
+                                            cursored = item.key == state.cursorKey,
+                                            onOpen = { focus -> handleRowTap(item.entry, focus) },
+                                            onRefile = {
+                                                onRefile(item.entry.filePath, item.entry.startLine)
+                                            },
+                                            onProperties = {
+                                                onProperties(item.entry.filePath, item.entry.startLine)
+                                            },
+                                        )
+                                    } else {
+                                        AgendaRow(
+                                            entry = item.entry,
+                                            today = state.today,
+                                            timeText = item.timeText,
+                                            timeColumnChars = item.timeColumnChars,
+                                            cursored = item.key == state.cursorKey,
+                                            onOpen = { focus -> handleRowTap(item.entry, focus) },
+                                            onRefile = {
+                                                onRefile(item.entry.filePath, item.entry.startLine)
+                                            },
+                                            onProperties = {
+                                                onProperties(item.entry.filePath, item.entry.startLine)
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1411,24 +1463,183 @@ private fun AgendaSectionHeader(
 }
 
 /**
- * Day header inside a section (S-031 FR-C1): «Воскресенье, 15 ноября 2026 W46»
- * from [AgendaDays.header]; painted with the `AGENDA_STRUCTURE` face (bold,
- * `titleSmall`). Hidden together with the rows when the section is collapsed
- * (S-023).
+ * Day header (S-031 FR-C1, S-055 FR-W1) — one monospace line:
+ *
+ * - «Даты» ([weekView]): Emacs `org-agenda-format-date-aligned`
+ *   (`Суббота     5 декабря 2026 W49`), ISO week on the first day of the
+ *   window only ([withWeek]); the current day is bold italic
+ *   (`org-agenda-date-today`, [isToday]);
+ * - «Неделя»: «Воскресенье, 15 ноября 2026 W46» from [AgendaDays.header].
+ *
+ * Painted with the `AGENDA_STRUCTURE` face; hidden with the rows when the
+ * section is collapsed (S-023).
  */
 @Composable
-private fun AgendaDayHeader(date: LocalDate) {
+private fun AgendaDayHeader(
+    date: LocalDate,
+    withWeek: Boolean = false,
+    isToday: Boolean = false,
+    weekView: Boolean = false,
+) {
     val structure = LocalOrgFaces.current.spanStyle(OrgFace.AGENDA_STRUCTURE)
+    val text = if (weekView) {
+        AgendaDays.weekHeader(date, Locale.getDefault(), withWeek)
+    } else {
+        AgendaDays.header(date, Locale.getDefault())
+    }
     Text(
-        text = AgendaDays.header(date, Locale.getDefault()),
-        style = MaterialTheme.typography.titleSmall.compactLineHeight(),
+        text = text,
+        style = MaterialTheme.typography.titleSmall
+            .copy(fontFamily = if (weekView) AppMono else null)
+            .compactLineHeight(),
         color = structure.color,
         fontWeight = structure.fontWeight,
+        fontStyle = if (isToday) FontStyle.Italic else null,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 8.dp, end = 16.dp, top = 4.dp, bottom = 2.dp)
             .testTag("agenda-day-$date"),
     )
+}
+
+/**
+ * Week-view line of the «Даты» agenda (S-055 FR-G1/G2/FR-R5): a time-grid
+ * hour or the `now` line. One monospace [Text], no gestures and no
+ * `agenda-row-*` tag — the cursor never lands on it (FR-G4). `hideFromAccessibility`
+ * is deliberately NOT used: Maestro asserts these lines by text.
+ */
+@Composable
+private fun AgendaWeekLine(text: String, face: OrgFace, testTag: String) {
+    val style = LocalOrgFaces.current.spanStyle(face)
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono)
+            .compactLineHeight(),
+        color = style.color,
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 1.dp)
+            .testTag(testTag),
+    )
+}
+
+/**
+ * Week-view row of the «Даты» agenda (S-055 FR-R1…R5): one monospace line in
+ * the `org-agenda` column order — `category:`, the 12-column time cell, the
+ * Emacs leader (`Scheduled: ` / `Sched.306x: `), keyword, title and the bold
+ * tags tail. The text itself is built by the pure [AgendaWeekText.row]; this
+ * composable only resolves the palette and memoizes it.
+ *
+ * Gestures and tags are exactly those of [AgendaRow] (S-032/S-043 FR-7):
+ * short tap opens the file without narrowing, long tap gives the menu.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AgendaWeekRow(
+    entry: AgendaEntry,
+    categoryWidth: Int,
+    timeCell: String,
+    leader: String,
+    leaderFace: OrgFace?,
+    onOpen: (focus: Boolean) -> Unit,
+    onRefile: (() -> Unit)? = null,
+    onProperties: (() -> Unit)? = null,
+    cursored: Boolean = false,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val faces = LocalOrgFaces.current
+    val rowText = remember(entry, categoryWidth, timeCell, leader, leaderFace, faces) {
+        AgendaWeekText.row(
+            entry = entry,
+            categoryWidth = categoryWidth,
+            timeCell = timeCell,
+            leader = leader,
+            leaderFace = leaderFace,
+            faces = faces,
+        )
+    }
+    Box {
+        Text(
+            text = rowText,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono)
+                .compactLineHeight(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    if (cursored) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                )
+                .testTag("agenda-row-${entry.filePath}-${entry.startLine}")
+                .semantics { selected = cursored }
+                .combinedClickable(
+                    onClick = {
+                        AppLog.event(
+                            "ui.agenda.row.open",
+                            attributes = mapOf(
+                                "file" to entry.filePath,
+                                "line" to entry.startLine.toString(),
+                                "action" to "open",
+                            ),
+                        )
+                        onOpen(false)
+                    },
+                    onLongClick = {
+                        AppLog.event(
+                            "ui.agenda.row.long_press",
+                            attributes = mapOf(
+                                "file" to entry.filePath,
+                                "line" to entry.startLine.toString(),
+                                "gesture" to "long_press",
+                                "action" to "menu",
+                            ),
+                        )
+                        menuOpen = true
+                    },
+                )
+                .padding(horizontal = 16.dp, vertical = 2.dp),
+        )
+
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.agenda_row_open_focus)) },
+                onClick = {
+                    menuOpen = false
+                    AppLog.event(
+                        "ui.agenda.row.open_focus",
+                        attributes = mapOf(
+                            "file" to entry.filePath,
+                            "line" to entry.startLine.toString(),
+                            "action" to "focus",
+                        ),
+                    )
+                    onOpen(true)
+                },
+            )
+            if (onRefile != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.agenda_row_refile)) },
+                    onClick = {
+                        menuOpen = false
+                        onRefile()
+                    },
+                )
+            }
+            if (onProperties != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.agenda_row_properties)) },
+                    onClick = {
+                        menuOpen = false
+                        onProperties()
+                    },
+                )
+            }
+        }
+    }
 }
 
 /**

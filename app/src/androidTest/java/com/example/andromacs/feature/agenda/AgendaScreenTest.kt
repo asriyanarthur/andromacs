@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsDisplayed
@@ -42,6 +43,7 @@ import com.example.andromacs.core.index.IndexStatusStore
 import com.example.andromacs.core.mirror.MirrorStatusStore
 import com.example.andromacs.core.parser.AgendaFilter
 import com.example.andromacs.core.parser.AgendaDays
+import com.example.andromacs.core.parser.AgendaDateKind
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaGroups
 import com.example.andromacs.core.parser.AgendaSection
@@ -412,6 +414,131 @@ class AgendaScreenTest {
         composeRule.onNodeWithTag("agenda-section-this_week").assertDoesNotExist()
         composeRule.onNodeWithTag("agenda-section-no_date").assertDoesNotExist()
         composeRule.onNodeWithTag("agenda-row-a.org-3").assertDoesNotExist()
+    }
+
+    // --- S-055: недельный вывод «Дат» (org-agenda week view) ----------------
+
+    @Test
+    fun datesWeekView_printsAllSevenDayHeaders() {
+        // FR-W1/W2: семь заголовков недели в Emacs-формате, ISO-неделя — на
+        // первом дне окна; пустые дни на месте.
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(groups = groups(), loading = false, today = today),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(
+            AgendaDays.weekHeader(today, Locale.getDefault(), withWeek = true),
+            substring = true,
+        ).assertIsDisplayed()
+        for (offset in 1L..6L) {
+            composeRule.onNodeWithTag("agenda-day-${today.plusDays(offset)}").assertIsDisplayed()
+        }
+        // Прошлых дат в окне нет.
+        composeRule.onNodeWithTag("agenda-day-${today.minusDays(1)}").assertDoesNotExist()
+    }
+
+    @Test
+    fun datesWeekView_rendersTheTimeGridOfToday() {
+        // FR-G1/G2: часовые линии 8:00…20:00 и строка `now` — только сегодня
+        // и только когда в неделе есть timed-строки.
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        loading = false,
+                        today = today,
+                        now = LocalTime.of(13, 15),
+                        groups = AgendaGroups(
+                            today = listOf(entry("Timed9", line = 10, start = LocalTime.of(9, 0))),
+                        ),
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(" 8:00...... ----------------", substring = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("20:00......", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("now - - -", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("13:15......", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun datesWeekView_hasNoGridWithoutTimedRows() {
+        // FR-G3: untimed-неделя — ни часовых линий, ни `now`.
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        loading = false,
+                        today = today,
+                        now = LocalTime.of(13, 15),
+                        groups = AgendaGroups(today = listOf(entry("Untimed", line = 10))),
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("----------------", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("now - - -", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun datesWeekView_leaderSitsInTheTimeColumn() {
+        // FR-R3: `Scheduled:` на своём дне и `Sched.Nx:` у просрочки — в
+        // колонке времени, без `<дата>`-таймстампа (S-031 хвост не печатается).
+        val past = today.minusDays(306)
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        loading = false,
+                        today = today,
+                        groups = AgendaGroups(
+                            overdue = listOf(
+                                entry("Old", line = 0, due = past, kind = AgendaDateKind.SCHEDULED),
+                            ),
+                            today = listOf(entry("Today", line = 1)),
+                        ),
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("agenda-list")
+            .performScrollToNode(hasTestTag("agenda-row-a.org-0"))
+        // Просрочка — в дне сегодня, с лидером-предупреждением.
+        composeRule.onNodeWithText("Sched.306x:  TODO Old", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("<$past", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("agenda-list")
+            .performScrollToNode(hasTestTag("agenda-row-a.org-1"))
+        composeRule.onNodeWithText("Scheduled:  TODO Today", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun datesWeekView_noLeaderForBodyDatedRow() {
+        // FR-R3: дата из тела задачи лидера не получает (Emacs такую строку
+        // не печатает вовсе).
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(
+                        loading = false,
+                        today = today,
+                        groups = AgendaGroups(
+                            today = listOf(entry("FromBody", line = 5, kind = AgendaDateKind.BODY)),
+                        ),
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Scheduled:", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("FromBody", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -1281,11 +1408,11 @@ class AgendaScreenTest {
                 )
             }
         }
-        // Дневные заголовки секций (AgendaDays.header) и метка недели нижней
+        // Дневной заголовок недели (S-055 FR-W1) и метка недели нижней
         // панели читаются в dark-теме.
-        composeRule.onAllNodesWithText(AgendaDays.header(today, Locale.getDefault()))
-            .onFirst()
-            .assertIsDisplayed()
+        composeRule.onAllNodesWithText(
+            AgendaDays.weekHeader(today, Locale.getDefault(), withWeek = true),
+        ).onFirst().assertIsDisplayed()
         composeRule.onNodeWithTag("agenda-week-label").assertIsDisplayed()
         composeRule.onNodeWithTag("agenda-row-a.org-1").assertIsDisplayed()
     }
@@ -1321,9 +1448,13 @@ class AgendaScreenTest {
             .fetchSemanticsNode().positionInRoot.y
         assertTrue("9:00 row must be above 10:00 row", y9 < y10)
         assertTrue("10:00 row must be above untimed row", y10 < yUntimed)
-        // Колонка выравнивается вправо пробелами (padStart) — substring.
-        composeRule.onNodeWithText("9:00", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("10:00", substring = true).assertIsDisplayed()
+        // S-055 FR-R2: время строки несёт точки-заполнители (` 9:00......`).
+        // Строка ищется по своему tag: та же строка времени есть у часовой
+        // линии сетки (FR-G1), поэтому поиск по тексту неоднозначен.
+        composeRule.onNodeWithTag("agenda-row-a.org-12")
+            .assert(hasText(" 9:00......", substring = true))
+        composeRule.onNodeWithTag("agenda-row-a.org-11")
+            .assert(hasText("10:00......", substring = true))
     }
 
     @Test
@@ -1349,11 +1480,13 @@ class AgendaScreenTest {
             }
         }
 
+        // S-055 FR-R2: диапазон печатается без точек.
+        composeRule.onNodeWithText("9:00......", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("9:00-10:30", substring = true).assertIsDisplayed()
     }
 
     @Test
-    fun timeColumn_untimedHasEmptyColumnOfSameWidth() {
+    fun datesWeekView_rowsShareTheCategoryColumn() {
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
@@ -1371,13 +1504,16 @@ class AgendaScreenTest {
             }
         }
 
-        // FR-D1: untimed-строка получает пустую колонку той же ширины —
-        // текст обеих строк начинается на одной x-координате.
-        val xTimed = composeRule.onNodeWithText("Timed9", substring = true)
-            .fetchSemanticsNode().positionInRoot.x
-        val xUntimed = composeRule.onNodeWithText("Untimed", substring = true)
-            .fetchSemanticsNode().positionInRoot.x
-        assertEquals(xTimed, xUntimed, 0.5f)
+        // S-055 FR-R1: колонка категории одна на всё окно — строка
+        // начинается с `a:` и у timed-, и у untimed-задачи (Emacs `%?-12t`
+        // у строки без времени колонку не печатает).
+        composeRule.onNodeWithTag("agenda-list")
+            .performScrollToNode(hasTestTag("agenda-row-a.org-10"))
+        // Строка — `a:  Scheduled:  TODO …`: лидер идёт ДО ключевика.
+        composeRule.onNodeWithText("Scheduled:  TODO Untimed", substring = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Scheduled:  TODO Timed9", substring = true)
+            .assertIsDisplayed()
     }
 
     @Test
@@ -2287,15 +2423,17 @@ class AgendaScreenTest {
         due: LocalDate? = today,
         start: LocalTime? = null,
         end: LocalTime? = null,
+        kind: AgendaDateKind? = null,
     ) = AgendaEntry(
         headline = title,
         filePath = "a.org",
         startLine = line,
         dueDate = due,
         todoKeyword = "TODO",
-        isOverdue = false,
+        isOverdue = due?.isBefore(today) == true,
         isToday = due == today,
         isThisWeek = due == today,
+        dateKind = kind,
         startTime = start,
         endTime = end,
     )

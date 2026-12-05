@@ -53,13 +53,21 @@ class AgendaLayoutTest {
     )
 
     @Test
-    fun dates_rendersDayHeadersAndRowsInGroupOrder() {
+    fun dates_rendersAllSevenDayHeadersAndRowsInGroupOrder() {
+        // S-055 FR-W2: the week view prints every day of the window, even an
+        // empty one; a day with rows keeps them right under its header.
         val groups = AgendaGroups(
             today = listOf(entry(line = 1), entry(line = 2)),
             thisWeek = listOf(entry(line = 3, due = tomorrow)),
         )
         val items = AgendaLayout.items(state(groups, AgendaViewMode.DATES))
 
+        val headers = items.filterIsInstance<AgendaLayoutItem.DayHeader>()
+        assertEquals((0L until 7L).map { today.plusDays(it) }, headers.map { it.date })
+        // ISO week tag only on the first day of the window (S-055 FR-W2).
+        assertEquals(listOf(true, false, false, false, false, false, false), headers.map { it.withWeek })
+        assertEquals(listOf(true, false, false, false, false, false, false), headers.map { it.isToday })
+        // Rows follow the header of their own day, in the presentation order.
         assertEquals(
             listOf(
                 "dates-day-$today",
@@ -68,13 +76,71 @@ class AgendaLayoutTest {
                 "dates-day-$tomorrow",
                 "dates-$tomorrow-a.org:3",
             ),
-            items.map { it.key },
+            items.take(5).map { it.key },
         )
-        assertTrue(items.all { it is AgendaLayoutItem.DayHeader || it is AgendaLayoutItem.Row })
     }
 
     @Test
-    fun dates_timeColumnWidensToTheLongestRowOfTheDay() {
+    fun dates_addsTheTimeGridOfTodayOnlyWhenTheWeekHasTimedRows() {
+        // S-055 FR-G3: grid + `now` only on today and only with timed rows.
+        val groups = AgendaGroups(
+            today = listOf(entry(line = 1, start = LocalTime.of(9, 0))),
+        )
+        val items = AgendaLayout.items(
+            state(groups, AgendaViewMode.DATES).copy(now = LocalTime.of(13, 15)),
+        )
+        val gridHours = items.filterIsInstance<AgendaLayoutItem.GridHour>()
+        assertEquals(AgendaWeekText.GRID_HOURS, gridHours.map { it.hour })
+        val now = items.filterIsInstance<AgendaLayoutItem.NowLine>().single()
+        assertEquals("dates-now-$today", now.key)
+        assertTrue(now.text.contains("13:15......"))
+        // The 9:00 row sits between the 8:00 and 10:00 hour lines.
+        val keys = items.map { it.key }
+        val rowIndex = keys.indexOf("dates-$today-a.org:1")
+        assertTrue(rowIndex > keys.indexOf("dates-grid-$today-0800"))
+        assertTrue(rowIndex < keys.indexOf("dates-grid-$today-1000"))
+    }
+
+    @Test
+    fun dates_gridIsSkippedWithoutTimedRowsAndOnShiftedWeeks() {
+        val untimed = AgendaGroups(today = listOf(entry(line = 1)))
+        val plain = AgendaLayout.items(state(untimed, AgendaViewMode.DATES))
+        assertTrue(plain.none { it is AgendaLayoutItem.GridHour || it is AgendaLayoutItem.NowLine })
+
+        val timed = AgendaGroups(thisWeek = listOf(entry(line = 2, due = today.plusDays(7), start = LocalTime.of(9, 0))))
+        val shifted = AgendaLayout.items(
+            state(timed, AgendaViewMode.DATES).copy(weekOffset = 1),
+        )
+        assertTrue(shifted.none { it is AgendaLayoutItem.GridHour || it is AgendaLayoutItem.NowLine })
+        assertTrue(shifted.any { it is AgendaLayoutItem.Row })
+    }
+
+    @Test
+    fun dates_rowsCarryTheWeekColumns() {
+        // S-055 FR-R1/R3: window-wide category width and the Emacs leader.
+        val groups = AgendaGroups(
+            overdue = listOf(entry(file = "large-edit.org", line = 1, due = today.minusDays(306))),
+            today = listOf(entry(line = 2, start = LocalTime.of(12, 0))),
+        )
+        val rows = AgendaLayout.items(state(groups, AgendaViewMode.DATES))
+            .filterIsInstance<AgendaLayoutItem.Row>()
+
+        val overdue = rows.single { it.entry.filePath == "large-edit.org" }
+        val todayRow = rows.single { it.entry.filePath == "a.org" }
+        // The timed row goes into the grid, the untimed overdue one follows it
+        // (Emacs prints untimed rows below the hour lines).
+        assertEquals(listOf("a.org:2", "large-edit.org:1"), rows.map { "${it.entry.filePath}:${it.entry.startLine}" })
+        assertTrue(rows.all { it.categoryWidth == "large-edit:".length })
+        assertEquals("Sched.306x:  ", overdue.leader)
+        assertEquals("", overdue.timeCell)
+        assertEquals("Scheduled:  ", todayRow.leader)
+        assertEquals("12:00......", todayRow.timeCell)
+    }
+
+    @Test
+    fun dates_timeCellsFollowTheEmacsFormat() {
+        // S-055 FR-R2: a single time gets the dot filler, a range keeps the
+        // plain `H:MM-H:MM`; the 12-column width is fixed by `AgendaWeekText`.
         val groups = AgendaGroups(
             today = listOf(
                 entry(line = 1, start = LocalTime.of(9, 0)),
@@ -84,9 +150,7 @@ class AgendaLayoutTest {
         val rows = AgendaLayout.items(state(groups, AgendaViewMode.DATES))
             .filterIsInstance<AgendaLayoutItem.Row>()
 
-        assertEquals(listOf("9:00", "14:30-16:00"), rows.map { it.timeText })
-        // «14:30-16:00» is 11 chars, «9:00» is padded by the screen to the same width.
-        assertEquals(listOf(11, 11), rows.map { it.timeColumnChars })
+        assertEquals(listOf(" 9:00......", "14:30-16:00"), rows.map { it.timeCell })
     }
 
     @Test
