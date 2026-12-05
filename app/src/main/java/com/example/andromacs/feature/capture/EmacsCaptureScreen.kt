@@ -29,10 +29,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.andromacs.ui.theme.AppMono
 import com.example.andromacs.R
 import com.example.andromacs.core.emacs.EmacsCaptureSource
 import com.example.andromacs.core.logging.AppLog
@@ -266,7 +266,7 @@ private fun EmacsCapturePreviewPane(
     ) {
         Text(
             text = preview.insert,
-            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = AppMono),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(12.dp).testTag("emacs-capture-preview"),
         )

@@ -74,6 +74,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -1217,7 +1218,7 @@ fun OutlineScreen(
                                 .testTag("outline-back")
                                 .semantics { contentDescription = backLabel },
                         ) {
-                            Text("←", style = MaterialTheme.typography.titleLarge)
+                            Text("←", style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Default)
                         }
                     },
                     actions = {
@@ -1228,7 +1229,7 @@ fun OutlineScreen(
                                     .testTag("drawer-open")
                                     .semantics { contentDescription = drawerLabel },
                             ) {
-                                Text("☰")
+                                Text("☰", fontFamily = FontFamily.Default)
                             }
                         }
                     },
@@ -1772,7 +1773,7 @@ private fun OutlineActionRow(
                     .testTag("outline-edit-action")
                     .semantics { contentDescription = editLabel },
             ) {
-                Text("✎", style = MaterialTheme.typography.titleLarge)
+                Text("✎", style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Default)
             }
         }
         if (active) {
@@ -1782,7 +1783,7 @@ private fun OutlineActionRow(
                     .testTag("outline-narrow-show-all")
                     .semantics { contentDescription = widenLabel },
             ) {
-                Text("⤢", style = MaterialTheme.typography.titleLarge)
+                Text("⤢", style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Default)
             }
         }
     }

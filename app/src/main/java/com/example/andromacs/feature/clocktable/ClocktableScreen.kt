@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.example.andromacs.R
 import com.example.andromacs.core.emacs.ClockTableParams
@@ -240,7 +241,7 @@ fun ClocktableScreen(
                                     .testTag("drawer-open")
                                     .semantics { contentDescription = drawerLabel },
                             ) {
-                                Text("☰")
+                                Text("☰", fontFamily = FontFamily.Default)
                             }
                         }
                         IconButton(
@@ -249,7 +250,7 @@ fun ClocktableScreen(
                                 .testTag("clocktable-close")
                                 .semantics { contentDescription = closeLabel },
                         ) {
-                            Text("✕")
+                            Text("✕", fontFamily = FontFamily.Default)
                         }
                     },
                 )
@@ -371,7 +372,7 @@ fun ClocktableScreen(
                                     modifier = Modifier
                                         .testTag("clocktable-find-close")
                                         .semantics { contentDescription = findCloseLabel },
-                                ) { Text("✕") }
+                                ) { Text("✕", fontFamily = FontFamily.Default) }
                             }
                         }
                     }

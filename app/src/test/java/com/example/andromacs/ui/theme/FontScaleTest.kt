@@ -110,4 +110,50 @@ class FontScaleTest {
         assertEquals(FontFamily.Monospace, scaled.fontFamily)
         assertEquals(FontWeight.Bold, scaled.fontWeight)
     }
+
+    // ------------------------------------------------------------------
+    // withFamily (S-056 FR-1, T-306)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `withFamily sets the family on every one of the 15 styles`() {
+        val result = styles(Typography().withFamily(AppMono))
+
+        assertEquals(15, result.size)
+        result.forEach { style ->
+            assertEquals(AppMono, style.fontFamily)
+        }
+    }
+
+    @Test
+    fun `withFamily keeps sizes weights and spacing of every style`() {
+        val base = Typography()
+        val result = styles(base.withFamily(AppMono))
+        styles(base).zip(result).forEach { (original, replaced) ->
+            assertEquals(original.fontSize, replaced.fontSize)
+            assertEquals(original.lineHeight, replaced.lineHeight)
+            assertEquals(original.fontWeight, replaced.fontWeight)
+            assertEquals(original.fontStyle, replaced.fontStyle)
+            assertEquals(original.letterSpacing, replaced.letterSpacing)
+        }
+    }
+
+    /** The theme's order of operations: scale first, family second. */
+    @Test
+    fun `scaling before withFamily keeps both the size and the family`() {
+        listOf(FontSize.XS, FontSize.M, FontSize.L).forEach { size ->
+            val themed = scaledTypography(Typography(), size.scale).withFamily(AppMono)
+
+            styles(themed).zip(styles(Typography())).forEach { (result, original) ->
+                assertEquals(AppMono, result.fontFamily)
+                assertEquals(
+                    "bodyLarge size at $size",
+                    16f * size.scale,
+                    themed.bodyLarge.fontSize.value,
+                    1e-4f,
+                )
+                assertEquals(original.fontWeight, result.fontWeight)
+            }
+        }
+    }
 }

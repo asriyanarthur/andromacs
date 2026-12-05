@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.example.andromacs.R
 
@@ -62,7 +63,7 @@ fun MxQuickPanel(
                     .testTag("outline-quick-panel-close")
                     .semantics { contentDescription = closeDescription },
             ) {
-                Text("✕")
+                Text("✕", fontFamily = FontFamily.Default)
             }
         }
         commands.forEach { command ->

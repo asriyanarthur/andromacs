@@ -22,10 +22,14 @@ private val DarkColors = darkColorScheme()
  * `onSurface` (S-030 §5.5).
  *
  * [fontSize] (S-043 FR-1, T-251) scales the whole M3 typography; the default
- * [FontSize.M] keeps the current look 1:1. AppMono/OrgFaces are untouched —
- * monospace surfaces inherit the scaled sizes, colours/weights stay as they
- * are. The caller (MainActivity) collects the persisted setting, so a change
- * applies to every screen immediately.
+ * [FontSize.M] keeps the current look 1:1. The caller (MainActivity) collects
+ * the persisted setting, so a change applies to every screen immediately.
+ *
+ * The whole interface is monospaced (S-056, T-306): the bundled Roboto Mono
+ * family (ADR-0021) is laid over every M3 style **after** the size scale, so
+ * `FontSize` keeps working and M3 components inherit the family too. Glyphs
+ * missing from the bundled font (the text-drawn icons) are kept on the system
+ * family at their call sites (S-056 FR-2), not here.
  */
 @Composable
 fun AndromacsTheme(
@@ -41,6 +45,7 @@ fun AndromacsTheme(
     }
     val typography = remember(fontSize) {
         scaledTypography(base = Typography(), scale = fontSize.scale)
+            .withFamily(AppMono)
     }
 
     CompositionLocalProvider(LocalOrgFaces provides orgFaces) {

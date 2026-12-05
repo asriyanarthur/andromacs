@@ -74,6 +74,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -768,7 +769,7 @@ fun EditorScreen(
                                 .testTag("drawer-open")
                                 .semantics { contentDescription = drawerLabel },
                         ) {
-                            Text("☰")
+                            Text("☰", fontFamily = FontFamily.Default)
                         }
                     }
                     IconButton(

@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -144,7 +145,7 @@ fun SearchScreen(
                                 .testTag("drawer-open")
                                 .semantics { contentDescription = drawerLabel },
                         ) {
-                            Text("☰")
+                            Text("☰", fontFamily = FontFamily.Default)
                         }
                     }
                 },
@@ -174,7 +175,9 @@ fun SearchScreen(
                         ),
                     )
                 },
-                leadingIcon = { Text("⌕", style = MaterialTheme.typography.titleLarge) },
+                leadingIcon = {
+                        Text("⌕", style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Default)
+                    },
                 singleLine = true,
             )
             if (state.regexError != null) {

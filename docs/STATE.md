@@ -11,6 +11,10 @@
 
 ## Сейчас
 
+- **T-306 / M77 (2026-12-05):** весь интерфейс — моноширинный
+  (Roboto Mono поверх всей M3-типографики; иконочные глифы — системные) —
+  [S-056](specs/S-056-monospace-everywhere.md),
+  [T-306](tasks/T-306-monospace-everywhere.md). AC ждёт dogfood.
 - **T-305 / M76 (2026-12-05):** «Просрочено» — только `SCHEDULED`/`DEADLINE`;
   дата из тела задачи больше не всплывает на сегодняшней строке
   ([S-031](specs/S-031-emacs-like-agenda.md) FR-A6,
@@ -22,20 +26,12 @@
 - **T-303 (2026-12-05):** задача с датой только в теле (`<2026-12-14 Mon 19:00>`)
   попадает в повестку — «принимаю», M75 — [T-303](tasks/T-303-agenda-body-date.md),
   [реестр](history/deployments.md).
-- **M74 закрыт 2026-12-05** («принимаю»): IME повестки не перекрывает
-  файловый drawer — `fileDrawerOpen` в подавлении ввода; тест-обход T-301
-  снят — [T-302](tasks/T-302-drawer-ime-fix.md), [архив](history/milestones/M74.md).
-- **M73 закрыт 2026-12-05** («принимаю»): настройка
-  `org-tags-exclude-from-inheritance` (список не наследуемых тегов в
-  org-запросах); ревью R-REVIEW-IND — 0 blocker/major —
-  [отчёт](reviews/S-054-review-tags-exclusion.md), [архив](history/milestones/M73.md).
-  Исполнитель — deepseek 4.1 flash (selectel).
+- **M74/M73** закрыты 2026-12-05 («принимаю») — [архив](history/milestones/README.md).
 - **M72/M71/M70, S-049, справка T-295** закрыты ранее — [архив](history/milestones/README.md).
 - **Процесс (T-296, 2026-12-04):** быстрый режим — DEFAULT; независимое ревью
   R-REVIEW-IND; еженедельный регресс-гейт по расписанию; запрет субагентов снят.
-- **Тестовая база:** M76 unit `:core:parser` 446/0, `:app` 1124/0;
-  `AgendaScreenTest` 83/83, agenda cursor/focus 20/20; Maestro 00/70/75/80/85/109
-  6/6; M75 — 436/0 и 1096/0 (архив).
+- **Тестовая база:** unit `:core:parser` 446/0, `:app` 1127/0;
+  `AgendaScreenTest` 83/83, cursor/focus 20/20; Maestro 6/6.
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)
@@ -45,11 +41,11 @@
 
 | Milestone | Суть | Спека/ADR | Статус |
 |---|---|---|---|
-| M72 | Повестка: честный `source` в журнале клавиш, стабильный R-INSTR | S-053 FR-7 | закрыт 2026-12-04 (T-294) — [архив](history/milestones/M72.md) |
 | M73 | Не наследуемые теги в поиске (`org-tags-exclude-from-inheritance`) | S-054 | закрыт 2026-12-05 («принимаю»; ревью 0 blocker/major) — [архив](history/milestones/M73.md) |
 | M74 | IME повестки не перекрывает файловый drawer | T-302 (ревью M73 D-3) | закрыт 2026-12-05 («принимаю») — [архив](history/milestones/M74.md) |
 | M75 | Повестка: задача с датой только в теле попадает в агенду | S-031 FR-A5 (T-303) | закрыт 2026-12-05 («принимаю») — [архив](history/milestones/M75.md) |
-| M76 | Повестка «Даты»: недельный вывод как в org-agenda | S-055 (T-304) | AC ожидает dogfood — [T-304](tasks/T-304-agenda-week-emacs-output.md) |
+| M76 | Повестка «Даты» как в org-agenda + просрочка только scheduled/deadline | S-055 (T-304), S-031 FR-A6 (T-305) | AC ожидает dogfood — [T-304](tasks/T-304-agenda-week-emacs-output.md) |
+| M77 | Моноширинный шрифт во всём интерфейсе | S-056 (T-306) | AC ожидает dogfood — [T-306](tasks/T-306-monospace-everywhere.md) |
 
 ## Инфраструктура и процесс (текущее)
 

@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -414,7 +415,7 @@ fun OccurScreen(
                                     .testTag("drawer-open")
                                     .semantics { contentDescription = drawerLabel },
                             ) {
-                                Text("☰")
+                                Text("☰", fontFamily = FontFamily.Default)
                             }
                         }
                         IconButton(
@@ -423,7 +424,7 @@ fun OccurScreen(
                                 .testTag("occur-close")
                                 .semantics { contentDescription = closeLabel },
                         ) {
-                            Text("✕")
+                            Text("✕", fontFamily = FontFamily.Default)
                         }
                     },
                 )
