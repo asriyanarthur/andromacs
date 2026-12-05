@@ -106,3 +106,6 @@ Saturday   29 August 2026
 | Дата | Что |
 |---|---|
 | 2026-12-05 | Создано: dogfood T-304 — body-таймстамп в «Просрочено»; сверка с живым org-agenda |
+| 2026-12-05 | Реализовано: группа `pastBody`, `isOverdue=false` для `BODY`, без лидера/суффикса; unit 443/0 + 1122/0, `AgendaScreenTest` 83/83, Maestro 6/6; деплой `31ca3af` (реестр `fa11a3f`). AC ждёт dogfood |
+
+Круги: 1; DeepSeek V4.1 Flash 1017 (primary).
