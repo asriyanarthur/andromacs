@@ -157,6 +157,17 @@ class AgendaDaysTest {
     }
 
     @Test
+    fun `body kind uses the scheduled suffix (T-303)`() {
+        val suffix = AgendaDays.overdueSuffix(
+            entry("body", LocalDate.of(2026, 11, 14), AgendaDateKind.BODY),
+            today = LocalDate.of(2026, 11, 15),
+        )
+
+        assertEquals("Sched. 2x: <2026-11-14 Sat>", suffix?.text)
+        assertEquals(OrgFace.SCHED, suffix?.face)
+    }
+
+    @Test
     fun `no suffix for today future or undated entries`() {
         val today = LocalDate.of(2026, 11, 15)
 

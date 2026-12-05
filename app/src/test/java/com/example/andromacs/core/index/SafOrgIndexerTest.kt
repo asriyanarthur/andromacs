@@ -12,6 +12,7 @@ import com.example.andromacs.core.settings.FontSize
 import com.example.andromacs.core.settings.FolderSettingsRepository
 import java.io.File
 import java.time.LocalDate
+import java.time.LocalTime
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -128,6 +129,37 @@ class SafOrgIndexerTest {
             listOf("Активная файловая", "Отменённая глобально", "Обычная задача"),
             groups.today.map { it.headline },
         )
+    }
+
+    /**
+     * T-303 (S-031 FR-A5): the exact task from the owner's report — no
+     * `SCHEDULED`, the date is written in the body. The real chain (mirror →
+     * index pass → Room → agenda) must put it on the date, not into «Без даты».
+     */
+    @Test
+    fun `a task dated only in its body reaches the agenda`() = runTest {
+        writeMirrorFile(
+            "home.org",
+            (
+                "** TODO корпоратив :calendar:\n" +
+                    "   :PROPERTIES:\n" +
+                    "   :CREATED_AT: [2026-12-05 Sat 11:06]\n" +
+                    "   :END:\n" +
+                    "\n" +
+                    "<2026-12-14 Mon 19:00> время от балды\n"
+                ).toByteArray(),
+        )
+
+        indexer().index()
+
+        val row = database.indexDao().getHeadlinesByFile("home.org").single()
+        assertEquals("<2026-12-14 Mon 19:00>", row.plannedDate)
+        assertEquals("body", row.plannedKind)
+
+        val groups = agendaRepository().load(today, weekEnd = LocalDate.of(2026, 12, 21))
+        assertEquals(listOf("корпоратив"), groups.thisWeek.map { it.headline })
+        assertEquals(emptyList<String>(), groups.noDate.map { it.headline })
+        assertEquals(LocalTime.of(19, 0), groups.thisWeek.single().startTime)
     }
 
     /** T-232 (AC-9): a changed fallback setting reindexes the directive-less file. */

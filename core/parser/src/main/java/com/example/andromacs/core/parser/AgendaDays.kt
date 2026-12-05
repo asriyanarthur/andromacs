@@ -88,7 +88,7 @@ object AgendaDays {
             AgendaDateKind.DEADLINE ->
                 OverdueSuffix(text = "-${days}d.: $timestamp", face = OrgFace.WARNING)
 
-            AgendaDateKind.SCHEDULED, null ->
+            AgendaDateKind.SCHEDULED, AgendaDateKind.BODY, null ->
                 OverdueSuffix(text = "Sched. ${days + 1}x: $timestamp", face = OrgFace.SCHED)
         }
     }

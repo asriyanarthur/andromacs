@@ -445,6 +445,113 @@ class AgendaDateTest {
         assertEquals(listOf("A", "B", null), entries.map { it.priority })
     }
 
+    // ------------------------------------------------------------------
+    // Body timestamp fallback (S-031 FR-A5, T-303)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `first active timestamp of a body text is found (TC-1)`() {
+        val parsed = AgendaDateParser.parseFirstInText("встреча <2026-12-14 Mon 19:00> у входа")
+
+        assertEquals(LocalDate.of(2026, 12, 14), parsed?.date)
+        assertEquals(LocalTime.of(19, 0), parsed?.time)
+        assertNull(parsed?.endTime)
+    }
+
+    @Test
+    fun `inactive bare and link dates are not body dates (TC-2)`() {
+        assertNull(AgendaDateParser.parseFirstInText(null))
+        assertNull(AgendaDateParser.parseFirstInText(""))
+        assertNull(AgendaDateParser.parseFirstInText("[2026-12-14 Mon]"))
+        assertNull(AgendaDateParser.parseFirstInText("2026-12-14 19:00"))
+        assertNull(AgendaDateParser.parseFirstInText("date 2020-02-02 в тексте"))
+        // A link is a link, not a date of the task — even when its text or its
+        // target looks like an active timestamp.
+        assertNull(AgendaDateParser.parseFirstInText("[[file:a.org][<2026-12-14 Mon>]]"))
+        assertNull(AgendaDateParser.parseFirstInText("[[file:<2026-12-14 Mon>]]"))
+        assertNull(AgendaDateParser.parseFirstInText("<https://example.com/?d=2026-12-14>"))
+    }
+
+    @Test
+    fun `a malformed first timestamp is skipped for the next one (TC-3)`() {
+        val parsed = AgendaDateParser.parseFirstInText(
+            "<2026-02-30 Mon> и потом <2026-12-14 Mon 19:00>",
+        )
+
+        assertEquals(LocalDate.of(2026, 12, 14), parsed?.date)
+        assertEquals(LocalTime.of(19, 0), parsed?.time)
+    }
+
+    @Test
+    fun `fromHeadline dates a planning-less task by its body (TC-4)`() {
+        val today = LocalDate.of(2026, 12, 5)
+        val entry = AgendaEntryMapper.fromHeadline(
+            headline = headline(planning = Planning()).copy(body = "<2026-12-14 Mon 19:00> время"),
+            filePath = "corporate.org",
+            today = today,
+            weekEnd = today.plusDays(14),
+        )
+
+        assertEquals(LocalDate.of(2026, 12, 14), entry.dueDate)
+        assertEquals(LocalTime.of(19, 0), entry.startTime)
+        assertEquals(AgendaDateKind.BODY, entry.dateKind)
+        assertFalse(entry.isOverdue)
+        assertFalse(entry.isToday)
+        assertTrue(entry.isThisWeek)
+    }
+
+    @Test
+    fun `a planning date wins over the body timestamp (TC-4)`() {
+        val entry = AgendaEntryMapper.fromHeadline(
+            headline = headline(planning = Planning(scheduled = "<2026-12-07 Mon>"))
+                .copy(body = "<2026-12-14 Mon 19:00>"),
+            filePath = "corporate.org",
+            today = LocalDate.of(2026, 12, 5),
+        )
+
+        assertEquals(LocalDate.of(2026, 12, 7), entry.dueDate)
+        assertEquals(AgendaDateKind.SCHEDULED, entry.dateKind)
+    }
+
+    @Test
+    fun `a done keyword with a body date keeps the body date and done flag`() {
+        val entry = AgendaEntryMapper.fromHeadline(
+            headline = headline(planning = Planning())
+                .copy(todoKeyword = "DONE", body = "<2026-12-14 Mon>"),
+            filePath = "corporate.org",
+            today = LocalDate.of(2026, 12, 5),
+        )
+
+        assertEquals(LocalDate.of(2026, 12, 14), entry.dueDate)
+        assertEquals(AgendaDateKind.BODY, entry.dateKind)
+    }
+
+    @Test
+    fun `fromRow maps the index body kind (TC-5)`() {
+        val entry = AgendaEntryMapper.fromRow(
+            row(plannedKind = "body").copy(plannedDate = "<2026-12-14 Mon 19:00>"),
+            today = LocalDate.of(2026, 12, 5),
+        )
+
+        assertEquals(AgendaDateKind.BODY, entry.dateKind)
+        assertEquals(LocalDate.of(2026, 12, 14), entry.dueDate)
+        assertEquals(LocalTime.of(19, 0), entry.startTime)
+    }
+
+    /** TC-4: a present but malformed planning value never falls back to the body. */
+    @Test
+    fun `a malformed planning value is not replaced by the body (TC-4)`() {
+        val entry = AgendaEntryMapper.fromHeadline(
+            headline = headline(planning = Planning(scheduled = "not-a-date"))
+                .copy(body = "<2026-12-14 Mon 19:00>"),
+            filePath = "corporate.org",
+            today = LocalDate.of(2026, 12, 5),
+        )
+
+        assertNull(entry.dueDate)
+        assertNull(entry.dateKind)
+    }
+
     private fun row(plannedKind: String?): HeadlineIndexRow = HeadlineIndexRow(
         filePath = "a.org",
         headlineIndex = 0,

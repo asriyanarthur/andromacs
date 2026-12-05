@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Pure OrgDocument → index-row mapping tests (T-033; T-232 per-file isDone). */
@@ -314,6 +315,80 @@ class OrgIndexMapperTest {
         assertEquals("upper", rowWith(linkedMapOf("ID" to "upper", "id" to "lower")).orgId)
         // ЗНАЧЕНИЕ свойства не нормализуется: регистр важен (точное сравнение).
         assertEquals("AbC-123", rowWith(mapOf("ID" to "AbC-123")).orgId)
+    }
+
+    /** T-303 (S-031 FR-A5): no planning date → the body's active timestamp dates the row. */
+    @Test
+    fun `a body timestamp fills plannedDate and kind when there is no planning (TC-6)`() {
+        val text = "* TODO корпоратив :calendar:\n" +
+            "  :PROPERTIES:\n  :CREATED_AT: [2026-12-05 Sat 11:06]\n  :END:\n\n" +
+            "<2026-12-14 Mon 19:00> время от балды\n"
+        val rows = mapText(text, configured = TodoKeywordSet.DEFAULT)
+
+        val row = rows.single()
+        assertEquals("<2026-12-14 Mon 19:00>", row.plannedDate)
+        assertEquals("body", row.plannedKind)
+    }
+
+    /** TC-6: a planning date always wins over the body timestamp. */
+    @Test
+    fun `planning wins over a body timestamp (TC-6)`() {
+        val text = "* TODO Задача\nSCHEDULED: <2026-12-07 Mon>\n<2026-12-14 Mon 19:00>\n"
+        val row = mapText(text, configured = TodoKeywordSet.DEFAULT).single()
+
+        assertEquals("<2026-12-07 Mon>", row.plannedDate)
+        assertEquals("scheduled", row.plannedKind)
+    }
+
+    /** TC-6: a malformed planning value keeps the row undated, body or not. */
+    @Test
+    fun `a malformed planning value is not replaced by the body in the index (TC-6)`() {
+        val text = "* TODO Задача\nSCHEDULED: not-a-date\n<2026-12-14 Mon 19:00>\n"
+        val row = mapText(text, configured = TodoKeywordSet.DEFAULT).single()
+
+        assertEquals("not-a-date", row.plannedDate)
+        assertNull(row.plannedKind)
+    }
+
+    /** TC-7: inactive timestamps and child timestamps do not date the parent. */
+    @Test
+    fun `inactive timestamps and sub-headline dates are not body dates (TC-7)`() {
+        val text = "* TODO Без даты\n" +
+            "  [2026-12-14 Mon] закрыто\n" +
+            "  date 2026-12-14\n" +
+            "** TODO Ребёнок\n<2026-12-14 Mon>\n"
+        val rows = mapText(text, configured = TodoKeywordSet.DEFAULT)
+
+        val parent = rows.single { it.title == "Без даты" }
+        assertNull(parent.plannedDate)
+        assertNull(parent.plannedKind)
+        val child = rows.single { it.title == "Ребёнок" }
+        assertEquals("<2026-12-14 Mon>", child.plannedDate)
+        assertEquals("body", child.plannedKind)
+    }
+
+    /** TC-7: the pass statistics count the rows dated by their body. */
+    @Test
+    fun `body dated rows are counted in the mapping stats`() {
+        val text = "* TODO С телом\n<2026-12-14 Mon>\n* TODO Без даты\n"
+        val document = OrgDocumentReader.read(
+            input = text.byteInputStream(),
+            path = "stats.org",
+        )
+        val rows = OrgIndexMapper.map(
+            document = document,
+            relativePath = "stats.org",
+            sha256Hex = "sha",
+            sizeBytes = 1,
+            mtimeMillis = null,
+            syncedAtMillis = 0,
+        )
+
+        assertEquals(2, rows.stats.headlinesTotal)
+        assertEquals(1, rows.stats.withPlannedDate)
+        assertEquals(1, rows.stats.withBodyDate)
+        assertEquals(0, rows.stats.withScheduled)
+        assertEquals(1, rows.stats.nullDateCount)
     }
 
     /** Maps [text] the way the indexer does: recognition and isDone share the effective set. */

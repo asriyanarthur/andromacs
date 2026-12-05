@@ -1,6 +1,7 @@
 package com.example.andromacs.core.parser
 
 import java.time.LocalDate
+import java.time.LocalTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -143,6 +144,24 @@ class AgendaSelectionTest {
         assertEquals(listOf("Broken date"), groups.noDate.map { it.headline })
     }
 
+    /** T-303 (S-031 FR-A5): an indexed body date puts the task into a dated group. */
+    @Test
+    fun `a body dated row lands in the dated groups not in no-date`() {
+        val groups = AgendaSelector.select(
+            rows = listOf(
+                row("Body today", due = "<2026-03-10 Tue>", kind = "body", start = 5),
+                row("Body later", due = "<2026-03-13 Fri 19:00>", kind = "body", start = 8),
+            ),
+            today = today,
+        )
+
+        assertEquals(listOf("Body today"), groups.today.map { it.headline })
+        assertEquals(listOf("Body later"), groups.thisWeek.map { it.headline })
+        assertEquals(emptyList<String>(), groups.noDate.map { it.headline })
+        assertEquals(AgendaDateKind.BODY, groups.today.single().dateKind)
+        assertEquals(LocalTime.of(19, 0), groups.thisWeek.single().startTime)
+    }
+
     @Test
     fun `order inside a group is due date then file then start line`() {
         val groups = AgendaSelector.select(
@@ -220,6 +239,7 @@ class AgendaSelectionTest {
         file: String = "a.org",
         start: Int = 0,
         done: Boolean = false,
+        kind: String? = null,
     ) = HeadlineIndexRow(
         filePath = file,
         headlineIndex = start,
@@ -231,6 +251,7 @@ class AgendaSelectionTest {
         startLine = start,
         endLine = start + 1,
         plannedDate = due,
+        plannedKind = kind,
         isDone = done,
     )
 }

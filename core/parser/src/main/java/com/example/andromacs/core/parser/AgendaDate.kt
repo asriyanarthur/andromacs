@@ -42,6 +42,21 @@ object AgendaDateParser {
     /** `H:MM`, `HH:MM` or a range `H:MM-H:MM` (whole token only, S-039 FR-A1). */
     private val TIME_TOKEN = Regex("""^(\d{1,2}):(\d{2})(?:-(\d{1,2}):(\d{2}))?$""")
 
+    /**
+     * One **active** timestamp anywhere in a text: `<YYYY-MM-DD …>`
+     * (S-031 FR-A5). Inactive `[...]`, bare dates and links never match the
+     * brackets; the match is still validated by [parse], so an invalid date
+     * inside brackets is skipped and the scan continues.
+     */
+    private val ACTIVE_TIMESTAMP = Regex("""<\d{4}-\d{2}-\d{2}[^<>\n]*>""")
+
+    /**
+     * Link constructs of body text: `[[target][description]]`, `[[target]]` and
+     * `<scheme:…>` auto-links. Their text is a link, not a date of the task, so
+     * it is blanked before the timestamp scan (T-303).
+     */
+    private val LINK_CONSTRUCT = Regex("""\[\[[^\]]*](?:\[[^\]]*])?]|<[A-Za-z][A-Za-z0-9+.-]*:[^<>\n]*>""")
+
     private val WHITESPACE = Regex("""\s+""")
 
     /** Parses [raw], returning the date and trimmed source text. */
@@ -106,12 +121,44 @@ object AgendaDateParser {
     fun parseDate(raw: String?): LocalDate? = parse(raw)?.date
 
     /**
+     * The first **active** timestamp of free text — the body of a headline
+     * (S-031 FR-A5, T-303): `<2026-12-14 Mon 19:00>`. Inactive `[...]` and
+     * bare ISO dates are not dates of a task; link constructs are skipped
+     * entirely, and a timestamp that does not [parse] is skipped so the next
+     * one can still be found.
+     */
+    fun parseFirstInText(text: String?): AgendaDate? {
+        val value = text ?: return null
+        if (value.indexOf('<') < 0) return null
+        val plain = LINK_CONSTRUCT.replace(value, " ")
+        for (match in ACTIVE_TIMESTAMP.findAll(plain)) {
+            parse(match.value)?.let { return it }
+        }
+        return null
+    }
+
+    /**
      * Deadline wins over scheduled; closed is not an active task date.
      * A malformed deadline falls back to a valid scheduled value.
      */
     fun select(headline: Headline): AgendaDate? {
         val planning = headline.planning ?: return null
         return parse(planning.deadline) ?: parse(planning.scheduled)
+    }
+
+    /**
+     * The date of a task as the agenda shows it (S-031 FR-A5, T-303):
+     * the planning date ([select]); when the headline has **no**
+     * `SCHEDULED`/`DEADLINE` at all, the first active timestamp of its own
+     * [Headline.body] — the owner's habit of writing the date in the note
+     * instead of a planning keyword. A present but malformed planning value is
+     * not replaced by the body, so a broken `SCHEDULED:` never changes the
+     * meaning of the entry.
+     */
+    fun selectWithBody(headline: Headline): AgendaDate? {
+        val planning = headline.planning
+        if (planning?.scheduled != null || planning?.deadline != null) return select(headline)
+        return parseFirstInText(headline.body)
     }
 }
 
@@ -125,6 +172,12 @@ object AgendaDateParser {
 enum class AgendaDateKind {
     SCHEDULED,
     DEADLINE,
+    /**
+     * An active timestamp taken from the entry **body** because the headline
+     * has no planning date (S-031 FR-A5, T-303). It behaves like scheduled for
+     * the overdue tag (`Sched. Nx:`), as Emacs does for a dated body.
+     */
+    BODY,
 }
 
 /**
@@ -207,7 +260,9 @@ object AgendaEntryMapper {
         today: LocalDate,
         weekEnd: LocalDate = today.plusDays(7),
     ): AgendaEntry {
-        val selected = AgendaDateParser.select(headline)
+        // T-303 (S-031 FR-A5): a task with no planning date but a timestamp in
+        // its body is dated by that timestamp.
+        val selected = AgendaDateParser.selectWithBody(headline)
         return build(
             headline = headline.title,
             filePath = filePath,
@@ -215,7 +270,7 @@ object AgendaEntryMapper {
             dueDate = selected?.date,
             todoKeyword = headline.todoKeyword,
             tags = headline.tags,
-            dateKind = dateKindOf(headline.planning),
+            dateKind = dateKindOf(headline.planning, headline.body),
             priority = headline.priority?.toString(),
             startTime = selected?.time,
             endTime = selected?.endTime,
@@ -228,13 +283,21 @@ object AgendaEntryMapper {
     private fun dateKindOf(plannedKind: String?): AgendaDateKind? = when (plannedKind) {
         "deadline" -> AgendaDateKind.DEADLINE
         "scheduled" -> AgendaDateKind.SCHEDULED
+        "body" -> AgendaDateKind.BODY
         else -> null
     }
 
-    /** Deadline wins over scheduled, as in [AgendaDateParser.select] (S-031 FR-A2). */
-    private fun dateKindOf(planning: Planning?): AgendaDateKind? = when {
+    /**
+     * Deadline wins over scheduled, as in [AgendaDateParser.select] (S-031
+     * FR-A2); a body timestamp (T-303) is the fallback kind — but only when the
+     * headline has no planning value at all, exactly like
+     * [AgendaDateParser.selectWithBody].
+     */
+    private fun dateKindOf(planning: Planning?, body: String): AgendaDateKind? = when {
         AgendaDateParser.parse(planning?.deadline) != null -> AgendaDateKind.DEADLINE
         AgendaDateParser.parse(planning?.scheduled) != null -> AgendaDateKind.SCHEDULED
+        planning?.scheduled != null || planning?.deadline != null -> null
+        AgendaDateParser.parseFirstInText(body) != null -> AgendaDateKind.BODY
         else -> null
     }
 

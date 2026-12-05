@@ -28,10 +28,17 @@ import androidx.room.RoomDatabase
  * the recreated cache is empty until the next index pass refills it with
  * `orgId` populated; id lookups find nothing before that (the «не найден»
  * dialog, FR-ID5), never stale rows without the column.
+ *
+ * v5 (T-303, S-031 FR-A5) does not change the schema: it makes the index pass
+ * fill `plannedDate`/`plannedKind` from the body timestamp of a headline that
+ * has no planning date. The bump is deliberate — without it the pass skips
+ * unchanged files by their content fingerprint, so an already indexed task
+ * would keep its old "no date" row. The destructive fallback empties the cache
+ * and the next index pass rebuilds every row with the new fallback.
  */
 @Database(
     entities = [OrgFileEntity::class, HeadlineEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {

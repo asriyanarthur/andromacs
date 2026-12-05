@@ -174,6 +174,10 @@ data class WindowEdit(val buffer: EditorBuffer, val window: EditorWindow)
   `headlines(plannedDate)`.
 - Теги — JSON-строка (`TagJsonCodec`): в M5 по тегам не ищем, отдельная таблица/join не нужна.
 - `plannedDate` — сырой Org-текст, нормализация/`agenda_entries` — M6.
+- `plannedDate` при отсутствии `SCHEDULED`/`DEADLINE` — активный таймстамп из
+  тела заголовка, `plannedKind = "body"` (S-031 FR-A5, T-303); `plannedKind` —
+  `deadline` | `scheduled` | `body` | `null`, Room-схема v5 (destructive-сброс
+  кэша, ADR-0004).
 
 ## Структура приватного зеркала (filesDir)
 

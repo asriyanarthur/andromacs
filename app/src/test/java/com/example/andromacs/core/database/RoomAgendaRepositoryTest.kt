@@ -3,6 +3,7 @@ package com.example.andromacs.core.database
 import androidx.room.Room
 import com.example.andromacs.core.parser.AgendaDateKind
 import java.time.LocalDate
+import java.time.LocalTime
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -171,6 +172,35 @@ class RoomAgendaRepositoryTest {
 
         assertEquals("scheduled", stored.plannedKind)
         assertEquals("scheduled", stored.toRow().plannedKind)
+    }
+
+    /** T-303 (S-031 FR-A5): the body kind survives Room and shows as a dated row. */
+    @Test
+    fun `body kind reaches AgendaEntry dateKind and the dated group`() = runTest {
+        dao.replaceFile(
+            file("corporate.org", "sha-b"),
+            listOf(
+                headline(
+                    "corporate.org",
+                    0,
+                    0,
+                    "корпоратив",
+                    todo = "TODO",
+                    planned = "<2026-03-10 Tue 19:00>",
+                    kind = "body",
+                ),
+            ),
+        )
+
+        val stored = dao.getHeadlinesByFile("corporate.org").single()
+        assertEquals("body", stored.plannedKind)
+
+        val groups = repository().load(today)
+        val entry = groups.today.single()
+        assertEquals("корпоратив", entry.headline)
+        assertEquals(AgendaDateKind.BODY, entry.dateKind)
+        assertEquals(LocalTime.of(19, 0), entry.startTime)
+        assertEquals(0, groups.noDate.size)
     }
 
     /** T-249 (S-043 FR-13): a widened weekEnd loads future weeks into THIS_WEEK. */

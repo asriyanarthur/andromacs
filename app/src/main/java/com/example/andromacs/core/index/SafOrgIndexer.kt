@@ -154,6 +154,7 @@ class SafOrgIndexer(
                                 "with_date" to rows.stats.withPlannedDate.toString(),
                                 "scheduled" to rows.stats.withScheduled.toString(),
                                 "deadline" to rows.stats.withDeadline.toString(),
+                                "body_date" to rows.stats.withBodyDate.toString(),
                             ),
                         )
                     }

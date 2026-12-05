@@ -23,13 +23,15 @@ data class OrgFileIndexRow(
  *
  * [headlineIndex] is a stable 0-based pre-order ordinal inside the file; the
  * database key is the generated `id`, while `(filePath, startLine)` is unique.
- * [plannedDate] is raw Org text (deadline preferred over scheduled) and is
+ * [plannedDate] is raw Org text (deadline preferred over scheduled; with
+ * neither — the first active timestamp of the body, T-303) and is
  * intentionally not normalized in M5; agenda parsing/normalization is M6.
  * [tagsJson] is a JSON array string (`[]` for no tags), see [TagJsonCodec].
  * [plannedKind] is the kind of the date stored raw in [plannedDate]: `"deadline"`,
- * `"scheduled"` or `null` when no planning date parses (T-171, S-031 FR-A1). It
- * is a *derived* cache value and defaults to `null`, so older rows (before the
- * index rebuild) keep working: the UI treats `null` as an unknown kind.
+ * `"scheduled"`, `"body"` (T-303) or `null` when no date was found (T-171,
+ * S-031 FR-A1). It is a *derived* cache value and defaults to `null`, so older
+ * rows (before the index rebuild) keep working: the UI treats `null` as an
+ * unknown kind.
  * [isDone] is whether [todoKeyword] is a **done** keyword of the effective set
  * of the row's file (`#+TODO:` of the file → setting fallback → default;
  * T-232, S-021 FR-5 ред. M50). It is a *derived* cache value like [plannedKind]
@@ -65,6 +67,8 @@ data class HeadlineIndexRow(
  * - [withPlannedDate]: `plannedDate` is non-blank (deadline or scheduled was present)
  * - [withScheduled]: `planning.scheduled` was present, regardless of deadline priority
  * - [withDeadline]: `planning.deadline` was present
+ * - [withBodyDate]: `plannedDate` came from an active timestamp of the body
+ *   because the headline had no planning date (S-031 FR-A5, T-303)
  * - [nullDateWarning]: set when index produced null `plannedDate` even though a
  *   non-blank planning value was present in at least one headline — signals a
  *   parser → mapper mismatch
@@ -74,6 +78,7 @@ data class IndexMappingStats(
     val withPlannedDate: Int = 0,
     val withScheduled: Int = 0,
     val withDeadline: Int = 0,
+    val withBodyDate: Int = 0,
 ) {
     val nullDateCount: Int get() = headlinesTotal - withPlannedDate
 
@@ -82,6 +87,7 @@ data class IndexMappingStats(
         withPlannedDate = withPlannedDate + other.withPlannedDate,
         withScheduled = withScheduled + other.withScheduled,
         withDeadline = withDeadline + other.withDeadline,
+        withBodyDate = withBodyDate + other.withBodyDate,
     )
 }
 
@@ -133,11 +139,20 @@ object OrgIndexMapper {
     /**
      * Kind of the raw planning value kept in [HeadlineIndexRow.plannedDate]
      * (T-171, S-031 FR-A1). Deadline wins over scheduled, exactly like
-     * [AgendaDateParser.select]; a malformed value is ignored.
+     * [AgendaDateParser.select]; a malformed value is ignored. [bodyDate] is
+     * set only when the headline has **no** planning value at all (T-303):
+     * then the body's active timestamp makes the row `"body"` — the same
+     * fallback [AgendaDateParser.selectWithBody] uses for a parsed headline, so
+     * the index and the engine paths agree.
      */
-    private fun plannedKindOf(deadline: String?, scheduled: String?): String? = when {
+    private fun plannedKindOf(
+        deadline: String?,
+        scheduled: String?,
+        bodyDate: String?,
+    ): String? = when {
         AgendaDateParser.parse(deadline) != null -> "deadline"
         AgendaDateParser.parse(scheduled) != null -> "scheduled"
+        bodyDate != null -> "body"
         else -> null
     }
 
@@ -151,7 +166,14 @@ object OrgIndexMapper {
         for (headline in headlines) {
             val deadline = headline.planning?.deadline
             val scheduled = headline.planning?.scheduled
-            val plannedDate = deadline ?: scheduled
+            // T-303 (S-031 FR-A5): no planning date → the body's own active
+            // timestamp dates the row; a planning date always wins.
+            val bodyDate = if (deadline == null && scheduled == null) {
+                AgendaDateParser.parseFirstInText(headline.body)?.raw
+            } else {
+                null
+            }
+            val plannedDate = deadline ?: scheduled ?: bodyDate
             out += HeadlineIndexRow(
                 filePath = filePath,
                 headlineIndex = out.size,
@@ -163,7 +185,7 @@ object OrgIndexMapper {
                 startLine = headline.startLine,
                 endLine = headline.endLine,
                 plannedDate = plannedDate,
-                plannedKind = plannedKindOf(deadline, scheduled),
+                plannedKind = plannedKindOf(deadline, scheduled, bodyDate),
                 // T-232: done per the file's set; a null keyword is never done
                 // (isDone matches case-insensitively, like AgendaSelector did).
                 isDone = keywords.isDone(headline.todoKeyword),
@@ -180,6 +202,7 @@ object OrgIndexMapper {
                 withPlannedDate = stats.withPlannedDate + if (!plannedDate.isNullOrBlank()) 1 else 0,
                 withScheduled = stats.withScheduled + if (!scheduled.isNullOrBlank()) 1 else 0,
                 withDeadline = stats.withDeadline + if (!deadline.isNullOrBlank()) 1 else 0,
+                withBodyDate = stats.withBodyDate + if (bodyDate != null) 1 else 0,
             )
             stats = stats.merge(flatten(headline.children, filePath, out, keywords))
         }
