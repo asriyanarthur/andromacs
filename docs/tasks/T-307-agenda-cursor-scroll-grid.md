@@ -47,7 +47,7 @@ Dogfood владельца: «когда в agenda иду по задачам с
   прошёл бы).
 - AC-2: unit-тест: скачок индекса строки (перезагрузка/смена вида) скролл не
   запускает; `shouldScroll` — та же чистая функция, что и в экране.
-- AC-3: instrumented `AgendaScreenTest` 83/83; `AgendaCursorFocusTest` 15/15
+- AC-3: instrumented `AgendaScreenTest` 85/85; `AgendaCursorFocusTest` 15/15
   (плюс сквозной `cursor_scrollsAcrossTheTimeGridSoTheNextRowStaysVisible`;
   мутационная проверка: со старым item-index предикатом тест красный).
 - AC-4: на эмуляторе: `n`/`p` через блок сетки прокручивает список, курсор
@@ -82,6 +82,6 @@ Dogfood владельца: «когда в agenda иду по задачам с
 | 2026-12-05 | Создано по dogfood T-306 |
 | 2026-12-06 | Круг 1: смежность по строкам (`isAdjacentRowStep`), скролл к `itemIndexOf` |
 | 2026-12-06 | Ревью R-REVIEW-IND: 0 blocker, 1 major, 5 minor |
-| 2026-12-06 | Круг 2 (замечания ревью): решение о скролле вынесено в `shouldScroll` (D-1); вакуумный тест заменён парой 9:00/15:00 + `now` (D-2); мёртвый `itemIndexOfRow` удалён (D-3); `previousKey` забывается при `cursorKey == null` (D-4); AC-3 — реальные 83/15 (D-5); форматирование/импорт `abs` (D-6); добавлен instrumented-сквозняк с сеткой и `now`, мутационно проверен. Отчёт — [S-053-review](../reviews/S-053-review-T307-cursor-grid.md) |
+| 2026-12-06 | Круг 2 (замечания ревью): решение о скролле вынесено в `shouldScroll` (D-1); вакуумный тест заменён парой 9:00/15:00 + `now` (D-2); мёртвый `itemIndexOfRow` удалён (D-3); `previousKey` забывается при `cursorKey == null` (D-4); AC-3 — реальные 85/15 (D-5); форматирование/импорт `abs` (D-6); добавлен instrumented-сквозняк с сеткой и `now`, мутационно проверен; круг 3: предусловие «строка 80 вне viewport до `n`» (D-7), AC-3 — 85/15 (D-5). Отчёт — [S-053-review](../reviews/S-053-review-T307-cursor-grid.md) |
 
 Круги: 1 (ревью — 2); DeepSeek V4.1 Flash 1017 (primary).

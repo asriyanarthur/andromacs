@@ -38,6 +38,7 @@ import java.time.LocalTime
 import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -777,6 +778,19 @@ class AgendaCursorFocusTest {
             ),
         )
 
+        // D-7 (review round 2): the target row must start OUTSIDE the
+        // viewport, otherwise the test would pass without any scrolling and
+        // would not catch the old item-index predicate.
+        val listBounds = composeRule.onNodeWithTag("agenda-list")
+            .fetchSemanticsNode().boundsInRoot
+        val visibleBefore = composeRule.onAllNodesWithTag("agenda-row-a.org-80")
+            .fetchSemanticsNodes()
+            .any { node ->
+                val b = node.boundsInRoot
+                b.bottom > listBounds.top && b.top < listBounds.bottom
+            }
+        assertFalse("row 80 must be outside the viewport before n", visibleBefore)
+
         composeRule.onRoot().performKeyInput { pressKey(Key.N) }
         val cursorTag = AgendaLayout.identityOf(state.cursorKey!!).replaceFirst(":", "-")
         composeRule.waitUntil(5_000) {
@@ -784,8 +798,6 @@ class AgendaCursorFocusTest {
                 .fetchSemanticsNodes()
             if (nodes.isEmpty()) return@waitUntil false
             val bounds = nodes.first().boundsInRoot
-            val listBounds = composeRule.onNodeWithTag("agenda-list")
-                .fetchSemanticsNode().boundsInRoot
             bounds.top >= listBounds.top && bounds.bottom <= listBounds.bottom
         }
     }

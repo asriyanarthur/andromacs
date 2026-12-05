@@ -1,17 +1,21 @@
 # Ревью T-307 — «курсор не уезжает за экран при проходе сетки времени»
 
 - **Дата:** 2026-12-06
-- **Предмет:** `1e9ac40` — только agenda-часть (T-307). Глифы T-306 и
-  `IconGlyphCoverageTest` из того же коммита **не ревьюировались** (покрыто
-  [S-056](S-056-review-monospace-everywhere.md)).
+- **Предмет:** круг 1 — `1e9ac40`, круг 2 — `1c347db` (только agenda-часть
+  T-307). Глифы T-306 и `IconGlyphCoverageTest` из `1e9ac40`
+  **не ревьюировались** (покрыто
+  [S-056](S-056-review-monospace-everywhere.md)); реестр деплоя `a5139ce`
+  вне ревью.
 - **Вход:** контракт T-307 (AC-1…AC-5), S-053 FR-6/FR-8/FR-9 (автоскролл,
-  живучесть курсора, вход), `git show 1e9ac40 -- …/feature/agenda/`,
-  `AgendaScreen.kt`, `AgendaLayout.kt` (`AgendaCursor`), `AgendaLayoutTest`,
-  `AgendaCursorFocusTest`/`AgendaScreenTest`.
+  живучесть курсора, вход), `git show 1e9ac40`/`git show 1c347db` по
+  `feature/agenda/`, `AgendaScreen.kt`, `AgendaLayout.kt` (`AgendaCursor`),
+  `AgendaLayoutTest`, `AgendaCursorFocusTest`/`AgendaScreenTest`.
 - **Ревьюер:** независимая сессия (R-REVIEW-IND), история реализации не
   передавалась.
-- **Итог:** круг 1 — 0 blocker, 1 major, 5 minor; круг 2 — 0/0/0
-  (все замечания закрыты, см. раздел «Круг 2»).
+- **Итог:** круг 1 — 0 blocker, 1 major, 5 minor; круг 2 — 0 blocker,
+  0 major, 2 minor: D-1…D-4 и D-6 закрыты, D-5 закрыт не полностью (AC-3
+  снова с неверным числом), добавлено новое D-7 (устойчивость сквозного
+  теста). Продуктовых дефектов нет.
 
 ## Blocker
 
@@ -69,9 +73,11 @@
 - **Цель скролла (п.2).** `animateScrollToItem(AgendaCursor.itemIndexOf(…))` —
   индекс элемента строки в `LazyColumn` (у `Row` ключ уникален: `dates/day/
   section`+`file:line` в `lazyKeyOf`), а не номер строки среди строк.
-  `itemIndexOfRow` не используется, поэтому цель скролла не подменена.
-- **Прежние правила (п.3).** Вход: `previousKey == null` и
-  `lastCursorIndex == -1` → нет скролла; смена вида/недели: отдельный эффект
+  `itemIndexOfRow` не используется (в круге 2 удалён), поэтому цель скролла
+  не подменена.
+- **Прежние правила (п.3).** Вход: `previousKey == null` (в круге 1 ещё и
+  `lastCursorIndex == -1`; в круге 2 это состояние сведено к `previousKey`)
+  → нет скролла; смена вида/недели: отдельный эффект
   сбрасывает оба и делает `scrollToItem(0)`; фильтр/перезагрузка, где строка
   курсора исчезла: `reanchor` возвращает новый ключ, старого ключа в
   `items` нет → `indexOf == -1` → `false`; перестройка с сохранением ключа:
@@ -103,31 +109,56 @@
 - Дерево после ревью: только добавленный этот отчёт (`git status` чист до
   него).
 
-## Круг 2 (2026-12-06, ветка поверх `1e9ac40`)
+## Круг 2 (2026-12-06, коммит `1c347db`)
 
-- **Предмет:** исправления D-1…D-6 после круга 1 (коммит — отдельным
-  `fix(agenda): замечания ревью T-307 …`).
-- **Метод:** чтение diff/кода, JVM-прогон, instrumented-прогон на
-  `emulator-5554`, мутационная проверка нового сквозного теста.
-- **Итог круга 2:** 0 blocker, 0 major, 0 minor — все замечания закрыты.
+- **Предмет:** исправления замечаний D-1…D-6 круга 1.
+- **Метод (независимая сессия):** чтение diff и текущего кода, полный
+  JVM-прогон `:app`, мутационная проверка `shouldScroll` в отдельном
+  worktree (дерево ревью не менялось; worktree удалён). Instrumented **не
+  перезапускались** (эмулятор занят) — 169/169 из отчёта реализации приняты
+  как факт; логика нового сквозного теста проверена чтением и по раскладке.
+- **Итог круга 2:** 0 blocker, 0 major, 2 minor (D-5, D-7) — оба
+  документально-тестовые, исправлены сразу после вердикта; после правки —
+  0/0/0.
 
-| ID | Статус | Чем закрыт |
+| ID | Вердикт | Независимая проверка |
 |---|---|---|
-| D-1 | закрыт | решение о скролле вынесено в чистую `AgendaCursor.shouldScroll` (`AgendaLayout.kt`), экран вызывает её; JVM-тест `cursor_shouldScrollOnlyFollowsAStepToANeighbouringRow` покрывает её напрямую; `cursor_isAdjacentRowStepComparesRowsNotItems` явно утверждает `abs(itemIndexOf(9:00) − itemIndexOf(15:00)) > 1` при `isAdjacentRowStep == true`, т.е. старый предикат краснеет; добавлен сквозной `AgendaCursorFocusTest#cursor_scrollsAcrossTheTimeGridSoTheNextRowStaysVisible` (144 timed-строки, `now=13:15` между 13:10 и 13:20, list вверху, `n` → строка 13:20 видна). **Мутация:** при возврате item-index-предиката в `shouldScroll` сквозной тест красный (проверено), после восстановления — зелёный |
-| D-2 | закрыт | вакуумный `cursor_stepAcrossTheTimeGridIsStillAdjacent` удалён; пара 9:00/15:00 + `now` перенесена в `cursor_isAdjacentRowStepComparesRowsNotItems` с реальным разрывом индексов |
-| D-3 | закрыт | мёртвый `AgendaCursor.itemIndexOfRow` удалён |
-| D-4 | закрыт | при `state.cursorKey == null` эффект сбрасывает `previousKey = null`; `lastCursorIndex` удалён — «предыдущий известен» = `previousKey != null` |
-| D-5 | закрыт | AC-3 в T-307: `AgendaScreenTest` 83/83, `AgendaCursorFocusTest` 15/15; сообщение коммита круга 2 использует эти числа |
-| D-6 | закрыт | в `AgendaLayoutTest` восстановлен перенос строки у `dates_pastBodyRowIsNotPrintedOnTheTodayLine`; в `AgendaLayout.kt` — `import kotlin.math.abs` |
+| D-1 | **закрыт** | Решение о скролле — `AgendaCursor.shouldScroll` (`AgendaLayout.kt:523`), единственный вызов в экране (`AgendaScreen.kt:686`). JVM-тест `cursor_shouldScrollOnlyFollowsAStepToANeighbouringRow` покрывает её напрямую (шаг через сетку в обе стороны + null/чужой/скачок/та же строка). Пара 9:00/15:00 в `cursor_isAdjacentRowStepComparesRowsNotItems` явно утверждает `abs(itemIndexOf) > 1` при `isAdjacentRowStep == true`. **Мутация подтверждена независимо:** в worktree на `1c347db` тело `shouldScroll` заменено на прежний item-index-предикат → `AgendaLayoutTest > cursor_shouldScrollOnlyFollowsAStepToANeighbouringRow FAILED` (AssertionError, строка 111), 1 падение из 34; в чистом дереве — 1146/0. Сквозной `cursor_scrollsAcrossTheTimeGridSoTheNextRowStaysVisible`: 79-я строка = 13:10, 80-я = 13:20, `now` = 13:15 → разрыв индексов элементов ровно 2, список стартует сверху, поэтому со старым предикатом строка 80 не попадает в viewport и `waitUntil` истекает. Повторно не запускался |
+| D-2 | **закрыт** | `cursor_stepAcrossTheTimeGridIsStillAdjacent` удалён из тестов; проверка перенесена в реальную пару строк 9:00/15:00 + `now` (7 промежуточных элементов сетки — разрыв индексов 8) — не тавтология: утверждение упало бы, если бы строки стояли рядом в списке |
+| D-3 | **закрыт** | `itemIndexOfRow` отсутствует в дереве (grep по `app/src` и `docs/`), остался только `itemIndexOf` |
+| D-4 | **закрыт** | При `cursorKey == null` эффект делает `previousKey = null` и выходит; `lastCursorIndex` из `AgendaScreen` удалён (одноимённое поле в `AgendaViewModel` — другой смысл, не тронуто). Сценарий «фильтр скрыл всё → список вернулся»: `previousKey` забыт → `shouldScroll == false`. Признак «предыдущий известен» = `previousKey != null` |
+| D-5 | **закрыт после вердикта** | В AC-3 T-307 было «`AgendaScreenTest` 83/83», но на `1c347db` в файле **85** `@Test` (два теста добавили коммиты S-057 до `1c347db`); фактические числа 85 + 15 + 69 = 169. Исправлено: AC-3 — 85/85, 15/15; история T-307 и текст реестра — 85/15 |
+| D-6 | **закрыт** | Перенос строки у `dates_pastBodyRowIsNotPrintedOnTheTodayLine` восстановлен (сигнатура и комментарий на своих строках); `import kotlin.math.abs` добавлен в `AgendaLayout.kt` и `AgendaLayoutTest.kt` |
+| D-7 | **закрыт после вердикта** | Сквозной тест не фиксировал предусловие «до `n` строка 80 вне viewport» — при регрессии «вход не прокручивает» тест стал бы вакуумным. Добавлено утверждение: `agenda-row-a.org-80` не пересекает viewport `agenda-list` перед нажатием; прогон подтверждает (169/169) |
 
-**Прогоны круга 2:**
+**Регрессии (проверено по коду круга 2):**
 
-- JVM `:app:testDebugUnitTest --tests "*AgendaLayout*" --tests "*AgendaCursor*"`
-  — `BUILD SUCCESSFUL`, `AgendaLayoutTest` 34/34, `AgendaCursorContractTest`
-  12/12.
-- instrumented: сквозной `cursor_scrollsAcrossTheTimeGridSoTheNextRowStaysVisible`
-  и `cursor_movesTheListSoTheRowStaysVisible` — 2/2; полный прогон —
-  `AgendaScreenTest` 85/85, `AgendaCursorFocusTest` 15/15,
-  `EditorScreenTest` 69/69 (169/169).
-- Мутация `shouldScroll` → item-index: сквозной тест `FAILED` (1 failure),
-  восстановлено → зелёный.
+- вход: `previousKey == null` → `shouldScroll == false`; смена вида/недели:
+  отдельный эффект сбрасывает `previousKey`, ставит `scrollToItem(0)` и
+  возвращает позицию `C-l` в центр; смена фильтра/перезагрузка: при
+  исчезновении строки курсора старого ключа нет в `items` (`reanchor` даёт
+  новый) → `false`; при сохранении ключа — шаг 0 → `false`;
+- границы первой/последней строки: `move` возвращает тот же `cursorKey`,
+  эффект не перезапускается;
+- `C-l` (S-057) не задет: эффект `recenterRequest` не менялся, сам считает
+  `itemIndexOf`/высоту, `recenterPosition` сбрасывается на смене вида;
+- индекс для `animateScrollToItem` берётся только внутри ветки
+  `shouldScroll`; отрицательным он быть не может — `shouldScroll` требует,
+  чтобы ключ был строкой в `items` (ключи `LazyColumn` уникальны);
+- отладочных логов/`println` в diff нет; импорты упорядочены как в
+  соседних файлах; `shouldScroll` — тонкая делегация к `isAdjacentRowStep`
+  (две публичные функции на одно правило), но это осознанная точка решения,
+  и обе покрыты тестами.
+
+**Прогоны круга 2 (ревьюер):**
+
+- `./gradlew :app:testDebugUnitTest` — `BUILD SUCCESSFUL`, **1146/1146**,
+  0 падений (полный набор `:app`).
+- Мутация в отдельном worktree: `shouldScroll` → item-index-предикат —
+  `AgendaLayoutTest` 33/34, падение `cursor_shouldScrollOnlyFollowsAStep…`;
+  worktree удалён. В дереве ревью: этот отчёт и незакоммиченный `CHANGELOG.md`
+  (правка реализации, ревьюер её не трогал); `docs-lint` — SUCCESS.
+- Instrumented не перезапускались; по отчёту реализации — 169/169
+  (`AgendaScreenTest` 85, `AgendaCursorFocusTest` 15, `EditorScreenTest` 69);
+  AC-4/AC-5 (эмулятор, dogfood) по-прежнему не подтверждены ревьюером.
+
