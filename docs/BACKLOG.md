@@ -19,7 +19,6 @@
 |---|---|---|---|
 | [T-304](tasks/T-304-agenda-week-emacs-output.md) — повестка «Даты»: недельный вывод как в org-agenda | [S-055](specs/S-055-agenda-week-emacs-output.md) | M76 | `in-progress` (AC-8 — dogfood) |
 | [T-305](tasks/T-305-overdue-scheduled-only.md) — «Просрочено» только для SCHEDULED/DEADLINE | [S-031](specs/S-031-emacs-like-agenda.md) FR-A6 | M76 | `in-progress` (AC-6 — dogfood) |
-| [T-306](tasks/T-306-monospace-everywhere.md) — моноширинный шрифт во всём интерфейсе | [S-056](specs/S-056-monospace-everywhere.md) | M77 | `in-progress` (AC-7 — dogfood) |
 | [T-307](tasks/T-307-agenda-cursor-scroll-grid.md) — курсор повестки не уезжает за экран при проходе сетки | S-053 FR-9 | M76 | `in-progress` (AC-5 — dogfood) |
 
 Дальше — по новому запросу: новая спека → task-файлы → реализация.
