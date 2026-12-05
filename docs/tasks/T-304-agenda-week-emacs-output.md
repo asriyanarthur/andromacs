@@ -161,7 +161,7 @@ M (1 день).
   `dates-grid-<date>-<HHmm>`, `dates-now-<date>`), `Row` + `categoryWidth`/
   `timeCell`/`leader`/`leaderFace`; `AgendaScreen` — рендер недельного
   заголовка/линий/строки, сброс скролла при смене вида/недели;
-  `AgendaUiState.now` + `nowProvider` во VM. Unit `:app` 1114/0
+  `AgendaUiState.now` + `nowProvider` во VM. Unit `:app` 1116/0
   (`AgendaWeekTextTest` 15 новых, `AgendaLayoutTest` обновлён/дополнен).
 - **Instrumented** — `AgendaScreenTest` 83/83 (5 новых «Дат»-кейсов,
   `timeColumn_*` переписаны под новые ячейки), `AgendaCursorFocusTest` +
@@ -172,11 +172,19 @@ M (1 день).
   просроченных строк — строка уходила за экран; падало и на прежнем APK).
   Точечно: 00,70,75,80,85,109 — 6/6 PASS (трассировка R-TRACE в комментариях
   флоу обновлена).
+- **Сверка с живым org-agenda** (Emacs 30.2, `org-agenda-list` в batch):
+  время печатается только у строки на своём дне (`current == schedule`) —
+  у просроченной timed-строки в колонке стоит только лидер, а
+  `require-timed` сетки считает только timed-строки своего дня. Исправлено
+  вторым коммитом (48c2735) + тесты
+  `dates_overdueRowsShowOnlyTheLeaderWithoutTheTimeCell`,
+  `dates_gridNeedsATimedRowOnItsOwnDay`.
 - **Visual sanity** — light+dark на эмуляторе: недельный заголовок,
   сетка 8:00…20:00, `now` (14:45), лидеры, читаемость (dark — жёлтая сетка
   на тёмном, light — тёмно-золотая).
 
-Круги: 1; DeepSeek V4.1 Flash (primary).
+Круги: 2; DeepSeek V4.1 Flash (primary) — круг 2 причина `дефект`
+(расхождение с живым org-agenda, найдено самопроверкой до ревью).
 
 ## История изменений
 
@@ -184,4 +192,5 @@ M (1 день).
 |---|---|
 | 2026-12-05 | Создано по запросу владельца (скриншот org-agenda) + 4 уточнения |
 | 2026-12-05 | Круг 1: реализация, тесты, Maestro 85/75/80, visual sanity |
+| 2026-12-05 | Круг 2 (дефект, сверка с Emacs): просрочка без времени; сетка по timed своего дня; флейк IME в `mxFab`; передеплой |
 
