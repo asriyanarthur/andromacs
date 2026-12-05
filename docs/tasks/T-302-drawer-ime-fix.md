@@ -1,7 +1,9 @@
 # T-302: IME повестки не перекрывает файловый drawer (ревью M73 D-3)
 
 - **ID:** T-302
-- **Статус:** `in-progress`
+- **Статус:** `in-progress` (реализовано 2026-12-05, задеплоено
+  `1d621c6`; AC-1…AC-4 подтверждены проверками, AC-5 — dogfood владельца;
+  M74 закрывает primary подтверждением)
 - **Milestone / связь:** M74 / ревью [S-054](../specs/S-054-tags-exclude-from-inheritance.md) D-3
   ([отчёт](../reviews/S-054-review-tags-exclusion.md)); поведение S-053 FR-9
 - **Движок:** `Rust/нативно` (UI-слой Compose, Org-семантика не затрагивается)
