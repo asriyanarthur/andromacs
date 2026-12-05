@@ -1,8 +1,8 @@
 # T-307: Повестка — курсор не уезжает за экран при проходе сетки времени
 
 - **ID:** T-307
-- **Статус:** `in-progress` (ревью R-REVIEW-IND: 0 blocker, 1 major,
-  5 minor — исправлены; ждёт dogfood)
+- **Статус:** `done` (2026-12-06; ревью R-REVIEW-IND: 0 blocker, 0 major;
+  AC-5 — dogfood владельца «подтверждаю»)
 - **Milestone / связь:** M76 (фикс к T-304) /
   [S-053](../specs/S-053-agenda-editable-cursor.md) FR-9 (автоскролл)
 - **Движок:** `не применимо` — UI-состояние прокрутки
@@ -83,5 +83,6 @@ Dogfood владельца: «когда в agenda иду по задачам с
 | 2026-12-06 | Круг 1: смежность по строкам (`isAdjacentRowStep`), скролл к `itemIndexOf` |
 | 2026-12-06 | Ревью R-REVIEW-IND: 0 blocker, 1 major, 5 minor |
 | 2026-12-06 | Круг 2 (замечания ревью): решение о скролле вынесено в `shouldScroll` (D-1); вакуумный тест заменён парой 9:00/15:00 + `now` (D-2); мёртвый `itemIndexOfRow` удалён (D-3); `previousKey` забывается при `cursorKey == null` (D-4); AC-3 — реальные 85/15 (D-5); форматирование/импорт `abs` (D-6); добавлен instrumented-сквозняк с сеткой и `now`, мутационно проверен; круг 3: предусловие «строка 80 вне viewport до `n`» (D-7), AC-3 — 85/15 (D-5). Отчёт — [S-053-review](../reviews/S-053-review-T307-cursor-grid.md) |
+| 2026-12-06 | Dogfood подтверждён владельцем («m76 и m77 тоже подтверждаю»); M76 закрыт — [архив](../history/milestones/M76.md) |
 
 Круги: 1 (ревью — 2); DeepSeek V4.1 Flash 1017 (primary).
