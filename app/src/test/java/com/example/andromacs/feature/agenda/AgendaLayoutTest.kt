@@ -102,6 +102,40 @@ class AgendaLayoutTest {
     }
 
     @Test
+    fun dates_overdueRowsShowOnlyTheLeaderWithoutTheTimeCell() {
+        // Emacs prints the time column of a row on its own day only: an
+        // overdue timed row carries `Sched. Nx:` and no `10:00......`.
+        val groups = AgendaGroups(
+            overdue = listOf(
+                entry(line = 1, due = today.minusDays(4), start = LocalTime.of(10, 0)),
+            ),
+            today = listOf(entry(line = 2)),
+        )
+        val rows = AgendaLayout.items(state(groups, AgendaViewMode.DATES))
+            .filterIsInstance<AgendaLayoutItem.Row>()
+
+        val overdue = rows.single { it.entry.startLine == 1 }
+        assertEquals("", overdue.timeCell)
+        assertEquals("Sched. 4x:  ", overdue.leader)
+        val ownDay = rows.single { it.entry.startLine == 2 }
+        assertEquals("", ownDay.timeCell)
+    }
+
+    @Test
+    fun dates_gridNeedsATimedRowOnItsOwnDay() {
+        // `require-timed`: an overdue timed row alone does not open the grid.
+        val groups = AgendaGroups(
+            overdue = listOf(
+                entry(line = 1, due = today.minusDays(4), start = LocalTime.of(10, 0)),
+            ),
+        )
+        val items = AgendaLayout.items(
+            state(groups, AgendaViewMode.DATES).copy(now = LocalTime.of(13, 15)),
+        )
+        assertTrue(items.none { it is AgendaLayoutItem.GridHour || it is AgendaLayoutItem.NowLine })
+    }
+
+    @Test
     fun dates_gridIsSkippedWithoutTimedRowsAndOnShiftedWeeks() {
         val untimed = AgendaGroups(today = listOf(entry(line = 1)))
         val plain = AgendaLayout.items(state(untimed, AgendaViewMode.DATES))

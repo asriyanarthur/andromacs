@@ -1184,6 +1184,9 @@ class AgendaScreenTest {
                 AgendaScreen(state = AgendaUiState(groups = groups(), loading = false))
             }
         }
+        // testing-flaky п.22: FR-9 поднимает IME уже после первой композиции,
+        // тестовый хост не доставляет инсеты — закрываем ПОСЛЕ setContent.
+        hideImeAfterCompose()
         composeRule.onNodeWithTag("agenda-mx-fab").assertIsDisplayed()
         // FR-G2 (ред. 2026-11-20, T-230): кнопка целиком выше modeline.
         // T-249: и выше нижней панели недель (FAB её не перекрывает).

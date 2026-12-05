@@ -206,7 +206,12 @@ object AgendaLayout {
         }
         val allRows = window.flatMap { ordered[it].orEmpty() }
         val categoryWidth = AgendaWeekText.categoryWidth(allRows)
-        val hasTimed = allRows.any { it.startTime != null }
+        // `require-timed` of `org-agenda-time-grid` counts timed rows ON THEIR
+        // OWN DAY: Emacs drops the time of an overdue row (it only prints the
+        // leader), so a week whose only timed row is overdue has no grid.
+        val hasTimed = ordered.any { (day, rows) ->
+            rows.any { row -> row.startTime != null && row.dueDate == day }
+        }
 
         val out = ArrayList<AgendaLayoutItem>(window.size * 6 + allRows.size)
         window.forEachIndexed { index, date ->
@@ -297,6 +302,10 @@ object AgendaLayout {
         categoryWidth: Int,
     ): AgendaLayoutItem.Row {
         val leader = AgendaDays.weekLeader(entry, date)
+        // Emacs prints the time column only for a row on its OWN day
+        // (`current == schedule`); an overdue row shows just its leader — even
+        // when the task carries a time (`Sched. 4x:` without `10:00....`).
+        val ownDay = entry.dueDate == date
         return AgendaLayoutItem.Row(
             key = lazyKeyOf(entry, section = null, day = date),
             entry = entry,
@@ -304,7 +313,7 @@ object AgendaLayout {
             timeText = timeTextOf(entry),
             timeColumnChars = 0,
             categoryWidth = categoryWidth,
-            timeCell = AgendaWeekText.timeCell(entry),
+            timeCell = if (ownDay) AgendaWeekText.timeCell(entry) else "",
             leader = leader?.text.orEmpty(),
             leaderFace = leader?.face,
         )
