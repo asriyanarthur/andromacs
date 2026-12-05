@@ -9,6 +9,7 @@ import com.example.andromacs.core.parser.AgendaTimeOrder
 import com.example.andromacs.core.parser.OrgFace
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlin.math.abs
 
 /**
  * One visual item of the agenda list (S-053 FR-1, T-288): a day header, a
@@ -507,23 +508,23 @@ object AgendaCursor {
         if (previousKey == null || currentKey == null) return false
         val previous = indexOf(items, previousKey)
         val current = indexOf(items, currentKey)
-        return previous >= 0 && current >= 0 && kotlin.math.abs(current - previous) == 1
+        return previous >= 0 && current >= 0 && abs(current - previous) == 1
     }
 
-    /** Position of [key] among the **rows** (= item index for a row item). */
-    fun itemIndexOfRow(items: List<AgendaLayoutItem>, key: String?): Int {
-        if (key == null) return -1
-        val rowIndex = indexOf(items, key)
-        if (rowIndex < 0) return -1
-        var seen = 0
-        items.forEachIndexed { index, item ->
-            if (item is AgendaLayoutItem.Row) {
-                if (seen == rowIndex) return index
-                seen++
-            }
-        }
-        return -1
-    }
+    /**
+     * Whether the screen must scroll the list so [currentKey] stays visible
+     * after a cursor move from [previousKey] (S-053 FR-9, T-307).
+     *
+     * This is the single decision used by `AgendaScreen`'s auto-scroll
+     * effect: only a step to a NEIGHBOURING row scrolls. Entering the screen,
+     * switching a view/week/filter or reloading the list does not
+     * ([previousKey] is forgotten or is not a neighbour of [currentKey]).
+     */
+    fun shouldScroll(
+        items: List<AgendaLayoutItem>,
+        previousKey: String?,
+        currentKey: String?,
+    ): Boolean = isAdjacentRowStep(items, previousKey, currentKey)
 
     data class MoveResult(val key: String?, val boundary: Boolean)
 }

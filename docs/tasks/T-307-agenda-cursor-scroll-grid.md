@@ -1,7 +1,8 @@
 # T-307: Повестка — курсор не уезжает за экран при проходе сетки времени
 
 - **ID:** T-307
-- **Статус:** `in-progress`
+- **Статус:** `in-progress` (ревью R-REVIEW-IND: 0 blocker, 1 major,
+  5 minor — исправлены; ждёт dogfood)
 - **Milestone / связь:** M76 (фикс к T-304) /
   [S-053](../specs/S-053-agenda-editable-cursor.md) FR-9 (автоскролл)
 - **Движок:** `не применимо` — UI-состояние прокрутки
@@ -22,7 +23,9 @@ Dogfood владельца: «когда в agenda иду по задачам с
 - `app/src/main/java/com/example/andromacs/feature/agenda/AgendaScreen.kt` —
   `LaunchedEffect(state.cursorKey, layoutItems)`;
 - тест: `app/src/test/java/com/example/andromacs/feature/agenda/AgendaLayoutTest.kt`
-  (чистая функция «нужен ли скролл»), instrumented не требуется.
+  (чистая функция `AgendaCursor.shouldScroll`, которую вызывает экран);
+- instrumented: `app/src/androidTest/java/com/example/andromacs/feature/agenda/
+  AgendaCursorFocusTest.kt` — сквозной сценарий с timed-строками и `now`.
 
 ## Контракт
 
@@ -31,17 +34,22 @@ Dogfood владельца: «когда в agenda иду по задачам с
 2. Скролл выполняется к **индексу элемента** строки (`itemIndexOf`), чтобы
    LazyColumn поднял именно её.
 3. Прочие правила не меняются: вход на экран, смена вида/недели, смена фильтра
-   и перезагрузка списка прокрутку не запускают (проверка «предыдущий индекс
-   известен и соседний»).
+   и перезагрузка списка прокрутку не запускают (проверка «предыдущий ключ
+   известен и соседний»); когда курсор исчезает (`cursorKey == null`),
+   предыдущий ключ забывается.
 4. Курсор на первой/последней строке — прокрутки нет (граница FR-2).
 
 ## AC
 
-- AC-1: unit-тест: при переходе между строками, разделёнными N элементами
-  сетки, скролл нужен (шаг по строкам = 1).
+- AC-1: unit-тест `AgendaCursor.shouldScroll`: при переходе между строками,
+  разделёнными N элементами сетки, скролл нужен (шаг по строкам = 1), причём
+  тест явно проверяет, что разрыв индексов элементов > 1 (старый предикат не
+  прошёл бы).
 - AC-2: unit-тест: скачок индекса строки (перезагрузка/смена вида) скролл не
-  запускает.
-- AC-3: instrumented `AgendaScreenTest` 83/83; `AgendaCursorFocusTest` 20/20.
+  запускает; `shouldScroll` — та же чистая функция, что и в экране.
+- AC-3: instrumented `AgendaScreenTest` 83/83; `AgendaCursorFocusTest` 15/15
+  (плюс сквозной `cursor_scrollsAcrossTheTimeGridSoTheNextRowStaysVisible`;
+  мутационная проверка: со старым item-index предикатом тест красный).
 - AC-4: на эмуляторе: `n`/`p` через блок сетки прокручивает список, курсор
   виден.
 - AC-5: dogfood владельца.
@@ -72,5 +80,8 @@ Dogfood владельца: «когда в agenda иду по задачам с
 | Дата | Что |
 |---|---|
 | 2026-12-05 | Создано по dogfood T-306 |
+| 2026-12-06 | Круг 1: смежность по строкам (`isAdjacentRowStep`), скролл к `itemIndexOf` |
+| 2026-12-06 | Ревью R-REVIEW-IND: 0 blocker, 1 major, 5 minor |
+| 2026-12-06 | Круг 2 (замечания ревью): решение о скролле вынесено в `shouldScroll` (D-1); вакуумный тест заменён парой 9:00/15:00 + `now` (D-2); мёртвый `itemIndexOfRow` удалён (D-3); `previousKey` забывается при `cursorKey == null` (D-4); AC-3 — реальные 83/15 (D-5); форматирование/импорт `abs` (D-6); добавлен instrumented-сквозняк с сеткой и `now`, мутационно проверен. Отчёт — [S-053-review](../reviews/S-053-review-T307-cursor-grid.md) |
 
-Круги: 1; DeepSeek V4.1 Flash 1017 (primary).
+Круги: 1 (ревью — 2); DeepSeek V4.1 Flash 1017 (primary).

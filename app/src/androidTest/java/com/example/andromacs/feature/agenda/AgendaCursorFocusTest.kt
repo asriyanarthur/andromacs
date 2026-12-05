@@ -35,6 +35,7 @@ import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.ui.theme.AndromacsTheme
 import java.time.LocalDate
 import java.time.LocalTime
+import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -715,6 +716,78 @@ class AgendaCursorFocusTest {
         // The list must render both days, not throw.
         composeRule.onNodeWithTag("agenda-day-$today").assertIsDisplayed()
         composeRule.onNodeWithTag("agenda-day-$tomorrow").assertIsDisplayed()
+    }
+
+    @Test
+    fun cursor_scrollsAcrossTheTimeGridSoTheNextRowStaysVisible() {
+        // T-307 D-1 (review S-053): the dates view interleaves the time grid
+        // and `now` between rows, so the item index jumps by more than one on
+        // a NEIGHBOURING-row step. The screen must still follow the cursor —
+        // the old item-index predicate would leave the next row off-screen.
+        val now = LocalTime.of(13, 15)
+        val rows = (0 until 144).map { index ->
+            entry(
+                title = "Row $index",
+                line = index,
+                start = LocalTime.of(index / 6, (index % 6) * 10),
+            )
+        }
+        var state by mutableStateOf(
+            AgendaUiState(
+                groups = AgendaGroups(today = rows),
+                loading = false,
+                today = today,
+                now = now,
+                // Row 79 = 13:10, row 80 = 13:20; the `now` line sits between.
+                cursorKey = "dates-$today-a.org:79",
+            ),
+        )
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = state,
+                    onCursorMove = { delta, _ ->
+                        state = state.copy(
+                            cursorKey = AgendaCursor.move(
+                                AgendaLayout.items(state),
+                                state.cursorKey,
+                                delta,
+                            ).key,
+                        )
+                    },
+                )
+            }
+        }
+        focusAgenda()
+
+        // Precondition: the pair is adjacent by rows but far apart in the list.
+        val items = AgendaLayout.items(state)
+        val before = AgendaCursor.itemIndexOf(items, "dates-$today-a.org:79")
+        val after = AgendaCursor.itemIndexOf(items, "dates-$today-a.org:80")
+        assertTrue(
+            "now must separate the rows in the item list: $before vs $after",
+            abs(after - before) > 1,
+        )
+        // ... and by ROWS it is a single step, so the screen must scroll.
+        assertTrue(
+            AgendaCursor.isAdjacentRowStep(
+                items,
+                "dates-$today-a.org:79",
+                "dates-$today-a.org:80",
+            ),
+        )
+
+        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
+        val cursorTag = AgendaLayout.identityOf(state.cursorKey!!).replaceFirst(":", "-")
+        composeRule.waitUntil(5_000) {
+            val nodes = composeRule.onAllNodesWithTag("agenda-row-$cursorTag")
+                .fetchSemanticsNodes()
+            if (nodes.isEmpty()) return@waitUntil false
+            val bounds = nodes.first().boundsInRoot
+            val listBounds = composeRule.onNodeWithTag("agenda-list")
+                .fetchSemanticsNode().boundsInRoot
+            bounds.top >= listBounds.top && bounds.bottom <= listBounds.bottom
+        }
     }
 
     @Test

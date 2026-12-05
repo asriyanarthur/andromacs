@@ -26,7 +26,7 @@
   [архив](history/milestones/README.md).
 - **Процесс (T-296, 2026-12-04):** быстрый режим — DEFAULT; R-REVIEW-IND; регресс-гейт; субагенты разрешены.
 - **Тестовая база:** unit `:core:parser` 446/0, `:app` 1146/0;
-  `AgendaScreenTest` 85/85, cursor/focus 14/14, `EditorScreenTest` 69/69;
+  `AgendaScreenTest` 85/85, cursor/focus 15/15, `EditorScreenTest` 69/69;
   Maestro 6/6.
 - **Последний деплой:** [реестр](history/deployments.md).
 

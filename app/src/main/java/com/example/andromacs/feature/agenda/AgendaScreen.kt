@@ -646,8 +646,10 @@ fun AgendaScreen(
     // вида/недели список начинается с первого дня окна (иначе прокрутка
     // «Списка» уносит заголовок дня «Дат» за экран). Движение курсора
     // внутри вида по-прежнему не трогает скролл.
-    var lastCursorIndex by remember { mutableStateOf(-1) }
-    // Ключ предыдущего курсора — для проверки смежности ПО СТРОКАМ (T-307).
+    // Ключ предыдущего курсора — для проверки смежности ПО СТРОКАМ (T-307)
+    // и признак «курсор уже был известен» (D-4 ревью S-053: без него
+    // устаревший ключ мог совпасть с соседней строкой после «пустого»
+    // состояния).
     var previousKey by remember { mutableStateOf<String?>(null) }
     // S-057 (T-308): позиция recenter-top-bottom и счётчик нажатий — каждое
     // `C-l` двигает строку к следующей позиции (центр → верх → низ → центр).
@@ -658,27 +660,31 @@ fun AgendaScreen(
         val key = state.viewMode to state.weekOffset
         if (key == lastViewKey) return@LaunchedEffect
         lastViewKey = key
-        lastCursorIndex = -1
         previousKey = null
         // S-057 FR-1: смена вида/недели — позиция recenter снова «центр».
         recenterPosition = RecenterPosition.CENTER
         runCatching { listState.scrollToItem(0) }
     }
     LaunchedEffect(state.cursorKey, layoutItems) {
-        val key = state.cursorKey ?: return@LaunchedEffect
-        val index = AgendaCursor.itemIndexOf(layoutItems, key)
-        val previous = lastCursorIndex
-        lastCursorIndex = index
+        val key = state.cursorKey
+        if (key == null) {
+            // Списка нет (фильтр скрыл всё / ошибка / загрузка): забываем
+            // строку, иначе при возврате списка устаревший ключ может
+            // оказаться соседней строкой и запустить прокрутку — контракт
+            // T-307 п.3 это запрещает (D-4 ревью S-053).
+            previousKey = null
+            return@LaunchedEffect
+        }
         // Скроллим только когда курсор шагнул на соседнюю СТРОКУ (f/b/t).
         // Вход на экран, смена вида и фильтры меняют индекс скачком — тогда
         // список остаётся как был, заголовки дня/секции не уезжают за край.
         // Смежность считается по строкам, а не по индексу в списке элементов:
         // между строками «Дат» стоят часовые линии и `now` (S-055), и на таком
         // переходе индекс в LazyColumn прыгает на несколько — курсор уезжал за
-        // экран (T-307).
-        if (index >= 0 && previous >= 0 &&
-            AgendaCursor.isAdjacentRowStep(layoutItems, previousKey, key)
-        ) {
+        // экран (T-307). Решение — чистая функция, чтобы JVM-тест покрывал
+        // именно автоскролл, а не только геометрию (D-1 ревью S-053).
+        if (AgendaCursor.shouldScroll(layoutItems, previousKey, key)) {
+            val index = AgendaCursor.itemIndexOf(layoutItems, key)
             listState.animateScrollToItem(index)
         }
         previousKey = key
