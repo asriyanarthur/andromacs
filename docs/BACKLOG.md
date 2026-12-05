@@ -21,7 +21,7 @@
 | [T-305](tasks/T-305-overdue-scheduled-only.md) — «Просрочено» только для SCHEDULED/DEADLINE | [S-031](specs/S-031-emacs-like-agenda.md) FR-A6 | M76 | `in-progress` (AC-6 — dogfood) |
 | [T-306](tasks/T-306-monospace-everywhere.md) — моноширинный шрифт во всём интерфейсе | [S-056](specs/S-056-monospace-everywhere.md) | M77 | `in-progress` (AC-7 — dogfood) |
 | [T-307](tasks/T-307-agenda-cursor-scroll-grid.md) — курсор повестки не уезжает за экран при проходе сетки | S-053 FR-9 | M76 | `in-progress` (AC-5 — dogfood) |
-| [T-308](tasks/T-308-agenda-recenter-c-l.md) — `C-l` в повестке: центр/верх/низ без движения курсора | [S-057](specs/S-057-recenter-c-l.md) | M78 | `in-progress` (AC-6 — dogfood) |
+| [T-308](tasks/T-308-agenda-recenter-c-l.md) — `C-l` в повестке: центр/верх/низ без движения курсора | [S-057](specs/S-057-recenter-c-l.md) | M78 | `in-progress` (AC-7 — dogfood) |
 | [T-309](tasks/T-309-editor-recenter-c-l.md) — `C-l` в редакторе: recenter-top-bottom | [S-057](specs/S-057-recenter-c-l.md) | M78 | `in-progress` (AC-5 — dogfood) |
 
 Дальше — по новому запросу: новая спека → task-файлы → реализация.

@@ -7,7 +7,9 @@
   diff `22328ba`; контекст S-047 FR-3c, S-053 FR-9
 - **Ревьюер:** независимая сессия (R-REVIEW-IND), история реализации не
   передавалась
-- **Итог:** 0 blocker, 2 major, 6 minor
+- **Итог:** круг 1 (`22328ba`) — 0 blocker, 2 major, 6 minor; круг 2
+  (`8b79c14`) — 0 blocker, 0 major, 1 minor (D-9, документация): D-1…D-8
+  закрыты
 
 ## Blocker
 
@@ -225,3 +227,66 @@
   эмулятор занят (по условию ревью); их код оценён по diff.
 - Сверка счётчиков по файлам: `AgendaScreenTest` 85, `AgendaCursorFocusTest`
   14, `EditorScreenTest` 68.
+
+## Круг 2 (2026-12-06, `8b79c14`)
+
+- **Предмет:** `8b79c14` (`fix(agenda,editor): замечания ревью S-057`);
+  между ним и `22328ba` — только реестр деплоя `1a47a0b` (не ревьюился).
+- **Метод:** diff `8b79c14`, чтение текущих файлов, повторный JVM-прогон.
+  Instrumented не перезапускались (факты прогона приняты; код тестов оценён
+  по diff).
+- **Итог круга 2:** 0 blocker, 0 major, 0 minor — D-1…D-9 закрыты
+  (D-9 — документальный, исправлен после отчёта).
+
+| ID | Статус | Чем закрыт |
+|---|---|---|
+| D-1 | закрыт | `AgendaScreen.kt:920-927` — `AppLog.event("ui.agenda.key", {command=recenter, source=hardware})` в ветке `AgendaKey.RECENTER`; ветка достижима только при `!keysBlocked` |
+| D-2 | закрыт | `EditorScreen.kt:2128` — guard `if (findOpen \|\| replaceSession != null) return false`; `allowed` сужен до `C-s`/`C-r`/`C-g` при панели (`EditorScreen.kt:2242-2246`); T-309 п.6 переписан под S-047 FR-3c; instrumented `emacsHardware_ctrlL_isInertWhileFindPanelIsOpen` (`EditorScreenTest.kt:1642`) |
+| D-3 | закрыт | `AgendaScreen.kt:703-704` — `next()` сразу после снятия позиции, до всех проверок и `suspend`; комментарий обновлён |
+| D-4 | закрыт | `AgendaScreenTest.kt:2594-2645` — курсор на 101-й строке, `agendaScrollValue()` (`VerticalScrollAxisRange`) до/после, positive-case без панели (`assertNotEquals`) |
+| D-5 | закрыт | `EditorScreen.kt:2155` — `scrollState.animateScrollTo(target)` вместо мгновенного `scrollTo` |
+| D-6 | закрыт | `AgendaScreen.kt:724-731` — после анимации перечитываются `layoutInfo`, `viewportAfter`, `after.viewportStartOffset`; в тесте `composeRule.waitUntil` вместо `Thread.sleep` (`AgendaScreenTest.kt:2457-2471`) |
+| D-7 | закрыт (кроме D-9) | KDoc `EmacsKey` 16/12+4, KDoc `AgendaKey` +`C-l`, тест `ctrlMapsAllCommands`, счётчики 1146/69/168 в S-057 AC-6/STATE/истории T-308/T-309 |
+| D-8 | закрыт | тавтологичный JVM-тест удалён (`RecenterTest` 12/12); instrumented-край списка `AgendaScreenTest.kt:2567-2590` — три `C-l` на первой строке, строка остаётся в пределах списка, курсор не меняется |
+| D-9 | закрыт | BACKLOG (T-308) и история T-308: «AC-6 — dogfood» → «AC-7 — dogfood» (AC-6 = журнал) |
+
+### D-9 (minor, круг 2). Ссылки «AC-6 — dogfood» в BACKLOG и истории T-308 устарели
+
+- **Где:** `docs/BACKLOG.md:24`, `docs/tasks/T-308-agenda-recenter-c-l.md:80`.
+- **Что не так:** после исправления D-1 в T-308 появился AC-6 (журнал), а
+  dogfood стал AC-7. BACKLOG и первая строка истории T-308 по-прежнему
+  указывают «AC-6 — dogfood»; это вводит в заблуждение при приёмке. На
+  поведение не влияет — документация.
+- **Репро:** открыть BACKLOG (строка T-308) или историю T-308 и сверить с
+  AC-списком задачи: AC-6 = журнал, AC-7 = dogfood.
+- **Ожидаемое исправление:** заменить на «AC-7 — dogfood» в обоих местах.
+
+### Регрессии (не найдены)
+
+- **Motion-команды при панели:** `screenKeyWhilePanel` включает
+  `C-s`/`C-r`/`C-g`; motion-команды по-прежнему требуют фокуса поля редактора;
+  `C-g` при `replaceSession != null` обрабатывается отдельной веткой
+  (`EditorScreen.kt:2196-2198`) до новой проверки — не сломано.
+- **Повестка без курсора:** `LaunchedEffect` по-прежнему выходит на
+  `state.cursorKey ?: return` (скролла нет), пустой/ошибочный список
+  блокируется `keysBlocked`. Нюанс: `next()` теперь сдвигается до проверки
+  курсора; при реалистичном состоянии (курсор ставится `cursorFirstRow` при
+  загрузке) видимого эффекта нет — FR «пустая повестка инертна» не нарушен.
+- **Одна реализация, чистота:** `Recenter.kt` остаётся единственным циклом/
+  геометрией; отладочных логов нет; новых импортов не потребовалось
+  (`animateScrollTo` — член `ScrollState`).
+- **Тесты:** D-4 получил положительный контроль (без панели список обязан
+  сдвинуться); D-2-guard падает при откате обоих гейтов; D-8 проверяет
+  видимость строки после трёх нажатий (слабее, чем `scrollValue()==0`, но не
+  тавтология). Отдельного теста на эмиссию `ui.agenda.key command=recenter`
+  нет — поведение подтверждено чтением кода; инфраструктура для такого теста
+  в репозитории есть (`AgendaCursorFocusTest`), не блокирует приёмку.
+
+### Прогоны круга 2
+
+- `. scripts/env.sh && ./gradlew :app:testDebugUnitTest --tests "*Recenter*" --tests "*EmacsKeys*" --tests "*AgendaKeys*"`
+  — **BUILD SUCCESSFUL** (main + tests компилируются, `animateScrollTo`
+  резолвится): `RecenterTest` 12/12, `EmacsKeysTest` 14/14,
+  `AgendaKeysTest` 8/8 (0 skipped, 0 failures, 0 errors).
+- Instrumented принято по фактам прогона: 168/168 (`AgendaScreenTest` 85,
+  cursor/focus 14, `EditorScreenTest` 69); `check.sh`, `docs-lint` SUCCESS.
