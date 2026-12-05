@@ -7,13 +7,10 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-05 (M78 — `C-l`, AC ждёт dogfood).
+> Дата последнего обновления: 2026-12-06 (M78 закрыт — «подтверждаю»).
 
 ## Сейчас
 
-- **T-308/T-309 / M78 (2026-12-05):** `C-l` (recenter-top-bottom) в повестке и
-  редакторе — центр → верх → низ, точка не двигается —
-  [S-057](specs/S-057-recenter-c-l.md). AC ждёт dogfood.
 - **T-307 / M76 (2026-12-05):** курсор повестки не уезжает за экран при
   проходе через сетку времени — смежность считается по строкам —
   [T-307](tasks/T-307-agenda-cursor-scroll-grid.md). AC ждёт dogfood.
@@ -48,7 +45,7 @@
 | M75 | Повестка: задача с датой только в теле попадает в агенду | S-031 FR-A5 (T-303) | закрыт 2026-12-05 («принимаю») — [архив](history/milestones/M75.md) |
 | M76 | Повестка «Даты» как в org-agenda + просрочка только scheduled/deadline | S-055 (T-304), S-031 FR-A6 (T-305) | AC ожидает dogfood — [T-304](tasks/T-304-agenda-week-emacs-output.md) |
 | M77 | Моноширинный шрифт во всём интерфейсе | S-056 (T-306) | AC ожидает dogfood — [T-306](tasks/T-306-monospace-everywhere.md) |
-| M78 | `C-l` (recenter-top-bottom) в повестке и редакторе | S-057 (T-308, T-309) | AC ожидает dogfood — [S-057](specs/S-057-recenter-c-l.md) |
+| M78 | `C-l` (recenter-top-bottom) в повестке и редакторе | S-057 (T-308, T-309) | закрыт 2026-12-06 («подтверждаю»; ревью 0/0/0) — [архив](history/milestones/M78.md) |
 
 ## Инфраструктура и процесс (текущее)
 

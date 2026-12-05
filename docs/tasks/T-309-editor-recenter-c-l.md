@@ -1,7 +1,8 @@
 # T-309: `C-l` в редакторе — recenter (центр / верх / низ)
 
 - **ID:** T-309
-- **Статус:** `in-progress`
+- **Статус:** `done` (2026-12-06; AC подтверждены dogfood владельца
+  «подтверждаю»; деплой `8b79c14`)
 - **Milestone / связь:** M78 / [S-057](../specs/S-057-recenter-c-l.md)
 - **Движок:** `не применимо` — UI-прокрутка
 
@@ -77,5 +78,7 @@ undo-стек и dirty-флаг не меняются.
 | 2026-12-05 | Создано по решению владельца (P-002, «как в emacs») |
 | 2026-12-05 | Реализовано: `EmacsKey.RECENTER` (`'l'`/`Key.L`+Ctrl, motion=null), позиция строки — визуальная (`getLineForOffset`), координата включает верхний padding поля (16.dp); point/selection не меняются. `EmacsKeysTest` 14/14, `EditorScreenTest` 68/68. Dogfood ждёт владельца |
 | 2026-12-06 | Независимое ревью: 0 blocker, 2 major. D-2 (`C-l` работал при панели поиска) — инертность закреплена + instrumented-guard; D-5 (мгновенный `scrollTo` вместо анимации) — `animateScrollTo`; D-7 — KDoc/имя теста/счётчики поправлены. Отчёт: [S-057-review](../reviews/S-057-review-recenter-c-l.md) |
+
+| 2026-12-06 | Dogfood подтверждён владельцем («ок, подтверждаю»): три стойки, point/текст на месте, инертность при панели поиска; M78 закрыт, [архив](../history/milestones/M78.md) |
 
 Круги: 1; DeepSeek V4.1 Flash 1017 (primary).
