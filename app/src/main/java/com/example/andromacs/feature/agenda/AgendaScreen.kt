@@ -74,6 +74,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import android.content.res.Configuration
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -645,12 +646,15 @@ fun AgendaScreen(
     // «Списка» уносит заголовок дня «Дат» за экран). Движение курсора
     // внутри вида по-прежнему не трогает скролл.
     var lastCursorIndex by remember { mutableStateOf(-1) }
+    // Ключ предыдущего курсора — для проверки смежности ПО СТРОКАМ (T-307).
+    var previousKey by remember { mutableStateOf<String?>(null) }
     var lastViewKey by remember { mutableStateOf(state.viewMode to state.weekOffset) }
     LaunchedEffect(state.viewMode, state.weekOffset) {
         val key = state.viewMode to state.weekOffset
         if (key == lastViewKey) return@LaunchedEffect
         lastViewKey = key
         lastCursorIndex = -1
+        previousKey = null
         runCatching { listState.scrollToItem(0) }
     }
     LaunchedEffect(state.cursorKey, layoutItems) {
@@ -658,12 +662,19 @@ fun AgendaScreen(
         val index = AgendaCursor.itemIndexOf(layoutItems, key)
         val previous = lastCursorIndex
         lastCursorIndex = index
-        // Скроллим только когда курсор шагнул на соседнюю строку (f/b/t).
+        // Скроллим только когда курсор шагнул на соседнюю СТРОКУ (f/b/t).
         // Вход на экран, смена вида и фильтры меняют индекс скачком — тогда
         // список остаётся как был, заголовки дня/секции не уезжают за край.
-        if (index >= 0 && previous >= 0 && kotlin.math.abs(index - previous) == 1) {
+        // Смежность считается по строкам, а не по индексу в списке элементов:
+        // между строками «Дат» стоят часовые линии и `now` (S-055), и на таком
+        // переходе индекс в LazyColumn прыгает на несколько — курсор уезжал за
+        // экран (T-307).
+        if (index >= 0 && previous >= 0 &&
+            AgendaCursor.isAdjacentRowStep(layoutItems, previousKey, key)
+        ) {
             listState.animateScrollToItem(index)
         }
+        previousKey = key
     }
     // S-053 FR-9 (ред. 2026-12-03): повестка открывается в редактируемом режиме —
     // курсор уже стоит, а системная клавиатура поднимается САМА, один раз при
@@ -1445,6 +1456,7 @@ private fun AgendaSectionHeader(
     ) {
         Text(
             text = if (collapsed) "▸" else "▾",
+            fontFamily = FontFamily.Default,
             modifier = Modifier
                 .width(18.dp)
                 .semantics { contentDescription = foldDescription }

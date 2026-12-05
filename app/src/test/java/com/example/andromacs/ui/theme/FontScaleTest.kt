@@ -42,7 +42,7 @@ class FontScaleTest {
     )
 
     @Test
-    fun `M scale keeps the base typography 1 to 1`() {
+    fun `scale 1 point 0 does not change the base typography`() {
         val base = Typography()
         assertEquals(base, scaledTypography(base, FontSize.M.scale))
     }
@@ -116,12 +116,24 @@ class FontScaleTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `withFamily sets the family on every one of the 15 styles`() {
-        val result = styles(Typography().withFamily(AppMono))
+    fun `withFamily sets the family on every style the Typography exposes`() {
+        // Reflection over the public style properties: a future M3 style cannot
+        // silently escape `withFamily` (T-306 review D-4).
+        val sty = Typography().withFamily(AppMono)
+        val properties = Typography::class.java.methods
+            .filter { it.parameterCount == 0 && it.returnType == TextStyle::class.java }
+            .filterNot { it.name == "getClass" }
 
-        assertEquals(15, result.size)
-        result.forEach { style ->
-            assertEquals(AppMono, style.fontFamily)
+        // M3 1.4 adds emphasized variants; the 15-arg constructor fills them
+        // from the same styles, so they must be covered too.
+        assertEquals("M3 Typography changed: ${properties.map { it.name }}", 15, styles(Typography()).size)
+        assertTrue("no styles found", properties.size >= 15)
+        properties.forEach { getter ->
+            assertEquals(
+                "style ${getter.name}",
+                AppMono,
+                (getter.invoke(sty) as TextStyle).fontFamily,
+            )
         }
     }
 
@@ -139,6 +151,18 @@ class FontScaleTest {
     }
 
     /** The theme's order of operations: scale first, family second. */
+    /** The actual theme output at the default size: base sizes + AppMono. */
+    @Test
+    fun `theme output at M is the base typography with the monospace family`() {
+        val themed = scaledTypography(Typography(), FontSize.M.scale).withFamily(AppMono)
+
+        styles(themed).zip(styles(Typography())).forEach { (result, base) ->
+            assertEquals(base.fontSize, result.fontSize)
+            assertEquals(base.lineHeight, result.lineHeight)
+            assertEquals(AppMono, result.fontFamily)
+        }
+    }
+
     @Test
     fun `scaling before withFamily keeps both the size and the family`() {
         listOf(FontSize.XS, FontSize.M, FontSize.L).forEach { size ->

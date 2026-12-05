@@ -779,7 +779,7 @@ fun EditorScreen(
                             .testTag("editor-undo")
                             .semantics { contentDescription = undoLabel },
                     ) {
-                        Text(text = "↶", style = MaterialTheme.typography.titleLarge)
+                        Text(text = "↶", style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Default)
                     }
                     IconButton(
                         onClick = onRedo,
@@ -788,13 +788,14 @@ fun EditorScreen(
                             .testTag("editor-redo")
                             .semantics { contentDescription = redoLabel },
                     ) {
-                        Text(text = "↷", style = MaterialTheme.typography.titleLarge)
+                        Text(text = "↷", style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Default)
                     }
                     if (dirty) {
                         Text(
                             text = stringResource(R.string.editor_unsaved_marker),
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.titleMedium,
+                            fontFamily = FontFamily.Default,
                             modifier = Modifier.padding(end = 4.dp),
                         )
                     }

@@ -489,5 +489,41 @@ object AgendaCursor {
         return items.indexOfFirst { it.key == key }
     }
 
+    /**
+     * Whether a cursor move from [previousKey] to [currentKey] was a single
+     * step **by rows** (S-053 FR-9, T-307).
+     *
+     * The week view interleaves hour lines and the `now` line between rows, so
+     * the position in the full item list jumps by more than one even for a
+     * neighbouring row. Comparing row ordinals keeps the auto-scroll rule
+     * ("follow a moving cursor, not a rebuilt list") intact: entering the
+     * screen, switching a view/week/filter or reloading still returns `false`.
+     */
+    fun isAdjacentRowStep(
+        items: List<AgendaLayoutItem>,
+        previousKey: String?,
+        currentKey: String?,
+    ): Boolean {
+        if (previousKey == null || currentKey == null) return false
+        val previous = indexOf(items, previousKey)
+        val current = indexOf(items, currentKey)
+        return previous >= 0 && current >= 0 && kotlin.math.abs(current - previous) == 1
+    }
+
+    /** Position of [key] among the **rows** (= item index for a row item). */
+    fun itemIndexOfRow(items: List<AgendaLayoutItem>, key: String?): Int {
+        if (key == null) return -1
+        val rowIndex = indexOf(items, key)
+        if (rowIndex < 0) return -1
+        var seen = 0
+        items.forEachIndexed { index, item ->
+            if (item is AgendaLayoutItem.Row) {
+                if (seen == rowIndex) return index
+                seen++
+            }
+        }
+        return -1
+    }
+
     data class MoveResult(val key: String?, val boundary: Boolean)
 }

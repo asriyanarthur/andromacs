@@ -56,8 +56,62 @@ class AgendaLayoutTest {
     )
 
     @Test
-    fun dates_pastBodyRowIsNotPrintedOnTheTodayLine() {
-        // T-305: Emacs takes overdue from scheduled/deadline only; a past body
+    fun cursor_stepAcrossTheTimeGridIsStillAdjacent() {
+        // T-307: hour lines and `now` sit between rows, so the item index jumps
+        // by more than one while the cursor moves to a NEIGHBOURING row. The
+        // auto-scroll must still follow it.
+        val groups = AgendaGroups(today = listOf(entry(line = 1, start = LocalTime.of(9, 0))))
+        val items = AgendaLayout.items(
+            state(groups, AgendaViewMode.DATES).copy(now = LocalTime.of(13, 15)),
+        )
+        val keys = AgendaCursor.rowKeys(items)
+        assertEquals(1, keys.size)
+        // A «Даты» day with a grid: header + hour lines … + `now` + the row.
+        assertTrue(items.size > 3)
+        assertTrue(
+            "row must not be adjacent to the header in the item list",
+            AgendaCursor.itemIndexOf(items, keys.single()) > 1,
+        )
+    }
+
+    @Test
+    fun cursor_isAdjacentRowStepComparesRowsNotItems() {
+        val groups = AgendaGroups(
+            today = listOf(
+                entry(line = 1, start = LocalTime.of(9, 0)),
+                entry(line = 2, start = LocalTime.of(15, 0)),
+            ),
+        )
+        val items = AgendaLayout.items(
+            state(groups, AgendaViewMode.DATES).copy(now = LocalTime.of(13, 15)),
+        )
+        val keys = AgendaCursor.rowKeys(items)
+        assertEquals(2, keys.size)
+
+        // Neighbouring rows separated by many grid items: still a single step.
+        assertTrue(AgendaCursor.isAdjacentRowStep(items, keys[0], keys[1]))
+        assertTrue(AgendaCursor.isAdjacentRowStep(items, keys[1], keys[0]))
+        // Same row / unknown / null are not steps.
+        assertFalse(AgendaCursor.isAdjacentRowStep(items, keys[0], keys[0]))
+        assertFalse(AgendaCursor.isAdjacentRowStep(items, keys[0], null))
+        assertFalse(AgendaCursor.isAdjacentRowStep(items, null, keys[0]))
+        assertFalse(AgendaCursor.isAdjacentRowStep(items, "nope", keys[0]))
+    }
+
+    @Test
+    fun cursor_aJumpAcrossRebuildIsNotAStep() {
+        // Reload/view change moves the cursor far away: no scrolling then.
+        val groups = AgendaGroups(
+            today = listOf(entry(line = 1), entry(line = 2), entry(line = 3)),
+        )
+        val items = AgendaLayout.items(state(groups, AgendaViewMode.DATES))
+        val keys = AgendaCursor.rowKeys(items)
+
+        assertFalse(AgendaCursor.isAdjacentRowStep(items, keys[0], keys[2]))
+    }
+
+    @Test
+    fun dates_pastBodyRowIsNotPrintedOnTheTodayLine() {        // T-305: Emacs takes overdue from scheduled/deadline only; a past body
         // timestamp stays outside the current window and must not appear on
         // today's line (the dogfood bug).
         val groups = AgendaGroups(
