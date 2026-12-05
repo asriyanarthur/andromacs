@@ -181,11 +181,16 @@ class AgendaDaysTest {
     }
 
     @Test
-    fun `week leader is absent for a body dated row and for an unknown kind`() {
+    fun `week leader is absent for body dated and unknown kind rows`() {
         val today = LocalDate.of(2026, 12, 5)
+        // Emacs prints no leader for a row without SCHEDULED/DEADLINE; an
+        // engine row has no kind at all (S-055 §8, review D-3).
         assertNull(AgendaDays.weekLeader(entry("b", today, AgendaDateKind.BODY), today))
         assertNull(AgendaDays.weekLeader(entry("e", null, null), today))
-        assertEquals("Scheduled:  ", AgendaDays.weekLeader(entry("legacy", today, null), today)?.text)
+        assertNull(AgendaDays.weekLeader(entry("legacy", today, null), today))
+        // An overdue engine row still gets the scheduled warning: the row must
+        // be visible as a warning, only its own-day label is dropped.
+        assertEquals("Sched. 2x:  ", AgendaDays.weekLeader(entry("old", today.minusDays(2), null), today)?.text)
     }
 
     // ------------------------------------------------------------------

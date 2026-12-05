@@ -118,9 +118,8 @@ object AgendaDays {
      * it (`diff = today - date`); the WEEK/LIST suffix keeps its own
      * `days + 1` convention (S-031 FR-D1).
      *
-     * `null` — no leader: a body-dated row (`BODY`) or an engine row with an
-     * unknown kind on its own day, future scheduled rows, and every row
-     * without a date.
+     * `null` — no leader: a body-dated row (`BODY`), an engine row with an
+     * unknown kind, a future scheduled row, and every row without a date.
      */
     fun weekLeader(entry: AgendaEntry, day: LocalDate): AgendaLeader? {
         val date = entry.dueDate ?: return null
@@ -148,8 +147,12 @@ object AgendaDays {
 
             else -> when (entry.dateKind) {
                 AgendaDateKind.DEADLINE -> AgendaLeader("Deadline:   ", OrgFace.SCHED)
-                AgendaDateKind.BODY -> null
-                AgendaDateKind.SCHEDULED, null -> AgendaLeader("Scheduled:  ", OrgFace.SCHED)
+                AgendaDateKind.SCHEDULED -> AgendaLeader("Scheduled:  ", OrgFace.SCHED)
+                // `BODY` (date taken from the task text) and an unknown kind
+                // (an Emacs-engine row: the wire item has no `plannedKind`)
+                // print no leader — Emacs does not label such a row either
+                // (S-055 FR-R3, §8; D-3 of the review).
+                AgendaDateKind.BODY, null -> null
             }
         }
     }

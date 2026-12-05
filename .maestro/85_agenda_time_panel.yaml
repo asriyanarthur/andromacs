@@ -54,7 +54,7 @@ name: "85 Повестка: дефолтные даты, время дня, не
     visible: ".*----------------.*"
     timeout: 30000
 - assertVisible: ".*now - .*"
-- assertVisible: ".*Scheduled:  TODO Утренняя встреча.*"
+- assertVisible: ".*TODO Утренняя встреча.*"
 - assertNotVisible: ".*Sched\\. *\\d+x: <.*"
 
 # «Неделя»: явное переключение — секции, три задачи «на сегодня» из

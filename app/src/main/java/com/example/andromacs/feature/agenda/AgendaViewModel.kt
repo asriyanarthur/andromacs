@@ -109,22 +109,24 @@ data class AgendaUiState(
 ) {
     /**
      * Sections visible in the selected view mode (T-249); empty sections are
-     * omitted. For [AgendaViewMode.DATES] there are no sections (T-275) — the
-     * screen renders only the dated rows from [dateGroups]; undated entries
-     * stay in WEEK/LIST.
+     * omitted. [AgendaViewMode.DATES] has no sections (T-275): that view is
+     * rendered entirely by [AgendaLayout.items] (S-055), undated entries stay
+     * in WEEK/LIST.
      */
     val sections: List<AgendaSectionData>
         get() = AgendaPresentation.sections(groups, viewMode, weekOffset, today)
 
     /**
-     * Dated groups of the «Даты» view (T-249/T-275): the displayed week
-     * ascending, overdue prepended to today at offset 0; empty otherwise.
+     * Dated groups of the «Даты» view (T-249/T-275) — a compatibility view for
+     * the empty-state helpers; the screen renders [AgendaLayout.items] only
+     * (S-055), so a change here does not affect the rendered order.
      */
     val dateGroups: List<AgendaDayGroup>
         get() = AgendaPresentation.dateGroups(groups, viewMode, weekOffset, today)
 
+    /** No row to render — derived from the single layout of the screen (D-4). */
     val isEmpty: Boolean
-        get() = !loading && errorMessage == null && sections.isEmpty() && dateGroups.isEmpty()
+        get() = !loading && errorMessage == null && AgendaLayout.isEmpty(this)
 }
 
 /**

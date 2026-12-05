@@ -42,7 +42,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -634,7 +633,7 @@ fun AgendaScreen(
     // в невидимую строку нельзя (§7).
     // §7 (ревью S-053 D-4): нет строк — нет курсора и нет записи `t`.
     val listVisible = !state.loading && state.errorMessage == null &&
-        !(state.sections.isEmpty() && state.dateGroups.isEmpty())
+        !AgendaLayout.isEmpty(state)
     val keysBlocked = !listVisible ||
         mxSheetOpen || filterPanelOpen || planningTarget != null || fileDrawerOpen
     // Авто-скролл — только вслед за ДВИЖЕНИЕМ курсора (f/b/t), а не при
@@ -686,7 +685,7 @@ fun AgendaScreen(
     // перезагрузки (loading=true) фокус НЕ трогаем: иначе `t` → refresh
     // закрывал бы клавиатуру на каждом нажатии.
     val listSettledEmpty = !state.loading && state.errorMessage == null &&
-        state.sections.isEmpty() && state.dateGroups.isEmpty()
+        AgendaLayout.isEmpty(state)
     LaunchedEffect(listSettledEmpty) {
         // В режиме ввода фокус остаётся у держателя, даже если неделя пуста:
         // иначе после `f`/`b` на пустой неделе ввод терялся и листать было
@@ -922,7 +921,7 @@ fun AgendaScreen(
                 )
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     when {
-                        state.loading && state.sections.isEmpty() && state.dateGroups.isEmpty() -> {
+                        state.loading && AgendaLayout.isEmpty(state) -> {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -940,7 +939,7 @@ fun AgendaScreen(
                             },
                         )
 
-                        state.sections.isEmpty() && state.dateGroups.isEmpty() -> AgendaEmpty()
+                        AgendaLayout.isEmpty(state) -> AgendaEmpty()
 
                         else -> LazyColumn(
                             state = listState,
@@ -1495,8 +1494,10 @@ private fun AgendaDayHeader(
         color = structure.color,
         fontWeight = structure.fontWeight,
         fontStyle = if (isToday) FontStyle.Italic else null,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+        // The week header is one monospace line (Emacs); the WEEK/LIST header
+        // keeps its previous wrapping behaviour (S-055 review D-6).
+        maxLines = if (weekView) 1 else Int.MAX_VALUE,
+        overflow = if (weekView) TextOverflow.Ellipsis else TextOverflow.Clip,
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 8.dp, end = 16.dp, top = 4.dp, bottom = 2.dp)
@@ -1528,47 +1529,25 @@ private fun AgendaWeekLine(text: String, face: OrgFace, testTag: String) {
 }
 
 /**
- * Week-view row of the «Даты» agenda (S-055 FR-R1…R5): one monospace line in
- * the `org-agenda` column order — `category:`, the 12-column time cell, the
- * Emacs leader (`Scheduled: ` / `Sched.306x: `), keyword, title and the bold
- * tags tail. The text itself is built by the pure [AgendaWeekText.row]; this
- * composable only resolves the palette and memoizes it.
- *
- * Gestures and tags are exactly those of [AgendaRow] (S-032/S-043 FR-7):
- * short tap opens the file without narrowing, long tap gives the menu.
+ * Gesture/journal/menu shell shared by every agenda row (S-032, S-043 FR-7,
+ * S-053): the `agenda-row-*` tag, the cursor background, the short tap (open
+ * without narrowing), the long tap (menu) and the three journal events. The
+ * caller supplies only the row [content] — the «Даты» week line or the
+ * WEEK/LIST line — so the two views cannot drift apart (S-055 review D-5).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AgendaWeekRow(
+private fun AgendaRowShell(
     entry: AgendaEntry,
-    categoryWidth: Int,
-    timeCell: String,
-    leader: String,
-    leaderFace: OrgFace?,
+    cursored: Boolean,
     onOpen: (focus: Boolean) -> Unit,
-    onRefile: (() -> Unit)? = null,
-    onProperties: (() -> Unit)? = null,
-    cursored: Boolean = false,
+    onRefile: (() -> Unit)?,
+    onProperties: (() -> Unit)?,
+    content: @Composable () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    val faces = LocalOrgFaces.current
-    val rowText = remember(entry, categoryWidth, timeCell, leader, leaderFace, faces) {
-        AgendaWeekText.row(
-            entry = entry,
-            categoryWidth = categoryWidth,
-            timeCell = timeCell,
-            leader = leader,
-            leaderFace = leaderFace,
-            faces = faces,
-        )
-    }
     Box {
-        Text(
-            text = rowText,
-            style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono)
-                .compactLineHeight(),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
@@ -1602,9 +1581,14 @@ private fun AgendaWeekRow(
                     },
                 )
                 .padding(horizontal = 16.dp, vertical = 2.dp),
-        )
+        ) {
+            content()
+        }
 
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+        ) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.agenda_row_open_focus)) },
                 onClick = {
@@ -1643,6 +1627,58 @@ private fun AgendaWeekRow(
 }
 
 /**
+ * Week-view row of the «Даты» agenda (S-055 FR-R1…R5): one monospace line in
+ * the `org-agenda` column order — `category:`, the 12-column time cell, the
+ * Emacs leader (`Scheduled: ` / `Sched.306x: `), keyword, title and the bold
+ * tags tail. The text itself is built by the pure [AgendaWeekText.row]; this
+ * composable only resolves the palette and memoizes it.
+ *
+ * Gestures and tags are exactly those of [AgendaRow] (S-032/S-043 FR-7):
+ * short tap opens the file without narrowing, long tap gives the menu.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AgendaWeekRow(
+    entry: AgendaEntry,
+    categoryWidth: Int,
+    timeCell: String,
+    leader: String,
+    leaderFace: OrgFace?,
+    onOpen: (focus: Boolean) -> Unit,
+    onRefile: (() -> Unit)? = null,
+    onProperties: (() -> Unit)? = null,
+    cursored: Boolean = false,
+) {
+    val faces = LocalOrgFaces.current
+    val rowText = remember(entry, categoryWidth, timeCell, leader, leaderFace, faces) {
+        AgendaWeekText.row(
+            entry = entry,
+            categoryWidth = categoryWidth,
+            timeCell = timeCell,
+            leader = leader,
+            leaderFace = leaderFace,
+            faces = faces,
+        )
+    }
+    AgendaRowShell(
+        entry = entry,
+        cursored = cursored,
+        onOpen = onOpen,
+        onRefile = onRefile,
+        onProperties = onProperties,
+    ) {
+        Text(
+            text = rowText,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono)
+                .compactLineHeight(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/**
  * Emacs-like row of the agenda (S-031 FR-C2/C3, T-173): one monospace line —
  * `category: TODO title  Sched. 3x: <2026-11-12 Thu>` — plus the bold tags
  * tail. The `agenda-row-*` tag is unchanged (S-032, T-165).
@@ -1674,7 +1710,6 @@ private fun AgendaRow(
     /** S-053 FR-5: строка под курсором повестки (hl-line-подобная подсветка). */
     cursored: Boolean = false,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
     val faces = LocalOrgFaces.current
     // S-030 NFR-4: the annotated text is memoized per entry/palette. The
     // done style comes from entry.isDone (per-file, T-232) — part of entry.
@@ -1682,50 +1717,15 @@ private fun AgendaRow(
         AgendaRowText.row(entry, today, faces)
     }
     val tagsText = remember(entry.tags, faces) { AgendaRowText.tags(entry.tags, faces) }
-    Box {
+    AgendaRowShell(
+        entry = entry,
+        cursored = cursored,
+        onOpen = onOpen,
+        onRefile = onRefile,
+        onProperties = onProperties,
+    ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    if (cursored) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        Color.Transparent
-                    },
-                )
-                .testTag("agenda-row-${entry.filePath}-${entry.startLine}")
-                .semantics { selected = cursored }
-                .combinedClickable(
-                    // T-249 (S-043 FR-7): короткий тап — открыть БЕЗ сужения
-                    // (initialFocus=false, скролл к строке заголовка); переход
-                    // атомарен (T-244 не регрессировал).
-                    onClick = {
-                        AppLog.event(
-                            "ui.agenda.row.open",
-                            attributes = mapOf(
-                                "file" to entry.filePath,
-                                "line" to entry.startLine.toString(),
-                                "action" to "open",
-                            ),
-                        )
-                        onOpen(false)
-                    },
-                    // Долгий тап — меню (инверсия S-032): «Открыть с фокусом»
-                    // для power-user, refile, properties.
-                    onLongClick = {
-                        AppLog.event(
-                            "ui.agenda.row.long_press",
-                            attributes = mapOf(
-                                "file" to entry.filePath,
-                                "line" to entry.startLine.toString(),
-                                "gesture" to "long_press",
-                                "action" to "menu",
-                            ),
-                        )
-                        menuOpen = true
-                    },
-                )
-                .padding(horizontal = 16.dp, vertical = 2.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (timeColumnChars > 0) {
@@ -1764,46 +1764,6 @@ private fun AgendaRow(
                         .compactLineHeight(),
                     maxLines = 1,
                     modifier = Modifier.padding(start = 8.dp),
-                )
-            }
-        }
-
-        DropdownMenu(
-            expanded = menuOpen,
-            onDismissRequest = { menuOpen = false },
-        ) {
-            // T-249 (S-043 FR-7): пункт «Открыть» убран — покрыт коротким тапом.
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.agenda_row_open_focus)) },
-                onClick = {
-                    menuOpen = false
-                    AppLog.event(
-                        "ui.agenda.row.open_focus",
-                        attributes = mapOf(
-                            "file" to entry.filePath,
-                            "line" to entry.startLine.toString(),
-                            "action" to "focus",
-                        ),
-                    )
-                    onOpen(true)
-                },
-            )
-            if (onRefile != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.agenda_row_refile)) },
-                    onClick = {
-                        menuOpen = false
-                        onRefile()
-                    },
-                )
-            }
-            if (onProperties != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.agenda_row_properties)) },
-                    onClick = {
-                        menuOpen = false
-                        onProperties()
-                    },
                 )
             }
         }

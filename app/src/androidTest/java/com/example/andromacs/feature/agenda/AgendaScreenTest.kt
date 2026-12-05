@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsDisplayed
@@ -1490,6 +1491,11 @@ class AgendaScreenTest {
 
     @Test
     fun datesWeekView_rowsShareTheCategoryColumn() {
+        // S-055 FR-R1/AC-4: одна колонка категории на всё окно. Проверяется
+        // по геометрии: два разных файла — категории разной длины, поэтому
+        // одинаковый левый край у `Sched`-метки возможен только при общей
+        // ширине колонки (прежний x-ассерт был по строкам одного файла и
+        // ничего не доказывал).
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
@@ -1498,8 +1504,8 @@ class AgendaScreenTest {
                         today = today,
                         groups = AgendaGroups(
                             today = listOf(
-                                entry("Untimed", line = 10),
-                                entry("Timed9", line = 11, start = LocalTime.of(9, 0)),
+                                entry("Short", line = 10, file = "a.org"),
+                                entry("Long", line = 11, file = "large-edit.org"),
                             ),
                         ),
                     ),
@@ -1507,16 +1513,20 @@ class AgendaScreenTest {
             }
         }
 
-        // S-055 FR-R1: колонка категории одна на всё окно — строка
-        // начинается с `a:` и у timed-, и у untimed-задачи (Emacs `%?-12t`
-        // у строки без времени колонку не печатает).
-        composeRule.onNodeWithTag("agenda-list")
-            .performScrollToNode(hasTestTag("agenda-row-a.org-10"))
-        // Строка — `a:  Scheduled:  TODO …`: лидер идёт ДО ключевика.
-        composeRule.onNodeWithText("Scheduled:  TODO Untimed", substring = true)
-            .assertIsDisplayed()
-        composeRule.onNodeWithText("Scheduled:  TODO Timed9", substring = true)
-            .assertIsDisplayed()
+        val short = composeRule.onNodeWithTag("agenda-row-a.org-10")
+            .fetchSemanticsNode()
+        val long = composeRule.onNodeWithTag("agenda-row-large-edit.org-11")
+            .fetchSemanticsNode()
+        assertEquals(long.size.width, short.size.width)
+        // Обе строки начинаются с одной x; текст `category:` занимает общую
+        // ширину, поэтому `Scheduled:` у обеих на одной позиции.
+        assertEquals(
+            short.boundsInRoot.left, long.boundsInRoot.left, 0.5f,
+        )
+        composeRule.onNodeWithTag("agenda-row-a.org-10")
+            .assertTextContains("Scheduled:  TODO Short", substring = true)
+        composeRule.onNodeWithTag("agenda-row-large-edit.org-11")
+            .assertTextContains("Scheduled:  TODO Long", substring = true)
     }
 
     @Test
@@ -1779,7 +1789,16 @@ class AgendaScreenTest {
             AndromacsTheme {
                 var pending by remember { mutableStateOf<MxCommand?>(null) }
                 AgendaScreen(
-                    state = AgendaUiState(groups = groups(), loading = false),
+                    // S-051 FR-3: the row carries the DEADLINE date, so the
+                    // SCHEDULED date of the command must be read from the file.
+                    state = AgendaUiState(
+                        groups = AgendaGroups(
+                            today = listOf(
+                                entry("Today", line = 1, kind = AgendaDateKind.DEADLINE),
+                            ),
+                        ),
+                        loading = false,
+                    ),
                     headingAvailable = true,
                     pendingCommand = pending,
                     onPendingCommand = { pending = it },
@@ -1814,7 +1833,14 @@ class AgendaScreenTest {
             AndromacsTheme {
                 var pending by remember { mutableStateOf<MxCommand?>(null) }
                 AgendaScreen(
-                    state = AgendaUiState(groups = groups(), loading = false),
+                    // S-051 FR-3: the row carries the DEADLINE date, so the
+                    // SCHEDULED date of the command is read from the file.
+                    state = AgendaUiState(
+                        groups = AgendaGroups(
+                            today = listOf(entry("Today", line = 1, kind = AgendaDateKind.DEADLINE)),
+                        ),
+                        loading = false,
+                    ),
                     headingAvailable = true,
                     pendingCommand = pending,
                     onPendingCommand = { pending = it },
@@ -2426,10 +2452,11 @@ class AgendaScreenTest {
         due: LocalDate? = today,
         start: LocalTime? = null,
         end: LocalTime? = null,
-        kind: AgendaDateKind? = null,
+        kind: AgendaDateKind? = AgendaDateKind.SCHEDULED,
+        file: String = "a.org",
     ) = AgendaEntry(
         headline = title,
-        filePath = "a.org",
+        filePath = file,
         startLine = line,
         dueDate = due,
         todoKeyword = "TODO",

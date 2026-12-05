@@ -1,5 +1,6 @@
 package com.example.andromacs.feature.agenda
 
+import com.example.andromacs.core.parser.AgendaDateKind
 import com.example.andromacs.core.parser.AgendaDayGroup
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaGroups
@@ -25,6 +26,7 @@ class AgendaLayoutTest {
         start: LocalTime? = null,
         end: LocalTime? = null,
         title: String = "rink",
+        kind: AgendaDateKind? = AgendaDateKind.SCHEDULED,
     ) = AgendaEntry(
         headline = title,
         filePath = file,
@@ -34,6 +36,7 @@ class AgendaLayoutTest {
         isOverdue = false,
         isToday = due == today,
         isThisWeek = due != null,
+        dateKind = kind,
         startTime = start,
         endTime = end,
     )
@@ -133,6 +136,79 @@ class AgendaLayoutTest {
             state(groups, AgendaViewMode.DATES).copy(now = LocalTime.of(13, 15)),
         )
         assertTrue(items.none { it is AgendaLayoutItem.GridHour || it is AgendaLayoutItem.NowLine })
+    }
+
+    @Test
+    fun dates_overdueRowsKeepDateOrderWithTheGridOn() {
+        // S-055 review D-1, checked against a live `org-agenda`: the timed rows
+        // of TODAY open the grid (they come first), then every untimed row
+        // follows in date order — an untimed overdue row must not be pushed
+        // below a timed overdue one, and a timed overdue row is not a slot.
+        val groups = AgendaGroups(
+            overdue = listOf(
+                entry(line = 1, due = today.minusDays(4)),
+                entry(line = 2, due = today.minusDays(1), start = LocalTime.of(10, 0)),
+            ),
+            today = listOf(entry(line = 3, start = LocalTime.of(15, 0))),
+        )
+        val rows = AgendaLayout.items(
+            state(groups, AgendaViewMode.DATES).copy(now = LocalTime.of(13, 15)),
+        ).filterIsInstance<AgendaLayoutItem.Row>()
+
+        assertEquals(
+            listOf("a.org:3", "a.org:1", "a.org:2"),
+            rows.map { "${it.entry.filePath}:${it.entry.startLine}" },
+        )
+        // The timed overdue row is NOT a grid slot: it has no time cell.
+        assertEquals("", rows[2].timeCell)
+        // `diff = today - date` = 1 day for the 1204 row (Emacs counter).
+        assertEquals("Sched. 1x:  ", rows[2].leader)
+    }
+
+    @Test
+    fun dates_gridNeedsATimedRowOfTodayNotJustOfTheWeek() {
+        // S-055 review D-2: `require-timed` is per day — a timed row in the
+        // window's future day does not open today's grid.
+        val groups = AgendaGroups(
+            thisWeek = listOf(entry(line = 2, due = today.plusDays(1), start = LocalTime.of(9, 0))),
+        )
+        val items = AgendaLayout.items(
+            state(groups, AgendaViewMode.DATES).copy(now = LocalTime.of(13, 15)),
+        )
+        assertTrue(items.none { it is AgendaLayoutItem.GridHour || it is AgendaLayoutItem.NowLine })
+        // The future row still shows its own time cell.
+        val row = items.filterIsInstance<AgendaLayoutItem.Row>().single()
+        assertEquals(" 9:00......", row.timeCell)
+    }
+
+    @Test
+    fun dates_gridWithoutNowWhenTheClockIsUnknown() {
+        // `now == null` (no clock injected): hour lines only, no `now` line.
+        val groups = AgendaGroups(today = listOf(entry(line = 1, start = LocalTime.of(9, 0))))
+        val items = AgendaLayout.items(state(groups, AgendaViewMode.DATES))
+
+        assertEquals(AgendaWeekText.GRID_HOURS.size, items.count { it is AgendaLayoutItem.GridHour })
+        assertTrue(items.none { it is AgendaLayoutItem.NowLine })
+    }
+
+    @Test
+    fun dates_nowAtAGridHourSitsAfterTheLine() {
+        // Ordering contract: row → hour line → `now` at an equal time.
+        val groups = AgendaGroups(today = listOf(entry(line = 1, start = LocalTime.of(14, 0))))
+        val items = AgendaLayout.items(
+            state(groups, AgendaViewMode.DATES).copy(now = LocalTime.of(14, 0)),
+        )
+        val keys = items.map { it.key }
+
+        assertEquals(
+            "dates-grid-$today-1400",
+            keys[keys.indexOf("dates-$today-a.org:1") + 1],
+        )
+        // `now` follows the hour line of the same time (`row → line → now`).
+        val nowIndex = keys.indexOf("dates-now-$today")
+        assertTrue(nowIndex > 0)
+        assertEquals("dates-grid-$today-1400", keys[nowIndex - 1])
+        assertTrue(keys.indexOf("dates-grid-$today-1600") > nowIndex)
     }
 
     @Test

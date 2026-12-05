@@ -60,10 +60,19 @@ object AgendaWeekText {
     /** One space between the category column and the time/leader column. */
     const val CATEGORY_GAP: String = " "
 
+    /**
+     * `H:MM` / `H:MM-H:MM` of a time (or range), no padding, no dots — the one
+     * formatter shared by the week cell ([timeCell]) and the WEEK/LIST time
+     * column (`AgendaLayout.timeTextOf`, S-055 review D-10).
+     */
+    fun timeRange(start: LocalTime, end: LocalTime?): String {
+        val text = start.hour.toString() + ":" + start.minute.toString().padStart(2, '0')
+        if (end == null) return text
+        return text + "-" + end.hour + ":" + end.minute.toString().padStart(2, '0')
+    }
+
     /** `H:MM` token of [time] (`%5s`, the hour has no leading zero). */
-    fun timeToken(time: LocalTime): String =
-        (time.hour.toString() + ":" + time.minute.toString().padStart(2, '0'))
-            .padStart(TIME_TOKEN_WIDTH)
+    fun timeToken(time: LocalTime): String = timeRange(time, null).padStart(TIME_TOKEN_WIDTH)
 
     /**
      * Time cell of a row (S-055 FR-R2): a single time gets the dots
@@ -72,9 +81,8 @@ object AgendaWeekText {
      */
     fun timeCell(entry: AgendaEntry): String {
         val start = entry.startTime ?: return ""
-        val cell = timeToken(start)
-        val end = entry.endTime ?: return cell + TIME_DOTS
-        return cell + "-" + end.hour + ":" + end.minute.toString().padStart(2, '0')
+        val range = timeRange(start, entry.endTime)
+        return if (entry.endTime == null) range.padStart(TIME_TOKEN_WIDTH) + TIME_DOTS else range
     }
 
     /** Time cell of a grid hour: `" 8:00......"` (S-055 FR-G1). */

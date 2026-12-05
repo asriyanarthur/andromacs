@@ -93,12 +93,20 @@ sealed interface AgendaLayoutItem {
 /**
  * Pure construction of the agenda list order (S-053 FR-1, T-288).
  *
- * Mirrors exactly what [AgendaScreen] rendered before T-289:
- * - DATES: `AgendaUiState.dateGroups` day by day — header + rows in the order
- *   the presentation already fixed (overdue inside today, timed first);
+ * The rows of every view are built here and nowhere else
+ * (`feature/agenda/README.md`): `AgendaScreen` renders this list and the
+ * cursor walks it, so rendering and navigation cannot disagree.
+ * - DATES: the whole seven-day window of [AgendaPresentation.datesWindow] —
+ *   a day header for every day, the overdue rows on today's line in date
+ *   order, the `org-agenda` time grid (hour lines + `now`) on today when
+ *   today itself has a timed row (S-055);
  * - WEEK: sections in the canonical order, day headers inside a section;
  * - LIST: the same sections without day headers;
  * - a collapsed section keeps its header and hides its rows.
+ *
+ * [AgendaPresentation.dateGroups] is **not** part of this path: it stays for
+ * the empty-state helpers and compatibility, but the rendered order of the
+ * «Даты» view is defined by this object only (S-055 review D-4).
  *
  * No Android dependencies: unit-testable and shared with the cursor logic.
  */
@@ -152,6 +160,13 @@ object AgendaLayout {
         return DAY_PREFIX.replace(rest, "")
     }
 
+    /**
+     * Whether the current state renders no list at all (the screen then shows
+     * its empty state). Derived from [items] so the empty state and the
+     * rendered list can never disagree (S-055 review D-4).
+     */
+    fun isEmpty(state: AgendaUiState): Boolean = items(state).isEmpty()
+
     fun items(state: AgendaUiState): List<AgendaLayoutItem> =
         if (state.viewMode == AgendaViewMode.DATES) {
             datesItems(state)
@@ -195,28 +210,30 @@ object AgendaLayout {
         if (byDate.isEmpty()) return emptyList()
 
         val ordered = byDate.mapValues { (date, entries) ->
-            val sorted = if (currentWeek && date == today) {
-                // Overdue rows first on today's line, as the old DATES view did.
+            if (currentWeek && date == today) {
+                // Overdue rows first on today's line, in DATE order (D-1 of the
+                // S-055 review: a timed overdue row must not jump over an
+                // untimed one — Emacs keeps the day's rows in date order).
                 val (past, own) = entries.partition { it.dueDate?.isBefore(today) == true }
                 past.sortedWith(DATED_ORDER) + AgendaTimeOrder.orderDay(own)
             } else {
                 AgendaTimeOrder.orderDay(entries)
             }
-            sorted
         }
         val allRows = window.flatMap { ordered[it].orEmpty() }
         val categoryWidth = AgendaWeekText.categoryWidth(allRows)
-        // `require-timed` of `org-agenda-time-grid` counts timed rows ON THEIR
-        // OWN DAY: Emacs drops the time of an overdue row (it only prints the
-        // leader), so a week whose only timed row is overdue has no grid.
-        val hasTimed = ordered.any { (day, rows) ->
-            rows.any { row -> row.startTime != null && row.dueDate == day }
+        // `require-timed` of `org-agenda-time-grid` is a PER-DAY test (D-2 of
+        // the S-055 review): a timed row only opens the grid of its own day, so
+        // today's grid appears only when a row OF TODAY is printed with a time
+        // (an overdue timed row loses its time, so it opens nothing).
+        val todayGrid = currentWeek && ordered[today].orEmpty().any { row ->
+            row.startTime != null && row.dueDate == today
         }
 
         val out = ArrayList<AgendaLayoutItem>(window.size * 6 + allRows.size)
         window.forEachIndexed { index, date ->
             val entries = ordered[date].orEmpty()
-            val grid = currentWeek && date == today && hasTimed
+            val grid = date == today && todayGrid
             // A day with neither tasks nor the time grid is still printed.
             out += AgendaLayoutItem.DayHeader(
                 key = "dates-day-$date",
@@ -224,10 +241,13 @@ object AgendaLayout {
                 withWeek = index == 0,
                 isToday = currentWeek && date == today,
             )
-            val timed = entries.filter { it.startTime != null }
             if (grid) {
+                // Emacs prints the time of a row on its OWN day only; overdue
+                // rows of the today line keep their date order below the grid.
+                val (timed, untimed) = entries.partition {
+                    it.startTime != null && it.dueDate == date
+                }
                 out += gridItems(date, categoryWidth, timed, state.now)
-                val untimed = entries.filter { it.startTime == null }
                 out += rowsOf(untimed, date, categoryWidth)
             } else {
                 out += rowsOf(AgendaTimeOrder.orderDay(entries), date, categoryWidth)
@@ -380,9 +400,7 @@ object AgendaLayout {
      */
     fun timeTextOf(entry: AgendaEntry): String {
         val start = entry.startTime ?: return ""
-        val text = start.hour.toString() + ":" + start.minute.toString().padStart(2, '0')
-        val end = entry.endTime ?: return text
-        return text + "-" + end.hour.toString() + ":" + end.minute.toString().padStart(2, '0')
+        return AgendaWeekText.timeRange(start, entry.endTime)
     }
 }
 
