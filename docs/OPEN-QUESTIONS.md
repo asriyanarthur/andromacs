@@ -210,7 +210,7 @@
 | OQ-S047-1 | C-a/C-e: org-паритет (после звёзд/TODO, перед тегами) vs простые границы строки | открыт (дефолт v1: простые границы; пересмотр — dogfood) | [S-047](specs/S-047-emacs-cursor-keys.md) |
 | OQ-S047-2 | Дефолт тумблера «курсор-блок» (ON/OFF) | открыт (дефолт: ON; подтверждение владельцем при acceptance) | [S-047](specs/S-047-emacs-cursor-keys.md) |
 | OQ-S047-3 | C-n/C-p: логические vs визуальные строки | **закрыт 2026-12-02**: визуальные (visual-line паритет, dogfood) + eol/empty-line фикс | [S-047](specs/S-047-emacs-cursor-keys.md), [T-273](tasks/T-273-visual-line-cn-cp.md) |
-| OQ-S047-4 | mark/region и kill-ring (C-SPC, C-w/M-w/C-y) | открыт; вынесен в пропозал [P-004](proposals/P-004-mark-copy-yank.md) — ждёт ответов владельца | [S-047](specs/S-047-emacs-cursor-keys.md) |
+| OQ-S047-4 | mark/region и kill-ring (C-SPC, C-w/M-w/C-y) | **закрыт 2026-12-06**: решения владельца в [P-004](proposals/P-004-mark-copy-yank.md) (Emacs-семантика, внутренний ring, версия — point/mark); реализация — T-314…T-317 | [S-047](specs/S-047-emacs-cursor-keys.md) |
 | OQ-S047-5 | Аппаратный C-a: Emacs-паритет vs системный select-all | открыт (дефолт: Emacs-паритет; select-all через контекстное меню) | [S-047](specs/S-047-emacs-cursor-keys.md) |
 | OQ-S048-1 | truncate-lines: глобальная настройка vs per-buffer (Emacs buffer-local) | открыт (дефолт: глобальная персистентная; пересмотр — dogfood) | [S-048](specs/S-048-toggle-truncate-lines.md) |
 | OQ-S048-2 | Тумблер truncate-lines в SettingsScreen | открыт (дефолт: нет, только M-x; пересмотр — запрос владельца) | [S-048](specs/S-048-toggle-truncate-lines.md) |
