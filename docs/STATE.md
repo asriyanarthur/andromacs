@@ -7,13 +7,13 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-05 (M73/M74 закрыты — «принимаю»).
+> Дата последнего обновления: 2026-12-05 (M75 закрыт — «принимаю»).
 
 ## Сейчас
 
 - **T-303 (2026-12-05):** задача с датой только в теле (`<2026-12-14 Mon 19:00>`)
-  попадает в повестку на эту дату — [T-303](tasks/T-303-agenda-body-date.md);
-  деплой — [реестр](history/deployments.md).
+  попадает в повестку — «принимаю», M75 — [T-303](tasks/T-303-agenda-body-date.md),
+  [реестр](history/deployments.md).
 - **M74 закрыт 2026-12-05** («принимаю»): IME повестки не перекрывает
   файловый drawer — `fileDrawerOpen` в подавлении ввода; тест-обход T-301
   снят — [T-302](tasks/T-302-drawer-ime-fix.md), [архив](history/milestones/M74.md).
@@ -32,10 +32,10 @@
 - **Ревью 2026-12-03:** [T-287](tasks/T-287-day-review-fixes.md) — agenda/clocktable.
 - **Процесс (T-296, 2026-12-04):** быстрый режим — DEFAULT; независимое ревью
   R-REVIEW-IND; еженедельный регресс-гейт по расписанию; запрет субагентов снят.
-- **Тестовая база:** M73 unit 1094/0 (`:app`), bridge self-test 262/0,
-  Maestro 109 `--only 00,109` 2/2; M74: unit `:app` зелёный,
-  `AgendaScreenTest` 78/78, Maestro 00/109 2/2 без обхода; M72: connected
-  407/407, agenda 96/96.
+- **Тестовая база:** M75 unit `:core:parser` 436/0, `:app` 1096/0,
+  `:core:emacs` 161/0; M73 unit 1094/0, bridge 262/0, Maestro 109 2/2;
+  M74: `AgendaScreenTest` 78/78, Maestro 00/109 2/2 без обхода;
+  M72: connected 407/407, agenda 96/96.
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)
@@ -45,11 +45,11 @@
 
 | Milestone | Суть | Спека/ADR | Статус |
 |---|---|---|---|
-| M70 | Редактируемая agenda: курсор строки, `f`/`b`, `t` | S-053 | закрыт 2026-12-04 («принимаю») — [архив](history/milestones/M70.md) |
 | M71 | Повестка: `RET`/Enter открывает строку как тап | S-053 FR-11 | закрыт 2026-12-04 («подтверждаю», T-293) — [архив](history/milestones/M71.md) |
 | M72 | Повестка: честный `source` в журнале клавиш, стабильный R-INSTR | S-053 FR-7 | закрыт 2026-12-04 (T-294) — [архив](history/milestones/M72.md) |
 | M73 | Не наследуемые теги в поиске (`org-tags-exclude-from-inheritance`) | S-054 | закрыт 2026-12-05 («принимаю»; ревью 0 blocker/major) — [архив](history/milestones/M73.md) |
 | M74 | IME повестки не перекрывает файловый drawer | T-302 (ревью M73 D-3) | закрыт 2026-12-05 («принимаю») — [архив](history/milestones/M74.md) |
+| M75 | Повестка: задача с датой только в теле попадает в агенду | S-031 FR-A5 (T-303) | закрыт 2026-12-05 («принимаю») — [архив](history/milestones/M75.md) |
 
 ## Инфраструктура и процесс (текущее)
 
