@@ -655,7 +655,6 @@ private fun validationMessage(reason: EmacsCommandValidation.Reason): Int = when
     EmacsCommandValidation.Reason.INVALID_PATH -> R.string.emacs_validation_invalid_path
 }
 
-/** The message of an invalid TODO keyword set (S-021 FR-3). */
 /**
  * The "Сейчас: …" value of the non-inherited tag list (S-054 FR-3): an empty
  * effective list says so explicitly, the Org default is marked AS the default.
@@ -674,6 +673,7 @@ private fun tagsExcludeErrorMessage(reason: TagsExclusionError): Int = when (rea
     TagsExclusionError.TOO_LONG -> R.string.settings_tags_exclude_error_too_long
 }
 
+/** The message of an invalid TODO keyword set (S-021 FR-3). */
 private fun todoKeywordsErrorMessage(reason: TodoKeywordError): Int = when (reason) {
     TodoKeywordError.EMPTY -> R.string.settings_todo_keywords_error_empty
     TodoKeywordError.NO_ACTIVE_KEYWORDS -> R.string.settings_todo_keywords_error_no_active

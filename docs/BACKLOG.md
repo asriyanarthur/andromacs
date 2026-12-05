@@ -15,22 +15,26 @@
 
 ## Активные задачи
 
-M73 (S-054) — таблица ниже. Дальше — по новому запросу: новая спека →
-task-файлы → реализация.
+M73 (S-054) — таблица ниже; M74 (T-302) — фикс IME/drawer. Дальше — по
+новому запросу: новая спека → task-файлы → реализация.
 
 ## Не наследуемые теги в поиске (S-054, M73)
 
 | Задача | Суть | Спека | Статус |
 |---|---|---|---|
-| [T-298](tasks/T-298-config-set-wire.md) | wire `config/set` (`:core:emacs`) | S-054 FR-4 | in-progress (реализовано, R-REVIEW-IND) |
-| [T-299](tasks/T-299-bridge-config-set.md) | мост v8 + self-test + фикстура | S-054 FR-4/6/8 | in-progress (реализовано, R-REVIEW-IND) |
-| [T-300](tasks/T-300-tags-exclude-settings.md) | настройка: UI/хранение/проводка/справка | S-054 FR-2/3/5/7 | in-progress (реализовано, R-REVIEW-IND) |
-| [T-301](tasks/T-301-m73-gate-deploy.md) | гейт: Maestro 109, visual, деплой, документы | S-054 AC-6/7 | in-progress (реализовано, R-REVIEW-IND) |
+| [T-301](tasks/T-301-m73-gate-deploy.md) | гейт: Maestro 109, visual, деплой, документы | S-054 AC-6/7 | in-progress (AC ожидается — dogfood владельца) |
 
-> S-054 accepted 2026-12-04 (владелец: «создай таск файлы и передай на
-> реализацию модели deepseek 4.1 flash от selectel»). Исполнитель —
-> deepseek 4.1 flash (selectel), задачи последовательно (R-PARALLEL);
-> ревью R-REVIEW-IND — до закрытия M73.
+> S-054 accepted 2026-12-04; исполнитель — deepseek 4.1 flash (selectel).
+> T-297…T-300 — done. Ревью R-REVIEW-IND 2026-12-05:
+> [отчёт](reviews/S-054-review-tags-exclusion.md) — 0 blocker/major, 4 minor
+> (D-1/D-2/D-4 исправлены, D-3 → T-302). M73 закрывается подтверждением
+> владельца по dogfood-чек-листу T-301.
+
+## IME повестки и файловый drawer (M74)
+
+| Задача | Суть | Спека | Статус |
+|---|---|---|---|
+| [T-302](tasks/T-302-drawer-ime-fix.md) | drawer входит в подавление IME повестки; тест-обход T-301 снят | ревью M73 D-3 (поведение S-053 FR-9) | in-progress |
 
 ## Закрытые пакеты (указатели, без деталей)
 

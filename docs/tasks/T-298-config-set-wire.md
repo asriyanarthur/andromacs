@@ -1,7 +1,8 @@
 # T-298: wire-метод config/set — список исключений в протокол (S-054 FR-4)
 
 - **ID:** T-298
-- **Статус:** `in-progress` (реализовано, ожидает независимого ревью R-REVIEW-IND)
+- **Статус:** `done` (2026-12-05; ревью R-REVIEW-IND пройдено —
+  [отчёт](../reviews/S-054-review-tags-exclusion.md), 0 blocker/major)
 - **Milestone:** M73
 - **Связь со спецификацией:** [S-054](../specs/S-054-tags-exclude-from-inheritance.md) FR-4
 - **Обоснование выбора движка:** `Emacs-sidecar` — метод конфигурирует

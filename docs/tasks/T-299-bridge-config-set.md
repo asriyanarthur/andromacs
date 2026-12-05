@@ -1,7 +1,10 @@
 # T-299: мост v8 — config/set применяет org-tags-exclude-from-inheritance (S-054 FR-4/FR-6/FR-8)
 
 - **ID:** T-299
-- **Статус:** `in-progress` (реализовано, ожидает независимого ревью R-REVIEW-IND)
+- **Статус:** `done` (2026-12-05; ревью R-REVIEW-IND пройдено —
+  [отчёт](../reviews/S-054-review-tags-exclusion.md), 0 blocker/major;
+  отклонение №1 (дефолт ARCHIVE в `--org`, bundled org 9.8 = nil) признано
+  допустимым и необходимым)
 - **Milestone:** M73
 - **Связь со спецификацией:** [S-054](../specs/S-054-tags-exclude-from-inheritance.md) FR-4, FR-6, FR-8
 - **Обоснование выбора движка:** `Emacs-sidecar` — setq org-переменной внутри

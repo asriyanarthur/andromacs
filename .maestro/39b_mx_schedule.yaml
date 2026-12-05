@@ -19,9 +19,8 @@ name: "39b Outline: org-schedule через M-x — DatePicker, SCHEDULED в с�
 - extendedWaitUntil:
     visible: "Agenda: .*"
     timeout: 60000
-# Drawer: файлов .org теперь 13 (tags-inherit.org, T-301; до этого 12 —
-# keywords.org, T-232; раньше 11 —
-# startup-фикстуры, T-231) — demo.org за нижним краем, прокручиваем.
+# Drawer: список .org растёт с фикстурами (точные числа убраны — ревью M73
+# D-2) — demo.org за нижним краем, прокручиваем.
 # T-249 (S-043 FR-13): «☰» повестки убран — drawer открывается свайпом
 # (паттерн флоу 70; старт не у края — системный жест «Назад»).
 - swipe:

@@ -1,7 +1,9 @@
 # T-300: настройка «Не наследуемые теги в поиске» — UI, хранение, проводка (S-054 FR-2/3/5/7)
 
 - **ID:** T-300
-- **Статус:** `in-progress` (реализовано, ожидает независимого ревью R-REVIEW-IND)
+- **Статус:** `done` (2026-12-05; ревью R-REVIEW-IND пройдено —
+  [отчёт](../reviews/S-054-review-tags-exclusion.md), 0 blocker/major;
+  minor D-4 (осиротевший KDoc) исправлен primary)
 - **Milestone:** M73
 - **Связь со спецификацией:** [S-054](../specs/S-054-tags-exclude-from-inheritance.md) FR-2, FR-3, FR-5, FR-7
 - **Обоснование выбора движка:** `Emacs-sidecar` (применение списка —
