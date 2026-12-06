@@ -11,6 +11,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -20,6 +21,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.test.espresso.Espresso
@@ -1059,5 +1062,115 @@ class AgendaCursorFocusTest {
         val back = composeRule.verticalScrollValue("agenda-list")
         assertTrue("M-v катит окно назад: $paged → $back", back < paged)
         assertNull("M-v тоже не ставит курсор", state.cursorKey)
+    }
+    // ---- S-058 FR-5 (T-312): isearch по строкам повестки -------------------
+
+    private fun pressCtrl(key: Key) {
+        composeRule.onRoot().performKeyInput {             keyDown(Key.CtrlLeft)
+            keyDown(key)
+            keyUp(key)
+            keyUp(Key.CtrlLeft)
+ }
+        composeRule.waitForIdle()
+    }
+
+    /**
+     * Повестка из трёх строк (Overdue / Today / Week — вид «Даты»; их
+     * отображаемый текст передан экрану) с hoisted-панелью isearch.
+     */
+    private fun setSearchContent(): () -> AgendaUiState {
+        var state by mutableStateOf(
+            AgendaUiState(groups = groups(), loading = false, today = today),
+        )
+        var search by mutableStateOf(false)
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = state,
+                    onCursorMove = { delta, _ ->
+                        state = state.copy(
+                            cursorKey = AgendaCursor.move(
+                                AgendaLayout.items(state),
+                                state.cursorKey,
+                                delta,
+                            ).key,
+                        )
+                    },
+                    onCursorTo = { key -> state = state.copy(cursorKey = key) },
+                    rowTexts = { listOf("Overdue", "Today", "Week") },
+                    findPanelOpen = search,
+                    onOpenFindPanel = { search = true },
+                    onCloseFindPanel = { search = false },
+                )
+            }
+        }
+        focusAgenda()
+        return { state }
+    }
+
+    @Test
+    fun isearch_ctrlS_opensThePanel_jumpsToMatches_andCtrlG_restoresTheCursor() {
+        val stateOf = setSearchContent()
+        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
+        composeRule.waitForIdle()
+        val startKey = stateOf().cursorKey
+        assertEquals("dates-$today-a.org:0", startKey)
+        // Ключи строк — из layout (Week — завтра, не сегодня).
+        fun rowKey(ordinal: Int): String? =
+            AgendaCursor.rowKeys(AgendaLayout.items(stateOf())).getOrNull(ordinal)
+        assertEquals(3, AgendaCursor.rowKeys(AgendaLayout.items(stateOf())).size)
+
+        // C-s при закрытой панели — открыть; курсор не двигается, счётчик 0/0.
+        pressCtrl(Key.S)
+        composeRule.onNodeWithTag("agenda-search-panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("agenda-search-count").assertTextEquals("0/0")
+        assertEquals(startKey, stateOf().cursorKey)
+
+        // Запрос: курсор — на первый матч, счётчик 1/1.
+        composeRule.onNodeWithTag("agenda-search-input").performTextInput("week")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-search-count").assertTextEquals("1/1")
+        assertEquals(rowKey(2), stateOf().cursorKey)
+
+        // Несколько матчей («e» — в Overdue и в Week): повторный C-s идёт
+        // вперёд с заворотом, C-r — назад.
+        composeRule.onNodeWithTag("agenda-search-input").performTextReplacement("e")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-search-count").assertTextEquals("1/2")
+        assertEquals(rowKey(0), stateOf().cursorKey)
+        pressCtrl(Key.S)
+        composeRule.onNodeWithTag("agenda-search-count").assertTextEquals("2/2")
+        assertEquals(rowKey(2), stateOf().cursorKey)
+        pressCtrl(Key.S)
+        composeRule.onNodeWithTag("agenda-search-count").assertTextEquals("1/2")
+        assertEquals("заворот: снова первый матч", rowKey(0), stateOf().cursorKey)
+        pressCtrl(Key.R)
+        composeRule.onNodeWithTag("agenda-search-count").assertTextEquals("2/2")
+        assertEquals(rowKey(2), stateOf().cursorKey)
+
+        // C-g: панель закрыта, курсор — на стартовой строке (AC-3).
+        pressCtrl(Key.G)
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag("agenda-search-panel").fetchSemanticsNodes().apply {
+            assertTrue("панель закрыта", isEmpty())
+        }
+        assertEquals(startKey, stateOf().cursorKey)
+    }
+
+    @Test
+    fun mxIsearch_opensTheSearchPanel() {
+        setSearchContent()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("agenda-mx-fab").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("agenda-mx-fab").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("mx-item-isearch-forward", useUnmergedTree = true).performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("agenda-search-panel").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("agenda-search-panel").assertIsDisplayed()
     }
 }

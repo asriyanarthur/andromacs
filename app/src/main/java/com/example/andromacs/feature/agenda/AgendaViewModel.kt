@@ -709,22 +709,41 @@ class AgendaViewModel(
         val text = rows.mapNotNull { index ->
             val key = ordered.getOrNull(index) ?: return@mapNotNull null
             byRow.firstOrNull { it.key == key }?.let { row ->
-                if (state.viewMode == AgendaViewMode.DATES) {
-                    AgendaWeekText.row(
-                        entry = row.entry,
-                        categoryWidth = row.categoryWidth,
-                        timeCell = row.timeCell,
-                        leader = row.leader,
-                        leaderFace = row.leaderFace,
-                        faces = faces,
-                    ).text
-                } else {
-                    AgendaRowText.row(row.entry, state.today, faces).text
-                }
+                rowTextOf(row, state, faces)
             }
         }
         if (text.isEmpty()) return null
         return text.joinToString("\n")
+    }
+
+    /**
+     * Отображаемый текст каждой строки списка (S-058 FR-5, T-312) — для
+     * литерального isearch повестки: тот же Emacs-формат строки, что копирует
+     * [regionText] (заголовок, категория, лидер), в порядке отображения.
+     * Текст берётся из модели, не из Compose (S-059 NFR-1).
+     */
+    fun rowTexts(faces: OrgFaces): List<String> {
+        val state = _state.value
+        return AgendaLayout.items(state).filterIsInstance<AgendaLayoutItem.Row>().map { row ->
+            rowTextOf(row, state, faces)
+        }
+    }
+
+    private fun rowTextOf(
+        row: AgendaLayoutItem.Row,
+        state: AgendaUiState,
+        faces: OrgFaces,
+    ): String = if (state.viewMode == AgendaViewMode.DATES) {
+        AgendaWeekText.row(
+            entry = row.entry,
+            categoryWidth = row.categoryWidth,
+            timeCell = row.timeCell,
+            leader = row.leader,
+            leaderFace = row.leaderFace,
+            faces = faces,
+        ).text
+    } else {
+        AgendaRowText.row(row.entry, state.today, faces).text
     }
 
     /** Entry under the cursor, or `null`. */

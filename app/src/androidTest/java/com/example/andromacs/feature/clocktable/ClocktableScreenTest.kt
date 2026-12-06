@@ -22,6 +22,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -72,6 +75,7 @@ import org.junit.runner.RunWith
  * change, [BufferNavigation] rules, the single [NavigationBackHandler]);
  * only the folder mirror is fake — no user files are touched.
  */
+@OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class ClocktableScreenTest {
 
@@ -523,5 +527,30 @@ class ClocktableScreenTest {
 
         composeRule.pressScreenKey(Key.V, alt = true)
         assertTrue("M-v с конца листает вверх: $end → ${scroll()}", scroll() < end)
+    }
+    @Test
+    fun ctrlS_opensTheFindPanel_ctrlGCloses() {
+        // S-058 FR-5 (T-312): C-s открывает панель поиска отчёта, C-g закрывает.
+        composeRule.setContent {
+            AndromacsTheme {
+                ClocktableScreen(snapshot = report, onClose = {})
+            }
+        }
+        waitTable()
+        composeRule.focusScreenKeys()
+        composeRule.pressScreenKey(Key.S, ctrl = true)
+        composeRule.onNodeWithTag("clocktable-find-panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("clocktable-find-input").performTextInput("Headline")
+        composeRule.onNodeWithTag("clocktable-find-count").assertTextEquals("1/1")
+        composeRule.onNodeWithTag("clocktable-find-input").performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.G)
+            keyUp(Key.G)
+            keyUp(Key.CtrlLeft)
+        }
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag("clocktable-find-panel").fetchSemanticsNodes().apply {
+            assertTrue("C-g закрывает панель", isEmpty())
+        }
     }
 }

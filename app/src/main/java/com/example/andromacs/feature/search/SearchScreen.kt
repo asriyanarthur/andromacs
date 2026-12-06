@@ -189,7 +189,11 @@ fun SearchScreen(
                 emacsHostRef?.hideKeyboard()
                 true
             }
-            EmacsScreenKey.ISEARCH_BACKWARD -> false
+            // C-r (P-003 §3.4): тот же фокус в поле запроса — экран и есть isearch.
+            EmacsScreenKey.ISEARCH_BACKWARD -> {
+                queryFocus?.requestFocus()
+                true
+            }
             // S-058 FR-3 (T-311): страницы — окно результатов едет на
             // `visible − 2` строки; поле запроса не затрагивается (клавиши
             // слушает скрытый IME-хост, а не поле).

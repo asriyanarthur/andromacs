@@ -399,6 +399,9 @@ internal fun AppRoot(
             when (navState.top) {
                 is Screen.Occur -> "ui.occur.find_close"
                 is Screen.Editor -> "ui.editor.find_close"
+                // S-058 FR-5 (T-312): isearch повестки и мини-панель версии.
+                is Screen.Agenda -> "ui.agenda.search_close"
+                is Screen.VersionView -> "ui.version.find_close"
                 else -> "ui.outline.find_close"
             },
         )
@@ -636,8 +639,11 @@ internal fun AppRoot(
             // S-043 FR-5 (T-254): панель поиска скоуплена верхним буферным
             // экраном (outline/occur/editor); hoisted-флаг переживает навигацию,
             // чужие экраны «Назад» не перехватываются (паттерн quickPanelOpen).
+            // S-058 FR-5 (T-312): +повестка (isearch по строкам) и просмотр
+            // версии (мини-панель поиска по снимку).
             findPanelOpen = findPanelOpen &&
-                (top is Screen.Outline || top is Screen.Occur || top is Screen.Editor),
+                (top is Screen.Outline || top is Screen.Occur || top is Screen.Editor ||
+                    top is Screen.Agenda || top is Screen.VersionView),
             // S-041 FR-B7 (T-238): dirty больше не перехватывает «Назад»
             // (буфер жив); guard редактора сообщает только о конфликте сохранения.
             editorSaveConflict = editorGuard.active,
@@ -687,6 +693,10 @@ internal fun AppRoot(
                 // T-302 (ревью M73 D-3): файловый drawer подавляет ввод/IME
                 // повестки — клавиатура FR-9 не перекрывает низ панели.
                 fileDrawerOpen = drawerOpen,
+                // S-058 FR-5 (T-312): панель isearch по строкам повестки.
+                findPanelOpen = findPanelOpen,
+                onOpenFindPanel = openFindPanel,
+                onCloseFindPanel = closeFindPanel,
                 // Справка открывается поверх повестки: панель закрывается,
                 // чтобы «Назад» из справки снимал экран, а не панель под ним.
                 onOpenHelp = {
@@ -1112,6 +1122,10 @@ internal fun AppRoot(
                 onSwitchToBuffer = { bufferSheetOpen = true },
                 onKillBuffer = { onBufferKill(screen.path) },
                 onOpenBuffers = drawerOnOpen,
+                // S-058 FR-5 (T-312): мини-панель поиска по снимку.
+                findPanelOpen = findPanelOpen,
+                onOpenFindPanel = openFindPanel,
+                onCloseFindPanel = closeFindPanel,
                 onRestored = {
                     // Both the version view and the list are closed: the outline
                     // re-reads the file through the existing refresh mechanism

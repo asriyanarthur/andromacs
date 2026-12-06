@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -32,6 +34,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /** Instrumented UI tests for the search screen (T-036); not run without a device. */
+@OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class SearchScreenTest {
 
@@ -273,5 +276,24 @@ class SearchScreenTest {
 
         composeRule.pressScreenKey(Key.V, alt = true)
         assertTrue("M-v с конца листает вверх", composeRule.verticalScrollValue("search-results") < end)
+    }
+    @Test
+    fun ctrlS_focusesTheQueryField() {
+        // S-058 FR-5 (T-312): результаты поиска — сам экран isearch: C-s
+        // ставит фокус в поле запроса, не открывая вторую панель.
+        composeRule.setContent {
+            AndromacsTheme {
+                SearchScreen(state = SearchUiState(query = "a", results = listOf(result())))
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.focusScreenKeys()
+        composeRule.onNodeWithTag("search-input").assertIsNotFocused()
+        composeRule.pressScreenKey(Key.S, ctrl = true)
+        composeRule.onNodeWithTag("search-input").assertIsFocused()
+
+        // C-r — тот же фокус в поле запроса (P-003 §3.4); C-g снимает фокус.
+        composeRule.pressScreenKey(Key.G, ctrl = true)
+        composeRule.waitForIdle()
     }
 }

@@ -7,6 +7,8 @@ import com.example.andromacs.ui.keys.EmacsKeyboardHost
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,11 +17,16 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -30,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,6 +45,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -45,8 +55,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -57,6 +71,7 @@ import com.example.andromacs.R
 import com.example.andromacs.core.editor.EmacsMotion
 import com.example.andromacs.core.editor.ListMotionDocument
 import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.parser.TextFind
 import com.example.andromacs.feature.editor.EditorSaveRepository
 import com.example.andromacs.feature.editor.EmacsKey
 import com.example.andromacs.feature.mx.MxCommands
@@ -270,6 +285,10 @@ fun VersionViewRoute(
     onSwitchToBuffer: (() -> Unit)? = null,
     onKillBuffer: (() -> Unit)? = null,
     onOpenBuffers: (() -> Unit)? = null,
+    /** S-058 FR-5 (T-312): мини-панель поиска по снимку (hoisted в AppRoot). */
+    findPanelOpen: Boolean = false,
+    onOpenFindPanel: () -> Unit = {},
+    onCloseFindPanel: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val viewModel: FileVersionsViewModel = viewModel(
@@ -314,6 +333,9 @@ fun VersionViewRoute(
         onSwitchToBuffer = onSwitchToBuffer,
         onKillBuffer = onKillBuffer,
         onOpenBuffers = onOpenBuffers,
+        findPanelOpen = findPanelOpen,
+        onOpenFindPanel = onOpenFindPanel,
+        onCloseFindPanel = onCloseFindPanel,
         modifier = modifier,
     )
 }
@@ -350,6 +372,10 @@ fun VersionViewScreen(
     onSwitchToBuffer: (() -> Unit)? = null,
     onKillBuffer: (() -> Unit)? = null,
     onOpenBuffers: (() -> Unit)? = null,
+    /** S-058 FR-5 (T-312): мини-панель поиска по снимку (hoisted в AppRoot). */
+    findPanelOpen: Boolean = false,
+    onOpenFindPanel: () -> Unit = {},
+    onCloseFindPanel: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val text = (content as? VersionContentState.Loaded)?.text.orEmpty()
@@ -372,6 +398,35 @@ fun VersionViewScreen(
     val padTopPx = with(LocalDensity.current) { VersionTextPaddingTop.toPx() }
     val motionDocument = remember(text) {
         ListMotionDocument(text.lines(), text.endsWith("\n"))
+    }
+    // S-058 FR-5 (T-312): мини-панель литерального поиска по тексту снимка.
+    // Запрос принадлежит экрану и сбрасывается при закрытии; поиск не меняет
+    // текст — только прокручивает к матчу и подсвечивает его выделением поля.
+    var findQuery by rememberSaveable { mutableStateOf("") }
+    val findMatches = remember(text, findQuery) {
+        if (text.isEmpty() || findQuery.isBlank()) emptyList() else TextFind.matches(text, findQuery)
+    }
+    var findIndex by remember(findMatches) { mutableIntStateOf(0) }
+    val currentMatch = findMatches.getOrNull(findIndex)
+    val findFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(findPanelOpen) {
+        if (findPanelOpen) {
+            runCatching { findFocus.requestFocus() }
+            keyboard?.show()
+        } else {
+            findQuery = ""
+        }
+    }
+
+    /** `C-s`/`C-r`: закрытая панель — открыть; открытая — следующий/предыдущий матч. */
+    fun stepFind(forward: Boolean) {
+        if (!findPanelOpen) {
+            onOpenFindPanel()
+        } else if (findMatches.isNotEmpty()) {
+            val size = findMatches.size
+            findIndex = if (forward) (findIndex + 1) % size else (findIndex - 1 + size) % size
+        }
     }
     LaunchedEffect(noMarkBanner) {
         if (noMarkBanner) {
@@ -567,7 +622,7 @@ fun VersionViewScreen(
     var emacsHostRef by remember { mutableStateOf<EmacsKeyboardHost?>(null) }
     val emacsHost = rememberEmacsKeyboardHost(
         surface = ScreenSurface.VERSION,
-        panelOpen = false,
+        panelOpen = findPanelOpen,
         dialogOpen = mxSheetOpen || confirmRestore != null,
         onKey = { key, source ->
             when (key) {
@@ -579,7 +634,13 @@ fun VersionViewScreen(
                     )
                     true
                 }
-                EmacsScreenKey.KEYBOARD_QUIT -> {
+                // S-058 FR-5 (T-312): isearch по снимку; C-g закрывает панель.
+                EmacsScreenKey.ISEARCH_FORWARD -> { stepFind(forward = true); true }
+                EmacsScreenKey.ISEARCH_BACKWARD -> { stepFind(forward = false); true }
+                EmacsScreenKey.KEYBOARD_QUIT -> if (findPanelOpen) {
+                    onCloseFindPanel()
+                    true
+                } else {
                     // S-059 FR-2: первый C-g снимает mark/тач-выделение,
                     // следующий — убирает экранную клавиатуру.
                     val hadSelection = cursor.mark != null || touchSelection != null
@@ -596,9 +657,6 @@ fun VersionViewScreen(
                     keyScope.launch { page(down = false) }
                     true
                 }
-                EmacsScreenKey.ISEARCH_FORWARD,
-                EmacsScreenKey.ISEARCH_BACKWARD,
-                -> false
             }
         },
         surfaceKeys = { raw -> runVersionKey(raw) },
@@ -613,6 +671,24 @@ fun VersionViewScreen(
                 else -> true
             }
         }
+    }
+
+    // Текущий матч поиска — в окне (поиск не двигает содержимое, только
+    // прокручивает к матчу).
+    LaunchedEffect(findPanelOpen, currentMatch, length) {
+        val range = currentMatch ?: return@LaunchedEffect
+        val result = layout ?: return@LaunchedEffect
+        if (scrollState.viewportSize <= 0 || length == 0) return@LaunchedEffect
+        val line = result.getLineForOffset(range.first.coerceIn(0, length - 1))
+        val top = (padTopPx + result.getLineTop(line)).roundToInt()
+        val bottom = (padTopPx + result.getLineBottom(line)).roundToInt()
+        val target = when {
+            top < scrollState.value -> top
+            bottom > scrollState.value + scrollState.viewportSize ->
+                bottom - scrollState.viewportSize
+            else -> return@LaunchedEffect
+        }
+        scrollState.animateScrollTo(target.coerceIn(0, scrollState.maxValue))
     }
 
     // Движение point (клавиши, тап): строка point остаётся в окне — как
@@ -636,7 +712,9 @@ fun VersionViewScreen(
     }
 
     // Выделение поля: тач-выделение, иначе регион mark/point либо курсор.
-    val selection = touchSelection
+    // Во время поиска выделение поля показывает текущий матч.
+    val selection = currentMatch?.let { TextRange(it.first, it.last + 1) }
+        ?: touchSelection
         ?: cursor.mark?.let { mark -> TextRange(minOf(mark, cursor.point), maxOf(mark, cursor.point)) }
         ?: TextRange(cursor.point.coerceIn(0, length), cursor.point.coerceIn(0, length))
     val fieldValue = TextFieldValue(text = text, selection = selection)
@@ -780,6 +858,7 @@ fun VersionViewScreen(
                                 val textLayout = layout
                                 if (textLayout != null && text.isNotEmpty() &&
                                     cursor.mark == null && touchSelection == null &&
+                                    currentMatch == null &&
                                     textLayout.layoutInput.text.length == length
                                 ) {
                                     val offset = cursor.point.coerceIn(0, length)
@@ -812,6 +891,20 @@ fun VersionViewScreen(
                             }
                         },
                     )
+                    // S-058 FR-5 (T-312): мини-панель поиска по снимку.
+                    if (findPanelOpen) {
+                        VersionFindPanel(
+                            query = findQuery,
+                            onQueryChange = { findQuery = it },
+                            matchIndex = findIndex,
+                            matchCount = findMatches.size,
+                            onPrevious = { stepFind(forward = false) },
+                            onNext = { stepFind(forward = true) },
+                            onClose = onCloseFindPanel,
+                            onAccept = onCloseFindPanel,
+                            focusRequester = findFocus,
+                        )
+                    }
                     Button(
                         onClick = { onRestore(content.item) },
                         enabled = !restoring,
@@ -880,6 +973,85 @@ fun VersionViewScreen(
                 }
             },
         )
+    }
+}
+
+/**
+ * Мини-панель литерального поиска по снимку (S-058 FR-5/§7, T-312): запрос,
+ * счётчик `N/M` (`0/0` у пустого запроса и без матчей), ‹ › и ✕ — тот же вид,
+ * что панель «Найти» outline. Расположена над кнопкой восстановления.
+ */
+@Composable
+private fun VersionFindPanel(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    matchIndex: Int,
+    matchCount: Int,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onClose: () -> Unit,
+    onAccept: () -> Unit,
+    focusRequester: FocusRequester,
+) {
+    val previousLabel = stringResource(R.string.outline_find_prev)
+    val nextLabel = stringResource(R.string.outline_find_next)
+    val closeLabel = stringResource(R.string.outline_find_close)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("version-find-panel"),
+    ) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            label = { Text(stringResource(R.string.outline_find_hint)) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onAccept() }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .focusRequester(focusRequester)
+                .testTag("version-find-input"),
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 8.dp),
+        ) {
+            Text(
+                text = stringResource(
+                    R.string.outline_find_count,
+                    if (matchCount == 0) 0 else matchIndex + 1,
+                    matchCount,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 8.dp)
+                    .testTag("version-find-count"),
+            )
+            IconButton(
+                onClick = onPrevious,
+                enabled = matchCount > 0,
+                modifier = Modifier
+                    .testTag("version-find-prev")
+                    .semantics { contentDescription = previousLabel },
+            ) { Text("‹") }
+            IconButton(
+                onClick = onNext,
+                enabled = matchCount > 0,
+                modifier = Modifier
+                    .testTag("version-find-next")
+                    .semantics { contentDescription = nextLabel },
+            ) { Text("›") }
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier
+                    .testTag("version-find-close")
+                    .semantics { contentDescription = closeLabel },
+            ) { Text("✕", fontFamily = FontFamily.Default) }
+        }
     }
 }
 

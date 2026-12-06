@@ -24,6 +24,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onChildren
@@ -1366,5 +1368,38 @@ class OccurScreenTest {
         composeRule.onNodeWithTag("occur-find-count").assertTextEquals("1/3")
         assertEquals(3, rowSpanStyles("occur-match-10").size)
         assertEquals(2, rowSpanStyles("occur-match-20").size)
+    }
+    @Test
+    fun occurCtrlS_opensFindPanel_nextMatchWhileTyping_ctrlGCloses() {
+        // S-058 FR-5/FR-7 (T-312): C-s открывает панель «Найти»; при фокусе в
+        // её поле повторный C-s листает матч, C-g закрывает панель.
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        composeRule.focusScreenKeys()
+        composeRule.pressScreenKey(Key.S, ctrl = true)
+        composeRule.onNodeWithTag("occur-find-bar").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("occur-find-input").performTextInput("body")
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("1/2")
+        composeRule.onNodeWithTag("occur-find-input").performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.S)
+            keyUp(Key.S)
+            keyUp(Key.CtrlLeft)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("2/2")
+        composeRule.onNodeWithTag("occur-find-input").performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.G)
+            keyUp(Key.G)
+            keyUp(Key.CtrlLeft)
+        }
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag("occur-find-bar").fetchSemanticsNodes().apply {
+            assertTrue("C-g закрывает панель", isEmpty())
+        }
     }
 }

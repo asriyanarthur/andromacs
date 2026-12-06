@@ -15,6 +15,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -89,6 +91,7 @@ import org.junit.runner.RunWith
  * is available (T-264 live-gate); the folding-persistence round-trip on real IO
  * is covered by [FoldingPersistenceInstrumentedTest] and `.maestro/fold_persist.yaml`.
  */
+@OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class OutlineScreenTest {
 
@@ -2371,5 +2374,26 @@ class OutlineScreenTest {
 
         composeRule.pressScreenKey(Key.V, alt = true)
         assertTrue("M-v с конца листает вверх", listState.firstVisibleItemIndex < end)
+    }
+    @Test
+    fun ctrlS_opensTheFindPanel_ctrlGCloses() {
+        // S-058 FR-5 (T-312): C-s открывает панель «Найти», C-g закрывает.
+        composeRule.setContent { LoadedOutline() }
+        composeRule.waitForIdle()
+        composeRule.focusScreenKeys()
+        composeRule.pressScreenKey(Key.S, ctrl = true)
+        composeRule.onNodeWithTag("outline-find-bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-find-input").performTextInput("door")
+        composeRule.onNodeWithTag("outline-find-count").assertTextEquals("1/1")
+        composeRule.onNodeWithTag("outline-find-input").performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.G)
+            keyUp(Key.G)
+            keyUp(Key.CtrlLeft)
+        }
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag("outline-find-bar").fetchSemanticsNodes().apply {
+            assertTrue("C-g закрывает панель", isEmpty())
+        }
     }
 }

@@ -222,10 +222,12 @@ object MxCommands {
             // S-043 FR-5 (T-254): +алиас find (emacs-имя команды поиска).
             // S-052: +*Clocktable* (панель поиска по отчёту).
             aliases = listOf("найти", "поиск", "find"),
-            // S-058 FR-8 (T-310): isearch есть и на поиске/версии.
+            // S-058 FR-8 (T-310): isearch есть и на поиске/версии; FR-5
+            // (T-312) — и на повестке (литеральный поиск по строкам).
             modes = setOf(
                 MxMode.OUTLINE,
                 MxMode.EDITOR,
+                MxMode.AGENDA,
                 MxMode.OCCUR,
                 MxMode.CLOCKTABLE,
                 MxMode.SEARCH,
@@ -556,6 +558,8 @@ object MxCommands {
             ORG_SET_PROPERTY,
             ORG_NARROW_TO_SUBTREE,
             -> headingAvailable
+            // S-058 FR-5 (T-312): isearch по строкам повестки — всегда.
+            ISEARCH_FORWARD -> true
             else -> false
         }
     }

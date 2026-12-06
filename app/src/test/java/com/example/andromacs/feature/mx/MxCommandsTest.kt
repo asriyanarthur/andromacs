@@ -27,7 +27,8 @@ class MxCommandsTest {
         assertEquals(30, MxCommands.forMode(MxMode.OUTLINE).size)
         // S-059 (T-314): +4 mark/kill-ring команды (29 → 33).
         assertEquals(33, MxCommands.forMode(MxMode.EDITOR).size)
-        assertEquals(7, MxCommands.forAgenda(true, true, true, true, true, true).size)
+        // S-058 FR-5 (T-312): +isearch-forward в палитре повестки (7 → 8).
+        assertEquals(8, MxCommands.forAgenda(true, true, true, true, true, true).size)
         assertEquals(10, MxCommands.forMode(MxMode.OCCUR).size)
         assertEquals(10, MxCommands.forMode(MxMode.CLOCKTABLE).size)
         // byId resolves the whole registry, including editor/agenda-only ids.
@@ -170,7 +171,7 @@ class MxCommandsTest {
         // agenda-help (T-249: справка переехала в M-x) + org-capture.
         val commands = MxCommands.forAgenda(captureAvailable = true)
 
-        assertEquals(listOf(MxCommands.AGENDA_HELP, MxCommands.ORG_CAPTURE), commands.map { it.id })
+        assertEquals(listOf(MxCommands.AGENDA_HELP, MxCommands.ISEARCH_FORWARD, MxCommands.ORG_CAPTURE), commands.map { it.id })
         assertTrue(commands.all { it.kind == MxCommand.Kind.FILE })
         // org-agenda-list скрыт (повестка уже открыта), строчные/файловые outline — нет.
         assertTrue(commands.none { it.id == MxCommands.ORG_AGENDA_LIST })
@@ -179,13 +180,15 @@ class MxCommandsTest {
     @Test
     fun `forAgenda without capture keeps only agenda-help`() {
         assertEquals(
-            listOf(MxCommands.AGENDA_HELP),
+            // S-058 FR-5 (T-312): +isearch-forward (всегда, без колбэка).
+            listOf(MxCommands.AGENDA_HELP, MxCommands.ISEARCH_FORWARD),
             MxCommands.forAgenda(captureAvailable = false).map { it.id },
         )
-        // helpAvailable=false (прямые вызовы/тесты без справки) — палитра пуста.
+        // helpAvailable=false (прямые вызовы/тесты без справки) — остаётся
+        // только isearch (S-058 FR-5, T-312).
         assertEquals(
-            emptyList<MxCommand>(),
-            MxCommands.forAgenda(captureAvailable = false, helpAvailable = false),
+            listOf(MxCommands.ISEARCH_FORWARD),
+            MxCommands.forAgenda(captureAvailable = false, helpAvailable = false).map { it.id },
         )
     }
 
@@ -232,6 +235,7 @@ class MxCommandsTest {
                 MxCommands.ORG_SET_PROPERTY,
                 MxCommands.ORG_TODO,
                 MxCommands.AGENDA_HELP,
+                MxCommands.ISEARCH_FORWARD,
                 MxCommands.LIST_BUFFERS,
                 MxCommands.ORG_CAPTURE,
                 MxCommands.ORG_CLOCKTABLE,
@@ -241,12 +245,12 @@ class MxCommandsTest {
             ),
             commands.map { it.id },
         )
-        assertEquals(15, commands.size)
+        assertEquals(16, commands.size)
         assertEquals(
-            List(8) { MxCommand.Kind.HEADING } + List(7) { MxCommand.Kind.FILE },
+            List(8) { MxCommand.Kind.HEADING } + List(8) { MxCommand.Kind.FILE },
             commands.map { it.kind },
         )
-        // S-052: the global clock-out is the 16th command.
+        // S-052: the global clock-out; S-058 (T-312): +isearch-forward (16 → 17).
         val withClockOut = MxCommands.forAgenda(
             captureAvailable = true,
             listBuffersAvailable = true,
@@ -256,7 +260,7 @@ class MxCommandsTest {
             headingAvailable = true,
             clockOutAvailable = true,
         )
-        assertEquals(16, withClockOut.size)
+        assertEquals(17, withClockOut.size)
         assertTrue(withClockOut.any { it.id == MxCommands.ORG_CLOCK_OUT })
     }
 
@@ -276,6 +280,7 @@ class MxCommandsTest {
         assertEquals(
             listOf(
                 MxCommands.AGENDA_HELP,
+                MxCommands.ISEARCH_FORWARD,
                 MxCommands.LIST_BUFFERS,
                 MxCommands.ORG_CAPTURE,
                 MxCommands.ORG_CLOCKTABLE,
@@ -285,28 +290,28 @@ class MxCommandsTest {
             ),
             commands.map { it.id },
         )
-        assertEquals(7, commands.size)
+        assertEquals(8, commands.size)
         assertTrue(commands.all { it.kind == MxCommand.Kind.FILE })
         assertTrue(commands.none { it.id == MxCommands.OCCUR })
         assertTrue(commands.none { it.id == MxCommands.KILL_BUFFER })
         // Каждый колбэк скрывает только свою команду (FR-T5).
         assertEquals(
-            listOf(MxCommands.AGENDA_HELP, MxCommands.ORG_CAPTURE, MxCommands.SWITCH_TO_BUFFER),
+            listOf(MxCommands.AGENDA_HELP, MxCommands.ISEARCH_FORWARD, MxCommands.ORG_CAPTURE, MxCommands.SWITCH_TO_BUFFER),
             MxCommands.forAgenda(true, listBuffersAvailable = false, switchBufferAvailable = true)
                 .map { it.id },
         )
         assertEquals(
-            listOf(MxCommands.AGENDA_HELP, MxCommands.LIST_BUFFERS, MxCommands.ORG_CAPTURE),
+            listOf(MxCommands.AGENDA_HELP, MxCommands.ISEARCH_FORWARD, MxCommands.LIST_BUFFERS, MxCommands.ORG_CAPTURE),
             MxCommands.forAgenda(true, listBuffersAvailable = true, switchBufferAvailable = false)
                 .map { it.id },
         )
         assertEquals(
-            listOf(MxCommands.AGENDA_HELP, MxCommands.LIST_BUFFERS, MxCommands.SWITCH_TO_BUFFER),
+            listOf(MxCommands.AGENDA_HELP, MxCommands.ISEARCH_FORWARD, MxCommands.LIST_BUFFERS, MxCommands.SWITCH_TO_BUFFER),
             MxCommands.forAgenda(false, listBuffersAvailable = true, switchBufferAvailable = true)
                 .map { it.id },
         )
         // Без проект-диспетчера (прямые вызовы/тесты) — прежние 4 команды.
-        assertEquals(4, MxCommands.forAgenda(true, true, true).size)
+        assertEquals(5, MxCommands.forAgenda(true, true, true).size)
         // Без clocktable-диспетчера (прямые вызовы/тесты) — команда скрыта.
         assertTrue(MxCommands.forAgenda(true, true, true).none { it.id == MxCommands.ORG_CLOCKTABLE })
     }
@@ -477,7 +482,7 @@ class MxCommandsTest {
         // S-059 (T-314): forEditor=33 (+mark/kill-ring, только EDITOR).
         assertEquals(30, MxCommands.ALL.size)
         assertEquals(33, MxCommands.forEditor().size)
-        assertEquals(4, MxCommands.forAgenda(true, true, true).size)
+        assertEquals(5, MxCommands.forAgenda(true, true, true).size)
         assertEquals(1, MxCommands.QUICK_OUTLINE.size)
         assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
         // forOccur — подмножество ALL, новых записей реестра не добавляет.
@@ -584,7 +589,7 @@ class MxCommandsTest {
         assertEquals(9, MxCommands.HEADING.size)
         assertEquals(21, MxCommands.FILE.size)
         assertEquals(
-            listOf(MxCommands.AGENDA_HELP, MxCommands.ORG_CAPTURE),
+            listOf(MxCommands.AGENDA_HELP, MxCommands.ISEARCH_FORWARD, MxCommands.ORG_CAPTURE),
             MxCommands.forAgenda(captureAvailable = true).map { it.id },
         )
         val editorOnly = listOf(
@@ -743,7 +748,7 @@ class MxCommandsTest {
         assertEquals(MxCommands.byId(MxCommands.ORG_ID_GET_CREATE), editor[2])
         // forAgenda/QUICK_OUTLINE не меняются (T-236; T-249: +agenda-help).
         assertEquals(
-            listOf(MxCommands.AGENDA_HELP, MxCommands.ORG_CAPTURE),
+            listOf(MxCommands.AGENDA_HELP, MxCommands.ISEARCH_FORWARD, MxCommands.ORG_CAPTURE),
             MxCommands.forAgenda(captureAvailable = true).map { it.id },
         )
         assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
@@ -994,6 +999,8 @@ class MxCommandsTest {
     /** Диспетчер повестки (AgendaScreen onCommand). */
     private val agendaDispatchers = setOf(
         MxCommands.AGENDA_HELP,
+        // S-058 FR-5 (T-312): isearch по строкам повестки.
+        MxCommands.ISEARCH_FORWARD,
         MxCommands.LIST_BUFFERS,
         MxCommands.SWITCH_TO_BUFFER,
         MxCommands.ORG_CAPTURE,

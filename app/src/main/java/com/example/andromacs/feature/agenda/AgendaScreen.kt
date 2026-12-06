@@ -31,6 +31,8 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.rememberDatePickerState
@@ -41,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,6 +54,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.ui.focus.FocusRequester
@@ -198,6 +202,14 @@ fun AgendaRoute(
     fileDrawerOpen: Boolean = false,
     onOpenFilterPanel: () -> Unit = {},
     onCloseFilterPanel: () -> Unit = {},
+    /**
+     * S-058 FR-5 (T-312): панель литерального isearch по строкам — открытость
+     * hoisted в AppRoot (общий флаг `findPanelOpen`: системный «Назад»
+     * закрывает панель, смена экрана — тоже).
+     */
+    findPanelOpen: Boolean = false,
+    onOpenFindPanel: () -> Unit = {},
+    onCloseFindPanel: () -> Unit = {},
     /**
      * Контекстное действие системной «Назад» для диспетчера корня
      * (S-026 FR-3, S-039 FR-C7): undo активного запроса/фильтра повестки.
@@ -362,6 +374,12 @@ fun AgendaRoute(
         fileDrawerOpen = fileDrawerOpen,
         onOpenFilterPanel = onOpenFilterPanel,
         onCloseFilterPanel = onCloseFilterPanel,
+        findPanelOpen = findPanelOpen,
+        onOpenFindPanel = onOpenFindPanel,
+        onCloseFindPanel = onCloseFindPanel,
+        // S-058 FR-5 (T-312): прыжок поиска — курсор прямо на строку.
+        onCursorTo = { key -> viewModel.setCursor(key) },
+        rowTexts = { faces -> viewModel.rowTexts(faces) },
         modifier = modifier,
     )
 }
@@ -461,6 +479,14 @@ fun AgendaScreen(
     fileDrawerOpen: Boolean = false,
     onOpenFilterPanel: () -> Unit = {},
     onCloseFilterPanel: () -> Unit = {},
+    /** S-058 FR-5 (T-312): панель isearch по строкам (hoisted в AppRoot). */
+    findPanelOpen: Boolean = false,
+    onOpenFindPanel: () -> Unit = {},
+    onCloseFindPanel: () -> Unit = {},
+    /** Ставит курсор на строку по ключу (прыжок поиска); `null` — через шаг. */
+    onCursorTo: ((String) -> Unit)? = null,
+    /** Отображаемый текст строк в порядке списка — корпус isearch. */
+    rowTexts: (OrgFaces) -> List<String> = { emptyList() },
     modifier: Modifier = Modifier,
 ) {
     var queryText by rememberSaveable { mutableStateOf(state.query) }
@@ -470,6 +496,9 @@ fun AgendaScreen(
     // S-038 FR-G2 (ред. M47, T-227): палитра M-x на повестке — только применимые
     // команды (org-capture). rememberSaveable: поворот экрана сохраняет sheet.
     var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
+    // M-x `isearch-forward`: палитра закрывается в том же кадре — запрос
+    // исполняется эффектом позже, когда `dialogOpenNow` уже ложь.
+    var pendingIsearch by remember { mutableStateOf(false) }
     // S-059 FR-4/§7 (T-315): «Mark is not set» — авто-скрывающийся баннер.
     var noMarkBanner by remember { mutableStateOf(false) }
     LaunchedEffect(noMarkBanner) {
@@ -545,6 +574,9 @@ fun AgendaScreen(
         } else {
             // S-059 FR-2 (T-315): тап ставит point и снимает регион.
             if (!focus) onClearMark()
+            // S-058 FR-5 (T-312): тап по строке принимает поиск (панель
+            // закрывается, курсор остаётся на строке).
+            if (findPanelOpen) onCloseFindPanel()
             onOpen(entry.filePath, entry.startLine, focus)
         }
     }
@@ -624,6 +656,8 @@ fun AgendaScreen(
                         MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
                         // T-249 (S-043 FR-13): справка переехала из «?» шапки в M-x.
                         MxCommands.AGENDA_HELP -> onOpenHelp()
+                        // S-058 FR-5 (T-312): isearch по строкам — как C-s.
+                        MxCommands.ISEARCH_FORWARD -> pendingIsearch = true
                         // S-044 FR-R2/FR-R3 (T-257): проект-замена с повестки.
                         MxCommands.PROJECT_REPLACE -> onProjectReplace?.invoke(false)
                         MxCommands.PROJECT_QUERY_REPLACE_REGEXP -> onProjectReplace?.invoke(true)
@@ -676,8 +710,11 @@ fun AgendaScreen(
     // §7 (ревью S-053 D-4): нет строк — нет курсора и нет записи `t`.
     val listVisible = !state.loading && state.errorMessage == null &&
         !AgendaLayout.isEmpty(state)
+    // S-058 FR-5 (T-312): открытая панель isearch владеет клавиатурой —
+    // клавиши списка инертны, кроме C-s/C-r/C-g уровня экрана (FR-7).
     val keysBlocked = !listVisible ||
-        mxSheetOpen || filterPanelOpen || planningTarget != null || fileDrawerOpen
+        mxSheetOpen || filterPanelOpen || planningTarget != null || fileDrawerOpen ||
+        findPanelOpen
     // Авто-скролл — только вслед за ДВИЖЕНИЕМ курсора (f/b/t), а не при
     // входе/перезагрузке: иначе первая строка поднимается к верху и прячет
     // дневной/секционный заголовок (найдено Maestro 75: «Просрочено» уезжал
@@ -808,7 +845,9 @@ fun AgendaScreen(
     // список и снимает фокус — возвращаем его держателю ввода, иначе
     // клавиатура закрывается и следующая буква теряется.
     LaunchedEffect(state.groups, state.viewMode, state.weekOffset, state.loading) {
-        if (!imeRequested || dialogOpenNow || state.loading) return@LaunchedEffect
+        if (!imeRequested || dialogOpenNow || state.loading || findPanelOpen) {
+            return@LaunchedEffect
+        }
         runCatching { imeFocus.requestFocus() }
     }
     // Аппаратная клавиатура подключена — экранную не навязываем (она только
@@ -909,8 +948,114 @@ fun AgendaScreen(
         return true
     }
 
-    /** `C-g` повестки (S-059 FR-2): снять регион. */
+    // --- S-058 FR-5 (T-312): isearch по строкам повестки ---------------------
+
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var searchMatches by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var searchIndex by remember { mutableIntStateOf(0) }
+    // Строка курсора на момент открытия поиска — туда вернёт C-g.
+    var searchStartKey by remember { mutableStateOf<String?>(null) }
+    val searchFocus = remember { FocusRequester() }
+
+    /** Журнал клавиши isearch (S-058 NFR: `ui.agenda.key`); запрос не логируется. */
+    fun searchJournal(command: String, source: String) {
+        AppLog.event(
+            "ui.agenda.key",
+            attributes = mapOf("command" to command, "source" to source),
+        )
+    }
+
+    /** Курсор — прямо на строку [key]: прыжок поиска с прямой прокруткой (не правило T-307). */
+    fun jumpToKey(key: String) {
+        val items = currentLayoutItems
+        if (AgendaCursor.indexOf(items, key) < 0) return
+        previousKey = key
+        val direct = onCursorTo
+        if (direct != null) {
+            direct(key)
+        } else {
+            val from = AgendaCursor.indexOf(items, currentCursorKey).coerceAtLeast(0)
+            val target = AgendaCursor.indexOf(items, key)
+            onCursorMove(target - from, "ime")
+        }
+        pageScope.launch { listState.animateScrollToItem(AgendaCursor.itemIndexOf(items, key)) }
+    }
+
+    /** Новый запрос: матчи по отображаемому тексту строк; курсор — на первый. */
+    fun runSearch(query: String) {
+        searchQuery = query
+        searchMatches = AgendaRowSearch.matchRows(rowTexts(regionFaces), query)
+        searchIndex = 0
+        searchMatches.firstOrNull()?.let { ordinal ->
+            AgendaCursor.rowKeys(currentLayoutItems).getOrNull(ordinal)?.let { jumpToKey(it) }
+        }
+    }
+
+    /**
+     * Открыть панель isearch (`C-s`/`C-r` при закрытой панели; M-x
+     * `isearch-forward` — через [pendingIsearch]). Стартовая строка
+     * запоминается для отмены по `C-g`.
+     */
+    fun openIsearch(source: String): Boolean {
+        if (dialogOpenNow) return false
+        if (!listVisible) return false
+        searchStartKey = currentCursorKey
+        searchQuery = ""
+        searchMatches = emptyList()
+        onOpenFindPanel()
+        searchJournal("isearch-forward", source)
+        return true
+    }
+
+    /** `C-s`/`C-r`: закрытая панель — открыть; открытая — следующий/предыдущий матч. */
+    fun isearch(forward: Boolean, source: String): Boolean {
+        if (dialogOpenNow || !listVisible) return false
+        if (!findPanelOpen) return openIsearch(source)
+        searchJournal(if (forward) "isearch-forward" else "isearch-backward", source)
+        if (searchMatches.isEmpty()) return true
+        searchIndex = AgendaRowSearch.step(searchIndex, searchMatches.size, forward)
+        AgendaCursor.rowKeys(currentLayoutItems).getOrNull(searchMatches[searchIndex])
+            ?.let { jumpToKey(it) }
+        return true
+    }
+
+    /** `C-g` в поиске: закрыть панель, вернуть курсор на стартовую строку. */
+    fun cancelIsearch(source: String): Boolean {
+        val start = searchStartKey
+        searchQuery = ""
+        searchMatches = emptyList()
+        onCloseFindPanel()
+        start?.let { jumpToKey(it) }
+        searchJournal("keyboard-quit", source)
+        return true
+    }
+
+    LaunchedEffect(pendingIsearch) {
+        if (pendingIsearch) {
+            pendingIsearch = false
+            openIsearch("mx")
+        }
+    }
+
+    // Панель isearch: фокус — её полю (экранная клавиатура поднимается); после
+    // закрытия — снова держателю ввода, если нет панели/диалога (паттерн T-292).
+    LaunchedEffect(findPanelOpen) {
+        if (findPanelOpen) {
+            runCatching { searchFocus.requestFocus() }
+            keyboard?.show()
+        } else if (imeRequested && !hardwareKeyboard && !dialogOpenNow && listVisible) {
+            runCatching { imeFocus.requestFocus() }
+        }
+    }
+
+    /**
+     * `C-g` повестки: при открытой панели isearch — отменить поиск (S-058
+     * FR-5: закрыть панель, курсор — на стартовую строку, запрос очищен);
+     * иначе снять регион (S-059 FR-2).
+     */
     fun clearRegionCommand(source: String): Boolean {
+        if (mxSheetOpen || filterPanelOpen || planningTarget != null || fileDrawerOpen) return false
+        if (findPanelOpen) return cancelIsearch(source)
         if (keysBlocked) return false
         if (state.markKey == null) return false
         onClearMark()
@@ -1108,9 +1253,21 @@ fun AgendaScreen(
                         alt = altDown,
                     )
                     if (listKey != null && listKey != ListKey.NEXT &&
-                        listKey != ListKey.PREVIOUS && !dialogOpenNow
+                        listKey != ListKey.PREVIOUS && !dialogOpenNow &&
+                        // Панель isearch: из ListKey работает только C-g (отмена).
+                        (listKey == ListKey.KEYBOARD_QUIT || !findPanelOpen)
                     ) {
                         return@onPreviewKeyEvent runListKey(listKey, "hardware")
+                    }
+                    // S-058 FR-5 (T-312): C-s/C-r — isearch по строкам. Корень
+                    // слушает путь фокуса: клавиши доходят и при фокусе в поле
+                    // панели (повтор — следующий/предыдущий матч).
+                    val lowerChar = event.utf16CodePoint.toChar().lowercaseChar()
+                    if (ctrlDown && !dialogOpenNow && (event.key == Key.S || lowerChar == 's')) {
+                        return@onPreviewKeyEvent isearch(forward = true, source = "hardware")
+                    }
+                    if (ctrlDown && !dialogOpenNow && (event.key == Key.R || lowerChar == 'r')) {
+                        return@onPreviewKeyEvent isearch(forward = false, source = "hardware")
                     }
                     // S-058 FR-4 (T-310): Alt+x — та же палитра, что FAB.
                     if (altDown && (event.key == Key.X || event.utf16CodePoint.toChar() == 'x')) {
@@ -1417,6 +1574,22 @@ fun AgendaScreen(
                             AppLog.event("ui.mx.open", attributes = mapOf("screen" to "agenda"))
                         },
                         modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                    )
+                }
+                // S-058 FR-5 (T-312): панель литерального поиска по строкам —
+                // под списком (сужает его область), над панелью недель.
+                if (findPanelOpen) {
+                    AgendaSearchPanel(
+                        query = searchQuery,
+                        matchIndex = searchIndex,
+                        matchCount = searchMatches.size,
+                        onQueryChange = { runSearch(it) },
+                        onPrevious = { isearch(forward = false, source = "key") },
+                        onNext = { isearch(forward = true, source = "key") },
+                        onClose = { cancelIsearch(source = "key") },
+                        // Enter принимает поиск: курсор остаётся на матче.
+                        onAccept = { onCloseFindPanel() },
+                        focusRequester = searchFocus,
                     )
                 }
                 // T-249 (S-043 FR-13): нижняя панель навигации по неделям вместо
@@ -2185,6 +2358,85 @@ private fun AgendaError(onRetry: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = onRetry) {
             Text(stringResource(R.string.agenda_retry))
+        }
+    }
+}
+
+/**
+ * Панель литерального isearch повестки (S-058 FR-5/§7, T-312): поле запроса,
+ * счётчик `N/M` (`0/0` у пустого запроса и без матчей), ‹ › и ✕. Тот же
+ * вид, что панель «Найти» outline/`*Occur*`; запрос принадлежит экрану.
+ */
+@Composable
+private fun AgendaSearchPanel(
+    query: String,
+    matchIndex: Int,
+    matchCount: Int,
+    onQueryChange: (String) -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onClose: () -> Unit,
+    onAccept: () -> Unit,
+    focusRequester: FocusRequester,
+) {
+    val previousLabel = stringResource(R.string.outline_find_prev)
+    val nextLabel = stringResource(R.string.outline_find_next)
+    val closeLabel = stringResource(R.string.outline_find_close)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("agenda-search-panel"),
+    ) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            label = { Text(stringResource(R.string.outline_find_hint)) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onAccept() }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .focusRequester(focusRequester)
+                .testTag("agenda-search-input"),
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 8.dp),
+        ) {
+            Text(
+                text = stringResource(
+                    R.string.outline_find_count,
+                    if (matchCount == 0) 0 else matchIndex + 1,
+                    matchCount,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 8.dp)
+                    .testTag("agenda-search-count"),
+            )
+            IconButton(
+                onClick = onPrevious,
+                enabled = matchCount > 0,
+                modifier = Modifier
+                    .testTag("agenda-search-prev")
+                    .semantics { contentDescription = previousLabel },
+            ) { Text("‹") }
+            IconButton(
+                onClick = onNext,
+                enabled = matchCount > 0,
+                modifier = Modifier
+                    .testTag("agenda-search-next")
+                    .semantics { contentDescription = nextLabel },
+            ) { Text("›") }
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier
+                    .testTag("agenda-search-close")
+                    .semantics { contentDescription = closeLabel },
+            ) { Text("✕", fontFamily = FontFamily.Default) }
         }
     }
 }

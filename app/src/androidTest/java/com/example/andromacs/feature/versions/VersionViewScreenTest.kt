@@ -2,11 +2,17 @@ package com.example.andromacs.feature.versions
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.text.TextRange
 import androidx.test.espresso.Espresso
@@ -31,6 +37,7 @@ import org.junit.runner.RunWith
  * Текст поля — источник правды (read-only: не меняется никогда); point/mark —
  * через выделение поля; копия — через системный `ClipboardManager`.
  */
+@OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class VersionViewScreenTest {
 
@@ -68,12 +75,19 @@ class VersionViewScreenTest {
         context.getSystemService(ClipboardManager::class.java)
             .primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
 
+    /** Открытость мини-панели поиска — hoisted, как в AppRoot. */
+    private var findOpen by mutableStateOf(false)
+
     private fun setScreen(text: String) {
+        findOpen = false
         composeRule.setContent {
             AndromacsTheme {
                 VersionViewScreen(
                     relativePath = "notes.org",
                     content = VersionContentState.Loaded(item, text),
+                    findPanelOpen = findOpen,
+                    onOpenFindPanel = { findOpen = true },
+                    onCloseFindPanel = { findOpen = false },
                 )
             }
         }
@@ -271,5 +285,58 @@ class VersionViewScreenTest {
             .fetchSemanticsNodes().apply { assertTrue("occur на снимке нет", isEmpty()) }
         // Текст не изменился: Alt+x — команда, а не ввод `x`.
         assertEquals("* Headline\n", fieldText())
+    }
+    // ---- isearch (S-058 FR-5, T-312): мини-панель поиска по снимку ----------
+
+    @Test
+    fun ctrlS_opensTheFindPanel_stepsMatches_andCtrlG_closes() {
+        val text = (0 until 40).joinToString("") {
+            if (it % 10 == 3) "alpha line $it\n" else "beta line $it\n"
+        }
+        setScreen(text)
+        // C-s при закрытой панели — открыть; пустой запрос — 0/0.
+        composeRule.pressScreenKey(Key.S, ctrl = true)
+        composeRule.onNodeWithTag("version-find-panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("version-find-count").assertTextEquals("0/0")
+
+        composeRule.onNodeWithTag("version-find-input").performTextInput("alpha")
+        composeRule.onNodeWithTag("version-find-count").assertTextEquals("1/4")
+        val first = text.indexOf("alpha")
+        assertEquals("текущий матч подсвечен выделением", TextRange(first, first + 5), selection())
+
+        // Повторный C-s — при фокусе в поле панели (корень слушает путь фокуса).
+        composeRule.onNodeWithTag("version-find-input").performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.S)
+            keyUp(Key.S)
+            keyUp(Key.CtrlLeft)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("version-find-count").assertTextEquals("2/4")
+        val second = text.indexOf("alpha", first + 1)
+        assertEquals(TextRange(second, second + 5), selection())
+        composeRule.onNodeWithTag("version-find-input").performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.R)
+            keyUp(Key.R)
+            keyUp(Key.CtrlLeft)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("version-find-count").assertTextEquals("1/4")
+        assertEquals(TextRange(first, first + 5), selection())
+
+        // C-g: панель закрыта, выделение — снова точка, текст не менялся.
+        composeRule.onNodeWithTag("version-find-input").performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.G)
+            keyUp(Key.G)
+            keyUp(Key.CtrlLeft)
+        }
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag("version-find-panel").fetchSemanticsNodes().apply {
+            assertTrue("панель закрыта", isEmpty())
+        }
+        assertEquals(TextRange(0, 0), selection())
+        assertEquals(text, fieldText())
     }
 }
