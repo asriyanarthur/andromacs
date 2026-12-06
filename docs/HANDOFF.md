@@ -1,64 +1,55 @@
-# HANDOFF — точка возобновления (2026-12-06, M79/M80 ещё не начаты)
+# HANDOFF — точка возобновления (2026-12-06, после T-314 / T-315 ч.1 / T-310)
 
 > Для продолжения в **чистом контексте**: прочитать этот файл, затем
 > [STATE.md](STATE.md), [BACKLOG.md](BACKLOG.md) и task-файл задачи.
-> Удалить файл после того, как задача M79/M80 сдвинется с места (или
-> переписать актуальным состоянием).
 
 ## Где мы
 
-- `main` = `origin/main` = `176662f`, 706 коммитов, рабочее дерево чистое.
-- Римоут: `git@github.com:asriyanarthur/andromacs.git` (SSH, ключ
-  `~/.ssh/pytralinux.ppk`; в репозитории — `core.sshCommand`, локальная
-  настройка, в git не коммитится).
-- M76/M77/M78 закрыты (архив); M79/M80 — спеки и задачи созданы, **код не
-  начат**.
+- `main`: последний код-коммит `c10a7ff` (T-310), документация `a25e3f1`.
+  Рабочее дерево чистое.
+- **Сделано в этой сессии:**
+  - **T-314 (M80)** — kill-ring + mark/region в редакторе: `C-SPC`, `M-w`,
+    `C-y`, `M-y`; ring 20, системный буфер обмена, баннер «Mark is not set»,
+    modeline региона; M-x-вход. [T-314](tasks/T-314-editor-mark-kill-ring.md)
+  - **T-315 ч.1 (M80)** — `ui/list/ListCursor.kt` (`ListCursor` + `ListKey`)
+    и mark/region строк в повестке: `C-SPC`, `n`/`p`, `C-v`/`M-v`,
+    `M-<`/`M->`, `M-w`, `C-g`, подсветка, modeline «Mark · строк N».
+    Часть 2 (outline/occur/clocktable/поиск) — возможна теперь, когда есть
+    T-310. [T-315](tasks/T-315-list-selection.md)
+  - **T-310 (M79)** — общий клавиатурный слой `ui/keys/` + `Alt+x` на семи
+    поверхностях, режимы `MxMode.SEARCH`/`VERSION`.
+    [T-310](tasks/T-310-screen-keyboard-layer.md)
+- Все три задеплоены; реестр — [deployments.md](history/deployments.md).
+- **Ждёт владельца:** dogfood-чек-листы в task-файлах T-314 / T-315 / T-310
+  (пункты «действие → ожидаемый результат»).
+- **Ждёт ревью (R-REVIEW-IND):** пакет M80 (T-314/T-315 ч.1) и T-310 — три
+  экрана/слоя разом, ревьюеру со свежим контекстом: спека S-059/S-058 +
+  контракты задач + `git diff 3df6d64..HEAD`.
 
-## Что читать перед кодом
+## Порядок следующих задач
 
-1. [docs/15-agent-workflow.md](15-agent-workflow.md) — правила (R-TASK,
-   R-REVIEW-IND, R-DEPLOY, R-DISCIPLINE, R-MODEL).
-2. [S-058](specs/S-058-emacs-keys-all-modes.md) / [S-059](specs/S-059-mark-copy-yank.md)
-   — принятые спеки (решения владельца).
-3. Task-файлы T-310…T-316 — контракты и AC.
-4. [P-003](proposals/P-003-emacs-keys-all-modes.md) / [P-004](proposals/P-004-mark-copy-yank.md)
-   — откуда решения (в т.ч. «кнопки» = клавиши, не экранные кнопки).
-
-## План (порядок — можно менять по решению владельца)
-
-M80 (не зависит от M79):
-1. **T-314** — kill-ring + mark/region в редакторе (`C-SPC`, `M-w`, `C-y`,
-   `M-y`), `EmacsKeys`, M-x-запасной вход. Начать с JVM `KillRing`/`Regions`,
-   затем editor screen.
-2. **T-315** — общий `ListCursor` из повестки + выделение строк в outline/
-   occur/clocktable/search + `M-w`.
-3. **T-316** — read-only point/mark в просмотре версии.
-
-M79 (нужен для «все режимы»):
-4. **T-310** — `EmacsScreenKey` + focusable/IME-хост + `M-x` (7 режимов,
-   `MxMode.SEARCH`/`VERSION`).
-5. **T-311** — `C-v`/`M-v` (страницы) везде.
-6. **T-312** — isearch везде (панель повестки, мини-панель версии).
-7. **T-313** — `M-s o`.
-
-Рекомендация: сначала M80 (T-314), т.к. он самодостаточен; либо M79 первым,
-если хотите сначала клавиатурный слой.
-
-## Текущий статус в документах
-
-- Все T-310…T-316 помечены `in-progress`, но фактически `todo` — поправить
-  при старте (поставить `todo`, затем `in-progress` на первой задаче).
-- STATE/BACKLOG уже перечисляют задачи; после каждой задачи — обновлять.
+1. **T-311** — `C-v`/`M-v` страницы во всех режимах (теперь есть хост:
+   `EmacsScreenKeys.resolve` уже возвращает PAGE_DOWN/PAGE_UP; в каждом экране
+   осталось довести прокрутку списка/буфера).
+2. **T-312** — isearch везде: панель повестки и мини-панель версии (в
+   outline/occur/clocktable панель «Найти» уже открывается `C-s`).
+3. **T-313** — `M-s o` = occur.
+4. **T-316** — read-only point/mark в просмотре версии.
+5. **T-315 ч.2** — курсор+регион на outline/occur/clocktable/поиске через
+   `ListCursor`/`ListKey` (модель и клавиатурный слой готовы).
 
 ## Машинные заметки
 
 - `. scripts/env.sh` перед Gradle (JDK/SDK/adb/эмулятор).
-- JVM-тесты: `./gradlew :app:testDebugUnitTest --tests "*...*"` и
-  `:core:editor:test`.
-- Instrumented: `./gradlew :app:connectedDebugAndroidTest ...` (эмулятор,
-  среда; Maestro 109 требует Emacs-движок — известное environmental-падение).
-- Деплой (по R-DEPLOY) — после коммита: `:app:assembleDebug`, `cp` в
-  `/Users/asriyanarthur/all/projects/2021-01-01 progs/`, shasum, строка в
+- JVM: `./gradlew :app:testDebugUnitTest :core:editor:test`.
+- Instrumented (R-INSTR), только затронутые классы:
+  `./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=<FQCN>`.
+- **Известный флейк:** `AgendaScreenTest.systemBack_undoTodoFilter_keepsAgendaAlive`
+  падает ~1 из N прогонов на `agenda-filter-todo-TODO` (IME/панель), в
+  одиночном прогоне и при повторе зелёный — [testing-flaky.md](testing-flaky.md).
+- **Урок T-310:** не делать `focusable()` на корне экрана — Compose снимает
+  фокус по системному «Назад» и потребляет событие (ломает Back-диспетчер).
+  Клавиши слушает скрытое поле IME (`emacs-ime-field`), фокус — по тапу.
+- Деплой (R-DEPLOY): `:app:assembleDebug` → `cp` в
+  `/Users/asriyanarthur/all/projects/2021-01-01 progs/` → sha256 → строка в
   [реестр](history/deployments.md).
-- Деплой-файл: `andromacs-app-debug-arm64-v8a.apk` (одно имя на весь проект).
-- Push: `git push` (pre-push теперь активен — прогоняет `check.sh`).
