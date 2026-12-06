@@ -8,7 +8,7 @@
 | 2026-10-28 | Доступ к файлам через SAF + приватное зеркало; без MANAGE_EXTERNAL_STORAGE | [0002](adr/0002-use-saf-with-private-mirror.md) | accepted |
 | 2026-10-28 | Файлы `.org` — единственный источник правды | [0003](adr/0003-org-files-are-source-of-truth.md) | accepted |
 | 2026-10-28 | Room — только кэш/индекс, пересоздаваемый | [0004](adr/0004-room-is-cache-only.md) | accepted |
-| 2026-10-28 | Emacs — опциональный sidecar, не обязателен для базового UX | [0005](adr/0005-emacs-is-optional-sidecar.md) | accepted |
+| 2026-10-28 | Emacs — опциональный sidecar, не обязателен для базового UX | [0005](adr/0005-emacs-is-optional-sidecar.md) | superseded by [0024](adr/0024-emacs-mandatory-and-always-on.md) (2026-12-06) |
 | 2026-10-28 | Запрет прогона целых файлов в Emacs на каждое действие | [0006](adr/0006-no-full-file-shuttling-to-emacs.md) | accepted |
 | 2026-10-28 | Процесс разработки — SDD | [0007](adr/0007-sdd-workflow.md) | accepted |
 | 2026-10-28 | Toolchain: AGP 8.13.2, Gradle 8.14.6, Kotlin 2.3.21, Compose BOM 2026.01.01, compileSdk/targetSdk 36, minSdk 26; Room без KSP до M5 | [0008](adr/0008-toolchain-and-versions.md) | accepted (KSP-часть обновлена 2026-10-29) |
@@ -28,7 +28,10 @@
 | 2026-11-15 | Встроенный моноширинный шрифт (4 начертания) вместо системного `FontFamily.Monospace` во всех моноширинных поверхностях — системный «monospace» на устройствах владельца не гарантирует равную ширину глифа, org-таблицы разъезжались. Ревизия 2026-11-15: JetBrains Mono → **Roboto Mono** (Apache-2.0) по предпочтению владельца | [0021](adr/0021-bundled-monospace-font.md) | accepted |
 | 2026-11-15 | Git-история org-файлов на устройстве: JGit 6.x в новом чистом модуле `:core:git`; репозиторий на root с gitdir `filesDir/git/<rootDir>` отдельно от worktree (зеркало) — orphan-cleanup и пересборка зеркала историю не стирают; отслеживаются только `*.org` (info/exclude); автокоммит при сохранении (дебаунс 30 с + флаш в onStop) и после каждого синка зеркала; восстановление версии — через `SafSavePipeline.save()` с сохранением конфликт-детекции; без сети (ADR-0010) | [0022](adr/0022-jgit-history-layer.md) | accepted |
 | 2026-11-22 | Write-path «хвоста» Emacs (S-016 принят владельцем, M51): движок считает — приложение пишет; `capture/render`/`refile/plan` возвращают предложения, запись — существующим save-pipeline/RefileCommit; CAS по revision/hash; export html/txt в новый temp-файл `.exports/` → SAF; latex/pdf исключены | [0023](adr/0023-engine-computes-app-writes.md) | accepted |
+| 2026-12-06 | Emacs обязателен и всегда включён: встроенный движок запускается безусловно, выбора «использовать или нет» нет (флаг `emacs_engine_enabled` и его UI убираются реализацией — спека не написана); перфоманс всегда включённого движка — отложенный вопрос (OQ-051); зависимость — только через контракт `EmacsEngine`; Rust-ядро остаётся единственным источником модели | [0024](adr/0024-emacs-mandatory-and-always-on.md) | accepted |
 
 ## Отменённые/пересмотренные решения
 
-(пока пусто; при пересмотре — новая строка с пометкой superseded by ADR-xxxx)
+| Дата | Решение | ADR | Статус |
+|---|---|---|---|
+| 2026-12-06 | Emacs — опциональный sidecar, не обязателен для базового UX | [0005](adr/0005-emacs-is-optional-sidecar.md) | superseded by [0024](adr/0024-emacs-mandatory-and-always-on.md) |

@@ -1,5 +1,10 @@
 # 09. Emacs Bridge
 
+> **Поправка ADR-0024 (2026-12-06):** ADR-0005 заменён — Emacs обязателен и
+> всегда включён. Флаг `emacs_engine_enabled`, режим «движок выключен» и
+> сообщения о нём пересматриваются новой спекой (пока не написана; OQ-049,
+> OQ-050).
+
 Спецификация: [docs/specs/S-008-emacs-bridge-protocol.md](specs/S-008-emacs-bridge-protocol.md).
 ADR: [0005](adr/0005-emacs-is-optional-sidecar.md), [0006](adr/0006-no-full-file-shuttling-to-emacs.md).
 
