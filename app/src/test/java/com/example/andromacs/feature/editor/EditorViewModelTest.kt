@@ -798,6 +798,28 @@ class EditorViewModelTest {
     }
 
     @Test
+    fun `showWholeFile also clears the lost-focus state`() = runTest {
+        // T-317 круг 2 (D-2 ревью): в состоянии «фокус потерян» window уже
+        // null, но тап по строке должен реально снять сужение и объяснение,
+        // а не только записать событие в журнал.
+        val viewModel = viewModel(
+            FakeEditorRepository(EditorLoadResult.Loaded(narrowBuffer)),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            narrowingSession = narrowedSession(range = 1..99),
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        assertTrue(viewModel.narrowingState.value.focusLost)
+
+        viewModel.showWholeFile()
+
+        val narrowing = viewModel.narrowingState.value
+        assertFalse(narrowing.focusLost)
+        assertEquals(null, narrowing.window)
+        assertEquals(null, narrowing.title)
+    }
+
+    @Test
     fun `focus covering the whole document is not a narrowing`() = runTest {
         val session = NarrowingSession().apply {
             setFocus("todo.org", OutlineFocus(title = "A", level = 1, startLine = 0), 0..3)

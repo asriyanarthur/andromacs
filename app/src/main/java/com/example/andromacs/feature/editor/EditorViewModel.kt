@@ -1872,7 +1872,13 @@ class EditorViewModel(
      * The buffer is not modified, so unsaved edits are kept.
      */
     fun showWholeFile() {
-        if (_narrowing.value.window == null) return
+        // T-317 круг 2 (D-2 ревью): «фокус потерян» — тоже состояние, которое
+        // надо снять. Раньше выходили по `window == null`, а экран в этом
+        // состоянии предлагал тап (строка кликабельна), журнал писал
+        // `ui.editor.narrow_widen`, но состояние оставалось — журнал лгал.
+        // Порядок: сначала решение «есть что снимать», потом событие.
+        val current = _narrowing.value
+        if (current.window == null && !current.focusLost) return
         AppLog.event("ui.editor.narrow_widen")
         narrowingSession.clearFocus(relativePath)
         _narrowing.value = EditorNarrowingState()

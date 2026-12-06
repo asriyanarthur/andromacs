@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import com.example.andromacs.R
 import com.example.andromacs.app.AppContainer
@@ -231,6 +232,10 @@ internal fun AppRoot(
     // it; the files screen and the editor never show it.
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
+    // T-317 круг 2 (D-11 ревью): открытие панели гасит экранную клавиатуру —
+    // как T-302 для повестки. Иначе после M-x `list-buffers` из редактора
+    // первый системный «Назад» гасил IME, а не закрывал панель.
+    val keyboard = LocalSoftwareKeyboardController.current
     // Permanent only on wide PORTRAIT screens (T-252, S-043 FR-2): the value
     // reads LocalConfiguration, so a rotation recomposes this root and the
     // hamburger comes back in landscape. Drawer state itself is not changed —
@@ -350,6 +355,7 @@ internal fun AppRoot(
         AppLog.event("ui.drawer.open")
         filterPanelOpen = false
         quickPanelOpen = false
+        keyboard?.hide()
         drawerScope.launch { drawerState.open() }
         Unit
     }

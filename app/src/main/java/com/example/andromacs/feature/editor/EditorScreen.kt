@@ -32,6 +32,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -579,7 +580,6 @@ fun EditorRoute(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorScreen(
     relativePath: String,
@@ -589,7 +589,6 @@ fun EditorScreen(
      * больше нет кнопки «Назад» (T-317) — выход только системной кнопкой/жестом
      * через диспетчер в AppRoot.
      */
-    onBackRequested: () -> Unit = {},
     confirmDiscard: Boolean = false,
     saveState: EditorSaveState = EditorSaveState.Idle,
     canUndo: Boolean = false,
@@ -775,7 +774,12 @@ fun EditorScreen(
     // (суженный диапазон; в оконном режиме — весь документ, S-029).
     var cursorLine by remember(relativePath) { mutableIntStateOf(0) }
     val loadedBuffer = (state as? EditorState.Loaded)?.buffer
-    val narrowedWindow = narrowing.window
+    // D-14 ревью: устаревший диапазон (правка/внешняя перезагрузка ещё не
+    // пере-валидированы VM) не должен ни сужать процент, ни показывать
+    // «Сужено» — поле в этом случае уже показывает весь файл.
+    val narrowedWindow = narrowedWindowOf(narrowing, loadedBuffer?.lineCount)
+    // D-8 ревью: позиция есть только у загруженного буфера (loading/error —
+    // позицию не показываем: «(Org) Bot» для незагруженного файла — ложь).
     val statusPercent = loadedBuffer?.let { buffer ->
         val accessible = narrowedWindow?.let { it.endExclusive - it.startLine } ?: buffer.lineCount
         val line = if (narrowedWindow != null) {
@@ -784,22 +788,33 @@ fun EditorScreen(
             cursorLine
         }
         EditorStatus.percent(line, accessible)
-    } ?: 100
+    }
+    // Для строки статуса: «Сужено» показываем только при валидном диапазоне.
+    val statusNarrowing = if (narrowing.window != null && narrowedWindow == null) {
+        narrowing.copy(window = null, title = null)
+    } else {
+        narrowing
+    }
 
     // S-059 §7 / ред. T-317: верхней панели (TopAppBar) больше нет — экран
     // начинается с текста, а статус/буфер/действия собраны в ОДНУ строку
     // внизу, над клавиатурой (решение владельца 2026-12-06). «Назад» и ☰
     // убраны: назад — системная кнопка/жест, панель файлов и буферов —
     // M-x (`list-buffers`, `switch-to-buffer`).
+    //
+    // T-317 круг 2 (D-1/D-3 ревью): `Surface` вместо удалённого `Scaffold` —
+    // он даёт и фон, и `LocalContentColor`. Без него корень прозрачен и
+    // просвечивает окно (`Theme.Andromacs` — светлая база без `values-night`):
+    // в тёмной теме светлый `onSurface` рисовался на светлом фоне (класс
+    // дефекта M46/T-219 круг 3), а тексты loading/error без явного цвета
+    // брали дефолтный чёрный (урок T-222). Паттерн — `AgendaScreen`.
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+    ) {
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
-            // T-317 (круг 2): фон экрана — как у Scaffold раньше. Без него
-            // корень прозрачен и просвечивает окно (`Theme.Andromacs` — светлая
-            // база без `values-night`): в тёмной теме редактор выглядел светлым
-            // (тот же класс дефекта, что M46/T-219 круг 3). `fillMaxSize`
-            // покрывает и область статус-бара.
-            .background(MaterialTheme.colorScheme.background)
             .systemBarsPadding()
             .imePadding(),
     ) {
@@ -892,7 +907,7 @@ fun EditorScreen(
             dirty = dirty,
             saving = saving,
             loading = state is EditorState.Loading,
-            narrowing = narrowing,
+            narrowing = statusNarrowing,
             mark = mark,
             percent = statusPercent,
             canUndo = canUndo,
@@ -902,6 +917,7 @@ fun EditorScreen(
             onSave = onSave,
             onShowWholeFile = onShowWholeFile,
         )
+    }
     }
 
     if (confirmDiscard) {
@@ -3090,6 +3106,13 @@ private fun EditorMxPlanningDialog(
 /** Как долго висит сообщение «под курсором нет заголовка» (FR-E3). */
 private const val MX_NO_HEADLINE_TIMEOUT_MS: Long = 3000
 
+/** Диапазон сужения, если он ещё укладывается в текущий буфер (D-14). */
+private fun narrowedWindowOf(narrowing: EditorNarrowingState, lineCount: Int?): EditorWindow? {
+    val window = narrowing.window ?: return null
+    if (lineCount == null || lineCount <= 0) return null
+    return window.takeIf { it.endExclusive <= lineCount }
+}
+
 /**
  * Единая строка статуса редактора (S-059 §7, ред. T-317).
  *
@@ -3111,7 +3134,7 @@ private fun EditorStatusLine(
     loading: Boolean,
     narrowing: EditorNarrowingState,
     mark: MarkState,
-    percent: Int,
+    percent: Int?,
     canUndo: Boolean,
     canRedo: Boolean,
     onUndo: () -> Unit,
@@ -3148,7 +3171,7 @@ private fun EditorStatusLine(
         append(fileName)
         append(' ')
         append(stringResource(R.string.editor_status_mode))
-        if (!loading) {
+        if (!loading && percent != null) {
             append(' ')
             append(if (percent >= 100) "Bot" else "$percent%")
         }
@@ -3158,7 +3181,7 @@ private fun EditorStatusLine(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(start = 8.dp)
+            .padding(horizontal = 8.dp)
             .testTag("editor-status")
             // Тап по строке при сужении снимает его — прежнее действие верхнего
             // баннера («Показать весь файл»), без отдельной кнопки.
@@ -3168,6 +3191,15 @@ private fun EditorStatusLine(
                         AppLog.event("ui.editor.widen", attributes = mapOf("source" to "status"))
                         onShowWholeFile()
                     }
+                } else {
+                    Modifier
+                },
+            )
+            // D-12 ревью: в «фокус потерян» кликабельная строка не содержит
+            // сегмента «Сужено: …» — без подписи действие немое для TalkBack.
+            .then(
+                if (narrowed && narrowedLabel == null) {
+                    Modifier.semantics { contentDescription = showAllLabel }
                 } else {
                     Modifier
                 },
@@ -3410,7 +3442,6 @@ private fun EditorScreenPreview() {
                         "** DONE Child\n",
                 ),
             ),
-            onBackRequested = {},
         )
     }
 }

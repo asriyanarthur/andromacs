@@ -53,6 +53,7 @@ import com.example.andromacs.ui.navigation.NavigationBackHandler
 import com.example.andromacs.ui.navigation.Screen
 import com.example.andromacs.ui.theme.AndromacsTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -81,7 +82,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(buffer),
-                    onBackRequested = {},
                 )
             }
         }
@@ -100,7 +100,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(dirty),
-                    onBackRequested = {},
                 )
             }
         }
@@ -116,7 +115,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(buffer.withEditableText("changed\n")),
-                    onBackRequested = {},
                 )
             }
         }
@@ -132,7 +130,6 @@ class EditorScreenTest {
                     relativePath = "todo.org",
                     state = EditorState.Loaded(buffer.withEditableText("changed\n")),
                     saveState = EditorSaveState.Error(SaveErrorCode.PROVIDER_ERROR),
-                    onBackRequested = {},
                 )
             }
         }
@@ -150,7 +147,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(buffer),
-                    onBackRequested = {},
                     canUndo = true,
                     canRedo = false,
                     onUndo = { undone++ },
@@ -179,7 +175,6 @@ class EditorScreenTest {
                     relativePath = "todo.org",
                     state = EditorState.Loaded(buffer.withEditableText("changed\n")),
                     saveState = EditorSaveState.Conflict(conflict),
-                    onBackRequested = {},
                     onResolveConflict = { resolution -> selected = resolution },
                 )
             }
@@ -202,7 +197,6 @@ class EditorScreenTest {
                     relativePath = "todo.org",
                     state = EditorState.Loaded(buffer.withEditableText("changed")),
                     confirmDiscard = true,
-                    onBackRequested = {},
                     onStay = { stayed = true },
                     onDiscard = { discarded = true },
                 )
@@ -226,7 +220,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(buffer),
-                    onBackRequested = {},
                     narrowing = EditorNarrowingState(
                         window = EditorWindow(startLine = 0, endExclusive = 1),
                         title = "Task",
@@ -244,19 +237,67 @@ class EditorScreenTest {
     }
 
     @Test
-    fun notNarrowed_hasNoBanner() {
+    fun notNarrowed_hasNoBannerAndNoWidenAction() {
+        var widened = false
         composeRule.setContent {
             AndromacsTheme {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(buffer),
-                    onBackRequested = {},
+                    onShowWholeFile = { widened = true },
                 )
             }
         }
 
         composeRule.onNodeWithTag("editor-status-text")
             .assertTextContains("todo.org (Org)", substring = true)
+        // D-4 ревью: тест должен проверять ОТСУТСТВИЕ баннера и действия, а не
+        // повторять loaded-проверку строки статуса.
+        composeRule.onAllNodesWithTag("editor-narrow-banner", useUnmergedTree = true)
+            .assertCountEquals(0)
+        composeRule.onNodeWithTag("editor-status").performClick()
+        composeRule.runOnIdle { assertFalse(widened) }
+    }
+
+    @Test
+    fun focusLost_showsExplanationAndTapClearsIt() {
+        // D-2/D-4 ревью: «фокус потерян» — единственное состояние, где window
+        // уже null, но тап по строке обязан снимать объяснение и сужение.
+        var shownAll = false
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(buffer),
+                    narrowing = EditorNarrowingState(title = "Task", focusLost = true),
+                    onShowWholeFile = { shownAll = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("editor-narrow-focus-lost", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onAllNodesWithTag("editor-narrow-banner", useUnmergedTree = true)
+            .assertCountEquals(0)
+        composeRule.onNodeWithTag("editor-status").performClick()
+        composeRule.runOnIdle { assertTrue(shownAll) }
+    }
+
+    @Test
+    fun statusLine_showsPercentThenBotAtTheEndOfTheBuffer() {
+        // D-4 ревью: вывод `N%`/`Bot` строки статуса не был покрыт.
+        setRouteContent("one\ntwo\nthree\nfour\n")
+        emacsFocusAndHome()
+        composeRule.onNodeWithTag("editor-status-text", useUnmergedTree = true)
+            .assertTextContains("0%", substring = true)
+
+        // M-> — конец буфера: последняя строка, значит Bot.
+        pressKey(
+            AndroidKeyEvent.KEYCODE_PERIOD,
+            AndroidKeyEvent.META_ALT_ON or AndroidKeyEvent.META_SHIFT_ON,
+        )
+        composeRule.onNodeWithTag("editor-status-text", useUnmergedTree = true)
+            .assertTextContains("Bot", substring = true)
     }
 
     @Test
@@ -270,7 +311,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "large.org",
                     state = EditorState.Loaded(large),
-                    onBackRequested = {},
                     windowState = EditorWindowState(window = window, startOffset = 0),
                 )
             }
@@ -289,7 +329,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(buffer),
-                    onBackRequested = {},
                     windowState = EditorWindowState(),
                 )
             }
@@ -305,7 +344,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "missing.org",
                     state = EditorState.Error(EditorErrorReason.NOT_IN_MIRROR),
-                    onBackRequested = {},
                     onRetry = { retried = true },
                 )
             }
@@ -379,7 +417,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(buffer),
-                    onBackRequested = {},
                 )
             }
         }
@@ -395,7 +432,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loading,
-                    onBackRequested = {},
                 )
             }
         }
@@ -410,7 +446,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Error(EditorErrorReason.NOT_IN_MIRROR),
-                    onBackRequested = {},
                 )
             }
         }
@@ -425,7 +460,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(buffer),
-                    onBackRequested = {},
                     // Живой occur-колбэк: команда видна (FR-T5, T-240).
                     onOccur = {},
                 )
@@ -470,7 +504,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(buffer),
-                    onBackRequested = {},
                     onMxInsertText = { offset, text ->
                         inserted = offset to text
                         true
@@ -516,7 +549,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(buffer),
-                    onBackRequested = {},
                 )
             }
         }
@@ -540,7 +572,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(buffer),
-                    onBackRequested = {},
                     onOccur = { occurs++ },
                 )
             }
@@ -562,7 +593,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(buffer),
-                    onBackRequested = {},
                     onOpenDrawer = { drawers++ },
                 )
             }
@@ -585,7 +615,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(buffer),
-                    onBackRequested = {},
                     onSwitchToBuffer = { sheets++ },
                 )
             }
@@ -608,7 +637,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(buffer),
-                    onBackRequested = {},
                     onKillBuffer = { kills++ },
                 )
             }
@@ -631,7 +659,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(buffer.withEditableText("changed\n")),
-                    onBackRequested = {},
                     onSave = { saves++ },
                 )
             }
@@ -657,7 +684,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(buffer),
-                    onBackRequested = {},
                     onUndo = { undos++ },
                     onRedo = { redos++ },
                 )
@@ -689,7 +715,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(buffer),
-                    onBackRequested = {},
                     narrowing = EditorNarrowingState(
                         window = EditorWindow(startLine = 0, endExclusive = 1),
                         title = "Task",
@@ -1056,7 +1081,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(dirty),
-                    onBackRequested = {},
                     findPanelOpen = findOpen.value,
                     onOpenFindPanel = { findOpen.value = true },
                     onCloseFindPanel = { findOpen.value = false },
@@ -1693,7 +1717,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(EditorBuffer.fromText("XXXX\n")),
-                    onBackRequested = {},
                     blockCursorEnabled = block,
                 )
             }
@@ -1722,7 +1745,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(EditorBuffer.fromText("")),
-                    onBackRequested = {},
                     blockCursorEnabled = true,
                 )
             }
@@ -1739,7 +1761,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(EditorBuffer.fromText("ab")),
-                    onBackRequested = {},
                     blockCursorEnabled = true,
                 )
             }
@@ -1761,7 +1782,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(EditorBuffer.fromText("XXXX\nYYYY\n")),
-                    onBackRequested = {},
                     blockCursorEnabled = block,
                 )
             }
@@ -1817,7 +1837,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(EditorBuffer.fromText(long + "\nshort\n")),
-                    onBackRequested = {},
                     truncateLinesEnabled = true,
                 )
             }
@@ -1840,7 +1859,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(EditorBuffer.fromText(long + "\nshort\n")),
-                    onBackRequested = {},
                     truncateLinesEnabled = false,
                 )
             }
@@ -1860,7 +1878,6 @@ class EditorScreenTest {
                 EditorScreen(
                     relativePath = "todo.org",
                     state = EditorState.Loaded(EditorBuffer.fromText(long)),
-                    onBackRequested = {},
                     truncateLinesEnabled = true,
                 )
             }

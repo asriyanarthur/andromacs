@@ -391,17 +391,13 @@ class BufferDrawerFlowTest {
     }
 
     /**
-     * «Назад» закрывает панель (FR-N2). После M-x-входа в панель (T-317)
-     * фокус ввода мог остаться у клавиатуры: первый BACK гасит её, поэтому
-     * жмём до фактического закрытия панели.
+     * «Назад» закрывает панель (FR-N2). Открытие панели гасит IME
+     * (`AppRoot.openDrawer`, T-317 круг 2 / D-11), поэтому хватает одного BACK;
+     * ждём фактического закрытия без `Thread.sleep`.
      */
     private fun closeDrawerWithBack() {
-        repeat(3) {
-            if (drawerStateRef?.isOpen != true) return
-            Espresso.pressBack()
-            composeRule.waitForIdle()
-            Thread.sleep(150)
-        }
+        Espresso.pressBack()
+        composeRule.waitForIdle()
         composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == false }
     }
 
@@ -422,9 +418,8 @@ class BufferDrawerFlowTest {
                     .performClick()
                 composeRule.waitForIdle()
                 composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == true }
-                // Палитра держала фокус ввода: первой «Назад» иначе гасится
-                // клавиатура, а не панель (у бывшей ☰ такого не было).
-                Espresso.closeSoftKeyboard()
+                // ИME гасит сам openDrawer (D-11) — закрывать клавиатуру вручную
+                // и «съедать» первый BACK больше не нужно.
                 return
             }
         }.let { tag ->

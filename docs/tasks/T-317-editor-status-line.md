@@ -36,10 +36,11 @@
 - `feature/editor/EditorStatus.kt` (новый) — чистый формат: `flags(dirty)`
   (Emacs `*UUU:----F1`), `percent(line, accessibleLines)`, `lineOfOffset`;
 - `res/drawable/ic_editor_save.xml` (новый) — иконка «дискета»;
-- `res/values/strings.xml` — `editor_status_mode`(`(Org)`),
-  `editor_status_flags`, `editor_status_loading`, `editor_status_save_action`,
-  `editor_status_show_whole_file`; `mx_desc_widen` → «Снять сужение» (прежний
-  текст «Показать весь файл» занят командой widen сужения);
+- `res/values/strings.xml` — `editor_status_mode` (`(Org)`),
+  `editor_status_loading` (`загрузка…`); существующие `editor_undo`/`editor_redo`/
+  `editor_save`, `editor_narrow_banner`, `outline_narrow_show_all` переиспользованы.
+  `mx_desc_widen` НЕ менялся («Показать весь файл» остаётся и в outline, и в M-x —
+  ревью D-9); осиротевшая `editor_unsaved_marker` удалена (ревью D-10);
 - тесты: JVM `EditorStatusTest` (7); instrumented `EditorScreenTest`
   (76/76, теги/строка обновлены), `BufferDrawerFlowTest` (14/14, ☰ редактора
   заменён на M-x `list-buffers`);
@@ -88,9 +89,10 @@
 - AC-5: верхней панели нет, «Назад»/☰ убраны: визуальный снимок light/dark,
   `BufferDrawerFlowTest` (панель из редактора — M-x `list-buffers`, «Назад»
   закрывает панель).
-- AC-6: наборы зелёные: `:app:testDebugUnitTest`, `EditorScreenTest` 76/76,
+- AC-6: наборы зелёные: `:app:testDebugUnitTest`, `EditorScreenTest` 79/79,
   `BufferDrawerFlowTest` 14/14; visual light/dark — status-строка читаема,
-  дискета видна; dogfood — ожидает.
+  дискета видна (круг 2: тёмный фон и `LocalContentColor` через `Surface`);
+  dogfood — ожидает.
 
 ## Проверки (факт)
 
@@ -99,7 +101,7 @@
 ./gradlew :app:testDebugUnitTest          # зелёный
 ./gradlew :app:connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class=\
-com.example.andromacs.feature.editor.EditorScreenTest          # 76/76
+com.example.andromacs.feature.editor.EditorScreenTest          # 79/79
 ./gradlew :app:connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class=\
 com.example.andromacs.feature.buffer.BufferDrawerFlowTest      # 14/14
@@ -133,3 +135,4 @@ Visual: `/tmp/vs_editor3.png` (light), `/tmp/vs_editor_dark2.png` (dark) —
 | Дата | Что |
 |---|---|
 | 2026-12-06 | Создано и реализовано по решениям владельца (см. «Решения владельца»). Круги: 1; DeepSeek V4.1 Flash. |
+| 2026-12-06 | Круг 2 — дефекты dogfood: (1) в тёмной теме редактор был светлым (удалённый `Scaffold` давал фон) — корень снова `Surface(color = background)`, даёт и `LocalContentColor` (ревью D-1/D-3); (2) одиночное нажатие Ctrl включало Mark — NUL (`utf16CodePoint == 0`) больше не маппится на `set-mark-command` (ревью владельца, не в отчёте). По ревью также: D-2 (`showWholeFile` снимает и «фокус потерян», журнал не лжёт), D-4 (тесты focusLost/N%/Bot/widen-журнал), D-8 (нет `Bot` в error/loading), D-9 (`mx_desc_widen` возвращён), D-10 (строки/task-файл, удалён «●»), D-11 (панель гасит IME, без `sleep`), D-12 (подпись widen в focusLost), D-14 (устаревший диапазон), D-15 (мёртвый `onBackRequested`), D-16 (отступ строки). Остальные minor (D-5/D-6/D-7/D-13) приняты как долг. |
