@@ -176,7 +176,9 @@ enum class ListKey(val logName: String) {
                     'n' -> NEXT
                     'p' -> PREVIOUS
                     'v' -> PAGE_DOWN
-                    ' ', '@', '\u0000' -> SET_MARK
+                    // НЕ NUL: отдельно нажатый Ctrl тоже приходит с `\u0000`
+                    // (S-059, регресс круга 2 T-317 — «mark по одному Ctrl»).
+                    ' ', '@' -> SET_MARK
                     'g' -> KEYBOARD_QUIT
                     else -> null
                 }

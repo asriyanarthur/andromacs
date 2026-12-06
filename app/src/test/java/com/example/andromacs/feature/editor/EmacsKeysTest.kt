@@ -124,11 +124,21 @@ class EmacsKeysTest {
     // --- S-059 (T-314): mark / kill-ring keys -------------------------------
 
     @Test
+    fun markKey_isNotTriggeredByAPressedModifierAlone() {
+        // Регресс круга 2 T-317: одиночное нажатие Ctrl/Shift/Alt приходит в
+        // превью-обработчик как символ NUL (`utf16CodePoint == 0`) — до фикса
+        // это включало mark. Mark ставит только C-SPC/C-@ (Ctrl+Space/@/2).
+        assertNull(EmacsKey.forChar('\u0000', ctrl = true, alt = false))
+        assertNull(EmacsKey.forChar('\u0000', ctrl = false, alt = false))
+        assertNull(EmacsKey.forChar('\u0000', ctrl = true, alt = true))
+    }
+
+    @Test
     fun markAndKillRingKeysMapOnBothPaths() {
-        // C-SPC: Ctrl+Space (Compose reports ' ') and C-@ (NUL / Ctrl+2).
+        // C-SPC: Ctrl+Space (Compose reports ' ') and C-@ (the '@' character;
+        // the physical Ctrl+2 path is covered by forHardwareKey below).
         assertEquals(EmacsKey.SET_MARK, EmacsKey.forChar(' ', ctrl = true, alt = false))
         assertEquals(EmacsKey.SET_MARK, EmacsKey.forChar('@', ctrl = true, alt = false))
-        assertEquals(EmacsKey.SET_MARK, EmacsKey.forChar('\u0000', ctrl = true, alt = false))
         assertEquals(
             EmacsKey.SET_MARK,
             EmacsKey.forHardwareKey(Key.Spacebar, shift = false, ctrl = true, alt = false),

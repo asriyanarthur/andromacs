@@ -1926,6 +1926,19 @@ class EditorScreenTest {
     }
 
     @Test
+    fun emacsCtrlAlone_doesNotSetMark() {
+        // Регресс круга 2 T-317: одиночное нажатие Ctrl приходит в превью
+        // с `utf16CodePoint == 0`; до фикса это включало mark (и «Mark» горел
+        // без C-SPC на экранной клавиатуре Unexpected Keyboard).
+        setRouteContent("hello world\n")
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_CTRL_LEFT, AndroidKeyEvent.META_CTRL_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_CTRL_LEFT)
+        composeRule.onNodeWithTag("editor-mark-modeline", useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
     fun emacsMark_ctrlSpaceWordForward_killRingSave_copiesRegion() {
         clearClipboard()
         setRouteContent("hello world\n")

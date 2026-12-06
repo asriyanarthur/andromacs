@@ -794,6 +794,12 @@ fun EditorScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            // T-317 (круг 2): фон экрана — как у Scaffold раньше. Без него
+            // корень прозрачен и просвечивает окно (`Theme.Andromacs` — светлая
+            // база без `values-night`): в тёмной теме редактор выглядел светлым
+            // (тот же класс дефекта, что M46/T-219 круг 3). `fillMaxSize`
+            // покрывает и область статус-бара.
+            .background(MaterialTheme.colorScheme.background)
             .systemBarsPadding()
             .imePadding(),
     ) {

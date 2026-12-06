@@ -137,6 +137,8 @@ class ListCursorTest {
         assertEquals(ListKey.SET_MARK, ListKey.forChar(' ', ctrl = true, alt = false))
         assertEquals(ListKey.SET_MARK, ListKey.forChar('@', ctrl = true, alt = false))
         assertEquals(ListKey.KEYBOARD_QUIT, ListKey.forChar('g', ctrl = true, alt = false))
+        // Регресс круга 2 T-317: отдельно нажатый модификатор = NUL, не mark.
+        assertNull(ListKey.forChar('\u0000', ctrl = true, alt = false))
         assertEquals(ListKey.PAGE_DOWN, ListKey.forHardwareKey(Key.V, false, ctrl = true, alt = false))
         assertEquals(ListKey.SET_MARK, ListKey.forHardwareKey(Key.Spacebar, false, ctrl = true, alt = false))
         assertEquals(ListKey.KEYBOARD_QUIT, ListKey.forHardwareKey(Key.G, false, ctrl = true, alt = false))

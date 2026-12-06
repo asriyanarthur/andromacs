@@ -78,9 +78,13 @@ enum class EmacsKey(val logName: String, val motion: EmacsMotion.Command?) {
                     'l' -> RECENTER
                     'y' -> YANK
                     // C-SPC: on Android/Compose the space key reports `' '` with
-                    // Ctrl held; `C-@` (NUL) is Emacs' alias of the same command
-                    // (S-059 FR-2). Both map to the mark command.
-                    ' ', '@', '\u0000' -> SET_MARK
+                    // Ctrl held; `C-@` (Emacs' alias of the same command, S-059
+                    // FR-2) arrives as the `'@'` character. НЕ маппим NUL:
+                    // модификатор, нажатый ОТДЕЛЬНО (Ctrl/Shift/Alt без буквы),
+                    // тоже приходит сюда с `utf16CodePoint == 0` — так одиночный
+                    // Ctrl включал mark (регресс, круг 2 T-317). Физический
+                    // `C-@`/`C-2` ловится в [forHardwareKey] по `Key.Two`.
+                    ' ', '@' -> SET_MARK
                     else -> null
                 }
             } else if (alt) {
