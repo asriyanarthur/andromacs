@@ -97,9 +97,10 @@ name: "106 Replace from outline: M-x query-replace → редактор на с�
 - assertNotVisible:
     id: "outline-edit-action"
 
-# Состояние: «Назад» редактора возвращает в outline того же файла (push/pop,
-# FR-R4.2): снова видны ряд действий ✎ и заголовки; диалога замены нет.
-- tapOn: "Назад"
+# Состояние: системная «Назад» редактора возвращает в outline того же файла
+# (push/pop, FR-R4.2): снова видны ряд действий ✎ и заголовки; диалога замены
+# нет. T-317: кнопки «Назад» у редактора больше нет — только системная.
+- back
 - extendedWaitUntil:
     visible:
       id: "outline-edit-action"

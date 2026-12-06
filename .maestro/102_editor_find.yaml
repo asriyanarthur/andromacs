@@ -89,9 +89,11 @@ name: "102 Editor find: M-x isearch-forward → inplace-поиск буфера,
 - assertVisible: "M-x"
 
 # Состояние: системная «Назад» закрывает панель ПЕРВОЙ (BackOutcome.CloseFindPanel,
-# S-043 FR-5/T-254) — поле поиска НЕ в фокусе, BACK идёт в диспетчер. Панель
-# убрана (✕ нет), редактор остаётся. (Back-закрытие после ввода дополнительно
-# проверяет instrumented EditorScreenTest с closeSoftKeyboard.)
+# S-043 FR-5/T-254). После M-x-ввода клавиатура ещё поднята, поэтому первый
+# BACK гасит только IME (T-164: hideKeyboard = BACK без клавиатуры) — затем
+# BACK идёт в диспетчер и закрывает панель. Панель убрана (✕ нет), редактор
+# остаётся.
+- hideKeyboard
 - back
 - extendedWaitUntil:
     visible: '(?s).*Заголовок один.*'

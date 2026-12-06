@@ -122,7 +122,8 @@ name: "95 История версий: автокоммит правки, про
     point: "50%, 20%"
 - inputText: "VERSIONS-EDITED-MARKER"
 - assertVisible: '(?s).*VERSIONS-EDITED-MARKER.*'
-- tapOn: "Сохранить"
+- tapOn:
+    id: "editor-save"
 - extendedWaitUntil:
     visible: ".*Сохранено.*"
     timeout: 30000

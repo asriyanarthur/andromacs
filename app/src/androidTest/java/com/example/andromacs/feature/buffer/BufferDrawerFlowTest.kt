@@ -390,18 +390,48 @@ class BufferDrawerFlowTest {
         composeRule.waitForIdle()
     }
 
-    private fun openDrawer() {
-        // ☰ верхнего экрана (outline/editor) или кнопка повестки в harness.
-        val tag = if (composeRule.onAllNodesWithTag("drawer-open")
-                .fetchSemanticsNodes().isNotEmpty()
-        ) {
-            "drawer-open"
-        } else {
-            "agenda-drawer"
+    /**
+     * «Назад» закрывает панель (FR-N2). После M-x-входа в панель (T-317)
+     * фокус ввода мог остаться у клавиатуры: первый BACK гасит её, поэтому
+     * жмём до фактического закрытия панели.
+     */
+    private fun closeDrawerWithBack() {
+        repeat(3) {
+            if (drawerStateRef?.isOpen != true) return
+            Espresso.pressBack()
+            composeRule.waitForIdle()
+            Thread.sleep(150)
         }
-        composeRule.onNodeWithTag(tag).performClick()
-        composeRule.waitForIdle()
-        composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == true }
+        composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == false }
+    }
+
+    private fun openDrawer() {
+        // ☰ верхнего экрана (outline) или кнопка повестки в harness. В редакторе
+        // ☰ больше нет (T-317): панель открывается M-x `list-buffers` — тот же
+        // путь, что у владельца на устройстве.
+        when {
+            composeRule.onAllNodesWithTag("drawer-open")
+                .fetchSemanticsNodes().isNotEmpty() -> "drawer-open"
+
+            composeRule.onAllNodesWithTag("agenda-drawer")
+                .fetchSemanticsNodes().isNotEmpty() -> "agenda-drawer"
+
+            else -> {
+                openMxCommand("editor-mx-fab", "list-buffers")
+                composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true)
+                    .performClick()
+                composeRule.waitForIdle()
+                composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == true }
+                // Палитра держала фокус ввода: первой «Назад» иначе гасится
+                // клавиатура, а не панель (у бывшей ☰ такого не было).
+                Espresso.closeSoftKeyboard()
+                return
+            }
+        }.let { tag ->
+            composeRule.onNodeWithTag(tag).performClick()
+            composeRule.waitForIdle()
+            composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == true }
+        }
     }
 
     private fun openFileFromDrawer(path: String) {
@@ -565,8 +595,7 @@ class BufferDrawerFlowTest {
             registry.state.value.entries.none { it.path == "b.org" }
         }
         // Панель остаётся открытой (ibuffer-поведение); «Назад» закрывает её.
-        Espresso.pressBack()
-        composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == false }
+        closeDrawerWithBack()
 
         // Буфер убит и освобождён, переключение на следующий MRU (a.org),
         // save-pipeline не вызывался — файл цел.
@@ -617,8 +646,7 @@ class BufferDrawerFlowTest {
         composeRule.waitUntil(5_000) {
             registry.state.value.entries.none { it.path == "b.org" }
         }
-        Espresso.pressBack()
-        composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == false }
+        closeDrawerWithBack()
 
         waitOutline("a.org")
         assertEquals(1, saveRepository.calls)
@@ -659,8 +687,7 @@ class BufferDrawerFlowTest {
         composeRule.onNodeWithTag("drawer-buffer-kill:a.org", useUnmergedTree = true)
             .performClick()
         composeRule.waitUntil(5_000) { registry.state.value.entries.isEmpty() }
-        Espresso.pressBack()
-        composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == false }
+        closeDrawerWithBack()
 
         composeRule.onNodeWithTag("agenda-screen").assertIsDisplayed()
         assertTrue(registry.state.value.entries.isEmpty())

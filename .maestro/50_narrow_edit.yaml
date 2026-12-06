@@ -71,13 +71,16 @@ name: "50 Narrow → edit: правится только поддерево, о�
 - tapOn: ".*Что-то сделать.*"
 - inputText: "MARKER"
 - hideKeyboard
-- tapOn: "Сохранить"
+- tapOn:
+    id: "editor-save"
 - extendedWaitUntil:
     visible: ".*Сохранено.*"
     timeout: 30000
 
-# «Показать весь файл» — редактор показывает весь документ.
-- tapOn: "Показать весь файл"
+# «Показать весь файл»: кнопка верхнего баннера убрана (T-317) — тап по
+# единой строке статуса (сегмент «Сужено: …») показывает весь документ.
+- tapOn:
+    id: "editor-status"
 - extendedWaitUntil:
     visible: ".*Заголовок один.*"
     timeout: 15000

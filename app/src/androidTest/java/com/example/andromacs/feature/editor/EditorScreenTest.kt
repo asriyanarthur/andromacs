@@ -86,10 +86,10 @@ class EditorScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("todo.org").assertIsDisplayed()
+        composeRule.onNodeWithTag("editor-status-text")
+            .assertTextContains("todo.org (Org)", substring = true)
         composeRule.onNodeWithTag("editor-text").assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.editor_save))
-            .assertIsNotEnabled()
+        composeRule.onNodeWithTag("editor-save").assertIsNotEnabled()
     }
 
     @Test
@@ -105,8 +105,8 @@ class EditorScreenTest {
             }
         }
 
-        composeRule.onNodeWithText(context.getString(R.string.editor_unsaved_marker))
-            .assertIsDisplayed()
+        composeRule.onNodeWithTag("editor-status-flags", useUnmergedTree = true)
+            .assertTextEquals("*UUU:----F1")
     }
 
     @Test
@@ -121,7 +121,7 @@ class EditorScreenTest {
             }
         }
 
-        composeRule.onNodeWithText(context.getString(R.string.editor_save)).assertIsEnabled()
+        composeRule.onNodeWithTag("editor-save").assertIsEnabled()
     }
 
     @Test
@@ -219,7 +219,7 @@ class EditorScreenTest {
     }
 
     @Test
-    fun narrowed_showsBannerAndShowAllAction() {
+    fun narrowed_showsTheSegmentInTheStatusLine_andTapWidens() {
         var shownAll = false
         composeRule.setContent {
             AndromacsTheme {
@@ -236,10 +236,10 @@ class EditorScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag("editor-narrow-banner").assertIsDisplayed()
-        composeRule.onNodeWithText(context.getString(R.string.editor_narrow_banner, "Task"))
-            .assertIsDisplayed()
-        composeRule.onNodeWithTag("editor-narrow-show-all").performClick()
+        composeRule.onNodeWithTag("editor-narrow-banner", useUnmergedTree = true)
+            .assertTextEquals(context.getString(R.string.editor_narrow_banner, "Task"))
+        // Кнопка верхнего баннера ушла: тап по строке статуса показывает файл.
+        composeRule.onNodeWithTag("editor-status").performClick()
         composeRule.runOnIdle { assertTrue(shownAll) }
     }
 
@@ -255,7 +255,8 @@ class EditorScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag("editor-narrow-banner").assertDoesNotExist()
+        composeRule.onNodeWithTag("editor-status-text")
+            .assertTextContains("todo.org (Org)", substring = true)
     }
 
     @Test
@@ -717,7 +718,8 @@ class EditorScreenTest {
         composeRule.onNodeWithTag("mx-item-org-narrow-to-subtree", useUnmergedTree = true)
             .performClick()
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("editor-narrow-banner").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("editor-narrow-banner", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
         }
         // Курсор после загрузки — в конце текста, то есть в поддереве B.
         composeRule.onNodeWithTag("editor-text").assertTextContains("two", substring = true)
@@ -725,7 +727,8 @@ class EditorScreenTest {
         openMxCommand("widen")
         composeRule.onNodeWithTag("mx-item-widen", useUnmergedTree = true).performClick()
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("editor-narrow-banner").fetchSemanticsNodes().isEmpty()
+            composeRule.onAllNodesWithTag("editor-narrow-banner", useUnmergedTree = true)
+                .fetchSemanticsNodes().isEmpty()
         }
         composeRule.onNodeWithTag("editor-text").assertTextContains("one", substring = true)
     }
@@ -768,8 +771,8 @@ class EditorScreenTest {
         }
         composeRule.onNodeWithTag("editor-text").assertTextContains("* NEXT Task", substring = true)
         // Правка — dirty, один шаг undo откатывает её (AC-19).
-        composeRule.onNodeWithText(context.getString(R.string.editor_unsaved_marker))
-            .assertIsDisplayed()
+        composeRule.onNodeWithTag("editor-status-flags", useUnmergedTree = true)
+            .assertTextEquals("*UUU:----F1")
         composeRule.onNodeWithTag("editor-undo").performClick()
         composeRule.waitUntil(5000) {
             composeRule.onAllNodesWithText("* TODO Task", substring = true)
@@ -862,8 +865,8 @@ class EditorScreenTest {
             ":ID: ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
         ).find(created)?.groupValues?.get(1)
         assertTrue("a UUID was written", uuid != null)
-        composeRule.onNodeWithText(context.getString(R.string.editor_unsaved_marker))
-            .assertIsDisplayed()
+        composeRule.onNodeWithTag("editor-status-flags", useUnmergedTree = true)
+            .assertTextEquals("*UUU:----F1")
 
         // Один шаг undo откатывает правку целиком; redo возвращает тот же UUID.
         composeRule.onNodeWithTag("editor-undo").performClick()
@@ -1205,7 +1208,7 @@ class EditorScreenTest {
             composeRule.onAllNodesWithText("door handle", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText(context.getString(R.string.editor_save)).assertIsNotEnabled()
+        composeRule.onNodeWithTag("editor-save").assertIsNotEnabled()
     }
 
     @Test
@@ -1219,7 +1222,7 @@ class EditorScreenTest {
         composeRule.onNodeWithTag("replace-input").assertIsDisplayed()
         composeRule.onNodeWithTag("replace-confirm").assertDoesNotExist()
         composeRule.onNodeWithTag("editor-text").assertTextContains("Door handle", substring = true)
-        composeRule.onNodeWithText(context.getString(R.string.editor_save)).assertIsNotEnabled()
+        composeRule.onNodeWithTag("editor-save").assertIsNotEnabled()
     }
 
     @Test
@@ -1318,7 +1321,7 @@ class EditorScreenTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("replace-input").assertDoesNotExist()
         composeRule.onNodeWithTag("editor-text").assertTextContains("the door falls", substring = true)
-        composeRule.onNodeWithText(context.getString(R.string.editor_save)).assertIsNotEnabled()
+        composeRule.onNodeWithTag("editor-save").assertIsNotEnabled()
 
         // Одноразовый флаг: рекомпозиция не открывает диалог заново.
         composeRule.waitForIdle()

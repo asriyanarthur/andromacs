@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Иконка «дискета» строки статуса редактора (S-059 §7, T-317).
+    Корпус с отрезанным верхним правым углом, верхний «затвор» и нижний ярлык
+    вырезаны правилом even-odd. Tint задаёт композабл (Icon, LocalContentColor),
+    поэтому fill здесь чёрный — он перекрашивается.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M4,3h13l3,3v15H4V3zM7,5v5h9V5H7zM9,6.5h5V8H9V6.5zM7,14v7h10v-7H7z" />
+</vector>

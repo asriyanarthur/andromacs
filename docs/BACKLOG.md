@@ -24,6 +24,7 @@
 | [T-314](tasks/T-314-editor-mark-kill-ring.md) — kill-ring и mark в редакторе | [S-059](specs/S-059-mark-copy-yank.md) | M80 | `in-progress` |
 | [T-315](tasks/T-315-list-selection.md) — выделение строк в списках (повестка — готово; остальные 4 — после T-310) | S-059 | M80 | `in-progress` |
 | [T-316](tasks/T-316-version-point-mark.md) — point/mark в просмотре версии | S-059 | M80 | `todo` |
+| [T-317](tasks/T-317-editor-status-line.md) — единая строка статуса редактора, верхняя панель убрана | S-059 §7, S-017 FR-7 | M80 | `in-progress` |
 
 Дальше — по новому запросу: новая спека → task-файлы → реализация.
 M75 (T-303) закрыт 2026-12-05 («принимаю»);

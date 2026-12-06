@@ -80,7 +80,8 @@ name: "80 Правка в редакторе → повестка обновля
     point: "50%, 25%"
 - inputText: " (edited)"
 # Состояние: буфер dirty, текст сохранён в зеркало/SAF.
-- tapOn: "Сохранить"
+- tapOn:
+    id: "editor-save"
 - extendedWaitUntil:
     visible: "Сохранено.*"
     timeout: 30000

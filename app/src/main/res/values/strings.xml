@@ -193,7 +193,7 @@
     <string name="outline_planning_remove">Убрать дату</string>
     <string name="mx_desc_outline_hide_suball">Свернуть все поддеревья</string>
     <string name="mx_desc_org_show_suball">Развернуть все поддеревья</string>
-    <string name="mx_desc_widen">Показать весь файл</string>
+    <string name="mx_desc_widen">Снять сужение</string>
     <string name="mx_desc_isearch_forward">Найти в открытом файле</string>
     <string name="mx_desc_org_match_sparse_tree">Сузить по фильтру</string>
     <string name="mx_desc_org_agenda_list">Повестка дня</string>
@@ -337,6 +337,9 @@
     <string name="editor_redo">Повторить</string>
     <string name="editor_narrow_banner">Сужено: %1$s</string>
     <string name="editor_unsaved_marker">●</string>
+    <!-- Единая строка статуса редактора (S-059 §7, S-017 §7): Emacs-стиль. -->
+    <string name="editor_status_mode">(Org)</string>
+    <string name="editor_status_loading">загрузка…</string>
     <string name="editor_error_title">Не удалось открыть файл</string>
     <string name="editor_error_root_id">Зеркало недоступно для выбранной папки: у неё нет стабильного идентификатора.</string>
     <string name="editor_error_not_in_mirror">Файла нет в зеркале. Обновите список файлов, чтобы синхронизировать его, и попробуйте снова.</string>

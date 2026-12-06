@@ -7,10 +7,14 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-06 (T-314, T-315 ч.1, T-310).
+> Дата последнего обновления: 2026-12-06 (T-317, T-314, T-315 ч.1, T-310).
 
 ## Сейчас
 
+- **M80: T-317** — единая строка статуса редактора (mode line: флаги/файл/
+  `(Org)`/процент/«Сужено»/mark + иконки undo/redo/save), верхняя панель
+  удалена; «Назад» и ☰ убраны (панель — M-x `list-buffers`).
+  [T-317](tasks/T-317-editor-status-line.md)
 - **M79/M80 (2026-12-06):** спеки S-058/S-059 приняты. **M80: T-314**
   (kill-ring + mark/region в редакторе), **T-315 ч.1** (`ListCursor`/`ListKey`
   + region в повестке); **M79: T-310** — общий клавиатурный слой + `Alt+x` на

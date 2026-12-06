@@ -2,6 +2,7 @@ package com.example.andromacs.feature.editor
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -13,11 +14,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -25,12 +29,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +71,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -368,11 +372,8 @@ fun EditorRoute(
     // S-041 FR-B7 (T-238, amend S-026 §8): leaving the editor NEVER discards —
     // the buffer stays alive (Emacs bury-buffer), the edits are reachable via
     // the drawer; the save/discard dialog only appears on an explicit kill.
-    // The top-bar Back matches the system Back (plain pop).
-    val requestBack = {
-        AppLog.event("ui.editor.back")
-        onBack()
-    }
+    // T-317: кнопки «Назад» у экрана нет — выход только системной кнопкой
+    // (диспетчер AppRoot), журнал `ui.editor.back` пишет AppRoot.
     // Системная «Назад» — единственный диспетчер в корне (S-026 FR-3): экран
     // удерживает «Назад» только при неразрешённом конфликте сохранения (T-030
     // требует явного выбора); dirty при живом буфере больше не перехватывает.
@@ -411,7 +412,6 @@ fun EditorRoute(
             canRedo = historyState.canRedo,
             onUndo = { viewModel.undo() },
             onRedo = { viewModel.redo() },
-            onBackRequested = requestBack,
             onStay = viewModel::cancelExit,
             onDiscard = {
                 viewModel.cancelExit()
@@ -584,7 +584,12 @@ fun EditorRoute(
 fun EditorScreen(
     relativePath: String,
     state: EditorState,
-    onBackRequested: () -> Unit,
+    /**
+     * Оставлен для совместимости прямых вызовов (тесты/preview): у экрана
+     * больше нет кнопки «Назад» (T-317) — выход только системной кнопкой/жестом
+     * через диспетчер в AppRoot.
+     */
+    onBackRequested: () -> Unit = {},
     confirmDiscard: Boolean = false,
     saveState: EditorSaveState = EditorSaveState.Idle,
     canUndo: Boolean = false,
@@ -691,8 +696,9 @@ fun EditorScreen(
      */
     todoKeywords: TodoKeywordSet = TodoKeywordSet.DEFAULT,
     /**
-     * Opens the left drawer (S-041 FR-B7, T-238): `null` — no hamburger
-     * (standalone use/preview/tests keep the pre-M54 top bar).
+     * Левая панель файлов/буферов через M-x (S-041 FR-M2, T-240). Кнопки ☰ в
+     * редакторе больше нет (T-317, решение владельца): панель открывается
+     * только командой `list-buffers`.
      */
     onOpenDrawer: (() -> Unit)? = null,
     /**
@@ -763,82 +769,35 @@ fun EditorScreen(
     val fileName = relativePath.substringAfterLast('/')
     val dirty = knownDirty ?: ((state as? EditorState.Loaded)?.buffer?.isDirty == true)
     val saving = saveState is EditorSaveState.Saving
-    val undoLabel = stringResource(R.string.editor_undo)
-    val redoLabel = stringResource(R.string.editor_redo)
-    val drawerLabel = stringResource(R.string.drawer_open)
+    val mark = markState?.collectAsState()?.value ?: MarkState()
+    // Позиция курсора в строке статуса (Emacs `%p`): экран публикует строку
+    // документа под курсором, статус считает процент от доступных строк
+    // (суженный диапазон; в оконном режиме — весь документ, S-029).
+    var cursorLine by remember(relativePath) { mutableIntStateOf(0) }
+    val loadedBuffer = (state as? EditorState.Loaded)?.buffer
+    val narrowedWindow = narrowing.window
+    val statusPercent = loadedBuffer?.let { buffer ->
+        val accessible = narrowedWindow?.let { it.endExclusive - it.startLine } ?: buffer.lineCount
+        val line = if (narrowedWindow != null) {
+            (cursorLine - narrowedWindow.startLine).coerceIn(0, maxOf(0, accessible - 1))
+        } else {
+            cursorLine
+        }
+        EditorStatus.percent(line, accessible)
+    } ?: 100
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = fileName,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                navigationIcon = {
-                    TextButton(onClick = onBackRequested) {
-                        Text(stringResource(R.string.editor_back))
-                    }
-                },
-                actions = {
-                    // S-041 FR-B7 (T-238, amend S-020 FR-A1): the drawer opens
-                    // in the editor too (the OutlineScreen ☰ pattern).
-                    onOpenDrawer?.let { open ->
-                        IconButton(
-                            onClick = open,
-                            modifier = Modifier
-                                .testTag("drawer-open")
-                                .semantics { contentDescription = drawerLabel },
-                        ) {
-                            Text("☰", fontFamily = FontFamily.Default)
-                        }
-                    }
-                    IconButton(
-                        onClick = onUndo,
-                        enabled = canUndo && !saving,
-                        modifier = Modifier
-                            .testTag("editor-undo")
-                            .semantics { contentDescription = undoLabel },
-                    ) {
-                        Text(text = "↶", style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Default)
-                    }
-                    IconButton(
-                        onClick = onRedo,
-                        enabled = canRedo && !saving,
-                        modifier = Modifier
-                            .testTag("editor-redo")
-                            .semantics { contentDescription = redoLabel },
-                    ) {
-                        Text(text = "↷", style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Default)
-                    }
-                    if (dirty) {
-                        Text(
-                            text = stringResource(R.string.editor_unsaved_marker),
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontFamily = FontFamily.Default,
-                            modifier = Modifier.padding(end = 4.dp),
-                        )
-                    }
-                    // T-029/T-030: save pipeline; disabled while clean/saving.
-                    TextButton(
-                        onClick = onSave,
-                        enabled = dirty && !saving,
-                    ) {
-                        Text(stringResource(R.string.editor_save))
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
+    // S-059 §7 / ред. T-317: верхней панели (TopAppBar) больше нет — экран
+    // начинается с текста, а статус/буфер/действия собраны в ОДНУ строку
+    // внизу, над клавиатурой (решение владельца 2026-12-06). «Назад» и ☰
+    // убраны: назад — системная кнопка/жест, панель файлов и буферов —
+    // M-x (`list-buffers`, `switch-to-buffer`).
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .systemBarsPadding()
+            .imePadding(),
+    ) {
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             when (state) {
                 EditorState.Loading -> EditorLoading()
                 is EditorState.Loaded -> EditorContent(
@@ -857,7 +816,8 @@ fun EditorScreen(
                     onWindowScrolledToLine = onWindowScrolledToLine,
                     onEmacsMotion = onEmacsMotion,
                     onEmacsPointTo = onEmacsPointTo,
-                    markState = markState?.collectAsState()?.value ?: MarkState(),
+                    markState = mark,
+                    onCursorLineChanged = { cursorLine = it },
                     onSetMark = onSetMark,
                     onKillRingSave = onKillRingSave,
                     onYank = onYank,
@@ -918,6 +878,24 @@ fun EditorScreen(
                 is EditorState.Error -> EditorErrorContent(state = state, onRetry = onRetry)
             }
         }
+        // Единая строка статуса — последний элемент Column: видна всегда
+        // (loading/loaded/error), встаёт прямо над клавиатурой (imePadding
+        // выше) и над системной навигацией (systemBarsPadding).
+        EditorStatusLine(
+            fileName = fileName,
+            dirty = dirty,
+            saving = saving,
+            loading = state is EditorState.Loading,
+            narrowing = narrowing,
+            mark = mark,
+            percent = statusPercent,
+            canUndo = canUndo,
+            canRedo = canRedo,
+            onUndo = onUndo,
+            onRedo = onRedo,
+            onSave = onSave,
+            onShowWholeFile = onShowWholeFile,
+        )
     }
 
     if (confirmDiscard) {
@@ -1027,6 +1005,11 @@ private fun EditorContent(
     onEmacsPointTo: (Int, Int, String, String) -> Int? = { _, _, _, _ -> null },
     /** Mark/region + kill-ring (S-059, T-314): состояние и команды из VM. */
     markState: MarkState = MarkState(),
+    /**
+     * Документная строка под курсором — для процента в строке статуса
+     * (Emacs `%p`, T-317). Публикуется на каждом движении/правке/тапе.
+     */
+    onCursorLineChanged: (Int) -> Unit = {},
     onSetMark: (Int) -> Boolean = { false },
     onKillRingSave: (Int, Int) -> String? = { _, _ -> null },
     onYank: (Int) -> Region? = { null },
@@ -2052,6 +2035,30 @@ private fun EditorContent(
         onSelectionChanged(start, end)
     }
 
+    // Публикует строку под курсором для `%p` строки статуса (T-317): считается
+    // по ВИДИМОМУ тексту поля + начало видимого диапазона (сужение/окно S-029),
+    // поэтому не сериализует весь документ. Срабатывает на ввод, тап, undo.
+    val shownWindow = fieldValueWindow
+    LaunchedEffect(fieldValue.selection, fieldValue.text, shownWindow, narrowWindow) {
+        val offset = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+        var localLine = 0
+        for (index in 0 until offset) {
+            if (fieldValue.text[index] == '\n') localLine++
+        }
+        val firstVisibleLine = when {
+            shownWindow != null -> shownWindow.startLine
+            narrowWindow != null -> narrowWindow.startLine
+            else -> 0
+        }
+        onCursorLineChanged(firstVisibleLine + localLine)
+    }
+    LaunchedEffect(selectionRequest) {
+        // Внешний запрос выборки (загрузка, undo/redo, M-x) — курсор мог
+        // переехать без события поля; строка статуса следует за ним.
+        val request = selectionRequest ?: return@LaunchedEffect
+        onCursorLineChanged(EditorStatus.lineOfOffset(buffer, request.start))
+    }
+
     // S-048 FR-4 (T-280): при truncate-lines курсор остаётся видимым по
     // горизонтали — минимальный сдвиг по готовому TextLayoutResult (без новых
     // layout-проходов; при OFF механика неактивна). Источник позиции — тот же
@@ -2333,7 +2340,8 @@ private fun EditorContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .imePadding()
+            // T-317: imePadding теперь на корне экрана (строка статуса — над
+            // клавиатурой); здесь дубль давал двойной отступ и сжимал поле.
             // S-044 FR-R1 (T-256): аппаратные клавиши обхода y/n/!/q действуют,
             // пока панель подтверждения активна (Emacs query-replace
             // перехватывает буквы на время обхода); IME-ввод (performTextInput
@@ -2394,7 +2402,7 @@ private fun EditorContent(
                 }
             },
     ) {
-        NarrowBanner(narrowing = narrowing, onShowWholeFile = onShowWholeFile)
+        NarrowFocusLostBanner(narrowing = narrowing)
         SaveBanner(saveState, onSaveCopy)
         // FR-E3: строчная команда без заголовка под курсором — сообщение
         // баннером (паттерн NarrowBanner/SaveBanner), буфер не меняется.
@@ -2407,20 +2415,6 @@ private fun EditorContent(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .testTag("editor-mx-no-headline"),
-            )
-        }
-        // S-059 FR-4/§7 (T-314): «Región/Mark» — modeline-строка при активном
-        // регионе (список выделенного и длина). Тап/набор снимут регион.
-        if (markState.active) {
-            val regionLength = markState.length
-            Text(
-                text = stringResource(R.string.editor_mark_region, regionLength),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .testTag("editor-mark-modeline"),
             )
         }
         // S-059 FR-4/§7 (T-314): «Mark is not set» — авто-скрывающийся баннер.
@@ -3091,59 +3085,201 @@ private fun EditorMxPlanningDialog(
 private const val MX_NO_HEADLINE_TIMEOUT_MS: Long = 3000
 
 /**
- * Narrowing banner above the text field (S-017 FR-7, T-103).
+ * Единая строка статуса редактора (S-059 §7, ред. T-317).
  *
- * Shown only while the editor is narrowed: the focused headline title plus the
- * "show whole file" action. [EditorNarrowingState.focusLost] explains a stale
- * session range (the whole file is shown, nothing is lost).
+ * Одна monospace-строка у нижнего края контента, прямо над клавиатурой —
+ * emacs-подобный mode line. Слева направо: флаги (`*` — есть несохранённые
+ * правки), имя буфера, `(Org)`, позиция в буфере в процентах, «Сужено: …» и
+ * «Mark · регион N»; справа — иконки отмены/повтора/сохранения (дискета).
+ * Пустые сегменты не рендерятся, поэтому строка не растёт выше одной строки.
+ *
+ * Тап по имени буфера (или по «Сужено: …») при активном сужении показывает
+ * весь файл — кнопка «Показать весь файл», которая раньше жила в верхнем
+ * баннере (S-017 FR-7), переехала сюда.
  */
 @Composable
-private fun NarrowBanner(
+private fun EditorStatusLine(
+    fileName: String,
+    dirty: Boolean,
+    saving: Boolean,
+    loading: Boolean,
     narrowing: EditorNarrowingState,
+    mark: MarkState,
+    percent: Int,
+    canUndo: Boolean,
+    canRedo: Boolean,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onSave: () -> Unit,
     onShowWholeFile: () -> Unit,
 ) {
-    if (!narrowing.isNarrowed && !narrowing.focusLost) return
-    Column(modifier = Modifier.fillMaxWidth()) {
-        if (narrowing.window != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("editor-narrow-banner"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+    val style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono)
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    val undoLabel = stringResource(R.string.editor_undo)
+    val redoLabel = stringResource(R.string.editor_redo)
+    val saveLabel = stringResource(R.string.editor_save)
+    val showAllLabel = stringResource(R.string.outline_narrow_show_all)
+    // «Сужено: …» — сегмент строки (S-017 FR-7 переехал из верхнего баннера);
+    // тап по нему показывает весь файл, как прежняя кнопка «Показать весь файл».
+    val narrowedLabel = if (narrowing.window != null) {
+        stringResource(R.string.editor_narrow_banner, narrowing.title.orEmpty())
+    } else {
+        null
+    }
+    // Тап по строке снимает сужение/потерянный фокус — прежнее действие
+    // кнопки «Показать весь файл» верхнего баннера (S-017 FR-7).
+    val narrowed = narrowedLabel != null || narrowing.focusLost
+    val markLabel = if (mark.active) {
+        stringResource(R.string.editor_mark_region, mark.length)
+    } else {
+        null
+    }
+    val statusText = buildString {
+        if (loading) {
+            append(stringResource(R.string.editor_status_loading))
+            append(' ')
+        }
+        append(fileName)
+        append(' ')
+        append(stringResource(R.string.editor_status_mode))
+        if (!loading) {
+            append(' ')
+            append(if (percent >= 100) "Bot" else "$percent%")
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(start = 8.dp)
+            .testTag("editor-status")
+            // Тап по строке при сужении снимает его — прежнее действие верхнего
+            // баннера («Показать весь файл»), без отдельной кнопки.
+            .then(
+                if (narrowed) {
+                    Modifier.clickable {
+                        AppLog.event("ui.editor.widen", attributes = mapOf("source" to "status"))
+                        onShowWholeFile()
+                    }
+                } else {
+                    Modifier
+                },
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = EditorStatus.flags(dirty),
+            style = style,
+            color = if (dirty) MaterialTheme.colorScheme.error else color,
+            maxLines = 1,
+            modifier = Modifier.testTag("editor-status-flags"),
+        )
+        Spacer(Modifier.width(6.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            // Сужение — собственный узел с прежним тегом баннера: строка
+            // статуса заменила верхний баннер S-017, семантика сохраняется.
+            narrowedLabel?.let { label ->
                 Text(
-                    text = stringResource(
-                        R.string.editor_narrow_banner,
-                        narrowing.title.orEmpty(),
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
+                    text = label,
+                    style = style,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 16.dp),
+                        .fillMaxWidth()
+                        .testTag("editor-narrow-banner")
+                        .semantics {
+                            contentDescription = "$label, $showAllLabel"
+                        },
                 )
-                TextButton(
-                    onClick = onShowWholeFile,
-                    modifier = Modifier.testTag("editor-narrow-show-all"),
-                ) {
-                    Text(stringResource(R.string.outline_narrow_show_all))
-                }
             }
-        }
-        if (narrowing.focusLost) {
             Text(
-                text = stringResource(R.string.outline_narrow_focus_lost),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = statusText,
+                style = style,
+                color = if (dirty) MaterialTheme.colorScheme.primary else color,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .testTag("editor-narrow-focus-lost"),
+                    .testTag("editor-status-text"),
+            )
+            // Mark/region — отдельный узел с прежним тегом modeline региона.
+            markLabel?.let { label ->
+                Text(
+                    text = label,
+                    style = style,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("editor-mark-modeline"),
+                )
+            }
+        }
+        IconButton(
+            onClick = onUndo,
+            enabled = canUndo && !saving,
+            modifier = Modifier
+                .testTag("editor-undo")
+                .semantics { contentDescription = undoLabel },
+        ) {
+            Text(
+                text = "↶",
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = FontFamily.Default,
+            )
+        }
+        IconButton(
+            onClick = onRedo,
+            enabled = canRedo && !saving,
+            modifier = Modifier
+                .testTag("editor-redo")
+                .semantics { contentDescription = redoLabel },
+        ) {
+            Text(
+                text = "↷",
+                style = MaterialTheme.typography.titleMedium,
+                fontFamily = FontFamily.Default,
+            )
+        }
+        // Сохранение — иконка «дискета»; disabled на чистом/сохраняющемся
+        // буфере (T-029/T-030), как прежняя кнопка верхней панели.
+        IconButton(
+            onClick = onSave,
+            enabled = dirty && !saving,
+            modifier = Modifier
+                .testTag("editor-save")
+                .semantics { contentDescription = saveLabel },
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_editor_save),
+                contentDescription = null,
             )
         }
     }
+}
+
+/**
+ * Пояснение потерянного фокуса сужения (S-017 FR-9, T-103).
+ *
+ * Сам баннер «Сужено: …» и «Показать весь файл» переехали в единую строку
+ * статуса (T-317); здесь остаётся только сообщение о сброшенном фокусе — оно
+ * появляется один раз и не является постоянным сегментом строки.
+ */
+@Composable
+private fun NarrowFocusLostBanner(narrowing: EditorNarrowingState) {
+    if (!narrowing.focusLost) return
+    Text(
+        text = stringResource(R.string.outline_narrow_focus_lost),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .testTag("editor-narrow-focus-lost"),
+    )
 }
 
 @Composable
