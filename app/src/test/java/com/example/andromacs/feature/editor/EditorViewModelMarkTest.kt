@@ -147,12 +147,18 @@ class EditorViewModelMarkTest {
     }
 
     @Test
-    fun `repeated setMark moves the mark to the new point`() = runTest {
+    fun `repeated setMark deactivates the region like Emacs`() = runTest {
+        // S-059 FR-2 / dogfood 2026-12-06: повторный C-SPC снимает регион
+        // (Emacs deactivate-mark). Без этого регион «залипал» после M-w и
+        // следующий C-y заменял бы выделение вместо вставки в точку.
         val viewModel = loaded("hello world\n")
         viewModel.setMark(0)
         viewModel.setMark(6)
+        assertFalse(viewModel.markState.value.active)
+        assertNull(viewModel.markState.value.mark)
+        // Третий C-SPC снова ставит mark в текущую точку.
+        viewModel.setMark(6)
         assertEquals(6, viewModel.markState.value.mark)
-        assertEquals(6, viewModel.markState.value.start)
     }
 
     // --- M-w / C-y / M-y ----------------------------------------------------
@@ -168,6 +174,58 @@ class EditorViewModelMarkTest {
         // Copy does not touch the buffer.
         assertEquals("hello world\n", viewModel.text())
         assertFalse(viewModel.isDirty)
+    }
+
+    @Test
+    fun `killRingSave deactivates the mark and leaves point at the region end`() = runTest {
+        // Dogfood 2026-12-06: после копирования регион снимается, курсор —
+        // на конце копии, поэтому C-y вставляет ПОСЛЕ неё, а не заменяет её.
+        val viewModel = loaded("hello world\n")
+        viewModel.setMark(0)
+        viewModel.move(EmacsMotion.Command.FORWARD_WORD, 0) // point = 5
+        assertEquals("hello", viewModel.killRingSaveAtPoint(5))
+        assertFalse(viewModel.markState.value.active)
+        val request = requireNotNull(viewModel.selectionRequest.value)
+        assertEquals(5, request.start)
+        assertEquals(5, request.end)
+
+        // Копируем-вставляем сценарием владельца: точка 5, вставка в 5.
+        val inserted = requireNotNull(viewModel.yank(5))
+        assertEquals(5, inserted.start)
+        assertEquals("hellohello world\n", viewModel.text())
+    }
+
+    @Test
+    fun `owner scenario two kills then yank`() = runTest {
+        // Точная последовательность instrumented-теста yank-pop.
+        val viewModel = loaded("one two\n")
+        viewModel.setMark(0)
+        viewModel.move(EmacsMotion.Command.FORWARD_WORD, 0)      // 3
+        assertEquals("one", viewModel.killRingSaveAtPoint(3))
+        viewModel.clearMark()
+        viewModel.move(EmacsMotion.Command.BEGINNING_OF_BUFFER, 3) // 0
+        viewModel.move(EmacsMotion.Command.FORWARD_WORD, 0)      // 3
+        viewModel.move(EmacsMotion.Command.FORWARD_WORD, 3)      // 7
+        viewModel.setMark(7)
+        viewModel.move(EmacsMotion.Command.BACKWARD_WORD, 7)     // 4
+        assertEquals(4, viewModel.markState.value.start)
+        assertEquals(7, viewModel.markState.value.endExclusive)
+        assertEquals("two", viewModel.killRingSaveAtPoint(4))
+        assertEquals("two", viewModel.killRingHead())
+        viewModel.move(EmacsMotion.Command.END_OF_BUFFER, 4)     // 8
+        // Текст был "one two\n" (8 символов, БЕЗ завершающего перевода
+        // строки): M-> = 8, вставка добавляет строку без финального `\n` —
+        // буфер сохраняет отсутствие финального перевода строки (T-027).
+        val inserted = viewModel.yank(8)
+        assertNotNull(inserted)
+        assertEquals("one two\ntwo", viewModel.text())
+    }
+
+    @Test
+    fun `killRingSave with no mark copies nothing`() = runTest {
+        val viewModel = loaded("hello\n")
+        assertNull(viewModel.killRingSaveAtPoint(3))
+        assertNull(viewModel.killRingHead())
     }
 
     @Test

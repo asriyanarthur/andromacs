@@ -1645,14 +1645,27 @@ class EditorViewModel(
         val loaded = _state.value as? EditorState.Loaded ?: return false
         val limit = loaded.buffer.editableText().length
         val target = point.coerceIn(0, limit)
-        // Emacs: повторный C-SPC на уже стоящем mark снимает его (deactivate);
-        // здесь проще и предсказуемее — mark переставляется в point. Спека
-        // S-059 FR-2 требует именно перестановку.
+        if (mark != null) {
+            // Emacs `deactivate-mark`: повторный C-SPC снимает регион. Иначе
+            // активный регион после M-w «залипал» и следующий C-y заменял бы
+            // выделение вместо вставки в точку (dogfood-вопрос 2026-12-06).
+            mark = null
+            lastYank = null
+            publishMarkState(null, target)
+            return true
+        }
         mark = target
         lastYank = null
         publishMarkState(target, target)
         return true
     }
+
+    /**
+     * `M-w` без явного диапазона (S-059 FR-4): копирует активный регион
+     * `[mark, point]` и, как Emacs `kill-ring-save`, **снимает** mark, оставляя
+     * point на конце региона. `null` — региона нет или он пуст.
+     */
+    fun killRingSaveAtPoint(point: Int): String? = killRingSave(mark ?: point, point)
 
     /**
      * `M-w` — `kill-ring-save` (S-059 FR-4): копирует диапазон
@@ -1669,7 +1682,19 @@ class EditorViewModel(
         if (text.isEmpty()) return null
         killRing.push(text)
         lastYank = null
-        publishMarkState(mark ?: region.start, region.endExclusive)
+        // Emacs `kill-ring-save` деактивирует mark; point встаёт на конец
+        // скопированного региона, чтобы следующий C-y/RET/движение шли оттуда
+        // (а не от начала, как было до 2026-12-06).
+        mark = null
+        selectionStart = region.endExclusive
+        selectionEnd = region.endExclusive
+        selectionToken++
+        _selectionRequest.value = EditorSelectionRequest(
+            start = region.endExclusive,
+            end = region.endExclusive,
+            token = selectionToken,
+        )
+        publishMarkState(null, region.endExclusive)
         return text
     }
 

@@ -661,6 +661,12 @@ class AgendaViewModel(
         val current = _state.value
         val rows = rowKeys(current)
         if (rows.isEmpty()) return false
+        if (current.markKey != null) {
+            // Emacs `deactivate-mark`: повторный C-SPC снимает регион
+            // (dogfood-вопрос 2026-12-06: активный регион «залипал»).
+            _state.value = current.copy(markKey = null)
+            return true
+        }
         val anchor = current.cursorKey?.takeIf { it in rows } ?: rows.first()
         _state.value = current.copy(cursorKey = anchor, markKey = anchor)
         lastCursorIndex = AgendaCursor.indexOf(AgendaLayout.items(current), anchor)

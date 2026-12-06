@@ -136,6 +136,22 @@ class AgendaMarkRegionTest {
     }
 
     @Test
+    fun repeatedSetMarkDeactivatesTheRegion() = runTest(mainDispatcher) {
+        // Dogfood 2026-12-06: повторный C-SPC снимает регион (deactivate-mark).
+        val viewModel = viewModel(groups(entry(1, "one"), entry(5, "two")))
+        viewModel.refresh()
+        advanceUntilIdle()
+        viewModel.setMark()
+        assertNotNull(viewModel.state.value.markKey)
+        assertTrue(viewModel.setMark())
+        assertNull(viewModel.state.value.markKey)
+        assertNull(viewModel.regionRowsOf(viewModel.state.value))
+        // Следующий C-SPC снова ставит регион.
+        assertTrue(viewModel.setMark())
+        assertNotNull(viewModel.state.value.markKey)
+    }
+
+    @Test
     fun setMarkOnAnEmptyAgendaIsInert() = runTest(mainDispatcher) {
         val viewModel = viewModel(AgendaGroups())
         viewModel.refresh()

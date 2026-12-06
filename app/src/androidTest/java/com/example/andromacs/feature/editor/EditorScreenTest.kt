@@ -1935,8 +1935,25 @@ class EditorScreenTest {
         assertEquals("hello", clipboardText())
         // Копия не меняет буфер.
         composeRule.onNodeWithTag("editor-text").assertTextContains("hello world", substring = true)
-        // Modeline региона виден (S-059 §7).
-        composeRule.onNodeWithTag("editor-mark-modeline").assertIsDisplayed()
+        // S-059 FR-4 / dogfood 2026-12-06: M-w снимает регион (Emacs
+        // kill-ring-save деактивирует mark) — modeline исчезает.
+        composeRule.onNodeWithTag("editor-mark-modeline").assertDoesNotExist()
+    }
+
+    @Test
+    fun emacsMark_copyThenYank_insertsAfterTheCopiedText() {
+        // Сценарий владельца: C-SPC, M-f, M-w, затем прыжок вниз и C-y —
+        // вставка НЕ заменяет регион (он уже снят) и идёт от нового курсора.
+        setRouteContent("hello world\n")
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_SPACE, AndroidKeyEvent.META_CTRL_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_F, AndroidKeyEvent.META_ALT_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_W, AndroidKeyEvent.META_ALT_ON)
+        // C-n — строка ниже; C-y вставляет «hello» в начало той строки.
+        pressKey(AndroidKeyEvent.KEYCODE_N, AndroidKeyEvent.META_CTRL_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_Y, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.onNodeWithTag("editor-text")
+            .assertTextContains("hello world\nhello", substring = true)
     }
 
     @Test
@@ -1982,13 +1999,13 @@ class EditorScreenTest {
         pressKey(AndroidKeyEvent.KEYCODE_SPACE, AndroidKeyEvent.META_CTRL_ON)
         pressKey(AndroidKeyEvent.KEYCODE_B, AndroidKeyEvent.META_ALT_ON)
         pressKey(AndroidKeyEvent.KEYCODE_W, AndroidKeyEvent.META_ALT_ON)
-        // В конец буфера (M-> — точка 8, перед финальным `\n`): C-y вставляет
-        // «two» в строку, M-y — заменяет её более старым kill-ом «one».
+        // В конец буфера (M-> = точка 8, ЗА финальным `\n`): C-y добавляет
+        // новую строку «two», M-y заменяет её более старым kill-ом «one».
         pressKey(AndroidKeyEvent.KEYCODE_PERIOD, AndroidKeyEvent.META_ALT_ON or AndroidKeyEvent.META_SHIFT_ON)
         pressKey(AndroidKeyEvent.KEYCODE_Y, AndroidKeyEvent.META_CTRL_ON)
-        composeRule.onNodeWithTag("editor-text").assertTextContains("one twotwo", substring = true)
+        composeRule.onNodeWithTag("editor-text").assertTextContains("one two\ntwo", substring = true)
         pressKey(AndroidKeyEvent.KEYCODE_Y, AndroidKeyEvent.META_ALT_ON)
-        composeRule.onNodeWithTag("editor-text").assertTextContains("one twoone", substring = true)
+        composeRule.onNodeWithTag("editor-text").assertTextContains("one two\none", substring = true)
     }
 
     @Test

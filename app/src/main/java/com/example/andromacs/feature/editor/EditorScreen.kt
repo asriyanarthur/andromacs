@@ -1807,7 +1807,16 @@ private fun EditorContent(
                     fieldOrigin() + selection.min to fieldOrigin() + selection.max
                 }
                 val copied = onKillRingSave(start, end)
-                if (copied == null) noMarkBanner = true else clipboard.setText(AnnotatedString(copied))
+                if (copied == null) {
+                    noMarkBanner = true
+                } else {
+                    clipboard.setText(AnnotatedString(copied))
+                    val point = minOf(start, end) + copied.length
+                    imeStaleSelection = fieldValue.selection
+                    val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
+                    fieldValue = fieldValue.copy(selection = TextRange(local))
+                    absoluteSelection = TextRange(point, point)
+                }
             }
             MxCommands.YANK -> onYank(absoluteCursorOffset())?.let { applyInsertedRegion(it) }
             MxCommands.YANK_POP -> onYankPop()?.let { applyInsertedRegion(it) }
@@ -2270,6 +2279,14 @@ private fun EditorContent(
                     noMarkBanner = true
                 } else {
                     clipboard.setText(AnnotatedString(copied))
+                    // Emacs `kill-ring-save` снимает mark, point — на конце
+                    // региона: поле получает схлопнутый курсор СИНХРОННО
+                    // (T-272), следующий C-y/движение идут оттуда.
+                    val point = minOf(start, end) + copied.length
+                    imeStaleSelection = fieldValue.selection
+                    val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
+                    fieldValue = fieldValue.copy(selection = TextRange(local))
+                    absoluteSelection = TextRange(point, point)
                 }
             }
             // S-059 FR-5: C-y — вставка головы ring в point (регион заменяется).
