@@ -43,6 +43,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -127,6 +128,7 @@ import com.example.andromacs.feature.projectreplace.ProjectReplacePhase
 import com.example.andromacs.feature.projectreplace.ProjectReplaceSession
 import com.example.andromacs.feature.projectreplace.ProjectReplaceState
 import com.example.andromacs.ui.edit.Region
+import com.example.andromacs.ui.keys.MetaPrefix
 import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.scroll.MatchScrollPosition
 import com.example.andromacs.ui.theme.AppMono
@@ -1221,6 +1223,10 @@ private fun EditorContent(
     // S-059 FR-4/§7 (T-314): «Mark is not set» — авто-скрывающийся баннер
     // (паттерн editor-mx-no-headline), без модального диалога.
     var noMarkBanner by remember { mutableStateOf(false) }
+    // S-058 FR-6 (T-313): префикс `M-s` (occur) между key-событием и
+    // IME-коммитом; тик — рекомпозиция поля после отклонённого коммита.
+    val metaPrefix = remember { MetaPrefix() }
+    var imeResyncTick by remember { mutableIntStateOf(0) }
     val clipboard = LocalClipboardManager.current
     LaunchedEffect(noMarkBanner) {
         if (noMarkBanner) {
@@ -2399,6 +2405,27 @@ private fun EditorContent(
                     val ctrl = event.isCtrlPressed
                     // Alt на Android даёт ALT_ON; Meta-клавиатура — META_ON.
                     val alt = event.isAltPressed || event.isMetaPressed
+                    // S-058 FR-6 (T-313): `M-s` — префикс search-map; `o` после
+                    // него — occur, любой другой символ поглощается. KeyDown
+                    // потребляется целиком — в буфер ничего не попадает.
+                    val eventCode = event.utf16CodePoint
+                    val eventChar = if (eventCode == 0) null else eventCode.toChar()
+                    if (onOccur != null) {
+                        if (MetaPrefix.isMetaS(event.key, eventChar, ctrl, alt)) {
+                            metaPrefix.arm()
+                            return@onPreviewKeyEvent true
+                        }
+                        if (metaPrefix.isArmed) {
+                            return@onPreviewKeyEvent when (metaPrefix.take(eventChar)) {
+                                MetaPrefix.Take.ABSORBED -> true
+                                MetaPrefix.Take.OCCUR -> {
+                                    onOccur()
+                                    true
+                                }
+                                MetaPrefix.Take.PASS -> false
+                            }
+                        }
+                    }
                     if (!ctrl && !alt) {
                         false
                     } else {
@@ -2516,9 +2543,36 @@ private fun EditorContent(
                 .toDp()
         }
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            // T-313: после отклонённого IME-коммита (второй ключ `M-s`) поле
+            // должно пересобраться — value-based API сверяет своё внутреннее
+            // состояние с value только при рекомпозиции, иначе «поглощённый»
+            // символ остался бы в поле. Чтение тика — и есть эта рекомпозиция.
+            @Suppress("UNUSED_EXPRESSION")
+            imeResyncTick
             BasicTextField(
                 value = fieldValue,
                 onValueChange = { value ->
+                    // S-058 FR-6 (T-313): после `M-s` одиночный символ — вторая
+                    // клавиша префикса (`o` = occur); в буфер не вставляется.
+                    // Экранная клавиатура присылает `Alt+s` key-событием, а
+                    // вторую букву — IME-коммитом.
+                    if (metaPrefix.isArmed) {
+                        val inserted = EmacsKey.insertedChar(fieldValue, value)
+                        if (inserted != null) {
+                            when (metaPrefix.take(inserted)) {
+                                MetaPrefix.Take.ABSORBED -> {
+                                    imeResyncTick += 1
+                                    return@BasicTextField
+                                }
+                                MetaPrefix.Take.OCCUR -> {
+                                    imeResyncTick += 1
+                                    onOccur?.invoke()
+                                    return@BasicTextField
+                                }
+                                MetaPrefix.Take.PASS -> Unit
+                            }
+                        }
+                    }
                     // T-272: selection-only эхо IME со старым курсором после
                     // потреблённого commit не применяем (откат выборки).
                     val stale = imeStaleSelection

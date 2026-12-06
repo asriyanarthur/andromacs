@@ -2050,4 +2050,127 @@ class EditorScreenTest {
         pressKey(AndroidKeyEvent.KEYCODE_G, AndroidKeyEvent.META_CTRL_ON)
         composeRule.onNodeWithTag("editor-mark-modeline").assertDoesNotExist()
     }
+    // ------------------------------------------------------------------
+    // S-058 FR-6 (T-313): M-s o — occur из Emacs
+    // ------------------------------------------------------------------
+
+    private fun editorFieldText(): String =
+        composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
+            .config[SemanticsProperties.EditableText].text
+
+    @Test
+    fun metaS_o_opensOccur_hardwarePath_nothingIsInserted() {
+        // Аппаратная клавиатура: Alt+s, затем `o` — оба key-события; диалог
+        // occur открыт, буфер без `s`/`o`.
+        val controller = OccurController()
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorRoute(
+                    relativePath = "todo.org",
+                    repository = FakeRouteRepository("ab\ncd\n"),
+                    saveRepository = FakeRouteSaveRepository(),
+                    bufferRegistry = BufferRegistry(),
+                    onBack = {},
+                    occurController = controller,
+                )
+            }
+        }
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
+        }
+        emacsFocusAndHome()
+
+        pressKey(AndroidKeyEvent.KEYCODE_S, AndroidKeyEvent.META_ALT_ON)
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag("occur-input").fetchSemanticsNodes().apply {
+            assertTrue("один M-s диалог не открывает", isEmpty())
+        }
+        assertEquals("ab\ncd\n", editorFieldText())
+
+        pressKey(AndroidKeyEvent.KEYCODE_O)
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("occur-input").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Диалог закрываем контроллером (как «Назад»).
+        composeRule.runOnUiThread { controller.close() }
+        composeRule.waitForIdle()
+        assertEquals("буквы префикса в буфер не попали", "ab\ncd\n", editorFieldText())
+    }
+
+    @Test
+    fun metaS_otherKey_isAbsorbed_nothingIsInserted() {
+        // M-s x — «undefined key»: символ поглощён, occur не открывается,
+        // следующая буква — обычный ввод.
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorRoute(
+                    relativePath = "todo.org",
+                    repository = FakeRouteRepository("ab\ncd\n"),
+                    saveRepository = FakeRouteSaveRepository(),
+                    bufferRegistry = BufferRegistry(),
+                    onBack = {},
+                    occurController = OccurController(),
+                )
+            }
+        }
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
+        }
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_S, AndroidKeyEvent.META_ALT_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_X)
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag("occur-input").fetchSemanticsNodes().apply {
+            assertTrue("после M-s x occur не открывается", isEmpty())
+        }
+        assertEquals("ab\ncd\n", editorFieldText())
+        pressKey(AndroidKeyEvent.KEYCODE_X)
+        composeRule.waitForIdle()
+        assertEquals("ввод снова обычный", "xab\ncd\n", editorFieldText())
+    }
+
+    @Test
+    fun metaS_o_opensOccur_imePath_absorbedLetterDoesNotLinger() {
+        // Unexpected Keyboard: Alt+s — key-событие, `o` — IME-коммит. Вторая
+        // буква не вставляется и не «зависает» во внутреннем состоянии поля:
+        // следующий ввод не приносит её с собой.
+        val controller = OccurController()
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorRoute(
+                    relativePath = "todo.org",
+                    repository = FakeRouteRepository("ab\ncd\n"),
+                    saveRepository = FakeRouteSaveRepository(),
+                    bufferRegistry = BufferRegistry(),
+                    onBack = {},
+                    occurController = controller,
+                )
+            }
+        }
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
+        }
+        emacsFocusAndHome()
+
+        pressKey(AndroidKeyEvent.KEYCODE_S, AndroidKeyEvent.META_ALT_ON)
+        composeRule.onNodeWithTag("editor-text").performTextInput("o")
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("occur-input").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.runOnUiThread { controller.close() }
+        composeRule.waitForIdle()
+        assertEquals("ab\ncd\n", editorFieldText())
+
+        // Поглощённый символ не «всплывает» со следующим вводом.
+        pressKey(AndroidKeyEvent.KEYCODE_S, AndroidKeyEvent.META_ALT_ON)
+        composeRule.onNodeWithTag("editor-text").performTextInput("x")
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag("occur-input").fetchSemanticsNodes().apply {
+            assertTrue(isEmpty())
+        }
+        assertEquals("ab\ncd\n", editorFieldText())
+        composeRule.onNodeWithTag("editor-text").performTextInput("z")
+        composeRule.waitForIdle()
+        assertEquals("zab\ncd\n", editorFieldText())
+    }
 }

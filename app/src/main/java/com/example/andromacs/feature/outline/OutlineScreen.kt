@@ -1134,6 +1134,9 @@ fun OutlineScreen(
         surface = ScreenSurface.OUTLINE,
         panelOpen = findOpen,
         dialogOpen = mxSheetOpen || narrowDialogOpen || engineDialogOpen,
+        // S-058 FR-6 (T-313): `M-s o` — тот же occur, что M-x `occur`; без
+        // буфера (нет onOccur) префикс поверхность не принимает.
+        onMetaSOccur = onOccur?.let { occur -> { occur() } },
     ) { key, source ->
         when (key) {
             EmacsScreenKey.MX -> {

@@ -2396,4 +2396,39 @@ class OutlineScreenTest {
             assertTrue("C-g закрывает панель", isEmpty())
         }
     }
+    @Test
+    fun metaS_o_opensOccur_onBothKeyPaths_andMetaSOtherIsAbsorbed() {
+        // S-058 FR-6 (T-313): `M-s o` — тот же occur, что M-x; опечатка после
+        // `M-s` поглощается; M-x occur продолжает работать.
+        var occurs = 0
+        composeRule.setContent { LoadedOutline(onOccur = { occurs++ }) }
+        composeRule.waitForIdle()
+        composeRule.focusScreenKeys()
+
+        // Аппаратная клавиатура: Alt+s и `o` — key-события.
+        composeRule.pressScreenKey(Key.S, alt = true)
+        composeRule.runOnIdle { assertEquals("один M-s — ничего не открывает", 0, occurs) }
+        composeRule.pressScreenKey(Key.O)
+        composeRule.runOnIdle { assertEquals(1, occurs) }
+
+        // Unexpected Keyboard: Alt+s — key-событие, `o` — IME-коммит.
+        composeRule.pressScreenKey(Key.S, alt = true)
+        composeRule.onNodeWithTag("emacs-ime-field", useUnmergedTree = true).performTextInput("o")
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals(2, occurs) }
+
+        // M-s x — «undefined key»: символ поглощён, префикс сброшен.
+        composeRule.pressScreenKey(Key.S, alt = true)
+        composeRule.pressScreenKey(Key.X)
+        composeRule.pressScreenKey(Key.O)
+        composeRule.runOnIdle { assertEquals("после M-s x строка o — обычная клавиша", 2, occurs) }
+
+        // M-x occur — прежний вход (запрет задачи).
+        composeRule.onNodeWithTag("outline-mx-fab").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("mx-item-occur", useUnmergedTree = true).performClick()
+        composeRule.runOnIdle { assertEquals(3, occurs) }
+    }
 }

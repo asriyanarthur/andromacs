@@ -77,6 +77,9 @@ class EmacsKeyboardHost internal constructor(
  * @param surfaceKeys клавиши самой поверхности ([ScreenRawKey]): до общего
  *   resolve и только пока фокус у контента (панель/диалог владеют
  *   клавиатурой, FR-7); `true` — клавиша потреблена
+ * @param onMetaSOccur `M-s o` = occur (S-058 FR-6, T-313): `null` — поверхность
+ *   префикс `M-s` не принимает; иначе хост держит [MetaPrefix] между
+ *   key-событием и IME-коммитом и вызывает колбэк на `M-s o`
  * @param onKey исполнение экранной команды: `(key, source) -> consumed`
  *   (последний параметр — экраны передают его trailing-лямбдой)
  */
@@ -86,6 +89,7 @@ fun rememberEmacsKeyboardHost(
     panelOpen: Boolean = false,
     dialogOpen: Boolean = false,
     surfaceKeys: ((ScreenRawKey) -> Boolean)? = null,
+    onMetaSOccur: (() -> Unit)? = null,
     onKey: (EmacsScreenKey, String) -> Boolean,
 ): EmacsKeyboardHost {
     val imeFocus = remember { FocusRequester() }
@@ -93,8 +97,16 @@ fun rememberEmacsKeyboardHost(
     val keyboard = LocalSoftwareKeyboardController.current
     val keyHandler by rememberUpdatedState(onKey)
     val surfaceHandler by rememberUpdatedState(surfaceKeys)
+    val occurHandler by rememberUpdatedState(onMetaSOccur)
+    // S-058 FR-6 (T-313): префикс M-s живёт в композиции экрана — смена экрана
+    // убивает его; открытая панель/диалог сбрасывают (префикс не «протекает»
+    // через навигацию).
+    val metaPrefix = remember { MetaPrefix() }
     val panel by rememberUpdatedState(panelOpen)
     val dialog by rememberUpdatedState(dialogOpen)
+    LaunchedEffect(panel, dialog) {
+        if (panel || dialog) metaPrefix.reset()
+    }
 
     val showKeyboard: () -> Unit = {
         if (!dialog) {
@@ -117,6 +129,25 @@ fun rememberEmacsKeyboardHost(
             panelOpen = panel,
             dialogOpen = dialog,
         )
+        // S-058 FR-6 (T-313): `M-s` — префикс search-map; вторая клавиша
+        // приходит сюда же — key-событием или IME-коммитом.
+        val onOccur = occurHandler
+        if (onOccur != null && !panel && !dialog) {
+            if (MetaPrefix.isMetaS(key, char, ctrl, alt)) {
+                metaPrefix.arm()
+                return true
+            }
+            if (metaPrefix.isArmed) {
+                when (metaPrefix.take(char)) {
+                    MetaPrefix.Take.ABSORBED -> return true
+                    MetaPrefix.Take.OCCUR -> {
+                        onOccur()
+                        return true
+                    }
+                    MetaPrefix.Take.PASS -> Unit
+                }
+            }
+        }
         // Клавиши поверхности — первыми и только при фокусе у контента: панель/
         // диалог владеют клавиатурой (FR-7), в их полях буквы остаются буквами.
         if (!panel && !dialog) {
