@@ -16,6 +16,8 @@ import com.example.andromacs.core.parser.AgendaGroups
 import com.example.andromacs.core.parser.AgendaDayGroup
 import com.example.andromacs.core.parser.AgendaSection
 import com.example.andromacs.core.parser.AgendaSectionData
+import com.example.andromacs.ui.list.ListCursor
+import com.example.andromacs.ui.theme.OrgFaces
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -106,6 +108,11 @@ data class AgendaUiState(
      * filters; the screen paints the row and the keyboard layer moves it.
      */
     val cursorKey: String? = null,
+    /**
+     * Mark-строка региона повестки (S-059 FR-3, T-315): layout-ключ строки,
+     * `null` — региона нет. Регион = `[cursorKey, markKey]` по строкам.
+     */
+    val markKey: String? = null,
 ) {
     /**
      * Sections visible in the selected view mode (T-249); empty sections are
@@ -638,6 +645,80 @@ class AgendaViewModel(
     fun clearCursor() {
         lastCursorIndex = null
         _state.value = _state.value.copy(cursorKey = null)
+    }
+
+    // --- mark/region повестки (S-059 FR-3/FR-4, T-315) ---------------------
+
+    /** Строки списка в порядке отображения (ключи настоящих строк, без заголовков). */
+    private fun rowKeys(state: AgendaUiState): List<String> =
+        AgendaCursor.rowKeys(AgendaLayout.items(state))
+
+    /**
+     * `C-SPC` повестки (S-059 FR-2/FR-3): mark = строка под курсором; без
+     * курсора — первая строка (Emacs: mark в point). `false` — списка нет.
+     */
+    fun setMark(): Boolean {
+        val current = _state.value
+        val rows = rowKeys(current)
+        if (rows.isEmpty()) return false
+        val anchor = current.cursorKey?.takeIf { it in rows } ?: rows.first()
+        _state.value = current.copy(cursorKey = anchor, markKey = anchor)
+        lastCursorIndex = AgendaCursor.indexOf(AgendaLayout.items(current), anchor)
+            .takeIf { it >= 0 }
+        return true
+    }
+
+    /** Снимает регион повестки (S-059 FR-2: `C-g`, тап, смена экрана). */
+    fun clearMark() {
+        if (_state.value.markKey == null) return
+        _state.value = _state.value.copy(markKey = null)
+    }
+
+    /** Whether a region is active in the agenda (S-059 FR-3). */
+    val markActive: Boolean get() = _state.value.markKey != null
+
+    /**
+     * Строки региона повестки `[markKey, cursorKey]` INCLUSIVE, либо `null` —
+     * региона нет. Порядок нормализован; устаревшие ключи прижимаются.
+     */
+    fun regionRowsOf(state: AgendaUiState): IntRange? {
+        val mark = state.markKey ?: return null
+        return ListCursor.regionRows(rowKeys(state), mark, state.cursorKey)
+    }
+
+    /**
+     * Текст региона (S-059 FR-4): для каждой строки диапазона — её
+     * **отображаемый** текст Emacs-формата строки повестки (`AgendaWeekText`
+     * / `AgendaRowText` без faces), строка на запись. Копия берётся из модели,
+     * а не из Compose (S-059 NFR-1). `null` — региона нет / списка нет.
+     */
+    fun regionText(faces: OrgFaces): String? {
+        val state = _state.value
+        val rows = regionRowsOf(state) ?: return null
+        val items = AgendaLayout.items(state).filterIsInstance<AgendaLayoutItem.Row>()
+        if (items.isEmpty()) return null
+        val byRow = items
+        // reindex: region rows are row ordinals; map them to the row objects.
+        val ordered = AgendaCursor.rowKeys(AgendaLayout.items(state))
+        val text = rows.mapNotNull { index ->
+            val key = ordered.getOrNull(index) ?: return@mapNotNull null
+            byRow.firstOrNull { it.key == key }?.let { row ->
+                if (state.viewMode == AgendaViewMode.DATES) {
+                    AgendaWeekText.row(
+                        entry = row.entry,
+                        categoryWidth = row.categoryWidth,
+                        timeCell = row.timeCell,
+                        leader = row.leader,
+                        leaderFace = row.leaderFace,
+                        faces = faces,
+                    ).text
+                } else {
+                    AgendaRowText.row(row.entry, state.today, faces).text
+                }
+            }
+        }
+        if (text.isEmpty()) return null
+        return text.joinToString("\n")
     }
 
     /** Entry under the cursor, or `null`. */

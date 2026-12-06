@@ -22,7 +22,7 @@
 | [T-312](tasks/T-312-isearch-all-modes.md) — isearch во всех режимах | S-058 | M79 | `todo` |
 | [T-313](tasks/T-313-meta-s-occur.md) — `M-s o` = occur | S-058 | M79 | `todo` |
 | [T-314](tasks/T-314-editor-mark-kill-ring.md) — kill-ring и mark в редакторе | [S-059](specs/S-059-mark-copy-yank.md) | M80 | `in-progress` |
-| [T-315](tasks/T-315-list-selection.md) — выделение строк в списках | S-059 | M80 | `todo` |
+| [T-315](tasks/T-315-list-selection.md) — выделение строк в списках (повестка — готово; остальные 4 — после T-310) | S-059 | M80 | `in-progress` |
 | [T-316](tasks/T-316-version-point-mark.md) — point/mark в просмотре версии | S-059 | M80 | `todo` |
 
 Дальше — по новому запросу: новая спека → task-файлы → реализация.

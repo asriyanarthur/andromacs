@@ -220,6 +220,8 @@
     <!-- S-059 FR-4/§7 (T-314): mark/region + kill-ring редактора. -->
     <string name="editor_no_mark">Mark is not set</string>
     <string name="editor_mark_region">Mark · регион %1$d</string>
+    <!-- S-059 FR-3/§7 (T-315): модель регион-строк повестки. -->
+    <string name="agenda_mark_region">Mark · строк %1$d</string>
     <string name="mx_desc_set_mark_command">Поставить mark (начало региона)</string>
     <string name="mx_desc_kill_ring_save">Скопировать регион</string>
     <string name="mx_desc_yank">Вставить последнее скопированное</string>

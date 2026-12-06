@@ -2486,6 +2486,114 @@ class AgendaScreenTest {
         composeRule.waitForIdle()
     }
 
+    // ------------------------------------------------------------------
+    // S-059 FR-3/FR-4 (T-315): mark/region повестки — C-SPC/N/M-w.
+    // ------------------------------------------------------------------
+
+    /** Хостит повестку с живым mark/областью: колбэки держат состояние. */
+    private fun setRegionContent(
+        rows: AgendaGroups,
+        viewState: Boolean = true,
+    ): () -> AgendaUiState {
+        // Состояние живёт в тесте: после performKeyInput читаем свежий снимок.
+        lateinit var stateRef: androidx.compose.runtime.MutableState<AgendaUiState>
+        composeRule.setContent {
+            AndromacsTheme {
+                var cursor by remember { mutableStateOf<String?>(null) }
+                var mark by remember { mutableStateOf<String?>(null) }
+                val s = AgendaUiState(groups = rows, loading = false, today = today, cursorKey = cursor)
+                stateRef = androidx.compose.runtime.mutableStateOf(s.copy(markKey = mark))
+                AgendaScreen(
+                    state = s.copy(markKey = mark),
+                    onCursorMove = { delta, _ ->
+                        val keys = AgendaCursor.rowKeys(AgendaLayout.items(s))
+                        if (keys.isNotEmpty()) {
+                            val idx = cursor?.let { keys.indexOf(it) }?.takeIf { it >= 0 } ?: 0
+                            cursor = keys[(idx + delta).coerceIn(0, keys.lastIndex)]
+                        }
+                    },
+                    onSetMark = {
+                        val keys = AgendaCursor.rowKeys(AgendaLayout.items(s))
+                        if (keys.isEmpty()) {
+                            false
+                        } else {
+                            val anchor = cursor?.takeIf { it in keys } ?: keys.first()
+                            cursor = anchor
+                            mark = anchor
+                            true
+                        }
+                    },
+                    onClearMark = { mark = null },
+                    regionRows = { st ->
+                        val keys = AgendaCursor.rowKeys(AgendaLayout.items(s))
+                        val m = mark ?: return@AgendaScreen null
+                        com.example.andromacs.ui.list.ListCursor.regionRows(keys, m, cursor)
+                    },
+                    regionText = { _ ->
+                        val keys = AgendaCursor.rowKeys(AgendaLayout.items(s))
+                        val m = mark ?: return@AgendaScreen null
+                        val range = com.example.andromacs.ui.list.ListCursor.regionRows(keys, m, cursor)
+                            ?: return@AgendaScreen null
+                        val byKey = AgendaLayout.items(s)
+                            .filterIsInstance<AgendaLayoutItem.Row>().associateBy { it.key }
+                        range.mapNotNull { byKey[keys[it]]?.entry?.headline }.joinToString("\n")
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        return { stateRef.value }
+    }
+
+    private fun pressKeyWithModifier(key: Key, ctrl: Boolean = false, alt: Boolean = false, shift: Boolean = false) {
+        composeRule.onRoot().performKeyInput {
+            if (ctrl) keyDown(Key.CtrlLeft)
+            if (alt) keyDown(Key.AltLeft)
+            if (shift) keyDown(Key.ShiftLeft)
+            keyDown(key)
+            keyUp(key)
+            if (shift) keyUp(Key.ShiftLeft)
+            if (alt) keyUp(Key.AltLeft)
+            if (ctrl) keyUp(Key.CtrlLeft)
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun region_ctrlSpaceMarksRow_nExtends_modelineShowsCount() {
+        setRegionContent(
+            AgendaGroups(today = (0 until 5).map { entry("Row $it", line = it) }),
+        )
+        // Курсор на первой строке (S-053 FR-9 падает на первый ряд).
+        pressKeyWithModifier(Key.Spacebar, ctrl = true)
+        composeRule.onNodeWithTag("agenda-mark-modeline").assertIsDisplayed()
+        pressKeyWithModifier(Key.N)
+        pressKeyWithModifier(Key.N)
+        // 3 строки региона (0..2): modeline сообщает число строк.
+        composeRule.onNodeWithTag("agenda-mark-modeline")
+            .assertTextContains(context.getString(R.string.agenda_mark_region, 3), substring = true)
+    }
+
+    @Test
+    fun region_ctrlGclearsTheRegion() {
+        setRegionContent(
+            AgendaGroups(today = (0 until 3).map { entry("Row $it", line = it) }),
+        )
+        pressKeyWithModifier(Key.Spacebar, ctrl = true)
+        composeRule.onNodeWithTag("agenda-mark-modeline").assertIsDisplayed()
+        pressKeyWithModifier(Key.G, ctrl = true)
+        composeRule.onNodeWithTag("agenda-mark-modeline").assertDoesNotExist()
+    }
+
+    @Test
+    fun region_altWWithoutMarkShowsBanner() {
+        setRegionContent(
+            AgendaGroups(today = (0 until 3).map { entry("Row $it", line = it) }),
+        )
+        pressKeyWithModifier(Key.W, alt = true)
+        composeRule.onNodeWithTag("agenda-no-mark").assertIsDisplayed()
+    }
+
     /** Много строк одного дня: список длиннее экрана, прокрутка возможна. */
     private fun manyRowsGroups(count: Int = 200) = AgendaGroups(
         overdue = emptyList(),

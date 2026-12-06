@@ -60,12 +60,14 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -74,6 +76,7 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import android.content.res.Configuration
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -106,7 +109,9 @@ import com.example.andromacs.feature.mx.MxPaletteSheet
 import com.example.andromacs.ui.navigation.RightDrawerHost
 import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AppMono
+import com.example.andromacs.ui.list.ListKey
 import com.example.andromacs.ui.theme.LocalOrgFaces
+import com.example.andromacs.ui.theme.OrgFaces
 import com.example.andromacs.ui.theme.spanStyle
 import java.time.Instant
 import java.time.LocalDate
@@ -312,6 +317,12 @@ fun AgendaRoute(
         // FR-7 (ред. T-294): источник нажатия (`hardware`/`ime`) приходит из
         // экрана, иначе журнал врал бы `hardware` для экранной клавиатуры.
         onCursorMove = { delta, source -> viewModel.moveCursor(delta, source = source) },
+        // S-059 FR-3/FR-4 (T-315): регион повестки — в VM (переживает refresh,
+        // снимок с mark при смене вида снимается ниже).
+        onSetMark = { viewModel.setMark() },
+        onClearMark = { viewModel.clearMark() },
+        regionText = { faces -> viewModel.regionText(faces) },
+        regionRows = { state -> viewModel.regionRowsOf(state) },
         onTodoAtCursor = { source ->
             val entry = viewModel.cursorEntry()
             if (entry != null) {
@@ -420,6 +431,15 @@ fun AgendaScreen(
      */
     onCursorMove: (Int, String) -> Unit = { _, _ -> },
     /**
+     * S-059 FR-3 (T-315): `C-SPC` ставит mark на строку под курсором; `C-g`
+     * снимает. [regionText] собирает копию региона (M-w) из модели (faces —
+     * палитра экрана); [regionRows] — диапазон строк для подсветки.
+     */
+    onSetMark: () -> Boolean = { false },
+    onClearMark: () -> Unit = {},
+    regionText: (OrgFaces) -> String? = { null },
+    regionRows: (AgendaUiState) -> IntRange? = { null },
+    /**
      * S-053 FR-3: `org-todo` на строке под курсором (или постановка курсора).
      * Аргумент — источник нажатия для журнала FR-7 (`hardware` | `ime`).
      */
@@ -446,6 +466,14 @@ fun AgendaScreen(
     // S-038 FR-G2 (ред. M47, T-227): палитра M-x на повестке — только применимые
     // команды (org-capture). rememberSaveable: поворот экрана сохраняет sheet.
     var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
+    // S-059 FR-4/§7 (T-315): «Mark is not set» — авто-скрывающийся баннер.
+    var noMarkBanner by remember { mutableStateOf(false) }
+    LaunchedEffect(noMarkBanner) {
+        if (noMarkBanner) {
+            delay(3000)
+            noMarkBanner = false
+        }
+    }
     // S-051: DatePicker цели pending-row (schedule/deadline).
     var planningTarget by remember { mutableStateOf<AgendaPlanningTarget?>(null) }
     val planningScope = rememberCoroutineScope()
@@ -511,6 +539,8 @@ fun AgendaScreen(
             }
             onPendingCommand(null)
         } else {
+            // S-059 FR-2 (T-315): тап ставит point и снимает регион.
+            if (!focus) onClearMark()
             onOpen(entry.filePath, entry.startLine, focus)
         }
     }
@@ -826,6 +856,119 @@ fun AgendaScreen(
         }
     }
 
+    // --- S-059 FR-3/FR-4 (T-315): mark/region повестки ---------------------
+
+    val clipboard = LocalClipboardManager.current
+    // Палитра faces нужна для сборки текста региона (M-w) — снята в композиции.
+    val regionFaces = LocalOrgFaces.current
+
+    /** Журнал клавиши региона повестки (S-059 FR-9: `ui.agenda.key`). */
+    fun journalListKey(key: ListKey, source: String) {
+        AppLog.event(
+            "ui.agenda.key",
+            attributes = mapOf("command" to key.logName, "source" to source),
+        )
+    }
+
+    /**
+     * `C-SPC` повестки (S-059 FR-2): mark на строку под курсором. `true` —
+     * список не пуст (регион поставлен); без строк — inert (S-059 §8).
+     */
+    fun setMarkCommand(source: String): Boolean {
+        if (keysBlocked) return false
+        if (!onSetMark()) return false
+        journalListKey(ListKey.SET_MARK, source)
+        return true
+    }
+
+    /**
+     * `M-w` повестки (S-059 FR-4): копия строк региона в системный буфер
+     * обмена + подсказка без mark. Текст берётся из модели ([regionText]),
+     * не из Compose — строки за пределами viewport тоже попадают. Без региона
+     * — баннер «Mark is not set», копии нет.
+     */
+    fun copyRegionCommand(source: String): Boolean {
+        if (keysBlocked) return false
+        val text = regionText(regionFaces)
+        if (text == null) {
+            noMarkBanner = true
+            return false
+        }
+        clipboard.setText(AnnotatedString(text))
+        journalListKey(ListKey.COPY_REGION, source)
+        return true
+    }
+
+    /** `C-g` повестки (S-059 FR-2): снять регион. */
+    fun clearRegionCommand(source: String): Boolean {
+        if (keysBlocked) return false
+        if (state.markKey == null) return false
+        onClearMark()
+        journalListKey(ListKey.KEYBOARD_QUIT, source)
+        return true
+    }
+
+    /**
+     * Листание региона на страницу (S-059 FR-3): `C-v`/`M-v` двигают курсор
+     * (а с mark — растягивают регион) на высоту viewport в строках. Высота —
+     * из LazyColumn, минимум 1 строка (как в редакторе).
+     */
+    fun pageCursor(down: Boolean, source: String): Boolean {
+        if (keysBlocked) return false
+        val visible = listState.layoutInfo.visibleItemsInfo.count {
+            layoutItems.getOrNull(it.index) is AgendaLayoutItem.Row
+        }
+        val pageRows = maxOf(1, visible - 2)
+        val delta = if (down) pageRows else -pageRows
+        onCursorMove(delta, source)
+        journalListKey(if (down) ListKey.PAGE_DOWN else ListKey.PAGE_UP, source)
+        return true
+    }
+
+    /** `M-<`/`M->` повестки (S-059 §7): курсор к первой/последней строке. */
+    fun edgeCursor(toEnd: Boolean, source: String): Boolean {
+        if (keysBlocked) return false
+        val delta = if (toEnd) Int.MAX_VALUE else -Int.MAX_VALUE
+        onCursorMove(delta, source)
+        journalListKey(if (toEnd) ListKey.END else ListKey.BEGINNING, source)
+        return true
+    }
+
+    /**
+     * Общий диспетчер [ListKey] списковых поверхностей (S-059 FR-3): строки,
+     * страницы, границы, mark, копия, снятие. `true` — клавиша потреблена.
+     */
+    fun runListKey(key: ListKey, source: String): Boolean = when (key) {
+        ListKey.NEXT -> { onCursorMove(+1, source); true }
+        ListKey.PREVIOUS -> { onCursorMove(-1, source); true }
+        ListKey.PAGE_DOWN -> pageCursor(down = true, source = source)
+        ListKey.PAGE_UP -> pageCursor(down = false, source = source)
+        ListKey.BEGINNING -> edgeCursor(toEnd = false, source = source)
+        ListKey.END -> edgeCursor(toEnd = true, source = source)
+        ListKey.SET_MARK -> setMarkCommand(source)
+        ListKey.COPY_REGION -> copyRegionCommand(source)
+        ListKey.KEYBOARD_QUIT -> clearRegionCommand(source)
+    }
+
+    // S-059 FR-3 (T-315): диапазон строк региона mark→cursor (row-ordinals),
+    // один раз на состояние — подсветка использует его для каждой видимой строки.
+    val regionRowRange = remember(state.markKey, state.cursorKey) {
+        regionRows(state)
+    }
+    val regionRowOrdinals = remember(state.markKey, state.cursorKey) {
+        regionRowRange?.let { range -> range.toSet() } ?: emptySet()
+    }
+
+    /**
+     * Строка [key] (layout-ключ) входит в регион? Проверяется по ordinal-у
+     * строки среди настоящих строк списка (заголовки/часы не считаются).
+     */
+    fun inRegion(key: String): Boolean {
+        if (regionRowRange == null) return false
+        val ordinal = AgendaCursor.indexOf(layoutItems, key)
+        return ordinal >= 0 && ordinal in regionRowOrdinals
+    }
+
     /**
      * FR-10: a letter typed on the software keyboard becomes a command and
      * never reaches the field. The sweep in [onValueChange] may deliver a few
@@ -844,6 +987,34 @@ fun AgendaScreen(
             // видимого списка (§7).
             val weekCommand = command == 'f' || command == 'b'
             if (dialogOpenNow || (!weekCommand && keysBlocked)) continue
+            // S-059 FR-3 (T-315): mark/копия/снятие приходят с экранной
+            // клавиатуры как C-SPC/C-@/M-w/C-g (IME-коммит символа). `n`/`p`
+            // остаются прежними (они уже двигают курсор) — страницы здесь
+            // недостижимы (в IME нет модификаторов), их обрабатывает
+            // аппаратный путь ниже.
+            val listKey = ListKey.forChar(char, ctrl = false, alt = false)
+            when {
+                command == '@' || command == ' ' -> {
+                    setMarkCommand("ime")
+                    continue
+                }
+                command == 'w' && state.markKey != null -> {
+                    copyRegionCommand("ime")
+                    continue
+                }
+                command == 'g' && state.markKey != null -> {
+                    clearRegionCommand("ime")
+                    continue
+                }
+            }
+            if (listKey == ListKey.NEXT) {
+                onCursorMove(+1, "ime")
+                continue
+            }
+            if (listKey == ListKey.PREVIOUS) {
+                onCursorMove(-1, "ime")
+                continue
+            }
             when (command) {
                 // org-agenda: f/b — период (неделя), n/p — строки.
                 'f' -> onNextWeek()
@@ -885,10 +1056,26 @@ fun AgendaScreen(
                 if (event.type != KeyEventType.KeyDown) {
                     false
                 } else {
+                    val ctrlDown = event.isCtrlPressed
+                    val altDown = event.isAltPressed || event.isMetaPressed
+                    // S-059 FR-3 (T-315): mark/копия/страницы/границы — общий
+                    // ListKey. Голые `n`/`p` остаются за AgendaKey (те же
+                    // строки, но с прежним журналом и семантикой).
+                    val listKey = ListKey.forHardwareKey(
+                        key = event.key,
+                        shift = event.isShiftPressed,
+                        ctrl = ctrlDown,
+                        alt = altDown,
+                    )
+                    if (listKey != null && listKey != ListKey.NEXT &&
+                        listKey != ListKey.PREVIOUS && !dialogOpenNow
+                    ) {
+                        return@onPreviewKeyEvent runListKey(listKey, "hardware")
+                    }
                     val key = AgendaKey.forHardwareKey(
                         key = event.key,
-                        ctrl = event.isCtrlPressed,
-                        alt = event.isAltPressed || event.isMetaPressed,
+                        ctrl = ctrlDown,
+                        alt = altDown,
                     ) ?: return@onPreviewKeyEvent false
                     when {
                         // FR-4: диалоги/панель владеют клавиатурой, но неделю
@@ -1078,6 +1265,7 @@ fun AgendaScreen(
                                             leader = item.leader,
                                             leaderFace = item.leaderFace,
                                             cursored = item.key == state.cursorKey,
+                                            inRegion = inRegion(item.key),
                                             onOpen = { focus -> handleRowTap(item.entry, focus) },
                                             onRefile = {
                                                 onRefile(item.entry.filePath, item.entry.startLine)
@@ -1093,6 +1281,7 @@ fun AgendaScreen(
                                             timeText = item.timeText,
                                             timeColumnChars = item.timeColumnChars,
                                             cursored = item.key == state.cursorKey,
+                                            inRegion = inRegion(item.key),
                                             onOpen = { focus -> handleRowTap(item.entry, focus) },
                                             onRefile = {
                                                 onRefile(item.entry.filePath, item.entry.startLine)
@@ -1133,6 +1322,39 @@ fun AgendaScreen(
                                 Text(stringResource(R.string.mx_cancel))
                             }
                         }
+                    }
+                    // S-059 FR-4/§7 (T-315): «Mark is not set» — авто-скрывающийся
+                    // баннер под списком (паттерн редактора editor-no-mark).
+                    if (noMarkBanner) {
+                        Text(
+                            text = stringResource(R.string.editor_no_mark),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.errorContainer)
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .testTag("agenda-no-mark"),
+                        )
+                    }
+                    // S-059 FR-3 (T-315): modeline региона — «Mark · регион N»
+                    // при активном mark (строки), как в редакторе.
+                    if (state.markKey != null && regionRowRange != null) {
+                        Text(
+                            text = stringResource(
+                                R.string.agenda_mark_region,
+                                regionRowRange.last - regionRowRange.first + 1,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .testTag("agenda-mark-modeline"),
+                        )
                     }
                     // S-038 FR-G2 (ред. 2026-11-20, T-230): FAB — overlay в правом
                     // нижнем углу области контента, НАД нижней панелью недель и
@@ -1628,6 +1850,8 @@ private fun AgendaRowShell(
     onOpen: (focus: Boolean) -> Unit,
     onRefile: (() -> Unit)?,
     onProperties: (() -> Unit)?,
+    /** S-059 FR-3 (T-315): строка внутри активного региона — фон региона. */
+    inRegion: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -1636,10 +1860,19 @@ private fun AgendaRowShell(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    if (cursored) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                    when {
+                        // Курсор поверх региона — та же primaryContainer (Emacs
+                        // hl-line побеждает region-подсветку, но обе читаемы).
+                        cursored -> MaterialTheme.colorScheme.primaryContainer
+                        inRegion -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                        else -> Color.Transparent
+                    },
                 )
                 .testTag("agenda-row-${entry.filePath}-${entry.startLine}")
-                .semantics { selected = cursored }
+                .semantics {
+                    selected = cursored
+                    if (inRegion) contentDescription = "region"
+                }
                 .combinedClickable(
                     onClick = {
                         AppLog.event(
@@ -1733,6 +1966,8 @@ private fun AgendaWeekRow(
     onRefile: (() -> Unit)? = null,
     onProperties: (() -> Unit)? = null,
     cursored: Boolean = false,
+    /** S-059 FR-3 (T-315): строка внутри активного региона. */
+    inRegion: Boolean = false,
 ) {
     val faces = LocalOrgFaces.current
     val rowText = remember(entry, categoryWidth, timeCell, leader, leaderFace, faces) {
@@ -1748,6 +1983,7 @@ private fun AgendaWeekRow(
     AgendaRowShell(
         entry = entry,
         cursored = cursored,
+        inRegion = inRegion,
         onOpen = onOpen,
         onRefile = onRefile,
         onProperties = onProperties,
@@ -1794,6 +2030,8 @@ private fun AgendaRow(
     timeColumnChars: Int = 0,
     /** S-053 FR-5: строка под курсором повестки (hl-line-подобная подсветка). */
     cursored: Boolean = false,
+    /** S-059 FR-3 (T-315): строка внутри активного региона. */
+    inRegion: Boolean = false,
 ) {
     val faces = LocalOrgFaces.current
     // S-030 NFR-4: the annotated text is memoized per entry/palette. The
@@ -1805,6 +2043,7 @@ private fun AgendaRow(
     AgendaRowShell(
         entry = entry,
         cursored = cursored,
+        inRegion = inRegion,
         onOpen = onOpen,
         onRefile = onRefile,
         onProperties = onProperties,
