@@ -55,6 +55,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,6 +64,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1126,6 +1130,33 @@ fun OutlineScreen(
         )
     }
     val pageScope = rememberCoroutineScope()
+    // S-058 FR-5 (T-312; ревью D-2/D-14): матч поиска outline — состояние
+    // экрана; при открытии панели по клавише фокус получает её поле.
+    val outlineFindIndex = remember { mutableIntStateOf(0) }
+    val outlineFindCount = remember { mutableIntStateOf(0) }
+    val outlineFindFocus = remember { FocusRequester() }
+    // Фокус — только при открытии ПО КЛАВИШЕ (C-s): набранный сразу запрос
+    // должен попасть в поле (ревью D-14). Открытие тапом (M-x, правая панель)
+    // фокус не навязывает — прежнее поведение без экранной клавиатуры.
+    var focusFindOnOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(findPanelOpen) {
+        if (findPanelOpen && focusFindOnOpen) {
+            focusFindOnOpen = false
+            runCatching { outlineFindFocus.requestFocus() }
+        }
+    }
+    fun stepFind(forward: Boolean) {
+        if (!findOpen) {
+            focusFindOnOpen = true
+            onOpenFindPanel()
+        } else {
+            val size = outlineFindCount.intValue
+            if (size > 0) {
+                val step = if (forward) 1 else size - 1
+                outlineFindIndex.intValue = (outlineFindIndex.intValue + step) % size
+            }
+        }
+    }
     var emacsHostRef by remember { mutableStateOf<EmacsKeyboardHost?>(null) }
     // S-058 FR-1/FR-2/FR-4 (T-310): общий клавиатурный слой — Alt+x открывает
     // ту же палитру, C-s/C-r листают панель «Найти», C-g закрывает панель,
@@ -1147,14 +1178,10 @@ fun OutlineScreen(
                 )
                 true
             }
-            EmacsScreenKey.ISEARCH_FORWARD -> {
-                onOpenFindPanel()
-                true
-            }
-            EmacsScreenKey.ISEARCH_BACKWARD -> {
-                onOpenFindPanel()
-                true
-            }
+            // S-058 FR-5 (ревью D-2): при открытой панели повторный C-s/C-r
+            // листает матчи (с заворотом); закрытая — открывается.
+            EmacsScreenKey.ISEARCH_FORWARD -> { stepFind(forward = true); true }
+            EmacsScreenKey.ISEARCH_BACKWARD -> { stepFind(forward = false); true }
             EmacsScreenKey.KEYBOARD_QUIT -> {
                 if (findOpen) onCloseFindPanel() else emacsHostRef?.hideKeyboard()
                 true
@@ -1436,6 +1463,9 @@ fun OutlineScreen(
                             },
                             // S-058 FR-2 (T-310): тап по списку — клавиатура.
                             onShowKeyboard = emacsHost.showKeyboard,
+                            findIndex = outlineFindIndex,
+                            findCount = outlineFindCount,
+                            findFieldFocus = outlineFindFocus,
                         )
                         is OutlineState.Error -> ErrorContent(state = state, onRetry = onRetry)
                     }
@@ -1508,6 +1538,10 @@ private fun OutlineContent(
     onOpenMx: () -> Unit = {},
     /** S-058 FR-2 (T-310): тап по списку поднимает экранную клавиатуру. */
     onShowKeyboard: () -> Unit = {},
+    /** S-058 FR-5 (ревью D-2/D-14): текущий матч поиска и фокус поля — hoisted. */
+    findIndex: MutableIntState,
+    findCount: MutableIntState,
+    findFieldFocus: FocusRequester,
 ) {
     if (document.roots.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1580,7 +1614,13 @@ private fun OutlineContent(
     val findMatches = findComputation.first
     val findRegexError = findComputation.second
     // Edge case S-037 §8: a new match list restarts at the first match.
-    var currentIndex by remember(findMatches) { mutableStateOf(0) }
+    // Индекс текущего матча hoisted (ревью D-2): C-s/C-r при открытой панели
+    // листают матчи из экрана; размер передаётся туда же для заворота.
+    LaunchedEffect(findMatches) {
+        findCount.intValue = findMatches.size
+        findIndex.intValue = 0
+    }
+    val currentIndex = findIndex.intValue
     val currentMatch = findMatches.getOrNull(currentIndex)
     val matchesByRow = remember(findMatches) { findMatches.groupBy { match -> match.rowIndex } }
     // FR-S4; ред. S-043 FR-5 (T-254, T-262): the list scrolls to the row of the
@@ -1707,7 +1747,7 @@ private fun OutlineContent(
                 onQueryChange = onFindQueryChange,
                 onPrevious = {
                     if (findMatches.isNotEmpty()) {
-                        currentIndex = (currentIndex - 1 + findMatches.size) % findMatches.size
+                        findIndex.intValue = (currentIndex - 1 + findMatches.size) % findMatches.size
                         // FR-S6: the query itself is NEVER logged (privacy).
                         AppLog.event(
                             "ui.outline.find_prev",
@@ -1717,7 +1757,7 @@ private fun OutlineContent(
                 },
                 onNext = {
                     if (findMatches.isNotEmpty()) {
-                        currentIndex = (currentIndex + 1) % findMatches.size
+                        findIndex.intValue = (currentIndex + 1) % findMatches.size
                         AppLog.event(
                             "ui.outline.find_next",
                             attributes = mapOf("matches" to findMatches.size.toString()),
@@ -1727,6 +1767,7 @@ private fun OutlineContent(
                 regexMode = findRegexMode,
                 onToggleRegex = onToggleFindRegex,
                 regexError = findRegexError,
+                focusRequester = findFieldFocus,
             )
         }
     }

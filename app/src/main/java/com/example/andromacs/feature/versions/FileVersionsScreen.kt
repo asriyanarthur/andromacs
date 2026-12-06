@@ -27,7 +27,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -408,14 +407,20 @@ fun VersionViewScreen(
     }
     var findIndex by remember(findMatches) { mutableIntStateOf(0) }
     val currentMatch = findMatches.getOrNull(findIndex)
+    var emacsHostRef by remember { mutableStateOf<EmacsKeyboardHost?>(null) }
     val findFocus = remember { FocusRequester() }
+    var everShown by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(findPanelOpen) {
         if (findPanelOpen) {
+            everShown = true
             runCatching { findFocus.requestFocus() }
             keyboard?.show()
         } else {
             findQuery = ""
+            // Панель закрылась (C-g, Enter, «Назад»): фокус — обратно держателю
+            // ввода, иначе клавиши снимка мертвы до следующего тапа (ревью D-10).
+            if (everShown) emacsHostRef?.showKeyboard()
         }
     }
 
@@ -619,7 +624,6 @@ fun VersionViewScreen(
         cursor = cursor.moved(result.getLineStart(targetLine), length)
     }
 
-    var emacsHostRef by remember { mutableStateOf<EmacsKeyboardHost?>(null) }
     val emacsHost = rememberEmacsKeyboardHost(
         surface = ScreenSurface.VERSION,
         panelOpen = findPanelOpen,
@@ -832,6 +836,11 @@ fun VersionViewScreen(
                             // point и снимает mark, S-059 FR-2; тач-выделение
                             // запоминается для M-w).
                             if (value.text != text) return@BasicTextField
+                            // Тап по снимку поднимает экранную клавиатуру (S-058
+                            // FR-2, ревью D-8): фокус — скрытому держателю ввода,
+                            // точка остаётся там, где тапнули.
+                            everShown = true
+                            emacsHostRef?.showKeyboard()
                             val newSelection = value.selection
                             if (newSelection.collapsed) {
                                 touchSelection = null
@@ -934,6 +943,8 @@ fun VersionViewScreen(
                     MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
                     MxCommands.KILL_BUFFER -> onKillBuffer?.invoke()
                     MxCommands.LIST_BUFFERS -> onOpenBuffers?.invoke()
+                    // S-058 FR-8: isearch — та же мини-панель, что C-s (ревью D-1).
+                    MxCommands.ISEARCH_FORWARD -> onOpenFindPanel()
                 }
             },
         )

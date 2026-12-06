@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import com.example.andromacs.feature.mx.MxCommands
@@ -161,6 +162,9 @@ fun SearchScreen(
     // S-058 FR-1/FR-4 (T-310): клавиатурный слой — Alt+x открывает палитру;
     // C-s переводит фокус в поле запроса; C-g снимает фокус/клавиатуру.
     var queryFocus by remember { mutableStateOf<androidx.compose.ui.focus.FocusRequester?>(null) }
+    // S-058 FR-7 (ревью D-3): пока фокус в поле запроса, панель «владеет»
+    // клавиатурой — C-v/M-v остаются системной вставкой, а не страницей.
+    var queryFocused by remember { mutableStateOf(false) }
     var emacsHostRef by remember { mutableStateOf<com.example.andromacs.ui.keys.EmacsKeyboardHost?>(null) }
     // S-058 FR-3 (T-311): общий ScrollState обоих списков результатов
     // (файловый и контентный) — страницы `C-v`/`M-v`.
@@ -168,7 +172,7 @@ fun SearchScreen(
     val resultsListState = rememberLazyListState()
     val emacsHost = rememberEmacsKeyboardHost(
         surface = ScreenSurface.SEARCH,
-        panelOpen = false,
+        panelOpen = queryFocused,
         dialogOpen = mxSheetOpen,
     ) { key, source ->
         when (key) {
@@ -195,8 +199,9 @@ fun SearchScreen(
                 true
             }
             // S-058 FR-3 (T-311): страницы — окно результатов едет на
-            // `visible − 2` строки; поле запроса не затрагивается (клавиши
-            // слушает скрытый IME-хост, а не поле).
+            // `visible − 2` строки; пока фокус в поле запроса — системная
+            // вставка (FR-7): слой слушает корень, поэтому панель = «фокус
+            // в поле запроса».
             EmacsScreenKey.PAGE_DOWN -> {
                 pageScope.launch { resultsListState.animateScrollPage(down = true) }
                 true
@@ -279,6 +284,7 @@ fun SearchScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(queryFocusRequester)
+                    .onFocusChanged { queryFocused = it.isFocused }
                     .testTag("search-input"),
                 placeholder = {
                     Text(

@@ -4,16 +4,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import android.content.res.Configuration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -104,19 +109,46 @@ fun rememberEmacsKeyboardHost(
     val metaPrefix = remember { MetaPrefix() }
     val panel by rememberUpdatedState(panelOpen)
     val dialog by rememberUpdatedState(dialogOpen)
+
+    // Держатель ввода уже использовался (тап/поиск) — после закрытия панели
+    // или диалога фокус возвращается ему, иначе экранный слой «умирал» до
+    // следующего тапа (ревью D-10/D-14).
+    var imeRequested by remember { mutableStateOf(false) }
+    // С аппаратной клавиатурой держатель получает фокус на входе (без show()):
+    // экранные клавиши работают без тапа, экранная клавиатура не навязывается.
+    // Корень по-прежнему НЕ focusable (урок T-310: системный «Назад»).
+    val hardwareKeyboard = LocalConfiguration.current.hardKeyboardHidden ==
+        Configuration.HARDKEYBOARDHIDDEN_NO
+    LaunchedEffect(Unit) {
+        if (hardwareKeyboard) runCatching { imeFocus.requestFocus() }
+    }
+    var holderHadFocus by remember { mutableStateOf(false) }
+    var hadPanel by remember { mutableStateOf(false) }
     LaunchedEffect(panel, dialog) {
-        if (panel || dialog) metaPrefix.reset()
+        if (panel || dialog) {
+            hadPanel = true
+            metaPrefix.reset()
+        } else if (hadPanel) {
+            hadPanel = false
+            if (imeRequested || hardwareKeyboard || holderHadFocus) {
+                runCatching { imeFocus.requestFocus() }
+                if ((imeRequested || holderHadFocus) && !hardwareKeyboard) keyboard?.show()
+            }
+        }
     }
 
     val showKeyboard: () -> Unit = {
         if (!dialog) {
+            imeRequested = true
             runCatching { imeFocus.requestFocus() }
             keyboard?.show()
         }
     }
     val hideKeyboard: () -> Unit = {
         keyboard?.hide()
-        focusManager.clearFocus()
+        // С аппаратной клавиатурой фокус остаётся держателю: C-g не должен
+        // «убивать» слой до следующего тапа.
+        if (hardwareKeyboard) runCatching { imeFocus.requestFocus() } else focusManager.clearFocus()
     }
 
     /**
@@ -218,6 +250,7 @@ fun rememberEmacsKeyboardHost(
             modifier = Modifier
                 .size(1.dp)
                 .focusRequester(imeFocus)
+                .onFocusChanged { if (it.isFocused) holderHadFocus = true }
                 .testTag("emacs-ime-field"),
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Ascii,

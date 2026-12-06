@@ -722,6 +722,7 @@
     <string name="versions_version_title_hash">Версия #%1$s</string>
     <string name="versions_restore_button">Восстановить эту версию</string>
     <string name="version_read_only">Buffer is read-only</string>
+    <string name="agenda_search_hint">Искать в повестке</string>
     <string name="versions_restore_confirm_text">Заменить текущее содержимое %1$s версией от %2$s?</string>
     <string name="versions_restore_confirm_text_hash">Заменить текущее содержимое %1$s выбранной версией?</string>
     <string name="versions_restore_confirm_action">Восстановить</string>

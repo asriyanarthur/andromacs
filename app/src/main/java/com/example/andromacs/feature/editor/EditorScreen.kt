@@ -43,7 +43,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1226,6 +1225,8 @@ private fun EditorContent(
     // S-058 FR-6 (T-313): префикс `M-s` (occur) между key-событием и
     // IME-коммитом; тик — рекомпозиция поля после отклонённого коммита.
     val metaPrefix = remember { MetaPrefix() }
+    // Открытие панели/диалога сбрасывает префикс (S-058 FR-6).
+    LaunchedEffect(findPanelOpen) { metaPrefix.reset() }
     var imeResyncTick by remember { mutableIntStateOf(0) }
     val clipboard = LocalClipboardManager.current
     LaunchedEffect(noMarkBanner) {
@@ -2410,7 +2411,9 @@ private fun EditorContent(
                     // потребляется целиком — в буфер ничего не попадает.
                     val eventCode = event.utf16CodePoint
                     val eventChar = if (eventCode == 0) null else eventCode.toChar()
-                    if (onOccur != null) {
+                    // Только при фокусе у поля редактора: в поле панели «Найти»
+                    // `M-s` — буква запроса, не префикс (запрет T-313; ревью D-6).
+                    if (onOccur != null && editorFieldFocused) {
                         if (MetaPrefix.isMetaS(event.key, eventChar, ctrl, alt)) {
                             metaPrefix.arm()
                             return@onPreviewKeyEvent true

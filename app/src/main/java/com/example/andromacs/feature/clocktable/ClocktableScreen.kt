@@ -29,6 +29,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -174,6 +176,16 @@ fun ClocktableScreen(
     var findOpen by rememberSaveable { mutableStateOf(false) }
     var findQuery by rememberSaveable { mutableStateOf("") }
     var currentMatch by remember { mutableStateOf(0) }
+    // S-058 FR-5 (ревью D-14): панель, открытая по C-s, сразу принимает запрос.
+    val findFieldFocus = remember { FocusRequester() }
+    // Фокус — только при открытии по клавише (C-s), не тапом через M-x.
+    var focusFindOnOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(findOpen) {
+        if (findOpen && focusFindOnOpen) {
+            focusFindOnOpen = false
+            runCatching { findFieldFocus.requestFocus() }
+        }
+    }
     LaunchedEffect(findOpen) {
         if (!findOpen) findQuery = ""
     }
@@ -247,12 +259,18 @@ fun ClocktableScreen(
                 true
             }
             EmacsScreenKey.ISEARCH_FORWARD -> {
-                if (!findOpen) findOpen = true
+                if (!findOpen) {
+                    focusFindOnOpen = true
+                    findOpen = true
+                }
                 else if (findMatches.isNotEmpty()) currentMatch = (currentMatch + 1) % findMatches.size
                 true
             }
             EmacsScreenKey.ISEARCH_BACKWARD -> {
-                if (!findOpen) findOpen = true
+                if (!findOpen) {
+                    focusFindOnOpen = true
+                    findOpen = true
+                }
                 else if (findMatches.isNotEmpty()) {
                     currentMatch = (currentMatch - 1 + findMatches.size) % findMatches.size
                 }
@@ -403,6 +421,7 @@ fun ClocktableScreen(
                                 label = { Text(stringResource(R.string.outline_find_hint)) },
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .focusRequester(findFieldFocus)
                                     .testTag("clocktable-find-input"),
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -147,6 +147,11 @@ suspend fun LazyListState.animateScrollPage(
 private suspend fun LazyListState.snapPageEdge() {
     val info = layoutInfo
     val first = info.visibleItemsInfo.firstOrNull() ?: return
+    // Верхний видимый край — `viewportStartOffset` (он равен −contentPadding.top:
+    // контент в зоне верхнего отступа остаётся видимым — документация Compose
+    // LazyListLayoutInfo). offset 0 — это позиция ПЕРВОЙ строки списка у
+    // начала, а не край: доводка по нему оставляла бы над первой целой строкой
+    // 8 dp «хвоста» предыдущей. Разбор — в отчёте ревью (D-9, не дефект).
     val cut = info.viewportStartOffset - first.offset
     if (cut > 0) animateScrollBy(-cut.toFloat())
 }

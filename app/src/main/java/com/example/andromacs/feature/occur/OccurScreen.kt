@@ -37,6 +37,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -360,6 +362,18 @@ fun OccurScreen(
             attributes = mapOf("id" to command.id, "target" to target),
         )
     }
+    // S-058 FR-5 (ревью D-14): панель, открытая по C-s, сразу принимает
+    // запрос — фокус получает её поле, а не скрытый держатель ввода.
+    // Фокус — только при открытии по клавише (C-s/C-r); открытие тапом
+    // (M-x, правая панель) фокус не навязывает.
+    val findFieldFocus = remember { FocusRequester() }
+    var focusFindOnOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(findOpen) {
+        if (findOpen && focusFindOnOpen) {
+            focusFindOnOpen = false
+            runCatching { findFieldFocus.requestFocus() }
+        }
+    }
     // S-058 FR-1/FR-2/FR-4 (T-310): общий клавиатурный слой — Alt+x открывает
     // ту же палитру, C-s/C-r листают матчи, C-g закрывает панель (порядок —
     // FR-7: панель владеет клавиатурой, кроме экранных команд).
@@ -379,13 +393,19 @@ fun OccurScreen(
                 true
             }
             EmacsScreenKey.ISEARCH_FORWARD -> {
-                if (!findOpen) onOpenFindPanel() else if (findMatches.isNotEmpty()) {
+                if (!findOpen) {
+                    focusFindOnOpen = true
+                    onOpenFindPanel()
+                } else if (findMatches.isNotEmpty()) {
                     currentIndex = (currentIndex + 1) % findMatches.size
                 }
                 true
             }
             EmacsScreenKey.ISEARCH_BACKWARD -> {
-                if (!findOpen) onOpenFindPanel() else if (findMatches.isNotEmpty()) {
+                if (!findOpen) {
+                    focusFindOnOpen = true
+                    onOpenFindPanel()
+                } else if (findMatches.isNotEmpty()) {
                     currentIndex = (currentIndex - 1 + findMatches.size) % findMatches.size
                 }
                 true
@@ -678,6 +698,7 @@ fun OccurScreen(
                         regexMode = findRegexMode,
                         onToggleRegex = { findRegexMode = !findRegexMode },
                         regexError = findRegexError,
+                        focusRequester = findFieldFocus,
                     )
                 }
             }

@@ -829,6 +829,13 @@ fun AgendaScreen(
     val dialogOpenNow by rememberUpdatedState(
         mxSheetOpen || filterPanelOpen || planningTarget != null || fileDrawerOpen,
     )
+    // Панель isearch владеет клавиатурой наравне с диалогом: буквы и Alt+x
+    // инертны (FR-7); исключение — экранные C-s/C-r/C-g (ревью D-4/D-5).
+    val panelOrDialogNow by rememberUpdatedState(dialogOpenNow || findPanelOpen)
+    // Актуальное значение для долгоживущих эффектов (стартовый цикл подъёма
+    // клавиатуры): захваченный при запуске параметр уже ложь, когда панель
+    // открылась, — цикл перебивал фокус поля поиска (ревью D-11).
+    val findPanelNow by rememberUpdatedState(findPanelOpen)
     // Пустой список/ошибка: держателя ввода нет — фокус берёт корень экрана,
     // чтобы системный «Назад» и аппаратные клавиши работали. Во время
     // перезагрузки (loading=true) фокус НЕ трогаем: иначе `t` → refresh
@@ -863,7 +870,7 @@ fun AgendaScreen(
         // Окно получает фокус асинхронно после старта: первый show() до этого
         // молча теряется, поэтому просим несколько раз с короткой паузой.
         repeat(6) {
-            if (dialogOpenNow) return@LaunchedEffect
+            if (dialogOpenNow || findPanelNow) return@LaunchedEffect
             runCatching { imeFocus.requestFocus() }
             keyboard?.show()
             delay(120)
@@ -894,14 +901,16 @@ fun AgendaScreen(
                 rootFocus.requestFocus()
             }
             // Ввод уже включался на этом экране и клавиатура не физическая.
-            imeRequested && !hardwareKeyboard -> {
+            imeRequested && !hardwareKeyboard && !findPanelOpen -> {
                 runCatching { imeFocus.requestFocus() }
                 keyboard?.show()
             }
+            // Панель isearch открыта: фокус остаётся у её поля (ревью D-5).
+            findPanelOpen -> Unit
             // Аппаратная клавиатура или режим ввода не включался: экранную не
             // навязываем, фокус — корню, чтобы «Назад» доходил до диспетчера
             // (S-039 FR-C7).
-            else -> if (imeRequested) rootFocus.requestFocus()
+            else -> if (imeRequested && !findPanelOpen) rootFocus.requestFocus()
         }
     }
 
@@ -969,6 +978,9 @@ fun AgendaScreen(
     fun jumpToKey(key: String) {
         val items = currentLayoutItems
         if (AgendaCursor.indexOf(items, key) < 0) return
+        // S-059 FR-2: переход поиска — как тап: снимает mark (ревью D-13),
+        // иначе старый регион растягивался бы до матча.
+        onClearMark()
         previousKey = key
         val direct = onCursorTo
         if (direct != null) {
@@ -996,21 +1008,22 @@ fun AgendaScreen(
      * `isearch-forward` — через [pendingIsearch]). Стартовая строка
      * запоминается для отмены по `C-g`.
      */
-    fun openIsearch(source: String): Boolean {
+    fun openIsearch(source: String, forward: Boolean = true): Boolean {
         if (dialogOpenNow) return false
         if (!listVisible) return false
         searchStartKey = currentCursorKey
         searchQuery = ""
         searchMatches = emptyList()
         onOpenFindPanel()
-        searchJournal("isearch-forward", source)
+        // Ревью D-7: открывшая панель клавиша журналируется своим именем.
+        searchJournal(if (forward) "isearch-forward" else "isearch-backward", source)
         return true
     }
 
     /** `C-s`/`C-r`: закрытая панель — открыть; открытая — следующий/предыдущий матч. */
     fun isearch(forward: Boolean, source: String): Boolean {
         if (dialogOpenNow || !listVisible) return false
-        if (!findPanelOpen) return openIsearch(source)
+        if (!findPanelOpen) return openIsearch(source, forward)
         searchJournal(if (forward) "isearch-forward" else "isearch-backward", source)
         if (searchMatches.isEmpty()) return true
         searchIndex = AgendaRowSearch.step(searchIndex, searchMatches.size, forward)
@@ -1033,7 +1046,7 @@ fun AgendaScreen(
     LaunchedEffect(pendingIsearch) {
         if (pendingIsearch) {
             pendingIsearch = false
-            openIsearch("mx")
+            openIsearch("key")
         }
     }
 
@@ -1079,10 +1092,14 @@ fun AgendaScreen(
         if (keysBlocked) return false
         journalListKey(if (down) ListKey.PAGE_DOWN else ListKey.PAGE_UP, source)
         pageScope.launch {
-            val items = currentLayoutItems
+            val itemsAtPress = currentLayoutItems
             listState.animateScrollPage(down) { info ->
-                items.getOrNull(info.index) is AgendaLayoutItem.Row
+                itemsAtPress.getOrNull(info.index) is AgendaLayoutItem.Row
             }
+            // Список читается ПОСЛЕ анимации: за неё он мог перезагрузиться
+            // (t → refresh → сразу C-v) — прижатие идёт по новым ординалам
+            // (ревью D-12).
+            val items = currentLayoutItems
             // Курсор и список — на момент конца анимации: за неё список мог
             // перезагрузиться (R-DISCIPLINE: не захватывать устаревшее).
             val cursorKey = currentCursorKey
@@ -1271,7 +1288,7 @@ fun AgendaScreen(
                     }
                     // S-058 FR-4 (T-310): Alt+x — та же палитра, что FAB.
                     if (altDown && (event.key == Key.X || event.utf16CodePoint.toChar() == 'x')) {
-                        if (dialogOpenNow) return@onPreviewKeyEvent false
+                        if (panelOrDialogNow) return@onPreviewKeyEvent false
                         mxSheetOpen = true
                         AppLog.event(
                             "ui.mx.open",
@@ -1288,11 +1305,11 @@ fun AgendaScreen(
                         // FR-4: диалоги/панель владеют клавиатурой, но неделю
                         // можно листать и на пустой неделе (иначе `f`/`b`
                         // заводят в тупик: список пуст — все клавиши инертны).
-                        key == AgendaKey.NEXT_WEEK && !dialogOpenNow -> {
+                        key == AgendaKey.NEXT_WEEK && !panelOrDialogNow -> {
                             onNextWeek()
                             true
                         }
-                        key == AgendaKey.PREVIOUS_WEEK && !dialogOpenNow -> {
+                        key == AgendaKey.PREVIOUS_WEEK && !panelOrDialogNow -> {
                             onPrevWeek()
                             true
                         }
@@ -2392,7 +2409,7 @@ private fun AgendaSearchPanel(
             value = query,
             onValueChange = onQueryChange,
             singleLine = true,
-            label = { Text(stringResource(R.string.outline_find_hint)) },
+            label = { Text(stringResource(R.string.agenda_search_hint)) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onAccept() }),
             modifier = Modifier

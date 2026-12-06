@@ -13,6 +13,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -68,6 +70,8 @@ fun OccurFindPanel(
     regexMode: Boolean,
     onToggleRegex: () -> Unit,
     regexError: String?,
+    /** S-058 FR-5 (ревью D-14): фокус полю при открытии панели по клавише. */
+    focusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
     val hint = stringResource(R.string.outline_find_hint)
@@ -95,6 +99,9 @@ fun OccurFindPanel(
                 keyboardActions = KeyboardActions(onNext = { onNext() }),
                 modifier = Modifier
                     .weight(1f)
+                    .then(
+                        if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier,
+                    )
                     .testTag("occur-find-input"),
             )
             Text(
