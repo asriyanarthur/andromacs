@@ -118,6 +118,7 @@ import com.example.andromacs.feature.links.IdResolution
 import com.example.andromacs.ui.keys.EmacsKeyboardHost
 import com.example.andromacs.ui.keys.EmacsScreenKey
 import com.example.andromacs.ui.keys.ScreenSurface
+import com.example.andromacs.ui.keys.animateScrollPage
 import com.example.andromacs.ui.keys.rememberEmacsKeyboardHost
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
@@ -1124,6 +1125,7 @@ fun OutlineScreen(
             },
         )
     }
+    val pageScope = rememberCoroutineScope()
     var emacsHostRef by remember { mutableStateOf<EmacsKeyboardHost?>(null) }
     // S-058 FR-1/FR-2/FR-4 (T-310): общий клавиатурный слой — Alt+x открывает
     // ту же палитру, C-s/C-r листают панель «Найти», C-g закрывает панель,
@@ -1154,10 +1156,16 @@ fun OutlineScreen(
                 if (findOpen) onCloseFindPanel() else emacsHostRef?.hideKeyboard()
                 true
             }
-            // Список read-only: страницы листают LazyColumn (без курсора).
-            EmacsScreenKey.PAGE_DOWN,
-            EmacsScreenKey.PAGE_UP,
-            -> false
+            // S-058 FR-3 (T-311): `C-v`/`M-v` — окно списка едет на
+            // `visible − 2` строки (клампинг на границах — сам LazyColumn).
+            EmacsScreenKey.PAGE_DOWN -> {
+                pageScope.launch { listState.animateScrollPage(down = true) }
+                true
+            }
+            EmacsScreenKey.PAGE_UP -> {
+                pageScope.launch { listState.animateScrollPage(down = false) }
+                true
+            }
         }
     }
     LaunchedEffect(emacsHost) { emacsHostRef = emacsHost }
@@ -1291,6 +1299,11 @@ fun OutlineScreen(
                     // ужатия = видимая область, gap 10% считается от него.
                     .imePadding(),
             ) {
+                // S-058 FR-2 (T-310; достроено в T-311): скрытый держатель IME
+                // (1 dp) — единственный фокусируемый узел слоя; без него в
+                // composition нет ни слушателя клавиш, ни цели для тапа, и
+                // весь экранный слой outline (Alt+x, C-v, C-s) мёртв.
+                emacsHost.imeField()
                 // S-038 FR-T2: the «tap a row» banner sits right under the top bar,
                 // above the error banners — it is the most transient state.
                 pendingCommandId?.let { id ->

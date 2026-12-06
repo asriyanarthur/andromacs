@@ -1,7 +1,10 @@
 # T-311: `C-v`/`M-v` — страницы во всех режимах
 
 - **ID:** T-311
-- **Статус:** `todo`
+- **Статус:** `in-progress` (повестка, outline, `*Occur*`, `*Clocktable*`,
+  результаты поиска — 2026-12-06; просмотр версии — вместе с T-316 (общий
+  горячий файл, там появляется клавиатурный хост); ждёт независимого ревью и
+  dogfood)
 - **Milestone:** M79
 - **Связь со спецификацией:** [S-058](../specs/S-058-emacs-keys-all-modes.md)
   FR-1/FR-3
@@ -13,42 +16,118 @@
 результатах поиска и просмотре версии. В повестке курсор остаётся, пока
 виден; уехал за край — прижимается к крайней видимой строке.
 
-## Файлы
+## Найдено при старте
 
-- `ui/keys/PageScroll.kt` (новый) — `pageRows(visible) = max(1, visible − 2)`;
-- `feature/agenda/AgendaScreen.kt` — обработка и клампинг курсора;
-- `feature/outline/OutlineScreen.kt`, `feature/occur/OccurScreen.kt`,
-  `feature/clocktable/ClocktableScreen.kt`, `feature/search/SearchScreen.kt` —
-  `LazyListState.animateScrollBy(viewport × pageRows/visible)`;
-- `feature/versions/FileVersionsScreen.kt` — `ScrollState.animateScrollBy`.
+1. **Outline без клавиатурного слоя (дефект T-310).** В `OutlineScreen` не был
+   вставлен скрытый IME-хост (`emacsHost.imeField()`): в composition нет ни
+   слушателя клавиш, ни цели фокуса — весь экранный слой outline (`Alt+x`,
+   `C-v`, `C-s`) был мёртв, хотя задача T-310 значилась реализованной
+   (инструментенного теста на outline не было). Исправлено здесь — без хоста
+   страницы outline неоткуда принять.
+2. **Спор S-058 FR-3 ↔ S-059 FR-3 о `C-v`/`M-v`.** S-059 перечисляет страницы
+   среди движений списка (T-315 ч.1 двигала курсор на страницу), S-058
+   требует «едет окно, курсор остаётся». Решение владельца — P-003 §2.1(2):
+   «страница строго как в Emacs: едет окно, курсор остаётся, пока виден».
+   Реализовано так; регион при активном mark следует за курсором (курсор
+   двигается только при уходе за край) — обе спеки выполнены.
+3. **Просмотр версии** — это `VersionViewScreen` (снимок файла), а не список
+   версий (список — не-цель, P-003 §7). Хост VERSION в T-310 повешен на
+   список; страницы/поиск/point-mark просмотра версии делаются в T-316/T-312
+   вместе с хостом на самом снимке.
 
-## Контракт
+## Файлы (факт)
 
-1. `PageScroll.pageRows` — чистая; перекрытие 2 строки.
-2. Списки: смещение = `viewportPx − 2 × rowHeight` (оценка по видимым
-   элементам), клампится `LazyListState`; без пересборки.
-3. Повестка: после анимации перечитать `layoutInfo.visibleItemsInfo`; если
-   строка курсора не видна — `onCursorMove` на крайнюю видимую (без второго
-   автоскролла).
-4. Редактор — без изменений (S-047).
-5. Журнал `ui.<screen>.key command=scroll-up-command|scroll-down-command`.
+- `ui/keys/PageScroll.kt` (новый) — `pageRows` (`visible − 2`, минимум 1),
+  `distancePx`/`rowsDistancePx` (смещение окна), `textDistancePx`,
+  `clampIndex` (клампинг курсора), `visibleRowIndices`; suspend-расширения
+  `LazyListState.animateScrollPage` / `ScrollState.animateScrollPage` с
+  доводкой верхнего края до целой строки;
+- `feature/agenda/AgendaScreen.kt` — `pageCursor`: анимация окна + прижатие
+  курсора к видимой строке (вверх — только к целиком видимой) мимо
+  автоскролла T-307;
+- `feature/outline/OutlineScreen.kt` — `emacsHost.imeField()` (дефект T-310),
+  страницы;
+- `feature/occur/OccurScreen.kt`, `feature/search/SearchScreen.kt`
+  (общий `LazyListState` двух списков результатов, тап по пустому месту
+  списка — клавиатура), `feature/clocktable/ClocktableScreen.kt`
+  (`ScrollState`, высота viewport/строки из разметки) — страницы;
+- `ui/keys/EmacsKeyboardHost.kt`, `EmacsScreenKey.kt` — журнал исполненных
+  экранных команд `ui.<screen>.key` (M-x журналируется экраном, без дубля);
+- тесты: JVM `PageScrollTest` (13); instrumented `OccurScreenTest`,
+  `OutlineScreenTest`, `SearchScreenTest`, `ClocktableScreenTest` (+1
+  страница в каждом), `AgendaCursorFocusTest` (+2 `page_*`), общий помощник
+  `androidTest/.../ui/keys/ScreenKeyTestSupport.kt`.
 
-## AC
+## Контракт (как реализовано)
 
-- AC-1: JVM — `pageRows` (мало строк → 1).
-- AC-2: instrumented — страница на каждой поверхности, клампинг на границах.
-- AC-3: повестка — курсор виден после `C-v`/`M-v` на любой позиции.
-- AC-4: наборы зелёные; `check.sh`, `docs-lint`; visual.
+1. `PageScroll.pageRows(visible) = max(1, visible − 2)` — чистая; перекрытие
+   2 строки.
+2. Списки: смещение = `(visible − 2) × средняя высота видимой строки` —
+   заголовки дней/часовые линии повестки не крадут перекрытие; для текста —
+   `viewport − 2 × высота строки`. Клампинг на границах — сам скролл; окно,
+   не сдвинувшееся на краю, не доводится (M-v у начала не «подталкивает»
+   список). Без пересборки списка.
+3. Emacs листает целыми строками: после пиксельной прокрутки верхний край
+   доводится до границы первой видимой строки (несколько px, вторая короткая
+   анимация); нижняя строка может остаться срезанной — как в Emacs.
+4. Повестка: после анимации курсор остаётся на строке, пока она видна;
+   уехал за viewport — `onCursorMove` на первую (вниз) / последнюю ЦЕЛИКОМ
+   видимую (вверх) строку; `previousKey` обновляется сразу — автоскролл
+   «следуй за курсором» (T-307) не срабатывает второй раз. Без курсора
+   страница лишь катит окно (курсор не появляется сам). В конце списка окно
+   останавливается, курсор не прыгает к последней строке (Emacs,
+   `scroll-error-top-bottom` = nil).
+5. Редактор — без изменений (S-047). `C-v` в полях ввода — системная вставка
+   (панель владеет клавиатурой, FR-7).
+6. Журнал `ui.<screen>.key command=scroll-up-command|scroll-down-command
+   source=hardware|ime` (S-058 NFR; в повестке — `ui.agenda.key`).
 
-## Проверки
+## AC — статус
+
+- AC-1: JVM `PageScrollTest` — `pageRows` (мало строк → 1), смещения,
+  клампинг — 13/13. **Выполнено.**
+- AC-2: instrumented — страница на каждой поверхности, клампинг на границах:
+  `occurCtrlV_*`, `ctrlV_scrollsAPage_*` (outline, перекрытие проверено по
+  `firstVisibleItemIndex`), `ctrlV_scrollsTheResultsPage_*`,
+  `ctrlV_scrollsTheReportPage_*`. **Выполнено** (версия — T-316).
+- AC-3: повестка — `AgendaCursorFocusTest.page_ctrlV_*` (курсор виден после
+  каждой из 60 страниц, прижатие к первой/последней видимой, M-v не двигает
+  видимый курсор, журнал), `page_withoutCursor_*`. **Выполнено.**
+- AC-4: `:app:testDebugUnitTest` зелёный; затронутые instrumented классы:
+  occur 35, outline 79, search 9, clocktable 14, `AgendaScreenTest` 88/88,
+  `AgendaCursorFocusTest` 17/17, `AgendaFocusRestorationTest` — зелёные
+  (один экаунт-флейк — testing-flaky п.23, на повторе 88/88); `check.sh` —
+  на гейте; visual — на деплое пакета; dogfood — ожидает.
+
+## Проверки (факт)
 
 ```bash
 . scripts/env.sh
 ./gradlew :app:testDebugUnitTest --tests "*PageScroll*"
-./gradlew :app:connectedDebugAndroidTest
+./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=<FQCN>
 ```
 
-## Запреты
+## Dogfood (R-DEPLOY)
 
-- Не трогать `C-v` в редакторе и системную вставку в полях.
-- Не менять автоскролл «следуй за курсором» (T-307).
+1. Повестка: `n` (курсор на строке) → `Ctrl+v` → список проехал почти на
+   экран; строка курсора остаётся видимой (уехала — курсор на первой видимой).
+2. Повестка: `Alt+v` → страница назад; курсор на месте, пока строка видна.
+3. Outline → тап по списку (клавиатура) → `Ctrl+v`/`Alt+v`: окно едет с
+   перекрытием в две строки, верхняя строка всегда целая.
+4. `*Occur*` / результаты поиска: то же; у последней строки `Ctrl+v` ничего
+   не делает.
+5. `*Clocktable*`: `Ctrl+v` листает отчёт на две строки меньше экрана.
+6. В поле поиска/фильтра `Ctrl+v` — вставка, а не страница.
+
+## Запреты (соблюдены)
+
+- `C-v` в редакторе и системная вставка в полях не тронуты.
+- Автоскролл «следуй за курсором» (T-307) не изменён.
+
+## История
+
+| Дата | Что |
+|---|---|
+| 2026-12-06 | Создано по S-058 (решения владельца в P-003) |
+| 2026-12-06 | Круг 1: `PageScroll`, повестка (окно + клампинг), outline/occur/поиск/clocktable, журнал, JVM 13 + instrumented 6. Найден и закрыт дефект T-310 (IME-хост outline не был в composition). Круги: 1; правки тестов по ходу — пиксельная ось скролла в семантике, IME меняет viewport между нажатиями, тег строки повестки. Модель: primary (GLM-5.4). |

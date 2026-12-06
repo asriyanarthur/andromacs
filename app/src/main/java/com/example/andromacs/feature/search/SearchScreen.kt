@@ -13,8 +13,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,17 +34,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.mx.MxPaletteSheet
 import com.example.andromacs.ui.keys.EmacsScreenKey
 import com.example.andromacs.ui.keys.ScreenSurface
+import com.example.andromacs.ui.keys.animateScrollPage
 import com.example.andromacs.ui.keys.rememberEmacsKeyboardHost
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -52,6 +58,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
 import com.example.andromacs.core.index.IndexStatus
@@ -155,6 +162,10 @@ fun SearchScreen(
     // C-s переводит фокус в поле запроса; C-g снимает фокус/клавиатуру.
     var queryFocus by remember { mutableStateOf<androidx.compose.ui.focus.FocusRequester?>(null) }
     var emacsHostRef by remember { mutableStateOf<com.example.andromacs.ui.keys.EmacsKeyboardHost?>(null) }
+    // S-058 FR-3 (T-311): общий ScrollState обоих списков результатов
+    // (файловый и контентный) — страницы `C-v`/`M-v`.
+    val pageScope = rememberCoroutineScope()
+    val resultsListState = rememberLazyListState()
     val emacsHost = rememberEmacsKeyboardHost(
         surface = ScreenSurface.SEARCH,
         panelOpen = false,
@@ -178,10 +189,18 @@ fun SearchScreen(
                 emacsHostRef?.hideKeyboard()
                 true
             }
-            EmacsScreenKey.ISEARCH_BACKWARD,
-            EmacsScreenKey.PAGE_DOWN,
-            EmacsScreenKey.PAGE_UP,
-            -> false
+            EmacsScreenKey.ISEARCH_BACKWARD -> false
+            // S-058 FR-3 (T-311): страницы — окно результатов едет на
+            // `visible − 2` строки; поле запроса не затрагивается (клавиши
+            // слушает скрытый IME-хост, а не поле).
+            EmacsScreenKey.PAGE_DOWN -> {
+                pageScope.launch { resultsListState.animateScrollPage(down = true) }
+                true
+            }
+            EmacsScreenKey.PAGE_UP -> {
+                pageScope.launch { resultsListState.animateScrollPage(down = false) }
+                true
+            }
         }
     }
     LaunchedEffect(emacsHost) { emacsHostRef = emacsHost }
@@ -348,6 +367,7 @@ fun SearchScreen(
                 state.isContentScope -> ContentSearchResults(
                     state = state,
                     onOpen = onOpen,
+                    listState = resultsListState,
                 )
 
                 state.loading && state.results.isEmpty() -> Box(
@@ -365,8 +385,15 @@ fun SearchScreen(
                 )
 
                 else -> LazyColumn(
+                    state = resultsListState,
                     modifier = Modifier
                         .fillMaxSize()
+                        // S-058 FR-2 (T-310): тап по пустому месту списка
+                        // поднимает экранную клавиатуру (как в outline/occur);
+                        // строка результата открывает файл сама.
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = { emacsHost.showKeyboard() })
+                        }
                         .testTag("search-results"),
                     contentPadding = PaddingValues(vertical = 8.dp),
                 ) {
@@ -448,6 +475,7 @@ private fun SearchToggles(
 private fun ContentSearchResults(
     state: SearchUiState,
     onOpen: (filePath: String, startLine: Int) -> Unit,
+    listState: LazyListState,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         if (state.scanning || state.contentResults.isNotEmpty()) {
@@ -519,6 +547,7 @@ private fun ContentSearchResults(
             )
 
             else -> LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("search-content-results"),

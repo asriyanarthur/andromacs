@@ -25,10 +25,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -37,6 +39,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import com.example.andromacs.R
 import com.example.andromacs.core.emacs.ClockTableParams
 import com.example.andromacs.core.parser.TextFind
@@ -47,6 +50,7 @@ import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.ui.keys.EmacsScreenKey
 import com.example.andromacs.ui.keys.ScreenSurface
+import com.example.andromacs.ui.keys.animateScrollPage
 import com.example.andromacs.ui.keys.rememberEmacsKeyboardHost
 import com.example.andromacs.feature.mx.MxFab
 import com.example.andromacs.feature.mx.MxPaletteSheet
@@ -216,6 +220,14 @@ fun ClocktableScreen(
             attributes = mapOf("id" to command.id, "target" to target),
         )
     }
+    // S-058 FR-3 (T-311): страницы отчёта — вертикальный скролл текста
+    // (один `Text` в Column). Смещение = viewport − 2 строки; высота viewport
+    // и строки знает только разметка (`onSizeChanged`/`onTextLayout`), поэтому
+    // состояние объявлено до клавиатурного хоста.
+    val pageScope = rememberCoroutineScope()
+    val tableScroll = rememberScrollState()
+    var tableViewportPx by remember { mutableStateOf(0) }
+    var tableLineHeightPx by remember { mutableStateOf(0f) }
     // S-058 FR-1/FR-2/FR-4 (T-310): общий клавиатурный слой — Alt+x, C-s/C-r,
     // C-g; панель поиска владеет клавиатурой (FR-7).
     val emacsHost = rememberEmacsKeyboardHost(
@@ -248,9 +260,28 @@ fun ClocktableScreen(
                 if (findOpen) findOpen = false
                 true
             }
-            EmacsScreenKey.PAGE_DOWN,
-            EmacsScreenKey.PAGE_UP,
-            -> false
+            // S-058 FR-3 (T-311): `C-v`/`M-v` — текст отчёта едет на
+            // `viewport − 2 строки`; у границ ScrollState клампит смещение.
+            EmacsScreenKey.PAGE_DOWN -> {
+                pageScope.launch {
+                    tableScroll.animateScrollPage(
+                        down = true,
+                        viewportPx = tableViewportPx,
+                        lineHeightPx = tableLineHeightPx,
+                    )
+                }
+                true
+            }
+            EmacsScreenKey.PAGE_UP -> {
+                pageScope.launch {
+                    tableScroll.animateScrollPage(
+                        down = false,
+                        viewportPx = tableViewportPx,
+                        lineHeightPx = tableLineHeightPx,
+                    )
+                }
+                true
+            }
         }
     }
     if (mxSheetOpen) {
@@ -472,12 +503,15 @@ fun ClocktableScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    // S-058 FR-3 (T-311): высота видимой
+                                    // области отчёта — для страницы.
+                                    .onSizeChanged { tableViewportPx = it.height }
                                     // S-058 FR-2 (T-310): тап по контенту
                                     // поднимает экранную клавиатуру.
                                     .pointerInput(Unit) {
                                         detectTapGestures(onTap = { emacsHost.showKeyboard() })
                                     }
-                                    .verticalScroll(rememberScrollState())
+                                    .verticalScroll(tableScroll)
                                     .horizontalScroll(rememberScrollState())
                                     .padding(16.dp),
                             ) {
@@ -486,6 +520,14 @@ fun ClocktableScreen(
                                     fontFamily = AppMono,
                                     style = MaterialTheme.typography.bodyMedium,
                                     softWrap = false,
+                                    // S-058 FR-3 (T-311): высота строки
+                                    // моноширинного отчёта — шаг страницы.
+                                    onTextLayout = { result ->
+                                        if (result.lineCount > 0) {
+                                            val height = result.getLineBottom(0) - result.getLineTop(0)
+                                            if (height > 0f) tableLineHeightPx = height
+                                        }
+                                    },
                                     modifier = Modifier.testTag("clocktable-table"),
                                 )
                             }

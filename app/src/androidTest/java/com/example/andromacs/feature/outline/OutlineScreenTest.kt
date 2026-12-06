@@ -1,6 +1,9 @@
 package com.example.andromacs.feature.outline
 
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.input.key.Key
+import com.example.andromacs.ui.keys.focusScreenKeys
+import com.example.andromacs.ui.keys.pressScreenKey
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -64,6 +67,7 @@ import com.example.andromacs.ui.navigation.Screen
 import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AndromacsTheme
 import java.time.Duration
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -222,6 +226,17 @@ class OutlineScreenTest {
                 onToggleTruncateLines = onToggleTruncateLines,
             )
         }
+    }
+
+    /**
+     * S-058 (T-311): тесты клавиатурного слоя фокусируют скрытое IME-поле —
+     * в тестовом хосте IME-инсеты не приходят, и системная клавиатура
+     * остаётся поверх низа экрана СЛЕДУЮЩЕГО класса (testing-flaky п.22/23).
+     */
+    @After
+    fun closeSoftKeyboard() {
+        runCatching { Espresso.closeSoftKeyboard() }
+        runCatching { composeRule.waitForIdle() }
     }
 
     @Test
@@ -2302,5 +2317,59 @@ class OutlineScreenTest {
 
         composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
         composeRule.runOnIdle { assertEquals(1, toggles) }
+    }
+
+    // ------------------------------------------------------------------
+    // S-058 FR-3 (T-311): C-v/M-v — страницы outline
+    // ------------------------------------------------------------------
+
+    @Test
+    fun ctrlV_scrollsAPage_withTwoRowsOfOverlap_altVBack_clampsAtTheEnd() {
+        // 60 заголовков — список в несколько экранов.
+        val lines = (0 until 60).flatMap { listOf("* Headline $it", "body $it") }
+        val longDocument = parseDocument(lines, "todo.org")
+        val listState = LazyListState()
+        composeRule.setContent {
+            LoadedOutline(
+                document = longDocument,
+                rawText = lines.joinToString("\n"),
+                listState = listState,
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.focusScreenKeys()
+        val visible = listState.layoutInfo.visibleItemsInfo.size
+        assertTrue("длинный список не влезает целиком: visible=$visible", visible in 4..59)
+        assertEquals(0, listState.firstVisibleItemIndex)
+        // Третья с конца видимая строка остаётся на экране после страницы
+        // (перекрытие — 2 строки).
+        val overlapRow = listState.layoutInfo.visibleItemsInfo[visible - 3].index
+        assertTrue(overlapRow > 0)
+
+        composeRule.pressScreenKey(Key.V, ctrl = true)
+        val first = listState.firstVisibleItemIndex
+        assertTrue("C-v листает вниз: first=$first", first > 0)
+        assertTrue(
+            "перекрытие 2 строки: строка $overlapRow остаётся видимой (first=$first)",
+            first <= overlapRow,
+        )
+        composeRule.onNodeWithTag("outline-row-${overlapRow * 2}").assertExists()
+        assertTrue("не весь список за одну страницу", first < 59)
+
+        // Две страницы назад — начало списка; выше начала окно не едет
+        // (клампинг). Высота viewport между нажатиями могла измениться (IME
+        // поднимается по тапу не мгновенно) — шаги страниц не обязаны совпасть.
+        composeRule.pressScreenKey(Key.V, alt = true)
+        composeRule.pressScreenKey(Key.V, alt = true)
+        assertEquals("M-v возвращает к началу (клампинг сверху)", 0, listState.firstVisibleItemIndex)
+
+        repeat(15) { composeRule.pressScreenKey(Key.V, ctrl = true) }
+        val end = listState.firstVisibleItemIndex
+        assertTrue("страницы доходят до конца списка: first=$end", end > 50)
+        composeRule.pressScreenKey(Key.V, ctrl = true)
+        assertEquals("за последней строкей список не едет", end, listState.firstVisibleItemIndex)
+
+        composeRule.pressScreenKey(Key.V, alt = true)
+        assertTrue("M-v с конца листает вверх", listState.firstVisibleItemIndex < end)
     }
 }

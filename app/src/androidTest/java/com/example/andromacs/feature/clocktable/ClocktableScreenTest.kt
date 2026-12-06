@@ -14,6 +14,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import com.example.andromacs.ui.keys.focusScreenKeys
+import com.example.andromacs.ui.keys.pressScreenKey
+import com.example.andromacs.ui.keys.singleVerticalScrollValue
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -24,6 +28,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
@@ -47,7 +52,9 @@ import com.example.andromacs.ui.navigation.NavState
 import com.example.andromacs.ui.navigation.NavigationBackHandler
 import com.example.andromacs.ui.navigation.Screen
 import com.example.andromacs.ui.theme.AndromacsTheme
+import kotlin.math.abs
 import kotlinx.coroutines.launch
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -238,6 +245,17 @@ class ClocktableScreenTest {
     }
 
     // --- flows ---------------------------------------------------------------
+
+    /**
+     * S-058 (T-311): тесты клавиатурного слоя фокусируют скрытое IME-поле —
+     * в тестовом хосте IME-инсеты не приходят, и системная клавиатура
+     * остаётся поверх низа экрана СЛЕДУЮЩЕГО класса (testing-flaky п.22/23).
+     */
+    @After
+    fun closeSoftKeyboard() {
+        runCatching { Espresso.closeSoftKeyboard() }
+        runCatching { composeRule.waitForIdle() }
+    }
 
     @Test
     fun report_showsTheTableAndTheScopeBlockSubtitle() {
@@ -462,5 +480,48 @@ class ClocktableScreenTest {
         assertNull(registry.clocktable.value)
         composeRule.onNodeWithTag("drawer-buffer:${BufferListModel.CLOCKTABLE_PATH}")
             .assertDoesNotExist()
+    }
+
+    // ------------------------------------------------------------------
+    // S-058 FR-3 (T-311): C-v/M-v — страницы отчёта
+    // ------------------------------------------------------------------
+
+    @Test
+    fun ctrlV_scrollsTheReportPage_altVBack_clampsAtBothEnds() {
+        // Отчёт на 80 строк — текст в несколько экранов.
+        val longReport = buildString {
+            append("Daily report: [2026-11-24 Tue]\n")
+            repeat(80) { append("| file$it.org | Headline $it | 0:30 |\n") }
+        }
+        composeRule.setContent {
+            AndromacsTheme {
+                ClocktableScreen(
+                    snapshot = ClocktableSnapshot(scope = "home.org", block = "today", table = longReport),
+                    onClose = {},
+                )
+            }
+        }
+        waitTable()
+        composeRule.waitForIdle()
+        composeRule.focusScreenKeys()
+        fun scroll() = composeRule.singleVerticalScrollValue()
+        assertEquals("отчёт в начале", 0f, scroll(), 0.001f)
+
+        composeRule.pressScreenKey(Key.V, ctrl = true)
+        val afterFirst = scroll()
+        assertTrue("C-v листает вниз: $afterFirst", afterFirst > 0.5f)
+
+        composeRule.pressScreenKey(Key.V, alt = true)
+        assertTrue("M-v возвращает к началу (клампинг сверху)", scroll() < 0.01f)
+
+        repeat(20) { composeRule.pressScreenKey(Key.V, ctrl = true) }
+        val end = scroll()
+        assertTrue("страницы доходят до конца отчёта: $end (после первой страницы $afterFirst)", end > afterFirst)
+        composeRule.pressScreenKey(Key.V, ctrl = true)
+        val beyond = scroll()
+        assertTrue("за последней строкей отчёт не едет: $end → $beyond", abs(end - beyond) < 0.5f)
+
+        composeRule.pressScreenKey(Key.V, alt = true)
+        assertTrue("M-v с конца листает вверх: $end → ${scroll()}", scroll() < end)
     }
 }

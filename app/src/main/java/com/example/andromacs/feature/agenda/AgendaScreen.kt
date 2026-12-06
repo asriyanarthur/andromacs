@@ -111,6 +111,8 @@ import com.example.andromacs.feature.mx.MxPaletteSheet
 import com.example.andromacs.ui.navigation.RightDrawerHost
 import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AppMono
+import com.example.andromacs.ui.keys.PageScroll
+import com.example.andromacs.ui.keys.animateScrollPage
 import com.example.andromacs.ui.list.ListKey
 import com.example.andromacs.ui.theme.LocalOrgFaces
 import com.example.andromacs.ui.theme.OrgFaces
@@ -650,6 +652,12 @@ fun AgendaScreen(
         AgendaLayout.items(state)
     }
     val listState = rememberLazyListState()
+    // S-058 FR-3 (T-311): страницы `C-v`/`M-v` — анимация прокрутки окна и
+    // прижатие курсора к видимой строке; список/курсор читаются на момент
+    // конца анимации, а не нажатия.
+    val pageScope = rememberCoroutineScope()
+    val currentLayoutItems by rememberUpdatedState(layoutItems)
+    val currentCursorKey by rememberUpdatedState(state.cursorKey)
     // S-053 FR-9/FR-10 (ред. 2026-12-03): IME-поле невидимо — оно лишь держит
     // фокус и поднимает системную клавиатуру; введённая буква уходит в команду.
     // Ревизия 2026-12-03 (ночь): TextFieldState вместо value/onValueChange —
@@ -911,19 +919,49 @@ fun AgendaScreen(
     }
 
     /**
-     * Листание региона на страницу (S-059 FR-3): `C-v`/`M-v` двигают курсор
-     * (а с mark — растягивают регион) на высоту viewport в строках. Высота —
-     * из LazyColumn, минимум 1 строка (как в редакторе).
+     * Страница повестки (S-058 FR-3, T-311; решение владельца P-003 §2.1(2)):
+     * `C-v`/`M-v` — `scroll-up-command`/`scroll-down-command`: едет **окно** на
+     * `visible − 2` строки ([PageScroll]), курсор остаётся на своей строке,
+     * пока она видна; уехал за viewport — прижимается к крайней видимой строке
+     * (`PageScroll.clampIndex`). С активным mark курсор при прижатии уходит
+     * дальше — регион следует за ним (S-059 FR-3), как от любого движения.
+     *
+     * Прижатие идёт мимо автоскролла «следуй за курсором» (T-307): окно уже
+     * прокручено, `previousKey` обновляется сразу — эффект не считает шаг
+     * смежным и не делает вторую прокрутку.
      */
     fun pageCursor(down: Boolean, source: String): Boolean {
         if (keysBlocked) return false
-        val visible = listState.layoutInfo.visibleItemsInfo.count {
-            layoutItems.getOrNull(it.index) is AgendaLayoutItem.Row
-        }
-        val pageRows = maxOf(1, visible - 2)
-        val delta = if (down) pageRows else -pageRows
-        onCursorMove(delta, source)
         journalListKey(if (down) ListKey.PAGE_DOWN else ListKey.PAGE_UP, source)
+        pageScope.launch {
+            val items = currentLayoutItems
+            listState.animateScrollPage(down) { info ->
+                items.getOrNull(info.index) is AgendaLayoutItem.Row
+            }
+            // Курсор и список — на момент конца анимации: за неё список мог
+            // перезагрузиться (R-DISCIPLINE: не захватывать устаревшее).
+            val cursorKey = currentCursorKey
+            val cursorIndex = AgendaCursor.itemIndexOf(items, cursorKey)
+            // Вверх курсор прижимается только к ЦЕЛИКОМ видимой строке (низ
+            // окна может быть срезан, S-058 FR-3).
+            val layout = listState.layoutInfo
+            val visibleRows = PageScroll.visibleRowIndices(
+                visible = layout.visibleItemsInfo.filter {
+                    items.getOrNull(it.index) is AgendaLayoutItem.Row
+                },
+                viewportEndOffset = layout.viewportEndOffset,
+                down = down,
+            )
+            val targetIndex = PageScroll.clampIndex(cursorIndex, visibleRows, down)
+                ?: return@launch
+            val targetKey = (items.getOrNull(targetIndex) as? AgendaLayoutItem.Row)
+                ?.key ?: return@launch
+            val delta = AgendaCursor.indexOf(items, targetKey) -
+                AgendaCursor.indexOf(items, cursorKey)
+            if (delta == 0) return@launch
+            previousKey = targetKey
+            onCursorMove(delta, source)
+        }
         return true
     }
 

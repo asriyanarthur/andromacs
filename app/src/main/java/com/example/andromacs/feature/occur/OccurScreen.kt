@@ -33,6 +33,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 import com.example.andromacs.R
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OccurMatch
@@ -62,6 +64,7 @@ import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.ui.keys.EmacsScreenKey
 import com.example.andromacs.ui.keys.ScreenSurface
+import com.example.andromacs.ui.keys.animateScrollPage
 import com.example.andromacs.ui.keys.rememberEmacsKeyboardHost
 import com.example.andromacs.feature.mx.MxFab
 import com.example.andromacs.feature.mx.MxPaletteSheet
@@ -360,6 +363,7 @@ fun OccurScreen(
     // S-058 FR-1/FR-2/FR-4 (T-310): общий клавиатурный слой — Alt+x открывает
     // ту же палитру, C-s/C-r листают матчи, C-g закрывает панель (порядок —
     // FR-7: панель владеет клавиатурой, кроме экранных команд).
+    val pageScope = rememberCoroutineScope()
     val emacsHost = rememberEmacsKeyboardHost(
         surface = ScreenSurface.OCCUR,
         panelOpen = findOpen,
@@ -390,10 +394,16 @@ fun OccurScreen(
                 if (findOpen) onCloseFindPanel() else mxSheetOpen = false
                 true
             }
-            // C-v/M-v — страница списка (в читаемой поверхности курсора нет).
-            EmacsScreenKey.PAGE_DOWN,
-            EmacsScreenKey.PAGE_UP,
-            -> false
+            // S-058 FR-3 (T-311): `C-v`/`M-v` — окно едет на `visible − 2`
+            // строки; у границ список сам клампит смещение.
+            EmacsScreenKey.PAGE_DOWN -> {
+                pageScope.launch { listState.animateScrollPage(down = true) }
+                true
+            }
+            EmacsScreenKey.PAGE_UP -> {
+                pageScope.launch { listState.animateScrollPage(down = false) }
+                true
+            }
         }
     }
     if (mxSheetOpen) {

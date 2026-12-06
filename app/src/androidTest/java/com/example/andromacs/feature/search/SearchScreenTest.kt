@@ -1,5 +1,6 @@
 package com.example.andromacs.feature.search
 
+import androidx.compose.ui.input.key.Key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
@@ -17,7 +19,12 @@ import com.example.andromacs.core.index.IndexStatus
 import com.example.andromacs.core.parser.SearchMatchKind
 import com.example.andromacs.core.parser.SearchMode
 import com.example.andromacs.core.parser.SearchResult
+import com.example.andromacs.ui.keys.focusScreenKeys
+import com.example.andromacs.ui.keys.pressScreenKey
+import com.example.andromacs.ui.keys.verticalScrollValue
 import com.example.andromacs.ui.theme.AndromacsTheme
+import kotlin.math.abs
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -32,6 +39,17 @@ class SearchScreenTest {
     val composeRule = createComposeRule()
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    /**
+     * S-058 (T-311): тесты клавиатурного слоя фокусируют скрытое IME-поле —
+     * в тестовом хосте IME-инсеты не приходят, и системная клавиатура
+     * остаётся поверх низа экрана СЛЕДУЮЩЕГО класса (testing-flaky п.22/23).
+     */
+    @After
+    fun closeSoftKeyboard() {
+        runCatching { Espresso.closeSoftKeyboard() }
+        runCatching { composeRule.waitForIdle() }
+    }
 
     @Test
     fun emptyQuery_showsPrompt() {
@@ -210,4 +228,50 @@ class SearchScreenTest {
         context = "",
         matchKind = SearchMatchKind.SUBSTRING,
     )
+
+    // ------------------------------------------------------------------
+    // S-058 FR-3 (T-311): C-v/M-v — страницы результатов поиска
+    // ------------------------------------------------------------------
+
+    @Test
+    fun ctrlV_scrollsTheResultsPage_altVBack_clampsAtBothEnds() {
+        // 80 результатов — список в несколько экранов.
+        val results = (0 until 80).map { index ->
+            SearchResult(
+                filePath = "f$index.org",
+                startLine = index + 1,
+                headline = "Result $index",
+                todoKeyword = "TODO",
+                context = "",
+                matchKind = SearchMatchKind.SUBSTRING,
+            )
+        }
+        composeRule.setContent {
+            AndromacsTheme {
+                SearchScreen(state = SearchUiState(query = "result", results = results))
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.focusScreenKeys()
+        composeRule.onNodeWithTag("search-result-f0.org-1").assertIsDisplayed()
+        assertEquals("список в начале", 0f, composeRule.verticalScrollValue("search-results"), 0.001f)
+
+        composeRule.pressScreenKey(Key.V, ctrl = true)
+        val afterFirst = composeRule.verticalScrollValue("search-results")
+        assertTrue("C-v листает вниз: $afterFirst", afterFirst > 0.5f)
+        composeRule.onNodeWithTag("search-result-f0.org-1").assertDoesNotExist()
+
+        composeRule.pressScreenKey(Key.V, alt = true)
+        assertTrue("M-v возвращает к началу", composeRule.verticalScrollValue("search-results") < 0.01f)
+
+        repeat(20) { composeRule.pressScreenKey(Key.V, ctrl = true) }
+        val end = composeRule.verticalScrollValue("search-results")
+        composeRule.onNodeWithTag("search-result-f79.org-80").assertIsDisplayed()
+        composeRule.pressScreenKey(Key.V, ctrl = true)
+        val beyond = composeRule.verticalScrollValue("search-results")
+        assertTrue("за последней строкей список не едет: $end → $beyond", abs(end - beyond) < 0.01f)
+
+        composeRule.pressScreenKey(Key.V, alt = true)
+        assertTrue("M-v с конца листает вверх", composeRule.verticalScrollValue("search-results") < end)
+    }
 }

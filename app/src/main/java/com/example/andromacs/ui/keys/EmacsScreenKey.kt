@@ -1,6 +1,7 @@
 package com.example.andromacs.ui.keys
 
 import androidx.compose.ui.input.key.Key
+import com.example.andromacs.core.logging.AppLog
 
 /**
  * Emacs-клавиши, общие для всех поверхностей приложения (S-058 FR-1, T-310).
@@ -144,4 +145,16 @@ object EmacsScreenKeys {
         -> true
         else -> false
     }
+}
+
+/**
+ * Журнал исполненной экранной клавиши (S-058 NFR, T-311):
+ * `ui.<screen>.key command=<emacs-имя> source=hardware|ime`. Журналируются
+ * только команды — не клавиши и не текст (FR-9 S-059).
+ */
+internal fun journalScreenKey(surface: ScreenSurface, key: EmacsScreenKey, source: String) {
+    AppLog.event(
+        "ui.${surface.journalName}.key",
+        attributes = mapOf("command" to key.logName, "source" to source),
+    )
 }

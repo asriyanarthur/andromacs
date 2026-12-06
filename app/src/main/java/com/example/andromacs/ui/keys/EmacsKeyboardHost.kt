@@ -121,7 +121,13 @@ fun rememberEmacsKeyboardHost(
         )
         val resolved = EmacsScreenKeys.resolve(eventKey, event, shift, ctrl, alt, context)
             ?: return false
-        return keyHandler(resolved, source)
+        val consumed = keyHandler(resolved, source)
+        // S-058 NFR: журнал исполненных экранных команд. M-x экран журналирует
+        // сам (`ui.mx.open`, T-310) — здесь не дублируем.
+        if (consumed && resolved != EmacsScreenKey.MX) {
+            journalScreenKey(surface, resolved, source)
+        }
+        return consumed
     }
 
     // Клавиши слушает НЕ корень, а скрытое поле IME (единственный focusable-

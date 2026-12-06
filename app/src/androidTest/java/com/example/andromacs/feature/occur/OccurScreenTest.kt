@@ -66,6 +66,9 @@ import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.feature.outline.OutlineDocumentRepository
 import com.example.andromacs.feature.outline.OutlineLoadResult
 import com.example.andromacs.feature.outline.OutlineRoute
+import com.example.andromacs.ui.keys.focusScreenKeys
+import com.example.andromacs.ui.keys.pressScreenKey
+import com.example.andromacs.ui.keys.verticalScrollValue
 import com.example.andromacs.ui.navigation.BackSignals
 import com.example.andromacs.ui.navigation.DrawerHost
 import com.example.andromacs.ui.navigation.HomeScreen
@@ -74,7 +77,9 @@ import com.example.andromacs.ui.navigation.NavigationBackHandler
 import com.example.andromacs.ui.navigation.Screen
 import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AndromacsTheme
+import kotlin.math.abs
 import kotlinx.coroutines.launch
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -405,6 +410,17 @@ class OccurScreenTest {
     }
 
     // --- flows ---------------------------------------------------------------
+
+    /**
+     * S-058 (T-311): тесты клавиатурного слоя фокусируют скрытое IME-поле —
+     * в тестовом хосте IME-инсеты не приходят, и системная клавиатура
+     * остаётся поверх низа экрана СЛЕДУЮЩЕГО класса (testing-flaky п.22/23).
+     */
+    @After
+    fun closeSoftKeyboard() {
+        runCatching { Espresso.closeSoftKeyboard() }
+        runCatching { composeRule.waitForIdle() }
+    }
 
     @Test
     fun outlineScan_showsListWithOneBasedNumbersAndHighlightedSpans() {
@@ -741,6 +757,71 @@ class OccurScreenTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("mx-sheet").assertIsDisplayed()
     }
+
+    // ------------------------------------------------------------------
+    // S-058 FR-3 (T-311): C-v/M-v — страницы *Occur*
+    // ------------------------------------------------------------------
+
+    @Test
+    fun occurCtrlV_scrollsAPage_altVBack_andClampsAtBothEnds() {
+        // 60 «alpha row» строк: список не влезает в экран несколько раз.
+        outlineRepository.text = buildString {
+            for (i in 0 until 60) append("* A$i\nalpha row\n")
+        }
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "row")
+        waitOccurList()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-match-1").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.focusScreenKeys()
+        assertTrue("последняя строка за экраном (lazy)", !hasOccurRow(119))
+
+        val top = composeRule.verticalScrollValue("occur-list")
+        assertEquals("список в начале", 0f, top, 0.001f)
+
+        composeRule.pressScreenKey(Key.V, ctrl = true)
+        val afterFirst = composeRule.verticalScrollValue("occur-list")
+        assertTrue("C-v листает вниз: $top → $afterFirst", afterFirst > 0.5f)
+        // Перекрытие 2 строки: окно уехало меньше чем на две страницы, первая
+        // строка — за экраном.
+        composeRule.pressScreenKey(Key.V, ctrl = true)
+        val afterSecond = composeRule.verticalScrollValue("occur-list")
+        // Шаг второй страницы того же порядка, что первый (высота viewport
+        // могла измениться — IME поднимается по тапу не мгновенно).
+        val secondStep = afterSecond - afterFirst
+        assertTrue("вторая страница тоже листает: $secondStep", secondStep > 0f)
+        assertTrue(
+            "шаг страницы того же порядка: $afterFirst vs $secondStep",
+            abs(secondStep - afterFirst) < afterFirst * 0.25f,
+        )
+        assertTrue("первая строка уехала", !hasOccurRow(1))
+
+        // Две страницы назад — начало списка; выше начала окно не едет
+        // (клампинг).
+        composeRule.pressScreenKey(Key.V, alt = true)
+        composeRule.pressScreenKey(Key.V, alt = true)
+        assertTrue(
+            "M-v возвращает к началу (клампинг сверху)",
+            composeRule.verticalScrollValue("occur-list") < 0.01f,
+        )
+        composeRule.waitUntil(5_000) { hasOccurRow(1) }
+
+        // Конец списка: дальше последней строки окно не едет (без «прыжка»).
+        repeat(15) { composeRule.pressScreenKey(Key.V, ctrl = true) }
+        composeRule.waitUntil(5_000) { hasOccurRow(119) }
+        val end = composeRule.verticalScrollValue("occur-list")
+        composeRule.pressScreenKey(Key.V, ctrl = true)
+        val beyond = composeRule.verticalScrollValue("occur-list")
+        assertTrue("за последней строкей список не едет: $end → $beyond", abs(end - beyond) < 0.01f)
+
+        composeRule.pressScreenKey(Key.V, alt = true)
+        assertTrue("M-v с конца листает вверх", composeRule.verticalScrollValue("occur-list") < end)
+    }
+
+    private fun hasOccurRow(line: Int): Boolean =
+        composeRule.onAllNodesWithTag("occur-match-$line").fetchSemanticsNodes().isNotEmpty()
 
     @Test
     fun occurFab_opensPaletteWithTheBufferCore() {
