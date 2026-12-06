@@ -2282,6 +2282,11 @@ private fun EditorContent(
                 val inserted = onYankPop() ?: return false
                 applyInsertedRegion(inserted)
             }
+            // S-058 FR-4 (T-310): Alt+x открывает палитру; `x` не вставляется.
+            EmacsKey.MX -> {
+                mxSheetOpen = true
+                AppLog.event("ui.mx.open", attributes = mapOf("screen" to "editor", "source" to source))
+            }
             else -> return false
         }
         AppLog.event(

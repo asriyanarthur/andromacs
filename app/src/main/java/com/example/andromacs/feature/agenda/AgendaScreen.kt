@@ -57,11 +57,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1071,6 +1073,16 @@ fun AgendaScreen(
                         listKey != ListKey.PREVIOUS && !dialogOpenNow
                     ) {
                         return@onPreviewKeyEvent runListKey(listKey, "hardware")
+                    }
+                    // S-058 FR-4 (T-310): Alt+x — та же палитра, что FAB.
+                    if (altDown && (event.key == Key.X || event.utf16CodePoint.toChar() == 'x')) {
+                        if (dialogOpenNow) return@onPreviewKeyEvent false
+                        mxSheetOpen = true
+                        AppLog.event(
+                            "ui.mx.open",
+                            attributes = mapOf("screen" to "agenda", "source" to "hardware"),
+                        )
+                        return@onPreviewKeyEvent true
                     }
                     val key = AgendaKey.forHardwareKey(
                         key = event.key,

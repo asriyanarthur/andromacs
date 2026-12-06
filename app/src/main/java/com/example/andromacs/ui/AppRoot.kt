@@ -1007,6 +1007,9 @@ internal fun AppRoot(
                 onBack = pop,
                 onOpenDrawer = drawerOnOpen,
                 currentFilePath = screen.returnPath,
+                // S-058 FR-8 (T-310): буферные команды палитры поиска.
+                onSwitchToBuffer = { bufferSheetOpen = true },
+                onKillBuffer = { onBufferKill(screen.returnPath ?: "") },
                 onOpen = { filePath, startLine ->
                     push(Screen.Outline(filePath, startLine))
                 },
@@ -1090,6 +1093,10 @@ internal fun AppRoot(
                     push(Screen.VersionView(screen.path, hash))
                 },
                 onOpenSettings = { push(Screen.Settings) },
+                // S-058 FR-8 (T-310): буферные команды палитры версий.
+                onSwitchToBuffer = { bufferSheetOpen = true },
+                onKillBuffer = { onBufferKill(screen.path) },
+                onOpenBuffers = drawerOnOpen,
             )
 
             is Screen.VersionView -> VersionViewRoute(

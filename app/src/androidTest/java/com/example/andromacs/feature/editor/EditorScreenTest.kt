@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -1444,6 +1445,22 @@ class EditorScreenTest {
         composeRule.onNodeWithTag("editor-text").performTextInput("Z")
         // Point остался в 0: Z встал в начало, текст не искажён.
         composeRule.onNodeWithTag("editor-text").assertTextContains("Zab\ncd", substring = true)
+    }
+
+    @Test
+    fun emacsHardware_altX_opensPalette_withoutInsertingTheLetter() {
+        // S-058 FR-4 (T-310): Alt+x — палитра; буква `x` НЕ попадает в текст.
+        setRouteContent("ab\ncd\n")
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_X, AndroidKeyEvent.META_ALT_ON)
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("mx-sheet").assertIsDisplayed()
+        // Буфер не тронут: Alt+x — команда, а не ввод.
+        composeRule.onNodeWithTag("editor-text").assertTextContains("ab\ncd", substring = true)
+        composeRule.onNodeWithTag("editor-text").assertTextContains("ab", substring = true)
+        composeRule.onNodeWithTag("editor-text").assertTextContains("cd", substring = true)
     }
 
     @Test

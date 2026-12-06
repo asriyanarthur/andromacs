@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +45,9 @@ import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.buffer.ClocktableSnapshot
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
+import com.example.andromacs.ui.keys.EmacsScreenKey
+import com.example.andromacs.ui.keys.ScreenSurface
+import com.example.andromacs.ui.keys.rememberEmacsKeyboardHost
 import com.example.andromacs.feature.mx.MxFab
 import com.example.andromacs.feature.mx.MxPaletteSheet
 import com.example.andromacs.ui.theme.AppMono
@@ -211,6 +216,43 @@ fun ClocktableScreen(
             attributes = mapOf("id" to command.id, "target" to target),
         )
     }
+    // S-058 FR-1/FR-2/FR-4 (T-310): общий клавиатурный слой — Alt+x, C-s/C-r,
+    // C-g; панель поиска владеет клавиатурой (FR-7).
+    val emacsHost = rememberEmacsKeyboardHost(
+        surface = ScreenSurface.CLOCKTABLE,
+        panelOpen = findOpen,
+        dialogOpen = mxSheetOpen,
+    ) { key, source ->
+        when (key) {
+            EmacsScreenKey.MX -> {
+                mxSheetOpen = true
+                AppLog.event(
+                    "ui.mx.open",
+                    attributes = mapOf("screen" to "clocktable", "source" to source),
+                )
+                true
+            }
+            EmacsScreenKey.ISEARCH_FORWARD -> {
+                if (!findOpen) findOpen = true
+                else if (findMatches.isNotEmpty()) currentMatch = (currentMatch + 1) % findMatches.size
+                true
+            }
+            EmacsScreenKey.ISEARCH_BACKWARD -> {
+                if (!findOpen) findOpen = true
+                else if (findMatches.isNotEmpty()) {
+                    currentMatch = (currentMatch - 1 + findMatches.size) % findMatches.size
+                }
+                true
+            }
+            EmacsScreenKey.KEYBOARD_QUIT -> {
+                if (findOpen) findOpen = false
+                true
+            }
+            EmacsScreenKey.PAGE_DOWN,
+            EmacsScreenKey.PAGE_UP,
+            -> false
+        }
+    }
     if (mxSheetOpen) {
         MxPaletteSheet(
             commands = mxCommands,
@@ -222,7 +264,12 @@ fun ClocktableScreen(
         )
     }
 
-    Box(modifier = modifier.fillMaxSize().testTag("clocktable-screen")) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .then(emacsHost.rootModifier)
+            .testTag("clocktable-screen"),
+    ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             topBar = {
@@ -261,6 +308,8 @@ fun ClocktableScreen(
                     .fillMaxSize()
                     .padding(padding),
             ) {
+                // S-058 FR-2 (T-310): скрытый держатель IME (1 dp).
+                emacsHost.imeField()
                 if (snapshot == null) {
                     // The slot is empty — killed or process death (the report
                     // is never persisted, FR-B8): explained state, no crash.
@@ -423,6 +472,11 @@ fun ClocktableScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    // S-058 FR-2 (T-310): тап по контенту
+                                    // поднимает экранную клавиатуру.
+                                    .pointerInput(Unit) {
+                                        detectTapGestures(onTap = { emacsHost.showKeyboard() })
+                                    }
                                     .verticalScroll(rememberScrollState())
                                     .horizontalScroll(rememberScrollState())
                                     .padding(16.dp),

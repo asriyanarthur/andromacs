@@ -97,13 +97,46 @@ object MxCommands {
         setOf(MxMode.OUTLINE, MxMode.EDITOR, MxMode.AGENDA)
     private val OUTLINE_EDITOR_OCCUR =
         setOf(MxMode.OUTLINE, MxMode.EDITOR, MxMode.OCCUR)
+    /**
+     * Screens with a current buffer (S-049 FR-1): `kill-buffer` needs one, so
+     * the agenda is excluded. S-058 FR-8 (T-310) adds the read-only buffer
+     * screens — they show the buffer of their snapshot too.
+     */
     private val BUFFER_MODES = setOf(
         MxMode.OUTLINE,
         MxMode.EDITOR,
         MxMode.OCCUR,
         MxMode.CLOCKTABLE,
+        MxMode.SEARCH,
+        MxMode.VERSION,
     )
-    private val ALL_MODES = MxMode.entries.toSet()
+    /**
+     * Buffer-management commands shared by every surface that shows a list
+     * (S-058 FR-8, T-310): list/switch/kill-buffer on all six list screens.
+     */
+    private val LIST_MODES = setOf(
+        MxMode.OUTLINE,
+        MxMode.EDITOR,
+        MxMode.AGENDA,
+        MxMode.OCCUR,
+        MxMode.CLOCKTABLE,
+        MxMode.SEARCH,
+        MxMode.VERSION,
+    )
+
+    /**
+     * The five pre-S-058 screens where the global commands apply. Deliberately
+     * NOT `MxMode.entries`: the read-only SEARCH/VERSION palettes must not
+     * grow org commands or `occur` (S-058 FR-8), they only get the explicit
+     * buffer commands below.
+     */
+    private val ALL_MODES = setOf(
+        MxMode.OUTLINE,
+        MxMode.EDITOR,
+        MxMode.AGENDA,
+        MxMode.OCCUR,
+        MxMode.CLOCKTABLE,
+    )
 
     /**
      * Canonical order (FR-M3): heading group first, then file/buffer group,
@@ -189,11 +222,14 @@ object MxCommands {
             // S-043 FR-5 (T-254): +алиас find (emacs-имя команды поиска).
             // S-052: +*Clocktable* (панель поиска по отчёту).
             aliases = listOf("найти", "поиск", "find"),
+            // S-058 FR-8 (T-310): isearch есть и на поиске/версии.
             modes = setOf(
                 MxMode.OUTLINE,
                 MxMode.EDITOR,
                 MxMode.OCCUR,
                 MxMode.CLOCKTABLE,
+                MxMode.SEARCH,
+                MxMode.VERSION,
             ),
         ),
         MxCommand(
@@ -201,14 +237,15 @@ object MxCommands {
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_kill_buffer,
             aliases = listOf("закрыть буфер", "убить буфер"),
-            modes = BUFFER_MODES,
+            modes = LIST_MODES,
         ),
         MxCommand(
             id = LIST_BUFFERS,
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_list_buffers,
             aliases = listOf("буферы", "список буферов"),
-            modes = ALL_MODES,
+            // S-058 FR-8 (T-310): список буферов есть и на поиске/версии.
+            modes = LIST_MODES,
         ),
         // S-049 FR-4: global navigation/action commands are available in the
         // buffer screens too; the screen hides them while its callback is null.
@@ -350,7 +387,7 @@ object MxCommands {
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_switch_to_buffer,
             aliases = listOf("переключить буфер", "буфер"),
-            modes = ALL_MODES,
+            modes = LIST_MODES,
         ),
         // S-048 FR-1 (T-279; ред. T-281): обрезка длинных строк — общий режим
         // отображения редактора и outline (обе палитры показывают команду).
@@ -561,4 +598,16 @@ object MxCommands {
      * global `org-clock-out` — 10 entries with the current mode set.
      */
     fun forClocktable(): List<MxCommand> = forMode(MxMode.CLOCKTABLE)
+
+    /**
+     * Палитра результатов поиска (S-058 FR-8, T-310): isearch, буферные
+     * команды и список версий; org-команд и `occur` нет.
+     */
+    fun forSearch(): List<MxCommand> = forMode(MxMode.SEARCH)
+
+    /**
+     * Палитра просмотра версии (S-058 FR-8, T-310): isearch, буферные
+     * команды; read-only снимок org-команд не принимает.
+     */
+    fun forVersion(): List<MxCommand> = forMode(MxMode.VERSION)
 }

@@ -34,4 +34,23 @@ data class MxCommand(
  * The enum is intentionally app-level, not a screen class: the registry is a
  * pure JVM object and must stay testable without Compose (ADR-0009).
  */
-enum class MxMode { OUTLINE, EDITOR, AGENDA, OCCUR, CLOCKTABLE }
+enum class MxMode {
+    OUTLINE,
+    EDITOR,
+    AGENDA,
+    OCCUR,
+    CLOCKTABLE,
+
+    /**
+     * Результаты поиска (S-058 FR-8, T-310): только применимые команды —
+     * буферы, isearch, помощь. Org- и `occur`-команд нет (у поверхности нет
+     * текущего буфера).
+     */
+    SEARCH,
+
+    /**
+     * Просмотр версии файла (S-058 FR-8, T-310): list/switch/kill + помощь,
+     * без org-команд и `occur` (read-only снимок).
+     */
+    VERSION,
+}

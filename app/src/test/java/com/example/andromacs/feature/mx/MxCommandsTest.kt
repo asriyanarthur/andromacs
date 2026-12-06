@@ -661,6 +661,40 @@ class MxCommandsTest {
         assertTrue(MxCommands.filter(editor, "неттакой").isEmpty())
     }
 
+    // ------------------------------------------------------------------
+    // S-058 FR-8 (T-310): read-only палитры поиска и версии
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `search and version palettes carry only buffer commands`() {
+        // Канонический порядок: обе палитры — isearch + три буферные команды.
+        val expected = listOf(
+            MxCommands.ISEARCH_FORWARD,
+            MxCommands.KILL_BUFFER,
+            MxCommands.LIST_BUFFERS,
+            MxCommands.SWITCH_TO_BUFFER,
+        )
+        assertEquals(expected, MxCommands.forSearch().map { it.id })
+        assertEquals(expected, MxCommands.forVersion().map { it.id })
+        // Никаких org-команд и occur (read-only снимок).
+        val forbidden = setOf(
+            MxCommands.OCCUR,
+            MxCommands.ORG_TODO,
+            MxCommands.ORG_CAPTURE,
+            MxCommands.ORG_AGENDA_LIST,
+            MxCommands.ORG_REFILE,
+            MxCommands.SET_MARK_COMMAND,
+            MxCommands.YANK,
+        )
+        assertTrue(MxCommands.forSearch().none { it.id in forbidden })
+        assertTrue(MxCommands.forVersion().none { it.id in forbidden })
+        // Составы пяти существующих режимов не изменились.
+        assertEquals(30, MxCommands.ALL.size)
+        assertEquals(33, MxCommands.forEditor().size)
+        assertEquals(10, MxCommands.forOccur().size)
+        assertEquals(10, MxCommands.forClocktable().size)
+    }
+
     @Test
     fun `the outline palette does not leak editor-only commands`() {
         // «сохр» в outline не должен находить save-buffer (его там нет).

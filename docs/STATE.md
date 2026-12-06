@@ -7,16 +7,15 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-06 (M80: T-314, T-315 ч.1).
+> Дата последнего обновления: 2026-12-06 (T-314, T-315 ч.1, T-310).
 
 ## Сейчас
 
-- **M79/M80 (2026-12-06):** спеки S-058/S-059 приняты. **M80: T-314
-  реализован** (kill-ring + mark/region в редакторе) — [T-314](tasks/T-314-editor-mark-kill-ring.md);
-  **T-315 часть 1** — `ListCursor`/`ListKey` + region в повестке
-  ([T-315](tasks/T-315-list-selection.md)); часть 2 (outline/occur/clocktable/
-  поиск) ждёт клавиатурного слоя T-310. Следующие — **T-310…T-313** (M79),
-  затем T-316, затем остаток T-315. Точка возобновления —
+- **M79/M80 (2026-12-06):** спеки S-058/S-059 приняты. **M80: T-314**
+  (kill-ring + mark/region в редакторе), **T-315 ч.1** (`ListCursor`/`ListKey`
+  + region в повестке); **M79: T-310** — общий клавиатурный слой + `Alt+x` на
+  семи поверхностях, режимы `SEARCH`/`VERSION`. Следующие — **T-311/T-312/
+  T-313** (M79), затем T-316 и остаток T-315. Точка возобновления —
   [HANDOFF](HANDOFF.md).
 - **M75/M74/M73** закрыты 2026-12-05; **M72/M71/M70, S-049, T-295** — ранее —
   [архив](history/milestones/README.md).

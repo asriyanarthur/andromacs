@@ -3,6 +3,7 @@ package com.example.andromacs.feature.occur
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -59,6 +60,9 @@ import com.example.andromacs.core.parser.RegexFind
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
+import com.example.andromacs.ui.keys.EmacsScreenKey
+import com.example.andromacs.ui.keys.ScreenSurface
+import com.example.andromacs.ui.keys.rememberEmacsKeyboardHost
 import com.example.andromacs.feature.mx.MxFab
 import com.example.andromacs.feature.mx.MxPaletteSheet
 import com.example.andromacs.feature.mx.MxQuickPanel
@@ -353,6 +357,45 @@ fun OccurScreen(
             attributes = mapOf("id" to command.id, "target" to target),
         )
     }
+    // S-058 FR-1/FR-2/FR-4 (T-310): общий клавиатурный слой — Alt+x открывает
+    // ту же палитру, C-s/C-r листают матчи, C-g закрывает панель (порядок —
+    // FR-7: панель владеет клавиатурой, кроме экранных команд).
+    val emacsHost = rememberEmacsKeyboardHost(
+        surface = ScreenSurface.OCCUR,
+        panelOpen = findOpen,
+        dialogOpen = mxSheetOpen,
+    ) { key, source ->
+        when (key) {
+            EmacsScreenKey.MX -> {
+                mxSheetOpen = true
+                AppLog.event(
+                    "ui.mx.open",
+                    attributes = mapOf("screen" to "occur", "source" to source),
+                )
+                true
+            }
+            EmacsScreenKey.ISEARCH_FORWARD -> {
+                if (!findOpen) onOpenFindPanel() else if (findMatches.isNotEmpty()) {
+                    currentIndex = (currentIndex + 1) % findMatches.size
+                }
+                true
+            }
+            EmacsScreenKey.ISEARCH_BACKWARD -> {
+                if (!findOpen) onOpenFindPanel() else if (findMatches.isNotEmpty()) {
+                    currentIndex = (currentIndex - 1 + findMatches.size) % findMatches.size
+                }
+                true
+            }
+            EmacsScreenKey.KEYBOARD_QUIT -> {
+                if (findOpen) onCloseFindPanel() else mxSheetOpen = false
+                true
+            }
+            // C-v/M-v — страница списка (в читаемой поверхности курсора нет).
+            EmacsScreenKey.PAGE_DOWN,
+            EmacsScreenKey.PAGE_UP,
+            -> false
+        }
+    }
     if (mxSheetOpen) {
         MxPaletteSheet(
             commands = mxCommands,
@@ -373,6 +416,7 @@ fun OccurScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .then(emacsHost.rootModifier)
             .testTag("occur-screen")
             .pointerInput(quickPanelOpen) {
                 var totalDrag = 0f
@@ -449,6 +493,9 @@ fun OccurScreen(
                     // считается от него.
                     .imePadding(),
             ) {
+                // S-058 FR-2 (T-310): скрытый держатель IME (1 dp) — экранная
+                // клавиатура по тапу по контенту.
+                emacsHost.imeField()
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     when (state) {
                         OccurUiState.Loading -> Box(
@@ -542,6 +589,12 @@ fun OccurScreen(
                                     state = listState,
                                     modifier = Modifier
                                         .fillMaxSize()
+                                        // S-058 FR-2 (T-310): тап по контенту
+                                        // поднимает экранную клавиатуру (она
+                                        // не приходит при входе).
+                                        .pointerInput(Unit) {
+                                            detectTapGestures(onTap = { emacsHost.showKeyboard() })
+                                        }
                                         .testTag("occur-list"),
                                     contentPadding = PaddingValues(bottom = findBottomPad),
                                 ) {

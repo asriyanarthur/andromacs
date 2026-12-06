@@ -49,6 +49,9 @@ enum class EmacsKey(val logName: String, val motion: EmacsMotion.Command?) {
 
     /** `M-y` — `yank-pop` (S-059 FR-6, T-314): replace the last yank with an older one. */
     YANK_POP("yank-pop", null),
+
+    /** `M-x` — `execute-extended-command` (S-058 FR-4, T-310): opens the palette. */
+    MX("execute-extended-command", null),
     ;
 
     companion object {
@@ -89,6 +92,7 @@ enum class EmacsKey(val logName: String, val motion: EmacsMotion.Command?) {
                     '>' -> END_OF_BUFFER
                     'w' -> KILL_RING_SAVE
                     'y' -> YANK_POP
+                    'x' -> MX
                     else -> null
                 }
             } else {
@@ -132,6 +136,7 @@ enum class EmacsKey(val logName: String, val motion: EmacsMotion.Command?) {
                     key == Key.Period && shift -> END_OF_BUFFER
                     key == Key.W -> KILL_RING_SAVE
                     key == Key.Y -> YANK_POP
+                    key == Key.X -> MX
                     else -> null
                 }
             } else {

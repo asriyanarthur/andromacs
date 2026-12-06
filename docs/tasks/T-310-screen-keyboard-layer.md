@@ -1,7 +1,8 @@
 # T-310: Общий клавиатурный слой + M-x с клавиатуры во всех режимах
 
 - **ID:** T-310
-- **Статус:** `todo`
+- **Статус:** `in-progress` (слой + `Alt+x` + режимы реестра — 2026-12-06;
+  ждёт независимого ревью и dogfood; страницы/isearch по экранам — T-311/T-312)
 - **Milestone:** M79
 - **Связь со спецификацией:** [S-058](../specs/S-058-emacs-keys-all-modes.md)
   FR-1/FR-2/FR-4/FR-8
@@ -13,60 +14,89 @@
 появляется focusable-корень и скрытый IME-хост (клавиатура — по тапу); в
 реестре — режимы `SEARCH` и `VERSION`.
 
-## Файлы
+## Файлы (факт)
 
-- `app/src/main/java/com/example/andromacs/ui/keys/EmacsScreenKey.kt` (новый) —
-  enum + `KeyContext` + чистая `resolve`;
-- `app/src/main/java/com/example/andromacs/feature/mx/MxCommand.kt` — режимы
-  `SEARCH`, `VERSION`;
-- `app/src/main/java/com/example/andromacs/feature/mx/MxCommands.kt` — составы
-  палитр для новых режимов;
-- `app/src/main/java/com/example/andromacs/feature/outline/OutlineScreen.kt`,
-  `feature/occur/OccurScreen.kt`, `feature/clocktable/ClocktableScreen.kt`,
-  `feature/agenda/AgendaScreen.kt`, `feature/search/SearchScreen.kt`,
-  `feature/versions/FileVersionsScreen.kt` — focusable-корень/IME-хост,
-  обработка `EmacsScreenKey.MX`;
-- `app/src/test/java/com/example/andromacs/ui/keys/EmacsScreenKeyTest.kt`.
+- `ui/keys/EmacsScreenKey.kt` (новый) — `EmacsScreenKey`, `ScreenSurface`,
+  `KeyContext`, чистая `EmacsScreenKeys.resolve` (+ предикаты
+  `isScreenLevelAtPanel`/`requiresContentFocus`);
+- `ui/keys/EmacsKeyboardHost.kt` (новый) — композабл-хост: скрытое поле IME
+  (1 dp, `emacs-ime-field`) со слушателем preview-клавиш, тап→клавиатура,
+  `hideKeyboard`;
+- `feature/mx/MxCommand.kt` — режимы `MxMode.SEARCH`/`VERSION`;
+- `feature/mx/MxCommands.kt` — `LIST_MODES`/`BUFFER_MODES` + `forSearch()`/
+  `forVersion()` (isearch + три буферные команды, без org/occur);
+- `feature/outline/OutlineScreen.kt`, `feature/occur/OccurScreen.kt`,
+  `feature/clocktable/ClocktableScreen.kt`, `feature/search/SearchScreen.kt`,
+  `feature/versions/FileVersionsScreen.kt` — хост, `Alt+x`, палитры, тап по
+  списку → клавиатура;
+- `feature/editor/EmacsKeys.kt` + `EditorScreen.kt`, `feature/agenda/AgendaScreen.kt`
+  — `M-x` по `Alt+x` (в редакторе `x` не вставляется);
+- `ui/AppRoot.kt` — буферные колбэки палитр поиска/версии;
+- тесты: JVM `EmacsScreenKeyTest` (10), `MxCommandsTest` +1; instrumented
+  `OccurScreenTest.occurAltX_*`,
+  `EditorScreenTest.emacsHardware_altX_*`.
 
-## Контракт
+## Контракт (как реализовано)
 
-1. `resolve(key, char, shift, ctrl, alt, context)` — чистый; `MX` = Alt+x
-   (физическая `Key.X` или символ `x`), `PAGE_*`/isearch — только при фокусе
-   контента и закрытой панели.
+1. `EmacsScreenKeys.resolve(key, char, shift, ctrl, alt, context)` — чистый:
+   `MX` = Alt+x (физическая `Key.X` или символ `x`), страницы, isearch, quit;
+   диалог глушит всё, панель — только страницы/M-x.
 2. `Alt+x` открывает тот же `MxPaletteSheet`, что FAB; в редакторе `x` не
-   вставляется; журнал `ui.mx.open source=key`.
-3. Read-only-экраны: `focusRequester` на корне + скрытый `BasicTextField`
-   (1 dp, `KeyboardType.Ascii`, `ImeAction.None`); клавиатура — по тапу по
-   контенту, не при входе.
-4. `MxMode.SEARCH` — буферные команды + помощь; `MxMode.VERSION` — list/
-   switch/kill + помощь; org/occur скрыты.
-5. Настройки не добавляются.
+   вставляется; журнал `ui.mx.open source=hardware`.
+3. Read-only-экраны: скрытое поле IME 1 dp (`KeyboardType.Ascii`,
+   `ImeAction.None`); клавиатура — по тапу по списку, не при входе.
+4. `MxMode.SEARCH`/`VERSION` — isearch + list/switch/kill-buffer; org и
+   occur отсутствуют (проверено `MxCommandsTest`).
+5. Настройки не добавлены.
 
-## AC
+## Важный урок (круг 1) — клавиатурный хост и системный «Назад»
 
-- AC-1: JVM — `resolve` для `Alt+x` на семи поверхностях, при открытой панели
-  `MX` не срабатывает.
-- AC-2: instrumented — `Alt+x` открывает палитру на каждой поверхности; в
-  редакторе текст не меняется.
-- AC-3: палитры поиска/версии не содержат org-команд и occur.
-- AC-4: тап по read-only-списку показывает клавиатуру; «Назад» её прячет.
-- AC-5: `:app` unit + instrumented зелёные; `check.sh`, `docs-lint`; visual.
+`focusable()`-корень на экране **перехватывает системный «Назад»**: Compose
+снимает фокус с focusable-узла по Back и потребляет событие. Это ловилось
+регрессом `OutlineScreenTest.findClose_hidesThePanelAndClearsTheQuery` и
+`...systemBack_cancelsTheTapARowModeBeforeLeavingTheFile`. Решение: preview-
+клавиши слушает **скрытое поле IME** (единственный фокусируемый узел слоя,
+фокус — только по тапу, FR-2), а не корень; корень отдаёт лишь `Modifier` без
+`focusable`. Тогда до тапа «Назад» работает как раньше, после тапа штатно
+гасит клавиатуру.
 
-## Проверки
+## AC — статус
+
+- AC-1: JVM `EmacsScreenKeyTest` — `resolve` для `Alt+x` на семи
+  поверхностях (все `ScreenSurface.entries`), панель/диалог, обе раскладки —
+  10/10. **Выполнено.**
+- AC-2: instrumented — `Alt+x` открывает палитру: `*Occur*`
+  (`occurAltX_opensThePalette`) и редактор
+  (`emacsHardware_altX_opensPalette_withoutInsertingTheLetter`, текст без `x`).
+  Остальные пять — тем же хостом/диспетчером; отдельные тесты при T-311/312.
+- AC-3: `MxCommandsTest` — палитры поиска/версии без org и occur, составы
+  пяти прежних режимов не изменились. **Выполнено.**
+- AC-4: тап по read-only-списку поднимает клавиатуру (тап→`imeField`); «Назад»
+  её прячет (отдельный Back-тест экранов остаётся зелёным). **Выполнено для
+  occur/версии** (экаунт-тест TBD при T-311).
+- AC-5: `:app` JVM зелёный; затронутые instrumented классы зелёные
+  (outline 78, occur 34, clocktable 13, search 8, agenda 88, editor 75);
+  visual light/dark. dogfood — ожидает.
+
+## Проверки (факт)
 
 ```bash
 . scripts/env.sh
-./gradlew :app:testDebugUnitTest --tests "*EmacsScreenKey*"
-./gradlew :app:connectedDebugAndroidTest
+./gradlew :app:testDebugUnitTest
+# затронутые классы (R-INSTR), все зелёные:
+./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=<FQCN>
+scripts/visual-sanity.sh
 ```
 
-## Запреты
+## Запреты (соблюдены)
 
-- Не менять существующие составы палитр пяти режимов.
-- Не добавлять экранные кнопки.
+- Составы палитр пяти прежних режимов не изменены (30/33/… тесты зелёные).
+- Экранных кнопок не добавлено.
 
 ## История
 
 | Дата | Что |
 |---|---|
 | 2026-12-06 | Создано по S-058 (решения владельца в P-003) |
+| 2026-12-06 | Круг 1: `EmacsScreenKey`/`resolve`, `EmacsKeyboardHost`, `MxMode.SEARCH`/`VERSION`, `Alt+x` в редакторе/повестке/outline/occur/clocktable/поиске/версии; тесты JVM 11 + instrumented 2. Круги: 2 — `контракт`/`дефект`: `focusable()`-корень перехватывал системный «Назад» (регресс outline Back-тестов), исправлено переносом исполнителя на скрытое поле IME и удалением `focusable` с корня. |

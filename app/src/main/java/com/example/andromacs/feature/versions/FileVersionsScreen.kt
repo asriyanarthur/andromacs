@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -27,8 +28,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,6 +42,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
 import com.example.andromacs.feature.editor.EditorSaveRepository
+import com.example.andromacs.feature.mx.MxCommands
+import com.example.andromacs.feature.mx.MxPaletteSheet
+import com.example.andromacs.ui.keys.EmacsScreenKey
+import com.example.andromacs.ui.keys.ScreenSurface
+import com.example.andromacs.ui.keys.rememberEmacsKeyboardHost
+import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.ui.theme.AppMono
 
 /**
@@ -50,6 +62,10 @@ fun FileVersionsRoute(
     onBack: () -> Unit,
     onOpenVersion: (String) -> Unit,
     onOpenSettings: () -> Unit,
+    /** S-058 FR-8 (T-310): buffer commands of the versions palette. */
+    onSwitchToBuffer: (() -> Unit)? = null,
+    onKillBuffer: (() -> Unit)? = null,
+    onOpenBuffers: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: FileVersionsViewModel = viewModel(
@@ -68,6 +84,9 @@ fun FileVersionsRoute(
         onOpenVersion = onOpenVersion,
         onOpenSettings = onOpenSettings,
         onResetHistory = viewModel::resetHistory,
+        onSwitchToBuffer = onSwitchToBuffer,
+        onKillBuffer = onKillBuffer,
+        onOpenBuffers = onOpenBuffers,
         modifier = modifier,
     )
 }
@@ -83,10 +102,74 @@ fun FileVersionsScreen(
     onOpenVersion: (String) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onResetHistory: () -> Unit = {},
+    /** S-058 FR-8 (T-310): buffer commands; `null` (tests) hides them. */
+    onSwitchToBuffer: (() -> Unit)? = null,
+    onKillBuffer: (() -> Unit)? = null,
+    onOpenBuffers: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var emacsHostRef by remember {
+        mutableStateOf<com.example.andromacs.ui.keys.EmacsKeyboardHost?>(null)
+    }
+    // S-058 FR-1/FR-4 (T-310): общий клавиатурный слой — Alt+x открывает
+    // палитру версий (isearch + буферные команды, без org/occur).
+    val emacsHost = rememberEmacsKeyboardHost(
+        surface = ScreenSurface.VERSION,
+        panelOpen = false,
+        dialogOpen = mxSheetOpen,
+    ) { key, source ->
+        when (key) {
+            EmacsScreenKey.MX -> {
+                mxSheetOpen = true
+                AppLog.event(
+                    "ui.mx.open",
+                    attributes = mapOf("screen" to "version", "source" to source),
+                )
+                true
+            }
+            EmacsScreenKey.KEYBOARD_QUIT -> {
+                emacsHostRef?.hideKeyboard()
+                true
+            }
+            EmacsScreenKey.ISEARCH_FORWARD,
+            EmacsScreenKey.ISEARCH_BACKWARD,
+            EmacsScreenKey.PAGE_DOWN,
+            EmacsScreenKey.PAGE_UP,
+            -> false
+        }
+    }
+    LaunchedEffect(emacsHost) { emacsHostRef = emacsHost }
+    val mxCommands = remember(onSwitchToBuffer, onKillBuffer, onOpenBuffers) {
+        MxCommands.forVersion().filter { command ->
+            when (command.id) {
+                MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer != null
+                MxCommands.KILL_BUFFER -> onKillBuffer != null
+                MxCommands.LIST_BUFFERS -> onOpenBuffers != null
+                else -> true
+            }
+        }
+    }
+    if (mxSheetOpen) {
+        MxPaletteSheet(
+            commands = mxCommands,
+            onDismiss = { mxSheetOpen = false },
+            onCommand = { command ->
+                mxSheetOpen = false
+                AppLog.event(
+                    "ui.mx.command",
+                    attributes = mapOf("id" to command.id, "target" to "buffer"),
+                )
+                when (command.id) {
+                    MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
+                    MxCommands.KILL_BUFFER -> onKillBuffer?.invoke()
+                    MxCommands.LIST_BUFFERS -> onOpenBuffers?.invoke()
+                }
+            },
+        )
+    }
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().then(emacsHost.rootModifier),
         topBar = {
             TopAppBar(
                 title = {
@@ -109,6 +192,8 @@ fun FileVersionsScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            // S-058 FR-2 (T-310): скрытый держатель IME (1 dp).
+            emacsHost.imeField()
             noticeMessage(notice)?.let { message ->
                 Text(
                     text = message,
@@ -130,6 +215,9 @@ fun FileVersionsScreen(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxSize()
+                            .pointerInput(Unit) {
+                                detectTapGestures(onTap = { emacsHost.showKeyboard() })
+                            }
                             .testTag("versions-list"),
                     ) {
                         itemsIndexed(state.items) { index, item ->

@@ -8,6 +8,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -114,6 +115,10 @@ import com.example.andromacs.feature.export.EmacsExportRepository
 import com.example.andromacs.feature.export.EmacsExportViewModel
 import com.example.andromacs.feature.links.IdLinkRepository
 import com.example.andromacs.feature.links.IdResolution
+import com.example.andromacs.ui.keys.EmacsKeyboardHost
+import com.example.andromacs.ui.keys.EmacsScreenKey
+import com.example.andromacs.ui.keys.ScreenSurface
+import com.example.andromacs.ui.keys.rememberEmacsKeyboardHost
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.mx.MxFab
@@ -1119,6 +1124,43 @@ fun OutlineScreen(
             },
         )
     }
+    var emacsHostRef by remember { mutableStateOf<EmacsKeyboardHost?>(null) }
+    // S-058 FR-1/FR-2/FR-4 (T-310): общий клавиатурный слой — Alt+x открывает
+    // ту же палитру, C-s/C-r листают панель «Найти», C-g закрывает панель,
+    // C-v/M-v — страница списка.
+    val emacsHost = rememberEmacsKeyboardHost(
+        surface = ScreenSurface.OUTLINE,
+        panelOpen = findOpen,
+        dialogOpen = mxSheetOpen || narrowDialogOpen || engineDialogOpen,
+    ) { key, source ->
+        when (key) {
+            EmacsScreenKey.MX -> {
+                mxSheetOpen = true
+                AppLog.event(
+                    "ui.mx.open",
+                    attributes = mapOf("screen" to "outline", "source" to source),
+                )
+                true
+            }
+            EmacsScreenKey.ISEARCH_FORWARD -> {
+                onOpenFindPanel()
+                true
+            }
+            EmacsScreenKey.ISEARCH_BACKWARD -> {
+                onOpenFindPanel()
+                true
+            }
+            EmacsScreenKey.KEYBOARD_QUIT -> {
+                if (findOpen) onCloseFindPanel() else emacsHostRef?.hideKeyboard()
+                true
+            }
+            // Список read-only: страницы листают LazyColumn (без курсора).
+            EmacsScreenKey.PAGE_DOWN,
+            EmacsScreenKey.PAGE_UP,
+            -> false
+        }
+    }
+    LaunchedEffect(emacsHost) { emacsHostRef = emacsHost }
     if (mxSheetOpen) {
         MxPaletteSheet(
             commands = mxCommands,
@@ -1177,6 +1219,7 @@ fun OutlineScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .then(emacsHost.rootModifier)
             .pointerInput(quickPanelOpen) {
                 var totalDrag = 0f
                 detectHorizontalDragGestures(
@@ -1375,6 +1418,8 @@ fun OutlineScreen(
                                 mxSheetOpen = true
                                 AppLog.event("ui.mx.open", attributes = mapOf("screen" to "outline"))
                             },
+                            // S-058 FR-2 (T-310): тап по списку — клавиатура.
+                            onShowKeyboard = emacsHost.showKeyboard,
                         )
                         is OutlineState.Error -> ErrorContent(state = state, onRetry = onRetry)
                     }
@@ -1445,6 +1490,8 @@ private fun OutlineContent(
     truncateLinesEnabled: Boolean = false,
     /** Opens the M-x palette (S-038 FR-M1, ред. 2026-11-20, T-230). */
     onOpenMx: () -> Unit = {},
+    /** S-058 FR-2 (T-310): тап по списку поднимает экранную клавиатуру. */
+    onShowKeyboard: () -> Unit = {},
 ) {
     if (document.roots.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1582,7 +1629,14 @@ private fun OutlineContent(
                 }
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().testTag("outline-list"),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        // S-058 FR-2 (T-310): тап по контенту поднимает
+                        // экранную клавиатуру (не при входе).
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = { onShowKeyboard() })
+                        }
+                        .testTag("outline-list"),
                     contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp + findBottomPad),
                 ) {
                     itemsIndexed(

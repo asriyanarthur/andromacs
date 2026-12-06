@@ -17,7 +17,7 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
-| [T-310](tasks/T-310-screen-keyboard-layer.md) — общий клавиатурный слой и `M-x` во всех режимах | [S-058](specs/S-058-emacs-keys-all-modes.md) | M79 | `todo` |
+| [T-310](tasks/T-310-screen-keyboard-layer.md) — общий клавиатурный слой и `M-x` во всех режимах | [S-058](specs/S-058-emacs-keys-all-modes.md) | M79 | `in-progress` |
 | [T-311](tasks/T-311-page-scroll-all-modes.md) — `C-v`/`M-v` во всех режимах | S-058 | M79 | `todo` |
 | [T-312](tasks/T-312-isearch-all-modes.md) — isearch во всех режимах | S-058 | M79 | `todo` |
 | [T-313](tasks/T-313-meta-s-occur.md) — `M-s o` = occur | S-058 | M79 | `todo` |

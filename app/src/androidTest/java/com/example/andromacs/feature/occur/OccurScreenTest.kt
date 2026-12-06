@@ -35,7 +35,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -94,6 +96,7 @@ import org.junit.runner.RunWith
  * through the real drawer row (AppRoot itself shows the drawer on the file
  * screens; the kill wiring under test is identical).
  */
+@OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class OccurScreenTest {
 
@@ -696,6 +699,47 @@ class OccurScreenTest {
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    // ------------------------------------------------------------------
+    // S-058 FR-4 (T-310): Alt+x открывает ту же палитру, что FAB
+    // ------------------------------------------------------------------
+
+    @Test
+    fun occurAltX_opensThePalette() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        // S-058 FR-2/§7: в read-only клавиатура — ПО ТАПУ по контенту; тап
+        // ставит фокус скрытому полю IME, после чего клавиши доходят.
+        composeRule.onNodeWithTag("occur-list").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("emacs-ime-field", useUnmergedTree = true).performKeyInput {
+            keyDown(Key.AltLeft)
+            keyDown(Key.X)
+            keyUp(Key.X)
+            keyUp(Key.AltLeft)
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("mx-sheet").assertIsDisplayed()
+        // Состав палитры тот же (буферное ядро, без occur/org).
+        composeRule.onNodeWithTag("mx-item-isearch-forward", useUnmergedTree = true)
+            .assertIsDisplayed()
+
+        // Модальный sheet владеет клавиатурой (S-058 FR-7) — экранный слой под
+        // ним не перехватывает.
+        composeRule.onNodeWithTag("emacs-ime-field", useUnmergedTree = true).performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.G)
+            keyUp(Key.G)
+            keyUp(Key.CtrlLeft)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-sheet").assertIsDisplayed()
     }
 
     @Test

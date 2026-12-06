@@ -58,10 +58,23 @@ class EmacsKeysTest {
     }
 
     @Test
+    fun altXMapsToThePaletteCommand() {
+        // S-058 FR-4 (T-310): Alt+x — M-x; редактор не вставляет `x`.
+        assertEquals(EmacsKey.MX, EmacsKey.forChar('x', ctrl = false, alt = true))
+        assertEquals(
+            EmacsKey.MX,
+            EmacsKey.forHardwareKey(Key.X, shift = false, ctrl = false, alt = true),
+        )
+        assertEquals("execute-extended-command", EmacsKey.MX.logName)
+        assertNull(EmacsKey.MX.motion)
+        // Ctrl+X остаётся неиспользованным (C-x префиксы — не в S-058).
+        assertNull(EmacsKey.forChar('x', ctrl = true, alt = false))
+    }
+
+    @Test
     fun unboundCharactersReturnNull() {
         assertNull(EmacsKey.forChar('j', ctrl = true, alt = false))
         assertNull(EmacsKey.forChar('ы', ctrl = true, alt = false))
-        assertNull(EmacsKey.forChar('x', ctrl = false, alt = true))
         assertNull(EmacsKey.forChar('f', ctrl = false, alt = false))
         assertNull(EmacsKey.forChar('s', ctrl = false, alt = true))
     }

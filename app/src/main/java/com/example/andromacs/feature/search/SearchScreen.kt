@@ -31,9 +31,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import com.example.andromacs.feature.mx.MxCommands
+import com.example.andromacs.feature.mx.MxPaletteSheet
+import com.example.andromacs.ui.keys.EmacsScreenKey
+import com.example.andromacs.ui.keys.ScreenSurface
+import com.example.andromacs.ui.keys.rememberEmacsKeyboardHost
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -65,6 +74,12 @@ fun SearchRoute(
     onOpen: (filePath: String, startLine: Int) -> Unit,
     currentFilePath: String? = null,
     onOpenDrawer: (() -> Unit)? = null,
+    /**
+     * S-058 FR-8 (T-310): буферные команды палитры поиска. `null` (прямые
+     * вызовы/тесты) — команда скрыта (FR-T5).
+     */
+    onSwitchToBuffer: (() -> Unit)? = null,
+    onKillBuffer: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: SearchViewModel = viewModel(
@@ -98,6 +113,10 @@ fun SearchRoute(
         onBack = loggedBack,
         onOpen = onOpen,
         onOpenDrawer = onOpenDrawer,
+        // S-058 FR-8 (T-310): буферные команды/список буферов (по колбэкам).
+        onSwitchToBuffer = onSwitchToBuffer,
+        onKillBuffer = onKillBuffer,
+        onOpenBuffers = onOpenDrawer,
         onReindex = {
             AppLog.event("ui.search.reindex")
             onReindex()
@@ -124,11 +143,79 @@ fun SearchScreen(
     onOpenDrawer: (() -> Unit)? = null,
     onReindex: () -> Unit = {},
     onRetry: () -> Unit = {},
+    /** S-058 FR-4/FR-8 (T-310): buffer commands of the search palette; `null` hides them. */
+    onSwitchToBuffer: (() -> Unit)? = null,
+    onKillBuffer: (() -> Unit)? = null,
+    onOpenBuffers: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val drawerLabel = stringResource(R.string.drawer_open)
+    var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
+    // S-058 FR-1/FR-4 (T-310): клавиатурный слой — Alt+x открывает палитру;
+    // C-s переводит фокус в поле запроса; C-g снимает фокус/клавиатуру.
+    var queryFocus by remember { mutableStateOf<androidx.compose.ui.focus.FocusRequester?>(null) }
+    var emacsHostRef by remember { mutableStateOf<com.example.andromacs.ui.keys.EmacsKeyboardHost?>(null) }
+    val emacsHost = rememberEmacsKeyboardHost(
+        surface = ScreenSurface.SEARCH,
+        panelOpen = false,
+        dialogOpen = mxSheetOpen,
+    ) { key, source ->
+        when (key) {
+            EmacsScreenKey.MX -> {
+                mxSheetOpen = true
+                AppLog.event(
+                    "ui.mx.open",
+                    attributes = mapOf("screen" to "search", "source" to source),
+                )
+                true
+            }
+            EmacsScreenKey.ISEARCH_FORWARD -> {
+                // FR-5: результаты поиска — фокус в поле запроса.
+                queryFocus?.requestFocus()
+                true
+            }
+            EmacsScreenKey.KEYBOARD_QUIT -> {
+                emacsHostRef?.hideKeyboard()
+                true
+            }
+            EmacsScreenKey.ISEARCH_BACKWARD,
+            EmacsScreenKey.PAGE_DOWN,
+            EmacsScreenKey.PAGE_UP,
+            -> false
+        }
+    }
+    LaunchedEffect(emacsHost) { emacsHostRef = emacsHost }
+    val mxCommands = remember(onSwitchToBuffer, onKillBuffer, onOpenBuffers) {
+        MxCommands.forSearch().filter { command ->
+            when (command.id) {
+                MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer != null
+                MxCommands.KILL_BUFFER -> onKillBuffer != null
+                MxCommands.LIST_BUFFERS -> onOpenBuffers != null
+                else -> true
+            }
+        }
+    }
+    if (mxSheetOpen) {
+        MxPaletteSheet(
+            commands = mxCommands,
+            onDismiss = { mxSheetOpen = false },
+            onCommand = { command ->
+                mxSheetOpen = false
+                AppLog.event(
+                    "ui.mx.command",
+                    attributes = mapOf("id" to command.id, "target" to "buffer"),
+                )
+                when (command.id) {
+                    MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
+                    MxCommands.KILL_BUFFER -> onKillBuffer?.invoke()
+                    MxCommands.LIST_BUFFERS -> onOpenBuffers?.invoke()
+                    MxCommands.ISEARCH_FORWARD -> queryFocus?.requestFocus()
+                }
+            },
+        )
+    }
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().then(emacsHost.rootModifier),
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.search_title)) },
@@ -158,11 +245,17 @@ fun SearchScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp),
         ) {
+            // S-058 FR-2 (T-310): скрытый держатель IME (1 dp) — экранная
+            // клавиатура по тапу; C-s переводит фокус в поле запроса.
+            emacsHost.imeField()
+            val queryFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+            LaunchedEffect(Unit) { queryFocus = queryFocusRequester }
             OutlinedTextField(
                 value = state.query,
                 onValueChange = onQueryChanged,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .focusRequester(queryFocusRequester)
                     .testTag("search-input"),
                 placeholder = {
                     Text(
