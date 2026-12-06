@@ -158,12 +158,14 @@ private suspend fun LazyListState.snapPageEdge() {
  *
  * @param viewportPx высота видимой области (её знает только разметка —
  *   `onSizeChanged`/`viewportSize`); [lineHeightPx] — высота строки текста
- *   (`onTextLayout`).
+ *   (`onTextLayout`); [originPx] — смещение первой строки в скролле (отступ
+ *   контента), по нему выравнивается верхний край.
  */
 suspend fun ScrollState.animateScrollPage(
     down: Boolean,
     viewportPx: Int,
     lineHeightPx: Float,
+    originPx: Float = 0f,
 ) {
     val distance = PageScroll.textDistancePx(viewportPx, lineHeightPx)
     if (distance <= 0f) return
@@ -172,6 +174,7 @@ suspend fun ScrollState.animateScrollPage(
     if (value == before) return
     // Emacs листает целыми строками: верхний край — с ЦЕЛОЙ строки; срезанную
     // сверху строку докручиваем обратно (страница от этого чуть короче).
-    val cut = value % lineHeightPx
+    // [originPx] — где в скролле начинается первая строка (отступ контента).
+    val cut = ((value - originPx) % lineHeightPx).coerceAtLeast(0f)
     if (cut > 0.5f) animateScrollBy(-cut)
 }

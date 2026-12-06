@@ -16,12 +16,19 @@ import androidx.compose.ui.test.performKeyInput
  * `Ctrl`/`Alt` + [key] приходят в скрытое поле IME-хоста — тот же путь, что у
  * реальной клавиатуры и у Unexpected Keyboard (комбинации идут key-событиями).
  */
-fun ComposeContentTestRule.pressScreenKey(key: Key, ctrl: Boolean = false, alt: Boolean = false) {
+fun ComposeContentTestRule.pressScreenKey(
+    key: Key,
+    ctrl: Boolean = false,
+    alt: Boolean = false,
+    shift: Boolean = false,
+) {
     onNodeWithTag("emacs-ime-field", useUnmergedTree = true).performKeyInput {
         if (ctrl) keyDown(Key.CtrlLeft)
         if (alt) keyDown(Key.AltLeft)
+        if (shift) keyDown(Key.ShiftLeft)
         keyDown(key)
         keyUp(key)
+        if (shift) keyUp(Key.ShiftLeft)
         if (alt) keyUp(Key.AltLeft)
         if (ctrl) keyUp(Key.CtrlLeft)
     }

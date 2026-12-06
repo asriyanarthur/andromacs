@@ -2,9 +2,8 @@
 
 - **ID:** T-311
 - **Статус:** `in-progress` (повестка, outline, `*Occur*`, `*Clocktable*`,
-  результаты поиска — 2026-12-06; просмотр версии — вместе с T-316 (общий
-  горячий файл, там появляется клавиатурный хост); ждёт независимого ревью и
-  dogfood)
+  результаты поиска — 2026-12-06; просмотр версии — в T-316 круг 1,
+  2026-12-07; ждёт независимого ревью и dogfood)
 - **Milestone:** M79
 - **Связь со спецификацией:** [S-058](../specs/S-058-emacs-keys-all-modes.md)
   FR-1/FR-3
@@ -89,7 +88,9 @@
 - AC-2: instrumented — страница на каждой поверхности, клампинг на границах:
   `occurCtrlV_*`, `ctrlV_scrollsAPage_*` (outline, перекрытие проверено по
   `firstVisibleItemIndex`), `ctrlV_scrollsTheResultsPage_*`,
-  `ctrlV_scrollsTheReportPage_*`. **Выполнено** (версия — T-316).
+  `ctrlV_scrollsTheReportPage_*`; версия —
+  `VersionViewScreenTest.ctrlV_scrollsAPage_altVBack_andThePointStaysVisible`
+  (T-316). **Выполнено.**
 - AC-3: повестка — `AgendaCursorFocusTest.page_ctrlV_*` (курсор виден после
   каждой из 60 страниц, прижатие к первой/последней видимой, M-v не двигает
   видимый курсор, журнал), `page_withoutCursor_*`. **Выполнено.**
@@ -130,4 +131,5 @@
 | Дата | Что |
 |---|---|
 | 2026-12-06 | Создано по S-058 (решения владельца в P-003) |
+| 2026-12-07 | Страницы просмотра версии — в T-316 круг 1 (`VersionCursor`/`VersionViewport`, прижатие point к видимой строке); хост: слушатель на корне, `originPx` доводки. |
 | 2026-12-06 | Круг 1: `PageScroll`, повестка (окно + клампинг), outline/occur/поиск/clocktable, журнал, JVM 13 + instrumented 6. Найден и закрыт дефект T-310 (IME-хост outline не был в composition). Круги: 1; правки тестов по ходу — пиксельная ось скролла в семантике, IME меняет viewport между нажатиями, тег строки повестки. Модель: primary (GLM-5.4). |

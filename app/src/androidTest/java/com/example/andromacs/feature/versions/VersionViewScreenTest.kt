@@ -1,0 +1,275 @@
+package com.example.andromacs.feature.versions
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.text.TextRange
+import androidx.test.espresso.Espresso
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.andromacs.ui.keys.focusScreenKeys
+import com.example.andromacs.ui.keys.pressScreenKey
+import com.example.andromacs.ui.keys.verticalScrollValue
+import com.example.andromacs.ui.theme.AndromacsTheme
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Просмотр версии — Emacs-клавиатура read-only снимка (S-059 FR-1…FR-8,
+ * T-316; страницы — S-058 FR-3/T-311; M-x — S-058 FR-4/FR-8).
+ *
+ * Текст поля — источник правды (read-only: не меняется никогда); point/mark —
+ * через выделение поля; копия — через системный `ClipboardManager`.
+ */
+@RunWith(AndroidJUnit4::class)
+class VersionViewScreenTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private val item = VersionItem(
+        hash = "0123456789abcdef",
+        shortHash = "0123456",
+        timeMillis = 0L,
+        message = "commit",
+        dateText = "06.12.2026 12:00",
+    )
+
+    @Before
+    fun clearClipboard() {
+        context.getSystemService(ClipboardManager::class.java)
+            .setPrimaryClip(ClipData.newPlainText("", ""))
+    }
+
+    /**
+     * Тесты фокусируют скрытое IME-поле: в тестовом хосте IME-инсеты не
+     * приходят, и клавиатура осталась бы поверх низа экрана следующего класса
+     * (testing-flaky п.22/23).
+     */
+    @After
+    fun closeSoftKeyboard() {
+        runCatching { Espresso.closeSoftKeyboard() }
+        runCatching { composeRule.waitForIdle() }
+    }
+
+    private fun clipboardText(): String? =
+        context.getSystemService(ClipboardManager::class.java)
+            .primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+
+    private fun setScreen(text: String) {
+        composeRule.setContent {
+            AndromacsTheme {
+                VersionViewScreen(
+                    relativePath = "notes.org",
+                    content = VersionContentState.Loaded(item, text),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("version-view").assertIsDisplayed()
+        composeRule.focusScreenKeys()
+    }
+
+    /** point (`TextRange(p, p)`) либо регион mark→point — выделение поля. */
+    private fun selection(): TextRange =
+        composeRule.onNodeWithTag("version-view").fetchSemanticsNode()
+            .config[SemanticsProperties.TextSelectionRange]
+
+    private fun fieldText(): String =
+        composeRule.onNodeWithTag("version-view").fetchSemanticsNode()
+            .config[SemanticsProperties.EditableText].text
+
+    // ---- C-SPC / движение / M-w (S-059 FR-2…FR-4, AC-1) --------------------
+
+    @Test
+    fun emacsSetMark_wordForward_copyRegion_toTheSystemClipboard() {
+        val text = "* Headline one\nbody alpha\n"
+        setScreen(text)
+        assertEquals(TextRange(0, 0), selection())
+
+        composeRule.pressScreenKey(Key.Spacebar, ctrl = true)
+        assertEquals("C-SPC: mark = point, регион пуст", TextRange(0, 0), selection())
+
+        composeRule.pressScreenKey(Key.F, alt = true)
+        assertEquals("M-f: регион растянулся до конца слова", TextRange(0, 10), selection())
+        composeRule.pressScreenKey(Key.F, alt = true)
+        assertEquals(TextRange(0, 14), selection())
+
+        composeRule.pressScreenKey(Key.W, alt = true)
+        assertEquals("* Headline one", clipboardText())
+        // Emacs kill-ring-save: mark снят, point — на конце копии.
+        assertEquals(TextRange(14, 14), selection())
+        assertEquals("снимок не редактируется", text, fieldText())
+    }
+
+    @Test
+    fun killRingSave_withoutMark_showsBanner_andCopiesNothing() {
+        setScreen("* Headline one\nbody alpha\n")
+        composeRule.pressScreenKey(Key.W, alt = true)
+        composeRule.onNodeWithTag("version-no-mark").assertIsDisplayed()
+        assertEquals("", clipboardText())
+        assertEquals(TextRange(0, 0), selection())
+    }
+
+    @Test
+    fun noMarkBanner_hidesItselfAfterThreeSeconds() {
+        setScreen("* Headline\n")
+        composeRule.pressScreenKey(Key.W, alt = true)
+        composeRule.onNodeWithTag("version-no-mark").assertIsDisplayed()
+        composeRule.mainClock.advanceTimeBy(3_500)
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag("version-no-mark").fetchSemanticsNodes().apply {
+            assertTrue("баннер авто-скрывается", isEmpty())
+        }
+    }
+
+    @Test
+    fun emacsCtrlG_clearsTheMarkRegion() {
+        setScreen("* Headline one\nbody alpha\n")
+        composeRule.pressScreenKey(Key.Spacebar, ctrl = true)
+        composeRule.pressScreenKey(Key.F, ctrl = true)
+        composeRule.pressScreenKey(Key.F, ctrl = true)
+        assertEquals(TextRange(0, 2), selection())
+        composeRule.pressScreenKey(Key.G, ctrl = true)
+        assertEquals("C-g снимает регион, point на месте", TextRange(2, 2), selection())
+    }
+
+    @Test
+    fun repeatedSetMark_deactivatesTheRegion() {
+        // Emacs `deactivate-mark`: повторный C-SPC снимает регион (dogfood T-314).
+        setScreen("* Headline one\nbody alpha\n")
+        composeRule.pressScreenKey(Key.Spacebar, ctrl = true)
+        composeRule.pressScreenKey(Key.F, ctrl = true)
+        assertEquals(TextRange(0, 1), selection())
+        composeRule.pressScreenKey(Key.Spacebar, ctrl = true)
+        assertEquals(TextRange(1, 1), selection())
+    }
+
+    // ---- движение (FR-3/FR-8): «как в редакторе», без правки текста -------
+
+    @Test
+    fun motionKeys_moveThePoint_likeInTheEditor() {
+        // Строки без переноса: визуальная строка == логическая.
+        setScreen("* Headline one\nbody alpha\n")
+        composeRule.pressScreenKey(Key.E, ctrl = true)
+        assertEquals("C-e — конец строки", TextRange(14, 14), selection())
+        composeRule.pressScreenKey(Key.N, ctrl = true)
+        // Строка ниже короче — point в её конце (колонка 14 > 10 символов).
+        assertEquals("C-n — строкой ниже", TextRange(25, 25), selection())
+        // Текст кончается `\n`: за ним пустая последняя строка (point-max).
+        composeRule.pressScreenKey(Key.N, ctrl = true)
+        assertEquals("C-n — в point-max", TextRange(26, 26), selection())
+        composeRule.pressScreenKey(Key.N, ctrl = true)
+        assertEquals("point-max: C-n инертен (read-only не добавляет строк)", TextRange(26, 26), selection())
+        composeRule.pressScreenKey(Key.P, ctrl = true)
+        assertEquals("C-p — на строку выше", TextRange(25, 25), selection())
+        composeRule.pressScreenKey(Key.P, ctrl = true)
+        // Goal column 14 сохраняется (Emacs): обратно в конец первой строки.
+        assertEquals("C-p — та же колонка строкой выше", TextRange(14, 14), selection())
+        composeRule.pressScreenKey(Key.A, ctrl = true)
+        assertEquals("C-a — начало строки", TextRange(0, 0), selection())
+        composeRule.pressScreenKey(Key.F, alt = true)
+        assertEquals("M-f — конец слова", TextRange(10, 10), selection())
+        composeRule.pressScreenKey(Key.B, alt = true)
+        assertEquals("M-b — начало слова", TextRange(2, 2), selection())
+        composeRule.pressScreenKey(Key.B, alt = true)
+        assertEquals("M-b — в начале текста", TextRange(0, 0), selection())
+        composeRule.pressScreenKey(Key.Period, alt = true, shift = true)
+        assertEquals("M-> — конец текста", TextRange(26, 26), selection())
+        composeRule.pressScreenKey(Key.Comma, alt = true, shift = true)
+        assertEquals("M-< — начало текста", TextRange(0, 0), selection())
+    }
+
+    // ---- C-y / M-y инертны (FR-5/FR-7, AC-2) --------------------------------
+
+    @Test
+    fun yankAndYankPop_areInert_showTheReadOnlyBanner_keepTheText() {
+        val text = "* Headline one\nbody alpha\n"
+        setScreen(text)
+        composeRule.pressScreenKey(Key.Y, ctrl = true)
+        composeRule.onNodeWithTag("version-read-only").assertIsDisplayed()
+        assertEquals(text, fieldText())
+        assertEquals(TextRange(0, 0), selection())
+
+        composeRule.pressScreenKey(Key.Y, alt = true)
+        composeRule.onNodeWithTag("version-read-only").assertIsDisplayed()
+        assertEquals(text, fieldText())
+        assertEquals(TextRange(0, 0), selection())
+    }
+
+    // ---- страницы (S-058 FR-3, T-311): едет окно, point виден ----------------
+
+    @Test
+    fun ctrlV_scrollsAPage_altVBack_andThePointStaysVisible() {
+        // 120 строк по 9 символов — снимок в несколько экранов.
+        val text = (0 until 120).joinToString("") { "line %03d\n".format(it) }
+        setScreen(text)
+        fun lineOf(offset: Int): Int = text.substring(0, offset.coerceIn(0, text.length)).count { it == '\n' }
+        assertEquals(0f, composeRule.verticalScrollValue("version-view"), 0.001f)
+
+        composeRule.pressScreenKey(Key.V, ctrl = true)
+        val firstPage = composeRule.verticalScrollValue("version-view")
+        assertTrue("C-v листает снимок: $firstPage", firstPage > 0f)
+        val clamped = selection()
+        // Строка point уехала вверх — point прижат к ПЕРВОЙ видимой строке
+        // (начало строки), строка эта — не первая и не последняя.
+        assertTrue("point прижат к видимой строке: $clamped", clamped.collapsed && clamped.start > 0)
+        // Каждая строка ровно 9 символов: начало строки кратно 9.
+        assertEquals("прижатие — к началу строки", 0, clamped.start % 9)
+        val clampedLine = clamped.start / 9
+        assertTrue("страница меньше снимка: строка $clampedLine", clampedLine in 1..118)
+
+        // M-v: окно назад. Строка point была первой видимой и остаётся в окне —
+        // point не двигается (если высота окна за это время изменилась — IME
+        // поднимается по тапу не мгновенно — point лишь прижимается к нижнему
+        // краю, т.е. остаётся на той же строке или уходит вверх).
+        composeRule.pressScreenKey(Key.V, alt = true)
+        val back = composeRule.verticalScrollValue("version-view")
+        assertTrue("M-v листает назад: $firstPage → $back", back < firstPage)
+        val afterUp = selection()
+        assertTrue("после M-v point на своём месте или выше: $afterUp", afterUp.collapsed && afterUp.start <= clamped.start)
+        assertEquals("point — на начале строки", 0, afterUp.start % 9)
+        val afterUpLine = afterUp.start / 9
+
+        // В конце: последняя строка видна, дальше окно не едет.
+        repeat(20) { composeRule.pressScreenKey(Key.V, ctrl = true) }
+        val end = composeRule.verticalScrollValue("version-view")
+        assertTrue("страницы доходят до конца снимка: $end", end > firstPage)
+        composeRule.pressScreenKey(Key.V, ctrl = true)
+        assertEquals(end, composeRule.verticalScrollValue("version-view"), 0.01f)
+        assertTrue(
+            "point виден и в конце: ${selection().start}",
+            lineOf(selection().start) in afterUpLine..119,
+        )
+    }
+
+    // ---- M-x (S-058 FR-4/FR-8): палитра версии -------------------------------
+
+    @Test
+    fun altX_opensTheVersionPalette() {
+        setScreen("* Headline\n")
+        composeRule.pressScreenKey(Key.X, alt = true)
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("mx-sheet").assertIsDisplayed()
+        // Состав — версии (isearch; буферные команды скрыты без колбэков).
+        composeRule.onNodeWithTag("mx-item-isearch-forward", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onAllNodesWithTag("mx-item-occur", useUnmergedTree = true)
+            .fetchSemanticsNodes().apply { assertTrue("occur на снимке нет", isEmpty()) }
+        // Текст не изменился: Alt+x — команда, а не ввод `x`.
+        assertEquals("* Headline\n", fieldText())
+    }
+}

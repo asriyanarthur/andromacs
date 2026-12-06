@@ -1,6 +1,9 @@
 package com.example.andromacs.feature.versions
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import com.example.andromacs.ui.keys.EmacsKeyboardHost
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,11 +11,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -30,29 +32,51 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
+import com.example.andromacs.core.editor.EmacsMotion
+import com.example.andromacs.core.editor.ListMotionDocument
+import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.feature.editor.EditorSaveRepository
+import com.example.andromacs.feature.editor.EmacsKey
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.mx.MxPaletteSheet
+import com.example.andromacs.ui.edit.Regions
 import com.example.andromacs.ui.keys.EmacsScreenKey
+import com.example.andromacs.ui.keys.ScreenRawKey
 import com.example.andromacs.ui.keys.ScreenSurface
+import com.example.andromacs.ui.keys.animateScrollPage
 import com.example.andromacs.ui.keys.rememberEmacsKeyboardHost
-import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.ui.theme.AppMono
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Versions list route (S-035 FR-E, T-194): reads the history of one file, opens
- * the read-only view of a version.
+ * the read-only view of a version. Emacs-клавиатуры здесь нет: список версий —
+ * не буфер и не список Emacs (P-003 §7); поверхность «версия» — сам просмотр
+ * снимка ([VersionViewScreen], S-058).
  */
 @Composable
 fun FileVersionsRoute(
@@ -62,10 +86,6 @@ fun FileVersionsRoute(
     onBack: () -> Unit,
     onOpenVersion: (String) -> Unit,
     onOpenSettings: () -> Unit,
-    /** S-058 FR-8 (T-310): buffer commands of the versions palette. */
-    onSwitchToBuffer: (() -> Unit)? = null,
-    onKillBuffer: (() -> Unit)? = null,
-    onOpenBuffers: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: FileVersionsViewModel = viewModel(
@@ -84,9 +104,6 @@ fun FileVersionsRoute(
         onOpenVersion = onOpenVersion,
         onOpenSettings = onOpenSettings,
         onResetHistory = viewModel::resetHistory,
-        onSwitchToBuffer = onSwitchToBuffer,
-        onKillBuffer = onKillBuffer,
-        onOpenBuffers = onOpenBuffers,
         modifier = modifier,
     )
 }
@@ -102,74 +119,10 @@ fun FileVersionsScreen(
     onOpenVersion: (String) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onResetHistory: () -> Unit = {},
-    /** S-058 FR-8 (T-310): buffer commands; `null` (tests) hides them. */
-    onSwitchToBuffer: (() -> Unit)? = null,
-    onKillBuffer: (() -> Unit)? = null,
-    onOpenBuffers: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
-    var emacsHostRef by remember {
-        mutableStateOf<com.example.andromacs.ui.keys.EmacsKeyboardHost?>(null)
-    }
-    // S-058 FR-1/FR-4 (T-310): общий клавиатурный слой — Alt+x открывает
-    // палитру версий (isearch + буферные команды, без org/occur).
-    val emacsHost = rememberEmacsKeyboardHost(
-        surface = ScreenSurface.VERSION,
-        panelOpen = false,
-        dialogOpen = mxSheetOpen,
-    ) { key, source ->
-        when (key) {
-            EmacsScreenKey.MX -> {
-                mxSheetOpen = true
-                AppLog.event(
-                    "ui.mx.open",
-                    attributes = mapOf("screen" to "version", "source" to source),
-                )
-                true
-            }
-            EmacsScreenKey.KEYBOARD_QUIT -> {
-                emacsHostRef?.hideKeyboard()
-                true
-            }
-            EmacsScreenKey.ISEARCH_FORWARD,
-            EmacsScreenKey.ISEARCH_BACKWARD,
-            EmacsScreenKey.PAGE_DOWN,
-            EmacsScreenKey.PAGE_UP,
-            -> false
-        }
-    }
-    LaunchedEffect(emacsHost) { emacsHostRef = emacsHost }
-    val mxCommands = remember(onSwitchToBuffer, onKillBuffer, onOpenBuffers) {
-        MxCommands.forVersion().filter { command ->
-            when (command.id) {
-                MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer != null
-                MxCommands.KILL_BUFFER -> onKillBuffer != null
-                MxCommands.LIST_BUFFERS -> onOpenBuffers != null
-                else -> true
-            }
-        }
-    }
-    if (mxSheetOpen) {
-        MxPaletteSheet(
-            commands = mxCommands,
-            onDismiss = { mxSheetOpen = false },
-            onCommand = { command ->
-                mxSheetOpen = false
-                AppLog.event(
-                    "ui.mx.command",
-                    attributes = mapOf("id" to command.id, "target" to "buffer"),
-                )
-                when (command.id) {
-                    MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
-                    MxCommands.KILL_BUFFER -> onKillBuffer?.invoke()
-                    MxCommands.LIST_BUFFERS -> onOpenBuffers?.invoke()
-                }
-            },
-        )
-    }
     Scaffold(
-        modifier = modifier.fillMaxSize().then(emacsHost.rootModifier),
+        modifier = modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
                 title = {
@@ -192,8 +145,6 @@ fun FileVersionsScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            // S-058 FR-2 (T-310): скрытый держатель IME (1 dp).
-            emacsHost.imeField()
             noticeMessage(notice)?.let { message ->
                 Text(
                     text = message,
@@ -215,9 +166,6 @@ fun FileVersionsScreen(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxSize()
-                            .pointerInput(Unit) {
-                                detectTapGestures(onTap = { emacsHost.showKeyboard() })
-                            }
                             .testTag("versions-list"),
                     ) {
                         itemsIndexed(state.items) { index, item ->
@@ -305,8 +253,10 @@ private fun VersionRow(
 }
 
 /**
- * Version view route (S-035 FR-F, T-194): read-only text of one version and the
- * restore action. Shares the ViewModel with the list (same key per file).
+ * Version view route (S-035 FR-F, T-194; S-058 FR-8/T-316): read-only text of
+ * one version and the restore action. Shares the ViewModel with the list (same
+ * key per file). Поверхность «версия» клавиатурного слоя — именно этот экран
+ * (снимок файла); список версий — не Emacs-режим (P-003 §7).
  */
 @Composable
 fun VersionViewRoute(
@@ -316,6 +266,10 @@ fun VersionViewRoute(
     saveRepository: EditorSaveRepository,
     onBack: () -> Unit,
     onRestored: () -> Unit,
+    /** S-058 FR-8 (T-310/T-316): буферные команды палитры просмотра версии. */
+    onSwitchToBuffer: (() -> Unit)? = null,
+    onKillBuffer: (() -> Unit)? = null,
+    onOpenBuffers: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: FileVersionsViewModel = viewModel(
@@ -357,11 +311,29 @@ fun VersionViewRoute(
         onRestore = viewModel::requestRestore,
         onDismissRestore = viewModel::dismissRestore,
         onConfirmRestore = viewModel::confirmRestore,
+        onSwitchToBuffer = onSwitchToBuffer,
+        onKillBuffer = onKillBuffer,
+        onOpenBuffers = onOpenBuffers,
         modifier = modifier,
     )
 }
 
-/** Read-only text of one version with the restore button (FR-F). */
+/** Отступ текста снимка внутри скролла; верхний — начало координат строк. */
+private val VersionTextPaddingHorizontal = 16.dp
+private val VersionTextPaddingTop = 8.dp
+
+/** Авто-скрытие подсказок «Mark is not set» / «Buffer is read-only». */
+private const val VERSION_BANNER_MS = 3_000L
+
+/**
+ * Read-only text of one version with the restore button (FR-F).
+ *
+ * Emacs-клавиатура снимка (S-058 FR-2/FR-3/FR-4, S-059 FR-8, T-316): текст —
+ * read-only поле с point/mark (`VersionCursor`); `C-SPC`/`M-w`/`C-f`/`M-f`/
+ * `C-a`/`C-e`/`C-n`/`C-p`/`M-<`/`M->` — как в редакторе, `C-v`/`M-v` —
+ * страницы (едет окно, point остаётся, пока виден), `C-y`/`M-y` инертны с
+ * подсказкой. Текст снимка не редактируется и не сохраняется.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VersionViewScreen(
@@ -374,10 +346,303 @@ fun VersionViewScreen(
     onRestore: (VersionItem) -> Unit = {},
     onDismissRestore: () -> Unit = {},
     onConfirmRestore: () -> Unit = {},
+    /** S-058 FR-4/FR-8 (T-310/T-316): буферные команды палитры; `null` прячет их. */
+    onSwitchToBuffer: (() -> Unit)? = null,
+    onKillBuffer: (() -> Unit)? = null,
+    onOpenBuffers: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val text = (content as? VersionContentState.Loaded)?.text.orEmpty()
+    val length = text.length
+    // S-059 FR-1/FR-8 (T-316): point/mark снимка. Регион не переживает смену
+    // снимка (§6) — состояние пересоздаётся вместе с текстом.
+    var cursor by remember(text) { mutableStateOf(VersionCursor()) }
+    // Тач-выделение поля — источник `M-w` вместо mark/point (как в редакторе).
+    var touchSelection by remember(text) { mutableStateOf<TextRange?>(null) }
+    var goalColumn by remember { mutableStateOf<Int?>(null) }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var lineHeightPx by remember { mutableStateOf(0f) }
+    var noMarkBanner by remember { mutableStateOf(false) }
+    var readOnlyBanner by remember { mutableStateOf(false) }
+    var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
+    val clipboard = LocalClipboardManager.current
+    val keyScope = rememberCoroutineScope()
+    val blockCursorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+    val padTopPx = with(LocalDensity.current) { VersionTextPaddingTop.toPx() }
+    val motionDocument = remember(text) {
+        ListMotionDocument(text.lines(), text.endsWith("\n"))
+    }
+    LaunchedEffect(noMarkBanner) {
+        if (noMarkBanner) {
+            delay(VERSION_BANNER_MS)
+            noMarkBanner = false
+        }
+    }
+    LaunchedEffect(readOnlyBanner) {
+        if (readOnlyBanner) {
+            delay(VERSION_BANNER_MS)
+            readOnlyBanner = false
+        }
+    }
+
+    /** Журнал клавиши снимка (S-059 FR-9: `ui.version.key`); текст не логируется. */
+    fun journal(command: String, source: String) {
+        AppLog.event(
+            "ui.version.key",
+            attributes = mapOf("command" to command, "source" to source),
+        )
+    }
+
+    /**
+     * Визуальная строка offset-а. Compose относит `\n` к СЛЕДУЮЩЕЙ строке:
+     * курсор в конце строки L визуально стоит на L (паритет редактора, T-273);
+     * point-max текста с завершающим `\n` — на пустой последней строке.
+     */
+    fun visualLineOf(point: Int): Int {
+        val result = layout ?: return -1
+        if (text.isEmpty()) return -1
+        val local = point.coerceIn(0, length)
+        if (local == length) {
+            val last = result.lineCount - 1
+            if (last >= 0 && text.endsWith("\n") && result.getLineStart(last) == length) {
+                return last
+            }
+        }
+        val probe = if (local < length && text[local] == '\n') {
+            local - 1
+        } else {
+            local.coerceAtMost(length - 1)
+        }
+        return result.getLineForOffset(probe.coerceAtLeast(0))
+    }
+
+    /** Видимый конец строки (без `\n`) — граница движения по визуальным строкам. */
+    fun visibleLineEnd(result: TextLayoutResult, line: Int): Int {
+        val start = result.getLineStart(line)
+        var end = result.getLineEnd(line, visibleEnd = false)
+        if (end > start && end <= length && text[end - 1] == '\n') end--
+        return end
+    }
+
+    /**
+     * Клавиши самого снимка (S-059 FR-2…FR-8): движение, mark, копия,
+     * инертная вставка. Экранные команды (M-x, isearch, `C-g`, страницы)
+     * решает общий слой. `true` — клавиша потреблена.
+     */
+    fun runVersionKey(raw: ScreenRawKey): Boolean {
+        if (text.isEmpty()) return false
+        // Оба пути, как в редакторе: физическая клавиша (при Ctrl Android не
+        // отдаёт символ) + символьный fallback (IME-коммит, раскладки с < >).
+        val key = raw.key?.let { physical ->
+            EmacsKey.forHardwareKey(physical, raw.shift, raw.ctrl, raw.alt)
+                ?: raw.char?.let { EmacsKey.forChar(it, raw.ctrl, raw.alt) }
+        } ?: raw.char?.let { EmacsKey.forChar(it, raw.ctrl, raw.alt) }
+            ?: return false
+        when (key) {
+            // S-059 FR-5/FR-7: вставка в read-only инертна — подсказка, текст не меняется.
+            EmacsKey.YANK, EmacsKey.YANK_POP -> {
+                readOnlyBanner = true
+                journal(key.logName, raw.source)
+                return true
+            }
+            EmacsKey.SET_MARK -> {
+                touchSelection = null
+                goalColumn = null
+                cursor = cursor.clampTo(length).setMark()
+            }
+            // S-059 FR-4: M-w — тач-выделение поля, иначе регион mark/point →
+            // системный буфер. Без региона — «Mark is not set», копии нет.
+            EmacsKey.KILL_RING_SAVE -> {
+                val selection = touchSelection
+                if (selection != null && !selection.collapsed) {
+                    val copied = Regions.text(text, selection.min, selection.max)
+                    if (copied.isNotEmpty()) {
+                        clipboard.setText(AnnotatedString(copied))
+                        cursor = cursor.clearMark().moved(selection.max, length)
+                    }
+                    touchSelection = null
+                } else {
+                    val copied = cursor.regionText(text)
+                    if (copied == null) {
+                        noMarkBanner = true
+                    } else {
+                        clipboard.setText(AnnotatedString(copied))
+                        cursor = cursor.afterCopy()
+                    }
+                }
+            }
+            // Экранные команды — общий слой (M-x, isearch, quit, страницы);
+            // `C-l` на снимке не привязан — инертен.
+            EmacsKey.MX,
+            EmacsKey.ISEARCH_FORWARD,
+            EmacsKey.ISEARCH_BACKWARD,
+            EmacsKey.KEYBOARD_QUIT,
+            EmacsKey.SCROLL_UP,
+            EmacsKey.SCROLL_DOWN,
+            EmacsKey.RECENTER,
+            -> return false
+            else -> {
+                val motion = key.motion ?: return false
+                if (motion == EmacsMotion.Command.NEXT_LINE ||
+                    motion == EmacsMotion.Command.PREVIOUS_LINE
+                ) {
+                    // T-273: C-n/C-p шагают по ЭКРАННЫМ строкам (снимок
+                    // переносится), с goal column; за краем текста read-only
+                    // точку не толкаем (Emacs здесь не добавляет строк).
+                    val result = layout ?: return false
+                    val line = visualLineOf(cursor.point)
+                    if (line < 0) return false
+                    val target = line + if (motion == EmacsMotion.Command.NEXT_LINE) 1 else -1
+                    if (target !in 0 until result.lineCount) return false
+                    val (point, goal) = VersionCursor.verticalTarget(
+                        currentLineStart = result.getLineStart(line),
+                        currentLineEnd = visibleLineEnd(result, line),
+                        targetLineStart = result.getLineStart(target),
+                        targetLineEnd = visibleLineEnd(result, target),
+                        point = cursor.point,
+                        goalColumn = goalColumn,
+                    )
+                    goalColumn = goal
+                    cursor = cursor.moved(point, length)
+                } else {
+                    goalColumn = null
+                    cursor = cursor.moved(
+                        EmacsMotion.move(motionDocument, cursor.point, motion).offset,
+                        length,
+                    )
+                }
+            }
+        }
+        journal(key.logName, raw.source)
+        return true
+    }
+
+    /**
+     * Страница снимка (S-058 FR-3, T-311): окно едет на `viewport − 2 строки`,
+     * верхний край — с целой строки; point остаётся на своей строке, пока она
+     * видна, иначе прижимается к первой (вниз) / последней (вверх) целиком
+     * видимой строке.
+     */
+    suspend fun page(down: Boolean) {
+        scrollState.animateScrollPage(
+            down = down,
+            viewportPx = scrollState.viewportSize,
+            lineHeightPx = lineHeightPx,
+            originPx = padTopPx,
+        )
+        val result = layout ?: return
+        if (text.isEmpty() || result.lineCount == 0) return
+        val line = visualLineOf(cursor.point).coerceAtLeast(0)
+        val scrollTop = scrollState.value
+        val viewportBottom = scrollTop + scrollState.viewportSize
+        val pointVisible = VersionViewport.lineVisible(
+            top = (padTopPx + result.getLineTop(line)).roundToInt(),
+            bottom = (padTopPx + result.getLineBottom(line)).roundToInt(),
+            scrollTop = scrollTop,
+            viewportBottom = viewportBottom,
+        )
+        val targetLine = VersionViewport.clampLine(
+            pointLineVisible = pointVisible,
+            firstFullyVisible = {
+                VersionViewport.firstFullyVisibleLine(
+                    result.lineCount,
+                    { l -> (padTopPx + result.getLineTop(l)).roundToInt() },
+                    scrollTop,
+                )
+            },
+            lastFullyVisible = {
+                VersionViewport.lastFullyVisibleLine(
+                    result.lineCount,
+                    { l -> (padTopPx + result.getLineBottom(l)).roundToInt() },
+                    viewportBottom,
+                )
+            },
+            down = down,
+        ) ?: return
+        // Emacs: минимальный сдвиг point к краю окна — начало строки.
+        cursor = cursor.moved(result.getLineStart(targetLine), length)
+    }
+
+    var emacsHostRef by remember { mutableStateOf<EmacsKeyboardHost?>(null) }
+    val emacsHost = rememberEmacsKeyboardHost(
+        surface = ScreenSurface.VERSION,
+        panelOpen = false,
+        dialogOpen = mxSheetOpen || confirmRestore != null,
+        onKey = { key, source ->
+            when (key) {
+                EmacsScreenKey.MX -> {
+                    mxSheetOpen = true
+                    AppLog.event(
+                        "ui.mx.open",
+                        attributes = mapOf("screen" to "version", "source" to source),
+                    )
+                    true
+                }
+                EmacsScreenKey.KEYBOARD_QUIT -> {
+                    // S-059 FR-2: первый C-g снимает mark/тач-выделение,
+                    // следующий — убирает экранную клавиатуру.
+                    val hadSelection = cursor.mark != null || touchSelection != null
+                    cursor = cursor.clearMark()
+                    touchSelection = null
+                    if (!hadSelection) emacsHostRef?.hideKeyboard()
+                    true
+                }
+                EmacsScreenKey.PAGE_DOWN -> {
+                    keyScope.launch { page(down = true) }
+                    true
+                }
+                EmacsScreenKey.PAGE_UP -> {
+                    keyScope.launch { page(down = false) }
+                    true
+                }
+                EmacsScreenKey.ISEARCH_FORWARD,
+                EmacsScreenKey.ISEARCH_BACKWARD,
+                -> false
+            }
+        },
+        surfaceKeys = { raw -> runVersionKey(raw) },
+    )
+    LaunchedEffect(emacsHost) { emacsHostRef = emacsHost }
+    val mxCommands = remember(onSwitchToBuffer, onKillBuffer, onOpenBuffers) {
+        MxCommands.forVersion().filter { command ->
+            when (command.id) {
+                MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer != null
+                MxCommands.KILL_BUFFER -> onKillBuffer != null
+                MxCommands.LIST_BUFFERS -> onOpenBuffers != null
+                else -> true
+            }
+        }
+    }
+
+    // Движение point (клавиши, тап): строка point остаётся в окне — как
+    // «следуй за курсором» повестки (T-307). Страницы сами прижимают point к
+    // видимой строке, здесь для них уже всё видно.
+    LaunchedEffect(cursor.point, text) {
+        val result = layout ?: return@LaunchedEffect
+        if (text.isEmpty() || scrollState.viewportSize <= 0) return@LaunchedEffect
+        val line = visualLineOf(cursor.point)
+        if (line < 0) return@LaunchedEffect
+        val top = (padTopPx + result.getLineTop(line)).roundToInt()
+        val bottom = (padTopPx + result.getLineBottom(line)).roundToInt()
+        val target = when {
+            top < scrollState.value -> top
+            bottom > scrollState.value + scrollState.viewportSize ->
+                bottom - scrollState.viewportSize
+            // else: точка видна — окно не трогаем
+            else -> return@LaunchedEffect
+        }
+        scrollState.animateScrollTo(target.coerceIn(0, scrollState.maxValue))
+    }
+
+    // Выделение поля: тач-выделение, иначе регион mark/point либо курсор.
+    val selection = touchSelection
+        ?: cursor.mark?.let { mark -> TextRange(minOf(mark, cursor.point), maxOf(mark, cursor.point)) }
+        ?: TextRange(cursor.point.coerceIn(0, length), cursor.point.coerceIn(0, length))
+    val fieldValue = TextFieldValue(text = text, selection = selection)
+
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().then(emacsHost.rootModifier),
         topBar = {
             TopAppBar(
                 title = {
@@ -398,8 +663,13 @@ fun VersionViewScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                // Клавиатура по тапу (S-058 FR-2): кнопка восстановления и
+                // подсказки остаются над ней.
+                .imePadding(),
         ) {
+            // S-058 FR-2 (T-310/T-316): скрытый держатель IME (1 dp).
+            emacsHost.imeField()
             noticeMessage(notice)?.let { message ->
                 Text(
                     text = message,
@@ -408,6 +678,30 @@ fun VersionViewScreen(
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                         .testTag("version-notice"),
+                )
+            }
+            // S-059 FR-4/§7 (T-316): «Mark is not set» — авто-скрывающийся баннер.
+            if (noMarkBanner) {
+                Text(
+                    text = stringResource(R.string.editor_no_mark),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .testTag("version-no-mark"),
+                )
+            }
+            // S-059 FR-5 (T-316): вставка в read-only — подсказка вместо правки.
+            if (readOnlyBanner) {
+                Text(
+                    text = stringResource(R.string.version_read_only),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .testTag("version-read-only"),
                 )
             }
             when (content) {
@@ -453,16 +747,70 @@ fun VersionViewScreen(
                 }
 
                 is VersionContentState.Loaded -> {
-                    Text(
-                        text = content.text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontFamily = AppMono,
+                    BasicTextField(
+                        value = fieldValue,
+                        onValueChange = { value ->
+                            // Read-only: меняется только выделение (тап ставит
+                            // point и снимает mark, S-059 FR-2; тач-выделение
+                            // запоминается для M-w).
+                            if (value.text != text) return@BasicTextField
+                            val newSelection = value.selection
+                            if (newSelection.collapsed) {
+                                touchSelection = null
+                                cursor = cursor.clearMark().moved(newSelection.start, length)
+                            } else {
+                                touchSelection = newSelection
+                                cursor = cursor.clearMark().moved(newSelection.end, length)
+                            }
+                        },
+                        readOnly = true,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .verticalScroll(scrollState)
+                            .padding(
+                                horizontal = VersionTextPaddingHorizontal,
+                                vertical = VersionTextPaddingTop,
+                            )
+                            // Курсор-блок рисуется ПОД текстом в координатах
+                            // текста (S-047 FR-5, T-269; кламп offset — у
+                            // getBoundingBox offset < length). Пока активен
+                            // регион или тач-выделение, выделение рисует поле.
+                            .drawWithContent {
+                                val textLayout = layout
+                                if (textLayout != null && text.isNotEmpty() &&
+                                    cursor.mark == null && touchSelection == null &&
+                                    textLayout.layoutInput.text.length == length
+                                ) {
+                                    val offset = cursor.point.coerceIn(0, length)
+                                    val boxOffset = offset.coerceAtMost(length - 1)
+                                    val charBox = textLayout.getBoundingBox(boxOffset)
+                                    val left = if (offset > boxOffset) charBox.right else charBox.left
+                                    val advance = versionCellAdvance(textLayout, text, boxOffset)
+                                    val minWidth = 2.dp.toPx()
+                                    drawRoundRect(
+                                        color = blockCursorColor,
+                                        topLeft = Offset(left, charBox.top),
+                                        size = Size(maxOf(advance, minWidth), charBox.height),
+                                    )
+                                }
+                                drawContent()
+                            }
                             .testTag("version-view"),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = AppMono,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        // Read-only поле курсора-палитки не рисует — точку
+                        // показывает блок выше.
+                        cursorBrush = SolidColor(Color.Transparent),
+                        onTextLayout = { result ->
+                            layout = result
+                            if (result.lineCount > 0) {
+                                val height = result.getLineBottom(0) - result.getLineTop(0)
+                                if (height > 0f) lineHeightPx = height
+                            }
+                        },
                     )
                     Button(
                         onClick = { onRestore(content.item) },
@@ -477,6 +825,25 @@ fun VersionViewScreen(
                 }
             }
         }
+    }
+
+    if (mxSheetOpen) {
+        MxPaletteSheet(
+            commands = mxCommands,
+            onDismiss = { mxSheetOpen = false },
+            onCommand = { command ->
+                mxSheetOpen = false
+                AppLog.event(
+                    "ui.mx.command",
+                    attributes = mapOf("id" to command.id, "target" to "buffer"),
+                )
+                when (command.id) {
+                    MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
+                    MxCommands.KILL_BUFFER -> onKillBuffer?.invoke()
+                    MxCommands.LIST_BUFFERS -> onOpenBuffers?.invoke()
+                }
+            },
+        )
     }
 
     confirmRestore?.let { item ->
@@ -514,6 +881,20 @@ fun VersionViewScreen(
             },
         )
     }
+}
+
+/**
+ * Ширина ячейки моноширинного текста для курсора-блока снимка (тот же расчёт,
+ * что `cellAdvance` редактора, S-047 FR-5/T-269): advance ближайшего символа,
+ * не являющегося `\n` (у переноса нулевая ширина).
+ */
+private fun versionCellAdvance(layout: TextLayoutResult, text: String, offset: Int): Float {
+    var index = offset
+    while (index >= 0 && text[index] == '\n') index--
+    if (index >= 0) return layout.getBoundingBox(index).width
+    index = offset + 1
+    while (index < text.length && text[index] == '\n') index++
+    return if (index < text.length) layout.getBoundingBox(index).width else 0f
 }
 
 @Composable

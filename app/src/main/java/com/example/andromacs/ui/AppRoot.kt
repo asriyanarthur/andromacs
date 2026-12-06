@@ -1099,10 +1099,6 @@ internal fun AppRoot(
                     push(Screen.VersionView(screen.path, hash))
                 },
                 onOpenSettings = { push(Screen.Settings) },
-                // S-058 FR-8 (T-310): буферные команды палитры версий.
-                onSwitchToBuffer = { bufferSheetOpen = true },
-                onKillBuffer = { onBufferKill(screen.path) },
-                onOpenBuffers = drawerOnOpen,
             )
 
             is Screen.VersionView -> VersionViewRoute(
@@ -1111,6 +1107,11 @@ internal fun AppRoot(
                 history = container.versionHistory,
                 saveRepository = container.editorSaveRepository,
                 onBack = pop,
+                // S-058 FR-8 (T-310/T-316): буферные команды палитры просмотра
+                // версии — поверхность клавиатурного слоя, не список версий.
+                onSwitchToBuffer = { bufferSheetOpen = true },
+                onKillBuffer = { onBufferKill(screen.path) },
+                onOpenBuffers = drawerOnOpen,
                 onRestored = {
                     // Both the version view and the list are closed: the outline
                     // re-reads the file through the existing refresh mechanism

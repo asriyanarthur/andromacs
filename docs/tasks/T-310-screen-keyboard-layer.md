@@ -28,7 +28,8 @@
 - `feature/outline/OutlineScreen.kt`, `feature/occur/OccurScreen.kt`,
   `feature/clocktable/ClocktableScreen.kt`, `feature/search/SearchScreen.kt`,
   `feature/versions/FileVersionsScreen.kt` — хост, `Alt+x`, палитры, тап по
-  списку → клавиатура;
+  списку → клавиатура (T-316: поверхность `VERSION` перенесена со списка
+  версий на просмотр снимка — список не Emacs-режим, P-003 §7);
 - `feature/editor/EmacsKeys.kt` + `EditorScreen.kt`, `feature/agenda/AgendaScreen.kt`
   — `M-x` по `Alt+x` (в редакторе `x` не вставляется);
 - `ui/AppRoot.kt` — буферные колбэки палитр поиска/версии;
@@ -100,3 +101,4 @@ scripts/visual-sanity.sh
 |---|---|
 | 2026-12-06 | Создано по S-058 (решения владельца в P-003) |
 | 2026-12-06 | Круг 1: `EmacsScreenKey`/`resolve`, `EmacsKeyboardHost`, `MxMode.SEARCH`/`VERSION`, `Alt+x` в редакторе/повестке/outline/occur/clocktable/поиске/версии; тесты JVM 11 + instrumented 2. Круги: 2 — `контракт`/`дефект`: `focusable()`-корень перехватывал системный «Назад» (регресс outline Back-тестов), исправлено переносом исполнителя на скрытое поле IME и удалением `focusable` с корня. |
+| 2026-12-07 | Долг по факту (найден в T-311/T-316): (1) в outline `emacsHost.imeField()` не был вставлен — слой на outline был мёртв (исправлен в T-311); (2) слушатель стоял только на скрытом поле — при фокусе в поле панели `C-s`/`C-g` не доходили; перенесён на корень, IME-поле — state-based с явной очисткой (T-316); (3) хост VERSION стоял на списке версий (не-цель P-003 §7) — перенесён на просмотр версии (T-316). |

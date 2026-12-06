@@ -1,21 +1,21 @@
 package com.example.andromacs.ui.keys
 
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -26,10 +26,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 
 /**
@@ -39,21 +37,24 @@ import androidx.compose.ui.unit.dp
  * имеют полей ввода, поэтому до S-058 они не получали ни аппаратных, ни
  * экранных клавиш. Хост даёт три вещи:
  *
- * 1. focusable-корень — аппаратная клавиатура доставляет `onPreviewKeyEvent`;
- * 2. скрытое поле ввода ([imeField], 1 dp) — экранная клавиатура, поднимаемая
- *    **по тапу** по контенту (не при входе, FR-2);
- * 3. единый диспетчер [EmacsScreenKeys] — одна семантика `C-v`/`M-v`/`Alt+x`/
- *    `C-s`/`C-r`/`C-g` на всех поверхностях.
+ * 1. скрытое поле ввода ([imeField], 1 dp) — держатель фокуса для экранной
+ *    клавиатуры (**по тапу** по контенту, не при входе, FR-2); аппаратные
+ *    клавиши слушает [rootModifier] корня вдоль пути фокуса;
+ * 2. единый диспетчер [EmacsScreenKeys] — одна семантика `C-v`/`M-v`/`Alt+x`/
+ *    `C-s`/`C-r`/`C-g` на всех поверхностях;
+ * 3. вход для клавиш самой поверхности ([surfaceKeys], S-059: движение строк,
+ *    mark/копия, редакторский набор просмотра версии) — до общего resolve.
  *
  * Хостинг чисто адаптивный: состояние (фокус, IME) живёт в композиции, логика
  * — в [EmacsScreenKeys]; типичный экран:
  *
  * ```
- * val host = rememberEmacsKeyboardHost(ScreenSurface.OCCUR, panelOpen, dialogOpen) { key, src ->
- *     // исполнить key; true — клавиша потреблена
- * }
+ * val host = rememberEmacsKeyboardHost(
+ *     ScreenSurface.OCCUR, panelOpen, dialogOpen,
+ *     surfaceKeys = { raw -> /* клавиши поверхности; true — потреблена */ },
+ * ) { key, src -> /* исполнить key; true — клавиша потреблена */ }
  * Box(modifier = modifier.then(host.rootModifier)) {
- *     host.imeField()          // в композиции всегда, размер 1 dp
+ *     host.imeField()          // в композиции ВСЕГДА (иначе слой мёртв)
  *     ...                      // контент
  * }
  * ```
@@ -73,33 +74,27 @@ class EmacsKeyboardHost internal constructor(
  * @param surface журнальная поверхность
  * @param panelOpen открыта панель «Найти»/фильтра — владеет клавиатурой
  * @param dialogOpen открыт модальный диалог — владеет клавиатурой целиком
- * @param onKey исполнение команды: `(key, source) -> consumed`
+ * @param surfaceKeys клавиши самой поверхности ([ScreenRawKey]): до общего
+ *   resolve и только пока фокус у контента (панель/диалог владеют
+ *   клавиатурой, FR-7); `true` — клавиша потреблена
+ * @param onKey исполнение экранной команды: `(key, source) -> consumed`
+ *   (последний параметр — экраны передают его trailing-лямбдой)
  */
 @Composable
 fun rememberEmacsKeyboardHost(
     surface: ScreenSurface,
     panelOpen: Boolean = false,
     dialogOpen: Boolean = false,
+    surfaceKeys: ((ScreenRawKey) -> Boolean)? = null,
     onKey: (EmacsScreenKey, String) -> Boolean,
 ): EmacsKeyboardHost {
     val imeFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    // Контент «владеет» клавиатурой, пока фокус не убран в поле панели/диалога.
-    val contentFocused = !panelOpen && !dialogOpen
-    var imeText by remember { mutableStateOf(TextFieldValue()) }
-
     val keyHandler by rememberUpdatedState(onKey)
+    val surfaceHandler by rememberUpdatedState(surfaceKeys)
     val panel by rememberUpdatedState(panelOpen)
     val dialog by rememberUpdatedState(dialogOpen)
-    val focused by rememberUpdatedState(contentFocused)
-
-    // Корень НЕ focusable (S-058 FR-2, важный урок T-310): `focusable()` на
-    // корне экрана перехватывает системный «Назад» — Compose снимает фокус с
-    // focusable-узла по Back и потребляет событие, ломая «Назад»-диспетчер
-    // экрана (регресс OutlineScreenTest.findClose_*/systemBack_*). Корень лишь
-    // слушает preview-события вдоль фокусного пути; фокус держит только
-    // скрытое поле IME (по тапу, FR-2).
 
     val showKeyboard: () -> Unit = {
         if (!dialog) {
@@ -112,14 +107,25 @@ fun rememberEmacsKeyboardHost(
         focusManager.clearFocus()
     }
 
-    fun handle(event: Char?, eventKey: androidx.compose.ui.input.key.Key?, shift: Boolean, ctrl: Boolean, alt: Boolean, source: String): Boolean {
+    /**
+     * Единственная воронка слоя: и key-события, и IME-коммиты проходят здесь.
+     */
+    fun handle(key: Key?, char: Char?, shift: Boolean, ctrl: Boolean, alt: Boolean, source: String): Boolean {
         val context = KeyContext(
             surface = surface,
-            contentFocused = focused,
+            contentFocused = !panel && !dialog,
             panelOpen = panel,
             dialogOpen = dialog,
         )
-        val resolved = EmacsScreenKeys.resolve(eventKey, event, shift, ctrl, alt, context)
+        // Клавиши поверхности — первыми и только при фокусе у контента: панель/
+        // диалог владеют клавиатурой (FR-7), в их полях буквы остаются буквами.
+        if (!panel && !dialog) {
+            val handler = surfaceHandler
+            if (handler != null && handler(ScreenRawKey(key, char, shift, ctrl, alt, source))) {
+                return true
+            }
+        }
+        val resolved = EmacsScreenKeys.resolve(key, char, shift, ctrl, alt, context)
             ?: return false
         val consumed = keyHandler(resolved, source)
         // S-058 NFR: журнал исполненных экранных команд. M-x экран журналирует
@@ -130,60 +136,58 @@ fun rememberEmacsKeyboardHost(
         return consumed
     }
 
-    // Клавиши слушает НЕ корень, а скрытое поле IME (единственный focusable-
-    // узел слоя). Причина (урок T-310): focusable-корень экрана перехватывает
-    // системный «Назад» (Compose снимает с него фокус и потребляет событие) —
-    // регресс OutlineScreenTest.findClose_*/systemBack_*. Поле IME фокусируется
-    // только по тапу по контенту (S-058 FR-2): до тапа «Назад» работает как
-    // раньше, после тапа Back штатно закрывает клавиатуру.
-    val rootModifier = Modifier
+    // Корень НЕ focusable (S-058 FR-2, важный урок T-310): `focusable()` на
+    // корне экрана перехватывает системный «Назад» — Compose снимает фокус с
+    // focusable-узла по Back и потребляет событие, ломая «Назад»-диспетчер
+    // экрана (регресс OutlineScreenTest.findClose_*/systemBack_*). Фокус
+    // держит только скрытое поле IME (по тапу, FR-2).
+    //
+    // Слушатель — на корне (T-316): preview-события идут сверху вниз по пути
+    // фокуса, так что клавиши доходят и когда фокус у скрытого поля, и когда
+    // у другого узла экрана (поле поиска панели, текст просмотра версии).
+    // Пока ни один узел экрана не в фокусе, событий нет — как задумано FR-2
+    // (клавиатура по тапу); до тапа системный «Назад» работает как раньше.
+    val rootModifier = Modifier.onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        // При Ctrl Android не отдаёт `utf16CodePoint` — физическая клавиша;
+        // для остальных клавиш приходит и символ (S-047 FR-3).
+        val code = event.utf16CodePoint
+        handle(
+            key = event.key,
+            char = if (code == 0) null else code.toChar(),
+            shift = event.isShiftPressed,
+            ctrl = event.isCtrlPressed,
+            alt = event.isAltPressed || event.isMetaPressed,
+            source = "hardware",
+        )
+    }
+
+    // Скрытый держатель IME: state-based поле (паттерн повестки, S-053
+    // FR-9/FR-10): буфер очищается ЯВНО в том же проходе, что и разбор —
+    // иначе повторный коммит того же символа не меняет состояние и нажатие
+    // теряется («один шаг и тишина» на Unexpected Keyboard).
+    val imeState = rememberTextFieldState()
+    val imeHandler by rememberUpdatedState { text: String ->
+        for (char in text) handle(null, char, false, false, false, "ime")
+    }
+    LaunchedEffect(imeState) {
+        snapshotFlow { imeState.text.toString() }.collect { text ->
+            if (text.isEmpty()) return@collect
+            imeState.edit { replace(0, length, "") }
+            imeHandler(text)
+        }
+    }
 
     val imeField: @Composable () -> Unit = {
         // Скрытый держатель IME: 1 dp, без автокоррекции, Enter не задействован
-        // (паттерн повестки S-053 FR-9/T-289). Коммит символа — это `C-x`/`M-x`
-        // и т.п. на экранной клавиатуре: модификатор приходит как залипший
-        // (см. ниже запасной путь `Alt+x`).
+        // (паттерн повестки S-053 FR-9/T-289). Слушатель key-событий — на корне
+        // ([rootModifier]): событие идёт по пути фокуса через этот узел.
         BasicTextField(
-            value = imeText,
-            onValueChange = { value ->
-                val committed = value.text
-                imeText = TextFieldValue()
-                if (committed.isNotEmpty()) {
-                    // Экранная клавиатура не передаёт модификаторы события
-                    // клавиши: залипший Alt/Meta на устройстве приходит как
-                    // обычный символ. Для MVP слоя экранный путь поддерживает
-                    // только те команды, что различимы без модификатора, —
-                    // распознавание отдаётся экрану через пустой проход.
-                    for (char in committed) {
-                        handle(
-                            event = char,
-                            eventKey = null,
-                            shift = false,
-                            ctrl = false,
-                            alt = false,
-                            source = "ime",
-                        )
-                    }
-                }
-            },
+            state = imeState,
             modifier = Modifier
                 .size(1.dp)
                 .focusRequester(imeFocus)
-                .testTag("emacs-ime-field")
-                .onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    val ctrl = event.isCtrlPressed
-                    val alt = event.isAltPressed || event.isMetaPressed
-                    if (!ctrl && !alt) return@onPreviewKeyEvent false
-                    handle(
-                        event = null,
-                        eventKey = event.key,
-                        shift = event.isShiftPressed,
-                        ctrl = ctrl,
-                        alt = alt,
-                        source = "hardware",
-                    )
-                },
+                .testTag("emacs-ime-field"),
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Ascii,
                 imeAction = ImeAction.None,

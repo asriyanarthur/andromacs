@@ -46,6 +46,28 @@ enum class ScreenSurface(val journalName: String) {
 }
 
 /**
+ * Сырая клавиша, пришедшая в клавиатурный слой поверхности (S-059, T-316):
+ * физическая клавиша Compose и/или символ IME-коммита. Экранный слой
+ * (`rememberEmacsKeyboardHost(surfaceKeys = …)`) отдаёт её клавишам самой
+ * поверхности — движению строк, mark/копии, редакторскому набору просмотра
+ * версии — до общего [EmacsScreenKeys.resolve].
+ *
+ * @property key физическая клавиша (`null` для чисто-символьного пути IME)
+ * @property char символ (`null`, если Android не отдал его — Ctrl-комбинации,
+ *   служебные клавиши)
+ * @property source `hardware` (key-событие, в т.ч. Ctrl/Alt-комбинации
+ *   Unexpected Keyboard) или `ime` (коммит текста экранной клавиатурой)
+ */
+class ScreenRawKey(
+    val key: Key?,
+    val char: Char?,
+    val shift: Boolean,
+    val ctrl: Boolean,
+    val alt: Boolean,
+    val source: String,
+)
+
+/**
  * Контекст нажатия (S-058 FR-1/FR-7): кто владеет клавиатурой сейчас.
  *
  * [contentFocused] — фокус у контента поверхности (не в поле панели/диалога);

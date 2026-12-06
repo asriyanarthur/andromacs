@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -228,6 +229,7 @@ fun ClocktableScreen(
     val tableScroll = rememberScrollState()
     var tableViewportPx by remember { mutableStateOf(0) }
     var tableLineHeightPx by remember { mutableStateOf(0f) }
+    val tablePadTopPx = with(LocalDensity.current) { 16.dp.toPx() }
     // S-058 FR-1/FR-2/FR-4 (T-310): общий клавиатурный слой — Alt+x, C-s/C-r,
     // C-g; панель поиска владеет клавиатурой (FR-7).
     val emacsHost = rememberEmacsKeyboardHost(
@@ -268,6 +270,7 @@ fun ClocktableScreen(
                         down = true,
                         viewportPx = tableViewportPx,
                         lineHeightPx = tableLineHeightPx,
+                        originPx = tablePadTopPx,
                     )
                 }
                 true
@@ -278,6 +281,7 @@ fun ClocktableScreen(
                         down = false,
                         viewportPx = tableViewportPx,
                         lineHeightPx = tableLineHeightPx,
+                        originPx = tablePadTopPx,
                     )
                 }
                 true
