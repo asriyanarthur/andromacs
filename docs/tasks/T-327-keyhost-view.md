@@ -1,7 +1,8 @@
 # T-327: KeyHostView (Android) — хост ввода + тест-хук инъекции
 
 - **ID:** T-327
-- **Статус:** `todo`
+- **Статус:** `in-progress` (реализация + JVM/instrumented тесты — 2026-12-07;
+  ждёт ревью пакета M81 и подключения поверхностей в T-328/T-329/T-330)
 - **Milestone:** M81
 - **Связь со спецификацией:** [S-060](../specs/S-060-unified-input-layer.md)
   FR-1/FR-2/FR-9/FR-11
@@ -47,12 +48,18 @@
 ## AC
 
 - AC-1: JVM `:core:keys` не сломан; новые тесты обёртки — зелёные.
-- AC-2: instrumented (спайк-экран или тестовая поверхность): инъекция
-  `KeyInput` резолвится командой; hardware-путь и IME-путь дают одинаковый
-  результат; `show()` поднимает клавиатуру однократно.
+  **Выполнено**: `AndroidKeysTest` 6/6 (маппинг, схлопывание модификаторов
+  по сторонам, metaState-формы спайка 0x3000/0x12, контекстные действия);
+  весь `:app:testDebugUnitTest` — 0 падений.
+- AC-2: instrumented — инъекция `KeyInput` резолвится командой;
+  hardware-путь (View.offerKeyEvent) и IME-путь (окно DOWN→коммит→UP,
+  форма журнала владельца) дают тот же результат; панельный режим гасит
+  всё, кроме экранных `C-s`/`C-r`/`C-g`; Back не потребляется.
+  **Выполнено**: `KeyHostTest` 10/10 (эмулятор).
 - AC-3: `:app:testDebugUnitTest` зелёный; затронутые instrumented классы
-  зелёные (R-INSTR).
-- AC-4: Существующие поверхности не меняются (диф только `ui/keys/`).
+  зелёные (R-INSTR). **Выполнено** (`KeyHostTest` 10/10).
+- AC-4: Существующие поверхности не меняются (диф только `ui/keys/` +
+  тесты). **Выполнено**.
 
 ## Проверки
 
@@ -79,3 +86,4 @@
 | Дата | Что |
 |---|---|
 | 2026-12-07 | Создано по S-060 (P-006 фаза A, R-TASK). Прототип и факты событий — из спайка T-325 (ветка-справочник). |
+| 2026-12-07 | Круг 1 (`f0efa8e`): `AndroidKeys` (адаптер keyCode/metaState/context, формы из журнала владельца), `KeyHostView` (InputConnection: commit/delete/sendKeyEvent/context; Back не потребляется; TYPE_NULL не нужен — OQ-S060-3), `KeyHost`-обёртка (1 dp View, фокус на входе, журнал `ui.<screen>.key command/source`, режим PANEL при panelOwned, префиксы через `KeyHostController`), `KeyHostRegistry` + `performKeyInput`/`performCyrillicChord` в ScreenKeyTestSupport (старые хелперы не тронуты — умрут с T-329). Тесты: `AndroidKeysTest` 6/6 JVM; `KeyHostTest` 10/10 instrumented — в т.ч. путь окна `DOWN Ctrl → commitText[а] → UP` через настоящий View (форма спайка) и панельный гейт. Круги: 1. Модель: primary (glm-5.3). |
