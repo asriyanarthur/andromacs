@@ -17,10 +17,6 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
-| [T-310](tasks/T-310-screen-keyboard-layer.md) — общий клавиатурный слой и `M-x` во всех режимах | [S-058](specs/S-058-emacs-keys-all-modes.md) | M79 | `in-progress` |
-| [T-311](tasks/T-311-page-scroll-all-modes.md) — `C-v`/`M-v` во всех режимах | S-058 | M79 | `in-progress` |
-| [T-312](tasks/T-312-isearch-all-modes.md) — isearch во всех режимах | S-058 | M79 | `in-progress` |
-| [T-313](tasks/T-313-meta-s-occur.md) — `M-s o` = occur | S-058 | M79 | `in-progress` |
 | [T-314](tasks/T-314-editor-mark-kill-ring.md) — kill-ring и mark в редакторе | [S-059](specs/S-059-mark-copy-yank.md) | M80 | `in-progress` |
 | [T-315](tasks/T-315-list-selection.md) — выделение строк в списках (ч.1 — повестка; ч.2 влита в P-006) | S-059 | M80 | `in-progress` |
 | [T-316](tasks/T-316-version-point-mark.md) — point/mark в просмотре версии | S-059 | M80 | `in-progress` |
@@ -29,6 +25,12 @@
 | [T-322](tasks/T-322-shared-kill-ring.md) — общий kill-ring на приложение (OQ-053) | S-059 FR-4/FR-6, NFR-2 | M80 | `in-progress` |
 | [T-323](tasks/T-323-crash-log-handler.md) — краш-лог: стек + хвост журнала в файл (dogfood-дефект без следов) | S-013 FR-5 | M80 | `in-progress` |
 | [T-324](tasks/T-324-yank-interprogram-paste.md) — `C-y` импортирует системный буфер (Emacs interprogram-paste, dogfood круг 2) | S-059 FR-5 (amend) | M80 | `in-progress` |
+
+- **M80 (2026-12-07):** все задачи пакета реализованы, AC ожидает; есть
+  **дефект dogfood у владельца — описание не записано** (решение «чинить
+  позже» по слову владельца); при старте фикса — запросить описание и
+  создать fix-задачу. Полный регресс-гейт пакета M79/M80 — вместе с
+  закрытием M80.
 
 Дальше — большой пакет [P-006](proposals/P-006-everything-is-a-buffer.md)
 «Everything is a buffer» (решение владельца 2026-12-07, OQ-048/055): фазы
@@ -42,6 +44,10 @@ M73 (S-054) и M74 (T-302) — [архив](history/milestones/README.md).
 
 ## Закрытые пакеты (указатели, без деталей)
 
+- **S-058** (Emacs-клавиатура во всех режимах: слой, `M-x`, страницы,
+  isearch, `M-s o`), M79 — закрыт 2026-12-07 («ок» владельца по dogfood);
+  ревью — [отчёт](reviews/M79-M80-keys-isearch-review.md); архив —
+  [M79](history/milestones/M79.md).
 - **S-049** (M-x 30/29/16/10/10), M66–M69 — закрыт 2026-12-03 («принимаю»).
 - **S-054** (не наследуемые теги в org-запросах), M73 — закрыт 2026-12-05
   («принимаю»; ревью — [отчёт](reviews/S-054-review-tags-exclusion.md)).
