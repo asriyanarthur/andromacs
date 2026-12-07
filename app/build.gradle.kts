@@ -289,6 +289,7 @@ dependencies {
     implementation(project(":core:parser"))
     implementation(project(":core:editor"))
     implementation(project(":core:emacs"))
+    implementation(project(":core:keys"))
     // Diagnostics core (S-013/ADR-0013): event log + performance counters.
     implementation(project(":core:logging"))
     // Local git history of the org mirror (S-035/ADR-0022, T-193).

@@ -25,7 +25,7 @@
 | [T-322](tasks/T-322-shared-kill-ring.md) — общий kill-ring на приложение (OQ-053) | S-059 FR-4/FR-6, NFR-2 | M80 | `in-progress` |
 | [T-323](tasks/T-323-crash-log-handler.md) — краш-лог: стек + хвост журнала в файл (dogfood-дефект без следов) | S-013 FR-5 | M80 | `in-progress` |
 | [T-324](tasks/T-324-yank-interprogram-paste.md) — `C-y` импортирует системный буфер (Emacs interprogram-paste, dogfood круг 2) | S-059 FR-5 (amend) | M80 | `in-progress` |
-| [T-326](tasks/T-326-core-keys-module.md) — ядро ввода `:core:keys`: KeyInput, модификаторы, раскладки, Keymap | S-060 FR-2…FR-5 | M81 | `todo` |
+| [T-326](tasks/T-326-core-keys-module.md) — ядро ввода `:core:keys`: KeyInput, модификаторы, раскладки, Keymap | S-060 FR-2…FR-5 | M81 | `in-progress` |
 | [T-327](tasks/T-327-keyhost-view.md) — KeyHostView (Android) + тест-хук инъекции | S-060 FR-1/FR-11 | M81 | `todo` |
 | [T-328](tasks/T-328-agenda-keyhost-migration.md) — повестка на KeyHostView (атомарно) | S-060 FR-8/FR-10 | M81 | `todo` |
 | [T-329](tasks/T-329-readonly-surfaces-migration.md) — пять read-only поверхностей на KeyHostView | S-060 FR-8 | M81 | `todo` |

@@ -1,7 +1,8 @@
 # T-326: Ядро ввода `:core:keys` — KeyInput, машина модификаторов, раскладки, Keymap
 
 - **ID:** T-326
-- **Статус:** `todo`
+- **Статус:** `in-progress` (реализация + JVM-тесты — 2026-12-07; ждёт
+  ревью пакета M81 и миграций T-328…T-330, которые наполнят режимы)
 - **Milestone:** M81
 - **Связь со спецификацией:** [S-060](../specs/S-060-unified-input-layer.md)
   FR-2/FR-3/FR-4/FR-5
@@ -52,10 +53,18 @@
 - AC-1: JVM-тесты `:core:keys`: нормализатор (все 4 источника), машина
   модификаторов (окно, граница окна, автоповтор, залипание), раскладка
   (полный алфавит, взаимно однозначно), Keymap (режимы, наследование,
-  префиксы, таймаут 2 с, отмена).
-- AC-2: `./gradlew :core:keys:test` зелёный; `check.sh` не сломан.
-- AC-3: имена команд совпадают с реестром M-x (тест).
+  префиксы, таймаут 2 с, отмена). **Выполнено** — 33/33:
+  `KeyNormalizerTest` 10 (в т.ч. форма хорды из журнала владельца:
+  Ctrl DOWN → `commitText[а]` → Ctrl UP), `KeymapTest` 11 (в т.ч.
+  `м`+Ctrl = C-v, `ч`+Alt = M-x по ЙЦУКЕН), `LayoutsTest` 6 (позиции
+  спайка: `а`→F, `и`→B, `ч`→X, `з`→P), `ModifierMachineTest` 6.
+- AC-2: `./gradlew :core:keys:test` зелёный; `check.sh` не сломан
+  (`:app:testDebugUnitTest` — зелёный, 0 падений). **Выполнено.**
+- AC-3: имена команд совпадают с реестром M-x (тест
+  `KeymapRegistryNamesTest` в `:app`: `isearch-forward`, `occur`).
+  **Выполнено** (1/1).
 - AC-4: модуль собирается без Android SDK-зависимостей (kotlin.jvm).
+  **Выполнено.**
 
 ## Проверки
 
@@ -82,3 +91,4 @@ Instrumented — не применимо (чистое ядро; интегра�
 | Дата | Что |
 |---|---|
 | 2026-12-07 | Создано по S-060 (P-006 фаза A, R-TASK). Разведка: `core/`-модули kotlin.jvm (ADR-0009), клавиатурная логика сейчас целиком в `:app`. |
+| 2026-12-07 | Круг 1: модуль `:core:keys` (`settings.gradle.kts`, `build.gradle.kts` по образцу ADR-0009) — `KeyCode`/`Mods`/`KeyInput`/`RawEvent`, `ModifierMachine` (окно Ctrl/Alt/Meta; Shift не отслеживаем — регистр коммита), `KeyNormalizer` (4 канала; команда на DOWN; коммит получает окно+регистр), `Layouts` (полный ЙЦУКЕН→QWERTY), `Keymap` (Chord/KeyMode/PrefixMap/PendingPrefix, `Keymaps.root()` = страницы/isearch/C-g/M-x + префиксы `C-x`/`M-s` c таймаутом 2000 мс включительно и глобальным C-g) + `Keymaps.mode(...)` для миграций. Тесты: 33/33 JVM + `KeymapRegistryNamesTest` в `:app` (сверка `isearch-forward`/`occur` с реестром M-x). `:app:testDebugUnitTest` — 0 падений. Режимы (свои биндинги поверх root) наполняют T-328…T-330. Круги: 1. Модель: primary (glm-5.3). |
