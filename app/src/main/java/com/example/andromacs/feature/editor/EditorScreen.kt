@@ -126,6 +126,7 @@ import com.example.andromacs.feature.projectreplace.ProjectReplaceConfirmPanel
 import com.example.andromacs.feature.projectreplace.ProjectReplacePhase
 import com.example.andromacs.feature.projectreplace.ProjectReplaceSession
 import com.example.andromacs.feature.projectreplace.ProjectReplaceState
+import com.example.andromacs.ui.edit.KillRing
 import com.example.andromacs.ui.edit.Region
 import com.example.andromacs.ui.keys.MetaPrefix
 import com.example.andromacs.ui.navigation.ScreenBackGuard
@@ -187,6 +188,13 @@ fun EditorRoute(
      * (direct calls/tests) keeps the pre-M54 behaviour.
      */
     bufferRegistry: BufferRegistry? = null,
+    /**
+     * Session kill-ring (S-059 NFR-2, T-322): the shared app-level instance
+     * (AppContainer) — one ring per session like Emacs; agenda/version `M-w`
+     * push into it too. The default keeps direct calls/tests self-contained
+     * (a fresh ring per route, pre-T-322 behaviour).
+     */
+    killRing: KillRing = KillRing(),
     /**
      * Opens the left drawer (S-041 FR-B7, T-238, amend S-020 FR-A1): the
      * drawer is available in the editor too — switching buffers keeps the
@@ -281,6 +289,7 @@ fun EditorRoute(
             narrowingSession = narrowingSession,
             initialStartLine = initialStartLine,
             bufferRegistry = bufferRegistry,
+            killRing = killRing,
         ),
     )
     // S-050 FR-5: the Emacs export flow is the same ViewModel/dialogs as the

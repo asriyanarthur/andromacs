@@ -7,6 +7,7 @@ import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SaveSuccess
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.LogRecord
+import com.example.andromacs.ui.edit.KillRing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -62,12 +63,16 @@ class EditorViewModelMarkTest {
             )
     }
 
-    private fun TestScope.loaded(text: String): EditorViewModel {
+    private fun TestScope.loaded(
+        text: String,
+        killRing: KillRing = KillRing(),
+    ): EditorViewModel {
         val viewModel = EditorViewModel(
             relativePath = "todo.org",
             repository = FakeEditorRepository(text),
             saveRepository = FakeSaveRepository(),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            killRing = killRing,
         )
         viewModel.load()
         advanceUntilIdle()
@@ -336,6 +341,28 @@ class EditorViewModelMarkTest {
         // S-059 §6: the ring lives in the VM; the region does not survive.
         assertEquals("hello", viewModel.killRingHead())
         assertFalse(viewModel.markState.value.active)
+    }
+
+    @Test
+    fun `shared ring one kill-ring across view models`() = runTest {
+        // T-322 (OQ-053): один kill-ring на приложение — буферы делят
+        // историю, как Emacs делит один ring на сессию (S-059 NFR-2).
+        val shared = KillRing()
+        val first = loaded("alpha beta\n", killRing = shared)
+        val second = loaded("second\n", killRing = shared)
+        first.setMark(0)
+        assertEquals("alpha", first.killRingSaveAtPoint(5))
+        first.setMark(6)
+        assertEquals("beta", first.killRingSaveAtPoint(10))
+        // Голова общего ring — копия первого буфера: C-y второго вставляет её.
+        val inserted = requireNotNull(second.yank(7))
+        assertEquals("second\nbeta", second.text())
+        assertEquals(7, inserted.start)
+        // M-y листает ту же общую историю — вставка меняется на «alpha».
+        val popped = requireNotNull(second.yankPop())
+        assertEquals("second\nalpha", second.text())
+        assertEquals(7, popped.start)
+        assertEquals(7 + "alpha".length, popped.endExclusive)
     }
 
     @Test

@@ -91,6 +91,7 @@ import com.example.andromacs.feature.search.MirrorContentSearchRepository
 import com.example.andromacs.feature.search.SearchRepository
 import com.example.andromacs.feature.versions.GitVersioningHistory
 import com.example.andromacs.feature.versions.VersionHistory
+import com.example.andromacs.ui.edit.KillRing
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
@@ -581,6 +582,16 @@ class AppContainer(context: Context) {
      * lastView) survives process death through `BufferListSaver` in AppRoot.
      */
     val bufferRegistry: BufferRegistry = BufferRegistry(narrowingSession)
+
+    /**
+     * Session kill-ring shared by all surfaces (S-059 FR-4/FR-6, NFR-2,
+     * T-322): the editor yanks from it, agenda/version `M-w` push into it —
+     * one ring per session, like Emacs. In memory only: it survives screen
+     * and buffer changes but not an app restart; the system clipboard is not
+     * imported into it (S-059 §3). One instance per process, like
+     * [narrowingSession].
+     */
+    val killRing: KillRing = KillRing()
 
     /**
      * Project-replace session (S-044 FR-R2/FR-R3, T-257): activity-scoped

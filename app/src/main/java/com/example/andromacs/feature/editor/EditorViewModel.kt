@@ -204,6 +204,14 @@ class EditorViewModel(
      * pre-M54 behaviour.
      */
     private val bufferRegistry: BufferRegistry? = null,
+    /**
+     * Session kill-ring (S-059 FR-5/FR-6, NFR-2, T-322): the shared
+     * app-level instance from AppContainer — one ring per session, like
+     * Emacs; agenda/version `M-w` push into the same ring, `C-y`/`M-y` read
+     * it here. The default (direct calls/tests) keeps the pre-T-322
+     * behaviour — a fresh ring per VM.
+     */
+    private val killRing: KillRing = KillRing(),
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<EditorState>(EditorState.Loading)
@@ -334,13 +342,6 @@ class EditorViewModel(
      * cache naturally and motion lookups stay O(log lines) per keystroke.
      */
     private var motionDocumentCache: Pair<EditorBuffer, MotionDocument>? = null
-
-    /**
-     * Kill-ring редактора (S-059 FR-5/FR-6, T-314). Живёт в памяти VM, то есть
-     * переживает смену экрана до выгрузки буфера (S-059 §6 «ring — переживает
-     * (до выхода)»); регион — нет, он сбрасывается на любой не-Emacs ввод.
-     */
-    private val killRing = KillRing()
 
     /**
      * Mark активного региона в абсолютных LF-offset-ах (S-059 FR-2, T-314);
@@ -2510,6 +2511,7 @@ class EditorViewModel(
             narrowingSession: NarrowingSession = NarrowingSession(),
             initialStartLine: Int? = null,
             bufferRegistry: BufferRegistry? = null,
+            killRing: KillRing = KillRing(),
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -2523,6 +2525,7 @@ class EditorViewModel(
                     narrowingSession = narrowingSession,
                     initialStartLine = initialStartLine,
                     bufferRegistry = bufferRegistry,
+                    killRing = killRing,
                 ) as T
             }
         }

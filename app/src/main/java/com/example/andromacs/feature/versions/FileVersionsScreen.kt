@@ -75,6 +75,7 @@ import com.example.andromacs.feature.editor.EditorSaveRepository
 import com.example.andromacs.feature.editor.EmacsKey
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.mx.MxPaletteSheet
+import com.example.andromacs.ui.edit.KillRing
 import com.example.andromacs.ui.edit.Regions
 import com.example.andromacs.ui.keys.EmacsScreenKey
 import com.example.andromacs.ui.keys.ScreenRawKey
@@ -288,6 +289,12 @@ fun VersionViewRoute(
     findPanelOpen: Boolean = false,
     onOpenFindPanel: () -> Unit = {},
     onCloseFindPanel: () -> Unit = {},
+    /**
+     * Сессионный kill-ring приложения (S-059 NFR-2, T-322): передаётся в
+     * [VersionViewScreen]; `null` (прямые вызовы/тесты) — только системный
+     * буфер, как до T-322.
+     */
+    killRing: KillRing? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: FileVersionsViewModel = viewModel(
@@ -335,6 +342,7 @@ fun VersionViewRoute(
         findPanelOpen = findPanelOpen,
         onOpenFindPanel = onOpenFindPanel,
         onCloseFindPanel = onCloseFindPanel,
+        killRing = killRing,
         modifier = modifier,
     )
 }
@@ -375,6 +383,12 @@ fun VersionViewScreen(
     findPanelOpen: Boolean = false,
     onOpenFindPanel: () -> Unit = {},
     onCloseFindPanel: () -> Unit = {},
+    /**
+     * Сессионный kill-ring приложения (S-059 NFR-2, T-322): `M-w` снимка
+     * кладёт копию в общий ring (AppContainer) — редактор вставит её `C-y`.
+     * `null` (прямые вызовы/тесты) — только системный буфер, как до T-322.
+     */
+    killRing: KillRing? = null,
     modifier: Modifier = Modifier,
 ) {
     val text = (content as? VersionContentState.Loaded)?.text.orEmpty()
@@ -512,13 +526,15 @@ fun VersionViewScreen(
                 cursor = cursor.clampTo(length).setMark()
             }
             // S-059 FR-4: M-w — тач-выделение поля, иначе регион mark/point →
-            // системный буфер. Без региона — «Mark is not set», копии нет.
+            // системный буфер + общий ring (T-322). Без региона —
+            // «Mark is not set», копии нет.
             EmacsKey.KILL_RING_SAVE -> {
                 val selection = touchSelection
                 if (selection != null && !selection.collapsed) {
                     val copied = Regions.text(text, selection.min, selection.max)
                     if (copied.isNotEmpty()) {
                         clipboard.setText(AnnotatedString(copied))
+                        killRing?.push(copied)
                         cursor = cursor.clearMark().moved(selection.max, length)
                     }
                     touchSelection = null
@@ -528,6 +544,7 @@ fun VersionViewScreen(
                         noMarkBanner = true
                     } else {
                         clipboard.setText(AnnotatedString(copied))
+                        killRing?.push(copied)
                         cursor = cursor.afterCopy()
                     }
                 }

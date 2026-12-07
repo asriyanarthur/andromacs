@@ -697,6 +697,9 @@ internal fun AppRoot(
                 findPanelOpen = findPanelOpen,
                 onOpenFindPanel = openFindPanel,
                 onCloseFindPanel = closeFindPanel,
+                // T-322 (OQ-053): общий kill-ring приложения — M-w повестки
+                // кладёт копию, редактор вставляет C-y.
+                killRing = container.killRing,
                 // Справка открывается поверх повестки: панель закрывается,
                 // чтобы «Назад» из справки снимал экран, а не панель под ним.
                 onOpenHelp = {
@@ -1044,6 +1047,9 @@ internal fun AppRoot(
                 onBack = pop,
                 todoKeywords = todoKeywords,
                 bufferRegistry = bufferRegistry,
+                // T-322 (OQ-053): общий kill-ring приложения — один ring на
+                // сессию, как в Emacs (AppContainer).
+                killRing = container.killRing,
                 onOpenDrawer = drawerOnOpen,
                 findPanelOpen = findPanelOpen,
                 onOpenFindPanel = openFindPanel,
@@ -1126,6 +1132,9 @@ internal fun AppRoot(
                 findPanelOpen = findPanelOpen,
                 onOpenFindPanel = openFindPanel,
                 onCloseFindPanel = closeFindPanel,
+                // T-322 (OQ-053): общий kill-ring приложения — M-w снимка
+                // кладёт копию, редактор вставляет C-y.
+                killRing = container.killRing,
                 onRestored = {
                     // Both the version view and the list are closed: the outline
                     // re-reads the file through the existing refresh mechanism

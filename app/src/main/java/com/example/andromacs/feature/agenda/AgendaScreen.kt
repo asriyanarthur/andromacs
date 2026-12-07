@@ -117,6 +117,7 @@ import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AppMono
 import com.example.andromacs.ui.keys.PageScroll
 import com.example.andromacs.ui.keys.animateScrollPage
+import com.example.andromacs.ui.edit.KillRing
 import com.example.andromacs.ui.list.ListKey
 import com.example.andromacs.ui.theme.LocalOrgFaces
 import com.example.andromacs.ui.theme.OrgFaces
@@ -210,6 +211,13 @@ fun AgendaRoute(
     findPanelOpen: Boolean = false,
     onOpenFindPanel: () -> Unit = {},
     onCloseFindPanel: () -> Unit = {},
+    /**
+     * Сессионный kill-ring приложения (S-059 NFR-2, T-322): `M-w` повестки
+     * кладёт копию региона в общий ring (AppContainer), откуда редактор
+     * вставляет `C-y`. `null` (прямые вызовы/тесты) — только системный буфер,
+     * как до T-322.
+     */
+    killRing: KillRing? = null,
     /**
      * Контекстное действие системной «Назад» для диспетчера корня
      * (S-026 FR-3, S-039 FR-C7): undo активного запроса/фильтра повестки.
@@ -339,6 +347,7 @@ fun AgendaRoute(
         onClearMark = { viewModel.clearMark() },
         regionText = { faces -> viewModel.regionText(faces) },
         regionRows = { state -> viewModel.regionRowsOf(state) },
+        killRing = killRing,
         onTodoAtCursor = { source ->
             val entry = viewModel.cursorEntry()
             if (entry != null) {
@@ -461,6 +470,12 @@ fun AgendaScreen(
     onClearMark: () -> Unit = {},
     regionText: (OrgFaces) -> String? = { null },
     regionRows: (AgendaUiState) -> IntRange? = { null },
+    /**
+     * Сессионный kill-ring приложения (S-059 NFR-2, T-322): `M-w` кладёт
+     * копию строк региона сюда (и в системный буфер). `null` (прямые
+     * вызовы/тесты) — только системный буфер, как до T-322.
+     */
+    killRing: KillRing? = null,
     /**
      * S-053 FR-3: `org-todo` на строке под курсором (или постановка курсора).
      * Аргумент — источник нажатия для журнала FR-7 (`hardware` | `ime`).
@@ -942,8 +957,11 @@ fun AgendaScreen(
     /**
      * `M-w` повестки (S-059 FR-4): копия строк региона в системный буфер
      * обмена + подсказка без mark. Текст берётся из модели ([regionText]),
-     * не из Compose — строки за пределами viewport тоже попадают. Без региона
-     * — баннер «Mark is not set», копии нет.
+     * не из Compose — строки за пределами viewport тоже попадают. После
+     * копии mark снимается (Emacs `kill-ring-save`, T-321/OQ-054): point —
+     * строка курсора, конец построчного региона, следующий `C-y`/команда
+     * не действуют на «залипший» регион. Без региона — баннер
+     * «Mark is not set», копии нет.
      */
     fun copyRegionCommand(source: String): Boolean {
         if (keysBlocked) return false
@@ -953,6 +971,12 @@ fun AgendaScreen(
             return false
         }
         clipboard.setText(AnnotatedString(text))
+        // T-322 (OQ-053): копия идёт и в общий ring приложения — редактор
+        // вставит её `C-y` (один kill-ring на сессию, как в Emacs).
+        killRing?.push(text)
+        // T-321 (OQ-054): kill-ring-save деактивирует mark — как редактор
+        // (T-314) и просмотр версии (T-316).
+        onClearMark()
         journalListKey(ListKey.COPY_REGION, source)
         return true
     }

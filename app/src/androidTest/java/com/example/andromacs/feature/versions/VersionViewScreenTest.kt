@@ -18,6 +18,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.andromacs.ui.edit.KillRing
 import com.example.andromacs.ui.keys.focusScreenKeys
 import com.example.andromacs.ui.keys.pressScreenKey
 import com.example.andromacs.ui.keys.verticalScrollValue
@@ -78,7 +79,7 @@ class VersionViewScreenTest {
     /** Открытость мини-панели поиска — hoisted, как в AppRoot. */
     private var findOpen by mutableStateOf(false)
 
-    private fun setScreen(text: String) {
+    private fun setScreen(text: String, killRing: KillRing? = null) {
         findOpen = false
         composeRule.setContent {
             AndromacsTheme {
@@ -88,6 +89,7 @@ class VersionViewScreenTest {
                     findPanelOpen = findOpen,
                     onOpenFindPanel = { findOpen = true },
                     onCloseFindPanel = { findOpen = false },
+                    killRing = killRing,
                 )
             }
         }
@@ -135,6 +137,23 @@ class VersionViewScreenTest {
         composeRule.onNodeWithTag("version-no-mark").assertIsDisplayed()
         assertEquals("", clipboardText())
         assertEquals(TextRange(0, 0), selection())
+    }
+
+    @Test
+    fun killRingSave_pushesTheCopyIntoTheSharedRing() {
+        // T-322 (OQ-053): копия региона снимка идёт и в общий ring
+        // приложения — редактор вставит её `C-y` (один kill-ring на сессию,
+        // как в Emacs). Снимок остаётся read-only.
+        val ring = KillRing()
+        setScreen("* Headline one\nbody alpha\n", killRing = ring)
+        composeRule.pressScreenKey(Key.Spacebar, ctrl = true)
+        composeRule.pressScreenKey(Key.F, alt = true)
+        composeRule.pressScreenKey(Key.F, alt = true)
+        composeRule.pressScreenKey(Key.W, alt = true)
+        assertEquals("* Headline one", ring.head())
+        assertEquals("* Headline one\nbody alpha\n", fieldText())
+        // Чтение системного буфера — последним (testing-flaky п.22).
+        assertEquals("* Headline one", clipboardText())
     }
 
     @Test

@@ -51,6 +51,7 @@ import com.example.andromacs.core.parser.AgendaGroups
 import com.example.andromacs.core.parser.AgendaSection
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
+import com.example.andromacs.ui.edit.KillRing
 import com.example.andromacs.ui.navigation.BackOutcome
 import com.example.andromacs.ui.navigation.BackRouting
 import com.example.andromacs.ui.navigation.BackSignals
@@ -2494,6 +2495,7 @@ class AgendaScreenTest {
     private fun setRegionContent(
         rows: AgendaGroups,
         viewState: Boolean = true,
+        killRing: KillRing? = null,
     ): () -> AgendaUiState {
         // Состояние живёт в тесте: после performKeyInput читаем свежий снимок.
         lateinit var stateRef: androidx.compose.runtime.MutableState<AgendaUiState>
@@ -2538,6 +2540,7 @@ class AgendaScreenTest {
                             .filterIsInstance<AgendaLayoutItem.Row>().associateBy { it.key }
                         range.mapNotNull { byKey[keys[it]]?.entry?.headline }.joinToString("\n")
                     },
+                    killRing = killRing,
                 )
             }
         }
@@ -2590,6 +2593,29 @@ class AgendaScreenTest {
         setRegionContent(
             AgendaGroups(today = (0 until 3).map { entry("Row $it", line = it) }),
         )
+        pressKeyWithModifier(Key.W, alt = true)
+        composeRule.onNodeWithTag("agenda-no-mark").assertIsDisplayed()
+    }
+
+    @Test
+    fun region_altW_clearsMark_thenAltWShowsBanner() {
+        // T-321 (OQ-054) + T-322 (OQ-053): M-w копирует строки региона в
+        // общий ring И снимает регион (Emacs kill-ring-save, паритет с
+        // редактором/версией); повторный M-w без региона — баннер.
+        val ring = KillRing()
+        setRegionContent(
+            AgendaGroups(today = (0 until 3).map { entry("Row $it", line = it) }),
+            killRing = ring,
+        )
+        pressKeyWithModifier(Key.Spacebar, ctrl = true)
+        composeRule.onNodeWithTag("agenda-mark-modeline").assertIsDisplayed()
+        pressKeyWithModifier(Key.N)
+        pressKeyWithModifier(Key.W, alt = true)
+        // Копия сняла mark: modeline пропал, курсор (point) на месте.
+        composeRule.onNodeWithTag("agenda-mark-modeline").assertDoesNotExist()
+        // Строки региона (0..1) — в общем ring приложения.
+        assertEquals("Row 0\nRow 1", ring.head())
+        // Повторный M-w — региона нет: баннер «Mark is not set», копии нет.
         pressKeyWithModifier(Key.W, alt = true)
         composeRule.onNodeWithTag("agenda-no-mark").assertIsDisplayed()
     }
