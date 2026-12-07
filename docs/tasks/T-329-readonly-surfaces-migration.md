@@ -88,3 +88,4 @@ scripts/visual-sanity.sh
 | Дата | Что |
 |---|---|
 | 2026-12-07 | Создано по S-060 (P-006 фаза A, R-TASK). Разведка: пять инстансов `rememberEmacsKeyboardHost` + тег `emacs-ime-field` в `EmacsKeyboardHost.kt:254`. |
+| 2026-12-07 | Круг 1 в работе (прерван по окончании сессии, точка возобновления — [HANDOFF](../HANDOFF.md)): общие хелперы `KeyHostController.showKeyboardFromTap`/`hideKeyboard` + `Modifier.panelKeysForward` (в `KeyHost.kt`, НЕ в коммите); **outline мигрирован и компилируется** (`OutlineScreen.kt`, НЕ в коммите): `rememberEmacsKeyboardHost` → `KeyHostController` + `outlineKeymap(occurAvailable)` (M-s поглощается без occur), `rootModifier` → `panelKeysForward`, `imeField()` → `KeyHost`, тап-список → `showKeyboardFromTap`. Осталось: миграция `OutlineScreenTest` (`focusScreenKeys` → удалить, `pressScreenKey` → `performKeyInput(KeyCode…)`), d10-репро снять с `@Ignore`, прогон, атомарный коммит; затем occur/clocktable/search/version по шаблону. |
