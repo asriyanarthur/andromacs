@@ -7,8 +7,8 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-07 (T-329: пять read-only
-> поверхностей на KeyHostView, старый хост удалён; далее T-330).
+> Дата последнего обновления: 2026-12-07 (T-330: редактор на общем
+> Keymap — адаптер, EmacsKeys/MetaPrefix удалены; далее T-331 гейт).
 
 ## Сейчас
 
@@ -19,10 +19,12 @@
   dogfood 2026-12-07 у владельца — описание не записано, чинить позже по
   его слову** (полный регресс пакета M79/M80 — при закрытии M80).
 - **M81 (P-006 фаза A, S-060):** спайк T-325 закрыт (хорды ЙЦУКЕН,
-  OQ-S060-1/2/3); повестка (T-328) и **пять read-only поверхностей
-  (T-329) на KeyHostView — клавиши с входа без тапа (OQ-055 закрыт,
-  d10-репро зелёный), `EmacsKeyboardHost`/`EmacsScreenKey` удалены**;
-  далее T-330 (редактор-адаптер) → T-331 гейт; B/C-спеки — после dogfood.
+  OQ-S060-1/2/3); повестка (T-328), **пять read-only поверхностей (T-329)
+  и редактор-адаптер (T-330) — на KeyHostView/общем Keymap** (клавиши с
+  входа без тапа, OQ-055 закрыт; d10-репро зелёный), старый слой
+  (`EmacsKeyboardHost`/`EmacsScreenKey`/`EmacsKey`/`MetaPrefix`) удалён;
+  далее T-331 гейт (ревью + регресс + деплой + dogfood); B/C-спеки — после
+  dogfood.
 - **Решения без кода:** [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md)
   — Emacs обязателен (спека/task-файлы не написаны; OQ-049…OQ-052 —
   [реестр](OPEN-QUESTIONS.md)). Решено 2026-12-07: OQ-048/OQ-055 — единый
@@ -31,9 +33,9 @@
   задачи обязательны, полный гейт — на пакет и по запросу; R-REVIEW-IND;
   субагенты разрешены; маршрутизация — R-DELEG/R-ESC/R-VARIANT/R-CTX/
   R-PRE-REV/R-ARCH (модели — `.opencode/`). Долг (R-DEBT): M80.
-- **Тестовая база:** unit `:app` 1266/0 (`EmacsScreenKeyTest` удалён вместе с
-  классом); `KeysReviewReproTest` 19/19 (d10 без `@Ignore`); Maestro — на
-  гейте T-331.
+- **Тестовая база:** unit `:app` 1264/0 (`EmacsKeysTest`/`MetaPrefixTest`
+  → `EditorKeysTest` 24/24); `EditorScreenTest` instrumented 85/85
+  (2 новых: хук FR-11, C-g во время префикса); Maestro — на гейте T-331.
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)

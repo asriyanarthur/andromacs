@@ -29,7 +29,7 @@
 | [T-327](tasks/T-327-keyhost-view.md) — KeyHostView (Android) + тест-хук инъекции | S-060 FR-1/FR-11 | M81 | `in-progress` |
 | [T-328](tasks/T-328-agenda-keyhost-migration.md) — повестка на KeyHostView (атомарно) | S-060 FR-8/FR-10 | M81 | `in-progress` |
 | [T-329](tasks/T-329-readonly-surfaces-migration.md) — пять read-only поверхностей на KeyHostView | S-060 FR-8 | M81 | `in-progress` |
-| [T-330](tasks/T-330-editor-keymap-adapter.md) — редактор: адаптер в общий Keymap (этап 1) | S-060 FR-7 | M81 | `todo` |
+| [T-330](tasks/T-330-editor-keymap-adapter.md) — редактор: адаптер в общий Keymap (этап 1) | S-060 FR-7 | M81 | `in-progress` |
 | [T-331](tasks/T-331-m81-gate.md) — гейт M81: регресс, перф, деплой, dogfood | S-060 AC-5/AC-6 | M81 | `todo` |
 
 - **M80 (2026-12-07):** все задачи пакета реализованы, AC ожидает; есть

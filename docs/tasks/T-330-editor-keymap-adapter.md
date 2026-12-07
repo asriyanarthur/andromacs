@@ -1,7 +1,7 @@
 # T-330: Редактор — адаптер key-событий в общий Keymap (этап 1)
 
 - **ID:** T-330
-- **Статус:** `todo`
+- **Статус:** `in-progress`
 - **Milestone:** M81
 - **Связь со спецификацией:** [S-060](../specs/S-060-unified-input-layer.md)
   FR-7 (этап 1), S-047, S-059
@@ -64,8 +64,9 @@ scripts/visual-sanity.sh
 
 ## Dogfood
 
-- Сводный чек-лист T-331 (редактор: движение, mark/yank, isearch, `M-s o`,
-  набор текста не пострадал).
+- Сводный чек-лист [T-331 § Dogfood](T-331-m81-gate.md) п.4 (редактор:
+  движение, mark/yank, isearch, `M-s o`, `M-x`, набор текста не пострадал) +
+  п.5 (хорды ЙЦУКЕН). Деплой круга 1 — тот же список на свежей сборке.
 
 ## Запреты
 
@@ -77,3 +78,5 @@ scripts/visual-sanity.sh
 | Дата | Что |
 |---|---|
 | 2026-12-07 | Создано по S-060 (P-006 фаза A, R-TASK). Разведка: `onPreviewKeyEvent` на Column + `runEmacsKey`, собственный `MetaPrefix`, IME-путь `insertedChar`. |
+| 2026-12-07 | Разведка-вердикт (круг 1): редактор — НЕ KeyHostView-поверхность (FR-7): `BasicTextField` остаётся владельцем фокуса/InputConnection, контроллер `KeyHostController("editor", …)` используется ТОЛЬКО как конвейер (Keymap EDITOR + префикс M-s + тест-хук реестра; `view == null`), поэтому `panelKeysForward` редактору не нужен — его роль играет корневой preview (перехват C-s/C-r/C-g при открытой панели, как до миграции), а `releaseFocusForNavigation` тоже не нужен (нет host-View; вход в host-экраны берёт фокус сам, урок T-329 чинился на их стороне). Адаптер hardware: `event.nativeKeyEvent` → `AndroidKeys.toKeyCode/toMods` (тот же маппинг, что у KeyHostView) + второй резолв по `unicodeChar` (прежний fallback `forChar`); IME: `insertedChar` → `KeyInput.commit` только при взведённом префиксе M-s. Диспетчер — по имени команды (прежние logName; set-mark/kill-ring/yank — консты `MxCommands`, реестровый паритет). Осознанные изменения семантики (спека-консистентны, не сужение состава): 1) аккорды точные — `C-S-f`/`C-M-f` больше не псевдонимы `C-f` (модель Keymap FR-5, как во всех мигрированных поверхностях T-328/T-329); 2) Meta≠Alt (Meta-клавиатуры больше не читаются как M-); 3) `C-x` — префикс root (сценарий 4 спеки) — Compose-cut по Ctrl+X уходит (вырезание — тач-выделение); 4) `C-g` во время префикса — keyboard-quit (префикс обходит C-g, Keymap QUIT-исключение), прежде — «undefined key»; 5) вторая клавиша `M-s o` на ЙЦУКЕН (`щ`/коммит `щ`) теперь резолвится позицией → occur (FR-4), прежде поглощалась; 6) `M-s o`/`M-x` журналируются единообразно: occur — `ui.editor.emacs_key command=occur` (прежде не писался, FR-9), M-x — только `ui.mx.open` (дубль `emacs_key command=execute-extended-command` уходит, паритет повестки/outline). |
+| 2026-12-07 | **Круг 1 реализован** (primary, glm-5.3#high): новый `EditorKeys.kt` (карта EDITOR + `motionFor` + `insertedChar`); `EmacsKeys.kt`/`MetaPrefix.kt` (и `EmacsKeysTest`/`MetaPrefixTest`) удалены; `KeyHostController.inject` возвращает `Resolution` + `injectConsuming` (потребление события адаптером); `EditorScreen`: контроллер как конвейер (registry install — FR-11), `runEditorCommand(name)` вместо `runEmacsKey(EmacsKey)`, preview: replace-ветка дословно → префикс M-s → голые клавиши → полный режим → экранные C-s/C-r/C-g при панели; IME-путь — `KeyInput.commit` при взведённом префиксе. Крайний случай по ходу (найден самопроверкой): незнакомый keyCode во время префикса — префикс умирает (паритет прежнего `take(null) → ABSORBED`). **Доказательства:** JVM `:app` 1264/0 (`EditorKeysTest` 24/24 — все прежние покрытия `EmacsKeysTest` мигрированы на resolve + M-s-префикс + ЙЦУКЕН-позиции); `:core:editor`/`:core:keys` зелёные; instrumented `EditorScreenTest` **85/85** (2 новых: хук `performKeyInput` исполняет команду; `C-g` во время префикса → keyboard-quit, повторный `o` — обычный ввод); M-x-реестр EDITOR 33 — `MxCommandsTest` не тронут, зелёный (AC-1). AC-2: `EmacsKeys.kt` удалён, второго канала команд нет (grep `runEmacsKey|EmacsKey` — пусто); остаток `MetaPrefix.kt` — удалён (потребителей не было). AC-3: unit/connected зелёные; visual sanity — артефакты light/dark + hierarchy собраны (`build/visual-sanity/`), UI-диффа в задаче нет (слой ввода без визуальных изменений); снимки не читались (модель сеанса без image-входа — осознанно, полный visual — на гейте T-331). Journal: `ui.editor.emacs_key` прежний формат (VM-путь не менялся); occur теперь пишется; M-x — `ui.mx.open screen=editor`. Прогон 2 круг не потребовался. Круги: 1 (модель — glm-5.3). |
