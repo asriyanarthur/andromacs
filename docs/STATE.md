@@ -17,7 +17,8 @@
   ждёт dogfood и закрытия:** **T-311** — страницы `C-v`/`M-v`; **T-312** —
   isearch; **T-313** — `M-s o`; **T-316** — клавиатура версии; **T-321** —
   `M-w` повестки снимает mark; **T-322** — общий kill-ring; **T-323** —
-  краш-лог в файл (dogfood-краш без следов). Ревью —
+  краш-лог в файл; **T-324** — `C-y` импортирует системный буфер
+  (interprogram-paste, dogfood круг 2). Ревью —
   [отчёт](reviews/M79-M80-keys-isearch-review.md); возобновление — [HANDOFF](HANDOFF.md).
 - **Следующий большой пакет — [P-006](proposals/P-006-everything-is-a-buffer.md)
   «Everything is a buffer»** (решение владельца 2026-12-07, OQ-048/055):
@@ -32,9 +33,9 @@
   задачи обязательны, полный гейт — на пакет и по запросу; R-REVIEW-IND;
   субагенты разрешены; маршрутизация — R-DELEG/R-ESC/R-VARIANT/R-CTX/
   R-PRE-REV/R-ARCH (модели — `.opencode/`). Долг: M79, M80 (+ ревью T-317) — R-DEBT.
-- **Тестовая база:** unit `:app` 1273/0; `KeysReviewReproTest` 18/18
+- **Тестовая база:** unit `:app` 1276/0; `KeysReviewReproTest` 18/18
   (+1 `@Ignore`, OQ-055); затронутые классы зелёные (Agenda 89/89, Version
-  11/11, Editor 82/82, `SharedKillRingFlowTest` 1/1); Maestro не гонялся.
+  11/11, Editor 83/83, `SharedKillRingFlowTest` 1/1); Maestro не гонялся.
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)

@@ -641,7 +641,12 @@ fun EditorScreen(
     markState: StateFlow<MarkState>? = null,
     onSetMark: (Int) -> Boolean = { false },
     onKillRingSave: (Int, Int) -> String? = { _, _ -> null },
-    onYank: (Int) -> Region? = { null },
+    /**
+     * `C-y` (S-059 FR-5, ред. T-324): точка + ТЕКСТ системного буфера
+     * (Emacs interprogram-paste — непустой текст, не равный голове ring,
+     * VM кладёт в голову перед вставкой).
+     */
+    onYank: (Int, String?) -> Region? = { _, _ -> null },
     onYankPop: () -> Region? = { null },
     onClearMark: () -> Unit = {},
     /** Курсор-блок редактора (S-047 FR-5, T-269); `false` — палочка 1:1. */
@@ -1044,7 +1049,11 @@ private fun EditorContent(
     onCursorLineChanged: (Int) -> Unit = {},
     onSetMark: (Int) -> Boolean = { false },
     onKillRingSave: (Int, Int) -> String? = { _, _ -> null },
-    onYank: (Int) -> Region? = { null },
+    /**
+     * `C-y` (S-059 FR-5, ред. T-324): точка + текст системного буфера
+     * (Emacs interprogram-paste — импорт в голову ring перед вставкой).
+     */
+    onYank: (Int, String?) -> Region? = { _, _ -> null },
     onYankPop: () -> Region? = { null },
     onClearMark: () -> Unit = {},
     /** Курсор-блок редактора (S-047 FR-5, T-269); `false` — палочка 1:1. */
@@ -1839,7 +1848,12 @@ private fun EditorContent(
                     absoluteSelection = TextRange(point, point)
                 }
             }
-            MxCommands.YANK -> onYank(absoluteCursorOffset())?.let { applyInsertedRegion(it) }
+            MxCommands.YANK -> onYank(
+                absoluteCursorOffset(),
+                // T-324: Emacs interprogram-paste — системный буфер входит в
+                // kill-ring, если не равен голове.
+                clipboard.getText()?.text,
+            )?.let { applyInsertedRegion(it) }
             MxCommands.YANK_POP -> onYankPop()?.let { applyInsertedRegion(it) }
             MxCommands.ORG_TODO ->
                 if (!onMxCycleTodo(absoluteCursorOffset())) mxNoHeadline = true
@@ -2334,9 +2348,12 @@ private fun EditorContent(
                     absoluteSelection = TextRange(point, point)
                 }
             }
-            // S-059 FR-5: C-y — вставка головы ring в point (регион заменяется).
+            // S-059 FR-5 (ред. T-324): C-y — вставка головы ring в point
+            // (регион заменяется); системный буфер входит в голову, если
+            // не равен ей (Emacs interprogram-paste).
             EmacsKey.YANK -> {
-                val inserted = onYank(absoluteCursorOffset()) ?: return false
+                val inserted = onYank(absoluteCursorOffset(), clipboard.getText()?.text)
+                    ?: return false
                 applyInsertedRegion(inserted)
             }
             // S-059 FR-6: M-y — замена последней вставки более старым элементом.

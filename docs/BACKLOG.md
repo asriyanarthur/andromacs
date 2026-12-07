@@ -28,6 +28,7 @@
 | [T-321](tasks/T-321-agenda-mw-clears-mark.md) — `M-w` повестки снимает mark (OQ-054) | S-059 FR-4 | M80 | `in-progress` |
 | [T-322](tasks/T-322-shared-kill-ring.md) — общий kill-ring на приложение (OQ-053) | S-059 FR-4/FR-6, NFR-2 | M80 | `in-progress` |
 | [T-323](tasks/T-323-crash-log-handler.md) — краш-лог: стек + хвост журнала в файл (dogfood-дефект без следов) | S-013 FR-5 | M80 | `in-progress` |
+| [T-324](tasks/T-324-yank-interprogram-paste.md) — `C-y` импортирует системный буфер (Emacs interprogram-paste, dogfood круг 2) | S-059 FR-5 (amend) | M80 | `in-progress` |
 
 Дальше — большой пакет [P-006](proposals/P-006-everything-is-a-buffer.md)
 «Everything is a buffer» (решение владельца 2026-12-07, OQ-048/055): фазы

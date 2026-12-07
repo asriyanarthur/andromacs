@@ -1703,12 +1703,23 @@ class EditorViewModel(
     fun killRingHead(): String? = killRing.head()
 
     /**
-     * `C-y` — `yank` (S-059 FR-5): вставляет голову ring в [point] как ОДНУ
-     * правку (undo, dirty, окно — путь [mxInsertText]); активный регион
-     * заменяется вставкой (S-059 §8). Возвращает регион вставки для `M-y` и
-     * сдвига курсора; `null` — ring пуст / буфер не загружен.
+     * `C-y` — `yank` (S-059 FR-5, ред. T-324): вставляет голову ring в
+     * [point] как ОДНУ правку (undo, dirty, окно — путь [mxInsertText]);
+     * активный регион заменяется вставкой (S-059 §8). Возвращает регион
+     * вставки для `M-y` и сдвига курсора; `null` — ring пуст / буфер не
+     * загружен.
+     *
+     * [interprogramPaste] — текущий текст системного буфера (Emacs
+     * `interprogram-paste`, T-324): непустое значение, не равное голове
+     * ring, входит в голову ПЕРЕД вставкой. Так `C-y` вставляет последнюю
+     * копию и после перезапуска приложения (ring в памяти, системный
+     * буфер — переживает), и внешние копии из других приложений. Дублей
+     * не возникает: совпадение с головой — no-op; `M-y` буфер не читает.
      */
-    fun yank(point: Int): Region? {
+    fun yank(point: Int, interprogramPaste: String? = null): Region? {
+        if (!interprogramPaste.isNullOrEmpty() && interprogramPaste != killRing.head()) {
+            killRing.push(interprogramPaste)
+        }
         val text = killRing.head() ?: return null
         val start = minOf(mark ?: point, point)
         val end = maxOf(mark ?: point, point)

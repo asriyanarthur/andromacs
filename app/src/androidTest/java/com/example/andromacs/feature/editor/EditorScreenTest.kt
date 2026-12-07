@@ -1942,6 +1942,15 @@ class EditorScreenTest {
         )
     }
 
+    /** Системный буфер с внешней копией (T-324: interprogram-paste). */
+    private fun setClipboard(text: String) {
+        val manager = InstrumentationRegistry.getInstrumentation().targetContext
+            .getSystemService(android.content.ClipboardManager::class.java)
+        manager.setPrimaryClip(
+            android.content.ClipData.newPlainText("test", text),
+        )
+    }
+
     @Test
     fun emacsCtrlAlone_doesNotSetMark() {
         // Регресс круга 2 T-317: одиночное нажатие Ctrl приходит в превью
@@ -2039,6 +2048,24 @@ class EditorScreenTest {
         composeRule.onNodeWithTag("editor-text").assertTextContains("one two\ntwo", substring = true)
         pressKey(AndroidKeyEvent.KEYCODE_Y, AndroidKeyEvent.META_ALT_ON)
         composeRule.onNodeWithTag("editor-text").assertTextContains("one two\none", substring = true)
+    }
+
+    @Test
+    fun emacsYank_importsTheSystemClipboard_whenTheRingDoesNotHoldIt() {
+        // T-324 (Emacs interprogram-paste, dogfood 2026-12-07: «вставка из
+        // буфера работает, C-y — нет»): внешняя копия в системном буфере
+        // (например, после перезапуска приложения — ring в памяти пуст) →
+        // C-y импортирует её в голову ring и вставляет.
+        setClipboard("external paste 324")
+        setRouteContent("hello world\n")
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_Y, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.onNodeWithTag("editor-text")
+            .assertTextContains("external paste 324hello world", substring = true)
+        // Импорт вошёл в историю: M-y от вставки листает к предыдущим
+        // внутренним kill-ам (или повторяет её, если ring был пуст).
+        pressKey(AndroidKeyEvent.KEYCODE_Y, AndroidKeyEvent.META_ALT_ON)
+        composeRule.onNodeWithTag("editor-text").assertIsDisplayed()
     }
 
     @Test

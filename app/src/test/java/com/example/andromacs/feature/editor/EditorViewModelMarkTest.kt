@@ -366,6 +366,52 @@ class EditorViewModelMarkTest {
     }
 
     @Test
+    fun `yank imports the system clipboard into an empty ring`() = runTest {
+        // T-324 (Emacs interprogram-paste): после перезапуска приложения ring
+        // пуст, системный буфер — нет; C-y вставляет буфер и кладёт его в
+        // голову истории (dogfood 2026-12-07: «вставка из буфера работает,
+        // C-y — нет»).
+        val viewModel = loaded("x\n")
+        val inserted = requireNotNull(viewModel.yank(2, interprogramPaste = "from clipboard"))
+        assertEquals("x\nfrom clipboard", viewModel.text())
+        assertEquals(2, inserted.start)
+        assertEquals("from clipboard", viewModel.killRingHead())
+        assertTrue("импорт входит в историю", viewModel.yankPopAvailable)
+    }
+
+    @Test
+    fun `yank does not duplicate the clipboard equal to the head`() = runTest {
+        // Буфер после M-w равен голове ring — дубля в истории быть не должно:
+        // M-y от вставки листает к ПРЕДЫДУЩЕЙ внутренней копии «one»
+        // (при дублировании вставка бы не изменилась).
+        val viewModel = loaded("one two\n")
+        viewModel.setMark(0)
+        viewModel.killRingSaveAtPoint(3) // "one"
+        viewModel.setMark(4)
+        viewModel.killRingSaveAtPoint(7) // "two" — голова; буфер == "two"
+        viewModel.yank(8, interprogramPaste = "two")
+        assertEquals("one two\ntwo", viewModel.text())
+        val popped = requireNotNull(viewModel.yankPop())
+        assertEquals("one two\none", viewModel.text())
+        assertEquals("one", viewModel.text().substring(popped.start, popped.endExclusive))
+    }
+
+    @Test
+    fun `yank pushes a different clipboard entry to the head`() = runTest {
+        // Внешняя копия перекрыла буфер: C-y импортирует её в голову,
+        // M-y листает дальше к внутренней копии.
+        val viewModel = loaded("second\n")
+        viewModel.setMark(0)
+        viewModel.killRingSaveAtPoint(6) // "second" — была головой и в буфере
+        val inserted = requireNotNull(viewModel.yank(7, interprogramPaste = "external"))
+        assertEquals("second\nexternal", viewModel.text())
+        assertEquals(7, inserted.start)
+        assertEquals("external", viewModel.killRingHead())
+        viewModel.yankPop()
+        assertEquals("second\nsecond", viewModel.text())
+    }
+
+    @Test
     fun `movement commands keep journaling without buffer content`() = runTest {
         val viewModel = loaded("secret-content\n")
         viewModel.setMark(0)
