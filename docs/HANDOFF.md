@@ -59,6 +59,11 @@
   мультиклассовом прогоне — [testing-flaky.md](testing-flaky.md).
 - **Урок T-310:** не делать `focusable()` на корне экрана — Compose снимает
   фокус по системному «Назад» и потребляет событие.
+- **Краш владельца без logcat** (dogfood T-322 п.2, 2026-12-07): приложение
+  закрывалось, в журнале следов нет. Сборки с T-323 пишут
+  `diagnostics-crash.log` (стек + хвост журнала) рядом с `diagnostics.log`;
+  `diagnostics.log` — append-файл и переживает процесс: при разборе крашей
+  владельца просить ФАЙЛ целиком, а не копию с экрана диагностики.
 - Деплой (R-DEPLOY): `:app:assembleDebug` → `cp` в
   `/Users/asriyanarthur/all/projects/2021-01-01 progs/` → sha256 → строка в
   [реестр](history/deployments.md).

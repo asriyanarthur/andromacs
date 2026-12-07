@@ -4,6 +4,7 @@ import android.app.Application
 import com.example.andromacs.app.AppContainer
 import com.example.andromacs.app.ParserWarmUpRunner
 import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.CrashLogHandler
 import com.example.andromacs.core.logging.EventKind
 import com.example.andromacs.core.logging.EventLog
 import com.example.andromacs.core.logging.FileLogSink
@@ -71,9 +72,19 @@ class AndromacsApplication : Application() {
         eventLog.addSink(FileLogSink(logFile))
         AppLog.install(eventLog)
         diagnosticsLogPath = logFile.absolutePath
+        // T-323: краш без adb сам оставляет след — стек + хвост журнала
+        // пишутся синхронно до делегирования системному обработчику.
+        Thread.setDefaultUncaughtExceptionHandler(
+            CrashLogHandler(
+                crashFile = File(logDirectory, CRASH_LOG_NAME),
+                recentRecords = eventLog::recentRecords,
+                previous = Thread.getDefaultUncaughtExceptionHandler(),
+            ),
+        )
     }
 
     private companion object {
         const val DIAGNOSTICS_LOG_NAME = "diagnostics.log"
+        const val CRASH_LOG_NAME = "diagnostics-crash.log"
     }
 }

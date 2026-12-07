@@ -15,11 +15,10 @@
 
 - **M79/M80 (2026-12-07): пакет клавиатурного слоя S-058/S-059 реализован,
   ждёт dogfood и закрытия:** **T-311** — страницы `C-v`/`M-v`; **T-312** —
-  isearch на всех поверхностях; **T-313** — `M-s o`; **T-316** — клавиатура
-  просмотра версии; **T-321** — `M-w` повестки снимает mark; **T-322** —
-  общий kill-ring (OQ-053/054 решены). Ревью —
-  [отчёт](reviews/M79-M80-keys-isearch-review.md); точка возобновления —
-  [HANDOFF](HANDOFF.md). Dogfood-чек-листы — в task-файлах.
+  isearch; **T-313** — `M-s o`; **T-316** — клавиатура версии; **T-321** —
+  `M-w` повестки снимает mark; **T-322** — общий kill-ring; **T-323** —
+  краш-лог в файл (dogfood-краш без следов). Ревью —
+  [отчёт](reviews/M79-M80-keys-isearch-review.md); возобновление — [HANDOFF](HANDOFF.md).
 - **Следующий большой пакет — [P-006](proposals/P-006-everything-is-a-buffer.md)
   «Everything is a buffer»** (решение владельца 2026-12-07, OQ-048/055):
   слой ввода P-005 → символьный point на списках → keymap повестки; спеки
@@ -33,9 +32,9 @@
   задачи обязательны, полный гейт — на пакет и по запросу; R-REVIEW-IND;
   субагенты разрешены; маршрутизация — R-DELEG/R-ESC/R-VARIANT/R-CTX/
   R-PRE-REV/R-ARCH (модели — `.opencode/`). Долг: M79, M80 (+ ревью T-317) — R-DEBT.
-- **Тестовая база:** unit `:app` 1270/0; `KeysReviewReproTest` 18/18
-  (+1 `@Ignore`, OQ-055), затронутые классы зелёные (Agenda 89/89, Version
-  11/11, Editor 82/82); Maestro — до T-320 не гонялся.
+- **Тестовая база:** unit `:app` 1273/0; `KeysReviewReproTest` 18/18
+  (+1 `@Ignore`, OQ-055); затронутые классы зелёные (Agenda 89/89, Version
+  11/11, Editor 82/82, `SharedKillRingFlowTest` 1/1); Maestro не гонялся.
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)
