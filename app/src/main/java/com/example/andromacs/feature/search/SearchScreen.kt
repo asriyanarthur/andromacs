@@ -242,6 +242,9 @@ fun SearchScreen(
                     MxCommands.LIST_BUFFERS -> onOpenBuffers?.invoke()
                     MxCommands.ISEARCH_FORWARD -> queryFocus?.requestFocus()
                 }
+                // Гейт M81 (класс T-329): буферные команды навигируют —
+                // гасим фокус до смерти хоста.
+                hostController.releaseFocusForNavigation()
             },
         )
     }

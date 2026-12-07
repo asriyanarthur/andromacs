@@ -89,9 +89,19 @@ name: "86 Emacs-capture: шаблон → предпросмотр → отме�
 
 # --- Шаг 2: захват → режим «Emacs-шаблон» ----------------------------------
 # Состояние: повестка. M-x → org-capture → экран захвата (нативный режим).
+# Гейт M81: реестр M-x вырос (clocktable S-045, project-* S-044) —
+# org-capture уехал за нижний край sheet'а; фильтруем поле палитры
+# (штатный путь длинных списков, паттерн 30b/40) перед тапом.
+# Квери «capture» (НЕ «org-capture»): тап-матчер ".*org-capture.*" не
+# должен матчить ТЕКСТ ПОЛЯ ЗАПРОСА (п.17: текст поля = сам запрос).
 - tapOn: "M-x"
 - extendedWaitUntil:
     visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "capture"
+- extendedWaitUntil:
+    visible: ".*org-capture.*"
     timeout: 15000
 - tapOn: ".*org-capture.*"
 - extendedWaitUntil:

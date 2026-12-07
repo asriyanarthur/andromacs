@@ -39,10 +39,20 @@ class KeyHostView(
     }
 
     /** Подъём одним вызовом; `false` — IME не принял запрос (окно ещё не
-     *  взяло фокус при старте приложения — вызывающий решает, ретраить ли). */
-    fun showKeyboard(): Boolean = imm().showSoftInput(this, 0)
+     *  взяло фокус при старте приложения — вызывающий решает, ретраить ли).
+     *  [wantsSoftInput] — хост ЗАПРОСИЛ клавиатуру (тап/явный show):
+     *  insets-наблюдатель KeyHost гасит НЕЗАПРОШЕННЫЕ подъёмы (перевязка
+     *  после закрытия панелей/палитры, гейт M81). */
+    var wantsSoftInput = false
+        private set
+
+    fun showKeyboard(): Boolean {
+        wantsSoftInput = true
+        return imm().showSoftInput(this, 0)
+    }
 
     fun hideKeyboard() {
+        wantsSoftInput = false
         imm().hideSoftInputFromWindow(windowToken, 0)
     }
 
@@ -112,6 +122,18 @@ class KeyHostView(
             EditorInfo.IME_FLAG_NO_EXTRACT_UI or
                 EditorInfo.IME_FLAG_NO_FULLSCREEN or
                 EditorInfo.IME_ACTION_NONE
+        // Гейт M81 (флоу 30b/40/100/101): перевязка к хосту после закрытия
+        // панели/палитры поднимает клавиатуру ПОВТОРНО (новое подключение
+        // text-editor-хоста). Ранние hide отклоняются IMM (сессия умирающего
+        // поля ещё активна), insets при этом НЕ анимируются (IME непрерывно
+        // видим) — событие перевязки живёт ЗДЕСЬ: сессия устанавливается →
+        // served-вид уже хост → отложенный hide принимается. Не срабатывает,
+        // когда клавиатуру запросили явно (тап/повестка) — wantsSoftInput.
+        if (!wantsSoftInput) {
+            post {
+                runCatching { imm().hideSoftInputFromWindow(windowToken, 0) }
+            }
+        }
         return object : BaseInputConnection(this, false) {
 
             override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {

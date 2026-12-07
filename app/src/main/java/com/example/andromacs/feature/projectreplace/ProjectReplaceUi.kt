@@ -321,11 +321,17 @@ fun ProjectReplaceConfirmPanel(
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // Гейт M81 (флоу 104): моноширинный шрифт M77 сделал подписи
+            // шире — четвёртая кнопка («Стоп (q)») вылезала за край экрана.
+            // Равные доли ширины: все четыре видны всегда, длинная подпись
+            // аккуратно переносится.
             TextButton(
                 onClick = onConfirm,
                 enabled = !state.busy,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                modifier = Modifier.testTag("project-replace-confirm"),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("project-replace-confirm"),
             ) {
                 Text(stringResource(R.string.replace_confirm))
             }
@@ -333,7 +339,9 @@ fun ProjectReplaceConfirmPanel(
                 onClick = onSkip,
                 enabled = !state.busy,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                modifier = Modifier.testTag("project-replace-skip"),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("project-replace-skip"),
             ) {
                 Text(stringResource(R.string.replace_skip))
             }
@@ -341,14 +349,18 @@ fun ProjectReplaceConfirmPanel(
                 onClick = onAllFile,
                 enabled = !state.busy,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                modifier = Modifier.testTag("project-replace-all-file"),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("project-replace-all-file"),
             ) {
                 Text(stringResource(R.string.project_replace_all_file))
             }
             TextButton(
                 onClick = onStop,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                modifier = Modifier.testTag("project-replace-stop"),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("project-replace-stop"),
             ) {
                 Text(stringResource(R.string.replace_stop))
             }

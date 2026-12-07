@@ -70,6 +70,7 @@ import com.example.andromacs.feature.search.SearchRoute
 import com.example.andromacs.feature.settings.SettingsRoute
 import com.example.andromacs.feature.versions.FileVersionsRoute
 import com.example.andromacs.feature.versions.VersionViewRoute
+import com.example.andromacs.ui.keys.KeyHostRegistry
 import com.example.andromacs.ui.navigation.BackSignals
 import com.example.andromacs.ui.navigation.DrawerHost
 import com.example.andromacs.ui.navigation.HomeScreen
@@ -1294,7 +1295,15 @@ internal fun AppRoot(
         ProjectReplacePhase.PREVIEW -> projectReplaceState.plan?.let { plan ->
             ProjectReplacePreviewDialog(
                 plan = plan,
-                onStart = { projectReplace.startTraversal() },
+                onStart = {
+                    // Гейт M81 (флоу 104, урок T-329): обход пушит редактор —
+                    // уходящий host-экран должен погасить фокус ДО смерти:
+                    // иначе initial-focus grant получает поле редактора
+                    // (первый фокусируемый узел) и IME всплывает поверх
+                    // walk-бара («Стоп (q)» под клавиатурой).
+                    KeyHostRegistry.current()?.releaseFocusForNavigation()
+                    projectReplace.startTraversal()
+                },
                 onDismiss = { projectReplace.cancelPreview() },
             )
         }

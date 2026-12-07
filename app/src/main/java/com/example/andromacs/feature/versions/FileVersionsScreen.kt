@@ -993,6 +993,9 @@ fun VersionViewScreen(
                     // S-058 FR-8: isearch — та же мини-панель, что C-s (ревью D-1).
                     MxCommands.ISEARCH_FORWARD -> onOpenFindPanel()
                 }
+                // Гейт M81 (класс T-329): буферные команды навигируют —
+                // гасим фокус до смерти хоста.
+                hostController.releaseFocusForNavigation()
             },
         )
     }

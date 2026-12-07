@@ -26,19 +26,33 @@ name: "39c M-x жестами: agenda-палитра (org-capture), левый �
 - extendedWaitUntil:
     visible: "Agenda: .*"
     timeout: 60000
-
-# --- Шаг 1: agenda — FAB «M-x» видна всегда (FR-G2 ред. 2026-11-20) ----------
-# Состояние: повестка (loading/list — кнопка видна в обоих), modeline «Agenda: …».
-- assertVisible: "M-x"
-
-# Тап по FAB «M-x» agenda (FR-G1 ред. 2026-11-20): кнопка в правом нижнем углу
-# области контента, над modeline; sheet закрыт — матч текста точный.
-# Состояние после шага: палитра (mx-sheet) открыта; T-249: состав —
-# agenda-help + org-capture (буферные колбэки на повестке скрыты).
+# Гейт M81: повестка может поднять клавиатуру (M70, если ввод включался в
+# живом процессе) — FAB/palette сжимаются. Детерминированное гашение:
+# открываем палитру (её поле поднимает IME), затем двойной Back — первый
+# гасит IME, второй закрывает палитру (обратный порядок 39c-класса).
 - tapOn: "M-x"
 - extendedWaitUntil:
-    visible: "org-capture"
+    visible: "Найти команду…"
     timeout: 15000
+- tapOn: "Поле команды M-x"
+- hideKeyboard
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 15000
+# Палитра снова открыта — палитра повестки (agenda-help + org-capture).
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+# Гейт M81 (класс 86): реестр вырос — org-capture ниже кромки sheet'а;
+# фильтруем полем (квери «capture» ≠ текст пункта — матчер однозначен).
+- tapOn: "Поле команды M-x"
+- inputText: "capture"
+- extendedWaitUntil:
+    visible: ".*org-capture.*"
+    timeout: 15000
+- tapOn: ".*org-capture.*"
 # org-agenda-list скрыт (повестка уже открыта), строчные команды outline — нет.
 - assertNotVisible: "org-agenda-list"
 - assertNotVisible: "org-todo"

@@ -94,6 +94,9 @@ name: "99 Occur: M-x occur → regex → *Occur* → прыжок → Назад
 # Состояние: фокус в поле regex; введён запрос «Задача» (≤256, FR-O1).
 - tapOn: "occur \\(regex\\)"
 - inputText: "Задача"
+# Гейт M81: «Найти» не должен сидеть под IME — гасим перед тапом
+# (паттерн флоу 86; квери в поле остаётся).
+- hideKeyboard
 # Состояние: скан OccurScan по ПОЛНОМУ rawText (свёртка не ограничивает,
 # FR-O2) нашёл 1 совпадение; снапшот в слоте *Occur* реестра (MRU=[*Occur*,
 # demo.org]); push Screen.Occur; журнал ui.occur.run matches=1.

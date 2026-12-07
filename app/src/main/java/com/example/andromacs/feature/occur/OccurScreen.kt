@@ -447,6 +447,9 @@ fun OccurScreen(
             onCommand = { command ->
                 mxSheetOpen = false
                 runMxCommand(command)
+                // Гейт M81 (класс T-329): навигационная команда могла
+                // запушить экран — гасим фокус до смерти хоста.
+                hostController.releaseFocusForNavigation()
             },
         )
     }

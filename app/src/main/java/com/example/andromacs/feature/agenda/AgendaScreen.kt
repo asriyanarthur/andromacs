@@ -116,6 +116,7 @@ import com.example.andromacs.feature.mx.MxPaletteSheet
 import com.example.andromacs.ui.edit.KillRing
 import com.example.andromacs.ui.keys.KeyHost
 import com.example.andromacs.ui.keys.KeyHostController
+import com.example.andromacs.ui.keys.KeyHostRegistry
 import com.example.andromacs.ui.keys.PageScroll
 import com.example.andromacs.ui.keys.animateScrollPage
 import com.example.andromacs.ui.keys.journalSource
@@ -686,6 +687,12 @@ fun AgendaScreen(
                         MxCommands.ORG_CAPTURE -> onOpenCapture?.invoke()
                     }
                 }
+                // Гейт M81 (класс T-329): команда могла запушить экран
+                // (capture/clocktable/проект-замена) — гасим фокус ДО
+                // смерти хоста, иначе initial-focus grant получает первый
+                // фокусируемый узел следующего экрана и поднимает IME.
+                // Через реестр (хост объявлен ниже по телу функции).
+                KeyHostRegistry.current()?.releaseFocusForNavigation()
             },
         )
     }
@@ -910,6 +917,10 @@ fun AgendaScreen(
                 // вместо закрытия диалога; прежде это лечил переход фокуса
                 // на не-редактор rootFocus). IME-связь гаснет — Back
                 // доходит до диспетчера ADR-0019.
+                // Гейт M81 (флоу 20/88/90/98/102/106): здесь ТОЛЬКО IMM-path
+                // hide — он НЕ координируется insets-анимацией и не
+                // отменяется ею (композ-hide отменялся PHASE_CLIENT_
+                // APPLY_ANIMATION — drawer оставался под клавиатурой).
                 hostController.view?.hideKeyboard()
                 hostController.view?.clearFocus()
             }

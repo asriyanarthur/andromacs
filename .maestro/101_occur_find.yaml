@@ -88,6 +88,9 @@ name: "101 Occur find: *Occur* → правая панель «Найти» → 
 # Состояние: фокус в поле regex; введён запрос «екст» (≤256, FR-O1).
 - tapOn: "occur \\(regex\\)"
 - inputText: "екст"
+# Гейт M81: «Найти» не должен сидеть под IME — гасим перед тапом
+# (паттерн флоу 86; квери в поле остаётся).
+- hideKeyboard
 # Состояние: скан OccurScan по ПОЛНОМУ rawText нашёл 2 совпадения (строки 3 и
 # 12); снапшот в слоте *Occur* реестра (MRU=[*Occur*, demo.org]); push
 # Screen.Occur; журнал ui.occur.run matches=2.

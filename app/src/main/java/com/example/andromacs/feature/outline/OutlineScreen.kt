@@ -1225,6 +1225,11 @@ fun OutlineScreen(
             onCommand = { command ->
                 mxSheetOpen = false
                 runMxCommand(command)
+                // Гейт M81 (класс T-329): команда могла запушить экран —
+                // фокус гасим ДО смерти хоста (композиция ещё старая):
+                // иначе initial-focus grant получает первый фокусируемый
+                // узел следующего экрана (поле) и поднимает IME.
+                hostController.releaseFocusForNavigation()
             },
         )
     }

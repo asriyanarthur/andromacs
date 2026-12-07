@@ -69,28 +69,30 @@ name: "104 Project-replace: M-x project-replace/-regexp → dry-run, обход 
 - inputText: "ЗАМЕТК"
 - hideKeyboard
 # Состояние: dry-run скан MirrorContentSearch завершён (лимиты 500/200),
-# превью «Совпадения в проекте»: Файлов: 5 · совпадений: 8 (T-271: seed с
-# M61 включает fold-persist-fresh.org), строки demo.org:1/demo.org:4/
-# fold-persist-fresh.org:11/second.org:1/second.org:4/startup-levels.org:10/22/
-# startup-overview.org:14; truncated НЕТ.
+# превью «Совпадения в проекте»: Файлов: 6 · совпадений: 9 (T-271: seed с
+# M61 включает fold-persist-fresh.org; гейт M81 пересчитал counts —
+# актуальный seed, «заметк» → 9 вхождений в 6 файлах), строки demo.org:1/
+# demo.org:4/fold-persist-fresh.org:11/second.org:1/second.org:4/
+# startup-levels.org:10/22/startup-overview.org:14; truncated НЕТ.
 - tapOn: "Начать"
 - extendedWaitUntil:
-    visible: "Файлов: 5 · совпадений: 8"
+    visible: "Файлов: 6 · совпадений: 9"
     timeout: 30000
 - assertVisible: ".*demo\\.org:1.*"
 - assertVisible: ".*second\\.org:4.*"
 - assertNotVisible: ".*лимит скана.*"
 
 # Состояние: обход стартовал — demo.org открыт В РЕДАКТОРЕ на строке 1
-# (первый матч), панель project-replace-bar ВНИЗУ: info «Файл 1/5:
+# (первый матч), панель project-replace-bar ВНИЗУ: info «Файл 1/6:
 # demo.org · строка 1 · Заменено: 0», кнопки Заменить (y)/Пропустить (n)/
 # Все в файле (!)/Стоп (q). Буфер demo.org НЕ изменён; журнал
-# ui.project_replace.start files=5.
+# ui.project_replace.start files=6 (гейт M81: counts пересчитаны —
+# fold-persist-fresh.org в seed, п.21).
 - tapOn: "Начать обход"
 - extendedWaitUntil:
     visible: "Заменить \\(y\\)"
     timeout: 30000
-- assertVisible: ".*Файл 1/5: demo\\.org.*"
+- assertVisible: ".*Файл 1/6: demo\\.org.*"
 # Состояние: буфер загружен (контент виден) — панель готова (busy снят).
 - assertVisible: '(?s).*Демо-заметка.*'
 

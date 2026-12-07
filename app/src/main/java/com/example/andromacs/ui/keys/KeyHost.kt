@@ -191,6 +191,11 @@ class KeyHostController(val screen: String, initialKeymap: Keymap) {
             pending = null
             view?.resetInputState()
         }
+        // Хвост IME от закрывшейся панели гасят focus-эффекты поверхностей
+        // ПОСЛЕ requestFocus (гейт M81, Maestro 30b/40/100): ранний hide из
+        // SideEffect гоняется со смертью поля панели — IMM отклоняет
+        // (PHASE_CLIENT_VIEW_SERVED), клавиатура остаётся видимой и первый
+        // «Назад» уходит на неё (ImeTracker HIDE_SOFT_INPUT_BY_BACK_KEY).
     }
 
     /**
