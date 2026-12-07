@@ -3,7 +3,6 @@ package com.example.andromacs.feature.versions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import com.example.andromacs.ui.keys.EmacsKeyboardHost
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,16 +71,21 @@ import com.example.andromacs.core.editor.ListMotionDocument
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.TextFind
 import com.example.andromacs.feature.editor.EditorSaveRepository
-import com.example.andromacs.feature.editor.EmacsKey
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.mx.MxPaletteSheet
 import com.example.andromacs.ui.edit.KillRing
 import com.example.andromacs.ui.edit.Regions
-import com.example.andromacs.ui.keys.EmacsScreenKey
-import com.example.andromacs.ui.keys.ScreenRawKey
-import com.example.andromacs.ui.keys.ScreenSurface
+import com.example.andromacs.core.keys.Binding
+import com.example.andromacs.core.keys.Chord
+import com.example.andromacs.core.keys.InputSource
+import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.core.keys.KeyMode
+import com.example.andromacs.core.keys.Keymap
+import com.example.andromacs.core.keys.Keymaps
+import com.example.andromacs.ui.keys.KeyHost
+import com.example.andromacs.ui.keys.KeyHostController
 import com.example.andromacs.ui.keys.animateScrollPage
-import com.example.andromacs.ui.keys.rememberEmacsKeyboardHost
+import com.example.andromacs.ui.keys.panelKeysForward
 import com.example.andromacs.ui.theme.AppMono
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -421,10 +425,17 @@ fun VersionViewScreen(
     }
     var findIndex by remember(findMatches) { mutableIntStateOf(0) }
     val currentMatch = findMatches.getOrNull(findIndex)
-    var emacsHostRef by remember { mutableStateOf<EmacsKeyboardHost?>(null) }
     val findFocus = remember { FocusRequester() }
     var everShown by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
+    // S-060 (T-329): хост ввода KeyHostView (был EmacsKeyboardHost + поле
+    // 1 dp): клавиши работают на входе без тапа (OQ-055); клавиши снимка
+    // (движение point/mark/копия, S-059 T-316) — биндинги Keymap, имена
+    // команд = прежние журнальные (logName EmacsKey), журнал пишет хост.
+    // `M-s o` у версии не было — префикс гасится поглощением; `C-l` не
+    // привязан — инертен (как прежде).
+    val versionKm = remember { versionKeymap() }
+    val hostController = remember { KeyHostController("version", versionKm) }
     LaunchedEffect(findPanelOpen) {
         if (findPanelOpen) {
             everShown = true
@@ -432,9 +443,13 @@ fun VersionViewScreen(
             keyboard?.show()
         } else {
             findQuery = ""
-            // Панель закрылась (C-g, Enter, «Назад»): фокус — обратно держателю
-            // ввода, иначе клавиши снимка мертвы до следующего тапа (ревью D-10).
-            if (everShown) emacsHostRef?.showKeyboard()
+            // Панель закрылась (C-g, Enter, «Назад»): фокус — обратно хосту
+            // ввода, иначе клавиши снимка мертвы до следующего тапа (ревью
+            // D-10); клавиатура — если ей уже пользовались.
+            if (everShown) {
+                runCatching { hostController.view?.requestFocus() }
+                hostController.view?.showKeyboard()
+            }
         }
     }
 
@@ -458,14 +473,6 @@ fun VersionViewScreen(
             delay(VERSION_BANNER_MS)
             readOnlyBanner = false
         }
-    }
-
-    /** Журнал клавиши снимка (S-059 FR-9: `ui.version.key`); текст не логируется. */
-    fun journal(command: String, source: String) {
-        AppLog.event(
-            "ui.version.key",
-            attributes = mapOf("command" to command, "source" to source),
-        )
     }
 
     /**
@@ -497,102 +504,6 @@ fun VersionViewScreen(
         var end = result.getLineEnd(line, visibleEnd = false)
         if (end > start && end <= length && text[end - 1] == '\n') end--
         return end
-    }
-
-    /**
-     * Клавиши самого снимка (S-059 FR-2…FR-8): движение, mark, копия,
-     * инертная вставка. Экранные команды (M-x, isearch, `C-g`, страницы)
-     * решает общий слой. `true` — клавиша потреблена.
-     */
-    fun runVersionKey(raw: ScreenRawKey): Boolean {
-        if (text.isEmpty()) return false
-        // Оба пути, как в редакторе: физическая клавиша (при Ctrl Android не
-        // отдаёт символ) + символьный fallback (IME-коммит, раскладки с < >).
-        val key = raw.key?.let { physical ->
-            EmacsKey.forHardwareKey(physical, raw.shift, raw.ctrl, raw.alt)
-                ?: raw.char?.let { EmacsKey.forChar(it, raw.ctrl, raw.alt) }
-        } ?: raw.char?.let { EmacsKey.forChar(it, raw.ctrl, raw.alt) }
-            ?: return false
-        when (key) {
-            // S-059 FR-5/FR-7: вставка в read-only инертна — подсказка, текст не меняется.
-            EmacsKey.YANK, EmacsKey.YANK_POP -> {
-                readOnlyBanner = true
-                journal(key.logName, raw.source)
-                return true
-            }
-            EmacsKey.SET_MARK -> {
-                touchSelection = null
-                goalColumn = null
-                cursor = cursor.clampTo(length).setMark()
-            }
-            // S-059 FR-4: M-w — тач-выделение поля, иначе регион mark/point →
-            // системный буфер + общий ring (T-322). Без региона —
-            // «Mark is not set», копии нет.
-            EmacsKey.KILL_RING_SAVE -> {
-                val selection = touchSelection
-                if (selection != null && !selection.collapsed) {
-                    val copied = Regions.text(text, selection.min, selection.max)
-                    if (copied.isNotEmpty()) {
-                        clipboard.setText(AnnotatedString(copied))
-                        killRing?.push(copied)
-                        cursor = cursor.clearMark().moved(selection.max, length)
-                    }
-                    touchSelection = null
-                } else {
-                    val copied = cursor.regionText(text)
-                    if (copied == null) {
-                        noMarkBanner = true
-                    } else {
-                        clipboard.setText(AnnotatedString(copied))
-                        killRing?.push(copied)
-                        cursor = cursor.afterCopy()
-                    }
-                }
-            }
-            // Экранные команды — общий слой (M-x, isearch, quit, страницы);
-            // `C-l` на снимке не привязан — инертен.
-            EmacsKey.MX,
-            EmacsKey.ISEARCH_FORWARD,
-            EmacsKey.ISEARCH_BACKWARD,
-            EmacsKey.KEYBOARD_QUIT,
-            EmacsKey.SCROLL_UP,
-            EmacsKey.SCROLL_DOWN,
-            EmacsKey.RECENTER,
-            -> return false
-            else -> {
-                val motion = key.motion ?: return false
-                if (motion == EmacsMotion.Command.NEXT_LINE ||
-                    motion == EmacsMotion.Command.PREVIOUS_LINE
-                ) {
-                    // T-273: C-n/C-p шагают по ЭКРАННЫМ строкам (снимок
-                    // переносится), с goal column; за краем текста read-only
-                    // точку не толкаем (Emacs здесь не добавляет строк).
-                    val result = layout ?: return false
-                    val line = visualLineOf(cursor.point)
-                    if (line < 0) return false
-                    val target = line + if (motion == EmacsMotion.Command.NEXT_LINE) 1 else -1
-                    if (target !in 0 until result.lineCount) return false
-                    val (point, goal) = VersionCursor.verticalTarget(
-                        currentLineStart = result.getLineStart(line),
-                        currentLineEnd = visibleLineEnd(result, line),
-                        targetLineStart = result.getLineStart(target),
-                        targetLineEnd = visibleLineEnd(result, target),
-                        point = cursor.point,
-                        goalColumn = goalColumn,
-                    )
-                    goalColumn = goal
-                    cursor = cursor.moved(point, length)
-                } else {
-                    goalColumn = null
-                    cursor = cursor.moved(
-                        EmacsMotion.move(motionDocument, cursor.point, motion).offset,
-                        length,
-                    )
-                }
-            }
-        }
-        journal(key.logName, raw.source)
-        return true
     }
 
     /**
@@ -641,48 +552,151 @@ fun VersionViewScreen(
         cursor = cursor.moved(result.getLineStart(targetLine), length)
     }
 
-    val emacsHost = rememberEmacsKeyboardHost(
-        surface = ScreenSurface.VERSION,
-        panelOpen = findPanelOpen,
-        dialogOpen = mxSheetOpen || confirmRestore != null,
-        onKey = { key, source ->
-            when (key) {
-                EmacsScreenKey.MX -> {
-                    mxSheetOpen = true
-                    AppLog.event(
-                        "ui.mx.open",
-                        attributes = mapOf("screen" to "version", "source" to source),
-                    )
-                    true
-                }
-                // S-058 FR-5 (T-312): isearch по снимку; C-g закрывает панель.
-                EmacsScreenKey.ISEARCH_FORWARD -> { stepFind(forward = true); true }
-                EmacsScreenKey.ISEARCH_BACKWARD -> { stepFind(forward = false); true }
-                EmacsScreenKey.KEYBOARD_QUIT -> if (findPanelOpen) {
+    /**
+     * Диспетчер команд хоста (S-060, T-329): экранные команды — как прежде
+     * (M-x/isearch/`C-g`/страницы из root), клавиши снимка — движение
+     * point/mark/копия (S-059 T-316) с прежней семантикой; имена команд =
+     * прежние журнальные (logName EmacsKey), журнал пишет хост
+     * (`ui.version.key`, FR-9). `C-l` не привязан — инертен (как прежде).
+     */
+    fun onHostCommand(name: String, source: InputSource) {
+        when (name) {
+            Keymaps.CMD_MX -> {
+                mxSheetOpen = true
+                return
+            }
+            Keymaps.CMD_ISEARCH_FORWARD -> {
+                stepFind(forward = true)
+                return
+            }
+            Keymaps.CMD_ISEARCH_BACKWARD -> {
+                stepFind(forward = false)
+                return
+            }
+            Keymaps.CMD_KEYBOARD_QUIT -> {
+                if (findPanelOpen) {
                     onCloseFindPanel()
-                    true
                 } else {
                     // S-059 FR-2: первый C-g снимает mark/тач-выделение,
                     // следующий — убирает экранную клавиатуру.
                     val hadSelection = cursor.mark != null || touchSelection != null
                     cursor = cursor.clearMark()
                     touchSelection = null
-                    if (!hadSelection) emacsHostRef?.hideKeyboard()
-                    true
+                    if (!hadSelection) hostController.hideKeyboard()
                 }
-                EmacsScreenKey.PAGE_DOWN -> {
-                    keyScope.launch { page(down = true) }
-                    true
-                }
-                EmacsScreenKey.PAGE_UP -> {
-                    keyScope.launch { page(down = false) }
-                    true
-                }
+                return
             }
-        },
-        surfaceKeys = { raw -> runVersionKey(raw) },
-    )
-    LaunchedEffect(emacsHost) { emacsHostRef = emacsHost }
+            Keymaps.CMD_SCROLL_UP -> {
+                keyScope.launch { page(down = true) }
+                return
+            }
+            Keymaps.CMD_SCROLL_DOWN -> {
+                keyScope.launch { page(down = false) }
+                return
+            }
+        }
+        if (text.isEmpty()) return
+        when (name) {
+            // S-059 FR-5/FR-7: вставка в read-only инертна — подсказка,
+            // текст не меняется.
+            "yank", "yank-pop" -> {
+                readOnlyBanner = true
+                return
+            }
+            "set-mark-command" -> {
+                touchSelection = null
+                goalColumn = null
+                cursor = cursor.clampTo(length).setMark()
+                return
+            }
+            // S-059 FR-4: M-w — тач-выделение поля, иначе регион mark/point →
+            // системный буфер + общий ring (T-322). Без региона —
+            // «Mark is not set», копии нет.
+            "kill-ring-save" -> {
+                val selection = touchSelection
+                if (selection != null && !selection.collapsed) {
+                    val copied = Regions.text(text, selection.min, selection.max)
+                    if (copied.isNotEmpty()) {
+                        clipboard.setText(AnnotatedString(copied))
+                        killRing?.push(copied)
+                        cursor = cursor.clearMark().moved(selection.max, length)
+                    }
+                    touchSelection = null
+                } else {
+                    val copied = cursor.regionText(text)
+                    if (copied == null) {
+                        noMarkBanner = true
+                    } else {
+                        clipboard.setText(AnnotatedString(copied))
+                        killRing?.push(copied)
+                        cursor = cursor.afterCopy()
+                    }
+                }
+                return
+            }
+        }
+        val motion = when (name) {
+            "forward-char" -> EmacsMotion.Command.FORWARD_CHAR
+            "backward-char" -> EmacsMotion.Command.BACKWARD_CHAR
+            "next-line" -> EmacsMotion.Command.NEXT_LINE
+            "previous-line" -> EmacsMotion.Command.PREVIOUS_LINE
+            "beginning-of-line" -> EmacsMotion.Command.BEGINNING_OF_LINE
+            "end-of-line" -> EmacsMotion.Command.END_OF_LINE
+            "forward-word" -> EmacsMotion.Command.FORWARD_WORD
+            "backward-word" -> EmacsMotion.Command.BACKWARD_WORD
+            "beginning-of-buffer" -> EmacsMotion.Command.BEGINNING_OF_BUFFER
+            "end-of-buffer" -> EmacsMotion.Command.END_OF_BUFFER
+            else -> return
+        }
+        if (motion == EmacsMotion.Command.NEXT_LINE ||
+            motion == EmacsMotion.Command.PREVIOUS_LINE
+        ) {
+            // T-273: C-n/C-p шагают по ЭКРАННЫМ строкам (снимок
+            // переносится), с goal column; за краем текста read-only
+            // точку не толкаем (Emacs здесь не добавляет строк).
+            val result = layout ?: return
+            val line = visualLineOf(cursor.point)
+            if (line < 0) return
+            val target = line + if (motion == EmacsMotion.Command.NEXT_LINE) 1 else -1
+            if (target !in 0 until result.lineCount) return
+            val (point, goal) = VersionCursor.verticalTarget(
+                currentLineStart = result.getLineStart(line),
+                currentLineEnd = visibleLineEnd(result, line),
+                targetLineStart = result.getLineStart(target),
+                targetLineEnd = visibleLineEnd(result, target),
+                point = cursor.point,
+                goalColumn = goalColumn,
+            )
+            goalColumn = goal
+            cursor = cursor.moved(point, length)
+        } else {
+            goalColumn = null
+            cursor = cursor.moved(
+                EmacsMotion.move(motionDocument, cursor.point, motion).offset,
+                length,
+            )
+        }
+    }
+    // S-060 (T-329): фокус-менеджмент — паттерн повестки/outline (T-328):
+    // диалог (палитра/подтверждение восстановления) гасит IME-связь хоста —
+    // первый Back закрывает его (FR-10); после закрытия фокус возвращается
+    // хосту (клавиши без повторного тапа), экранная клавиатура — только если
+    // была до диалога (подъём по тапу, P-003); панель поиска открыта —
+    // фокус у её поля (панельный эффект выше).
+    val dialogOpenNow = mxSheetOpen || confirmRestore != null
+    LaunchedEffect(dialogOpenNow) {
+        when {
+            dialogOpenNow -> {
+                hostController.view?.hideKeyboard()
+                hostController.view?.clearFocus()
+            }
+            !findPanelOpen -> {
+                runCatching { hostController.view?.requestFocus() }
+                if (hostController.keyboardShownByTap) hostController.view?.showKeyboard()
+            }
+            else -> Unit
+        }
+    }
     val mxCommands = remember(onSwitchToBuffer, onKillBuffer, onOpenBuffers) {
         MxCommands.forVersion().filter { command ->
             when (command.id) {
@@ -741,7 +755,14 @@ fun VersionViewScreen(
     val fieldValue = TextFieldValue(text = text, selection = selection)
 
     Scaffold(
-        modifier = modifier.fillMaxSize().then(emacsHost.rootModifier),
+        modifier = modifier
+            .fillMaxSize()
+            // S-060 (T-329): экранные C-s/C-r/C-g при фокусе в поле панели
+            // (FR-7); аппаратные при фокусе хоста идут в View напрямую.
+            .panelKeysForward(
+                hostController,
+                enabled = findPanelOpen && !dialogOpenNow,
+            ),
         topBar = {
             TopAppBar(
                 title = {
@@ -767,8 +788,15 @@ fun VersionViewScreen(
                 // подсказки остаются над ней.
                 .imePadding(),
         ) {
-            // S-058 FR-2 (T-310/T-316): скрытый держатель IME (1 dp).
-            emacsHost.imeField()
+            // S-060 (T-329): хост ввода — KeyHostView; фокус на входе,
+            // экранная клавиатура — по тапу по снимку (P-003).
+            KeyHost(
+                controller = hostController,
+                keymap = versionKm,
+                onCommand = { name, source -> onHostCommand(name, source) },
+                panelOwned = findPanelOpen || dialogOpenNow,
+                modifier = Modifier.testTag("version-key-host"),
+            )
             noticeMessage(notice)?.let { message ->
                 Text(
                     text = message,
@@ -853,11 +881,11 @@ fun VersionViewScreen(
                             // point и снимает mark, S-059 FR-2; тач-выделение
                             // запоминается для M-w).
                             if (value.text != text) return@BasicTextField
-                            // Тап по снимку поднимает экранную клавиатуру (S-058
-                            // FR-2, ревью D-8): фокус — скрытому держателю ввода,
-                            // точка остаётся там, где тапнули.
+                            // Тап по снимку поднимает экранную клавиатуру
+                            // (S-058 FR-2, ревью D-8): фокус и подъём —
+                            // хосту ввода, точка остаётся там, где тапнули.
                             everShown = true
-                            emacsHostRef?.showKeyboard()
+                            hostController.showKeyboardFromTap()
                             val newSelection = value.selection
                             if (newSelection.collapsed) {
                                 touchSelection = null
@@ -1172,3 +1200,34 @@ private fun MessageBlock(
         }
     }
 }
+
+/**
+ * Карта клавиш снимка версии (S-060, T-329): режим поверх общего root —
+ * свои биндинги движения point/mark/копии (S-059, T-316), имена команд =
+ * прежние журнальные (logName EmacsKey). `C-@` физической — `C-2` (DIGIT2);
+ * коммиты расширенной пунктуации (`<`, `>`, `@`) раскладкой не переводятся
+ * (S-060 FR-4: хорды — key-события с metaState, спайк T-325) — те же
+ * клавиши работают аппаратным путём. `C-l` не привязан — инертен (как
+ * прежде); `M-s o` у версии не было — префикс гасится поглощением.
+ */
+internal fun versionKeymap(): Keymap =
+    Keymaps.mode(KeyMode.VERSION).apply {
+        bind(Chord(KeyCode.F, ctrl = true), Binding.Command("forward-char"))
+        bind(Chord(KeyCode.B, ctrl = true), Binding.Command("backward-char"))
+        bind(Chord(KeyCode.N, ctrl = true), Binding.Command("next-line"))
+        bind(Chord(KeyCode.P, ctrl = true), Binding.Command("previous-line"))
+        bind(Chord(KeyCode.A, ctrl = true), Binding.Command("beginning-of-line"))
+        bind(Chord(KeyCode.E, ctrl = true), Binding.Command("end-of-line"))
+        bind(Chord(KeyCode.F, alt = true), Binding.Command("forward-word"))
+        bind(Chord(KeyCode.B, alt = true), Binding.Command("backward-word"))
+        bind(Chord(KeyCode.COMMA, alt = true, shift = true), Binding.Command("beginning-of-buffer"))
+        bind(Chord(KeyCode.PERIOD, alt = true, shift = true), Binding.Command("end-of-buffer"))
+        // `C-SPC`/`C-@` — set-mark-command (S-059 FR-2, T-316).
+        bind(Chord(KeyCode.SPACE, ctrl = true), Binding.Command("set-mark-command"))
+        bind(Chord(KeyCode.DIGIT2, ctrl = true), Binding.Command("set-mark-command"))
+        // `M-w` — kill-ring-save; `C-y`/`M-y` — read-only-подсказка.
+        bind(Chord(KeyCode.W, alt = true), Binding.Command("kill-ring-save"))
+        bind(Chord(KeyCode.Y, ctrl = true), Binding.Command("yank"))
+        bind(Chord(KeyCode.Y, alt = true), Binding.Command("yank-pop"))
+        bind(Chord(KeyCode.S, alt = true), Binding.Absorb)
+    }

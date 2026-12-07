@@ -64,10 +64,17 @@ import com.example.andromacs.core.parser.RegexFind
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
-import com.example.andromacs.ui.keys.EmacsScreenKey
-import com.example.andromacs.ui.keys.ScreenSurface
+import com.example.andromacs.core.keys.Binding
+import com.example.andromacs.core.keys.Chord
+import com.example.andromacs.core.keys.InputSource
+import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.core.keys.KeyMode
+import com.example.andromacs.core.keys.Keymap
+import com.example.andromacs.core.keys.Keymaps
+import com.example.andromacs.ui.keys.KeyHost
+import com.example.andromacs.ui.keys.KeyHostController
 import com.example.andromacs.ui.keys.animateScrollPage
-import com.example.andromacs.ui.keys.rememberEmacsKeyboardHost
+import com.example.andromacs.ui.keys.panelKeysForward
 import com.example.andromacs.feature.mx.MxFab
 import com.example.andromacs.feature.mx.MxPaletteSheet
 import com.example.andromacs.feature.mx.MxQuickPanel
@@ -374,55 +381,62 @@ fun OccurScreen(
             runCatching { findFieldFocus.requestFocus() }
         }
     }
-    // S-058 FR-1/FR-2/FR-4 (T-310): общий клавиатурный слой — Alt+x открывает
-    // ту же палитру, C-s/C-r листают матчи, C-g закрывает панель (порядок —
-    // FR-7: панель владеет клавиатурой, кроме экранных команд).
+    // S-060 (T-329): хост ввода KeyHostView (был EmacsKeyboardHost + поле
+    // 1 dp): клавиши работают на входе без тапа (OQ-055); у occur не было
+    // `M-s o` — наследованный префикс гасится поглощением. Журнал — в хосте
+    // (`ui.occur.key`, `ui.mx.open screen=occur`), формат прежний.
     val pageScope = rememberCoroutineScope()
-    val emacsHost = rememberEmacsKeyboardHost(
-        surface = ScreenSurface.OCCUR,
-        panelOpen = findOpen,
-        dialogOpen = mxSheetOpen,
-    ) { key, source ->
-        when (key) {
-            EmacsScreenKey.MX -> {
-                mxSheetOpen = true
-                AppLog.event(
-                    "ui.mx.open",
-                    attributes = mapOf("screen" to "occur", "source" to source),
-                )
-                true
-            }
-            EmacsScreenKey.ISEARCH_FORWARD -> {
+    val occurKm = remember { occurKeymap() }
+    val hostController = remember { KeyHostController("occur", occurKm) }
+
+    /**
+     * Исполнение команд хоста (S-058, имена = прежние журнальные):
+     * `Alt+x` — палитра, при открытой панели повторный `C-s`/`C-r` листает
+     * матчи (ревью D-2), `C-g` закрывает панель (иначе — прежний no-op:
+     * палитры может не быть), `C-v`/`M-v` — страница списка (T-311).
+     */
+    fun onHostCommand(name: String, source: InputSource) {
+        when (name) {
+            Keymaps.CMD_MX -> mxSheetOpen = true
+            Keymaps.CMD_ISEARCH_FORWARD -> {
                 if (!findOpen) {
                     focusFindOnOpen = true
                     onOpenFindPanel()
                 } else if (findMatches.isNotEmpty()) {
                     currentIndex = (currentIndex + 1) % findMatches.size
                 }
-                true
             }
-            EmacsScreenKey.ISEARCH_BACKWARD -> {
+            Keymaps.CMD_ISEARCH_BACKWARD -> {
                 if (!findOpen) {
                     focusFindOnOpen = true
                     onOpenFindPanel()
                 } else if (findMatches.isNotEmpty()) {
                     currentIndex = (currentIndex - 1 + findMatches.size) % findMatches.size
                 }
-                true
             }
-            EmacsScreenKey.KEYBOARD_QUIT -> {
-                if (findOpen) onCloseFindPanel() else mxSheetOpen = false
-                true
-            }
-            // S-058 FR-3 (T-311): `C-v`/`M-v` — окно едет на `visible − 2`
-            // строки; у границ список сам клампит смещение.
-            EmacsScreenKey.PAGE_DOWN -> {
+            Keymaps.CMD_KEYBOARD_QUIT -> if (findOpen) onCloseFindPanel() else mxSheetOpen = false
+            Keymaps.CMD_SCROLL_UP ->
                 pageScope.launch { listState.animateScrollPage(down = true) }
-                true
-            }
-            EmacsScreenKey.PAGE_UP -> {
+            Keymaps.CMD_SCROLL_DOWN ->
                 pageScope.launch { listState.animateScrollPage(down = false) }
-                true
+        }
+    }
+    // S-060 (T-329): фокус-менеджмент — паттерн повестки/outline (T-328):
+    // диалог (палитра) гасит IME-связь хоста — первый Back закрывает её, а
+    // не клавиатуру (FR-10); после закрытия фокус возвращается хосту
+    // (клавиши без повторного тапа, d10), экранная клавиатура — только если
+    // была до диалога (подъём по тапу, P-003); панель «Найти» открыта —
+    // фокус у её поля (ревью D-14).
+    LaunchedEffect(findOpen, mxSheetOpen) {
+        when {
+            mxSheetOpen -> {
+                hostController.view?.hideKeyboard()
+                hostController.view?.clearFocus()
+            }
+            findOpen -> Unit
+            else -> {
+                runCatching { hostController.view?.requestFocus() }
+                if (hostController.keyboardShownByTap) hostController.view?.showKeyboard()
             }
         }
     }
@@ -446,7 +460,12 @@ fun OccurScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .then(emacsHost.rootModifier)
+            // S-060 (T-329): экранные C-s/C-r/C-g при фокусе в поле панели
+            // (FR-7); аппаратные при фокусе хоста идут в View напрямую.
+            .panelKeysForward(
+                hostController,
+                enabled = findOpen && !mxSheetOpen,
+            )
             .testTag("occur-screen")
             .pointerInput(quickPanelOpen) {
                 var totalDrag = 0f
@@ -523,9 +542,15 @@ fun OccurScreen(
                     // считается от него.
                     .imePadding(),
             ) {
-                // S-058 FR-2 (T-310): скрытый держатель IME (1 dp) — экранная
-                // клавиатура по тапу по контенту.
-                emacsHost.imeField()
+                // S-060 (T-329): хост ввода — KeyHostView; фокус на входе,
+                // экранная клавиатура — по тапу по контенту (P-003).
+                KeyHost(
+                    controller = hostController,
+                    keymap = occurKm,
+                    onCommand = { name, source -> onHostCommand(name, source) },
+                    panelOwned = findOpen || mxSheetOpen,
+                    modifier = Modifier.testTag("occur-key-host"),
+                )
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     when (state) {
                         OccurUiState.Loading -> Box(
@@ -623,7 +648,7 @@ fun OccurScreen(
                                         // поднимает экранную клавиатуру (она
                                         // не приходит при входе).
                                         .pointerInput(Unit) {
-                                            detectTapGestures(onTap = { emacsHost.showKeyboard() })
+                                            detectTapGestures(onTap = { hostController.showKeyboardFromTap() })
                                         }
                                         .testTag("occur-list"),
                                     contentPadding = PaddingValues(bottom = findBottomPad),
@@ -646,7 +671,16 @@ fun OccurScreen(
                                             } else {
                                                 null
                                             },
-                                            onClick = { onJump(match) },
+                                            // T-329 (урок editorScan): прыжок
+                                            // уводит экран из композиции —
+                                            // гасим фокус хоста ДО этого,
+                                            // иначе Android передаёт фокус
+                                            // корню и следующий экран
+                                            // получает навязанный IME.
+                                            onClick = {
+                                                hostController.releaseFocusForNavigation()
+                                                onJump(match)
+                                            },
                                         )
                                     }
                                 }
@@ -815,3 +849,12 @@ private fun highlightedText(
         }
     }
 }
+/**
+ * Карта клавиш *Occur* (S-060, T-329): режим поверх общего root (страницы/
+ * isearch/`C-g`/`M-x`). У occur не было `M-s o` — наследованный префикс
+ * поглощается (поверхность не принимает его, как раньше).
+ */
+internal fun occurKeymap(): Keymap =
+    Keymaps.mode(KeyMode.OCCUR).apply {
+        bind(Chord(KeyCode.S, alt = true), Binding.Absorb)
+    }

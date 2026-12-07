@@ -2,8 +2,9 @@ package com.example.andromacs.feature.outline
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.input.key.Key
-import com.example.andromacs.ui.keys.focusScreenKeys
-import com.example.andromacs.ui.keys.pressScreenKey
+import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.ui.keys.performImeText
+import com.example.andromacs.ui.keys.performKeyInput
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -2340,7 +2341,8 @@ class OutlineScreenTest {
             )
         }
         composeRule.waitForIdle()
-        composeRule.focusScreenKeys()
+        // S-060 (T-329): хост берёт фокус на входе — тапа/фокуса не нужно;
+        // клавиши идут через хук инъекции (FR-11).
         val visible = listState.layoutInfo.visibleItemsInfo.size
         assertTrue("длинный список не влезает целиком: visible=$visible", visible in 4..59)
         assertEquals(0, listState.firstVisibleItemIndex)
@@ -2349,7 +2351,8 @@ class OutlineScreenTest {
         val overlapRow = listState.layoutInfo.visibleItemsInfo[visible - 3].index
         assertTrue(overlapRow > 0)
 
-        composeRule.pressScreenKey(Key.V, ctrl = true)
+        performKeyInput(KeyCode.V, ctrl = true)
+        composeRule.waitForIdle()
         val first = listState.firstVisibleItemIndex
         assertTrue("C-v листает вниз: first=$first", first > 0)
         assertTrue(
@@ -2357,22 +2360,39 @@ class OutlineScreenTest {
             first <= overlapRow,
         )
         composeRule.onNodeWithTag("outline-row-${overlapRow * 2}").assertExists()
-        assertTrue("не весь список за одну страницу", first < 59)
+        // Одна страница — меньше целого списка (60 заголовков → flatten = 60
+        // строк: заголовок и тело в одной строке).
+        val totalRows = listState.layoutInfo.totalItemsCount
+        assertTrue("не весь список за одну страницу: $first из $totalRows", first < totalRows - visible)
 
         // Две страницы назад — начало списка; выше начала окно не едет
-        // (клампинг). Высота viewport между нажатиями могла измениться (IME
-        // поднимается по тапу не мгновенно) — шаги страниц не обязаны совпасть.
-        composeRule.pressScreenKey(Key.V, alt = true)
-        composeRule.pressScreenKey(Key.V, alt = true)
+        // (клампинг). Экранная клавиатура не поднимается (инъекция), так
+        // что шаги страниц между нажатиями стабильны.
+        performKeyInput(KeyCode.V, alt = true)
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.V, alt = true)
+        composeRule.waitForIdle()
         assertEquals("M-v возвращает к началу (клампинг сверху)", 0, listState.firstVisibleItemIndex)
 
-        repeat(15) { composeRule.pressScreenKey(Key.V, ctrl = true) }
+        repeat(15) {
+            performKeyInput(KeyCode.V, ctrl = true)
+            composeRule.waitForIdle()
+        }
         val end = listState.firstVisibleItemIndex
-        assertTrue("страницы доходят до конца списка: first=$end", end > 50)
-        composeRule.pressScreenKey(Key.V, ctrl = true)
+        val endVisible = listState.layoutInfo.visibleItemsInfo.size
+        // Конец списка: последняя строка в окне (viewport без IME —
+        // инъекция его не поднимает, потому граница — total − visible,
+        // прежняя калибровка «> 50» была под ужатый IME viewport).
+        assertTrue(
+            "страницы доходят до конца списка: first=$end, visible=$endVisible, total=$totalRows",
+            end + endVisible >= totalRows,
+        )
+        performKeyInput(KeyCode.V, ctrl = true)
+        composeRule.waitForIdle()
         assertEquals("за последней строкей список не едет", end, listState.firstVisibleItemIndex)
 
-        composeRule.pressScreenKey(Key.V, alt = true)
+        performKeyInput(KeyCode.V, alt = true)
+        composeRule.waitForIdle()
         assertTrue("M-v с конца листает вверх", listState.firstVisibleItemIndex < end)
     }
     @Test
@@ -2380,11 +2400,12 @@ class OutlineScreenTest {
         // S-058 FR-5 (T-312): C-s открывает панель «Найти», C-g закрывает.
         composeRule.setContent { LoadedOutline() }
         composeRule.waitForIdle()
-        composeRule.focusScreenKeys()
-        composeRule.pressScreenKey(Key.S, ctrl = true)
+        performKeyInput(KeyCode.S, ctrl = true)
         composeRule.onNodeWithTag("outline-find-bar").assertIsDisplayed()
         composeRule.onNodeWithTag("outline-find-input").performTextInput("door")
         composeRule.onNodeWithTag("outline-find-count").assertTextEquals("1/1")
+        // C-g при фокусе в поле панели — Compose-путь: пересылается
+        // `panelKeysForward` корня (S-060 FR-6, как у реального Ctrl+G).
         composeRule.onNodeWithTag("outline-find-input").performKeyInput {
             keyDown(Key.CtrlLeft)
             keyDown(Key.G)
@@ -2395,6 +2416,16 @@ class OutlineScreenTest {
         composeRule.onAllNodesWithTag("outline-find-bar").fetchSemanticsNodes().apply {
             assertTrue("C-g закрывает панель", isEmpty())
         }
+        // Панель закрылась — фокус возвращается хосту (T-329): клавиши
+        // работают без повторного тапа (d10-сценарий).
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.S, ctrl = true)
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("outline-find-bar").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onAllNodesWithTag("outline-find-bar").fetchSemanticsNodes().apply {
+            assertTrue("C-s после C-g снова открывает панель", isNotEmpty())
+        }
     }
     @Test
     fun metaS_o_opensOccur_onBothKeyPaths_andMetaSOtherIsAbsorbed() {
@@ -2403,24 +2434,25 @@ class OutlineScreenTest {
         var occurs = 0
         composeRule.setContent { LoadedOutline(onOccur = { occurs++ }) }
         composeRule.waitForIdle()
-        composeRule.focusScreenKeys()
 
-        // Аппаратная клавиатура: Alt+s и `o` — key-события.
-        composeRule.pressScreenKey(Key.S, alt = true)
+        // Аппаратная клавиатура: Alt+s и `o` — key-события (хук инъекции,
+        // S-060 FR-11; нормализатор/окно покрыты KeyHostTest).
+        performKeyInput(KeyCode.S, alt = true)
         composeRule.runOnIdle { assertEquals("один M-s — ничего не открывает", 0, occurs) }
-        composeRule.pressScreenKey(Key.O)
+        performKeyInput(KeyCode.O)
         composeRule.runOnIdle { assertEquals(1, occurs) }
 
-        // Unexpected Keyboard: Alt+s — key-событие, `o` — IME-коммит.
-        composeRule.pressScreenKey(Key.S, alt = true)
-        composeRule.onNodeWithTag("emacs-ime-field", useUnmergedTree = true).performTextInput("o")
+        // Unexpected Keyboard: Alt+s — key-событие, `o` — IME-коммит
+        // через настоящий View-хост (offerCommit).
+        performKeyInput(KeyCode.S, alt = true)
+        performImeText("o")
         composeRule.waitForIdle()
         composeRule.runOnIdle { assertEquals(2, occurs) }
 
         // M-s x — «undefined key»: символ поглощён, префикс сброшен.
-        composeRule.pressScreenKey(Key.S, alt = true)
-        composeRule.pressScreenKey(Key.X)
-        composeRule.pressScreenKey(Key.O)
+        performKeyInput(KeyCode.S, alt = true)
+        performKeyInput(KeyCode.X)
+        performKeyInput(KeyCode.O)
         composeRule.runOnIdle { assertEquals("после M-s x строка o — обычная клавиша", 2, occurs) }
 
         // M-x occur — прежний вход (запрет задачи).

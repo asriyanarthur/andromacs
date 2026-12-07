@@ -19,8 +19,8 @@ import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.ui.edit.KillRing
-import com.example.andromacs.ui.keys.focusScreenKeys
-import com.example.andromacs.ui.keys.pressScreenKey
+import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.ui.keys.performKeyInput
 import com.example.andromacs.ui.keys.verticalScrollValue
 import com.example.andromacs.ui.theme.AndromacsTheme
 import org.junit.After
@@ -95,7 +95,6 @@ class VersionViewScreenTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("version-view").assertIsDisplayed()
-        composeRule.focusScreenKeys()
     }
 
     /** point (`TextRange(p, p)`) либо регион mark→point — выделение поля. */
@@ -115,15 +114,19 @@ class VersionViewScreenTest {
         setScreen(text)
         assertEquals(TextRange(0, 0), selection())
 
-        composeRule.pressScreenKey(Key.Spacebar, ctrl = true)
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        composeRule.waitForIdle()
         assertEquals("C-SPC: mark = point, регион пуст", TextRange(0, 0), selection())
 
-        composeRule.pressScreenKey(Key.F, alt = true)
+        performKeyInput(KeyCode.F, alt = true)
+        composeRule.waitForIdle()
         assertEquals("M-f: регион растянулся до конца слова", TextRange(0, 10), selection())
-        composeRule.pressScreenKey(Key.F, alt = true)
+        performKeyInput(KeyCode.F, alt = true)
+        composeRule.waitForIdle()
         assertEquals(TextRange(0, 14), selection())
 
-        composeRule.pressScreenKey(Key.W, alt = true)
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
         assertEquals("* Headline one", clipboardText())
         // Emacs kill-ring-save: mark снят, point — на конце копии.
         assertEquals(TextRange(14, 14), selection())
@@ -133,7 +136,8 @@ class VersionViewScreenTest {
     @Test
     fun killRingSave_withoutMark_showsBanner_andCopiesNothing() {
         setScreen("* Headline one\nbody alpha\n")
-        composeRule.pressScreenKey(Key.W, alt = true)
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("version-no-mark").assertIsDisplayed()
         assertEquals("", clipboardText())
         assertEquals(TextRange(0, 0), selection())
@@ -146,10 +150,14 @@ class VersionViewScreenTest {
         // как в Emacs). Снимок остаётся read-only.
         val ring = KillRing()
         setScreen("* Headline one\nbody alpha\n", killRing = ring)
-        composeRule.pressScreenKey(Key.Spacebar, ctrl = true)
-        composeRule.pressScreenKey(Key.F, alt = true)
-        composeRule.pressScreenKey(Key.F, alt = true)
-        composeRule.pressScreenKey(Key.W, alt = true)
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.F, alt = true)
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.F, alt = true)
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
         assertEquals("* Headline one", ring.head())
         assertEquals("* Headline one\nbody alpha\n", fieldText())
         // Чтение системного буфера — последним (testing-flaky п.22).
@@ -159,7 +167,8 @@ class VersionViewScreenTest {
     @Test
     fun noMarkBanner_hidesItselfAfterThreeSeconds() {
         setScreen("* Headline\n")
-        composeRule.pressScreenKey(Key.W, alt = true)
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("version-no-mark").assertIsDisplayed()
         composeRule.mainClock.advanceTimeBy(3_500)
         composeRule.waitForIdle()
@@ -171,11 +180,15 @@ class VersionViewScreenTest {
     @Test
     fun emacsCtrlG_clearsTheMarkRegion() {
         setScreen("* Headline one\nbody alpha\n")
-        composeRule.pressScreenKey(Key.Spacebar, ctrl = true)
-        composeRule.pressScreenKey(Key.F, ctrl = true)
-        composeRule.pressScreenKey(Key.F, ctrl = true)
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.F, ctrl = true)
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.F, ctrl = true)
+        composeRule.waitForIdle()
         assertEquals(TextRange(0, 2), selection())
-        composeRule.pressScreenKey(Key.G, ctrl = true)
+        performKeyInput(KeyCode.G, ctrl = true)
+        composeRule.waitForIdle()
         assertEquals("C-g снимает регион, point на месте", TextRange(2, 2), selection())
     }
 
@@ -183,10 +196,13 @@ class VersionViewScreenTest {
     fun repeatedSetMark_deactivatesTheRegion() {
         // Emacs `deactivate-mark`: повторный C-SPC снимает регион (dogfood T-314).
         setScreen("* Headline one\nbody alpha\n")
-        composeRule.pressScreenKey(Key.Spacebar, ctrl = true)
-        composeRule.pressScreenKey(Key.F, ctrl = true)
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.F, ctrl = true)
+        composeRule.waitForIdle()
         assertEquals(TextRange(0, 1), selection())
-        composeRule.pressScreenKey(Key.Spacebar, ctrl = true)
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        composeRule.waitForIdle()
         assertEquals(TextRange(1, 1), selection())
     }
 
@@ -196,32 +212,44 @@ class VersionViewScreenTest {
     fun motionKeys_moveThePoint_likeInTheEditor() {
         // Строки без переноса: визуальная строка == логическая.
         setScreen("* Headline one\nbody alpha\n")
-        composeRule.pressScreenKey(Key.E, ctrl = true)
+        performKeyInput(KeyCode.E, ctrl = true)
+        composeRule.waitForIdle()
         assertEquals("C-e — конец строки", TextRange(14, 14), selection())
-        composeRule.pressScreenKey(Key.N, ctrl = true)
+        performKeyInput(KeyCode.N, ctrl = true)
+        composeRule.waitForIdle()
         // Строка ниже короче — point в её конце (колонка 14 > 10 символов).
         assertEquals("C-n — строкой ниже", TextRange(25, 25), selection())
         // Текст кончается `\n`: за ним пустая последняя строка (point-max).
-        composeRule.pressScreenKey(Key.N, ctrl = true)
+        performKeyInput(KeyCode.N, ctrl = true)
+        composeRule.waitForIdle()
         assertEquals("C-n — в point-max", TextRange(26, 26), selection())
-        composeRule.pressScreenKey(Key.N, ctrl = true)
+        performKeyInput(KeyCode.N, ctrl = true)
+        composeRule.waitForIdle()
         assertEquals("point-max: C-n инертен (read-only не добавляет строк)", TextRange(26, 26), selection())
-        composeRule.pressScreenKey(Key.P, ctrl = true)
+        performKeyInput(KeyCode.P, ctrl = true)
+        composeRule.waitForIdle()
         assertEquals("C-p — на строку выше", TextRange(25, 25), selection())
-        composeRule.pressScreenKey(Key.P, ctrl = true)
+        performKeyInput(KeyCode.P, ctrl = true)
+        composeRule.waitForIdle()
         // Goal column 14 сохраняется (Emacs): обратно в конец первой строки.
         assertEquals("C-p — та же колонка строкой выше", TextRange(14, 14), selection())
-        composeRule.pressScreenKey(Key.A, ctrl = true)
+        performKeyInput(KeyCode.A, ctrl = true)
+        composeRule.waitForIdle()
         assertEquals("C-a — начало строки", TextRange(0, 0), selection())
-        composeRule.pressScreenKey(Key.F, alt = true)
+        performKeyInput(KeyCode.F, alt = true)
+        composeRule.waitForIdle()
         assertEquals("M-f — конец слова", TextRange(10, 10), selection())
-        composeRule.pressScreenKey(Key.B, alt = true)
+        performKeyInput(KeyCode.B, alt = true)
+        composeRule.waitForIdle()
         assertEquals("M-b — начало слова", TextRange(2, 2), selection())
-        composeRule.pressScreenKey(Key.B, alt = true)
+        performKeyInput(KeyCode.B, alt = true)
+        composeRule.waitForIdle()
         assertEquals("M-b — в начале текста", TextRange(0, 0), selection())
-        composeRule.pressScreenKey(Key.Period, alt = true, shift = true)
+        performKeyInput(KeyCode.PERIOD, alt = true, shift = true)
+        composeRule.waitForIdle()
         assertEquals("M-> — конец текста", TextRange(26, 26), selection())
-        composeRule.pressScreenKey(Key.Comma, alt = true, shift = true)
+        performKeyInput(KeyCode.COMMA, alt = true, shift = true)
+        composeRule.waitForIdle()
         assertEquals("M-< — начало текста", TextRange(0, 0), selection())
     }
 
@@ -231,18 +259,49 @@ class VersionViewScreenTest {
     fun yankAndYankPop_areInert_showTheReadOnlyBanner_keepTheText() {
         val text = "* Headline one\nbody alpha\n"
         setScreen(text)
-        composeRule.pressScreenKey(Key.Y, ctrl = true)
+        performKeyInput(KeyCode.Y, ctrl = true)
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("version-read-only").assertIsDisplayed()
         assertEquals(text, fieldText())
         assertEquals(TextRange(0, 0), selection())
 
-        composeRule.pressScreenKey(Key.Y, alt = true)
+        performKeyInput(KeyCode.Y, alt = true)
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("version-read-only").assertIsDisplayed()
         assertEquals(text, fieldText())
         assertEquals(TextRange(0, 0), selection())
     }
 
     // ---- страницы (S-058 FR-3, T-311): едет окно, point виден ----------------
+
+    @Test
+    fun ctrlS_opensFindPanel_ctrlG_closes_keysStayAlive() {
+        // S-060 (T-329): C-s открывает мини-панель поиска; C-g при фокусе в
+        // её поле идёт пересылкой корня (FR-6); после закрытия фокус
+        // возвращается хосту — клавиши работают без повторного тапа (d10).
+        setScreen((0 until 80).joinToString("") { "line %03d\n".format(it) })
+        performKeyInput(KeyCode.S, ctrl = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("version-find-panel").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("version-find-input").performKeyInput {
+            keyDown(Key.CtrlLeft)
+            keyDown(Key.G)
+            keyUp(Key.G)
+            keyUp(Key.CtrlLeft)
+        }
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag("version-find-panel").fetchSemanticsNodes().apply {
+            assertTrue("C-g закрывает панель", isEmpty())
+        }
+
+        performKeyInput(KeyCode.V, ctrl = true)
+        composeRule.waitForIdle()
+        assertTrue(
+            "клавиши живы после закрытия панели (фокус вернулся хосту)",
+            composeRule.verticalScrollValue("version-view") > 0f,
+        )
+    }
 
     @Test
     fun ctrlV_scrollsAPage_altVBack_andThePointStaysVisible() {
@@ -252,7 +311,8 @@ class VersionViewScreenTest {
         fun lineOf(offset: Int): Int = text.substring(0, offset.coerceIn(0, text.length)).count { it == '\n' }
         assertEquals(0f, composeRule.verticalScrollValue("version-view"), 0.001f)
 
-        composeRule.pressScreenKey(Key.V, ctrl = true)
+        performKeyInput(KeyCode.V, ctrl = true)
+        composeRule.waitForIdle()
         val firstPage = composeRule.verticalScrollValue("version-view")
         assertTrue("C-v листает снимок: $firstPage", firstPage > 0f)
         val clamped = selection()
@@ -268,7 +328,8 @@ class VersionViewScreenTest {
         // point не двигается (если высота окна за это время изменилась — IME
         // поднимается по тапу не мгновенно — point лишь прижимается к нижнему
         // краю, т.е. остаётся на той же строке или уходит вверх).
-        composeRule.pressScreenKey(Key.V, alt = true)
+        performKeyInput(KeyCode.V, alt = true)
+        composeRule.waitForIdle()
         val back = composeRule.verticalScrollValue("version-view")
         assertTrue("M-v листает назад: $firstPage → $back", back < firstPage)
         val afterUp = selection()
@@ -277,10 +338,14 @@ class VersionViewScreenTest {
         val afterUpLine = afterUp.start / 9
 
         // В конце: последняя строка видна, дальше окно не едет.
-        repeat(20) { composeRule.pressScreenKey(Key.V, ctrl = true) }
+        repeat(20) {
+            performKeyInput(KeyCode.V, ctrl = true)
+            composeRule.waitForIdle()
+        }
         val end = composeRule.verticalScrollValue("version-view")
         assertTrue("страницы доходят до конца снимка: $end", end > firstPage)
-        composeRule.pressScreenKey(Key.V, ctrl = true)
+        performKeyInput(KeyCode.V, ctrl = true)
+        composeRule.waitForIdle()
         assertEquals(end, composeRule.verticalScrollValue("version-view"), 0.01f)
         assertTrue(
             "point виден и в конце: ${selection().start}",
@@ -293,7 +358,8 @@ class VersionViewScreenTest {
     @Test
     fun altX_opensTheVersionPalette() {
         setScreen("* Headline\n")
-        composeRule.pressScreenKey(Key.X, alt = true)
+        performKeyInput(KeyCode.X, alt = true)
+        composeRule.waitForIdle()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
         }
@@ -314,7 +380,8 @@ class VersionViewScreenTest {
         }
         setScreen(text)
         // C-s при закрытой панели — открыть; пустой запрос — 0/0.
-        composeRule.pressScreenKey(Key.S, ctrl = true)
+        performKeyInput(KeyCode.S, ctrl = true)
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("version-find-panel").assertIsDisplayed()
         composeRule.onNodeWithTag("version-find-count").assertTextEquals("0/0")
 

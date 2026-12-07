@@ -51,10 +51,17 @@ import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.buffer.ClocktableSnapshot
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
-import com.example.andromacs.ui.keys.EmacsScreenKey
-import com.example.andromacs.ui.keys.ScreenSurface
+import com.example.andromacs.core.keys.Binding
+import com.example.andromacs.core.keys.Chord
+import com.example.andromacs.core.keys.InputSource
+import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.core.keys.KeyMode
+import com.example.andromacs.core.keys.Keymap
+import com.example.andromacs.core.keys.Keymaps
+import com.example.andromacs.ui.keys.KeyHost
+import com.example.andromacs.ui.keys.KeyHostController
 import com.example.andromacs.ui.keys.animateScrollPage
-import com.example.andromacs.ui.keys.rememberEmacsKeyboardHost
+import com.example.andromacs.ui.keys.panelKeysForward
 import com.example.andromacs.feature.mx.MxFab
 import com.example.andromacs.feature.mx.MxPaletteSheet
 import com.example.andromacs.ui.theme.AppMono
@@ -242,67 +249,74 @@ fun ClocktableScreen(
     var tableViewportPx by remember { mutableStateOf(0) }
     var tableLineHeightPx by remember { mutableStateOf(0f) }
     val tablePadTopPx = with(LocalDensity.current) { 16.dp.toPx() }
-    // S-058 FR-1/FR-2/FR-4 (T-310): общий клавиатурный слой — Alt+x, C-s/C-r,
-    // C-g; панель поиска владеет клавиатурой (FR-7).
-    val emacsHost = rememberEmacsKeyboardHost(
-        surface = ScreenSurface.CLOCKTABLE,
-        panelOpen = findOpen,
-        dialogOpen = mxSheetOpen,
-    ) { key, source ->
-        when (key) {
-            EmacsScreenKey.MX -> {
-                mxSheetOpen = true
-                AppLog.event(
-                    "ui.mx.open",
-                    attributes = mapOf("screen" to "clocktable", "source" to source),
-                )
-                true
-            }
-            EmacsScreenKey.ISEARCH_FORWARD -> {
+    // S-060 (T-329): хост ввода KeyHostView (был EmacsKeyboardHost + поле
+    // 1 dp): клавиши работают на входе без тапа (OQ-055); у *Clocktable* не
+    // было `M-s o` — наследованный префикс гасится поглощением. Журнал — в
+    // хосте (`ui.clocktable.key`, `ui.mx.open screen=clocktable`), формат
+    // прежний.
+    val clocktableKm = remember { clocktableKeymap() }
+    val hostController = remember { KeyHostController("clocktable", clocktableKm) }
+
+    /**
+     * Исполнение команд хоста (S-058, имена = прежние журнальные):
+     * `Alt+x` — палитра, при открытой панели повторный `C-s`/`C-r` листает
+     * матчи, `C-g` закрывает панель (иначе — прежний no-op), `C-v`/`M-v` —
+     * текст отчёта страницей (T-311).
+     */
+    fun onHostCommand(name: String, source: InputSource) {
+        when (name) {
+            Keymaps.CMD_MX -> mxSheetOpen = true
+            Keymaps.CMD_ISEARCH_FORWARD -> {
                 if (!findOpen) {
                     focusFindOnOpen = true
                     findOpen = true
+                } else if (findMatches.isNotEmpty()) {
+                    currentMatch = (currentMatch + 1) % findMatches.size
                 }
-                else if (findMatches.isNotEmpty()) currentMatch = (currentMatch + 1) % findMatches.size
-                true
             }
-            EmacsScreenKey.ISEARCH_BACKWARD -> {
+            Keymaps.CMD_ISEARCH_BACKWARD -> {
                 if (!findOpen) {
                     focusFindOnOpen = true
                     findOpen = true
-                }
-                else if (findMatches.isNotEmpty()) {
+                } else if (findMatches.isNotEmpty()) {
                     currentMatch = (currentMatch - 1 + findMatches.size) % findMatches.size
                 }
-                true
             }
-            EmacsScreenKey.KEYBOARD_QUIT -> {
-                if (findOpen) findOpen = false
-                true
+            Keymaps.CMD_KEYBOARD_QUIT -> if (findOpen) findOpen = false
+            Keymaps.CMD_SCROLL_UP -> pageScope.launch {
+                tableScroll.animateScrollPage(
+                    down = true,
+                    viewportPx = tableViewportPx,
+                    lineHeightPx = tableLineHeightPx,
+                    originPx = tablePadTopPx,
+                )
             }
-            // S-058 FR-3 (T-311): `C-v`/`M-v` — текст отчёта едет на
-            // `viewport − 2 строки`; у границ ScrollState клампит смещение.
-            EmacsScreenKey.PAGE_DOWN -> {
-                pageScope.launch {
-                    tableScroll.animateScrollPage(
-                        down = true,
-                        viewportPx = tableViewportPx,
-                        lineHeightPx = tableLineHeightPx,
-                        originPx = tablePadTopPx,
-                    )
-                }
-                true
+            Keymaps.CMD_SCROLL_DOWN -> pageScope.launch {
+                tableScroll.animateScrollPage(
+                    down = false,
+                    viewportPx = tableViewportPx,
+                    lineHeightPx = tableLineHeightPx,
+                    originPx = tablePadTopPx,
+                )
             }
-            EmacsScreenKey.PAGE_UP -> {
-                pageScope.launch {
-                    tableScroll.animateScrollPage(
-                        down = false,
-                        viewportPx = tableViewportPx,
-                        lineHeightPx = tableLineHeightPx,
-                        originPx = tablePadTopPx,
-                    )
-                }
-                true
+        }
+    }
+    // S-060 (T-329): фокус-менеджмент — паттерн повестки/outline (T-328):
+    // диалог (палитра) гасит IME-связь хоста — первый Back закрывает её
+    // (FR-10); после закрытия фокус возвращается хосту (клавиши без
+    // повторного тапа, d10), экранная клавиатура — только если была до
+    // диалога (подъём по тапу по таблице, P-003); панель поиска открыта —
+    // фокус у её поля (D-14).
+    LaunchedEffect(findOpen, mxSheetOpen) {
+        when {
+            mxSheetOpen -> {
+                hostController.view?.hideKeyboard()
+                hostController.view?.clearFocus()
+            }
+            findOpen -> Unit
+            else -> {
+                runCatching { hostController.view?.requestFocus() }
+                if (hostController.keyboardShownByTap) hostController.view?.showKeyboard()
             }
         }
     }
@@ -320,7 +334,12 @@ fun ClocktableScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .then(emacsHost.rootModifier)
+            // S-060 (T-329): экранные C-s/C-r/C-g при фокусе в поле панели
+            // (FR-7); аппаратные при фокусе хоста идут в View напрямую.
+            .panelKeysForward(
+                hostController,
+                enabled = findOpen && !mxSheetOpen,
+            )
             .testTag("clocktable-screen"),
     ) {
         Scaffold(
@@ -361,8 +380,15 @@ fun ClocktableScreen(
                     .fillMaxSize()
                     .padding(padding),
             ) {
-                // S-058 FR-2 (T-310): скрытый держатель IME (1 dp).
-                emacsHost.imeField()
+                // S-060 (T-329): хост ввода — KeyHostView; фокус на входе,
+                // экранная клавиатура — по тапу по таблице (P-003).
+                KeyHost(
+                    controller = hostController,
+                    keymap = clocktableKm,
+                    onCommand = { name, source -> onHostCommand(name, source) },
+                    panelOwned = findOpen || mxSheetOpen,
+                    modifier = Modifier.testTag("clocktable-key-host"),
+                )
                 if (snapshot == null) {
                     // The slot is empty — killed or process death (the report
                     // is never persisted, FR-B8): explained state, no crash.
@@ -532,7 +558,7 @@ fun ClocktableScreen(
                                     // S-058 FR-2 (T-310): тап по контенту
                                     // поднимает экранную клавиатуру.
                                     .pointerInput(Unit) {
-                                        detectTapGestures(onTap = { emacsHost.showKeyboard() })
+                                        detectTapGestures(onTap = { hostController.showKeyboardFromTap() })
                                     }
                                     .verticalScroll(tableScroll)
                                     .horizontalScroll(rememberScrollState())
@@ -574,3 +600,12 @@ fun ClocktableScreen(
         }
     }
 }
+/**
+ * Карта клавиш *Clocktable* (S-060, T-329): режим поверх общего root
+ * (страницы/isearch/`C-g`/`M-x`). У отчёта не было `M-s o` — наследованный
+ * префикс поглощается (поверхность не принимает его, как раньше).
+ */
+internal fun clocktableKeymap(): Keymap =
+    Keymaps.mode(KeyMode.CLOCKTABLE).apply {
+        bind(Chord(KeyCode.S, alt = true), Binding.Absorb)
+    }

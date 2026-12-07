@@ -15,8 +15,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
-import com.example.andromacs.ui.keys.focusScreenKeys
-import com.example.andromacs.ui.keys.pressScreenKey
+import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.ui.keys.performKeyInput
 import com.example.andromacs.ui.keys.singleVerticalScrollValue
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
@@ -507,25 +507,31 @@ class ClocktableScreenTest {
         }
         waitTable()
         composeRule.waitForIdle()
-        composeRule.focusScreenKeys()
         fun scroll() = composeRule.singleVerticalScrollValue()
         assertEquals("отчёт в начале", 0f, scroll(), 0.001f)
 
-        composeRule.pressScreenKey(Key.V, ctrl = true)
+        performKeyInput(KeyCode.V, ctrl = true)
+        composeRule.waitForIdle()
         val afterFirst = scroll()
         assertTrue("C-v листает вниз: $afterFirst", afterFirst > 0.5f)
 
-        composeRule.pressScreenKey(Key.V, alt = true)
+        performKeyInput(KeyCode.V, alt = true)
+        composeRule.waitForIdle()
         assertTrue("M-v возвращает к началу (клампинг сверху)", scroll() < 0.01f)
 
-        repeat(20) { composeRule.pressScreenKey(Key.V, ctrl = true) }
+        repeat(20) {
+            performKeyInput(KeyCode.V, ctrl = true)
+            composeRule.waitForIdle()
+        }
         val end = scroll()
         assertTrue("страницы доходят до конца отчёта: $end (после первой страницы $afterFirst)", end > afterFirst)
-        composeRule.pressScreenKey(Key.V, ctrl = true)
+        performKeyInput(KeyCode.V, ctrl = true)
+        composeRule.waitForIdle()
         val beyond = scroll()
         assertTrue("за последней строкей отчёт не едет: $end → $beyond", abs(end - beyond) < 0.5f)
 
-        composeRule.pressScreenKey(Key.V, alt = true)
+        performKeyInput(KeyCode.V, alt = true)
+        composeRule.waitForIdle()
         assertTrue("M-v с конца листает вверх: $end → ${scroll()}", scroll() < end)
     }
     @Test
@@ -537,8 +543,8 @@ class ClocktableScreenTest {
             }
         }
         waitTable()
-        composeRule.focusScreenKeys()
-        composeRule.pressScreenKey(Key.S, ctrl = true)
+        performKeyInput(KeyCode.S, ctrl = true)
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("clocktable-find-panel").assertIsDisplayed()
         composeRule.onNodeWithTag("clocktable-find-input").performTextInput("Headline")
         composeRule.onNodeWithTag("clocktable-find-count").assertTextEquals("1/1")

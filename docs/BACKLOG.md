@@ -28,7 +28,7 @@
 | [T-326](tasks/T-326-core-keys-module.md) — ядро ввода `:core:keys`: KeyInput, модификаторы, раскладки, Keymap | S-060 FR-2…FR-5 | M81 | `in-progress` |
 | [T-327](tasks/T-327-keyhost-view.md) — KeyHostView (Android) + тест-хук инъекции | S-060 FR-1/FR-11 | M81 | `in-progress` |
 | [T-328](tasks/T-328-agenda-keyhost-migration.md) — повестка на KeyHostView (атомарно) | S-060 FR-8/FR-10 | M81 | `in-progress` |
-| [T-329](tasks/T-329-readonly-surfaces-migration.md) — пять read-only поверхностей на KeyHostView | S-060 FR-8 | M81 | `todo` |
+| [T-329](tasks/T-329-readonly-surfaces-migration.md) — пять read-only поверхностей на KeyHostView | S-060 FR-8 | M81 | `in-progress` |
 | [T-330](tasks/T-330-editor-keymap-adapter.md) — редактор: адаптер в общий Keymap (этап 1) | S-060 FR-7 | M81 | `todo` |
 | [T-331](tasks/T-331-m81-gate.md) — гейт M81: регресс, перф, деплой, dogfood | S-060 AC-5/AC-6 | M81 | `todo` |
 
@@ -43,10 +43,12 @@
   **спайк T-325 закрыт** — вердикты в
   [task-файле](tasks/T-325-keyhost-spike.md): хорды ЙЦУКЕН подтверждены
   (коммит в окне DOWN→UP), латиница — key-события с metaState, TYPE_NULL
-  не нужен, Back не потребляется (OQ-S060-1/2/3 закрыты). Дальше:
-  T-326 ядро `:core:keys` → T-327 KeyHostView → T-328…T-330 миграция
-  атомарно per-surface → T-331 гейт. Фазы B/C — спеки S-061/S-062 после
-  dogfood M81.
+  не нужен, Back не потребляется (OQ-S060-1/2/3 закрыты). **T-326/T-327
+  (ядро + View), T-328 (повестка) и T-329 (пять read-only поверхностей,
+  старый хост удалён) реализованы** — клавиши работают с входа без тапа
+  (OQ-055 закрыт, d10-репро зелёный). Дальше: T-330 редактор-адаптер →
+  T-331 гейт (регресс + ревью + деплой + dogfood). Фазы B/C — спеки
+  S-061/S-062 после dogfood M81.
 
 Решения без кода, ждут спеки (2026-12-06):
 [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md) — Emacs обязателен и

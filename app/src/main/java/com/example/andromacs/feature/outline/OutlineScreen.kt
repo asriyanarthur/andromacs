@@ -119,11 +119,17 @@ import com.example.andromacs.feature.export.EmacsExportRepository
 import com.example.andromacs.feature.export.EmacsExportViewModel
 import com.example.andromacs.feature.links.IdLinkRepository
 import com.example.andromacs.feature.links.IdResolution
-import com.example.andromacs.ui.keys.EmacsKeyboardHost
-import com.example.andromacs.ui.keys.EmacsScreenKey
-import com.example.andromacs.ui.keys.ScreenSurface
+import com.example.andromacs.core.keys.Binding
+import com.example.andromacs.core.keys.Chord
+import com.example.andromacs.core.keys.InputSource
+import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.core.keys.KeyMode
+import com.example.andromacs.core.keys.Keymap
+import com.example.andromacs.core.keys.Keymaps
+import com.example.andromacs.ui.keys.KeyHost
+import com.example.andromacs.ui.keys.KeyHostController
 import com.example.andromacs.ui.keys.animateScrollPage
-import com.example.andromacs.ui.keys.rememberEmacsKeyboardHost
+import com.example.andromacs.ui.keys.panelKeysForward
 import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.mx.MxFab
@@ -1157,48 +1163,59 @@ fun OutlineScreen(
             }
         }
     }
-    var emacsHostRef by remember { mutableStateOf<EmacsKeyboardHost?>(null) }
-    // S-058 FR-1/FR-2/FR-4 (T-310): общий клавиатурный слой — Alt+x открывает
-    // ту же палитру, C-s/C-r листают панель «Найти», C-g закрывает панель,
-    // C-v/M-v — страница списка.
-    val emacsHost = rememberEmacsKeyboardHost(
-        surface = ScreenSurface.OUTLINE,
-        panelOpen = findOpen,
-        dialogOpen = mxSheetOpen || narrowDialogOpen || engineDialogOpen,
-        // S-058 FR-6 (T-313): `M-s o` — тот же occur, что M-x `occur`; без
-        // буфера (нет onOccur) префикс поверхность не принимает.
-        onMetaSOccur = onOccur?.let { occur -> { occur() } },
-    ) { key, source ->
-        when (key) {
-            EmacsScreenKey.MX -> {
-                mxSheetOpen = true
-                AppLog.event(
-                    "ui.mx.open",
-                    attributes = mapOf("screen" to "outline", "source" to source),
-                )
-                true
+    // S-060 (T-329): хост ввода KeyHostView (был EmacsKeyboardHost + поле
+    // 1 dp): клавиши работают на входе без тапа (OQ-055), `M-s o` —
+    // префикс Keymap (T-313); без буфера (onOccur == null) префикс
+    // поглощается, как раньше. Журнал — в хосте (`ui.outline.key`,
+    // `ui.mx.open screen=outline`), формат прежний; occur теперь тоже
+    // журналируется командой (FR-9 — единый инвариант S-060, прежде M-s o
+    // в журнал не писал).
+    val outlineKm = remember { outlineKeymap(onOccur != null) }
+    val hostController = remember { KeyHostController("outline", outlineKm) }
+    val dialogOpenNow = mxSheetOpen || narrowDialogOpen || engineDialogOpen
+
+    /**
+     * Исполнение команд хоста (S-058, имена = прежние журнальные):
+     * `Alt+x` — палитра, при открытой панели повторный `C-s`/`C-r` листает
+     * матчи (ревью D-2), `C-g` закрывает панель или гасит клавиатуру,
+     * `C-v`/`M-v` — страница списка (T-311), `M-s o` — occur (T-313).
+     */
+    fun onHostCommand(name: String, source: InputSource) {
+        when (name) {
+            Keymaps.CMD_MX -> mxSheetOpen = true
+            Keymaps.CMD_ISEARCH_FORWARD -> stepFind(forward = true)
+            Keymaps.CMD_ISEARCH_BACKWARD -> stepFind(forward = false)
+            Keymaps.CMD_KEYBOARD_QUIT -> {
+                if (findOpen) onCloseFindPanel() else hostController.hideKeyboard()
             }
-            // S-058 FR-5 (ревью D-2): при открытой панели повторный C-s/C-r
-            // листает матчи (с заворотом); закрытая — открывается.
-            EmacsScreenKey.ISEARCH_FORWARD -> { stepFind(forward = true); true }
-            EmacsScreenKey.ISEARCH_BACKWARD -> { stepFind(forward = false); true }
-            EmacsScreenKey.KEYBOARD_QUIT -> {
-                if (findOpen) onCloseFindPanel() else emacsHostRef?.hideKeyboard()
-                true
-            }
-            // S-058 FR-3 (T-311): `C-v`/`M-v` — окно списка едет на
-            // `visible − 2` строки (клампинг на границах — сам LazyColumn).
-            EmacsScreenKey.PAGE_DOWN -> {
+            Keymaps.CMD_SCROLL_UP ->
                 pageScope.launch { listState.animateScrollPage(down = true) }
-                true
-            }
-            EmacsScreenKey.PAGE_UP -> {
+            Keymaps.CMD_SCROLL_DOWN ->
                 pageScope.launch { listState.animateScrollPage(down = false) }
-                true
+            Keymaps.CMD_OCCUR -> onOccur?.invoke()
+        }
+    }
+    // S-060 (T-329): фокус-менеджмент диалогов/панели — паттерн повестки
+    // (T-328). Диалог владеет вводом: активная InputConnection хоста держит
+    // первый Back за собой (ImeTracker: HIDE_SOFT_INPUT_BY_BACK_KEY) —
+    // гасим клавиатуру и фокус, Back закрывает диалог (FR-10). После
+    // закрытия фокус возвращается хосту — клавиши живут без повторного
+    // тапа (d10, OQ-055); экранная клавиатура поднимается снова, только
+    // если была до диалога/панели (подъём — по тапу, P-003). Панель
+    // «Найти» открыта — фокус у её поля (ревью D-14).
+    LaunchedEffect(findOpen, dialogOpenNow) {
+        when {
+            dialogOpenNow -> {
+                hostController.view?.hideKeyboard()
+                hostController.view?.clearFocus()
+            }
+            findOpen -> Unit
+            else -> {
+                runCatching { hostController.view?.requestFocus() }
+                if (hostController.keyboardShownByTap) hostController.view?.showKeyboard()
             }
         }
     }
-    LaunchedEffect(emacsHost) { emacsHostRef = emacsHost }
     if (mxSheetOpen) {
         MxPaletteSheet(
             commands = mxCommands,
@@ -1257,7 +1274,12 @@ fun OutlineScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .then(emacsHost.rootModifier)
+            // S-060 (T-329): экранные C-s/C-r/C-g при фокусе в поле панели
+            // (FR-7); аппаратные при фокусе хоста идут в View напрямую.
+            .panelKeysForward(
+                hostController,
+                enabled = findOpen && !dialogOpenNow,
+            )
             .pointerInput(quickPanelOpen) {
                 var totalDrag = 0f
                 detectHorizontalDragGestures(
@@ -1329,11 +1351,15 @@ fun OutlineScreen(
                     // ужатия = видимая область, gap 10% считается от него.
                     .imePadding(),
             ) {
-                // S-058 FR-2 (T-310; достроено в T-311): скрытый держатель IME
-                // (1 dp) — единственный фокусируемый узел слоя; без него в
-                // composition нет ни слушателя клавиш, ни цели для тапа, и
-                // весь экранный слой outline (Alt+x, C-v, C-s) мёртв.
-                emacsHost.imeField()
+                // S-060 (T-329): хост ввода — KeyHostView; фокус на входе,
+                // экранная клавиатура — по тапу по контенту (P-003).
+                KeyHost(
+                    controller = hostController,
+                    keymap = outlineKm,
+                    onCommand = { name, source -> onHostCommand(name, source) },
+                    panelOwned = findOpen || dialogOpenNow,
+                    modifier = Modifier.testTag("outline-key-host"),
+                )
                 // S-038 FR-T2: the «tap a row» banner sits right under the top bar,
                 // above the error banners — it is the most transient state.
                 pendingCommandId?.let { id ->
@@ -1421,7 +1447,15 @@ fun OutlineScreen(
                 if (state is OutlineState.Loaded) {
                     OutlineActionRow(
                         narrowing = narrowing,
-                        onEdit = onEditAction,
+                        // T-329 (урок editorScan): ✎ уводит в редактор —
+                        // гасим фокус хоста ДО навигации, иначе Android
+                        // передаёт фокус утилизированного View корню и поле
+                        // редактора получает навязанный IME (первый Back
+                        // съедается клавиатурой).
+                        onEdit = {
+                            hostController.releaseFocusForNavigation()
+                            onEditAction?.invoke()
+                        },
                         onClearNarrowing = onClearNarrowing,
                     )
                 }
@@ -1462,7 +1496,7 @@ fun OutlineScreen(
                                 AppLog.event("ui.mx.open", attributes = mapOf("screen" to "outline"))
                             },
                             // S-058 FR-2 (T-310): тап по списку — клавиатура.
-                            onShowKeyboard = emacsHost.showKeyboard,
+                            onShowKeyboard = { hostController.showKeyboardFromTap() },
                             findIndex = outlineFindIndex,
                             findCount = outlineFindCount,
                             findFieldFocus = outlineFindFocus,
@@ -2750,3 +2784,15 @@ private fun NarrowingDialog(
 }
 
 private val PRIORITY_CHOICES = listOf('A', 'B', 'C')
+
+/**
+ * Карта клавиш outline (S-060, T-329): режим поверх root (страницы/isearch/
+ * C-g/M-x и префикс M-s с occur — T-313). Без буфера (`occurAvailable` =
+ * false) наследованный M-s поглощается — поверхность не принимает префикс.
+ */
+internal fun outlineKeymap(occurAvailable: Boolean): Keymap =
+    Keymaps.mode(KeyMode.OUTLINE).apply {
+        if (!occurAvailable) {
+            bind(Chord(KeyCode.S, alt = true), Binding.Absorb)
+        }
+    }

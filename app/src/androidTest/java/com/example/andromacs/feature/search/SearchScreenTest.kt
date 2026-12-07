@@ -1,6 +1,5 @@
 package com.example.andromacs.feature.search
 
-import androidx.compose.ui.input.key.Key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,8 +20,8 @@ import com.example.andromacs.core.index.IndexStatus
 import com.example.andromacs.core.parser.SearchMatchKind
 import com.example.andromacs.core.parser.SearchMode
 import com.example.andromacs.core.parser.SearchResult
-import com.example.andromacs.ui.keys.focusScreenKeys
-import com.example.andromacs.ui.keys.pressScreenKey
+import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.ui.keys.performKeyInput
 import com.example.andromacs.ui.keys.verticalScrollValue
 import com.example.andromacs.ui.theme.AndromacsTheme
 import kotlin.math.abs
@@ -255,26 +254,32 @@ class SearchScreenTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.focusScreenKeys()
         composeRule.onNodeWithTag("search-result-f0.org-1").assertIsDisplayed()
         assertEquals("список в начале", 0f, composeRule.verticalScrollValue("search-results"), 0.001f)
 
-        composeRule.pressScreenKey(Key.V, ctrl = true)
+        performKeyInput(KeyCode.V, ctrl = true)
+        composeRule.waitForIdle()
         val afterFirst = composeRule.verticalScrollValue("search-results")
         assertTrue("C-v листает вниз: $afterFirst", afterFirst > 0.5f)
         composeRule.onNodeWithTag("search-result-f0.org-1").assertDoesNotExist()
 
-        composeRule.pressScreenKey(Key.V, alt = true)
+        performKeyInput(KeyCode.V, alt = true)
+        composeRule.waitForIdle()
         assertTrue("M-v возвращает к началу", composeRule.verticalScrollValue("search-results") < 0.01f)
 
-        repeat(20) { composeRule.pressScreenKey(Key.V, ctrl = true) }
+        repeat(20) {
+            performKeyInput(KeyCode.V, ctrl = true)
+            composeRule.waitForIdle()
+        }
         val end = composeRule.verticalScrollValue("search-results")
         composeRule.onNodeWithTag("search-result-f79.org-80").assertIsDisplayed()
-        composeRule.pressScreenKey(Key.V, ctrl = true)
+        performKeyInput(KeyCode.V, ctrl = true)
+        composeRule.waitForIdle()
         val beyond = composeRule.verticalScrollValue("search-results")
         assertTrue("за последней строкей список не едет: $end → $beyond", abs(end - beyond) < 0.01f)
 
-        composeRule.pressScreenKey(Key.V, alt = true)
+        performKeyInput(KeyCode.V, alt = true)
+        composeRule.waitForIdle()
         assertTrue("M-v с конца листает вверх", composeRule.verticalScrollValue("search-results") < end)
     }
     @Test
@@ -287,13 +292,13 @@ class SearchScreenTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.focusScreenKeys()
         composeRule.onNodeWithTag("search-input").assertIsNotFocused()
-        composeRule.pressScreenKey(Key.S, ctrl = true)
+        performKeyInput(KeyCode.S, ctrl = true)
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("search-input").assertIsFocused()
 
         // C-r — тот же фокус в поле запроса (P-003 §3.4); C-g снимает фокус.
-        composeRule.pressScreenKey(Key.G, ctrl = true)
+        performKeyInput(KeyCode.G, ctrl = true)
         composeRule.waitForIdle()
     }
 }

@@ -48,6 +48,7 @@ import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.io.FileFingerprint
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SaveSuccess
+import com.example.andromacs.core.keys.KeyCode
 import com.example.andromacs.core.parser.OccurMatch
 import com.example.andromacs.core.parser.OrgParseConfig
 import com.example.andromacs.core.parser.RustOrgParserEngine
@@ -68,8 +69,8 @@ import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.feature.outline.OutlineDocumentRepository
 import com.example.andromacs.feature.outline.OutlineLoadResult
 import com.example.andromacs.feature.outline.OutlineRoute
-import com.example.andromacs.ui.keys.focusScreenKeys
-import com.example.andromacs.ui.keys.pressScreenKey
+import com.example.andromacs.ui.keys.assertHostNotFocused
+import com.example.andromacs.ui.keys.performKeyInput
 import com.example.andromacs.ui.keys.verticalScrollValue
 import com.example.andromacs.ui.navigation.BackSignals
 import com.example.andromacs.ui.navigation.DrawerHost
@@ -730,16 +731,8 @@ class OccurScreenTest {
         runOccur(outlineOccur, "body")
         waitOccurList()
 
-        // S-058 FR-2/§7: в read-only клавиатура — ПО ТАПУ по контенту; тап
-        // ставит фокус скрытому полю IME, после чего клавиши доходят.
-        composeRule.onNodeWithTag("occur-list").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("emacs-ime-field", useUnmergedTree = true).performKeyInput {
-            keyDown(Key.AltLeft)
-            keyDown(Key.X)
-            keyUp(Key.X)
-            keyUp(Key.AltLeft)
-        }
+        // S-060 (T-329): хост берёт фокус на входе; Alt+x — хук инъекции.
+        performKeyInput(KeyCode.X, alt = true)
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
         }
@@ -748,15 +741,11 @@ class OccurScreenTest {
         composeRule.onNodeWithTag("mx-item-isearch-forward", useUnmergedTree = true)
             .assertIsDisplayed()
 
-        // Модальный sheet владеет клавиатурой (S-058 FR-7) — экранный слой под
-        // ним не перехватывает.
-        composeRule.onNodeWithTag("emacs-ime-field", useUnmergedTree = true).performKeyInput {
-            keyDown(Key.CtrlLeft)
-            keyDown(Key.G)
-            keyUp(Key.G)
-            keyUp(Key.CtrlLeft)
-        }
+        // Модальный sheet владеет вводом (S-058 FR-7/S-060): фокус ушла с
+        // хоста при открытии (эффект clearFocus) — аппаратные клавиши до
+        // слоя не доходят, sheet остаётся.
         composeRule.waitForIdle()
+        composeRule.assertHostNotFocused("occur-key-host")
         composeRule.onNodeWithTag("mx-sheet").assertIsDisplayed()
     }
 
@@ -777,28 +766,31 @@ class OccurScreenTest {
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("occur-match-1").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.focusScreenKeys()
         assertTrue("последняя строка за экраном (lazy)", !hasOccurRow(119))
 
         val top = composeRule.verticalScrollValue("occur-list")
         assertEquals("список в начале", 0f, top, 0.001f)
 
-        composeRule.pressScreenKey(Key.V, ctrl = true)
+        performKeyInput(KeyCode.V, ctrl = true)
+        composeRule.waitForIdle()
         val afterFirst = composeRule.verticalScrollValue("occur-list")
         assertTrue("C-v листает вниз: $top → $afterFirst", afterFirst > 0.5f)
         // Перекрытие 2 строки: окно уехало меньше чем на две страницы, первая
         // строка — за экраном.
-        composeRule.pressScreenKey(Key.V, ctrl = true)
+        performKeyInput(KeyCode.V, ctrl = true)
+        composeRule.waitForIdle()
         val afterSecond = composeRule.verticalScrollValue("occur-list")
-        // Вторая страница тоже листает (шаг не сравниваем: высота viewport
-        // меняется, пока IME поднимается по тапу).
+        // Вторая страница тоже листает (экранная клавиатура не поднимается —
+        // инъекция, шаги стабильны).
         assertTrue("вторая страница тоже листает", afterSecond > afterFirst)
         assertTrue("первая строка уехала", !hasOccurRow(1))
 
         // Две страницы назад — начало списка; выше начала окно не едет
         // (клампинг).
-        composeRule.pressScreenKey(Key.V, alt = true)
-        composeRule.pressScreenKey(Key.V, alt = true)
+        performKeyInput(KeyCode.V, alt = true)
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.V, alt = true)
+        composeRule.waitForIdle()
         assertTrue(
             "M-v возвращает к началу (клампинг сверху)",
             composeRule.verticalScrollValue("occur-list") < 0.01f,
@@ -806,14 +798,19 @@ class OccurScreenTest {
         composeRule.waitUntil(5_000) { hasOccurRow(1) }
 
         // Конец списка: дальше последней строки окно не едет (без «прыжка»).
-        repeat(15) { composeRule.pressScreenKey(Key.V, ctrl = true) }
+        repeat(15) {
+            performKeyInput(KeyCode.V, ctrl = true)
+            composeRule.waitForIdle()
+        }
         composeRule.waitUntil(5_000) { hasOccurRow(119) }
         val end = composeRule.verticalScrollValue("occur-list")
-        composeRule.pressScreenKey(Key.V, ctrl = true)
+        performKeyInput(KeyCode.V, ctrl = true)
+        composeRule.waitForIdle()
         val beyond = composeRule.verticalScrollValue("occur-list")
         assertTrue("за последней строкей список не едет: $end → $beyond", abs(end - beyond) < 0.01f)
 
-        composeRule.pressScreenKey(Key.V, alt = true)
+        performKeyInput(KeyCode.V, alt = true)
+        composeRule.waitForIdle()
         assertTrue("M-v с конца листает вверх", composeRule.verticalScrollValue("occur-list") < end)
     }
 
@@ -1377,8 +1374,8 @@ class OccurScreenTest {
         waitOutline()
         runOccur(outlineOccur, "body")
         waitOccurList()
-        composeRule.focusScreenKeys()
-        composeRule.pressScreenKey(Key.S, ctrl = true)
+        performKeyInput(KeyCode.S, ctrl = true)
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("occur-find-bar").assertIsDisplayed()
 
         composeRule.onNodeWithTag("occur-find-input").performTextInput("body")

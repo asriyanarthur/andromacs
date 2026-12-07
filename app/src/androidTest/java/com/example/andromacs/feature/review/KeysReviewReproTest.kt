@@ -27,7 +27,6 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
@@ -42,6 +41,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveOutcome
+import com.example.andromacs.core.keys.KeyCode
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventLog
 import com.example.andromacs.core.logging.LogRecord
@@ -74,8 +74,12 @@ import com.example.andromacs.feature.search.SearchUiState
 import com.example.andromacs.feature.versions.VersionContentState
 import com.example.andromacs.feature.versions.VersionItem
 import com.example.andromacs.feature.versions.VersionViewScreen
-import com.example.andromacs.ui.keys.focusScreenKeys
-import com.example.andromacs.ui.keys.pressScreenKey
+import com.example.andromacs.ui.keys.KeyHostRegistry
+import com.example.andromacs.ui.keys.assertHostFocused
+import com.example.andromacs.ui.keys.hostHasFocus
+import com.example.andromacs.ui.keys.performImeText
+import com.example.andromacs.ui.keys.performKeyInput
+import com.example.andromacs.ui.keys.toKeyCode
 import com.example.andromacs.ui.keys.verticalScrollValue
 import com.example.andromacs.ui.list.ListCursor
 import com.example.andromacs.ui.theme.AndromacsTheme
@@ -154,19 +158,6 @@ class KeysReviewReproTest {
         composeRule.waitForIdle()
     }
 
-    /** `Ctrl`/`Alt` + [key] через корень — путь фокуса, как у реальной клавиатуры. */
-    private fun pressRoot(key: Key, ctrl: Boolean = false, alt: Boolean = false, settle: Boolean = true) {
-        composeRule.onRoot().performKeyInput {
-            if (ctrl) keyDown(Key.CtrlLeft)
-            if (alt) keyDown(Key.AltLeft)
-            keyDown(key)
-            keyUp(key)
-            if (alt) keyUp(Key.AltLeft)
-            if (ctrl) keyUp(Key.CtrlLeft)
-        }
-        if (settle) composeRule.waitForIdle()
-    }
-
     /** Системная клавиатура сейчас показана? (`dumpsys input_method`, `mInputShown`). */
     private fun imeShown(): String {
         val descriptor = InstrumentationRegistry.getInstrumentation().uiAutomation
@@ -206,7 +197,7 @@ class KeysReviewReproTest {
         dateText = "06.12.2026 12:00",
     )
 
-    private fun setVersion(text: String, focusHiddenField: Boolean = true) {
+    private fun setVersion(text: String) {
         var findOpen by mutableStateOf(false)
         composeRule.setContent {
             AndromacsTheme {
@@ -221,7 +212,6 @@ class KeysReviewReproTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("version-view").assertIsDisplayed()
-        if (focusHiddenField) composeRule.focusScreenKeys()
     }
 
     // ---- D-1. M-x isearch-forward в палитре версии — мёртвая команда --------
@@ -232,7 +222,8 @@ class KeysReviewReproTest {
         // S-058 FR-8: в палитре только применимые команды. Выбор isearch в M-x
         // открывает мини-панель поиска (то же, что C-s).
         setVersion("* Headline one\nbody alpha\n")
-        composeRule.pressScreenKey(Key.X, alt = true)
+        performKeyInput(KeyCode.X, alt = true)
+        composeRule.waitForIdle()
         assertTrue("палитра версии открылась", waitTag("mx-sheet"))
         composeRule.onNodeWithTag("mx-item-isearch-forward", useUnmergedTree = true).performClick()
         composeRule.waitForIdle()
@@ -247,16 +238,20 @@ class KeysReviewReproTest {
 
     // ---- D-8. Тап по снимку не поднимает экранную клавиатуру -----------------
 
-    /** Опорная точка: скрытое IME-поле слоя клавиатуру поднимает (метод верен). */
+    /** Опорная точка: showKeyboard хоста поднимает экранную клавиатуру (метод верен). */
     @Test
     fun control_version_hiddenImeField_raisesTheOnScreenKeyboard() {
-        setVersion("* Headline one\nbody alpha\n", focusHiddenField = false)
-        assertTrue("до тапа клавиатуры нет: ${imeShown()}", !imeShown().endsWith("true"))
-        composeRule.focusScreenKeys()
+        setVersion("* Headline one\nbody alpha\n")
+        assertTrue("до вызова клавиатуры нет: ${imeShown()}", !imeShown().endsWith("true"))
+        composeRule.runOnUiThread {
+            val host = KeyHostRegistry.current() ?: error("хост версии не скомпозирован")
+            check(host.view?.requestFocus() == true) { "фокус не взят" }
+            check(host.view!!.showKeyboard()) { "showSoftInput не принят" }
+        }
         composeRule.mainClock.advanceTimeBy(1_500)
         Thread.sleep(1_200)
         assertTrue(
-            "контроль: фокус скрытого IME-поля показывает клавиатуру; ${imeShown()}",
+            "контроль: showKeyboard хоста поднимает клавиатуру; ${imeShown()}",
             imeShown().endsWith("true"),
         )
     }
@@ -266,7 +261,7 @@ class KeysReviewReproTest {
         // S-058 FR-2: «Клавиатура в read-only показывается по тапу по контенту»;
         // §7: тап ставит point. На телефоне без физической клавиатуры это
         // единственный вход в клавиши снимка (C-SPC/M-w/C-v/Alt+x).
-        setVersion("* Headline one\nbody alpha\n", focusHiddenField = false)
+        setVersion("* Headline one\nbody alpha\n")
         composeRule.onNodeWithTag("version-view").performClick()
         composeRule.mainClock.advanceTimeBy(1_500)
         Thread.sleep(1_200)
@@ -284,7 +279,7 @@ class KeysReviewReproTest {
         val padTopPx = 8f * composeRule.density.density
         val cuts = mutableListOf<Int>()
         repeat(5) {
-            composeRule.pressScreenKey(Key.V, ctrl = true)
+            performKeyInput(KeyCode.V, ctrl = true)
             composeRule.waitForIdle()
             val node = composeRule.onNodeWithTag("version-view").fetchSemanticsNode()
             val layouts = mutableListOf<TextLayoutResult>()
@@ -358,8 +353,7 @@ class KeysReviewReproTest {
         // матч»), T-312 п.1/AC-2/dogfood 6: повторный C-s при вводе — следующий
         // матч, C-r — предыдущий. «home» в документе два раза.
         setOutline()
-        composeRule.focusScreenKeys()
-        composeRule.pressScreenKey(Key.S, ctrl = true)
+        performKeyInput(KeyCode.S, ctrl = true)
         assertTrue("C-s открыл панель", waitTag("outline-find-bar"))
         composeRule.onNodeWithTag("outline-find-input").performTextInput("home")
         composeRule.waitForIdle()
@@ -388,10 +382,9 @@ class KeysReviewReproTest {
         // T-311 п.3: «после пиксельной прокрутки верхний край доводится до
         // границы первой видимой строки»; dogfood 3: «верхняя строка всегда целая».
         val listState = setOutline(longOutline)
-        composeRule.focusScreenKeys()
         val report = StringBuilder()
         repeat(6) {
-            composeRule.pressScreenKey(Key.V, ctrl = true)
+            performKeyInput(KeyCode.V, ctrl = true)
             settleScroll()
             composeRule.runOnIdle {
                 val first = listState.layoutInfo.visibleItemsInfo.first()
@@ -414,25 +407,25 @@ class KeysReviewReproTest {
         }
     }
 
-    // ---- D-10. Аппаратные клавиши: до тапа и после C-g слой мёртв ------------
+    // ---- D-10. Клавиши read-only экрана: до тапа и после C-g слой жив -------
 
-    // Ждёт решения владельца (OQ-055, docs/OPEN-QUESTIONS.md): FR-2 требует
-    // «focusable-корень», урок T-310 его запрещает (корень с `focusable()`
-    // перехватывает системный «Назад»). Безопасная половина сделана: с
-    // подключённой аппаратной клавиатурой держатель ввода получает фокус на
-    // входе, после C-g и закрытия панели фокус возвращается ему. До решения
-    // тест на «клавиши до первого тапа» на устройстве без аппаратной
-    // клавиатуры выключен.
-    @org.junit.Ignore("OQ-055: клавиши read-only экрана до первого тапа — ждёт решения владельца")
+    // OQ-055 закрыт (S-060, решение владельца — единый слой ввода P-006):
+    // KeyHostView берёт фокус на входе программно (спайк T-325: IME-привязка
+    // без show()), аппаратные клавиши работают от входа; тап нужен только
+    // ЭКРАННОЙ клавиатуре (P-003). Прежний @Ignore снят в T-329.
     @Test
     fun d10_outline_hardwareCtrlV_beforeAnyTap_scrollsTheList() {
-        // S-058 FR-2: «Каждая из семи поверхностей имеет focusable-корень» —
-        // аппаратные клавиши работают с входа на экран, без предварительного
-        // тапа (тап нужен только для ЭКРАННОЙ клавиатуры).
+        // S-058 FR-2 / S-060: аппаратные клавиши работают с входа на экран,
+        // без предварительного тапа (тап — только для экранной клавиатуры).
+        // Свидетельство «без тапа» — фокус хоста на входе: аппаратное
+        // key-событие идёт в окно и достаётся сфокусированному View.
         val listState = setOutline(longOutline)
-        pressRoot(Key.V, ctrl = true)
+        composeRule.waitForIdle()
+        composeRule.assertHostFocused("outline-key-host")
+        performKeyInput(KeyCode.V, ctrl = true)
+        composeRule.waitForIdle()
         assertTrue(
-            "D-10: аппаратный C-v работает до первого тапа (FR-2: focusable-корень); " +
+            "D-10: аппаратный C-v работает до первого тапа (фокус хоста на входе); " +
                 "firstVisibleItemIndex=${listState.firstVisibleItemIndex}",
             listState.firstVisibleItemIndex > 0,
         )
@@ -444,18 +437,18 @@ class KeysReviewReproTest {
         // клавиатура с той же семантикой. После C-g (панель закрыта) следующий
         // аппаратный C-s обязан открыть панель снова — без лишнего тапа.
         setOutline()
-        composeRule.focusScreenKeys()
-        composeRule.pressScreenKey(Key.S, ctrl = true)
+        performKeyInput(KeyCode.S, ctrl = true)
         assertTrue(waitTag("outline-find-bar"))
         composeRule.onNodeWithTag("outline-find-input").performTextInput("home")
         pressOn("outline-find-input", Key.G, ctrl = true)
         assertTrue("C-g закрыл панель", !exists("outline-find-bar"))
 
-        pressRoot(Key.S, ctrl = true)
+        // Фокус вернулся хосту (эффект T-329) — C-s снова открывает панель.
+        composeRule.waitForIdle()
+        composeRule.assertHostFocused("outline-key-host")
+        performKeyInput(KeyCode.S, ctrl = true)
         assertTrue(
-            "D-10: аппаратный C-s при закрытой панели снова её открывает (T-312 п.1); " +
-                "после C-g фокус не вернулся держателю слоя (emacs-ime-field focused=" +
-                "${focused("emacs-ime-field")})",
+            "D-10: аппаратный C-s при закрытой панели снова её открывает (T-312 п.1)",
             waitTag("outline-find-bar", 2_000),
         )
     }
@@ -464,8 +457,7 @@ class KeysReviewReproTest {
     @Test
     fun control_outline_ctrlV_inFindInput_pastes() {
         setOutline()
-        composeRule.focusScreenKeys()
-        composeRule.pressScreenKey(Key.S, ctrl = true)
+        performKeyInput(KeyCode.S, ctrl = true)
         assertTrue(waitTag("outline-find-bar"))
         composeRule.onNodeWithTag("outline-find-input").performClick()
         setClipboard("zzq")
@@ -504,8 +496,8 @@ class KeysReviewReproTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.focusScreenKeys()
-        composeRule.pressScreenKey(Key.V, ctrl = true)
+        performKeyInput(KeyCode.V, ctrl = true)
+        composeRule.waitForIdle()
         val paged = composeRule.verticalScrollValue("search-results")
         assertTrue("C-v у контента листает результаты: $paged", paged > 0.5f)
 
@@ -565,8 +557,10 @@ class KeysReviewReproTest {
 
     /**
      * Повестка из четырёх строк (Overdue / Today / Week / No date) с hoisted-
-     * панелью isearch. Фокус — корень экрана (как при входе); [settleEntry]
-     * проматывает стартовый цикл подъёма клавиатуры (6 × 120 мс, S-053 FR-9).
+     * панелью isearch. S-060 (T-328): хост берёт фокус сам — RequestFocus
+     * корня больше не нужен (и невозможен: корень не focusable, урок T-310);
+     * [settleEntry] проматывает стартовый цикл подъёма клавиатуры
+     * (6 × 120 мс, S-053 FR-9).
      */
     private fun setAgendaSearch(
         settleEntry: Boolean = true,
@@ -608,8 +602,6 @@ class KeysReviewReproTest {
                 )
             }
         }
-        composeRule.onNodeWithTag("agenda-keyboard-root")
-            .performSemanticsAction(SemanticsActions.RequestFocus)
         composeRule.waitForIdle()
         if (settleEntry) settleAgendaEntry()
         return harness
@@ -625,7 +617,9 @@ class KeysReviewReproTest {
     }
 
     private fun openAgendaSearch(key: Key = Key.S) {
-        pressRoot(key, ctrl = true)
+        // S-060 (FR-11): хук инъекции — аппаратный C-s/C-r хоста повестки.
+        performKeyInput(key.toKeyCode(), ctrl = true)
+        composeRule.waitForIdle()
         assertTrue("$key открыл панель isearch", waitTag("agenda-search-panel"))
     }
 
@@ -685,11 +679,10 @@ class KeysReviewReproTest {
         }
         settleAgendaEntry()
         val inputFocused = focused("agenda-search-input")
-        val imeFieldFocused = focused("agenda-ime-field")
+        val hostFocused = composeRule.hostHasFocus("agenda-key-host")
         assertTrue(
             "D-5: Alt+x при открытой панели isearch инертен (FR-4): mx-sheet открыт=$sheetOpened; " +
-                "после закрытия палитры фокус у поля поиска=$inputFocused " +
-                "(у скрытого IME-поля=$imeFieldFocused)",
+                "фокус у поля поиска=$inputFocused (у хоста ввода=$hostFocused)",
             !sheetOpened && inputFocused,
         )
     }
@@ -705,10 +698,10 @@ class KeysReviewReproTest {
         openAgendaSearch()
         settleAgendaEntry()
         val inputFocused = focused("agenda-search-input")
-        val imeFieldFocused = focused("agenda-ime-field")
+        val hostFocused = composeRule.hostHasFocus("agenda-key-host")
         assertTrue(
             "D-11: после C-s, нажатого сразу после входа на повестку, фокус остаётся " +
-                "в поле поиска: searchInput=$inputFocused, hiddenImeField=$imeFieldFocused",
+                "в поле поиска: searchInput=$inputFocused, хост ввода=$hostFocused",
             inputFocused,
         )
     }
@@ -738,8 +731,10 @@ class KeysReviewReproTest {
         // деактивирует регион. Прыжок поиска не должен превращать старый mark
         // в растянутый на пол-списка активный регион.
         val harness = setAgendaSearch()
-        pressRoot(Key.N)
-        pressRoot(Key.Spacebar, ctrl = true)
+        performKeyInput(KeyCode.N)
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        composeRule.waitForIdle()
         assertTrue("C-SPC поставил mark (modeline региона)", exists("agenda-mark-modeline"))
 
         openAgendaSearch()
@@ -795,13 +790,16 @@ class KeysReviewReproTest {
             state = AgendaUiState(groups = AgendaGroups(today = rows), loading = false, today = today),
         )
         composeRule.waitUntil(5_000) { exists("agenda-row-a.org-0") }
-        repeat(11) { pressRoot(Key.N) }
+        repeat(11) {
+            performKeyInput(KeyCode.N)
+            composeRule.waitForIdle()
+        }
         assertEquals("курсор на Row 10", 10, lineOf(harness.state().cursorKey))
 
         // Страница идёт animation'ом: на середине список перезагружается —
         // выше появляются 30 новых просроченных строк.
         composeRule.mainClock.autoAdvance = false
-        pressRoot(Key.V, ctrl = true, settle = false)
+        performKeyInput(KeyCode.V, ctrl = true)
         composeRule.mainClock.advanceTimeBy(120)
         val overdue = (100 until 130).map { index ->
             agendaEntry("Fresh $index", line = index, due = today.minusDays(1))
@@ -850,11 +848,10 @@ class KeysReviewReproTest {
         // S-058 §4.2: «Outline → C-s: открывается панель «Найти»; повтор —
         // следующий матч»; T-312 dogfood 6: «Ctrl+s открывает «Найти», ещё
         // Ctrl+s при вводе — следующий матч». Набранный сразу после C-s текст
-        // обязан попадать в запрос (панель изearch принимает фокус — как в
+        // обязан попадать в запрос (панель isearch принимает фокус — как в
         // повестке и на снимке версии), а не пропадать в скрытом держателе.
         setOutline()
-        composeRule.focusScreenKeys()
-        composeRule.pressScreenKey(Key.S, ctrl = true)
+        performKeyInput(KeyCode.S, ctrl = true)
         assertTrue("C-s открыл панель", waitTag("outline-find-bar"))
         val outcome = typeIntoFocusedField("outline-find-count", "outline-find-input", "door")
         assertTrue(
@@ -875,8 +872,8 @@ class KeysReviewReproTest {
             AndromacsTheme { ClocktableScreen(snapshot = report, onClose = {}) }
         }
         composeRule.waitUntil(5_000) { exists("clocktable-table") }
-        composeRule.focusScreenKeys()
-        composeRule.pressScreenKey(Key.S, ctrl = true)
+        performKeyInput(KeyCode.S, ctrl = true)
+        composeRule.waitForIdle()
         assertTrue("C-s открыл панель", waitTag("clocktable-find-panel"))
         val outcome = typeIntoFocusedField("clocktable-find-count", "clocktable-find-input", "Headline")
         assertTrue(

@@ -1,5 +1,7 @@
 package com.example.andromacs.ui.keys
 
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -15,12 +17,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.andromacs.core.keys.InputSource
+import com.example.andromacs.core.keys.KeyCode
 import com.example.andromacs.core.keys.KeyInput
 import com.example.andromacs.core.keys.KeyMode
 import com.example.andromacs.core.keys.Keymap
 import com.example.andromacs.core.keys.Keymaps
+import com.example.andromacs.core.keys.Mods
 import com.example.andromacs.core.keys.PendingPrefix
 import com.example.andromacs.core.keys.Resolution
 import com.example.andromacs.core.logging.AppLog
@@ -56,9 +68,24 @@ object KeyHostRegistry {
 
     fun performKeyInput(input: KeyInput): Boolean {
         val host = controller ?: return false
-        host.inject(input)
+        // Инструментальные тесты зовут хук с instr-потока; настоящие
+        // key-события/коммиты приходят на main — команды поверхностей трогают
+        // View-иерархию (FocusRequester), синхронно ждём main (урок
+        // SearchScreenTest.ctrlS, T-329: CalledFromWrongThreadException).
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            host.inject(input)
+        } else {
+            val done = CountDownLatch(1)
+            mainHandler.post {
+                runCatching { host.inject(input) }
+                done.countDown()
+            }
+            done.await(5, TimeUnit.SECONDS)
+        }
         return true
     }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
 }
 
 /**
@@ -81,6 +108,15 @@ class KeyHostController(val screen: String, initialKeymap: Keymap) {
     var onCommand: (name: String, source: InputSource) -> Unit = { _, _ -> }
     var pending: PendingPrefix? = null
     var view: KeyHostView? = null
+
+    /**
+     * Экранная клавиатура поднималась тапом по контенту (P-003): после
+     * закрытия диалога/панели поднять её снова, только если была до них —
+     * паттерн T-328 (повестка поднимала по `imeRequested`). Читают
+     * фокус-эффекты поверхностей (T-329).
+     */
+    var keyboardShownByTap: Boolean = false
+        private set
 
     fun inject(input: KeyInput) {
         val now = SystemClock.elapsedRealtime()
@@ -128,12 +164,75 @@ class KeyHostController(val screen: String, initialKeymap: Keymap) {
             view?.resetInputState()
         }
     }
+
+    /**
+     * Тап по контенту read-only поверхности (P-003/S-058 FR-2): фокус у
+     * хоста уже есть (взят на входе) — поднимаем клавиатуру одним вызовом.
+     * На снимке версии тап фокусирует само read-only поле — фокус
+     * возвращаем хосту явно, как прежний держатель (requestFocus + show).
+     * Подъём запоминается ([keyboardShownByTap]) — для возврата клавиатуры
+     * после диалога (T-329).
+     */
+    fun showKeyboardFromTap() {
+        keyboardShownByTap = true
+        view?.let { host ->
+            runCatching { host.requestFocus() }
+            host.showKeyboard()
+        }
+    }
+
+    fun hideKeyboard() {
+        view?.hideKeyboard()
+    }
+
+    /**
+     * Выход с экрана в другой экран по тапу/команде (T-329, урок
+     * editorScan): погасить фокус хоста ДО того, как экран уйдёт из
+     * композиции — утилизация СФОКУСИРОВАННОГО View передаёт Android-фокус
+     * корню, и Compose выдаёт «initial focus» первому фокусируемому узлу
+     * следующего экрана (поле редактора): IME всплывает сам, а первый
+     * «Назад» съедается клавиатурой. Вызывается из колбэков навигации,
+     * покидающих host-экран (прыжки в строки, редактирование).
+     */
+    fun releaseFocusForNavigation() {
+        view?.clearFocus()
+    }
 }
 
 internal fun journalSource(source: InputSource): String = when (source) {
     InputSource.HARDWARE -> "hardware"
     InputSource.IME, InputSource.CONTEXT -> "ime"
 }
+
+/**
+ * Экранные `C-s`/`C-r`/`C-g` при фокусе в поле панели read-only поверхности
+ * (S-058 FR-7, T-329): аппаратные клавиши идут в KeyHostView напрямую, но
+ * поле панели — Compose-узел: этот слушатель пересылает только экранные
+ * клавиши в тот же контроллер (режим PANEL), буквы уходят в поле.
+ *
+ * [enabled] — панель открыта и диалог не поверх неё (диалог владеет всем).
+ */
+fun Modifier.panelKeysForward(controller: KeyHostController, enabled: Boolean): Modifier =
+    onPreviewKeyEvent { event ->
+        if (!enabled || event.type != KeyEventType.KeyDown || !event.isCtrlPressed) {
+            return@onPreviewKeyEvent false
+        }
+        when (event.key) {
+            Key.S -> {
+                controller.inject(KeyInput.key(KeyCode.S, Mods(ctrl = true)))
+                true
+            }
+            Key.R -> {
+                controller.inject(KeyInput.key(KeyCode.R, Mods(ctrl = true)))
+                true
+            }
+            Key.G -> {
+                controller.inject(KeyInput.key(KeyCode.G, Mods(ctrl = true)))
+                true
+            }
+            else -> false
+        }
+    }
 
 /**
  * Compose-обёртка хоста (S-060 FR-1, T-327): невидимый (1 dp) focusable
@@ -174,7 +273,16 @@ fun KeyHost(
 
     DisposableEffect(Unit) {
         KeyHostRegistry.install(controller)
-        onDispose { KeyHostRegistry.uninstall(controller) }
+        onDispose {
+            // Focus-гигиена (T-329, урок editorScan): погасить фокус ДО
+            // отцепления View — иначе окно передаёт его корню
+            // (AndroidComposeView), IMM держит fallback-коннект и съедает
+            // первый «Назад» следующего экрана.
+            val view = controller.view
+            controller.view = null
+            if (view?.hasFocus() == true) view.clearFocus()
+            KeyHostRegistry.uninstall(controller)
+        }
     }
 
     // Вход: фокус у хоста без show() — привязка IME (спайк T-325).
@@ -195,6 +303,15 @@ fun KeyHost(
                     view.setOnFocusChangeListener { _, focused -> hostHasFocus = focused }
                     controller.view = view
                 }
+        },
+        onRelease = { view ->
+            // Focus-гигиена (T-329, урок editorScan): View освобождается —
+            // гасим фокус и фокусируемость ДО отцепления от окна: иначе
+            // Android передаёт фокус корню (AndroidComposeView), IMM держит
+            // fallback-коннект и первый «Назад» следующего экрана съедается.
+            view.isFocusable = false
+            view.isFocusableInTouchMode = false
+            view.clearFocus()
         },
     )
 }

@@ -46,10 +46,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.mx.MxPaletteSheet
-import com.example.andromacs.ui.keys.EmacsScreenKey
-import com.example.andromacs.ui.keys.ScreenSurface
+import com.example.andromacs.core.keys.Binding
+import com.example.andromacs.core.keys.Chord
+import com.example.andromacs.core.keys.InputSource
+import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.core.keys.KeyMode
+import com.example.andromacs.core.keys.Keymap
+import com.example.andromacs.core.keys.Keymaps
+import com.example.andromacs.ui.keys.KeyHost
+import com.example.andromacs.ui.keys.KeyHostController
 import com.example.andromacs.ui.keys.animateScrollPage
-import com.example.andromacs.ui.keys.rememberEmacsKeyboardHost
+import com.example.andromacs.ui.keys.panelKeysForward
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -162,57 +169,53 @@ fun SearchScreen(
     // S-058 FR-1/FR-4 (T-310): клавиатурный слой — Alt+x открывает палитру;
     // C-s переводит фокус в поле запроса; C-g снимает фокус/клавиатуру.
     var queryFocus by remember { mutableStateOf<androidx.compose.ui.focus.FocusRequester?>(null) }
-    // S-058 FR-7 (ревью D-3): пока фокус в поле запроса, панель «владеет»
+    // S-058 FR-7 (ревью D-3): пока фокус в поле запроса, оно «владеет»
     // клавиатурой — C-v/M-v остаются системной вставкой, а не страницей.
     var queryFocused by remember { mutableStateOf(false) }
-    var emacsHostRef by remember { mutableStateOf<com.example.andromacs.ui.keys.EmacsKeyboardHost?>(null) }
     // S-058 FR-3 (T-311): общий ScrollState обоих списков результатов
     // (файловый и контентный) — страницы `C-v`/`M-v`.
     val pageScope = rememberCoroutineScope()
     val resultsListState = rememberLazyListState()
-    val emacsHost = rememberEmacsKeyboardHost(
-        surface = ScreenSurface.SEARCH,
-        panelOpen = queryFocused,
-        dialogOpen = mxSheetOpen,
-    ) { key, source ->
-        when (key) {
-            EmacsScreenKey.MX -> {
-                mxSheetOpen = true
-                AppLog.event(
-                    "ui.mx.open",
-                    attributes = mapOf("screen" to "search", "source" to source),
-                )
-                true
-            }
-            EmacsScreenKey.ISEARCH_FORWARD -> {
-                // FR-5: результаты поиска — фокус в поле запроса.
-                queryFocus?.requestFocus()
-                true
-            }
-            EmacsScreenKey.KEYBOARD_QUIT -> {
-                emacsHostRef?.hideKeyboard()
-                true
-            }
-            // C-r (P-003 §3.4): тот же фокус в поле запроса — экран и есть isearch.
-            EmacsScreenKey.ISEARCH_BACKWARD -> {
-                queryFocus?.requestFocus()
-                true
-            }
-            // S-058 FR-3 (T-311): страницы — окно результатов едет на
-            // `visible − 2` строки; пока фокус в поле запроса — системная
-            // вставка (FR-7): слой слушает корень, поэтому панель = «фокус
-            // в поле запроса».
-            EmacsScreenKey.PAGE_DOWN -> {
+    // S-060 (T-329): хост ввода KeyHostView (был EmacsKeyboardHost + поле
+    // 1 dp): клавиши работают на входе без тапа (OQ-055); «панель» поиска —
+    // само поле запроса (queryFocused), у поиска не было `M-s o` — префикс
+    // гасится поглощением. Журнал — в хосте (`ui.search.key`, `ui.mx.open
+    // screen=search`), формат прежний.
+    val searchKm = remember { searchKeymap() }
+    val hostController = remember { KeyHostController("search", searchKm) }
+
+    /**
+     * Исполнение команд хоста (S-058, имена = прежние журнальные):
+     * `Alt+x` — палитра, `C-s`/`C-r` (P-003 §3.4) — фокус в поле запроса
+     * (экран и есть isearch), `C-g` гасит клавиатуру, `C-v`/`M-v` — окно
+     * результатов страницей (T-311).
+     */
+    fun onHostCommand(name: String, source: InputSource) {
+        when (name) {
+            Keymaps.CMD_MX -> mxSheetOpen = true
+            Keymaps.CMD_ISEARCH_FORWARD -> queryFocus?.requestFocus()
+            Keymaps.CMD_ISEARCH_BACKWARD -> queryFocus?.requestFocus()
+            Keymaps.CMD_KEYBOARD_QUIT -> hostController.hideKeyboard()
+            Keymaps.CMD_SCROLL_UP ->
                 pageScope.launch { resultsListState.animateScrollPage(down = true) }
-                true
-            }
-            EmacsScreenKey.PAGE_UP -> {
+            Keymaps.CMD_SCROLL_DOWN ->
                 pageScope.launch { resultsListState.animateScrollPage(down = false) }
-                true
-            }
         }
     }
-    LaunchedEffect(emacsHost) { emacsHostRef = emacsHost }
+    // S-060 (T-329): фокус-менеджмент — паттерн повестки/outline (T-328):
+    // диалог (палитра) гасит IME-связь хоста — первый Back закрывает её
+    // (FR-10); после закрытия фокус возвращается хосту (клавиши без
+    // повторного тапа); поле запроса владеет вводом, пока в фокусе (D-3).
+    LaunchedEffect(mxSheetOpen) {
+        when {
+            mxSheetOpen -> {
+                hostController.view?.hideKeyboard()
+                hostController.view?.clearFocus()
+            }
+            !queryFocused -> runCatching { hostController.view?.requestFocus() }
+            else -> Unit
+        }
+    }
     val mxCommands = remember(onSwitchToBuffer, onKillBuffer, onOpenBuffers) {
         MxCommands.forSearch().filter { command ->
             when (command.id) {
@@ -243,7 +246,14 @@ fun SearchScreen(
         )
     }
     Scaffold(
-        modifier = modifier.fillMaxSize().then(emacsHost.rootModifier),
+        modifier = modifier
+            .fillMaxSize()
+            // S-060 (T-329): экранные C-s/C-r/C-g при фокусе в поле запроса
+            // (FR-7); аппаратные при фокусе хоста идут в View напрямую.
+            .panelKeysForward(
+                hostController,
+                enabled = queryFocused && !mxSheetOpen,
+            ),
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.search_title)) },
@@ -273,9 +283,15 @@ fun SearchScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp),
         ) {
-            // S-058 FR-2 (T-310): скрытый держатель IME (1 dp) — экранная
-            // клавиатура по тапу; C-s переводит фокус в поле запроса.
-            emacsHost.imeField()
+            // S-060 (T-329): хост ввода — KeyHostView; фокус на входе —
+            // клавиши работают без тапа (P-003: клавиатура — тапом в поле).
+            KeyHost(
+                controller = hostController,
+                keymap = searchKm,
+                onCommand = { name, source -> onHostCommand(name, source) },
+                panelOwned = queryFocused || mxSheetOpen,
+                modifier = Modifier.testTag("search-key-host"),
+            )
             val queryFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
             LaunchedEffect(Unit) { queryFocus = queryFocusRequester }
             OutlinedTextField(
@@ -402,7 +418,7 @@ fun SearchScreen(
                         // поднимает экранную клавиатуру (как в outline/occur);
                         // строка результата открывает файл сама.
                         .pointerInput(Unit) {
-                            detectTapGestures(onTap = { emacsHost.showKeyboard() })
+                            detectTapGestures(onTap = { hostController.showKeyboardFromTap() })
                         }
                         .testTag("search-results"),
                     contentPadding = PaddingValues(vertical = 8.dp),
@@ -771,3 +787,13 @@ private fun SearchEmpty(text: String, modifier: Modifier = Modifier) {
         )
     }
 }
+
+/**
+ * Карта клавиш поиска (S-060, T-329): режим поверх общего root (страницы/
+ * isearch/`C-g`/`M-x`). У поиска не было `M-s o` — наследованный префикс
+ * поглощается (поверхность не принимает его, как раньше).
+ */
+internal fun searchKeymap(): Keymap =
+    Keymaps.mode(KeyMode.SEARCH).apply {
+        bind(Chord(KeyCode.S, alt = true), Binding.Absorb)
+    }
