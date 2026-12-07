@@ -1,5 +1,6 @@
 package com.example.andromacs.feature.editor
 
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -37,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -46,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,11 +62,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -97,6 +98,11 @@ import com.example.andromacs.core.emacs.EmacsExportPath
 import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveErrorCode
+import com.example.andromacs.core.keys.InputSource
+import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.core.keys.KeyInput
+import com.example.andromacs.core.keys.Keymaps
+import com.example.andromacs.core.keys.Mods
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OrgFaceScanner
 import com.example.andromacs.core.parser.OrgFaceSpan
@@ -128,7 +134,10 @@ import com.example.andromacs.feature.projectreplace.ProjectReplaceSession
 import com.example.andromacs.feature.projectreplace.ProjectReplaceState
 import com.example.andromacs.ui.edit.KillRing
 import com.example.andromacs.ui.edit.Region
-import com.example.andromacs.ui.keys.MetaPrefix
+import com.example.andromacs.ui.keys.AndroidKeys
+import com.example.andromacs.ui.keys.KeyHostController
+import com.example.andromacs.ui.keys.KeyHostRegistry
+import com.example.andromacs.ui.keys.journalSource
 import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.scroll.MatchScrollPosition
 import com.example.andromacs.ui.theme.AppMono
@@ -1240,11 +1249,24 @@ private fun EditorContent(
     // S-059 FR-4/§7 (T-314): «Mark is not set» — авто-скрывающийся баннер
     // (паттерн editor-mx-no-headline), без модального диалога.
     var noMarkBanner by remember { mutableStateOf(false) }
-    // S-058 FR-6 (T-313): префикс `M-s` (occur) между key-событием и
-    // IME-коммитом; тик — рекомпозиция поля после отклонённого коммита.
-    val metaPrefix = remember { MetaPrefix() }
-    // Открытие панели/диалога сбрасывает префикс (S-058 FR-6).
-    LaunchedEffect(findPanelOpen) { metaPrefix.reset() }
+    // S-060 (T-330): редактор — не KeyHostView-поверхность (FR-7):
+    // `BasicTextField` остаётся владельцем фокуса/InputConnection
+    // (IME-композиция, selection handles, a11y). KeyHostController — только
+    // конвейер: Keymap EDITOR-режима, префикс `M-s` (T-313, замена
+    // собственного MetaPrefix) и тест-хук KeyHostRegistry (FR-11).
+    // Журнал команд — runEditorCommand (прежний `ui.editor.emacs_key`;
+    // M-x — `ui.mx.open` в контроллере, S-058 FR-4).
+    val editorKm = remember(onOccur != null) { editorKeymap(onOccur != null) }
+    val hostController = remember { KeyHostController("editor", editorKm) }
+    DisposableEffect(Unit) {
+        KeyHostRegistry.install(hostController)
+        onDispose { KeyHostRegistry.uninstall(hostController) }
+    }
+    // Открытие панели/диалога сбрасывает ожидающий префикс (S-058 FR-6,
+    // T-313); смена экрана чистит состояние вместе с remember.
+    LaunchedEffect(findPanelOpen, mxSheetOpen, mxPlanning, pendingDatePick, replaceSession != null) {
+        hostController.pending = null
+    }
     var imeResyncTick by remember { mutableIntStateOf(0) }
     val clipboard = LocalClipboardManager.current
     LaunchedEffect(noMarkBanner) {
@@ -2184,13 +2206,15 @@ private fun EditorContent(
     }
 
     /**
-     * Диспетчер Emacs-команд (S-047 FR-1). Motion — в VM; isearch — панель
-     * поиска (открыть / листать); C-g — стоп обхода replace → закрыть панель
-     * поиска → снять залипшие модификаторы (порядок отмены). `true` — команда
-     * исполнена (клавиша потреблена).
+     * Диспетчер команд Keymap (S-047 FR-1; S-060 T-330 — вход по ИМЕНИ
+     * команды, биндинги — режим EDITOR, имена = прежние журнальные logName
+     * `EmacsKey`, mark/kill-ring — реестр M-x). Motion — в VM; isearch —
+     * панель поиска (открыть / листать); C-g — стоп обхода replace →
+     * закрыть панель поиска → снять mark (порядок отмены). `true` —
+     * команда исполнена (клавиша потреблена).
      */
-    fun runEmacsKey(key: EmacsKey, source: String): Boolean {
-        val motion = key.motion
+    fun runEditorCommand(name: String, source: String): Boolean {
+        val motion = motionFor(name)
         if (motion != null) {
             // T-273 (ред. OQ-S047-3): C-n/C-p шагают по ЭКРАННЫМ (визуальным)
             // строкам текущего окна — паритет Emacs visual-line-mode; на
@@ -2228,7 +2252,7 @@ private fun EditorContent(
                             fieldOrigin() + local,
                             fieldOrigin() + targetLocal,
                             source,
-                            key.logName,
+                            name,
                         ) ?: return false
                         imeStaleSelection = fieldValue.selection
                         val applied = (target - fieldOrigin()).coerceIn(0, text.length)
@@ -2253,8 +2277,8 @@ private fun EditorContent(
             return true
         }
         visualGoalColumn = null
-        when (key) {
-            EmacsKey.ISEARCH_FORWARD -> when {
+        when (name) {
+            Keymaps.CMD_ISEARCH_FORWARD -> when {
                 !findOpen -> {
                     onReplaceStop()
                     onOpenFindPanel()
@@ -2262,14 +2286,14 @@ private fun EditorContent(
                 findMatches.isNotEmpty() -> findNext()
                 // Панель открыта, запрос пуст: листать нечего (no-op).
             }
-            EmacsKey.ISEARCH_BACKWARD -> when {
+            Keymaps.CMD_ISEARCH_BACKWARD -> when {
                 !findOpen -> {
                     onReplaceStop()
                     onOpenFindPanel()
                 }
                 findMatches.isNotEmpty() -> findPrev()
             }
-            EmacsKey.RECENTER -> {
+            EDITOR_CMD_RECENTER -> {
                 // S-057 FR-6/§8: открытая панель поиска/замены владеет
                 // клавиатурой — C-l инертен, даже если фокус ещё в поле
                 // редактора (D-2 ревью S-057).
@@ -2302,7 +2326,7 @@ private fun EditorContent(
                 // (D-5 ревью S-057), а не мгновенный прыжок.
                 recenterScope.launch { scrollState.animateScrollTo(target) }
             }
-            EmacsKey.KEYBOARD_QUIT -> when {
+            Keymaps.CMD_KEYBOARD_QUIT -> when {
                 replaceSession != null ->
                     if (projectReplace != null) onProjectStop() else onReplaceStop()
                 findOpen -> onCloseFindPanel()
@@ -2314,7 +2338,7 @@ private fun EditorContent(
             }
             // S-059 FR-2 (T-314): mark = point; следующие движения расширяют
             // регион через VM (publishPoint публикует диапазон).
-            EmacsKey.SET_MARK -> {
+            MxCommands.SET_MARK_COMMAND -> {
                 val point = absoluteCursorOffset()
                 if (!onSetMark(point)) return false
                 // Поле получает схлопнутый регион синхронно (mark == point).
@@ -2326,7 +2350,7 @@ private fun EditorContent(
             // S-059 FR-4: M-w — в системный буфер обмена + внутренний ring.
             // Источник — тач-выделение поля, иначе mark/point регион. Без
             // региона — «Mark is not set», копии нет.
-            EmacsKey.KILL_RING_SAVE -> {
+            MxCommands.KILL_RING_SAVE -> {
                 val selection = fieldValue.selection
                 val (start, end) = if (selection.collapsed) {
                     markState.start to markState.endExclusive
@@ -2351,28 +2375,70 @@ private fun EditorContent(
             // S-059 FR-5 (ред. T-324): C-y — вставка головы ring в point
             // (регион заменяется); системный буфер входит в голову, если
             // не равен ей (Emacs interprogram-paste).
-            EmacsKey.YANK -> {
+            MxCommands.YANK -> {
                 val inserted = onYank(absoluteCursorOffset(), clipboard.getText()?.text)
                     ?: return false
                 applyInsertedRegion(inserted)
             }
             // S-059 FR-6: M-y — замена последней вставки более старым элементом.
-            EmacsKey.YANK_POP -> {
+            MxCommands.YANK_POP -> {
                 val inserted = onYankPop() ?: return false
                 applyInsertedRegion(inserted)
             }
             // S-058 FR-4 (T-310): Alt+x открывает палитру; `x` не вставляется.
-            EmacsKey.MX -> {
+            // Журнал палитры — `ui.mx.open` — пишет контроллер; дубль
+            // `ui.editor.emacs_key command=execute-extended-command` уходит
+            // (паритет повестки/outline, T-328/T-329).
+            Keymaps.CMD_MX -> {
                 mxSheetOpen = true
-                AppLog.event("ui.mx.open", attributes = mapOf("screen" to "editor", "source" to source))
+                return true
+            }
+            // `M-s o` (T-313/T-330): резолвится префиксной картой root;
+            // прежде команда не журналировалась — теперь единый инвариант
+            // FR-9 (как в повестке/outline).
+            Keymaps.CMD_OCCUR -> {
+                onOccur?.invoke() ?: return false
             }
             else -> return false
         }
         AppLog.event(
             "ui.editor.emacs_key",
-            attributes = mapOf("command" to key.logName, "source" to source),
+            attributes = mapOf("command" to name, "source" to source),
         )
         return true
+    }
+
+    // S-060 (T-330): контроллер видит свежие колбэк и карту (SideEffect-паттерн
+    // KeyHost); журнал команд пишет runEditorCommand — journalCommands=false.
+    val onHostCommand: (String, InputSource) -> Unit = { name, source ->
+        runEditorCommand(name, journalSource(source))
+    }
+    val latestOnHostCommand by rememberUpdatedState(onHostCommand)
+    SideEffect {
+        hostController.keymap = editorKm
+        hostController.onCommand = latestOnHostCommand
+        hostController.journalCommands = false
+    }
+
+    /**
+     * Аппаратный аккорд → Keymap (S-060 FR-7, T-330): первый резолв — по
+     * физической клавише (позиция не зависит от раскладки — тот же маппинг
+     * `AndroidKeys`, что у KeyHostView); если аккорд не найден и событие
+     * несёт символ — повтор по символу (позиция через Layouts: ЙЦУКЕН →
+     * QWERTY; прежний fallback `forChar`, S-047 FR-2). Потребление:
+     * Command/Prefix — да (символ не вставляется), Unbound — нет (в поле).
+     */
+    fun injectHardwareKey(event: KeyEvent): Boolean {
+        val native = event.nativeKeyEvent
+        val mods = AndroidKeys.toMods(native.metaState)
+        val keyInput = AndroidKeys.toKeyCode(native.keyCode)?.let { KeyInput.key(it, mods) }
+        var consumed = keyInput != null && hostController.injectConsuming(keyInput)
+        if (!consumed && native.unicodeChar != 0) {
+            consumed = hostController.injectConsuming(
+                KeyInput(null, native.unicodeChar.toChar(), mods, InputSource.HARDWARE),
+            )
+        }
+        return consumed
     }
 
     // Gate T-161 round 1: the scroll→window report (`snapshotFlow {
@@ -2401,14 +2467,15 @@ private fun EditorContent(
             // пока панель подтверждения активна (Emacs query-replace
             // перехватывает буквы на время обхода); IME-ввод (performTextInput
             // / Maestro inputText) идёт мимо key-событий и не затрагивается.
-            // S-047 FR-3 (T-268): затем — Emacs-комбинации Ctrl/Alt(Meta);
+            // S-047 FR-3 (T-268; S-060 T-330): затем — Emacs-аккорды через
+            // общий Keymap (точные: Meta больше не псевдоним Alt);
             // C-g во время обхода останавливает его (FR-1).
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) {
                     false
                 } else if (replaceSession != null) {
                     if (event.isCtrlPressed && event.key == Key.G) {
-                        runEmacsKey(EmacsKey.KEYBOARD_QUIT, "hardware")
+                        runEditorCommand(Keymaps.CMD_KEYBOARD_QUIT, "hardware")
                     } else if (projectReplace != null) {
                         // T-257: во время проект-обхода клавиши ведут в проект-
                         // сессию («все» = все-в-файле, не конец обхода).
@@ -2429,53 +2496,55 @@ private fun EditorContent(
                         }
                     }
                 } else {
-                    val ctrl = event.isCtrlPressed
-                    // Alt на Android даёт ALT_ON; Meta-клавиатура — META_ON.
-                    val alt = event.isAltPressed || event.isMetaPressed
-                    // S-058 FR-6 (T-313): `M-s` — префикс search-map; `o` после
-                    // него — occur, любой другой символ поглощается. KeyDown
-                    // потребляется целиком — в буфер ничего не попадает.
-                    val eventCode = event.utf16CodePoint
-                    val eventChar = if (eventCode == 0) null else eventCode.toChar()
-                    // Только при фокусе у поля редактора: в поле панели «Найти»
-                    // `M-s` — буква запроса, не префикс (запрет T-313; ревью D-6).
-                    if (onOccur != null && editorFieldFocused) {
-                        if (MetaPrefix.isMetaS(event.key, eventChar, ctrl, alt)) {
-                            metaPrefix.arm()
-                            return@onPreviewKeyEvent true
+                    // S-060 (T-330): адаптер в общий Keymap — событие
+                    // нормализуется в KeyInput (тот же маппинг `AndroidKeys`,
+                    // что у KeyHostView) и резолвится контроллером
+                    // EDITOR-режима; неразобранные аккорды проходят в поле
+                    // (FR-7: набор текста — как раньше).
+                    val native = event.nativeKeyEvent
+                    val mods = AndroidKeys.toMods(native.metaState)
+                    // Префикс `M-s` владеет СЛЕДУЮЩЕЙ клавишей целиком
+                    // (T-313): `o` — occur, прочее — «undefined key»; в
+                    // буфер ничего не попадает. Только при фокусе поля
+                    // редактора: в поле панели «Найти» `M-s` — буква запроса
+                    // (запрет T-313; ревью D-6).
+                    val armed = hostController.pending
+                    if (editorFieldFocused && armed != null && armed.active(SystemClock.elapsedRealtime())) {
+                        val keyCode = AndroidKeys.toKeyCode(native.keyCode)
+                        if (keyCode != null) {
+                            hostController.inject(KeyInput.key(keyCode, mods))
+                        } else {
+                            // Незнакомая клавиша — «undefined key»: префикс
+                            // умирает (паритет прежнего take(null) → ABSORBED).
+                            hostController.pending = null
                         }
-                        if (metaPrefix.isArmed) {
-                            return@onPreviewKeyEvent when (metaPrefix.take(eventChar)) {
-                                MetaPrefix.Take.ABSORBED -> true
-                                MetaPrefix.Take.OCCUR -> {
-                                    onOccur()
-                                    true
-                                }
-                                MetaPrefix.Take.PASS -> false
-                            }
-                        }
-                    }
-                    if (!ctrl && !alt) {
+                        true
+                    } else if (!mods.any) {
+                        // Голые клавиши — обычный ввод (BasicTextField, FR-7);
+                        // в EDITOR-карте их нет.
                         false
-                    } else {
-                        // Физическая клавиша (utf16CodePoint при Ctrl = 0);
-                        // fallback на символ — для раскладок с прямыми < >.
-                        val key = EmacsKey.forHardwareKey(
-                            event.key, event.isShiftPressed, ctrl, alt,
-                        ) ?: EmacsKey.forChar(event.utf16CodePoint.toChar(), ctrl, alt)
-                        if (key == null) {
+                    } else if (editorFieldFocused) {
+                        // Поле редактора в фокусе: команды + взведение M-s.
+                        injectHardwareKey(event)
+                    } else if (findOpen && mods.ctrl) {
+                        // Панель «Найти» владеет вводом (S-047 FR-3c,
+                        // S-058 FR-7): уровень экрана — только экранные
+                        // C-s/C-r/C-g; буквы уходят в поле запроса.
+                        val screenKey = when (event.key) {
+                            Key.S -> KeyCode.S
+                            Key.R -> KeyCode.R
+                            Key.G -> KeyCode.G
+                            else -> null
+                        }
+                        if (screenKey == null) {
                             false
                         } else {
-                            // Motion и навигация (C-l) — только при фокусе поля
-                            // редактора; при открытой панели/обходе S-047 FR-3c
-                            // разрешает лишь isearch и C-g (S-057 FR-6, D-2).
-                            val screenKeyWhilePanel = key == EmacsKey.ISEARCH_FORWARD ||
-                                key == EmacsKey.ISEARCH_BACKWARD ||
-                                key == EmacsKey.KEYBOARD_QUIT
-                            val allowed = editorFieldFocused ||
-                                (screenKeyWhilePanel && (findOpen || replaceSession != null))
-                            allowed && runEmacsKey(key, "hardware")
+                            hostController.inject(KeyInput.key(screenKey, Mods(ctrl = true)))
+                            true
                         }
+                    } else {
+                        // Диалоги (палитра M-x, дата) владеют вводом целиком.
+                        false
                     }
                 }
             },
@@ -2581,25 +2650,18 @@ private fun EditorContent(
             BasicTextField(
                 value = fieldValue,
                 onValueChange = { value ->
-                    // S-058 FR-6 (T-313): после `M-s` одиночный символ — вторая
-                    // клавиша префикса (`o` = occur); в буфер не вставляется.
-                    // Экранная клавиатура присылает `Alt+s` key-событием, а
-                    // вторую букву — IME-коммитом.
-                    if (metaPrefix.isArmed) {
-                        val inserted = EmacsKey.insertedChar(fieldValue, value)
+                    // S-060 (T-330): вторая клавиша префикса `M-s` с экранной
+                    // клавиатуры приходит IME-коммитом (спайк T-325:
+                    // `Alt+s` — key-событие, буква — коммит); резолв — через
+                    // тот же Keymap (T-313): `o` — occur, прочее —
+                    // «undefined key»; в буфер не вставляется.
+                    val armed = hostController.pending
+                    if (armed != null && armed.active(SystemClock.elapsedRealtime())) {
+                        val inserted = insertedChar(fieldValue, value)
                         if (inserted != null) {
-                            when (metaPrefix.take(inserted)) {
-                                MetaPrefix.Take.ABSORBED -> {
-                                    imeResyncTick += 1
-                                    return@BasicTextField
-                                }
-                                MetaPrefix.Take.OCCUR -> {
-                                    imeResyncTick += 1
-                                    onOccur?.invoke()
-                                    return@BasicTextField
-                                }
-                                MetaPrefix.Take.PASS -> Unit
-                            }
+                            hostController.inject(KeyInput.commit(inserted))
+                            imeResyncTick += 1
+                            return@BasicTextField
                         }
                     }
                     // T-272: selection-only эхо IME со старым курсором после

@@ -45,8 +45,10 @@ import com.example.andromacs.core.io.save.SaveConflict
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.feature.buffer.BufferRegistry
+import com.example.andromacs.core.keys.KeyCode
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.occur.OccurController
+import com.example.andromacs.ui.keys.performKeyInput
 import com.example.andromacs.ui.navigation.BackSignals
 import com.example.andromacs.ui.navigation.NavState
 import com.example.andromacs.ui.navigation.NavigationBackHandler
@@ -2199,5 +2201,50 @@ class EditorScreenTest {
         composeRule.onNodeWithTag("editor-text").performTextInput("z")
         composeRule.waitForIdle()
         assertEquals("zab\ncd\n", editorFieldText())
+    }
+
+    @Test
+    fun keyHostHook_performKeyInput_runsEditorCommand() {
+        // S-060 FR-11 (T-330): редактор регистрирует контроллер в
+        // KeyHostRegistry без KeyHostView (BasicTextField остаётся
+        // владельцем ввода, FR-7); инъекция KeyInput — команда EDITOR-режима.
+        setRouteContent("ab\ncd\n")
+        emacsFocusAndHome()
+        performKeyInput(KeyCode.F, ctrl = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-text").performTextInput("X")
+        composeRule.onNodeWithTag("editor-text").assertTextContains("aXb\ncd", substring = true)
+    }
+
+    @Test
+    fun metaS_ctrlG_runsKeyboardQuit_nextKeyIsNormalInput() {
+        // T-330: C-g глобален — префикс M-s его обходит (прежде MetaPrefix
+        // глотал её как «undefined key», паритет Emacs): после C-g
+        // повторный `o` — обычный ввод, occur не открывается.
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorRoute(
+                    relativePath = "todo.org",
+                    repository = FakeRouteRepository("ab\ncd\n"),
+                    saveRepository = FakeRouteSaveRepository(),
+                    bufferRegistry = BufferRegistry(),
+                    onBack = {},
+                    occurController = OccurController(),
+                )
+            }
+        }
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
+        }
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_S, AndroidKeyEvent.META_ALT_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_G, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag("occur-input").fetchSemanticsNodes().apply {
+            assertTrue("C-g во время префикса не открывает occur", isEmpty())
+        }
+        pressKey(AndroidKeyEvent.KEYCODE_O)
+        composeRule.waitForIdle()
+        assertEquals("префикс умер — обычный ввод", "oab\ncd\n", editorFieldText())
     }
 }

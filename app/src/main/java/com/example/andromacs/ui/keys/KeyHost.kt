@@ -92,6 +92,11 @@ object KeyHostRegistry {
  * Состояние хоста одного экрана: резолв KeyInput по карте, префиксы
  * `C-x`/`M-s`, журнал, переключение в режим «панель» (S-060 FR-5/FR-6).
  * Создаётся поверхностью (`remember`), передаётся в [KeyHost].
+ *
+ * Редактор (T-330, FR-7) — без [KeyHost]: `BasicTextField` остаётся
+ * владельцем фокуса/InputConnection, контроллер используется только как
+ * конвейер (Keymap EDITOR + префикс + тест-хук реестра; `view == null`),
+ * а решение о потреблении события берёт у [injectConsuming].
  */
 class KeyHostController(val screen: String, initialKeymap: Keymap) {
 
@@ -118,7 +123,7 @@ class KeyHostController(val screen: String, initialKeymap: Keymap) {
     var keyboardShownByTap: Boolean = false
         private set
 
-    fun inject(input: KeyInput) {
+    fun inject(input: KeyInput): Resolution {
         val now = SystemClock.elapsedRealtime()
         val effective = when {
             panelOwned -> panelKeymap
@@ -128,7 +133,8 @@ class KeyHostController(val screen: String, initialKeymap: Keymap) {
             input.source != InputSource.HARDWARE -> imeKeymap ?: keymap
             else -> keymap
         }
-        when (val resolution = effective.resolve(input, pending, now)) {
+        val resolution = effective.resolve(input, pending, now)
+        when (resolution) {
             is Resolution.Command -> {
                 pending = null
                 journal(resolution.name, input.source)
@@ -137,6 +143,19 @@ class KeyHostController(val screen: String, initialKeymap: Keymap) {
             is Resolution.Prefix -> pending = PendingPrefix(resolution.map, now)
             Resolution.Unbound -> pending = null
         }
+        return resolution
+    }
+
+    /**
+     * Инъекция с ответом «потреблено ли событие» (T-330): Command (исполнена)
+     * и Prefix (взведён) потребляются, Unbound — нет (клавиша уходит в поле
+     * редактора — набор текста, S-060 FR-7). KeyHostView-поверхности не
+     * спрашивают (View гасит всё, кроме Back/Home); это путь адаптера
+     * редактора.
+     */
+    fun injectConsuming(input: KeyInput): Boolean = when (inject(input)) {
+        is Resolution.Command, is Resolution.Prefix -> true
+        Resolution.Unbound -> false
     }
 
     private fun journal(name: String, source: InputSource) {

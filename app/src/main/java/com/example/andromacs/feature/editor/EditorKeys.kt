@@ -1,0 +1,97 @@
+package com.example.andromacs.feature.editor
+
+import androidx.compose.ui.text.input.TextFieldValue
+import com.example.andromacs.core.editor.EmacsMotion
+import com.example.andromacs.core.keys.Binding
+import com.example.andromacs.core.keys.Chord
+import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.core.keys.KeyMode
+import com.example.andromacs.core.keys.Keymap
+import com.example.andromacs.core.keys.Keymaps
+import com.example.andromacs.feature.mx.MxCommands
+
+/**
+ * Клавиатурный слой редактора поверх общего Keymap (S-060 FR-7, T-330):
+ * таблица `EmacsKeys.kt` и собственный `MetaPrefix` уступили место
+ * биндингам режима [KeyMode.EDITOR] (страницы/isearch/C-g/M-x/M-s —
+ * наследованный [Keymaps.root]).
+ *
+ * Имена команд — прежние журнальные `logName` (`ui.editor.emacs_key`,
+ * S-047 FR-6); mark/kill-ring — константы реестра M-x (S-049, паритет
+ * имён проверяет тест). `BasicTextField` остаётся владельцем ввода:
+ * адаптер (`EditorScreen`) нормализует его key-события и коммиты в
+ * `KeyInput`, KeyHostView здесь нет (FR-7).
+ */
+
+/** `C-l` — единственная команда редактора вне реестра M-x (S-057, T-309). */
+internal const val EDITOR_CMD_RECENTER = "recenter-top-bottom"
+
+/**
+ * Движения (S-047 FR-1) как биндинги EDITOR-режима; `logName`
+ * `EmacsMotion.Command` — то же имя, что пишет журнал с T-267.
+ * `C-v`/`M-v` не переопределяются: корневые
+ * `scroll-up-command`/`scroll-down-command` — те же имена движений VM.
+ */
+private val MOTION_CHORDS: Map<Chord, EmacsMotion.Command> = linkedMapOf(
+    Chord(KeyCode.F, ctrl = true) to EmacsMotion.Command.FORWARD_CHAR,
+    Chord(KeyCode.B, ctrl = true) to EmacsMotion.Command.BACKWARD_CHAR,
+    Chord(KeyCode.N, ctrl = true) to EmacsMotion.Command.NEXT_LINE,
+    Chord(KeyCode.P, ctrl = true) to EmacsMotion.Command.PREVIOUS_LINE,
+    Chord(KeyCode.A, ctrl = true) to EmacsMotion.Command.BEGINNING_OF_LINE,
+    Chord(KeyCode.E, ctrl = true) to EmacsMotion.Command.END_OF_LINE,
+    Chord(KeyCode.F, alt = true) to EmacsMotion.Command.FORWARD_WORD,
+    Chord(KeyCode.B, alt = true) to EmacsMotion.Command.BACKWARD_WORD,
+    // `M-<`/`M->` — Shift часть аккорда (FR-5); без Shift запятая/точка
+    // не связаны, как и в прежней таблице (S-047 FR-3).
+    Chord(KeyCode.COMMA, alt = true, shift = true) to EmacsMotion.Command.BEGINNING_OF_BUFFER,
+    Chord(KeyCode.PERIOD, alt = true, shift = true) to EmacsMotion.Command.END_OF_BUFFER,
+)
+
+/**
+ * Карта клавиш редактора (S-060 FR-7): режим EDITOR поверх root
+ * (страницы/isearch/C-g/M-x и префиксы `C-x`/`M-s` — T-313). Без occur
+ * (`occurAvailable = false`) наследованный `M-s` гасится — поверхность
+ * не принимает префикс (паритет outline, T-329).
+ */
+internal fun editorKeymap(occurAvailable: Boolean): Keymap =
+    Keymaps.mode(KeyMode.EDITOR).apply {
+        MOTION_CHORDS.forEach { (chord, motion) ->
+            bind(chord, Binding.Command(motion.logName))
+        }
+        bind(Chord(KeyCode.L, ctrl = true), Binding.Command(EDITOR_CMD_RECENTER))
+        // C-SPC: физическая Space и `2` (+Shift — US `@`), S-059 FR-2.
+        bind(Chord(KeyCode.SPACE, ctrl = true), Binding.Command(MxCommands.SET_MARK_COMMAND))
+        bind(Chord(KeyCode.DIGIT2, ctrl = true), Binding.Command(MxCommands.SET_MARK_COMMAND))
+        bind(Chord(KeyCode.DIGIT2, ctrl = true, shift = true), Binding.Command(MxCommands.SET_MARK_COMMAND))
+        bind(Chord(KeyCode.W, alt = true), Binding.Command(MxCommands.KILL_RING_SAVE))
+        bind(Chord(KeyCode.Y, ctrl = true), Binding.Command(MxCommands.YANK))
+        bind(Chord(KeyCode.Y, alt = true), Binding.Command(MxCommands.YANK_POP))
+        if (!occurAvailable) {
+            bind(Chord(KeyCode.S, alt = true), Binding.Absorb)
+        }
+    }
+
+/** Имя команды → движение VM (S-047; `null` — команда не движение). */
+internal fun motionFor(name: String): EmacsMotion.Command? =
+    EmacsMotion.Command.entries.firstOrNull { it.logName == name }
+
+/**
+ * The single character inserted at the cursor of [old] to produce
+ * [new], or `null` when the change is anything else (S-047 FR-2/FR-2a,
+ * T-268): multi-char insertions (autocorrect/swipe/clipboard),
+ * deletions, replacements of a selection, composition input and
+ * edits away from the cursor all pass through untouched.
+ *
+ * Чистая и без аллокаций (кроме проверок длин) — путь каждого нажатия.
+ * Перенесена из `EmacsKeys.kt` без изменений (T-330).
+ */
+internal fun insertedChar(old: TextFieldValue, new: TextFieldValue): Char? {
+    if (new.composition != null || old.composition != null) return null
+    if (!old.selection.collapsed) return null
+    if (new.text.length != old.text.length + 1) return null
+    val at = old.selection.start
+    if (at < 0 || at > old.text.length) return null
+    if (!new.text.regionMatches(0, old.text, 0, at)) return null
+    if (!new.text.regionMatches(at + 1, old.text, at, old.text.length - at)) return null
+    return new.text[at]
+}

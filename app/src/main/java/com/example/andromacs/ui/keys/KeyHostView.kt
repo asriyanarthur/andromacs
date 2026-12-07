@@ -46,7 +46,7 @@ class KeyHostView(
         imm().hideSoftInputFromWindow(windowToken, 0)
     }
 
-    /** Смена экрана/панель: окно хорды умирает (S-060 FR-3, как MetaPrefix). */
+    /** Смена экрана/панель: окно хорды умирает (S-060 FR-3). */
     fun resetInputState() {
         normalizer.reset()
     }
