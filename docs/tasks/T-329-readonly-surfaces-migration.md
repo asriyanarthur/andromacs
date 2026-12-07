@@ -1,0 +1,90 @@
+# T-329: Пять read-only поверхностей на KeyHostView (атомарные миграции)
+
+- **ID:** T-329
+- **Статус:** `todo`
+- **Milestone:** M81
+- **Связь со спецификацией:** [S-060](../specs/S-060-unified-input-layer.md)
+  FR-8/FR-10, S-058
+- **Движок:** `нативно`
+
+## Цель
+
+Outline, `*Occur*`, `*Clocktable*`, результаты поиска и просмотр версии
+переходят с `EmacsKeyboardHost` на `KeyHostView` — по одному атомарному
+коммиту на поверхность; после последней — удаление `EmacsKeyboardHost.kt`
+и `EmacsScreenKey.kt`. OQ-055 закрывается полностью: репро d10 ревью
+(`KeysReviewReproTest`) снимается с `@Ignore` и становится зелёным.
+
+## Файлы (по поверхностям)
+
+- `feature/outline/OutlineScreen.kt` (хост ~:1164),
+  `feature/occur/OccurScreen.kt` (~:381), `feature/clocktable/ClocktableScreen.kt`
+  (~:247), `feature/search/SearchScreen.kt` (~:173),
+  `feature/versions/FileVersionsScreen.kt` (~:644) — `emacsHost` →
+  `KeyHost` (T-327), биндинги Keymap своих режимов; теги `emacs-ime-field`
+  умирают вместе с полями;
+- `ui/keys/EmacsKeyboardHost.kt`, `ui/keys/EmacsScreenKey.kt` — удаляются
+  финальным коммитом (grep: потребителей нет);
+- `ui/keys/MetaPrefix.kt` — остаётся, если Keymap не поглощает его логику
+  (решить при реализации; семантика T-313 сохраняется);
+- тесты: `OutlineScreenTest.kt`, `OccurScreenTest.kt`,
+  `ClocktableScreenTest.kt`, `SearchScreenTest.kt`,
+  `VersionViewScreenTest.kt`, `feature/review/KeysReviewReproTest.kt` —
+  миграция на `performKeyInput`; `d10_*` снять с `@Ignore`;
+- Запрещённые к правке: панели «Найти» (поля — обычные TextField, FR-6),
+  save-pipeline, `MxCommands`/`MxCommand` (составы режимов не меняются).
+
+## Контракт
+
+1. Порядок миграции: outline → occur → clocktable → поиск → версия;
+   каждый шаг — атомарный коммит «KeyHostView + удаление поля/эффектов/
+   таблицы поверхности + её тесты»; финальный коммит — удаление хоста.
+2. Состав команд каждой поверхности не уже текущего (S-058): `C-v`/`M-v`,
+   `C-s`/`C-r`/`C-g`, `M-x`, `M-s o` (outline/версия), движения списков
+   (T-315 ч.1), point/mark версии (T-316).
+3. Клавиатура — по тапу (P-003); фокус KeyHostView на входе без `show()`;
+   `C-s`/`C-r`/`C-g` при фокусе в поле панели — форвардер (FR-6, S-058
+   FR-7).
+4. Back-гейт instrumented на КАЖДУЮ поверхность: панель закрывается первым
+   Back, фокус жив, повторный — диспетчер.
+5. Провал Back-гейта на поверхности (OQ-S060-2): поверхность остаётся на
+   текущем хосте (решение владельца), остальные продолжают миграцию.
+
+## AC
+
+- AC-1: все пять поверхностей работают через Keymap; состав команд не уже
+  текущего; `emacs-ime-field` в кодовой базе нет (grep).
+- AC-2: клавиши на входе без тапа (д10-сценарий ревью): `KeysReviewReproTest`
+  `d10_*` без `@Ignore`, зелёные.
+- AC-3: Back-гейты пяти поверхностей зелёные (или зафиксированный провал
+  → OQ-S060-2 и поверхность на старом хосте — решение владельца).
+- AC-4: `EmacsKeyboardHost.kt`/`EmacsScreenKey.kt` удалены (или указано,
+  какие поверхности остались на них и почему); JVM `:app` и затронутые
+  instrumented зелёные; visual sanity.
+
+## Проверки
+
+```bash
+. scripts/env.sh
+./gradlew :app:testDebugUnitTest
+./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=<FQCN шага>
+grep -rn "emacs-ime-field\|EmacsKeyboardHost" app/src/main   # пусто (или осознанный остаток)
+scripts/visual-sanity.sh
+```
+
+## Dogfood
+
+- Сводный чек-лист T-331 (пять поверхностей: клавиши с входа, панели,
+  Back, поворот).
+
+## Запреты
+
+- Не менять составы палитр M-x и поведение панелей.
+- Атомарность: никакого сосуществования двух хостов на поверхности.
+
+## История
+
+| Дата | Что |
+|---|---|
+| 2026-12-07 | Создано по S-060 (P-006 фаза A, R-TASK). Разведка: пять инстансов `rememberEmacsKeyboardHost` + тег `emacs-ime-field` в `EmacsKeyboardHost.kt:254`. |

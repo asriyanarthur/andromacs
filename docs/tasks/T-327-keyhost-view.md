@@ -1,0 +1,81 @@
+# T-327: KeyHostView (Android) — хост ввода + тест-хук инъекции
+
+- **ID:** T-327
+- **Статус:** `todo`
+- **Milestone:** M81
+- **Связь со спецификацией:** [S-060](../specs/S-060-unified-input-layer.md)
+  FR-1/FR-2/FR-9/FR-11
+- **Движок:** `нативно` — Android-часть ввода
+
+## Цель
+
+`KeyHostView` — focusable `View` со своим `InputConnection`, все события в
+нормализатор `:core:keys` (T-326); Compose-обёртка для экранов; тест-хук
+инъекции `performKeyInput` для instrumented-тестов. Ветки с прототипа T-325
+переносятся сюда как продукционный код (спайк — только справочник).
+
+## Файлы
+
+- `app/src/main/java/com/example/andromacs/ui/keys/KeyHostView.kt` (новый) —
+  View + `onCreateInputConnection` (`commitText`,
+  `deleteSurroundingText`, `performContextMenuAction`, `sendKeyEvent`),
+  `onKeyDown`/`onKeyUp` → `KeyNormalizer`; `showKeyboard()` одним `show()`;
+  `TYPE_NULL` — по OQ-S060-3;
+- `app/src/main/java/com/example/andromacs/ui/keys/KeyHost.kt` (новый) —
+  Compose-обёртка (`AndroidView`) + режимы Keymap, журнал
+  `ui.<screen>.key command=<emacs-имя> source=hardware|ime`;
+- `app/src/androidTest/java/com/example/andromacs/ui/keys/ScreenKeyTestSupport.kt`
+  — переход на `performKeyInput(KeyInput)` (хук инъекции), `focusScreenKeys`
+  умирает; сигнатуры обновить у вызывающих классов (см. T-329/T-330 — их
+  миграция);
+- Запрещённые к правке: `EmacsKeyboardHost.kt` (умирает в T-329),
+  поверхности (T-328/T-329/T-330), диспетчер «Назад» (`BackDispatcher.kt`,
+  `BackRouting.kt` — только читается).
+
+## Контракт
+
+1. События не зависят от источника: hardware key-события и IME-коммиты
+   дают одинаковые `KeyInput` (проверяется тестом с инъекцией обоих).
+2. Фокус на входе экрана без `show()`; подъём клавиатуры — один `show()`
+   без циклов (вердикт спайка T-325).
+3. Back не потребляется хостом (не focusable-Compose-корень; урок T-310 не
+   применим к View — проверяется Back-гейтом в T-328/T-329).
+4. Хук инъекции: `performKeyInput(KeyInput)` из instrumented-теста доходит
+   до Keymap поверхности — замена `pressScreenKey`/`focusScreenKeys`.
+5. Журнал прежнего формата (FR-9); команды — по резолву Keymap.
+
+## AC
+
+- AC-1: JVM `:core:keys` не сломан; новые тесты обёртки — зелёные.
+- AC-2: instrumented (спайк-экран или тестовая поверхность): инъекция
+  `KeyInput` резолвится командой; hardware-путь и IME-путь дают одинаковый
+  результат; `show()` поднимает клавиатуру однократно.
+- AC-3: `:app:testDebugUnitTest` зелёный; затронутые instrumented классы
+  зелёные (R-INSTR).
+- AC-4: Существующие поверхности не меняются (диф только `ui/keys/`).
+
+## Проверки
+
+```bash
+. scripts/env.sh
+./gradlew :app:testDebugUnitTest
+./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=<FQCN новых тестов>
+```
+
+## Dogfood
+
+- Не применимо (хост без поверхности; dogfood — с T-328/T-329, чек-лист
+  T-331).
+
+## Запреты
+
+- Не мигрировать поверхности здесь (T-328/T-329/T-330).
+- Не менять диспетчер «Назад» и `BackRouting`.
+- Новых зависимостей нет.
+
+## История
+
+| Дата | Что |
+|---|---|
+| 2026-12-07 | Создано по S-060 (P-006 фаза A, R-TASK). Прототип и факты событий — из спайка T-325 (ветка-справочник). |

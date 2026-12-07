@@ -25,6 +25,13 @@
 | [T-322](tasks/T-322-shared-kill-ring.md) — общий kill-ring на приложение (OQ-053) | S-059 FR-4/FR-6, NFR-2 | M80 | `in-progress` |
 | [T-323](tasks/T-323-crash-log-handler.md) — краш-лог: стек + хвост журнала в файл (dogfood-дефект без следов) | S-013 FR-5 | M80 | `in-progress` |
 | [T-324](tasks/T-324-yank-interprogram-paste.md) — `C-y` импортирует системный буфер (Emacs interprogram-paste, dogfood круг 2) | S-059 FR-5 (amend) | M80 | `in-progress` |
+| [T-325](tasks/T-325-keyhost-spike.md) — спайк KeyHostView на устройстве владельца (хорды ЙЦУКЕН, Back-гейт, `show()`) | [S-060](specs/S-060-unified-input-layer.md) §5 | M81 | `todo` |
+| [T-326](tasks/T-326-core-keys-module.md) — ядро ввода `:core:keys`: KeyInput, модификаторы, раскладки, Keymap | S-060 FR-2…FR-5 | M81 | `todo` |
+| [T-327](tasks/T-327-keyhost-view.md) — KeyHostView (Android) + тест-хук инъекции | S-060 FR-1/FR-11 | M81 | `todo` |
+| [T-328](tasks/T-328-agenda-keyhost-migration.md) — повестка на KeyHostView (атомарно) | S-060 FR-8/FR-10 | M81 | `todo` |
+| [T-329](tasks/T-329-readonly-surfaces-migration.md) — пять read-only поверхностей на KeyHostView | S-060 FR-8 | M81 | `todo` |
+| [T-330](tasks/T-330-editor-keymap-adapter.md) — редактор: адаптер в общий Keymap (этап 1) | S-060 FR-7 | M81 | `todo` |
+| [T-331](tasks/T-331-m81-gate.md) — гейт M81: регресс, перф, деплой, dogfood | S-060 AC-5/AC-6 | M81 | `todo` |
 
 - **M80 (2026-12-07):** все задачи пакета реализованы, AC ожидает; есть
   **дефект dogfood у владельца — описание не записано** (решение «чинить
@@ -32,9 +39,12 @@
   создать fix-задачу. Полный регресс-гейт пакета M79/M80 — вместе с
   закрытием M80.
 
-Дальше — большой пакет [P-006](proposals/P-006-everything-is-a-buffer.md)
-«Everything is a buffer» (решение владельца 2026-12-07, OQ-048/055): фазы
-A/B/C → спеки S-060…S-062 + task-файлы после закрытия M79/M80 (R-DEBT).
+- **M81 = P-006 фаза A** (принят 2026-12-07, «приступай к следующим
+  шагам»; OQ-048/055): спека [S-060](specs/S-060-unified-input-layer.md);
+  порядок — T-325 спайк на устройстве владельца → T-326/T-327 ядро →
+  T-328…T-330 миграция атомарно per-surface → T-331 гейт. Фазы B/C —
+  спеки S-061/S-062 после dogfood M81 (учтут вердикты спайка
+  OQ-S060-1…3).
 
 Решения без кода, ждут спеки (2026-12-06):
 [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md) — Emacs обязателен и

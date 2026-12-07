@@ -8,7 +8,7 @@
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
 > Дата последнего обновления: 2026-12-07 (закрытие M79 «ок» — T-310…T-313;
-> дефект dogfood M80 зафиксирован).
+> дефект dogfood M80 зафиксирован; P-006 accepted — S-060, T-325…T-331).
 
 ## Сейчас
 
@@ -18,11 +18,13 @@
 - **M80 открыт:** задачи T-314…T-324 реализованы, AC ожидает; **дефект
   dogfood 2026-12-07 у владельца — описание не записано, чинить позже по
   его слову** (полный регресс пакета M79/M80 — при закрытии M80).
-- **Следующий большой пакет — [P-006](proposals/P-006-everything-is-a-buffer.md)
-  «Everything is a buffer»** (решение владельца 2026-12-07, OQ-048/055):
-  слой ввода P-005 → символьный point на списках → keymap повестки; спеки
-  S-060…S-062 и код — после закрытия M79/M80 (R-DEBT). T-315 ч.2 влита
-  (row-модель superseded, stash — справочник).
+- **M81 (P-006 фаза A) стартовал** (принят 2026-12-07, «приступай к
+  следующим шагам»): спека [S-060](specs/S-060-unified-input-layer.md),
+  задачи [T-325](tasks/T-325-keyhost-spike.md)…[T-331](tasks/T-331-m81-gate.md)
+  (R-TASK); первая — **спайк KeyHostView на устройстве владельца**
+  (T-325: хорды ЙЦУКЕН, Back-гейт, `TYPE_NULL`, `show()`; код — ветка,
+  не вливается). S-061/S-062 — после dogfood M81 (учтут вердикты спайка);
+  T-315 ч.2 влита (row-модель superseded, stash — справочник).
 - **Решения без кода:** [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md)
   — Emacs обязателен (спека/task-файлы не написаны; OQ-049…OQ-052 —
   [реестр](OPEN-QUESTIONS.md)). Решено 2026-12-07: OQ-048/OQ-055 — единый
@@ -32,8 +34,7 @@
   субагенты разрешены; маршрутизация — R-DELEG/R-ESC/R-VARIANT/R-CTX/
   R-PRE-REV/R-ARCH (модели — `.opencode/`). Долг (R-DEBT): M80.
 - **Тестовая база:** unit `:app` 1276/0; `KeysReviewReproTest` 18/18
-  (+1 `@Ignore`, OQ-055); затронутые классы зелёные (Agenda 89/89, Version
-  11/11, Editor 83/83, `SharedKillRingFlowTest` 1/1); Maestro не гонялся.
+  (+1 `@Ignore`, OQ-055 — репро снимается в T-329); Maestro не гонялся.
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)
