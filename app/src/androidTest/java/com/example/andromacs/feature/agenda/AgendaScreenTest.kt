@@ -2481,13 +2481,17 @@ class AgendaScreenTest {
         killRing: KillRing? = null,
     ): () -> AgendaUiState {
         // Состояние живёт в тесте: после performKeyInput читаем свежий снимок.
-        lateinit var stateRef: androidx.compose.runtime.MutableState<AgendaUiState>
+        // Создаётся ДО композиции — mutableStateOf внутри composition без
+        // remember ловит lint (гейт T-331: check.sh обязан быть зелёным).
+        val stateRef = androidx.compose.runtime.mutableStateOf(
+            AgendaUiState(groups = rows, loading = false, today = today, cursorKey = null),
+        )
         composeRule.setContent {
             AndromacsTheme {
                 var cursor by remember { mutableStateOf<String?>(null) }
                 var mark by remember { mutableStateOf<String?>(null) }
                 val s = AgendaUiState(groups = rows, loading = false, today = today, cursorKey = cursor)
-                stateRef = androidx.compose.runtime.mutableStateOf(s.copy(markKey = mark))
+                stateRef.value = s.copy(markKey = mark)
                 AgendaScreen(
                     state = s.copy(markKey = mark),
                     onCursorMove = { delta, _ ->

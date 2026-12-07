@@ -682,6 +682,19 @@ class BufferDrawerFlowTest {
         composeRule.onNodeWithTag("drawer-buffer-kill:a.org", useUnmergedTree = true)
             .performClick()
         composeRule.waitUntil(5_000) { registry.state.value.entries.isEmpty() }
+        // T-332: смерть сфокусированного KeyHostView с живой IME-сессией
+        // (T-329 — хост в фокусе на входе) оставляет churn insets-состояния:
+        // IME дорисовывается, и первый «Назад» уходит на HIDE_SOFT_INPUT_
+        // BY_BACK_KEY (ImeTracker). В РЕАЛЬНОМ приложении следующий экран
+        // сам перезабирает соединение — его KeyHostView берёт фокус на
+        // входе (LaunchedEffect requestFocus), churn гасится до «Назада»
+        // (так проходят kill-тесты с живым outline). Harness-версия
+        // «домашнего» экрана — голый Box БЕЗ хоста, соединение никто не
+        // перезабирает — гасим явно, как это уже делает
+        // backFromDirtyEditor_… (S-026 FR-3): проверяем диспетчер, а не
+        // гонку insets.
+        Espresso.closeSoftKeyboard()
+        composeRule.waitForIdle()
         closeDrawerWithBack()
 
         composeRule.onNodeWithTag("agenda-screen").assertIsDisplayed()

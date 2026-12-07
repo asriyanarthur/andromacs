@@ -76,11 +76,20 @@ object KeyHostRegistry {
             host.inject(input)
         } else {
             val done = CountDownLatch(1)
+            // Ревью M81 D-3 (гейт T-331): исключение обработчика НЕ глотаем —
+            // пробрасываем после latch; таймаут — честный false (хук не
+            // «ярлычит» успех, false-green риск FR-11 снят).
+            var failure: Throwable? = null
             mainHandler.post {
-                runCatching { host.inject(input) }
+                try {
+                    host.inject(input)
+                } catch (t: Throwable) {
+                    failure = t
+                }
                 done.countDown()
             }
-            done.await(5, TimeUnit.SECONDS)
+            if (!done.await(5, TimeUnit.SECONDS)) return false
+            failure?.let { throw it }
         }
         return true
     }

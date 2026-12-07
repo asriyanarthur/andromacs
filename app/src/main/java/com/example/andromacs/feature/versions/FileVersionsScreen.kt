@@ -434,7 +434,9 @@ fun VersionViewScreen(
     // команд = прежние журнальные (logName EmacsKey), журнал пишет хост.
     // `M-s o` у версии не было — префикс гасится поглощением; `C-l` не
     // привязан — инертен (как прежде).
-    val versionKm = remember { versionKeymap() }
+    // Ревью M81 D-2 (гейт T-331): пустой снимок — клавиши снимка гасятся
+    // (инертны без журнала, паритет старого обработчика).
+    val versionKm = remember(text.isEmpty()) { versionKeymap(!text.isEmpty()) }
     val hostController = remember { KeyHostController("version", versionKm) }
     LaunchedEffect(findPanelOpen) {
         if (findPanelOpen) {
@@ -1210,8 +1212,13 @@ private fun MessageBlock(
  * клавиши работают аппаратным путём. `C-l` не привязан — инертен (как
  * прежде); `M-s o` у версии не было — префикс гасится поглощением.
  */
-internal fun versionKeymap(): Keymap =
+internal fun versionKeymap(snapshotKeys: Boolean = true): Keymap =
     Keymaps.mode(KeyMode.VERSION).apply {
+        // Ревью M81 D-2 (гейт T-331): пустой снимок — клавиши снимка инертны
+        // (спека §8) и НЕ журналируются — паритет старого runVersionKey,
+        // возвращавшего false (хост журнал не писал). Поглощение: Unbound —
+        // контроллер не журналирует, диспетчер не вызывается.
+        if (!snapshotKeys) return@apply
         bind(Chord(KeyCode.F, ctrl = true), Binding.Command("forward-char"))
         bind(Chord(KeyCode.B, ctrl = true), Binding.Command("backward-char"))
         bind(Chord(KeyCode.N, ctrl = true), Binding.Command("next-line"))

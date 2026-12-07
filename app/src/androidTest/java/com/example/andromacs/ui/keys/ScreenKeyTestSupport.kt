@@ -8,8 +8,6 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
 import com.example.andromacs.core.keys.KeyCode
 import com.example.andromacs.core.keys.InputSource
 import com.example.andromacs.core.keys.KeyAction
@@ -20,34 +18,11 @@ import com.example.andromacs.core.keys.Mods
  * Аппаратная клавиша экранного слоя read-only поверхности (S-058, T-310/T-311):
  * `Ctrl`/`Alt` + [key] приходят в скрытое поле IME-хоста — тот же путь, что у
  * реальной клавиатуры и у Unexpected Keyboard (комбинации идут key-событиями).
+ *
+ * Ревью M81 D-4 (гейт T-331): `pressScreenKey`/`focusScreenKeys` удалены —
+ * вызывающих нет с миграцией T-329 (хост-поле `emacs-ime-field` умерло;
+ * путь инъекции — [performKeyInput] ниже).
  */
-fun ComposeContentTestRule.pressScreenKey(
-    key: Key,
-    ctrl: Boolean = false,
-    alt: Boolean = false,
-    shift: Boolean = false,
-) {
-    onNodeWithTag("emacs-ime-field", useUnmergedTree = true).performKeyInput {
-        if (ctrl) keyDown(Key.CtrlLeft)
-        if (alt) keyDown(Key.AltLeft)
-        if (shift) keyDown(Key.ShiftLeft)
-        keyDown(key)
-        keyUp(key)
-        if (shift) keyUp(Key.ShiftLeft)
-        if (alt) keyUp(Key.AltLeft)
-        if (ctrl) keyUp(Key.CtrlLeft)
-    }
-    waitForIdle()
-}
-
-/**
- * Фокус скрытому полю IME-хоста — как тап по контенту (S-058 FR-2): до этого
- * клавиши идут мимо слоя (у поля нет фокуса — нет и слушателя на пути события).
- */
-fun ComposeContentTestRule.focusScreenKeys() {
-    onNodeWithTag("emacs-ime-field", useUnmergedTree = true).performClick()
-    waitForIdle()
-}
 
 /** Позиция вертикального скролла узла с тегом [tag] (ось `LazyColumn`/`verticalScroll`). */
 fun ComposeContentTestRule.verticalScrollValue(tag: String): Float =

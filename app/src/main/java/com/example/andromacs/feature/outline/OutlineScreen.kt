@@ -1170,7 +1170,9 @@ fun OutlineScreen(
     // `ui.mx.open screen=outline`), формат прежний; occur теперь тоже
     // журналируется командой (FR-9 — единый инвариант S-060, прежде M-s o
     // в журнал не писал).
-    val outlineKm = remember { outlineKeymap(onOccur != null) }
+    // S-060 (T-329; ревью M81 D-1, фикс T-331): ключ remember — доступность
+    // occur; без него карта «замораживалась» при первом значении.
+    val outlineKm = remember(onOccur != null) { outlineKeymap(onOccur != null) }
     val hostController = remember { KeyHostController("outline", outlineKm) }
     val dialogOpenNow = mxSheetOpen || narrowDialogOpen || engineDialogOpen
 

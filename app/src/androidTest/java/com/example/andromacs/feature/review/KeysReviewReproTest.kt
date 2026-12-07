@@ -826,19 +826,17 @@ class KeysReviewReproTest {
     /**
      * Ввод «как у клавиатуры»: коммит в то поле, которое держит фокус после
      * открытия панели. Возвращает счётчик матча (пустая строка — счётчика нет).
+     *
+     * Ревью M81 D-4 (гейт T-331): ветка скрытого IME-поля удалена —
+     * `emacs-ime-field` умер вместе с T-329.
      */
     private fun typeIntoFocusedField(countTag: String, inputTag: String, text: String): String {
         composeRule.waitForIdle()
         val findFocused = focused(inputTag)
-        val imeFocused = focused("emacs-ime-field")
-        val target = when {
-            findFocused -> composeRule.onNodeWithTag(inputTag)
-            imeFocused -> composeRule.onNodeWithTag("emacs-ime-field", useUnmergedTree = true)
-            else -> composeRule.onNodeWithTag(inputTag)
-        }
+        val target = composeRule.onNodeWithTag(inputTag)
         target.performTextInput(text)
         composeRule.waitForIdle()
-        return "фокус: панель=$findFocused, скрытое IME-поле=$imeFocused; " +
+        return "фокус: панель=$findFocused; " +
             "счётчик=" +
             (if (exists(countTag)) textOf(countTag) else "<нет: запрос пуст>")
     }
