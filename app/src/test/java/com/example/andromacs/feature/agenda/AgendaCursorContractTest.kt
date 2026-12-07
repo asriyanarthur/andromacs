@@ -1,5 +1,9 @@
 package com.example.andromacs.feature.agenda
 
+import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.core.keys.KeyInput
+import com.example.andromacs.core.keys.Mods
+import com.example.andromacs.core.keys.Resolution
 import com.example.andromacs.core.emacs.AgendaBuildResult
 import com.example.andromacs.core.emacs.AgendaItem
 import com.example.andromacs.core.emacs.EmacsAgendaSource
@@ -115,25 +119,29 @@ class AgendaCursorContractTest {
 
     @Test
     fun keys_mapExactContract() {
+        // S-060 (T-328): контракт тех же клавиш — через Keymap повестки
+        // (бывшие таблицы AgendaKey/ListKey умерли вместе со слоем поля).
+        val map = agendaKeymap()
+        fun command(key: KeyCode, ctrl: Boolean = false, alt: Boolean = false): String? =
+            (map.resolve(KeyInput.key(key, Mods(ctrl, alt))) as? Resolution.Command)?.name
+
         // org-agenda: unmodified f/b = later/earlier (week ±1), not a row step.
-        assertEquals(AgendaKey.NEXT_WEEK, AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.F, false, false))
-        assertEquals(AgendaKey.PREVIOUS_WEEK, AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.B, false, false))
-        // Ctrl keeps the "one row" alias.
-        assertEquals(AgendaKey.NEXT_ROW, AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.F, true, false))
-        assertEquals(AgendaKey.PREVIOUS_ROW, AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.B, true, false))
-        // Rows: n/p (and C-n/C-p).
-        assertEquals(AgendaKey.NEXT_ROW, AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.N, false, false))
-        assertEquals(AgendaKey.PREVIOUS_ROW, AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.P, false, false))
-        assertEquals(AgendaKey.TODO, AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.T, false, false))
+        assertEquals("next-week", command(KeyCode.F))
+        assertEquals("previous-week", command(KeyCode.B))
+        // Ctrl keeps the "one row" alias; rows: n/p (and C-n/C-p).
+        assertEquals("next-row", command(KeyCode.F, ctrl = true))
+        assertEquals("previous-row", command(KeyCode.B, ctrl = true))
+        assertEquals("next-row", command(KeyCode.N))
+        assertEquals("previous-row", command(KeyCode.P))
+        assertEquals("org-todo", command(KeyCode.T))
         // `t` must be plain: `C-t` is a different (non-v1) command.
-        assertNull(AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.T, true, false))
+        assertNull(command(KeyCode.T, ctrl = true))
         // FR-11 (T-293): RET opens the row like a short tap.
-        assertEquals(AgendaKey.OPEN, AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.Enter, false, false))
-        // Alt/Meta never consumed.
-        assertNull(AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.F, false, true))
-        assertNull(AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.T, false, true))
-        // WK/Z/X are not v1 commands.
-        assertNull(AgendaKey.forHardwareKey(androidx.compose.ui.input.key.Key.W, false, false))
+        assertEquals("ret", command(KeyCode.ENTER))
+        // Alt/Meta never consumed; WK/Z/X are not v1 commands.
+        assertNull(command(KeyCode.F, alt = true))
+        assertNull(command(KeyCode.T, alt = true))
+        assertNull(command(KeyCode.W))
     }
 
     @Test

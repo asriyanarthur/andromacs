@@ -38,10 +38,9 @@ class KeyHostView(
         isFocusableInTouchMode = true
     }
 
-    /** Подъём одним вызовом — без циклов (спайк: `SHOW returned=true`). */
-    fun showKeyboard() {
-        imm().showSoftInput(this, 0)
-    }
+    /** Подъём одним вызовом; `false` — IME не принял запрос (окно ещё не
+     *  взяло фокус при старте приложения — вызывающий решает, ретраить ли). */
+    fun showKeyboard(): Boolean = imm().showSoftInput(this, 0)
 
     fun hideKeyboard() {
         imm().hideSoftInputFromWindow(windowToken, 0)

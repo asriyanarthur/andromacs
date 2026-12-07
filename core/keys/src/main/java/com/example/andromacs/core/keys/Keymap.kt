@@ -14,10 +14,14 @@ data class Chord(
 /** Режим поверхности (S-060 FR-5); PANEL — форвардер полей панелей (FR-6). */
 enum class KeyMode { AGENDA, OUTLINE, OCCUR, CLOCKTABLE, SEARCH, VERSION, EDITOR, PANEL }
 
-/** Что привязано к аккорду: команда или префиксная карта. */
+/** Что привязано к аккорду: команда, префиксная карта или поглощение. */
 sealed interface Binding {
     data class Command(val name: String) : Binding
     data class Prefix(val map: PrefixMap) : Binding
+
+    /** Поглотить и ничего не исполнять: поверхность гасит наследованный
+     *  от root биндинг (например, повестка не наследует `M-s o`). */
+    object Absorb : Binding
 }
 
 /** Префиксная карта (`C-x`, `M-s`): вторая клавиша после префикса (T-313). */
@@ -70,7 +74,8 @@ class Keymap internal constructor(
             return when (val bound = pending.map.bindings[chord]) {
                 is Binding.Command -> Resolution.Command(bound.name)
                 is Binding.Prefix -> Resolution.Prefix(bound.map)
-                null -> Resolution.Unbound
+                // Absorb/Unbound внутри префикса = «undefined key» (T-313).
+                else -> Resolution.Unbound
             }
         }
         var map: Keymap? = this
@@ -78,7 +83,10 @@ class Keymap internal constructor(
             when (val bound = map.bindings[chord]) {
                 is Binding.Command -> return Resolution.Command(bound.name)
                 is Binding.Prefix -> return Resolution.Prefix(bound.map)
-                else -> Unit
+                // Поглощение терминально: родитель не спросится — так
+                // поверхность гасит наследованные биндинги (T-328: M-s).
+                Binding.Absorb -> return Resolution.Unbound
+                null -> Unit
             }
             map = map.parent
         }
@@ -92,17 +100,21 @@ class Keymap internal constructor(
         /**
          * KeyInput → аккорд: key-событие даёт клавишу; коммит переводится
          * таблицей раскладок (ЙЦУКЕН → позиция QWERTY — хорда `Ctrl+а`
-         * резолвится как `C-f`, спайк T-325).
+         * резолвится как `C-f`, спайк T-325). Регистр коммита — шум
+         * раскладки (caps/авто-заглавные), НЕ Shift-аккорд: командные буквы
+         * регистронезависимы, как в org-agenda (dogfood-ревизия 2026-12-03);
+         * настоящие Shift-аккорды (`M-<`) приходят key-событиями с metaState.
          */
         internal fun chordFor(input: KeyInput): Chord? {
             val key = input.key
                 ?: input.char?.let(Layouts::keyFor)
                 ?: return null
+            val mods = if (input.key != null) input.mods else input.mods.copy(shift = false)
             return Chord(
                 key = key,
-                ctrl = input.mods.ctrl,
-                alt = input.mods.alt,
-                shift = input.mods.shift,
+                ctrl = mods.ctrl,
+                alt = mods.alt,
+                shift = mods.shift,
             )
         }
     }

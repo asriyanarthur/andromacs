@@ -7,9 +7,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.andromacs.core.keys.InputSource
@@ -20,6 +24,12 @@ import com.example.andromacs.core.keys.Keymaps
 import com.example.andromacs.core.keys.PendingPrefix
 import com.example.andromacs.core.keys.Resolution
 import com.example.andromacs.core.logging.AppLog
+
+/**
+ * Фокус классического View не виден Compose-семантике; для тестов
+ * (AgendaFocusRestoration и миграции T-329) хост публикует его сам.
+ */
+val KeyHostFocus = SemanticsPropertyKey<Boolean>("KeyHostFocus")
 
 /**
  * Тест-хук инъекции (S-060 FR-11, T-327): активный хост экрана. Миграции
@@ -54,29 +64,58 @@ object KeyHostRegistry {
 /**
  * Состояние хоста одного экрана: резолв KeyInput по карте, префиксы
  * `C-x`/`M-s`, журнал, переключение в режим «панель» (S-060 FR-5/FR-6).
+ * Создаётся поверхностью (`remember`), передаётся в [KeyHost].
  */
-internal class KeyHostController(val screen: String, initialKeymap: Keymap) {
+class KeyHostController(val screen: String, initialKeymap: Keymap) {
 
     var keymap: Keymap = initialKeymap
+
+    /** Дополнительный слой для коммитов IME (source != HARDWARE):
+     *  легаси-псевдонимы безмодификаторных клавиатур (T-328). */
+    var imeKeymap: Keymap? = null
     var panelKeymap: Keymap = Keymaps.mode(KeyMode.PANEL)
     var panelOwned: Boolean = false
+
+    /** `false` — журнал пишут сами обработчики поверхности (повестка). */
+    var journalCommands: Boolean = true
     var onCommand: (name: String, source: InputSource) -> Unit = { _, _ -> }
     var pending: PendingPrefix? = null
     var view: KeyHostView? = null
 
     fun inject(input: KeyInput) {
         val now = SystemClock.elapsedRealtime()
-        val effective = if (panelOwned) panelKeymap else keymap
+        val effective = when {
+            panelOwned -> panelKeymap
+            // Коммиты IME — через свой слой (легаси-псевдонимы T-328);
+            // key-события с metaState идут аппаратным путём и псевдонимов
+            // не видят.
+            input.source != InputSource.HARDWARE -> imeKeymap ?: keymap
+            else -> keymap
+        }
         when (val resolution = effective.resolve(input, pending, now)) {
             is Resolution.Command -> {
                 pending = null
-                AppLog.event(
-                    "ui.$screen.key command=${resolution.name} source=${journalSource(input.source)}",
-                )
+                journal(resolution.name, input.source)
                 onCommand(resolution.name, input.source)
             }
             is Resolution.Prefix -> pending = PendingPrefix(resolution.map, now)
             Resolution.Unbound -> pending = null
+        }
+    }
+
+    private fun journal(name: String, source: InputSource) {
+        // Alt+x — журнал палитры (S-058 FR-4, T-310): `ui.mx.open`,
+        // не `ui.<screen>.key`.
+        if (name == Keymaps.CMD_MX) {
+            AppLog.event(
+                "ui.mx.open",
+                attributes = mapOf("screen" to screen, "source" to journalSource(source)),
+            )
+        } else if (journalCommands) {
+            AppLog.event(
+                "ui.$screen.key",
+                attributes = mapOf("command" to name, "source" to journalSource(source)),
+            )
         }
     }
 
@@ -91,39 +130,45 @@ internal class KeyHostController(val screen: String, initialKeymap: Keymap) {
     }
 }
 
-private fun journalSource(source: InputSource): String = when (source) {
+internal fun journalSource(source: InputSource): String = when (source) {
     InputSource.HARDWARE -> "hardware"
     InputSource.IME, InputSource.CONTEXT -> "ime"
 }
 
 /**
  * Compose-обёртка хоста (S-060 FR-1, T-327): невидимый (1 dp) focusable
- * View; фокус на входе — без `show()`; подъём клавиатуры — вызовом
- * [KeyHostView.showKeyboard] (поверхность решает, по тапу или на входе —
- * как сейчас в повестке); поворот пересоздаёт композицию — фокус
- * берётся заново (спайк T-325).
+ * View; фокус на входе — без `show()` (спайк T-325); поворот пересоздаёт
+ * композицию — фокус берётся заново.
  *
- * @param screen имя для журнала `ui.<screen>.key`
+ * @param controller состояние экрана (создаётся поверхностью, `remember`)
  * @param keymap карта экрана (`Keymaps.mode(...) + свои биндинги`)
  * @param panelOwned панель/диалог владеют вводом: резолв идёт по карте
  *   `PANEL` (только экранные `C-s`/`C-r`/`C-g`)
+ * @param journalCommands `false` — журнал команд пишут обработчики
+ *   поверхности (повестка: прежние `ui.agenda.key` из своих функций)
+ * @param modifier поверхности — сюда вешается `testTag` для фокус-ассертов
  */
 @Composable
 fun KeyHost(
-    screen: String,
+    controller: KeyHostController,
     keymap: Keymap,
     onCommand: (name: String, source: InputSource) -> Unit,
     panelOwned: Boolean = false,
+    journalCommands: Boolean = true,
+    imeKeymap: Keymap? = null,
     modifier: Modifier = Modifier,
 ) {
-    val controller = remember(screen) { KeyHostController(screen, keymap) }
     val latestKeymap by rememberUpdatedState(keymap)
     val latestOnCommand by rememberUpdatedState(onCommand)
     val latestPanelOwned by rememberUpdatedState(panelOwned)
+    val latestJournal by rememberUpdatedState(journalCommands)
+    val latestImeKeymap by rememberUpdatedState(imeKeymap)
 
     SideEffect {
         controller.keymap = latestKeymap
         controller.onCommand = latestOnCommand
+        controller.journalCommands = latestJournal
+        controller.imeKeymap = latestImeKeymap
         controller.onPanelOwnershipChanged(latestPanelOwned)
     }
 
@@ -137,11 +182,19 @@ fun KeyHost(
         controller.view?.requestFocus()
     }
 
+    // Фокус классического View публикуем в семантике для тестов.
+    var hostHasFocus by remember { mutableStateOf(false) }
+
     AndroidView(
-        modifier = modifier.size(1.dp),
+        modifier = modifier
+            .size(1.dp)
+            .semantics { this[KeyHostFocus] = hostHasFocus },
         factory = { context ->
             KeyHostView(context) { input -> controller.inject(input) }
-                .also { controller.view = it }
+                .also { view ->
+                    view.setOnFocusChangeListener { _, focused -> hostHasFocus = focused }
+                    controller.view = view
+                }
         },
     )
 }

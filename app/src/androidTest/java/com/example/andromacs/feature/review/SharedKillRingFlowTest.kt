@@ -43,6 +43,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDate
+import com.example.andromacs.ui.keys.performKeyInput
+import com.example.andromacs.ui.keys.toKeyCode
 
 /**
  * Репро dogfood-шага владельца (T-322, 2026-12-07): «повестка M-w → редактор
@@ -104,16 +106,9 @@ class SharedKillRingFlowTest {
             )
     }
 
-    /** Хорда повестки — как pressKeyWithModifier AgendaScreenTest (key-события). */
+    /** Хорда повестки — хук инъекции активного KeyHost (S-060 FR-11). */
     private fun pressAgendaKey(key: Key, ctrl: Boolean = false, alt: Boolean = false) {
-        composeRule.onNodeWithTag("agenda-keyboard-root").performKeyInput {
-            if (ctrl) keyDown(Key.CtrlLeft)
-            if (alt) keyDown(Key.AltLeft)
-            keyDown(key)
-            keyUp(key)
-            if (alt) keyUp(Key.AltLeft)
-            if (ctrl) keyUp(Key.CtrlLeft)
-        }
+        performKeyInput(key.toKeyCode(), ctrl = ctrl, alt = alt)
         composeRule.waitForIdle()
     }
 
@@ -165,8 +160,8 @@ class SharedKillRingFlowTest {
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("agenda-list").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("agenda-keyboard-root")
-            .performSemanticsAction(SemanticsActions.RequestFocus)
+        // S-060 (T-328): хост берёт фокус сам на входе — RequestFocus корня
+        // больше не нужен (root не focusable, урок T-310 снят).
         composeRule.waitForIdle()
 
         // 2) C-SPC на первой строке, n — регион на две строки, M-w — копия.

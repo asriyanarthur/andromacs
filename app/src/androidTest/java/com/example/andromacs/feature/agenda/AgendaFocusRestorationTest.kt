@@ -28,6 +28,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.ui.keys.assertHostFocused
+import com.example.andromacs.ui.keys.performImeText
+import com.example.andromacs.ui.keys.performKeyInput
 
 /**
  * Focus ownership of the agenda keyboard layer (S-053 FR-4, US-5/T-289 AC-3):
@@ -81,7 +85,7 @@ class AgendaFocusRestorationTest {
         composeRule.waitForIdle()
         // FR-9: на непустом списке ввод держит невидимое поле (оно поднимает
         // клавиатуру); корень принимает фокус, когда списка нет.
-        composeRule.onNodeWithTag("agenda-ime-field").assertIsFocused()
+        composeRule.assertHostFocused("agenda-key-host")
     }
 
     @Test
@@ -104,7 +108,7 @@ class AgendaFocusRestorationTest {
         composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
         // T-292 (S-053 FR-9 ред.): после закрытия диалога ввод возвращается
         // держателю, а не корню — иначе клавиатура пропадает.
-        composeRule.onNodeWithTag("agenda-ime-field").assertIsFocused()
+        composeRule.assertHostFocused("agenda-key-host")
     }
 
     @Test
@@ -129,7 +133,7 @@ class AgendaFocusRestorationTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
         // T-292: клавиатура остаётся включённой — фокус у держателя ввода.
-        composeRule.onNodeWithTag("agenda-ime-field").assertIsFocused()
+        composeRule.assertHostFocused("agenda-key-host")
     }
 
     @Test
@@ -164,7 +168,7 @@ class AgendaFocusRestorationTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("agenda-ime-field").assertIsFocused()
+        composeRule.assertHostFocused("agenda-key-host")
 
         composeRule.onNodeWithTag("agenda-filter-panel-button").performClick()
         composeRule.waitForIdle()
@@ -178,9 +182,9 @@ class AgendaFocusRestorationTest {
         composeRule.onNodeWithTag("agenda-filter-panel-close").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("agenda-filter-panel").assertDoesNotExist()
-        composeRule.onNodeWithTag("agenda-ime-field").assertIsFocused()
+        composeRule.assertHostFocused("agenda-key-host")
 
-        composeRule.onNodeWithTag("agenda-ime-field").performTextInput("f")
+        performImeText("f")
         composeRule.waitForIdle()
         assertEquals(1, nextWeeks)
     }
@@ -224,8 +228,8 @@ class AgendaFocusRestorationTest {
         composeRule.runOnUiThread { onAgenda = true }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("agenda-ime-field").assertIsFocused()
-        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
+        composeRule.assertHostFocused("agenda-key-host")
+        performKeyInput(KeyCode.N)
         composeRule.waitForIdle()
         assertEquals("dates-$today-a.org:1", cursor)
 
@@ -234,8 +238,8 @@ class AgendaFocusRestorationTest {
         composeRule.waitForIdle()
         composeRule.runOnUiThread { onAgenda = true }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("agenda-ime-field").assertIsFocused()
-        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
+        composeRule.assertHostFocused("agenda-key-host")
+        performKeyInput(KeyCode.N)
         composeRule.waitForIdle()
         assertEquals("dates-$today-a.org:2", cursor)
     }
@@ -248,8 +252,8 @@ class AgendaFocusRestorationTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("agenda-keyboard-root").assertIsFocused()
-        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
+        composeRule.assertHostFocused("agenda-key-host")
+        performKeyInput(KeyCode.N)
         composeRule.waitForIdle()
         // No crash is the assertion; the list is absent.
         composeRule.onAllNodesWithTag("agenda-list").fetchSemanticsNodes().isEmpty()

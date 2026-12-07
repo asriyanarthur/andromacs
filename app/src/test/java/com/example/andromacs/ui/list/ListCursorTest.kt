@@ -1,6 +1,5 @@
 package com.example.andromacs.ui.list
 
-import androidx.compose.ui.input.key.Key
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -117,70 +116,5 @@ class ListCursorTest {
         assertEquals(2, ListCursor.indexOf(rows, "c"))
         assertEquals(-1, ListCursor.indexOf(rows, "gone"))
         assertEquals(-1, ListCursor.indexOf(rows, null))
-    }
-
-    // --- ListKey mapping ----------------------------------------------------
-
-    @Test
-    fun `unmodified n and p step rows on both paths`() {
-        assertEquals(ListKey.NEXT, ListKey.forChar('n', ctrl = false, alt = false))
-        assertEquals(ListKey.PREVIOUS, ListKey.forChar('p', ctrl = false, alt = false))
-        assertEquals(ListKey.NEXT, ListKey.forHardwareKey(Key.N, false, ctrl = false, alt = false))
-        assertEquals(ListKey.PREVIOUS, ListKey.forHardwareKey(Key.P, false, ctrl = false, alt = false))
-    }
-
-    @Test
-    fun `ctrl maps rows, pages, mark and quit`() {
-        assertEquals(ListKey.NEXT, ListKey.forChar('n', ctrl = true, alt = false))
-        assertEquals(ListKey.PREVIOUS, ListKey.forChar('p', ctrl = true, alt = false))
-        assertEquals(ListKey.PAGE_DOWN, ListKey.forChar('v', ctrl = true, alt = false))
-        assertEquals(ListKey.SET_MARK, ListKey.forChar(' ', ctrl = true, alt = false))
-        assertEquals(ListKey.SET_MARK, ListKey.forChar('@', ctrl = true, alt = false))
-        assertEquals(ListKey.KEYBOARD_QUIT, ListKey.forChar('g', ctrl = true, alt = false))
-        // Регресс круга 2 T-317: отдельно нажатый модификатор = NUL, не mark.
-        assertNull(ListKey.forChar('\u0000', ctrl = true, alt = false))
-        assertEquals(ListKey.PAGE_DOWN, ListKey.forHardwareKey(Key.V, false, ctrl = true, alt = false))
-        assertEquals(ListKey.SET_MARK, ListKey.forHardwareKey(Key.Spacebar, false, ctrl = true, alt = false))
-        assertEquals(ListKey.KEYBOARD_QUIT, ListKey.forHardwareKey(Key.G, false, ctrl = true, alt = false))
-    }
-
-    @Test
-    fun `alt maps pages, edges and copy`() {
-        assertEquals(ListKey.PAGE_UP, ListKey.forChar('v', ctrl = false, alt = true))
-        assertEquals(ListKey.BEGINNING, ListKey.forChar('<', ctrl = false, alt = true))
-        assertEquals(ListKey.END, ListKey.forChar('>', ctrl = false, alt = true))
-        assertEquals(ListKey.COPY_REGION, ListKey.forChar('w', ctrl = false, alt = true))
-        assertEquals(
-            ListKey.BEGINNING,
-            ListKey.forHardwareKey(Key.Comma, shift = true, ctrl = false, alt = true),
-        )
-        assertEquals(
-            ListKey.END,
-            ListKey.forHardwareKey(Key.Period, shift = true, ctrl = false, alt = true),
-        )
-        assertEquals(
-            ListKey.COPY_REGION,
-            ListKey.forHardwareKey(Key.W, shift = false, ctrl = false, alt = true),
-        )
-    }
-
-    @Test
-    fun `unbound keys stay null`() {
-        assertNull(ListKey.forChar('x', ctrl = false, alt = false))
-        assertNull(ListKey.forChar('w', ctrl = false, alt = false))
-        assertNull(ListKey.forChar('v', ctrl = false, alt = false))
-        assertNull(ListKey.forHardwareKey(Key.V, shift = false, ctrl = false, alt = false))
-        // Ctrl wins over Alt (the editor's convention).
-        assertEquals(ListKey.PAGE_DOWN, ListKey.forChar('v', ctrl = true, alt = true))
-    }
-
-    @Test
-    fun `log names follow the Emacs commands`() {
-        assertEquals("next-line", ListKey.NEXT.logName)
-        assertEquals("scroll-up-command", ListKey.PAGE_DOWN.logName)
-        assertEquals("beginning-of-buffer", ListKey.BEGINNING.logName)
-        assertEquals("set-mark-command", ListKey.SET_MARK.logName)
-        assertEquals("kill-ring-save", ListKey.COPY_REGION.logName)
-        assertTrue(ListKey.entries.all { it.logName.isNotBlank() })
     }
 }

@@ -1,5 +1,10 @@
 package com.example.andromacs.feature.agenda
 
+import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.core.keys.KeyInput
+import com.example.andromacs.core.keys.Mods
+import com.example.andromacs.core.keys.Resolution
+
 import androidx.compose.ui.input.key.Key
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -102,15 +107,20 @@ class RecenterTest {
 
     @Test
     fun agendaKeyBindsCtrlLOnly() {
-        assertEquals(AgendaKey.RECENTER, AgendaKey.forHardwareKey(Key.L, ctrl = true, alt = false))
-        assertNull(AgendaKey.forHardwareKey(Key.L, ctrl = false, alt = false))
-        assertNull(AgendaKey.forHardwareKey(Key.L, ctrl = false, alt = true))
+        // S-060 (T-328): контракт — через Keymap повестки.
+        val map = agendaKeymap()
+        assertEquals(
+            "recenter",
+            (map.resolve(KeyInput.key(KeyCode.L, Mods(ctrl = true))) as Resolution.Command).name,
+        )
+        assertEquals(Resolution.Unbound, map.resolve(KeyInput.key(KeyCode.L)))
+        assertEquals(Resolution.Unbound, map.resolve(KeyInput.key(KeyCode.L, Mods(alt = true))))
     }
 
     @Test
     fun agendaImeKeepsLAsAnInertLetter() {
-        // `C-l` с экранной клавиатуры приходит как Ctrl-модификатор на
-        // аппаратном пути; одиночная `l` командой не становится.
-        assertEquals('l', AgendaKey.imeCommandChar('l'))
+        // `C-l` с экранной клавиатуры приходит key-событием с metaState
+        // (спайк T-325); одиночная `l` командой не становится.
+        assertEquals(Resolution.Unbound, agendaKeymap().resolve(KeyInput.commit('l')))
     }
 }

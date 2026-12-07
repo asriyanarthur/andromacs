@@ -104,3 +104,63 @@ fun performCyrillicChord(char: Char, ctrl: Boolean = true, alt: Boolean = false)
     host.view?.offerCommit(char.toString())
     host.view?.offerKeyEvent(modifierKeyCode, KeyAction.UP, 0, 0, InputSource.IME)
 }
+
+/**
+ * IME-коммит через настоящий View-хост (T-328) — эквивалент бывшего
+ * `onNodeWithTag("agenda-ime-field").performTextInput(...)`.
+ */
+fun performImeText(text: String) {
+    val host = KeyHostRegistry.current() ?: error("нет активного KeyHost")
+    host.view?.offerCommit(text)
+}
+
+/** Фокус классического View, опубликованный семантикой [KeyHostFocus]. */
+fun ComposeContentTestRule.hostHasFocus(tag: String): Boolean =
+    onNodeWithTag(tag, useUnmergedTree = true)
+        .fetchSemanticsNode()
+        .config[KeyHostFocus]
+
+fun ComposeContentTestRule.assertHostFocused(tag: String) {
+    check(hostHasFocus(tag)) { "KeyHost $tag не в фокусе" }
+}
+
+fun ComposeContentTestRule.assertHostNotFocused(tag: String) {
+    check(!hostHasFocus(tag)) { "KeyHost $tag в фокусе, ожидалась передача" }
+}
+
+/** Compose Key → KeyCode: старые хелперы тестов держат сигнатуры с Key. */
+fun androidx.compose.ui.input.key.Key.toKeyCode(): KeyCode = when (this) {
+    androidx.compose.ui.input.key.Key.A -> KeyCode.A
+    androidx.compose.ui.input.key.Key.B -> KeyCode.B
+    androidx.compose.ui.input.key.Key.C -> KeyCode.C
+    androidx.compose.ui.input.key.Key.D -> KeyCode.D
+    androidx.compose.ui.input.key.Key.E -> KeyCode.E
+    androidx.compose.ui.input.key.Key.F -> KeyCode.F
+    androidx.compose.ui.input.key.Key.G -> KeyCode.G
+    androidx.compose.ui.input.key.Key.H -> KeyCode.H
+    androidx.compose.ui.input.key.Key.I -> KeyCode.I
+    androidx.compose.ui.input.key.Key.J -> KeyCode.J
+    androidx.compose.ui.input.key.Key.K -> KeyCode.K
+    androidx.compose.ui.input.key.Key.L -> KeyCode.L
+    androidx.compose.ui.input.key.Key.M -> KeyCode.M
+    androidx.compose.ui.input.key.Key.N -> KeyCode.N
+    androidx.compose.ui.input.key.Key.O -> KeyCode.O
+    androidx.compose.ui.input.key.Key.P -> KeyCode.P
+    androidx.compose.ui.input.key.Key.Q -> KeyCode.Q
+    androidx.compose.ui.input.key.Key.R -> KeyCode.R
+    androidx.compose.ui.input.key.Key.S -> KeyCode.S
+    androidx.compose.ui.input.key.Key.T -> KeyCode.T
+    androidx.compose.ui.input.key.Key.U -> KeyCode.U
+    androidx.compose.ui.input.key.Key.V -> KeyCode.V
+    androidx.compose.ui.input.key.Key.W -> KeyCode.W
+    androidx.compose.ui.input.key.Key.X -> KeyCode.X
+    androidx.compose.ui.input.key.Key.Y -> KeyCode.Y
+    androidx.compose.ui.input.key.Key.Z -> KeyCode.Z
+    androidx.compose.ui.input.key.Key.Spacebar -> KeyCode.SPACE
+    androidx.compose.ui.input.key.Key.Enter, androidx.compose.ui.input.key.Key.NumPadEnter -> KeyCode.ENTER
+    androidx.compose.ui.input.key.Key.Backspace -> KeyCode.BACKSPACE
+    androidx.compose.ui.input.key.Key.Comma -> KeyCode.COMMA
+    androidx.compose.ui.input.key.Key.Period -> KeyCode.PERIOD
+    androidx.compose.ui.input.key.Key.Two -> KeyCode.DIGIT2
+    else -> error("Key.toKeyCode: не замаплена $this")
+}

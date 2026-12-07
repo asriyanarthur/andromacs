@@ -36,13 +36,13 @@ class KeyHostTest {
     private fun host(
         keymap: Keymap = Keymaps.root(),
         panelOwned: Boolean = false,
-        onCommand: (String, InputSource) -> Unit = { name, source -> commands.add(name to source) },
     ) {
         rule.setContent {
+            val controller = androidx.compose.runtime.remember { KeyHostController("testhost", keymap) }
             KeyHost(
-                screen = "testhost",
+                controller = controller,
                 keymap = keymap,
-                onCommand = onCommand,
+                onCommand = { name, source -> commands.add(name to source) },
                 panelOwned = panelOwned,
             )
         }

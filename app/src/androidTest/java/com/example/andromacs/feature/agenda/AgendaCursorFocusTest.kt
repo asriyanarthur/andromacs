@@ -51,6 +51,10 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.ui.keys.performImeText
+import com.example.andromacs.ui.keys.performKeyInput
+import com.example.andromacs.ui.keys.toKeyCode
 
 /**
  * Independent reviewer tests for the agenda key layer (S-053 FR-1/FR-4/FR-7,
@@ -122,8 +126,8 @@ class AgendaCursorFocusTest {
             .filter { it.name == "ui.agenda.key" }
 
     private fun focusAgenda() {
-        composeRule.onNodeWithTag("agenda-keyboard-root")
-            .performSemanticsAction(SemanticsActions.RequestFocus)
+        // S-060 (T-328): хост берёт фокус сам на входе (LaunchedEffect KeyHost);
+        // отдельный запрос фокуса не нужен.
         composeRule.waitForIdle()
     }
 
@@ -215,40 +219,20 @@ class AgendaCursorFocusTest {
         }
         focusAgenda()
 
-        composeRule.onRoot().performKeyInput {
-            keyDown(Key.CtrlLeft)
-            keyDown(Key.F)
-            keyUp(Key.F)
-            keyUp(Key.CtrlLeft)
-        }
+        performKeyInput(KeyCode.F, ctrl = true)
         composeRule.waitForIdle()
         assertEquals("dates-$today-a.org:0", state.cursorKey)
 
-        composeRule.onRoot().performKeyInput { pressKey(Key.CtrlLeft) }
-        composeRule.onRoot().performKeyInput {
-            keyDown(Key.CtrlLeft)
-            keyDown(Key.N)
-            keyUp(Key.N)
-            keyUp(Key.CtrlLeft)
-        }
+        performKeyInput(KeyCode.CTRL)
+        performKeyInput(KeyCode.N, ctrl = true)
         composeRule.waitForIdle()
         assertEquals("dates-$today-a.org:1", state.cursorKey)
 
-        composeRule.onRoot().performKeyInput {
-            keyDown(Key.CtrlLeft)
-            keyDown(Key.B)
-            keyUp(Key.B)
-            keyUp(Key.CtrlLeft)
-        }
+        performKeyInput(KeyCode.B, ctrl = true)
         composeRule.waitForIdle()
         assertEquals("dates-$today-a.org:0", state.cursorKey)
 
-        composeRule.onRoot().performKeyInput {
-            keyDown(Key.CtrlLeft)
-            keyDown(Key.P)
-            keyUp(Key.P)
-            keyUp(Key.CtrlLeft)
-        }
+        performKeyInput(KeyCode.P, ctrl = true)
         composeRule.waitForIdle()
         assertEquals("dates-$today-a.org:0", state.cursorKey) // clamped at the first row
     }
@@ -303,17 +287,17 @@ class AgendaCursorFocusTest {
         focusAgenda()
 
         // Cursor on the first row, then open the M-x sheet.
-        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
+        performKeyInput(KeyCode.N)
         composeRule.waitForIdle()
-        composeRule.onRoot().performKeyInput { pressKey(Key.T) }
+        performKeyInput(KeyCode.T)
         composeRule.waitForIdle()
         assertEquals(1, cycles.size)
 
         composeRule.onNodeWithTag("agenda-mx-fab").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("mx-sheet").assertIsDisplayed()
-        composeRule.onNodeWithTag("agenda-keyboard-root").performKeyInput { pressKey(Key.T) }
-        composeRule.onNodeWithTag("agenda-keyboard-root").performKeyInput { pressKey(Key.N) }
+        performKeyInput(KeyCode.T)
+        performKeyInput(KeyCode.N)
         composeRule.waitForIdle()
         assertEquals("sheet open: t must not write", 1, cycles.size)
 
@@ -321,7 +305,7 @@ class AgendaCursorFocusTest {
         Espresso.pressBack()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("mx-sheet").assertDoesNotExist()
-        composeRule.onRoot().performKeyInput { pressKey(Key.T) }
+        performKeyInput(KeyCode.T)
         composeRule.waitForIdle()
         assertEquals("after the sheet closed t must write again", 2, cycles.size)
     }
@@ -363,11 +347,11 @@ class AgendaCursorFocusTest {
         composeRule.onNodeWithTag("agenda-mx-target-banner").assertIsDisplayed()
         focusAgenda()
 
-        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
+        performKeyInput(KeyCode.N)
         composeRule.waitForIdle()
         assertEquals("pending-row: n still moves the cursor", "dates-$today-a.org:0", state.cursorKey)
 
-        composeRule.onRoot().performKeyInput { pressKey(Key.T) }
+        performKeyInput(KeyCode.T)
         composeRule.waitForIdle()
         assertTrue("pending-row: t must not write", cycles.isEmpty())
     }
@@ -402,9 +386,9 @@ class AgendaCursorFocusTest {
         }
         focusAgenda()
 
-        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
-        composeRule.onRoot().performKeyInput { pressKey(Key.T) }
-        composeRule.onRoot().performKeyInput { pressKey(Key.B) }
+        performKeyInput(KeyCode.N)
+        performKeyInput(KeyCode.T)
+        performKeyInput(KeyCode.B)
         composeRule.waitForIdle()
 
         assertEquals(
@@ -461,7 +445,7 @@ class AgendaCursorFocusTest {
             .fetchSemanticsNodes()
         focusAgenda()
 
-        composeRule.onRoot().performKeyInput { pressKey(Key.T) }
+        performKeyInput(KeyCode.T)
         composeRule.waitForIdle()
 
         assertTrue("error state: t must not write to an invisible row, got $cycles", cycles.isEmpty())
@@ -496,9 +480,9 @@ class AgendaCursorFocusTest {
             }
         }
         focusAgenda()
-        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
+        performKeyInput(KeyCode.N)
         composeRule.waitForIdle()
-        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
+        performKeyInput(KeyCode.N)
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("agenda-row-a.org-1").assertIsSelected()
@@ -538,7 +522,7 @@ class AgendaCursorFocusTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
+        performKeyInput(KeyCode.N)
         composeRule.waitForIdle()
 
         assertEquals(
@@ -577,7 +561,7 @@ class AgendaCursorFocusTest {
             }
         }
         focusAgenda()
-        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
+        performKeyInput(KeyCode.N)
         composeRule.waitForIdle()
         val cursorBeforePicker = state.cursorKey
 
@@ -590,8 +574,8 @@ class AgendaCursorFocusTest {
 
         // The dialog lives in its own window; the agenda root is exercised
         // directly to prove the `planningTarget != null` gate of FR-4.
-        composeRule.onNodeWithTag("agenda-keyboard-root").performKeyInput { pressKey(Key.N) }
-        composeRule.onNodeWithTag("agenda-keyboard-root").performKeyInput { pressKey(Key.T) }
+        performKeyInput(KeyCode.N)
+        performKeyInput(KeyCode.T)
         composeRule.waitForIdle()
 
         assertEquals("DatePicker open: f must not move the cursor", cursorBeforePicker, state.cursorKey)
@@ -627,8 +611,8 @@ class AgendaCursorFocusTest {
             composeRule.onAllNodesWithTag("agenda-list").fetchSemanticsNodes().isNotEmpty()
         }
         focusAgenda()
-        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
-        composeRule.onRoot().performKeyInput { pressKey(Key.T) }
+        performKeyInput(KeyCode.N)
+        performKeyInput(KeyCode.T)
         composeRule.waitForIdle()
 
         val mxCommands = AppLog.log.recentRecords()
@@ -676,9 +660,9 @@ class AgendaCursorFocusTest {
         composeRule.waitForIdle()
 
         // `n`, затем `t` — оба набраны в невидимом IME-поле (FR-10).
-        composeRule.onNodeWithTag("agenda-ime-field").performTextInput("n")
+        performImeText("n")
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("agenda-ime-field").performTextInput("t")
+        performImeText("t")
         composeRule.waitForIdle()
 
         val keys = keyEvents()
@@ -798,7 +782,7 @@ class AgendaCursorFocusTest {
             }
         assertFalse("row 80 must be outside the viewport before n", visibleBefore)
 
-        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
+        performKeyInput(KeyCode.N)
         val cursorTag = AgendaLayout.identityOf(state.cursorKey!!).replaceFirst(":", "-")
         composeRule.waitUntil(5_000) {
             val nodes = composeRule.onAllNodesWithTag("agenda-row-$cursorTag")
@@ -838,7 +822,7 @@ class AgendaCursorFocusTest {
         }
         focusAgenda()
         repeat(60) {
-            composeRule.onRoot().performKeyInput { pressKey(Key.N) }
+            performKeyInput(KeyCode.N)
             composeRule.waitForIdle()
         }
         val cursorTag = AgendaLayout.identityOf(state.cursorKey!!).replaceFirst(":", "-")
@@ -855,14 +839,7 @@ class AgendaCursorFocusTest {
     // ---- S-058 FR-3 (T-311): C-v/M-v — едет окно, курсор остаётся видимым --
 
     private fun pressPageKey(key: Key, ctrl: Boolean = false, alt: Boolean = false) {
-        composeRule.onRoot().performKeyInput {
-            if (ctrl) keyDown(Key.CtrlLeft)
-            if (alt) keyDown(Key.AltLeft)
-            keyDown(key)
-            keyUp(key)
-            if (alt) keyUp(Key.AltLeft)
-            if (ctrl) keyUp(Key.CtrlLeft)
-        }
+        performKeyInput(key.toKeyCode(), ctrl = ctrl, alt = alt)
         composeRule.waitForIdle()
     }
 
@@ -1066,11 +1043,7 @@ class AgendaCursorFocusTest {
     // ---- S-058 FR-5 (T-312): isearch по строкам повестки -------------------
 
     private fun pressCtrl(key: Key) {
-        composeRule.onRoot().performKeyInput {             keyDown(Key.CtrlLeft)
-            keyDown(key)
-            keyUp(key)
-            keyUp(Key.CtrlLeft)
- }
+        performKeyInput(key.toKeyCode(), ctrl = true)
         composeRule.waitForIdle()
     }
 
@@ -1111,7 +1084,7 @@ class AgendaCursorFocusTest {
     @Test
     fun isearch_ctrlS_opensThePanel_jumpsToMatches_andCtrlG_restoresTheCursor() {
         val stateOf = setSearchContent()
-        composeRule.onRoot().performKeyInput { pressKey(Key.N) }
+        performKeyInput(KeyCode.N)
         composeRule.waitForIdle()
         val startKey = stateOf().cursorKey
         assertEquals("dates-$today-a.org:0", startKey)

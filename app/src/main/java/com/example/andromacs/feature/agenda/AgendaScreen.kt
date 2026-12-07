@@ -50,24 +50,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
@@ -87,7 +80,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
@@ -100,6 +92,15 @@ import com.example.andromacs.core.emacs.AgendaSource
 import com.example.andromacs.core.emacs.EmacsAgendaSource
 import com.example.andromacs.core.index.IndexStatus
 import com.example.andromacs.core.index.IndexStatusStore
+import com.example.andromacs.core.keys.Binding
+import com.example.andromacs.core.keys.Chord
+import com.example.andromacs.core.keys.InputSource
+import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.core.keys.KeyInput
+import com.example.andromacs.core.keys.KeyMode
+import com.example.andromacs.core.keys.Keymap
+import com.example.andromacs.core.keys.Keymaps
+import com.example.andromacs.core.keys.Mods
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.mirror.MirrorStatusStore
 import com.example.andromacs.core.parser.AgendaDateKind
@@ -112,13 +113,15 @@ import com.example.andromacs.feature.mx.MxCommand
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.mx.MxFab
 import com.example.andromacs.feature.mx.MxPaletteSheet
+import com.example.andromacs.ui.edit.KillRing
+import com.example.andromacs.ui.keys.KeyHost
+import com.example.andromacs.ui.keys.KeyHostController
+import com.example.andromacs.ui.keys.PageScroll
+import com.example.andromacs.ui.keys.animateScrollPage
+import com.example.andromacs.ui.keys.journalSource
 import com.example.andromacs.ui.navigation.RightDrawerHost
 import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AppMono
-import com.example.andromacs.ui.keys.PageScroll
-import com.example.andromacs.ui.keys.animateScrollPage
-import com.example.andromacs.ui.edit.KillRing
-import com.example.andromacs.ui.list.ListKey
 import com.example.andromacs.ui.theme.LocalOrgFaces
 import com.example.andromacs.ui.theme.OrgFaces
 import com.example.andromacs.ui.theme.spanStyle
@@ -354,7 +357,7 @@ fun AgendaRoute(
                 AppLog.event(
                     "ui.agenda.key",
                     attributes = mapOf(
-                        "command" to AgendaKey.TODO.logName,
+                        "command" to "org-todo",
                         "source" to source,
                     ),
                 )
@@ -370,7 +373,7 @@ fun AgendaRoute(
                 onCycleTodo?.invoke(entry.filePath, entry.startLine)
             } else {
                 // FR-3: без курсора `t` только ставит курсор на первую строку.
-                viewModel.moveCursor(+1, source = source, command = AgendaKey.TODO.logName)
+                viewModel.moveCursor(+1, source = source, command = "org-todo")
             }
         },
         onToggleTodoKeyword = viewModel::toggleTodoKeyword,
@@ -609,7 +612,7 @@ fun AgendaScreen(
             ?.entry ?: return@open
         AppLog.event(
             "ui.agenda.key",
-            attributes = mapOf("command" to AgendaKey.OPEN.logName, "source" to source),
+            attributes = mapOf("command" to "ret", "source" to source),
         )
         handleRowTap(entry, false)
     }
@@ -707,18 +710,15 @@ fun AgendaScreen(
     val pageScope = rememberCoroutineScope()
     val currentLayoutItems by rememberUpdatedState(layoutItems)
     val currentCursorKey by rememberUpdatedState(state.cursorKey)
-    // S-053 FR-9/FR-10 (ред. 2026-12-03): IME-поле невидимо — оно лишь держит
-    // фокус и поднимает системную клавиатуру; введённая буква уходит в команду.
-    // Ревизия 2026-12-03 (ночь): TextFieldState вместо value/onValueChange —
-    // legacy-обёртка не сбрасывала внутреннее состояние при неизменном value
-    // (всегда ""), и повторный коммит ТОГО ЖЕ символа не менял поле: onValueChange
-    // не звался, нажатие терялось («один шаг и тишина» на Unexpected Keyboard).
-    // Здесь буфер очищается ЯВНО в том же проходе, что и разбор команд.
-    val imeState = rememberTextFieldState()
-    val imeFocus = remember { FocusRequester() }
-    // Держатель фокуса экрана для диспетчера «Назад» (см. LaunchedEffect ниже).
-    val rootFocus = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
+    // S-060 (T-328, миграция повестки на KeyHostView): один держатель ввода
+    // вместо невидимого поля + пары imeFocus/rootFocus + preview-слушателя
+    // корня. Факты спайка T-325: привязка IME на входе программным фокусом;
+    // хорды латиницы — key-события с metaState; ЙЦУКЕН — коммит в окне
+    // DOWN→UP. Состав клавиш и журнал — прежние: имена команд = logName
+    // прежних таблиц (AgendaKey/ListKey), исполнители не менялись.
+    val agendaKeymap = remember { agendaKeymap() }
+    // Журнал команд пишут сами исполнители (как раньше) — без дублей.
+    val hostController = remember { KeyHostController("agenda", agendaKeymap) }
     // Слой клавиш инертен, пока открыт диалог/панель: буквы принадлежат им (FR-4).
     // D-4 (ревью S-053): на экране ошибки/загрузки списка нет — писать `t`
     // в невидимую строку нельзя (§7).
@@ -851,26 +851,15 @@ fun AgendaScreen(
     // клавиатуры): захваченный при запуске параметр уже ложь, когда панель
     // открылась, — цикл перебивал фокус поля поиска (ревью D-11).
     val findPanelNow by rememberUpdatedState(findPanelOpen)
-    // Пустой список/ошибка: держателя ввода нет — фокус берёт корень экрана,
-    // чтобы системный «Назад» и аппаратные клавиши работали. Во время
-    // перезагрузки (loading=true) фокус НЕ трогаем: иначе `t` → refresh
-    // закрывал бы клавиатуру на каждом нажатии.
-    val listSettledEmpty = !state.loading && state.errorMessage == null &&
-        AgendaLayout.isEmpty(state)
-    LaunchedEffect(listSettledEmpty) {
-        // В режиме ввода фокус остаётся у держателя, даже если неделя пуста:
-        // иначе после `f`/`b` на пустой неделе ввод терялся и листать было
-        // нечем (dogfood 2026-12-03).
-        if (listSettledEmpty && !imeRequested) runCatching { rootFocus.requestFocus() }
-    }
-    // Перезагрузка после сдвига недели (`f`/`b`) или правки (`t`) пересоздаёт
-    // список и снимает фокус — возвращаем его держателю ввода, иначе
-    // клавиатура закрывается и следующая буква теряется.
+    // S-060 (T-328): пустой список больше не особый случай фокуса — KeyHostView
+    // держит ввод всегда (как и на непустой повестке). Перезагрузка (`t`,
+    // `f`/`b`) не снимает фокус классического View — он вне рекомпозиции
+    // списка; эффект оставлен страховкой от неожиданных потерь.
     LaunchedEffect(state.groups, state.viewMode, state.weekOffset, state.loading) {
         if (!imeRequested || dialogOpenNow || state.loading || findPanelOpen) {
             return@LaunchedEffect
         }
-        runCatching { imeFocus.requestFocus() }
+        runCatching { hostController.view?.requestFocus() }
     }
     // Аппаратная клавиатура подключена — экранную не навязываем (она только
     // закрывает половину повестки): буквы и так идут с физической (FR-2).
@@ -882,12 +871,15 @@ fun AgendaScreen(
         // эффект до запроса фокуса (ключ изменился → перезапуск → ранний выход).
         imeRequested = true
         if (hardwareKeyboard) return@LaunchedEffect
-        // Окно получает фокус асинхронно после старта: первый show() до этого
-        // молча теряется, поэтому просим несколько раз с короткой паузой.
+        // S-060 (T-328): слепой цикл ×6 (T-289) заменён ретраями ПО РЕЗУЛЬТАТУ:
+        // спайк T-325 — один show() при готовом окне возвращает true; на старте
+        // приложения окно берёт фокус асинхронно, ранний show() возвращает false.
+        val view = hostController.view ?: return@LaunchedEffect
         repeat(6) {
             if (dialogOpenNow || findPanelNow) return@LaunchedEffect
-            runCatching { imeFocus.requestFocus() }
-            keyboard?.show()
+            if (runCatching { view.showKeyboard() }.getOrDefault(false)) {
+                return@LaunchedEffect
+            }
             delay(120)
         }
     }
@@ -912,20 +904,28 @@ fun AgendaScreen(
     LaunchedEffect(dialogOpen) {
         when {
             dialogOpen -> {
-                keyboard?.hide()
-                rootFocus.requestFocus()
+                // Фокус уходит с хоста: активная InputConnection держит
+                // системный Back за собой (ImeTracker:
+                // HIDE_SOFT_INPUT_BY_BACK_KEY — первый Back съедался IME
+                // вместо закрытия диалога; прежде это лечил переход фокуса
+                // на не-редактор rootFocus). IME-связь гаснет — Back
+                // доходит до диспетчера ADR-0019.
+                hostController.view?.hideKeyboard()
+                hostController.view?.clearFocus()
             }
             // Ввод уже включался на этом экране и клавиатура не физическая.
             imeRequested && !hardwareKeyboard && !findPanelOpen -> {
-                runCatching { imeFocus.requestFocus() }
-                keyboard?.show()
+                runCatching { hostController.view?.requestFocus() }
+                hostController.view?.showKeyboard()
             }
             // Панель isearch открыта: фокус остаётся у её поля (ревью D-5).
             findPanelOpen -> Unit
             // Аппаратная клавиатура или режим ввода не включался: экранную не
-            // навязываем, фокус — корню, чтобы «Назад» доходил до диспетчера
-            // (S-039 FR-C7).
-            else -> if (imeRequested && !findPanelOpen) rootFocus.requestFocus()
+            // навязываем, фокус возвращается хосту — Back диспетчер получает
+            // (View его не потребляет, спайк T-325 / OQ-S060-2).
+            else -> if (imeRequested && !findPanelOpen) {
+                runCatching { hostController.view?.requestFocus() }
+            }
         }
     }
 
@@ -935,11 +935,11 @@ fun AgendaScreen(
     // Палитра faces нужна для сборки текста региона (M-w) — снята в композиции.
     val regionFaces = LocalOrgFaces.current
 
-    /** Журнал клавиши региона повестки (S-059 FR-9: `ui.agenda.key`). */
-    fun journalListKey(key: ListKey, source: String) {
+    /** Журнал клавиши повестки (S-059 FR-9/S-060: `ui.agenda.key`). */
+    fun journalKeyCommand(command: String, source: String) {
         AppLog.event(
             "ui.agenda.key",
-            attributes = mapOf("command" to key.logName, "source" to source),
+            attributes = mapOf("command" to command, "source" to source),
         )
     }
 
@@ -950,7 +950,7 @@ fun AgendaScreen(
     fun setMarkCommand(source: String): Boolean {
         if (keysBlocked) return false
         if (!onSetMark()) return false
-        journalListKey(ListKey.SET_MARK, source)
+        journalKeyCommand("set-mark-command", source)
         return true
     }
 
@@ -977,7 +977,7 @@ fun AgendaScreen(
         // T-321 (OQ-054): kill-ring-save деактивирует mark — как редактор
         // (T-314) и просмотр версии (T-316).
         onClearMark()
-        journalListKey(ListKey.COPY_REGION, source)
+        journalKeyCommand("kill-ring-save", source)
         return true
     }
 
@@ -1075,13 +1075,15 @@ fun AgendaScreen(
     }
 
     // Панель isearch: фокус — её полю (экранная клавиатура поднимается); после
-    // закрытия — снова держателю ввода, если нет панели/диалога (паттерн T-292).
+    // закрытия — снова хосту ввода, если нет панели/диалога (паттерн T-292).
+    // Клавиатуру поля панели поднимает Compose-контроллер (поле — Compose-узел).
+    val panelKeyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(findPanelOpen) {
         if (findPanelOpen) {
             runCatching { searchFocus.requestFocus() }
-            keyboard?.show()
+            panelKeyboard?.show()
         } else if (imeRequested && !hardwareKeyboard && !dialogOpenNow && listVisible) {
-            runCatching { imeFocus.requestFocus() }
+            runCatching { hostController.view?.requestFocus() }
         }
     }
 
@@ -1096,7 +1098,7 @@ fun AgendaScreen(
         if (keysBlocked) return false
         if (state.markKey == null) return false
         onClearMark()
-        journalListKey(ListKey.KEYBOARD_QUIT, source)
+        journalKeyCommand("keyboard-quit", source)
         return true
     }
 
@@ -1114,7 +1116,7 @@ fun AgendaScreen(
      */
     fun pageCursor(down: Boolean, source: String): Boolean {
         if (keysBlocked) return false
-        journalListKey(if (down) ListKey.PAGE_DOWN else ListKey.PAGE_UP, source)
+        journalKeyCommand(if (down) "scroll-up-command" else "scroll-down-command", source)
         pageScope.launch {
             val itemsAtPress = currentLayoutItems
             listState.animateScrollPage(down) { info ->
@@ -1156,24 +1158,8 @@ fun AgendaScreen(
         if (keysBlocked) return false
         val delta = if (toEnd) Int.MAX_VALUE else -Int.MAX_VALUE
         onCursorMove(delta, source)
-        journalListKey(if (toEnd) ListKey.END else ListKey.BEGINNING, source)
+        journalKeyCommand(if (toEnd) "end-of-buffer" else "beginning-of-buffer", source)
         return true
-    }
-
-    /**
-     * Общий диспетчер [ListKey] списковых поверхностей (S-059 FR-3): строки,
-     * страницы, границы, mark, копия, снятие. `true` — клавиша потреблена.
-     */
-    fun runListKey(key: ListKey, source: String): Boolean = when (key) {
-        ListKey.NEXT -> { onCursorMove(+1, source); true }
-        ListKey.PREVIOUS -> { onCursorMove(-1, source); true }
-        ListKey.PAGE_DOWN -> pageCursor(down = true, source = source)
-        ListKey.PAGE_UP -> pageCursor(down = false, source = source)
-        ListKey.BEGINNING -> edgeCursor(toEnd = false, source = source)
-        ListKey.END -> edgeCursor(toEnd = true, source = source)
-        ListKey.SET_MARK -> setMarkCommand(source)
-        ListKey.COPY_REGION -> copyRegionCommand(source)
-        ListKey.KEYBOARD_QUIT -> clearRegionCommand(source)
     }
 
     // S-059 FR-3 (T-315): диапазон строк региона mark→cursor (row-ordinals),
@@ -1196,79 +1182,55 @@ fun AgendaScreen(
     }
 
     /**
-     * FR-10: a letter typed on the software keyboard becomes a command and
-     * never reaches the field. The sweep in [onValueChange] may deliver a few
-     * characters at once, so every one is mapped independently.
+     * Единый диспетчер команд KeyHost (S-060, T-328): резолв — в `:core:keys`
+     * (Keymap), исполнение — прежними функциями повестки; имена команд —
+     * прежние журнальные (logName AgendaKey/ListKey). Диалог владеет вводом
+     * целиком (FR-4); панель isearch уже отфильтрована режимом PANEL
+     * контроллера (остались только экранные C-s/C-r/C-g, FR-7).
+     *
+     * Легаси-псевдонимы `ime-*` сохраняют паритет безмодификаторного IME
+     * эпохи поля (S-059 FR-3): простые клавиатуры коммитят «C-SPC» пробелом
+     * и т.п.; Unexpected Keyboard по спайку T-325 шлёт настоящие key-события
+     * с metaState, поэтому основных биндингов достаточно — псевдонимы для
+     * остальных. Аппаратные голые пробел/w/g — по-прежнему инертны.
      */
-    fun runImeText(text: String) {
-        for (char in text) {
-            // Физическая позиция клавиши, а не символ раскладки: кириллица
-            // ЙЦУКЕН на позициях f/b/n/p/t — те же команды (ревизия 2026-12-03).
-            val command = AgendaKey.imeCommandChar(char)
-            // FR-11 (T-293): Enter на экранной клавиатуре приходит как '\n'
-            // (imeCommandChar нормализует '\r'). Это «то же, что тап», но, в
-            // отличие от недели, требует строки под курсором — иначе инертен.
-            // Неделю листаем и на пустой неделе (`f` → пусто → `b` должен
-            // вернуть): блокируют только диалоги/панели. Строки и `t` требуют
-            // видимого списка (§7).
-            val weekCommand = command == 'f' || command == 'b'
-            if (dialogOpenNow || (!weekCommand && keysBlocked)) continue
-            // S-059 FR-3 (T-315): mark/копия/снятие приходят с экранной
-            // клавиатуры как C-SPC/C-@/M-w/C-g (IME-коммит символа). `n`/`p`
-            // остаются прежними (они уже двигают курсор) — страницы здесь
-            // недостижимы (в IME нет модификаторов), их обрабатывает
-            // аппаратный путь ниже.
-            val listKey = ListKey.forChar(char, ctrl = false, alt = false)
-            when {
-                command == '@' || command == ' ' -> {
-                    setMarkCommand("ime")
-                    continue
-                }
-                command == 'w' && state.markKey != null -> {
-                    copyRegionCommand("ime")
-                    continue
-                }
-                command == 'g' && state.markKey != null -> {
-                    clearRegionCommand("ime")
-                    continue
-                }
+    fun onHostCommand(name: String, source: InputSource) {
+        val src = journalSource(source)
+        if (dialogOpenNow) return
+        when (name) {
+            Keymaps.CMD_MX -> if (!panelOrDialogNow) mxSheetOpen = true
+            Keymaps.CMD_ISEARCH_FORWARD -> isearch(forward = true, source = src)
+            Keymaps.CMD_ISEARCH_BACKWARD -> isearch(forward = false, source = src)
+            Keymaps.CMD_KEYBOARD_QUIT -> clearRegionCommand(src)
+            Keymaps.CMD_SCROLL_UP -> pageCursor(down = true, source = src)
+            Keymaps.CMD_SCROLL_DOWN -> pageCursor(down = false, source = src)
+            // org-agenda: f/b — период; неделю листаем и на пустой повестке.
+            "next-week" -> if (!panelOrDialogNow) onNextWeek()
+            "previous-week" -> if (!panelOrDialogNow) onPrevWeek()
+            "next-row" -> if (!keysBlocked) onCursorMove(+1, src)
+            "previous-row" -> if (!keysBlocked) onCursorMove(-1, src)
+            // S-051: pending-row ждёт тап по строке — `t` не пишет.
+            "org-todo" -> if (!keysBlocked && pendingCommand == null) onTodoAtCursor(src)
+            // FR-11 (T-293): RET — открыть строку как коротким тапом.
+            "ret" -> if (!keysBlocked) openRowAtCursor(src)
+            // S-057 (T-308): C-l — журнал как в прежнем слушателе
+            // (journalCommands=false; остальные команды журналируют исполнители).
+            "recenter" -> {
+                AppLog.event(
+                    "ui.agenda.key",
+                    attributes = mapOf("command" to "recenter", "source" to src),
+                )
+                recenterRequest += 1
             }
-            if (listKey == ListKey.NEXT) {
-                onCursorMove(+1, "ime")
-                continue
-            }
-            if (listKey == ListKey.PREVIOUS) {
-                onCursorMove(-1, "ime")
-                continue
-            }
-            when (command) {
-                // org-agenda: f/b — период (неделя), n/p — строки.
-                'f' -> onNextWeek()
-                'b' -> onPrevWeek()
-                // FR-7 (ред. T-294): источник — `ime`, иначе журнал врал бы
-                // `hardware` для буквы с экранной клавиатуры.
-                'n' -> onCursorMove(+1, "ime")
-                'p' -> onCursorMove(-1, "ime")
-                // S-051: pending-row ждёт тап по строке — `t` не пишет.
-                't' -> if (pendingCommand == null) onTodoAtCursor("ime")
-                // FR-11: RET/Enter — открыть строку как коротким тапом.
-                '\n' -> openRowAtCursor("ime")
-                // Any other character is ignored: the field is not a text input
-                // (не-цель S-053), and the hidden buffer must stay empty.
-                else -> Unit
-            }
-        }
-    }
-    // Разбор коммитов IME: буфер очищается ДО исполнения команд — следующий
-    // коммит того же символа снова меняет состояние и снова разбирается.
-    // rememberUpdatedState: коллектор живёт в одном LaunchedEffect, а команды
-    // читают свежие keysBlocked/pendingCommand каждой рекомпозиции (R-DISCIPLINE).
-    val imeHandler by rememberUpdatedState({ text: String -> runImeText(text) })
-    LaunchedEffect(imeState) {
-        snapshotFlow { imeState.text.toString() }.collect { text ->
-            if (text.isEmpty()) return@collect
-            imeState.edit { replace(0, length, "") }
-            imeHandler(text)
+            "set-mark-command" -> setMarkCommand(src)
+            "kill-ring-save" -> copyRegionCommand(src)
+            "beginning-of-buffer" -> edgeCursor(toEnd = false, source = src)
+            "end-of-buffer" -> edgeCursor(toEnd = true, source = src)
+            // Легаси-псевдонимы безмодификаторного IME (см. KDoc выше):
+            // резолвятся только в IME-слое; mark-зависимость — как раньше.
+            "ime-set-mark" -> setMarkCommand(src)
+            "ime-kill-ring-save" -> if (state.markKey != null) copyRegionCommand(src)
+            "ime-keyboard-quit" -> if (state.markKey != null) clearRegionCommand(src)
         }
     }
     val swipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
@@ -1276,100 +1238,32 @@ fun AgendaScreen(
         modifier = modifier
             .fillMaxSize()
             .testTag("agenda-keyboard-root")
-            .focusRequester(rootFocus)
-            .focusable()
             .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) {
-                    false
-                } else {
-                    val ctrlDown = event.isCtrlPressed
-                    val altDown = event.isAltPressed || event.isMetaPressed
-                    // S-059 FR-3 (T-315): mark/копия/страницы/границы — общий
-                    // ListKey. Голые `n`/`p` остаются за AgendaKey (те же
-                    // строки, но с прежним журналом и семантикой).
-                    val listKey = ListKey.forHardwareKey(
-                        key = event.key,
-                        shift = event.isShiftPressed,
-                        ctrl = ctrlDown,
-                        alt = altDown,
-                    )
-                    if (listKey != null && listKey != ListKey.NEXT &&
-                        listKey != ListKey.PREVIOUS && !dialogOpenNow &&
-                        // Панель isearch: из ListKey работает только C-g (отмена).
-                        (listKey == ListKey.KEYBOARD_QUIT || !findPanelOpen)
-                    ) {
-                        return@onPreviewKeyEvent runListKey(listKey, "hardware")
+                // S-060 (T-328): аппаратные клавиши идут в KeyHostView напрямую
+                // (классический фокус — спайк T-325). Этот слушатель — только
+                // Compose-путь фокуса (поле панели isearch): экранные
+                // C-s/C-r/C-g — единственные клавиши уровня экрана при открытой
+                // панели (FR-7); резолв — через тот же контроллер в режиме
+                // PANEL, панельный гейт делает сам контроллер.
+                if (!findPanelOpen || event.type != KeyEventType.KeyDown) {
+                    return@onPreviewKeyEvent false
+                }
+                if (!event.isCtrlPressed) return@onPreviewKeyEvent false
+                val mods = Mods(ctrl = true)
+                return@onPreviewKeyEvent when (event.key) {
+                    Key.S -> {
+                        hostController.inject(KeyInput.key(KeyCode.S, mods))
+                        true
                     }
-                    // S-058 FR-5 (T-312): C-s/C-r — isearch по строкам. Корень
-                    // слушает путь фокуса: клавиши доходят и при фокусе в поле
-                    // панели (повтор — следующий/предыдущий матч).
-                    val lowerChar = event.utf16CodePoint.toChar().lowercaseChar()
-                    if (ctrlDown && !dialogOpenNow && (event.key == Key.S || lowerChar == 's')) {
-                        return@onPreviewKeyEvent isearch(forward = true, source = "hardware")
+                    Key.R -> {
+                        hostController.inject(KeyInput.key(KeyCode.R, mods))
+                        true
                     }
-                    if (ctrlDown && !dialogOpenNow && (event.key == Key.R || lowerChar == 'r')) {
-                        return@onPreviewKeyEvent isearch(forward = false, source = "hardware")
+                    Key.G -> {
+                        hostController.inject(KeyInput.key(KeyCode.G, mods))
+                        true
                     }
-                    // S-058 FR-4 (T-310): Alt+x — та же палитра, что FAB.
-                    if (altDown && (event.key == Key.X || event.utf16CodePoint.toChar() == 'x')) {
-                        if (panelOrDialogNow) return@onPreviewKeyEvent false
-                        mxSheetOpen = true
-                        AppLog.event(
-                            "ui.mx.open",
-                            attributes = mapOf("screen" to "agenda", "source" to "hardware"),
-                        )
-                        return@onPreviewKeyEvent true
-                    }
-                    val key = AgendaKey.forHardwareKey(
-                        key = event.key,
-                        ctrl = ctrlDown,
-                        alt = altDown,
-                    ) ?: return@onPreviewKeyEvent false
-                    when {
-                        // FR-4: диалоги/панель владеют клавиатурой, но неделю
-                        // можно листать и на пустой неделе (иначе `f`/`b`
-                        // заводят в тупик: список пуст — все клавиши инертны).
-                        key == AgendaKey.NEXT_WEEK && !panelOrDialogNow -> {
-                            onNextWeek()
-                            true
-                        }
-                        key == AgendaKey.PREVIOUS_WEEK && !panelOrDialogNow -> {
-                            onPrevWeek()
-                            true
-                        }
-                        keysBlocked -> false
-                        // S-053 FR-2 (ред. 2026-12-03): в org-agenda `f`/`b` —
-                        // это later/earlier, т.е. листание ПЕРИОДА (недели), а
-                        // строки двигают `n`/`p`.
-                        key == AgendaKey.NEXT_WEEK -> { onNextWeek(); true }
-                        key == AgendaKey.PREVIOUS_WEEK -> { onPrevWeek(); true }
-                        // S-051: pending-row ждёт тап по строке — курсор двигаем,
-                        // `t` не пишет (иначе двойная запись без подтверждения).
-                        key == AgendaKey.NEXT_ROW -> { onCursorMove(+1, "hardware"); true }
-                        key == AgendaKey.PREVIOUS_ROW -> { onCursorMove(-1, "hardware"); true }
-                        key == AgendaKey.TODO && pendingCommand == null -> {
-                            onTodoAtCursor("hardware")
-                            true
-                        }
-                        // FR-11 (T-293): Enter — открыть строку под курсором,
-                        // как короткий тап (`focus = false`). Без курсора —
-                        // ключ всё равно потребляем: не отдаём Enter системе,
-                        // когда повестка активна и список виден.
-                        key == AgendaKey.OPEN -> { openRowAtCursor("hardware"); true }
-                        // S-057 (T-308): `C-l` — recenter-top-bottom.
-                        key == AgendaKey.RECENTER -> {
-                            AppLog.event(
-                                "ui.agenda.key",
-                                attributes = mapOf(
-                                    "command" to AgendaKey.RECENTER.logName,
-                                    "source" to "hardware",
-                                ),
-                            )
-                            recenterRequest += 1
-                            true
-                        }
-                        else -> false
-                    }
+                    else -> false
                 }
             }
             .pointerInput(filterPanelOpen) {
@@ -1388,13 +1282,12 @@ fun AgendaScreen(
                             if (filterPanelOpen) {
                                 onCloseFilterPanel()
                             } else {
-                                keyboard?.hide()
-                                rootFocus.requestFocus()
+                                hostController.view?.hideKeyboard()
                                 onOpenDrawer?.invoke()
                             }
                         } else if (totalDrag < -swipeThresholdPx && !filterPanelOpen) {
                             // Панель закрыта + влево → правая панель фильтров.
-                            keyboard?.hide()
+                            hostController.view?.hideKeyboard()
                             onOpenFilterPanel()
                         }
                         totalDrag = 0f
@@ -1418,25 +1311,17 @@ fun AgendaScreen(
                     .systemBarsPadding()
                     .imePadding(),
             ) {
-                // S-053 FR-9/FR-10: невидимое поле — держатель фокуса ввода.
-                // Размер 0: не занимает место и не рисуется; textAlign/цвет не
-                // важны. Коммиты разбирает коллектор imeState и очищает буфер.
-                BasicTextField(
-                    state = imeState,
-                    modifier = Modifier
-                        .size(1.dp)
-                        .focusRequester(imeFocus)
-                        .testTag("agenda-ime-field"),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Ascii,
-                        // FR-11 (T-293): ImeAction остаётся None (проверенный
-                        // путь T-289/T-292: он не перехватывает буквы), Enter
-                        // экранной клавиатуры приходит в buffer как '\n' и
-                        // разбирается как `ret`; коллектор imeState очищает
-                        // буфер, поэтому строка не накапливается.
-                        imeAction = ImeAction.None,
-                        autoCorrectEnabled = false,
-                    ),
+                // S-060 (T-328): хост ввода — KeyHostView вместо невидимого
+                // поля: фокус на входе, IME-коммиты и key-события — в один
+                // нормализатор; `agenda-key-host` — фокус-ассерты тестов.
+                KeyHost(
+                    controller = hostController,
+                    keymap = agendaKeymap,
+                    onCommand = { name, source -> onHostCommand(name, source) },
+                    panelOwned = findPanelOpen || dialogOpenNow,
+                    journalCommands = false,
+                    imeKeymap = agendaImeKeymap(),
+                    modifier = Modifier.testTag("agenda-key-host"),
                 )
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     when {
@@ -2481,3 +2366,53 @@ private fun AgendaSearchPanel(
         }
     }
 }
+
+/**
+ * Карта клавиш повестки (S-060, T-328): режим AGENDA поверх общего root
+ * (страницы/isearch/C-g/M-x). Имена команд = прежние журнальные имена
+ * (logName таблиц AgendaKey/ListKey, S-053/S-058/S-059). M-s поглощён —
+ * повестке он не принадлежал (T-313), поведение не добавляем.
+ *
+ * Легаси-псевдонимы `ime-*` (S-059 FR-3 эры поля): простые клавиатуры
+ * коммитят «C-SPC» пробелом и «M-w»/«C-g» голыми буквами при активном
+ * mark; Unexpected Keyboard шлёт настоящие key-события с metaState
+ * (спайк T-325), поэтому псевдонимы диспетчер пускает только с IME.
+ */
+internal fun agendaKeymap(): Keymap = Keymaps.mode(KeyMode.AGENDA).apply {
+    // org-agenda: f/b — период (неделя); n/p/C-n/C-p/C-f/C-b — строки.
+    bind(Chord(KeyCode.F), Binding.Command("next-week"))
+    bind(Chord(KeyCode.B), Binding.Command("previous-week"))
+    bind(Chord(KeyCode.N), Binding.Command("next-row"))
+    bind(Chord(KeyCode.P), Binding.Command("previous-row"))
+    bind(Chord(KeyCode.N, ctrl = true), Binding.Command("next-row"))
+    bind(Chord(KeyCode.P, ctrl = true), Binding.Command("previous-row"))
+    bind(Chord(KeyCode.F, ctrl = true), Binding.Command("next-row"))
+    bind(Chord(KeyCode.B, ctrl = true), Binding.Command("previous-row"))
+    // S-051: `t` — org-todo на строке курсора; S-053 FR-11: RET — открыть.
+    bind(Chord(KeyCode.T), Binding.Command("org-todo"))
+    bind(Chord(KeyCode.ENTER), Binding.Command("ret"))
+    // S-057: C-l — recenter-top-bottom.
+    bind(Chord(KeyCode.L, ctrl = true), Binding.Command("recenter"))
+    // S-059 FR-3/§7 (T-315 ч.1): границы, mark, копия.
+    bind(Chord(KeyCode.COMMA, alt = true, shift = true), Binding.Command("beginning-of-buffer"))
+    bind(Chord(KeyCode.PERIOD, alt = true, shift = true), Binding.Command("end-of-buffer"))
+    bind(Chord(KeyCode.SPACE, ctrl = true), Binding.Command("set-mark-command"))
+    // C-2 = C-@ — аппаратная альтернатива C-SPC (S-059).
+    bind(Chord(KeyCode.DIGIT2, ctrl = true), Binding.Command("set-mark-command"))
+    bind(Chord(KeyCode.W, alt = true), Binding.Command("kill-ring-save"))
+    // M-s повестке не принадлежал — гасим наследованный биндинг root.
+    bind(Chord(KeyCode.S, alt = true), Binding.Absorb)
+}
+
+/**
+ * IME-слой (T-328): легаси-псевдонимы безмодификаторных клавиатур — только
+ * для коммитов IME (source != HARDWARE); аппаратный путь их не видит, как
+ * и раньше. Unexpected Keyboard шлёт настоящие key-события с metaState
+ * (спайк T-325), псевдонимы — для простых клавиатур.
+ */
+internal fun agendaImeKeymap(): Keymap =
+    Keymaps.mode(KeyMode.AGENDA, parent = agendaKeymap()).apply {
+        bind(Chord(KeyCode.SPACE), Binding.Command("ime-set-mark"))
+        bind(Chord(KeyCode.W), Binding.Command("ime-kill-ring-save"))
+        bind(Chord(KeyCode.G), Binding.Command("ime-keyboard-quit"))
+    }

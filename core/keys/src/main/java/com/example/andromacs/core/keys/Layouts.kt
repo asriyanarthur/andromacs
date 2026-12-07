@@ -49,7 +49,8 @@ object Layouts {
 
     /**
      * Позиция клавиши для поиска команды: ЙЦУКЕН → QWERTY, латиница и
-     * цифры — сами; неизвестное (пунктуация вне таблицы) — null.
+     * цифры — сами; Enter экранных клавиатур приходит коммитом `'\n'`
+     * (T-293) и маппится в ENTER; неизвестное — null.
      */
     fun keyFor(char: Char): KeyCode? {
         val lower = char.lowercaseChar()
@@ -58,6 +59,7 @@ object Layouts {
             in 'a'..'z' -> KeyCode.entries.firstOrNull { it.name == lower.uppercaseChar().toString() }
             in '0'..'9' -> KeyCode.entries.firstOrNull { it.name == "DIGIT$lower" }
             ' ' -> KeyCode.SPACE
+            '\n', '\r' -> KeyCode.ENTER
             else -> null
         }
     }

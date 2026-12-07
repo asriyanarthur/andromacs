@@ -1,6 +1,5 @@
 package com.example.andromacs.ui.list
 
-import androidx.compose.ui.input.key.Key
 import com.example.andromacs.ui.edit.Regions
 
 /**
@@ -138,95 +137,5 @@ object ListCursor {
     ): String? {
         val rows = regionRows(items, markKey, pointKey) ?: return null
         return rows.map { index -> textOf(items[index]) }.joinToString("\n")
-    }
-}
-
-/**
- * Клавиши навигации курсора в списках (S-059 FR-3/§7, T-315).
- *
- * Один маппинг на все списочные поверхности — повестка, outline, `*Occur*`,
- * `*Clocktable*`, поиск (у повестки есть только `n`/`p`/страницы/`M-</M->`
- * поверх её собственных `f`/`b`; экран вызывает обе).
- */
-enum class ListKey(val logName: String) {
-    NEXT("next-line"),
-    PREVIOUS("previous-line"),
-    PAGE_DOWN("scroll-up-command"),
-    PAGE_UP("scroll-down-command"),
-    BEGINNING("beginning-of-buffer"),
-    END("end-of-buffer"),
-    SET_MARK("set-mark-command"),
-    COPY_REGION("kill-ring-save"),
-    KEYBOARD_QUIT("keyboard-quit"),
-    ;
-
-    companion object {
-
-        /**
-         * Символьный путь (IME/экран): `n`/`p` — строки, `C-v`/`M-v` —
-         * страницы (`C-v` = page down, `M-v` = page up), `M-<`/`M->` — границы,
-         * `C-SPC`/`C-@` — mark, `M-w` — копия, `C-g` — снять.
-         *
-         * Ctrl побеждает Alt (как в редакторском [EmacsKey]).
-         */
-        fun forChar(char: Char, ctrl: Boolean, alt: Boolean): ListKey? {
-            val lower = char.lowercaseChar()
-            return if (ctrl) {
-                when (lower) {
-                    'n' -> NEXT
-                    'p' -> PREVIOUS
-                    'v' -> PAGE_DOWN
-                    // НЕ NUL: отдельно нажатый Ctrl тоже приходит с `\u0000`
-                    // (S-059, регресс круга 2 T-317 — «mark по одному Ctrl»).
-                    ' ', '@' -> SET_MARK
-                    'g' -> KEYBOARD_QUIT
-                    else -> null
-                }
-            } else if (alt) {
-                when (lower) {
-                    'v' -> PAGE_UP
-                    '<' -> BEGINNING
-                    '>' -> END
-                    'w' -> COPY_REGION
-                    else -> null
-                }
-            } else {
-                when (lower) {
-                    'n' -> NEXT
-                    'p' -> PREVIOUS
-                    else -> null
-                }
-            }
-        }
-
-        /**
-         * Аппаратный путь (как в редакторе S-047 FR-3): при Ctrl Android не
-         * отдаёт `utf16CodePoint`, поэтому маппинг — по физической клавише.
-         */
-        fun forHardwareKey(key: Key, shift: Boolean, ctrl: Boolean, alt: Boolean): ListKey? =
-            if (ctrl) {
-                when (key) {
-                    Key.N -> NEXT
-                    Key.P -> PREVIOUS
-                    Key.V -> PAGE_DOWN
-                    Key.G -> KEYBOARD_QUIT
-                    Key.Spacebar, Key.Two -> SET_MARK
-                    else -> null
-                }
-            } else if (alt) {
-                when {
-                    key == Key.V -> PAGE_UP
-                    key == Key.W -> COPY_REGION
-                    key == Key.Comma && shift -> BEGINNING
-                    key == Key.Period && shift -> END
-                    else -> null
-                }
-            } else {
-                when (key) {
-                    Key.N -> NEXT
-                    Key.P -> PREVIOUS
-                    else -> null
-                }
-            }
     }
 }
