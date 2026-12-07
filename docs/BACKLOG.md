@@ -25,7 +25,6 @@
 | [T-322](tasks/T-322-shared-kill-ring.md) — общий kill-ring на приложение (OQ-053) | S-059 FR-4/FR-6, NFR-2 | M80 | `in-progress` |
 | [T-323](tasks/T-323-crash-log-handler.md) — краш-лог: стек + хвост журнала в файл (dogfood-дефект без следов) | S-013 FR-5 | M80 | `in-progress` |
 | [T-324](tasks/T-324-yank-interprogram-paste.md) — `C-y` импортирует системный буфер (Emacs interprogram-paste, dogfood круг 2) | S-059 FR-5 (amend) | M80 | `in-progress` |
-| [T-325](tasks/T-325-keyhost-spike.md) — спайк KeyHostView на устройстве владельца (хорды ЙЦУКЕН, Back-гейт, `show()`) | [S-060](specs/S-060-unified-input-layer.md) §5 | M81 | `in-progress` |
 | [T-326](tasks/T-326-core-keys-module.md) — ядро ввода `:core:keys`: KeyInput, модификаторы, раскладки, Keymap | S-060 FR-2…FR-5 | M81 | `todo` |
 | [T-327](tasks/T-327-keyhost-view.md) — KeyHostView (Android) + тест-хук инъекции | S-060 FR-1/FR-11 | M81 | `todo` |
 | [T-328](tasks/T-328-agenda-keyhost-migration.md) — повестка на KeyHostView (атомарно) | S-060 FR-8/FR-10 | M81 | `todo` |
@@ -41,10 +40,13 @@
 
 - **M81 = P-006 фаза A** (принят 2026-12-07, «приступай к следующим
   шагам»; OQ-048/055): спека [S-060](specs/S-060-unified-input-layer.md);
-  порядок — T-325 спайк на устройстве владельца → T-326/T-327 ядро →
-  T-328…T-330 миграция атомарно per-surface → T-331 гейт. Фазы B/C —
-  спеки S-061/S-062 после dogfood M81 (учтут вердикты спайка
-  OQ-S060-1…3).
+  **спайк T-325 закрыт** — вердикты в
+  [task-файле](tasks/T-325-keyhost-spike.md): хорды ЙЦУКЕН подтверждены
+  (коммит в окне DOWN→UP), латиница — key-события с metaState, TYPE_NULL
+  не нужен (OQ-S060-1/3 закрыты); Back-гейт — в миграциях. Дальше:
+  T-326 ядро `:core:keys` → T-327 KeyHostView → T-328…T-330 миграция
+  атомарно per-surface → T-331 гейт. Фазы B/C — спеки S-061/S-062 после
+  dogfood M81.
 
 Решения без кода, ждут спеки (2026-12-06):
 [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md) — Emacs обязателен и
