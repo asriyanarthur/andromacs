@@ -31,8 +31,9 @@
   задачи обязательны, полный гейт — на пакет и по запросу; R-REVIEW-IND;
   субагенты разрешены; маршрутизация — R-DELEG/R-ESC/R-VARIANT/R-CTX/
   R-PRE-REV/R-ARCH (модели — `.opencode/`). Долг (R-DEBT): M80.
-- **Тестовая база:** unit `:app` 1276/0; `KeysReviewReproTest` 19/19
-  (d10 без `@Ignore`); Maestro — на гейте T-331.
+- **Тестовая база:** unit `:app` 1266/0 (`EmacsScreenKeyTest` удалён вместе с
+  классом); `KeysReviewReproTest` 19/19 (d10 без `@Ignore`); Maestro — на
+  гейте T-331.
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)

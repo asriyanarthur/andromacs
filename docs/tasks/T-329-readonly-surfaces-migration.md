@@ -66,11 +66,11 @@ Outline, `*Occur*`, `*Clocktable*`, результаты поиска и про�
 
 ```bash
 . scripts/env.sh
-./gradlew :app:testDebugUnitTest
+./gradlew :app:testDebugUnitTest          # зелёный (1266/0; EmacsScreenKeyTest удалён с классом)
 ./gradlew :app:connectedDebugAndroidTest \
-  -Pandroid.testInstrumentationRunnerArguments.class=<FQCN шага>
-grep -rn "emacs-ime-field\|EmacsKeyboardHost" app/src/main   # пусто (или осознанный остаток)
-scripts/visual-sanity.sh
+  -Pandroid.testInstrumentationRunnerArguments.class=<FQCN шага>   # все семь классов зелёные
+grep -rn "emacs-ime-field\|EmacsKeyboardHost" app/src/main   # кодовых ссылок нет (упоминания в комментариях S-060 — осознанный остаток)
+scripts/visual-sanity.sh                  # артефакты сняты
 ```
 
 ## Dogfood
@@ -103,3 +103,4 @@ scripts/visual-sanity.sh
 |---|---|
 | 2026-12-07 | Создано по S-060 (P-006 фаза A, R-TASK). Разведка: пять инстансов `rememberEmacsKeyboardHost` + тег `emacs-ime-field` в `EmacsKeyboardHost.kt:254`. |
 | 2026-12-07 | Круг 1 в работе (прерван по окончании сессии, точка возобновления — [HANDOFF](../HANDOFF.md)): общие хелперы `KeyHostController.showKeyboardFromTap`/`hideKeyboard` + `Modifier.panelKeysForward` (в `KeyHost.kt`, НЕ в коммите); **outline мигрирован и компилируется** (`OutlineScreen.kt`, НЕ в коммите): `rememberEmacsKeyboardHost` → `KeyHostController` + `outlineKeymap(occurAvailable)` (M-s поглощается без occur), `rootModifier` → `panelKeysForward`, `imeField()` → `KeyHost`, тап-список → `showKeyboardFromTap`. Осталось: миграция `OutlineScreenTest` (`focusScreenKeys` → удалить, `pressScreenKey` → `performKeyInput(KeyCode…)`), d10-репро снять с `@Ignore`, прогон, атомарный коммит; затем occur/clocktable/search/version по шаблону. |
+| 2026-12-07 | Круг 1 завершён (коммит T-329, модель primary glm-5.3). Все пять поверхностей мигрированы, `EmacsKeyboardHost.kt`/`EmacsScreenKey.kt` (и JVM `EmacsScreenKeyTest`) удалены; `MetaPrefix.kt` остался (редактор, до T-330). Отклонение от «атомарно per-surface»: один коммит — `KeyHost.k` общие хелперы и `KeysReviewReproTest.kt` (d-тесты всех пяти поверхностей + осадок T-328: повестка в том же файле не мигрировала на хук — `RequestFocus` на не-focusable-корне, 6 тестов красные; промежуточные per-surface состояния оставляли бы красные деревья). **Два скрытых дефекта найдено и закрыто**: (1) утилизация сфокусированного KeyHostView при навигации передаёт Android-фокус корню → Compose выдаёт initial focus полю редактора → IME всплывает сам, первый Back съедается (ImeTracker `HIDE_SOFT_INPUT_BY_BACK_KEY`; фикс — `releaseFocusForNavigation()` в навигационных колбэках occur→матч и outline→✎); (2) хук инъекции шёл с instr-потока — команды поверхностей трогают View (`FocusRequester`) — `CalledFromWrongThreadException` (фикс — хук дожидается main, как настоящие события). Тестовая калибровка: ассерт страниц outline «>50» был под IME-сжатый viewport тапа — перекалиброван (конец = total−visible). Гейт: unit `:app` 1266/0 (EmacsScreenKeyTest удалён с классом), `:core:keys`/`:core:editor` зелёные; instrumented 183/183: KeyHost 10, Outline 81, Occur 36, Clocktable 15, Search 10, Version 12 (+1 новый фокус-гейт панели), KeysReviewRepro 19 (d10 без `@Ignore` — OQ-055 закрыт); visual sanity снят (PNG-инспекция недоступна модели сессии — bounds/иерархия в границах, визуальная дельта задачи нулевая по конструкции: невидимый 1 dp узел вместо невидимого 1 dp поля). AC: AC-1 (состав команд не уже, `emacs-ime-field` grep пуст), AC-2 (d10 зелёный), AC-3 (Back-гейты: nav-связанные — outline/occur systemBack-тесты зелёные; View не потребляет Back — KeyHostTest; mx-sheet удерживает фокус-гигиену — occurAltX; фокус-гейт версии — новый тест), AC-4 (хост/таблица удалены, grep потребителей пуст). Круги: 1. |
