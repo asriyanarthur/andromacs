@@ -63,8 +63,30 @@ name: "86 Emacs-capture: шаблон → предпросмотр → отме�
     timeout: 20000
 # Тумблер выключен по умолчанию. Включаем; появляется поле команды, кнопка
 # «Сохранить» ниже — прокручиваем к ней. Движок стартует (распаковка + hello).
+# T-339 (гейт T-337-2): тап по тумблеру терялся (switch disabled на время
+# loading + оседание скролла) — save сохранял OFF (иерархия: checked=false,
+# «Движок выключен»). Детерминированно: ждём enabled, тапаем, проверяем
+# checked=true; потерянный тап — один повтор (паттерн 109/105).
+- extendedWaitUntil:
+    visible:
+      id: "emacs-enabled"
+      enabled: true
+    timeout: 15000
 - tapOn:
     id: "emacs-enabled"
+- runFlow:
+    when:
+      notVisible:
+        id: "emacs-enabled"
+        checked: true
+    commands:
+      - tapOn:
+          id: "emacs-enabled"
+- extendedWaitUntil:
+    visible:
+      id: "emacs-enabled"
+      checked: true
+    timeout: 10000
 - swipe:
     start: 540, 1800
     end: 540, 900

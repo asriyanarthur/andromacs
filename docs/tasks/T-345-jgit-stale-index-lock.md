@@ -1,7 +1,7 @@
 # T-345: JGit — осиротевший index.lock после смерти процесса + честный perf-outcome коммита
 
 - **ID:** T-345
-- **Статус:** `todo`
+- **Статус:** `done`
 - **Milestone / связь:** сопровождение / дефект найден в [T-339](T-339-maestro-drift-flows.md) (полный Maestro 2026-12-08 23:37, флоу 95); [S-035](../specs/S-035-git-version-history.md) FR-B/FR-C, [ADR-0022](../adr/0022-jgit-history-layer.md)
 - **Движок:** `не применимо` (git-слой, JGit)
 
@@ -91,3 +91,4 @@
 |---|---|
 | 2026-12-09 | Создано по итогам полного Maestro в T-339: root-cause подтверждён (index.lock на устройстве + git.error в logcat). Круги: 0. |
 | 2026-12-09 | **Реализовано.** JGitHistory.commitAll: `recoverStaleIndexLock` (удаление осиротевшего index.lock перед add; обоснование — сериализация вызывающим, док класса). EventLog.measureSuspend + фасад AppLog: опциональный `outcomeOf: (T) -> TimingOutcome` (дефолт SUCCESS, обратная совместимость — все существующие вызовы с trailing lambda не меняются). GitVersioning.runCommit: Failed/Corrupt → FAILURE. Тесты: JGitHistoryTest +1 (13/0), EventLogTest +1 (16/0), GitVersioningTest +1 (10/0, плюс SUCCESS-ассерт в debounce-тесте). **Мутационный контроль**: без recoverStaleIndexLock новый тест падает (JGitHistoryTest.kt:278), с фиксом — зелёный. check.sh SUCCESS. Maestro `--only 00,95` — в прогоне. Круги: 1; qwen4-max. |
+| 2026-12-09 | **Закрыто.** `--only 00,95` — 2/2 (95: 55 с, коммит после правки в истории); полный Maestro **43/43** (T-339, `out/20261209-002517`). Коммит fd8f0b3. Деплой с dogfood — после коммита T-339 (чистое дерево). Круги: 1; qwen4-max. |

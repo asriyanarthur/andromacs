@@ -213,11 +213,18 @@ name: "87 Emacs-refile: план двух файлов → предпросмо�
 # --- Шаг 7: заголовок появился в second.org --------------------------------
 # Состояние: outline demo.org. Открываем second.org из панели и проверяем
 # перенесённый заголовок (запись дошла через зеркало/SAF, уровень 2).
+# T-339 (гейт T-337-2): scrollUntilVisible по drawer'у с секцией «Буферы»
+# (живой буфер demo.org) скроллил не тот контейнер — second.org не найден
+# за 20 с. Канон T-240 (флоу 37): берём файл ФИЛЬТром панели, без скролла
+# по двум scrollable-контейнерам.
 - tapOn: "☰"
-- scrollUntilVisible:
-    element:
-      text: "second\\.org"
-    direction: DOWN
+- extendedWaitUntil:
+    visible: "Фильтр по имени или пути"
+    timeout: 15000
+- tapOn: "Фильтр по имени или пути"
+- inputText: "second"
+- extendedWaitUntil:
+    visible: "second.org"
     timeout: 20000
 - tapOn: "second.org"
 - extendedWaitUntil:

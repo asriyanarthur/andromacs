@@ -64,8 +64,31 @@ name: "109 Не наследуемые теги в поиске: настрой�
       id: "emacs-enabled"
     direction: DOWN
     timeout: 20000
+# T-339 (гейт T-337): тап по тумблеру терялся — save сохранял OFF, статус
+# «Движок выключен» (иерархия шага 14). Причина: switch disabled на время
+# loading (enabled = !state.loading) + оседание скролла. Детерминированно:
+# ждём enabled, тапаем, проверяем checked=true; если тап потерялся — один
+# повтор (селекторы checked/enabled — паттерн флоу 105).
+- extendedWaitUntil:
+    visible:
+      id: "emacs-enabled"
+      enabled: true
+    timeout: 15000
 - tapOn:
     id: "emacs-enabled"
+- runFlow:
+    when:
+      notVisible:
+        id: "emacs-enabled"
+        checked: true
+    commands:
+      - tapOn:
+          id: "emacs-enabled"
+- extendedWaitUntil:
+    visible:
+      id: "emacs-enabled"
+      checked: true
+    timeout: 10000
 - swipe:
     start: 540, 1800
     end: 540, 900
