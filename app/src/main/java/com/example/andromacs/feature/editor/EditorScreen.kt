@@ -2230,10 +2230,18 @@ private fun EditorContent(
                     // курсор в конце строки L визуально стоит на L — иначе C-n
                     // перепрыгивает строку L+1 (dogfood-симптом «несколько
                     // строк за нажатие», T-273).
-                    val probe = if (local < text.length && text[local] == '\n') {
-                        local - 1
-                    } else {
-                        local.coerceAtMost(text.length - 1)
+                    // ИСКЛЮЧЕНИЕ (ретест владельца, T-334): курсор на ПУСТОЙ
+                    // строке стоит на её СОБСТВЕННОМ `\n` (предыдущий символ —
+                    // разделитель либо начало текста); сдвиг probe назад
+                    // относил его к предыдущей строке, цель C-n вычислялась
+                    // в ту же пустую строку — нажатие становилось no-op
+                    // («с пустой строки C-n не идёт вниз», репро
+                    // emacsHardware_ctrlN_ctrlP_stepThroughEmptyLines).
+                    val probe = when {
+                        local < text.length && text[local] == '\n' &&
+                            (local == 0 || text[local - 1] == '\n') -> local
+                        local < text.length && text[local] == '\n' -> local - 1
+                        else -> local.coerceAtMost(text.length - 1)
                     }
                     val vl = textLayout.getLineForOffset(probe)
                     val tv = vl + if (motion == EmacsMotion.Command.NEXT_LINE) 1 else -1
@@ -2304,10 +2312,14 @@ private fun EditorContent(
                     return false
                 }
                 val local = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
-                val probe = if (local < fieldValue.text.length && fieldValue.text[local] == '\n') {
-                    local - 1
-                } else {
-                    local.coerceAtMost(fieldValue.text.length - 1)
+                // T-334 (тот же случай, что в визуальном шаге выше): курсор на
+                // ПУСТОЙ строке стоит на её собственном `\n` — probe без
+                // сдвига; иначе C-l центрирует предыдущую строку.
+                val probe = when {
+                    local < fieldValue.text.length && fieldValue.text[local] == '\n' &&
+                        (local == 0 || fieldValue.text[local - 1] == '\n') -> local
+                    local < fieldValue.text.length && fieldValue.text[local] == '\n' -> local - 1
+                    else -> local.coerceAtMost(fieldValue.text.length - 1)
                 }
                 if (probe < 0) return false
                 val line = textLayout.getLineForOffset(probe)

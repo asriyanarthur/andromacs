@@ -1470,6 +1470,29 @@ class EditorScreenTest {
     }
 
     @Test
+    fun emacsHardware_ctrlN_ctrlP_stepThroughEmptyLines() {
+        // Ретест владельца (T-334, ee02cd1): курсор на ПУСТОЙ строке — C-n
+        // обязан идти вниз (прежде визуальный шаг считал пустую строку
+        // предыдущей и целился в неё же — no-op), C-p — на предыдущую, не
+        // через одну.
+        setRouteContent("first\n\n\nlast\n")
+        emacsFocusAndHome()
+
+        // C-n ×3: строка 0 → пустая 1 → пустая 2 → «last».
+        repeat(3) { pressKey(AndroidKeyEvent.KEYCODE_N, AndroidKeyEvent.META_CTRL_ON) }
+        composeRule.onNodeWithTag("editor-text").performTextInput("X")
+        // При залипании на пустой строке X вставился бы в неё («first\n\nX…»).
+        composeRule.onNodeWithTag("editor-text").assertTextContains("first\n\n\nXlast", substring = true)
+
+        // C-p с «last» на пустую 2, затем с пустой 2 — на пустую 1 (не
+        // через одну на строку 0).
+        repeat(2) { pressKey(AndroidKeyEvent.KEYCODE_P, AndroidKeyEvent.META_CTRL_ON) }
+        composeRule.onNodeWithTag("editor-text").performTextInput("Y")
+        // Скачок через строку дал бы «Yfirst…».
+        composeRule.onNodeWithTag("editor-text").assertTextContains("first\nY\n\nXlast", substring = true)
+    }
+
+    @Test
     fun emacsHardware_unboundCtrlJ_doesNotMovePoint() {
         setRouteContent("ab\ncd\n")
         emacsFocusAndHome()
