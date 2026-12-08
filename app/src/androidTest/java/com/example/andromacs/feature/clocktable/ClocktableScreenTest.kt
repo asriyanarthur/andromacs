@@ -19,12 +19,15 @@ import com.example.andromacs.core.keys.KeyCode
 import com.example.andromacs.ui.keys.performKeyInput
 import com.example.andromacs.ui.keys.singleVerticalScrollValue
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -558,5 +561,95 @@ class ClocktableScreenTest {
         composeRule.onAllNodesWithTag("clocktable-find-panel").fetchSemanticsNodes().apply {
             assertTrue("C-g закрывает панель", isEmpty())
         }
+    }
+
+    // ------------------------------------------------------------------
+    // T-333 (dogfood T-331 п.3): reveal текущего вхождения isearch
+    // ------------------------------------------------------------------
+
+    /**
+     * Доля вертикального скролла отчёта (0 — верх, 1 — низ); ось может
+     * публиковаться пикселями или нормализованной — делим на max сами.
+     */
+    private fun ComposeContentTestRule.scrollFraction(): Float {
+        val axis = onNode(
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
+                useUnmergedTree = true,
+            )
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.VerticalScrollAxisRange]
+        val max = axis.maxValue()
+        return if (max > 0f) axis.value() / max else 0f
+    }
+
+    @Test
+    fun isearchReveal_scrollsToAMatchBelowTheFold() {
+        // Вхождение на ~71-й строке из 82 — за первым экраном: отчёт
+        // обязан прокрутиться к нему (раньше подсветка могла оставаться
+        // за клавиатурой/за краем экрана — скролла не было вовсе).
+        val longReport = buildString {
+            append("Daily report: [2026-11-24 Tue]\n")
+            repeat(80) { append("| file$it.org | Headline $it | 0:30 |\n") }
+        }
+        composeRule.setContent {
+            AndromacsTheme {
+                ClocktableScreen(
+                    snapshot = ClocktableSnapshot(scope = "home.org", block = "today", table = longReport),
+                    onClose = {},
+                )
+            }
+        }
+        waitTable()
+        composeRule.waitForIdle()
+        assertEquals("отчёт в начале", 0f, composeRule.scrollFraction(), 0.001f)
+
+        performKeyInput(KeyCode.S, ctrl = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("clocktable-find-input").performTextInput("Headline 70")
+        composeRule.onNodeWithTag("clocktable-find-count").assertTextEquals("1/1")
+        composeRule.waitUntil(5_000) {
+            composeRule.scrollFraction() > 0.3f
+        }
+    }
+
+    @Test
+    fun isearchReveal_cyclingKeepsEveryCurrentMatchVisible() {
+        // Вхождения далеко друг от друга: верхнее видно без скролла (ручной
+        // скролл не сбивается), › — reveal к нижнему, ‹ — обратно к верхнему.
+        val table = buildString {
+            append("alpha top\n")
+            repeat(80) { append("| file$it.org | Headline $it | 0:30 |\n") }
+            append("alpha bottom\n")
+        }
+        composeRule.setContent {
+            AndromacsTheme {
+                ClocktableScreen(
+                    snapshot = ClocktableSnapshot(scope = "home.org", block = "today", table = table),
+                    onClose = {},
+                )
+            }
+        }
+        waitTable()
+        composeRule.waitForIdle()
+        fun scroll() = composeRule.scrollFraction()
+
+        performKeyInput(KeyCode.S, ctrl = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("clocktable-find-input").performTextInput("alpha")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("clocktable-find-count").assertTextEquals("1/2")
+        assertTrue("верхнее вхождение видно без скролла: ${scroll()}", scroll() < 0.02f)
+
+        composeRule.onNodeWithTag("clocktable-find-next").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("clocktable-find-count").assertTextEquals("2/2")
+        composeRule.waitUntil(5_000) { scroll() > 0.5f }
+
+        composeRule.onNodeWithTag("clocktable-find-prev").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("clocktable-find-count").assertTextEquals("1/2")
+        // Reveal к верхнему вхождению оставляет ~16dp-отступ сверху — доля
+        // близка к нулю, а не равна ему.
+        composeRule.waitUntil(5_000) { scroll() < 0.08f }
     }
 }

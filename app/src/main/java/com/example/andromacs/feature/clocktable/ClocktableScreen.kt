@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -39,6 +40,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -65,6 +67,7 @@ import com.example.andromacs.ui.keys.panelKeysForward
 import com.example.andromacs.feature.mx.MxFab
 import com.example.andromacs.feature.mx.MxPaletteSheet
 import com.example.andromacs.ui.theme.AppMono
+import kotlin.math.roundToInt
 
 /**
  * Route of the `*Clocktable*` screen (S-045 FR-C2.2, T-258). The report lives
@@ -248,7 +251,40 @@ fun ClocktableScreen(
     val tableScroll = rememberScrollState()
     var tableViewportPx by remember { mutableStateOf(0) }
     var tableLineHeightPx by remember { mutableStateOf(0f) }
+    // T-333: разметка отчёта — координаты строк для reveal вхождения isearch.
+    var tableLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val tablePadTopPx = with(LocalDensity.current) { 16.dp.toPx() }
+    // T-333 (dogfood T-331 п.3): текущее вхождение isearch — в видимую
+    // область; отчёт не двигается, только прокручивается к матчу (паритет
+    // экрана версии/редактора; раньше вхождение могло оставаться за
+    // клавиатурой/за краем экрана). Ключи tableViewportPx/maxValue —
+    // IME-ступени (класс T-262): imePadding ужимает viewport на следующем
+    // measure, reveal доводится повтором эффекта.
+    LaunchedEffect(
+        findOpen,
+        currentMatch,
+        findMatches,
+        tableLayout,
+        tableViewportPx,
+        tableScroll.maxValue,
+    ) {
+        if (!findOpen) return@LaunchedEffect
+        val match = findMatches.getOrNull(currentMatch) ?: return@LaunchedEffect
+        val textLayout = tableLayout ?: return@LaunchedEffect
+        val table = snapshot?.table
+        if (tableViewportPx <= 0 || table.isNullOrEmpty()) return@LaunchedEffect
+        val line = textLayout.getLineForOffset(match.first.coerceIn(0, table.length - 1))
+        val top = (tablePadTopPx + textLayout.getLineTop(line)).roundToInt()
+        val bottom = (tablePadTopPx + textLayout.getLineBottom(line)).roundToInt()
+        val target = when {
+            top < tableScroll.value -> top
+            bottom > tableScroll.value + tableViewportPx -> bottom - tableViewportPx
+            // Вхождение уже видно — скролл не трогаем: ручной скролл
+            // пользователя не сбивается.
+            else -> return@LaunchedEffect
+        }
+        tableScroll.scrollTo(target.coerceIn(0, maxOf(0, tableScroll.maxValue)))
+    }
     // S-060 (T-329): хост ввода KeyHostView (был EmacsKeyboardHost + поле
     // 1 dp): клавиши работают на входе без тапа (OQ-055); у *Clocktable* не
     // было `M-s o` — наследованный префикс гасится поглощением. Журнал — в
@@ -346,7 +382,11 @@ fun ClocktableScreen(
             .testTag("clocktable-screen"),
     ) {
         Scaffold(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                // T-333 (dogfood T-331 п.3): клавиатура не накрывает отчёт —
+                // паритет outline/occur/экрана версии.
+                .imePadding(),
             topBar = {
                 TopAppBar(
                     title = {
@@ -575,6 +615,9 @@ fun ClocktableScreen(
                                     // S-058 FR-3 (T-311): высота строки
                                     // моноширинного отчёта — шаг страницы.
                                     onTextLayout = { result ->
+                                        // T-333: разметка — источник координат
+                                        // reveal (эффект выше).
+                                        tableLayout = result
                                         if (result.lineCount > 0) {
                                             val height = result.getLineBottom(0) - result.getLineTop(0)
                                             if (height > 0f) tableLineHeightPx = height
