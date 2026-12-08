@@ -79,8 +79,9 @@ session-stats API), только для dev/test-работ.
   [docs/testing-timings.md](../testing-timings.md) ведётся — каждый
   dev/test-прогон (unit/connected/Maestro/сборка/компиляция) записан
   (дата, объём, длительность, результат); по реестру виден топ хотспотов;
-  отчёты о разработке/тестах содержат краткую ASCII-таблицу
-  «тайминги / модели / токены-затраты» (источник токенов —
+  отчёты о разработке/тестах содержат краткую **узкую** ASCII-таблицу
+  «токены + время» (цену в $ не выводить; короткие имена моделей —
+  glm5.3/qwen4max/dsv4pro/dsflash; источник токенов —
   `opencode api get /api/experimental/session/stats`).
 
 ## Definition of done
