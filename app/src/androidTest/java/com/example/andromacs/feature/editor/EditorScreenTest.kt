@@ -1488,8 +1488,39 @@ class EditorScreenTest {
         // через одну на строку 0).
         repeat(2) { pressKey(AndroidKeyEvent.KEYCODE_P, AndroidKeyEvent.META_CTRL_ON) }
         composeRule.onNodeWithTag("editor-text").performTextInput("Y")
-        // Скачок через строку дал бы «Yfirst…».
+        // Скачок через строку дал бы Y на строке 0 с goal-столбцом 1 («fYirst…»).
         composeRule.onNodeWithTag("editor-text").assertTextContains("first\nY\n\nXlast", substring = true)
+    }
+
+    @Test
+    fun emacsHardware_ctrlL_onAnEmptyLine_centersTheEmptyLineItself() {
+        // D4-1 ревью круга 4: C-l на пустой строке строит позицию по САМОЙ
+        // пустой строке (прежде probe относил курсор к предыдущей — центр
+        // строился по чужой строке). Фикстура — равные строки по 10 символов:
+        // строка 90 (пустая) начинается ровно на offset 900.
+        val text = buildString {
+            repeat(90) { append("%09d\n".format(it)) }
+            append("\n")
+            repeat(90) { append("%09d\n".format(100 + it)) }
+        }
+        setRouteContent(text)
+        emacsFocusAndHome()
+        repeat(90) { pressKey(AndroidKeyEvent.KEYCODE_N, AndroidKeyEvent.META_CTRL_ON) }
+        composeRule.waitForIdle()
+        assertEquals("курсор на пустой строке 90", 900, fieldGeometry().selection.start)
+
+        // C-l (центр): середина ПУСТОЙ строки — в середине видимой области;
+        // центрирование предыдущей строки даёт сдвиг ровно на lineHeight.
+        pressKey(AndroidKeyEvent.KEYCODE_L, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.waitForIdle()
+        val g = fieldGeometry()
+        val pad = 16f * composeRule.density.density
+        val lineHeight = (g.lineBottom - g.lineTop).toFloat()
+        val mid = (g.lineTop + g.lineBottom) / 2f + pad
+        assertTrue(
+            "центр по пустой строке: mid=$mid, viewport=${g.viewport}",
+            kotlin.math.abs(mid - g.viewport / 2f) <= lineHeight * 0.75f,
+        )
     }
 
     @Test
@@ -2279,12 +2310,24 @@ class EditorScreenTest {
     // (windowed-режим) — движение C-n/C-p и org-подсветка.
     // ------------------------------------------------------------------
 
-    /** Крупный файл (>150 KiB → windowed): поддерево [subLine, subLine+subtreeLines). */
-    private fun bigNarrowedText(subLine: Int, subtreeLines: Int): String =
+    /**
+     * Крупный файл (>150 KiB → windowed): поддерево [subLine, subLine+subtreeLines).
+     * [blankEvery] > 0 — каждая N-я строка листьев ПУСТАЯ (конфигурация
+     * владельца: org-файлы с пустыми строками между записями; D4-2 ревью
+     * круга 4) — общее число строк не меняется, арифметика границ окон
+     * сохраняется.
+     */
+    private fun bigNarrowedText(subLine: Int, subtreeLines: Int, blankEvery: Int = 0): String =
         buildString {
             for (i in 0 until subLine) append("* filler $i ${"x".repeat(30)}\n")
             append("** Sub $subLine\n")
-            for (j in 1 until subtreeLines) append("*** leaf $j ${"y".repeat(20)}\n")
+            for (j in 1 until subtreeLines) {
+                if (blankEvery > 0 && j % blankEvery == 0) {
+                    append("\n")
+                } else {
+                    append("*** leaf $j ${"y".repeat(20)}\n")
+                }
+            }
             for (i in 0 until 2000) append("* tail $i ${"x".repeat(30)}\n")
         }
 
@@ -2337,9 +2380,12 @@ class EditorScreenTest {
         // Сценарий владельца (журнал 2026-12-08): сужение из outline в
         // большом файле — окно == сужению (115 строк); две правки внутри
         // (Enter ×2); затем C-n обязан доводить курсор до конца сужения без
-        // «мёртвых» нажатий, C-p — до начала; org-подсветка жива на всём пути.
+        // «мёртвых» нажатий, C-p — до начала; org-подсветка жива на всём
+        // пути. Каждая 10-я строка листьев ПУСТАЯ — конфигурация владельца
+        // (D4-2 ревью круга 4): проход пересекает пустые строки, где до
+        // probe-фикса C-n залипал.
         val subLine = 6000
-        val text = bigNarrowedText(subLine, subtreeLines = 115)
+        val text = bigNarrowedText(subLine, subtreeLines = 115, blankEvery = 10)
         setNarrowedRouteContent(
             text,
             seededNarrowingSession(subLine, subLine + 114),
@@ -2398,9 +2444,10 @@ class EditorScreenTest {
         // прыжок M-> И ходьба C-p пересекают границы edit-окна; сдвиг окна
         // при ходьбе обязаны происходить (ассерт по первой строке поля —
         // D-1 ревью круга 3: 250 нажатий границы не доставали), org-подсветка
-        // возвращается на каждом новом окне.
+        // возвращается на каждом новом окне. Каждая 50-я строка листьев
+        // ПУСТАЯ (D4-2): ходьба через границу окна идёт и по пустым строкам.
         val subLine = 6000
-        val text = bigNarrowedText(subLine, subtreeLines = 2000)
+        val text = bigNarrowedText(subLine, subtreeLines = 2000, blankEvery = 50)
         setNarrowedRouteContent(
             text,
             seededNarrowingSession(subLine, subLine + 1999),
@@ -2425,8 +2472,10 @@ class EditorScreenTest {
 
         // Ходьба от края: по политике окна (visible 40, margin 40, окно 400
         // строк) сдвиг при ходьбе от конца наступает после ~341 нажатия —
-        // guard 450 гарантирует реальное пересечение границы.
-        val firstLineBefore = fieldGeometry().text.substringBefore('\n')
+        // guard 450 гарантирует реальное пересечение границы. Текст всего
+        // окна (а не первая строка: обе границы могут попасть на пустые
+        // строки) меняет ТОЛЬКО сдвиг — ходьба текст не правит.
+        val windowTextBefore = fieldGeometry().text
         var dead = 0
         var guard = 0
         while (guard++ < 450) {
@@ -2441,13 +2490,13 @@ class EditorScreenTest {
             fieldGeometry().selection.start < atEnd.selection.start,
         )
         assertEquals("мёртвых C-p при ходе от края (включая сдвиг окна)", 0, dead)
-        // Сдвиг окна при ходьбе РЕАЛЬНО произошёл — первая строка поля
-        // теперь строка нового окна; без этого ассерта тест проходил бы,
-        // ни разу не пересекая границу (D-1).
+        // Сдвиг окна при ходьбе РЕАЛЬНО произошёл — поле показывает другой
+        // диапазон (без этого ассерта тест проходил бы, ни разу не
+        // пересекая границу, D-1 ревью круга 3).
         assertNotEquals(
-            "окно обязано сдвинуться при ходьбе от края: было «$firstLineBefore»",
-            firstLineBefore,
-            fieldGeometry().text.substringBefore('\n'),
+            "окно обязано сдвинуться при ходьбе от края",
+            windowTextBefore,
+            fieldGeometry().text,
         )
         // org-подсветка жива на окне после ходьбы-сдвига.
         composeRule.waitUntil(5000) { spanStylesCount() > 20 }

@@ -2226,9 +2226,11 @@ private fun EditorContent(
                 val text = fieldValue.text
                 if (textLayout != null && textLayout.lineCount > 0 && text.isNotEmpty()) {
                     val local = fieldValue.selection.start.coerceIn(0, text.length)
-                    // Compose относит offset символа `\n` к СЛЕДУЮЩЕЙ строке;
-                    // курсор в конце строки L визуально стоит на L — иначе C-n
-                    // перепрыгивает строку L+1 (dogfood-симптом «несколько
+                    // Compose (ui-text, MultiParagraph) относит offset
+                    // символа `\n` к строке, которую он завершает; курсор в
+                    // конце непустой строки L стоит на её `\n`, и probe
+                    // `local − 1` даёт последний видимый символ L — иначе
+                    // C-n перепрыгивает строку L+1 (dogfood-симптом «несколько
                     // строк за нажатие», T-273).
                     // ИСКЛЮЧЕНИЕ (ретест владельца, T-334): курсор на ПУСТОЙ
                     // строке стоит на её СОБСТВЕННОМ `\n` (предыдущий символ —
