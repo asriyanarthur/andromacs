@@ -17,6 +17,7 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
+| [T-337](tasks/T-337-test-speedup.md) — ускорение тестового контура: сплит EditorScreenTest, сжатие «прогулок», AVD-анимации off, бастчевые гейты | тест-инфра (S-029/S-059/S-060 сценарии) | сопровождение | `todo` |
 | [T-314](tasks/T-314-editor-mark-kill-ring.md) — kill-ring и mark в редакторе | [S-059](specs/S-059-mark-copy-yank.md) | M80 | `in-progress` |
 | [T-315](tasks/T-315-list-selection.md) — выделение строк в списках (ч.1 — повестка; ч.2 влита в P-006) | S-059 | M80 | `in-progress` |
 | [T-316](tasks/T-316-version-point-mark.md) — point/mark в просмотре версии | S-059 | M80 | `in-progress` |
