@@ -18,9 +18,8 @@
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
 | [T-340](tasks/T-340-gpu-host-experiment.md) эксперимент `-gpu host` | [P-007](proposals/P-007-test-speedup-stage2.md) §3 B1 | сопровождение | in-progress |
-| [T-341](tasks/T-341-two-emulator-sharding.md) шардинг на 2 эмулятора | P-007 §3 B2/§4 C2 | сопровождение | todo |
+| [T-341](tasks/T-341-two-emulator-sharding.md) шардинг на 2 эмулятора | P-007 §3 B2/§4 C2 | сопровождение | in-progress |
 | [T-342](tasks/T-342-maestro-top-flow-audit.md) аудит топ-флоу + reseed | P-007 §4 C3/C4 | сопровождение | todo |
-| [T-343](tasks/T-343-robolectric-pilot-outline.md) пилот Robolectric | P-007 §3 B4 | сопровождение | todo |
 | [T-344](tasks/T-344-debug-folder-hook-spike.md) debug-хук папки + старт | P-007 §5 D1/§4 C5 | сопровождение | todo |
 
 > Пакет P-007 «ускорение тестов, этап 2» принят владельцем 2026-12-08 (все
@@ -29,7 +28,10 @@
 > **T-339 закрыт: Maestro 43/43** ([задача](tasks/T-339-maestro-drift-flows.md));
 > попутно найден и исправлен дефект продукта **T-345** (осиротевший
 > index.lock ломал git-коммиты истории версий,
-> [задача](tasks/T-345-jgit-stale-index-lock.md)).
+> [задача](tasks/T-345-jgit-stale-index-lock.md)). **T-343 закрыт** (пилот
+> Robolectric: 79/81 ×10–14 быстрее, 2 IME-loop теста — граница переносимости,
+> [задача](tasks/T-343-robolectric-pilot-outline.md)). T-340/T-341:
+> реализация готова, официальные замеры — в тихом контуре (фон-сессия владельца).
 
 - **T-337 закрыт 2026-12-08** — ускорение тестового контура: эмулятор
   проверок без окна (полный connected 60+ мин → 11,5 мин, Maestro 76 → 39 мин),

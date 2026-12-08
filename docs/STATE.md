@@ -34,8 +34,8 @@
   субагенты разрешены; маршрутизация — R-DELEG/R-ESC/R-VARIANT/R-CTX/
   R-PRE-REV/R-ARCH (модели — `.opencode/`). Долг (R-DEBT): погашен (M80 закрыт).
 - **P-007 принят 2026-12-08 (все 6 пунктов):** этап 2 — T-338…T-344
-  ([BACKLOG](BACKLOG.md)); T-338 (JVM 44→26 с) и T-339 (**Maestro 43/43**)
-  закрыты + дефект T-345 (index.lock); идёт T-340; [тайминги](testing-timings.md) («фон» с 00:30).
+  ([BACKLOG](BACKLOG.md)); закрыты T-338 (JVM 44→26 с), T-339 (**Maestro 43/43**),
+  T-343 (Robolectric ×10–14, граница IME) + дефект T-345; T-340/T-341 ждут тихого контура; [тайминги](testing-timings.md).
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)

@@ -1,7 +1,7 @@
 # T-343: Пилот Robolectric — OutlineScreenTest на JVM (P-007 мера B4)
 
 - **ID:** T-343
-- **Статус:** `todo`
+- **Статус:** `done`
 - **Milestone / связь:** сопровождение (тест-инфраструктура) / [P-007](../proposals/P-007-test-speedup-stage2.md) §3 B4; пирамида [docs/13](../13-testing-strategy.md)
 - **Движок:** `не применимо`
 
@@ -59,3 +59,4 @@
 | Дата | Что |
 |---|---|
 | 2026-12-08 | Создано по P-007 (принято владельцем: «5. делай»). Круги: 0. |
+| 2026-12-09 | **Пилот реализован, вердикт — частичная переносимость.** Механическая копия 81 теста в `app/src/testDebug/.../OutlineScreenRobolectricTest.kt` (тела дословны; отличия: имя, `@Config(sdk=[34], qualifiers="w411dp-h914dp")` — паритет с AVD 1080x2400@420, `@GraphicsMode(NATIVE)`; хелперы `ScreenKeyTestSupport` скопированы в testDebug). Зависимости: testImplementation compose ui-test-junit4/manifest (BOM), test core-ktx/ext-junit/espresso. **Результат: 79/81 зелёные за 8–11 с против 111 с instrumented (×10–14), мутационный контроль красный→зелёный (expandAll=no-op роняет show-suball-тест).** Граница: 2 IME-смежных теста (`occurScan_includesCollapsedBodies`, `mxOrgQuery_opensTheEngineDialog`) при паритетном viewport входят в бесконечный composition-loop (AppNotIdle 60 с; org-query — OOM test-JVM после 41 мин; sdk 34/35, с density и без — одинаково); на дефолтном viewport Robolectric они проходят, но тогда падает палитра-за-фолдом — viewport-зависимая fidelity-дыра IME/insets-эффектов продукта, НЕ дефект продукта (instrumented на том же viewport эмулятора зелёный). Оба — `@Ignore` с причиной; instrumented-класс покрыт полностью и остаётся каноном. Release-unit-вариант пилот не содержит (testDebug source set; «Unable to resolve ComponentActivity» в release — манифест ui-test-manifest только debug). check.sh SUCCESS. **Вердикт о масштабировании:** вслепую не масштабировать; кандидаты следующих пилотов — классы без IME-смежных панелей (Settings/FileDrawer/versions); либо отдельное исследование loop (insets-эффекты под Robolectric). Судьба пилот-копии (оставить/удалить) — решение владельца при закрытии пакета. Круги: 1; qwen4-max. |

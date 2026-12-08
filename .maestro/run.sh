@@ -27,6 +27,13 @@
 #                                         #   флаг ничего не меняет)
 #   .maestro/run.sh --no-build            # не пересобирать APK
 #   .maestro/run.sh --no-per-flow-reseed  # без reseed фикстур перед каждым флоу
+#   .maestro/run.sh --shard 1/2           # шардинг флоу на N устройств (T-341):
+#                                         # экземпляр i прогоняет 00 первым
+#                                         # (если есть в списке) + свою долю
+#                                         # остальных флоу (round-robin);
+#                                         # устройство — --device/ANDROID_SERIAL;
+#                                         # 90+check-90 и пост-проверка 50
+#                                         # остаются на устройстве своего шарда
 #
 # Reseed (T-215): перед КАЖДЫМ флоу, кроме первого, seed-папка возвращается к
 # исходному состоянию (fixtures + perf; large-edit.org не трогается — см.
@@ -52,6 +59,7 @@ ONLY=""
 KEEP_EMULATOR=0
 BUILD=1
 PER_FLOW_RESEED=1
+SHARD=""
 # Эмулятор поднимается без окна (T-337): с окном тот же прогон идёт в ~5 раз
 # медленнее (docs/testing-timings.md). --window возвращает окно.
 WINDOW=0
@@ -72,9 +80,27 @@ while [[ $# -gt 0 ]]; do
     --window) WINDOW=1; shift ;;
     --no-build) BUILD=0; shift ;;
     --no-per-flow-reseed) PER_FLOW_RESEED=0; shift ;;
+    --shard) SHARD="$2"; shift 2 ;;
     *) echo "Неизвестный аргумент: $1"; exit 2 ;;
   esac
 done
+
+# --- Шардинг (T-341) ----------------------------------------------------------
+SHARD_I=0
+SHARD_N=1
+if [[ -n "$SHARD" ]]; then
+  if [[ ! "$SHARD" =~ ^([0-9]+)/([0-9]+)$ ]]; then
+    fail "--shard: ожидается i/n (например 1/2), получено '$SHARD'"; exit 2
+  fi
+  SHARD_I="${BASH_REMATCH[1]}"
+  SHARD_N="${BASH_REMATCH[2]}"
+  if (( SHARD_N < 1 || SHARD_I < 1 || SHARD_I > SHARD_N )); then
+    fail "--shard: i/n вне диапазона (1 ≤ i ≤ n): '$SHARD'"; exit 2
+  fi
+  # Свой каталог артефактов на шард (параллельные экземпляры не делят OUT_DIR).
+  OUT_DIR="$OUT_DIR-shard-${SHARD_I}-of-${SHARD_N}"
+  mkdir -p "$OUT_DIR"
+fi
 
 # --- Проверки окружения -------------------------------------------------------
 for tool in adb emulator maestro; do
@@ -96,6 +122,9 @@ APK="$REPO_ROOT/app/build/outputs/apk/debug/andromacs-app-debug-arm64-v8a.apk"
 
 # --- Устройство ---------------------------------------------------------------
 STARTED_EMULATOR=0
+# T-341: при двух эмуляторах устройство задаётся явно (--device или
+# ANDROID_SERIAL); иначе — первое загруженное (как раньше).
+[[ -z "$DEVICE" ]] && DEVICE="${ANDROID_SERIAL:-}"
 if [[ -z "$DEVICE" ]]; then
   DEVICE="$(adb devices | awk '$2=="device"{print $1}' | head -n1)"
   if [[ -z "$DEVICE" ]]; then
@@ -310,6 +339,28 @@ if [[ -n "$ONLY" ]]; then
     done
   done
   FLOWS=("${SELECTED[@]}")
+fi
+# --- Шардинг списка флоу (T-341) ----------------------------------------------
+# 00 (выбор папки) — первым на КАЖДОМ устройстве: pm clear экземпляра стирает
+# выбор, флоу не самодостаточны (R-RERUN). Остальные — round-robin по индексу;
+# 90+check-90 и пост-проверка 50 исполняются тем экземпляром, чей шард их
+# получил (устройства независимы: свой seed, свой pm clear).
+if [[ -n "$SHARD" && "$SHARD_N" -gt 1 ]]; then
+  SHARD_FLOWS=()
+  HAS_00=0
+  IDX=0
+  for f in "${FLOWS[@]}"; do
+    b="$(basename "$f" .yaml)"
+    if [[ "$b" == 00_* ]]; then HAS_00=1; continue; fi
+    if (( IDX % SHARD_N == SHARD_I - 1 )); then SHARD_FLOWS+=("$f"); fi
+    IDX=$((IDX + 1))
+  done
+  FLOWS=()
+  if [[ "$HAS_00" == "1" ]]; then
+    for f in "$DIR"/00_*.yaml; do FLOWS+=("$f"); done
+  fi
+  FLOWS+=("${SHARD_FLOWS[@]}")
+  log "Шард $SHARD_I/$SHARD_N: флоу ${#FLOWS[@]}"
 fi
 [[ ${#FLOWS[@]} -gt 0 ]] || { fail "Нет флоу для прогона"; exit 2; }
 

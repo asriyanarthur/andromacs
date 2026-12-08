@@ -94,6 +94,21 @@ require_device() {
     printf '%s' "$d"
 }
 
+# Устройство с именем AVD $1 (T-341: два эмулятора — start/stop должны знать,
+# какой именно AVD обслуживают; `adb emu avd name` — канон определения).
+device_for_avd() {
+    local want="$1" d name
+    for d in $(adb devices 2>/dev/null | awk '$2=="device"{print $1}'); do
+        case "$d" in emulator-*) ;; *) continue ;; esac
+        name="$(adb -s "$d" emu avd name 2>/dev/null | head -n1 | tr -d '\r')"
+        if [ "$name" = "$want" ]; then
+            printf '%s' "$d"
+            return 0
+        fi
+    done
+    return 1
+}
+
 cmd_start() {
     local window=0 d
     case "${1:-}" in
@@ -102,7 +117,7 @@ cmd_start() {
         *) log "Неизвестный аргумент: $1"; usage >&2; exit 2 ;;
     esac
     command -v emulator >/dev/null 2>&1 || fail "Не найден emulator"
-    if d="$(find_device)"; then
+    if d="$(device_for_avd "$AVD")"; then
         log "Устройство уже запущено: $d (переиспользуется; холодный старт — 'avd.sh stop' затем 'start')"
         cmd_animations_off "$d"
         printf '%s\n' "$d"
@@ -117,7 +132,7 @@ cmd_start() {
     while [ "$waited" -lt "$BOOT_TIMEOUT" ]; do
         sleep "$POLL"
         waited=$((waited + POLL))
-        if d="$(find_device)"; then
+        if d="$(device_for_avd "$AVD")" && is_booted "$d"; then
             log "Устройство готово: $d (~${waited} с)"
             cmd_animations_off "$d"
             printf '%s\n' "$d"
@@ -154,20 +169,21 @@ cmd_status() {
 
 cmd_stop() {
     local d n=0
-    if ! d="$(find_device)"; then
-        d="$(adb devices 2>/dev/null | awk '$2 ~ /^(device|offline)$/ {print $1; exit}')"
-        if [ -z "$d" ]; then
-            log "Эмулятор не запущен"
-            return 0
-        fi
+    # T-341: останавливаем именно AVD $AVD — при двух эмуляторах чужой
+    # трогать нельзя; не запущен — честный no-op.
+    if ! d="$(device_for_avd "$AVD")"; then
+        log "Эмулятор $AVD не запущен"
+        return 0
     fi
     adb -s "$d" emu kill >/dev/null 2>&1
-    while pgrep -f 'qemu-system' >/dev/null 2>&1 && [ "$n" -lt 20 ]; do
+    # Ждём остановки именно этого устройства (при двух эмуляторах pgrep по
+    # всем qemu-system не дождался бы остановки нужного).
+    while adb devices 2>/dev/null | grep -q "^$d[[:space:]]" && [ "$n" -lt 20 ]; do
         sleep 1
         n=$((n + 1))
     done
-    if pgrep -f 'qemu-system' >/dev/null 2>&1; then
-        log "Эмулятор $d не остановился за 20 с (проверьте: pgrep -fl qemu-system)"
+    if adb devices 2>/dev/null | grep -q "^$d[[:space:]]"; then
+        log "Эмулятор $d не остановился за 20 с (проверьте: adb devices)"
         return 1
     fi
     log "Эмулятор остановлен ($d)"

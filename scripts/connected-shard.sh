@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# =============================================================================
+# scripts/connected-shard.sh — полный connected-сьют на ДВУХ эмуляторах (T-341).
+#
+# Шардинг AndroidJUnitRunner (numShards=2, shardIndex=0/1): каждый эмулятор
+# прогоняет свою половину классов; сумма шардов = полный сьют. Сборка и
+# установка — один раз, инструментация — параллельно через `am instrument`
+# (без двух конкурирующих Gradle-билдов).
+#
+# Запуск:
+#   scripts/connected-shard.sh                 # холодный старт обоих AVD
+#   scripts/connected-shard.sh --warm          # переиспользовать запущенные
+#   scripts/connected-shard.sh --no-build      # не пересобирать APK
+#   AVD2=andromacs_test2 scripts/connected-shard.sh
+#
+# RAM (16 ГБ): второй AVD — 1536M. Скрипт печатает memory_pressure до/во время/
+# после; free <15% — предупреждение (политика AGENTS.md: остановить и доложить).
+# Официальные замеры — в тихом контуре (docs/testing-timings.md, условие «фон»).
+# =============================================================================
+set -uo pipefail
+
+DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$DIR/.." && pwd)"
+# shellcheck source=env.sh
+. "$DIR/env.sh"
+
+AVD1="${AVD:-andromacs_test}"
+AVD2="${AVD2:-andromacs_test2}"
+BUILD=1
+WARM=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --no-build) BUILD=0; shift ;;
+    --warm) WARM=1; shift ;;
+    *) echo "Неизвестный аргумент: $1"; exit 2 ;;
+  esac
+done
+
+OUT_DIR="$REPO_ROOT/build/connected-shard/$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$OUT_DIR"
+log()  { printf '\033[1;34m[shard]\033[0m %s\n' "$*"; }
+ok()   { printf '\033[1;32m[shard]\033[0m %s\n' "$*"; }
+fail() { printf '\033[1;31m[shard]\033[0m %s\n' "$*"; }
+
+ram_report() {
+  local pct
+  pct="$(memory_pressure -Q 2>/dev/null | awk '/free percentage/{print $NF}' | tr -d '%')"
+  log "RAM free: ${pct:-?}% ($1)"
+  if [[ -n "${pct:-}" && "$pct" -lt 15 ]]; then
+    fail "RAM free ${pct}% < 15% — по политике AGENTS.md прогоны останавливаются вне очереди; доложите владельцу"
+  fi
+}
+
+# --- Сборка -------------------------------------------------------------------
+APP_APK="$REPO_ROOT/app/build/outputs/apk/debug/andromacs-app-debug-arm64-v8a.apk"
+if [[ "$BUILD" == "1" ]]; then
+  log "Сборка app + androidTest APK…"
+  (cd "$REPO_ROOT" && ./gradlew --console=plain :app:assembleDebug :app:assembleDebugAndroidTest) \
+    > "$OUT_DIR/build.log" 2>&1 || { fail "Сборка упала: $OUT_DIR/build.log"; tail -15 "$OUT_DIR/build.log"; exit 1; }
+fi
+TEST_APK="$(ls "$REPO_ROOT"/app/build/outputs/apk/androidTest/debug/*.apk 2>/dev/null | head -n1)"
+[[ -f "$APP_APK" && -n "$TEST_APK" && -f "$TEST_APK" ]] || { fail "Нет APK (app: $APP_APK, test: $TEST_APK)"; exit 2; }
+
+# --- Устройства ---------------------------------------------------------------
+ram_report "до старта"
+start_avd() {
+  local avd="$1"
+  if [[ "$WARM" == "0" ]]; then
+    AVD="$avd" "$DIR/avd.sh" stop >/dev/null 2>&1
+  fi
+  AVD="$avd" "$DIR/avd.sh" start 2>>"$OUT_DIR/avd.log"
+}
+D1="$(start_avd "$AVD1")" || { fail "AVD $AVD1 не поднялся: $OUT_DIR/avd.log"; exit 1; }
+D2="$(start_avd "$AVD2")" || { fail "AVD $AVD2 не поднялся: $OUT_DIR/avd.log"; exit 1; }
+[[ "$D1" != "$D2" ]] || { fail "Оба AVD дали одно устройство ($D1) — шардинг невозможен"; exit 1; }
+log "Устройства: $D1 ($AVD1), $D2 ($AVD2)"
+
+# --- Установка ----------------------------------------------------------------
+for d in "$D1" "$D2"; do
+  adb -s "$d" install -r -d "$APP_APK" > "$OUT_DIR/install-$d.log" 2>&1 \
+    || { fail "Установка app на $d упала"; exit 1; }
+  adb -s "$d" install -r -d "$TEST_APK" >> "$OUT_DIR/install-$d.log" 2>&1 \
+    || { fail "Установка test на $d упала"; exit 1; }
+done
+ok "APK установлены на оба устройства"
+
+# --- Инструментация (параллельно) ----------------------------------------------
+TEST_PKG="com.example.andromacs.test"
+RUNNER="androidx.test.runner.AndroidJUnitRunner"
+run_shard() {
+  local d="$1" idx="$2"
+  adb -s "$d" shell am instrument -w -e numShards 2 -e shardIndex "$idx" \
+    "$TEST_PKG/$RUNNER" > "$OUT_DIR/shard$idx.log" 2>&1
+  echo $? > "$OUT_DIR/shard$idx.rc"
+}
+log "Старт шардов (numShards=2)…"
+run_shard "$D1" 0 &
+P1=$!
+run_shard "$D2" 1 &
+P2=$!
+ram_report "инструментация идёт"
+wait "$P1" "$P2"
+ram_report "после"
+
+# --- Разбор результатов --------------------------------------------------------
+# Формат `am instrument -w` (без -r): по классу строка «Class:....», в конце
+# «OK (N tests)» либо «FAILURES!!! Tests run: N, Failures: M».
+TOTAL=0
+FAILED=0
+for idx in 0 1; do
+  L="$OUT_DIR/shard$idx.log"
+  if grep -q 'FAILURES!!!' "$L"; then
+    N="$(grep -o 'Tests run: [0-9]*' "$L" | tail -n1 | grep -o '[0-9]*')"
+    F="$(grep -o 'Failures: [0-9]*' "$L" | tail -n1 | grep -o '[0-9]*')"
+    TOTAL=$((TOTAL + ${N:-0}))
+    fail "Шард $idx: ${N:-?} тестов, падений: ${F:-?} (лог: $L)"
+    grep -A3 'Error in' "$L" | head -12
+    FAILED=$((FAILED + 1))
+  elif grep -qE '^OK \([0-9]+ tests?\)' "$L"; then
+    N="$(grep -oE '^OK \([0-9]+ tests?\)' "$L" | grep -o '[0-9]*')"
+    TOTAL=$((TOTAL + N))
+    ok "Шард $idx: $N тестов, зелёный ($(grep '^Time:' "$L" | tail -n1))"
+  else
+    fail "Шард $idx: нет итоговой строки — инструментация не завершилась (лог: $L)"
+    tail -5 "$L"
+    FAILED=$((FAILED + 1))
+  fi
+done
+log "Итог: $TOTAL тестов суммарно (ожидалось ~506), шардов с падениями: $FAILED, артефакты: $OUT_DIR"
+[[ "$FAILED" -eq 0 && "$TOTAL" -gt 400 ]] || exit 1
