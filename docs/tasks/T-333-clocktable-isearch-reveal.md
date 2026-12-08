@@ -40,7 +40,10 @@ read-only поверхностей T-329 без него и без IME-адап�
 
 1. Reveal: при смене `currentMatch` (и при первом наборе — эффект уже
    сбрасывает индекс в 0) скроллить отчёт к строке текущего вхождения —
-   паттерн `FileVersionsScreen.kt:715–748`; зазор ~10% viewport сверху.
+   паттерн `FileVersionsScreen.kt:715–748` **без зазора** (референс сам без
+   него; 10%-зазор — паттерн LazyColumn-экранов, для единого Text
+   осознанно не взят — см. историю круга 1), скролл мгновенный
+   `scrollTo` (паритет find-scroll редактора).
 2. `imePadding` на корне экрана `*Clocktable*` (паритет outline/occur/
    версия) — клавиатура не перекрывает отчёт.
 3. Учесть ступени viewport при IME (класс T-262: `maxValue` дорастает на
@@ -103,3 +106,4 @@ S (полдня)
 |---|---|
 | 2026-12-08 | Создано по dogfood T-331 п.3 (владелец: «фокус не двигается под клавиатуру»; журнал — 8× `isearch-forward` на clocktable). |
 | 2026-12-08 | **Круг 1 реализован** (primary, glm-5.3): reveal-эффект к строке текущего вхождения (паттерн FileVersions 715–748, зазор — без него, скролл мгновенный `scrollTo` как в редакторе), `imePadding` на Scaffold, разметка отчёта сохраняется из `onTextLayout`; ключи эффекта viewport/maxValue — IME-ступени (T-262-класс). Тесты: `isearchReveal_scrollsToAMatchBelowTheFold` (вхождение на ~71-й строке из 82 — reveal прокручивает), `isearchReveal_cyclingKeepsEveryCurrentMatchVisible` (‹/› через край — доля скролла нормализуется по maxValue оси). Гейт круга: ClocktableScreenTest 17/17, EditorScreenTest 87/87 (с T-334-тестами) — 104/104 connected; check.sh SUCCESS; visual sanity light/dark — иерархии байт-в-байт как в круге 2 (imePadding без клавиатуры инертен). Круги: 1; glm-5.3#high. AC ждёт dogfood (чек-лист ниже — п.1–4). |
+| 2026-12-08 | **Ревью круга 3** (R-REVIEW-IND, [отчёт](../reviews/T-333-T-334-round3-review.md)): 0 blocker / 1 major / 1 minor. D-2 (minor) — AC-4 в конфигурации «панель открыта + матч вне экрана» не покрыт → добавлен `isearchReveal_openPanel_manualScrollAndPages_notSnappedBack` (ручные свайпы к верху + C-v — reveal не перетягивает; регрессия: добавление `tableScroll.value` в ключи эффекта уронит тест) — зелёный. N-1 — формулировка «зазор ~10%» синхронизирована с реализацией (без зазора, паритет FileVersions). N-2 (устаревший `tableLayout` при re-run с открытой панелью) — паритетный наследственный паттерн, триггер редкий, оставлен наблюдением. Деплой разрешён ревью. |

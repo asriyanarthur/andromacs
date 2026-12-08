@@ -59,6 +59,7 @@ import com.example.andromacs.ui.theme.AndromacsTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -2371,8 +2372,10 @@ class EditorScreenTest {
     @Test
     fun narrowedWindowed_bigSubtree_jumpAndWalk_keepOrgColors() {
         // «Большое поддерево»: окно (400 строк) меньше сужения (2000) —
-        // прыжок M-> и ходьба C-p пересекают границы окон (сдвиги);
-        // org-подсветка обязана возвращаться на каждом новом окне.
+        // прыжок M-> И ходьба C-p пересекают границы edit-окна; сдвиг окна
+        // при ходьбе обязаны происходить (ассерт по первой строке поля —
+        // D-1 ревью круга 3: 250 нажатий границы не доставали), org-подсветка
+        // возвращается на каждом новом окне.
         val subLine = 6000
         val text = bigNarrowedText(subLine, subtreeLines = 2000)
         setNarrowedRouteContent(
@@ -2384,7 +2387,7 @@ class EditorScreenTest {
         composeRule.waitUntil(5000) { spanStylesCount() > 20 }
 
         emacsFocusAndHome()
-        // M-> — прыжок к концу сужения: окно пересобирается (сдвиг/recenter).
+        // M-> — прыжок к концу сужения: окно пересобирается (recenter-сдвиг).
         pressKey(
             AndroidKeyEvent.KEYCODE_PERIOD,
             AndroidKeyEvent.META_ALT_ON or AndroidKeyEvent.META_SHIFT_ON,
@@ -2397,18 +2400,33 @@ class EditorScreenTest {
         )
         composeRule.waitUntil(5000) { spanStylesCount() > 20 }
 
-        // Ходьба от края: C-p через границу окна — курсор жив, подсветка жива.
+        // Ходьба от края: по политике окна (visible 40, margin 40, окно 400
+        // строк) сдвиг при ходьбе от конца наступает после ~341 нажатия —
+        // guard 450 гарантирует реальное пересечение границы.
+        val firstLineBefore = fieldGeometry().text.substringBefore('\n')
         var dead = 0
         var guard = 0
-        while (guard++ < 250) {
+        while (guard++ < 450) {
             val before = fieldGeometry()
             if (before.selection.start == 0) break
             pressKey(AndroidKeyEvent.KEYCODE_P, AndroidKeyEvent.META_CTRL_ON)
             val after = fieldGeometry()
             if (after.selection.start == before.selection.start) dead++
         }
-        assertTrue("C-p от конца сдвинул курсор", fieldGeometry().selection.start < atEnd.selection.start)
-        assertEquals("мёртвых C-p при ходе от края", 0, dead)
+        assertTrue(
+            "C-p от конца сдвинул курсор",
+            fieldGeometry().selection.start < atEnd.selection.start,
+        )
+        assertEquals("мёртвых C-p при ходе от края (включая сдвиг окна)", 0, dead)
+        // Сдвиг окна при ходьбе РЕАЛЬНО произошёл — первая строка поля
+        // теперь строка нового окна; без этого ассерта тест проходил бы,
+        // ни разу не пересекая границу (D-1).
+        assertNotEquals(
+            "окно обязано сдвинуться при ходьбе от края: было «$firstLineBefore»",
+            firstLineBefore,
+            fieldGeometry().text.substringBefore('\n'),
+        )
+        // org-подсветка жива на окне после ходьбы-сдвига.
         composeRule.waitUntil(5000) { spanStylesCount() > 20 }
     }
 }

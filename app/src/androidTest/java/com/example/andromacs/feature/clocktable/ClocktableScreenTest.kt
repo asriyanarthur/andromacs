@@ -34,6 +34,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -651,5 +653,56 @@ class ClocktableScreenTest {
         // Reveal к верхнему вхождению оставляет ~16dp-отступ сверху — доля
         // близка к нулю, а не равна ему.
         composeRule.waitUntil(5_000) { scroll() < 0.08f }
+    }
+
+    @Test
+    fun isearchReveal_openPanel_manualScrollAndPages_notSnappedBack() {
+        // D-2 ревью круга 3: панель открыта + матч вне экрана — ручной скролл
+        // и страницы C-v не перетягиваются reveal-эффектом (скролл — не ключ
+        // эффекта, матч не трогали — no-op). Регрессия: добавление
+        // `tableScroll.value` в ключи эффекта уронит оба ассерта.
+        val table = buildString {
+            append("alpha top\n")
+            repeat(80) { append("| file$it.org | Headline $it | 0:30 |\n") }
+            append("alpha bottom\n")
+        }
+        composeRule.setContent {
+            AndromacsTheme {
+                ClocktableScreen(
+                    snapshot = ClocktableSnapshot(scope = "home.org", block = "today", table = table),
+                    onClose = {},
+                )
+            }
+        }
+        waitTable()
+        composeRule.waitForIdle()
+
+        performKeyInput(KeyCode.S, ctrl = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("clocktable-find-input").performTextInput("alpha bottom")
+        composeRule.onNodeWithTag("clocktable-find-count").assertTextEquals("1/1")
+        composeRule.waitUntil(5_000) { composeRule.scrollFraction() > 0.5f }
+
+        // Ручной скролл к верху: reveal не тянет обратно к матчу.
+        repeat(6) {
+            composeRule.onNodeWithTag("clocktable-table").performTouchInput { swipeDown() }
+        }
+        composeRule.waitForIdle()
+        composeRule.waitUntil(5_000) { composeRule.scrollFraction() < 0.1f }
+        assertTrue(
+            "reveal не перетягивает ручной скролл: ${composeRule.scrollFraction()}",
+            composeRule.scrollFraction() < 0.1f,
+        )
+
+        // C-v от ручной позиции: страница уходит вниз, матч не притягивается.
+        performKeyInput(KeyCode.V, ctrl = true)
+        composeRule.waitForIdle()
+        val afterPage = composeRule.scrollFraction()
+        assertTrue("C-v листает от ручной позиции: $afterPage", afterPage > 0.1f)
+        composeRule.waitForIdle()
+        assertTrue(
+            "после C-v reveal не вернул скролл к матчу: ${composeRule.scrollFraction()}",
+            composeRule.scrollFraction() > 0.1f,
+        )
     }
 }
