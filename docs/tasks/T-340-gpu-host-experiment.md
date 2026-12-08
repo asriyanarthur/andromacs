@@ -54,3 +54,4 @@ scripts/avd.sh stop && ANDROMACS_GPU=host scripts/avd.sh start   # режим B
 | Дата | Что |
 |---|---|
 | 2026-12-08 | Создано по P-007 (принято владельцем: «3. делай»). Круги: 0. |
+| 2026-12-09 | **Реализация + смоук.** `ANDROMACS_GPU=swiftshader_indirect\|host` в `scripts/avd.sh` (валидация значения) и `.maestro/run.sh`; дефолт прежний. Холодный старт host: `gles_mode_selected:host`, Vulkan/Metal (журнал эмулятора); предупреждение эмулятора «Hardware rendering for OpenGL is deprecated on macOS» — учтено в рисках. Смоук (фон): Maestro `--only 00` PASS; connected SettingsScreenTest BUILD SUCCESSFUL (17 с, не официальный замер). **Официальные A/B-замеры (AC-1/AC-2) отложены до тихого контура** — параллельная сессия владельца (условие реестра 2026-12-09 ~00:30). Круги: 1; qwen4-max. |

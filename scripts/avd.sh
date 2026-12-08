@@ -9,6 +9,8 @@
 #                                     По умолчанию БЕЗ окна: на headless-эмуляторе
 #                                     instrumented-тесты идут в ~5 раз быстрее,
 #                                     чем с окном (замеры — docs/testing-timings.md).
+#                                     GPU: ANDROMACS_GPU=swiftshader_indirect
+#                                     (дефолт) | host (T-340).
 #                                     Если устройство уже запущено —
 #                                     переиспользуется (для холодного старта:
 #                                     stop, затем start); анимации выключаются
@@ -34,6 +36,14 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$DIR/env.sh"
 
 AVD="${AVD:-andromacs_test}"
+# GPU-режим эмулятора (T-340, P-007 B1): swiftshader_indirect — программный
+# рендер (дефолт, канон T-337); host — GPU хоста (Metal на Apple Silicon).
+# Вердикт о дефолте — только по замерам в тихом контуре (docs/testing-timings.md).
+GPU="${ANDROMACS_GPU:-swiftshader_indirect}"
+case "$GPU" in
+    swiftshader_indirect|host) ;;
+    *) fail "ANDROMACS_GPU: допустимы swiftshader_indirect|host (получено '$GPU')" ;;
+esac
 BOOT_TIMEOUT=300
 # Сколько секунд ждать между опросами adb после старта.
 POLL=3
@@ -99,7 +109,7 @@ cmd_start() {
         return 0
     fi
     local -a flags
-    flags=(-avd "$AVD" -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect)
+    flags=(-avd "$AVD" -no-snapshot -no-audio -no-boot-anim -gpu "$GPU")
     [ "$window" = "1" ] || flags+=(-no-window)
     log "Холодный старт ${AVD} (${flags[*]}), журнал: $EMULATOR_LOG"
     nohup emulator "${flags[@]}" >"$EMULATOR_LOG" 2>&1 &

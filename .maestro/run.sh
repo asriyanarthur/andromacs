@@ -100,7 +100,8 @@ if [[ -z "$DEVICE" ]]; then
   DEVICE="$(adb devices | awk '$2=="device"{print $1}' | head -n1)"
   if [[ -z "$DEVICE" ]]; then
     log "Запускаю эмулятор ${AVD}…"
-    EMULATOR_ARGS=(-avd "$AVD" -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect)
+    # GPU-режим — ANDROMACS_GPU (T-340): swiftshader_indirect (дефолт) | host.
+    EMULATOR_ARGS=(-avd "$AVD" -no-snapshot -no-audio -no-boot-anim -gpu "${ANDROMACS_GPU:-swiftshader_indirect}")
     [[ "$WINDOW" == "1" ]] || EMULATOR_ARGS+=(-no-window)
     nohup emulator "${EMULATOR_ARGS[@]}" > "$OUT_DIR/emulator.log" 2>&1 &
     STARTED_EMULATOR=1
