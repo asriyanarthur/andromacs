@@ -174,6 +174,8 @@ abstract class EditorScreenTestBase {
         val viewport: Float,
         val selection: TextRange,
         val text: String,
+        /** Номер визуальной строки курсора внутри текста поля (с 0). */
+        val line: Int,
     )
 
     protected fun fieldGeometry(): FieldGeometry {
@@ -188,9 +190,15 @@ abstract class EditorScreenTestBase {
         } else {
             TextRange.Zero
         }
-        val line = layout.getLineForOffset(
-            selection.start.coerceIn(0, maxOf(0, plain.length - 1)),
-        )
+        // Курсор в самом конце текста (за финальным `\n`) стоит на последней
+        // пустой строке layout'а; getLineForOffset для него клампится к
+        // финальному `\n` и давал бы предыдущую строку (T-337: шаги ходьбы
+        // сверяются по номерам строк).
+        val line = if (selection.start < plain.length) {
+            layout.getLineForOffset(selection.start)
+        } else {
+            layout.lineCount - 1
+        }
         return FieldGeometry(
             scroll = scroll,
             // Координаты строки в видимой области поля (не в тексте).
@@ -199,6 +207,7 @@ abstract class EditorScreenTestBase {
             viewport = node.boundsInRoot.height,
             selection = selection,
             text = plain,
+            line = line,
         )
     }
 }

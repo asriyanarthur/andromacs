@@ -129,45 +129,67 @@ class EditorWindowedNarrowedTest : EditorScreenTestBase() {
             fieldGeometry().text.count { it == '\n' },
         )
 
-        // C-n до конца сужения: каждое нажатие — визуальная строка.
+        // C-n до конца сужения: каждое нажатие — визуальная строка. Геометрия
+        // читается один раз на шаг («после» шага — «до» следующего); кадр
+        // после КАЖДОГО нажатия обязателен (pressKey, см. bigSubtree).
+        // Кроме «мёртвых», каждый шаг (вниз и вверх) — РОВНО одна визуальная
+        // строка: C-p с пустой строки не должен перешагивать её соседку
+        // (T-334: C-p «не через одну»).
         var dead = 0
+        val oddSteps = mutableListOf<String>()
         var guard = 0
+        var cursor = fieldGeometry()
         while (guard++ < 200) {
-            val before = fieldGeometry()
-            if (before.selection.start >= before.text.length) break
+            if (cursor.selection.start >= cursor.text.length) break
             pressKey(AndroidKeyEvent.KEYCODE_N, AndroidKeyEvent.META_CTRL_ON)
             val after = fieldGeometry()
-            if (after.selection.start == before.selection.start) dead++
+            if (after.selection.start == cursor.selection.start) dead++
+            if (after.text == cursor.text && after.line != cursor.line + 1) oddSteps += step(cursor, after)
+            cursor = after
         }
-        val atEnd = fieldGeometry()
-        assertEquals("C-n довёл курсор до конца сужения", atEnd.text.length, atEnd.selection.start)
+        assertEquals("C-n довёл курсор до конца сужения", cursor.text.length, cursor.selection.start)
         assertEquals("мёртвых C-n до конца сужения", 0, dead)
+        assertEquals("C-n шагает ровно по строке (через пустые — не через одну): $oddSteps", 0, oddSteps.size)
 
         // org-подсветка пережила правки и проход (цвета не потерялись).
         composeRule.waitUntil(5000) { spanStylesCount() > 20 }
 
         // C-p — обратно к началу, тоже без «мёртвых» нажатий.
         dead = 0
+        oddSteps.clear()
         guard = 0
         while (guard++ < 200) {
-            val before = fieldGeometry()
-            if (before.selection.start == 0) break
+            if (cursor.selection.start == 0) break
+            // Шаг из конца текста (курсор за финальным `\n`) — особый: продукт
+            // считает эту позицию стоящей на последней строке среза, C-p
+            // уходит ещё на одну выше; проверяется только «не мёртвый».
+            val fromEnd = cursor.selection.start >= cursor.text.length
             pressKey(AndroidKeyEvent.KEYCODE_P, AndroidKeyEvent.META_CTRL_ON)
             val after = fieldGeometry()
-            if (after.selection.start == before.selection.start) dead++
+            if (after.selection.start == cursor.selection.start) dead++
+            if (!fromEnd && after.text == cursor.text && after.line != cursor.line - 1) {
+                oddSteps += step(cursor, after)
+            }
+            cursor = after
         }
-        assertEquals("C-p вернул курсор к началу сужения", 0, fieldGeometry().selection.start)
+        assertEquals("C-p вернул курсор к началу сужения", 0, cursor.selection.start)
         assertEquals("мёртвых C-p до начала сужения", 0, dead)
+        assertEquals("C-p шагает ровно по строке (через пустые — не через одну): $oddSteps", 0, oddSteps.size)
     }
 
     @Test
     fun narrowedWindowed_bigSubtree_jumpAndWalk_keepOrgColors() {
         // «Большое поддерево»: окно (400 строк) меньше сужения (2000) —
         // прыжок M-> И ходьба C-p пересекают границы edit-окна; сдвиг окна
-        // при ходьбе обязаны происходить (ассерт по первой строке поля —
+        // при ходьбе обязан происходить (ассерт по тексту всего окна —
         // D-1 ревью круга 3: 250 нажатий границы не доставали), org-подсветка
         // возвращается на каждом новом окне. Каждая 50-я строка листьев
         // ПУСТАЯ (D4-2): ходьба через границу окна идёт и по пустым строкам.
+        // До T-337 прогулка шла 450 нажатиями от края сужения; теперь до
+        // границы окна курсор ведётся страницами (M-v), а границу пересекает
+        // та же ходьба C-p. Ассерты прежние; добавлен контроль «шаг = ровно
+        // одна строка» (мутация T-334: C-p с пустой строки перешагивал
+        // соседку — счётчик «мёртвых» этого не видел).
         val subLine = 6000
         val text = bigNarrowedText(subLine, subtreeLines = 2000, blankEvery = 50)
         setNarrowedRouteContent(
@@ -191,25 +213,49 @@ class EditorWindowedNarrowedTest : EditorScreenTestBase() {
             atEnd.selection.start >= atEnd.text.length - 1,
         )
         composeRule.waitUntil(5000) { spanStylesCount() > 20 }
+        val windowTextAtEnd = atEnd.text
 
-        // Ходьба от края: по политике окна (visible 40, margin 40, окно 400
-        // строк) сдвиг при ходьбе от конца наступает после ~341 нажатия —
-        // guard 450 гарантирует реальное пересечение границы. Текст всего
-        // окна (а не первая строка: обе границы могут попасть на пустые
-        // строки) меняет ТОЛЬКО сдвиг — ходьба текст не правит.
-        val windowTextBefore = fieldGeometry().text
+        // До границы окна — страницами: от конца сужения до сдвига окна по
+        // политике (visible 40, margin 40, окно 400 строк) ~360 нажатий C-p.
+        // M-v ведёт курсор вверх, пока он не окажется в верхней части окна,
+        // но ВНЕ margin (строки WALK_MARGIN_LINES..WALK_START_MAX_LINE) —
+        // окно при этом обязано остаться прежним (сдвигает только ходьба).
+        var pages = 0
+        var cursor = atEnd
+        while (pages++ < PAGE_GUARD && cursor.line > WALK_START_MAX_LINE) {
+            pressKey(AndroidKeyEvent.KEYCODE_V, AndroidKeyEvent.META_ALT_ON)
+            cursor = fieldGeometry()
+        }
+        assertEquals("страничные прыжки (M-v) окно не сдвигают", windowTextAtEnd, cursor.text)
+        assertTrue(
+            "курсор в верхней части окна вне margin перед ходьбой: " +
+                "line=${cursor.line}, pages=$pages",
+            cursor.line in WALK_MARGIN_LINES..WALK_START_MAX_LINE,
+        )
+
+        // Ходьба C-p до сдвига окна — кадр после каждого нажатия (пакетная
+        // инъекция клавиш невозможна: обработчику нужен кадр между нажатиями,
+        // иначе в windowed-режиме курсор прыгает; эксперимент T-337). Каждое
+        // нажатие обязано двигать курсор. Текст всего окна (а не первая
+        // строка: обе границы могут попасть на пустые строки) меняет ТОЛЬКО
+        // сдвиг — ходьба текст не правит. Guard с запасом: от строки
+        // ≤ WALK_START_MAX_LINE до границы margin меньше 100 нажатий.
+        // Каждый шаг до сдвига — ровно одна строка вверх (C-p с пустой строки
+        // не перешагивает соседку: T-334 «не через одну»).
         var dead = 0
+        val oddSteps = mutableListOf<String>()
         var guard = 0
-        while (guard++ < 450) {
-            val before = fieldGeometry()
-            if (before.selection.start == 0) break
+        while (guard++ < WALK_GUARD && cursor.text == windowTextAtEnd) {
             pressKey(AndroidKeyEvent.KEYCODE_P, AndroidKeyEvent.META_CTRL_ON)
             val after = fieldGeometry()
-            if (after.selection.start == before.selection.start) dead++
+            if (after.selection.start == cursor.selection.start) dead++
+            if (after.text == cursor.text && after.line != cursor.line - 1) oddSteps += step(cursor, after)
+            cursor = after
         }
+        assertEquals("C-p до границы окна шагает ровно по строке: $oddSteps", 0, oddSteps.size)
         assertTrue(
             "C-p от конца сдвинул курсор",
-            fieldGeometry().selection.start < atEnd.selection.start,
+            cursor.selection.start < atEnd.selection.start,
         )
         assertEquals("мёртвых C-p при ходе от края (включая сдвиг окна)", 0, dead)
         // Сдвиг окна при ходьбе РЕАЛЬНО произошёл — поле показывает другой
@@ -217,10 +263,47 @@ class EditorWindowedNarrowedTest : EditorScreenTestBase() {
         // пересекая границу, D-1 ревью круга 3).
         assertNotEquals(
             "окно обязано сдвинуться при ходьбе от края",
-            windowTextBefore,
-            fieldGeometry().text,
+            windowTextAtEnd,
+            cursor.text,
         )
+
+        // По новому окну — ещё WALK_AFTER_SHIFT нажатий: сдвиг не «убил»
+        // ходьбу (пустые строки каждые 50 листьев — на пути).
+        oddSteps.clear()
+        repeat(WALK_AFTER_SHIFT) {
+            pressKey(AndroidKeyEvent.KEYCODE_P, AndroidKeyEvent.META_CTRL_ON)
+            val after = fieldGeometry()
+            if (after.selection.start == cursor.selection.start) dead++
+            if (after.text == cursor.text && after.line != cursor.line - 1) oddSteps += step(cursor, after)
+            cursor = after
+        }
+        assertEquals("мёртвых C-p после сдвига окна", 0, dead)
+        assertEquals("C-p после сдвига окна шагает ровно по строке: $oddSteps", 0, oddSteps.size)
         // org-подсветка жива на окне после ходьбы-сдвига.
         composeRule.waitUntil(5000) { spanStylesCount() > 20 }
+    }
+
+    /** Диагностика шага мимо одной строки: строки/смещения до и после нажатия. */
+    private fun step(before: FieldGeometry, after: FieldGeometry): String =
+        "line ${before.line}->${after.line}, sel ${before.selection.start}->${after.selection.start}"
+
+    private companion object {
+        /** marginLines политики окна (EditWindowPolicy по умолчанию). */
+        const val WALK_MARGIN_LINES = 40
+
+        /**
+         * Строка окна, выше которой курсор не ведётся страницами: страница
+         * (viewportLines − 2) на тест-экране ≈ 30 строк, так что после
+         * последнего M-v курсор остаётся вне margin, а до границы — меньше
+         * 100 нажатий C-p.
+         */
+        const val WALK_START_MAX_LINE = 100
+
+        /** Страховка цикла страниц и цикла ходьбы (реально ~10 и ~30–60). */
+        const val PAGE_GUARD = 60
+        const val WALK_GUARD = 150
+
+        /** Ходьба по новому окну после сдвига. */
+        const val WALK_AFTER_SHIFT = 40
     }
 }
