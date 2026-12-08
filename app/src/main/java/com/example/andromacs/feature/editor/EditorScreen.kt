@@ -1467,6 +1467,19 @@ private fun EditorContent(
         absoluteSelection = TextRange(inserted.endExclusive, inserted.endExclusive)
     }
 
+    /**
+     * T-335 круг 4 (стек с устройства, 3 краша `offset(N) is out of bounds`):
+     * после правки/сдвига окна [fieldValue] уже держит НОВЫЙ текст, а
+     * [layout] — проход СТАРОГО (onTextLayout отстаёт на кадр). Оффсет,
+     * валидный в новом тексте, выходит за границы старого layout'а и вали
+     * `MultiParagraph` исключением. Эффекты с ключом `layout` по этому
+     * предикату пропускают кадр (ключ обновится с готовым проходом — эффект
+     * доведёт скролл); обработчики клавиш клампятся к старой геометрии
+     * (следующее нажатие уже согласовано).
+     */
+    fun layoutCoversOffset(textLayout: TextLayoutResult, offset: Int): Boolean =
+        offset <= textLayout.layoutInput.text.text.length
+
 
     // ------------------------------------------------------------------
     // Inplace-поиск буфера (S-043 FR-5, T-254; паттерн S-037 FR-S / S-041
@@ -1569,6 +1582,9 @@ private fun EditorContent(
         val textLayout = layout ?: return@LaunchedEffect
         val local = target - fieldOrigin()
         if (local < 0 || local > fieldValue.text.length) return@LaunchedEffect
+        // T-335: кадр-гонка нового текста/старого layout'а — ждём готовый
+        // проход (ключ `layout` перезапустит эффект), матчи не теряются.
+        if (!layoutCoversOffset(textLayout, local)) return@LaunchedEffect
         if (fieldValue.text.isEmpty()) {
             pendingFindScroll = null
             return@LaunchedEffect
@@ -1700,6 +1716,9 @@ private fun EditorContent(
         val textLayout = layout ?: return@LaunchedEffect
         val local = target - fieldOrigin()
         if (local < 0 || local > fieldValue.text.length) return@LaunchedEffect
+        // T-335: кадр-гонка нового текста/старого layout'а — ждём готовый
+        // проход (ключ `layout` перезапустит эффект).
+        if (!layoutCoversOffset(textLayout, local)) return@LaunchedEffect
         if (fieldValue.text.isEmpty()) {
             pendingReplaceScroll = null
             return@LaunchedEffect
@@ -2154,6 +2173,9 @@ private fun EditorContent(
             return@LaunchedEffect
         }
         val offset = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+        // T-335: кадр-гонка нового текста/старого layout'а — пропустить;
+        // эффект перезапустится по ключу `layout` с готовым проходом.
+        if (!layoutCoversOffset(textLayout, offset)) return@LaunchedEffect
         val x = textLayout
             .getHorizontalPosition(offset, usePrimaryDirection = true)
             .roundToInt()
@@ -2245,7 +2267,14 @@ private fun EditorContent(
                         local < text.length && text[local] == '\n' -> local - 1
                         else -> local.coerceAtMost(text.length - 1)
                     }
-                    val vl = textLayout.getLineForOffset(probe)
+                    // T-335: кадр-гонка нового текста/старого layout'а —
+                    // кламп к геометрии СТАРОГО прохода (getLineForOffset
+                    // бросает за границами); следующий кадр согласован.
+                    val layoutProbe = probe.coerceIn(
+                        0,
+                        maxOf(0, textLayout.layoutInput.text.text.length - 1),
+                    )
+                    val vl = textLayout.getLineForOffset(layoutProbe)
                     val tv = vl + if (motion == EmacsMotion.Command.NEXT_LINE) 1 else -1
                     if (tv in 0 until textLayout.lineCount) {
                         val goal = visualGoalColumn ?: (local - textLayout.getLineStart(vl))
@@ -2310,7 +2339,11 @@ private fun EditorContent(
                 if (findOpen || replaceSession != null) return false
                 // S-057 (T-309): визуальная строка под point (паритет C-n/C-p).
                 val textLayout = layout
-                if (textLayout == null || fieldValue.text.isEmpty() || scrollState.viewportSize <= 0) {
+                // N4-1 (ревью круга 4): паритет с C-n/C-p — пустой/stale layout
+                // (lineCount == 0) не должен дойти до getLineTop(0).
+                if (textLayout == null || textLayout.lineCount == 0 ||
+                    fieldValue.text.isEmpty() || scrollState.viewportSize <= 0
+                ) {
                     return false
                 }
                 val local = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
@@ -2324,7 +2357,13 @@ private fun EditorContent(
                     else -> local.coerceAtMost(fieldValue.text.length - 1)
                 }
                 if (probe < 0) return false
-                val line = textLayout.getLineForOffset(probe)
+                // T-335: кадр-гонка нового текста/старого layout'а — кламп
+                // к геометрии СТАРОГО прохода (как в визуальном шаге выше).
+                val layoutProbe = probe.coerceIn(
+                    0,
+                    maxOf(0, textLayout.layoutInput.text.text.length - 1),
+                )
+                val line = textLayout.getLineForOffset(layoutProbe)
                 // Строки `TextLayout` начинаются с 0, а содержимое поля —
                 // с верхнего padding: чтобы «верх/центр/низ» были позициями
                 // ВИДИМОЙ области, координата строки — вместе с отступом.

@@ -337,4 +337,99 @@ class SharedKillRingFlowTest {
             afterText.length > atEndText.length,
         )
     }
+
+    /**
+     * Репро краша с устройства (T-335 круг 4, стек 2026-12-08: три падения
+     * `IllegalArgumentException: offset(N) is out of bounds` в
+     * `getHorizontalPosition` эффекта truncate-lines S-048 FR-4). Гонка
+     * кадра: после правки (yank) / сдвига окна `fieldValue` уже держит
+     * НОВЫЙ текст, а захваченный `layout` — проход СТАРОГО (onTextLayout
+     * отстаёт на кадр); офсет, валидный в новом тексте, выходит за границы
+     * старого layout'а. У владельца truncate-lines включён — эффект обязан
+     * переживать этот кадр (пропуск + перезапуск по ключу `layout`).
+     */
+    @Test
+    fun agendaCopyTruncateLines_on_yankInNarrowing_keepsProcessAlive() {
+        val ring = KillRing()
+        val groups = AgendaGroups(
+            today = listOf(entry("Row A", 0), entry("Row B", 1), entry("Row C", 2)),
+        )
+        val subLine = 6000
+        val text = buildString {
+            for (i in 0 until subLine) append("* filler $i ${"x".repeat(30)}\n")
+            append("** Sub $subLine\n")
+            for (j in 1 until 115) append("*** leaf $j ${"y".repeat(20)}\n")
+            for (i in 0 until 2000) append("* tail $i ${"x".repeat(30)}\n")
+        }
+        val session = NarrowingSession().apply {
+            setFocus(
+                "todo.org",
+                OutlineFocus(title = "Sub $subLine", level = 2, startLine = subLine),
+                IntRange(subLine, subLine + 114),
+            )
+        }
+        var showEditor by mutableStateOf(false)
+        composeRule.setContent {
+            AndromacsTheme {
+                if (!showEditor) {
+                    AgendaRoute(
+                        repository = agendaRepository(groups),
+                        indexStatusStore = IndexStatusStore(),
+                        mirrorStatusStore = MirrorStatusStore(),
+                        killRing = ring,
+                        onBack = null,
+                        onOpen = { _, _, _ -> },
+                    )
+                } else {
+                    EditorRoute(
+                        relativePath = "todo.org",
+                        repository = FakeEditorRepository(text),
+                        saveRepository = FakeSaveRepository(),
+                        onBack = {},
+                        killRing = ring,
+                        narrowingSession = session,
+                        // Конфигурация владельца: truncate-lines ON —
+                        // горизонтальный эффект S-048 FR-4 активен.
+                        truncateLinesEnabled = true,
+                    )
+                }
+            }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("agenda-list").fetchSemanticsNodes().isNotEmpty()
+        }
+        pressAgendaKey(Key.Spacebar, ctrl = true)
+        pressAgendaKey(Key.N)
+        pressAgendaKey(Key.N)
+        pressAgendaKey(Key.W, alt = true)
+        requireNotNull(ring.head()) { "M-w повестки не положил копию в ring" }
+
+        showEditor = true
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("editor-text").performClick()
+        composeRule.waitForIdle()
+        pressEditorKey(
+            android.view.KeyEvent.KEYCODE_PERIOD,
+            android.view.KeyEvent.META_ALT_ON or android.view.KeyEvent.META_SHIFT_ON,
+        )
+        // Цикл владельца из журнала (12:21:06–15): yank → движения/recenter →
+        // yank — каждый C-y меняет текст поля; эффект запускается на кадре
+        // со старым layout'ом и обязан не упасть.
+        pressEditorKey(android.view.KeyEvent.KEYCODE_Y, android.view.KeyEvent.META_CTRL_ON)
+        pressEditorKey(
+            android.view.KeyEvent.KEYCODE_PERIOD,
+            android.view.KeyEvent.META_ALT_ON or android.view.KeyEvent.META_SHIFT_ON,
+        )
+        pressEditorKey(android.view.KeyEvent.KEYCODE_Y, android.view.KeyEvent.META_CTRL_ON)
+        repeat(3) {
+            pressEditorKey(android.view.KeyEvent.KEYCODE_Y, android.view.KeyEvent.META_CTRL_ON)
+        }
+        val (_, afterText) = fieldSelectionAndText()
+        assertTrue(
+            "строки повестки видны в срезе сужения (truncate-lines ON)",
+            afterText.contains("Row A") && afterText.contains("Row C"),
+        )
+    }
 }
