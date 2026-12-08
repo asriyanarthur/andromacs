@@ -34,8 +34,8 @@
   субагенты разрешены; маршрутизация — R-DELEG/R-ESC/R-VARIANT/R-CTX/
   R-PRE-REV/R-ARCH (модели — `.opencode/`). Долг (R-DEBT): погашен (M80 закрыт).
 - **P-007 принят 2026-12-08 (все 6 пунктов):** ускорение тестов, этап 2 —
-  задачи T-338…T-344 ([BACKLOG](BACKLOG.md)); база T-337: connected 506/0
-  11,5 мин, Maestro 37/6 (дрейф — T-339); тайминги — [реестр](testing-timings.md).
+  задачи T-338…T-344 ([BACKLOG](BACKLOG.md)); T-338 закрыт (JVM 44→26 с),
+  идёт T-339; тайминги — [реестр](testing-timings.md).
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)
