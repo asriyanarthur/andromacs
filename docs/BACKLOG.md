@@ -17,6 +17,16 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
+| [T-338](tasks/T-338-gradle-parallel-jvm.md) Gradle-параллелизм JVM | [P-007](proposals/P-007-test-speedup-stage2.md) §2 | сопровождение | in-progress |
+| [T-339](tasks/T-339-maestro-drift-flows.md) патчи 6 дрейф-флоу | P-007 §4 C1 | сопровождение | todo |
+| [T-340](tasks/T-340-gpu-host-experiment.md) эксперимент `-gpu host` | P-007 §3 B1 | сопровождение | todo |
+| [T-341](tasks/T-341-two-emulator-sharding.md) шардинг на 2 эмулятора | P-007 §3 B2/§4 C2 | сопровождение | todo |
+| [T-342](tasks/T-342-maestro-top-flow-audit.md) аудит топ-флоу + reseed | P-007 §4 C3/C4 | сопровождение | todo |
+| [T-343](tasks/T-343-robolectric-pilot-outline.md) пилот Robolectric | P-007 §3 B4 | сопровождение | todo |
+| [T-344](tasks/T-344-debug-folder-hook-spike.md) debug-хук папки + старт | P-007 §5 D1/§4 C5 | сопровождение | todo |
+
+> Пакет P-007 «ускорение тестов, этап 2» принят владельцем 2026-12-08 (все
+> 6 пунктов); порядок исполнения — §6 предложения.
 
 - **T-337 закрыт 2026-12-08** — ускорение тестового контура: эмулятор
   проверок без окна (полный connected 60+ мин → 11,5 мин, Maestro 76 → 39 мин),

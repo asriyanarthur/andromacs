@@ -7,14 +7,13 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-08 (T-337 закрыт: тестовый контур
-> ускорен — headless-эмулятор; далее — по слову владельца).
+> Дата последнего обновления: 2026-12-08 (принят пакет P-007 «ускорение
+> тестов, этап 2»: задачи T-338…T-344, исполнение по §6 предложения).
 
 ## Сейчас
 
-- **M79 закрыт 2026-12-07 («ок» владельца по dogfood):** клавиатурный слой
-  S-058 — [архив](history/milestones/M79.md); ревью —
-  [отчёт](reviews/M79-M80-keys-isearch-review.md).
+- **M79 закрыт 2026-12-07 («ок» по dogfood):** S-058 — [архив](history/milestones/M79.md),
+  [ревью](reviews/M79-M80-keys-isearch-review.md).
 - **M80 закрыт 2026-12-08 («работает»/«подтверждаю»):** mark/kill-ring S-059
   (T-314…T-324) + дефект dogfood [T-335](tasks/T-335-yank-narrowed-crash.md) —
   [архив](history/milestones/M80.md); гейт [T-336](tasks/T-336-m80-gate.md).
@@ -34,8 +33,9 @@
   задачи обязательны, полный гейт — на пакет и по запросу; R-REVIEW-IND;
   субагенты разрешены; маршрутизация — R-DELEG/R-ESC/R-VARIANT/R-CTX/
   R-PRE-REV/R-ARCH (модели — `.opencode/`). Долг (R-DEBT): погашен (M80 закрыт).
-- **Тестовая база:** unit 1272/0; connected полный 506/0 за 11,5 мин и
-  Maestro 37/6 (6 — дрейф ДО-M70) — на headless-эмуляторе ([T-337](tasks/T-337-test-speedup.md); тайминги — [реестр](testing-timings.md)).
+- **P-007 принят 2026-12-08 (все 6 пунктов):** ускорение тестов, этап 2 —
+  задачи T-338…T-344 ([BACKLOG](BACKLOG.md)); база T-337: connected 506/0
+  11,5 мин, Maestro 37/6 (дрейф — T-339); тайминги — [реестр](testing-timings.md).
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)
