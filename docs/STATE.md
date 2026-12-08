@@ -7,8 +7,8 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-08 (M81 закрыт по dogfood:
-> чек-лист T-331 п.1–7 все подтверждены; далее — по слову владельца).
+> Дата последнего обновления: 2026-12-08 (T-337 закрыт: тестовый контур
+> ускорен — headless-эмулятор; далее — по слову владельца).
 
 ## Сейчас
 
@@ -34,8 +34,8 @@
   задачи обязательны, полный гейт — на пакет и по запросу; R-REVIEW-IND;
   субагенты разрешены; маршрутизация — R-DELEG/R-ESC/R-VARIANT/R-CTX/
   R-PRE-REV/R-ARCH (модели — `.opencode/`). Долг (R-DEBT): погашен (M80 закрыт).
-- **Тестовая база:** unit 1272/0; connected полный зелёный (гейт M80);
-  Maestro 35/8 (check-90 PASS; 7 дрейф ДО-M70 + fold_persist-флейк п.28).
+- **Тестовая база:** unit 1272/0; connected полный 506/0 за 11,5 мин и
+  Maestro 37/6 (6 — дрейф ДО-M70) — на headless-эмуляторе ([T-337](tasks/T-337-test-speedup.md); тайминги — [реестр](testing-timings.md)).
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)
@@ -56,9 +56,9 @@
 - **Роли и правила:** docs/15 § «Роли и исполнение» — primary исполнитель по
   умолчанию; субагенты разрешены (2026-12-04), независимое ревью R-REVIEW-IND;
   машинное (пути, RAM, ntfy) — `~/.config/opencode/AGENTS.md` (не коммитится).
-- **Гейты и проверки:** docs/15 § «Инфраструктура проверок». Хуки: pre-commit
-  (docs-lint) + commit-msg (fixture-guard) + pre-push (`check.sh`) — активны
-  (T-296); remote — GitHub по SSH (2026-12-06).
+- **Гейты и проверки:** docs/15 § «Инфраструктура проверок»; эмулятор —
+  `scripts/avd.sh` (headless, T-337). Хуки pre-commit (docs-lint) +
+  commit-msg (fixture-guard) + pre-push (`check.sh`) активны (T-296).
 - **Окружение:** `scripts/env.sh` — автодетект JDK/SDK/adb; visual sanity —
   `scripts/visual-sanity.sh` (артефакты light/dark + hierarchy).
 - **Перф-базы:** канон — эмулятор (OQ-018 закрыт); цифры —
