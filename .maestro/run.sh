@@ -21,6 +21,10 @@
 #                                         #   `--only 30` НЕ берёт 30a, `--only 39`
 #                                         #   НЕ берёт 39a/39b)
 #   .maestro/run.sh --keep-emulator       # не гасить эмулятор в конце
+#   .maestro/run.sh --window              # поднять эмулятор С окном (по умолчанию
+#                                         #   headless: без окна прогоны быстрее,
+#                                         #   T-337; на уже запущенном устройстве
+#                                         #   флаг ничего не меняет)
 #   .maestro/run.sh --no-build            # не пересобирать APK
 #   .maestro/run.sh --no-per-flow-reseed  # без reseed фикстур перед каждым флоу
 #
@@ -48,6 +52,9 @@ ONLY=""
 KEEP_EMULATOR=0
 BUILD=1
 PER_FLOW_RESEED=1
+# Эмулятор поднимается без окна (T-337): с окном тот же прогон идёт в ~5 раз
+# медленнее (docs/testing-timings.md). --window возвращает окно.
+WINDOW=0
 
 OUT_DIR="$DIR/out/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT_DIR"
@@ -62,6 +69,7 @@ while [[ $# -gt 0 ]]; do
     --avd) AVD="$2"; shift 2 ;;
     --only) ONLY="$2"; shift 2 ;;
     --keep-emulator) KEEP_EMULATOR=1; shift ;;
+    --window) WINDOW=1; shift ;;
     --no-build) BUILD=0; shift ;;
     --no-per-flow-reseed) PER_FLOW_RESEED=0; shift ;;
     *) echo "Неизвестный аргумент: $1"; exit 2 ;;
@@ -92,8 +100,9 @@ if [[ -z "$DEVICE" ]]; then
   DEVICE="$(adb devices | awk '$2=="device"{print $1}' | head -n1)"
   if [[ -z "$DEVICE" ]]; then
     log "Запускаю эмулятор ${AVD}…"
-    nohup emulator -avd "$AVD" -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect \
-      > "$OUT_DIR/emulator.log" 2>&1 &
+    EMULATOR_ARGS=(-avd "$AVD" -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect)
+    [[ "$WINDOW" == "1" ]] || EMULATOR_ARGS+=(-no-window)
+    nohup emulator "${EMULATOR_ARGS[@]}" > "$OUT_DIR/emulator.log" 2>&1 &
     STARTED_EMULATOR=1
     for _ in $(seq 1 60); do
       sleep 5
@@ -110,6 +119,13 @@ if [[ -z "$DEVICE" ]]; then
 fi
 log "Устройство: $DEVICE"
 ok "Устройство готово"
+# Системные анимации AVD выключены (T-337): идемпотентная установка —
+# состояние эмулятора не зависит от того, кто и как его поднимал.
+if "$REPO_ROOT/scripts/avd.sh" animations-off >/dev/null 2>&1; then
+  ok "Анимации эмулятора выключены"
+else
+  fail "Не удалось выключить анимации эмулятора (продолжаем)"
+fi
 
 adb -s "$DEVICE" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1
 adb -s "$DEVICE" shell wm dismiss-keyguard >/dev/null 2>&1
