@@ -192,8 +192,9 @@ Primary — модель, запущенная в основной сессии;
 - **R-INSTR. Быстрый контур instrumented.** Primary ПЕРЕД коммитом прогоняет
    ЗАТРОНУТЫЕ instrumented-классы (только их) на эмуляторе:
    `./gradlew :app:connectedDebugAndroidTest
-   -Pandroid.testInstrumentationRunnerArguments.class=<FQCN>`. Полный
-   connected-сьют и Maestro — только на гейте.
+   -Pandroid.testInstrumentationRunnerArguments.class=<FQCN>` (эмулятор —
+   `scripts/avd.sh start`, headless). Полный connected-сьют и Maestro —
+   только на гейте.
 - **R-RERUN. Точечные перезапуски.** После тест-онли фиксов перезапускать
    только затронутые классы/флоу (`--only`); полный сьют — один раз на гейт
    milestone. В `--only` ОБЯЗАТЕЛЬНО включать `00` (`pm clear` в каждом
@@ -347,6 +348,16 @@ Primary — модель, запущенная в основной сессии;
   adb/emulator/cargo в PATH); sourceable, используется `.maestro/run.sh` и
   деплой-шагом. Машинные пути-исключения — AGENTS.md; дублировать export'ы
   в инструкциях больше не нужно.
+- `scripts/avd.sh` (T-337) — эмулятор тестового контура: `start` (холодный
+  старт **headless**, ожидание загрузки, системные анимации off),
+  `animations-off`, `status`, `stop`. Эмулятор для любых проверок поднимается
+  только через него: с окном те же прогоны идут в ~5 раз медленнее
+  (testing-flaky п.29; замеры — [реестр таймингов](testing-timings.md)).
+  `.maestro/run.sh` тоже стартует headless (`--window` — вернуть окно).
+  Полный connected — **одним запуском на холодном эмуляторе**
+  (`scripts/avd.sh stop && scripts/avd.sh start`); при «Process crashed»/
+  сбое после долгого прогона — холодный перезапуск и прогон остатка пачкой
+  классов (`-Pandroid.testInstrumentationRunnerArguments.class=<FQCN,…>`).
 - `scripts/visual-sanity.sh` (T-296) — сбор артефактов visual sanity: установка
   APK с ожиданием реального commit (testing-flaky п.15), скриншоты light+dark,
   `uiautomator dump` обоих режимов. НЕ запускать во время connected-батча
