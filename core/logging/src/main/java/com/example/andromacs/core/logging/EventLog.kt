@@ -92,16 +92,22 @@ class EventLog(
      * ([CancellationException]) is recorded as [TimingOutcome.COALESCED] — the
      * work was superseded on purpose (S-042 FR-3.2, T-247), not failed. Either
      * way the throwable propagates so structured concurrency is preserved.
+     *
+     * [outcomeOf] (T-345) maps a *returned* result to an outcome for operations
+     * that report failure as a value instead of throwing (e.g. git
+     * `CommitResult.Failed` under FR-H). Defaults to [TimingOutcome.SUCCESS];
+     * thrown/cancelled paths are unaffected.
      */
     suspend fun <T> measureSuspend(
         name: String,
         attributes: Map<String, String> = emptyMap(),
+        outcomeOf: (T) -> TimingOutcome = { TimingOutcome.SUCCESS },
         block: suspend () -> T,
     ): T {
         val startedAt = System.nanoTime()
         return try {
             val result = block()
-            recordTiming(name, elapsedMillis(startedAt), TimingOutcome.SUCCESS, attributes)
+            recordTiming(name, elapsedMillis(startedAt), outcomeOf(result), attributes)
             result
         } catch (cancellation: CancellationException) {
             recordTiming(name, elapsedMillis(startedAt), TimingOutcome.COALESCED, attributes)

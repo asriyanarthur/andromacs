@@ -156,6 +156,29 @@ class EventLogTest {
     }
 
     @Test
+    fun `measureSuspend maps a returned failure value via outcomeOf`() = runBlocking {
+        val log = EventLog(clock = fixedClock())
+
+        // T-345: operations that report failure as a value (git CommitResult
+        // under FR-H) must not paint the perf journal green.
+        val result = log.measureSuspend(
+            "git.commit",
+            outcomeOf = { ok: Boolean -> if (ok) TimingOutcome.SUCCESS else TimingOutcome.FAILURE },
+        ) { false }
+
+        assertEquals(false, result)
+        val timing = log.recentRecords().filterIsInstance<LogRecord.Timing>().single()
+        assertEquals(TimingOutcome.FAILURE, timing.outcome)
+
+        // Default mapper keeps the old behaviour for returning blocks.
+        log.measureSuspend("git.commit") { true }
+        assertEquals(
+            TimingOutcome.SUCCESS,
+            log.recentRecords().filterIsInstance<LogRecord.Timing>().last().outcome,
+        )
+    }
+
+    @Test
     fun `sink exception does not break the caller`() {
         val log = EventLog(clock = fixedClock())
         log.addSink(object : LogSink {

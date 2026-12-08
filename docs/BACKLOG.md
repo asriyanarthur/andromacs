@@ -23,6 +23,7 @@
 | [T-342](tasks/T-342-maestro-top-flow-audit.md) аудит топ-флоу + reseed | P-007 §4 C3/C4 | сопровождение | todo |
 | [T-343](tasks/T-343-robolectric-pilot-outline.md) пилот Robolectric | P-007 §3 B4 | сопровождение | todo |
 | [T-344](tasks/T-344-debug-folder-hook-spike.md) debug-хук папки + старт | P-007 §5 D1/§4 C5 | сопровождение | todo |
+| [T-345](tasks/T-345-jgit-stale-index-lock.md) JGit stale index.lock + perf-outcome | дефект из T-339 | сопровождение | in-progress |
 
 > Пакет P-007 «ускорение тестов, этап 2» принят владельцем 2026-12-08 (все
 > 6 пунктов); порядок исполнения — §6 предложения. **T-338 закрыт**

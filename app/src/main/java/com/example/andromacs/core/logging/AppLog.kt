@@ -44,6 +44,7 @@ object AppLog {
     suspend fun <T> measureSuspend(
         name: String,
         attributes: Map<String, String> = emptyMap(),
+        outcomeOf: (T) -> TimingOutcome = { TimingOutcome.SUCCESS },
         block: suspend () -> T,
-    ): T = delegate.measureSuspend(name, attributes, block)
+    ): T = delegate.measureSuspend(name, attributes, outcomeOf, block)
 }

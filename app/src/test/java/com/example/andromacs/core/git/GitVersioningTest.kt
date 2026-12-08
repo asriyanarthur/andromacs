@@ -4,6 +4,7 @@ import com.example.andromacs.core.io.mirror.rootIdToDirName
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventLog
 import com.example.andromacs.core.logging.LogRecord
+import com.example.andromacs.core.logging.TimingOutcome
 import com.example.andromacs.core.settings.FolderSettings
 import com.example.andromacs.core.settings.FontSize
 import com.example.andromacs.core.settings.FolderSettingsRepository
@@ -90,6 +91,39 @@ class GitVersioningTest {
         val timings = log.recentRecords().filterIsInstance<LogRecord.Timing>()
             .filter { it.name == "perf.git.commit" }
         assertEquals("save", timings.single().attributes["trigger"])
+        assertEquals(TimingOutcome.SUCCESS, timings.single().outcome)
+    }
+
+    @Test
+    fun `a failed commit records perf outcome failure and keeps the git error`() = runTest {
+        // T-345: commitAll reports failure as a value (FR-H: never throws
+        // upstream) — the perf journal must not record it as success.
+        val failing = object : GitHistory {
+            override fun commitAll(message: String): CommitResult =
+                CommitResult.Failed("JGitInternalException: Exception caught during execution of add command")
+
+            override fun history(relativePath: String, limit: Int): HistoryResult =
+                HistoryResult.Success(emptyList())
+
+            override fun content(relativePath: String, commitHash: String): ContentResult =
+                ContentResult.Missing
+
+            override fun reset(): CommitResult = CommitResult.NothingToCommit
+
+            override fun close() {}
+        }
+        val versioning = gitVersioning(historyFactory = { _, _ -> failing })
+
+        versioning.onSynced(rootId)
+        runCurrent()
+
+        val timing = log.recentRecords().filterIsInstance<LogRecord.Timing>()
+            .single { it.name == "perf.git.commit" }
+        assertEquals(TimingOutcome.FAILURE, timing.outcome)
+        assertTrue(
+            "git.error journal line must be preserved",
+            log.recentRecords().filterIsInstance<LogRecord.Event>().any { it.name == "git.error" },
+        )
     }
 
     @Test
@@ -246,13 +280,16 @@ class GitVersioningTest {
         assertTrue("expected Missing, got $missing", missing is ContentResult.Missing)
     }
 
-    private fun TestScope.gitVersioning(): GitVersioning {
+    private fun TestScope.gitVersioning(
+        historyFactory: ((java.nio.file.Path, java.nio.file.Path) -> GitHistory)? = null,
+    ): GitVersioning {
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         return GitVersioning(
             filesDir = filesDir,
             settingsRepository = settings,
             scope = backgroundScope,
             ioDispatcher = dispatcher,
+            historyFactory = historyFactory ?: { gitDir, workTree -> JGitHistory.open(gitDir, workTree) },
         )
     }
 

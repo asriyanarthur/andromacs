@@ -262,6 +262,26 @@ class JGitHistoryTest {
         }
     }
 
+    @Test
+    fun `commitAll recovers an orphaned index lock left by a dead process`() {
+        write("a.org", "* a\n")
+
+        JGitHistory.open(gitDir, workTree).use { history ->
+            assertIs<CommitResult.Committed>(history.commitAll("init: baseline"))
+
+            // T-345: a process death mid-commit (force-stop / low-memory kill)
+            // leaves the DirCache lock on disk; every later add used to fail
+            // with JGitInternalException forever (Maestro flow 95).
+            Files.createFile(gitDir.resolve("index.lock"))
+            write("a.org", "* a edited\n")
+
+            val second = assertIs<CommitResult.Committed>(history.commitAll("sync"))
+            assertEquals(listOf("a.org"), second.changed)
+            assertTrue(!Files.exists(gitDir.resolve("index.lock")), "stale lock must be removed")
+            assertEquals(2, assertIs<HistoryResult.Success>(history.history("a.org", 10)).commits.size)
+        }
+    }
+
     // --- helpers -----------------------------------------------------------
 
     private fun write(relativePath: String, text: String) {

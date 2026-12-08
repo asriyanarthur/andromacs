@@ -45,6 +45,7 @@ class JGitHistory private constructor(
     override fun commitAll(message: String): CommitResult {
         return try {
             val current = healthyOrCorrupt() ?: return CommitResult.Corrupt(corruptionMessage())
+            recoverStaleIndexLock(current)
             val git = Git.wrap(current)
             git.add().addFilepattern(".").call()
             git.add().addFilepattern(".").setUpdate(true).call()
@@ -119,6 +120,20 @@ class JGitHistory private constructor(
     }
 
     // --- internals ---------------------------------------------------------
+
+    /**
+     * Removes an orphaned `index.lock` before staging (T-345).
+     *
+     * A process death mid-commit (force-stop, low-memory kill) leaves the
+     * DirCache lock file behind; every later add/commit then fails with
+     * `JGitInternalException` forever (Maestro flow 95 lost its post-edit
+     * "sync" commit). Calls are serialised by the caller (class docs), so at
+     * commit start no live lock can exist in this process — any `index.lock`
+     * on disk is stale by definition and is removed.
+     */
+    private fun recoverStaleIndexLock(repository: Repository) {
+        Files.deleteIfExists(repository.directory.toPath().resolve(INDEX_LOCK_FILE))
+    }
 
     /**
      * Paths that the pending commit would touch (adds, edits, deletions).
@@ -232,6 +247,9 @@ class JGitHistory private constructor(
         private const val ORG_SUFFIX = ".org"
         private const val METADATA_DIR_PREFIX = ".conflict-backups"
         private const val TEMP_MARKER = ".tmp-"
+
+        /** JGit DirCache lock file name (`Repository.lockDirCache()`). */
+        private const val INDEX_LOCK_FILE = "index.lock"
 
         /** Exactly three lines: ignore everything, keep directories, keep `*.org`. */
         internal const val EXCLUDE_CONTENT = "*\n!*/\n!*.org\n"

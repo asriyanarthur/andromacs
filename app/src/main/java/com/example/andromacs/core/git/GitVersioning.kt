@@ -3,6 +3,7 @@ package com.example.andromacs.core.git
 import com.example.andromacs.core.io.mirror.rootIdToDirName
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
+import com.example.andromacs.core.logging.TimingOutcome
 import com.example.andromacs.core.mirror.AndroidMirrorStore
 import com.example.andromacs.core.settings.FolderSettings
 import com.example.andromacs.core.settings.FolderSettingsRepository
@@ -290,6 +291,15 @@ class GitVersioning(
             AppLog.measureSuspend<CommitResult?>(
                 PERF_COMMIT,
                 mapOf(ATTR_TRIGGER to trigger),
+                // T-345: commitAll reports failure as a value (FR-H: never
+                // throws upstream) — the perf outcome must reflect the result,
+                // not just the absence of an exception.
+                outcomeOf = { result ->
+                    when (result) {
+                        is CommitResult.Failed, is CommitResult.Corrupt -> TimingOutcome.FAILURE
+                        else -> TimingOutcome.SUCCESS
+                    }
+                },
             ) {
                 gitMutex.withLock {
                     withContext(ioDispatcher) {
