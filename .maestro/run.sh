@@ -121,10 +121,10 @@ log "Устройство: $DEVICE"
 ok "Устройство готово"
 # Системные анимации AVD выключены (T-337): идемпотентная установка —
 # состояние эмулятора не зависит от того, кто и как его поднимал.
-if "$REPO_ROOT/scripts/avd.sh" animations-off >/dev/null 2>&1; then
-  ok "Анимации эмулятора выключены"
+if "$REPO_ROOT/scripts/avd.sh" animations-off "$DEVICE" >/dev/null 2>&1; then
+  ok "Анимации эмулятора выключены ($DEVICE)"
 else
-  fail "Не удалось выключить анимации эмулятора (продолжаем)"
+  fail "Не удалось выключить анимации эмулятора на $DEVICE (продолжаем)"
 fi
 
 adb -s "$DEVICE" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1

@@ -4,18 +4,27 @@
 #
 #   scripts/avd.sh start [--window]   холодный старт AVD (по умолчанию
 #                                     andromacs_test) и ожидание загрузки;
-#                                     печатает id устройства (emulator-5554).
+#                                     на stdout — только id устройства
+#                                     (emulator-5554), диагностика — в stderr.
 #                                     По умолчанию БЕЗ окна: на headless-эмуляторе
 #                                     instrumented-тесты идут в ~5 раз быстрее,
 #                                     чем с окном (замеры — docs/testing-timings.md).
-#                                     Если устройство уже запущено — переиспользуется
-#                                     (для холодного старта: stop, затем start).
-#   scripts/avd.sh animations-off     идемпотентно: системные анимации AVD
+#                                     Если устройство уже запущено —
+#                                     переиспользуется (для холодного старта:
+#                                     stop, затем start); анимации выключаются
+#                                     в обоих случаях.
+#   scripts/avd.sh animations-off [device]
+#                                     идемпотентно: системные анимации AVD
 #                                     выключены (window/transition/animator = 0).
 #   scripts/avd.sh status             устройство, uptime гостя, scale-анимаций.
 #   scripts/avd.sh stop               остановить эмулятор (adb emu kill).
 #
-# Окружение: AVD — имя AVD (по умолчанию andromacs_test). JDK/SDK/adb —
+# Устройство выбирается в порядке: переменная ANDROID_SERIAL (если задана и
+# загружена), затем первый загруженный emulator-*, затем другое загруженное
+# устройство. Для прогонов на конкретном устройстве передавайте его явно:
+# `scripts/avd.sh animations-off <id>`.
+#
+# Окружение: AVD — имя AVD (по умолчанию andromacs_test); JDK/SDK/adb —
 # scripts/env.sh (общий автодетект).
 # =============================================================================
 set -uo pipefail
@@ -26,38 +35,70 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 
 AVD="${AVD:-andromacs_test}"
 BOOT_TIMEOUT=300
+# Сколько секунд ждать между опросами adb после старта.
+POLL=3
 # Куда пишет журнал сам emulator (при старте из этого скрипта).
 EMULATOR_LOG="${EMULATOR_LOG:-${TMPDIR:-/tmp}/andromacs-emulator.log}"
 EMULATOR_LOG="${EMULATOR_LOG//\/\//}"
-# Сколько секунд ждать между попытками adb connect после старта.
-POLL=3
 
-log()  { printf '[avd] %s\n' "$*"; }
+# Диагностика — в stderr: stdout команды start занимает id устройства.
+log()  { printf '[avd] %s\n' "$*" >&2; }
 fail() { printf '[avd] %s\n' "$*" >&2; exit 1; }
 
+usage() {
+    sed -n '3,23p' "$0" | sed 's/^# \{0,1\}//'
+}
+
 # --- device -------------------------------------------------------------------
-# Печатает id первого загруженного устройства (пусто, если нет).
+# true, если устройство [1] (обязательный аргумент) загружено.
+is_booted() {
+    [ "$(adb -s "$1" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]
+}
+
+# Печатает id загруженного устройства (см. порядок выбора в шапке); иначе false.
 find_device() {
-    local d
-    for d in $(adb devices 2>/dev/null | awk '$2=="device"{print $1}'); do
-        if [ "$(adb -s "$d" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
-            printf '%s' "$d"
-            return 0
-        fi
+    local d first_pass
+    if [ -n "${ANDROID_SERIAL:-}" ] && is_booted "${ANDROID_SERIAL}"; then
+        printf '%s' "${ANDROID_SERIAL}"
+        return 0
+    fi
+    for first_pass in 1 0; do
+        for d in $(adb devices 2>/dev/null | awk '$2=="device"{print $1}'); do
+            case "$d" in
+                emulator-*) [ "$first_pass" = "1" ] || continue ;;
+                *) [ "$first_pass" = "0" ] || continue ;;
+            esac
+            if is_booted "$d"; then
+                printf '%s' "$d"
+                return 0
+            fi
+        done
     done
     return 1
 }
 
+require_device() {
+    local d
+    d="$(find_device)" || fail "Нет загруженного устройства (scripts/avd.sh start)"
+    printf '%s' "$d"
+}
+
 cmd_start() {
     local window=0 d
-    [ "${1:-}" = "--window" ] && window=1
+    case "${1:-}" in
+        "") ;;
+        --window) window=1 ;;
+        *) log "Неизвестный аргумент: $1"; usage >&2; exit 2 ;;
+    esac
     command -v emulator >/dev/null 2>&1 || fail "Не найден emulator"
     if d="$(find_device)"; then
         log "Устройство уже запущено: $d (переиспользуется; холодный старт — 'avd.sh stop' затем 'start')"
+        cmd_animations_off "$d"
         printf '%s\n' "$d"
         return 0
     fi
-    local -a flags=(-avd "$AVD" -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect)
+    local -a flags
+    flags=(-avd "$AVD" -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect)
     [ "$window" = "1" ] || flags+=(-no-window)
     log "Холодный старт ${AVD} (${flags[*]}), журнал: $EMULATOR_LOG"
     nohup emulator "${flags[@]}" >"$EMULATOR_LOG" 2>&1 &
@@ -72,20 +113,20 @@ cmd_start() {
             return 0
         fi
     done
-    fail "Эмулятор не загрузился за ${BOOT_TIMEOUT} с"
+    fail "Эмулятор не загрузился за ${BOOT_TIMEOUT} с (журнал: $EMULATOR_LOG)"
 }
 
 cmd_animations_off() {
-    local d="${1:-}" key
-    [ -n "$d" ] || d="$(find_device)" || fail "Нет загруженного устройства"
+    local d="${1:-}" key scales
+    [ -n "$d" ] || d="$(require_device)"
     for key in window_animation_scale transition_animation_scale animator_duration_scale; do
-        adb -s "$d" shell "settings put global $key 0" >/dev/null 2>&1 || fail "Не удалось: settings put global $key"
+        adb -s "$d" shell "settings put global $key 0" >/dev/null 2>&1 \
+            || fail "Не удалось: settings put global $key на $d"
     done
-    local scales
     scales="$(adb -s "$d" shell 'settings get global window_animation_scale; settings get global transition_animation_scale; settings get global animator_duration_scale' | tr -d '\r' | tr '\n' ' ')"
     case "$scales" in
-        "0 0 0 ") log "Анимации выключены (window/transition/animator = 0 0 0)" ;;
-        *) fail "Анимации не выключены: $scales" ;;
+        "0 0 0 ") log "Анимации выключены ($d): window/transition/animator = 0 0 0" ;;
+        *) fail "Анимации не выключены на $d: $scales" ;;
     esac
 }
 
@@ -101,27 +142,33 @@ cmd_status() {
 }
 
 cmd_stop() {
-    local d
+    local d n=0
     if ! d="$(find_device)"; then
-        d="$(adb devices 2>/dev/null | awk '$2=="device"{print $1}' | head -n1)"
-        [ -n "$d" ] || { log "Эмулятор не запущен"; return 0; }
+        d="$(adb devices 2>/dev/null | awk '$2 ~ /^(device|offline)$/ {print $1; exit}')"
+        if [ -z "$d" ]; then
+            log "Эмулятор не запущен"
+            return 0
+        fi
     fi
     adb -s "$d" emu kill >/dev/null 2>&1
-    local n=0
     while pgrep -f 'qemu-system' >/dev/null 2>&1 && [ "$n" -lt 20 ]; do
         sleep 1
         n=$((n + 1))
     done
+    if pgrep -f 'qemu-system' >/dev/null 2>&1; then
+        log "Эмулятор $d не остановился за 20 с (проверьте: pgrep -fl qemu-system)"
+        return 1
+    fi
     log "Эмулятор остановлен ($d)"
 }
 
 case "${1:-}" in
     start) shift; cmd_start "$@" ;;
-    animations-off) cmd_animations_off ;;
+    animations-off) shift; cmd_animations_off "$@" ;;
     status) cmd_status ;;
     stop) cmd_stop ;;
     *)
-        sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+        usage >&2
         exit 2
         ;;
 esac
