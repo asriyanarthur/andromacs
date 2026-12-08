@@ -1,7 +1,7 @@
 # T-333: Clocktable — isearch: reveal текущего вхождения и адаптация под IME
 
 - **ID:** T-333
-- **Статус:** `todo`
+- **Статус:** `in-progress`
 - **Milestone:** M81
 - **Связь со спецификацией:** [S-052](../specs/S-052-clock-out-and-clocktable-find.md)
   FR-4 (isearch в *Clocktable*); [S-058](../specs/S-058-emacs-keys-all-modes.md)
@@ -102,3 +102,4 @@ S (полдня)
 | Дата | Что изменилось |
 |---|---|
 | 2026-12-08 | Создано по dogfood T-331 п.3 (владелец: «фокус не двигается под клавиатуру»; журнал — 8× `isearch-forward` на clocktable). |
+| 2026-12-08 | **Круг 1 реализован** (primary, glm-5.3): reveal-эффект к строке текущего вхождения (паттерн FileVersions 715–748, зазор — без него, скролл мгновенный `scrollTo` как в редакторе), `imePadding` на Scaffold, разметка отчёта сохраняется из `onTextLayout`; ключи эффекта viewport/maxValue — IME-ступени (T-262-класс). Тесты: `isearchReveal_scrollsToAMatchBelowTheFold` (вхождение на ~71-й строке из 82 — reveal прокручивает), `isearchReveal_cyclingKeepsEveryCurrentMatchVisible` (‹/› через край — доля скролла нормализуется по maxValue оси). Гейт круга: ClocktableScreenTest 17/17, EditorScreenTest 87/87 (с T-334-тестами) — 104/104 connected; check.sh SUCCESS; visual sanity light/dark — иерархии байт-в-байт как в круге 2 (imePadding без клавиатуры инертен). Круги: 1; glm-5.3#high. AC ждёт dogfood (чек-лист ниже — п.1–4). |
