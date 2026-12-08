@@ -46,6 +46,8 @@ import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.core.parser.OutlineFocus
+import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.occur.OccurController
 import com.example.andromacs.ui.keys.performKeyInput
@@ -2246,5 +2248,167 @@ class EditorScreenTest {
         pressKey(AndroidKeyEvent.KEYCODE_O)
         composeRule.waitForIdle()
         assertEquals("префикс умер — обычный ввод", "oab\ncd\n", editorFieldText())
+    }
+
+    // ------------------------------------------------------------------
+    // T-334 (dogfood T-331 п.4): сужение из outline в большом файле
+    // (windowed-режим) — движение C-n/C-p и org-подсветка.
+    // ------------------------------------------------------------------
+
+    /** Крупный файл (>150 KiB → windowed): поддерево [subLine, subLine+subtreeLines). */
+    private fun bigNarrowedText(subLine: Int, subtreeLines: Int): String =
+        buildString {
+            for (i in 0 until subLine) append("* filler $i ${"x".repeat(30)}\n")
+            append("** Sub $subLine\n")
+            for (j in 1 until subtreeLines) append("*** leaf $j ${"y".repeat(20)}\n")
+            for (i in 0 until 2000) append("* tail $i ${"x".repeat(30)}\n")
+        }
+
+    /** Сессия с сужением поддерева — паттерн handoff из outline (S-017 FR-3). */
+    private fun seededNarrowingSession(subLine: Int, lastLine: Int): NarrowingSession =
+        NarrowingSession().apply {
+            setFocus(
+                "todo.org",
+                OutlineFocus(title = "Sub $subLine", level = 2, startLine = subLine),
+                IntRange(subLine, lastLine),
+            )
+        }
+
+    private fun setNarrowedRouteContent(
+        text: String,
+        session: NarrowingSession,
+        initialStartLine: Int,
+    ) {
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorRoute(
+                    relativePath = "todo.org",
+                    repository = FakeRouteRepository(text),
+                    saveRepository = FakeRouteSaveRepository(),
+                    onBack = {},
+                    narrowingSession = session,
+                    initialStartLine = initialStartLine,
+                )
+            }
+        }
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    /**
+     * Число SpanStyle в разметке поля (layout ввода — преобразованный текст):
+     * пока org-подсветка жива, их десятки (головы/TODO); смерть подсветки —
+     * число падает к нулю.
+     */
+    private fun spanStylesCount(): Int {
+        val node = composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        return layouts.firstOrNull()?.layoutInput?.text?.spanStyles?.size ?: 0
+    }
+
+    @Test
+    fun narrowedWindowed_ctrlN_ctrlP_walkTheWholeNarrowing_noDeadPresses() {
+        // Сценарий владельца (журнал 2026-12-08): сужение из outline в
+        // большом файле — окно == сужению (115 строк); две правки внутри
+        // (Enter ×2); затем C-n обязан доводить курсор до конца сужения без
+        // «мёртвых» нажатий, C-p — до начала; org-подсветка жива на всём пути.
+        val subLine = 6000
+        val text = bigNarrowedText(subLine, subtreeLines = 115)
+        setNarrowedRouteContent(
+            text,
+            seededNarrowingSession(subLine, subLine + 114),
+            subLine,
+        )
+
+        // Окно == сужению: поле держит срез поддерева, хвост файла — за ним.
+        composeRule.onNodeWithTag("editor-text").assertTextContains("** Sub 6000", substring = true)
+        composeRule.onAllNodesWithText("* tail 0 ", substring = true).assertCountEquals(0)
+
+        emacsFocusAndHome()
+        // Правки внутри сужения — как в журнале владельца (2 × Enter).
+        pressKey(AndroidKeyEvent.KEYCODE_ENTER, 0)
+        pressKey(AndroidKeyEvent.KEYCODE_ENTER, 0)
+        composeRule.waitForIdle()
+        assertEquals(
+            "срез вырос на две строки (сужение следует правкам)",
+            117,
+            fieldGeometry().text.count { it == '\n' },
+        )
+
+        // C-n до конца сужения: каждое нажатие — визуальная строка.
+        var dead = 0
+        var guard = 0
+        while (guard++ < 200) {
+            val before = fieldGeometry()
+            if (before.selection.start >= before.text.length) break
+            pressKey(AndroidKeyEvent.KEYCODE_N, AndroidKeyEvent.META_CTRL_ON)
+            val after = fieldGeometry()
+            if (after.selection.start == before.selection.start) dead++
+        }
+        val atEnd = fieldGeometry()
+        assertEquals("C-n довёл курсор до конца сужения", atEnd.text.length, atEnd.selection.start)
+        assertEquals("мёртвых C-n до конца сужения", 0, dead)
+
+        // org-подсветка пережила правки и проход (цвета не потерялись).
+        composeRule.waitUntil(5000) { spanStylesCount() > 20 }
+
+        // C-p — обратно к началу, тоже без «мёртвых» нажатий.
+        dead = 0
+        guard = 0
+        while (guard++ < 200) {
+            val before = fieldGeometry()
+            if (before.selection.start == 0) break
+            pressKey(AndroidKeyEvent.KEYCODE_P, AndroidKeyEvent.META_CTRL_ON)
+            val after = fieldGeometry()
+            if (after.selection.start == before.selection.start) dead++
+        }
+        assertEquals("C-p вернул курсор к началу сужения", 0, fieldGeometry().selection.start)
+        assertEquals("мёртвых C-p до начала сужения", 0, dead)
+    }
+
+    @Test
+    fun narrowedWindowed_bigSubtree_jumpAndWalk_keepOrgColors() {
+        // «Большое поддерево»: окно (400 строк) меньше сужения (2000) —
+        // прыжок M-> и ходьба C-p пересекают границы окон (сдвиги);
+        // org-подсветка обязана возвращаться на каждом новом окне.
+        val subLine = 6000
+        val text = bigNarrowedText(subLine, subtreeLines = 2000)
+        setNarrowedRouteContent(
+            text,
+            seededNarrowingSession(subLine, subLine + 1999),
+            subLine,
+        )
+
+        composeRule.waitUntil(5000) { spanStylesCount() > 20 }
+
+        emacsFocusAndHome()
+        // M-> — прыжок к концу сужения: окно пересобирается (сдвиг/recenter).
+        pressKey(
+            AndroidKeyEvent.KEYCODE_PERIOD,
+            AndroidKeyEvent.META_ALT_ON or AndroidKeyEvent.META_SHIFT_ON,
+        )
+        composeRule.waitForIdle()
+        val atEnd = fieldGeometry()
+        assertTrue(
+            "курсор у конца сужения: sel=${atEnd.selection.start}, len=${atEnd.text.length}",
+            atEnd.selection.start >= atEnd.text.length - 1,
+        )
+        composeRule.waitUntil(5000) { spanStylesCount() > 20 }
+
+        // Ходьба от края: C-p через границу окна — курсор жив, подсветка жива.
+        var dead = 0
+        var guard = 0
+        while (guard++ < 250) {
+            val before = fieldGeometry()
+            if (before.selection.start == 0) break
+            pressKey(AndroidKeyEvent.KEYCODE_P, AndroidKeyEvent.META_CTRL_ON)
+            val after = fieldGeometry()
+            if (after.selection.start == before.selection.start) dead++
+        }
+        assertTrue("C-p от конца сдвинул курсор", fieldGeometry().selection.start < atEnd.selection.start)
+        assertEquals("мёртвых C-p при ходе от края", 0, dead)
+        composeRule.waitUntil(5000) { spanStylesCount() > 20 }
     }
 }
