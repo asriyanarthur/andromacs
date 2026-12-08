@@ -1,0 +1,204 @@
+package com.example.andromacs.feature.editor
+
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyPress
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.input.key.KeyEvent
+import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.TextRange
+import androidx.test.espresso.Espresso
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.io.save.SaveErrorCode
+import com.example.andromacs.core.io.save.SaveOutcome
+import com.example.andromacs.ui.navigation.BackSignals
+import com.example.andromacs.ui.navigation.NavState
+import com.example.andromacs.ui.navigation.NavigationBackHandler
+import com.example.andromacs.ui.navigation.Screen
+import com.example.andromacs.ui.theme.AndromacsTheme
+import org.junit.Rule
+import org.junit.runner.RunWith
+
+/**
+ * Общая база UI-тестов редактора (T-337, 2026-12-08): Compose-rule,
+ * fake-репозитории маршрута и хелперы, которые нужны ДВУМ и более зоновым
+ * классам сплита; хелперы с единственным потребителем живут в своём классе.
+ * До T-337 всё лежало в монолитном `EditorScreenTest` (89 тестов, T-028).
+ */
+@RunWith(AndroidJUnit4::class)
+abstract class EditorScreenTestBase {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    protected val context = InstrumentationRegistry.getInstrumentation().targetContext
+    protected val buffer = EditorBuffer.fromText("* TODO Task\nBody\n")
+
+    /** Fake mirror: один файл с заданным содержимым (паттерн JVM-тестов VM). */
+    protected class FakeRouteRepository(private val text: String) : EditorDocumentRepository {
+        override suspend fun load(relativePath: String): EditorLoadResult =
+            EditorLoadResult.Loaded(EditorBuffer.fromText(text))
+    }
+
+    protected class FakeRouteSaveRepository : EditorSaveRepository {
+        var calls: Int = 0
+        override suspend fun save(relativePath: String, bytes: ByteArray): SaveOutcome {
+            calls++
+            return SaveOutcome.Error(SaveErrorCode.PROVIDER_ERROR)
+        }
+    }
+
+    /** EditorRoute с fake-репозиториями: реальный VM + экран, как в проде. */
+    protected fun setRouteContent(
+        text: String,
+        saveRepository: FakeRouteSaveRepository = FakeRouteSaveRepository(),
+        initialStartLine: Int? = null,
+        initialReplaceRegex: Boolean? = null,
+        truncateLinesEnabled: Boolean = false,
+        onToggleTruncateLines: () -> Unit = {},
+        onOpenAgenda: (() -> Unit)? = null,
+    ) {
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorRoute(
+                    relativePath = "todo.org",
+                    repository = FakeRouteRepository(text),
+                    saveRepository = saveRepository,
+                    onBack = {},
+                    initialStartLine = initialStartLine,
+                    initialReplaceRegex = initialReplaceRegex,
+                    truncateLinesEnabled = truncateLinesEnabled,
+                    onToggleTruncateLines = onToggleTruncateLines,
+                    onOpenAgenda = onOpenAgenda,
+                )
+            }
+        }
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    protected fun openPalette() {
+        composeRule.onNodeWithTag("editor-mx-fab").performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    /**
+     * EditorRoute с hoisted-панелью поиска и единственным диспетчером «Назад»
+     * (паттерн AppRoot): M-x isearch-forward открывает панель, «Назад» закрывает.
+     */
+    protected fun setFindRouteContent(text: String) {
+        composeRule.setContent {
+            val findOpen = remember { mutableStateOf(false) }
+            AndromacsTheme {
+                NavigationBackHandler(
+                    navState = NavState.of(Screen.Agenda).push(Screen.Editor("todo.org")),
+                    signals = BackSignals(findPanelOpen = findOpen.value),
+                    onCloseDrawer = {},
+                    onHandledByScreen = {},
+                    onPop = {},
+                    onCloseFindPanel = { findOpen.value = false },
+                )
+                EditorRoute(
+                    relativePath = "todo.org",
+                    repository = FakeRouteRepository(text),
+                    saveRepository = FakeRouteSaveRepository(),
+                    onBack = {},
+                    findPanelOpen = findOpen.value,
+                    onOpenFindPanel = { findOpen.value = true },
+                    onCloseFindPanel = { findOpen.value = false },
+                )
+            }
+        }
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    /** M-x → диалог ввода replace (тег пункта палитры mx-item-<id>). */
+    protected fun openReplaceViaMx(query: String, itemTag: String) {
+        openPalette()
+        composeRule.onNodeWithTag("mx-input").performTextInput(query)
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag(itemTag, useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(itemTag, useUnmergedTree = true).performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("replace-input").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    protected fun fillReplaceDialog(pattern: String, replacement: String) {
+        composeRule.onNodeWithTag("replace-input").performClick()
+        composeRule.onNodeWithTag("replace-input").performTextInput(pattern)
+        composeRule.onNodeWithTag("replace-with").performClick()
+        composeRule.onNodeWithTag("replace-with").performTextInput(replacement)
+        composeRule.onNodeWithTag("replace-run").performClick()
+        Espresso.closeSoftKeyboard()
+    }
+
+    protected fun pressKey(code: Int, metaState: Int = 0) {
+        composeRule.onNodeWithTag("editor-text").performKeyPress(
+            KeyEvent(
+                AndroidKeyEvent(0L, 0L, AndroidKeyEvent.ACTION_DOWN, code, 0, metaState),
+            ),
+        )
+        composeRule.waitForIdle()
+    }
+
+    protected fun emacsFocusAndHome() {
+        composeRule.onNodeWithTag("editor-text").performClick()
+        composeRule.waitForIdle()
+        // M-< (Alt+Shift+,): point в начало буфера — детерминированная база.
+        pressKey(
+            AndroidKeyEvent.KEYCODE_COMMA,
+            AndroidKeyEvent.META_ALT_ON or AndroidKeyEvent.META_SHIFT_ON,
+        )
+    }
+
+    /** Текущий layout поля, прокрутка и высота видимой области. */
+    protected data class FieldGeometry(
+        val scroll: Float,
+        val lineTop: Int,
+        val lineBottom: Int,
+        val viewport: Float,
+        val selection: TextRange,
+        val text: String,
+    )
+
+    protected fun fieldGeometry(): FieldGeometry {
+        val node = composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val layout = layouts.first()
+        val scroll = node.config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val plain = layout.layoutInput.text.text
+        val selection = if (node.config.contains(SemanticsProperties.TextSelectionRange)) {
+            node.config[SemanticsProperties.TextSelectionRange]
+        } else {
+            TextRange.Zero
+        }
+        val line = layout.getLineForOffset(
+            selection.start.coerceIn(0, maxOf(0, plain.length - 1)),
+        )
+        return FieldGeometry(
+            scroll = scroll,
+            // Координаты строки в видимой области поля (не в тексте).
+            lineTop = (layout.getLineTop(line) - scroll).toInt(),
+            lineBottom = (layout.getLineBottom(line) - scroll).toInt(),
+            viewport = node.boundsInRoot.height,
+            selection = selection,
+            text = plain,
+        )
+    }
+}
