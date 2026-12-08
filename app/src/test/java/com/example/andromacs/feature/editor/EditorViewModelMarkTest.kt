@@ -1,12 +1,14 @@
 package com.example.andromacs.feature.editor
 
 import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.editor.EditorWindow
 import com.example.andromacs.core.editor.EmacsMotion
 import com.example.andromacs.core.io.FileFingerprint
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SaveSuccess
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.LogRecord
+import com.example.andromacs.core.parser.OutlineFocus
 import com.example.andromacs.ui.edit.KillRing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -66,6 +68,8 @@ class EditorViewModelMarkTest {
     private fun TestScope.loaded(
         text: String,
         killRing: KillRing = KillRing(),
+        narrowingSession: com.example.andromacs.feature.outline.NarrowingSession =
+            com.example.andromacs.feature.outline.NarrowingSession(),
     ): EditorViewModel {
         val viewModel = EditorViewModel(
             relativePath = "todo.org",
@@ -73,6 +77,7 @@ class EditorViewModelMarkTest {
             saveRepository = FakeSaveRepository(),
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
             killRing = killRing,
+            narrowingSession = narrowingSession,
         )
         viewModel.load()
         advanceUntilIdle()
@@ -277,6 +282,152 @@ class EditorViewModelMarkTest {
         assertNull(viewModel.yank(0))
         assertEquals("hello\n", viewModel.text())
         assertFalse(viewModel.isDirty)
+    }
+
+    @Test
+    fun `yank at the narrowing end boundary stays visible in the narrowed slice`() = runTest {
+        // T-335 (dogfood 2026-12-08): сужение поддерева, курсор на конце
+        // среза (`M->`), C-y — строки повестки обязаны попасть ВНУТРЬ
+        // сужения (Emacs: point-max узкого буфера — вставка расширяет
+        // доступную область), а не за его статическую границу.
+        val session = com.example.andromacs.feature.outline.NarrowingSession().apply {
+            setFocus(
+                "todo.org",
+                OutlineFocus(title = "B", level = 2, startLine = 1),
+                1..2,
+            )
+        }
+        val ring = KillRing().apply { push("rowA\nrowB\nrowC") }
+        val viewModel = loaded(
+            "* A\n* B\nbody\n* C\n",
+            killRing = ring,
+            narrowingSession = session,
+        )
+        // Сужение [1, 3): строки «* B», «body».
+        assertEquals(EditorWindow(1, 3), viewModel.narrowingState.value.window)
+
+        // Точка — граница конца сужения: абсолютное смещение начала
+        // строки 3 («* C») = len("* A\n") + len("* B\n") + len("body\n").
+        val point = 4 + 4 + 5
+        val inserted = requireNotNull(viewModel.yank(point))
+        assertEquals(point, inserted.start)
+
+        // Конец сужения вырос за вставку: последняя строка вставки слилась
+        // со следующей строкой файла («rowC* C») и тоже видна.
+        val narrowing = viewModel.narrowingState.value
+        assertEquals(EditorWindow(1, 6), narrowing.window)
+        val slice = (viewModel.state.value as EditorState.Loaded)
+            .buffer.windowText(narrowing.window!!)
+        assertEquals("* B\nbody\nrowA\nrowB\nrowC* C\n", slice)
+        // Буфер — весь файл; вне сужения байты не тронуты.
+        assertEquals("* A\n* B\nbody\nrowA\nrowB\nrowC* C\n", viewModel.text())
+        // Undo — один шаг, возвращает и сужение, и текст.
+        viewModel.undo()
+        assertEquals("* A\n* B\nbody\n* C\n", viewModel.text())
+        assertEquals(EditorWindow(1, 3), viewModel.narrowingState.value.window)
+    }
+
+    @Test
+    fun `single-line yank at the narrowing end boundary stays visible`() = runTest {
+        // D-1 ревью круга 1: однострочная вставка на границе конца сужения
+        // (delta == 0, текст слипается со следующей строкой файла) обязана
+        // быть видна — ранний выход по delta закрывал только delta > 0.
+        val session = com.example.andromacs.feature.outline.NarrowingSession().apply {
+            setFocus("todo.org", OutlineFocus(title = "B", level = 2, startLine = 1), 1..2)
+        }
+        val ring = KillRing().apply { push("rowA") } // одна строка БЕЗ \n
+        val viewModel = loaded(
+            "* A\n* B\nbody\n* C\n",
+            killRing = ring,
+            narrowingSession = session,
+        )
+        // point-max сужения [1,3): абсолютное смещение начала строки 3.
+        viewModel.yank(13)
+        // Конец = max(3 + 0, конец правки 4) = 4 — слипшаяся строка видна.
+        assertEquals(EditorWindow(1, 4), viewModel.narrowingState.value.window)
+        val slice = (viewModel.state.value as EditorState.Loaded)
+            .buffer.windowText(viewModel.narrowingState.value.window!!)
+        assertEquals("* B\nbody\nrowA* C\n", slice)
+        assertEquals("* A\n* B\nbody\nrowA* C\n", viewModel.text())
+    }
+
+    @Test
+    fun `yank ending with newline at the narrowing end does not swallow the next line`() = runTest {
+        // D-2 ревью круга 1: вставка с завершающим `\n` на границе не
+        // включает в сужение НЕТРОНУТУЮ следующую строку (S-017 FR-3/FR-4):
+        // конец правки — по последнему вставленному символу, не по `after`.
+        val session = com.example.andromacs.feature.outline.NarrowingSession().apply {
+            setFocus("todo.org", OutlineFocus(title = "B", level = 2, startLine = 1), 1..2)
+        }
+        // Копия целых строк (регион `C-SPC C-n M-w` в редакторе) — с `\n`.
+        val ring = KillRing().apply { push("rowA\nrowB\nrowC\n") }
+        val viewModel = loaded(
+            "* A\n* B\nbody\n* C\n",
+            killRing = ring,
+            narrowingSession = session,
+        )
+        viewModel.yank(13)
+        // Вставка строк 3–5; конец сужения — за последней тронутой строкой,
+        // соседний заголовок «* C» (строка 6) остаётся ВНЕ среза.
+        assertEquals(EditorWindow(1, 6), viewModel.narrowingState.value.window)
+        val slice = (viewModel.state.value as EditorState.Loaded)
+            .buffer.windowText(viewModel.narrowingState.value.window!!)
+        assertEquals("* B\nbody\nrowA\nrowB\nrowC\n", slice)
+        assertTrue(!slice.contains("* C"))
+        assertEquals("* A\n* B\nbody\nrowA\nrowB\nrowC\n* C\n", viewModel.text())
+    }
+
+    @Test
+    fun `yankPop after trailing-newline yank keeps the replacement tail visible`() = runTest {
+        // N-1 (ревью круга 2, репро A): M-y после вставки целых строк с `\n` —
+        // замена заканчивается на границе конца сужения; слипшийся хвост
+        // обязан оставаться видимым (регрессия закрытия D-2: перебор круга 1
+        // маскировал гэп ветки «правка внутри диапазона»).
+        val session = com.example.andromacs.feature.outline.NarrowingSession().apply {
+            setFocus("todo.org", OutlineFocus(title = "B", level = 2, startLine = 1), 1..2)
+        }
+        val ring = KillRing().apply {
+            push("rowA")                 // старший элемент — одна строка БЕЗ \n
+            push("rowA\nrowB\nrowC\n")   // голова — целые строки С \n
+        }
+        val viewModel = loaded(
+            "* A\n* B\nbody\n* C\n",
+            killRing = ring,
+            narrowingSession = session,
+        )
+        // M-> + C-y: сужение [1,6) — вставка строк 3–5, нетронутый «* C» вне.
+        viewModel.yank(13)
+        assertEquals(EditorWindow(1, 6), viewModel.narrowingState.value.window)
+        // M-y: замена [13,28) на «rowA» — слипшаяся строка 3 видна.
+        viewModel.yankPop()
+        assertEquals(EditorWindow(1, 4), viewModel.narrowingState.value.window)
+        val slice = (viewModel.state.value as EditorState.Loaded)
+            .buffer.windowText(viewModel.narrowingState.value.window!!)
+        assertEquals("* B\nbody\nrowA* C\n", slice)
+        assertEquals("* A\n* B\nbody\nrowA* C\n", viewModel.text())
+    }
+
+    @Test
+    fun `region yank ending at point-max keeps the merged tail visible`() = runTest {
+        // N-1 (ревью круга 2, репро B): C-y с активным регионом до point-max
+        // сужения — замена [8,13) на однострочную копию без `\n`: конец =
+        // max(end + delta, конец правки) — строка со вставкой видна.
+        val session = com.example.andromacs.feature.outline.NarrowingSession().apply {
+            setFocus("todo.org", OutlineFocus(title = "B", level = 2, startLine = 1), 1..2)
+        }
+        val ring = KillRing().apply { push("rowA") }
+        val viewModel = loaded(
+            "* A\n* B\nbody\n* C\n",
+            killRing = ring,
+            narrowingSession = session,
+        )
+        viewModel.setMark(8) // C-SPC в начале «body» (строка 2 внутри среза)
+        viewModel.yank(13)   // M-> (point-max) + C-y: замена региона [8,13)
+        assertEquals(EditorWindow(1, 3), viewModel.narrowingState.value.window)
+        val slice = (viewModel.state.value as EditorState.Loaded)
+            .buffer.windowText(viewModel.narrowingState.value.window!!)
+        assertEquals("* B\nrowA* C\n", slice)
+        assertEquals("* A\n* B\nrowA* C\n", viewModel.text())
     }
 
     @Test

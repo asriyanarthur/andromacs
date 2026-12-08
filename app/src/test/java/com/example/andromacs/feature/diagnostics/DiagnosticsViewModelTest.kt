@@ -113,4 +113,60 @@ class DiagnosticsViewModelTest {
 
         assertEquals(version, viewModel.state.value.appVersion)
     }
+
+    @Test
+    fun `report appends the crash log tail when the file exists`() {
+        // T-335: стек упавшего процесса — единственный след без logcat;
+        // отчёт (копия) прикладывает хвост diagnostics-crash.log.
+        val folder = kotlin.io.path.createTempDirectory("diag-crash")
+        val crashFile = folder.resolve("diagnostics-crash.log").toFile()
+        crashFile.writeText(
+            buildString {
+                appendLine("2026-12-08T09:00:00.000Z EVENT action=crash kind=ERROR name=crash.uncaught")
+                appendLine("java.lang.IllegalStateException: boom at editor")
+                appendLine("\tat com.example.andromacs.Editor(Editor.kt:1)")
+            },
+        )
+        val viewModel = DiagnosticsViewModel(
+            eventLog = EventLog(),
+            logPath = "/tmp/diagnostics.log",
+            crashLogPath = crashFile.absolutePath,
+        )
+
+        val report = viewModel.report()
+
+        assertTrue(report.contains("Краш-лог"))
+        assertTrue(report.contains(crashFile.absolutePath))
+        assertTrue(report.contains("crash.uncaught"))
+        assertTrue(report.contains("java.lang.IllegalStateException: boom at editor"))
+    }
+
+    @Test
+    fun `report omits the crash section without a crash file`() {
+        val missing = kotlin.io.path.createTempDirectory("diag-nocrash")
+            .resolve("diagnostics-crash.log").toFile()
+        val viewModel = DiagnosticsViewModel(
+            eventLog = EventLog(),
+            logPath = "/tmp/diagnostics.log",
+            crashLogPath = missing.absolutePath,
+        )
+
+        val report = viewModel.report()
+
+        assertTrue(!report.contains("Краш-лог"))
+    }
+
+    @Test
+    fun `report survives an unreadable crash log path`() {
+        val viewModel = DiagnosticsViewModel(
+            eventLog = EventLog(),
+            logPath = "/tmp/diagnostics.log",
+            crashLogPath = "/nonexistent-dir/каша.log",
+        )
+
+        val report = viewModel.report()
+
+        assertTrue(!report.contains("Краш-лог"))
+        assertTrue(report.contains("Диагностика andromacs"))
+    }
 }

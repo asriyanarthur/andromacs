@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -17,10 +18,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.index.IndexStatusStore
+import com.example.andromacs.core.parser.OutlineFocus
 import com.example.andromacs.core.io.FileFingerprint
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SaveSuccess
@@ -34,11 +37,13 @@ import com.example.andromacs.feature.editor.EditorDocumentRepository
 import com.example.andromacs.feature.editor.EditorLoadResult
 import com.example.andromacs.feature.editor.EditorRoute
 import com.example.andromacs.feature.editor.EditorSaveRepository
+import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.ui.edit.KillRing
 import com.example.andromacs.ui.theme.AndromacsTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -201,5 +206,135 @@ class SharedKillRingFlowTest {
             pressEditorKey(android.view.KeyEvent.KEYCODE_Y, android.view.KeyEvent.META_CTRL_ON)
         }
         composeRule.onNodeWithTag("editor-text").assertTextContains(copied, substring = true)
+    }
+
+    /** Selection+текст поля (semantics, паттерн fieldGeometry EditorScreenTest). */
+    private fun fieldSelectionAndText(): Pair<TextRange, String> {
+        val node = composeRule.onNodeWithTag("editor-text").fetchSemanticsNode()
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val plain = layouts.first().layoutInput.text.text
+        val selection = if (node.config.contains(SemanticsProperties.TextSelectionRange)) {
+            node.config[SemanticsProperties.TextSelectionRange]
+        } else {
+            TextRange.Zero
+        }
+        return selection to plain
+    }
+
+    /**
+     * Репро алгоритма владельца (T-335, 2026-12-08): «выдели 3 таски в
+     * agenda. M-w, перейти в текущую задачу по Enter. запустить сужение.
+     * перейти в редактирование. перейти в конец задачи и нажать на C-y» —
+     * приложение закрывается (сборка 2ed924b). Отличия от теста выше:
+     * редактор в СУЖЕНИИ (фокус поддерева из NarrowingSession — как после
+     * сужения в outline, S-017 FR-3) на большом файле (windowed), и вставка
+     * в КОНЕЦ сужения (M->), а не в начало буфера.
+     */
+    @Test
+    fun agendaCopyThreeRows_narrowedEditor_endOfSubtree_yank_keepsProcessAlive() {
+        val ring = KillRing()
+        val groups = AgendaGroups(
+            today = listOf(entry("Row A", 0), entry("Row B", 1), entry("Row C", 2)),
+        )
+        // Конфигурация владельца: сужение где-то в середине большого файла
+        // (паттерн bigNarrowedText EditorScreenTest): окно == сужению.
+        val subLine = 6000
+        val text = buildString {
+            for (i in 0 until subLine) append("* filler $i ${"x".repeat(30)}\n")
+            append("** Sub $subLine\n")
+            for (j in 1 until 115) append("*** leaf $j ${"y".repeat(20)}\n")
+            for (i in 0 until 2000) append("* tail $i ${"x".repeat(30)}\n")
+        }
+        // «Запустить сужение» (outline) → фокус поддерева в сессии; вход в
+        // редактор из outline — БЕЗ initialStartLine (Screen.Editor(path)).
+        val session = NarrowingSession().apply {
+            setFocus(
+                "todo.org",
+                OutlineFocus(title = "Sub $subLine", level = 2, startLine = subLine),
+                IntRange(subLine, subLine + 114),
+            )
+        }
+        var showEditor by mutableStateOf(false)
+        composeRule.setContent {
+            AndromacsTheme {
+                if (!showEditor) {
+                    AgendaRoute(
+                        repository = agendaRepository(groups),
+                        indexStatusStore = IndexStatusStore(),
+                        mirrorStatusStore = MirrorStatusStore(),
+                        killRing = ring,
+                        onBack = null,
+                        onOpen = { _, _, _ -> },
+                    )
+                } else {
+                    EditorRoute(
+                        relativePath = "todo.org",
+                        repository = FakeEditorRepository(text),
+                        saveRepository = FakeSaveRepository(),
+                        onBack = {},
+                        killRing = ring,
+                        narrowingSession = session,
+                    )
+                }
+            }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("agenda-list").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForIdle()
+
+        // 1) Регион ТРЁХ строк повестки (алгоритм владельца) и M-w.
+        pressAgendaKey(Key.Spacebar, ctrl = true)
+        composeRule.onNodeWithTag("agenda-mark-modeline").assertIsDisplayed()
+        pressAgendaKey(Key.N)
+        pressAgendaKey(Key.N)
+        pressAgendaKey(Key.W, alt = true)
+        val copied = requireNotNull(ring.head()) {
+            "M-w повестки не положил копию региона 3 строк в общий ring (T-335)"
+        }
+        assertEquals(true, copied.contains("Row A") && copied.contains("Row C"))
+
+        // 2) Смена экрана: редактор в СУЖЕНИИ с тем же инстансом ring.
+        showEditor = true
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("editor-text").assertTextContains("** Sub $subLine", substring = true)
+
+        // 3) «Перейти в конец задачи»: M-> — курсор в конец сужения.
+        composeRule.onNodeWithTag("editor-text").performClick()
+        composeRule.waitForIdle()
+        pressEditorKey(
+            android.view.KeyEvent.KEYCODE_PERIOD,
+            android.view.KeyEvent.META_ALT_ON or android.view.KeyEvent.META_SHIFT_ON,
+        )
+        val (atEndSelection, atEndText) = fieldSelectionAndText()
+        assertTrue(
+            "курсор у конца сужения: sel=${atEndSelection.start}, len=${atEndText.length}",
+            atEndSelection.start >= atEndText.length - 1,
+        )
+
+        // 4) Цикл владельца: C-y ×5 («4–5 попыток», после которых приложение
+        //    закрывалось) БЕЗ промежуточных ассертов — репро должен пройти
+        //    весь цикл и показать, что происходит с полем/процессом.
+        repeat(5) {
+            pressEditorKey(android.view.KeyEvent.KEYCODE_Y, android.view.KeyEvent.META_CTRL_ON)
+        }
+        // Наблюдение после цикла (D-3 ревью): живость процесса доказана самим
+        // завершением цикла и чтением семантики выше; здесь — содержательная
+        // проверка: срез ПОСЛЕ цикла длиннее среза до `M->` (5 вставок видны).
+        val (_, afterText) = fieldSelectionAndText()
+        // Вставка обязана быть видна в срезе сужения (Emacs: yank в конец
+        // сужения вставляет ВНУТРИ сужения, D-дефект T-335: строки уходили
+        // за статическую границу и были невидимы).
+        assertTrue(
+            "5×C-y: строки повестки видны в срезе сужения (длина=${afterText.length})",
+            afterText.contains("Row A") && afterText.contains("Row C"),
+        )
+        assertTrue(
+            "срез вырос после 5 вставок: ${afterText.length} > ${atEndText.length}",
+            afterText.length > atEndText.length,
+        )
     }
 }

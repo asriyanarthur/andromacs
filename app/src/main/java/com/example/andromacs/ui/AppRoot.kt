@@ -106,6 +106,7 @@ internal fun AppRoot(
     container: AppContainer,
     filesViewModel: FolderSetupViewModel,
     diagnosticsLogPath: String?,
+    diagnosticsCrashLogPath: String? = null,
 ) {
     val folderState by filesViewModel.state.collectAsState()
     // Проблема с папкой помнит, что экран файлов уже показывался:
@@ -956,6 +957,9 @@ internal fun AppRoot(
             Screen.Diagnostics -> DiagnosticsRoute(
                 eventLog = container.eventLog,
                 logPath = diagnosticsLogPath,
+                // T-335: отчёт прикладывает хвост краш-лога (T-323), если
+                // приложение падало с момента последней ротации.
+                crashLogPath = diagnosticsCrashLogPath,
                 onBack = pop,
             )
 

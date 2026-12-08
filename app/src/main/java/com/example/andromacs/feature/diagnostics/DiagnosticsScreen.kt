@@ -43,10 +43,15 @@ fun DiagnosticsRoute(
     logPath: String?,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    crashLogPath: String? = null,
 ) {
     val viewModel: DiagnosticsViewModel = viewModel(
         key = "diagnostics",
-        factory = DiagnosticsViewModel.factory(eventLog = eventLog, logPath = logPath),
+        factory = DiagnosticsViewModel.factory(
+            eventLog = eventLog,
+            logPath = logPath,
+            crashLogPath = crashLogPath,
+        ),
     )
     val state by viewModel.state.collectAsState()
 

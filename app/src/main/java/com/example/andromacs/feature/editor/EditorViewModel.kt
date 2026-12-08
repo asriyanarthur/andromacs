@@ -1382,8 +1382,14 @@ class EditorViewModel(
      * [editedLine] is the headline the command targeted: the narrowing range
      * and the edit window follow inserted/deleted lines around it, so a
      * planning line added inside the focused subtree stays visible.
+     *
+     * [editedEndLineExclusive] (T-335) — exclusive NEW-buffer line past the
+     * last line the edit touched (`0` — unknown, callers without the exact
+     * span): an insertion at the narrowing/window END boundary grows the
+     * range at least to it, so the tail of a multi-line insert (its last row
+     * merging with the next file line) is never left invisible.
      */
-    private fun applyMxEdit(next: EditorBuffer, editedLine: Int) {
+    private fun applyMxEdit(next: EditorBuffer, editedLine: Int, editedEndLineExclusive: Int = 0) {
         val loaded = _state.value as? EditorState.Loaded ?: return
         if (next === loaded.buffer) return
         val oldLineCount = loaded.buffer.lineCount
@@ -1396,19 +1402,24 @@ class EditorViewModel(
         _state.value = EditorState.Loaded(updated)
 
         val delta = updated.lineCount - oldLineCount
-        shiftNarrowingForMxEdit(editedLine, delta)
+        shiftNarrowingForMxEdit(editedLine, delta, editedEndLineExclusive, updated.lineCount)
         revalidateWindow(updated)
         windowDocument?.update(updated)
         windowController?.let { controller ->
             controller.onDocumentChanged(oldLineCount, updated.lineCount)
             controller.setOuterBounds(_narrowing.value.window)
-            // Keep the visible window covering the edited headline: a line
-            // inserted inside it must not push the window's tail out of view.
+            // Keep the visible window covering the edit: a line inserted
+            // inside it must not push the window's tail out of view, and an
+            // insertion at the window END boundary (T-335, `M->` + `C-y`)
+            // belongs to the window like Emacs point-max in a narrowed
+            // buffer — the window grows to show the inserted lines,
+            // including a `delta == 0` single-line merge (D-1).
             val window = currentEditWindow
-            if (window != null && delta != 0 &&
-                editedLine >= window.startLine && editedLine < window.endExclusive
+            if (window != null &&
+                (delta != 0 || editedEndLineExclusive > window.endExclusive) &&
+                editedLine >= window.startLine && editedLine <= window.endExclusive
             ) {
-                val end = (window.endExclusive + delta)
+                val end = maxOf(window.endExclusive + delta, editedEndLineExclusive)
                     .coerceIn(window.startLine + 1, updated.lineCount)
                 controller.setWindow(EditorWindow(window.startLine, end))
             }
@@ -1427,9 +1438,26 @@ class EditorViewModel(
      * above the range shifts both bounds. The headline under the cursor is
      * always inside the range when narrowed (the range starts at a
      * headline), the first branch is defensive.
+     *
+     * T-335: an insertion exactly at the END boundary (cursor after the last
+     * line, Emacs `M->` + `C-y`) belongs to the narrowing — markers BEGV/EGV
+     * of a narrowed buffer keep the accessible region covering text inserted
+     * at point-max. The end grows by [delta] and at least to
+     * [editedEndLineExclusive] (the exclusive end of the last line the edit
+     * TOUCHED — a single-line insert merging with the next file line is
+     * visible at `delta == 0` too, D-1). Deletions at the boundary touch
+     * content outside the range and do not move it.
      */
-    private fun shiftNarrowingForMxEdit(editedLine: Int, delta: Int) {
-        if (delta == 0) return
+    private fun shiftNarrowingForMxEdit(
+        editedLine: Int,
+        delta: Int,
+        editedEndLineExclusive: Int,
+        lineCount: Int,
+    ) {
+        // D-1: `delta == 0` alone must not return — a single-line insert at
+        // the boundary (text merging into the next file line) still has to
+        // grow the range when the caller passed the exact end.
+        if (delta == 0 && editedEndLineExclusive <= 0) return
         val current = _narrowing.value.window ?: return
         val moved = when {
             editedLine < current.startLine ->
@@ -1437,7 +1465,21 @@ class EditorViewModel(
             editedLine < current.endExclusive ->
                 EditorWindow(
                     current.startLine,
-                    (current.endExclusive + delta).coerceAtLeast(current.startLine + 1),
+                    // N-1 (ревью круга 2): замена, заканчивающаяся на границе
+                    // конца (M-y после вставки с `\n`, C-y с регионом до
+                    // point-max), оставляла слипшийся хвост за end + delta —
+                    // диапазон следует правке до последней тронутой строки
+                    // (симметрично граничной ветке и окну); для чистых
+                    // вставок/удалений editedEnd ≤ end + delta (no-op).
+                    maxOf(current.endExclusive + delta, editedEndLineExclusive)
+                        .coerceAtLeast(current.startLine + 1),
+                )
+            editedLine == current.endExclusive &&
+                (delta > 0 || editedEndLineExclusive > current.endExclusive) ->
+                EditorWindow(
+                    current.startLine,
+                    maxOf(current.endExclusive + delta, editedEndLineExclusive)
+                        .coerceIn(current.startLine + 1, lineCount),
                 )
             else -> return
         }
@@ -1771,8 +1813,22 @@ class EditorViewModel(
             full.substring(0, from) + text + full.substring(to),
         )
         if (next === buffer) return null
-        applyMxEdit(next, editedLine = lineOfAbsoluteOffset(buffer, from))
         val after = (from + text.length).coerceAtMost(next.editableText().length)
+        // T-335 (D-2): точный конец правки — exclusive-конец последней
+        // ТРОНУТОЙ строки: смещение последнего вставленного символа, а НЕ
+        // `after` — вставка с завершающим `\n` оставляет `after` ровно на
+        // начале НЕТРОНУТОЙ следующей строки, и `lineOf(after) + 1` включало
+        // бы её целиком в сужение/окно (соседний заголовок становился
+        // редактируемым, S-017 FR-3/FR-4).
+        applyMxEdit(
+            next,
+            editedLine = lineOfAbsoluteOffset(buffer, from),
+            editedEndLineExclusive = if (after > from) {
+                lineOfAbsoluteOffset(next, after - 1) + 1
+            } else {
+                0
+            },
+        )
         selectionStart = after
         selectionEnd = after
         selectionToken++

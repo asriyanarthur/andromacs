@@ -31,6 +31,7 @@ class DiagnosticsViewModel(
     private val eventLog: EventLog = AppLog.log,
     private val logPath: String? = null,
     private val appVersion: AppVersion = AppVersion.current,
+    private val crashLogPath: String? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -57,6 +58,34 @@ class DiagnosticsViewModel(
         eventLog.clearRecent()
         eventLog.resetCounters()
         refresh()
+    }
+
+    /**
+     * Tail of the crash log (T-323 file, exposed T-335): the stack of the
+     * last uncaught exception + the journal head it captured. `null` when
+     * the file is missing (no crash since the last rotation) or unreadable —
+     * the report must never fail because of it.
+     *
+     * One crash ≈ an EVENT line + a stack + 50 journal records; the cap keeps
+     * a pathological file (a crash loop overwriting `.1`) bounded in the
+     * clipboard payload.
+     */
+    private fun crashLogTail(): String? {
+        val path = crashLogPath ?: return null
+        return try {
+            val lines = java.io.File(path).readLines()
+            if (lines.isEmpty()) return null
+            val tail = lines.takeLast(CRASH_LOG_REPORT_LINE_CAP)
+            if (lines.size > CRASH_LOG_REPORT_LINE_CAP) {
+                "…(показаны последние ${CRASH_LOG_REPORT_LINE_CAP} из ${lines.size} строк)\n" + tail.joinToString("\n")
+            } else {
+                tail.joinToString("\n")
+            }
+        } catch (_: java.io.IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
     }
 
     /** Plain-text report for the clipboard (S-013 US-17). */
@@ -87,18 +116,33 @@ class DiagnosticsViewModel(
             } else {
                 for (record in recent) appendLine(LogFormatter.format(record))
             }
+            // T-335: краш-лог — единственный след упавшего процесса (стек
+            // живёт в logcat, которого у владельца нет): приложить целиком.
+            val crash = crashLogTail()
+            if (crash != null) {
+                appendLine()
+                appendLine("Краш-лог ($crashLogPath):")
+                appendLine(crash)
+            }
         }
     }
 
     companion object {
-        fun factory(eventLog: EventLog, logPath: String?): ViewModelProvider.Factory =
+        /** Bound of the crash-log tail in the report (see [crashLogTail]). */
+        private const val CRASH_LOG_REPORT_LINE_CAP = 400
+
+        fun factory(eventLog: EventLog, logPath: String?, crashLogPath: String? = null): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     require(modelClass.isAssignableFrom(DiagnosticsViewModel::class.java)) {
                         "Unknown ViewModel class: ${modelClass.name}"
                     }
-                    return DiagnosticsViewModel(eventLog = eventLog, logPath = logPath) as T
+                    return DiagnosticsViewModel(
+                        eventLog = eventLog,
+                        logPath = logPath,
+                        crashLogPath = crashLogPath,
+                    ) as T
                 }
             }
     }

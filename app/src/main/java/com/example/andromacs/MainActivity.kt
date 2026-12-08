@@ -113,6 +113,9 @@ class MainActivity : ComponentActivity() {
                         container = container,
                         filesViewModel = filesViewModel,
                         diagnosticsLogPath = (application as AndromacsApplication).diagnosticsLogPath,
+                        // T-335: хвост краш-лога в отчёте диагностики —
+                        // стек краша уходит владельцу одним тапом.
+                        diagnosticsCrashLogPath = (application as AndromacsApplication).crashLogPath,
                     )
                 }
             }

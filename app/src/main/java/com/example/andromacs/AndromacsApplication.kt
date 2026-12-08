@@ -49,6 +49,14 @@ class AndromacsApplication : Application() {
     var diagnosticsLogPath: String? = null
         private set
 
+    /**
+     * Absolute path of the crash log (T-323 file, T-335 exposure): the
+     * diagnostics report appends its tail so a crash stack reaches the owner
+     * with one copy, without adb.
+     */
+    var crashLogPath: String? = null
+        private set
+
     override fun onCreate() {
         super.onCreate()
         installDiagnostics()
@@ -74,9 +82,13 @@ class AndromacsApplication : Application() {
         diagnosticsLogPath = logFile.absolutePath
         // T-323: краш без adb сам оставляет след — стек + хвост журнала
         // пишутся синхронно до делегирования системному обработчику.
+        val crashFile = File(logDirectory, CRASH_LOG_NAME)
+        // T-335: путь открыт экрану диагностики — отчёт (копия) прикладывает
+        // хвост краш-лога: владелец шлёт стек одним тапом, без adb.
+        crashLogPath = crashFile.absolutePath
         Thread.setDefaultUncaughtExceptionHandler(
             CrashLogHandler(
-                crashFile = File(logDirectory, CRASH_LOG_NAME),
+                crashFile = crashFile,
                 recentRecords = eventLog::recentRecords,
                 previous = Thread.getDefaultUncaughtExceptionHandler(),
             ),
