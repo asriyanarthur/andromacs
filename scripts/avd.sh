@@ -38,8 +38,9 @@ BOOT_TIMEOUT=300
 # Сколько секунд ждать между опросами adb после старта.
 POLL=3
 # Куда пишет журнал сам emulator (при старте из этого скрипта).
-EMULATOR_LOG="${EMULATOR_LOG:-${TMPDIR:-/tmp}/andromacs-emulator.log}"
-EMULATOR_LOG="${EMULATOR_LOG//\/\//}"
+_tmp_dir="${TMPDIR:-/tmp}"
+EMULATOR_LOG="${EMULATOR_LOG:-${_tmp_dir%/}/andromacs-emulator.log}"
+unset _tmp_dir
 
 # Диагностика — в stderr: stdout команды start занимает id устройства.
 log()  { printf '[avd] %s\n' "$*" >&2; }
