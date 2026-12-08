@@ -31,6 +31,8 @@
 | [T-329](tasks/T-329-readonly-surfaces-migration.md) — пять read-only поверхностей на KeyHostView | S-060 FR-8 | M81 | `in-progress` |
 | [T-330](tasks/T-330-editor-keymap-adapter.md) — редактор: адаптер в общий Keymap (этап 1) | S-060 FR-7 | M81 | `in-progress` |
 | [T-331](tasks/T-331-m81-gate.md) — гейт M81: регресс, перф, деплой, dogfood | S-060 AC-5/AC-6 | M81 | `in-progress` |
+| [T-333](tasks/T-333-clocktable-isearch-reveal.md) — clocktable: reveal вхождения isearch + IME-паддинг (dogfood T-331 п.3) | S-052 FR-4, S-058 FR-5 | M81 | `todo` |
+| [T-334](tasks/T-334-editor-motion-windowed.md) — редактор: C-n/C-p в окне/сужении — мёртвые нажатия, подсветка (dogfood T-331 п.4) | S-047 FR-3, S-029 | M81 | `todo` |
 
 - **M80 (2026-12-07):** все задачи пакета реализованы, AC ожидает; есть
   **дефект dogfood у владельца — описание не записано** (решение «чинить
@@ -46,9 +48,13 @@
   не нужен, Back не потребляется (OQ-S060-1/2/3 закрыты). **T-326/T-327
   (ядро + View), T-328 (повестка) и T-329 (пять read-only поверхностей,
   старый хост удалён) реализованы** — клавиши работают с входа без тапа
-  (OQ-055 закрыт, d10-репро зелёный). Дальше: T-330 редактор-адаптер →
-  T-331 гейт (регресс + ревью + деплой + dogfood). Фазы B/C — спеки
-  S-061/S-062 после dogfood M81.
+  (OQ-055 закрыт, d10-репро зелёный). **T-330 и гейт T-331 круг 2
+  реализованы** (деплой — [реестр](history/deployments.md)). **Dogfood
+  2026-12-08:** чек-лист T-331 п.1/2/5/6/7 — ок; дефекты п.3/п.4 →
+  [T-333](tasks/T-333-clocktable-isearch-reveal.md),
+  [T-334](tasks/T-334-editor-motion-windowed.md). Дальше по слову
+  владельца: круг 3 (T-333/T-334 + флоу-патчи) или закрытие M81. Фазы
+  B/C — спеки S-061/S-062 после dogfood M81.
 
 Решения без кода, ждут спеки (2026-12-06):
 [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md) — Emacs обязателен и
