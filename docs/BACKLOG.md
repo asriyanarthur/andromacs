@@ -17,22 +17,11 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
-| [T-337](tasks/T-337-test-speedup.md) — ускорение тестового контура: сплит EditorScreenTest, сжатие «прогулок», AVD-анимации off, бастчевые гейты | тест-инфра (S-029/S-059/S-060 сценарии) | сопровождение | `todo` |
-| [T-314](tasks/T-314-editor-mark-kill-ring.md) — kill-ring и mark в редакторе | [S-059](specs/S-059-mark-copy-yank.md) | M80 | `in-progress` |
-| [T-315](tasks/T-315-list-selection.md) — выделение строк в списках (ч.1 — повестка; ч.2 влита в P-006) | S-059 | M80 | `in-progress` |
-| [T-316](tasks/T-316-version-point-mark.md) — point/mark в просмотре версии | S-059 | M80 | `in-progress` |
-| [T-317](tasks/T-317-editor-status-line.md) — единая строка статуса редактора, верхняя панель убрана | S-059 §7, S-017 FR-7 | M80 | `in-progress` |
-| [T-321](tasks/T-321-agenda-mw-clears-mark.md) — `M-w` повестки снимает mark (OQ-054) | S-059 FR-4 | M80 | `in-progress` |
-| [T-322](tasks/T-322-shared-kill-ring.md) — общий kill-ring на приложение (OQ-053) | S-059 FR-4/FR-6, NFR-2 | M80 | `in-progress` |
-| [T-323](tasks/T-323-crash-log-handler.md) — краш-лог: стек + хвост журнала в файл (dogfood-дефект без следов) | S-013 FR-5 | M80 | `in-progress` |
-| [T-324](tasks/T-324-yank-interprogram-paste.md) — `C-y` импортирует системный буфер (Emacs interprogram-paste, dogfood круг 2) | S-059 FR-5 (amend) | M80 | `in-progress` |
+| [T-337](tasks/T-337-test-speedup.md) — ускорение тестового контура: сплит EditorScreenTest, сжатие «прогулок», AVD-анимации off, бастчевые гейты + performance-трекинг | тест-инфра (S-029/S-059/S-060 сценарии) | сопровождение | `todo` |
 
-- **M80 (2026-12-07):** все задачи пакета реализованы, AC ожидает; дефект
-  dogfood повторился 2026-12-08 с точным алгоритмом — закрыт
-  [T-335](tasks/T-335-yank-narrowed-crash.md) (`done` по dogfood владельца
-  2026-12-08, «работает»): невидимая вставка на границе сужения + краш
-  (кадр-гонка layout/текст, стек с устройства). Полный регресс-гейт пакета
-  M79/M80 — вместе с закрытием M80 (по слову владельца).
+- **M80 закрыт 2026-12-08** («работает»/«подтверждаю»): mark/kill-ring S-059
+  (T-314…T-324) + дефект dogfood T-335 — архив [M80](history/milestones/M80.md),
+  гейт [T-336](tasks/T-336-m80-gate.md) (Maestro 35/8, check-90 PASS).
 
 - **M81 закрыт 2026-12-08** (dogfood п.1–7 все подтверждены; дефекты п.3/п.4
   закрыты T-333/T-334) — архив [M81](history/milestones/M81.md), ревью —
@@ -54,6 +43,9 @@ M73 (S-054) и M74 (T-302) — [архив](history/milestones/README.md).
   isearch, `M-s o`), M79 — закрыт 2026-12-07 («ок» владельца по dogfood);
   ревью — [отчёт](reviews/M79-M80-keys-isearch-review.md); архив —
   [M79](history/milestones/M79.md).
+- **S-059** (mark/region, kill-ring, `M-w`/`C-y`/`M-y` по Emacs), M80 —
+  закрыт 2026-12-08 («работает»/«подтверждаю»; дефект dogfood T-335, ревью
+  4 круга 0/0); архив — [M80](history/milestones/M80.md).
 - **S-049** (M-x 30/29/16/10/10), M66–M69 — закрыт 2026-12-03 («принимаю»).
 - **S-054** (не наследуемые теги в org-запросах), M73 — закрыт 2026-12-05
   («принимаю»; ревью — [отчёт](reviews/S-054-review-tags-exclusion.md)).
