@@ -217,20 +217,33 @@ class EditorWindowedNarrowedTest : EditorScreenTestBase() {
 
         // До границы окна — страницами: от конца сужения до сдвига окна по
         // политике (visible 40, margin 40, окно 400 строк) ~360 нажатий C-p.
-        // M-v ведёт курсор вверх, пока он не окажется в верхней части окна,
-        // но ВНЕ margin (строки WALK_MARGIN_LINES..WALK_START_MAX_LINE) —
-        // окно при этом обязано остаться прежним (сдвигает только ходьба).
-        var pages = 0
+        // Первая страница (M-v) измеряет размер страницы в визуальных строках
+        // (зависит от экрана); дальше — страницами, пока следующая не заведёт
+        // курсор в окрестность margin. M-v окно не сдвигает: сдвигает только
+        // ходьба (ассерт ниже).
         var cursor = atEnd
-        while (pages++ < PAGE_GUARD && cursor.line > WALK_START_MAX_LINE) {
+        pressKey(AndroidKeyEvent.KEYCODE_V, AndroidKeyEvent.META_ALT_ON)
+        cursor = fieldGeometry()
+        val page = (atEnd.line - cursor.line).coerceAtLeast(1)
+        // Стоп-строка: после ещё одной страницы курсор останется минимум на
+        // PAGE_SLACK строк ниже margin (страница может оказаться длиннее
+        // измеренной — на числе переносов длинных строк; запас это покрывает).
+        val stopLine = WALK_MARGIN_LINES + page + PAGE_SLACK
+        var pages = 1
+        while (pages < PAGE_GUARD && cursor.line > stopLine) {
+            val fromLine = cursor.line
             pressKey(AndroidKeyEvent.KEYCODE_V, AndroidKeyEvent.META_ALT_ON)
             cursor = fieldGeometry()
+            pages++
+            // Страница не ведёт курсор вверх — дальше крутить бессмысленно:
+            // упадёт ассерт зоны приземления.
+            if (cursor.line >= fromLine) break
         }
         assertEquals("страничные прыжки (M-v) окно не сдвигают", windowTextAtEnd, cursor.text)
         assertTrue(
-            "курсор в верхней части окна вне margin перед ходьбой: " +
-                "line=${cursor.line}, pages=$pages",
-            cursor.line in WALK_MARGIN_LINES..WALK_START_MAX_LINE,
+            "курсор выше margin перед ходьбой: line=${cursor.line}, " +
+                "ожидалось ${WALK_MARGIN_LINES}..$stopLine, pages=$pages",
+            cursor.line in WALK_MARGIN_LINES..stopLine,
         )
 
         // Ходьба C-p до сдвига окна — кадр после каждого нажатия (пакетная
@@ -239,13 +252,15 @@ class EditorWindowedNarrowedTest : EditorScreenTestBase() {
         // нажатие обязано двигать курсор. Текст всего окна (а не первая
         // строка: обе границы могут попасть на пустые строки) меняет ТОЛЬКО
         // сдвиг — ходьба текст не правит. Guard с запасом: от строки
-        // ≤ WALK_START_MAX_LINE до границы margin меньше 100 нажатий.
+        // ≤ stopLine до границы margin — не больше page + PAGE_SLACK + 1
+        // нажатий.
         // Каждый шаг до сдвига — ровно одна строка вверх (C-p с пустой строки
         // не перешагивает соседку: T-334 «не через одну»).
         var dead = 0
         val oddSteps = mutableListOf<String>()
         var guard = 0
-        while (guard++ < WALK_GUARD && cursor.text == windowTextAtEnd) {
+        val walkGuard = page + PAGE_SLACK + 20
+        while (guard++ < walkGuard && cursor.text == windowTextAtEnd) {
             pressKey(AndroidKeyEvent.KEYCODE_P, AndroidKeyEvent.META_CTRL_ON)
             val after = fieldGeometry()
             if (after.selection.start == cursor.selection.start) dead++
@@ -268,7 +283,9 @@ class EditorWindowedNarrowedTest : EditorScreenTestBase() {
         )
 
         // По новому окну — ещё WALK_AFTER_SHIFT нажатий: сдвиг не «убил»
-        // ходьбу (пустые строки каждые 50 листьев — на пути).
+        // ходьбу (пустые строки каждые 50 листьев — на пути). Счётчики свои:
+        // при падении видно, какая фаза сломалась.
+        dead = 0
         oddSteps.clear()
         repeat(WALK_AFTER_SHIFT) {
             pressKey(AndroidKeyEvent.KEYCODE_P, AndroidKeyEvent.META_CTRL_ON)
@@ -292,16 +309,14 @@ class EditorWindowedNarrowedTest : EditorScreenTestBase() {
         const val WALK_MARGIN_LINES = 40
 
         /**
-         * Строка окна, выше которой курсор не ведётся страницами: страница
-         * (viewportLines − 2) на тест-экране ≈ 30 строк, так что после
-         * последнего M-v курсор остаётся вне margin, а до границы — меньше
-         * 100 нажатий C-p.
+         * Запас (в строках) между стоп-строкой страниц и margin: последняя
+         * страница обязана оставить курсор вне margin — тогда сдвиг окна
+         * делает только ходьба C-p.
          */
-        const val WALK_START_MAX_LINE = 100
+        const val PAGE_SLACK = 20
 
-        /** Страховка цикла страниц и цикла ходьбы (реально ~10 и ~30–60). */
-        const val PAGE_GUARD = 60
-        const val WALK_GUARD = 150
+        /** Страховка цикла страниц (реально ~10–12 на тест-экране). */
+        const val PAGE_GUARD = 400
 
         /** Ходьба по новому окну после сдвига. */
         const val WALK_AFTER_SHIFT = 40
