@@ -1,6 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "alibaba-token-plan/glm-5.3",
+  "model": "alibaba-token-plan/glm-5.4",
   "agents": {
     "explore": { "model": "alibaba-token-plan/deepseek-v4.1-flash#low", "steps": 12 },
     "general": { "model": "alibaba-token-plan/deepseek-v4.1-flash#high", "steps": 12 }
