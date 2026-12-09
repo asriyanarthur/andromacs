@@ -138,7 +138,11 @@ log "Итог: $TOTAL тестов суммарно, шардов с паден�
 # прогонами, EXPECTED_TOTAL не обновлялся (425 устарел). T-354 (2026-12-09):
 # сверка по @Test-аннотациям androidTest = 456 (245+211 шардов, 0 skip);
 # +3 стража повестки (emptyRegion/burstReverseCopy/burstRet, ревью M83).
-EXPECTED_TOTAL="${EXPECTED_TOTAL:-456}"
+# T-355/T-356 (2026-12-10, M84): +9 AgendaScreenTest (s/d/C-u RET/M-x
+# org-agenda-*) +2 AgendaCursorFocusTest (журнал-паритет) = 467.
+# Ревью M84 (m-2/m-5): +2 AgendaScreenTest (empty/no-op журнал, RET-pending
+# журнал) +1 AgendaCursorFocusTest (open паритет) = 470.
+EXPECTED_TOTAL="${EXPECTED_TOTAL:-470}"
 if [[ "$TOTAL" -ne "$EXPECTED_TOTAL" ]]; then
   fail "Полнота сьюта: $TOTAL ≠ ожидаемых $EXPECTED_TOTAL (потери или дубли шардов)"
   exit 1
