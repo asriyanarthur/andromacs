@@ -1313,8 +1313,13 @@ fun OutlineScreen(
 
     /** M-w: символьный регион в системный буфер + общий kill-ring (S-059 FR-4). */
     fun copyRegionCommand() {
-        val bounds = regionBounds
-        if (bounds == null) {
+        // Границы — из ЖИВЫХ mark/point (не remember-проекции): серия клавиш
+        // может обогнать рекомпозицию (урок круга 1 T-353, F-2 ревью M83).
+        val m = mark
+        val bounds = m?.let { minOf(it, point) to maxOf(it, point) }
+        // S-059 §8: пустой регион (mark == point) — no-op, копии нет
+        // (F-1 ревью M83; канон T-353 ×3 / версии T-316).
+        if (bounds == null || bounds.first == bounds.second) {
             noMarkBanner = true
             return
         }

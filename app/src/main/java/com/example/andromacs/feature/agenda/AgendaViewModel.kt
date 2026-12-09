@@ -328,7 +328,12 @@ class AgendaViewModel(
      * `invalidationSeq != loadedSeq`, so [scheduleRefresh] fires a trailing
      * reload and the last event is never lost (FR-3.3, T-129).
      */
-    fun refresh() {
+    fun refresh(previousForReanchor: AgendaUiState? = null) {
+        // D-1 (ревью M83): reanchor читает previous-раскладку КАК ОНА БЫЛА на
+        // экране — снимок на входе, ДО мутаций loading/today/now. shiftWeek
+        // передаёт снимок до смены weekOffset (иначе гибрид: новый offset +
+        // старые groups — проекция offset плывёт на чужие строки).
+        val reanchorBase = previousForReanchor ?: _state.value
         refreshDebounceJob?.cancel()
         refreshDebounceJob = null
         loadJob?.cancel()
@@ -382,7 +387,7 @@ class AgendaViewModel(
             baseGroups = groups
             val filtered = AgendaFilters.apply(groups, filter)
             _state.value = reanchored(
-                previous = _state.value,
+                previous = reanchorBase,
                 next = _state.value.copy(
                     loading = false,
                     groups = filtered,
@@ -604,8 +609,11 @@ class AgendaViewModel(
             "ui.agenda.week_shift",
             attributes = mapOf("offset" to offset.toString()),
         )
-        if (!next.queryActive && maxOf(1, offset + 1) != loadedWeekSpan) refresh()
-        else _state.value = reanchored(previous, next)
+        if (!next.queryActive && maxOf(1, offset + 1) != loadedWeekSpan) {
+            refresh(previousForReanchor = previous)
+        } else {
+            _state.value = reanchored(previous, next)
+        }
     }
 
     /**
@@ -748,6 +756,9 @@ class AgendaViewModel(
      */
     fun regionText(): String? {
         val (from, to) = regionBounds() ?: return null
+        // S-059 §8 (F-1 ревью M83): пустой регион (mark == point) — null,
+        // копия no-op (канон версии T-316 / T-353 ×3); иначе текст буфера.
+        if (from == to) return null
         return bufferOf(_state.value).text(from, to)
     }
 

@@ -91,6 +91,9 @@ class AgendaMarkRegionTest {
         // Empty region: mark == point.
         val (from, to) = viewModel.regionBounds()!!
         assertEquals(from, to)
+        // S-059 §8 (F-1 ревью M83): пустой регион — regionText null (канон
+        // версии T-316), M-w no-op; иначе "" затёр бы системный буфер.
+        assertNull(viewModel.regionText())
     }
 
     @Test

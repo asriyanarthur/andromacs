@@ -997,9 +997,30 @@ private fun OccurMatchRow(
     var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var textBounds by remember { mutableStateOf(Rect.Zero) }
     val pointColor = MaterialTheme.colorScheme.primaryContainer
-    val base = highlightedText(match.text, match.spans, findHighlights, currentHighlight)
-    // На keystroke пересобирается только эта строка (FR-5): base стабилен,
-    // меняются pointCol/regionCols.
+    // D-3 (ревью M83): base мемоизирован по стабильным ключам — на keystroke
+    // item-лямбда рекомпозирует все видимые строки (читает point), но base
+    // не пересобирается (FR-5/NFR-2); меняются только pointCol/regionCols.
+    val highlight = SpanStyle(
+        background = MaterialTheme.colorScheme.primaryContainer,
+        color = MaterialTheme.colorScheme.onPrimaryContainer,
+    )
+    val findStyle = SpanStyle(
+        background = MaterialTheme.colorScheme.secondary,
+        color = MaterialTheme.colorScheme.onSecondary,
+    )
+    val currentStyle = SpanStyle(
+        background = MaterialTheme.colorScheme.tertiaryContainer,
+        color = MaterialTheme.colorScheme.onTertiaryContainer,
+    )
+    val base = remember(
+        match.text, match.spans, findHighlights, currentHighlight,
+        highlight, findStyle, currentStyle,
+    ) {
+        highlightedText(
+            match.text, match.spans, findHighlights, currentHighlight,
+            highlight, findStyle, currentStyle,
+        )
+    }
     val display = remember(base, pointCol, regionCols, pointColor) {
         withPointRegionSpans(
             base, pointCol, regionCols,
@@ -1063,25 +1084,17 @@ private fun OccurMatchRow(
  * spans win over earlier ones on overlap, so the layering never breaks the
  * text or the line numbers.
  */
-@Composable
+// D-3 (ревью M83): не @Composable — стили передаёт вызывающий (читает тему),
+// чтобы base мемоизировался remember по стабильным ключам (FR-5/NFR-2).
 private fun highlightedText(
     text: String,
     spans: List<SearchHighlightSpan>,
     findHighlights: List<IntRange>,
     currentHighlight: IntRange?,
+    highlight: SpanStyle,
+    findStyle: SpanStyle,
+    currentStyle: SpanStyle,
 ): AnnotatedString {
-    val highlight = SpanStyle(
-        background = MaterialTheme.colorScheme.primaryContainer,
-        color = MaterialTheme.colorScheme.onPrimaryContainer,
-    )
-    val findStyle = SpanStyle(
-        background = MaterialTheme.colorScheme.secondary,
-        color = MaterialTheme.colorScheme.onSecondary,
-    )
-    val currentStyle = SpanStyle(
-        background = MaterialTheme.colorScheme.tertiaryContainer,
-        color = MaterialTheme.colorScheme.onTertiaryContainer,
-    )
     return buildAnnotatedString {
         append(text)
         for (span in spans) {

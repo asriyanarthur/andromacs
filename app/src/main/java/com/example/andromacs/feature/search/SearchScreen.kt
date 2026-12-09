@@ -912,7 +912,15 @@ private fun ContentResultRow(
     var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var textBounds by remember { mutableStateOf(Rect.Zero) }
     val pointColor = MaterialTheme.colorScheme.primaryContainer
-    val base = highlightedText(hit.text, hit.spans)
+    // D-3 (ревью M83): base мемоизирован — keystroke не пересобирает
+    // AnnotatedString видимых строк (FR-5/NFR-2, канон повестки/outline).
+    val highlight = SpanStyle(
+        background = MaterialTheme.colorScheme.primaryContainer,
+        color = MaterialTheme.colorScheme.onPrimaryContainer,
+    )
+    val base = remember(hit.text, hit.spans, highlight) {
+        highlightedText(hit.text, hit.spans, highlight)
+    }
     val display = remember(base, pointCol, regionCols, pointColor) {
         withPointRegionSpans(
             base, pointCol, regionCols,
@@ -972,12 +980,13 @@ private fun ContentResultRow(
     }
 }
 
-@Composable
-private fun highlightedText(text: String, spans: List<SearchHighlightSpan>): AnnotatedString {
-    val highlight = SpanStyle(
-        background = MaterialTheme.colorScheme.primaryContainer,
-        color = MaterialTheme.colorScheme.onPrimaryContainer,
-    )
+// D-3 (ревью M83): не @Composable — стиль передаёт вызывающий, base
+// мемоизируется remember (FR-5/NFR-2).
+private fun highlightedText(
+    text: String,
+    spans: List<SearchHighlightSpan>,
+    highlight: SpanStyle,
+): AnnotatedString {
     return buildAnnotatedString {
         append(text)
         for (span in spans) {
@@ -1022,7 +1031,14 @@ private fun SearchResultRow(
     var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var textBounds by remember { mutableStateOf(Rect.Zero) }
     val pointColor = MaterialTheme.colorScheme.primaryContainer
-    val title = highlightedTitle(result.headline, query, mode)
+    // D-3 (ревью M83): мемоизация base-спанов заголовка (FR-5/NFR-2).
+    val highlight = SpanStyle(
+        background = MaterialTheme.colorScheme.primaryContainer,
+        color = MaterialTheme.colorScheme.onPrimaryContainer,
+    )
+    val title = remember(result.headline, query, mode, highlight) {
+        highlightedTitle(result.headline, query, mode, highlight)
+    }
     val display = remember(title, pointCol, regionCols, pointColor) {
         withPointRegionSpans(
             title, pointCol, regionCols,
@@ -1100,19 +1116,15 @@ private fun SearchResultRow(
     }
 }
 
-@Composable
+// D-3 (ревью M83): не @Composable — мемоизация целиком на вызывающем
+// (remember по headline/query/mode/стиль), FR-5/NFR-2.
 private fun highlightedTitle(
     title: String,
     query: String,
     mode: SearchMode,
+    highlight: SpanStyle,
 ): AnnotatedString {
-    val spans = remember(title, query, mode) {
-        SearchHighlighter.spans(title, SearchQuery(query, mode = mode))
-    }
-    val highlight = SpanStyle(
-        background = MaterialTheme.colorScheme.primaryContainer,
-        color = MaterialTheme.colorScheme.onPrimaryContainer,
-    )
+    val spans = SearchHighlighter.spans(title, SearchQuery(query, mode = mode))
     return buildAnnotatedString {
         append(title)
         for (span in spans) {

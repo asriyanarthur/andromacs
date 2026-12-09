@@ -1,5 +1,7 @@
 package com.example.andromacs.feature.agenda
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -2453,6 +2455,7 @@ class AgendaScreenTest {
         viewState: Boolean = true,
         killRing: KillRing? = null,
         viewMode: AgendaViewMode = AgendaViewMode.DATES,
+        onOpen: (String, Int, Boolean) -> Unit = { _, _, _ -> },
     ): () -> AgendaUiState {
         // Состояние живёт в тесте: после performKeyInput читаем свежий снимок.
         // Создаётся ДО композиции — mutableStateOf внутри composition без
@@ -2478,8 +2481,14 @@ class AgendaScreenTest {
                     onClearMark = { state = state.copy(mark = null) },
                     regionText = {
                         val m = state.mark ?: return@AgendaScreen null
+                        // S-059 §8 (F-1 ревью M83): пустой регион — null,
+                        // зеркало канона VM/версии (иначе "" затёр бы буфер).
+                        if (m == state.point) return@AgendaScreen null
                         bufferOf(state).text(minOf(m, state.point), maxOf(m, state.point))
                     },
+                    // D-2 (ревью M83): живое состояние теста — зеркало route.
+                    liveState = { state },
+                    onOpen = onOpen,
                     killRing = killRing,
                 )
             }
@@ -2528,6 +2537,67 @@ class AgendaScreenTest {
         )
         pressKeyWithModifier(Key.W, alt = true)
         composeRule.onNodeWithTag("agenda-no-mark").assertIsDisplayed()
+    }
+
+    @Test
+    fun region_emptyRegion_mwIsNoOp() {
+        // S-059 §8 (F-1 ревью M83): mark == point — M-w no-op: системный буфер
+        // НЕ затирается, mark не снимается, баннер; ring пуст (guard KillRing).
+        val ring = KillRing()
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newPlainText("m83-gate", "SENTINEL"))
+        setRegionContent(
+            AgendaGroups(today = (0 until 3).map { entry("Row $it", line = it) }),
+            killRing = ring,
+        )
+        pressKeyWithModifier(Key.Spacebar, ctrl = true)
+        pressKeyWithModifier(Key.W, alt = true)
+        composeRule.onNodeWithTag("agenda-no-mark").assertIsDisplayed()
+        composeRule.runOnIdle { assertTrue("копии нет", ring.isEmpty()) }
+        // mark НЕ снят (no-op): modeline региона (0 символов) на месте.
+        composeRule.onNodeWithTag("agenda-mark-modeline").assertIsDisplayed()
+        assertEquals(
+            "SENTINEL",
+            clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString(),
+        )
+    }
+
+    @Test
+    fun region_burstReverseCopy_leavesPointAtLiveCopyEnd() {
+        // D-2 (ревью M83): burst БЕЗ waitForIdle — границы копии из живого
+        // состояния; point в конце копии (= mark при обратном выделении,
+        // S-059 FR-4), не в устаревшем снимке композиции.
+        val ring = KillRing()
+        val stateOf = setRegionContent(
+            AgendaGroups(today = (0 until 3).map { entry("Row $it", line = it) }),
+            killRing = ring,
+        )
+        performKeyInput(KeyCode.N)
+        performKeyInput(KeyCode.N)
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        performKeyInput(KeyCode.P)
+        performKeyInput(KeyCode.P)
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        val s = stateOf()
+        val expected = bufferOf(s).text(rowOffset(s, 0), rowOffset(s, 2))
+        assertEquals(expected, ring.head())
+        assertEquals(rowOffset(s, 2), s.point)
+    }
+
+    @Test
+    fun ret_burstAfterMotion_opensRowUnderLivePoint() {
+        // D-2 (ревью M83): N+ENTER без idle — RET открывает строку под ЖИВЫМ
+        // point (Row1), не под снимком композиции (Row0).
+        var opened: Pair<String, Int>? = null
+        setRegionContent(
+            AgendaGroups(today = (0 until 3).map { entry("Row $it", line = it) }),
+            onOpen = { path, line, _ -> opened = path to line },
+        )
+        performKeyInput(KeyCode.N)
+        performKeyInput(KeyCode.ENTER)
+        composeRule.waitForIdle()
+        assertEquals("a.org" to 1, opened)
     }
 
     @Test

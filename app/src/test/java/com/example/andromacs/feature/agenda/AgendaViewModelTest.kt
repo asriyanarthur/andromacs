@@ -411,6 +411,39 @@ class AgendaViewModelTest {
     }
 
     @Test
+    fun `week shift reanchor reads the on-screen previous layout, not a hybrid`() = runTest {
+        // D-1 (ревью M83): previous для reanchor — раскладка КАК ОНА БЫЛА на
+        // экране (старый weekOffset + старые groups). Гибрид (новый offset +
+        // старые groups) не содержит THIS_WEEK-строки W → offset W проецируется
+        // на NO_DATE-строку N и point следует за чужой identity. Паритет
+        // key-based reanchor S-053 FR-8: W ушла из окна → ordinal-кламп на W2.
+        val t = row(1, title = "T")
+        val w = row(5, due = today.plusDays(3), title = "W")
+        val w2 = row(91, due = today.plusDays(9), title = "W2")
+        val n = row(9, title = "N").copy(dueDate = null, isToday = false, isThisWeek = false)
+        val first = AgendaGroups(today = listOf(t), thisWeek = listOf(w), noDate = listOf(n))
+        val second = AgendaGroups(today = listOf(t), thisWeek = listOf(w2), noDate = listOf(n))
+        val repository = object : AgendaRepository {
+            override suspend fun load(today: LocalDate, weekEnd: LocalDate): AgendaGroups =
+                if (weekEnd <= today.plusDays(7)) first else second
+        }
+        val viewModel = viewModel(repository, testScheduler)
+        viewModel.refresh()
+        advanceUntilIdle()
+        viewModel.setViewMode(AgendaViewMode.WEEK)
+        viewModel.setPoint(viewModel.rowOffset(5)) // point на THIS_WEEK-строке W
+        assertNull(viewModel.state.value.mark)
+
+        viewModel.nextWeek() // span 1→2 → reload с расширенным окном
+        advanceUntilIdle()
+
+        // W (due today+3) не отображается в неделе 2: ordinal-кламп на вторую
+        // строку задач новой раскладки (W2), а не follow за NO_DATE-строкой N.
+        assertEquals(viewModel.rowOffset(91), viewModel.state.value.point)
+        assertNull(viewModel.state.value.mark)
+    }
+
+    @Test
     fun `week navigation in query mode shifts presentation without reload`() = runTest {
         val repository = FakeAgendaRepository().apply {
             groups = AgendaGroups(today = listOf(entry("Native")))

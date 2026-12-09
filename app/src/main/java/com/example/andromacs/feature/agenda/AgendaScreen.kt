@@ -383,6 +383,7 @@ fun AgendaRoute(
         onSetMark = { viewModel.setMark() },
         onClearMark = { viewModel.clearMark() },
         regionText = { viewModel.regionText() },
+        liveState = { viewModel.state.value },
         killRing = killRing,
         onTodoAtCursor = { source ->
             val entry = viewModel.cursorEntry()
@@ -508,6 +509,14 @@ fun AgendaScreen(
     onSetMark: () -> Boolean = { false },
     onClearMark: () -> Unit = {},
     regionText: () -> String? = { null },
+    /**
+     * D-2 (ревью M83): ЖИВОЕ состояние VM для обработчиков команд (границы
+     * копии, строка под point для RET, IME-гейт mark). Серия инъекций обгоняет
+     * рекомпозицию — composition-снимок [state] в замыкании устаревает
+     * (паттерн T-353: живые делегаты). Route wireит `{ viewModel.state.value }`;
+     * дефолт — снимок композиции (прямые вызовы/тесты с waitForIdle).
+     */
+    liveState: () -> AgendaUiState = { state },
     /**
      * Сессионный kill-ring приложения (S-059 NFR-2, T-322): `M-w` кладёт
      * копию строк региона сюда (и в системный буфер). `null` (прямые
@@ -665,7 +674,9 @@ fun AgendaScreen(
      * header / no rows → inert: nothing opens, nothing journalled (S-053 §7/§9).
      */
     val openRowAtCursor: (String) -> Unit = open@{ source ->
-        val line = buffer.rowOf(state.point)
+        // D-2 (ревью M83): живой point — RET в burst после движений открывает
+        // строку под ТЕКУЩИМ point, не под снимком композиции.
+        val line = buffer.rowOf(liveState().point)
         val entry = (layoutItems.getOrNull(line) as? AgendaLayoutItem.Row)?.entry
             ?: return@open
         AppLog.event(
@@ -1028,8 +1039,11 @@ fun AgendaScreen(
             return false
         }
         // Границы снять ДО очистки mark (нормализация как в regionBounds).
-        val m = state.mark
-        val bounds = m?.let { minOf(it, state.point) to maxOf(it, state.point) }
+        // D-2 (ревью M83): живое состояние, не снимок композиции — burst
+        // клавиш иначе ставит point не в конец копии (S-059 FR-4).
+        val live = liveState()
+        val m = live.mark
+        val bounds = m?.let { minOf(it, live.point) to maxOf(it, live.point) }
         clipboard.setText(AnnotatedString(text))
         // T-322 (OQ-053): копия идёт и в общий ring приложения — редактор
         // вставит её `C-y` (один kill-ring на сессию, как в Emacs).
@@ -1263,7 +1277,7 @@ fun AgendaScreen(
             "kill-ring-save" -> copyRegionCommand(src)
             // Легаси-псевдонимы безмодификаторного IME (см. KDoc выше).
             "ime-set-mark" -> setMarkCommand(src)
-            "ime-kill-ring-save" -> if (state.mark != null) copyRegionCommand(src)
+            "ime-kill-ring-save" -> if (liveState().mark != null) copyRegionCommand(src)
             "ime-keyboard-quit" -> if (state.mark != null) clearRegionCommand(src)
         }
     }

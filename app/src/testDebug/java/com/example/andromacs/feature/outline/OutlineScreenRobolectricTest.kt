@@ -2513,6 +2513,38 @@ class OutlineScreenRobolectricTest {
     }
 
     @Test
+    fun emptyRegion_mwIsNoOp() {
+        // S-059 §8 (F-1 ревью M83): mark == point — M-w no-op: копии нет,
+        // баннер, mark НЕ снимается (канон T-353 ×3 / версии T-316).
+        val ring = KillRing()
+        composeRule.setContent { LoadedOutline(killRing = ring) }
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        // idle МЕЖДУ клавишами: иначе stale remember-проекция (F-2) маскирует
+        // F-1 (bounds=null → баннер вместо копии пустого региона).
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-no-mark").assertIsDisplayed()
+        composeRule.runOnIdle { assertTrue("копии нет", ring.isEmpty()) }
+        composeRule.onNodeWithTag("outline-mark-modeline").assertIsDisplayed()
+    }
+
+    @Test
+    fun burstCopy_readsLiveMarkPointNotRememberProjection() {
+        // F-2 (ревью M83): C-SPC + 5×C-f + M-w БЕЗ waitForIdle — копия живого
+        // региона [0,5); stale remember-проекция дала бы null → копии нет.
+        val ring = KillRing()
+        composeRule.setContent { LoadedOutline(killRing = ring) }
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        repeat(5) { performKeyInput(KeyCode.F, ctrl = true) }
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals("* TOD", ring.head()) }
+    }
+
+    @Test
     fun rowMenu_closesWhenOwnerRowShiftsOnReload() {
         // Ревью T-352 D-10: identity владельца меню — содержимое slice, а не
         // startLine: после вставки строки выше прежний номер занимает ДРУГАЯ
