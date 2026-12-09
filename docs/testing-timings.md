@@ -30,6 +30,12 @@
 
 | Дата | Прогон / объём | Длительность | Заверш. | Результат | Примечание |
 |---|---|---|---|---|---|
+| 2026-12-09 | T-354 круг 1: check.sh тёплый | 1 м 10 с | 22:4x | SUCCESS | JVM+lint+assemble, кэш |
+| 2026-12-09 | T-354: visual sanity повестка light/dark (`visual-sanity.sh`) | 15 с | 22:43 | PASS | спан point виден в обоих режимах |
+| 2026-12-09 | T-354: Maestro точечный 00,30,105 (visual-подводка) | 2 м 04 с | 22:46 | 3/3 | outline/clocktable сняты zz-флоу + adb (scratch вне сьюта) |
+| 2026-12-09 | T-354 круг 1: JVM `:app`+`:core:editor` после фиксов ревью | 22 с | 23:0x | green | +D-1 week-shift, +F-1 guard, +2 Robolectric outline |
+| 2026-12-09 | T-354 круг 1: мутационный контроль (откат VM/outline фиксов) | 16 с + 14 с | 23:1x | 3+2 красных (ожидаемо) | outline emptyRegion маскировался F-2 stale → idle между клавишами в страже |
+| 2026-12-09 | T-354 круг 1: connected R-INSTR 5 классов (162) | **3 м 01 с** | 23:1x | 162/0 | Agenda/Occur/Search/Outline/SharedKillRing после фиксов F-1/F-2/D-1/D-2/D-3 |
 | 2026-12-09 | unit `:app` полный (1355–1360), тёплый | **15 с** green; 56 с–1 м 43 с с падениями до фикса | 15:3x | 1360/0 | до фикса Robolectric-мусор от always-on распаковки (T-347) давал падения и ×4 время |
 | 2026-12-09 | unit `:core:emacs` (151→160) | ~4–6 с | 16:5x | 160/0 | +EmacsEngineProviderTest 14 (T-348) |
 | 2026-12-09 | unit `:core:editor` ListBufferTest (6) | ~1–2 с | 16:0x | 6/0 | T-351, мутационный контроль 5/6 красных |
