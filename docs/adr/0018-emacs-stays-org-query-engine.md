@@ -104,7 +104,7 @@ write-path capture/refile/export) до сих пор `draft`? Рассмотре
 - [ADR-0017](0017-rust-only-parser-emacs-for-the-tail.md) — Rust — единственный
   парсер; Emacs остаётся в APK (§3 — подтверждён этой ADR).
 - [ADR-0012](0012-bundle-emacs-binary.md) — встроенный бинарник; GPLv3.
-- [ADR-0005](0005-emacs-is-optional-sidecar.md) — движок опционален; базовый UX
+- ADR-0005 (файл удалён 2026-12-09; решение отменено ADR-0024) — движок опционален; базовый UX
   от него не зависит.
 - [S-016](../specs/S-016-emacs-sidecar-for-unsupported-org-semantics.md) —
   «хвост» через sidecar (`draft`, остаётся draft).

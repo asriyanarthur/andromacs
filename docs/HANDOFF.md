@@ -42,8 +42,10 @@
 2. Затем [T-346](tasks/T-346-git-perf-outcome-reflock.md) (git perf-outcome и
    ref-lock), затем фазы B/C [P-006](proposals/P-006-everything-is-a-buffer.md)
    (спеки S-061, S-062 — по решениям proposal).
-3. Любой ответ с tool-вызовами — таблица ходов `ход | токены in/out/reas |
-   длительность | конец` (`scripts/turn-report.sh`; docs/15 п.9 режимов).
+3. Любой ответ с tool-вызовами — таблица только последнего хода
+   `ход | модель | токены in/out/reas | длительность | конец`, строки по
+   моделям и подзадачам (`scripts/turn-report.sh`; полная история для
+   анализа — `--history`; docs/15 п.9 режимов).
 
 ## Машинные заметки
 

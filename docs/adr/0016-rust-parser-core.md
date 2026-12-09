@@ -226,6 +226,6 @@ export); реализация — по спека
 - [ADR-0014](0014-performance-as-a-product-goal.md) — бюджеты и требования NFR-08…NFR-13.
 - [ADR-0009](0009-pure-jvm-core-modules.md) — чистые JVM-модули; Rust-ядро — тоже
   чистый (без Android), тестируется cargo-тестами и JVM-тестами через JNI.
-- [ADR-0005](0005-emacs-is-optional-sidecar.md) — Emacs не обязателен; Rust-ядро
+- ADR-0005 (файл удалён 2026-12-09; решение отменено ADR-0024) — Emacs не обязателен; Rust-ядро
   делает это правило реальным.
 - [T-081…T-089](../tasks/) — задачи по этапам.

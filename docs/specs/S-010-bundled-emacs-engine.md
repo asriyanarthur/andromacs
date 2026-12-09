@@ -4,7 +4,7 @@
 - **Статус:** implemented (T-057…T-061 done; handshake проверен на эмуляторе
   arm64; x86_64 собран, но не запускался)
 - **Связанные ADR:** [0012](../adr/0012-bundle-emacs-binary.md) (accepted),
-  [0005](../adr/0005-emacs-is-optional-sidecar.md),
+  0005 (файл удалён 2026-12-09; решение отменено ADR-0024),
   [0006](../adr/0006-no-full-file-shuttling-to-emacs.md),
   [0010](../adr/0010-no-network-in-mvp.md)
 - **Milestone:** M10

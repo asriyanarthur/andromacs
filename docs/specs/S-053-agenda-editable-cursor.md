@@ -12,7 +12,7 @@
   модель/VM), [0019](../adr/0019-typed-navigation-stack.md) (typed-навигация),
   [0013](../adr/0013-event-log-and-performance-counters.md) (журнал),
   [0023](../adr/0023-engine-computes-app-writes.md) (пишет приложение,
-  save-pipeline), [0005](../adr/0005-emacs-is-optional-sidecar.md) (фича
+  save-pipeline), 0005 (файл удалён 2026-12-09; решение отменено ADR-0024) (фича
   нативная, Emacs-sidecar НЕ требуется). Новый ADR не нужен: архитектура не
   меняется — добавляется UI-слой курсора и клавиш поверх существующих
   pure-функций презентации.

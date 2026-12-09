@@ -6,7 +6,7 @@
 > OQ-050).
 
 Спецификация: [docs/specs/S-008-emacs-bridge-protocol.md](specs/S-008-emacs-bridge-protocol.md).
-ADR: [0005](adr/0005-emacs-is-optional-sidecar.md), [0006](adr/0006-no-full-file-shuttling-to-emacs.md).
+ADR: 0005 (файл удалён 2026-12-09; решение отменено ADR-0024), [0006](adr/0006-no-full-file-shuttling-to-emacs.md).
 
 ## Статус
 

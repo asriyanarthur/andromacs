@@ -8,7 +8,7 @@
 | 2026-10-28 | Доступ к файлам через SAF + приватное зеркало; без MANAGE_EXTERNAL_STORAGE | [0002](adr/0002-use-saf-with-private-mirror.md) | accepted |
 | 2026-10-28 | Файлы `.org` — единственный источник правды | [0003](adr/0003-org-files-are-source-of-truth.md) | accepted |
 | 2026-10-28 | Room — только кэш/индекс, пересоздаваемый | [0004](adr/0004-room-is-cache-only.md) | accepted |
-| 2026-10-28 | Emacs — опциональный sidecar, не обязателен для базового UX | [0005](adr/0005-emacs-is-optional-sidecar.md) | superseded by [0024](adr/0024-emacs-mandatory-and-always-on.md) (2026-12-06) |
+| 2026-10-28 | Emacs — опциональный sidecar, не обязателен для базового UX | 0005 (файл удалён 2026-12-09; решение отменено ADR-0024) | superseded by [0024](adr/0024-emacs-mandatory-and-always-on.md) (2026-12-06) |
 | 2026-10-28 | Запрет прогона целых файлов в Emacs на каждое действие | [0006](adr/0006-no-full-file-shuttling-to-emacs.md) | accepted |
 | 2026-10-28 | Процесс разработки — SDD | [0007](adr/0007-sdd-workflow.md) | accepted |
 | 2026-10-28 | Toolchain: AGP 8.13.2, Gradle 8.14.6, Kotlin 2.3.21, Compose BOM 2026.01.01, compileSdk/targetSdk 36, minSdk 26; Room без KSP до M5 | [0008](adr/0008-toolchain-and-versions.md) | accepted (KSP-часть обновлена 2026-10-29) |
@@ -34,4 +34,4 @@
 
 | Дата | Решение | ADR | Статус |
 |---|---|---|---|
-| 2026-12-06 | Emacs — опциональный sidecar, не обязателен для базового UX | [0005](adr/0005-emacs-is-optional-sidecar.md) | superseded by [0024](adr/0024-emacs-mandatory-and-always-on.md) |
+| 2026-12-06 | Emacs — опциональный sidecar, не обязателен для базового UX | 0005 (файл удалён 2026-12-09; решение отменено ADR-0024) | superseded by [0024](adr/0024-emacs-mandatory-and-always-on.md) |

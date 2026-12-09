@@ -10,7 +10,7 @@
   не жёсткие Emacs `%-12:c`)
 - **Связанные ADR:** [0009](../adr/0009-pure-jvm-core-modules.md) (чистые
   JVM-модули), [0021](../adr/0021-bundled-monospace-font.md) (Roboto Mono),
-  [0005](../adr/0005-emacs-is-optional-sidecar.md) (движок не требуется),
+  0005 (файл удалён 2026-12-09; решение отменено ADR-0024) (движок не требуется),
   [0017](../adr/0017-rust-only-parser-emacs-for-the-tail.md) (модель не меняется). Новый ADR не
   нужен: меняется только презентация/UI поверх существующей модели.
 - **Milestone:** M76 (план)

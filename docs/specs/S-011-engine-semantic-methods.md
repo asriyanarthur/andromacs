@@ -10,7 +10,7 @@
   org-clocktable, scope файл/все, block сегодня/неделя); версия моста 7 —
   [S-045](S-045-org-clocktable.md), T-258.
 - **Связанные ADR:** [0012](../adr/0012-bundle-emacs-binary.md) (accepted),
-  [0005](../adr/0005-emacs-is-optional-sidecar.md),
+  0005 (файл удалён 2026-12-09; решение отменено ADR-0024),
   [0006](../adr/0006-no-full-file-shuttling-to-emacs.md),
   [0010](../adr/0010-no-network-in-mvp.md)
 - **Связанные спеки:** [S-008](S-008-emacs-bridge-protocol.md) (протокол),

@@ -12,7 +12,7 @@
   deepseek 4.1 flash (selectel), последовательно (R-PARALLEL).
 - **Связанные ADR:** [0018](../adr/0018-emacs-stays-org-query-engine.md)
   (org-запросы — только движок; нативный MATCH-матчер отложен),
-  [0005](../adr/0005-emacs-is-optional-sidecar.md) (движок опционален),
+  0005 (файл удалён 2026-12-09; решение отменено ADR-0024) (движок опционален),
   [0003](../adr/0003-org-files-are-source-of-truth.md) (файл — источник
   правды), [0007](../adr/0007-sdd-workflow.md) (SDD). Новый ADR не нужен:
   аддитивный wire-метод + настройка по паттерну S-021 (`todo_keywords`).
