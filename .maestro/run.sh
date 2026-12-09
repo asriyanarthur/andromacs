@@ -271,10 +271,34 @@ seed_device() {
 
   # Повтор при ошибке: сразу после старта эмулятора медиахранилище может быть
   # ещё не готов и adb отвечает «Operation not permitted».
+  # T-342 (C4): push только ИЗМЕНЁННЫХ файлов — один md5-проход по устройству,
+  # push диффа (большинство флоу не меняют большинство фикстур; home.org —
+  # мегабайты). После push — touch всех *.org одним batch-командой: drawer
+  # сортирует по mtime desc (T-246), diff-push без touch сломал бы тай-брейк
+  # по имени. Full (initial seed) пушит всё как раньше.
+  local -a PUSH_FILES PERF_PUSH
+  local DEVICE_MD5 name local_md5
+  PUSH_FILES=()
+  PERF_PUSH=()
+  DEVICE_MD5=""
+  if [[ "$mode" != "full" ]]; then
+    DEVICE_MD5="$(adb -s "$DEVICE" shell "cd '$SEED_ABS' && md5sum *.org 2>/dev/null" | tr -d '\r')"
+  fi
+  for f in "$FIXTURES_STAGE"/*.org; do
+    [[ -e "$f" ]] || continue
+    if [[ "$mode" == "full" ]]; then
+      PUSH_FILES+=("$f")
+    else
+      name="$(basename "$f")"
+      local_md5="$(md5 -q "$f")"
+      grep -q "^$local_md5  $name\$" <<< "$DEVICE_MD5" || PUSH_FILES+=("$f")
+    fi
+  done
   PUSHED=0
   for attempt in 1 2 3 4 5; do
-    if adb -s "$DEVICE" push "$FIXTURES_STAGE/." "/sdcard/Documents/$SEED_DIR/" \
-         > "$OUT_DIR/push.log" 2>&1; then
+    if [[ ${#PUSH_FILES[@]} -eq 0 ]]; then PUSHED=1; break; fi
+    if adb -s "$DEVICE" push "${PUSH_FILES[@]}" "/sdcard/Documents/$SEED_DIR/" \
+         >> "$OUT_DIR/push.log" 2>&1; then
       PUSHED=1
       break
     fi
@@ -285,11 +309,26 @@ seed_device() {
 
   # Реальный пользовательский файл для замеров производительности (не в git):
   # если он есть — кладём его рядом с фикстурами, чтобы флоу 40 открыл его.
+  # T-342: тоже diff-push (home.org — самый большой файл seed'а).
   if [[ -d "$PERF_DIR" ]] && compgen -G "$PERF_DIR/*.org" > /dev/null; then
-    log "Перф-файл → /sdcard/Documents/$SEED_DIR"
-    adb -s "$DEVICE" push "$PERF_DIR/." "/sdcard/Documents/$SEED_DIR/" >> "$OUT_DIR/push.log" 2>&1 \
-      || fail "Не удалось загрузить перф-файл (продолжаем без него)"
+    for f in "$PERF_DIR"/*.org; do
+      [[ -e "$f" ]] || continue
+      if [[ "$mode" == "full" ]]; then
+        PERF_PUSH+=("$f")
+      else
+        name="$(basename "$f")"
+        local_md5="$(md5 -q "$f")"
+        grep -q "^$local_md5  $name\$" <<< "$DEVICE_MD5" || PERF_PUSH+=("$f")
+      fi
+    done
+    if [[ ${#PERF_PUSH[@]} -gt 0 ]]; then
+      log "Перф-файл → /sdcard/Documents/$SEED_DIR (${#PERF_PUSH[@]} шт.)"
+      adb -s "$DEVICE" push "${PERF_PUSH[@]}" "/sdcard/Documents/$SEED_DIR/" >> "$OUT_DIR/push.log" 2>&1 \
+        || fail "Не удалось загрузить перф-файл (продолжаем без него)"
+    fi
   fi
+  # Единый mtime всех *.org (T-342, см. выше) — один batch-вызов.
+  adb -s "$DEVICE" shell "cd '$SEED_ABS' && touch *.org" >/dev/null 2>&1 || true
 
   # large-edit.org — только в full (см. комментарий к функции).
   [[ "$mode" == "full" ]] || return 0
