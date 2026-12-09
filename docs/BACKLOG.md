@@ -17,7 +17,11 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
-| [T-346](tasks/T-346-git-perf-outcome-reflock.md) git perf-outcome + ref-lock (follow-up ревью P-007) | [ревью P-007](reviews/P-007-test-speedup-review.md) m-5/m-7 | сопровождение | todo |
+| [T-346](tasks/T-346-git-perf-outcome-reflock.md) git perf-outcome + ref-lock (follow-up ревью P-007) | [ревью P-007](reviews/P-007-test-speedup-review.md) m-5/m-7 | сопровождение | in-progress |
+| [T-347](tasks/T-347-emacs-always-on-model-launch.md) Emacs всегда включён: модель, запуск, экран настроек | [S-063](specs/S-063-emacs-always-on.md) FR-1, FR-2, FR-6 | M82 | todo |
+| [T-348](tasks/T-348-emacs-autorestart-settings.md) автоперезапуск движка и статус в настройках | [S-063](specs/S-063-emacs-always-on.md) FR-3…FR-5 | M82 | todo |
+| [T-349](tasks/T-349-emacs-always-on-gate.md) тесты, флоу, полный гейт, деплой пакета | [S-063](specs/S-063-emacs-always-on.md) FR-7, гейт | M82 | todo |
+| [T-350](tasks/T-350-emacs-always-on-docs.md) чистка документации пакета | [S-063](specs/S-063-emacs-always-on.md) FR-8 | M82 | todo |
 
 > Пакет P-007 «ускорение тестов, этап 2» **закрыт 2026-12-09**: все задачи
 > T-338…T-344 + дефект T-345; ревью 0 blocker/2 major/12 minor — M-1/M-2
@@ -49,11 +53,14 @@
   [T-339](tasks/T-339-maestro-drift-flows.md) (Maestro 43/43); дальше —
   спеки фаз B/C (S-061/S-062) после P-008.
 
-Решение без кода (2026-12-06, ред. 2026-12-09):
-[ADR-0024](adr/0024-emacs-mandatory-and-always-on.md) — Emacs всегда включён;
-реализация — [P-008](proposals/P-008-emacs-always-on.md) (`proposed`, ждёт
-«ок»). Порядок работ: P-008 → T-346 → фазы B/C
-[P-006](proposals/P-006-everything-is-a-buffer.md) (владелец, 2026-12-09).
+Пакет [P-008](proposals/P-008-emacs-always-on.md) «Emacs всегда включён» —
+«ок» владельца 2026-12-09; спека [S-063](specs/S-063-emacs-always-on.md)
+(`accepted`), задачи T-347…T-350 созданы (R-TASK), реализация идёт.
+Реализация [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md) — Emacs всегда
+включён. Порядок работ (владелец, 2026-12-09: «порядок определи сам»;
+выбрано primary): T-346 → P-008 → фазы B/C
+[P-006](proposals/P-006-everything-is-a-buffer.md) (спеки S-061/S-062 — по
+решениям proposal; номера milestone — после M82).
 M75 (T-303) закрыт 2026-12-05 («принимаю»);
 M73 (S-054) и M74 (T-302) — [архив](history/milestones/README.md).
 
