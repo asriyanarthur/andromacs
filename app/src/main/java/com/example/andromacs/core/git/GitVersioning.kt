@@ -60,6 +60,10 @@ enum class HistoryStatus {
  *   performed inside the mirror mutex (the save callback does not commit);
  * - nothing here throws: settings/IO/JGit failures become a `git.error`
  *   journal event, save and sync keep working (FR-H);
+ * - perf records follow the returned value (T-346): `Failed`/`Corrupt` →
+ *   `outcome=failure`; a commit skipped because the history is off is a
+ *   no-op (`outcome=success`); a settings/open error during a commit
+ *   attempt is a `failure` next to its `git.error` line;
  * - history is a no-op while the mirror is off, no folder is selected, the
  *   mirror directory does not exist or `git_history_enabled` is off — the
  *   setting is read again on every operation, so switching it off stops
@@ -186,10 +190,16 @@ class GitVersioning(
         limit: Int = GitHistory.DEFAULT_HISTORY_LIMIT,
     ): HistoryResult {
         return try {
-            AppLog.measureSuspend(PERF_HISTORY, mapOf(ATTR_OPERATION to OP_HISTORY)) {
+            // T-346: failures come back as values (FR-H) — the perf outcome
+            // follows the returned result.
+            AppLog.measureSuspend<HistoryResult>(
+                PERF_HISTORY,
+                mapOf(ATTR_OPERATION to OP_HISTORY),
+                outcomeOf = { result -> perfOutcome(result) },
+            ) {
                 gitMutex.withLock {
                     withContext(ioDispatcher) {
-                        val history = historyForCurrentRoot()
+                        val history = (historyForCurrentRoot() as? HistoryLookup.Open)?.history
                             ?: return@withContext HistoryResult.Failed(UNAVAILABLE_MESSAGE)
                         history.history(relativePath, limit).also { logResult(OP_HISTORY, it) }
                     }
@@ -206,10 +216,16 @@ class GitVersioning(
     /** Bytes of [relativePath] in [commitHash] (T-194); never throws. */
     suspend fun content(relativePath: String, commitHash: String): ContentResult {
         return try {
-            AppLog.measureSuspend(PERF_CONTENT, mapOf(ATTR_OPERATION to OP_CONTENT)) {
+            // T-346: the outcome follows the returned result; `Missing` is an
+            // answer, not an error.
+            AppLog.measureSuspend<ContentResult>(
+                PERF_CONTENT,
+                mapOf(ATTR_OPERATION to OP_CONTENT),
+                outcomeOf = { result -> perfOutcome(result) },
+            ) {
                 gitMutex.withLock {
                     withContext(ioDispatcher) {
-                        val history = historyForCurrentRoot()
+                        val history = (historyForCurrentRoot() as? HistoryLookup.Open)?.history
                             ?: return@withContext ContentResult.Failed(UNAVAILABLE_MESSAGE)
                         history.content(relativePath, commitHash).also { logResult(OP_CONTENT, it) }
                     }
@@ -239,10 +255,15 @@ class GitVersioning(
      */
     suspend fun resetHistory(): CommitResult {
         return try {
-            AppLog.measureSuspend(PERF_COMMIT, mapOf(ATTR_TRIGGER to RESET_TRIGGER)) {
+            // T-346 (m-5): a failed reset is a value too (FR-H).
+            AppLog.measureSuspend<CommitResult>(
+                PERF_COMMIT,
+                mapOf(ATTR_TRIGGER to RESET_TRIGGER),
+                outcomeOf = { result -> perfOutcome(result) },
+            ) {
                 gitMutex.withLock {
                     withContext(ioDispatcher) {
-                        val history = historyForCurrentRoot()
+                        val history = (historyForCurrentRoot() as? HistoryLookup.Open)?.history
                             ?: return@withContext CommitResult.Failed(UNAVAILABLE_MESSAGE)
                         val result = try {
                             history.reset()
@@ -266,6 +287,35 @@ class GitVersioning(
 
     // --- internals ---------------------------------------------------------
 
+    /**
+     * What a commit attempt came to; the public value is [result] (`null` =
+     * history unavailable, as before T-346).
+     */
+    private sealed interface CommitAttempt {
+        data class Done(val value: CommitResult) : CommitAttempt
+
+        /**
+         * Nothing was committed because the history is unavailable. [failed]
+         * separates a no-op by design (history off, no folder or mirror) from
+         * a settings/open error — the latter is a failure of the requested
+         * commit and already has its own `git.error` line.
+         */
+        data class Unavailable(val failed: Boolean) : CommitAttempt
+
+        val result: CommitResult? get() = (this as? Done)?.value
+    }
+
+    /** Outcome of resolving the [GitHistory] of a root. */
+    private sealed interface HistoryLookup {
+        class Open(val history: GitHistory) : HistoryLookup
+
+        /** History is off or there is nothing to version (no folder or mirror). */
+        data object Off : HistoryLookup
+
+        /** Settings could not be read or the repository could not be opened. */
+        data object Broken : HistoryLookup
+    }
+
     private data class PendingCommit(val rootId: String, val paths: List<String>)
 
     /** Takes and clears the pending batch; the caller holds [stateLock]. */
@@ -288,36 +338,28 @@ class GitVersioning(
      */
     private suspend fun runCommit(rootId: String, trigger: String, message: String): CommitResult? {
         return try {
-            AppLog.measureSuspend<CommitResult?>(
+            AppLog.measureSuspend<CommitAttempt>(
                 PERF_COMMIT,
                 mapOf(ATTR_TRIGGER to trigger),
-                // T-345: commitAll reports failure as a value (FR-H: never
+                // T-345/T-346: commitAll reports failure as a value (FR-H: never
                 // throws upstream) — the perf outcome must reflect the result,
                 // not just the absence of an exception.
-                outcomeOf = { result ->
-                    when (result) {
-                        is CommitResult.Failed, is CommitResult.Corrupt -> TimingOutcome.FAILURE
-                        else -> TimingOutcome.SUCCESS
-                    }
-                },
+                outcomeOf = { attempt -> perfOutcome(attempt) },
             ) {
                 gitMutex.withLock {
                     withContext(ioDispatcher) {
-                        val settings = readSettings() ?: return@withContext null
-                        val history = historyFor(settings, rootId)
-                            ?: return@withContext null
-                        val result = try {
-                            history.commitAll(message)
-                        } catch (cancellation: CancellationException) {
-                            throw cancellation
-                        } catch (error: Exception) {
-                            CommitResult.Failed(error.message ?: error.describe())
+                        val settings = readSettings()
+                            ?: return@withContext CommitAttempt.Unavailable(failed = true)
+                        when (val lookup = historyFor(settings, rootId)) {
+                            is HistoryLookup.Open ->
+                                CommitAttempt.Done(commitAll(lookup.history, message))
+
+                            HistoryLookup.Off -> CommitAttempt.Unavailable(failed = false)
+                            HistoryLookup.Broken -> CommitAttempt.Unavailable(failed = true)
                         }
-                        logResult(OP_COMMIT, result)
-                        result
                     }
                 }
-            }
+            }.result
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
@@ -327,26 +369,36 @@ class GitVersioning(
         }
     }
 
+    /** [GitHistory.commitAll] under the FR-H guard: an exception becomes [CommitResult.Failed]. */
+    private fun commitAll(history: GitHistory, message: String): CommitResult =
+        try {
+            history.commitAll(message)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            CommitResult.Failed(error.message ?: error.describe())
+        }.also { logResult(OP_COMMIT, it) }
+
     /**
-     * The [GitHistory] for [rootId], opened lazily and re-opened when the root
-     * changes (ADR-0022 §8: another root keeps its own repository).
+     * The [GitHistory] for the current root, opened lazily and re-opened when
+     * the root changes (ADR-0022 §8: another root keeps its own repository).
      */
-    private suspend fun historyForCurrentRoot(): GitHistory? {
-        val settings = readSettings() ?: return null
-        if (!settings.mirrorEnabled || !settings.gitHistoryEnabled) return null
-        val rootId = settings.folderRootId?.takeUnless { it.isBlank() } ?: return null
+    private suspend fun historyForCurrentRoot(): HistoryLookup {
+        val settings = readSettings() ?: return HistoryLookup.Broken
+        val rootId = settings.folderRootId?.takeUnless { it.isBlank() }
+            ?: return HistoryLookup.Off
         return historyFor(settings, rootId)
     }
 
-    private suspend fun historyFor(settings: FolderSettings, rootId: String): GitHistory? {
-        if (!settings.mirrorEnabled || !settings.gitHistoryEnabled) return null
-        val dirName = rootIdToDirName(rootId) ?: return null
+    private suspend fun historyFor(settings: FolderSettings, rootId: String): HistoryLookup {
+        if (!settings.mirrorEnabled || !settings.gitHistoryEnabled) return HistoryLookup.Off
+        val dirName = rootIdToDirName(rootId) ?: return HistoryLookup.Off
         val workTree = File(mirrorBaseDir, dirName)
         // No mirror → nothing to version (and no directory to create here).
-        if (!workTree.isDirectory) return null
+        if (!workTree.isDirectory) return HistoryLookup.Off
 
         synchronized(stateLock) {
-            cachedHistory?.let { if (cachedRootId == rootId) return it }
+            cachedHistory?.let { if (cachedRootId == rootId) return HistoryLookup.Open(it) }
         }
 
         val gitDir = File(gitBaseDir, dirName)
@@ -356,7 +408,7 @@ class GitVersioning(
             throw cancellation
         } catch (error: Exception) {
             logError(OP_OPEN, error.message)
-            return null
+            return HistoryLookup.Broken
         }
 
         synchronized(stateLock) {
@@ -364,7 +416,7 @@ class GitVersioning(
             cachedHistory = history
             cachedRootId = rootId
         }
-        return history
+        return HistoryLookup.Open(history)
     }
 
     private suspend fun currentRootId(): String? {
@@ -452,6 +504,38 @@ class GitVersioning(
         private const val ATTR_REASON = "reason"
 
         private const val UNAVAILABLE_MESSAGE = "git history is unavailable"
+
+        /**
+         * Perf outcome of an operation that reports failure as a value
+         * (T-345/T-346; FR-H: nothing throws upstream, so the absence of an
+         * exception says nothing about the result).
+         */
+        private fun perfOutcome(result: CommitResult): TimingOutcome = when (result) {
+            is CommitResult.Committed, CommitResult.NothingToCommit -> TimingOutcome.SUCCESS
+            is CommitResult.Failed, is CommitResult.Corrupt -> TimingOutcome.FAILURE
+        }
+
+        private fun perfOutcome(result: HistoryResult): TimingOutcome = when (result) {
+            is HistoryResult.Success -> TimingOutcome.SUCCESS
+            is HistoryResult.Corrupt, is HistoryResult.Failed -> TimingOutcome.FAILURE
+        }
+
+        /** `Missing` is an answer (the path did not exist in that commit), not an error. */
+        private fun perfOutcome(result: ContentResult): TimingOutcome = when (result) {
+            is ContentResult.Success, ContentResult.Missing -> TimingOutcome.SUCCESS
+            is ContentResult.Corrupt, is ContentResult.Failed -> TimingOutcome.FAILURE
+        }
+
+        /**
+         * A commit that was skipped because the history is off is a no-op by
+         * design (success, no error); a settings/open error is a failure of
+         * the requested commit (T-346, AC-2).
+         */
+        private fun perfOutcome(attempt: CommitAttempt): TimingOutcome = when (attempt) {
+            is CommitAttempt.Done -> perfOutcome(attempt.value)
+            is CommitAttempt.Unavailable ->
+                if (attempt.failed) TimingOutcome.FAILURE else TimingOutcome.SUCCESS
+        }
 
         /**
          * `save: a, b, c` for up to three paths, `save: a, b, c … +N` beyond

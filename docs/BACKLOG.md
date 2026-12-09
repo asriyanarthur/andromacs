@@ -17,7 +17,6 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
-| [T-346](tasks/T-346-git-perf-outcome-reflock.md) git perf-outcome + ref-lock (follow-up ревью P-007) | [ревью P-007](reviews/P-007-test-speedup-review.md) m-5/m-7 | сопровождение | in-progress |
 | [T-347](tasks/T-347-emacs-always-on-model-launch.md) Emacs всегда включён: модель, запуск, экран настроек | [S-063](specs/S-063-emacs-always-on.md) FR-1, FR-2, FR-6 | M82 | todo |
 | [T-348](tasks/T-348-emacs-autorestart-settings.md) автоперезапуск движка и статус в настройках | [S-063](specs/S-063-emacs-always-on.md) FR-3…FR-5 | M82 | todo |
 | [T-349](tasks/T-349-emacs-always-on-gate.md) тесты, флоу, полный гейт, деплой пакета | [S-063](specs/S-063-emacs-always-on.md) FR-7, гейт | M82 | todo |
@@ -33,6 +32,11 @@
 > **2026-12-09, решение владельца по пилоту T-343:** быстрый Robolectric-класс
 > — канон (79), instrumented `OutlineScreenTest` сокращён до 2 IME-тестов,
 > `@Ignore` нет; connected 506 → 427 (`connected-shard.sh`, docs/15).
+
+- **T-346 закрыт 2026-12-09** — git-слой: записи диагностики честно
+  отражают отказ, осиротевшие замки восстанавливаются (follow-up ревью
+  P-007); проверки зелёные, деплой — вместе с T-347 —
+  [задача](tasks/T-346-git-perf-outcome-reflock.md).
 
 - **T-337 закрыт 2026-12-08** — ускорение тестового контура: эмулятор
   проверок без окна (полный connected 60+ мин → 11,5 мин, Maestro 76 → 39 мин),

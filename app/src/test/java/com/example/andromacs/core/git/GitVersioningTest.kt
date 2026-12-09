@@ -169,6 +169,121 @@ class GitVersioningTest {
     }
 
     @Test
+    fun `a failed reset records perf outcome failure`() = runTest {
+        // T-346 (m-5): resetHistory reports failure as a value (FR-H) — the
+        // perf record of the reset path must not be success.
+        val versioning = gitVersioning(
+            historyFactory = { _, _ -> FakeHistory(resetResult = CommitResult.Failed("boom")) },
+        )
+
+        val reset = versioning.resetHistory()
+        assertTrue("expected Failed, got $reset", reset is CommitResult.Failed)
+
+        val timing = log.recentRecords().filterIsInstance<LogRecord.Timing>()
+            .single { it.name == "perf.git.commit" }
+        assertEquals("reset", timing.attributes["trigger"])
+        assertEquals(TimingOutcome.FAILURE, timing.outcome)
+        assertTrue(
+            log.recentRecords().filterIsInstance<LogRecord.Event>().any { it.name == "git.error" },
+        )
+    }
+
+    @Test
+    fun `a failed history lookup records perf outcome failure`() = runTest {
+        // T-346: perf.git.history follows the returned value.
+        val versioning = gitVersioning(
+            historyFactory = { _, _ -> FakeHistory(historyResult = HistoryResult.Corrupt("damaged")) },
+        )
+
+        assertTrue(versioning.history("notes.org") is HistoryResult.Corrupt)
+
+        val timing = log.recentRecords().filterIsInstance<LogRecord.Timing>()
+            .single { it.name == "perf.git.history" }
+        assertEquals("history", timing.attributes["operation"])
+        assertEquals(TimingOutcome.FAILURE, timing.outcome)
+    }
+
+    @Test
+    fun `a failed content lookup records perf outcome failure`() = runTest {
+        // T-346: perf.git.content follows the returned value.
+        val versioning = gitVersioning(
+            historyFactory = { _, _ -> FakeHistory(contentResult = ContentResult.Failed("boom")) },
+        )
+
+        assertTrue(versioning.content("notes.org", "HEAD") is ContentResult.Failed)
+
+        val timing = log.recentRecords().filterIsInstance<LogRecord.Timing>()
+            .single { it.name == "perf.git.content" }
+        assertEquals("content", timing.attributes["operation"])
+        assertEquals(TimingOutcome.FAILURE, timing.outcome)
+    }
+
+    @Test
+    fun `a commit skipped because the history is off is not a failure`() = runTest {
+        // T-346 (AC-2): history off is a no-op by design — success, no error.
+        settings.settings = settings.settings.copy(gitHistoryEnabled = false)
+        val versioning = gitVersioning()
+
+        versioning.onSynced(rootId)
+        runCurrent()
+
+        val timing = log.recentRecords().filterIsInstance<LogRecord.Timing>()
+            .single { it.name == "perf.git.commit" }
+        assertEquals(TimingOutcome.SUCCESS, timing.outcome)
+        assertTrue(log.recentRecords().filterIsInstance<LogRecord.Event>().isEmpty())
+    }
+
+    @Test
+    fun `a repository that cannot be opened records perf outcome failure`() = runTest {
+        // T-346 (AC-2): an open error is a failure of the requested commit,
+        // not a no-op — the perf record agrees with the git.error line.
+        val versioning = gitVersioning(
+            historyFactory = { _, _ -> error("cannot open") },
+        )
+
+        assertEquals(null, versioning.commitNowSync("sync", "sync"))
+
+        val timing = log.recentRecords().filterIsInstance<LogRecord.Timing>()
+            .single { it.name == "perf.git.commit" }
+        assertEquals(TimingOutcome.FAILURE, timing.outcome)
+        val error = log.recentRecords().filterIsInstance<LogRecord.Event>()
+            .single { it.name == "git.error" }
+        assertEquals("open", error.attributes["operation"])
+    }
+
+    @Test
+    fun `unreadable settings record perf outcome failure for the commit`() = runTest {
+        // T-346 (AC-2): same for a settings read error. The sync path starts a
+        // commit attempt without reading settings first, unlike commitNowSync.
+        settings.failReads = true
+        val versioning = gitVersioning()
+
+        versioning.onSynced(rootId)
+        runCurrent()
+
+        val timing = log.recentRecords().filterIsInstance<LogRecord.Timing>()
+            .single { it.name == "perf.git.commit" }
+        assertEquals(TimingOutcome.FAILURE, timing.outcome)
+        val error = log.recentRecords().filterIsInstance<LogRecord.Event>()
+            .single { it.name == "git.error" }
+        assertEquals("settings", error.attributes["operation"])
+    }
+
+    /** T-346: fake history with a programmable result for every operation. */
+    private class FakeHistory(
+        val commitResult: CommitResult = CommitResult.NothingToCommit,
+        val historyResult: HistoryResult = HistoryResult.Success(emptyList()),
+        val contentResult: ContentResult = ContentResult.Missing,
+        val resetResult: CommitResult = CommitResult.NothingToCommit,
+    ) : GitHistory {
+        override fun commitAll(message: String): CommitResult = commitResult
+        override fun history(relativePath: String, limit: Int): HistoryResult = historyResult
+        override fun content(relativePath: String, commitHash: String): ContentResult = contentResult
+        override fun reset(): CommitResult = resetResult
+        override fun close() {}
+    }
+
+    @Test
     fun `flush commits a pending save batch immediately`() = runTest {
         val versioning = gitVersioning()
 
@@ -293,6 +408,21 @@ class GitVersioningTest {
         val recovered = commits(versioning, "notes.org")
         assertEquals(1, recovered.size)
         assertEquals("init: baseline", recovered.single().message)
+
+        // T-346: every perf record follows the returned value on the real path —
+        // commit, failed commit, reset; the corrupt and the recovered lookups.
+        val commitTimings = log.recentRecords().filterIsInstance<LogRecord.Timing>()
+            .filter { it.name == "perf.git.commit" }
+        assertEquals(
+            listOf(TimingOutcome.SUCCESS, TimingOutcome.FAILURE, TimingOutcome.SUCCESS),
+            commitTimings.map { it.outcome },
+        )
+        val historyTimings = log.recentRecords().filterIsInstance<LogRecord.Timing>()
+            .filter { it.name == "perf.git.history" }
+        assertEquals(
+            listOf(TimingOutcome.FAILURE, TimingOutcome.SUCCESS),
+            historyTimings.map { it.outcome },
+        )
     }
 
     @Test
@@ -320,6 +450,10 @@ class GitVersioningTest {
 
         val missing = versioning.content("missing.org", older.hash)
         assertTrue("expected Missing, got $missing", missing is ContentResult.Missing)
+        // T-346: Missing is an answer, not an error.
+        val contentTimings = log.recentRecords().filterIsInstance<LogRecord.Timing>()
+            .filter { it.name == "perf.git.content" }
+        assertEquals(listOf(TimingOutcome.SUCCESS, TimingOutcome.SUCCESS), contentTimings.map { it.outcome })
     }
 
     private fun TestScope.gitVersioning(
@@ -364,9 +498,14 @@ class GitVersioningTest {
 
     private class FakeSettingsRepository(
         var settings: FolderSettings = FolderSettings(),
+        /** T-346: makes every read throw, like an unreadable DataStore. */
+        var failReads: Boolean = false,
     ) : FolderSettingsRepository {
 
-        override suspend fun readFolderSettings(): FolderSettings = settings
+        override suspend fun readFolderSettings(): FolderSettings {
+            check(!failReads) { "settings are unreadable" }
+            return settings
+        }
 
         override suspend fun saveFolder(uri: String, rootId: String?) {
             settings = settings.copy(folderUri = uri, folderRootId = rootId, lastScanAt = null)

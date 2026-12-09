@@ -30,7 +30,9 @@ import java.util.Comparator
  * directories, keep the org suffix — see [EXCLUDE_CONTENT]).
  *
  * All methods are synchronous and never throw for working failures; the caller
- * (T-193) serialises calls under its own `gitMutex`.
+ * (T-193) serialises calls under its own `gitMutex`. That serialisation is
+ * also what makes stale-lock recovery safe ([recoverStaleLocks]): no operation
+ * of this class is in flight when another one starts.
  */
 class JGitHistory private constructor(
     private val gitDir: Path,
@@ -45,7 +47,7 @@ class JGitHistory private constructor(
     override fun commitAll(message: String): CommitResult {
         return try {
             val current = healthyOrCorrupt() ?: return CommitResult.Corrupt(corruptionMessage())
-            recoverStaleIndexLock(current)
+            recoverStaleLocks(gitDir)
             val git = Git.wrap(current)
             git.add().addFilepattern(".").call()
             git.add().addFilepattern(".").setUpdate(true).call()
@@ -120,20 +122,6 @@ class JGitHistory private constructor(
     }
 
     // --- internals ---------------------------------------------------------
-
-    /**
-     * Removes an orphaned `index.lock` before staging (T-345).
-     *
-     * A process death mid-commit (force-stop, low-memory kill) leaves the
-     * DirCache lock file behind; every later add/commit then fails with
-     * `JGitInternalException` forever (Maestro flow 95 lost its post-edit
-     * "sync" commit). Calls are serialised by the caller (class docs), so at
-     * commit start no live lock can exist in this process — any `index.lock`
-     * on disk is stale by definition and is removed.
-     */
-    private fun recoverStaleIndexLock(repository: Repository) {
-        Files.deleteIfExists(repository.directory.toPath().resolve(INDEX_LOCK_FILE))
-    }
 
     /**
      * Paths that the pending commit would touch (adds, edits, deletions).
@@ -248,11 +236,47 @@ class JGitHistory private constructor(
         private const val METADATA_DIR_PREFIX = ".conflict-backups"
         private const val TEMP_MARKER = ".tmp-"
 
-        /** JGit DirCache lock file name (`Repository.lockDirCache()`). */
-        private const val INDEX_LOCK_FILE = "index.lock"
-
         /** Exactly three lines: ignore everything, keep directories, keep `*.org`. */
         internal const val EXCLUDE_CONTENT = "*\n!*/\n!*.org\n"
+
+        /** JGit names every lock file `<locked file>.lock` (`LockFile`). */
+        private const val LOCK_SUFFIX = ".lock"
+        private const val REFS_DIR_NAME = "refs"
+
+        /**
+         * Removes the lock files a dead process leaves behind (T-345, T-346).
+         *
+         * A process death mid-operation (force-stop, low-memory kill) leaves a
+         * JGit lock file on disk, and every later operation that needs the
+         * same lock fails — the symptom is a "frozen" history:
+         * - `index.lock` — death during `add` (`Repository.lockDirCache()`);
+         *   Maestro flow 95 lost its post-edit "sync" commit;
+         * - `refs/…​/name.lock` — death during `commit` (`RefUpdate.lock()`):
+         *   the lock sits next to the branch ref, at any depth under `refs/`;
+         * - `HEAD.lock`, `config.lock` — death during repository creation or
+         *   open (the baseline config is saved on every open).
+         *
+         * All git work on one gitdir is serialised by the caller (class docs)
+         * and no other process touches the app's private directory, so at the
+         * start of an operation no live lock can exist: every `*.lock` file in
+         * the gitdir and under `refs/` is stale by definition and is removed.
+         * Interrupted loose objects (the `tmp_obj_` files under `objects/`)
+         * are not locks and are left alone.
+         */
+        private fun recoverStaleLocks(gitDir: Path) {
+            if (!Files.isDirectory(gitDir)) return
+            Files.list(gitDir).use { entries ->
+                entries.filter(::isLockFile).forEach { Files.deleteIfExists(it) }
+            }
+            val refs = gitDir.resolve(REFS_DIR_NAME)
+            if (!Files.isDirectory(refs)) return
+            Files.walk(refs).use { entries ->
+                entries.filter(::isLockFile).forEach { Files.deleteIfExists(it) }
+            }
+        }
+
+        private fun isLockFile(path: Path): Boolean =
+            Files.isRegularFile(path) && path.fileName.toString().endsWith(LOCK_SUFFIX)
 
         /**
          * Opens (creates when missing) the repository at [gitDir] with
@@ -264,6 +288,9 @@ class JGitHistory private constructor(
             val normalizedWorkTree = workTree.toAbsolutePath().normalize()
             var repository: Repository? = null
             return try {
+                // A lock left by a dead process must not fail this open (the
+                // instance would be born "corrupt" until a reset).
+                recoverStaleLocks(normalizedGitDir)
                 repository = openRepository(normalizedGitDir, normalizedWorkTree)
                 configure(repository, normalizedGitDir)
                 JGitHistory(normalizedGitDir, normalizedWorkTree, repository, null)

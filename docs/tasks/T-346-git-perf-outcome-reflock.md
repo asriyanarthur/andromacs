@@ -1,7 +1,8 @@
 # T-346: Git-слой — честные perf-outcome reset/history/content + восстановление ref-lock'ов (follow-up ревью P-007)
 
 - **ID:** T-346
-- **Статус:** `todo`
+- **Статус:** `done` (реализация и проверки — 2026-12-09; деплой и dogfood —
+  вместе с T-347, следующей чистой точкой сборки)
 - **Milestone / связь:** сопровождение / follow-up [ревью P-007](../reviews/P-007-test-speedup-review.md) (m-5, m-7, наблюдение 3); [T-345](T-345-jgit-stale-index-lock.md)
 - **Движок:** `не применимо`
 
@@ -26,6 +27,28 @@
 - тесты: GitVersioningTest (reset/history/content outcome), JGitHistoryTest
   (ref-lock repro: пустой `refs/heads/master.lock` → commitAll Committed);
 - запрещено: семантика commitAll/reset/history, FR-H, протокол S-016 §11.
+
+## Контракт (решения по AC-2 и m-7)
+
+- **Исход — из значения.** `perf.git.commit` (все триггеры, включая `reset`),
+  `perf.git.history`, `perf.git.content`: `Failed`/`Corrupt` → `outcome=failure`;
+  `Committed`/`NothingToCommit`/`Success`/`Missing` → `outcome=success`
+  (`Missing` — ответ «пути не было», не ошибка). Область измерения не менялась.
+- **Коммит без истории (AC-2).** Публичный результат прежний (`null`), а исход
+  записи зависит от причины:
+  - история выключена, нет папки или зеркала — пропуск по замыслу:
+    `outcome=success`, без `git.error` (это не отказ);
+  - настройки не читаются или репозиторий не открывается — `outcome=failure`,
+    рядом остаётся строка `git.error` (`operation=settings|open`).
+  Вариант «success с атрибутом» отклонён: `measureSuspend` принимает атрибуты
+  до запуска блока, а `EventLog` вне списка файлов задачи. Вызов
+  `commitNowSync` при нечитаемых настройках до попытки не доходит — записи нет.
+- **Замки (m-7).** Правило вместо списка: все операции JGit над одним gitdir
+  сериализованы вызывающим, других процессов у каталога приложения нет — значит,
+  в начале операции живого замка быть не может и любой `*.lock` в gitdir и под
+  `refs/` осиротевший. Удаляется в начале `commitAll` (перед `add`) и в `open`
+  (иначе осиротевший `config.lock` рождает экземпляр «corrupt» до ручного
+  сброса). Недописанные объекты под `objects/` — не замки, не трогаются.
 
 ## AC
 
@@ -59,3 +82,5 @@
 | Дата | Что |
 |---|---|
 | 2026-12-09 | Создано по ревью P-007 (m-5/m-7/набл.3 — follow-up, не блокер пакета). Круги: 0. |
+| 2026-12-09 | **Реализовано** (primary, glm-5.4). Сначала тесты-репродьюсеры: на старом коде красные 3 в `JGitHistoryTest` (замок ссылки → `Failed`; `config.lock` + `HEAD.lock` в gitdir → `Corrupt`; `HEAD.lock` при смерти в `create()` — HEAD не создан) и 6 в `GitVersioningTest` (reset, history, content, реальный путь, ошибка открытия, нечитаемые настройки). Фикс: мапперы `perfOutcome` для reset/history/content; `runCommit` различает пропуск по замыслу и отказ настроек/открытия (внутренние `CommitAttempt`/`HistoryLookup`, публичные результаты не менялись); `recoverStaleLocks` — любой `*.lock` в gitdir и под `refs/`, в `commitAll` и `open`. После фикса: `JGitHistoryTest` 16/0, `GitVersioningTest` 18/0. Круги: 1. |
+| 2026-12-09 | **Проверки.** AC-1 — мутационный контроль выше (красные до, зелёные после). AC-2 — решение в разделе «Контракт», тесты `a commit skipped because the history is off is not a failure`, `a repository that cannot be opened records perf outcome failure`, `unreadable settings record perf outcome failure for the commit`. AC-3 — `check.sh` SUCCESS; Maestro `--only 00,95` — 2/2 PASS (`out/20261209-140151`). Прогон шёл с `--no-build` на APK, собранном в 13:36 из исходников задачи: в дереве уже шла правка T-347. Первый прогон завис — эмулятор умер сразу после старта, `run.sh` повис на `adb logcat -c` (снят; повторён на эмуляторе из `scripts/avd.sh start`; реестр — testing-flaky п.32). Круги: 1. |

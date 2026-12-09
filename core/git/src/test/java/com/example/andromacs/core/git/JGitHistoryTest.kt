@@ -282,6 +282,62 @@ class JGitHistoryTest {
         }
     }
 
+    @Test
+    fun `commitAll recovers an orphaned ref lock left by a dead process`() {
+        write("a.org", "* a\n")
+
+        JGitHistory.open(gitDir, workTree).use { history ->
+            assertIs<CommitResult.Committed>(history.commitAll("init: baseline"))
+
+            // T-346 (m-7): a process death between `add` and the end of
+            // `commit()` leaves the branch ref lock on disk; every later
+            // commit then fails with a ref lock error forever.
+            val refLock = gitDir.resolve("refs/heads/master.lock")
+            Files.createFile(refLock)
+            write("a.org", "* a edited\n")
+
+            val second = assertIs<CommitResult.Committed>(history.commitAll("sync"))
+            assertEquals(listOf("a.org"), second.changed)
+            assertTrue(!Files.exists(refLock), "stale ref lock must be removed")
+            assertEquals(2, assertIs<HistoryResult.Success>(history.history("a.org", 10)).commits.size)
+        }
+    }
+
+    @Test
+    fun `open recovers lock files a dead process left in the gitdir`() {
+        write("notes.org", "* v1\n")
+        JGitHistory.open(gitDir, workTree).use { history ->
+            assertIs<CommitResult.Committed>(history.commitAll("save: v1"))
+        }
+
+        // T-346: death during the next open — the baseline config is saved
+        // under `config.lock` on every open; `HEAD.lock` and a ref lock come
+        // from `create()` / `commit()`.
+        val locks = listOf("config.lock", "HEAD.lock", "refs/heads/master.lock")
+        locks.forEach { Files.createFile(gitDir.resolve(it)) }
+
+        JGitHistory.open(gitDir, workTree).use { history ->
+            assertEquals(1, assertIs<HistoryResult.Success>(history.history("notes.org", 10)).commits.size)
+            write("notes.org", "* v2\n")
+            assertIs<CommitResult.Committed>(history.commitAll("save: v2"))
+        }
+        locks.forEach { assertTrue(!Files.exists(gitDir.resolve(it)), "$it must be removed") }
+    }
+
+    @Test
+    fun `open recovers a HEAD lock left by a death during repository creation`() {
+        // T-346: the process died inside `create()`, after the HEAD lock was
+        // taken but before HEAD itself was written.
+        Files.createDirectories(gitDir)
+        Files.createFile(gitDir.resolve("HEAD.lock"))
+
+        JGitHistory.open(gitDir, workTree).use { history ->
+            assertTrue(Files.exists(gitDir.resolve("HEAD")), "HEAD must exist after open")
+            write("notes.org", "* v1\n")
+            assertIs<CommitResult.Committed>(history.commitAll("save: v1"))
+        }
+    }
+
     // --- helpers -----------------------------------------------------------
 
     private fun write(relativePath: String, text: String) {
