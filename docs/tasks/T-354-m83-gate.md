@@ -1,7 +1,7 @@
 # T-354: Гейт M83 (буферные списки) — перф, visual, Maestro, деплой, dogfood
 
 - **ID:** T-354
-- **Статус:** `todo`
+- **Статус:** `in-progress`
 - **Milestone / связь:** M83 (гейт) / [S-061](../specs/S-061-buffer-lists.md) AC-5, AC-6
 - **Движок (R-ENGINE):** `не применимо`
 
