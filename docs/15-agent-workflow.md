@@ -360,6 +360,15 @@ Primary — модель, запущенная в основной сессии;
   (`scripts/avd.sh stop && scripts/avd.sh start`); при «Process crashed»/
   сбое после долгого прогона — холодный перезапуск и прогон остатка пачкой
   классов (`-Pandroid.testInstrumentationRunnerArguments.class=<FQCN,…>`).
+- `scripts/connected-shard.sh` (T-341) — полный connected на ДВУХ эмуляторах
+  (`andromacs_test` + `andromacs_test2`, AVD2 — 1536M): сборка один раз,
+  `am instrument numShards=2` параллельно, RAM-мониторинг. Замер тихого
+  контура: 506/0 за ~5 мин (одиночный host — 8,3 мин). `run.sh --shard i/n` —
+  Maestro на двух устройствах: `00` первым на каждом, round-robin остальных,
+  90+check-90 и пост-проверка 50 — на устройстве своего шарда; замер: 43 флоу
+  за ~19 мин (одиночный — ~36–39). **Для одиночных прогонов/замеров — ровно
+  один запущенный эмулятор или ANDROID_SERIAL** (Gradle connected идёт на
+  всех подключённых устройствах — testing-flaky п.31).
 - `scripts/visual-sanity.sh` (T-296) — сбор артефактов visual sanity: установка
   APK с ожиданием реального commit (testing-flaky п.15), скриншоты light+dark,
   `uiautomator dump` обоих режимов. НЕ запускать во время connected-батча

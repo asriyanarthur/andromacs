@@ -17,22 +17,22 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
-| [T-341](tasks/T-341-two-emulator-sharding.md) шардинг на 2 эмулятора | [P-007](proposals/P-007-test-speedup-stage2.md) §3 B2/§4 C2 | сопровождение | in-progress |
-| [T-342](tasks/T-342-maestro-top-flow-audit.md) аудит топ-флоу + reseed | P-007 §4 C3/C4 | сопровождение | todo |
+| [T-342](tasks/T-342-maestro-top-flow-audit.md) аудит топ-флоу + reseed | [P-007](proposals/P-007-test-speedup-stage2.md) §4 C3/C4 | сопровождение | in-progress |
 
 > Пакет P-007 «ускорение тестов, этап 2» принят владельцем 2026-12-08 (все
-> 6 пунктов); порядок исполнения — §6 предложения. Закрыты: **T-338**
-> (JVM 44→26 с), **T-339** (Maestro 43/43), **T-340** (host-GPU дефолт,
-> connected −33–35%), **T-343** (Robolectric-пилот ×10–14, граница IME),
-> **T-344** (D1-спайк отрицательный — стабильного SAF-grant API нет;
-> старт 0,6 с — ленивая инициализация не нужна) + дефект продукта **T-345**
-> (index.lock). Файлы задач: [T-338](tasks/T-338-gradle-parallel-jvm.md),
+> 6 пунктов). Закрыты: **T-338** (JVM 44→26 с), **T-339** (Maestro 43/43),
+> **T-340** (host-GPU дефолт, connected −33–35%), **T-341** (шардинг ×2:
+> connected ~5 мин, Maestro ~19 мин, RAM держит), **T-343** (Robolectric-пилот
+> ×10–14, граница IME), **T-344** (D1-спайк отрицательный; старт 0,6 с) +
+> дефект продукта **T-345** (index.lock). Файлы задач:
+> [T-338](tasks/T-338-gradle-parallel-jvm.md),
 > [T-339](tasks/T-339-maestro-drift-flows.md),
 > [T-340](tasks/T-340-gpu-host-experiment.md),
+> [T-341](tasks/T-341-two-emulator-sharding.md),
 > [T-343](tasks/T-343-robolectric-pilot-outline.md),
 > [T-344](tasks/T-344-debug-folder-hook-spike.md),
-> [T-345](tasks/T-345-jgit-stale-index-lock.md). T-341: официальные замеры
-> шардинга — в тихом контуре (реализация готова, RAM держит).
+> [T-345](tasks/T-345-jgit-stale-index-lock.md). Осталось: T-342 (аудит
+> топ-флоу + reseed), ревью пакета (R-REVIEW-IND), финальный деплой.
 
 - **T-337 закрыт 2026-12-08** — ускорение тестового контура: эмулятор
   проверок без окна (полный connected 60+ мин → 11,5 мин, Maestro 76 → 39 мин),
