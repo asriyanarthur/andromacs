@@ -115,6 +115,7 @@ import com.example.andromacs.core.keys.KeyMode
 import com.example.andromacs.core.keys.Keymap
 import com.example.andromacs.core.keys.Keymaps
 import com.example.andromacs.core.keys.Mods
+import com.example.andromacs.core.keys.PrefixMap
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.mirror.MirrorStatusStore
 import com.example.andromacs.core.parser.AgendaDateKind
@@ -148,6 +149,7 @@ import java.time.ZoneOffset
 import java.time.temporal.IsoFields
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -350,6 +352,7 @@ fun AgendaRoute(
         // S-051: pending-row + edit actions.
         headingAvailable = headingAvailable,
         pendingCommand = pendingCommand,
+        livePendingCommand = { pendingCommandId?.let { id -> MxCommands.byId(id) } },
         onPendingCommand = { command ->
             pendingCommandId = command?.id
             if (command != null) {
@@ -384,6 +387,8 @@ fun AgendaRoute(
         onClearMark = { viewModel.clearMark() },
         regionText = { viewModel.regionText() },
         liveState = { viewModel.state.value },
+        // m-4 (ревью M84): полностью живой entry под point для write-команд.
+        liveCursorEntry = { viewModel.cursorEntry() },
         killRing = killRing,
         onTodoAtCursor = { source ->
             val entry = viewModel.cursorEntry()
@@ -482,6 +487,13 @@ fun AgendaScreen(
     headingAvailable: Boolean = false,
     /** S-051: selected heading command awaiting a row tap. */
     pendingCommand: MxCommand? = null,
+    /**
+     * m-2 (ревью M84): ЖИВОЙ pending-row для исполнителей в том же кадре, где
+     * M-x org-agenda-* снял pending (`onCancelPending` пишет state роута
+     * синхронно, композиционный [pendingCommand] обновится позже). Дефолт —
+     * снимок композиции (прямые вызовы/тесты).
+     */
+    livePendingCommand: () -> MxCommand? = { pendingCommand },
     onPendingCommand: (MxCommand?) -> Unit = {},
     onCancelPending: () -> Unit = {},
     onCycleTodo: ((String, Int) -> Unit)? = null,
@@ -517,6 +529,14 @@ fun AgendaScreen(
      * дефолт — снимок композиции (прямые вызовы/тесты с waitForIdle).
      */
     liveState: () -> AgendaUiState = { state },
+    /**
+     * m-4 (ревью M84): ПОЛНОСТЬЮ живой entry под point (VM-буфер + VM-раскладка)
+     * для команд открытия/планирования — без гибрида «живой point +
+     * composition-снимок раскладки» (окно refresh→recomposition может увести
+     * picker на чужую строку). Роут wireит `{ viewModel.cursorEntry() }`;
+     * `null` (прямые вызовы/тесты) — прежняя проекция через [liveState].
+     */
+    liveCursorEntry: (() -> AgendaEntry?)? = null,
     /**
      * Сессионный kill-ring приложения (S-059 NFR-2, T-322): `M-w` кладёт
      * копию строк региона сюда (и в системный буфер). `null` (прямые
@@ -570,6 +590,10 @@ fun AgendaScreen(
     // S-051: DatePicker цели pending-row (schedule/deadline).
     var planningTarget by remember { mutableStateOf<AgendaPlanningTarget?>(null) }
     val planningScope = rememberCoroutineScope()
+    // m-3 (ревью M84): burst `s`/`d` в окне асинхронного чтения даты —
+    // предыдущее чтение отменяется, picker открывает ПОСЛЕДНЯЯ команда
+    // (last-key wins, не last-completed).
+    var planningReadJob by remember { mutableStateOf<Job?>(null) }
     // S-061 (T-352): буфер + layout объявлены ДО обработчиков тапа/RET — они
     // проецируют point в строку. Пересборка только при смене данных/раскладки.
     val bufferLocale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
@@ -597,8 +621,53 @@ fun AgendaScreen(
         )
     }
     val rowLineIndices = remember(layoutItems) { AgendaBufferText.rowLineIndices(layoutItems) }
+    // S-062 FR-1 (T-355): общий открыватель planning-picker для pending-row
+    // (S-051) и команд `s`/`d` на строке под point — тот же диалог и то же
+    // чтение существующей даты из файла (S-051 FR-3).
+    val openPlanningPicker: (AgendaEntry, PlanningDate.Type) -> Unit = { entry, type ->
+        val kind = if (type == PlanningDate.Type.SCHEDULED) {
+            AgendaDateKind.SCHEDULED
+        } else {
+            AgendaDateKind.DEADLINE
+        }
+        // S-051 FR-3: the agenda row carries only the SELECTED planning date
+        // (deadline wins over scheduled), so the existing date of the
+        // requested type is read from the file when the row's selected kind
+        // is the other one.
+        fun openPicker(existing: LocalDate?) {
+            planningTarget = AgendaPlanningTarget(
+                filePath = entry.filePath,
+                startLine = entry.startLine,
+                type = type,
+                initialDate = existing ?: LocalDate.now(),
+                removable = existing != null,
+            )
+        }
+        val selected = entry.dueDate.takeIf { entry.dateKind == kind }
+        if (selected != null || onReadPlanningDate == null) {
+            // The row already carries this type, or a direct call/test
+            // without the file reader: keep the old entry fallback.
+            planningReadJob?.cancel()
+            planningReadJob = null
+            openPicker(selected)
+        } else {
+            // m-3 (ревью M84): отменяем предыдущее чтение — побеждает
+            // последняя команда, а не порядок завершения IO.
+            planningReadJob?.cancel()
+            planningReadJob = planningScope.launch {
+                val existing = try {
+                    onReadPlanningDate.invoke(entry.filePath, entry.startLine, type)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Exception) {
+                    null
+                }
+                openPicker(existing)
+            }
+        }
+    }
     val handleRowTap: (AgendaEntry, Boolean) -> Unit = { entry, focus ->
-        val pending = pendingCommand
+        val pending = livePendingCommand()
         if (!focus && pending != null) {
             when (pending.id) {
                 MxCommands.ORG_TODO ->
@@ -619,42 +688,8 @@ fun AgendaScreen(
                     } else {
                         PlanningDate.Type.DEADLINE
                     }
-                    val kind = if (type == PlanningDate.Type.SCHEDULED) {
-                        AgendaDateKind.SCHEDULED
-                    } else {
-                        AgendaDateKind.DEADLINE
-                    }
-                    // S-051 FR-3: the agenda row carries only the SELECTED
-                    // planning date (deadline wins over scheduled), so the
-                    // existing date of the requested type is read from the
-                    // file when the row's selected kind is the other one.
-                    fun openPicker(existing: LocalDate?) {
-                        planningTarget = AgendaPlanningTarget(
-                            filePath = entry.filePath,
-                            startLine = entry.startLine,
-                            type = type,
-                            initialDate = existing ?: LocalDate.now(),
-                            removable = existing != null,
-                        )
-                    }
-                    val selected = entry.dueDate.takeIf { entry.dateKind == kind }
-                    if (selected != null || onReadPlanningDate == null) {
-                        // The row already carries this type, or a direct
-                        // call/test without the file reader: keep the old
-                        // entry fallback.
-                        openPicker(selected)
-                    } else {
-                        planningScope.launch {
-                            val existing = try {
-                                onReadPlanningDate.invoke(entry.filePath, entry.startLine, type)
-                            } catch (cancellation: CancellationException) {
-                                throw cancellation
-                            } catch (_: Exception) {
-                                null
-                            }
-                            openPicker(existing)
-                        }
-                    }
+                    // S-062 (T-355): тот же открыватель, что у `s`/`d`.
+                    openPlanningPicker(entry, type)
                 }
             }
             onPendingCommand(null)
@@ -668,22 +703,90 @@ fun AgendaScreen(
         }
     }
     /**
-     * FR-11 (T-293) / S-061 FR-4: `RET`/Enter opens the task row under point —
-     * the same [handleRowTap] path as a double tap, so the pending-row branch
-     * (S-051) and the plain open cannot diverge from the finger. Point on a
-     * header / no rows → inert: nothing opens, nothing journalled (S-053 §7/§9).
+     * FR-11 (T-293) / S-061 FR-4 / S-062 FR-2 (T-356): `RET`/Enter opens the
+     * task row under point — the same [handleRowTap] path as a double tap, so
+     * the pending-row branch (S-051) and the plain open cannot diverge from
+     * the finger. Point on a header / no rows → inert: nothing opens, nothing
+     * journalled (S-053 §7/§9). Имя команды — реестр M-x `org-agenda-open`
+     * (S-062 FR-4: журнал клавиши и M-x одинаков).
      */
     val openRowAtCursor: (String) -> Unit = open@{ source ->
         // D-2 (ревью M83): живой point — RET в burst после движений открывает
         // строку под ТЕКУЩИМ point, не под снимком композиции.
-        val line = buffer.rowOf(liveState().point)
-        val entry = (layoutItems.getOrNull(line) as? AgendaLayoutItem.Row)?.entry
+        // m-4 (ревью M84): роут даёт полностью живой VM-entry.
+        val entry = liveCursorEntry?.invoke()
+            ?: (layoutItems.getOrNull(buffer.rowOf(liveState().point))
+                as? AgendaLayoutItem.Row)?.entry
+            ?: return@open
+        // m-2 (ревью M84): при взведённом pending-row RET исполняет PENDING-
+        // команду — журнал называет фактически исполненную команду.
+        val executed = livePendingCommand()?.id ?: MxCommands.ORG_AGENDA_OPEN
+        AppLog.event(
+            "ui.agenda.key",
+            attributes = mapOf("command" to executed, "source" to source),
+        )
+        handleRowTap(entry, false)
+    }
+    /**
+     * S-062 FR-1 (T-355): `s`/`d` — планирование строки под point. Общий
+     * исполнитель клавиатурного пути и M-x (FR-4): журнал одинаков, source
+     * различается (`hardware`/`ime` vs `mx`). Нет entry под point (заголовок/
+     * пусто) — no-op с журналом клавиши, без записи (§8); отказ записи —
+     * S-051 (refresh + журнал, AppRoot). Буфер не меняется (FR-3).
+     */
+    val planningAtCursor: (PlanningDate.Type, String) -> Unit = { type, source ->
+        val command = if (type == PlanningDate.Type.SCHEDULED) {
+            MxCommands.ORG_AGENDA_SCHEDULE
+        } else {
+            MxCommands.ORG_AGENDA_DEADLINE
+        }
+        // D-2 (ревью M83): живой point — команда в burst после движений
+        // планирует строку под ТЕКУЩИМ point. m-4 (ревью M84): полностью
+        // живой VM-entry роута — write-команда не таргетит чужую строку.
+        val entry = liveCursorEntry?.invoke()
+            ?: (layoutItems.getOrNull(buffer.rowOf(liveState().point))
+                as? AgendaLayoutItem.Row)?.entry
+        AppLog.event(
+            "ui.agenda.key",
+            attributes = mapOf("command" to command, "source" to source),
+        )
+        if (entry != null) {
+            // FR-4: исполнение журналируется тем же событием, что и `t`
+            // (S-053 FR-7 D-5) — с row-таргетом.
+            AppLog.event(
+                "ui.mx.command",
+                attributes = mapOf("id" to command, "target" to "agenda-row"),
+            )
+            openPlanningPicker(entry, type)
+        }
+    }
+    /**
+     * S-062 FR-2 (T-356): `C-u RET` — открытие с сужением до поддерева строки
+     * под point: та же команда `org-narrow-to-subtree`, что M-x pending-row и
+     * «Открыть с сужением» меню ([handleRowTap] с focus=true). Header/пусто —
+     * inert, как RET.
+     */
+    val openNarrowedAtCursor: (String) -> Unit = open@{ source ->
+        // m-4 (ревью M84): полностью живой VM-entry роута (как planningAtCursor).
+        val entry = liveCursorEntry?.invoke()
+            ?: (layoutItems.getOrNull(buffer.rowOf(liveState().point))
+                as? AgendaLayoutItem.Row)?.entry
             ?: return@open
         AppLog.event(
             "ui.agenda.key",
-            attributes = mapOf("command" to "ret", "source" to source),
+            attributes = mapOf(
+                "command" to MxCommands.ORG_NARROW_TO_SUBTREE,
+                "source" to source,
+            ),
         )
-        handleRowTap(entry, false)
+        AppLog.event(
+            "ui.mx.command",
+            attributes = mapOf(
+                "id" to MxCommands.ORG_NARROW_TO_SUBTREE,
+                "target" to "agenda-row",
+            ),
+        )
+        handleRowTap(entry, true)
     }
     /**
      * S-061 FR-4 (T-352): одиночный тап ставит point в символ под тапом и
@@ -735,9 +838,23 @@ fun AgendaScreen(
             onDismiss = { mxSheetOpen = false },
             onCommand = { command ->
                 mxSheetOpen = false
-                // S-051: heading commands wait for a row tap; file/buffer
-                // commands run immediately as before.
-                if (command.kind == MxCommand.Kind.HEADING) {
+                // S-062 (T-355/T-356): org-agenda-* исполняются СРАЗУ на
+                // строке под point — те же исполнители/журнал, что клавиши
+                // `s`/`d`/RET (FR-4), без pending-row. m-2 (ревью M84):
+                // явный выбор в палитре снимает взведённый pending-row —
+                // иначе после отмены picker остался бы «второй» pending.
+                if (command.id == MxCommands.ORG_AGENDA_SCHEDULE) {
+                    onCancelPending()
+                    planningAtCursor(PlanningDate.Type.SCHEDULED, "mx")
+                } else if (command.id == MxCommands.ORG_AGENDA_DEADLINE) {
+                    onCancelPending()
+                    planningAtCursor(PlanningDate.Type.DEADLINE, "mx")
+                } else if (command.id == MxCommands.ORG_AGENDA_OPEN) {
+                    onCancelPending()
+                    openRowAtCursor("mx")
+                } else if (command.kind == MxCommand.Kind.HEADING) {
+                    // S-051: heading commands wait for a row tap; file/buffer
+                    // commands run immediately as before.
                     onPendingCommand(command)
                 } else {
                     val target = when (command.id) {
@@ -1263,8 +1380,22 @@ fun AgendaScreen(
             "previous-week" -> if (!panelOrDialogNow) onPrevWeek()
             // S-051: pending-row ждёт тап по строке — `t` не пишет.
             "org-todo" -> if (!keysBlocked && pendingCommand == null) onTodoAtCursor(src)
-            // FR-11 (T-293) / S-061 FR-4: RET — открыть строку под point.
-            "ret" -> if (!keysBlocked) openRowAtCursor(src)
+            // S-062 FR-1 (T-355): `s`/`d` — планирование строки под point
+            // через тот же picker/save-pipeline; pending-row ждёт тап —
+            // команды инертны (как `t`).
+            MxCommands.ORG_AGENDA_SCHEDULE ->
+                if (!keysBlocked && pendingCommand == null) {
+                    planningAtCursor(PlanningDate.Type.SCHEDULED, src)
+                }
+            MxCommands.ORG_AGENDA_DEADLINE ->
+                if (!keysBlocked && pendingCommand == null) {
+                    planningAtCursor(PlanningDate.Type.DEADLINE, src)
+                }
+            // FR-11 (T-293) / S-061 FR-4 / S-062 FR-2: RET — открыть строку.
+            MxCommands.ORG_AGENDA_OPEN -> if (!keysBlocked) openRowAtCursor(src)
+            // S-062 FR-2 (T-356): C-u RET — открыть с сужением до поддерева.
+            MxCommands.ORG_NARROW_TO_SUBTREE ->
+                if (!keysBlocked) openNarrowedAtCursor(src)
             // S-057 (T-308): C-l — журнал как в прежнем слушателе.
             "recenter" -> {
                 AppLog.event(
@@ -2528,8 +2659,10 @@ private fun AgendaSearchPanel(
 /**
  * Карта клавиш повестки (S-060, T-328): режим AGENDA поверх общего root
  * (страницы/isearch/C-g/M-x). Имена команд = прежние журнальные имена
- * (logName таблиц AgendaKey/ListKey, S-053/S-058/S-059). M-s поглощён —
- * повестке он не принадлежал (T-313), поведение не добавляем.
+ * (logName таблиц AgendaKey/ListKey, S-053/S-058/S-059); команды
+ * редактирования/открытия — имена реестра M-x (S-062 FR-4, T-355/T-356:
+ * `s`/`d`/RET/C-u RET). M-s поглощён — повестке он не принадлежал (T-313),
+ * поведение не добавляем.
  *
  * Легаси-псевдонимы `ime-*` (S-059 FR-3 эры поля): простые клавиатуры
  * коммитят «C-SPC» пробелом и «M-w»/«C-g» голыми буквами при активном
@@ -2553,7 +2686,27 @@ internal fun agendaKeymap(): Keymap = Keymaps.mode(KeyMode.AGENDA).apply {
     bind(Chord(KeyCode.B, alt = true), Binding.Command("backward-word"))
     // S-051: `t` — org-todo на строке под point; S-053 FR-11: RET — открыть.
     bind(Chord(KeyCode.T), Binding.Command("org-todo"))
-    bind(Chord(KeyCode.ENTER), Binding.Command("ret"))
+    // S-062 FR-1/FR-2 (T-355/T-356): `s`/`d` — планирование строки под point
+    // (org-agenda-schedule/deadline реестра M-x); RET — org-agenda-open
+    // (прежнее журнальное имя `ret` заменено именем реестра, FR-4).
+    bind(Chord(KeyCode.S), Binding.Command(MxCommands.ORG_AGENDA_SCHEDULE))
+    bind(Chord(KeyCode.D), Binding.Command(MxCommands.ORG_AGENDA_DEADLINE))
+    bind(Chord(KeyCode.ENTER), Binding.Command(MxCommands.ORG_AGENDA_OPEN))
+    // S-062 FR-2 (T-356): C-u RET — открытие с сужением до поддерева
+    // (org-narrow-to-subtree на строке под point). Прочие клавиши после C-u —
+    // «undefined key» (v1 обещает только RET-вариант); C-g обходит префикс.
+    bind(
+        Chord(KeyCode.U, ctrl = true),
+        Binding.Prefix(
+            PrefixMap(
+                id = "C-u",
+                bindings = mapOf(
+                    Chord(KeyCode.ENTER) to
+                        Binding.Command(MxCommands.ORG_NARROW_TO_SUBTREE),
+                ),
+            ),
+        ),
+    )
     // S-057: C-l — recenter-top-bottom.
     bind(Chord(KeyCode.L, ctrl = true), Binding.Command("recenter"))
     // S-059 FR-3/§7 (T-315 ч.1): границы, mark, копия.

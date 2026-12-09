@@ -46,6 +46,9 @@ import com.example.andromacs.R
 import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.emacs.AgendaSource
 import com.example.andromacs.core.index.IndexStatusStore
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.logging.EventLog
+import com.example.andromacs.core.logging.LogRecord
 import com.example.andromacs.core.mirror.MirrorStatusStore
 import com.example.andromacs.core.parser.AgendaFilter
 import com.example.andromacs.core.parser.AgendaDays
@@ -2835,6 +2838,325 @@ class AgendaScreenTest {
             agendaScrollValue(),
             0.001f,
         )
+    }
+
+    // ---- S-062 (T-355/T-356): s/d, C-u RET, read-only-инвариант -----------
+
+    /**
+     * Харнесс planning-команд: state на строке задачи (a.org:1, «Сегодня»),
+     * живые edit-колбэки. Возвращает getter живого state — для ассертов
+     * read-only-инварианта буфера (FR-3).
+     */
+    private fun setPlanningContent(
+        initialState: AgendaUiState = stateOnRow(1),
+        onSetPlanning: (String, Int, PlanningDate.Type, LocalDate?) -> Unit = { _, _, _, _ -> },
+        onReadPlanningDate: (suspend (String, Int, PlanningDate.Type) -> LocalDate?)? = null,
+        onOpen: (String, Int, Boolean) -> Unit = { _, _, _ -> },
+    ): () -> AgendaUiState {
+        var state by mutableStateOf(initialState)
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = state,
+                    headingAvailable = true,
+                    onCycleTodo = { _, _ -> },
+                    onClockIn = { _, _ -> },
+                    onCreateId = { _, _ -> },
+                    onSetPlanning = onSetPlanning,
+                    onReadPlanningDate = onReadPlanningDate,
+                    onOpen = onOpen,
+                )
+            }
+        }
+        hideImeAfterCompose()
+        return { state }
+    }
+
+    private fun bufferTextOf(state: AgendaUiState): String =
+        bufferOf(state).lines.joinToString("\n")
+
+    private fun awaitPlanningPicker() {
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("agenda-mx-date-picker")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun schedule_keyS_opensPickerAndConfirmWritesViaCallback() {
+        // S-062 FR-1/FR-3 (TC-1/TC-2): `s` на строке под point → существующий
+        // picker → OK → onSetPlanning (save-pipeline роута); буфер не меняется.
+        var written: Pair<Triple<String, Int, PlanningDate.Type>, LocalDate?>? = null
+        val stateOf = setPlanningContent(
+            onSetPlanning = { path, line, type, date ->
+                written = Triple(path, line, type) to date
+            },
+        )
+        val before = bufferTextOf(stateOf())
+        val pointBefore = stateOf().point
+
+        performKeyInput(KeyCode.S)
+        awaitPlanningPicker()
+        // FR-3: команда не меняет текст буфера (до пересборки).
+        assertEquals(before, bufferTextOf(stateOf()))
+
+        composeRule.onNodeWithText("OK").performClick()
+        composeRule.waitUntil(5_000) { written != null }
+        composeRule.runOnIdle {
+            assertEquals(Triple("a.org", 1, PlanningDate.Type.SCHEDULED), written!!.first)
+            // Строка несёт SCHEDULED-дату today — picker открылся на ней.
+            assertEquals(today, written!!.second)
+        }
+        // FR-3: и после confirm буфер тот же (пересборка — только refresh).
+        assertEquals(before, bufferTextOf(stateOf()))
+        assertEquals(pointBefore, stateOf().point)
+        composeRule.onNodeWithTag("agenda-mx-date-picker").assertDoesNotExist()
+    }
+
+    @Test
+    fun deadline_keyD_readsExistingDateAndConfirmWrites() {
+        // S-062 FR-1 + S-051 FR-3: строка несёт SCHEDULED — DEADLINE-дата
+        // читается из файла тем же onReadPlanningDate, что pending-row.
+        var lookup: Triple<String, Int, PlanningDate.Type>? = null
+        var written: Pair<Triple<String, Int, PlanningDate.Type>, LocalDate?>? = null
+        val existing = LocalDate.of(2026, 12, 5)
+        val stateOf = setPlanningContent(
+            onSetPlanning = { path, line, type, date ->
+                written = Triple(path, line, type) to date
+            },
+            onReadPlanningDate = { path, line, type ->
+                lookup = Triple(path, line, type)
+                existing
+            },
+        )
+        val before = bufferTextOf(stateOf())
+
+        performKeyInput(KeyCode.D)
+        awaitPlanningPicker()
+        composeRule.runOnIdle {
+            assertEquals(Triple("a.org", 1, PlanningDate.Type.DEADLINE), lookup)
+        }
+        composeRule.onNodeWithText("OK").performClick()
+        composeRule.waitUntil(5_000) { written != null }
+        composeRule.runOnIdle {
+            assertEquals(Triple("a.org", 1, PlanningDate.Type.DEADLINE), written!!.first)
+            assertEquals(existing, written!!.second)
+        }
+        assertEquals(before, bufferTextOf(stateOf()))
+    }
+
+    @Test
+    fun schedule_cancelIsNoOp() {
+        // S-062 FR-5/§8: отмена picker — no-op, буфер не тронут.
+        var writes = 0
+        val stateOf = setPlanningContent(onSetPlanning = { _, _, _, _ -> writes++ })
+        val before = bufferTextOf(stateOf())
+
+        performKeyInput(KeyCode.S)
+        awaitPlanningPicker()
+        composeRule.onNodeWithText("Отмена").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(0, writes)
+        assertEquals(before, bufferTextOf(stateOf()))
+        composeRule.onNodeWithTag("agenda-mx-date-picker").assertDoesNotExist()
+    }
+
+    @Test
+    fun schedule_pointOnDayHeaderIsNoOp() {
+        // S-062 §8: point на заголовке дня — no-op (команды действуют на
+        // строки задач), picker не открывается; m-5 (ревью M84): no-op
+        // ЖУРНАЛИРУЕТСЯ (ui.agenda.key), исполнения (ui.mx.command) нет.
+        AppLog.install(EventLog())
+        var writes = 0
+        val base = AgendaUiState(groups = groups(), loading = false, today = today)
+        setPlanningContent(
+            initialState = base.copy(point = 0),
+            onSetPlanning = { _, _, _, _ -> writes++ },
+        )
+
+        performKeyInput(KeyCode.S)
+        composeRule.waitForIdle()
+
+        assertEquals(0, writes)
+        composeRule.onNodeWithTag("agenda-mx-date-picker").assertDoesNotExist()
+        val events = AppLog.log.recentRecords().filterIsInstance<LogRecord.Event>()
+        assertTrue(
+            "no-op обязан журналировать клавишу",
+            events.any {
+                it.name == "ui.agenda.key" &&
+                    it.attributes["command"] == MxCommands.ORG_AGENDA_SCHEDULE
+            },
+        )
+        assertTrue(
+            "исполнения не было — ui.mx.command нет",
+            events.none {
+                it.name == "ui.mx.command" &&
+                    it.attributes["id"] == MxCommands.ORG_AGENDA_SCHEDULE
+            },
+        )
+        AppLog.reset()
+    }
+
+    @Test
+    fun schedule_emptyAgendaIsInert() {
+        // m-5 (ревью M84): пустая повестка — keysBlocked, s/d инертны
+        // (ни picker, ни записи, ни журнала).
+        AppLog.install(EventLog())
+        var writes = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = AgendaUiState(loading = false, today = today),
+                    headingAvailable = true,
+                    onCycleTodo = { _, _ -> },
+                    onClockIn = { _, _ -> },
+                    onCreateId = { _, _ -> },
+                    onSetPlanning = { _, _, _, _ -> writes++ },
+                )
+            }
+        }
+        hideImeAfterCompose()
+
+        performKeyInput(KeyCode.S)
+        performKeyInput(KeyCode.D)
+        composeRule.waitForIdle()
+
+        assertEquals(0, writes)
+        composeRule.onNodeWithTag("agenda-mx-date-picker").assertDoesNotExist()
+        val events = AppLog.log.recentRecords().filterIsInstance<LogRecord.Event>()
+        assertTrue(
+            events.none {
+                it.name == "ui.agenda.key" &&
+                    (it.attributes["command"] == MxCommands.ORG_AGENDA_SCHEDULE ||
+                        it.attributes["command"] == MxCommands.ORG_AGENDA_DEADLINE)
+            },
+        )
+        AppLog.reset()
+    }
+
+    @Test
+    fun ret_withPendingJournalsTheExecutedCommand() {
+        // m-2 (ревью M84): RET при взведённом pending-row исполняет PENDING-
+        // команду — журнал называет её, а не org-agenda-open.
+        AppLog.install(EventLog())
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaScreen(
+                    state = stateOnRow(1),
+                    headingAvailable = true,
+                    pendingCommand = MxCommands.byId(MxCommands.ORG_SCHEDULE),
+                    onCycleTodo = { _, _ -> },
+                    onClockIn = { _, _ -> },
+                    onCreateId = { _, _ -> },
+                    onSetPlanning = { _, _, _, _ -> },
+                    onReadPlanningDate = { _, _, _ -> null },
+                )
+            }
+        }
+        hideImeAfterCompose()
+
+        performKeyInput(KeyCode.ENTER)
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("agenda-mx-date-picker")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        val events = AppLog.log.recentRecords().filterIsInstance<LogRecord.Event>()
+        assertTrue(
+            events.any {
+                it.name == "ui.agenda.key" &&
+                    it.attributes["command"] == MxCommands.ORG_SCHEDULE
+            },
+        )
+        assertTrue(
+            events.none {
+                it.name == "ui.agenda.key" &&
+                    it.attributes["command"] == MxCommands.ORG_AGENDA_OPEN
+            },
+        )
+        AppLog.reset()
+    }
+
+    @Test
+    fun schedule_imeCommitS_opensPicker() {
+        // S-062 FR-1: простая клавиатура коммитит `s` (T-328) — тот же picker.
+        setPlanningContent()
+        performImeText("s")
+        awaitPlanningPicker()
+    }
+
+    @Test
+    fun cuRet_opensTheRowNarrowed() {
+        // S-062 FR-2 (AC-2): C-u RET — открытие с сужением (focus=true),
+        // тот же путь, что «Открыть с сужением» меню.
+        var opened: Triple<String, Int, Boolean>? = null
+        setPlanningContent(onOpen = { path, line, focus -> opened = Triple(path, line, focus) })
+
+        // Burst без idle: префикс живёт в контроллере (T-313).
+        performKeyInput(KeyCode.U, ctrl = true)
+        performKeyInput(KeyCode.ENTER)
+        composeRule.waitForIdle()
+
+        assertEquals(Triple("a.org", 1, true), opened)
+    }
+
+    @Test
+    fun cuRet_onHeaderIsInert() {
+        var openCalls = 0
+        val base = AgendaUiState(groups = groups(), loading = false, today = today)
+        setPlanningContent(
+            initialState = base.copy(point = 0),
+            onOpen = { _, _, _ -> openCalls++ },
+        )
+
+        performKeyInput(KeyCode.U, ctrl = true)
+        performKeyInput(KeyCode.ENTER)
+        composeRule.waitForIdle()
+
+        assertEquals(0, openCalls)
+    }
+
+    @Test
+    fun mxOrgAgendaSchedule_runsAtPointWithoutPendingRow() {
+        // S-062 FR-4: M-x org-agenda-schedule исполняется СРАЗУ на строке под
+        // point — без баннера pending-row, тем же исполнителем, что `s`.
+        var written: Pair<Triple<String, Int, PlanningDate.Type>, LocalDate?>? = null
+        setPlanningContent(
+            onSetPlanning = { path, line, type, date ->
+                written = Triple(path, line, type) to date
+            },
+        )
+        composeRule.onNodeWithTag("agenda-mx-fab").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("mx-input").performTextInput("org-agenda-schedule")
+        composeRule.onNodeWithTag("mx-item-org-agenda-schedule", useUnmergedTree = true)
+            .performClick()
+        awaitPlanningPicker()
+        composeRule.onNodeWithTag("agenda-mx-target-banner").assertDoesNotExist()
+
+        composeRule.onNodeWithText("OK").performClick()
+        composeRule.waitUntil(5_000) { written != null }
+        composeRule.runOnIdle {
+            assertEquals(Triple("a.org", 1, PlanningDate.Type.SCHEDULED), written!!.first)
+        }
+    }
+
+    @Test
+    fun mxOrgAgendaOpen_opensTheRowAtPoint() {
+        // S-062 FR-2/FR-4: M-x org-agenda-open — тот же путь, что RET.
+        var opened: Triple<String, Int, Boolean>? = null
+        setPlanningContent(onOpen = { path, line, focus -> opened = Triple(path, line, focus) })
+        composeRule.onNodeWithTag("agenda-mx-fab").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("mx-input").performTextInput("org-agenda-open")
+        composeRule.onNodeWithTag("mx-item-org-agenda-open", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(Triple("a.org", 1, false), opened)
     }
 
     private fun groups() = AgendaGroups(

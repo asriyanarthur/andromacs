@@ -43,6 +43,14 @@ object MxCommands {
     // agenda chrome — the help screen is reached through M-x now.
     const val AGENDA_HELP = "agenda-help"
 
+    // S-062 FR-1/FR-2/FR-4 (T-355/T-356): agenda keymap commands acting on the
+    // row under point (Emacs org-agenda names). `s`/`d` open the planning
+    // picker, RET opens the row; the pending-row org-schedule/org-deadline
+    // stay «только M-x» (mxOnly). C-u RET dispatches ORG_NARROW_TO_SUBTREE.
+    const val ORG_AGENDA_SCHEDULE = "org-agenda-schedule"
+    const val ORG_AGENDA_DEADLINE = "org-agenda-deadline"
+    const val ORG_AGENDA_OPEN = "org-agenda-open"
+
     // Buffer commands (S-041 FR-M1, ред. M54, T-240): occur scans the current
     // buffer, the other three manage the session buffer list (T-238 registry).
     const val OCCUR = "occur"
@@ -148,12 +156,29 @@ object MxCommands {
     /** One entry per command: id, kind, description, aliases, modes. */
     val REGISTRY: List<MxCommand> = listOf(
         // ---- HEADING (target headline) ---------------------------------
+        // S-062 (T-355): `s`/`d` повестки — планирование строки под point.
+        MxCommand(
+            id = ORG_AGENDA_DEADLINE,
+            kind = MxCommand.Kind.HEADING,
+            descriptionRes = R.string.mx_desc_org_agenda_deadline,
+            aliases = listOf("срок", "дедлайн", "дедлайн повестки"),
+            modes = setOf(MxMode.AGENDA),
+        ),
+        MxCommand(
+            id = ORG_AGENDA_SCHEDULE,
+            kind = MxCommand.Kind.HEADING,
+            descriptionRes = R.string.mx_desc_org_agenda_schedule,
+            aliases = listOf("запланировать", "расписание", "планирование повестки"),
+            modes = setOf(MxMode.AGENDA),
+        ),
         MxCommand(
             id = ORG_CLOCK_IN,
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_clock_in,
             aliases = listOf("отсчёт", "таймер"),
             modes = OUTLINE_EDITOR_AGENDA,
+            // S-062 FR-4 (T-356): клавиши нет ни на одной поверхности.
+            mxOnly = true,
         ),
         MxCommand(
             id = ORG_CYCLE,
@@ -168,6 +193,9 @@ object MxCommands {
             descriptionRes = R.string.mx_desc_org_deadline,
             aliases = listOf("срок", "дедлайн"),
             modes = OUTLINE_EDITOR_AGENDA,
+            // S-062 FR-4: pending-row вариант без клавиши (`d` повестки —
+            // org-agenda-deadline на строке под point).
+            mxOnly = true,
         ),
         // T-236 (S-009 §18 FR-ID7): UUID-свойство :ID: заголовка — только при
         // отсутствии (существующий не перезаписывается).
@@ -177,6 +205,7 @@ object MxCommands {
             descriptionRes = R.string.mx_desc_org_id_get_create,
             aliases = listOf("ид", "идентификатор", "айди"),
             modes = OUTLINE_EDITOR_AGENDA,
+            mxOnly = true, // S-062 FR-4: клавиши нет.
         ),
         MxCommand(
             id = ORG_NARROW_TO_SUBTREE,
@@ -191,6 +220,7 @@ object MxCommands {
             descriptionRes = R.string.mx_desc_org_refile,
             aliases = listOf("перенести"),
             modes = OUTLINE_EDITOR_AGENDA,
+            mxOnly = true, // S-062 FR-4: клавиши нет.
         ),
         MxCommand(
             id = ORG_SCHEDULE,
@@ -198,6 +228,9 @@ object MxCommands {
             descriptionRes = R.string.mx_desc_org_schedule,
             aliases = listOf("запланировать", "расписание"),
             modes = OUTLINE_EDITOR_AGENDA,
+            // S-062 FR-4: pending-row вариант без клавиши (`s` повестки —
+            // org-agenda-schedule на строке под point).
+            mxOnly = true,
         ),
         MxCommand(
             id = ORG_SET_PROPERTY,
@@ -205,6 +238,7 @@ object MxCommands {
             descriptionRes = R.string.mx_desc_org_set_property,
             aliases = listOf("свойства"),
             modes = OUTLINE_EDITOR_AGENDA,
+            mxOnly = true, // S-062 FR-4: клавиши нет.
         ),
         MxCommand(
             id = ORG_TODO,
@@ -478,6 +512,15 @@ object MxCommands {
             aliases = listOf("справка", "помощь"),
             modes = setOf(MxMode.AGENDA),
         ),
+        // S-062 FR-2 (T-356): RET повестки — немедленная навигация к строке
+        // под point (Kind.FILE, как isearch: без ожидания тапа).
+        MxCommand(
+            id = ORG_AGENDA_OPEN,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_org_agenda_open,
+            aliases = listOf("открыть", "открыть строку", "перейти"),
+            modes = setOf(MxMode.AGENDA),
+        ),
     ).sortedWith(CANONICAL_ORDER)
 
     /** Commands of [mode], in canonical order (S-049 FR-2). */
@@ -502,7 +545,11 @@ object MxCommands {
     val EDITOR_FILE: List<MxCommand> =
         REGISTRY.filter { it.modes == setOf(MxMode.EDITOR) }
 
-    /** Agenda-only entries: currently only `agenda-help` (S-043 FR-13). */
+    /**
+     * Agenda-only entries: `agenda-help` (S-043 FR-13) + the S-062 keymap
+     * commands `org-agenda-schedule`/`org-agenda-deadline`/`org-agenda-open`
+     * (T-355/T-356).
+     */
     val AGENDA_FILE: List<MxCommand> =
         REGISTRY.filter { it.modes == setOf(MxMode.AGENDA) }
 
@@ -558,8 +605,16 @@ object MxCommands {
             ORG_SET_PROPERTY,
             ORG_NARROW_TO_SUBTREE,
             -> headingAvailable
+            // S-062 (T-355): `s`/`d` — планирование строки под point; нужен
+            // тот же edit-колбэк (onSetPlanning), что pending-row группе.
+            ORG_AGENDA_SCHEDULE,
+            ORG_AGENDA_DEADLINE,
+            -> headingAvailable
             // S-058 FR-5 (T-312): isearch по строкам повестки — всегда.
             ISEARCH_FORWARD -> true
+            // S-062 (T-356): RET — открытие строки под point; onOpen жив
+            // всегда (навигация, не edit-колбэк).
+            ORG_AGENDA_OPEN -> true
             else -> false
         }
     }

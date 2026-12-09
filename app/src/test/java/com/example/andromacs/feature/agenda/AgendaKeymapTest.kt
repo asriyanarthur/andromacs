@@ -4,6 +4,7 @@ import com.example.andromacs.core.keys.KeyCode
 import com.example.andromacs.core.keys.KeyInput
 import com.example.andromacs.core.keys.Keymaps
 import com.example.andromacs.core.keys.Mods
+import com.example.andromacs.core.keys.PendingPrefix
 import com.example.andromacs.core.keys.Resolution
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -50,9 +51,41 @@ class AgendaKeymapTest {
         assertEquals("org-todo", command(KeyCode.T))
         // `C-t` is a different (non-v1) command.
         assertEquals(null, command(KeyCode.T, ctrl = true))
-        assertEquals("ret", command(KeyCode.ENTER))
+        // S-062 FR-2 (T-356): RET — имя реестра M-x (прежнее `ret`).
+        assertEquals("org-agenda-open", command(KeyCode.ENTER))
         assertEquals("recenter", command(KeyCode.L, ctrl = true))
         assertEquals(null, command(KeyCode.L))
+    }
+
+    @Test
+    fun scheduleDeadlineAndCuRet() {
+        // S-062 FR-1 (T-355): s/d — планирование строки под point.
+        assertEquals("org-agenda-schedule", command(KeyCode.S))
+        assertEquals("org-agenda-deadline", command(KeyCode.D))
+        // C-s/C-d не переопределены: C-s — isearch (root), C-d свободна.
+        assertEquals("isearch-forward", command(KeyCode.S, ctrl = true))
+        assertEquals(null, command(KeyCode.D, ctrl = true))
+        // S-062 FR-2 (T-356): C-u — префикс, RET после него — сужение.
+        val prefix = map.resolve(KeyInput.key(KeyCode.U, Mods(ctrl = true)))
+        assertTrue(prefix is Resolution.Prefix)
+        val pending = PendingPrefix((prefix as Resolution.Prefix).map, 0L)
+        assertEquals(
+            "org-narrow-to-subtree",
+            (map.resolve(KeyInput.key(KeyCode.ENTER), pending, now = 0L) as? Resolution.Command)?.name,
+        )
+        // Прочие клавиши после C-u — «undefined key» (v1: только RET).
+        assertTrue(map.resolve(KeyInput.key(KeyCode.N), pending, now = 0L) is Resolution.Unbound)
+        // Таймаут префикса — RET снова org-agenda-open.
+        assertEquals(
+            "org-agenda-open",
+            (map.resolve(
+                KeyInput.key(KeyCode.ENTER),
+                pending,
+                now = Keymaps.PREFIX_TIMEOUT_MS + 1,
+            ) as? Resolution.Command)?.name,
+        )
+        // Голые u/s/d вне команд не связаны: u инертна.
+        assertEquals(null, command(KeyCode.U))
     }
 
     @Test
@@ -81,7 +114,13 @@ class AgendaKeymapTest {
         assertEquals("next-line", imeCommand('т'))
         assertEquals("previous-line", imeCommand('з'))
         assertEquals("org-todo", imeCommand('е'))
-        assertEquals("ret", map.resolve(KeyInput.key(KeyCode.ENTER)).let { (it as? Resolution.Command)?.name })
+        // S-062 (T-355): ЙЦУКЕН-позиции s/d — те же команды планирования.
+        assertEquals("org-agenda-schedule", imeCommand('ы'))
+        assertEquals("org-agenda-deadline", imeCommand('в'))
+        assertEquals(
+            "org-agenda-open",
+            map.resolve(KeyInput.key(KeyCode.ENTER)).let { (it as? Resolution.Command)?.name },
+        )
     }
 
     @Test

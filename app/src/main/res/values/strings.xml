@@ -197,6 +197,10 @@
     <string name="mx_desc_org_match_sparse_tree">Сузить по фильтру</string>
     <string name="mx_desc_org_agenda_list">Повестка дня</string>
     <string name="mx_desc_agenda_help">Справка по синтаксису org-запроса</string>
+    <!-- S-062 (T-355/T-356): команды keymap повестки на строке под point. -->
+    <string name="mx_desc_org_agenda_schedule">Запланировать строку под курсором (SCHEDULED, клавиша s)</string>
+    <string name="mx_desc_org_agenda_deadline">Установить срок строки под курсором (DEADLINE, клавиша d)</string>
+    <string name="mx_desc_org_agenda_open">Открыть строку под курсором (RET)</string>
     <string name="mx_desc_org_capture">Быстрая заметка (capture)</string>
     <!-- T-096 (S-016 US-23): нативного экспорта нет — команда движковая. -->
     <string name="mx_desc_org_export">Экспорт файла в HTML/TXT (Emacs)</string>
@@ -400,6 +404,9 @@
     <string name="agenda_help_priority_body">PRIORITY=\"A\" — задачи [#A]\nPRIORITY=\"A\"|PRIORITY=\"C\" — [#A] или [#C]\nLEVEL=1 — только верхний уровень\nLEVEL&gt;1 — только подзадачи</string>
     <string name="agenda_help_item_title">Фильтр по тексту заголовка</string>
     <string name="agenda_help_item_body">ITEM={отчёт} — подстрока заголовка, без учёта регистра\nITEM=\"Отчёт за декабрь\" — точный заголовок\nITEM={^Отчёт} — заголовок начинается с «Отчёт»</string>
+    <!-- S-062 §7 (T-356): раздел «Клавиши» справки повестки. -->
+    <string name="agenda_help_keys_title">Клавиши повестки</string>
+    <string name="agenda_help_keys_body">t — цикл TODO строки под курсором\ns — запланировать строку (SCHEDULED)\nd — установить срок (DEADLINE)\nRET — открыть строку\nC-u RET — открыть с сужением до поддерева\nn/p (C-n/C-p) — строка вниз/вверх\nf/b — неделя вперёд/назад\nC-f/C-b — символ вперёд/назад\nC-a/C-e — начало/конец строки\nM-f/M-b — слово вперёд/назад\nC-SPC — mark, M-w — копировать регион\nC-v/M-v — страница вниз/вверх, C-l — recenter\nC-s/C-r — поиск по строкам, C-g — отмена\nM-x — палитра команд</string>
     <string name="agenda_help_examples_title">Примеры</string>
     <string name="agenda_help_examples_body">CATEGORY={work}+TODO=\"TODO\" — активные задачи work.org\nCATEGORY=\"work\"|CATEGORY=\"home\" — всё из двух файлов\nCATEGORY={work}-TODO=\"NEXT\" — work.org без NEXT\n+urgent+TODO=\"NEXT\" — срочное и следующее\nSCHEDULED&gt;=\"&lt;today&gt;\"-TODO=\"DONE\" — на сегодня и позже\nCATEGORY={tags}+work-@home — из tags.org без :@home:\nDEADLINE&lt;\"&lt;today&gt;\"+PRIORITY=\"A\" — просроченное [#A]\nITEM={отчёт}-ITEM={декабрь} — отчёты, кроме декабрьского</string>
     <string name="agenda_today">Сегодня</string>

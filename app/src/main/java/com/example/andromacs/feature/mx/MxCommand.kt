@@ -15,6 +15,10 @@ package com.example.andromacs.feature.mx
  * @property modes the screens where the command is applicable (S-049 FR-1).
  *   This is the single source of the per-mode palettes: a mode's list is
  *   [MxCommands.forMode], not a hand-written list in the screen.
+ * @property mxOnly «только M-x» (S-062 FR-4, T-356): the command has NO
+ *   keyboard binding on any surface — the keymap↔registry parity test
+ *   excludes it from the key-reachable set. Commands with a key (agenda
+ *   `t`/`s`/`d`/`RET`/`C-u RET`) keep the default `false`.
  */
 data class MxCommand(
     val id: String,
@@ -22,6 +26,7 @@ data class MxCommand(
     val descriptionRes: Int,
     val aliases: List<String> = emptyList(),
     val modes: Set<MxMode>,
+    val mxOnly: Boolean = false,
 ) {
 
     /** Target of the command: a headline (FR-T) or the whole file (FR-M4). */

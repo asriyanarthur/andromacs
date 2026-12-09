@@ -101,6 +101,13 @@ fun AgendaHelpScreen(
                     body = stringResource(R.string.agenda_help_examples_body),
                 )
             }
+            // S-062 §7 (T-356): подсказки клавиш повестки (t/s/d/RET/C-u RET).
+            item {
+                HelpSection(
+                    title = stringResource(R.string.agenda_help_keys_title),
+                    body = stringResource(R.string.agenda_help_keys_body),
+                )
+            }
         }
     }
 }

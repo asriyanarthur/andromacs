@@ -158,8 +158,11 @@ class AgendaCursorContractTest {
         assertEquals("org-todo", command(KeyCode.T))
         // `t` must be plain: `C-t` is a different (non-v1) command.
         assertNull(command(KeyCode.T, ctrl = true))
-        // FR-11 (T-293): RET opens the row under point.
-        assertEquals("ret", command(KeyCode.ENTER))
+        // FR-11 (T-293) / S-062 (T-356): RET opens the row under point.
+        assertEquals("org-agenda-open", command(KeyCode.ENTER))
+        // S-062 FR-1 (T-355): s/d — планирование строки под point.
+        assertEquals("org-agenda-schedule", command(KeyCode.S))
+        assertEquals("org-agenda-deadline", command(KeyCode.D))
         // Plain W is not a command (M-w is the copy).
         assertNull(command(KeyCode.W))
         assertEquals("kill-ring-save", command(KeyCode.W, alt = true))

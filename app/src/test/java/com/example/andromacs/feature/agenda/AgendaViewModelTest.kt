@@ -1081,6 +1081,41 @@ class AgendaViewModelTest {
         return bufferOf(state).offsetOf(line, 0)
     }
 
+    /**
+     * S-062 FR-3/TC-2 (T-355): read-only-инвариант буфера — point/mark-
+     * манипуляции команд редактирования (`t`/`s`/`d` ставят/читают point,
+     * не пишут текст) НЕ меняют текст буфера: пересборка только при refresh.
+     */
+    @Test
+    fun editCommandPointManipulationsDoNotChangeBufferText() = runTest(mainDispatcher) {
+        val repository = repositoryWith(
+            row(1, title = "one"),
+            row(2, title = "two"),
+            row(3, due = today.plusDays(1), title = "three"),
+        )
+        val viewModel = viewModel(repository, testScheduler)
+        viewModel.refresh()
+        advanceUntilIdle()
+        val textBefore = viewModel.bufferOf(viewModel.state.value).lines.joinToString("\n")
+
+        // Что делают исполнители команд до записи: движения, постановка
+        // point на первую строку (`t` fallback), mark/регион, чтение entry.
+        viewModel.move(EmacsMotion.Command.NEXT_LINE)
+        viewModel.move(EmacsMotion.Command.PREVIOUS_LINE)
+        viewModel.placePointForTodo(source = "hardware")
+        viewModel.setPoint(viewModel.rowOffset(2))
+        viewModel.setMark()
+        viewModel.regionText()
+        viewModel.cursorEntry()
+        viewModel.clearMark()
+
+        assertEquals(
+            "текст буфера до пересборки обязан быть идентичен исходному",
+            textBefore,
+            viewModel.bufferOf(viewModel.state.value).lines.joinToString("\n"),
+        )
+    }
+
     @Test
     fun pointMovesByCharactersAndLines() = runTest(mainDispatcher) {
         val repository = repositoryWith(

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextReplacement
@@ -548,6 +549,171 @@ class AgendaCursorFocusTest {
             "n/t must be journalled as next-line/org-todo",
             keys.mapNotNull { it.attributes["command"] }.toSet() ==
                 setOf("next-line", "org-todo"),
+        )
+    }
+
+    // ---- S-062 FR-4 (T-356): журнал клавиши и M-x идентичен ---------------
+
+    private fun mxEvents(): List<LogRecord.Event> =
+        AppLog.log.recentRecords()
+            .filterIsInstance<LogRecord.Event>()
+            .filter { it.name == "ui.mx.command" }
+
+    /** Route с живыми edit-колбэками (VM сама ставит point на первую строку). */
+    private fun setRouteContent(
+        onOpen: (String, Int, Boolean) -> Unit = { _, _, _ -> },
+    ) {
+        composeRule.setContent {
+            AndromacsTheme {
+                AgendaRoute(
+                    repository = object : AgendaRepository {
+                        override suspend fun load(today: LocalDate, weekEnd: LocalDate) = groups()
+                    },
+                    indexStatusStore = IndexStatusStore(),
+                    mirrorStatusStore = MirrorStatusStore(),
+                    onBack = null,
+                    onOpen = onOpen,
+                    onCycleTodo = { _, _ -> },
+                    onClockIn = { _, _ -> },
+                    onCreateId = { _, _ -> },
+                    onSetPlanning = { _, _, _, _ -> },
+                )
+            }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("agenda-list").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Урок флейков mx-* (AgendaScreenTest): открытая клавиатура перекрывает
+        // FAB/палитру — гасим её после композиции, до тапов.
+        runCatching { Espresso.closeSoftKeyboard() }
+        focusAgenda()
+    }
+
+    @Test
+    fun journal_scheduleKeyAndMxPathAreIdentical() {
+        setRouteContent()
+
+        // Клавиатурный путь: `s` → picker → отмена (no-op).
+        performKeyInput(KeyCode.S)
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("agenda-mx-date-picker")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Отмена").performClick()
+        composeRule.waitForIdle()
+        val keyPath = keyEvents().filter {
+            it.attributes["command"] == MxCommands.ORG_AGENDA_SCHEDULE
+        }
+        val keyMx = mxEvents().filter {
+            it.attributes["id"] == MxCommands.ORG_AGENDA_SCHEDULE
+        }
+        assertEquals(1, keyPath.size)
+        assertEquals("hardware", keyPath.single().attributes["source"])
+        assertEquals(1, keyMx.size)
+        assertEquals("agenda-row", keyMx.single().attributes["target"])
+
+        // M-x-путь: тот же исполнитель на строке под point (без pending-row).
+        AppLog.install(EventLog())
+        composeRule.onNodeWithTag("agenda-mx-fab").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("mx-input").performTextInput("org-agenda-schedule")
+        composeRule.onNodeWithTag("mx-item-org-agenda-schedule", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("agenda-mx-date-picker")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("agenda-mx-target-banner").assertDoesNotExist()
+        composeRule.onNodeWithText("Отмена").performClick()
+        composeRule.waitForIdle()
+        val mxPath = keyEvents().filter {
+            it.attributes["command"] == MxCommands.ORG_AGENDA_SCHEDULE
+        }
+        val mxMx = mxEvents().filter {
+            it.attributes["id"] == MxCommands.ORG_AGENDA_SCHEDULE
+        }
+        assertEquals(1, mxPath.size)
+        assertEquals("mx", mxPath.single().attributes["source"])
+        assertEquals(1, mxMx.size)
+        assertEquals("agenda-row", mxMx.single().attributes["target"])
+        // FR-4/AC-3: события идентичны, кроме source (hardware vs mx).
+        assertEquals(
+            keyPath.single().attributes - "source",
+            mxPath.single().attributes - "source",
+        )
+        assertEquals(keyMx.single().attributes, mxMx.single().attributes)
+    }
+
+    @Test
+    fun journal_retAndCuRetUseRegistryNames() {
+        var opened: Triple<String, Int, Boolean>? = null
+        setRouteContent(onOpen = { path, line, focus -> opened = Triple(path, line, focus) })
+
+        // RET — org-agenda-open (прежнее журнальное `ret` заменено, FR-4).
+        performKeyInput(KeyCode.ENTER)
+        composeRule.waitForIdle()
+        assertEquals(Triple("a.org", 0, false), opened)
+        assertTrue(
+            keyEvents().any {
+                it.attributes["command"] == MxCommands.ORG_AGENDA_OPEN &&
+                    it.attributes["source"] == "hardware"
+            },
+        )
+
+        // C-u RET — org-narrow-to-subtree на строке под point (focus=true).
+        opened = null
+        performKeyInput(KeyCode.U, ctrl = true)
+        performKeyInput(KeyCode.ENTER)
+        composeRule.waitForIdle()
+        assertEquals(Triple("a.org", 0, true), opened)
+        assertTrue(
+            keyEvents().any {
+                it.attributes["command"] == MxCommands.ORG_NARROW_TO_SUBTREE
+            },
+        )
+        assertTrue(
+            mxEvents().any {
+                it.attributes["id"] == MxCommands.ORG_NARROW_TO_SUBTREE &&
+                    it.attributes["target"] == "agenda-row"
+            },
+        )
+    }
+
+    @Test
+    fun journal_openKeyAndMxPathAreIdentical() {
+        // m-5 (ревью M84): паритет журнала для org-agenda-open (RET vs M-x).
+        var opened = 0
+        setRouteContent(onOpen = { _, _, _ -> opened++ })
+
+        performKeyInput(KeyCode.ENTER)
+        composeRule.waitForIdle()
+        assertEquals(1, opened)
+        val keyPath = keyEvents().filter {
+            it.attributes["command"] == MxCommands.ORG_AGENDA_OPEN
+        }
+        assertEquals(1, keyPath.size)
+        assertEquals("hardware", keyPath.single().attributes["source"])
+
+        AppLog.install(EventLog())
+        composeRule.onNodeWithTag("agenda-mx-fab").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("mx-sheet").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("mx-input").performTextInput("org-agenda-open")
+        composeRule.onNodeWithTag("mx-item-org-agenda-open", useUnmergedTree = true)
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(2, opened)
+        val mxPath = keyEvents().filter {
+            it.attributes["command"] == MxCommands.ORG_AGENDA_OPEN
+        }
+        assertEquals(1, mxPath.size)
+        assertEquals("mx", mxPath.single().attributes["source"])
+        assertEquals(
+            keyPath.single().attributes - "source",
+            mxPath.single().attributes - "source",
         )
     }
 

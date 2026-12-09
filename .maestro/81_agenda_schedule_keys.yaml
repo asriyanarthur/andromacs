@@ -1,0 +1,121 @@
+appId: com.example.andromacs
+name: "81 Повестка: s/d планирование строки под point (S-062, T-355)"
+
+---
+# S-062 FR-1/FR-5 (T-355, TC-4): клавиши `s`/`d` планируют строку под point
+# через существующий date-picker и save-pipeline; повестка обновляется.
+# Буквы приходят IME-коммитом (inputText → KeyHostView.commitText → Keymap,
+# T-328): Maestro не умеет pressKey букв (OQ-S053-4), коммит — штатный путь
+# простых клавиатур. Аппаратный путь и C-u RET покрыты instrumented
+# (AgendaScreenTest/AgendaCursorFocusTest).
+#
+# Фикстура agenda.org: «Вторая просроченная задача» — SCHEDULED 2019-06-01
+# (без DEADLINE). `d` не находит существующий DEADLINE → picker открывается
+# на сегодня → OK пишет DEADLINE today; выбранная дата строки — deadline
+# (deadline wins over scheduled, S-051 FR-3) → строка переезжает из
+# «Просрочено» в «Сегодня». Повторное `s` на той же строке открывает picker
+# на существующем SCHEDULED 2019-06-01 → OK — идемпотентная запись (§8),
+# строка остаётся в «Сегодня» (deadline today всё ещё выбран).
+#
+# Трассировка R-TRACE — состояние после каждого шага в комментариях.
+# Состояние: seed-папка восстановлена run.sh (per-flow reseed, T-215);
+# приложение установлено, папка выбрана флоу 00 (R-RERUN).
+- launchApp
+# Состояние: домашний экран — повестка (дефолт «Даты», T-275), индекс строится.
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+
+# Нужны секции S-023 — переключаемся на «Неделя» (паттерн флоу 80).
+# Состояние: панель фильтров открыта поверх «Дат».
+- tapOn: "Фильтры"
+- extendedWaitUntil:
+    visible: "Org-запрос.*"
+    timeout: 20000
+# Состояние: вид «Неделя», панель закрыта; «Просрочено» свёрнуто (T-130).
+- tapOn: "^Неделя$"
+- extendedWaitUntil:
+    notVisible: "Org-запрос.*"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "Просрочено.*"
+    timeout: 120000
+# Состояние: «Просрочено» развёрнуто; перф-фикстура home.org даёт >1400
+# просроченных строк — строка agenda.org ищется скроллом (паттерн 75/80).
+- tapOn: "Просрочено.*"
+- scrollUntilVisible:
+    element:
+      text: "agenda: TODO Вторая просроченная задача.*"
+    direction: DOWN
+    timeout: 60000
+# Состояние: строка видна, point ещё не на ней (S-061: тап ставит point).
+- assertVisible: "agenda: .*Sched\\. \\d+x: <2019-06-01 Sat>.*"
+
+# Одиночный тап ставит point на строку (S-061 FR-4); открытие — двойным/RET,
+# здесь не нужно. onClick отложен double-tap timeout'ом (~300 мс): ассерт
+# строки между тапом и буквой даёт задержку ≥ латентности Maestro (m-6 ревью
+# M84; паттерн tap→ENTER флоу 80 зелёный в сьюте).
+# Состояние: point на строке «Вторая просроченная задача».
+- tapOn: "agenda: TODO Вторая просроченная задача.*"
+- assertVisible: "agenda: TODO Вторая просроченная задача.*"
+
+# `d` IME-коммитом → org-agenda-deadline на строке под point → picker.
+# Существующего DEADLINE нет (строка несёт SCHEDULED) → initialDate=сегодня.
+# Состояние: DatePicker «Срок (DEADLINE)» открыт.
+- inputText: "d"
+- extendedWaitUntil:
+    visible: "Срок \\(DEADLINE\\)"
+    timeout: 15000
+# Состояние: OK пишет DEADLINE today через save-pipeline (один вызов),
+# agendaRefresh перезагружает повестку; строка переезжает в «Сегодня».
+- tapOn: "OK"
+- extendedWaitUntil:
+    notVisible: "Срок \\(DEADLINE\\)"
+    timeout: 15000
+
+# Возврат к заголовку «Просрочено» (список был прокручен вглубь) и сворачивание:
+# строки «Сегодня» оказываются сразу под заголовком.
+# Состояние: «Просрочено» свёрнуто; moved-строка видна в «Сегодня».
+- scrollUntilVisible:
+    element:
+      text: "Просрочено.*"
+    direction: UP
+    timeout: 60000
+- tapOn: "Просрочено.*"
+# m-6 (ревью M84): членство в секции — заголовок «Сегодня» на экране ДО
+# поиска строки (видимость строки сама по себе секцию не доказывает).
+- extendedWaitUntil:
+    visible: "Сегодня.*"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "agenda: TODO Вторая просроченная задача.*"
+    direction: DOWN
+    timeout: 30000
+# Строка вне «Просрочено» (раздел свёрнут) — переезд состоялся.
+- assertVisible: "agenda: TODO Вторая просроченная задача.*"
+
+# Повторное планирование ТОЙ ЖЕ строки клавишей `s`: существующий SCHEDULED
+# 2019-06-01 читается из файла (строка несёт выбранную DEADLINE-дату today,
+# S-051 FR-3) → picker ОБЯЗАН открыться на 2019 (M-2 ревью M84: ассерт года
+# в заголовке календаря — регрессия read-пути открыла бы picker на сегодня).
+# OK — идемпотентная запись (§8), строка остаётся в «Сегодня».
+# Состояние: point на строке (тап), picker «Запланировать (SCHEDULED)» на 2019.
+- tapOn: "agenda: TODO Вторая просроченная задача.*"
+- assertVisible: "agenda: TODO Вторая просроченная задача.*"
+- inputText: "s"
+- extendedWaitUntil:
+    visible: "Запланировать \\(SCHEDULED\\)"
+    timeout: 15000
+# Год initialDate в year-switcher календаря (locale-независимые цифры).
+- assertVisible: ".*2019.*"
+# Состояние: OK записал тот же SCHEDULED; строка осталась в «Сегодня»
+# (deadline today по-прежнему выбранная дата), picker закрыт.
+- tapOn: "OK"
+- extendedWaitUntil:
+    notVisible: "Запланировать \\(SCHEDULED\\)"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "agenda: TODO Вторая просроченная задача.*"
+    timeout: 30000
+- assertVisible: "Agenda: .*"
