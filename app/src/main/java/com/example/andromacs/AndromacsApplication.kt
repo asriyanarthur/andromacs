@@ -62,8 +62,8 @@ class AndromacsApplication : Application() {
         installDiagnostics()
         // Logged after the journal is installed so the file/logcat sink sees it.
         AppLog.event("lifecycle.app.start", EventKind.LIFECYCLE)
-        // Optional engine (ADR-0005): load `emacs_engine_enabled` in the
-        // background; the app keeps using Noop until it is turned on (T-046).
+        // The Emacs engine is mandatory and always on (ADR-0024): start it in
+        // the background — the Lisp tree is unpacked on first use (T-046).
         container.applicationScope.launch { container.refreshEmacsEngine() }
         // Parser warm-up (S-014 variant F, T-079): background, non-blocking.
         parserWarmUp.start()

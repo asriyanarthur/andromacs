@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
  * stamped, so later starts only compare the stamp.
  *
  * Nothing here touches user data or the mirror; extraction failures leave the
- * bundled engine unavailable and the app fully usable (ADR-0005).
+ * bundled engine unavailable and the app fully usable (ADR-0024, OQ-049).
  */
 class BundledEmacsInstaller(
     context: Context,
@@ -64,11 +64,16 @@ class BundledEmacsInstaller(
     /**
      * Unpacks the data asset if needed and resolves the bundled install.
      *
-     * @return the install, or `null` when this build has no bundled engine or
-     *   extraction failed
+     * @return the install, or `null` when this build or installation has no
+     *   bundled engine, or extraction failed
      */
     suspend fun ensureInstalled(): BundledEmacsInstall? {
         if (!bundledInBuild) return null
+        // The data tree alone cannot run the engine: when the executable is not
+        // in this installation there is nothing to unpack (ADR-0024: the engine
+        // is then unavailable, not an error).
+        val libraryDir = nativeLibraryDir ?: return null
+        if (!File(libraryDir, BundledEmacs.EXECUTABLE_NAME).isFile) return null
         return withContext(Dispatchers.IO) {
             mutex.withLock {
                 try {

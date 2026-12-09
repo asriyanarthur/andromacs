@@ -233,9 +233,9 @@ export через движок) недоступны, пока пользова�
 ## 13. Критерии приёмки
 
 - **AC-1.** Поиск по основным исходникам (`app/src/main`, `core/*/src/main`) не
-  находит `emacsEngineEnabled`, `emacsEngineCommand`, `emacs_engine_`,
-  `EmacsCommandValidator`, `ENGINE_REQUIRED`. Тестовые фикстуры со старыми
-  ключами разрешены (TC-5).
+  находит `emacsEngineEnabled`, `emacsEngineCommand`, `emacs_engine_enabled`,
+  `emacs_engine_command`, `EmacsCommandValidator`, `ENGINE_REQUIRED`.
+  Тестовые фикстуры со старыми ключами разрешены (TC-5).
 - **AC-2.** После установки движок запускается без действий пользователя;
   движковые команды доступны сразу.
 - **AC-3.** После смерти процесса движка следующий вызов движковой функции

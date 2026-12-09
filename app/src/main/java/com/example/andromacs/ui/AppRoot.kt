@@ -1002,7 +1002,6 @@ internal fun AppRoot(
                 applyTagsExcludeFromInheritance = {
                     container.applyTagsExcludeFromInheritance(it)
                 },
-                bundledStatus = { container.bundledEmacsInstaller.status() },
                 onOpenCaptureTemplates = { push(Screen.CaptureTemplates) },
                 onOpenDiagnostics = { push(Screen.Diagnostics) },
                 onBack = pop,

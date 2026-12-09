@@ -3,9 +3,6 @@ package com.example.andromacs.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.example.andromacs.core.emacs.BundledEmacsStatus
-import com.example.andromacs.core.emacs.EmacsCommandValidation
-import com.example.andromacs.core.emacs.EmacsCommandValidator
 import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EngineAvailability
 import com.example.andromacs.core.emacs.EngineResult
@@ -31,25 +28,17 @@ import kotlin.time.Duration.Companion.seconds
 
 /** Transient confirmation shown after an action (localized by the screen). */
 enum class SettingsNotice {
-    SAVED,
     RESTARTED,
-    STOPPED,
 }
 
-/** UI state of the Emacs engine settings screen (T-047). */
+/** UI state of the settings screen (T-047). */
 data class SettingsUiState(
     val loading: Boolean = true,
-    val enabled: Boolean = false,
-    val commandDraft: String = "",
-    val savedCommand: String? = null,
-    val validation: EmacsCommandValidation? = null,
     val availability: EngineAvailability = EngineAvailability.UNAVAILABLE,
     val engineVersion: String? = null,
     val protocolVersion: String? = null,
     val errorMessage: String? = null,
     val notice: SettingsNotice? = null,
-    val saving: Boolean = false,
-    val bundled: BundledEmacsStatus = BundledEmacsStatus(),
     /**
      * The TODO keyword set of the app in the Emacs format (S-021 FR-8):
      * `TODO NEXT WAITING | DONE CANCELLED CANCEL`. Empty means "the built-in
@@ -86,19 +75,6 @@ data class SettingsUiState(
     /** Emacs-style block cursor of the editor (S-047 FR-5, T-269; default on). */
     val emacsBlockCursor: Boolean = true,
 ) {
-    /** An empty command selects the bundled engine (ADR-0012). */
-    val usingBundled: Boolean get() = commandDraft.isBlank()
-
-    /**
-     * Enabling needs either the bundled engine in this build or a locally valid
-     * absolute executable path (T-047).
-     */
-    val canSave: Boolean
-        get() = !saving && !loading &&
-            (!enabled ||
-                (usingBundled && bundled.bundledInBuild) ||
-                validation is EmacsCommandValidation.Valid)
-
     /** The keyword set can be saved when it is valid (S-021 FR-3). */
     val canSaveTodoKeywords: Boolean
         get() = !loading && todoKeywordsError == null
@@ -109,12 +85,8 @@ data class SettingsUiState(
 }
 
 /**
- * Emacs engine settings (S-008, T-047).
- *
- * Owns only configuration/status: it never starts an engine call that touches
- * org files. Saving persists `emacs_engine_enabled`/`emacs_engine_command` and
- * then asks the container to swap the engine, so the change applies without a
- * restart (AC-2). `retry` recreates the engine; `shutdown` stops the sidecar.
+ * Settings ViewModel (T-047). The Emacs engine is always on (ADR-0024), so
+ * the engine section only shows its state: `retry` recreates the engine.
  */
 class SettingsViewModel(
     private val settingsRepository: FolderSettingsRepository,
@@ -132,9 +104,7 @@ class SettingsViewModel(
      * sends `config/set` to the engine (best-effort; a failure is only logged).
      */
     private val applyTagsExcludeFromInheritance: suspend (String?) -> Unit = {},
-    private val bundledStatus: () -> BundledEmacsStatus = { BundledEmacsStatus() },
     private val helloTimeout: Duration = 2.seconds,
-    private val shutdownTimeout: Duration = 2.seconds,
 ) : ViewModel() {
 
     /** Engine instance whose handshake was already attempted. */
@@ -147,30 +117,6 @@ class SettingsViewModel(
     init {
         observeEngines()
         load()
-    }
-
-    fun onEnabledChange(enabled: Boolean) {
-        _state.update { current ->
-            current.copy(
-                enabled = enabled,
-                validation = EmacsCommandValidator.validate(current.commandDraft)
-                    .takeIf { enabled },
-                errorMessage = null,
-                notice = null,
-            )
-        }
-    }
-
-    fun onCommandChanged(text: String) {
-        _state.update { current ->
-            current.copy(
-                commandDraft = text,
-                validation = EmacsCommandValidator.validate(text),
-                errorMessage = null,
-                notice = null,
-                bundled = bundledStatus(),
-            )
-        }
     }
 
     /**
@@ -427,57 +373,7 @@ class SettingsViewModel(
             is TagsExclusionParseResult.Error -> result.reason
         }
 
-    /** Persists the switch + command and applies them immediately. */
-    fun save() {
-        AppLog.event("ui.settings.save")
-        val current = _state.value
-        if (current.saving || current.loading) return
-        if (current.enabled) {
-            // Empty command = bundled engine (ADR-0012); anything else must be a
-            // valid absolute path.
-            if (current.usingBundled) {
-                if (!current.bundled.bundledInBuild) {
-                    _state.update { it.copy(errorMessage = null) }
-                    return
-                }
-            } else {
-                val validation = EmacsCommandValidator.validate(current.commandDraft)
-                if (validation is EmacsCommandValidation.Invalid) {
-                    _state.update { it.copy(validation = validation, errorMessage = null) }
-                    return
-                }
-            }
-        }
-
-        viewModelScope.launch {
-            _state.update { it.copy(saving = true, errorMessage = null, notice = null) }
-            val command = current.commandDraft.trim().ifEmpty { null }
-            try {
-                settingsRepository.writeEmacsEngineEnabled(current.enabled)
-                settingsRepository.writeEmacsEngineCommand(command)
-                refreshEngine()
-                _state.update {
-                    it.copy(
-                        saving = false,
-                        savedCommand = command,
-                        bundled = bundledStatus(),
-                        notice = SettingsNotice.SAVED,
-                    )
-                }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Exception) {
-                _state.update {
-                    it.copy(
-                        saving = false,
-                        errorMessage = error.message ?: "Cannot save settings",
-                    )
-                }
-            }
-        }
-    }
-
-    /** Recreates the engine from the saved configuration after a crash. */
+    /** Recreates the engine (S-063 FR-4: «Перезапустить»). */
     fun retry() {
         AppLog.event("ui.settings.retry")
         if (_state.value.loading) return
@@ -501,36 +397,6 @@ class SettingsViewModel(
         }
     }
 
-    /** Stops the sidecar; base screens keep working with the engine offline. */
-    fun shutdown() {
-        AppLog.event("ui.settings.shutdown")
-        if (_state.value.loading) return
-        viewModelScope.launch {
-            val engine = engines.value
-            if (engine is NoopEmacsEngine) {
-                _state.update { it.copy(notice = SettingsNotice.STOPPED) }
-                return@launch
-            }
-            val result = try {
-                engine.shutdown(shutdownTimeout)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Exception) {
-                null
-            }
-            val failure = result as? EngineResult.Failure
-            _state.update {
-                it.copy(
-                    availability = EngineAvailability.UNAVAILABLE,
-                    engineVersion = null,
-                    protocolVersion = null,
-                    errorMessage = failure?.error?.message,
-                    notice = if (failure == null) SettingsNotice.STOPPED else null,
-                )
-            }
-        }
-    }
-
     private fun load() {
         viewModelScope.launch {
             val settings = try {
@@ -550,15 +416,6 @@ class SettingsViewModel(
             _state.update {
                 it.copy(
                     loading = false,
-                    enabled = settings.emacsEngineEnabled,
-                    commandDraft = settings.emacsEngineCommand.orEmpty(),
-                    savedCommand = settings.emacsEngineCommand,
-                    // Only an enabled engine needs a usable command; the field is
-                    // hidden otherwise, so do not flag empty/invalid input yet.
-                    validation = EmacsCommandValidator
-                        .validate(settings.emacsEngineCommand)
-                        .takeIf { settings.emacsEngineEnabled },
-                    bundled = bundledStatus(),
                     // The TODO keyword set (S-021 FR-8): the stored value, or an
                     // empty field (the built-in set is shown as a hint).
                     todoKeywordsDraft = settings.todoKeywords.orEmpty(),
@@ -590,8 +447,9 @@ class SettingsViewModel(
             } catch (error: Exception) {
                 _state.update { it.copy(errorMessage = error.message ?: "Cannot start engine") }
             }
-            // The refresh may have swapped the engine while `enabled` was still
-            // false, so probe explicitly; the observer also probes new engines.
+            // The engine starts at app start; the refresh keeps a running one
+            // and starts one that is not running. Probe explicitly afterwards:
+            // the observer also probes new engines.
             probeHello(engines.value)
         }
     }
@@ -626,7 +484,6 @@ class SettingsViewModel(
     }
 
     private suspend fun probeHello(engine: EmacsEngine) {
-        if (!_state.value.enabled) return
         if (engine is NoopEmacsEngine) return
         // The observer and `load` may both want to probe the same instance;
         // one handshake per engine instance is enough (a restart creates a new one).
@@ -661,7 +518,6 @@ class SettingsViewModel(
             restartEngine: suspend () -> Boolean,
             applyTodoKeywords: suspend (String?) -> Unit = {},
             applyTagsExcludeFromInheritance: suspend (String?) -> Unit = {},
-            bundledStatus: () -> BundledEmacsStatus = { BundledEmacsStatus() },
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -675,7 +531,6 @@ class SettingsViewModel(
                     restartEngine = restartEngine,
                     applyTodoKeywords = applyTodoKeywords,
                     applyTagsExcludeFromInheritance = applyTagsExcludeFromInheritance,
-                    bundledStatus = bundledStatus,
                 ) as T
             }
         }

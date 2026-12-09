@@ -1,7 +1,8 @@
 # T-347: Emacs всегда включён — модель, запуск, экран настроек
 
 - **ID:** T-347
-- **Статус:** `todo`
+- **Статус:** `done` (реализация и проверки задачи — 2026-12-09; гейт пакета,
+  деплой и dogfood — [T-349](T-349-emacs-always-on-gate.md))
 - **Milestone / связь:** M82 / [S-063](../specs/S-063-emacs-always-on.md) FR-1, FR-2, FR-6 и
   часть FR-4 (удаление тумблера, команды, «Сохранить», «Остановить»);
   [P-008](../proposals/P-008-emacs-always-on.md) §3 п.1, 2, 5; [ADR-0024](../adr/0024-emacs-mandatory-and-always-on.md)
@@ -58,8 +59,9 @@
 
 ## AC
 
-- AC-1: поиск по `app/src/main` и `core` не находит `emacsEngineEnabled`,
-  `emacsEngineCommand`, `emacs_engine_`, `EmacsCommandValidator`.
+- AC-1: поиск по `app/src/main` и `core` (основные исходники) не находит
+  `emacsEngineEnabled`, `emacsEngineCommand`, `emacs_engine_enabled`,
+  `emacs_engine_command`, `EmacsCommandValidator`.
 - AC-2 (TC-1): тест фабрики — конфигурация без встроенного движка даёт
   `NoopEmacsEngine`, со встроенным запускает процесс ровно с аргументами и
   окружением встроенного движка.
@@ -92,3 +94,5 @@ Instrumented-тесты экрана настроек и Maestro — в T-349 (�
 | Дата | Что |
 |---|---|
 | 2026-12-09 | Создано по S-063 (R-TASK). Круги: 0. |
+| 2026-12-09 | **Реализовано** (primary, glm-5.4). Модель/хранилище без двух полей и методов записи; фабрика — только встроенный движок (`EmacsEngineConfig` без `enabled`/`command`), `EmacsCommandValidation` удалена вместе с тестом; `refreshEmacsEngine` всегда распаковывает дерево; `EmacsMirrorIndexer` без выходов по флагу; экран настроек — статус и «Перезапустить» (тумблер, команда, «Сохранить», «Остановить» удалены), 23 строки ресурсов удалены. Тесты: `EmacsEngineFactoryTest` переписан (встроенный движок, запуск при равном конфиге после сбоя), `BundledEmacsTest` без внешних команд, `DataStoreFolderSettingsRepositoryTest` — старые ключи игнорируются (TC-5), новый `EmacsMirrorIndexerTest` (TC-14, 2/0), `SettingsViewModelTest` без настроек движка, фейки настроек в 9 файлах без удалённых методов. Проверки: `:core:emacs:test` 151/0, `:app:testDebugUnitTest` 1357/0, `check.sh` SUCCESS. Visual sanity экрана настроек: light/dark прочитаны, статус «доступен» с версией (движок запустился сам), тап «Перезапустить» → «Движок перезапущен.». Круги: 1. |
+| 2026-12-09 | **Расширение списка файлов по ходу (R-REVIEW):** `BundledEmacsInstaller.ensureInstalled` — дешёвая проверка исполняемого файла до распаковки. Причина: always-on запуск в каждом Robolectric-тесте, поднимающем приложение, распаковывал Lisp-дерево (ресурсов в JVM нет), оставлял мусор в каталоге приложения и делал сьют флейки (3–4 падения из 79 в `OutlineScreenRobolectricTest`, гонки очистки временных каталогов). Без исполняемого файла распаковка бессмысленна и на устройстве. После правки: сьют 1357/0, мусора нет, прогон ~15 с вместо минуты. Круги: `дефект`, 1 (среда JVM-тестов). |

@@ -39,20 +39,6 @@ interface FolderSettingsRepository {
     suspend fun writeMirrorEnabled(enabled: Boolean)
 
     /**
-     * Enables/disables the optional Emacs engine (`emacs_engine_enabled`, T-046).
-     * Default is `false` (ADR-0005): base file/outline/editor/agenda flows never
-     * depend on the engine.
-     */
-    suspend fun writeEmacsEngineEnabled(enabled: Boolean)
-
-    /**
-     * Stores the absolute executable path of the Emacs sidecar
-     * (`emacs_engine_command`, T-046); `null` clears it. The value is never
-     * interpreted by a shell.
-     */
-    suspend fun writeEmacsEngineCommand(command: String?)
-
-    /**
      * Stores the TODO keyword set of the app (`todo_keywords`, S-021 FR-8).
      *
      * The value is the Emacs format: `TODO NEXT WAITING | DONE CANCELLED` —

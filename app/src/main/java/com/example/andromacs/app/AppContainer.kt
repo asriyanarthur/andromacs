@@ -202,19 +202,24 @@ class AppContainer(context: Context) {
         File(appContext.filesDir, AndroidMirrorStore.MIRROR_DIR_NAME)
 
     /**
-     * Optional engine holder (T-046): starts as Noop and swaps to
-     * `EmacsEngineClient` only when `emacs_engine_enabled` is on **and** a
-     * command is configured. Base flows never depend on it (ADR-0005).
+     * Engine holder (T-046). Emacs is mandatory and always on (ADR-0024): the
+     * holder starts with a placeholder and gets the bundled engine as soon as
+     * [refreshEmacsEngine] unpacks its data tree.
      *
      * Reads `System.getenv()` for the child process; `ProcessSpecBuilder` keeps
-     * only `PATH/HOME/LANG/LC_ALL/TMPDIR` (T-045).
+     * only the whitelisted variables (T-045).
      *
      * Real engines are wrapped in [InstrumentedEmacsEngine] (T-091, FR-12), so
      * every consumer of [emacsEngine]/[emacsEngines] — agenda, outline, mirror
      * reconciliation, settings probes — gets journalled calls transparently.
      */
     val emacsEngineProvider: EmacsEngineProvider by lazy {
-        EmacsEngineProvider(emacsEngineConfig(enabled = false, command = null)) { config ->
+        EmacsEngineProvider(
+            EmacsEngineConfig(
+                workingDirectory = emacsWorkingDirectory.toPath(),
+                allowedRoot = emacsWorkingDirectory.toPath(),
+            ),
+        ) { config ->
             val engine = EmacsEngineFactory.create(config, JvmProcessLauncher())
             // T-091 (S-016 FR-12): every real engine call is journalled by the
             // decorator. The Noop fallback stays bare: `activateEmacsEngine`
@@ -298,45 +303,31 @@ class AppContainer(context: Context) {
     val emacsEngines: StateFlow<EmacsEngine> get() = emacsEngineProvider.engine
 
     /**
-     * Re-reads `emacs_engine_enabled`/`emacs_engine_command` and swaps the engine.
-     * Call it at app start and after the settings screen stores a change (T-047).
-     *
-     * An empty command means "use the bundled Emacs" (ADR-0012): the data tree
-     * is unpacked lazily here (IO), so the first enable costs a one-off
-     * extraction instead of blocking the UI. A configured command always wins.
+     * Starts the bundled engine (ADR-0024): unpacks its data tree when needed
+     * (IO) and gives the holder the engine built on it. Called at app start and
+     * from the settings screen. A running engine is kept; one that is not
+     * running is started again.
      *
      * @return `true` when the engine instance changed
      */
     suspend fun refreshEmacsEngine(): Boolean {
-        val settings = folderSettingsRepository.readFolderSettings()
-        val bundled = if (settings.emacsEngineEnabled && settings.emacsEngineCommand.isNullOrBlank()) {
-            val startedAt = System.currentTimeMillis()
-            val install = bundledEmacsInstaller.ensureInstalled()
-            Log.i(
-                TAG,
-                "bundled Emacs ${BuildConfig.EMACS_DIST_VERSION}: " +
-                    (install?.let { "ready at ${it.dataDirectory} (${it.executable})" }
-                        ?: "unavailable"),
-            )
-            if (install != null) {
-                Log.i(TAG, "bundled data ready in ${System.currentTimeMillis() - startedAt} ms")
-            }
-            install
-        } else {
-            null
-        }
-        val changed = emacsEngineProvider.reconfigure(
-            emacsEngineConfig(
-                enabled = settings.emacsEngineEnabled,
-                command = settings.emacsEngineCommand,
-                bundled = bundled,
-            ),
+        val startedAt = System.currentTimeMillis()
+        val install = bundledEmacsInstaller.ensureInstalled()
+        Log.i(
+            TAG,
+            "bundled Emacs ${BuildConfig.EMACS_DIST_VERSION}: " +
+                (install?.let { "ready at ${it.dataDirectory} (${it.executable})" }
+                    ?: "unavailable"),
         )
+        if (install != null) {
+            Log.i(TAG, "bundled data ready in ${System.currentTimeMillis() - startedAt} ms")
+        }
+        val changed = emacsEngineProvider.reconfigure(emacsEngineConfig(bundled = install))
         if (changed) activateEmacsEngine()
         return changed
     }
 
-    /** Recreates the engine from the saved settings (T-047 retry after a crash). */
+    /** Recreates the engine with the current configuration («Перезапустить»). */
     suspend fun restartEmacsEngine(): Boolean {
         val restarted = emacsEngineProvider.restart()
         if (restarted) activateEmacsEngine()
@@ -442,8 +433,8 @@ class AppContainer(context: Context) {
      */
     suspend fun applyTagsExcludeFromInheritance(value: String?) {
         val engine = emacsEngine
-        // The engine is optional (ADR-0005): with no engine the setting is
-        // only stored and will be applied by `activateEmacsEngine` later.
+        // While the engine is not running the setting is only stored and will
+        // be sent by `activateEmacsEngine` after the next start.
         if (engine is NoopEmacsEngine) return
         val effective = OrgTagsExclusion.fromStorageOrDefault(value)
         try {
@@ -469,12 +460,8 @@ class AppContainer(context: Context) {
     suspend fun closeEmacsEngine() = emacsEngineProvider.close()
 
     private fun emacsEngineConfig(
-        enabled: Boolean,
-        command: String?,
         bundled: BundledEmacsInstall? = null,
     ) = EmacsEngineConfig(
-        enabled = enabled,
-        command = command,
         workingDirectory = emacsWorkingDirectory.toPath(),
         allowedRoot = emacsWorkingDirectory.toPath(),
         environment = System.getenv(),

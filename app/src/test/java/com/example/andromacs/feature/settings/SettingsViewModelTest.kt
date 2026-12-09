@@ -1,7 +1,6 @@
 package com.example.andromacs.feature.settings
 
 import com.example.andromacs.core.emacs.AckResult
-import com.example.andromacs.core.emacs.EmacsCommandValidation
 import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EngineAvailability
 import com.example.andromacs.core.emacs.EngineResult
@@ -24,7 +23,6 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -54,94 +52,25 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `disabled engine loads settings without probing hello`() = runTest {
-        val repository = FakeSettingsRepository()
-        val engine = FakeEngine()
-        val viewModel = viewModel(repository, engine)
+    fun `an available engine is probed for its versions`() = runTest {
+        val engine = FakeEngine(availability = EngineAvailability.AVAILABLE)
+        val viewModel = viewModel(FakeSettingsRepository(), engine)
 
         advanceUntilIdle()
 
         val state = viewModel.state.value
         assertFalse(state.loading)
-        assertFalse(state.enabled)
-        assertNull(state.validation)
-        assertNull(state.engineVersion)
-        assertEquals(0, engine.helloCalls)
-        assertEquals(EngineAvailability.UNAVAILABLE, state.availability)
-    }
-
-    @Test
-    fun `enabled engine loads command status and hello versions`() = runTest {
-        val repository = FakeSettingsRepository(
-            FolderSettings(
-                emacsEngineEnabled = true,
-                emacsEngineCommand = "/usr/bin/emacs",
-            ),
-        )
-        val engine = FakeEngine(availability = EngineAvailability.AVAILABLE)
-        val viewModel = viewModel(repository, engine)
-
-        advanceUntilIdle()
-
-        val state = viewModel.state.value
-        assertTrue(state.enabled)
-        assertEquals("/usr/bin/emacs", state.commandDraft)
-        assertTrue(state.validation is EmacsCommandValidation.Valid)
         assertEquals(EngineAvailability.AVAILABLE, state.availability)
         assertEquals("29.1", state.engineVersion)
         assertEquals("1", state.protocolVersion)
         assertEquals(1, engine.helloCalls)
+        // The engine is always on (S-063): loading the screen keeps it running.
         assertTrue(refreshCount >= 1)
     }
 
     @Test
-    fun `save persists enabled flag and command then refreshes the engine`() = runTest {
-        val repository = FakeSettingsRepository()
-        val engine = FakeEngine(availability = EngineAvailability.AVAILABLE)
-        val viewModel = viewModel(repository, engine)
-        advanceUntilIdle()
-
-        viewModel.onEnabledChange(true)
-        assertFalse(viewModel.state.value.canSave)
-
-        viewModel.onCommandChanged("/usr/bin/emacs")
-        assertTrue(viewModel.state.value.canSave)
-
-        viewModel.save()
-        advanceUntilIdle()
-
-        assertTrue(repository.settings.emacsEngineEnabled)
-        assertEquals("/usr/bin/emacs", repository.settings.emacsEngineCommand)
-        assertEquals(SettingsNotice.SAVED, viewModel.state.value.notice)
-        assertTrue(refreshCount >= 2)
-    }
-
-    @Test
-    fun `save blocks an invalid command and writes nothing`() = runTest {
-        val repository = FakeSettingsRepository()
-        val viewModel = viewModel(repository, FakeEngine())
-        advanceUntilIdle()
-
-        viewModel.onEnabledChange(true)
-        viewModel.onCommandChanged("emacs --batch")
-        viewModel.save()
-        advanceUntilIdle()
-
-        val validation = viewModel.state.value.validation
-        assertTrue(validation is EmacsCommandValidation.Invalid)
-        assertFalse(repository.settings.emacsEngineEnabled)
-        assertNull(repository.settings.emacsEngineCommand)
-        assertEquals(0, repository.emacsWrites)
-    }
-
-    @Test
     fun `retry restarts the engine and reports it`() = runTest {
-        val viewModel = viewModel(
-            FakeSettingsRepository(
-                FolderSettings(emacsEngineEnabled = true, emacsEngineCommand = "/usr/bin/emacs"),
-            ),
-            FakeEngine(),
-        )
+        val viewModel = viewModel(FakeSettingsRepository(), FakeEngine())
         advanceUntilIdle()
 
         viewModel.retry()
@@ -149,43 +78,6 @@ class SettingsViewModelTest {
 
         assertEquals(1, restartCount)
         assertEquals(SettingsNotice.RESTARTED, viewModel.state.value.notice)
-    }
-
-    @Test
-    fun `shutdown stops the engine and clears versions`() = runTest {
-        val engine = FakeEngine(availability = EngineAvailability.AVAILABLE)
-        val viewModel = viewModel(
-            FakeSettingsRepository(
-                FolderSettings(emacsEngineEnabled = true, emacsEngineCommand = "/usr/bin/emacs"),
-            ),
-            engine,
-        )
-        advanceUntilIdle()
-
-        viewModel.shutdown()
-        advanceUntilIdle()
-
-        assertEquals(1, engine.shutdownCalls)
-        assertEquals(EngineAvailability.UNAVAILABLE, viewModel.state.value.availability)
-        assertNull(viewModel.state.value.engineVersion)
-        assertEquals(SettingsNotice.STOPPED, viewModel.state.value.notice)
-    }
-
-    @Test
-    fun `save with blank command is rejected while enabled`() = runTest {
-        val repository = FakeSettingsRepository()
-        val viewModel = viewModel(repository, FakeEngine())
-        advanceUntilIdle()
-
-        viewModel.onEnabledChange(true)
-        viewModel.onCommandChanged("   ")
-        viewModel.save()
-        advanceUntilIdle()
-
-        val validation = viewModel.state.value.validation
-        assertNotNull(validation)
-        assertTrue(validation is EmacsCommandValidation.Invalid)
-        assertEquals(0, repository.emacsWrites)
     }
 
     @Test
@@ -535,7 +427,6 @@ class SettingsViewModelTest {
             appliedTagsExclude += value
         },
         helloTimeout = 50.milliseconds,
-        shutdownTimeout = 50.milliseconds,
     )
 
     private class FakeEngine(
@@ -569,7 +460,6 @@ class SettingsViewModelTest {
     ) : FolderSettingsRepository {
 
         var settings: FolderSettings = initial
-        var emacsWrites = 0
         var todoKeywordWrites = 0
         var tagsExcludeWrites = 0
         var gitHistoryWrites = 0
@@ -587,16 +477,6 @@ class SettingsViewModelTest {
 
         override suspend fun writeMirrorEnabled(enabled: Boolean) {
             settings = settings.copy(mirrorEnabled = enabled)
-        }
-
-        override suspend fun writeEmacsEngineEnabled(enabled: Boolean) {
-            emacsWrites++
-            settings = settings.copy(emacsEngineEnabled = enabled)
-        }
-
-        override suspend fun writeEmacsEngineCommand(command: String?) {
-            emacsWrites++
-            settings = settings.copy(emacsEngineCommand = command)
         }
 
         override suspend fun writeTodoKeywords(keywords: String?) {

@@ -14,10 +14,11 @@ import kotlinx.coroutines.withContext
  * (T-049). It never sends file contents: only path/hash/revision reach the
  * engine (ADR-0006).
  *
- * Skips all work when `emacs_engine_enabled = false`, when no folder/root id is
- * configured, or when the manifest belongs to another root. Failures are
- * swallowed: notifying the engine must never turn a successful sync/save into
- * an error (the next reconciliation catches up).
+ * Skips all work when no folder/root id is configured, or when the manifest
+ * belongs to another root. Emacs is always on (ADR-0024), so there is no
+ * on/off setting to check. Failures are swallowed: notifying the engine must
+ * never turn a successful sync/save into an error (the next reconciliation
+ * catches up).
  *
  * **Not verified:** no Android SDK/emulator; the pure reconciliation is
  * JVM-tested in `:core:emacs`.
@@ -35,7 +36,6 @@ class EmacsMirrorIndexer(
     suspend fun onMirrorSynced(rootId: String): MirrorEngineSyncOutcome? =
         withContext(ioDispatcher) {
             val settings = readSettings() ?: return@withContext null
-            if (!settings.emacsEngineEnabled) return@withContext null
             if (settings.rootIdOrNull() != rootId) return@withContext null
             reconcile(rootId)
         }
@@ -50,12 +50,11 @@ class EmacsMirrorIndexer(
     /**
      * Re-indexes whatever differs for the current folder (settings/retry).
      *
-     * @return the reconciliation outcome, or `null` when the engine is disabled
-     *   or no folder is configured (nothing was attempted)
+     * @return the reconciliation outcome, or `null` when no folder is
+     *   configured (nothing was attempted)
      */
     suspend fun reconcileCurrent(): MirrorEngineSyncOutcome? = withContext(ioDispatcher) {
         val settings = readSettings() ?: return@withContext null
-        if (!settings.emacsEngineEnabled) return@withContext null
         val rootId = settings.rootIdOrNull() ?: return@withContext null
         reconcile(rootId)
     }
@@ -67,7 +66,6 @@ class EmacsMirrorIndexer(
      */
     suspend fun isAgendaFresh(): Boolean = withContext(ioDispatcher) {
         val settings = readSettings() ?: return@withContext false
-        if (!settings.emacsEngineEnabled) return@withContext false
         val rootId = settings.rootIdOrNull() ?: return@withContext false
         sync.isFresh(FileStateStore(mirrorStore, rootId).load())
     }

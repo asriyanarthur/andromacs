@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
 import com.example.andromacs.app.AppVersion
-import com.example.andromacs.core.emacs.EmacsCommandValidation
 import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EngineAvailability
 import com.example.andromacs.core.logging.AppLog
@@ -49,7 +48,8 @@ import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Settings route (T-047): wires the ViewModel to the engine holder from
- * `AppContainer`. The engine is optional; this screen only configures it.
+ * `AppContainer`. Emacs is always on (ADR-0024); this screen only shows its
+ * state and restarts it.
  */
 @Composable
 fun SettingsRoute(
@@ -59,9 +59,6 @@ fun SettingsRoute(
     restartEngine: suspend () -> Boolean,
     applyTodoKeywords: suspend (String?) -> Unit = {},
     applyTagsExcludeFromInheritance: suspend (String?) -> Unit = {},
-    bundledStatus: () -> com.example.andromacs.core.emacs.BundledEmacsStatus = {
-        com.example.andromacs.core.emacs.BundledEmacsStatus()
-    },
     onBack: () -> Unit,
     onOpenCaptureTemplates: () -> Unit = {},
     onOpenDiagnostics: () -> Unit = {},
@@ -76,7 +73,6 @@ fun SettingsRoute(
             restartEngine = restartEngine,
             applyTodoKeywords = applyTodoKeywords,
             applyTagsExcludeFromInheritance = applyTagsExcludeFromInheritance,
-            bundledStatus = bundledStatus,
         ),
     )
     val state by viewModel.state.collectAsState()
@@ -87,11 +83,7 @@ fun SettingsRoute(
             AppLog.event("ui.settings.back")
             onBack()
         },
-        onEnabledChange = viewModel::onEnabledChange,
-        onCommandChange = viewModel::onCommandChanged,
-        onSave = viewModel::save,
         onRetry = viewModel::retry,
-        onShutdown = viewModel::shutdown,
         onTodoKeywordsChange = viewModel::onTodoKeywordsChanged,
         onSaveTodoKeywords = viewModel::saveTodoKeywords,
         onResetTodoKeywords = viewModel::resetTodoKeywords,
@@ -121,17 +113,13 @@ const val TAGS_EXCLUDE_INPUT_TAG: String = "tags-exclude-input"
 const val TAGS_EXCLUDE_SAVE_TAG: String = "tags-exclude-save"
 const val TAGS_EXCLUDE_RESET_TAG: String = "tags-exclude-reset"
 
-/** Settings/status screen for the optional Emacs engine (S-008, T-047). */
+/** Settings screen; the Emacs section shows the engine state (S-008, T-047, S-063). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     state: SettingsUiState,
     onBack: () -> Unit = {},
-    onEnabledChange: (Boolean) -> Unit = {},
-    onCommandChange: (String) -> Unit = {},
-    onSave: () -> Unit = {},
     onRetry: () -> Unit = {},
-    onShutdown: () -> Unit = {},
     onTodoKeywordsChange: (String) -> Unit = {},
     onSaveTodoKeywords: () -> Unit = {},
     onResetTodoKeywords: () -> Unit = {},
@@ -428,113 +416,9 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.titleMedium,
             )
             Spacer(Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.emacs_settings_experimental),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(12.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.emacs_enabled_label),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Spacer(Modifier.weight(1f))
-                Switch(
-                    checked = state.enabled,
-                    onCheckedChange = onEnabledChange,
-                    enabled = !state.loading,
-                    modifier = Modifier.testTag("emacs-enabled"),
-                )
-            }
-
-            if (state.enabled) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = when {
-                        !state.usingBundled -> stringResource(R.string.emacs_mode_external)
-                        state.bundled.available -> stringResource(
-                            R.string.emacs_mode_bundled,
-                            state.bundled.version,
-                        )
-                        state.bundled.bundledInBuild -> stringResource(
-                            R.string.emacs_mode_bundled_installing,
-                            state.bundled.version,
-                        )
-                        else -> stringResource(R.string.emacs_mode_bundled_missing)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (state.usingBundled && !state.bundled.bundledInBuild) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                    modifier = Modifier.testTag("emacs-mode"),
-                )
-                Spacer(Modifier.height(8.dp))
-                val invalid = (state.validation as? EmacsCommandValidation.Invalid)
-                    ?.takeIf { !state.usingBundled }
-                OutlinedTextField(
-                    value = state.commandDraft,
-                    onValueChange = onCommandChange,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("emacs-command"),
-                    label = { Text(text = stringResource(R.string.emacs_command_label)) },
-                    singleLine = true,
-                    isError = invalid != null,
-                    supportingText = {
-                        Text(
-                            text = if (invalid == null) {
-                                stringResource(R.string.emacs_command_hint)
-                            } else {
-                                stringResource(validationMessage(invalid.reason))
-                            },
-                        )
-                    },
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Button(
-                    onClick = onSave,
-                    enabled = state.canSave,
-                    modifier = Modifier.testTag("emacs-save"),
-                ) {
-                    Text(
-                        text = if (state.saving) {
-                            stringResource(R.string.emacs_saving)
-                        } else {
-                            stringResource(R.string.emacs_save)
-                        },
-                    )
-                }
-                TextButton(
-                    onClick = onRetry,
-                    enabled = state.enabled && !state.loading,
-                    modifier = Modifier.testTag("emacs-retry"),
-                ) {
-                    Text(text = stringResource(R.string.emacs_retry))
-                }
-                TextButton(
-                    onClick = onShutdown,
-                    enabled = state.enabled && !state.loading,
-                    modifier = Modifier.testTag("emacs-shutdown"),
-                ) {
-                    Text(text = stringResource(R.string.emacs_shutdown))
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
+            // Emacs is always on (ADR-0024): the section only shows the engine
+            // state and offers a restart (S-063 FR-4).
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -545,9 +429,7 @@ fun SettingsScreen(
                     Text(
                         text = statusText(state),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (state.enabled &&
-                            state.availability == EngineAvailability.UNAVAILABLE
-                        ) {
+                        color = if (state.availability == EngineAvailability.UNAVAILABLE) {
                             MaterialTheme.colorScheme.error
                         } else {
                             MaterialTheme.colorScheme.onSurface
@@ -578,15 +460,21 @@ fun SettingsScreen(
                     }
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            TextButton(
+                onClick = onRetry,
+                enabled = !state.loading,
+                modifier = Modifier.testTag("emacs-retry"),
+            ) {
+                Text(text = stringResource(R.string.emacs_retry))
+            }
 
             state.notice?.let { notice ->
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = stringResource(
                         when (notice) {
-                            SettingsNotice.SAVED -> R.string.emacs_saved
                             SettingsNotice.RESTARTED -> R.string.emacs_restarted
-                            SettingsNotice.STOPPED -> R.string.emacs_stopped
                         },
                     ),
                     style = MaterialTheme.typography.bodySmall,
@@ -635,24 +523,9 @@ private fun fontSizeLabel(size: FontSize): Int = when (size) {
 @Composable
 private fun statusText(state: SettingsUiState): String = when {
     state.loading -> stringResource(R.string.emacs_status_loading)
-    !state.enabled -> stringResource(R.string.emacs_disabled_explanation)
-    !state.usingBundled && state.validation is EmacsCommandValidation.Invalid ->
-        stringResource(R.string.emacs_command_needed)
-    state.usingBundled && !state.bundled.bundledInBuild ->
-        stringResource(R.string.emacs_status_bundled_missing)
     state.availability == EngineAvailability.AVAILABLE -> stringResource(R.string.emacs_status_available)
     state.availability == EngineAvailability.STARTING -> stringResource(R.string.emacs_status_starting)
     else -> stringResource(R.string.emacs_status_unavailable_explained)
-}
-
-private fun validationMessage(reason: EmacsCommandValidation.Reason): Int = when (reason) {
-    EmacsCommandValidation.Reason.EMPTY -> R.string.emacs_validation_empty
-    EmacsCommandValidation.Reason.NOT_ABSOLUTE -> R.string.emacs_validation_not_absolute
-    EmacsCommandValidation.Reason.HOME_RELATIVE -> R.string.emacs_validation_home_relative
-    EmacsCommandValidation.Reason.SHELL_METACHARACTER -> R.string.emacs_validation_shell
-    EmacsCommandValidation.Reason.WHITESPACE -> R.string.emacs_validation_whitespace
-    EmacsCommandValidation.Reason.NUL -> R.string.emacs_validation_nul
-    EmacsCommandValidation.Reason.INVALID_PATH -> R.string.emacs_validation_invalid_path
 }
 
 /**

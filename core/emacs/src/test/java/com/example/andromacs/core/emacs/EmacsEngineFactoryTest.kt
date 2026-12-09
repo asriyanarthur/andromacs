@@ -16,7 +16,10 @@ import kotlinx.coroutines.runBlocking
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
-/** Factory decisions and safe fallbacks (T-046). */
+/**
+ * Factory decisions and safe fallbacks for the bundled engine (T-046; the
+ * bundled distribution is the only engine source since ADR-0024, S-063).
+ */
 class EmacsEngineFactoryTest {
 
     private val root: Path = Files.createTempDirectory("andromacs-engine-factory")
@@ -35,55 +38,57 @@ class EmacsEngineFactoryTest {
         }
     }
 
-    private fun config(
-        enabled: Boolean = true,
-        command: String? = "/usr/bin/emacs",
-    ) = EmacsEngineConfig(
-        enabled = enabled,
-        command = command,
+    private val install = BundledEmacsInstall(
+        executable = root.resolve("native/libemacs.so"),
+        dataDirectory = root.resolve("emacs"),
+        initFile = root.resolve("emacs/andromacs-bridge.el"),
+        environment = mapOf("EMACSLOADPATH" to "/emacs/lisp", "EMACSDATA" to "/emacs/etc"),
+    )
+
+    private fun config(bundled: BundledEmacsInstall? = install) = EmacsEngineConfig(
         workingDirectory = root,
         allowedRoot = root,
+        bundled = bundled,
     )
 
     @Test
-    fun `disabled engine is noop and never launches a process`() {
+    fun `no bundled distribution is noop and never launches a process`() {
         val launcher = RecordingLauncher()
 
-        val engine = EmacsEngineFactory.create(config(enabled = false), launcher)
+        val engine = EmacsEngineFactory.create(config(bundled = null), launcher)
 
         assertIs<NoopEmacsEngine>(engine)
         assertTrue(launcher.specs.isEmpty())
     }
 
     @Test
-    fun `blank or null command is noop`() {
+    fun `bundled distribution creates a client launched with the bridge module`() = runBlocking<Unit> {
         val launcher = RecordingLauncher()
 
-        assertIs<NoopEmacsEngine>(EmacsEngineFactory.create(config(command = null), launcher))
-        assertIs<NoopEmacsEngine>(EmacsEngineFactory.create(config(command = "   "), launcher))
-        assertTrue(launcher.specs.isEmpty())
-    }
-
-    @Test
-    fun `enabled with command creates client from a validated spec`() = runBlocking<Unit> {
-        val launcher = RecordingLauncher()
-
-        val engine = EmacsEngineFactory.create(config(command = "/usr/bin/emacs"), launcher)
+        val engine = EmacsEngineFactory.create(config(), launcher)
 
         assertIsNot<NoopEmacsEngine>(engine)
         assertEquals(EngineAvailability.STARTING, engine.availability.first())
-        assertEquals(1, launcher.specs.size)
         val spec = launcher.specs.single()
-        assertEquals(listOf("/usr/bin/emacs"), spec.commandLine())
+        assertEquals(
+            listOf(
+                install.executable.toString(),
+                "-Q",
+                "--batch",
+                "-l",
+                install.initFile.toString(),
+            ),
+            spec.commandLine(),
+        )
         assertEquals(root, spec.workingDirectory)
+        // Only the data-tree mapping of the bundled engine reaches the process.
+        assertEquals(install.environment, spec.environment)
     }
 
     @Test
-    fun `unsafe command or working directory falls back to noop`() {
+    fun `working directory outside the mirror root falls back to noop`() {
         val launcher = RecordingLauncher()
 
-        assertIs<NoopEmacsEngine>(EmacsEngineFactory.create(config(command = "emacs"), launcher))
-        assertIs<NoopEmacsEngine>(EmacsEngineFactory.create(config(command = "~/emacs"), launcher))
         assertIs<NoopEmacsEngine>(
             EmacsEngineFactory.create(
                 config().copy(workingDirectory = root.resolve("..")),
@@ -103,16 +108,36 @@ class EmacsEngineFactoryTest {
     }
 
     @Test
-    fun `provider keeps engine when config is unchanged`() = runBlocking<Unit> {
+    fun `provider keeps a running engine when config is unchanged`() = runBlocking<Unit> {
         val launcher = RecordingLauncher()
         val config = config()
         val provider = EmacsEngineProvider(config) { EmacsEngineFactory.create(it, launcher) }
+        provider.reconfigure(config)
 
-        val first = provider.engine.value
+        val running = provider.engine.value
         assertEquals(false, provider.reconfigure(config))
-        assertSame(first, provider.engine.value)
+        assertSame(running, provider.engine.value)
         assertEquals(1, launcher.specs.size)
         provider.close()
+    }
+
+    @Test
+    fun `provider starts an engine that is not running even with an unchanged config`() = runBlocking<Unit> {
+        var fail = true
+        val launcher = RecordingLauncher()
+        val config = config()
+        // The first attempt failed, like a start before the data tree is ready.
+        val provider = EmacsEngineProvider(config) {
+            if (fail) throw IllegalStateException("not unpacked yet")
+            EmacsEngineFactory.create(it, launcher)
+        }
+        assertIs<NoopEmacsEngine>(provider.engine.value)
+        fail = false
+
+        assertEquals(true, provider.reconfigure(config))
+
+        assertIsNot<NoopEmacsEngine>(provider.engine.value)
+        assertEquals(1, launcher.specs.size)
     }
 
     @Test
@@ -125,7 +150,7 @@ class EmacsEngineFactoryTest {
         val first = created.single()
         assertEquals(
             true,
-            provider.reconfigure(config(command = "/usr/bin/emacs-other")),
+            provider.reconfigure(config().copy(clientConfig = EmacsClientConfig(maxPending = 5))),
         )
 
         assertEquals(2, created.size)
@@ -162,7 +187,7 @@ class EmacsEngineFactoryTest {
         }
 
         assertIs<NoopEmacsEngine>(provider.engine.value)
-        assertTrue(provider.reconfigure(config(command = "/opt/emacs")))
+        assertTrue(provider.reconfigure(config().copy(allowedRoot = root.resolve("mirror"))))
         assertIs<NoopEmacsEngine>(provider.engine.value)
     }
 

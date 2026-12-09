@@ -14,10 +14,6 @@ package com.example.andromacs.core.settings
  *   (`last_scan_at`); `null` when the current folder has never been scanned.
  * @property mirrorEnabled background mirror sync switch (`mirror_enabled`,
  *   default `true`, T-020). Foreground scans/refreshes still sync the mirror.
- * @property emacsEngineEnabled optional Emacs engine switch (`emacs_engine_enabled`,
- *   default `false`, T-046). When off, the app uses `NoopEmacsEngine`.
- * @property emacsEngineCommand absolute executable path for the Emacs sidecar
- *   (`emacs_engine_command`, default `null` = not configured, T-046).
  * @property todoKeywords the TODO keyword set of the app in the Emacs format
  *   (`todo_keywords`, default `null` = the built-in set, S-021 FR-8): the
  *   keywords before the `|` separator are active, the ones after it are done.
@@ -50,8 +46,6 @@ data class FolderSettings(
     val folderRootId: String? = null,
     val lastScanAt: Long? = null,
     val mirrorEnabled: Boolean = true,
-    val emacsEngineEnabled: Boolean = false,
-    val emacsEngineCommand: String? = null,
     val todoKeywords: String? = null,
     val tagsExcludeFromInheritance: String? = null,
     val gitHistoryEnabled: Boolean = true,

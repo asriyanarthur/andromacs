@@ -636,37 +636,14 @@
     <string name="settings_tags_exclude_error_invalid">Недопустимый тег: разрешены буквы, цифры, _ @ # %; «:», пробел внутри тега и символы запроса (+ - | { }) нельзя</string>
     <string name="settings_tags_exclude_error_too_long">Слишком длинная строка</string>
     <string name="emacs_settings_section">Emacs-движок</string>
-    <string name="emacs_settings_experimental">Экспериментально: приложение полностью работает и без движка. По умолчанию используется встроенный Emacs; внешняя команда нужна только для отладки.</string>
-    <string name="emacs_enabled_label">Включить Emacs-движок</string>
-    <string name="emacs_mode_bundled">Режим: встроенный Emacs %1$s (используется автоматически).</string>
-    <string name="emacs_mode_bundled_installing">Режим: встроенный Emacs %1$s — данные распаковываются при включении.</string>
-    <string name="emacs_mode_bundled_missing">Встроенный Emacs недоступен в этой сборке — укажите путь вручную.</string>
-    <string name="emacs_mode_external">Режим: внешняя команда (встроенный Emacs не используется).</string>
-    <string name="emacs_status_bundled_missing">Встроенный движок отсутствует в этой сборке. Соберите приложение без -PskipEmacsDist или укажите путь к исполняемому файлу.</string>
-    <string name="emacs_command_label">Путь к исполняемому файлу</string>
-    <string name="emacs_command_hint">Оставьте поле пустым, чтобы использовать встроенный Emacs. Либо укажите абсолютный путь к внешнему исполняемому файлу — он имеет приоритет. Android разрешает запуск только из каталога приложения.</string>
-    <string name="emacs_command_needed">Укажите корректный путь к движку.</string>
-    <string name="emacs_save">Сохранить</string>
-    <string name="emacs_saving">Сохранение…</string>
     <string name="emacs_retry">Перезапустить</string>
-    <string name="emacs_shutdown">Остановить</string>
     <string name="emacs_status_title">Статус</string>
     <string name="emacs_status_loading">Загрузка настроек…</string>
-    <string name="emacs_disabled_explanation">Движок выключен — приложение работает без Emacs.</string>
     <string name="emacs_status_unavailable_explained">Недоступен: процесс не запущен или завершился. Нажмите «Перезапустить».</string>
     <string name="emacs_engine_version">Движок: %1$s</string>
     <string name="emacs_protocol_version">Версия протокола: %1$s</string>
-    <string name="emacs_saved">Настройки сохранены.</string>
     <string name="emacs_restarted">Движок перезапущен.</string>
-    <string name="emacs_stopped">Движок остановлен.</string>
     <string name="emacs_local_only">Движок запускается локально; сеть не используется.</string>
-    <string name="emacs_validation_empty">Путь не задан.</string>
-    <string name="emacs_validation_not_absolute">Нужен абсолютный путь (например, /system/bin/…).</string>
-    <string name="emacs_validation_home_relative">Символ ~ не раскрывается: укажите полный путь.</string>
-    <string name="emacs_validation_shell">Недопустимые символы: ; | &amp; $ ( ) кавычки и подобные.</string>
-    <string name="emacs_validation_whitespace">Путь не должен содержать пробелов и аргументов — только исполняемый файл.</string>
-    <string name="emacs_validation_nul">Недопустимый нулевой символ.</string>
-    <string name="emacs_validation_invalid_path">Некорректный путь.</string>
 
     <!-- О приложении (T-106) -->
     <string name="settings_about_section">О приложении</string>

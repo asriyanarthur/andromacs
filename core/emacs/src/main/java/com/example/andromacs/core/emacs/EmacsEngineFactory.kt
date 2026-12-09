@@ -9,17 +9,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Engine settings snapshot (T-046): `emacs_engine_enabled` + `emacs_engine_command`. */
+/**
+ * Engine launch configuration (T-046): the bundled distribution (ADR-0012).
+ * Emacs is mandatory and always on (ADR-0024) — there is no switch and no
+ * external command.
+ */
 data class EmacsEngineConfig(
-    val enabled: Boolean = false,
-    val command: String? = null,
     val workingDirectory: Path,
     val allowedRoot: Path,
     val environment: Map<String, String> = emptyMap(),
     val clientConfig: EmacsClientConfig = EmacsClientConfig(),
     /**
-     * Bundled distribution (ADR-0012). Used only when [command] is blank;
-     * an explicitly configured command always wins.
+     * The bundled distribution: the ELF in `nativeLibraryDir` plus the bridge
+     * module from `filesDir`. `null` (absent from this build, or the data tree
+     * is not unpacked yet) yields [NoopEmacsEngine].
      */
     val bundled: BundledEmacsInstall? = null,
 )
@@ -30,7 +33,7 @@ data class EmacsClientConfig(
     /**
      * Budget for one `agenda/build` call (OQ-016, S-011). The bundled engine
      * parses the mirror with org on first use, which does not fit in the old
-     * 1 s; the native agenda takes over on timeout (ADR-0005).
+     * 1 s; the native agenda takes over on timeout.
      */
     val agendaTimeout: Duration = DEFAULT_AGENDA_TIMEOUT,
 ) {
@@ -40,21 +43,17 @@ data class EmacsClientConfig(
 }
 
 /**
- * Pure factory for the optional engine (T-046).
+ * Pure factory for the bundled engine (T-046; the only engine source since
+ * ADR-0024).
  *
- * `enabled = false`, a blank [EmacsEngineConfig.command], an invalid
- * `ProcessSpec` (relative executable, working directory outside the mirror,
- * NUL/`~`), or a launcher failure all fall back to [NoopEmacsEngine]: Emacs is
- * never required (ADR-0005) and a broken command never crashes the app.
+ * A missing bundled distribution, an invalid `ProcessSpec` (working directory
+ * outside the mirror, NUL/`~`) or a launcher failure all fall back to
+ * [NoopEmacsEngine]: a broken engine never crashes the app, and the UI reports
+ * it as unavailable (ADR-0024, OQ-049).
  *
- * [EmacsEngineConfig.command] is a single absolute executable path; it is never
- * split like a shell command line.
- *
- * When no command is configured (T-057+, ADR-0012), [EmacsEngineConfig.bundled]
- * is used instead: the ELF in `nativeLibraryDir` plus the bridge module from
- * `filesDir`.  An explicitly configured (but invalid) command never silently
- * falls back to the bundled engine — it yields [NoopEmacsEngine], so a typo is
- * visible in the settings screen instead of being masked.
+ * [EmacsEngineConfig.bundled] is the ELF in `nativeLibraryDir` plus the bridge
+ * module from `filesDir` (ADR-0012). There is no external command: it was
+ * removed together with the off-switch (ADR-0024, OQ-050).
  */
 object EmacsEngineFactory {
 
@@ -62,31 +61,15 @@ object EmacsEngineFactory {
         config: EmacsEngineConfig,
         launcher: EmacsProcessLauncher,
     ): EmacsEngine {
-        if (!config.enabled) return NoopEmacsEngine()
-        val launch = when (val validation = EmacsCommandValidator.validate(config.command)) {
-            is EmacsCommandValidation.Valid ->
-                Launch(validation.executable, emptyList(), emptyMap(), emptySet())
-
-            is EmacsCommandValidation.Invalid -> {
-                val bundled = config.bundled ?: return NoopEmacsEngine()
-                if (!config.command.isNullOrBlank()) return NoopEmacsEngine()
-                Launch(
-                    executable = bundled.executable,
-                    arguments = bundled.arguments(),
-                    environment = bundled.environment,
-                    allowedArgumentPaths = setOf(bundled.initFile),
-                )
-            }
-        }
-
+        val bundled = config.bundled ?: return NoopEmacsEngine()
         val spec = try {
             ProcessSpecBuilder.build(
-                executable = launch.executable,
-                arguments = launch.arguments,
+                executable = bundled.executable,
+                arguments = bundled.arguments(),
                 workingDirectory = config.workingDirectory,
                 allowedRoot = config.allowedRoot,
-                environment = config.environment + launch.environment,
-                allowedArgumentPaths = launch.allowedArgumentPaths,
+                environment = config.environment + bundled.environment,
+                allowedArgumentPaths = setOf(bundled.initFile),
             )
         } catch (error: Exception) {
             return NoopEmacsEngine()
@@ -95,7 +78,7 @@ object EmacsEngineFactory {
         val process = try {
             launcher.launch(spec)
         } catch (error: Throwable) {
-            // An optional engine must never take the app down (ADR-0005); this
+            // A broken engine must never take the app down (ADR-0024); this
             // also covers platform gaps such as NoSuchFieldError on Android.
             if (error is VirtualMachineError) throw error
             return NoopEmacsEngine()
@@ -112,14 +95,6 @@ object EmacsEngineFactory {
         )
         return ClosingEmacsEngine(client, transport)
     }
-
-    /** Resolved argv/env for one launch, whichever source (custom or bundled). */
-    private data class Launch(
-        val executable: Path,
-        val arguments: List<String>,
-        val environment: Map<String, String>,
-        val allowedArgumentPaths: Set<Path>,
-    )
 
     /** Closes the sidecar even when the `shutdown` RPC times out or fails. */
     private class ClosingEmacsEngine(
@@ -152,12 +127,14 @@ object EmacsEngineFactory {
 }
 
 /**
- * Holds the current engine and swaps it when the settings change (T-046).
+ * Holds the current engine and swaps it on request (T-046). Since ADR-0024 the
+ * configuration does not change at runtime, so a swap is a (re)start.
  *
- * Reconfiguration is serialized; an unchanged [EmacsEngineConfig] keeps the
- * same engine (no churn), a changed one creates the new engine first, shuts the
- * old one down and only then publishes the new instance. A failed creation
- * falls back to [NoopEmacsEngine], so the UI never sees an exception.
+ * Reconfiguration is serialized; an unchanged [EmacsEngineConfig] keeps a
+ * running engine (no churn), but starts one that is not running. A changed
+ * config creates the new engine first, shuts the old one down and only then
+ * publishes the new instance. A failed creation falls back to
+ * [NoopEmacsEngine], so the UI never sees an exception.
  */
 class EmacsEngineProvider(
     initialConfig: EmacsEngineConfig,
@@ -176,7 +153,7 @@ class EmacsEngineProvider(
 
     /** `true` when the engine was replaced, `false` when nothing changed. */
     suspend fun reconfigure(next: EmacsEngineConfig): Boolean = mutex.withLock {
-        if (next == config) return false
+        if (next == config && _engine.value !is NoopEmacsEngine) return false
         val replacement = createSafely(next)
         val previous = _engine.value
         _engine.value = replacement
@@ -197,11 +174,13 @@ class EmacsEngineProvider(
         true
     }
 
-    /** Shuts the current engine down and exposes a [NoopEmacsEngine]. */
+    /**
+     * Shuts the current engine down and exposes a [NoopEmacsEngine]. The
+     * configuration is kept: [reconfigure] and [restart] start it again.
+     */
     suspend fun close(): Unit = mutex.withLock {
         val previous = _engine.value
         _engine.value = NoopEmacsEngine()
-        config = config.copy(enabled = false, command = null)
         runCatching { previous.shutdown(shutdownTimeout) }
         Unit
     }

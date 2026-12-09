@@ -75,14 +75,12 @@ class BundledEmacsTest {
     }
 
     @Test
-    fun `factory launches the bundled binary when no command is configured`() {
+    fun `factory launches the bundled binary`() {
         val launcher = RecordingLauncher()
         val install = BundledEmacs.resolve(nativeLibraryDir(), dataDirectory())!!
 
         val engine = EmacsEngineFactory.create(
             EmacsEngineConfig(
-                enabled = true,
-                command = null,
                 workingDirectory = root,
                 allowedRoot = root,
                 environment = mapOf("PATH" to "/system/bin"),
@@ -104,52 +102,11 @@ class BundledEmacsTest {
     }
 
     @Test
-    fun `an explicit command wins over the bundled distribution`() {
-        val launcher = RecordingLauncher()
-        val install = BundledEmacs.resolve(nativeLibraryDir(), dataDirectory())!!
-
-        EmacsEngineFactory.create(
-            EmacsEngineConfig(
-                enabled = true,
-                command = "/usr/bin/emacs",
-                workingDirectory = root,
-                allowedRoot = root,
-                bundled = install,
-            ),
-            launcher,
-        )
-
-        assertEquals(listOf("/usr/bin/emacs"), launcher.specs.single().commandLine())
-    }
-
-    @Test
-    fun `an invalid explicit command never silently falls back to the bundled engine`() {
-        val launcher = RecordingLauncher()
-        val install = BundledEmacs.resolve(nativeLibraryDir(), dataDirectory())!!
-
-        val engine = EmacsEngineFactory.create(
-            EmacsEngineConfig(
-                enabled = true,
-                command = "emacs",
-                workingDirectory = root,
-                allowedRoot = root,
-                bundled = install,
-            ),
-            launcher,
-        )
-
-        assertIs<NoopEmacsEngine>(engine)
-        assertTrue(launcher.specs.isEmpty())
-    }
-
-    @Test
-    fun `enabled engine without command and without bundled data is noop`() {
+    fun `no bundled data is noop`() {
         val launcher = RecordingLauncher()
 
         val engine = EmacsEngineFactory.create(
             EmacsEngineConfig(
-                enabled = true,
-                command = null,
                 workingDirectory = root,
                 allowedRoot = root,
             ),

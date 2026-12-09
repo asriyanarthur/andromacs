@@ -25,8 +25,7 @@ val Context.folderSettingsDataStore: DataStore<Preferences> by preferencesDataSt
  * DataStore Preferences implementation of [FolderSettingsRepository].
  *
  * Keys: `folder_uri` (String), `folder_root_id` (String), `last_scan_at` (Long),
- * `mirror_enabled` (Boolean, default true), `emacs_engine_enabled` (Boolean,
- * default false, T-046), `emacs_engine_command` (String, T-046),
+ * `mirror_enabled` (Boolean, default true),
  * `todo_keywords` (String, S-021 FR-8 — the Emacs keyword set, absent = the
  * built-in one), `tags_exclude_from_inheritance` (String, S-054 FR-2/T-300 —
  * non-inherited tags; absent = the Org default `ARCHIVE`, an empty string is
@@ -48,8 +47,6 @@ class DataStoreFolderSettingsRepository(
             folderRootId = preferences[Keys.FOLDER_ROOT_ID],
             lastScanAt = preferences[Keys.LAST_SCAN_AT],
             mirrorEnabled = preferences[Keys.MIRROR_ENABLED] ?: true,
-            emacsEngineEnabled = preferences[Keys.EMACS_ENGINE_ENABLED] ?: false,
-            emacsEngineCommand = preferences[Keys.EMACS_ENGINE_COMMAND],
             todoKeywords = preferences[Keys.TODO_KEYWORDS],
             tagsExcludeFromInheritance = preferences[Keys.TAGS_EXCLUDE_FROM_INHERITANCE],
             gitHistoryEnabled = preferences[Keys.GIT_HISTORY_ENABLED] ?: true,
@@ -82,22 +79,6 @@ class DataStoreFolderSettingsRepository(
     override suspend fun writeMirrorEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[Keys.MIRROR_ENABLED] = enabled
-        }
-    }
-
-    override suspend fun writeEmacsEngineEnabled(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[Keys.EMACS_ENGINE_ENABLED] = enabled
-        }
-    }
-
-    override suspend fun writeEmacsEngineCommand(command: String?) {
-        dataStore.edit { preferences ->
-            if (command.isNullOrBlank()) {
-                preferences.remove(Keys.EMACS_ENGINE_COMMAND)
-            } else {
-                preferences[Keys.EMACS_ENGINE_COMMAND] = command
-            }
         }
     }
 
@@ -168,8 +149,6 @@ class DataStoreFolderSettingsRepository(
         const val FOLDER_ROOT_ID_NAME = "folder_root_id"
         const val LAST_SCAN_AT_NAME = "last_scan_at"
         const val MIRROR_ENABLED_NAME = "mirror_enabled"
-        const val EMACS_ENGINE_ENABLED_NAME = "emacs_engine_enabled"
-        const val EMACS_ENGINE_COMMAND_NAME = "emacs_engine_command"
         const val TODO_KEYWORDS_NAME = "todo_keywords"
         const val TAGS_EXCLUDE_FROM_INHERITANCE_NAME = "tags_exclude_from_inheritance"
         const val GIT_HISTORY_ENABLED_NAME = "git_history_enabled"
@@ -181,10 +160,6 @@ class DataStoreFolderSettingsRepository(
         val FOLDER_ROOT_ID: Preferences.Key<String> = stringPreferencesKey(FOLDER_ROOT_ID_NAME)
         val LAST_SCAN_AT: Preferences.Key<Long> = longPreferencesKey(LAST_SCAN_AT_NAME)
         val MIRROR_ENABLED: Preferences.Key<Boolean> = booleanPreferencesKey(MIRROR_ENABLED_NAME)
-        val EMACS_ENGINE_ENABLED: Preferences.Key<Boolean> =
-            booleanPreferencesKey(EMACS_ENGINE_ENABLED_NAME)
-        val EMACS_ENGINE_COMMAND: Preferences.Key<String> =
-            stringPreferencesKey(EMACS_ENGINE_COMMAND_NAME)
         val TODO_KEYWORDS: Preferences.Key<String> = stringPreferencesKey(TODO_KEYWORDS_NAME)
         val TAGS_EXCLUDE_FROM_INHERITANCE: Preferences.Key<String> =
             stringPreferencesKey(TAGS_EXCLUDE_FROM_INHERITANCE_NAME)

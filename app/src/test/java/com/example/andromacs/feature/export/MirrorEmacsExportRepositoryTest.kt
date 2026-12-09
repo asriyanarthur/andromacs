@@ -222,8 +222,6 @@ class MirrorEmacsExportRepositoryTest {
         override suspend fun saveFolder(uri: String, rootId: String?) = Unit
         override suspend fun writeLastScanAt(epochMillis: Long) = Unit
         override suspend fun writeMirrorEnabled(enabled: Boolean) = Unit
-        override suspend fun writeEmacsEngineEnabled(enabled: Boolean) = Unit
-        override suspend fun writeEmacsEngineCommand(command: String?) = Unit
         override suspend fun writeTodoKeywords(keywords: String?) = Unit
         override suspend fun writeTagsExcludeFromInheritance(value: String?) = Unit
         override suspend fun writeGitHistoryEnabled(enabled: Boolean) = Unit

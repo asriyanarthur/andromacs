@@ -1,7 +1,9 @@
 package com.example.andromacs.core.settings
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -110,22 +112,16 @@ class DataStoreFolderSettingsRepositoryTest {
     }
 
     @Test
-    fun `emacs engine flag defaults to false and round-trips`() = runTest {
-        val defaults = repository.readFolderSettings()
-        assertFalse(defaults.emacsEngineEnabled)
-        assertNull(defaults.emacsEngineCommand)
+    fun `legacy engine keys are ignored`() = runTest {
+        // S-063 FR-1 (T-347): the off-switch and the external command were
+        // removed without a migration — a file written by an older build keeps
+        // its keys, and they are simply not read.
+        dataStore.edit { preferences ->
+            preferences[booleanPreferencesKey("emacs_engine_enabled")] = true
+            preferences[stringPreferencesKey("emacs_engine_command")] = "/data/local/bin/emacs"
+        }
 
-        repository.writeEmacsEngineEnabled(true)
-        repository.writeEmacsEngineCommand("/data/local/bin/emacs")
-        val enabled = repository.readFolderSettings()
-        assertTrue(enabled.emacsEngineEnabled)
-        assertEquals("/data/local/bin/emacs", enabled.emacsEngineCommand)
-
-        repository.writeEmacsEngineEnabled(false)
-        repository.writeEmacsEngineCommand(null)
-        val cleared = repository.readFolderSettings()
-        assertFalse(cleared.emacsEngineEnabled)
-        assertNull(cleared.emacsEngineCommand)
+        assertEquals(FolderSettings(), repository.readFolderSettings())
     }
 
     @Test

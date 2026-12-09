@@ -17,8 +17,7 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
-| [T-347](tasks/T-347-emacs-always-on-model-launch.md) Emacs всегда включён: модель, запуск, экран настроек | [S-063](specs/S-063-emacs-always-on.md) FR-1, FR-2, FR-6 | M82 | todo |
-| [T-348](tasks/T-348-emacs-autorestart-settings.md) автоперезапуск движка и статус в настройках | [S-063](specs/S-063-emacs-always-on.md) FR-3…FR-5 | M82 | todo |
+| [T-348](tasks/T-348-emacs-autorestart-settings.md) автоперезапуск движка и статус в настройках | [S-063](specs/S-063-emacs-always-on.md) FR-3…FR-5 | M82 | in-progress |
 | [T-349](tasks/T-349-emacs-always-on-gate.md) тесты, флоу, полный гейт, деплой пакета | [S-063](specs/S-063-emacs-always-on.md) FR-7, гейт | M82 | todo |
 | [T-350](tasks/T-350-emacs-always-on-docs.md) чистка документации пакета | [S-063](specs/S-063-emacs-always-on.md) FR-8 | M82 | todo |
 
@@ -32,6 +31,10 @@
 > **2026-12-09, решение владельца по пилоту T-343:** быстрый Robolectric-класс
 > — канон (79), instrumented `OutlineScreenTest` сокращён до 2 IME-тестов,
 > `@Ignore` нет; connected 506 → 427 (`connected-shard.sh`, docs/15).
+
+- **T-347 закрыт 2026-12-09** — Emacs всегда включён: настройка выключения
+  убрана из модели/фабрики/экрана, движок запускается сам —
+  [задача](tasks/T-347-emacs-always-on-model-launch.md); гейт пакета — T-349.
 
 - **T-346 закрыт 2026-12-09** — git-слой: записи диагностики честно
   отражают отказ, осиротевшие замки восстанавливаются (follow-up ревью

@@ -519,14 +519,6 @@ class GitVersioningTest {
             settings = settings.copy(mirrorEnabled = enabled)
         }
 
-        override suspend fun writeEmacsEngineEnabled(enabled: Boolean) {
-            settings = settings.copy(emacsEngineEnabled = enabled)
-        }
-
-        override suspend fun writeEmacsEngineCommand(command: String?) {
-            settings = settings.copy(emacsEngineCommand = command)
-        }
-
         override suspend fun writeTodoKeywords(keywords: String?) {
             settings = settings.copy(todoKeywords = keywords)
         }
