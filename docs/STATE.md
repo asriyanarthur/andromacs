@@ -35,7 +35,7 @@
   R-PRE-REV/R-ARCH (модели — `.opencode/`). Долг (R-DEBT): погашен (M80 закрыт).
 - **P-007 закрыт 2026-12-09:** JVM 26 с, connected ~5 мин, Maestro 43/43
   ~19 мин (шардинг ×2, host-GPU); ревью 0/2/12 — M-1/M-2 закрыты ([отчёт](reviews/P-007-test-speedup-review.md));
-  деплой — [реестр](history/deployments.md); m-12 — принятие владельцем.
+  деплой — [реестр](history/deployments.md); m-12 принят владельцем.
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)
