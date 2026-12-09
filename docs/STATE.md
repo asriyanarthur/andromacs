@@ -7,7 +7,7 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-09 (T-353 в работе, ревью round 1; M82 ждёт dogfood).
+> Дата последнего обновления: 2026-12-09 (T-353 закрыт `48cbef9`, деплой в реестре; следующий — гейт T-354; M82 ждёт dogfood).
 
 ## Сейчас
 
@@ -20,7 +20,7 @@
   ввода S-060 (P-006 фаза A) — [архив](history/milestones/M81.md); дефекты
   T-333/T-334 закрыты, ревью — [пакет](reviews/M81-S-060-input-layer-review.md),
   [дельты](reviews/T-333-T-334-round3-review.md).
-  Дальше: M83 (S-061) — T-351/T-352/T-353 закрыты ([T-353](tasks/T-353-occur-clocktable-search-version.md):
+  Дальше: M83 (S-061) — T-351/T-352/T-353 закрыты ([T-353](tasks/T-353-occur-clocktable-search-version.md), `48cbef9`:
   occur/clocktable/search на буфере, ревью 0/0/7, фиксы круга 2; 90/90 instrumented,
   Maestro 6/6+3/3, visual PASS); гейт [T-354](tasks/T-354-m83-gate.md) (вход F-1/F-2/F-3); M84 (S-062).
 - **P-008 закрыт кодом, M82 ждёт dogfood** («ок» 2026-12-09): T-347…T-350

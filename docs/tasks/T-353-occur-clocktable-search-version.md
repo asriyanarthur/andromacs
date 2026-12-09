@@ -1,7 +1,7 @@
 # T-353: Occur, clocktable, поиск, версия — тот же буферный контракт
 
 - **ID:** T-353
-- **Статус:** `done` (круг 2 закрыл ревью round 1: 0 blocker/0 major/7 minor — D-1/D-2/D-5/D-6/D-7 исправлены, D-3/D-4 отложены на dogfood M83 с обоснованием; JVM зелёные, instrumented 90/90 (3 класса), Maestro 00,99,37 — 3/3, ранее 6/6 с 101/105/95; visual light+dark PASS. Деплой/полный гейт M83 — T-354)
+- **Статус:** `done` (коммит `48cbef9`; круг 2 закрыл ревью round 1: 0 blocker/0 major/7 minor — D-1/D-2/D-5/D-6/D-7 исправлены, D-3/D-4 отложены на dogfood M83 с обоснованием; JVM зелёные, instrumented 90/90 (3 класса), Maestro 00,99,37 — 3/3, ранее 6/6 с 101/105/95; visual light+dark PASS. Деплой `48cbef9` — [реестр](../history/deployments.md); полный гейт M83 — T-354)
 - **Milestone / связь:** M83 / [S-061](../specs/S-061-buffer-lists.md) FR-2, FR-5, FR-6
 - **Движок (R-ENGINE):** `нативно`
 
