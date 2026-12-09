@@ -7,8 +7,7 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-08 (принят пакет P-007 «ускорение
-> тестов, этап 2»: задачи T-338…T-344, исполнение по §6 предложения).
+> Дата последнего обновления: 2026-12-09 (P-007 закрыт; T-343 Robolectric — канон).
 
 ## Сейчас
 
@@ -36,6 +35,7 @@
 - **P-007 закрыт 2026-12-09:** JVM 26 с, connected ~5 мин, Maestro 43/43
   ~19 мин (шардинг ×2, host-GPU); ревью 0/2/12 — M-1/M-2 закрыты ([отчёт](reviews/P-007-test-speedup-review.md));
   деплой — [реестр](history/deployments.md); m-12 принят владельцем.
+  T-343: Robolectric — канон (79 JVM, connected 2 IME-теста; 506 → 427).
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)

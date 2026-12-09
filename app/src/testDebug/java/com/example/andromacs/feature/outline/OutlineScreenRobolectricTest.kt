@@ -49,7 +49,6 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import org.junit.Ignore
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import androidx.test.platform.app.InstrumentationRegistry
@@ -66,9 +65,7 @@ import com.example.andromacs.core.parser.OutlineTree
 import com.example.andromacs.core.parser.RustOrgParserEngine
 import com.example.andromacs.feature.links.IdLinkRepository
 import com.example.andromacs.feature.links.IdResolution
-import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.mx.MxCommands
-import com.example.andromacs.feature.occur.OccurController
 import com.example.andromacs.feature.properties.PropertiesFailure
 import com.example.andromacs.feature.properties.PropertiesLoad
 import com.example.andromacs.feature.properties.PropertiesRepository
@@ -593,23 +590,6 @@ class OutlineScreenRobolectricTest {
         composeRule.onNodeWithTag("outline-narrow-show-all").assertIsDisplayed()
         composeRule.onNodeWithTag("outline-narrow-show-all").performClick()
         composeRule.runOnIdle { assertTrue(cleared == 1) }
-    }
-
-    @Ignore(
-        "T-343: на Robolectric диалог org-query входит в бесконечный " +
-            "composition-loop при viewport-паритете с AVD (OutOfMemoryError " +
-            "после ~41 мин ожидания); тот же класс IME/insets-эффектов, что " +
-            "occurScan_includesCollapsedBodies. Покрыт instrumented-классом.",
-    )
-    @Test
-    fun mxOrgQuery_opensTheEngineDialog() {
-        // S-043 FR-9/FR-10 (T-255): «Emacs-запрос…» из ⋮ → M-x org-query.
-        composeRule.setContent { LoadedOutline() }
-
-        openMxCommand("org-query")
-        composeRule.onNodeWithTag("mx-item-org-query", useUnmergedTree = true).performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("outline-query-dialog").assertIsDisplayed()
     }
 
     @Test
@@ -1990,55 +1970,6 @@ class OutlineScreenRobolectricTest {
 
         composeRule.onNodeWithTag("mx-item-org-id-get-create", useUnmergedTree = true)
             .assertDoesNotExist()
-    }
-
-    // ------------------------------------------------------------------
-    // Occur launch hook (S-041 FR-O2, T-239)
-    // ------------------------------------------------------------------
-
-    @Ignore(
-        "T-343: на Robolectric открытие occur-панели входит в бесконечный " +
-            "composition-loop при viewport-паритете с AVD (411x914dp, sdk 34/35, " +
-            "с density и без): AppNotIdleException 60 с; на дефолтном viewport " +
-            "Robolectric тест проходит, но это не паритет. Instrumented " +
-            "OutlineScreenTest покрывает сценарий на реальном рендере. " +
-            "IME/insets-эффекты продукта не воспроизводятся Robolectric.",
-    )
-    @Test
-    fun occurScan_includesCollapsedBodies() {
-        // #+STARTUP: overview сворачивает тела; occur сканирует ПОЛНЫЙ
-        // rawText — свёртка НЕ ограничивает корпус (FR-O2, AC-1).
-        val lines = listOf("#+STARTUP: overview", "* Head", "hidden body match")
-        val document = parseDocument(lines, "todo.org")
-        val raw = lines.joinToString("\n")
-        val registry = BufferRegistry()
-        val controller = OccurController()
-        composeRule.setContent {
-            AndromacsTheme {
-                OutlineRoute(
-                    relativePath = "todo.org",
-                    repository = FakeOutlineRepository(document, raw),
-                    narrowingSession = NarrowingSession(),
-                    bufferRegistry = registry,
-                    onBack = {},
-                    onEdit = {},
-                    occurController = controller,
-                )
-            }
-        }
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("outline-row-1").fetchSemanticsNodes().isNotEmpty()
-        }
-        // Тело свёрнуто (overview): строки тела в дереве нет.
-        composeRule.onNodeWithTag("outline-body-1").assertDoesNotExist()
-
-        composeRule.runOnUiThread { controller.open() }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("occur-input").performTextInput("hidden")
-        composeRule.onNodeWithTag("occur-run").performClick()
-        composeRule.waitUntil(5_000) { registry.occur.value != null }
-
-        assertEquals(listOf(2), registry.occur.value?.matches?.map { it.line })
     }
 
     // ------------------------------------------------------------------
