@@ -17,7 +17,7 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
-| [T-352](tasks/T-352-agenda-outline-buffer.md) повестка и outline на буфере | [S-061](specs/S-061-buffer-lists.md) FR-2…FR-5 | M83 | todo |
+| [T-352](tasks/T-352-agenda-outline-buffer.md) повестка и outline на буфере | [S-061](specs/S-061-buffer-lists.md) FR-2…FR-5 | M83 | in-progress |
 | [T-353](tasks/T-353-occur-clocktable-search-version.md) occur/clocktable/поиск/версия на буфере | [S-061](specs/S-061-buffer-lists.md) FR-2, FR-5, FR-6 | M83 | todo |
 | [T-354](tasks/T-354-m83-gate.md) гейт M83, деплой, dogfood | [S-061](specs/S-061-buffer-lists.md) гейт | M83 | todo |
 | [T-355](tasks/T-355-agenda-schedule-deadline.md) повестка: `s`/`d` через save-pipeline | [S-062](specs/S-062-agenda-keymap-parity.md) FR-1, FR-3 | M84 | todo |
