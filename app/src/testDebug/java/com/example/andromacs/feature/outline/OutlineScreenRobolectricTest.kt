@@ -25,6 +25,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -54,6 +55,7 @@ import org.robolectric.annotation.GraphicsMode
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
 import com.example.andromacs.core.editor.PlanningDate
+import com.example.andromacs.ui.edit.KillRing
 import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgDocument
@@ -197,6 +199,7 @@ class OutlineScreenRobolectricTest {
         onOpenVersions: (() -> Unit)? = null,
         truncateLinesEnabled: Boolean = false,
         onToggleTruncateLines: () -> Unit = {},
+        killRing: KillRing? = null,
     ) {
         AndromacsTheme {
             // S-043 FR-5 (T-254): открытость панели поиска hoisted (паттерн
@@ -242,6 +245,7 @@ class OutlineScreenRobolectricTest {
                 onOpenVersions = onOpenVersions,
                 truncateLinesEnabled = truncateLinesEnabled,
                 onToggleTruncateLines = onToggleTruncateLines,
+                killRing = killRing,
             )
         }
     }
@@ -424,7 +428,7 @@ class OutlineScreenRobolectricTest {
 
         // S-037 FR-R6: folding stays reachable through the row menu (the M43
         // key bar is gone).
-        composeRule.onNodeWithTag("outline-row-0").performClick()
+        composeRule.onNodeWithTag("outline-row-0").performTouchInput { doubleClick() }
         composeRule.onNodeWithTag("outline-fold-menu-0").performClick()
         composeRule.onNodeWithTag("outline-body-$childLine", useUnmergedTree = true)
             .assertDoesNotExist()
@@ -432,7 +436,7 @@ class OutlineScreenRobolectricTest {
         composeRule.onNodeWithTag("outline-body-0", useUnmergedTree = true)
             .assertTextContains("…", substring = true)
 
-        composeRule.onNodeWithTag("outline-row-0").performClick()
+        composeRule.onNodeWithTag("outline-row-0").performTouchInput { doubleClick() }
         composeRule.onNodeWithTag("outline-fold-menu-0").performClick()
         composeRule.onNodeWithTag("outline-body-$childLine", useUnmergedTree = true)
             .assertIsDisplayed()
@@ -456,7 +460,7 @@ class OutlineScreenRobolectricTest {
         }
 
         // S-032 FR-C3 / S-036 FR-A3: the row menu is the touch path.
-        composeRule.onNodeWithTag("outline-row-0").performClick()
+        composeRule.onNodeWithTag("outline-row-0").performTouchInput { doubleClick() }
         composeRule.onNodeWithTag("outline-fold-menu-0").performClick()
 
         composeRule.runOnIdle {
@@ -628,7 +632,7 @@ class OutlineScreenRobolectricTest {
 
         // FR-T1: the item is after the fold toggle and always visible — even on
         // a row without children and without a keyword.
-        composeRule.onNodeWithTag("outline-row-0").performClick()
+        composeRule.onNodeWithTag("outline-row-0").performTouchInput { doubleClick() }
         composeRule.onNodeWithTag("outline-todo-cycle-0").assertIsDisplayed()
         composeRule.onNodeWithTag("outline-todo-cycle-0").performClick()
 
@@ -637,7 +641,7 @@ class OutlineScreenRobolectricTest {
             assertEquals(0, cycled?.startLine)
         }
 
-        composeRule.onNodeWithTag("outline-row-${document.roots[1].startLine}").performClick()
+        composeRule.onNodeWithTag("outline-row-${document.roots[1].startLine}").performTouchInput { doubleClick() }
         composeRule.onNodeWithTag("outline-todo-cycle-${document.roots[1].startLine}")
             .assertIsDisplayed()
     }
@@ -1238,8 +1242,10 @@ class OutlineScreenRobolectricTest {
         }
 
         // A short tap on the row runs the command instead of the row menu.
+        // S-061 (T-352): combinedClickable с onDoubleClick откладывает onClick
+        // на double-tap timeout — ждём эффект команды (урок повестки, круг 2).
         composeRule.onNodeWithTag("outline-row-0").performClick()
-        composeRule.waitForIdle()
+        composeRule.waitUntil(5_000) { cycled != null }
 
         composeRule.runOnIdle {
             assertEquals("Fix the door handle", cycled?.title)
@@ -1304,8 +1310,11 @@ class OutlineScreenRobolectricTest {
         composeRule.onNodeWithTag("outline-planning-dialog").assertDoesNotExist()
 
         // FR-P4: the tapped row opens the planning DatePicker.
+        // S-061 (T-352): одиночный тап отложен double-tap timeout — ждём диалог.
         composeRule.onNodeWithTag("outline-row-0").performClick()
-        composeRule.waitForIdle()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("outline-planning-dialog").fetchSemanticsNodes().isNotEmpty()
+        }
 
         composeRule.onNodeWithTag("outline-planning-dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("outline-mx-target-banner").assertDoesNotExist()
@@ -1486,7 +1495,7 @@ class OutlineScreenRobolectricTest {
         composeRule.onNodeWithTag("outline-row-0").performTouchInput { swipeRight() }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("outline-row-0").performClick()
+        composeRule.onNodeWithTag("outline-row-0").performTouchInput { doubleClick() }
         // Пункт фокуса есть в меню каждой строки — меню открылось.
         composeRule.onNodeWithTag("outline-focus-0").assertIsDisplayed()
     }
@@ -2424,5 +2433,106 @@ class OutlineScreenRobolectricTest {
         }
         composeRule.onNodeWithTag("mx-item-occur", useUnmergedTree = true).performClick()
         composeRule.runOnIdle { assertEquals(3, occurs) }
+    }
+
+    // ------------------------------------------------------------------
+    // S-061 (T-352): буферная модель outline — point/mark, тап, RET, M-w
+    // ------------------------------------------------------------------
+
+    @Test
+    fun singleTap_doesNotOpenMenu_doubleTapOpens() {
+        composeRule.setContent { LoadedOutline() }
+        composeRule.waitForIdle()
+        // AC-3: одиночный тап ставит point, меню НЕ открывает.
+        composeRule.onNodeWithTag("outline-row-0").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-focus-0").assertDoesNotExist()
+        // Двойной тап открывает меню строки.
+        composeRule.onNodeWithTag("outline-row-0").performTouchInput { doubleClick() }
+        composeRule.onNodeWithTag("outline-focus-0").assertIsDisplayed()
+    }
+
+    @Test
+    fun singleTap_movesPointToTheTappedRow_andRetOpensIt() {
+        composeRule.setContent { LoadedOutline() }
+        composeRule.waitForIdle()
+        val row1 = document.roots[1].startLine
+        // Тап по второй строке переносит point туда (selected-семантика строки).
+        composeRule.onNodeWithTag("outline-row-$row1").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onNodeWithTag("outline-row-$row1").fetchSemanticsNode()
+                .config[SemanticsProperties.Selected] == true
+        }
+        // Одиночный тап не открыл меню.
+        composeRule.onNodeWithTag("outline-focus-$row1").assertDoesNotExist()
+        // RET открывает меню строки под point (второй, не первой).
+        performKeyInput(KeyCode.ENTER)
+        composeRule.onNodeWithTag("outline-focus-$row1").assertIsDisplayed()
+    }
+
+    @Test
+    fun ret_opensTheMenuOfTheRowUnderPoint() {
+        composeRule.setContent { LoadedOutline() }
+        composeRule.waitForIdle()
+        // point стартует на первой строке — RET открывает её меню.
+        performKeyInput(KeyCode.ENTER)
+        composeRule.onNodeWithTag("outline-focus-0").assertIsDisplayed()
+    }
+
+    @Test
+    fun markRegionCopy_putsCharacterFragmentInTheSharedKillRing() {
+        val ring = KillRing()
+        composeRule.setContent { LoadedOutline(killRing = ring) }
+        composeRule.waitForIdle()
+        // C-SPC ставит mark в point (начало буфера первой строки).
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        composeRule.waitForIdle()
+        // C-f ×5 — регион [0,5) = "* TOD" (символы, не строки).
+        repeat(5) { performKeyInput(KeyCode.F, ctrl = true) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-mark-modeline")
+            .assertTextEquals(context.getString(R.string.outline_mark_region, 5))
+        // M-w кладёт символьный фрагмент в общий kill-ring.
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals("* TOD", ring.head()) }
+        // mark снят — баннер региона исчез.
+        composeRule.onAllNodesWithTag("outline-mark-modeline").fetchSemanticsNodes().apply {
+            assertTrue("mark снимается после M-w", isEmpty())
+        }
+    }
+
+    @Test
+    fun killRingSave_withoutMark_showsNoMarkBanner() {
+        val ring = KillRing()
+        composeRule.setContent { LoadedOutline(killRing = ring) }
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.onNodeWithTag("outline-no-mark").assertIsDisplayed()
+        composeRule.runOnIdle { assertTrue("без mark копия не кладётся в ring", ring.isEmpty()) }
+    }
+
+    @Test
+    fun rowMenu_closesWhenOwnerRowShiftsOnReload() {
+        // Ревью T-352 D-10: identity владельца меню — содержимое slice, а не
+        // startLine: после вставки строки выше прежний номер занимает ДРУГАЯ
+        // строка — меню не должно «переехать» на неё.
+        val lines = listOf("* Headline 0", "body 0", "* Headline 1", "body 1")
+        var raw by mutableStateOf(lines.joinToString("\n"))
+        var document by mutableStateOf(parseDocument(lines, "todo.org"))
+        composeRule.setContent {
+            LoadedOutline(document = document, rawText = raw)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-row-0").performTouchInput { doubleClick() }
+        composeRule.waitForIdle()
+        // focus-пункт меню есть у каждой строки (fold-пункт — только с детьми).
+        composeRule.onNodeWithTag("outline-focus-0").assertExists()
+        // Вставка выше: startLine=0 теперь занимает чужой заголовок.
+        val shifted = listOf("* Inserted", "* Headline 0", "body 0", "* Headline 1", "body 1")
+        raw = shifted.joinToString("\n")
+        document = parseDocument(shifted, "todo.org")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-focus-0").assertDoesNotExist()
     }
 }

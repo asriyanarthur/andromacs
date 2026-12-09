@@ -46,54 +46,19 @@ class AgendaLayoutTest {
         groups: AgendaGroups,
         mode: AgendaViewMode,
         collapsed: Set<AgendaSection> = emptySet(),
-        cursor: String? = null,
     ) = AgendaUiState(
         viewMode = mode,
         groups = groups,
         loading = false,
         collapsedSections = collapsed,
         today = today,
-        cursorKey = cursor,
     )
 
     @Test
-    fun cursor_isAdjacentRowStepComparesRowsNotItems() {
-        val groups = AgendaGroups(
-            today = listOf(
-                entry(line = 1, start = LocalTime.of(9, 0)),
-                entry(line = 2, start = LocalTime.of(15, 0)),
-            ),
-        )
-        val items = AgendaLayout.items(
-            state(groups, AgendaViewMode.DATES).copy(now = LocalTime.of(13, 15)),
-        )
-        val keys = AgendaCursor.rowKeys(items)
-        assertEquals(2, keys.size)
-
-        // T-307: the rows are neighbours, but the hour lines and `now` between
-        // them make the item index jump by far more than one. This explicitly
-        // excludes the old (defective) item-index predicate.
-        val firstItem = AgendaCursor.itemIndexOf(items, keys[0])
-        val secondItem = AgendaCursor.itemIndexOf(items, keys[1])
-        assertTrue(
-            "grid must separate the rows in the item list: $firstItem vs $secondItem",
-            abs(secondItem - firstItem) > 1,
-        )
-
-        // Neighbouring rows separated by many grid items: still a single step.
-        assertTrue(AgendaCursor.isAdjacentRowStep(items, keys[0], keys[1]))
-        assertTrue(AgendaCursor.isAdjacentRowStep(items, keys[1], keys[0]))
-        // Same row / unknown / null are not steps.
-        assertFalse(AgendaCursor.isAdjacentRowStep(items, keys[0], keys[0]))
-        assertFalse(AgendaCursor.isAdjacentRowStep(items, keys[0], null))
-        assertFalse(AgendaCursor.isAdjacentRowStep(items, null, keys[0]))
-        assertFalse(AgendaCursor.isAdjacentRowStep(items, "nope", keys[0]))
-    }
-
-    @Test
-    fun cursor_shouldScrollOnlyFollowsAStepToANeighbouringRow() {
-        // T-307 / AC-1: the screen's auto-scroll decision is a pure function,
-        // so this test covers the real rule, not just the geometry.
+    fun shouldFollow_adjacentTaskRowsAcrossTheGrid() {
+        // T-307 / S-061 (T-352): the auto-scroll decision is a pure function of
+        // the buffer projection — neighbouring task-row ordinals scroll even
+        // when the «Даты» grid lines make the buffer-line index jump.
         val groups = AgendaGroups(
             today = listOf(
                 entry(line = 1, start = LocalTime.of(9, 0)),
@@ -104,35 +69,22 @@ class AgendaLayoutTest {
         val items = AgendaLayout.items(
             state(groups, AgendaViewMode.DATES).copy(now = LocalTime.of(13, 15)),
         )
-        val keys = AgendaCursor.rowKeys(items)
-        assertEquals(3, keys.size)
+        val rowLines = AgendaBufferText.rowLineIndices(items)
+        assertEquals(3, rowLines.size)
+        // The grid separates the rows in the buffer too.
+        assertTrue(abs(rowLines[1] - rowLines[0]) > 1)
 
-        // A step across the time grid scrolls in both directions.
-        assertTrue(AgendaCursor.shouldScroll(items, keys[0], keys[1]))
-        assertTrue(AgendaCursor.shouldScroll(items, keys[1], keys[0]))
-        assertTrue(AgendaCursor.shouldScroll(items, keys[1], keys[2]))
-        // Entering the screen / reloading / a filtered-out row: no scroll.
-        assertFalse(AgendaCursor.shouldScroll(items, null, keys[0]))
-        assertFalse(AgendaCursor.shouldScroll(items, keys[0], null))
-        assertFalse(AgendaCursor.shouldScroll(items, "gone", keys[0]))
-        assertFalse(AgendaCursor.shouldScroll(items, keys[0], "gone"))
-        // A rebuilt list that jumps over a row does not scroll.
-        assertFalse(AgendaCursor.shouldScroll(items, keys[0], keys[2]))
-        // The same row is not a move.
-        assertFalse(AgendaCursor.shouldScroll(items, keys[1], keys[1]))
-    }
-
-    @Test
-    fun cursor_aJumpAcrossRebuildIsNotAStep() {
-        // Reload/view change moves the cursor far away: no scrolling then.
-        val groups = AgendaGroups(
-            today = listOf(entry(line = 1), entry(line = 2), entry(line = 3)),
-        )
-        val items = AgendaLayout.items(state(groups, AgendaViewMode.DATES))
-        val keys = AgendaCursor.rowKeys(items)
-
-        assertFalse(AgendaCursor.isAdjacentRowStep(items, keys[0], keys[2]))
-        assertFalse(AgendaCursor.shouldScroll(items, keys[0], keys[2]))
+        // Neighbouring task rows (ordinals 0↔1, 1↔2): follow in both directions.
+        assertTrue(AgendaBufferText.shouldFollow(rowLines[0], rowLines[1], 0, 1))
+        assertTrue(AgendaBufferText.shouldFollow(rowLines[1], rowLines[0], 1, 0))
+        assertTrue(AgendaBufferText.shouldFollow(rowLines[1], rowLines[2], 1, 2))
+        // A single buffer-line step (onto/off a header) also follows.
+        assertTrue(AgendaBufferText.shouldFollow(0, 1, -1, -1))
+        assertTrue(AgendaBufferText.shouldFollow(1, 0, -1, -1))
+        // A jump over a row (ordinals 0→2, lines far apart) does not follow.
+        assertFalse(AgendaBufferText.shouldFollow(rowLines[0], rowLines[2], 0, 2))
+        // The same line is not a move.
+        assertFalse(AgendaBufferText.shouldFollow(rowLines[1], rowLines[1], 1, 1))
     }
 
     @Test
@@ -467,114 +419,10 @@ class AgendaLayoutTest {
     }
 
     // ---- Cursor ---------------------------------------------------------
-
-    private fun rowsOf(vararg keys: String): List<AgendaLayoutItem> = keys.mapIndexed { index, key ->
-        AgendaLayoutItem.Row(
-            key = key,
-            entry = entry(line = index + 1),
-            section = null,
-            timeText = "",
-            timeColumnChars = 0,
-        )
-    }
-
-    @Test
-    fun cursor_firstPressLandsOnFirstOrLastRow() {
-        val items = listOf(
-            AgendaLayoutItem.DayHeader("dates-day-$today", today),
-            *rowsOf("k1", "k2", "k3").toTypedArray(),
-        )
-
-        val forward = AgendaCursor.move(items, null, +1)
-        val backward = AgendaCursor.move(items, null, -1)
-
-        assertEquals("k1", forward.key)
-        assertFalse(forward.boundary)
-        assertEquals("k3", backward.key)
-        assertFalse(backward.boundary)
-    }
-
-    @Test
-    fun cursor_stepsRowByRowSkippingHeaders() {
-        val items = listOf(
-            AgendaLayoutItem.DayHeader("h1", today),
-            *rowsOf("k1", "k2").toTypedArray(),
-            AgendaLayoutItem.DayHeader("h2", tomorrow),
-            *rowsOf("k3").toTypedArray(),
-        )
-
-        assertEquals("k2", AgendaCursor.move(items, "k1", +1).key)
-        assertEquals("k3", AgendaCursor.move(items, "k2", +1).key)
-        assertEquals("k2", AgendaCursor.move(items, "k3", -1).key)
-    }
-
-    @Test
-    fun cursor_stopsAtBoundariesWithoutWrapping() {
-        val items = rowsOf("k1", "k2")
-
-        val bottom = AgendaCursor.move(items, "k2", +1)
-        val top = AgendaCursor.move(items, "k1", -1)
-
-        assertEquals("k2", bottom.key)
-        assertTrue(bottom.boundary)
-        assertEquals("k1", top.key)
-        assertTrue(top.boundary)
-    }
-
-    @Test
-    fun cursor_unknownKeyFallsBackToEdge() {
-        val items = rowsOf("k1", "k2")
-
-        assertEquals("k1", AgendaCursor.move(items, "gone", +1).key)
-        assertEquals("k2", AgendaCursor.move(items, "gone", -1).key)
-    }
-
-    @Test
-    fun cursor_emptyListYieldsNull() {
-        val result = AgendaCursor.move(emptyList(), "k1", +1)
-
-        assertNull(result.key)
-        assertTrue(result.boundary)
-    }
-
-    @Test
-    fun reanchor_keepsKeyWhenRowStillExists() {
-        val items = rowsOf("today-a.org:1", "today-a.org:2")
-
-        assertEquals("today-a.org:2", AgendaCursor.reanchor(items, "today-a.org:2", 0))
-    }
-
-    @Test
-    fun reanchor_followsEntryIntoAnotherSection() {
-        val next = listOf(
-            AgendaLayoutItem.Row(
-                key = "${AgendaSection.TODAY.name}-a.org:7",
-                entry = entry(line = 7),
-                section = AgendaSection.TODAY,
-                timeText = "",
-                timeColumnChars = 0,
-            ),
-            AgendaLayoutItem.Row(
-                key = "${AgendaSection.THIS_WEEK.name}-a.org:8",
-                entry = entry(line = 8, due = tomorrow),
-                section = AgendaSection.THIS_WEEK,
-                timeText = "",
-                timeColumnChars = 0,
-            ),
-        )
-
-        val key = AgendaCursor.reanchor(next, "dates-a.org:8", previousIndex = 0)
-
-        assertEquals("${AgendaSection.THIS_WEEK.name}-a.org:8", key)
-    }
-
-    @Test
-    fun reanchor_clampsByIndexWhenRowIsGone() {
-        val next = rowsOf("k1", "k2", "k3")
-
-        assertEquals("k3", AgendaCursor.reanchor(next, "gone", previousIndex = 9))
-        assertEquals("k1", AgendaCursor.reanchor(next, "gone", previousIndex = 0))
-    }
+    // Строковый курсор (AgendaCursor.move/reanchor) удалён в T-352 (S-061):
+    // движения по offset-ам буфера покрыты EmacsMotion (:core:editor) и
+    // AgendaViewModelTest/AgendaCursorContractTest; автоскролл — shouldFollow
+    // выше. Здесь остаются только инварианты раскладки.
 
     @Test
     fun identity_stripsViewAndSectionPrefixes() {

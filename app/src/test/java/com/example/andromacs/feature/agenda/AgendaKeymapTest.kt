@@ -29,16 +29,20 @@ class AgendaKeymapTest {
         (map.resolve(KeyInput.commit(char)) as? Resolution.Command)?.name
 
     @Test
-    fun orgAgendaWeekAndRowKeys() {
+    fun orgAgendaWeekAndMotionKeys() {
         assertEquals("next-week", command(KeyCode.F))
         assertEquals("previous-week", command(KeyCode.B))
-        assertEquals("next-row", command(KeyCode.N))
-        assertEquals("previous-row", command(KeyCode.P))
-        // Ctrl keeps the "one row" alias (S-053 FR-2).
-        assertEquals("next-row", command(KeyCode.F, ctrl = true))
-        assertEquals("previous-row", command(KeyCode.B, ctrl = true))
-        assertEquals("next-row", command(KeyCode.N, ctrl = true))
-        assertEquals("previous-row", command(KeyCode.P, ctrl = true))
+        // S-061 (T-352): n/p — строка буфера, C-f/C-b — символ.
+        assertEquals("next-line", command(KeyCode.N))
+        assertEquals("previous-line", command(KeyCode.P))
+        assertEquals("forward-char", command(KeyCode.F, ctrl = true))
+        assertEquals("backward-char", command(KeyCode.B, ctrl = true))
+        assertEquals("next-line", command(KeyCode.N, ctrl = true))
+        assertEquals("previous-line", command(KeyCode.P, ctrl = true))
+        assertEquals("beginning-of-line", command(KeyCode.A, ctrl = true))
+        assertEquals("end-of-line", command(KeyCode.E, ctrl = true))
+        assertEquals("forward-word", command(KeyCode.F, alt = true))
+        assertEquals("backward-word", command(KeyCode.B, alt = true))
     }
 
     @Test
@@ -74,8 +78,8 @@ class AgendaKeymapTest {
         // команды; теперь — через Layouts (спайк T-325: окно DOWN→коммит→UP).
         assertEquals("next-week", imeCommand('а'))
         assertEquals("previous-week", imeCommand('и'))
-        assertEquals("next-row", imeCommand('т'))
-        assertEquals("previous-row", imeCommand('з'))
+        assertEquals("next-line", imeCommand('т'))
+        assertEquals("previous-line", imeCommand('з'))
         assertEquals("org-todo", imeCommand('е'))
         assertEquals("ret", map.resolve(KeyInput.key(KeyCode.ENTER)).let { (it as? Resolution.Command)?.name })
     }

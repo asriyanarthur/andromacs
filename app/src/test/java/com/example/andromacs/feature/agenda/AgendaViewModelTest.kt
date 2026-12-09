@@ -1,5 +1,6 @@
 package com.example.andromacs.feature.agenda
 
+import com.example.andromacs.core.editor.EmacsMotion
 import com.example.andromacs.core.emacs.AgendaBuildResult
 import com.example.andromacs.core.emacs.AgendaItem
 import com.example.andromacs.core.emacs.AgendaSource
@@ -1023,7 +1024,7 @@ class AgendaViewModelTest {
         tags = tags,
     )
 
-    // ---- Row cursor (S-053) ---------------------------------------------
+    // ---- Point/mark buffer (S-053 → S-061, T-352) ------------------------
 
     private fun row(line: Int, due: LocalDate = today, title: String = "row") =
         entry(title, due = due).copy(startLine = line)
@@ -1031,8 +1032,24 @@ class AgendaViewModelTest {
     private fun repositoryWith(vararg entries: AgendaEntry): FakeAgendaRepository =
         FakeAgendaRepository().apply { groups = AgendaGroups(today = entries.toList()) }
 
+    /** Layout key of the item under point (row or header), or `null`. */
+    private fun AgendaViewModel.pointItemKey(): String? {
+        val line = bufferOf(state.value).rowOf(state.value.point)
+        return layoutOf(state.value).getOrNull(line)?.key
+    }
+
+    /** Buffer offset of the first char of the task row with [startLine]. */
+    private fun AgendaViewModel.rowOffset(startLine: Int): Int {
+        val state = state.value
+        val items = layoutOf(state)
+        val line = items.indexOfFirst {
+            it is AgendaLayoutItem.Row && it.entry.startLine == startLine
+        }
+        return bufferOf(state).offsetOf(line, 0)
+    }
+
     @Test
-    fun cursorMovesOverRowsAndSkipsHeaders() = runTest(mainDispatcher) {
+    fun pointMovesByCharactersAndLines() = runTest(mainDispatcher) {
         val repository = repositoryWith(
             row(1, title = "one"),
             row(2, title = "two"),
@@ -1042,105 +1059,109 @@ class AgendaViewModelTest {
         vm.refresh()
         advanceUntilIdle()
 
-        // FR-9: the agenda opens with the first row cursored, so the first
-        // press already steps to row 2.
-        assertEquals("dates-$today-a.org:1", vm.state.value.cursorKey)
-        assertEquals("dates-$today-a.org:2", vm.moveCursor(+1))
-        // DATES groups by due date, so the third (tomorrow-dated) row renders
-        // under tomorrow's header — the key's day prefix follows that group (D-1).
-        val tomorrow = today.plusDays(1)
-        assertEquals("dates-$tomorrow-a.org:3", vm.moveCursor(+1))
-        // Boundary: no wrap-around.
-        assertEquals("dates-$tomorrow-a.org:3", vm.moveCursor(+1))
-        assertEquals("dates-$today-a.org:2", vm.moveCursor(-1))
+        // FR-9: point opens on the first task row.
+        assertEquals("dates-$today-a.org:1", vm.pointItemKey())
+        val start = vm.state.value.point
+        // C-f moves one character; C-b back.
+        assertEquals(start + 1, vm.move(EmacsMotion.Command.FORWARD_CHAR))
+        assertEquals(start, vm.move(EmacsMotion.Command.BACKWARD_CHAR))
+        // n/p walk buffer LINES (headers included, S-061 FR-3): the next line
+        // after row 1 is row 2 (same day, no grid).
+        assertEquals("dates-$today-a.org:2", vm.move(EmacsMotion.Command.NEXT_LINE)?.let { vm.pointItemKey() })
+        // Boundary: M-> goes to the buffer end, M-< to the start (no wrap).
+        vm.move(EmacsMotion.Command.END_OF_BUFFER)
+        assertEquals(vm.bufferOf(vm.state.value).length, vm.state.value.point)
+        vm.move(EmacsMotion.Command.BEGINNING_OF_BUFFER)
+        assertEquals(0, vm.state.value.point)
     }
 
     @Test
-    fun cursorKeepsItsEntryAcrossViewModeSwitch() = runTest(mainDispatcher) {
+    fun pointKeepsItsEntryAcrossViewModeSwitch() = runTest(mainDispatcher) {
         val vm = viewModel(
             repositoryWith(row(1, title = "one"), row(2, title = "two")),
             testScheduler,
         )
         vm.refresh()
         advanceUntilIdle()
-        vm.moveCursor(+1)
-        vm.moveCursor(+1)
-        assertEquals("dates-$today-a.org:2", vm.state.value.cursorKey)
+        vm.setPoint(vm.rowOffset(2))
+        assertEquals(2, vm.cursorEntry()?.startLine)
 
         vm.setViewMode(AgendaViewMode.WEEK)
 
-        // WEEK keys are section-prefixed; the entry identity is the same one.
-        assertEquals("a.org:2", AgendaLayout.identityOf(vm.state.value.cursorKey!!))
+        // The entry identity follows point into the new mode (S-053 FR-8).
+        assertEquals(2, vm.cursorEntry()?.startLine)
+        assertEquals("a.org:2", AgendaLayout.rowKeyOf(vm.cursorEntry()!!))
     }
 
     @Test
-    fun cursorSurvivesRefreshAndClampsWhenItsRowDisappears() = runTest(mainDispatcher) {
+    fun pointSurvivesRefreshAndClampsWhenItsRowDisappears() = runTest(mainDispatcher) {
         val repository = repositoryWith(row(1), row(2), row(3))
         val vm = viewModel(repository, testScheduler)
         vm.refresh()
         advanceUntilIdle()
-        repeat(3) { vm.moveCursor(+1) }
-        assertEquals("dates-$today-a.org:3", vm.state.value.cursorKey)
+        vm.setPoint(vm.rowOffset(3))
+        assertEquals(3, vm.cursorEntry()?.startLine)
 
         repository.groups = AgendaGroups(today = listOf(row(1), row(2)))
         vm.refresh()
         advanceUntilIdle()
 
-        assertEquals("dates-$today-a.org:2", vm.state.value.cursorKey)
+        // Row 3 gone → clamp by the previous task-row ordinal → row 2.
+        assertEquals(2, vm.cursorEntry()?.startLine)
     }
 
     @Test
-    fun cursorSurvivesRefreshWhenItsRowStillExists() = runTest(mainDispatcher) {
+    fun pointSurvivesRefreshWhenItsRowStillExists() = runTest(mainDispatcher) {
         val repository = repositoryWith(row(1), row(2))
         val vm = viewModel(repository, testScheduler)
         vm.refresh()
         advanceUntilIdle()
-        vm.moveCursor(+1)
-        vm.moveCursor(+1)
+        vm.setPoint(vm.rowOffset(2))
 
         repository.groups = AgendaGroups(today = listOf(row(1), row(2), row(3)))
         vm.refresh()
         advanceUntilIdle()
 
-        assertEquals("dates-$today-a.org:2", vm.state.value.cursorKey)
+        assertEquals(2, vm.cursorEntry()?.startLine)
     }
 
     @Test
-    fun cursorIsClearedWhenAgendaBecomesEmpty() = runTest(mainDispatcher) {
+    fun pointResetWhenAgendaBecomesEmpty() = runTest(mainDispatcher) {
         val repository = repositoryWith(row(1))
         val vm = viewModel(repository, testScheduler)
         vm.refresh()
         advanceUntilIdle()
-        vm.moveCursor(+1)
+        vm.setPoint(vm.rowOffset(1))
 
         repository.groups = AgendaGroups()
         vm.refresh()
         advanceUntilIdle()
 
-        assertNull(vm.state.value.cursorKey)
+        assertEquals(0, vm.state.value.point)
+        assertNull(vm.cursorEntry())
     }
 
     @Test
-    fun collapsingTheCursorSectionDropsTheCursor() = runTest(mainDispatcher) {
+    fun collapsingThePointSectionMovesItOffTheHiddenRow() = runTest(mainDispatcher) {
         val vm = viewModel(repositoryWith(row(1)), testScheduler)
         vm.refresh()
         advanceUntilIdle()
         vm.setViewMode(AgendaViewMode.WEEK)
-        vm.moveCursor(+1)
-        assertEquals("a.org:1", AgendaLayout.identityOf(vm.state.value.cursorKey!!))
+        vm.setPoint(vm.rowOffset(1))
+        assertEquals(1, vm.cursorEntry()?.startLine)
 
-        // Collapsing «Сегодня» hides its only row — the cursor cannot stay there.
+        // Collapsing «Сегодня» hides its only row — point cannot stay there.
         vm.toggleSection(AgendaSection.TODAY)
 
-        assertNull(vm.state.value.cursorKey)
+        assertNull(vm.cursorEntry())
     }
 
     @Test
-    fun cursorDoesNotJournalPathsOrTitles() = runTest(mainDispatcher) {
+    fun pointDoesNotJournalPathsOrTitles() = runTest(mainDispatcher) {
         val vm = viewModel(repositoryWith(row(1, title = "secret title")), testScheduler)
         vm.refresh()
         advanceUntilIdle()
-        vm.moveCursor(+1)
+        vm.move(EmacsMotion.Command.NEXT_LINE)
 
         val values = AppLog.log.recentRecords()
             .filterIsInstance<LogRecord.Event>()
@@ -1152,33 +1173,34 @@ class AgendaViewModelTest {
     // ---- S-053 FR-9: editable on entry ----------------------------------
 
     @Test
-    fun agendaOpensWithTheFirstRowCursored() = runTest(mainDispatcher) {
+    fun agendaOpensWithPointOnTheFirstRow() = runTest(mainDispatcher) {
         val vm = viewModel(repositoryWith(row(1), row(2)), testScheduler)
         vm.refresh()
         advanceUntilIdle()
 
-        assertEquals("dates-$today-a.org:1", vm.state.value.cursorKey)
+        assertEquals("dates-$today-a.org:1", vm.pointItemKey())
         assertNotNull(vm.cursorEntry())
     }
 
     @Test
-    fun emptyAgendaOpensWithoutCursor() = runTest(mainDispatcher) {
+    fun emptyAgendaOpensAtZero() = runTest(mainDispatcher) {
         val vm = viewModel(FakeAgendaRepository(), testScheduler)
         vm.refresh()
         advanceUntilIdle()
 
-        assertNull(vm.state.value.cursorKey)
+        assertEquals(0, vm.state.value.point)
+        assertNull(vm.cursorEntry())
     }
 
     @Test
-    fun autoCursorFollowsTheFirstRowIntoAnotherMode() = runTest(mainDispatcher) {
+    fun autoPointFollowsTheFirstRowIntoAnotherMode() = runTest(mainDispatcher) {
         val vm = viewModel(repositoryWith(row(1)), testScheduler)
         vm.refresh()
         advanceUntilIdle()
 
         vm.setViewMode(AgendaViewMode.WEEK)
 
-        assertEquals("a.org:1", AgendaLayout.identityOf(vm.state.value.cursorKey!!))
+        assertEquals("a.org:1", AgendaLayout.rowKeyOf(vm.cursorEntry()!!))
     }
 
     private class FakeAgendaRepository : AgendaRepository {

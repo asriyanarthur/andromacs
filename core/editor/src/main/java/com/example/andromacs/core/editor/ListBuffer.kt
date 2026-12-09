@@ -14,15 +14,24 @@ package com.example.andromacs.core.editor
  * the buffer only maps coordinates and extracts text. Pure JVM: no Android
  * types, no dependencies.
  */
-class ListBuffer(val lines: List<String>) {
+class ListBuffer(val lines: List<String>) : MotionDocument {
 
-    /** The whole buffer text, lines joined with `\n`. */
-    val text: String = lines.joinToString("\n")
+    /**
+     * The whole buffer text, lines joined with `\n`. Lazy (T-352): a list
+     * surface rebuilds the buffer on every data/folding change, and the joined
+     * text is only needed for a region copy (`M-w`) — not for the coordinate
+     * lookups the keystroke path runs. The outline can hold 400k lines; joining
+     * them eagerly on each fold would tax `outline.load` (S-061 NFR-1).
+     */
+    val text: String by lazy { lines.joinToString("\n") }
 
-    /** Length in UTF-16 code units. */
-    val length: Int get() = text.length
+    /** Length in UTF-16 code units (arithmetic — does not force [text]). */
+    val length: Int get() = if (lines.isEmpty()) 0 else starts[lines.size - 1] + lines[lines.size - 1].length
 
-    val lineCount: Int get() = lines.size
+    override val lineCount: Int get() = lines.size
+
+    /** A list buffer never carries a trailing separator (S-061 FR-1). */
+    override val endsWithNewline: Boolean = false
 
     /** Offset of the first character of each line. */
     private val starts: IntArray = IntArray(lines.size).also { acc ->
@@ -32,6 +41,20 @@ class ListBuffer(val lines: List<String>) {
             at += lines[i].length + 1
         }
     }
+
+    // --- MotionDocument (T-352): reuse the pure Emacs motions of S-047 -------
+
+    override fun line(index: Int): String = lines[index]
+
+    override fun lineStartOffset(index: Int): Int = when {
+        index <= 0 -> 0
+        index >= lineCount -> length
+        else -> starts[index]
+    }
+
+    override fun lineOfOffset(offset: Int): Int = rowOf(offset)
+
+    override fun documentLength(): Int = length
 
     /** A coordinate inside the buffer. */
     data class Position(val row: Int, val col: Int)

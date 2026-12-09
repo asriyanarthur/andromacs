@@ -53,6 +53,10 @@
 | 2026-12-09 | T-352 круг 4: connected R-INSTR 6 классов (138: повестка 136 + outline 2 IME) | **2 м 14 с** | 19:4x | 138/0 | тёплый эмулятор; outline OutlineScreenTest не тронут |
 | 2026-12-09 | T-352 круг 4: Maestro точечный 00,35,39,39a,39b,80,87,98,fold_persist (заход 1, doubleTapOn) | ~3 м | 19:38 | 4/9 | doubleTapOn не распознаётся Compose combinedClickable → 5 FAIL |
 | 2026-12-09 | T-352 круг 4: Maestro точечный (заход 2, tapOn+pressKey ENTER) | ~3 м | 19:49 | **9/9** | урок: doubleTapOn→tapOn+RET; pending/long-press/occur не тронуты |
+| 2026-12-09 | T-352 закрытие: assembleDebug тёплый (visual sanity) | ~1 м | 20:09 | OK | рабочее дерево (код не закоммичен) |
+| 2026-12-09 | T-352 закрытие: visual sanity повестка+outline light/dark + жесты (тап/C-2/n/n/M-w/ENTER) | ~4 м | 20:13 | PASS | спаны/баннеры в символах/копия в clipboard; C-SPC через adb ест Gboard (п.35) |
+| 2026-12-09 | T-352 круг 5: unit `:app`+`:core:editor` тёплый (1348) | 20 с | 20:4x | 1348/0 после фикса тега меню | +OutlinePageClampTest 3, +updateLocale, +меню-identity Robolectric |
+| 2026-12-09 | T-352 круг 5: connected 6 классов (140) | **2 м 14 с** | 20:5x | 140/0 | после тест-онли фиксов (harness onSetPoint, substring, unmerged, padTop-страж) |
 | 2026-12-08 | unit `:app` чистый (1272) | ~5 мин | 16:54 | 1272/0 | `--rerun-tasks`, тёплый демон |
 | 2026-12-08 | компиляция `compileDebugKotlin` (тёплая) | 2–4 с | — | OK | инкрементальная |
 | 2026-12-08 | `check.sh` (тёплый) | ~1 мин | — | SUCCESS | JVM+lint+assemble, кэш |

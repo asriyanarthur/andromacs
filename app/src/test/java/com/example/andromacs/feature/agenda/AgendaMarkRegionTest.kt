@@ -1,11 +1,12 @@
 package com.example.andromacs.feature.agenda
 
+import com.example.andromacs.core.editor.EmacsMotion
+import com.example.andromacs.core.editor.ListBuffer
 import com.example.andromacs.core.logging.AppLog
-import com.example.andromacs.core.logging.LogRecord
 import com.example.andromacs.core.parser.AgendaEntry
 import com.example.andromacs.core.parser.AgendaGroups
-import com.example.andromacs.ui.theme.OrgFaces
 import java.time.LocalDate
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -17,6 +18,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -24,17 +26,16 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * JVM tests of the agenda mark/region (S-059 FR-3/FR-4, T-315): `C-SPC` marks
- * the row under the cursor, row motions extend the region, `M-w` copies the
- * display text of the region from the MODEL (not Compose), and a stale mark is
- * clamped instead of losing the whole region.
+ * JVM tests of the agenda mark/region (S-059 FR-3/FR-4, S-061 FR-3 ред. T-352):
+ * `C-SPC` marks point, motions extend the character region, `M-w` copies the
+ * buffer text of the region (with `\n` between lines) from the MODEL, and a
+ * data/layout rebuild clears mark (S-061 §8).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AgendaMarkRegionTest {
 
     private val mainDispatcher = StandardTestDispatcher()
     private val today = LocalDate.of(2026, 3, 10)
-    private val testFaces = OrgFaces.light()
 
     @Before
     fun setUp() {
@@ -60,10 +61,7 @@ class AgendaMarkRegionTest {
     )
 
     private fun groups(vararg rows: AgendaEntry): AgendaGroups =
-        AgendaGroups(
-            today = rows.toList(),
-            candidatesTotal = rows.size,
-        )
+        AgendaGroups(today = rows.toList(), candidatesTotal = rows.size)
 
     private fun viewModel(rows: AgendaGroups): AgendaViewModel {
         val repository = object : AgendaRepository {
@@ -77,39 +75,36 @@ class AgendaMarkRegionTest {
         )
     }
 
-    private fun AgendaUiState.rowKeys(): List<String> =
-        AgendaCursor.rowKeys(AgendaLayout.items(this))
-
-    private fun keyEvents(): List<LogRecord.Event> =
-        AppLog.log.recentRecords()
-            .filterIsInstance<LogRecord.Event>()
-            .filter { it.name == "ui.agenda.key" }
+    private fun AgendaViewModel.buf(): ListBuffer = bufferOf(state.value)
+    private fun AgendaViewModel.rowLines(): List<Int> = rowLineIndicesOf(state.value)
 
     @Test
-    fun setMarkAnchorsOnTheCursorRowAndRegionStartsEmpty() = runTest(mainDispatcher) {
+    fun setMarkAnchorsAtPointAndRegionStartsEmpty() = runTest(mainDispatcher) {
         val viewModel = viewModel(groups(entry(1, "one"), entry(5, "two"), entry(9, "three")))
         viewModel.refresh()
         advanceUntilIdle()
-        val state = viewModel.state.value
-        val keys = state.rowKeys()
-        // The agenda opens with the cursor on the first row (S-053 FR-9).
-        assertEquals(keys.first(), state.cursorKey)
+        // The agenda opens with point on the first task row (S-053 FR-9).
+        val firstRow = viewModel.rowLines().first()
+        assertEquals(viewModel.buf().offsetOf(firstRow, 0), viewModel.state.value.point)
         assertTrue(viewModel.setMark())
-        assertEquals(keys.first(), viewModel.state.value.markKey)
-        // Empty region: mark row == cursor row.
-        assertEquals(0..0, viewModel.regionRowsOf(viewModel.state.value))
+        assertEquals(viewModel.state.value.point, viewModel.state.value.mark)
+        // Empty region: mark == point.
+        val (from, to) = viewModel.regionBounds()!!
+        assertEquals(from, to)
     }
 
     @Test
-    fun motionWithMarkExtendsTheRegionInclusive() = runTest(mainDispatcher) {
+    fun motionWithMarkExtendsTheRegion() = runTest(mainDispatcher) {
         val viewModel = viewModel(groups(entry(1, "one"), entry(5, "two"), entry(9, "three")))
         viewModel.refresh()
         advanceUntilIdle()
         viewModel.setMark()
-        viewModel.moveCursor(+1)
-        viewModel.moveCursor(+1)
-        // Region rows [mark, cursor] inclusive — three rows.
-        assertEquals(0..2, viewModel.regionRowsOf(viewModel.state.value))
+        val lines = viewModel.rowLines()
+        // Move point to the third task row — the region spans three rows.
+        viewModel.setPoint(viewModel.buf().offsetOf(lines[2], 0))
+        val (from, to) = viewModel.regionBounds()!!
+        assertEquals(viewModel.buf().offsetOf(lines[0], 0), from)
+        assertEquals(viewModel.buf().offsetOf(lines[2], 0), to)
     }
 
     @Test
@@ -117,10 +112,13 @@ class AgendaMarkRegionTest {
         val viewModel = viewModel(groups(entry(1, "one"), entry(5, "two"), entry(9, "three")))
         viewModel.refresh()
         advanceUntilIdle()
-        viewModel.moveCursor(+2)
+        val lines = viewModel.rowLines()
+        viewModel.setPoint(viewModel.buf().offsetOf(lines[2], 0))
         viewModel.setMark()
-        viewModel.moveCursor(-2)
-        assertEquals(0..2, viewModel.regionRowsOf(viewModel.state.value))
+        viewModel.setPoint(viewModel.buf().offsetOf(lines[0], 0))
+        val (from, to) = viewModel.regionBounds()!!
+        assertEquals(viewModel.buf().offsetOf(lines[0], 0), from)
+        assertEquals(viewModel.buf().offsetOf(lines[2], 0), to)
     }
 
     @Test
@@ -129,10 +127,10 @@ class AgendaMarkRegionTest {
         viewModel.refresh()
         advanceUntilIdle()
         viewModel.setMark()
-        assertNotNull(viewModel.state.value.markKey)
+        assertNotNull(viewModel.state.value.mark)
         viewModel.clearMark()
-        assertNull(viewModel.state.value.markKey)
-        assertNull(viewModel.regionRowsOf(viewModel.state.value))
+        assertNull(viewModel.state.value.mark)
+        assertNull(viewModel.regionBounds())
     }
 
     @Test
@@ -142,13 +140,12 @@ class AgendaMarkRegionTest {
         viewModel.refresh()
         advanceUntilIdle()
         viewModel.setMark()
-        assertNotNull(viewModel.state.value.markKey)
+        assertNotNull(viewModel.state.value.mark)
         assertTrue(viewModel.setMark())
-        assertNull(viewModel.state.value.markKey)
-        assertNull(viewModel.regionRowsOf(viewModel.state.value))
-        // Следующий C-SPC снова ставит регион.
+        assertNull(viewModel.state.value.mark)
+        assertNull(viewModel.regionBounds())
         assertTrue(viewModel.setMark())
-        assertNotNull(viewModel.state.value.markKey)
+        assertNotNull(viewModel.state.value.mark)
     }
 
     @Test
@@ -157,26 +154,29 @@ class AgendaMarkRegionTest {
         viewModel.refresh()
         advanceUntilIdle()
         assertFalse(viewModel.setMark())
-        assertNull(viewModel.state.value.markKey)
+        assertNull(viewModel.state.value.mark)
     }
 
     @Test
-    fun regionTextCopiesTheModelLinesNotTheViewport() = runTest(mainDispatcher) {
+    fun regionTextCopiesCharactersAcrossLinesNotTheViewport() = runTest(mainDispatcher) {
         val viewModel = viewModel(
             groups(entry(1, "Alpha"), entry(5, "Beta"), entry(9, "Gamma")),
         )
         viewModel.refresh()
         advanceUntilIdle()
         viewModel.setMark()
-        viewModel.moveCursor(+2)
-        val text = viewModel.regionText(testFaces)
+        val lines = viewModel.rowLines()
+        // Point to the END of the third row — the region covers all three rows.
+        viewModel.setPoint(
+            viewModel.buf().offsetOf(lines[2], viewModel.buf().lineLength(lines[2])),
+        )
+        val text = viewModel.regionText()
         assertNotNull(text)
-        val lines = text!!.lines()
-        // One display line per row of the region, in display order.
-        assertEquals(3, lines.size)
-        assertTrue(lines[0].contains("Alpha"))
-        assertTrue(lines[1].contains("Beta"))
-        assertTrue(lines[2].contains("Gamma"))
+        assertTrue(text!!.contains("Alpha"))
+        assertTrue(text.contains("Beta"))
+        assertTrue(text.contains("Gamma"))
+        // S-061 §8: a multi-line region copies `\n` between the lines (Emacs).
+        assertTrue(text.contains("\n"))
     }
 
     @Test
@@ -184,36 +184,68 @@ class AgendaMarkRegionTest {
         val viewModel = viewModel(groups(entry(1, "one")))
         viewModel.refresh()
         advanceUntilIdle()
-        assertNull(viewModel.regionText(testFaces))
+        assertNull(viewModel.regionText())
     }
 
     @Test
-    fun markClearedWhenTheRowVanishesKeepsRegionOnTheCursor() = runTest(mainDispatcher) {
-        val viewModel = viewModel(groups(entry(1, "one"), entry(5, "two"), entry(9, "three")))
+    fun charMotionWithMarkExtendsByCharacters() = runTest(mainDispatcher) {
+        val viewModel = viewModel(groups(entry(1, "Alpha"), entry(5, "Beta")))
         viewModel.refresh()
         advanceUntilIdle()
         viewModel.setMark()
-        viewModel.moveCursor(+2)
-        // The mark row disappears on a reload (e.g. not DONE / filtered out).
-        val repository = viewModel.state.value
-        assertNotNull(repository.markKey)
-        // A stale mark key is clamped to the cursor row, not dropped entirely.
-        val stale = viewModel.state.value.copy(markKey = "gone-row-key")
-        assertEquals(
-            viewModel.regionRowsOf(viewModel.state.value)?.last,
-            viewModel.regionRowsOf(stale)?.last,
-        )
+        val start = viewModel.state.value.point
+        viewModel.move(EmacsMotion.Command.FORWARD_CHAR)
+        viewModel.move(EmacsMotion.Command.FORWARD_CHAR)
+        val (from, to) = viewModel.regionBounds()!!
+        assertEquals(start, from)
+        assertEquals(start + 2, to)
+        assertEquals(2, viewModel.regionText()!!.length)
     }
 
     @Test
-    fun markSurvivesAReloadByKey() = runTest(mainDispatcher) {
+    fun markClearedOnADataRebuild() = runTest(mainDispatcher) {
+        // S-061 §8 edge «смена данных»: буфер пересобирается, mark снимается.
         val viewModel = viewModel(groups(entry(1, "one"), entry(5, "two")))
         viewModel.refresh()
         advanceUntilIdle()
         viewModel.setMark()
-        val mark = viewModel.state.value.markKey
+        assertNotNull(viewModel.state.value.mark)
         viewModel.refresh()
         advanceUntilIdle()
-        assertEquals(mark, viewModel.state.value.markKey)
+        assertNull(viewModel.state.value.mark)
+    }
+
+    @Test
+    fun updateLocale_rebuildsBufferAndReanchorsPoint() = runTest(mainDispatcher) {
+        // Ревью T-352 D-6 (S-061 FR-2): VM переживает смену конфигурации —
+        // locale буфера следует за экраном, offset-ы не расходятся; point
+        // reanchor-ится (та же строка, колонка клампится), mark снимается (§8).
+        val rows = groups(entry(1, "Alpha"), entry(5, "Beta"))
+        val repository = object : AgendaRepository {
+            override suspend fun load(today: LocalDate, weekEnd: LocalDate): AgendaGroups = rows
+        }
+        val viewModel = AgendaViewModel(
+            repository = repository,
+            ioDispatcher = UnconfinedTestDispatcher(mainDispatcher.scheduler),
+            todayProvider = { today },
+            emacsAgendaSource = null,
+            locale = Locale("ru"),
+        )
+        viewModel.refresh()
+        advanceUntilIdle()
+        val ruBuffer = viewModel.buf()
+        viewModel.setPoint(ruBuffer.offsetOf(viewModel.rowLines()[1], 3))
+        viewModel.setMark()
+        viewModel.updateLocale(Locale.ENGLISH) { section -> section.name }
+        val next = viewModel.state.value
+        val enBuffer = viewModel.bufferOf(next)
+        // Буфер VM идентичен буферу, который построил бы экран после смены.
+        val screenBuffer = ListBuffer(
+            AgendaBufferText.lines(AgendaLayout.items(next), next, Locale.ENGLISH) { it.name },
+        )
+        assertEquals(screenBuffer.text, enBuffer.text)
+        assertNotEquals(ruBuffer.text, enBuffer.text)
+        assertNull(next.mark)
+        assertEquals(enBuffer.offsetOf(viewModel.rowLineIndicesOf(next)[1], 3), next.point)
     }
 }

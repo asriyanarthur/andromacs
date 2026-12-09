@@ -1,5 +1,6 @@
 package com.example.andromacs.feature.agenda
 
+import com.example.andromacs.core.editor.EmacsMotion
 import com.example.andromacs.core.keys.KeyCode
 import com.example.andromacs.core.keys.KeyInput
 import com.example.andromacs.core.keys.Mods
@@ -37,13 +38,12 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Independent reviewer tests for the editable-agenda contract (S-053,
- * T-288/T-289): row order, cursor survival (FR-8), key journal (FR-7) and the
- * empty-agenda rules (§7/§8).
+ * T-288/T-289; S-061 buffer model ред. T-352): row order, point survival
+ * (FR-8), key journal (FR-7) and the empty-agenda rules (§7/§8).
  *
- * The `cursor_*` tests were written by the independent reviewer as
- * reproducers for the S-053 review (docs/reviews/S-053-review-cursor.md);
- * they failed on the reviewed commit and stay as regression guards after the
- * D-1…D-6 fixes.
+ * The `point_*` tests descend from the independent reviewer's S-053
+ * reproducers (docs/reviews/S-053-review-cursor.md); they stay as regression
+ * guards after the D-1…D-6 fixes, projected to the character buffer of S-061.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AgendaCursorContractTest {
@@ -102,8 +102,24 @@ class AgendaCursorContractTest {
         return viewModel to repository
     }
 
+    /** Task-row keys of the layout, in display order (no headers). */
     private fun AgendaUiState.rowKeys(): List<String> =
-        AgendaCursor.rowKeys(AgendaLayout.items(this))
+        AgendaLayout.items(this).filterIsInstance<AgendaLayoutItem.Row>().map { it.key }
+
+    /** Layout key of the item under point (row or header), or `null`. */
+    private fun AgendaViewModel.pointItemKey(): String? {
+        val line = bufferOf(state.value).rowOf(state.value.point)
+        return layoutOf(state.value).getOrNull(line)?.key
+    }
+
+    /** Buffer offset of the first char of the task row with [startLine]. */
+    private fun AgendaViewModel.rowOffset(startLine: Int): Int {
+        val state = state.value
+        val line = layoutOf(state).indexOfFirst {
+            it is AgendaLayoutItem.Row && it.entry.startLine == startLine
+        }
+        return bufferOf(state).offsetOf(line, 0)
+    }
 
     private fun keyEvents(): List<LogRecord.Event> =
         AppLog.log.recentRecords()
@@ -119,45 +135,51 @@ class AgendaCursorContractTest {
 
     @Test
     fun keys_mapExactContract() {
-        // S-060 (T-328): контракт тех же клавиш — через Keymap повестки
-        // (бывшие таблицы AgendaKey/ListKey умерли вместе со слоем поля).
+        // S-060 (T-328) / S-061 (T-352): контракт клавиш через Keymap повестки;
+        // движения — символьные/построчные, имена = logName EmacsMotion.
         val map = agendaKeymap()
         fun command(key: KeyCode, ctrl: Boolean = false, alt: Boolean = false): String? =
             (map.resolve(KeyInput.key(key, Mods(ctrl, alt))) as? Resolution.Command)?.name
 
-        // org-agenda: unmodified f/b = later/earlier (week ±1), not a row step.
+        // org-agenda: unmodified f/b = later/earlier (week ±1).
         assertEquals("next-week", command(KeyCode.F))
         assertEquals("previous-week", command(KeyCode.B))
-        // Ctrl keeps the "one row" alias; rows: n/p (and C-n/C-p).
-        assertEquals("next-row", command(KeyCode.F, ctrl = true))
-        assertEquals("previous-row", command(KeyCode.B, ctrl = true))
-        assertEquals("next-row", command(KeyCode.N))
-        assertEquals("previous-row", command(KeyCode.P))
+        // C-f/C-b — символ; n/p (и C-n/C-p) — строка буфера.
+        assertEquals("forward-char", command(KeyCode.F, ctrl = true))
+        assertEquals("backward-char", command(KeyCode.B, ctrl = true))
+        assertEquals("next-line", command(KeyCode.N))
+        assertEquals("previous-line", command(KeyCode.P))
+        assertEquals("next-line", command(KeyCode.N, ctrl = true))
+        assertEquals("previous-line", command(KeyCode.P, ctrl = true))
+        assertEquals("beginning-of-line", command(KeyCode.A, ctrl = true))
+        assertEquals("end-of-line", command(KeyCode.E, ctrl = true))
+        assertEquals("forward-word", command(KeyCode.F, alt = true))
+        assertEquals("backward-word", command(KeyCode.B, alt = true))
         assertEquals("org-todo", command(KeyCode.T))
         // `t` must be plain: `C-t` is a different (non-v1) command.
         assertNull(command(KeyCode.T, ctrl = true))
-        // FR-11 (T-293): RET opens the row like a short tap.
+        // FR-11 (T-293): RET opens the row under point.
         assertEquals("ret", command(KeyCode.ENTER))
-        // Alt/Meta never consumed; WK/Z/X are not v1 commands.
-        assertNull(command(KeyCode.F, alt = true))
-        assertNull(command(KeyCode.T, alt = true))
+        // Plain W is not a command (M-w is the copy).
         assertNull(command(KeyCode.W))
+        assertEquals("kill-ring-save", command(KeyCode.W, alt = true))
     }
 
     @Test
-    fun cursor_edgesJournalBoundaryOnlyAtTheEdge() = runTest(mainDispatcher) {
+    fun point_edgesJournalBoundaryOnlyAtTheEdge() = runTest(mainDispatcher) {
         val (viewModel, _) = viewModel(
             AgendaGroups(today = listOf(entry(1), entry(2))),
         )
         viewModel.refresh()
         advanceUntilIdle()
 
-        // FR-9: the first row is already cursored on entry, so the first press
-        // backwards is a boundary and the first forwards a plain step.
-        assertEquals("dates-$today-a.org:1", viewModel.state.value.cursorKey)
-        viewModel.moveCursor(-1) // already at the first row -> boundary
-        viewModel.moveCursor(+1) // second row
-        viewModel.moveCursor(+1) // already at the last row -> boundary
+        // At the buffer start a backwards line step is a boundary; a forwards
+        // step moves; at the buffer end a forwards step is a boundary again.
+        viewModel.setPoint(0)
+        viewModel.move(EmacsMotion.Command.PREVIOUS_LINE) // boundary
+        viewModel.move(EmacsMotion.Command.NEXT_LINE) // step
+        viewModel.setPoint(viewModel.bufferOf(viewModel.state.value).length)
+        viewModel.move(EmacsMotion.Command.NEXT_LINE) // boundary
 
         val events = keyEvents()
         assertEquals(3, events.size)
@@ -166,11 +188,11 @@ class AgendaCursorContractTest {
             events.map { it.attributes["boundary"] == "true" },
         )
         assertTrue(events.all { it.attributes["source"] == "hardware" })
-        assertTrue(events.all { it.attributes["command"] in setOf("next-row", "previous-row") })
+        assertTrue(events.all { it.attributes["command"] in setOf("next-line", "previous-line") })
     }
 
     @Test
-    fun cursor_survivesFilterAndCollapseAndModeSwitch() = runTest(mainDispatcher) {
+    fun point_survivesFilterAndCollapseAndModeSwitch() = runTest(mainDispatcher) {
         val (viewModel, _) = viewModel(
             AgendaGroups(
                 overdue = listOf(entry(1, today.minusDays(3))),
@@ -180,29 +202,26 @@ class AgendaCursorContractTest {
         )
         viewModel.refresh()
         advanceUntilIdle()
-        // FR-9: row 1 is already cursored → two steps reach row 3.
-        repeat(2) { viewModel.moveCursor(+1) }
-        val before = viewModel.state.value.cursorKey
-        assertNotNull(before)
+        viewModel.setPoint(viewModel.rowOffset(3))
+        assertEquals(3, viewModel.cursorEntry()?.startLine)
 
         viewModel.setViewMode(AgendaViewMode.WEEK)
-        assertEquals("a.org:3", AgendaLayout.identityOf(viewModel.state.value.cursorKey!!))
-        assertTrue(viewModel.state.value.cursorKey in viewModel.state.value.rowKeys())
+        assertEquals("a.org:3", AgendaLayout.rowKeyOf(viewModel.cursorEntry()!!))
+        assertTrue(viewModel.pointItemKey() in viewModel.state.value.rowKeys())
 
         viewModel.setViewMode(AgendaViewMode.LIST)
-        assertTrue(viewModel.state.value.cursorKey in viewModel.state.value.rowKeys())
+        assertTrue(viewModel.pointItemKey() in viewModel.state.value.rowKeys())
         assertNotNull(viewModel.cursorEntry())
     }
 
     // ---- §7/§8: empty agenda --------------------------------------------
 
     /**
-     * §7: «Пустая повестка/ошибка/загрузка: клавиши инертны (нет строк — нет
-     * курсора), журнал `boundary` не пишется». A press on an empty list must
-     * leave no `ui.agenda.key` record at all.
+     * §7: «Пустая повестка/ошибка/загрузка: клавиши инертны, журнал `boundary`
+     * не пишется». A press on an empty buffer leaves no `ui.agenda.key` record.
      */
     @Test
-    fun cursor_emptyAgendaDoesNotJournalKeys() = runTest(mainDispatcher) {
+    fun point_emptyAgendaDoesNotJournalKeys() = runTest(mainDispatcher) {
         val log = EventLog()
         AppLog.install(log)
         val (viewModel, _) = viewModel(AgendaGroups())
@@ -210,33 +229,29 @@ class AgendaCursorContractTest {
         advanceUntilIdle()
         assertTrue(viewModel.state.value.isEmpty)
 
-        viewModel.moveCursor(+1)
-        viewModel.moveCursor(-1)
+        viewModel.move(EmacsMotion.Command.NEXT_LINE)
+        viewModel.move(EmacsMotion.Command.PREVIOUS_LINE)
 
-        assertNull(viewModel.state.value.cursorKey)
+        assertEquals(0, viewModel.state.value.point)
         val events = log.recentRecords().filterIsInstance<LogRecord.Event>()
             .filter { it.name == "ui.agenda.key" }
         assertEquals("no journal for inert keys on an empty agenda", emptyList<LogRecord>(), events)
     }
 
     // ---- FR-8: re-anchor after an engine org-query (US-6) ---------------
-    // ---- FR-8: re-anchor after an engine org-query (US-6) ---------------
 
     /**
-     * US-6/FR-8: «Строка под курсором исчезла после фильтра | clamp по
-     * прежнему номеру», курсор следует за записью `файл:строка`. An engine
-     * org-query replaces `groups` wholesale: the cursor key of the previous
-     * list must not survive as a dangling key.
+     * US-6/FR-8: an engine org-query replaces `groups` wholesale; point must
+     * not dangle on a row that no longer exists.
      */
     @Test
-    fun cursor_queryResultDoesNotLeaveDanglingCursorKey() = runTest(mainDispatcher) {
+    fun point_queryResultDoesNotLeaveDanglingPoint() = runTest(mainDispatcher) {
         val engine = FakeEmacsEngine(initialAvailability = EngineAvailability.UNAVAILABLE)
         val (viewModel, _) = viewModel(AgendaGroups(today = listOf(entry(1), entry(2))), engine)
         viewModel.refresh()
         advanceUntilIdle()
         viewModel.setViewMode(AgendaViewMode.WEEK)
-        // FR-9: the first row is cursored as soon as the list is rendered.
-        assertEquals("TODAY-$today-a.org:1", viewModel.state.value.cursorKey)
+        assertEquals("TODAY-$today-a.org:1", viewModel.pointItemKey())
 
         engine.setAvailability(EngineAvailability.AVAILABLE)
         engine.enqueueSuccess(
@@ -255,28 +270,30 @@ class AgendaCursorContractTest {
         viewModel.runQuery("TODO=\"x\"")
         advanceUntilIdle()
 
-        val key = viewModel.state.value.cursorKey
-        val rows = viewModel.state.value.rowKeys()
+        val point = viewModel.state.value.point
         assertTrue(
-            "cursorKey=$key must be null or one of $rows after the list was replaced",
-            key == null || key in rows,
+            "point=$point must stay inside the rebuilt buffer",
+            point in 0..viewModel.bufferOf(viewModel.state.value).length,
         )
+        // The item under point is a real row of the new list (or a header).
+        val key = viewModel.pointItemKey()
+        assertTrue(key == null || key in viewModel.state.value.rowKeys() ||
+            viewModel.layoutOf(viewModel.state.value).any { it.key == key })
     }
 
     /** The same defect from the user's point of view: `t` dies after a query. */
     @Test
-    fun cursor_queryKeepsTheCursorOnItsEntry() = runTest(mainDispatcher) {
+    fun point_queryKeepsPointOnItsEntry() = runTest(mainDispatcher) {
         val engine = FakeEmacsEngine(initialAvailability = EngineAvailability.UNAVAILABLE)
         val (viewModel, _) = viewModel(
-            AgendaGroups(today = listOf(entry(1), entry(2))) ,
+            AgendaGroups(today = listOf(entry(1), entry(2))),
             engine,
         )
         viewModel.refresh()
         advanceUntilIdle()
         viewModel.setViewMode(AgendaViewMode.WEEK)
-        // FR-9: row 1 is cursored on entry; one step forward reaches row 2.
-        viewModel.moveCursor(+1)
-        assertEquals("TODAY-$today-a.org:2", viewModel.state.value.cursorKey)
+        viewModel.setPoint(viewModel.rowOffset(2))
+        assertEquals("TODAY-$today-a.org:2", viewModel.pointItemKey())
         val entryBefore = viewModel.cursorEntry()
         assertNotNull(entryBefore)
 
@@ -300,7 +317,7 @@ class AgendaCursorContractTest {
 
         val after = viewModel.cursorEntry()
         assertEquals(
-            "the cursor must follow a.org:2 into the new engine list",
+            "point must follow a.org:2 into the new engine list",
             entryBefore!!.filePath to entryBefore.startLine,
             after?.let { it.filePath to it.startLine },
         )
@@ -310,12 +327,12 @@ class AgendaCursorContractTest {
 
     /**
      * FR-8/T-288 AC-3: «при исчезновении строки — clamp по прежнему
-     * порядковому номеру». The ordinal must be the one of the list the cursor
-     * was last *shown* in: after «Даты» → «Неделя» the fallback index has to
-     * follow the new layout, otherwise the cursor drifts by a few rows.
+     * порядковому номеру». The ordinal must be the one of the list point was
+     * last *shown* in: after «Даты» → «Неделя» the fallback follows the new
+     * layout, otherwise point drifts by a few rows.
      */
     @Test
-    fun cursor_viewModeSwitchRefreshesTheFallbackOrdinal() = runTest(mainDispatcher) {
+    fun point_viewModeSwitchRefreshesTheFallbackOrdinal() = runTest(mainDispatcher) {
         val (viewModel, repository) = viewModel(
             AgendaGroups(
                 overdue = (10..13).map { entry(it, today.minusDays(3)) },
@@ -325,14 +342,12 @@ class AgendaCursorContractTest {
         )
         viewModel.refresh()
         advanceUntilIdle()
-        // DATES: 4 overdue rows, then today's rows; row 1 is cursored on entry
-        // (FR-9), so a.org:3 (index 5) is five steps from there.
-        repeat(5) { viewModel.moveCursor(+1) }
-        assertEquals("dates-$today-a.org:3", viewModel.state.value.cursorKey)
+        viewModel.setPoint(viewModel.rowOffset(3))
+        assertEquals("dates-$today-a.org:3", viewModel.pointItemKey())
 
         viewModel.setViewMode(AgendaViewMode.WEEK)
         // WEEK rows: TODAY 2 (0), TODAY 3 (1), TODAY 20..25 (2..7), THIS_WEEK 4 (8).
-        assertEquals("TODAY-$today-a.org:3", viewModel.state.value.cursorKey)
+        assertEquals("TODAY-$today-a.org:3", viewModel.pointItemKey())
 
         // a.org:3 vanishes; the other eight rows keep their WEEK order.
         repository.groups = AgendaGroups(
@@ -343,24 +358,16 @@ class AgendaCursorContractTest {
         advanceUntilIdle()
 
         assertEquals(
-            "the cursor must clamp to the ordinal it had in WEEK (index 1), not the DATES one (index 5)",
+            "point must clamp to the ordinal it had in WEEK (index 1), not the DATES one",
             "TODAY-$today-a.org:20",
-            viewModel.state.value.cursorKey,
+            viewModel.pointItemKey(),
         )
     }
 
     // ---- FR-1/TC-1: unique LazyColumn keys (US-6, org-query rows) --------
 
-    /**
-     * FR-1: `AgendaLayout.items` is the source of the `LazyColumn` keys, and
-     * the row key is `filePath:startLine`. An org-query answer may legitimately
-     * contain the same headline on two different days (the bridge emits one
-     * item per planned date). Two days then produce two IDENTICAL keys and
-     * `LazyColumn` throws `IllegalArgumentException: Key ... was already used`
-     * (reproduced on the emulator: see the review report).
-     */
     @Test
-    fun cursor_engineRowsWithTheSameHeadlineHaveUniqueKeys() = runTest(mainDispatcher) {
+    fun layout_engineRowsWithTheSameHeadlineHaveUniqueKeys() = runTest(mainDispatcher) {
         val engine = FakeEmacsEngine(initialAvailability = EngineAvailability.AVAILABLE)
         val (viewModel, _) = viewModel(AgendaGroups(), engine)
         viewModel.refresh()
@@ -398,31 +405,30 @@ class AgendaCursorContractTest {
 
     // ---- Guards that must stay green ------------------------------------
     @Test
-    fun cursor_clampAfterRowDisappearsUsesTheNearestOrdinal() = runTest(mainDispatcher) {
+    fun point_clampAfterRowDisappearsUsesTheNearestOrdinal() = runTest(mainDispatcher) {
         val (viewModel, repository) = viewModel(
             AgendaGroups(today = listOf(entry(1), entry(2), entry(3))),
         )
         viewModel.refresh()
         advanceUntilIdle()
-        repeat(2) { viewModel.moveCursor(+1) } // a.org:2, index 1
+        viewModel.setPoint(viewModel.rowOffset(2)) // a.org:2, ordinal 1
         repository.groups = AgendaGroups(today = listOf(entry(1), entry(3)))
         viewModel.refresh()
         advanceUntilIdle()
 
-        assertEquals("dates-$today-a.org:3", viewModel.state.value.cursorKey)
+        assertEquals("dates-$today-a.org:3", viewModel.pointItemKey())
     }
 
     @Test
-    fun cursor_followsTheEntryIntoAnotherSection() = runTest(mainDispatcher) {
+    fun point_followsTheEntryIntoAnotherSection() = runTest(mainDispatcher) {
         val (viewModel, repository) = viewModel(
             AgendaGroups(today = listOf(entry(1), entry(2))),
         )
         viewModel.refresh()
         advanceUntilIdle()
         viewModel.setViewMode(AgendaViewMode.WEEK)
-        viewModel.moveCursor(+1)
-        viewModel.moveCursor(+1)
-        assertEquals("TODAY-$today-a.org:2", viewModel.state.value.cursorKey)
+        viewModel.setPoint(viewModel.rowOffset(2))
+        assertEquals("TODAY-$today-a.org:2", viewModel.pointItemKey())
 
         // The same entry moves to THIS_WEEK (its date changed in another editor).
         repository.groups = AgendaGroups(
@@ -432,11 +438,11 @@ class AgendaCursorContractTest {
         viewModel.refresh()
         advanceUntilIdle()
 
-        assertEquals("THIS_WEEK-$tomorrow-a.org:2", viewModel.state.value.cursorKey)
+        assertEquals("THIS_WEEK-$tomorrow-a.org:2", viewModel.pointItemKey())
     }
 
     @Test
-    fun cursor_doesNotJournalFilePathsOrTitles() = runTest(mainDispatcher) {
+    fun point_doesNotJournalFilePathsOrTitles() = runTest(mainDispatcher) {
         val log = EventLog()
         AppLog.install(log)
         val (viewModel, _) = viewModel(
@@ -444,9 +450,9 @@ class AgendaCursorContractTest {
         )
         viewModel.refresh()
         advanceUntilIdle()
-        viewModel.moveCursor(+1)
-        viewModel.moveCursor(+1)
-        viewModel.moveCursor(-1)
+        viewModel.move(EmacsMotion.Command.NEXT_LINE)
+        viewModel.move(EmacsMotion.Command.NEXT_LINE)
+        viewModel.move(EmacsMotion.Command.PREVIOUS_LINE)
 
         val values = log.recentRecords()
             .filterIsInstance<LogRecord.Event>()
@@ -474,12 +480,13 @@ class AgendaCursorContractTest {
                     today = today,
                     collapsedSections = collapsed,
                 )
-                val keys = AgendaLayout.items(state).map { it.key }
+                val items = AgendaLayout.items(state)
+                val keys = items.map { it.key }
                 assertEquals("duplicate LazyColumn keys in $mode/$collapsed", keys.size, keys.toSet().size)
                 assertEquals(
-                    "cursor keys must be a subset of the row keys in $mode",
-                    AgendaCursor.rowKeys(AgendaLayout.items(state)),
-                    keys.filter { key -> AgendaLayout.items(state).any { it.key == key && it is AgendaLayoutItem.Row } },
+                    "row keys must be the task-row subset in $mode",
+                    items.filterIsInstance<AgendaLayoutItem.Row>().map { it.key },
+                    keys.filter { key -> items.any { it.key == key && it is AgendaLayoutItem.Row } },
                 )
             }
         }

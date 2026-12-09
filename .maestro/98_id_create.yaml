@@ -99,6 +99,7 @@ name: "98 org-id-get-create: UUID только при отсутствии :ID: 
 - tapOn:
     text: ".*Заголовок один.*"
     index: 0
+- pressKey: ENTER
 - tapOn: "Свойства…"
 - extendedWaitUntil:
     visible: "Свойства"

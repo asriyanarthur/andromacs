@@ -39,6 +39,8 @@ import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.editor.EmacsMotion
+import com.example.andromacs.core.editor.ListBuffer
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.keys.KeyCode
@@ -54,7 +56,7 @@ import com.example.andromacs.core.parser.OutlineTree
 import com.example.andromacs.core.parser.RustOrgParserEngine
 import com.example.andromacs.core.parser.SearchMatchKind
 import com.example.andromacs.core.parser.SearchResult
-import com.example.andromacs.feature.agenda.AgendaCursor
+import com.example.andromacs.feature.agenda.AgendaBufferText
 import com.example.andromacs.feature.agenda.AgendaLayout
 import com.example.andromacs.feature.agenda.AgendaLayoutItem
 import com.example.andromacs.feature.agenda.AgendaScreen
@@ -81,7 +83,6 @@ import com.example.andromacs.ui.keys.performImeText
 import com.example.andromacs.ui.keys.performKeyInput
 import com.example.andromacs.ui.keys.toKeyCode
 import com.example.andromacs.ui.keys.verticalScrollValue
-import com.example.andromacs.ui.list.ListCursor
 import com.example.andromacs.ui.theme.AndromacsTheme
 import java.time.LocalDate
 import kotlin.math.abs
@@ -542,17 +543,56 @@ class KeysReviewReproTest {
         var update: ((AgendaUiState) -> AgendaUiState) -> AgendaUiState = { error("harness is not attached") }
     }
 
-    /** Экранный код `AgendaViewModel.setMark/clearMark/regionRowsOf` (T-315) для harness. */
-    private fun applyMark(state: AgendaUiState, on: Boolean): AgendaUiState {
-        val rows = AgendaCursor.rowKeys(AgendaLayout.items(state))
-        if (rows.isEmpty()) return state
-        val anchor = state.cursorKey?.takeIf { it in rows } ?: rows.first()
-        return if (on) state.copy(cursorKey = anchor, markKey = anchor) else state.copy(markKey = null)
+    // ---- Buffer projection helpers (S-061, T-352) ------------------------
+
+    private fun bufferOf(state: AgendaUiState): ListBuffer =
+        ListBuffer(AgendaBufferText.lines(AgendaLayout.items(state), state))
+
+    private fun pointRowKey(state: AgendaUiState): String? {
+        val line = bufferOf(state).rowOf(state.point)
+        return AgendaLayout.items(state).getOrNull(line)?.key
     }
 
-    private fun regionRowsOf(state: AgendaUiState): IntRange? {
-        val mark = state.markKey ?: return null
-        return ListCursor.regionRows(AgendaCursor.rowKeys(AgendaLayout.items(state)), mark, state.cursorKey)
+    /** Экранный код `AgendaViewModel.setMark/clearMark` (S-061): mark = point. */
+    private fun applyMark(state: AgendaUiState, on: Boolean): AgendaUiState =
+        if (on) state.copy(mark = state.point) else state.copy(mark = null)
+
+    /**
+     * Экранный код `AgendaViewModel.reanchorPoint` (S-053 FR-8 / S-061 §8,
+     * T-352): point переживает пересборку списка по identity записи (тот же ключ
+     * → то же место, колонка сохраняется; запись ушла в другую секцию → следуем;
+     * запись исчезла → кламп по прежнему ordinal; point на заголовке → кламп
+     * offset-а). Harness хранит point как OFFSET, поэтому «перезагрузка VM»
+     * ([AgendaHarness.update]) обязана reanchor-ить его — иначе offset указывает
+     * на чужую строку нового буфера (дефект d12 круга 2).
+     */
+    private fun reanchorPoint(previous: AgendaUiState, next: AgendaUiState): Int {
+        val prevItems = AgendaLayout.items(previous)
+        val prevBuffer = bufferOf(previous)
+        val nextItems = AgendaLayout.items(next)
+        val nextBuffer = bufferOf(next)
+        val nextRowLines = AgendaBufferText.rowLineIndices(nextItems)
+        if (nextRowLines.isEmpty()) return 0
+        val prevRowLines = AgendaBufferText.rowLineIndices(prevItems)
+        if (prevRowLines.isEmpty()) return nextBuffer.offsetOf(nextRowLines.first(), 0)
+        val prevPos = prevBuffer.positionOf(previous.point)
+        val prevRow = prevItems.getOrNull(prevPos.row) as? AgendaLayoutItem.Row
+            ?: return nextBuffer.clamp(previous.point)
+        val prevCol = prevPos.col
+        fun offsetAt(index: Int): Int =
+            nextBuffer.offsetOf(index, minOf(prevCol, nextBuffer.lineLength(index)))
+        val sameKey = nextItems.indexOfFirst { it.key == prevRow.key }
+        if (sameKey >= 0) return offsetAt(sameKey)
+        val identity = AgendaLayout.rowKeyOf(prevRow.entry)
+        val candidates = nextItems.withIndex().filter { (_, item) ->
+            item is AgendaLayoutItem.Row && AgendaLayout.rowKeyOf(item.entry) == identity
+        }
+        (candidates.firstOrNull { (_, item) ->
+            (item as AgendaLayoutItem.Row).entry.dueDate == prevRow.entry.dueDate
+        } ?: candidates.firstOrNull())?.let { (index, _) -> return offsetAt(index) }
+        val prevOrdinal = prevRowLines.indexOf(prevPos.row).coerceAtLeast(0)
+        val line = nextRowLines[prevOrdinal.coerceIn(0, nextRowLines.lastIndex)]
+        return nextBuffer.offsetOf(line, 0)
     }
 
     /**
@@ -579,23 +619,33 @@ class KeysReviewReproTest {
         var uiState by mutableStateOf(state)
         var search by mutableStateOf(false)
         harness.state = { uiState }
-        harness.update = { transform -> uiState = transform(uiState); uiState }
+        harness.update = { transform ->
+            // «Перезагрузка VM» (S-053 FR-8 / S-061 §8): point reanchor-ится по
+            // identity записи, mark снимается — как AgendaViewModel.reanchored.
+            val previous = uiState
+            val next = transform(previous)
+            uiState = next.copy(point = reanchorPoint(previous, next), mark = null)
+            uiState
+        }
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
                     state = uiState,
                     onNextWeek = { harness.nextWeek++ },
                     onPrevWeek = { harness.prevWeek++ },
-                    onCursorMove = { delta, _ ->
+                    onMove = { cmd, _ ->
                         uiState = uiState.copy(
-                            cursorKey = AgendaCursor.move(AgendaLayout.items(uiState), uiState.cursorKey, delta).key,
+                            point = EmacsMotion.move(bufferOf(uiState), uiState.point, cmd).offset,
                         )
                     },
-                    onCursorTo = { key -> uiState = uiState.copy(cursorKey = key) },
+                    onSetPoint = { offset -> uiState = uiState.copy(point = bufferOf(uiState).clamp(offset)) },
                     onSetMark = { uiState = applyMark(uiState, on = true); true },
                     onClearMark = { uiState = applyMark(uiState, on = false) },
-                    regionRows = { regionRowsOf(it) },
-                    rowTexts = { _ -> rowTextsOf(uiState) },
+                    regionText = {
+                        val m = uiState.mark ?: return@AgendaScreen null
+                        bufferOf(uiState).text(minOf(m, uiState.point), maxOf(m, uiState.point))
+                    },
+                    rowTexts = { rowTextsOf(uiState) },
                     findPanelOpen = search,
                     onOpenFindPanel = { search = true },
                     onCloseFindPanel = { search = false },
@@ -607,9 +657,11 @@ class KeysReviewReproTest {
         return harness
     }
 
-    /** Отображаемый текст строк — как `AgendaViewModel.rowTexts`: заголовок entry. */
-    private fun rowTextsOf(state: AgendaUiState): List<String> =
-        AgendaLayout.items(state).filterIsInstance<AgendaLayoutItem.Row>().map { it.entry.headline }
+    /** Отображаемый текст строк — как `AgendaViewModel.rowTexts` (S-061): буфер. */
+    private fun rowTextsOf(state: AgendaUiState): List<String> {
+        val buffer = bufferOf(state)
+        return AgendaBufferText.rowLineIndices(AgendaLayout.items(state)).map { buffer.lines[it] }
+    }
 
     private fun settleAgendaEntry() {
         composeRule.mainClock.advanceTimeBy(2_000)
@@ -745,9 +797,9 @@ class KeysReviewReproTest {
         composeRule.waitForIdle()
         assertTrue("Enter принял поиск: панель закрыта", !exists("agenda-search-panel"))
         assertTrue(
-            "D-13: после принятого isearch регион снят; markKey=${harness.state().markKey} " +
-                "(курсор на ${harness.state().cursorKey})",
-            !exists("agenda-mark-modeline") && harness.state().markKey == null,
+            "D-13: после принятого isearch регион снят; mark=${harness.state().mark} " +
+                "(point=${harness.state().point})",
+            !exists("agenda-mark-modeline") && harness.state().mark == null,
         )
     }
 
@@ -775,7 +827,11 @@ class KeysReviewReproTest {
 
     private fun firstVisibleAgendaRowLine(): Int = rowTagLines("agenda-list", "agenda-row-").firstOrNull() ?: -1
 
-    private fun lineOf(cursorKey: String?): Int = cursorKey?.substringAfterLast(':')?.toInt() ?: -1
+    private fun lineOf(state: AgendaUiState): Int {
+        val line = bufferOf(state).rowOf(state.point)
+        return (AgendaLayout.items(state).getOrNull(line) as? AgendaLayoutItem.Row)
+            ?.entry?.startLine ?: -1
+    }
 
     // ---- D-12. pageCursor: список перезагрузился во время анимации страницы --
 
@@ -794,7 +850,7 @@ class KeysReviewReproTest {
             performKeyInput(KeyCode.N)
             composeRule.waitForIdle()
         }
-        assertEquals("курсор на Row 10", 10, lineOf(harness.state().cursorKey))
+        assertEquals("курсор на Row 10", 10, lineOf(harness.state()))
 
         // Страница идёт animation'ом: на середине список перезагружается —
         // выше появляются 30 новых просроченных строк.
@@ -814,8 +870,8 @@ class KeysReviewReproTest {
         val expected = firstVisibleAgendaRowLine()
         assertTrue(
             "D-12: после страницы с перезагрузкой курсор на первой видимой строке нового " +
-                "списка (line=$expected), фактически line=${lineOf(harness.state().cursorKey)}",
-            lineOf(harness.state().cursorKey) == expected,
+                "списка (line=$expected), фактически line=${lineOf(harness.state())}",
+            lineOf(harness.state()) == expected,
         )
     }
 

@@ -15,9 +15,11 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -551,7 +553,8 @@ class AgendaScreenTest {
 
     @Test
     fun itemTap_opensFileWithoutFocus() {
-        // T-249 (S-043 FR-7): короткий тап открывает файл БЕЗ сужения.
+        // S-061 FR-4 (T-352): двойной тап открывает файл БЕЗ сужения
+        // (одиночный тап ставит point, S-043 FR-7 семантика открытия сохранена).
         var opened: Triple<String, Int, Boolean>? = null
         composeRule.setContent {
             AndromacsTheme {
@@ -562,9 +565,9 @@ class AgendaScreenTest {
             }
         }
 
-        composeRule.onNodeWithTag("agenda-row-a.org-1").performClick()
+        composeRule.onNodeWithTag("agenda-row-a.org-1").performTouchInput { doubleClick() }
         composeRule.runOnIdle { assertEquals(Triple("a.org", 1, false), opened) }
-        // Меню короткий тап больше не открывает.
+        // Меню двойной тап не открывает (оно на long-press).
         composeRule.onNodeWithText(context.getString(R.string.agenda_row_open_focus))
             .assertDoesNotExist()
     }
@@ -1826,6 +1829,9 @@ class AgendaScreenTest {
         composeRule.onNodeWithTag("agenda-mx-target-banner").assertIsDisplayed()
 
         composeRule.onNodeWithTag("agenda-row-a.org-1").performClick()
+        // S-061: combinedClickable с onDoubleClick откладывает onClick на
+        // double-tap timeout — ждём эффект, а не проверяем сразу (runOnIdle).
+        composeRule.waitUntil(5_000) { cycled != null }
         composeRule.runOnIdle { assertEquals("a.org" to 1, cycled) }
         composeRule.onNodeWithTag("agenda-mx-target-banner").assertDoesNotExist()
     }
@@ -1889,39 +1895,63 @@ class AgendaScreenTest {
      * Курсор: экран владеет ключом (как VM) — подсветка/вызовы проверяются
      * без ViewModel.
      */
+    // ---- Buffer projection helpers (S-061, T-352) ------------------------
+
+    private fun bufferOf(state: AgendaUiState): com.example.andromacs.core.editor.ListBuffer =
+        com.example.andromacs.core.editor.ListBuffer(
+            AgendaBufferText.lines(AgendaLayout.items(state), state),
+        )
+
+    private fun pointRowKey(state: AgendaUiState): String? {
+        val line = bufferOf(state).rowOf(state.point)
+        return AgendaLayout.items(state).getOrNull(line)?.key
+    }
+
+    private fun firstRowPoint(state: AgendaUiState): Int {
+        val line = AgendaLayout.items(state).indexOfFirst { it is AgendaLayoutItem.Row }
+        return bufferOf(state).offsetOf(line, 0)
+    }
+
+    private fun rowOffset(state: AgendaUiState, startLine: Int): Int {
+        val line = AgendaLayout.items(state).indexOfFirst {
+            it is AgendaLayoutItem.Row && it.entry.startLine == startLine
+        }
+        return bufferOf(state).offsetOf(line, 0)
+    }
+
+    private fun movePoint(
+        state: AgendaUiState,
+        cmd: com.example.andromacs.core.editor.EmacsMotion.Command,
+    ): Int = com.example.andromacs.core.editor.EmacsMotion.move(bufferOf(state), state.point, cmd).offset
+
+    /** A DATES state with point on the task row [startLine] (S-061). */
+    private fun stateOnRow(startLine: Int, groups: AgendaGroups = groups()): AgendaUiState {
+        val base = AgendaUiState(groups = groups, loading = false, today = today)
+        return base.copy(point = rowOffset(base, startLine))
+    }
+
     private fun setCursorContent(
         onTodoAtCursor: () -> Unit = {},
         onCycleTodo: ((String, Int) -> Unit)? = null,
     ): () -> AgendaUiState {
-        var state by mutableStateOf(
-            AgendaUiState(
-                groups = groups(),
-                loading = false,
-                today = today,
-                viewMode = AgendaViewMode.DATES,
-            ),
+        val base = AgendaUiState(
+            groups = groups(),
+            loading = false,
+            today = today,
+            viewMode = AgendaViewMode.DATES,
         )
+        var state by mutableStateOf(base.copy(point = firstRowPoint(base)))
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
                     state = state,
-                    onCursorMove = { delta, _ ->
-                        state = state.copy(
-                            cursorKey = moveCursor(state, delta),
-                        )
-                    },
+                    onMove = { cmd, _ -> state = state.copy(point = movePoint(state, cmd)) },
                     onTodoAtCursor = { _ ->
                         onTodoAtCursor()
-                        val entry = state.cursorKey?.let { key ->
-                            AgendaLayout.items(state)
-                                .filterIsInstance<AgendaLayoutItem.Row>()
-                                .firstOrNull { it.key == key }
-                                ?.entry
-                        }
+                        val line = bufferOf(state).rowOf(state.point)
+                        val entry = (AgendaLayout.items(state).getOrNull(line)
+                            as? AgendaLayoutItem.Row)?.entry
                         if (entry != null) onCycleTodo?.invoke(entry.filePath, entry.startLine)
-                        else state = state.copy(
-                            cursorKey = moveCursor(state, +1),
-                        )
                     },
                     onCycleTodo = onCycleTodo,
                 )
@@ -1930,28 +1960,23 @@ class AgendaScreenTest {
         return { state }
     }
 
-    private fun moveCursor(state: AgendaUiState, delta: Int): String? =
-        AgendaCursor.move(AgendaLayout.items(state), state.cursorKey, delta).key
-
     @Test
     fun cursor_nThenP_movesTheHighlight() {
         val stateOf = setCursorContent()
         // S-060 (T-328): хост берёт фокус сам; RequestFocus корня не нужен.
         composeRule.waitForIdle()
 
-        performKeyInput(KeyCode.N)
-        composeRule.waitForIdle()
-        // Первая строка DATES — просроченная запись; org-agenda рисует
-        // просрочку в дне сегодня, поэтому день группы — today.
-        assertEquals("dates-$today-a.org:0", stateOf().cursorKey)
+        // S-061: point открывается на первой строке задачи (a.org:0);
+        // org-agenda рисует просрочку в дне сегодня, поэтому день группы — today.
+        assertEquals("dates-$today-a.org:0", pointRowKey(stateOf()))
 
         performKeyInput(KeyCode.N)
         composeRule.waitForIdle()
-        assertEquals("dates-$today-a.org:1", stateOf().cursorKey)
+        assertEquals("dates-$today-a.org:1", pointRowKey(stateOf()))
 
         performKeyInput(KeyCode.P)
         composeRule.waitForIdle()
-        assertEquals("dates-$today-a.org:0", stateOf().cursorKey)
+        assertEquals("dates-$today-a.org:0", pointRowKey(stateOf()))
     }
 
     @Test
@@ -1974,9 +1999,9 @@ class AgendaScreenTest {
                 AgendaScreen(
                     state = state,
                     fileDrawerOpen = drawerOpen,
-                    onCursorMove = { delta, _ ->
+                    onMove = { cmd, _ ->
                         moves += 1
-                        state = state.copy(cursorKey = moveCursor(state, delta))
+                        state = state.copy(point = movePoint(state, cmd))
                     },
                 )
             }
@@ -1988,7 +2013,7 @@ class AgendaScreenTest {
         performKeyInput(KeyCode.N)
         composeRule.waitForIdle()
         assertEquals(0, moves)
-        assertNull(state.cursorKey)
+        assertEquals(0, state.point)
 
         // Drawer закрыт — клавиши снова работают (блокировка снята).
         drawerOpen = false
@@ -1996,7 +2021,7 @@ class AgendaScreenTest {
         performKeyInput(KeyCode.N)
         composeRule.waitForIdle()
         assertEquals(1, moves)
-        assertEquals("dates-$today-a.org:0", state.cursorKey)
+        assertEquals("dates-$today-a.org:0", pointRowKey(state))
     }
 
     @Test
@@ -2005,28 +2030,16 @@ class AgendaScreenTest {
         // листают неделю, а не строку; курсор при этом не двигается.
         var next = 0
         var prev = 0
-        var state by mutableStateOf(
-            AgendaUiState(
-                groups = groups(),
-                loading = false,
-                today = today,
-                cursorKey = "dates-$today-a.org:0",
-            ),
-        )
+        val base = AgendaUiState(groups = groups(), loading = false, today = today)
+        var state by mutableStateOf(base.copy(point = firstRowPoint(base)))
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
                     state = state,
                     onNextWeek = { next++ },
                     onPrevWeek = { prev++ },
-                    onCursorMove = { delta, _ ->
-                        state = state.copy(
-                            cursorKey = AgendaCursor.move(
-                                AgendaLayout.items(state),
-                                state.cursorKey,
-                                delta,
-                            ).key,
-                        )
+                    onMove = { cmd, _ ->
+                        state = state.copy(point = movePoint(state, cmd))
                     },
                 )
             }
@@ -2043,7 +2056,7 @@ class AgendaScreenTest {
             assertEquals(1, next)
             assertEquals(1, prev)
         }
-        assertEquals("dates-$today-a.org:0", state.cursorKey)
+        assertEquals("dates-$today-a.org:0", pointRowKey(state))
     }
 
     @Test
@@ -2074,12 +2087,7 @@ class AgendaScreenTest {
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
-                    state = AgendaUiState(
-                        groups = groups(),
-                        loading = false,
-                        today = today,
-                        cursorKey = "dates-$today-a.org:1",
-                    ),
+                    state = stateOnRow(1),
                     onOpen = { file, line, focus -> opened = Triple(file, line, focus) },
                 )
             }
@@ -2124,12 +2132,7 @@ class AgendaScreenTest {
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
-                    state = AgendaUiState(
-                        groups = groups(),
-                        loading = false,
-                        today = today,
-                        cursorKey = "dates-$today-a.org:1",
-                    ),
+                    state = stateOnRow(1),
                     headingAvailable = true,
                     pendingCommand = MxCommands.byId(MxCommands.ORG_TODO),
                     onCycleTodo = { file, line -> cycles += file to line },
@@ -2153,12 +2156,7 @@ class AgendaScreenTest {
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
-                    state = AgendaUiState(
-                        groups = groups(),
-                        loading = false,
-                        today = today,
-                        cursorKey = "dates-$today-a.org:1",
-                    ),
+                    state = stateOnRow(1),
                     onOpen = { file, line, focus -> opened = Triple(file, line, focus) },
                 )
             }
@@ -2179,12 +2177,7 @@ class AgendaScreenTest {
         composeRule.setContent {
             AndromacsTheme {
                 AgendaScreen(
-                    state = AgendaUiState(
-                        groups = groups(),
-                        loading = false,
-                        today = today,
-                        cursorKey = "dates-$today-a.org:1",
-                    ),
+                    state = stateOnRow(1),
                     filterPanelOpen = panelOpen,
                     onOpen = { _, _, _ -> openCalls++ },
                 )
@@ -2232,23 +2225,14 @@ class AgendaScreenTest {
             AndromacsTheme {
                 AgendaScreen(
                     state = state,
-                    onCursorMove = { delta, _ ->
-                        state = state.copy(
-                            cursorKey = AgendaCursor.move(
-                                AgendaLayout.items(state),
-                                state.cursorKey,
-                                delta,
-                            ).key,
-                        )
+                    onMove = { cmd, _ ->
+                        state = state.copy(point = movePoint(state, cmd))
                     },
                     onNextWeek = { nextWeeks++ },
                     onTodoAtCursor = { _ ->
-                        val entry = state.cursorKey?.let { key ->
-                            AgendaLayout.items(state)
-                                .filterIsInstance<AgendaLayoutItem.Row>()
-                                .firstOrNull { it.key == key }
-                                ?.entry
-                        }
+                        val line = bufferOf(state).rowOf(state.point)
+                        val entry = (AgendaLayout.items(state).getOrNull(line)
+                            as? AgendaLayoutItem.Row)?.entry
                         if (entry != null) calls += entry.filePath to entry.startLine
                     },
                 )
@@ -2261,12 +2245,12 @@ class AgendaScreenTest {
         performImeText("f")
         composeRule.waitForIdle()
         composeRule.runOnIdle { assertEquals(1, nextWeeks) }
-        assertNull(state.cursorKey)
+        assertEquals(0, state.point)
 
         // `n` — строка вперёд; `t` — TODO на строке под курсором.
         performImeText("n")
         composeRule.waitForIdle()
-        assertEquals("dates-$today-a.org:0", state.cursorKey)
+        assertEquals("dates-$today-a.org:0", pointRowKey(state))
         performImeText("t")
         composeRule.waitForIdle()
         assertEquals(listOf("a.org" to 0), calls)
@@ -2295,22 +2279,13 @@ class AgendaScreenTest {
                     state = state,
                     onNextWeek = { nextWeeks++ },
                     onPrevWeek = { prevWeeks++ },
-                    onCursorMove = { delta, _ ->
-                        state = state.copy(
-                            cursorKey = AgendaCursor.move(
-                                AgendaLayout.items(state),
-                                state.cursorKey,
-                                delta,
-                            ).key,
-                        )
+                    onMove = { cmd, _ ->
+                        state = state.copy(point = movePoint(state, cmd))
                     },
                     onTodoAtCursor = { _ ->
-                        val entry = state.cursorKey?.let { key ->
-                            AgendaLayout.items(state)
-                                .filterIsInstance<AgendaLayoutItem.Row>()
-                                .firstOrNull { it.key == key }
-                                ?.entry
-                        }
+                        val line = bufferOf(state).rowOf(state.point)
+                        val entry = (AgendaLayout.items(state).getOrNull(line)
+                            as? AgendaLayoutItem.Row)?.entry
                         if (entry != null) calls += entry.filePath to entry.startLine
                     },
                 )
@@ -2332,7 +2307,7 @@ class AgendaScreenTest {
         // «т» — строка вперёд, «е» — TODO на строке под курсором.
         performImeText("т")
         composeRule.waitForIdle()
-        assertEquals("dates-$today-a.org:0", state.cursorKey)
+        assertEquals("dates-$today-a.org:0", pointRowKey(state))
         performImeText("е")
         composeRule.waitForIdle()
         assertEquals(listOf("a.org" to 0), calls)
@@ -2380,7 +2355,7 @@ class AgendaScreenTest {
         setCursorContent(onCycleTodo = { path, line -> calls += path to line })
         // S-060 (T-328): хост берёт фокус сам; RequestFocus корня не нужен.
         composeRule.waitForIdle()
-        performKeyInput(KeyCode.N)
+        // S-061: point уже на первой строке; один `n` — на вторую (line = 1).
         performKeyInput(KeyCode.N)
         composeRule.waitForIdle()
 
@@ -2394,8 +2369,7 @@ class AgendaScreenTest {
     @Test
     fun cursor_rowUnderCursorIsSelected() {
         setCursorContent()
-        // S-060 (T-328): хост берёт фокус сам; RequestFocus корня не нужен.
-        performKeyInput(KeyCode.N)
+        // S-061: point открыт на первой строке (a.org:0) — она и выделена.
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("agenda-row-a.org-0").assertIsSelected()
@@ -2414,8 +2388,8 @@ class AgendaScreenTest {
                     filterPanelOpen = open,
                     onOpenFilterPanel = { open = true },
                     onCloseFilterPanel = { open = false },
-                    onCursorMove = { delta, _ ->
-                        state = state.copy(cursorKey = moveCursor(state, delta))
+                    onMove = { cmd, _ ->
+                        state = state.copy(point = movePoint(state, cmd))
                     },
                 )
             }
@@ -2426,7 +2400,7 @@ class AgendaScreenTest {
         performKeyInput(KeyCode.N)
         composeRule.waitForIdle()
 
-        assertNull(state.cursorKey)
+        assertEquals(0, state.point)
     }
 
     // ---- C-l recenter-top-bottom (S-057, T-308) -------------------------
@@ -2478,60 +2452,40 @@ class AgendaScreenTest {
         rows: AgendaGroups,
         viewState: Boolean = true,
         killRing: KillRing? = null,
+        viewMode: AgendaViewMode = AgendaViewMode.DATES,
     ): () -> AgendaUiState {
         // Состояние живёт в тесте: после performKeyInput читаем свежий снимок.
         // Создаётся ДО композиции — mutableStateOf внутри composition без
         // remember ловит lint (гейт T-331: check.sh обязан быть зелёным).
-        val stateRef = androidx.compose.runtime.mutableStateOf(
-            AgendaUiState(groups = rows, loading = false, today = today, cursorKey = null),
-        )
+        // S-061 (T-352): point/mark — offset-ы буфера; регион символьный.
+        val base = AgendaUiState(groups = rows, loading = false, today = today, viewMode = viewMode)
+        var state by mutableStateOf(base.copy(point = firstRowPoint(base)))
         composeRule.setContent {
             AndromacsTheme {
-                var cursor by remember { mutableStateOf<String?>(null) }
-                var mark by remember { mutableStateOf<String?>(null) }
-                val s = AgendaUiState(groups = rows, loading = false, today = today, cursorKey = cursor)
-                stateRef.value = s.copy(markKey = mark)
                 AgendaScreen(
-                    state = s.copy(markKey = mark),
-                    onCursorMove = { delta, _ ->
-                        val keys = AgendaCursor.rowKeys(AgendaLayout.items(s))
-                        if (keys.isNotEmpty()) {
-                            val idx = cursor?.let { keys.indexOf(it) }?.takeIf { it >= 0 } ?: 0
-                            cursor = keys[(idx + delta).coerceIn(0, keys.lastIndex)]
-                        }
-                    },
+                    state = state,
+                    onMove = { cmd, _ -> state = state.copy(point = movePoint(state, cmd)) },
+                    onSetPoint = { offset -> state = state.copy(point = offset) },
                     onSetMark = {
-                        val keys = AgendaCursor.rowKeys(AgendaLayout.items(s))
-                        if (keys.isEmpty()) {
+                        if (bufferOf(state).lineCount == 0) {
                             false
                         } else {
-                            val anchor = cursor?.takeIf { it in keys } ?: keys.first()
-                            cursor = anchor
-                            mark = anchor
+                            state = if (state.mark != null) state.copy(mark = null)
+                            else state.copy(mark = state.point)
                             true
                         }
                     },
-                    onClearMark = { mark = null },
-                    regionRows = { st ->
-                        val keys = AgendaCursor.rowKeys(AgendaLayout.items(s))
-                        val m = mark ?: return@AgendaScreen null
-                        com.example.andromacs.ui.list.ListCursor.regionRows(keys, m, cursor)
-                    },
-                    regionText = { _ ->
-                        val keys = AgendaCursor.rowKeys(AgendaLayout.items(s))
-                        val m = mark ?: return@AgendaScreen null
-                        val range = com.example.andromacs.ui.list.ListCursor.regionRows(keys, m, cursor)
-                            ?: return@AgendaScreen null
-                        val byKey = AgendaLayout.items(s)
-                            .filterIsInstance<AgendaLayoutItem.Row>().associateBy { it.key }
-                        range.mapNotNull { byKey[keys[it]]?.entry?.headline }.joinToString("\n")
+                    onClearMark = { state = state.copy(mark = null) },
+                    regionText = {
+                        val m = state.mark ?: return@AgendaScreen null
+                        bufferOf(state).text(minOf(m, state.point), maxOf(m, state.point))
                     },
                     killRing = killRing,
                 )
             }
         }
         composeRule.waitForIdle()
-        return { stateRef.value }
+        return { state }
     }
 
     private fun pressKeyWithModifier(key: Key, ctrl: Boolean = false, alt: Boolean = false, shift: Boolean = false) {
@@ -2541,7 +2495,7 @@ class AgendaScreenTest {
 
     @Test
     fun region_ctrlSpaceMarksRow_nExtends_modelineShowsCount() {
-        setRegionContent(
+        val stateOf = setRegionContent(
             AgendaGroups(today = (0 until 5).map { entry("Row $it", line = it) }),
         )
         // Курсор на первой строке (S-053 FR-9 падает на первый ряд).
@@ -2549,9 +2503,11 @@ class AgendaScreenTest {
         composeRule.onNodeWithTag("agenda-mark-modeline").assertIsDisplayed()
         pressKeyWithModifier(Key.N)
         pressKeyWithModifier(Key.N)
-        // 3 строки региона (0..2): modeline сообщает число строк.
+        // S-061: modeline сообщает число СИМВОЛОВ региона (0..2 → offset-ы).
+        val s = stateOf()
+        val chars = rowOffset(s, 2) - rowOffset(s, 0)
         composeRule.onNodeWithTag("agenda-mark-modeline")
-            .assertTextContains(context.getString(R.string.agenda_mark_region, 3), substring = true)
+            .assertTextContains(context.getString(R.string.agenda_mark_region, chars), substring = true)
     }
 
     @Test
@@ -2580,7 +2536,7 @@ class AgendaScreenTest {
         // общий ring И снимает регион (Emacs kill-ring-save, паритет с
         // редактором/версией); повторный M-w без региона — баннер.
         val ring = KillRing()
-        setRegionContent(
+        val stateOf = setRegionContent(
             AgendaGroups(today = (0 until 3).map { entry("Row $it", line = it) }),
             killRing = ring,
         )
@@ -2590,11 +2546,62 @@ class AgendaScreenTest {
         pressKeyWithModifier(Key.W, alt = true)
         // Копия сняла mark: modeline пропал, курсор (point) на месте.
         composeRule.onNodeWithTag("agenda-mark-modeline").assertDoesNotExist()
-        // Строки региона (0..1) — в общем ring приложения.
-        assertEquals("Row 0\nRow 1", ring.head())
+        // S-061: символьный фрагмент региона [Row0.col0, Row1.col0) — в общем ring.
+        val s = stateOf()
+        val expected = bufferOf(s).text(rowOffset(s, 0), rowOffset(s, 1))
+        assertEquals(expected, ring.head())
         // Повторный M-w — региона нет: баннер «Mark is not set», копии нет.
         pressKeyWithModifier(Key.W, alt = true)
         composeRule.onNodeWithTag("agenda-no-mark").assertIsDisplayed()
+    }
+
+    @Test
+    fun region_altW_reverseSelection_leavesPointAtCopyEnd() {
+        // Ревью T-352 D-1 (S-059 FR-4 / S-061 FR-3): обратное выделение
+        // (mark > point) — конец копии = mark; M-w оставляет point на нём
+        // (паритет с outline), mark снят, копия символьная.
+        val ring = KillRing()
+        val stateOf = setRegionContent(
+            AgendaGroups(today = (0 until 3).map { entry("Row $it", line = it) }),
+            killRing = ring,
+        )
+        pressKeyWithModifier(Key.N)
+        pressKeyWithModifier(Key.N)
+        pressKeyWithModifier(Key.Spacebar, ctrl = true)
+        pressKeyWithModifier(Key.P)
+        pressKeyWithModifier(Key.P)
+        val before = stateOf()
+        assertEquals(rowOffset(before, 0), before.point)
+        pressKeyWithModifier(Key.W, alt = true)
+        val s = stateOf()
+        assertEquals("point — конец копии (mark при обратном выделении)", rowOffset(s, 2), s.point)
+        assertNull(s.mark)
+        assertEquals(bufferOf(s).text(rowOffset(s, 0), rowOffset(s, 2)), ring.head())
+    }
+
+    @Test
+    fun region_spansCoverSectionHeaders() {
+        // Ревью T-352 D-2 (S-061 FR-5): point/регион рисуются и на заголовке
+        // секции (n/p ходят по строкам буфера ВКЛЮЧАЯ заголовки).
+        val stateOf = setRegionContent(
+            AgendaGroups(
+                today = (0 until 2).map { entry("Row $it", line = it) },
+                thisWeek = listOf(entry("Row 2", line = 2, due = today.plusDays(3))),
+            ),
+            viewMode = AgendaViewMode.WEEK,
+        )
+        pressKeyWithModifier(Key.Spacebar, ctrl = true)
+        pressKeyWithModifier(Key.N)
+        pressKeyWithModifier(Key.N)
+        val s = stateOf()
+        val headerItem = AgendaLayout.items(s).getOrNull(bufferOf(s).rowOf(s.point))
+        assertTrue("point на заголовке секции: $headerItem", headerItem is AgendaLayoutItem.SectionHeader)
+        composeRule.onNodeWithTag("agenda-section-this_week").assertIsSelected()
+        // Регион через заголовок: семантика region на узле заголовка (как shell).
+        // useUnmergedTree: merged-узел склеивает region с foldDescription шеврона.
+        pressKeyWithModifier(Key.N)
+        composeRule.onNodeWithTag("agenda-section-this_week", useUnmergedTree = true)
+            .assertContentDescriptionEquals("region")
     }
 
     /** Много строк одного дня: список длиннее экрана, прокрутка возможна. */
@@ -2619,8 +2626,8 @@ class AgendaScreenTest {
             AndromacsTheme {
                 AgendaScreen(
                     state = state,
-                    onCursorMove = { delta, _ ->
-                        state = state.copy(cursorKey = moveCursor(state, delta))
+                    onMove = { cmd, _ ->
+                        state = state.copy(point = movePoint(state, cmd))
                     },
                 )
             }
@@ -2638,8 +2645,8 @@ class AgendaScreenTest {
         val cursorRow = AgendaLayout.items(state)
             .filterIsInstance<AgendaLayoutItem.Row>()
             .get(100)
-        val cursorKey = cursorRow.key
-        state = state.copy(cursorKey = cursorKey)
+        val cursorPoint = rowOffset(state, cursorRow.entry.startLine)
+        state = state.copy(point = cursorPoint)
         composeRule.waitForIdle()
         val rowTag = "agenda-row-${cursorRow.entry.filePath}-${cursorRow.entry.startLine}"
 
@@ -2656,7 +2663,7 @@ class AgendaScreenTest {
             "центр: строка ${centered.center.y}, окно ${listForCenter.center.y}",
             kotlin.math.abs(centered.center.y - listForCenter.center.y) <= centered.height,
         )
-        assertEquals("курсор не двигается на C-l", cursorKey, state.cursorKey)
+        assertEquals("point не двигается на C-l", cursorPoint, state.point)
 
         // 2) верх: та же строка у верхнего края (плюс отступ списка).
         pressCtrlL()
@@ -2675,7 +2682,7 @@ class AgendaScreenTest {
             "низ: bottom=${bottom.bottom}, listBottom=${listForBottom.bottom}",
             bottom.bottom >= listForBottom.bottom - bottom.height,
         )
-        assertEquals(cursorKey, state.cursorKey)
+        assertEquals(cursorPoint, state.point)
 
         // Край списка (D-8 ревью S-057): у первой строки прокрутка упирается
         // в начало — клампит LazyListState, строка остаётся видимой, курсор
@@ -2683,7 +2690,8 @@ class AgendaScreenTest {
         val firstRow = AgendaLayout.items(state)
             .filterIsInstance<AgendaLayoutItem.Row>()
             .first()
-        state = state.copy(cursorKey = firstRow.key)
+        val firstPoint = rowOffset(state, firstRow.entry.startLine)
+        state = state.copy(point = firstPoint)
         composeRule.waitForIdle()
         val firstTag = "agenda-row-${firstRow.entry.filePath}-${firstRow.entry.startLine}"
         repeat(3) {
@@ -2696,7 +2704,7 @@ class AgendaScreenTest {
                 rowBounds.bottom > listBounds.top && rowBounds.top < listBounds.bottom,
             )
         }
-        assertEquals(firstRow.key, state.cursorKey)
+        assertEquals(firstPoint, state.point)
     }
 
     @Test
@@ -2721,8 +2729,8 @@ class AgendaScreenTest {
                     filterPanelOpen = panelOpen,
                     onOpenFilterPanel = { panelOpen = true },
                     onCloseFilterPanel = { panelOpen = false },
-                    onCursorMove = { delta, _ ->
-                        state = state.copy(cursorKey = moveCursor(state, delta))
+                    onMove = { cmd, _ ->
+                        state = state.copy(point = movePoint(state, cmd))
                     },
                 )
             }
@@ -2735,7 +2743,7 @@ class AgendaScreenTest {
         val cursorRow = AgendaLayout.items(state)
             .filterIsInstance<AgendaLayoutItem.Row>()
             .get(100)
-        state = state.copy(cursorKey = cursorRow.key)
+        state = state.copy(point = rowOffset(state, cursorRow.entry.startLine))
         composeRule.waitForIdle()
 
         val before = agendaScrollValue()

@@ -6,7 +6,10 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,6 +61,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -76,6 +85,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import android.content.res.Configuration
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -87,6 +99,8 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
+import com.example.andromacs.core.editor.EmacsMotion
+import com.example.andromacs.core.editor.ListBuffer
 import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.emacs.AgendaSource
 import com.example.andromacs.core.emacs.EmacsAgendaSource
@@ -114,6 +128,8 @@ import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.mx.MxFab
 import com.example.andromacs.feature.mx.MxPaletteSheet
 import com.example.andromacs.ui.edit.KillRing
+import com.example.andromacs.ui.list.tapColumn
+import com.example.andromacs.ui.list.withPointRegionSpans
 import com.example.andromacs.ui.keys.KeyHost
 import com.example.andromacs.ui.keys.KeyHostController
 import com.example.andromacs.ui.keys.KeyHostRegistry
@@ -230,6 +246,16 @@ fun AgendaRoute(
     backGuard: ScreenBackGuard? = null,
     modifier: Modifier = Modifier,
 ) {
+    // S-061 FR-2 (T-352): the buffer's day headers use the device locale and its
+    // section-header lines the resolved titles — injected into the VM so its
+    // copy/coordinate text matches what the screen renders.
+    val bufferLocale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val sectionTitles = mapOf(
+        AgendaSection.OVERDUE to stringResource(R.string.agenda_overdue),
+        AgendaSection.TODAY to stringResource(R.string.agenda_section_today),
+        AgendaSection.THIS_WEEK to stringResource(R.string.agenda_this_week),
+        AgendaSection.NO_DATE to stringResource(R.string.agenda_no_date),
+    )
     val viewModel: AgendaViewModel = viewModel(
         key = "agenda",
         factory = AgendaViewModel.factory(
@@ -237,6 +263,8 @@ fun AgendaRoute(
             emacsAgendaSource = emacsAgendaSource,
             indexStatusStore = indexStatusStore,
             mirrorStatusStore = mirrorStatusStore,
+            locale = bufferLocale,
+            sectionTitleOf = { section -> sectionTitles[section] ?: section.name },
         ),
     )
     LaunchedEffect(Unit) {
@@ -244,6 +272,11 @@ fun AgendaRoute(
         // journal it with source=screen (subscription triggers log their own).
         AppLog.event("perf.agenda.refresh_trigger", attributes = mapOf("source" to "screen"))
         viewModel.refresh()
+    }
+    // Ревью T-352 D-6: VM переживает смену конфигурации — locale/заголовки
+    // буфера синхронизируются с экраном (иначе offset-ы VM и экрана расходятся).
+    LaunchedEffect(bufferLocale, sectionTitles) {
+        viewModel.updateLocale(bufferLocale) { section -> sectionTitles[section] ?: section.name }
     }
     // T-129: подписка на статус индекса/зеркала живёт в ViewModel
     // (activity-scoped), а не здесь: проход индекса завершается, пока
@@ -341,16 +374,15 @@ fun AgendaRoute(
         onSetPlanning = onSetPlanning,
         onReadPlanningDate = onReadPlanningDate,
         onClockOut = onClockOut,
-        // S-053 (T-289): курсор строки — в VM, экран только рисует/двигает.
-        // FR-7 (ред. T-294): источник нажатия (`hardware`/`ime`) приходит из
-        // экрана, иначе журнал врал бы `hardware` для экранной клавиатуры.
-        onCursorMove = { delta, source -> viewModel.moveCursor(delta, source = source) },
-        // S-059 FR-3/FR-4 (T-315): регион повестки — в VM (переживает refresh,
-        // снимок с mark при смене вида снимается ниже).
+        // S-061 FR-3 (T-352): point/mark в offset-ах буфера — в VM; экран
+        // только рисует спаны и диспетчеризует движения/тап.
+        onMove = { command, source -> viewModel.move(command, source = source) },
+        onSetPoint = { offset -> viewModel.setPoint(offset) },
+        // S-059 FR-3/FR-4 (T-315): регион повестки — в VM (mark снимается при
+        // пересборке буфера, S-061 §8).
         onSetMark = { viewModel.setMark() },
         onClearMark = { viewModel.clearMark() },
-        regionText = { faces -> viewModel.regionText(faces) },
-        regionRows = { state -> viewModel.regionRowsOf(state) },
+        regionText = { viewModel.regionText() },
         killRing = killRing,
         onTodoAtCursor = { source ->
             val entry = viewModel.cursorEntry()
@@ -373,8 +405,9 @@ fun AgendaRoute(
                 )
                 onCycleTodo?.invoke(entry.filePath, entry.startLine)
             } else {
-                // FR-3: без курсора `t` только ставит курсор на первую строку.
-                viewModel.moveCursor(+1, source = source, command = "org-todo")
+                // FR-3: point на заголовке/пусто — `t` ставит point на первую
+                // строку задачи (журнал org-todo), как прежний moveCursor(+1).
+                viewModel.placePointForTodo(source)
             }
         },
         onToggleTodoKeyword = viewModel::toggleTodoKeyword,
@@ -390,9 +423,8 @@ fun AgendaRoute(
         findPanelOpen = findPanelOpen,
         onOpenFindPanel = onOpenFindPanel,
         onCloseFindPanel = onCloseFindPanel,
-        // S-058 FR-5 (T-312): прыжок поиска — курсор прямо на строку.
-        onCursorTo = { key -> viewModel.setCursor(key) },
-        rowTexts = { faces -> viewModel.rowTexts(faces) },
+        // S-058 FR-5 (T-312): прыжок поиска — point прямо на строку (offset).
+        rowTexts = { viewModel.rowTexts() },
         modifier = modifier,
     )
 }
@@ -460,20 +492,22 @@ fun AgendaScreen(
     /** S-052: global `org-clock-out`. */
     onClockOut: (() -> Unit)? = null,
     /**
-     * S-053 FR-2: движение курсора на [delta] строк (+1 / -1). Второй аргумент —
-     * источник нажатия для журнала FR-7 (`hardware` | `ime`): буква `n`/`p` с
-     * экранной клавиатуры — не аппаратная клавиша, и журнал обязан это различать.
+     * S-061 FR-3 (T-352): движение point командой Emacs по offset-ам буфера.
+     * Второй аргумент — источник нажатия для журнала FR-7 (`hardware` | `ime`).
      */
-    onCursorMove: (Int, String) -> Unit = { _, _ -> },
+    onMove: (EmacsMotion.Command, String) -> Unit = { _, _ -> },
     /**
-     * S-059 FR-3 (T-315): `C-SPC` ставит mark на строку под курсором; `C-g`
-     * снимает. [regionText] собирает копию региона (M-w) из модели (faces —
-     * палитра экрана); [regionRows] — диапазон строк для подсветки.
+     * S-061 FR-4 (T-352): поставить point в offset буфера (тап, прыжок поиска,
+     * прижатие страницы). Mark не трогает — вызывающий снимает его для тапа.
+     */
+    onSetPoint: (Int) -> Unit = {},
+    /**
+     * S-059 FR-3 (T-315): `C-SPC` ставит mark в point; `C-g` снимает.
+     * [regionText] собирает копию региона (M-w) из модели буфера.
      */
     onSetMark: () -> Boolean = { false },
     onClearMark: () -> Unit = {},
-    regionText: (OrgFaces) -> String? = { null },
-    regionRows: (AgendaUiState) -> IntRange? = { null },
+    regionText: () -> String? = { null },
     /**
      * Сессионный kill-ring приложения (S-059 NFR-2, T-322): `M-w` кладёт
      * копию строк региона сюда (и в системный буфер). `null` (прямые
@@ -481,7 +515,7 @@ fun AgendaScreen(
      */
     killRing: KillRing? = null,
     /**
-     * S-053 FR-3: `org-todo` на строке под курсором (или постановка курсора).
+     * S-053 FR-3: `org-todo` на строке под point (или постановка point).
      * Аргумент — источник нажатия для журнала FR-7 (`hardware` | `ime`).
      */
     onTodoAtCursor: (String) -> Unit = {},
@@ -502,10 +536,8 @@ fun AgendaScreen(
     findPanelOpen: Boolean = false,
     onOpenFindPanel: () -> Unit = {},
     onCloseFindPanel: () -> Unit = {},
-    /** Ставит курсор на строку по ключу (прыжок поиска); `null` — через шаг. */
-    onCursorTo: ((String) -> Unit)? = null,
     /** Отображаемый текст строк в порядке списка — корпус isearch. */
-    rowTexts: (OrgFaces) -> List<String> = { emptyList() },
+    rowTexts: () -> List<String> = { emptyList() },
     modifier: Modifier = Modifier,
 ) {
     var queryText by rememberSaveable { mutableStateOf(state.query) }
@@ -529,6 +561,33 @@ fun AgendaScreen(
     // S-051: DatePicker цели pending-row (schedule/deadline).
     var planningTarget by remember { mutableStateOf<AgendaPlanningTarget?>(null) }
     val planningScope = rememberCoroutineScope()
+    // S-061 (T-352): буфер + layout объявлены ДО обработчиков тапа/RET — они
+    // проецируют point в строку. Пересборка только при смене данных/раскладки.
+    val bufferLocale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val sectionTitles = mapOf(
+        AgendaSection.OVERDUE to stringResource(R.string.agenda_overdue),
+        AgendaSection.TODAY to stringResource(R.string.agenda_section_today),
+        AgendaSection.THIS_WEEK to stringResource(R.string.agenda_this_week),
+        AgendaSection.NO_DATE to stringResource(R.string.agenda_no_date),
+    )
+    val layoutItems = remember(
+        state.groups,
+        state.viewMode,
+        state.weekOffset,
+        state.today,
+        state.now,
+        state.collapsedSections,
+    ) {
+        AgendaLayout.items(state)
+    }
+    val buffer = remember(layoutItems, state.viewMode, state.today, bufferLocale, sectionTitles) {
+        ListBuffer(
+            AgendaBufferText.lines(layoutItems, state, bufferLocale) { section ->
+                sectionTitles[section] ?: section.name
+            },
+        )
+    }
+    val rowLineIndices = remember(layoutItems) { AgendaBufferText.rowLineIndices(layoutItems) }
     val handleRowTap: (AgendaEntry, Boolean) -> Unit = { entry, focus ->
         val pending = pendingCommand
         if (!focus && pending != null) {
@@ -600,22 +659,30 @@ fun AgendaScreen(
         }
     }
     /**
-     * FR-11 (T-293): `RET`/Enter opens the row under the cursor exactly like a
-     * short tap — same [handleRowTap] path, so the pending-row branch (S-051)
-     * and the plain open cannot diverge from the finger. No cursor / no rows →
-     * inert: nothing opens and nothing is journalled (S-053 §7/§9).
+     * FR-11 (T-293) / S-061 FR-4: `RET`/Enter opens the task row under point —
+     * the same [handleRowTap] path as a double tap, so the pending-row branch
+     * (S-051) and the plain open cannot diverge from the finger. Point on a
+     * header / no rows → inert: nothing opens, nothing journalled (S-053 §7/§9).
      */
     val openRowAtCursor: (String) -> Unit = open@{ source ->
-        val key = state.cursorKey ?: return@open
-        val entry = AgendaLayout.items(state)
-            .filterIsInstance<AgendaLayoutItem.Row>()
-            .firstOrNull { it.key == key }
-            ?.entry ?: return@open
+        val line = buffer.rowOf(state.point)
+        val entry = (layoutItems.getOrNull(line) as? AgendaLayoutItem.Row)?.entry
+            ?: return@open
         AppLog.event(
             "ui.agenda.key",
             attributes = mapOf("command" to "ret", "source" to source),
         )
         handleRowTap(entry, false)
+    }
+    /**
+     * S-061 FR-4 (T-352): одиночный тап ставит point в символ под тапом и
+     * снимает регион (S-059 FR-2); открытая панель isearch принимается
+     * (S-058 FR-5). Строка НЕ открывается — открытие двойным тапом/RET.
+     */
+    val tapPoint: (line: Int, col: Int) -> Unit = { line, col ->
+        onSetPoint(buffer.offsetOf(line, col))
+        onClearMark()
+        if (findPanelOpen) onCloseFindPanel()
     }
     // T-219 (круг 3) / T-222: без Scaffold фон и контент-цвет экрана даёт
     // Surface(color = background): LocalContentColor = onBackground — Text без
@@ -696,40 +763,26 @@ fun AgendaScreen(
             },
         )
     }
-    // S-053 (T-289): курсор строки. Список рендерится из AgendaLayout, курсор —
-    // ключ строки в AgendaUiState (переживает refresh/смену вида/фильтры).
-    // Ключи — только то, что меняет состав/порядок строк: движение курсора
-    // (state.cursorKey) не пересобирает layout (NFR-2 S-053).
-    val layoutItems = remember(
-        state.groups,
-        state.viewMode,
-        state.weekOffset,
-        state.today,
-        state.now,
-        state.collapsedSections,
-    ) {
-        AgendaLayout.items(state)
-    }
+    // S-061 (T-352): point/mark — offset-ы буфера в AgendaUiState (переживают
+    // refresh/смену вида/фильтры). Буфер/layout объявлены выше (до тап-хендлеров).
     val listState = rememberLazyListState()
     // S-058 FR-3 (T-311): страницы `C-v`/`M-v` — анимация прокрутки окна и
-    // прижатие курсора к видимой строке; список/курсор читаются на момент
-    // конца анимации, а не нажатия.
+    // прижатие point к видимой строке; список/point читаются на момент конца
+    // анимации, а не нажатия.
     val pageScope = rememberCoroutineScope()
     val currentLayoutItems by rememberUpdatedState(layoutItems)
-    val currentCursorKey by rememberUpdatedState(state.cursorKey)
+    val currentBuffer by rememberUpdatedState(buffer)
+    val currentRowLines by rememberUpdatedState(rowLineIndices)
+    val currentPoint by rememberUpdatedState(state.point)
     // S-060 (T-328, миграция повестки на KeyHostView): один держатель ввода
     // вместо невидимого поля + пары imeFocus/rootFocus + preview-слушателя
-    // корня. Факты спайка T-325: привязка IME на входе программным фокусом;
-    // хорды латиницы — key-события с metaState; ЙЦУКЕН — коммит в окне
-    // DOWN→UP. Состав клавиш и журнал — прежние: имена команд = logName
-    // прежних таблиц (AgendaKey/ListKey), исполнители не менялись.
+    // корня. Состав клавиш и журнал — прежние: имена команд = logName EmacsMotion.
     val agendaKeymap = remember { agendaKeymap() }
     // Журнал команд пишут сами исполнители (как раньше) — без дублей.
     val hostController = remember { KeyHostController("agenda", agendaKeymap) }
     // Слой клавиш инертен, пока открыт диалог/панель: буквы принадлежат им (FR-4).
     // D-4 (ревью S-053): на экране ошибки/загрузки списка нет — писать `t`
     // в невидимую строку нельзя (§7).
-    // §7 (ревью S-053 D-4): нет строк — нет курсора и нет записи `t`.
     val listVisible = !state.loading && state.errorMessage == null &&
         !AgendaLayout.isEmpty(state)
     // S-058 FR-5 (T-312): открытая панель isearch владеет клавиатурой —
@@ -737,21 +790,16 @@ fun AgendaScreen(
     val keysBlocked = !listVisible ||
         mxSheetOpen || filterPanelOpen || planningTarget != null || fileDrawerOpen ||
         findPanelOpen
-    // Авто-скролл — только вслед за ДВИЖЕНИЕМ курсора (f/b/t), а не при
-    // входе/перезагрузке: иначе первая строка поднимается к верху и прячет
-    // дневной/секционный заголовок (найдено Maestro 75: «Просрочено» уезжал
-    // за край).
-    // S-055: вид и неделя задают другое содержимое списка — после смены
-    // вида/недели список начинается с первого дня окна (иначе прокрутка
-    // «Списка» уносит заголовок дня «Дат» за экран). Движение курсора
-    // внутри вида по-прежнему не трогает скролл.
-    // Ключ предыдущего курсора — для проверки смежности ПО СТРОКАМ (T-307)
-    // и признак «курсор уже был известен» (D-4 ревью S-053: без него
-    // устаревший ключ мог совпасть с соседней строкой после «пустого»
-    // состояния).
-    var previousKey by remember { mutableStateOf<String?>(null) }
-    // S-057 (T-308): позиция recenter-top-bottom и счётчик нажатий — каждое
-    // `C-l` двигает строку к следующей позиции (центр → верх → низ → центр).
+    // Авто-скролл — только вслед за ДВИЖЕНИЕМ point на соседнюю строку, а не
+    // при входе/перезагрузке (T-307): иначе первая строка поднимается к верху и
+    // прячет дневной/секционный заголовок (Maestro 75). Пересборка layout
+    // (смена вида/недели/фильтра/reload) сбрасывает previousPoint — скачок
+    // индекса не считается шагом. Смежность — по ordinal-ам строк задач (между
+    // ними стоят часовые линии «Дат», S-055) ИЛИ по соседней строке буфера
+    // (шаг на заголовок). Чистая часть — AgendaBufferText.shouldFollow (JVM-тест).
+    var previousPoint by remember { mutableStateOf<Int?>(null) }
+    var previousLayout by remember { mutableStateOf<List<AgendaLayoutItem>?>(null) }
+    // S-057 (T-308): позиция recenter-top-bottom и счётчик нажатий.
     var recenterPosition by remember { mutableStateOf(RecenterPosition.CENTER) }
     var recenterRequest by remember { mutableStateOf(0) }
     var lastViewKey by remember { mutableStateOf(state.viewMode to state.weekOffset) }
@@ -759,34 +807,35 @@ fun AgendaScreen(
         val key = state.viewMode to state.weekOffset
         if (key == lastViewKey) return@LaunchedEffect
         lastViewKey = key
-        previousKey = null
+        previousPoint = null
         // S-057 FR-1: смена вида/недели — позиция recenter снова «центр».
         recenterPosition = RecenterPosition.CENTER
         runCatching { listState.scrollToItem(0) }
     }
-    LaunchedEffect(state.cursorKey, layoutItems) {
-        val key = state.cursorKey
-        if (key == null) {
-            // Списка нет (фильтр скрыл всё / ошибка / загрузка): забываем
-            // строку, иначе при возврате списка устаревший ключ может
-            // оказаться соседней строкой и запустить прокрутку — контракт
-            // T-307 п.3 это запрещает (D-4 ревью S-053).
-            previousKey = null
+    LaunchedEffect(state.point, layoutItems) {
+        if (buffer.lineCount == 0) {
+            previousPoint = null
+            previousLayout = null
             return@LaunchedEffect
         }
-        // Скроллим только когда курсор шагнул на соседнюю СТРОКУ (f/b/t).
-        // Вход на экран, смена вида и фильтры меняют индекс скачком — тогда
-        // список остаётся как был, заголовки дня/секции не уезжают за край.
-        // Смежность считается по строкам, а не по индексу в списке элементов:
-        // между строками «Дат» стоят часовые линии и `now` (S-055), и на таком
-        // переходе индекс в LazyColumn прыгает на несколько — курсор уезжал за
-        // экран (T-307). Решение — чистая функция, чтобы JVM-тест покрывал
-        // именно автоскролл, а не только геометрию (D-1 ревью S-053).
-        if (AgendaCursor.shouldScroll(layoutItems, previousKey, key)) {
-            val index = AgendaCursor.itemIndexOf(layoutItems, key)
-            listState.animateScrollToItem(index)
+        val curLine = buffer.rowOf(state.point)
+        val rebuilt = previousLayout !== layoutItems
+        val prev = previousPoint
+        if (!rebuilt && prev != null) {
+            val prevLine = buffer.rowOf(prev)
+            if (
+                AgendaBufferText.shouldFollow(
+                    prevLine = prevLine,
+                    curLine = curLine,
+                    prevRowOrdinal = rowLineIndices.indexOf(prevLine),
+                    curRowOrdinal = rowLineIndices.indexOf(curLine),
+                )
+            ) {
+                listState.animateScrollToItem(curLine)
+            }
         }
-        previousKey = key
+        previousPoint = state.point
+        previousLayout = layoutItems
     }
     // S-057 (T-308): `C-l` — поставить строку под курсором в центр / верх /
     // низ окна, как `recenter-top-bottom`. Курсор не двигается: прокручивается
@@ -807,9 +856,8 @@ fun AgendaScreen(
         // (иначе авто-повтор `C-l` повторял бы центр, D-3 ревью S-057).
         val position = recenterPosition
         recenterPosition = position.next()
-        val key = state.cursorKey ?: return@LaunchedEffect
-        val index = AgendaCursor.itemIndexOf(layoutItems, key)
-        if (index < 0) return@LaunchedEffect
+        if (buffer.lineCount == 0) return@LaunchedEffect
+        val index = buffer.rowOf(state.point)
         val info = listState.layoutInfo
         val viewport = info.viewportEndOffset - info.viewportStartOffset
         if (viewport <= 0) return@LaunchedEffect
@@ -940,11 +988,9 @@ fun AgendaScreen(
         }
     }
 
-    // --- S-059 FR-3/FR-4 (T-315): mark/region повестки ---------------------
+    // --- S-059 FR-3/FR-4 (T-315, S-061 T-352): mark/region повестки ----------
 
     val clipboard = LocalClipboardManager.current
-    // Палитра faces нужна для сборки текста региона (M-w) — снята в композиции.
-    val regionFaces = LocalOrgFaces.current
 
     /** Журнал клавиши повестки (S-059 FR-9/S-060: `ui.agenda.key`). */
     fun journalKeyCommand(command: String, source: String) {
@@ -955,8 +1001,8 @@ fun AgendaScreen(
     }
 
     /**
-     * `C-SPC` повестки (S-059 FR-2): mark на строку под курсором. `true` —
-     * список не пуст (регион поставлен); без строк — inert (S-059 §8).
+     * `C-SPC` повестки (S-059 FR-2): mark в point. `true` — буфер не пуст
+     * (регион поставлен); пустой — inert (S-059 §8).
      */
     fun setMarkCommand(source: String): Boolean {
         if (keysBlocked) return false
@@ -966,28 +1012,31 @@ fun AgendaScreen(
     }
 
     /**
-     * `M-w` повестки (S-059 FR-4): копия строк региона в системный буфер
-     * обмена + подсказка без mark. Текст берётся из модели ([regionText]),
-     * не из Compose — строки за пределами viewport тоже попадают. После
-     * копии mark снимается (Emacs `kill-ring-save`, T-321/OQ-054): point —
-     * строка курсора, конец построчного региона, следующий `C-y`/команда
-     * не действуют на «залипший» регион. Без региона — баннер
-     * «Mark is not set», копии нет.
+     * `M-w` повестки (S-059 FR-4, S-061 FR-3): копия символьного фрагмента
+     * региона в системный буфер + общий kill-ring. Текст из модели буфера
+     * ([regionText]), не из Compose — строки за пределами viewport тоже
+     * попадают. После копии mark снимается (Emacs `kill-ring-save`, T-321),
+     * point — в конец копии (S-059 FR-4 / S-061 FR-3; ревью T-352 D-1: при
+     * обратном выделении mark > point конец копии = mark, как в outline).
+     * Без региона — баннер «Mark is not set», копии нет.
      */
     fun copyRegionCommand(source: String): Boolean {
         if (keysBlocked) return false
-        val text = regionText(regionFaces)
+        val text = regionText()
         if (text == null) {
             noMarkBanner = true
             return false
         }
+        // Границы снять ДО очистки mark (нормализация как в regionBounds).
+        val m = state.mark
+        val bounds = m?.let { minOf(it, state.point) to maxOf(it, state.point) }
         clipboard.setText(AnnotatedString(text))
         // T-322 (OQ-053): копия идёт и в общий ring приложения — редактор
         // вставит её `C-y` (один kill-ring на сессию, как в Emacs).
         killRing?.push(text)
-        // T-321 (OQ-054): kill-ring-save деактивирует mark — как редактор
-        // (T-314) и просмотр версии (T-316).
+        // T-321 (OQ-054): kill-ring-save деактивирует mark.
         onClearMark()
+        bounds?.let { onSetPoint(it.second) }
         journalKeyCommand("kill-ring-save", source)
         return true
     }
@@ -997,8 +1046,8 @@ fun AgendaScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var searchMatches by remember { mutableStateOf<List<Int>>(emptyList()) }
     var searchIndex by remember { mutableIntStateOf(0) }
-    // Строка курсора на момент открытия поиска — туда вернёт C-g.
-    var searchStartKey by remember { mutableStateOf<String?>(null) }
+    // Point на момент открытия поиска — туда вернёт C-g.
+    var searchStartPoint by remember { mutableStateOf<Int?>(null) }
     val searchFocus = remember { FocusRequester() }
 
     /** Журнал клавиши isearch (S-058 NFR: `ui.agenda.key`); запрос не логируется. */
@@ -1009,44 +1058,37 @@ fun AgendaScreen(
         )
     }
 
-    /** Курсор — прямо на строку [key]: прыжок поиска с прямой прокруткой (не правило T-307). */
-    fun jumpToKey(key: String) {
-        val items = currentLayoutItems
-        if (AgendaCursor.indexOf(items, key) < 0) return
-        // S-059 FR-2: переход поиска — как тап: снимает mark (ревью D-13),
-        // иначе старый регион растягивался бы до матча.
+    /** Point — прямо на строку буфера [line]: прыжок поиска с прямой прокруткой. */
+    fun jumpToLine(line: Int) {
+        val buf = currentBuffer
+        if (line < 0 || line >= buf.lineCount) return
+        // S-059 FR-2: переход поиска — как тап: снимает mark (ревью D-13).
         onClearMark()
-        previousKey = key
-        val direct = onCursorTo
-        if (direct != null) {
-            direct(key)
-        } else {
-            val from = AgendaCursor.indexOf(items, currentCursorKey).coerceAtLeast(0)
-            val target = AgendaCursor.indexOf(items, key)
-            onCursorMove(target - from, "ime")
-        }
-        pageScope.launch { listState.animateScrollToItem(AgendaCursor.itemIndexOf(items, key)) }
+        val offset = buf.offsetOf(line, 0)
+        previousPoint = offset
+        onSetPoint(offset)
+        pageScope.launch { listState.animateScrollToItem(line) }
     }
 
-    /** Новый запрос: матчи по отображаемому тексту строк; курсор — на первый. */
+    /** Новый запрос: матчи по отображаемому тексту строк; point — на первый. */
     fun runSearch(query: String) {
         searchQuery = query
-        searchMatches = AgendaRowSearch.matchRows(rowTexts(regionFaces), query)
+        searchMatches = AgendaRowSearch.matchRows(rowTexts(), query)
         searchIndex = 0
         searchMatches.firstOrNull()?.let { ordinal ->
-            AgendaCursor.rowKeys(currentLayoutItems).getOrNull(ordinal)?.let { jumpToKey(it) }
+            currentRowLines.getOrNull(ordinal)?.let { jumpToLine(it) }
         }
     }
 
     /**
      * Открыть панель isearch (`C-s`/`C-r` при закрытой панели; M-x
-     * `isearch-forward` — через [pendingIsearch]). Стартовая строка
+     * `isearch-forward` — через [pendingIsearch]). Стартовый point
      * запоминается для отмены по `C-g`.
      */
     fun openIsearch(source: String, forward: Boolean = true): Boolean {
         if (dialogOpenNow) return false
         if (!listVisible) return false
-        searchStartKey = currentCursorKey
+        searchStartPoint = currentPoint
         searchQuery = ""
         searchMatches = emptyList()
         onOpenFindPanel()
@@ -1062,18 +1104,17 @@ fun AgendaScreen(
         searchJournal(if (forward) "isearch-forward" else "isearch-backward", source)
         if (searchMatches.isEmpty()) return true
         searchIndex = AgendaRowSearch.step(searchIndex, searchMatches.size, forward)
-        AgendaCursor.rowKeys(currentLayoutItems).getOrNull(searchMatches[searchIndex])
-            ?.let { jumpToKey(it) }
+        currentRowLines.getOrNull(searchMatches[searchIndex])?.let { jumpToLine(it) }
         return true
     }
 
-    /** `C-g` в поиске: закрыть панель, вернуть курсор на стартовую строку. */
+    /** `C-g` в поиске: закрыть панель, вернуть point на стартовую строку. */
     fun cancelIsearch(source: String): Boolean {
-        val start = searchStartKey
+        val start = searchStartPoint
         searchQuery = ""
         searchMatches = emptyList()
         onCloseFindPanel()
-        start?.let { jumpToKey(it) }
+        start?.let { jumpToLine(currentBuffer.rowOf(it)) }
         searchJournal("keyboard-quit", source)
         return true
     }
@@ -1100,30 +1141,24 @@ fun AgendaScreen(
 
     /**
      * `C-g` повестки: при открытой панели isearch — отменить поиск (S-058
-     * FR-5: закрыть панель, курсор — на стартовую строку, запрос очищен);
-     * иначе снять регион (S-059 FR-2).
+     * FR-5); иначе снять регион (S-059 FR-2).
      */
     fun clearRegionCommand(source: String): Boolean {
         if (mxSheetOpen || filterPanelOpen || planningTarget != null || fileDrawerOpen) return false
         if (findPanelOpen) return cancelIsearch(source)
         if (keysBlocked) return false
-        if (state.markKey == null) return false
+        if (state.mark == null) return false
         onClearMark()
         journalKeyCommand("keyboard-quit", source)
         return true
     }
 
     /**
-     * Страница повестки (S-058 FR-3, T-311; решение владельца P-003 §2.1(2)):
-     * `C-v`/`M-v` — `scroll-up-command`/`scroll-down-command`: едет **окно** на
-     * `visible − 2` строки ([PageScroll]), курсор остаётся на своей строке,
-     * пока она видна; уехал за viewport — прижимается к крайней видимой строке
-     * (`PageScroll.clampIndex`). С активным mark курсор при прижатии уходит
-     * дальше — регион следует за ним (S-059 FR-3), как от любого движения.
-     *
-     * Прижатие идёт мимо автоскролла «следуй за курсором» (T-307): окно уже
-     * прокручено, `previousKey` обновляется сразу — эффект не считает шаг
-     * смежным и не делает вторую прокрутку.
+     * Страница повестки (S-058 FR-3, T-311; S-061 T-352): `C-v`/`M-v` едут
+     * **окном** на `visible − 2` строки ([PageScroll]); point остаётся на своей
+     * строке, пока она видна, иначе прижимается к крайней видимой строке задачи
+     * (колонка сохраняется). С активным mark регион следует за point. Прижатие
+     * идёт мимо автоскролла T-307 — previousPoint обновляется сразу.
      */
     fun pageCursor(down: Boolean, source: String): Boolean {
         if (keysBlocked) return false
@@ -1133,16 +1168,11 @@ fun AgendaScreen(
             listState.animateScrollPage(down) { info ->
                 itemsAtPress.getOrNull(info.index) is AgendaLayoutItem.Row
             }
-            // Список читается ПОСЛЕ анимации: за неё он мог перезагрузиться
-            // (t → refresh → сразу C-v) — прижатие идёт по новым ординалам
-            // (ревью D-12).
+            // Список/point читаются ПОСЛЕ анимации (ревью D-12, R-DISCIPLINE).
             val items = currentLayoutItems
-            // Курсор и список — на момент конца анимации: за неё список мог
-            // перезагрузиться (R-DISCIPLINE: не захватывать устаревшее).
-            val cursorKey = currentCursorKey
-            val cursorIndex = AgendaCursor.itemIndexOf(items, cursorKey)
-            // Вверх курсор прижимается только к ЦЕЛИКОМ видимой строке (низ
-            // окна может быть срезан, S-058 FR-3).
+            val buf = currentBuffer
+            val point = currentPoint
+            val cursorLine = buf.rowOf(point)
             val layout = listState.layoutInfo
             val visibleRows = PageScroll.visibleRowIndices(
                 visible = layout.visibleItemsInfo.filter {
@@ -1151,63 +1181,62 @@ fun AgendaScreen(
                 viewportEndOffset = layout.viewportEndOffset,
                 down = down,
             )
-            val targetIndex = PageScroll.clampIndex(cursorIndex, visibleRows, down)
+            val targetLine = PageScroll.clampIndex(cursorLine, visibleRows, down)
                 ?: return@launch
-            val targetKey = (items.getOrNull(targetIndex) as? AgendaLayoutItem.Row)
-                ?.key ?: return@launch
-            val delta = AgendaCursor.indexOf(items, targetKey) -
-                AgendaCursor.indexOf(items, cursorKey)
-            if (delta == 0) return@launch
-            previousKey = targetKey
-            onCursorMove(delta, source)
+            val col = buf.positionOf(point).col
+            val offset = buf.offsetOf(targetLine, minOf(col, buf.lineLength(targetLine)))
+            if (offset == point) return@launch
+            previousPoint = offset
+            onSetPoint(offset)
         }
         return true
     }
 
-    /** `M-<`/`M->` повестки (S-059 §7): курсор к первой/последней строке. */
-    fun edgeCursor(toEnd: Boolean, source: String): Boolean {
-        if (keysBlocked) return false
-        val delta = if (toEnd) Int.MAX_VALUE else -Int.MAX_VALUE
-        onCursorMove(delta, source)
-        journalKeyCommand(if (toEnd) "end-of-buffer" else "beginning-of-buffer", source)
-        return true
+    // S-061 FR-3 (T-352): регион в offset-ах буфера — один раз на состояние.
+    val regionBounds = remember(state.mark, state.point) {
+        state.mark?.let { mark -> minOf(mark, state.point) to maxOf(mark, state.point) }
     }
 
-    // S-059 FR-3 (T-315): диапазон строк региона mark→cursor (row-ordinals),
-    // один раз на состояние — подсветка использует его для каждой видимой строки.
-    val regionRowRange = remember(state.markKey, state.cursorKey) {
-        regionRows(state)
-    }
-    val regionRowOrdinals = remember(state.markKey, state.cursorKey) {
-        regionRowRange?.let { range -> range.toSet() } ?: emptySet()
+    /** Символьный диапазон региона внутри строки буфера [line], либо `null`. */
+    fun regionColsFor(line: Int): IntRange? {
+        val (from, to) = regionBounds ?: return null
+        val start = buffer.offsetOf(line, 0)
+        val end = start + buffer.lineLength(line)
+        val a = maxOf(from, start)
+        val b = minOf(to, end)
+        return if (b > a) (a - start) until (b - start) else null
     }
 
-    /**
-     * Строка [key] (layout-ключ) входит в регион? Проверяется по ordinal-у
-     * строки среди настоящих строк списка (заголовки/часы не считаются).
-     */
-    fun inRegion(key: String): Boolean {
-        if (regionRowRange == null) return false
-        val ordinal = AgendaCursor.indexOf(layoutItems, key)
-        return ordinal >= 0 && ordinal in regionRowOrdinals
-    }
+    /** Колонка point внутри строки буфера [line], либо `null` (point в другой). */
+    fun pointColFor(line: Int): Int? =
+        if (buffer.rowOf(state.point) == line) buffer.positionOf(state.point).col else null
 
     /**
-     * Единый диспетчер команд KeyHost (S-060, T-328): резолв — в `:core:keys`
-     * (Keymap), исполнение — прежними функциями повестки; имена команд —
-     * прежние журнальные (logName AgendaKey/ListKey). Диалог владеет вводом
-     * целиком (FR-4); панель isearch уже отфильтрована режимом PANEL
-     * контроллера (остались только экранные C-s/C-r/C-g, FR-7).
-     *
-     * Легаси-псевдонимы `ime-*` сохраняют паритет безмодификаторного IME
-     * эпохи поля (S-059 FR-3): простые клавиатуры коммитят «C-SPC» пробелом
-     * и т.п.; Unexpected Keyboard по спайку T-325 шлёт настоящие key-события
-     * с metaState, поэтому основных биндингов достаточно — псевдонимы для
-     * остальных. Аппаратные голые пробел/w/g — по-прежнему инертны.
+     * Единый диспетчер команд KeyHost (S-060, T-328; S-061 T-352): резолв — в
+     * `:core:keys` (Keymap), исполнение — функции повестки; имена команд =
+     * logName EmacsMotion / реестр M-x. Диалог владеет вводом целиком (FR-4);
+     * панель isearch отфильтрована режимом PANEL (экранные C-s/C-r/C-g, FR-7).
+     * Легаси-псевдонимы `ime-*` — паритет безмодификаторного IME (S-059 FR-3).
      */
     fun onHostCommand(name: String, source: InputSource) {
         val src = journalSource(source)
         if (dialogOpenNow) return
+        // Движения point (S-061 FR-3): имя команды = logName EmacsMotion.
+        // Страницы C-v/M-v — НЕ движения point повестки: они катят ОКНО и
+        // прижимают point к видимой строке ([pageCursor], S-058 FR-3). В
+        // редакторе SCROLL_UP/DOWN двигают point на pageLines (S-047), поэтому
+        // они есть в EmacsMotion.Command, но повестке принадлежат через
+        // `when` ниже — исключаем их из резолва движений, иначе эта ветка
+        // перехватит pageCursor (дефект круга 2: журнал пуст, point едет на 1).
+        val motion = EmacsMotion.Command.entries.firstOrNull {
+            it.logName == name &&
+                it != EmacsMotion.Command.SCROLL_UP &&
+                it != EmacsMotion.Command.SCROLL_DOWN
+        }
+        if (motion != null) {
+            if (!keysBlocked) onMove(motion, src)
+            return
+        }
         when (name) {
             Keymaps.CMD_MX -> if (!panelOrDialogNow) mxSheetOpen = true
             Keymaps.CMD_ISEARCH_FORWARD -> isearch(forward = true, source = src)
@@ -1218,14 +1247,11 @@ fun AgendaScreen(
             // org-agenda: f/b — период; неделю листаем и на пустой повестке.
             "next-week" -> if (!panelOrDialogNow) onNextWeek()
             "previous-week" -> if (!panelOrDialogNow) onPrevWeek()
-            "next-row" -> if (!keysBlocked) onCursorMove(+1, src)
-            "previous-row" -> if (!keysBlocked) onCursorMove(-1, src)
             // S-051: pending-row ждёт тап по строке — `t` не пишет.
             "org-todo" -> if (!keysBlocked && pendingCommand == null) onTodoAtCursor(src)
-            // FR-11 (T-293): RET — открыть строку как коротким тапом.
+            // FR-11 (T-293) / S-061 FR-4: RET — открыть строку под point.
             "ret" -> if (!keysBlocked) openRowAtCursor(src)
-            // S-057 (T-308): C-l — журнал как в прежнем слушателе
-            // (journalCommands=false; остальные команды журналируют исполнители).
+            // S-057 (T-308): C-l — журнал как в прежнем слушателе.
             "recenter" -> {
                 AppLog.event(
                     "ui.agenda.key",
@@ -1235,13 +1261,10 @@ fun AgendaScreen(
             }
             "set-mark-command" -> setMarkCommand(src)
             "kill-ring-save" -> copyRegionCommand(src)
-            "beginning-of-buffer" -> edgeCursor(toEnd = false, source = src)
-            "end-of-buffer" -> edgeCursor(toEnd = true, source = src)
-            // Легаси-псевдонимы безмодификаторного IME (см. KDoc выше):
-            // резолвятся только в IME-слое; mark-зависимость — как раньше.
+            // Легаси-псевдонимы безмодификаторного IME (см. KDoc выше).
             "ime-set-mark" -> setMarkCommand(src)
-            "ime-kill-ring-save" -> if (state.markKey != null) copyRegionCommand(src)
-            "ime-keyboard-quit" -> if (state.markKey != null) clearRegionCommand(src)
+            "ime-kill-ring-save" -> if (state.mark != null) copyRegionCommand(src)
+            "ime-keyboard-quit" -> if (state.mark != null) clearRegionCommand(src)
         }
     }
     val swipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
@@ -1363,12 +1386,10 @@ fun AgendaScreen(
                                 .testTag("agenda-list"),
                             contentPadding = PaddingValues(vertical = 8.dp),
                         ) {
-                            // S-053 FR-1 (T-289): ОДИН список — AgendaLayout.items.
-                            // Порядок (дни, секции, время, свёрнутые разделы)
-                            // строится чистой функцией; по этому же списку ходит
-                            // курсор, поэтому рендер и навигация не расходятся.
-                            val items = AgendaLayout.items(state)
-                            items(items = items, key = { item -> item.key }) { item ->
+                            // S-053 FR-1 / S-061 FR-2: ОДИН список — AgendaLayout.
+                            // Индекс элемента == строка буфера; point/регион
+                            // проецируются в спаны внутри строки (FR-5).
+                            itemsIndexed(items = layoutItems, key = { _, item -> item.key }) { line, item ->
                                 when (item) {
                                     is AgendaLayoutItem.DayHeader ->
                                         AgendaDayHeader(
@@ -1376,6 +1397,10 @@ fun AgendaScreen(
                                             withWeek = item.withWeek,
                                             isToday = item.isToday,
                                             weekView = state.viewMode == AgendaViewMode.DATES,
+                                            locale = bufferLocale,
+                                            pointCol = pointColFor(line),
+                                            regionCols = regionColsFor(line),
+                                            onTap = { col -> tapPoint(line, col) },
                                         )
 
                                     is AgendaLayoutItem.SectionHeader ->
@@ -1384,21 +1409,31 @@ fun AgendaScreen(
                                             count = item.count,
                                             collapsed = item.collapsed,
                                             onToggle = { onToggleSection(item.section) },
+                                            // Ревью T-352 D-2 (FR-5): point/регион
+                                            // рисуются и на заголовке секции.
+                                            pointCol = pointColFor(line),
+                                            regionCols = regionColsFor(line),
                                         )
 
-                                    // S-055 FR-G1/G2: time-grid and `now` lines of
-                                    // the week view — structural text, no gestures,
-                                    // no cursor (FR-G4).
+                                    // S-055 FR-G1/G2: time-grid and `now` lines —
+                                    // structural text; тап ставит point (S-061 §8),
+                                    // открытия нет.
                                     is AgendaLayoutItem.GridHour -> AgendaWeekLine(
                                         text = item.text,
                                         face = OrgFace.TIME_GRID,
                                         testTag = "agenda-grid-${item.key}",
+                                        pointCol = pointColFor(line),
+                                        regionCols = regionColsFor(line),
+                                        onTap = { col -> tapPoint(line, col) },
                                     )
 
                                     is AgendaLayoutItem.NowLine -> AgendaWeekLine(
                                         text = item.text,
                                         face = OrgFace.AGENDA_CURRENT_TIME,
                                         testTag = "agenda-now",
+                                        pointCol = pointColFor(line),
+                                        regionCols = regionColsFor(line),
+                                        onTap = { col -> tapPoint(line, col) },
                                     )
 
                                     is AgendaLayoutItem.Row -> if (state.viewMode == AgendaViewMode.DATES) {
@@ -1408,8 +1443,12 @@ fun AgendaScreen(
                                             timeCell = item.timeCell,
                                             leader = item.leader,
                                             leaderFace = item.leaderFace,
-                                            cursored = item.key == state.cursorKey,
-                                            inRegion = inRegion(item.key),
+                                            pointCol = pointColFor(line),
+                                            regionCols = regionColsFor(line),
+                                            onTap = { col ->
+                                                if (pendingCommand != null) handleRowTap(item.entry, false)
+                                                else tapPoint(line, col)
+                                            },
                                             onOpen = { focus -> handleRowTap(item.entry, focus) },
                                             onRefile = {
                                                 onRefile(item.entry.filePath, item.entry.startLine)
@@ -1424,8 +1463,12 @@ fun AgendaScreen(
                                             today = state.today,
                                             timeText = item.timeText,
                                             timeColumnChars = item.timeColumnChars,
-                                            cursored = item.key == state.cursorKey,
-                                            inRegion = inRegion(item.key),
+                                            pointCol = pointColFor(line),
+                                            regionCols = regionColsFor(line),
+                                            onTap = { col ->
+                                                if (pendingCommand != null) handleRowTap(item.entry, false)
+                                                else tapPoint(line, col)
+                                            },
                                             onOpen = { focus -> handleRowTap(item.entry, focus) },
                                             onRefile = {
                                                 onRefile(item.entry.filePath, item.entry.startLine)
@@ -1482,13 +1525,13 @@ fun AgendaScreen(
                                 .testTag("agenda-no-mark"),
                         )
                     }
-                    // S-059 FR-3 (T-315): modeline региона — «Mark · регион N»
-                    // при активном mark (строки), как в редакторе.
-                    if (state.markKey != null && regionRowRange != null) {
+                    // S-059 FR-3 / S-061 §7 (T-352): modeline региона — «Mark ·
+                    // регион N», N — число СИМВОЛОВ региона (было строк).
+                    if (state.mark != null && regionBounds != null) {
                         Text(
                             text = stringResource(
                                 R.string.agenda_mark_region,
-                                regionRowRange.last - regionRowRange.first + 1,
+                                regionBounds.second - regionBounds.first,
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1887,6 +1930,8 @@ private fun AgendaSectionHeader(
     count: Int,
     collapsed: Boolean,
     onToggle: () -> Unit,
+    pointCol: Int? = null,
+    regionCols: IntRange? = null,
 ) {
     val color = when (section) {
         AgendaSection.OVERDUE -> MaterialTheme.colorScheme.error
@@ -1898,16 +1943,47 @@ private fun AgendaSectionHeader(
     val foldDescription = stringResource(
         if (collapsed) R.string.agenda_expand_section else R.string.agenda_collapse_section,
     )
+    // Ревью T-352 D-2 (S-061 FR-5): каноническая строка буфера заголовка —
+    // "$chevron $title ($count)" (AgendaBufferText): cols 0–1 — шеврон+пробел
+    // (ОДИН Text, чтобы регион через стык рисовался без дыры), col >= 2 —
+    // title-Text со сдвигом −2. Пробел НЕ ведёт title-Text: display-title
+    // остаётся "$title ($count)" — точные матчеры тестов/Maestro не ломаются.
+    val chevron = if (collapsed) "▸ " else "▾ "
+    val titleText = "$title ($count)"
+    val pointColor = MaterialTheme.colorScheme.primaryContainer
+    val regionColor = pointColor.copy(alpha = 0.45f)
+    val titlePoint = pointCol?.takeIf { it >= 2 }?.minus(2)
+    val titleRegion = regionCols?.let { r ->
+        val s = maxOf(r.first, 2)
+        val e = minOf(r.last, titleText.length + 1)
+        if (s <= e) (s - 2)..(e - 2) else null
+    }
+    val chevronPoint = pointCol?.takeIf { it <= 1 }
+    val chevronRegion = regionCols?.let { r ->
+        val s = maxOf(r.first, 0)
+        val e = minOf(r.last, 1)
+        if (s <= e) s..e else null
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onToggle)
             .padding(horizontal = 16.dp, vertical = 4.dp)
-            .testTag("agenda-section-${section.name.lowercase()}"),
+            .testTag("agenda-section-${section.name.lowercase()}")
+            .semantics {
+                selected = pointCol != null
+                if (regionCols != null) contentDescription = "region"
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = if (collapsed) "▸" else "▾",
+            text = withPointRegionSpans(
+                AnnotatedString(chevron),
+                pointCol = chevronPoint,
+                regionCols = chevronRegion,
+                pointColor = pointColor,
+                regionColor = regionColor,
+            ),
             fontFamily = FontFamily.Default,
             modifier = Modifier
                 .width(18.dp)
@@ -1916,9 +1992,14 @@ private fun AgendaSectionHeader(
             style = MaterialTheme.typography.titleSmall.compactLineHeight(),
             color = color,
         )
-        Spacer(Modifier.width(4.dp))
         Text(
-            text = "$title ($count)",
+            text = withPointRegionSpans(
+                AnnotatedString(titleText),
+                pointCol = titlePoint,
+                regionCols = titleRegion,
+                pointColor = pointColor,
+                regionColor = regionColor,
+            ),
             style = MaterialTheme.typography.titleSmall.compactLineHeight(),
             color = color,
         )
@@ -1943,95 +2024,144 @@ private fun AgendaDayHeader(
     withWeek: Boolean = false,
     isToday: Boolean = false,
     weekView: Boolean = false,
+    locale: Locale = Locale.getDefault(),
+    pointCol: Int? = null,
+    regionCols: IntRange? = null,
+    onTap: (col: Int) -> Unit = {},
 ) {
     val structure = LocalOrgFaces.current.spanStyle(OrgFace.AGENDA_STRUCTURE)
     val text = if (weekView) {
-        AgendaDays.weekHeader(date, Locale.getDefault(), withWeek)
+        AgendaDays.weekHeader(date, locale, withWeek)
     } else {
-        AgendaDays.header(date, Locale.getDefault())
+        AgendaDays.header(date, locale)
+    }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val pointColor = MaterialTheme.colorScheme.primaryContainer
+    val display = remember(text, pointCol, regionCols, pointColor) {
+        withPointRegionSpans(
+            AnnotatedString(text), pointCol, regionCols,
+            pointColor, pointColor.copy(alpha = 0.45f),
+        )
     }
     Text(
-        text = text,
+        text = display,
         style = MaterialTheme.typography.titleSmall
             .copy(fontFamily = if (weekView) AppMono else null)
             .compactLineHeight(),
         color = structure.color,
         fontWeight = structure.fontWeight,
         fontStyle = if (isToday) FontStyle.Italic else null,
-        // The week header is one monospace line (Emacs); the WEEK/LIST header
-        // keeps its previous wrapping behaviour (S-055 review D-6).
         maxLines = if (weekView) 1 else Int.MAX_VALUE,
         overflow = if (weekView) TextOverflow.Ellipsis else TextOverflow.Clip,
+        onTextLayout = { layout = it },
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 8.dp, end = 16.dp, top = 4.dp, bottom = 2.dp)
-            .testTag("agenda-day-$date"),
+            .testTag("agenda-day-$date")
+            // S-061 §8: тап по заголовку дня ставит point (открытия нет).
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { pos ->
+                    onTap(layout?.getOffsetForPosition(pos) ?: 0)
+                })
+            },
     )
 }
 
 /**
  * Week-view line of the «Даты» agenda (S-055 FR-G1/G2/FR-R5): a time-grid
- * hour or the `now` line. One monospace [Text], no gestures and no
- * `agenda-row-*` tag — the cursor never lands on it (FR-G4). `hideFromAccessibility`
- * is deliberately NOT used: Maestro asserts these lines by text.
+ * hour or the `now` line. One monospace [Text]; тап ставит point (S-061 §8),
+ * открытия нет. `hideFromAccessibility` deliberately NOT used: Maestro asserts
+ * these lines by text.
  */
 @Composable
-private fun AgendaWeekLine(text: String, face: OrgFace, testTag: String) {
+private fun AgendaWeekLine(
+    text: String,
+    face: OrgFace,
+    testTag: String,
+    pointCol: Int? = null,
+    regionCols: IntRange? = null,
+    onTap: (col: Int) -> Unit = {},
+) {
     val style = LocalOrgFaces.current.spanStyle(face)
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val pointColor = MaterialTheme.colorScheme.primaryContainer
+    val display = remember(text, pointCol, regionCols, pointColor) {
+        withPointRegionSpans(
+            AnnotatedString(text), pointCol, regionCols,
+            pointColor, pointColor.copy(alpha = 0.45f),
+        )
+    }
     Text(
-        text = text,
+        text = display,
         style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono)
             .compactLineHeight(),
         color = style.color,
         maxLines = 1,
         softWrap = false,
+        onTextLayout = { layout = it },
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 1.dp)
-            .testTag(testTag),
+            .testTag(testTag)
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { pos ->
+                    onTap(layout?.getOffsetForPosition(pos) ?: 0)
+                })
+            },
     )
 }
 
 /**
  * Gesture/journal/menu shell shared by every agenda row (S-032, S-043 FR-7,
- * S-053): the `agenda-row-*` tag, the cursor background, the short tap (open
- * without narrowing), the long tap (menu) and the three journal events. The
- * caller supplies only the row [content] — the «Даты» week line or the
- * WEEK/LIST line — so the two views cannot drift apart (S-055 review D-5).
+ * S-053; S-061 FR-4/FR-5 ред. T-352): the `agenda-row-*` tag, the `selected`
+ * semantics (point on the row), the SINGLE tap (sets point at the tapped
+ * character — does NOT open), the DOUBLE tap (open) and the long tap (menu).
+ * Point/region are painted as character spans inside the row text ([content]),
+ * not as a row background. The tap position is captured passively (Initial
+ * pass) and resolved against the main text's [textLayout]/[textBoundsWindow].
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AgendaRowShell(
     entry: AgendaEntry,
-    cursored: Boolean,
+    isSelected: Boolean,
+    regionCols: IntRange?,
+    lineLength: Int,
+    onTap: (col: Int) -> Unit,
     onOpen: (focus: Boolean) -> Unit,
     onRefile: (() -> Unit)?,
     onProperties: (() -> Unit)?,
-    /** S-059 FR-3 (T-315): строка внутри активного региона — фон региона. */
-    inRegion: Boolean = false,
+    textLayout: TextLayoutResult?,
+    textBoundsWindow: Rect,
     content: @Composable () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    var shellOrigin by remember { mutableStateOf(Offset.Zero) }
+    var tapPos by remember { mutableStateOf(Offset.Zero) }
     Box {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    when {
-                        // Курсор поверх региона — та же primaryContainer (Emacs
-                        // hl-line побеждает region-подсветку, но обе читаемы).
-                        cursored -> MaterialTheme.colorScheme.primaryContainer
-                        inRegion -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                        else -> Color.Transparent
-                    },
-                )
+                .onGloballyPositioned { shellOrigin = it.boundsInWindow().topLeft }
                 .testTag("agenda-row-${entry.filePath}-${entry.startLine}")
                 .semantics {
-                    selected = cursored
-                    if (inRegion) contentDescription = "region"
+                    selected = isSelected
+                    if (regionCols != null) contentDescription = "region"
+                }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(
+                            requireUnconsumed = false,
+                            pass = PointerEventPass.Initial,
+                        )
+                        tapPos = down.position
+                    }
                 }
                 .combinedClickable(
                     onClick = {
+                        onTap(tapColumn(tapPos, shellOrigin, textBoundsWindow, textLayout, lineLength))
+                    },
+                    onDoubleClick = {
                         AppLog.event(
                             "ui.agenda.row.open",
                             attributes = mapOf(
@@ -2102,14 +2232,9 @@ private fun AgendaRowShell(
 }
 
 /**
- * Week-view row of the «Даты» agenda (S-055 FR-R1…R5): one monospace line in
- * the `org-agenda` column order — `category:`, the 12-column time cell, the
- * Emacs leader (`Scheduled: ` / `Sched.306x: `), keyword, title and the bold
- * tags tail. The text itself is built by the pure [AgendaWeekText.row]; this
- * composable only resolves the palette and memoizes it.
- *
- * Gestures and tags are exactly those of [AgendaRow] (S-032/S-043 FR-7):
- * short tap opens the file without narrowing, long tap gives the menu.
+ * Week-view row of the «Даты» agenda (S-055 FR-R1…R5): one monospace line.
+ * Gestures/tags as [AgendaRow]: single tap sets point, double tap opens,
+ * long tap gives the menu (S-061 FR-4).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -2122,9 +2247,9 @@ private fun AgendaWeekRow(
     onOpen: (focus: Boolean) -> Unit,
     onRefile: (() -> Unit)? = null,
     onProperties: (() -> Unit)? = null,
-    cursored: Boolean = false,
-    /** S-059 FR-3 (T-315): строка внутри активного региона. */
-    inRegion: Boolean = false,
+    pointCol: Int? = null,
+    regionCols: IntRange? = null,
+    onTap: (col: Int) -> Unit = {},
 ) {
     val faces = LocalOrgFaces.current
     val rowText = remember(entry, categoryWidth, timeCell, leader, leaderFace, faces) {
@@ -2137,82 +2262,87 @@ private fun AgendaWeekRow(
             faces = faces,
         )
     }
+    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var textBounds by remember { mutableStateOf(Rect.Zero) }
+    val pointColor = MaterialTheme.colorScheme.primaryContainer
+    val display = remember(rowText, pointCol, regionCols, pointColor) {
+        withPointRegionSpans(rowText, pointCol, regionCols, pointColor, pointColor.copy(alpha = 0.45f))
+    }
     AgendaRowShell(
         entry = entry,
-        cursored = cursored,
-        inRegion = inRegion,
+        isSelected = pointCol != null,
+        regionCols = regionCols,
+        lineLength = rowText.length,
+        onTap = onTap,
         onOpen = onOpen,
         onRefile = onRefile,
         onProperties = onProperties,
+        textLayout = textLayout,
+        textBoundsWindow = textBounds,
     ) {
         Text(
-            text = rowText,
+            text = display,
             style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono)
                 .compactLineHeight(),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth(),
+            onTextLayout = { textLayout = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .onGloballyPositioned { textBounds = it.boundsInWindow() },
         )
     }
 }
 
 /**
- * Emacs-like row of the agenda (S-031 FR-C2/C3, T-173): one monospace line —
- * `category: TODO title  Sched. 3x: <2026-11-12 Thu>` — plus the bold tags
- * tail. The `agenda-row-*` tag is unchanged (S-032, T-165).
+ * Emacs-like row of the agenda (S-031 FR-C2/C3, T-173): one monospace line plus
+ * the bold tags tail. The `agenda-row-*` tag is unchanged (S-032, T-165).
  *
- * Жесты (S-043 FR-7, T-249 — инверсия S-032): короткий тап открывает файл
- * БЕЗ сужения (скролл к строке заголовка), долгий тап даёт меню («Открыть
- * с фокусом», refile, properties). Пункт «Открыть» убран — покрыт тапом.
- *
- * В дневных группах TODAY/THIS_WEEK строка начинается с колонки времени
- * (S-039 FR-D): [timeText] (`H:MM`/`H:MM-H:MM`), выровненный вправо пробелами
- * до [timeColumnChars] — ширины самой длинной формы в группе (monospace).
- * Untimed-строки получают пустую колонку той же ширины; [timeColumnChars] = 0
- * — колонки нет. Колонка — часть единой зоны `combinedClickable` (FR-D5).
+ * Жесты (S-061 FR-4 ред. T-352): одиночный тап ставит point в символ под тапом
+ * (НЕ открывает), двойной тап открывает файл БЕЗ сужения, долгий тап даёт меню.
+ * Колонка времени (S-039 FR-D) и хвост тегов — вне канонического текста буфера;
+ * тап по ним клампится в начало/конец строки.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AgendaRow(
     entry: AgendaEntry,
-    /** Reference date of the overdue tag (S-031 FR-D1). */
     today: LocalDate,
-    /** `focus = false` — короткий тап (скролл к строке); `true` — с сужением (S-043 FR-7). */
     onOpen: (focus: Boolean) -> Unit,
     onRefile: (() -> Unit)? = null,
     onProperties: (() -> Unit)? = null,
-    /** Время строки (`H:MM`/диапазон); пусто для untimed (S-039 FR-D1). */
     timeText: String = "",
-    /** Ширина колонки времени в символах; 0 — колонка не рендерится. */
     timeColumnChars: Int = 0,
-    /** S-053 FR-5: строка под курсором повестки (hl-line-подобная подсветка). */
-    cursored: Boolean = false,
-    /** S-059 FR-3 (T-315): строка внутри активного региона. */
-    inRegion: Boolean = false,
+    pointCol: Int? = null,
+    regionCols: IntRange? = null,
+    onTap: (col: Int) -> Unit = {},
 ) {
     val faces = LocalOrgFaces.current
-    // S-030 NFR-4: the annotated text is memoized per entry/palette. The
-    // done style comes from entry.isDone (per-file, T-232) — part of entry.
-    val rowText = remember(entry, today, faces) {
-        AgendaRowText.row(entry, today, faces)
-    }
+    val rowText = remember(entry, today, faces) { AgendaRowText.row(entry, today, faces) }
     val tagsText = remember(entry.tags, faces) { AgendaRowText.tags(entry.tags, faces) }
+    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var textBounds by remember { mutableStateOf(Rect.Zero) }
+    val pointColor = MaterialTheme.colorScheme.primaryContainer
+    val display = remember(rowText, pointCol, regionCols, pointColor) {
+        withPointRegionSpans(rowText, pointCol, regionCols, pointColor, pointColor.copy(alpha = 0.45f))
+    }
     AgendaRowShell(
         entry = entry,
-        cursored = cursored,
-        inRegion = inRegion,
+        isSelected = pointCol != null,
+        regionCols = regionCols,
+        lineLength = rowText.length,
+        onTap = onTap,
         onOpen = onOpen,
         onRefile = onRefile,
         onProperties = onProperties,
+        textLayout = textLayout,
+        textBoundsWindow = textBounds,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (timeColumnChars > 0) {
-                // Monospace + padStart = выравнивание вправо, как Emacs
-                // `%2d:%02d` (S-039 FR-D1). Пустая колонка untimed-строки —
-                // пробелы той же ширины, невидимые для accessibility/тестов.
                 Text(
                     text = timeText.padStart(timeColumnChars),
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono)
@@ -2231,12 +2361,15 @@ private fun AgendaRow(
                 )
             }
             Text(
-                text = rowText,
+                text = display,
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono)
                     .compactLineHeight(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                onTextLayout = { textLayout = it },
+                modifier = Modifier
+                    .weight(1f)
+                    .onGloballyPositioned { textBounds = it.boundsInWindow() },
             )
             if (entry.tags.isNotEmpty()) {
                 Text(
@@ -2250,6 +2383,9 @@ private fun AgendaRow(
         }
     }
 }
+
+// S-061 (T-352): withPointRegionSpans/tapColumn extracted to
+// ui/list/BufferRowVisuals.kt — shared with the outline (same arithmetic).
 
 @Composable
 private fun sectionTitle(section: AgendaSection): String = when (section) {
@@ -2387,16 +2523,21 @@ private fun AgendaSearchPanel(
  * (спайк T-325), поэтому псевдонимы диспетчер пускает только с IME.
  */
 internal fun agendaKeymap(): Keymap = Keymaps.mode(KeyMode.AGENDA).apply {
-    // org-agenda: f/b — период (неделя); n/p/C-n/C-p/C-f/C-b — строки.
+    // org-agenda: f/b — период (неделя).
     bind(Chord(KeyCode.F), Binding.Command("next-week"))
     bind(Chord(KeyCode.B), Binding.Command("previous-week"))
-    bind(Chord(KeyCode.N), Binding.Command("next-row"))
-    bind(Chord(KeyCode.P), Binding.Command("previous-row"))
-    bind(Chord(KeyCode.N, ctrl = true), Binding.Command("next-row"))
-    bind(Chord(KeyCode.P, ctrl = true), Binding.Command("previous-row"))
-    bind(Chord(KeyCode.F, ctrl = true), Binding.Command("next-row"))
-    bind(Chord(KeyCode.B, ctrl = true), Binding.Command("previous-row"))
-    // S-051: `t` — org-todo на строке курсора; S-053 FR-11: RET — открыть.
+    // S-061 FR-3 (T-352): символьные/построчные движения point по offset-ам.
+    bind(Chord(KeyCode.N), Binding.Command("next-line"))
+    bind(Chord(KeyCode.P), Binding.Command("previous-line"))
+    bind(Chord(KeyCode.N, ctrl = true), Binding.Command("next-line"))
+    bind(Chord(KeyCode.P, ctrl = true), Binding.Command("previous-line"))
+    bind(Chord(KeyCode.F, ctrl = true), Binding.Command("forward-char"))
+    bind(Chord(KeyCode.B, ctrl = true), Binding.Command("backward-char"))
+    bind(Chord(KeyCode.A, ctrl = true), Binding.Command("beginning-of-line"))
+    bind(Chord(KeyCode.E, ctrl = true), Binding.Command("end-of-line"))
+    bind(Chord(KeyCode.F, alt = true), Binding.Command("forward-word"))
+    bind(Chord(KeyCode.B, alt = true), Binding.Command("backward-word"))
+    // S-051: `t` — org-todo на строке под point; S-053 FR-11: RET — открыть.
     bind(Chord(KeyCode.T), Binding.Command("org-todo"))
     bind(Chord(KeyCode.ENTER), Binding.Command("ret"))
     // S-057: C-l — recenter-top-bottom.

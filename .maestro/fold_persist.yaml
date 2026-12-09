@@ -57,12 +57,13 @@ name: "fold_persist: свёртка живёт между сессиями (S-04
 - assertNotVisible: ".*Задача один.*"
 - assertNotVisible: ".*Подзадача Бета.*"
 
-# Шаг A3: короткий тап по «Проект Альфа» → меню строки → «Развернуть поддерево»
+# Шаг A3: тап по «Проект Альфа» ставит point + RET → меню строки → «Развернуть поддерево»
 # (узел свёрнут STARTUP'ом, hasChildren → пункт «Развернуть»). Это мутация
 # folding → scheduleWrite (дебаунс ~1 с) + ON_STOP-flush при выходе (FR-2/FR-3).
 - tapOn:
     text: ".*Проект Альфа.*"
     index: 0
+- pressKey: ENTER
 - extendedWaitUntil:
     visible: "Развернуть поддерево"
     timeout: 15000

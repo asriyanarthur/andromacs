@@ -1,7 +1,7 @@
 # T-352: Повестка и outline на буфере — point/mark, тап, спаны
 
 - **ID:** T-352
-- **Статус:** `in-progress` (круг 4: OUTLINE + Maestro РЕАЛИЗОВАНЫ и зелёные — outline Robolectric 84/84, instrumented 138/138, Maestro 9/9 точечно; код в рабочем дереве НЕ закоммичен; впереди visual sanity + независимое ревью + коммит — см. «Точка возобновления»)
+- **Статус:** `in-progress` (круг 5: фиксы ревью round 1 — 3 major + 5 minor закрыты, 2 отложены с обоснованием; JVM 1348/0, outline Robolectric 85/85, instrumented 140/140, Maestro 11 флоу точечно; код в рабочем дереве НЕ закоммичен — впереди коммит после visual sanity WEEK-вида, см. «Точка возобновления»)
 - **Milestone / связь:** M83 / [S-061](../specs/S-061-buffer-lists.md) FR-2…FR-5, FR-7
 - **Движок (R-ENGINE):** `нативно`
 
@@ -71,6 +71,8 @@
 | 2026-12-09 | **Круг 1 (primary, qwen4max): буферная модель повестки реализована, JVM зелёные.** См. «Точка возобновления» ниже. Instrumented-миграция повестки частично, outline/Maestro не начаты. Круги: 1 (не завершён). |
 | 2026-12-09 | **Круг 2 (primary, qwen4max): instrumented-миграция повестки ЗАВЕРШЕНА, androidTest компилируется, 134/136 зелёные.** Мигрированы `AgendaScreenTest` (курсор/регион/recenter/ime/week + `itemTap`→doubleClick + `mxHeadingCommand`→waitUntil), `AgendaFocusRestorationTest`, `KeysReviewReproTest` (harness/lineOf/d13), `SharedKillRingFlowTest` (символьный регион: +1 `n` на каждый ассерт строки). ОСТАЛИСЬ 2 page-теста (дефекты миграции круга 1, см. ниже). Outline/Maestro не начаты. Круги: 2 (не завершён; причина доп. круга — дефект). |
 | 2026-12-09 | **Круг 3 (primary, qwen4max): 2 page-дефекта ИСПРАВЛЕНЫ, повестка 136/136 зелёная.** Корень: ветка резолва движений в `AgendaScreen.onHostCommand` перехватывала C-v/M-v как `EmacsMotion.SCROLL_UP/DOWN` ( point на pageLines=1), минуя `pageCursor` (скролл окна + кламп + журнал, S-058 FR-3) — реальный дефект, не флаки. Фикс main: исключить SCROLL_UP/DOWN из резолва движений. Фикс теста d12: harness reanchor-ит point по identity при reload (зеркало VM). `page_ctrlV…` усилен стражем «страница ≥ половины окна» + «M-v сохраняет point». Прогон: точечно 2/2, полный R-INSTR 5 классов **136/136** (2 м 04 с), JVM `:app`+`:core:editor` зелёные (15 с). Outline/Maestro не начаты. Круги: 3 (не завершён; причина доп. круга — дефект). |
+| 2026-12-09 | **Круг 5 (primary, qwen4max): фиксы независимого ревью round 1** (0 blocker / 3 major / 7 minor): D-1/D-2/D-3 (major) + D-4/D-5/D-6/D-9/D-10 исправлены, D-7/D-8 отложены (мониторинг гейта T-354 / dogfood M83). Новые стражи: reverse-M-w (instrumented), спаны заголовков секций (instrumented WEEK), `OutlinePageClampTest` (JVM, 3), `updateLocale` (JVM), меню-identity (Robolectric), восстановленные edge-блоки page-теста. Тест-онли уроки круга: harness `setRegionContent` без `onSetPoint` не видел движения point; exact-матчер заголовка → substring (ведущий пробел title-Text); merged-семантика склеивает region+foldDescription → unmerged-ассерт; старый edge-ассерт «строка перед курсором за экраном» был вакуумным (неверный формат тега) — честный страж сравнивает с контент-краем (listTop+padTop) и стоит СРАЗУ после C-v (после M-v окно уже вернулось). Прогоны: JVM 1348/0 (20 с), Robolectric 85/85 (11 с), instrumented 6 классов **140/140** (2 м 14 с), Maestro 11 флоу (00,35,39,39a,39b,75,80,85,87,98,fold_persist). Круги: 5 (причина доп. круга — ревью). |
+| 2026-12-09 | **Закрытие (primary, qwen4max): visual sanity PASS** (повестка+outline light/dark, спаны point/региона, баннеры в символах, M-w→clipboard, тап→point/ENTER→файл; overlay-баннер — существующий паттерн T-315). Пре-проверка R-PRE-REV пройдена (пути/testTags/журнал/запретные зоны). Независимое ревью R-REVIEW-IND запущено (вход: S-061 + T-352 + diff рабочего дерева). Урок среды: adb C-SPC ест Gboard → C-2 (testing-flaky п.35). |
 | 2026-12-09 | **Круг 4 (primary, qwen4max): OUTLINE + Maestro РЕАЛИЗОВАНЫ, всё зелёное.** Outline: буфер из flatten raw-slices (`ListBuffer`), point/mark/goalColumn/меню hoisted в `OutlineScreen`, движения + C-SPC/M-w/RET в `onHostCommand` (SCROLL_UP/DOWN исключены из резолва → `pageCursor`, урок круга 3), тап→point / двойной→меню, спаны point/региона со сдвигом «…», баннер региона в символах, `killRing` проведён через `OutlineRoute`→AppRoot. `withPointRegionSpans`/`tapColumn` вынесены в `ui/list/BufferRowVisuals.kt` (общие с повесткой). Maestro: `doubleTapOn` НЕ распознаётся Compose `combinedClickable` (тайминг между тапами) → миграция на **одиночный `tapOn` (ставит point) + `pressKey: ENTER`** (RET открывает меню/файл; план это санкционирует). Pending/long-press/occur/заголовки секций не тронуты. Прогоны: outline Robolectric **84/84** (+5 новых буферных тестов, 6 меню-тапов→doubleClick, pending→waitUntil), JVM повестки зелёные, instrumented **138/138** (повестка 136 + outline 2 IME, 2 м 14 с), Maestro **9/9** точечно (00,35,39,39a,39b,80,87,98,fold_persist). Код НЕ закоммичен (visual sanity + ревью впереди). Круги: 4 (не завершён; причина доп. круга — объём: outline/Maestro — отдельные этапы плана). |
 
 ## Точка возобновления (2026-12-09, круг 4 — реализация ЗАВЕРШЕНА, не закоммичено)
@@ -196,12 +198,49 @@
    pending-команды) — одиночный тап СОХРАНЁН (extendedWaitUntil покрывает задержку
    onClick). Long-press (`36`/`50`/`107`), occur-строки (`99`, T-353 не мигрирован),
    заголовки секций `75`/`85` — НЕ тронуты. Прогон `--only 00,35,39,39a,39b,80,87,98,fold_persist`.
-8. **ОСТАЛОСЬ перед закрытием T-352:** (а) visual sanity (UI-изменения: спаны/
-   баннеры/жесты outline) — `scripts/visual-sanity.sh`, анализ light/dark;
+8. **ОСТАЛОСЬ перед закрытием T-352:** (а) visual sanity — **ПРОЙДЕН 2026-12-09
+   20:13** (артефакты `build/visual-sanity/t352-agenda/`, `t352-outline-*.png`):
+   повестка light/dark без регрессий; тап ставит point (не открывает), `n/n`
+   двигают по строкам буфера, C-2+n/n → спан региона через строки + баннер
+   «Mark · регион 82» (СИМВОЛЫ), M-w снимает mark и кладёт копию в системный
+   буфер (подтверждено clipboard-подсказками Gboard); ENTER открывает файл.
+   Outline light/dark без регрессий: point-спан на первой строке, тап→point,
+   регион внутри многострочного slice + баннер «Mark · регион 141».
+   Overlay-баннер TopCenter перекрывает первую строку контента — СУЩЕСТВУЮЩИЙ
+   паттерн T-315 (повестка), outline повторяет санкционированный паттерн
+   (план п.6); не регресс T-352, отдельная задача при жалобе владельца.
+   Урок среды: adb C-SPC перехватывается Gboard → C-2 (testing-flaky п.35).
    (б) независимое ревью (R-REVIEW-IND) — L-задача; вход ревьюеру: спека S-061 +
-   контракт T-352 + `git diff` рабочего дерева (код НЕ закоммичен); (в) коммит КОДА
-   (только зелёным — уже зелёное) + docs. Деплой/полный гейт — на T-354 (M83).
+   контракт T-352 + `git diff` рабочего дерева (код НЕ закоммичен);
+   (в) коммит КОДА (только зелёным — уже зелёное) + docs. Деплой/полный гейт —
+   на T-354 (M83).
 9. Независимое ревью пакета M83 (R-REVIEW-IND) перед закрытием milestone (T-354).
+
+### Ревью round 1 (R-REVIEW-IND) и фиксы круга 5
+
+Отчёт: [T-352-round1-review.md](../reviews/T-352-round1-review.md) —
+0 blocker / 3 major / 7 minor. Вердикт: каркас буферной модели корректен
+(проекция, ellipsis-сдвиги, reanchor, SCROLL_UP/DOWN, NFR-1 keystroke, запреты).
+
+| ID | Severity | Решение круга 5 |
+|---|---|---|
+| D-1 | major | ИСПРАВЛЕНО: `copyRegionCommand` повестки ставит point в конец копии (`bounds.second` до снятия mark) — паритет с outline. Страж: `AgendaScreenTest.region_altW_reverseSelection_leavesPointAtCopyEnd`. |
+| D-2 | major | ИСПРАВЛЕНО: `AgendaSectionHeader` получает pointCol/regionCols; спаны на шевроне (col 0) и title-Text (сдвиг −1, пробел ведёт title-Text — регион без дыры); семантика selected/region как у shell. DISPLAY: шеврон+пробел — ОДИН Text (cols 0–1), title-Text остаётся "$title ($count)" (сдвиг −2): точные матчеры тестов и Maestro-regex (full-match!) не ломаются — первая редакция с ведущим пробелом title уронила 75/80/85 («Просрочено.*» anchored). Страж: `AgendaScreenTest.region_spansCoverSectionHeaders` (WEEK; contentDescription-ассерт на unmerged-дереве — merged склеивает region с foldDescription шеврона). |
+| D-3 | major | ИСПРАВЛЕНО: один split `rawText` на экран — `bufferRawLines` проброшен в `OutlineContent` параметром `rawLines` (второй `remember(rawText){lines()}` удалён). Замер памяти 400k — на гейте T-354. |
+| D-4 | minor | ИСПРАВЛЕНО: `rememberUpdatedState(buffer/rowStartOffsets)` в outline (паттерн повестки, урок D-12); `rowIndexOf/sliceLengthOf` читают свежую проекцию. Тест-репродьюсер (reload посреди анимации) не добавлен — гонка тайминга в harness; фикс статически зеркалит защищённую повестку. |
+| D-5 | minor | ИСПРАВЛЕНО: кламп страницы сохраняет local-offset ВНУТРИ slice; чистая `pageClampedOffset` + JVM-страж `OutlinePageClampTest` (3 теста). |
+| D-6 | minor | ИСПРАВЛЕНО: `AgendaViewModel.updateLocale` (locale/sectionTitleOf — var, кэш сбрасывается, point reanchor по той же строке с клампом колонки, mark снимается); Route синхронизирует `LaunchedEffect(bufferLocale, sectionTitles)`. Страж: `AgendaMarkRegionTest.updateLocale_rebuildsBufferAndReanchorsPoint`. |
+| D-7 | minor | ОТЛОЖЕН до гейта T-354 с мониторингом: Maestro 2.10 не имеет sleep-команды; детерминированный страж требует semantics-маркера point в приложении (правка вне объёма круга). 9/9 зелёные дважды; при флейке на гейте — маркер + extendedWaitUntil. |
+| D-8 | minor | ОТЛОЖЕН (предел спан-каретки, санкционирован спекой): конец строки == последний символ, пустая строка без каретки. Проверить на dogfood M83; при жалобе — отдельная задача (визуал каретки). |
+| D-9 | minor | ИСПРАВЛЕНО: восстановлены edge-блоки page-теста (кламп не «слишком рано», второй M-v к началу → последние целиком видимые, 60 страниц до конца + инертность у края, M-v с конца). `page_withoutPoint…` ПЕРЕИМЕНОВАН в `page_initialPointOnHeader_scrollsTheWindow_andClampsPoint`: в буферной модели point=0 — существующий point (null-курсора S-058 §8 нет), страница клампит его к видимой строке (FR-3), ассерты «прижат вперёд / не прыгнул в конец». Harness `setRegionContent` получил `onSetPoint` (без него D-1-страж не видел движения point). |
+| D-10 | minor | ИСПРАВЛЕНО: identity владельца меню — содержимое slice на момент открытия (`menuRowSignature`); при пересборке меню закрывается, если строка с прежним startLine исчезла ИЛИ её slice изменился. Страж: `OutlineScreenRobolectricTest.rowMenu_closesWhenOwnerRowShiftsOnReload`. |
+
+Наблюдения ревью вне дефектов: `ListBuffer.lineLength` на пустом буфере
+(код T-351) — кламп в T-353; harness `KeysReviewReproTest.onMove` без
+goalColumn — синхронизировать при усилении покрытия; outline point/mark не
+переживают выход с экрана (санкционировано hoisting-решением круга 4);
+автоскролл outline ставит начало slice к верху viewport — проверить на
+dogfood M83.
 
 ### Паттерны миграции тестов (установлены в круге 1)
 

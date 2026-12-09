@@ -3,6 +3,8 @@ package com.example.andromacs.feature.agenda
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.andromacs.core.editor.EmacsMotion
+import com.example.andromacs.core.editor.ListBuffer
 import com.example.andromacs.core.emacs.AgendaSource
 import com.example.andromacs.core.emacs.EmacsAgendaSource
 import com.example.andromacs.core.emacs.EmacsAgendaLoad
@@ -16,8 +18,6 @@ import com.example.andromacs.core.parser.AgendaGroups
 import com.example.andromacs.core.parser.AgendaDayGroup
 import com.example.andromacs.core.parser.AgendaSection
 import com.example.andromacs.core.parser.AgendaSectionData
-import com.example.andromacs.ui.list.ListCursor
-import com.example.andromacs.ui.theme.OrgFaces
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalTime
+import java.util.Locale
 
 /** Why a custom org-query could not be shown (T-055). */
 enum class AgendaQueryProblem {
@@ -100,17 +101,19 @@ data class AgendaUiState(
      */
     val now: LocalTime? = null,
     /**
-     * Row cursor of the agenda (S-053 FR-2/FR-8, T-288): the `LazyColumn` key
-     * of the row (`<view/section>-<filePath>:<startLine>`), `null` — no cursor
-     * yet. Lives in the state so it survives reloads, view-mode switches and
-     * filters; the screen paints the row and the keyboard layer moves it.
+     * Character point of the agenda buffer (S-061 FR-3, T-352): an offset into
+     * the canonical line text ([AgendaBufferText]), `0` on an empty buffer.
+     * Lives in the state so it survives reloads, view-mode switches and filters
+     * (re-anchored by entry identity, S-053 FR-8); the screen projects it to a
+     * row/column for the caret span and the keyboard layer moves it.
      */
-    val cursorKey: String? = null,
+    val point: Int = 0,
     /**
-     * Mark-строка региона повестки (S-059 FR-3, T-315): layout-ключ строки,
-     * `null` — региона нет. Регион = `[cursorKey, markKey]` по строкам.
+     * Mark offset of the agenda region (S-059 FR-3, S-061 FR-3): `null` — no
+     * region. The region is `[min(mark, point), max(mark, point))` in buffer
+     * characters; `M-w` copies that text. Cleared on a data/layout rebuild.
      */
-    val markKey: String? = null,
+    val mark: Int? = null,
 ) {
     /**
      * Sections visible in the selected view mode (T-249); empty sections are
@@ -161,6 +164,14 @@ class AgendaViewModel(
     private val indexStatusStore: IndexStatusStore? = null,
     /** Mirror syncs (T-040/T-129); `null` → no subscription (tests). */
     private val mirrorStatusStore: MirrorStatusStore? = null,
+    /** Locale of the day headers in the buffer text (S-061 FR-2, T-352). */
+    private var locale: Locale = Locale.getDefault(),
+    /**
+     * Section titles of the buffer's section-header lines (S-061 FR-2). The
+     * route injects the resolved resources; the default keeps tests pure.
+     * Updated by [updateLocale] on configuration change (review T-352 D-6).
+     */
+    private var sectionTitleOf: (AgendaSection) -> String = AgendaBufferText::defaultSectionTitle,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -175,10 +186,82 @@ class AgendaViewModel(
     private var refreshDebounceJob: Job? = null
 
     /**
-     * Row index of the cursor at the last known layout (S-053 FR-8): the
-     * fallback anchor when the cursor's row disappears on a reload.
+     * Memoized layout + buffer of the last seen state (S-061 FR-2/NFR-2,
+     * T-352): rebuilt only when a layout-affecting field changes (data, view,
+     * week, day, `now`, folding) — never on a keystroke. The screen builds the
+     * same buffer from the same pure builder, so render and navigation agree.
      */
-    private var lastCursorIndex: Int? = null
+    private data class LayoutKey(
+        val groups: AgendaGroups,
+        val viewMode: AgendaViewMode,
+        val weekOffset: Int,
+        val today: LocalDate,
+        val now: LocalTime?,
+        val collapsed: Set<AgendaSection>,
+    )
+
+    private var cachedKey: LayoutKey? = null
+    private var cachedItems: List<AgendaLayoutItem> = emptyList()
+    private var cachedBuffer: ListBuffer = ListBuffer(emptyList())
+    private var cachedRowLines: List<Int> = emptyList()
+
+    private fun ensureCache(state: AgendaUiState) {
+        val key = LayoutKey(
+            state.groups, state.viewMode, state.weekOffset,
+            state.today, state.now, state.collapsedSections,
+        )
+        if (cachedKey != key) {
+            cachedItems = AgendaLayout.items(state)
+            cachedBuffer = ListBuffer(
+                AgendaBufferText.lines(cachedItems, state, locale, sectionTitleOf),
+            )
+            cachedRowLines = AgendaBufferText.rowLineIndices(cachedItems)
+            cachedKey = key
+        }
+    }
+
+    /** Layout items of [state] (memoized). */
+    fun layoutOf(state: AgendaUiState): List<AgendaLayoutItem> {
+        ensureCache(state); return cachedItems
+    }
+
+    /** Character buffer of [state] (memoized). */
+    fun bufferOf(state: AgendaUiState): ListBuffer {
+        ensureCache(state); return cachedBuffer
+    }
+
+    /** Buffer-line indices of the task rows of [state] (memoized). */
+    fun rowLineIndicesOf(state: AgendaUiState): List<Int> {
+        ensureCache(state); return cachedRowLines
+    }
+
+    /** Goal column of consecutive vertical moves (Emacs semantics, S-047). */
+    private var goalColumn: Int? = null
+
+    /**
+     * Configuration change (review T-352 D-6): the VM outlives the composition
+     * (ViewModelStore), but the buffer's locale/section titles must follow the
+     * screen — otherwise after a language switch the VM offsets and the screen
+     * buffer diverge (S-061 FR-2: render and navigation agree). The layout is
+     * unchanged, only header strings differ: point reanchors at the same buffer
+     * line with the column clamped, mark drops (S-061 §8).
+     */
+    fun updateLocale(locale: Locale, sectionTitleOf: (AgendaSection) -> String) {
+        if (locale == this.locale && sectionTitleOf === this.sectionTitleOf) return
+        val previous = _state.value
+        val prevPos = bufferOf(previous).positionOf(previous.point)
+        this.locale = locale
+        this.sectionTitleOf = sectionTitleOf
+        cachedKey = null
+        val nextBuffer = bufferOf(previous)
+        val point = if (prevPos.row >= nextBuffer.lineCount) {
+            nextBuffer.clamp(previous.point)
+        } else {
+            nextBuffer.offsetOf(prevPos.row, minOf(prevPos.col, nextBuffer.lineLength(prevPos.row)))
+        }
+        goalColumn = null
+        _state.value = previous.copy(point = point, mark = null)
+    }
 
     /**
      * Monotonic count of subscription invalidations (index pass / mirror sync)
@@ -298,7 +381,7 @@ class AgendaViewModel(
             loadedWeekSpan = weekSpan
             baseGroups = groups
             val filtered = AgendaFilters.apply(groups, filter)
-            _state.value = withReanchoredCursor(
+            _state.value = reanchored(
                 previous = _state.value,
                 next = _state.value.copy(
                     loading = false,
@@ -347,13 +430,13 @@ class AgendaViewModel(
 
     private fun applyFilter(filter: AgendaFilter) {
         val previous = _state.value
-        val previousIndex = lastCursorIndex
-            ?: AgendaCursor.indexOf(AgendaLayout.items(previous), previous.cursorKey)
-        _state.value = previous.copy(
-            filter = filter,
-            groups = AgendaFilters.apply(baseGroups, filter),
+        _state.value = reanchored(
+            previous = previous,
+            next = previous.copy(
+                filter = filter,
+                groups = AgendaFilters.apply(baseGroups, filter),
+            ),
         )
-        _state.value = reanchorTo(_state.value, previous, previousIndex)
         // A tag change reloads the groups; the default view is native (S-042).
         if (previous.filter.tags != filter.tags) refresh()
     }
@@ -410,9 +493,9 @@ class AgendaViewModel(
                 is EmacsAgendaLoad.Loaded -> {
                     baseGroups = result.groups
                     // D-2 (S-053 review): the engine answer REPLACES the list —
-                    // re-anchor the cursor like refresh() does (FR-8/US-6),
-                    // otherwise it dangles on a key that no longer exists.
-                    withReanchoredCursor(
+                    // re-anchor point like refresh() does (FR-8/US-6),
+                    // otherwise it dangles on a row that no longer exists.
+                    reanchored(
                         previous = _state.value,
                         next = _state.value.copy(
                             loading = false,
@@ -494,25 +577,8 @@ class AgendaViewModel(
             attributes = mapOf("mode" to viewMode.name.lowercase()),
         )
         val previous = _state.value
-        val previousIndex = AgendaCursor.indexOf(
-            AgendaLayout.items(previous),
-            previous.cursorKey,
-        )
-        val next = previous.copy(viewMode = viewMode)
-        val nextItems = AgendaLayout.items(next)
-        val previousEntry = cursorEntryOf(previous)
-        // S-053 FR-8: the cursor follows its entry into the new mode.
-        val reanchored = AgendaCursor.reanchor(
-            items = nextItems,
-            currentKey = previous.cursorKey,
-            previousIndex = previousIndex,
-            currentDate = previousEntry?.dueDate,
-        )
-        // D-3 (S-053 review): the fallback ordinal must belong to the NEW
-        // layout, otherwise the next reload clamps to a position from the mode
-        // the cursor no longer lives in.
-        lastCursorIndex = AgendaCursor.indexOf(nextItems, reanchored).takeIf { it >= 0 }
-        _state.value = next.copy(cursorKey = reanchored)
+        // S-053 FR-8 / S-061 FR-3: point follows its entry into the new mode.
+        _state.value = reanchored(previous, previous.copy(viewMode = viewMode))
     }
 
     /** Week navigation (S-043 FR-13, T-249): one week back / forward. */
@@ -530,14 +596,16 @@ class AgendaViewModel(
      * would drop out of query mode).
      */
     private fun shiftWeek(delta: Int) {
-        val offset = _state.value.weekOffset + delta
-        _state.value = _state.value.copy(weekOffset = offset)
+        val previous = _state.value
+        val offset = previous.weekOffset + delta
+        val next = previous.copy(weekOffset = offset)
+        _state.value = next
         AppLog.event(
             "ui.agenda.week_shift",
             attributes = mapOf("offset" to offset.toString()),
         )
-        if (!_state.value.queryActive && maxOf(1, offset + 1) != loadedWeekSpan) refresh()
-        else _state.value = withReanchoredCursor(_state.value, _state.value)
+        if (!next.queryActive && maxOf(1, offset + 1) != loadedWeekSpan) refresh()
+        else _state.value = reanchored(previous, next)
     }
 
     /**
@@ -556,7 +624,6 @@ class AgendaViewModel(
         )
         val collapsed = _state.value.collapsedSections
         val previous = _state.value
-        val previousIndex = AgendaCursor.indexOf(AgendaLayout.items(previous), previous.cursorKey)
         val next = previous.copy(
             collapsedSections = if (section in collapsed) {
                 collapsed - section
@@ -564,9 +631,9 @@ class AgendaViewModel(
                 collapsed + section
             },
         )
-        // S-053 FR-8: collapsing hides the section's rows — the cursor must not
+        // S-053 FR-8: collapsing hides the section's rows — point must not
         // stay on an invisible row.
-        _state.value = reanchorTo(next, previous, previousIndex)
+        _state.value = reanchored(previous, next)
     }
 
     fun retry() {
@@ -581,219 +648,187 @@ class AgendaViewModel(
     // ---- Row cursor (S-053, T-288) --------------------------------------
 
     /**
-     * Moves the row cursor by [delta] rows (S-053 FR-2): `+1` — next row,
-     * `-1` — previous row, no wrap-around. Without a cursor the first press
-     * lands on the first (forward) or last (backward) row. Rows only — day and
-     * section headers are skipped by construction of [AgendaLayout].
+     * Moves point by an Emacs motion (S-061 FR-3, T-352) over the buffer
+     * offsets — `forward-char`/`backward-char`, `next-line`/`previous-line`
+     * (goal column kept), `beginning/end-of-line`, `forward/backward-word`,
+     * `beginning/end-of-buffer`. Pages (`C-v`/`M-v`) scroll the WINDOW and clamp
+     * point separately (T-311, the screen's `pageCursor`).
      *
-     * Journal: `ui.agenda.key` with `command=next-row|previous-row`,
-     * `source` (keyboard path) and `boundary=true` when the cursor sits on an
-     * edge. No paths or titles — privacy (S-053 §9).
+     * Journal: `ui.agenda.key command=<logName> source=…`, `boundary=true` when
+     * point sat on an edge and did not move. An empty buffer is inert — nothing
+     * moves and nothing is journalled (S-053 §7, D-6). No paths/titles (§9).
+     * Returns the new point, or `null` when the buffer is empty.
      */
-    fun moveCursor(
-        delta: Int,
+    fun move(
+        command: EmacsMotion.Command,
         source: String = "hardware",
-        command: String? = null,
-    ): String? {
+        pageLines: Int = 1,
+    ): Int? {
         val current = _state.value
-        val items = AgendaLayout.items(current)
-        // D-6 (S-053 review): an empty agenda has no cursor — keys are inert
-        // and nothing is journalled (§7).
-        if (AgendaCursor.rowKeys(items).isEmpty()) {
-            if (current.cursorKey != null) {
-                _state.value = current.copy(cursorKey = null)
-            }
-            return null
-        }
-        // Index of the row the cursor is on, before the move — the fallback
-        // anchor if the row disappears on the next reload.
-        val previousIndex = AgendaCursor.indexOf(items, current.cursorKey)
-        val result = AgendaCursor.move(items, current.cursorKey, delta)
-        _state.value = current.copy(cursorKey = result.key)
-        lastCursorIndex = AgendaCursor.indexOf(items, result.key).takeIf { it >= 0 }
-            ?: previousIndex
+        val buffer = bufferOf(current)
+        if (buffer.lineCount == 0) return null
+        val before = current.point
+        val result = EmacsMotion.move(
+            document = buffer,
+            offset = before,
+            command = command,
+            goalColumn = goalColumn,
+            pageLines = pageLines,
+        )
+        goalColumn = result.goalColumn
+        _state.value = current.copy(point = result.offset)
         AppLog.event(
             "ui.agenda.key",
             attributes = buildMap {
-                put("command", command ?: if (delta < 0) "previous-row" else "next-row")
+                put("command", command.logName)
                 put("source", source)
-                if (result.boundary) put("boundary", "true")
+                if (result.offset == before) put("boundary", "true")
             },
         )
-        return result.key
+        return result.offset
     }
-
-    /** Entry under the cursor of [state] (S-053 FR-3), or `null`. */
-    fun cursorEntryOf(state: AgendaUiState): com.example.andromacs.core.parser.AgendaEntry? {
-        val key = state.cursorKey ?: return null
-        return AgendaLayout.items(state)
-            .filterIsInstance<AgendaLayoutItem.Row>()
-            .firstOrNull { it.key == key }
-            ?.entry
-    }
-
-    /** Places the cursor on [key] (a layout row key) when such a row exists. */
-    fun setCursor(key: String?) {
-        val items = AgendaLayout.items(_state.value)
-        val valid = key != null && AgendaCursor.rowKeys(items).contains(key)
-        lastCursorIndex = if (valid) AgendaCursor.indexOf(items, key) else lastCursorIndex
-        _state.value = _state.value.copy(cursorKey = if (valid) key else null)
-    }
-
-    fun clearCursor() {
-        lastCursorIndex = null
-        _state.value = _state.value.copy(cursorKey = null)
-    }
-
-    // --- mark/region повестки (S-059 FR-3/FR-4, T-315) ---------------------
-
-    /** Строки списка в порядке отображения (ключи настоящих строк, без заголовков). */
-    private fun rowKeys(state: AgendaUiState): List<String> =
-        AgendaCursor.rowKeys(AgendaLayout.items(state))
 
     /**
-     * `C-SPC` повестки (S-059 FR-2/FR-3): mark = строка под курсором; без
-     * курсора — первая строка (Emacs: mark в point). `false` — списка нет.
+     * Places point at a buffer [offset] (tap, search jump, page clamp — S-061
+     * FR-4). Clamped to the buffer; does not touch mark (the caller clears it
+     * for a tap/search jump, S-059 FR-2). Resets the vertical goal column.
+     */
+    fun setPoint(offset: Int) {
+        val buffer = bufferOf(_state.value)
+        goalColumn = null
+        _state.value = _state.value.copy(point = buffer.clamp(offset))
+    }
+
+    /** Entry of the task row under point of [state] (S-053 FR-3), or `null`. */
+    fun cursorEntryOf(state: AgendaUiState): com.example.andromacs.core.parser.AgendaEntry? {
+        val line = bufferOf(state).rowOf(state.point)
+        return (layoutOf(state).getOrNull(line) as? AgendaLayoutItem.Row)?.entry
+    }
+
+    // --- mark/region повестки (S-059 FR-3/FR-4, S-061 FR-3, T-352) -----------
+
+    /**
+     * `C-SPC` повестки (S-059 FR-2): mark = point (Emacs). Повторный снимает
+     * регион (`deactivate-mark`). `false` — буфер пуст.
      */
     fun setMark(): Boolean {
         val current = _state.value
-        val rows = rowKeys(current)
-        if (rows.isEmpty()) return false
-        if (current.markKey != null) {
-            // Emacs `deactivate-mark`: повторный C-SPC снимает регион
-            // (dogfood-вопрос 2026-12-06: активный регион «залипал»).
-            _state.value = current.copy(markKey = null)
+        if (bufferOf(current).lineCount == 0) return false
+        if (current.mark != null) {
+            _state.value = current.copy(mark = null)
             return true
         }
-        val anchor = current.cursorKey?.takeIf { it in rows } ?: rows.first()
-        _state.value = current.copy(cursorKey = anchor, markKey = anchor)
-        lastCursorIndex = AgendaCursor.indexOf(AgendaLayout.items(current), anchor)
-            .takeIf { it >= 0 }
+        _state.value = current.copy(mark = current.point)
         return true
     }
 
     /** Снимает регион повестки (S-059 FR-2: `C-g`, тап, смена экрана). */
     fun clearMark() {
-        if (_state.value.markKey == null) return
-        _state.value = _state.value.copy(markKey = null)
+        if (_state.value.mark == null) return
+        _state.value = _state.value.copy(mark = null)
     }
 
     /** Whether a region is active in the agenda (S-059 FR-3). */
-    val markActive: Boolean get() = _state.value.markKey != null
+    val markActive: Boolean get() = _state.value.mark != null
 
     /**
-     * Строки региона повестки `[markKey, cursorKey]` INCLUSIVE, либо `null` —
-     * региона нет. Порядок нормализован; устаревшие ключи прижимаются.
+     * Ordered `[from, to)` buffer offsets of the region, or `null` — no mark.
+     * The character count of the region is `to - from` (S-061 §7 banner).
      */
-    fun regionRowsOf(state: AgendaUiState): IntRange? {
-        val mark = state.markKey ?: return null
-        return ListCursor.regionRows(rowKeys(state), mark, state.cursorKey)
+    fun regionBounds(): Pair<Int, Int>? {
+        val mark = _state.value.mark ?: return null
+        val point = _state.value.point
+        return minOf(mark, point) to maxOf(mark, point)
     }
 
     /**
-     * Текст региона (S-059 FR-4): для каждой строки диапазона — её
-     * **отображаемый** текст Emacs-формата строки повестки (`AgendaWeekText`
-     * / `AgendaRowText` без faces), строка на запись. Копия берётся из модели,
-     * а не из Compose (S-059 NFR-1). `null` — региона нет / списка нет.
+     * Текст региона (S-059 FR-4, S-061 FR-3): `buffer.text(from, to)` — символы
+     * с `\n` между строками, как Emacs. Копия из модели, не из Compose
+     * (S-059 NFR-1). `null` — региона нет.
      */
-    fun regionText(faces: OrgFaces): String? {
+    fun regionText(): String? {
+        val (from, to) = regionBounds() ?: return null
+        return bufferOf(_state.value).text(from, to)
+    }
+
+    /**
+     * Отображаемый текст каждой строки задачи (S-058 FR-5, T-312) — корпус
+     * литерального isearch повестки, в порядке отображения (без заголовков).
+     */
+    fun rowTexts(): List<String> {
         val state = _state.value
-        val rows = regionRowsOf(state) ?: return null
-        val items = AgendaLayout.items(state).filterIsInstance<AgendaLayoutItem.Row>()
-        if (items.isEmpty()) return null
-        val byRow = items
-        // reindex: region rows are row ordinals; map them to the row objects.
-        val ordered = AgendaCursor.rowKeys(AgendaLayout.items(state))
-        val text = rows.mapNotNull { index ->
-            val key = ordered.getOrNull(index) ?: return@mapNotNull null
-            byRow.firstOrNull { it.key == key }?.let { row ->
-                rowTextOf(row, state, faces)
-            }
-        }
-        if (text.isEmpty()) return null
-        return text.joinToString("\n")
+        val buffer = bufferOf(state)
+        return rowLineIndicesOf(state).map { buffer.lines[it] }
     }
 
-    /**
-     * Отображаемый текст каждой строки списка (S-058 FR-5, T-312) — для
-     * литерального isearch повестки: тот же Emacs-формат строки, что копирует
-     * [regionText] (заголовок, категория, лидер), в порядке отображения.
-     * Текст берётся из модели, не из Compose (S-059 NFR-1).
-     */
-    fun rowTexts(faces: OrgFaces): List<String> {
-        val state = _state.value
-        return AgendaLayout.items(state).filterIsInstance<AgendaLayoutItem.Row>().map { row ->
-            rowTextOf(row, state, faces)
-        }
-    }
-
-    private fun rowTextOf(
-        row: AgendaLayoutItem.Row,
-        state: AgendaUiState,
-        faces: OrgFaces,
-    ): String = if (state.viewMode == AgendaViewMode.DATES) {
-        AgendaWeekText.row(
-            entry = row.entry,
-            categoryWidth = row.categoryWidth,
-            timeCell = row.timeCell,
-            leader = row.leader,
-            leaderFace = row.leaderFace,
-            faces = faces,
-        ).text
-    } else {
-        AgendaRowText.row(row.entry, state.today, faces).text
-    }
-
-    /** Entry under the cursor, or `null`. */
+    /** Entry under point, or `null`. */
     fun cursorEntry(): com.example.andromacs.core.parser.AgendaEntry? =
         cursorEntryOf(_state.value)
 
     /**
-     * Places the cursor on the first row when it has none (S-053 FR-9): the
-     * agenda opens in the editable mode, so `f`/`b`/`t` work right away.
+     * `t` fallback (S-053 FR-3): point sits on a header / there is no entry —
+     * place it on the first task row and journal `org-todo` (the pre-T-352
+     * `moveCursor(+1, command="org-todo")`). Empty buffer → inert.
      */
-    private fun cursorFirstRow(state: AgendaUiState): AgendaUiState {
-        if (state.cursorKey != null) return state
-        val items = AgendaLayout.items(state)
-        val first = items.firstOrNull { it is AgendaLayoutItem.Row } ?: return state
-        lastCursorIndex = AgendaCursor.indexOf(items, first.key).takeIf { it >= 0 }
-        return state.copy(cursorKey = first.key)
+    fun placePointForTodo(source: String) {
+        val state = _state.value
+        val lines = rowLineIndicesOf(state)
+        if (lines.isEmpty()) return
+        setPoint(bufferOf(state).offsetOf(lines.first(), 0))
+        AppLog.event(
+            "ui.agenda.key",
+            attributes = mapOf("command" to "org-todo", "source" to source),
+        )
     }
 
     /**
-     * Re-anchors the cursor after the list was rebuilt (S-053 FR-8): same row
-     * key → same place; the entry moved to another section/view → follow the
-     * entry; the entry is gone (became DONE, filtered out, its day left the
-     * window) → clamp by the last known row index.
+     * Re-anchors point after the list was rebuilt (S-053 FR-8 / S-061 FR-3,
+     * T-352) and clears mark (S-061 §8 edge «смена данных»). Same row key →
+     * same place (column kept, clamped); the entry moved to another section/day
+     * → follow it; the entry is gone → clamp by the previous task-row ordinal;
+     * point was on a header → clamp the offset. First load / empty→nonempty →
+     * the first task row (S-053 FR-9).
      */
-    private fun withReanchoredCursor(
-        previous: AgendaUiState,
-        next: AgendaUiState,
-    ): AgendaUiState {
-        // S-053 FR-9 (ред. 2026-12-03): the agenda opens in the editable mode —
-        // the first row is cursored as soon as the list has rows.
-        if (previous.cursorKey == null) return cursorFirstRow(next)
-        val previousIndex = lastCursorIndex
-            ?: AgendaCursor.indexOf(AgendaLayout.items(previous), previous.cursorKey)
-        return reanchorTo(next, previous, previousIndex)
-    }
+    private fun reanchored(previous: AgendaUiState, next: AgendaUiState): AgendaUiState =
+        next.copy(point = reanchorPoint(previous, next), mark = null)
 
-    /** Applies [AgendaCursor.reanchor] to [next] using [previousIndex] as fallback. */
-    private fun reanchorTo(
-        next: AgendaUiState,
-        previous: AgendaUiState,
-        previousIndex: Int,
-    ): AgendaUiState {
-        if (previous.cursorKey == null) return cursorFirstRow(next)
-        val items = AgendaLayout.items(next)
-        val key = AgendaCursor.reanchor(
-            items = items,
-            currentKey = previous.cursorKey,
-            previousIndex = previousIndex,
-            currentDate = cursorEntryOf(previous)?.dueDate,
-        )
-        lastCursorIndex = AgendaCursor.indexOf(items, key).takeIf { it >= 0 }
-        return next.copy(cursorKey = key)
+    private fun reanchorPoint(previous: AgendaUiState, next: AgendaUiState): Int {
+        val prevItems = layoutOf(previous)
+        val prevBuffer = bufferOf(previous)
+        val nextItems = layoutOf(next)
+        val nextBuffer = bufferOf(next)
+        val nextRowLines = rowLineIndicesOf(next)
+        if (nextRowLines.isEmpty()) return 0
+        val prevRowLines = rowLineIndicesOf(previous)
+        // First load / empty→nonempty: the agenda opens on its first task row.
+        if (prevRowLines.isEmpty()) return nextBuffer.offsetOf(nextRowLines.first(), 0)
+
+        val prevPos = prevBuffer.positionOf(previous.point)
+        val prevRow = prevItems.getOrNull(prevPos.row) as? AgendaLayoutItem.Row
+            // Point sat on a header/grid line: no identity — clamp the offset.
+            ?: return nextBuffer.clamp(previous.point)
+        val prevCol = prevPos.col
+
+        fun offsetAt(index: Int): Int =
+            nextBuffer.offsetOf(index, minOf(prevCol, nextBuffer.lineLength(index)))
+
+        // 1) The same row key survives the rebuild.
+        val sameKey = nextItems.indexOfFirst { it.key == prevRow.key }
+        if (sameKey >= 0) return offsetAt(sameKey)
+        // 2) The entry moved to another section/day — follow its identity,
+        //    preferring the row of the same due date (engine rows repeat).
+        val identity = AgendaLayout.rowKeyOf(prevRow.entry)
+        val prevDate = prevRow.entry.dueDate
+        val candidates = nextItems.withIndex().filter { (_, item) ->
+            item is AgendaLayoutItem.Row && AgendaLayout.rowKeyOf(item.entry) == identity
+        }
+        (candidates.firstOrNull { (_, item) ->
+            (item as AgendaLayoutItem.Row).entry.dueDate == prevDate
+        } ?: candidates.firstOrNull())?.let { (index, _) -> return offsetAt(index) }
+        // 3) The entry is gone: clamp by the previous task-row ordinal.
+        val prevOrdinal = prevRowLines.indexOf(prevPos.row).coerceAtLeast(0)
+        val line = nextRowLines[prevOrdinal.coerceIn(0, nextRowLines.lastIndex)]
+        return nextBuffer.offsetOf(line, 0)
     }
 
     companion object {
@@ -819,6 +854,8 @@ class AgendaViewModel(
             emacsAgendaSource: EmacsAgendaSource? = null,
             indexStatusStore: IndexStatusStore? = null,
             mirrorStatusStore: MirrorStatusStore? = null,
+            locale: Locale = Locale.getDefault(),
+            sectionTitleOf: (AgendaSection) -> String = AgendaBufferText::defaultSectionTitle,
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -831,6 +868,8 @@ class AgendaViewModel(
                         emacsAgendaSource = emacsAgendaSource,
                         indexStatusStore = indexStatusStore,
                         mirrorStatusStore = mirrorStatusStore,
+                        locale = locale,
+                        sectionTitleOf = sectionTitleOf,
                     ) as T
                 }
             }

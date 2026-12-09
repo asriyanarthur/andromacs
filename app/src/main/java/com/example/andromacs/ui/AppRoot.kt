@@ -1214,6 +1214,8 @@ internal fun AppRoot(
                 exportRepository = container.emacsExportRepository,
                 refreshKey = outlineRefresh,
                 todoKeywords = todoKeywords,
+                // S-061 (T-352): M-w outline кладёт регион в общий kill-ring.
+                killRing = container.killRing,
                 occurController = outlineOccurController,
                 onOpenOccur = { push(Screen.Occur) },
                 // S-041 FR-M2 (T-240): sheet буферов и kill текущего буфера

@@ -158,6 +158,19 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlin.math.abs
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.TextLayoutResult
+import com.example.andromacs.core.editor.EmacsMotion
+import com.example.andromacs.core.editor.ListBuffer
+import com.example.andromacs.ui.edit.KillRing
+import com.example.andromacs.ui.keys.PageScroll
+import com.example.andromacs.ui.list.tapColumn
+import com.example.andromacs.ui.list.withPointRegionSpans
 
 /**
  * Outline screen route (S-004 FR-7/FR-8, T-025).
@@ -314,6 +327,13 @@ fun OutlineRoute(
      * настройки и запись в DataStore. Дефолт — no-op (прямые вызовы/тесты).
      */
     onToggleTruncateLines: () -> Unit = {},
+    /**
+     * Сессионный kill-ring приложения (S-059 NFR-2, T-322; S-061 T-352): `M-w`
+     * outline кладёт копию символьного региона в общий ring (AppContainer),
+     * откуда редактор вставляет `C-y`. `null` (прямые вызовы/тесты) — только
+     * системный буфер, как у повестки до проводки.
+     */
+    killRing: KillRing? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: OutlineViewModel = viewModel(
@@ -600,6 +620,7 @@ fun OutlineRoute(
         // S-045 FR-C2.1 (T-258): общий диспетчер org-clocktable.
         onClocktable = onClocktable,
         listState = listState,
+        killRing = killRing,
         modifier = modifier,
     )
 
@@ -840,6 +861,11 @@ fun OutlineScreen(
     truncateLinesEnabled: Boolean = false,
     /** M-x `toggle-truncate-lines` из outline (S-048 FR-1b, T-281). */
     onToggleTruncateLines: () -> Unit = {},
+    /**
+     * Сессионный kill-ring (S-059 NFR-2, T-322; S-061 T-352): `M-w` outline
+     * кладёт символьный регион в общий ring. `null` — только системный буфер.
+     */
+    killRing: KillRing? = null,
     modifier: Modifier = Modifier,
 ) {
     var engineDialogOpen by remember { mutableStateOf(false) }
@@ -1176,6 +1202,169 @@ fun OutlineScreen(
     val hostController = remember { KeyHostController("outline", outlineKm) }
     val dialogOpenNow = mxSheetOpen || narrowDialogOpen || engineDialogOpen
 
+    // --- S-061 (T-352): буферная модель outline ------------------------------
+    // Буфер = flatten raw-slices видимых строк (OutlineFaceText.rawSlice, БЕЗ
+    // ellipsis в тексте буфера). Пересборка только при смене данных/фолдинга
+    // (NFR-1): rows/rawText меняются → новые slices → новый ListBuffer.
+    val bufferRawText = (state as? OutlineState.Loaded)?.rawText
+    val bufferRawLines = remember(bufferRawText) { bufferRawText?.lines() ?: emptyList() }
+    val rowSlices = remember(rows, bufferRawLines) {
+        rows.map { entry -> OutlineFaceText.rawSlice(bufferRawLines, entry.headline) }
+    }
+    val buffer = remember(rowSlices) { ListBuffer(rowSlices.flatten()) }
+    // Кумулятивные offset-ы начала каждого элемента rows в буфере (проекция
+    // row↔offset): между строками буфера всегда один `\n`, включая стык rows.
+    val rowStartOffsets = remember(rowSlices) {
+        IntArray(rowSlices.size).also { acc ->
+            var at = 0
+            for (i in rowSlices.indices) {
+                acc[i] = at
+                at += rowSlices[i].sumOf { line -> line.length + 1 }
+            }
+        }
+    }
+    // Ревью T-352 D-4: pageCursor читает проекцию ПОСЛЕ анимации скролла —
+    // данные за это время могли пересобраться (mirror-sync); паттерн повестки
+    // (rememberUpdatedState, урок D-12).
+    val currentBuffer by rememberUpdatedState(buffer)
+    val currentRowStarts by rememberUpdatedState(rowStartOffsets)
+    var point by remember { mutableIntStateOf(0) }
+    var mark by remember { mutableStateOf<Int?>(null) }
+    var goalColumn by remember { mutableStateOf<Int?>(null) }
+    // Меню строки hoisted: RET и двойной тап открывают меню строки под point.
+    var menuRowLine by remember { mutableStateOf<Int?>(null) }
+    // Ревью T-352 D-10: identity владельца меню — содержимое slice на момент
+    // открытия: после вставки/удаления строк выше прежний startLine может
+    // занять ДРУГАЯ строка — меню не должно «переехать» на неё.
+    var menuRowSignature by remember { mutableStateOf<String?>(null) }
+    var noMarkBanner by remember { mutableStateOf(false) }
+    LaunchedEffect(noMarkBanner) {
+        if (noMarkBanner) {
+            delay(3000)
+            noMarkBanner = false
+        }
+    }
+    // S-061 §8: смена данных/фолдинга пересобирает буфер — point клампится,
+    // mark снимается, меню исчезнувшей строки закрывается.
+    LaunchedEffect(buffer) {
+        point = buffer.clamp(point)
+        mark = null
+        goalColumn = null
+        if (menuRowLine != null) {
+            val owner = rows.indexOfFirst { it.headline.startLine == menuRowLine }
+            if (owner < 0 || rowSlices.getOrNull(owner)?.joinToString("\n") != menuRowSignature) {
+                menuRowLine = null
+                menuRowSignature = null
+            }
+        }
+    }
+    val regionBounds = remember(mark, point) {
+        mark?.let { m -> minOf(m, point) to maxOf(m, point) }
+    }
+    val regionChars = regionBounds?.let { it.second - it.first }
+    val clipboard = LocalClipboardManager.current
+
+    /** Индекс элемента rows, содержащего buffer-offset [offset] (проекция). */
+    fun rowIndexOf(offset: Int): Int? {
+        val starts = currentRowStarts
+        if (starts.isEmpty()) return null
+        var lo = 0
+        var hi = starts.size - 1
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            if (starts[mid] <= offset) lo = mid else hi = mid - 1
+        }
+        return lo
+    }
+
+    /** Длина slice-текста элемента [index] (без завершающего `\n` стыка). */
+    fun sliceLengthOf(index: Int): Int {
+        val starts = currentRowStarts
+        if (index < 0 || index >= starts.size) return 0
+        val end = if (index + 1 < starts.size) starts[index + 1] - 1 else currentBuffer.length
+        return (end - starts[index]).coerceAtLeast(0)
+    }
+
+    /** Движение point по offset-ам буфера (S-061 FR-3); журнал пишет KeyHost. */
+    fun movePoint(command: EmacsMotion.Command) {
+        if (buffer.lineCount == 0) return
+        val result = EmacsMotion.move(buffer, point, command, goalColumn = goalColumn)
+        goalColumn = result.goalColumn
+        point = result.offset
+        // Автоскролл: строка под point должна быть видна (FR-3, проекция).
+        val rowIndex = rowIndexOf(point) ?: return
+        if (listState.layoutInfo.visibleItemsInfo.none { it.index == rowIndex }) {
+            pageScope.launch { listState.animateScrollToItem(rowIndex) }
+        }
+    }
+
+    /** Тап ставит point в символ и снимает mark (S-061 FR-4, S-059 FR-2). */
+    fun setPointAt(offset: Int) {
+        goalColumn = null
+        mark = null
+        point = buffer.clamp(offset)
+    }
+
+    /** C-SPC: mark в point, повторный снимает (S-059 FR-2). */
+    fun setMarkCommand() {
+        if (buffer.lineCount == 0) return
+        mark = if (mark != null) null else point
+    }
+
+    /** M-w: символьный регион в системный буфер + общий kill-ring (S-059 FR-4). */
+    fun copyRegionCommand() {
+        val bounds = regionBounds
+        if (bounds == null) {
+            noMarkBanner = true
+            return
+        }
+        val text = buffer.text(bounds.first, bounds.second)
+        clipboard.setText(AnnotatedString(text))
+        killRing?.push(text)
+        mark = null
+        // S-059 FR-4: point остаётся на конце копии.
+        point = bounds.second
+        goalColumn = null
+    }
+
+    /** Открыть меню элемента [rowIndex]; slice — identity владельца (D-10). */
+    fun openMenuRow(rowIndex: Int) {
+        val entry = rows.getOrNull(rowIndex) ?: return
+        menuRowLine = entry.headline.startLine
+        menuRowSignature = rowSlices.getOrNull(rowIndex)?.joinToString("\n")
+    }
+
+    /** RET: открыть меню строки под point (S-061 FR-4). */
+    fun openMenuAtPoint() {
+        val rowIndex = rowIndexOf(point) ?: return
+        openMenuRow(rowIndex)
+        if (listState.layoutInfo.visibleItemsInfo.none { it.index == rowIndex }) {
+            pageScope.launch { listState.animateScrollToItem(rowIndex) }
+        }
+    }
+
+    /** C-v/M-v: окно едет страницей, point прижимается к видимой строке (S-058 FR-3). */
+    fun pageCursor(down: Boolean) {
+        pageScope.launch {
+            listState.animateScrollPage(down)
+            val rowIndex = rowIndexOf(point) ?: return@launch
+            val layout = listState.layoutInfo
+            val visibleRows = PageScroll.visibleRowIndices(
+                layout.visibleItemsInfo, layout.viewportEndOffset, down,
+            )
+            val target = PageScroll.clampIndex(rowIndex, visibleRows, down) ?: return@launch
+            // Ревью T-352 D-5: позиция ВНУТРИ slice (local offset), не колонка
+            // логической строки буфера — иначе прыжок на заголовок цели.
+            val offset = pageClampedOffset(
+                currentRowStarts, rowIndex, target, point, sliceLengthOf(target),
+            )
+            if (offset != point) {
+                goalColumn = null
+                point = offset
+            }
+        }
+    }
+
     /**
      * Исполнение команд хоста (S-058, имена = прежние журнальные):
      * `Alt+x` — палитра, при открытой панели повторный `C-s`/`C-r` листает
@@ -1183,18 +1372,40 @@ fun OutlineScreen(
      * `C-v`/`M-v` — страница списка (T-311), `M-s o` — occur (T-313).
      */
     fun onHostCommand(name: String, source: InputSource) {
+        // S-061 FR-3 (T-352): движения point по offset-ам буфера. Имя команды =
+        // logName EmacsMotion. Страницы C-v/M-v — НЕ движения point outline:
+        // они катят ОКНО и прижимают point к видимой строке ([pageCursor],
+        // S-058 FR-3). В редакторе SCROLL_UP/DOWN двигают point на pageLines
+        // (S-047), поэтому они есть в EmacsMotion.Command, но outline принадлежат
+        // через `when` ниже — исключаем их из резолва движений (урок круга 3
+        // повестки: иначе ветка перехватит pageCursor, журнал пуст, point на 1).
+        val motion = EmacsMotion.Command.entries.firstOrNull {
+            it.logName == name &&
+                it != EmacsMotion.Command.SCROLL_UP &&
+                it != EmacsMotion.Command.SCROLL_DOWN
+        }
+        if (motion != null) {
+            if (!dialogOpenNow) movePoint(motion)
+            return
+        }
         when (name) {
             Keymaps.CMD_MX -> mxSheetOpen = true
             Keymaps.CMD_ISEARCH_FORWARD -> stepFind(forward = true)
             Keymaps.CMD_ISEARCH_BACKWARD -> stepFind(forward = false)
             Keymaps.CMD_KEYBOARD_QUIT -> {
-                if (findOpen) onCloseFindPanel() else hostController.hideKeyboard()
+                when {
+                    findOpen -> onCloseFindPanel()
+                    mark != null -> mark = null
+                    else -> hostController.hideKeyboard()
+                }
             }
-            Keymaps.CMD_SCROLL_UP ->
-                pageScope.launch { listState.animateScrollPage(down = true) }
-            Keymaps.CMD_SCROLL_DOWN ->
-                pageScope.launch { listState.animateScrollPage(down = false) }
+            Keymaps.CMD_SCROLL_UP -> pageCursor(down = true)
+            Keymaps.CMD_SCROLL_DOWN -> pageCursor(down = false)
             Keymaps.CMD_OCCUR -> onOccur?.invoke()
+            // S-061 FR-3/FR-4 (T-352): mark, копия региона, открытие меню под point.
+            "set-mark-command" -> if (!dialogOpenNow) setMarkCommand()
+            "kill-ring-save" -> if (!dialogOpenNow) copyRegionCommand()
+            "ret" -> if (!dialogOpenNow) openMenuAtPoint()
         }
     }
     // S-060 (T-329): фокус-менеджмент диалогов/панели — паттерн повестки
@@ -1471,7 +1682,9 @@ fun OutlineScreen(
                         OutlineState.Loading -> LoadingContent()
                         is OutlineState.Loaded -> OutlineContent(
                             document = state.document,
-                            rawText = state.rawText,
+                            // Ревью T-352 D-3 (NFR-2): один split rawText на
+                            // экран — буфер и рендер ссылаются на одни строки.
+                            rawLines = bufferRawLines,
                             rows = rows,
                             folding = folding,
                             listState = listState,
@@ -1507,6 +1720,19 @@ fun OutlineScreen(
                             findIndex = outlineFindIndex,
                             findCount = outlineFindCount,
                             findFieldFocus = outlineFindFocus,
+                            // S-061 (T-352): буферная модель — point/mark/меню.
+                            buffer = buffer,
+                            rowStartOffsets = rowStartOffsets,
+                            point = point,
+                            mark = mark,
+                            regionChars = regionChars,
+                            noMarkBanner = noMarkBanner,
+                            menuRowLine = menuRowLine,
+                            onSetPoint = { offset -> setPointAt(offset) },
+                            onOpenMenu = { startLine ->
+                                openMenuRow(rows.indexOfFirst { it.headline.startLine == startLine })
+                            },
+                            onDismissMenu = { menuRowLine = null },
                         )
                         is OutlineState.Error -> ErrorContent(state = state, onRetry = onRetry)
                     }
@@ -1549,7 +1775,7 @@ private fun LoadingContent() {
 @Composable
 private fun OutlineContent(
     document: OrgDocument,
-    rawText: String,
+    rawLines: List<String>,
     rows: List<OutlineEntry>,
     folding: FoldingState,
     listState: LazyListState,
@@ -1583,6 +1809,19 @@ private fun OutlineContent(
     findIndex: MutableIntState,
     findCount: MutableIntState,
     findFieldFocus: FocusRequester,
+    /** S-061 (T-352): буфер видимых строк и проекция row↔offset (hoisted в экране). */
+    buffer: ListBuffer,
+    rowStartOffsets: IntArray,
+    point: Int,
+    mark: Int?,
+    /** Число символов активного региона (баннер), `null` — mark не поставлен. */
+    regionChars: Int?,
+    noMarkBanner: Boolean,
+    /** startLine строки с открытым меню (hoisted: RET и двойной тап). */
+    menuRowLine: Int?,
+    onSetPoint: (Int) -> Unit,
+    onOpenMenu: (Int) -> Unit,
+    onDismissMenu: () -> Unit,
 ) {
     if (document.roots.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1603,8 +1842,9 @@ private fun OutlineContent(
     }
 
     // S-033 FR-D1: the rows draw the raw file text they were loaded with.
-    // `lines()` is one linear pass, so it is done once per loaded text.
-    val rawLines = remember(rawText) { rawText.lines() }
+    // Ревью T-352 D-3 (NFR-2): split выполняется ОДИН раз на экран — список
+    // приходит параметром от буферной проекции (`bufferRawLines`), второй
+    // полный `lines()` на базе 400k дублировал бы десятки МБ.
     // S-012 FR-5: narrowing first, folding second — both live in the ViewModel
     // now (S-036 NFR-1/T-198), the screen only draws [rows].
     // Row highlight follows the re-resolved anchor, not the stale line hint
@@ -1621,7 +1861,7 @@ private fun OutlineContent(
     // shown in the panel (the counter stays 0/0, the text is untouched).
     // Computed only when the rows/text/query/mode change (NFR-1).
     val findComputation: Pair<List<FindMatch>, String?> =
-        remember(rows, rawText, findQuery, findRegexMode) {
+        remember(rows, rawLines, findQuery, findRegexMode) {
             if (findQuery.isBlank()) {
                 emptyList<FindMatch>() to null
             } else {
@@ -1740,6 +1980,26 @@ private fun OutlineContent(
                         items = rows,
                         key = { _, entry -> entry.headline.startLine },
                     ) { index, entry ->
+                        // S-061 (T-352): проекция point/региона в slice-координаты
+                        // строки (буфер без ellipsis; сдвиг «…» — в OutlineRow).
+                        val rowStart = rowStartOffsets.getOrElse(index) { 0 }
+                        val sliceLen = if (index + 1 < rowStartOffsets.size) {
+                            rowStartOffsets[index + 1] - 1 - rowStart
+                        } else {
+                            buffer.length - rowStart
+                        }
+                        val pointLocal = if (point >= rowStart && point <= rowStart + sliceLen) {
+                            point - rowStart
+                        } else {
+                            null
+                        }
+                        val regionLocal = mark?.let { m ->
+                            val from = minOf(m, point)
+                            val to = maxOf(m, point)
+                            val a = maxOf(from, rowStart)
+                            val b = minOf(to, rowStart + sliceLen)
+                            if (b > a) (a - rowStart) until (b - rowStart) else null
+                        }
                         OutlineRow(
                             entry = entry,
                             rawLines = rawLines,
@@ -1764,6 +2024,14 @@ private fun OutlineContent(
                             } else {
                                 null
                             },
+                            // S-061 (T-352): point/регион/меню/тап буферной модели.
+                            sliceLength = sliceLen.coerceAtLeast(0),
+                            pointCol = pointLocal,
+                            regionCols = regionLocal,
+                            menuOpen = menuRowLine == entry.headline.startLine,
+                            onOpenMenu = { onOpenMenu(entry.headline.startLine) },
+                            onDismissMenu = onDismissMenu,
+                            onTapPoint = { localOffset -> onSetPoint(rowStart + localOffset) },
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
@@ -1773,6 +2041,34 @@ private fun OutlineContent(
                     onOpen = onOpenMx,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
                 )
+                // S-061 §7 (T-352): modeline региона — число СИМВОЛОВ (не строк).
+                if (regionChars != null) {
+                    Text(
+                        text = stringResource(R.string.outline_mark_region, regionChars),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .testTag("outline-mark-modeline"),
+                    )
+                }
+                // S-059 FR-4/§7: «Mark is not set» — авто-скрывающийся баннер.
+                if (noMarkBanner) {
+                    Text(
+                        text = stringResource(R.string.editor_no_mark),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.errorContainer)
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .testTag("outline-no-mark"),
+                    )
+                }
             }
         }
         // S-038 FR-F1 (ред. 2026-11-20, T-230): the «Найти» panel is the
@@ -1989,12 +2285,29 @@ private fun OutlineRow(
      * short tap runs the waiting command instead of opening the row menu.
      */
     onPendingTap: ((OutlineEntry) -> Unit)? = null,
+    /** S-061 (T-352): длина slice-текста строки (буфер, без ellipsis). */
+    sliceLength: Int = 0,
+    /** Колонка point в slice-координатах строки (`null` — point в другой строке). */
+    pointCol: Int? = null,
+    /** Регион в slice-координатах строки (`until`-диапазон), либо `null`. */
+    regionCols: IntRange? = null,
+    /** Меню строки открыто (hoisted в экране: RET и двойной тап). */
+    menuOpen: Boolean = false,
+    onOpenMenu: () -> Unit = {},
+    onDismissMenu: () -> Unit = {},
+    /** Одиночный тап ставит point в slice-offset под тапом (S-061 FR-4). */
+    onTapPoint: (Int) -> Unit = {},
 ) {
     val headline = entry.headline
     val indentSteps = OutlineTree.indentLevel(headline.level)
-    var refileMenuOpen by remember { mutableStateOf(false) }
     val faces = LocalOrgFaces.current
     val currentOnLinkClick by rememberUpdatedState(onLinkClick)
+    // S-061 (T-352): пассивный захват позиции тапа + координаты текста для
+    // разрешения offset (паттерн AgendaRowShell). Меню hoisted в экране.
+    var shellOrigin by remember { mutableStateOf(Offset.Zero) }
+    var tapPos by remember { mutableStateOf(Offset.Zero) }
+    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var textBounds by remember { mutableStateOf(Rect.Zero) }
     // S-033 FR-D2/NFR-1: the row is the raw org slice `[startLine, ownEnd)`;
     // the slice and its faces are built only when the text/palette changes —
     // no scanner pass per recomposition (same pattern as S-030 NFR-4).
@@ -2035,25 +2348,72 @@ private fun OutlineRow(
             currentHighlightStyle = currentHighlightStyle,
         )
     }
+    // S-061 (T-352): point/регион в slice-координатах → display-координаты
+    // (ПРЯМОЙ сдвиг «…» +1 после slice[0].length), спаны поверх rawRow. На
+    // keystroke пересобирается только эта строка (rawRow стабилен, FR-5).
+    val hasEllipsis = collapsedEllipsis && slice.isNotEmpty()
+    val ellipsisOffset = if (hasEllipsis) slice[0].length else -1
+    val displayPointCol = pointCol?.let { c ->
+        if (hasEllipsis && c > ellipsisOffset) c + 1 else c
+    }
+    val displayRegionCols = regionCols?.let { r ->
+        val start = r.first
+        val end = r.last + 1
+        val ds = if (hasEllipsis && start >= ellipsisOffset) start + 1 else start
+        val de = if (hasEllipsis && end > ellipsisOffset) end + 1 else end
+        if (de > ds) ds until de else null
+    }
+    val pointColor = MaterialTheme.colorScheme.primaryContainer
+    val display = remember(rawRow, displayPointCol, displayRegionCols, pointColor) {
+        withPointRegionSpans(
+            rawRow, displayPointCol, displayRegionCols,
+            pointColor, pointColor.copy(alpha = 0.45f),
+        )
+    }
     Box {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("outline-row-${headline.startLine}")
-                // Единая модель жестов (S-032 FR-C1): короткий тап открывает
-                // меню строки, долгий тап сужает дерево до заголовка и его
-                // потомков. Повторный долгий тап по тому же заголовку снимает
-                // фокус и возвращает всё дерево (US-35).
+                .onGloballyPositioned { shellOrigin = it.boundsInWindow().topLeft }
+                .semantics { selected = pointCol != null }
+                // S-061 (T-352): пассивный захват позиции тапа (Initial-pass,
+                // не консюмит) — разрешение offset против layout текста ниже.
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(
+                            requireUnconsumed = false,
+                            pass = PointerEventPass.Initial,
+                        )
+                        tapPos = down.position
+                    }
+                }
+                // S-061 FR-4 (T-352): одиночный тап ставит point (НЕ открывает),
+                // двойной открывает меню строки, долгий тап сужает дерево
+                // (S-032 FR-C1 — жест не меняется). Pending-тап запускает команду.
                 .combinedClickable(
                     onClick = {
-                        // S-038 FR-T2: in the «tap a row» mode the short tap is
-                        // the target choice, not the row menu (long tap keeps
-                        // its narrowing gesture below).
                         if (onPendingTap != null) {
+                            // S-038 FR-T2: «tap a row» mode — short tap is the
+                            // target choice (long tap keeps narrowing below).
                             onPendingTap.invoke(entry)
                         } else {
-                            refileMenuOpen = true
+                            val displayOffset = tapColumn(
+                                tapPos, shellOrigin, textBounds, textLayout, display.length,
+                            )
+                            // ОБРАТНЫЙ сдвиг ellipsis: display → slice-координаты.
+                            val sliceOffset = if (hasEllipsis && displayOffset > ellipsisOffset) {
+                                displayOffset - 1
+                            } else {
+                                displayOffset
+                            }
+                            onTapPoint(sliceOffset.coerceIn(0, sliceLength))
                         }
+                    },
+                    onDoubleClick = {
+                        // S-061 FR-4: двойной тап открывает меню строки. В
+                        // pending-режиме двойной тап — no-op (команда ждёт одиночный).
+                        if (onPendingTap == null) onOpenMenu()
                     },
                     onLongClick = {
                         // state — по фокусу ДО toggle (S-032 FR-C1).
@@ -2085,12 +2445,14 @@ private fun OutlineRow(
             // line stays one visual line); OFF — the current wrap 1:1.
             val rowScrollState = rememberScrollState()
             Text(
-                text = rawRow,
+                text = display,
                 style = MaterialTheme.typography.bodyLarge.copy(fontFamily = AppMono),
                 color = MaterialTheme.colorScheme.onSurface,
                 softWrap = !truncateLinesEnabled,
+                onTextLayout = { textLayout = it },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onGloballyPositioned { textBounds = it.boundsInWindow() }
                     .then(
                         if (truncateLinesEnabled) {
                             Modifier
@@ -2156,8 +2518,8 @@ private fun OutlineRow(
         }
 
         DropdownMenu(
-            expanded = refileMenuOpen,
-            onDismissRequest = { refileMenuOpen = false },
+            expanded = menuOpen,
+            onDismissRequest = { onDismissMenu() },
         ) {
             DropdownMenuItem(
                 text = {
@@ -2172,7 +2534,7 @@ private fun OutlineRow(
                     )
                 },
                 onClick = {
-                    refileMenuOpen = false
+                    onDismissMenu()
                     onToggleFocus(headline)
                 },
                 modifier = Modifier.testTag("outline-focus-${headline.startLine}"),
@@ -2193,7 +2555,7 @@ private fun OutlineRow(
                         )
                     },
                     onClick = {
-                        refileMenuOpen = false
+                        onDismissMenu()
                         onToggle(headline)
                     },
                     modifier = Modifier.testTag("outline-fold-menu-${headline.startLine}"),
@@ -2205,7 +2567,7 @@ private fun OutlineRow(
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.outline_todo_cycle)) },
                     onClick = {
-                        refileMenuOpen = false
+                        onDismissMenu()
                         onCycleTodo.invoke(headline)
                     },
                     modifier = Modifier.testTag("outline-todo-cycle-${headline.startLine}"),
@@ -2215,7 +2577,7 @@ private fun OutlineRow(
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.outline_clock_in)) },
                     onClick = {
-                        refileMenuOpen = false
+                        onDismissMenu()
                         AppLog.event(
                             "ui.outline.clock_in",
                             attributes = mapOf("line" to headline.startLine.toString()),
@@ -2229,7 +2591,7 @@ private fun OutlineRow(
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.outline_refile)) },
                     onClick = {
-                        refileMenuOpen = false
+                        onDismissMenu()
                         AppLog.event(
                             "ui.outline.refile",
                             attributes = mapOf("line" to headline.startLine.toString()),
@@ -2243,7 +2605,7 @@ private fun OutlineRow(
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.outline_properties)) },
                     onClick = {
-                        refileMenuOpen = false
+                        onDismissMenu()
                         AppLog.event(
                             "ui.outline.properties",
                             attributes = mapOf("line" to headline.startLine.toString()),
@@ -2797,8 +3159,45 @@ private val PRIORITY_CHOICES = listOf('A', 'B', 'C')
  * C-g/M-x и префикс M-s с occur — T-313). Без буфера (`occurAvailable` =
  * false) наследованный M-s поглощается — поверхность не принимает префикс.
  */
+/**
+ * Проекция прижатия point страницей (ревью T-352 D-5, S-058 FR-3): point
+ * клампится к целевой строке с сохранением позиции ВНУТРИ slice (local
+ * offset), а не колонки логической строки буфера — для многострочного slice
+ * колонка прыгала бы на заголовок цели. Чистая: JVM-страж
+ * `OutlinePageClampTest`.
+ */
+internal fun pageClampedOffset(
+    starts: IntArray,
+    source: Int,
+    target: Int,
+    point: Int,
+    targetSliceLength: Int,
+): Int {
+    val local = point - starts[source]
+    return starts[target] + minOf(local, targetSliceLength)
+}
+
 internal fun outlineKeymap(occurAvailable: Boolean): Keymap =
     Keymaps.mode(KeyMode.OUTLINE).apply {
+        // S-061 FR-3 (T-352): символьные/построчные движения point по offset-ам
+        // буфера (зеркало agendaKeymap; страницы C-v/M-v наследуются от root).
+        bind(Chord(KeyCode.N), Binding.Command("next-line"))
+        bind(Chord(KeyCode.P), Binding.Command("previous-line"))
+        bind(Chord(KeyCode.N, ctrl = true), Binding.Command("next-line"))
+        bind(Chord(KeyCode.P, ctrl = true), Binding.Command("previous-line"))
+        bind(Chord(KeyCode.F, ctrl = true), Binding.Command("forward-char"))
+        bind(Chord(KeyCode.B, ctrl = true), Binding.Command("backward-char"))
+        bind(Chord(KeyCode.A, ctrl = true), Binding.Command("beginning-of-line"))
+        bind(Chord(KeyCode.E, ctrl = true), Binding.Command("end-of-line"))
+        bind(Chord(KeyCode.F, alt = true), Binding.Command("forward-word"))
+        bind(Chord(KeyCode.B, alt = true), Binding.Command("backward-word"))
+        bind(Chord(KeyCode.COMMA, alt = true, shift = true), Binding.Command("beginning-of-buffer"))
+        bind(Chord(KeyCode.PERIOD, alt = true, shift = true), Binding.Command("end-of-buffer"))
+        // S-059 FR-2/FR-4: mark, копия региона; S-061 FR-4: RET — меню под point.
+        bind(Chord(KeyCode.SPACE, ctrl = true), Binding.Command("set-mark-command"))
+        bind(Chord(KeyCode.DIGIT2, ctrl = true), Binding.Command("set-mark-command"))
+        bind(Chord(KeyCode.W, alt = true), Binding.Command("kill-ring-save"))
+        bind(Chord(KeyCode.ENTER), Binding.Command("ret"))
         if (!occurAvailable) {
             bind(Chord(KeyCode.S, alt = true), Binding.Absorb)
         }

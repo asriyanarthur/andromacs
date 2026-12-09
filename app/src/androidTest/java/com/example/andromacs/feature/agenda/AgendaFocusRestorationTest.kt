@@ -73,6 +73,18 @@ class AgendaFocusRestorationTest {
 
     private fun groups() = AgendaGroups(today = listOf(entry("One", 1), entry("Two", 2)))
 
+    // ---- Buffer projection helpers (S-061, T-352) ------------------------
+
+    private fun bufferOf(state: AgendaUiState): com.example.andromacs.core.editor.ListBuffer =
+        com.example.andromacs.core.editor.ListBuffer(
+            AgendaBufferText.lines(AgendaLayout.items(state), state),
+        )
+
+    private fun pointRowKey(state: AgendaUiState): String? {
+        val line = bufferOf(state).rowOf(state.point)
+        return AgendaLayout.items(state).getOrNull(line)?.key
+    }
+
     @Test
     fun rootIsFocusedOnEntry() {
         composeRule.setContent {
@@ -192,30 +204,19 @@ class AgendaFocusRestorationTest {
     @Test
     fun keysWorkAfterReturningToTheAgendaScreen() {
         var onAgenda by mutableStateOf(false)
-        var cursor by mutableStateOf<String?>(null)
+        var point by mutableStateOf(0)
+        val base = AgendaUiState(groups = groups(), loading = false, today = today)
         composeRule.setContent {
             AndromacsTheme {
                 if (onAgenda) {
                     AgendaScreen(
-                        state = AgendaUiState(
-                            groups = groups(),
-                            loading = false,
-                            today = today,
-                            cursorKey = cursor,
-                        ),
-                        onCursorMove = { delta, _ ->
-                            cursor = AgendaCursor.move(
-                                AgendaLayout.items(
-                                    AgendaUiState(
-                                        groups = groups(),
-                                        loading = false,
-                                        today = today,
-                                        cursorKey = cursor,
-                                    ),
-                                ),
-                                cursor,
-                                delta,
-                            ).key
+                        state = base.copy(point = point),
+                        onMove = { cmd, _ ->
+                            point = com.example.andromacs.core.editor.EmacsMotion.move(
+                                bufferOf(base.copy(point = point)),
+                                point,
+                                cmd,
+                            ).offset
                         },
                     )
                 } else {
@@ -231,7 +232,7 @@ class AgendaFocusRestorationTest {
         composeRule.assertHostFocused("agenda-key-host")
         performKeyInput(KeyCode.N)
         composeRule.waitForIdle()
-        assertEquals("dates-$today-a.org:1", cursor)
+        assertEquals("dates-$today-a.org:1", pointRowKey(base.copy(point = point)))
 
         // Back to the other screen and to the agenda again.
         composeRule.runOnUiThread { onAgenda = false }
@@ -241,7 +242,7 @@ class AgendaFocusRestorationTest {
         composeRule.assertHostFocused("agenda-key-host")
         performKeyInput(KeyCode.N)
         composeRule.waitForIdle()
-        assertEquals("dates-$today-a.org:2", cursor)
+        assertEquals("dates-$today-a.org:2", pointRowKey(base.copy(point = point)))
     }
 
     @Test

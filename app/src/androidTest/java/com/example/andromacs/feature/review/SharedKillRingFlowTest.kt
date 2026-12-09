@@ -169,9 +169,11 @@ class SharedKillRingFlowTest {
         // больше не нужен (root не focusable, урок T-310 снят).
         composeRule.waitForIdle()
 
-        // 2) C-SPC на первой строке, n — регион на две строки, M-w — копия.
+        // 2) C-SPC на первой строке, n×2 — символьный регион [RowA.col0, RowC.col0)
+        //    = две строки (Row A, Row B), M-w — копия (S-061).
         pressAgendaKey(Key.Spacebar, ctrl = true)
         composeRule.onNodeWithTag("agenda-mark-modeline").assertIsDisplayed()
+        pressAgendaKey(Key.N)
         pressAgendaKey(Key.N)
         pressAgendaKey(Key.W, alt = true)
         composeRule.onNodeWithTag("agenda-mark-modeline").assertDoesNotExist()
@@ -284,9 +286,12 @@ class SharedKillRingFlowTest {
         }
         composeRule.waitForIdle()
 
-        // 1) Регион ТРЁХ строк повестки (алгоритм владельца) и M-w.
+        // 1) Регион ТРЁХ строк повестки (алгоритм владельца) и M-w. S-061:
+        //    символьный регион — n×3 доводит point до конца Row C (последняя
+        //    строка: next-line → конец строки), копия охватывает Row A…Row C.
         pressAgendaKey(Key.Spacebar, ctrl = true)
         composeRule.onNodeWithTag("agenda-mark-modeline").assertIsDisplayed()
+        pressAgendaKey(Key.N)
         pressAgendaKey(Key.N)
         pressAgendaKey(Key.N)
         pressAgendaKey(Key.W, alt = true)
@@ -399,6 +404,7 @@ class SharedKillRingFlowTest {
             composeRule.onAllNodesWithTag("agenda-list").fetchSemanticsNodes().isNotEmpty()
         }
         pressAgendaKey(Key.Spacebar, ctrl = true)
+        pressAgendaKey(Key.N)
         pressAgendaKey(Key.N)
         pressAgendaKey(Key.N)
         pressAgendaKey(Key.W, alt = true)

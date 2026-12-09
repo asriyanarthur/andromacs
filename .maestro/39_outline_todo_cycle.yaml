@@ -54,12 +54,13 @@ name: "39 Outline: «Переключить TODO/DONE» циклит ключе�
 # Исходное состояние задачи — TODO (фикстура demo.org).
 - assertVisible: ".*TODO Задача два.*"
 
-# Короткий тап по строке → меню строки (S-032 FR-C1). Строка outline —
-# многострочный raw-узел (T-186), поэтому матчим regex; index 0 безопасен:
-# баннера «Фокус: …» здесь нет.
+# Одиночный тап ставит point + RET открывает меню строки (S-061 T-352). Строка
+# outline — многострочный raw-узел (T-186), поэтому матчим regex; index 0
+# безопасен: баннера «Фокус: …» здесь нет.
 - tapOn:
     text: ".*Задача два.*"
     index: 0
+- pressKey: ENTER
 - extendedWaitUntil:
     visible: "Переключить TODO/DONE"
     timeout: 15000
@@ -74,6 +75,7 @@ name: "39 Outline: «Переключить TODO/DONE» циклит ключе�
 - tapOn:
     text: ".*Задача два.*"
     index: 0
+- pressKey: ENTER
 - extendedWaitUntil:
     visible: "Переключить TODO/DONE"
     timeout: 15000
