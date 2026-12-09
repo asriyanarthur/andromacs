@@ -369,29 +369,87 @@ fn split_trailing_priority(title: &str) -> Option<(String, char)> {
 /// Parses a `SCHEDULED:` / `DEADLINE:` / `CLOSED:` line.
 ///
 /// The keyword is matched case-insensitively; the value is the raw remainder
-/// of the line, trimmed.
+/// of the line up to the next planning keyword, trimmed. Org allows SEVERAL
+/// planning keywords on one line (`SCHEDULED: <…> DEADLINE: <…>` — Emacs
+/// writes them together and `PlanningEdit.set` appends the second type to the
+/// same line); this returns the FIRST entry — [parse_planning_all] returns
+/// every entry (T-359).
 pub fn parse_planning(line: &str) -> Option<(PlanningKind, String)> {
+    parse_planning_all(line).into_iter().next()
+}
+
+/// Every planning entry of a line, in order (T-359).
+///
+/// The first keyword starts at the first non-whitespace character; a next
+/// keyword counts only after a separator (space/tab) and with its own ':'.
+/// Each value runs up to the next keyword (or the end of the line) and is
+/// trimmed exactly like the single-keyword parse — a lone keyword keeps the
+/// byte-for-byte previous behavior.
+pub fn parse_planning_all(line: &str) -> Vec<(PlanningKind, String)> {
     let content = line.trim_end_matches('\r');
-    let index = first_non_whitespace_index(content)?;
-    let (kind, keyword_len) = if matches_ignore_case(content, index, "SCHEDULED") {
-        (PlanningKind::Scheduled, "SCHEDULED".len())
-    } else if matches_ignore_case(content, index, "DEADLINE") {
-        (PlanningKind::Deadline, "DEADLINE".len())
-    } else if matches_ignore_case(content, index, "CLOSED") {
-        (PlanningKind::Closed, "CLOSED".len())
-    } else {
-        return None;
+    let Some(mut index) = first_non_whitespace_index(content) else {
+        return Vec::new();
     };
-    let colon = index + keyword_len;
-    if char_at(content, colon) != Some(':') {
-        return None;
+    let mut entries = Vec::new();
+    loop {
+        let Some((kind, keyword_len)) = planning_keyword_at(content, index) else {
+            break;
+        };
+        let colon = index + keyword_len;
+        if char_at(content, colon) != Some(':') {
+            break;
+        }
+        let value_start = colon + 1;
+        let next = next_planning_keyword(content, value_start);
+        let raw_end = next.map(|(start, _, _)| start).unwrap_or(content.len());
+        let mut value_end = raw_end;
+        while value_end > value_start && is_separator(content.as_bytes()[value_end - 1] as char) {
+            value_end -= 1;
+        }
+        entries.push((
+            kind,
+            trim_whitespace(&content[value_start..value_end]).to_string(),
+        ));
+        match next {
+            Some((start, _, _)) => index = start,
+            None => break,
+        }
     }
-    let value_start = colon + 1;
-    let mut value_end = content.len();
-    while value_end > value_start && is_separator(content.as_bytes()[value_end - 1] as char) {
-        value_end -= 1;
+    entries
+}
+
+/// The planning keyword at [index], if any (ASCII case-insensitive).
+fn planning_keyword_at(content: &str, index: usize) -> Option<(PlanningKind, usize)> {
+    if matches_ignore_case(content, index, "SCHEDULED") {
+        Some((PlanningKind::Scheduled, "SCHEDULED".len()))
+    } else if matches_ignore_case(content, index, "DEADLINE") {
+        Some((PlanningKind::Deadline, "DEADLINE".len()))
+    } else if matches_ignore_case(content, index, "CLOSED") {
+        Some((PlanningKind::Closed, "CLOSED".len()))
+    } else {
+        None
     }
-    Some((kind, trim_whitespace(&content[value_start..value_end]).to_string()))
+}
+
+/// The next planning keyword after `from` that starts right after a separator
+/// and carries its own ':' — the boundary of the current entry's value.
+fn next_planning_keyword(content: &str, from: usize) -> Option<(usize, PlanningKind, usize)> {
+    let bytes = content.as_bytes();
+    let mut index = from;
+    while index < bytes.len() {
+        if is_separator(bytes[index] as char) {
+            let start = skip_separators(bytes, index, bytes.len());
+            if let Some((kind, len)) = planning_keyword_at(content, start) {
+                if char_at(content, start + len) == Some(':') {
+                    return Some((start, kind, len));
+                }
+            }
+            index = start.max(index + 1);
+        } else {
+            index += 1;
+        }
+    }
+    None
 }
 
 /// Parses a `:KEY: value` property line.
@@ -773,32 +831,39 @@ pub fn parse_document(lines: &[&str], path: &str, config: &ParseConfig) -> OrgDo
                     } else {
                         mode = Mode::Drawer;
                     }
-                } else if let Some((kind, value)) = parse_planning(line) {
-                    if let Some(node) = stack.last_mut() {
-                        match kind {
-                            PlanningKind::Scheduled => {
-                                if node.scheduled.is_none() {
-                                    node.scheduled = Some(value);
-                                }
-                            }
-                            PlanningKind::Deadline => {
-                                if node.deadline.is_none() {
-                                    node.deadline = Some(value);
-                                }
-                            }
-                            PlanningKind::Closed => {
-                                if node.closed.is_none() {
-                                    node.closed = Some(value);
+                } else {
+                    // T-359: a planning line may carry SEVERAL keywords
+                    // (`SCHEDULED: … DEADLINE: …`); every entry is metadata.
+                    let planning_entries = parse_planning_all(line);
+                    if !planning_entries.is_empty() {
+                        if let Some(node) = stack.last_mut() {
+                            for (kind, value) in planning_entries {
+                                match kind {
+                                    PlanningKind::Scheduled => {
+                                        if node.scheduled.is_none() {
+                                            node.scheduled = Some(value);
+                                        }
+                                    }
+                                    PlanningKind::Deadline => {
+                                        if node.deadline.is_none() {
+                                            node.deadline = Some(value);
+                                        }
+                                    }
+                                    PlanningKind::Closed => {
+                                        if node.closed.is_none() {
+                                            node.closed = Some(value);
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }
-                } else if !is_comment_line(line) {
-                    // Plain text belongs to the innermost open headline: its
-                    // own content ends where the first sub-headline starts
-                    // (Org semantics of an entry body).
-                    if let Some(node) = stack.last_mut() {
-                        node.push_body(line);
+                    } else if !is_comment_line(line) {
+                        // Plain text belongs to the innermost open headline: its
+                        // own content ends where the first sub-headline starts
+                        // (Org semantics of an entry body).
+                        if let Some(node) = stack.last_mut() {
+                            node.push_body(line);
+                        }
                     }
                 }
             }
@@ -987,6 +1052,126 @@ mod tests {
             document.roots[0].property("ID"),
             Some("42"),
         );
+    }
+
+    /// T-359: Org allows several planning keywords on one line — Emacs writes
+    /// `SCHEDULED: … DEADLINE: …` together and `PlanningEdit.set` appends the
+    /// second type to the same line. Every entry must reach the model.
+    #[test]
+    fn planning_line_with_several_keywords_yields_every_entry() {
+        let entries = parse_planning_all(
+            "SCHEDULED: 2019-06-01 Sat DEADLINE: <2026-12-10 Thu>",
+        );
+        assert_eq!(
+            entries,
+            vec![
+                (PlanningKind::Scheduled, "2019-06-01 Sat".to_string()),
+                (PlanningKind::Deadline, "<2026-12-10 Thu>".to_string()),
+            ]
+        );
+        // CLOSED + both types (a DONE task), case-insensitive, repeater kept.
+        let entries = parse_planning_all(
+            "closed: [2026-01-05 Mon] scheduled: <2026-01-01 Thu +1w> DEADLINE: <2026-02-01 Sun>",
+        );
+        assert_eq!(
+            entries,
+            vec![
+                (PlanningKind::Closed, "[2026-01-05 Mon]".to_string()),
+                (PlanningKind::Scheduled, "<2026-01-01 Thu +1w>".to_string()),
+                (PlanningKind::Deadline, "<2026-02-01 Sun>".to_string()),
+            ]
+        );
+        // A lone keyword keeps the whole remainder (previous behavior).
+        assert_eq!(
+            parse_planning_all("SCHEDULED: <2026-03-01 Sun> trailing note"),
+            vec![(PlanningKind::Scheduled, "<2026-03-01 Sun> trailing note".to_string())]
+        );
+        // A keyword without a separator before it is part of the value.
+        assert_eq!(
+            parse_planning_all("SCHEDULED: <2026-03-01 Sun>DEADLINE: <2026-04-01 Wed>"),
+            vec![(
+                PlanningKind::Scheduled,
+                "<2026-03-01 Sun>DEADLINE: <2026-04-01 Wed>".to_string()
+            )]
+        );
+        assert_eq!(parse_planning_all("plain text"), Vec::new());
+        assert_eq!(
+            parse_planning("SCHEDULED: <2026-03-01 Sun> DEADLINE: <2026-04-01 Wed>"),
+            Some((PlanningKind::Scheduled, "<2026-03-01 Sun>".to_string()))
+        );
+        // T-3 (ревью M84): tab-сепаратор, leading whitespace, пустое значение,
+        // ключ без ':' на границе — часть значения, дубль ключа в строке.
+        assert_eq!(
+            parse_planning_all("SCHEDULED: <2026-03-01 Sun>\tDEADLINE: <2026-04-01 Wed>"),
+            vec![
+                (PlanningKind::Scheduled, "<2026-03-01 Sun>".to_string()),
+                (PlanningKind::Deadline, "<2026-04-01 Wed>".to_string()),
+            ]
+        );
+        assert_eq!(
+            parse_planning_all("  SCHEDULED: <2026-03-01 Sun>  DEADLINE: <2026-04-01 Wed>  "),
+            vec![
+                (PlanningKind::Scheduled, "<2026-03-01 Sun>".to_string()),
+                (PlanningKind::Deadline, "<2026-04-01 Wed>".to_string()),
+            ]
+        );
+        assert_eq!(
+            parse_planning_all("SCHEDULED: DEADLINE: <2026-04-01 Wed>"),
+            vec![
+                (PlanningKind::Scheduled, String::new()),
+                (PlanningKind::Deadline, "<2026-04-01 Wed>".to_string()),
+            ]
+        );
+        assert_eq!(
+            parse_planning_all("SCHEDULED: x DEADLINE y"),
+            vec![(PlanningKind::Scheduled, "x DEADLINE y".to_string())]
+        );
+        assert_eq!(
+            parse_planning_all("SCHEDULED: <a> SCHEDULED: <b>"),
+            vec![
+                (PlanningKind::Scheduled, "<a>".to_string()),
+                (PlanningKind::Scheduled, "<b>".to_string()),
+            ]
+        );
+    }
+
+    /// T-3 (ревью M84): first-wins по полю — дубль ключа в строке и между
+    /// строками не перезаписывает первое значение.
+    #[test]
+    fn duplicate_planning_keywords_keep_the_first_value() {
+        let document = parse_document(
+            &[
+                "* Task",
+                "SCHEDULED: <2026-03-01 Sun> SCHEDULED: <2026-04-01 Wed>",
+                "DEADLINE: <2026-05-01 Fri>",
+                "DEADLINE: <2026-06-01 Mon>",
+            ],
+            "test.org",
+            &ParseConfig::default_config(),
+        );
+        let planning = document.roots[0].planning.as_ref().expect("planning");
+        assert_eq!(planning.scheduled.as_deref(), Some("<2026-03-01 Sun>"));
+        assert_eq!(planning.deadline.as_deref(), Some("<2026-05-01 Fri>"));
+    }
+
+    /// T-359: the document model carries both dates of a merged planning line;
+    /// the body stays untouched.
+    #[test]
+    fn merged_planning_line_sets_scheduled_and_deadline() {
+        let document = parse_document(
+            &[
+                "* TODO Task",
+                "SCHEDULED: 2019-06-01 Sat DEADLINE: <2026-12-10 Thu>",
+                "the actual text",
+            ],
+            "test.org",
+            &ParseConfig::default_config(),
+        );
+
+        let planning = document.roots[0].planning.as_ref().expect("planning");
+        assert_eq!(planning.scheduled.as_deref(), Some("2019-06-01 Sat"));
+        assert_eq!(planning.deadline.as_deref(), Some("<2026-12-10 Thu>"));
+        assert_eq!(document.roots[0].body, "the actual text");
     }
 
     /// Drawers and source blocks are opaque: their content is not body text.

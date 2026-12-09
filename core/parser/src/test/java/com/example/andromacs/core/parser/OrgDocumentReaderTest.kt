@@ -41,6 +41,30 @@ class OrgDocumentReaderTest {
     }
 
     @Test
+    fun `merged planning line keeps both dates and the agenda picks the deadline`() {
+        // T-359 (дефект гейта M84): PlanningEdit.set дописывает второй ключ в
+        // ту же строку («как Org») — сканер обязан вернуть ОБА поля, селекция
+        // повестки — deadline wins (S-051 FR-3). До фикса индекс видел только
+        // SCHEDULED, и записанный DEADLINE не менял строку повестки.
+        val document = TestDocuments.parse(
+            listOf(
+                "* TODO Task",
+                "SCHEDULED: 2019-06-01 Sat DEADLINE: <2026-12-10 Thu>",
+                "note",
+            ),
+            path = "merged.org",
+        )
+        val headline = document.roots.single()
+        assertEquals("2019-06-01 Sat", headline.planning?.scheduled)
+        assertEquals("<2026-12-10 Thu>", headline.planning?.deadline)
+        assertEquals(
+            java.time.LocalDate.of(2026, 12, 10),
+            AgendaDateParser.select(headline)?.date,
+        )
+        assertEquals("note", headline.body)
+    }
+
+    @Test
     fun `input stream and buffered reader overloads match the path reader`() {
         val path = FixturePaths.org("links-and-blocks.org")
         val bytes = Files.readAllBytes(path)

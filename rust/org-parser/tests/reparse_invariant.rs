@@ -133,6 +133,36 @@ fn targeted_edits_keep_the_invariant() {
     }
 }
 
+/// T-359/T-3 (ревью M84): edits of a MERGED planning line (`SCHEDULED: …
+/// DEADLINE: …` on one line) keep `reparse == parse`.
+#[test]
+fn merged_planning_line_edits_keep_the_invariant() {
+    let lines: Vec<String> = vec![
+        "* TODO Task".to_string(),
+        "SCHEDULED: <2026-03-01 Sun> DEADLINE: <2026-04-30 Thu>".to_string(),
+        "body".to_string(),
+    ];
+
+    // The second keyword's date replaced in place.
+    assert_invariant(
+        "merged.org",
+        &lines,
+        1,
+        1,
+        &["SCHEDULED: <2026-03-01 Sun> DEADLINE: <2026-05-15 Fri>"],
+    );
+    // A third keyword line inserted after the merged one.
+    assert_invariant(
+        "merged.org",
+        &lines,
+        2,
+        0,
+        &["CLOSED: [2026-04-01 Wed]"],
+    );
+    // The merged line removed entirely.
+    assert_invariant("merged.org", &lines, 1, 1, &[]);
+}
+
 /// A tiny deterministic generator — the same idea as the Kotlin fuzz-lite.
 struct Lcg(u64);
 
