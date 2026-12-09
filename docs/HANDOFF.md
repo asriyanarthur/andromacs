@@ -1,98 +1,86 @@
-# HANDOFF — точка возобновления (2026-12-09, P-008 закрыт кодом, M82 ждёт dogfood)
+# HANDOFF — точка возобновления (2026-12-09, HEAD `4a58b85`+; P-008 закрыт кодом)
 
-> Для продолжения в **чистом контексте**: прочитать этот файл, затем
-> [STATE.md](STATE.md), [BACKLOG.md](BACKLOG.md) и
-> [S-063](specs/S-063-emacs-always-on.md) / [T-349](tasks/T-349-emacs-always-on-gate.md).
+> Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
+> [BACKLOG.md](BACKLOG.md), спеку [S-061](specs/S-061-buffer-lists.md) и
+> контракт [T-352](tasks/T-352-agenda-outline-buffer.md). Команда владельца
+> для старта: «продолжай» / «продолжай по T-352». Дерево чистое; worktree нет.
 
 ## Где мы
 
-- **P-008 закрыт кодом** («ок» владельца 2026-12-09): T-347…T-350 закрыты,
-  T-349 гейт+деплой `52e633f` (425/0 connected, Maestro 43/43 с точечным
-  ретраем п.34, холодный старт 713–728 мс). **M82 ждёт dogfood владельца**
-  (чек-лист T-349 § Dogfood, 7 пунктов). Спека S-063 — два круга ревью.
-  Попутно закрыт предсуществующий дефект fling панели файлов (T-358).
-- **T-346 закрыт** (git: честные perf-outcome + восстановление замков),
-  ревью 0/0/2, F-2 закрыт тестом. Деплой T-346+T-347 — в реестре (`d4c597f`).
-- **Долг подтверждения (R-DEBT):** M82 (P-008) ждёт dogfood владельца.
-  Фазы B/C P-006 владелец разрешил тем же решением 2026-12-09 («p-006 тоже
-  делай… сделай всё, порядок определи сам») — продолжение без ожидания
-  подтверждения санкционировано; при деплое M82 чек-лист уходит владельцу.
-- **Следующая работа после P-008:** фазы B/C [P-006](proposals/P-006-everything-is-a-buffer.md)
-  (спеки S-061/S-062 ещё не написаны; T-315 ч.2 влита в фазу B).
-- **M79, M80, M81 закрыты** (2026-12-07/08, dogfood владельца): единый слой
-  ввода S-060 (P-006 фаза A), mark/kill-ring S-059 — архивы
-  [M79](history/milestones/M79.md), [M80](history/milestones/M80.md),
-  [M81](history/milestones/M81.md).
-- **P-007 закрыт 2026-12-09** (ускорение тестов, этап 2): JVM 26 с, Maestro
-  43/43 за ~19 мин (шардинг ×2), connected — 427 тестов на двух эмуляторах
-  за ~4 м 15 с. T-345 (index.lock) подтверждён владельцем по dogfood.
-- **T-343:** JVM-Robolectric-класс outline — канон (79 тестов), в connected
-  осталось 2 IME-теста. Масштабирование Robolectric — «не масштабируем»
-  (владелец, 2026-12-09).
-- **IME-сага (уроки для любых будущих правок ввода):**
-  - Корень: перевязка KeyHostView после закрытия панели/палитры поднимает
-    IME повторно; ранние hide отклоняются (`PHASE_CLIENT_VIEW_SERVED`) или
-    отменяются insets-анимацией. Фикс: крючок
-    `KeyHostView.onCreateInputConnection` (hide сразу после установления
-    новой сессии; гейт `wantsSoftInput`).
-  - НЕ заменять работающий IMM-hide на insets-композ-hide (регрессия
-    20/88/90/98/102/106 — откаты в `97f69bc`).
-  - Класс T-329: навигационный выход из host-экрана —
-    `releaseFocusForNavigation` ДО смерти хоста (теперь в палитрах ВСЕХ
-    экранов + AppRoot перед пушем редактора).
-  - Maestro `hideKeyboard` = системный BACK: при скрытой IME выходит из
-    приложения (флоу 100 → лаунчер). Реестр: testing-flaky п.25/26.
+- **P-008 «Emacs всегда включён» закрыт кодом** («ок» владельца 2026-12-09):
+  T-347 (модель/запуск/экран), T-348 (автоперезапуск), T-350 (чистка docs),
+  T-349 (гейт+деплой). Деплой **`52e633f`** (sha `cc811af0c9071a3e…`) в папке
+  тестирования; гейт: check.sh SUCCESS, connected **425/0** (4 м 24 с),
+  Maestro **43/43** (шардинг + точечный ретрай 97/100 — п.34), visual без
+  регрессий, холодный старт 713–728 мс (до 593–602; OQ-051 отложен).
+  **M82 ждёт dogfood владельца** — чек-лист 7 пунктов в
+  [T-349 § Dogfood](tasks/T-349-emacs-always-on-gate.md). При расхождении —
+  круг фикса по пункту, не переоткрывать пакет целиком.
+- **T-346** (git perf-outcome + замки) закрыт, ревью 0/0/2.
+- **T-358** закрыт: fling списка файлов панели мёртв при секции «Буферы»
+  (вложенный scroll) — внутренний скролл буферов только при >4 буферах.
+  Дефект предсуществующий; при >4 буферах может вернуться — полный фикс
+  вложенного скролла панели отдельной задачей при жалобе.
+- **P-006 фундамент готов:** спеки S-061 (M83) / S-062 (M84), задачи
+  T-351…T-357; **T-351 `ListBuffer`** (`:core/editor`) реализован, 6/0 +
+  мутационный контроль. Независимое ревью спеки S-061 и пакета M83 ещё не
+  было — провести перед закрытием milestone (R-REVIEW-IND).
+- Долг подтверждения: M82 — один milestone; старт M83 санкционирован владельцем
+  («сделай всё», 2026-12-09), лимит R-DEBT не превышен.
 
-## Порядок следующих шагов
+## Следующие шаги (порядок)
 
-1. **Дождаться dogfood M82** (чек-лист T-349); при расхождении — круг фикса
-   по пункту. Долг подтверждения: M82 — один milestone, лимит R-DEBT не мешал
-   старту P-006 (явное решение владельца 2026-12-09 «сделай всё»).
-2. **P-006 фаза B (M83):** [T-352](tasks/T-352-agenda-outline-buffer.md) —
-   повестка/outline на `ListBuffer` (T-351 готов): point/mark в offset-ах,
-   тап ставит point (RET/двойной тап открывает), спаны региона, миграция
-   тестов и Maestro-флоу, тапающих строки повестки (одиночный тап больше не
-   открывает!). Затем T-353 (occur/clocktable/поиск/версия), гейт T-354.
-   Карта правок повестки: AgendaViewModel cursorKey/markKey (строки ~108–113,
-   596–715), AgendaScreen cursored/inRegion/handleRowTap (~1189–1246, 1411–1429,
-   2004–2057), AgendaRowText/AgendaWeekText; outline — OutlineScreen ~1727–2042.
-   Осторожно: вложенный скролл панели (T-358) и IME-сага (п.25/26).
-3. **Фаза C (M84):** T-355 (`s`/`d` через save-pipeline), T-356 (RET-варианты,
-   паритет M-x), гейт T-357. Спеки S-061/S-062 и задачи T-351…T-357 созданы.
-   спеки S-061 (буферные списки, M83) и S-062 (keymap повестки, M84) — по
-   решениям proposal §3–§4; T-315 ч.2 (уроки stash) — в фазу B.
-4. Любой ответ с tool-вызовами — таблица только последнего хода
-   `ход | модель | токены in/out/reas | длительность | конец`, строки по
-   моделям и подзадачам (`scripts/turn-report.sh`; полная история для
-   анализа — `--history`; docs/15 п.9 режимов).
+1. **T-352** — повестка и outline на `ListBuffer`: point/mark в offset-ах,
+   движение/регион/`M-w` по тексту, тап ставит point (открытие — RET/двойной
+   тап), спаны point/региона в строках; `AgendaCursor`/`ListCursor` удалить
+   после миграции. Карта правок и список флоу-миграции — в контракте T-352.
+   Проверки: JVM VM-тесты + instrumented затронутых классов + точечный
+   Maestro затронутых флоу (R-INSTR/R-RERUN). Коммит только зелёным.
+2. **T-353** — occur/clocktable/поиск/версия на том же контракте (clocktable —
+   один Text: спаны + скролл по высоте строки; поиск: фокус поля не
+   перехватывает буквы).
+3. **T-354** — гейт M83 (перф до/после в реестр таймингов, visual, Maestro
+   43/43, деплой, dogfood). Перед закрытием — независимое ревью пакета
+   (R-REVIEW-IND): спека S-061 + контракты + diff.
+4. **T-355/T-356** — keymap повестки (`s`/`d` через save-pipeline; RET-варианты;
+   паритет keymap↔M-x), затем **T-357** гейт M84 + решение по occur-edit.
+
+## Подводные камни (проверено этой сессией)
+
+- **IME-сага** (testing-flaky п.25/26): перевязка KeyHostView поднимает IME
+  повторно; ранние hide отклоняются/отменяются. НЕ заменять IMM-hide на
+  insets-композ-hide; `releaseFocusForNavigation` ДО смерти хоста; Maestro
+  `hideKeyboard` = системный BACK.
+- **Панель файлов**: вложенный `verticalScroll` секции буферов ломает fling
+  списка (T-358); `scrollUntilVisible` в шард-прогоне на двух эмуляторах
+  флейчит (п.34) — при падении точечный перепрогон на одном эмуляторе.
+- **Robolectric**: always-on распаковка Emacs в JVM-тестах мусорила и флейчила
+  сьют — `BundledEmacsInstaller.ensureInstalled` теперь проверяет исполняемый
+  файл до распаковки; не убирать эту проверку.
+- **Движок**: `reconfigure` присоединяется к идущему запуску (не плодит второй
+  процесс); фаза (б) рукопожатия отсоединена и не ждёт вызывающими (дедлок
+  сверки B-1 ревью S-063); вызовы рукопожатия идут к сырому движку (метка
+  `Handshake` в контексте).
+- **Сборки/установки**: при параллельных задачах Gradle `:app:assembleDebug`
+  может выполниться даже когда sibling-тест упал — перед установкой APK
+  проверять `BUILD SUCCESSFUL` и mtime APK, иначе гоняешь старую сборку.
+- Флейки/среда — сверяться с [testing-flaky.md](testing-flaky.md) ДО
+  расследования; тайминги каждого прогона — в [testing-timings.md](testing-timings.md).
 
 ## Машинные заметки
 
-- `. scripts/env.sh` перед Gradle (JDK/SDK/adb/эмулятор).
-- JVM: `./gradlew :app:testDebugUnitTest :core:keys:test :core:editor:test`.
-- **Эмулятор — только `scripts/avd.sh start`** (headless; с окном прогоны
-  в ~5 раз медленнее — testing-flaky п.29). Полный connected — одним
-  запуском на холодном эмуляторе: `scripts/avd.sh stop && scripts/avd.sh
-  start`, затем `./gradlew :app:connectedDebugAndroidTest`; на двух
-  эмуляторах — `scripts/connected-shard.sh` (~4 м 15 с, 427 тестов).
-  В конце рабочего блока — `scripts/avd.sh stop`, `adb kill-server`,
-  `./gradlew --stop` (RAM-политика AGENTS.md).
-- Instrumented (R-INSTR), только затронутые классы:
-  `./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=<FQCN>`.
-  Тесты редактора — 6 классов: `EditorScreenStateTest`,
-  `EditorMxCommandsTest`, `EditorFindReplaceTest`, `EditorKeysTest`,
-  `EditorMarkKillRingTest`, `EditorWindowedNarrowedTest` (общие хелперы — в
-  `EditorScreenTestBase`); ключи в тестах — только `pressKey` (кадр после
-  каждого нажатия; пакетная инъекция ломает windowed-режим, OQ-056).
-- **Флейк-реестр:** [testing-flaky.md](testing-flaky.md) — сверяться ДО
-  расследования; пункты 25 (Maestro hideKeyboard=BACK) и 26 (IME-хвост,
-  PHASE-классы, уроки каналов гашения).
-- **IME-пойзон-флейки полного сьюта (п.22–23):** на headless-эмуляторе
-  полный connected дважды прошёл без них (T-337); при подозрительном
-  падении — перепроверить класс изолированно, не чинить вслепую. Медленные
-  прогоны — сначала testing-flaky п.29 (окно эмулятора).
-- **Краш владельца без logcat:** просить `diagnostics-crash.log` ФАЙЛОМ.
-- Деплой (R-DEPLOY): `:app:assembleDebug` → `cp` в
+- `. scripts/env.sh` перед Gradle/adb/эмулятором. Эмулятор — только
+  `scripts/avd.sh start` (headless); второй AVD — `AVD=andromacs_test2`.
+- JVM: `./gradlew :app:testDebugUnitTest :core:keys:test :core:editor:test
+  :core:emacs:test`; полный гейт — `scripts/check.sh` + `scripts/connected-shard.sh`
+  (полнота 425) + `.maestro/run.sh --shard 1/2 & --shard 2/2 & wait`.
+- Instrumented точечно: `-Pandroid.testInstrumentationRunnerArguments.class=<FQCN>`;
+  тесты редактора — 6 классов, ключи только `pressKey` (OQ-056).
+- Деплой (R-DEPLOY): сборка ПОСЛЕ коммита → `cp` в
   `/Users/asriyanarthur/all/projects/2021-01-01 progs/` → sha256 → строка в
-  [реестр](history/deployments.md). Сборка после коммита.
-- ntfy-пуш и пути — машинная копия `~/.config/opencode/AGENTS.md`.
+  [реестр](history/deployments.md) + dogfood-чек-лист в task-файле.
+- Конец рабочего блока: `scripts/avd.sh stop` (оба AVD), `adb kill-server`,
+  `./gradlew --stop` + kill демонов по jps (RAM-политика AGENTS.md).
+- Отчётность: таблица последнего хода `scripts/turn-report.sh` (полная история
+  `--all`/`--history` — по запросу владельца); ntfy-пуш — строго последний
+  tool-call хода (`~/.config/opencode/ntfy-attn.sh`).

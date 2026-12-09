@@ -30,6 +30,30 @@
   журнал и testTags сохранены.
 - AC-4: затронутые unit/instrumented зелёные; Maestro повестки/outline точечно.
 
+## Карта правок (разведка 2026-12-09)
+
+- Повестка: `AgendaViewModel.kt` — `cursorKey/markKey` (~108–113), движение
+  (~596–624), `setCursor/clearCursor` (~636–646), mark/region/regionText
+  (~648–715), `rowTexts/rowTextOf` (~723–745); `AgendaLayout.kt` — items/types
+  (~23–110), `AgendaCursor` (~423–530, удалить после миграции);
+  `AgendaScreen.kt` — `inRegion/onHostCommand` (~1189–1246), рендер строк
+  (~1411–1429), `AgendaRowShell` (~2004–2057, спаны point/региона сюда);
+  тексты строк — `AgendaRowText.row` / `AgendaWeekText.row` (чистые JVM).
+- Outline: `OutlineScreen.kt` — LazyColumn (~1727–1736), теги строк (~2042),
+  KeyHost (~1363); курсора строк сейчас нет.
+- Буфер: `ListBuffer` (`:core/editor`, T-351 готов). Тексты заголовков
+  дней/секций/сетки extracting в чистые билдеры — часть задачи.
+- **Жесты-исключения:** тап по заголовку секции = свёртка (S-023, флоу 75/85) —
+  сохранить; свайпы/long-press меню не трогать (P-006 §8).
+- **Maestro-миграция:** одиночный тап по строке больше не открывает → флоу,
+  тапающие строки повестки/outline, переводить на двойной тап/RET. Список
+  снять в начале задачи: `grep -n 'tapOn' .maestro/*.yaml` по текстам строк
+  (известные: 80 «Задача из прошлого», 35/36 outline-строки; заголовки
+  секций 75/85 НЕ трогать). Точечный прогон затронутых флоу обязателен.
+- **Тесты:** JVM VM-тесты курсора/региона + instrumented `AgendaScreenTest`,
+  `OutlineScreenTest`/Robolectric-класс; копия региона в instrumented —
+  внедряемый колбэк, не системный буфер (урок T-315 ч.2).
+
 ## Проверки
 
 ```bash
