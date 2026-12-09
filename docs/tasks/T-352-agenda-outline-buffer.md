@@ -204,3 +204,81 @@
   и хвоста тегов — как прежний `regionText`/isearch-корпус). Тап по колонке времени/
   тегам клампится в начало/конец строки.
 - `regionText`/`rowTexts` больше не принимают faces (текст буфера palette-independent).
+
+### ПЛАН OUTLINE (разведка круга 2 — НЕ реализовано)
+
+> Карта кода проверена кругом 2. Строка outline — МНОГОСТРОЧНЫЙ raw-slice
+> (заголовок + planning + drawers + body + таблицы), не одна строка как в повестке.
+> Буфер = flatten raw-slices видимых строк. Это главный источник сложности.
+
+**Карта кода (`app/.../feature/outline/OutlineScreen.kt`):**
+- Публичный `OutlineScreen` (стр. 696) → внутренний `OutlineContent` (стр. 1550)
+  рендерит. В `OutlineContent`: `rawLines = remember(rawText){rawText.lines()}`
+  (1607), `focusedLine` (1612), `findComputation`/`matchesByRow` (1623–1666),
+  LazyColumn (1727) `itemsIndexed(rows, key=startLine)` → `OutlineRow` (1743).
+- `OutlineRow` (1964): `slice = OutlineFaceText.rawSlice(rawLines, headline)` (2001);
+  `collapsedEllipsis = isCollapsed && entry.hasChildren` (2003); `rawRow =
+  OutlineFaceText.rawRow(slice, …, collapsedEllipsis, …)` (2014–2037); локальный
+  `refileMenuOpen` (1995); `combinedClickable(onClick = { pending!=null ?
+  onPendingTap(entry) : refileMenuOpen=true }, onLongClick = { onToggleFocus })`
+  (2047–2069); Text `outline-body-<startLine>` (2137), row `outline-row-<startLine>`
+  (2042); truncate-режим — `horizontalScroll(rowScrollState)` (2097) + Initial-pass
+  драг (2105). Меню — DropdownMenu (2159+).
+- `OutlineFaceText.rawSlice` = `rawLines.subList(startLine, min(firstChild.startLine,
+  endLine))` (многострочный). `rawRow`: `base = slice.joinToString("\n")`; при
+  collapsedEllipsis вставляет `…` на offset `slice[0].length`, сдвиг faces/links/
+  highlights +1 после offset. **Текст буфера — БЕЗ ellipsis** (`base`).
+- `outlineKeymap(occurAvailable)` (2800) = `Keymaps.mode(OUTLINE)` + absorb M-s.
+  `onHostCommand` (1185): MX/isearch/keyboard-quit/scroll-up-down/occur. Движений/
+  mark/kill-ring/ret НЕТ — добавить.
+- **Тесты:** androidTest `OutlineScreenTest.kt` = только 2 IME-теста (org-query,
+  occur) — тапов строк НЕТ, не трогать. Канон тапов — JVM-Robolectric
+  `app/src/testDebug/.../OutlineScreenRobolectricTest.kt` (2428 строк). Меню-тапы
+  `outline-row-*.performClick()` на стр. **427, 435, 459, 631, 640, 1241, 1307,
+  1489, 1898, 1926, 1951** → `performTouchInput { doubleClick() }` (импорт
+  `androidx.compose.ui.test.doubleClick`). Swipe/longClick (493, 1359, 1426, 1451,
+  1479, 1486, 1569) НЕ трогать. Pending-тапы (где `pendingCommandId` задан) —
+  одиночный тап СОХРАНИТЬ (проверить контекст каждого performClick).
+
+**Референс-паттерны повестки (переиспользовать):** `withPointRegionSpans(text,
+pointCol, regionCols, pointColor, regionColor)` (AgendaScreen 2328); `tapColumn(
+tapPos, shellOrigin, textBounds, layout, lineLength)` (2356); `AgendaRowShell`
+(2060): пассивный Initial-pass `awaitFirstDown`→tapPos + `onGloballyPositioned`→
+shellOrigin + `combinedClickable(onClick/onDoubleClick/onLongClick)`.
+
+**Шаги реализации:**
+1. **Буфер** в `OutlineContent`: `remember(rows, rawLines, folding) { ListBuffer(
+   rows.flatMap { OutlineFaceText.rawSlice(rawLines, it.headline) }) }` + проекция
+   row↔offset: кумулятивные размеры slices → `rowStartOffset[i]`, `rowOf(offset)`,
+   `localOffset = offset - rowStartOffset[i]`. Пересборка только при смене данных/
+   фолдинга (NFR-1).
+2. **point/mark hoisted в экране** (`remember`/`mutableIntStateOf`), reanchor при
+   смене rows/folding: clamp point, mark снять (S-061 §8). Начальный point=0.
+3. **outlineKeymap**: добавить движения (n/p/C-n/C-p/C-f/C-b/C-a/C-e/M-f/M-b/
+   M-< /M->), `set-mark-command` (C-SPC), `kill-ring-save` (M-w), `ret` (ENTER) —
+   зеркало `agendaKeymap` (2509).
+4. **onHostCommand**: резолв движений по `EmacsMotion.Command.logName` → move point;
+   set-mark → mark=point (повторный снимает); kill-ring-save → `buffer.text(min,max)`
+   → clipboard + `killRing?.push`, mark снять, point в конец копии (S-059 FR-4);
+   ret → открыть меню строки под point; C-g → снять mark. **Добавить `killRing:
+   KillRing?` параметр** в OutlineScreen/OutlineContent (роут передаёт
+   `container.killRing`, как повестка).
+5. **OutlineRow**: одиночный тап → point (тап→offset: пассивный захват позиции +
+   `TextLayoutResult.getOffsetForPosition` → display-offset → ОБРАТНЫЙ сдвиг
+   ellipsis (`> slice[0].length` → −1) → `+ rowStartOffset[i]` → onSetPoint).
+   Двойной тап → меню. Long-press → сужение (не трогать). Pending → команда
+   (не трогать). **Меню hoisted** (`menuRowLine: Int?` в экране) — чтобы RET
+   открывал меню строки под point; double-tap ставит его же. Спаны point/региона:
+   buffer-offset → local slice → ПРЯМОЙ сдвиг ellipsis (+1 после `slice[0].length`)
+   → paint на rawRow. **truncate-режим**: тап x += `rowScrollState.value`.
+6. **Баннер региона** (символы) `outline-mark-modeline` + no-mark `outline-no-mark`
+   (строки в strings.xml, паттерн повестки `agenda_mark_region`/`editor_no_mark`).
+7. **Тесты Robolectric**: мигрировать ~11 меню-тапов → doubleClick; добавить
+   tap→point (одиночный НЕ открывает меню), double→меню, RET→меню, C-SPC+движение+
+   M-w → символьный фрагмент в **внедрённый killRing** (не системный буфер — урок
+   T-315 ч.2), баннер в символах.
+
+**Риски:** многострочный тап→offset в wrap/truncate; сдвиг ellipsis в обе стороны;
+кумулятивная проекция row↔offset; hoisting меню для RET; killRing-проводка.
+Перф NFR-1 (outline 400k): буфер строить один раз на данные, спаны — 1–2 строки
+на keystroke, не пересобирать список.

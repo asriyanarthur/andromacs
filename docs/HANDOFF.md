@@ -1,13 +1,15 @@
-# HANDOFF — точка возобновления (2026-12-09; T-352 в работе, круг 1)
+# HANDOFF — точка возобновления (2026-12-09; T-352 в работе, круг 2)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
 > [BACKLOG.md](BACKLOG.md), спеку [S-061](specs/S-061-buffer-lists.md) и
 > контракт [T-352](tasks/T-352-agenda-outline-buffer.md) — **§ «Точка возобновления»**
-> (точная карта сделанного/остатка + паттерны миграции тестов). Команда владельца
-> для старта: «продолжай» / «продолжай по T-352».
-> **Внимание: КОД T-352 в рабочем дереве НЕ закоммичен (main+JVM зелёные,
-> androidTest НЕ компилируется — миграция instrumented не завершена). Handoff-документы
-> зафиксированы отдельным docs-коммитом; код продолжать в том же рабочем дереве.** Worktree нет.
+> (точная карта сделанного/остатка + паттерны миграции тестов + ПЛАН OUTLINE).
+> Команда владельца для старта: «продолжай» / «продолжай по T-352».
+> **Внимание: КОД T-352 в рабочем дереве НЕ закоммичен. main+JVM зелёные,
+> androidTest КОМПИЛИРУЕТСЯ, instrumented повестки 134/136 (2 page-теста —
+> дефекты миграции круга 1, НЕ флаки). НЕ коммитить КОД до зелёного androidTest.
+> Handoff-документы зафиксированы отдельным docs-коммитом (`5e1db98`); код
+> продолжать в том же рабочем дереве.** Worktree нет.
 
 ## Где мы
 
@@ -34,17 +36,18 @@
 
 ## Следующие шаги (порядок)
 
-1. **T-352 — В РАБОТЕ (круг 1, не завершён).** Буферная модель ПОВЕСТКИ реализована
-   и JVM-зелёная (`ListBuffer`→`MotionDocument`, `AgendaBufferText`, VM/экран на
-   offset-ах, `AgendaCursor`/`ListCursor` удалены, JVM-тесты мигрированы,
-   `AgendaCursorFocusTest` мигрирован). **Дерево: main+JVM зелёные, androidTest НЕ
-   компилируется** (instrumented-миграция не завершена). НЕ коммитить до зелёного
-   androidTest. Точная карта остатка + паттерны миграции + решения — в
-   [T-352 § Точка возобновления](tasks/T-352-agenda-outline-buffer.md). Осталось:
-   домигрировать `AgendaScreenTest`/`KeysReviewReproTest`/`AgendaFocusRestorationTest`
-   (+`SharedKillRingFlowTest`), прогон instrumented (R-INSTR), затем OUTLINE
-   (main + Robolectric-тап-тесты), затем Maestro (`80/35/39/fold_persist/98` →
-   doubleTapOn; pending-тапы и заголовки `75/85` не трогать). Коммит только зелёным.
+1. **T-352 — В РАБОТЕ (круг 2, не завершён).** Буферная модель ПОВЕСТКИ реализована,
+   JVM-зелёная; **instrumented-миграция повестки ЗАВЕРШЕНА** (`AgendaScreenTest`,
+   `AgendaCursorFocusTest`, `AgendaFocusRestorationTest`, `KeysReviewReproTest`,
+   `SharedKillRingFlowTest`), androidTest компилируется, **134/136 зелёные**.
+   ОСТАЛОСЬ (порядок): **(а)** 2 page-теста — дефекты миграции круга 1
+   (`AgendaCursorFocusTest.page_ctrlV…` — журнал пуст; `KeysReviewReproTest.d12…`
+   — harness не reanchor-ит offset при reload); диагностика + гипотезы фикса — в
+   [T-352 § Точка возобновления, п.0](tasks/T-352-agenda-outline-buffer.md).
+   **(б)** OUTLINE (main + ~12 Robolectric тап-тестов) — ПЛАН там же.
+   **(в)** Maestro (`80/35/39/fold_persist/98` → doubleTapOn; pending-тапы и
+   заголовки `75/85` не трогать). **(г)** независимое ревью пакета (R-REVIEW-IND).
+   Коммит КОДА только зелёным. Паттерны/уроки миграции — в task-файле.
 2. **T-353** — occur/clocktable/поиск/версия на том же контракте (clocktable —
    один Text: спаны + скролл по высоте строки; поиск: фокус поля не
    перехватывает буквы).
