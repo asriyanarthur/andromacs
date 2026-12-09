@@ -2512,7 +2512,7 @@ private fun OutlineScreenPreview() {
  * Engine-backed outline query (S-011 FR-7/T-066): runs an org MATCH string
  * through `outline/query` and jumps to a matching headline. The document itself
  * stays native, so an unavailable or failing engine never hides the outline
- * (ADR-0005).
+ * (ADR-0024).
  *
  * S-016 parity (T-092): results carry an explicit «(Emacs)» source label
  * (FR-8), a timeout/error reads «Emacs не ответил» with a restart hint (FR-9),

@@ -34,8 +34,8 @@ import java.io.IOException
  * 3. same file → one atomic `SavePipeline.save`; two files →
  *    [SafSavePipeline.refile] (preflight both, then write/rollback).
  *
- * The engine (`refile/run`) is not used yet: the native path is the default
- * (ADR-0005) and no sidecar implementation exists.
+ * The native path is the default write path (ADR-0023: the engine computes,
+ * the app writes); `refile/run` through the engine is a separate proposal.
  *
  * **Not verified:** Android/SAF path has no SDK/device in this environment.
  */

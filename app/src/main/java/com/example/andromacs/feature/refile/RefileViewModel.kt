@@ -111,7 +111,7 @@ data class RefileUiState(
  * [EmacsRefileWriter] (save pipeline, rollback), or [cancelPreview] returns to
  * the picker without writing anything. A CAS conflict at plan or write time
  * marks the preview stale and offers [rePlan]. The native path is untouched and
- * remains the default when the engine is off (ADR-0005).
+ * remains the default when the engine is unavailable (ADR-0024).
  */
 class RefileViewModel(
     private val repository: RefileRepository,

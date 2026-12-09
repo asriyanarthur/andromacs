@@ -24,7 +24,7 @@ sealed interface EmacsExportOutcome {
     /** No folder/root is configured — there is no mirror to export from. */
     data object NoFolder : EmacsExportOutcome
 
-    /** Engine disabled/unavailable (FR-7, ADR-0005). */
+    /** Engine unavailable (FR-7, ADR-0024). */
     data object Unavailable : EmacsExportOutcome
 
     /** Engine did not answer in time (FR-9). */

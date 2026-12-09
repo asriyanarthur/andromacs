@@ -20,15 +20,16 @@ enum class Engine {
  *   (headlines, planning, properties, tags, drawers, src) and the operation
  *   returns document positions/structure/values without executing code or
  *   reading a user org-config; such an operation must work without the engine
- *   (ADR-0005);
+ *   (ADR-0017 §4, ADR-0024);
  * - [requiresEmacsRules] — Emacs rules beyond the model are needed: arbitrary
  *   `org-query`, `org-capture` with targets, custom `#+TODO:`/`#+SEQ_TODO`,
  *   refile under Emacs rules, export;
  * - [emacsSideEffects] — the operation has side effects under Emacs rules
  *   (capture/refile/export); the write-path protocol is then mandatory
  *   (S-016 §11, ADR-0023: the engine computes, the app writes);
- * - [engineOptional] — the scenario tolerates the degradation "engine off →
- *   feature unavailable" (a base-scenario feature must NOT set this).
+ * - [engineOptional] — the scenario tolerates the degradation "engine
+ *   unavailable → feature unavailable" (a base-scenario feature must NOT set
+ *   this); the engine itself is always on (ADR-0024).
  */
 data class EngineScenario(
     val semanticsInModelV1: Boolean,
@@ -65,7 +66,7 @@ object EngineChoice {
 
     /** Rust path: all ADR-0017 §4 Rust criteria hold. */
     const val REASON_MODEL_V1: String =
-        "semantics in model v1; must work without the engine (ADR-0017 §4, ADR-0005)"
+        "semantics in model v1 (ADR-0017 §4, ADR-0024)"
 
     /** Emacs criterion 1: rules beyond the model. */
     const val REASON_EMACS_RULES: String =

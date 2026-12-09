@@ -139,7 +139,7 @@ data class AgendaUiState(
  * loads [AgendaRepository] directly, whatever the engine availability — the
  * semantics live in the native model (ADR-0017 §4). Emacs serves only custom
  * org-queries ([runQuery], T-055), so the agenda is never blocked by it
- * (ADR-0005).
+ * (ADR-0024).
  *
  * `today` is injected for deterministic tests; the app uses the device-local
  * date. Switching mode is local and does not reload; [refresh] reloads on IO.

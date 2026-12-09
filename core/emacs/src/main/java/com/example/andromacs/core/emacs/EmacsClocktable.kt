@@ -17,7 +17,7 @@ sealed interface EmacsClocktableLoad {
     /** The report was built; [table] is org's ASCII text. */
     data class Loaded(val table: String, val truncated: Boolean = false) : EmacsClocktableLoad
 
-    /** Engine is not AVAILABLE; no request is sent (FR-C2.4, ADR-0005). */
+    /** Engine is not AVAILABLE; no request is sent (FR-C2.4, ADR-0024). */
     data object Unavailable : EmacsClocktableLoad
 
     /** The engine did not answer within the budget (NFR-3). */

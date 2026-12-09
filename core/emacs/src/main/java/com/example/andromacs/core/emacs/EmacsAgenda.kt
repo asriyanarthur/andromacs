@@ -170,7 +170,7 @@ class EmacsAgendaSource(
          * The bundled engine parses the mirror with org on first use (cold start
          * measured ~0.8 s on an emulator for the fixture corpus), so 1 s was too
          * tight; 3 s keeps the agenda responsive while giving the engine room.
-         * The native path still takes over on timeout (ADR-0005).
+         * The native path still takes over on timeout (ADR-0024).
          */
         val DEFAULT_TIMEOUT: Duration get() = EmacsClientConfig.DEFAULT_AGENDA_TIMEOUT
     }

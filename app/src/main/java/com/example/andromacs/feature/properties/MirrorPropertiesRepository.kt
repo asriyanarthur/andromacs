@@ -23,7 +23,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Native properties editing over the mirror + save pipeline (S-009 FR-2,
- * T-051). No engine is involved (ADR-0005).
+ * T-051). No engine is involved (ADR-0017 §4).
  *
  * Saving applies the row diff to the original snapshot:
  * - removed keys → [PropertiesEditor.removeProperty];

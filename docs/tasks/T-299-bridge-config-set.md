@@ -1,5 +1,10 @@
 # T-299: мост v8 — config/set применяет org-tags-exclude-from-inheritance (S-054 FR-4/FR-6/FR-8)
 
+> ред. 2026-12-09: настройка выключения Emacs убрана (ADR-0024, P-008).
+> Упоминания ключей `emacs_engine_*`, ADR-0005 и «включите движок» ниже —
+> исторические: то, что было сделано тогда (убрано в P-008).
+
+
 - **ID:** T-299
 - **Статус:** `done` (2026-12-05; ревью R-REVIEW-IND пройдено —
   [отчёт](../reviews/S-054-review-tags-exclusion.md), 0 blocker/major;

@@ -31,7 +31,7 @@ data class BundledEmacsInstall(
  * Locates the bundled distribution (S-010). Pure JVM: every check is a file
  * existence check, so it is unit-testable and cheap enough for the settings UI.
  *
- * A missing binary/data tree is a normal state (ADR-0005): callers fall back to
+ * A missing binary/data tree is a normal state (ADR-0024, OQ-049): callers fall back to
  * [NoopEmacsEngine] and the UI reports the bundled engine as unavailable.
  */
 object BundledEmacs {

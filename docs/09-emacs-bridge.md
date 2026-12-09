@@ -1,9 +1,10 @@
 # 09. Emacs Bridge
 
-> **Поправка ADR-0024 (2026-12-06):** ADR-0005 заменён — Emacs обязателен и
-> всегда включён. Флаг `emacs_engine_enabled`, режим «движок выключен» и
-> сообщения о нём пересматриваются новой спекой (пока не написана; OQ-049,
-> OQ-050).
+> **Поправка ADR-0024 (2026-12-06, ред. P-008 2026-12-09):** Emacs обязателен
+> и всегда включён. Флаг `emacs_engine_enabled`, внешняя команда
+> `emacs_engine_command`, режим «движок выключен» и сообщения о нём удалены
+> (S-063, T-347/T-348); автоперезапуск после смерти процесса — S-063 FR-3.
+> Исторические разделы ниже описывают то, что было сделано тогда.
 
 Спецификация: [docs/specs/S-008-emacs-bridge-protocol.md](specs/S-008-emacs-bridge-protocol.md).
 ADR: 0005 (файл удалён 2026-12-09; решение отменено ADR-0024), [0006](adr/0006-no-full-file-shuttling-to-emacs.md).
@@ -13,8 +14,8 @@ ADR: 0005 (файл удалён 2026-12-09; решение отменено ADR
 - В MVP (M7) реализуется **только контракт**: интерфейс, протокол, фейковый движок, тесты.
   Задачи T-041…T-044: `:core:emacs` (NDJSON/path/payload), `EmacsEngine` + Noop/Fake,
   клиент (timeout/queue/availability), wiring/закрытие M7.
-- Реальная интеграция внешнего процесса — M8, за feature flag. **Не блокирует MVP.**
-- Бинарник Emacs не считается легко исполняемым внутри обычного Android-приложения; проектируем как опциональный внешний интеграционный слой.
+- Реальная интеграция внешнего процесса — M8 (тогда за feature flag; флаг убран в P-008). **Не блокирует MVP.**
+- Бинарник Emacs не считается легко исполняемым внутри обычного Android-приложения; проектировали как внешний интеграционный слой; с ADR-0024 движок обязательный и всегда включённый.
 - **M15 (T-088):** разбор/индексация/agenda/outline закрыты нативно (Rust-ядро) —
   sidecar для этих задач больше не нужен.
 - **M16 ([ADR-0017](adr/0017-rust-only-parser-emacs-for-the-tail.md), спека
@@ -102,7 +103,7 @@ app ── EmacsEngine (interface) ──► EmacsEngineClient ──► лок�
 ## Ошибки и недоступность
 
 - Коды: `-32700` parse, `-32601` method not found, `-32602` invalid params, `-32001` path violation, `-32002` timeout, `-32003` engine busy, `-32004` engine crashed/restarted.
-- Движок недоступен ⇒ `EmacsEngine.availability: Flow<Availability>` = `UNAVAILABLE`; UI показывает опциональный статус и не блокирует базовые сценарии.
+- Движок недоступен ⇒ `EmacsEngine.availability: Flow<Availability>` = `UNAVAILABLE`; UI показывает статус и не блокирует базовые сценарии; движок восстанавливается сам (S-063).
 - Повторные попытки: только идемпотентные методы, с exponential backoff, не более N раз.
 
 ## Интерфейс (черновик)
@@ -154,15 +155,16 @@ interface EmacsEngine {
 
 ### M8 integration points (T-044 seam)
 
-- `AppContainer.emacsEngine` по умолчанию `NoopEmacsEngine`; M8 заменяет на
-  `EmacsEngineClient` + реальный транспорт за `emacs_engine_enabled`.
+- `AppContainer.emacsEngine`: держатель публикует встроенный движок всегда
+  (ADR-0024); `NoopEmacsEngine` — только результат сбоя запуска (флаг
+  `emacs_engine_enabled` убран в P-008).
 - Статус availability уже показывается в списке файлов; расширенный экран — T-047.
 - `agenda/build` — первый semantic path (T-048): движок при AVAILABLE, иначе/при
   ошибке — нативный agenda (см. раздел ниже).
 - Перед `file/index`/`file/changed` — сверка manifest fingerprint/revision (T-049).
 - Никакого запуска процессов/сетевых сокетов в M7.
 - M8 план: T-045 (stdio/Unix socket + безопасный argv) ✅, T-046
-  (`emacs_engine_enabled` + фабрика) ✅, T-047 (настройки/расширенный статус) ✅,
+  (фабрика; флаг `emacs_engine_enabled` убран в P-008) ✅, T-047 (настройки/расширенный статус) ✅,
   T-048 (`agenda/build` + fallback) ✅, T-049 (ревизии/SAF sync/закрытие) ✅.
   **M8 закрыт** с оговоркой: реальный Android-процесс/Emacs не проверялись (нет SDK,
   OQ-001).
@@ -183,11 +185,12 @@ interface EmacsEngine {
 
 ### Настройки, фабрика и запуск (T-046)
 
-- **DataStore:** `emacs_engine_enabled` (Boolean, default `false`) и
-  `emacs_engine_command` (String, default `null`) в `FolderSettings`/
-  `FolderSettingsRepository`; `writeEmacsEngineEnabled`/`writeEmacsEngineCommand`.
-- **`EmacsEngineConfig`** (`:core:emacs`): `enabled`, `command`, `workingDirectory`,
-  `allowedRoot`, env, `EmacsClientConfig` (queue/attempts).
+- **DataStore:** ключи `emacs_engine_enabled`/`emacs_engine_command` и методы
+  `writeEmacsEngine*` удалены в P-008 (T-347): движок всегда включён, настроек
+  выключения нет.
+- **`EmacsEngineConfig`** (`:core:emacs`): `workingDirectory`, `allowedRoot`,
+  env, `EmacsClientConfig` (queue/attempts), `bundled` (единственный источник
+  движка; поля `enabled`/`command` убраны в P-008).
 - **`EmacsEngineFactory.create(config, launcher)`:** `enabled=false`, пустая/невалидная
   команда (относительный путь, `~`, NUL, workingDir вне зеркала) или падение launcher'а →
   `NoopEmacsEngine`; иначе `EmacsEngineClient` + `StdioEmacsTransport` по
@@ -255,7 +258,7 @@ interface EmacsEngine {
 - `capture/run` реализован в контракте (T-041/T-042), но приложение его не вызывает:
   сайдкар отсутствует, а движок писал бы файлы напрямую вне save-pipeline
   (зеркало/SAF/ревизии/конфликты). Нативный `captureTemplate` — единственный путь
-  (ADR-0005); опциональная кнопка «через Emacs» отложена до реального sidecar.
+  (тогда ADR-0005, отменён ADR-0024); кнопка «через Emacs» появилась с реальным sidecar.
 
 ### Ревизии зеркала и уведомления движку (T-049)
 
@@ -283,10 +286,9 @@ interface EmacsEngine {
 
 ### Встроенный движок (M10, ADR-0012, S-010)
 
-- **Что изменилось:** пустая `emacs_engine_command` больше не означает «движка
-  нет» — включается встроенный Emacs, который приложение несёт в APK. Заданная
-  команда по-прежнему имеет приоритет; невалидная явная команда **не**
-  откатывается молча на встроенный движок (видно в настройках).
+- **Что изменилось (M10):** встроенный Emacs, который приложение несёт в APK,
+  стал основным движком. Внешняя команда `emacs_engine_command` позже удалена
+  вместе с настройкой выключения (P-008, OQ-050): движок всегда встроенный.
 - **Бинарник:** Termux `emacs` 31.1-3 (bionic ELF) в `jniLibs/<abi>/libemacs.so`,
   запускается по пути `applicationInfo.nativeLibraryDir + "/libemacs.so"` (Android
   запрещает exec из writable-каталога). Библиотеки-зависимости лежат рядом;

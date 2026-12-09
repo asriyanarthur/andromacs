@@ -82,7 +82,7 @@ data class EmacsCaptureUiState(
  * conflict at render or write marks the preview stale and offers [reRender].
  *
  * Engine calls run off the main thread (NFR-08); the native capture path is
- * untouched and remains the default when the engine is off (ADR-0005).
+ * untouched and remains the default when the engine is unavailable (ADR-0024).
  */
 class EmacsCaptureViewModel(
     private val source: EmacsCaptureSource,

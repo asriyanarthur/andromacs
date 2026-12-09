@@ -1,5 +1,10 @@
 # T-046: Feature flag `emacs_engine_enabled` (M8)
 
+> ред. 2026-12-09: настройка выключения Emacs убрана (ADR-0024, P-008).
+> Упоминания ключей `emacs_engine_*`, ADR-0005 и «включите движок» ниже —
+> исторические: то, что было сделано тогда (убрано в P-008).
+
+
 - **ID:** T-046
 - **Статус:** done (JVM-фабрика/launcher проверены; Android launching/settings UI не проверялись)
 - **Milestone:** M8

@@ -6,7 +6,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlin.time.Duration
 
 /**
- * Engine used when Emacs is disabled/unavailable (ADR-0005, S-008 FR-1).
+ * Engine used when the Emacs launch failed (ADR-0024, S-008 FR-1); there is
+ * no user-facing off-switch (S-063).
  *
  * Every call fails immediately with a CRASHED/unavailable error; no file or
  * state is touched. [availability] is UNAVAILABLE.

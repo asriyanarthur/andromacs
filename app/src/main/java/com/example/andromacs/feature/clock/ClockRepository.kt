@@ -32,7 +32,7 @@ sealed interface ClockOutcome {
  * Clocking boundary (S-009 FR-3, T-052).
  *
  * Only one clock may be active per file. Totals are computed from closed
- * `CLOCK:` lines; no engine is involved (ADR-0005) and nothing leaves the
+ * `CLOCK:` lines; no engine is involved (ADR-0017 §4) and nothing leaves the
  * device (ADR-0010).
  */
 interface ClockRepository {

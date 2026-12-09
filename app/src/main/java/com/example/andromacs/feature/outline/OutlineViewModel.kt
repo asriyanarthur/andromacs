@@ -325,7 +325,7 @@ class OutlineViewModel(
     /**
      * Result of the last `outline/query` call (S-011). The outline itself is
      * never replaced: the engine answer is an additional way to jump to a
-     * headline, so a failing engine cannot hide the document (ADR-0005).
+     * headline, so a failing engine cannot hide the document (ADR-0024).
      */
     val queryState: StateFlow<OutlineQueryState> = _queryState.asStateFlow()
 

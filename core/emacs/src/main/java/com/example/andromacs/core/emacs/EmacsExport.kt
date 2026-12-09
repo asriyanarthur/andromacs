@@ -19,7 +19,7 @@ sealed interface EmacsExportRun {
     /** Export succeeded; [outputPath] is the app-generated mirror temp path. */
     data class Exported(val outputPath: String) : EmacsExportRun
 
-    /** Engine is not AVAILABLE; no request is sent (FR-7, ADR-0005). */
+    /** Engine is not AVAILABLE; no request is sent (FR-7, ADR-0024). */
     data object Unavailable : EmacsExportRun
 
     /** The engine did not answer within the budget (FR-9, NFR-11). */
@@ -36,7 +36,7 @@ sealed interface EmacsExportRun {
  * source path, the format (`html`/`txt`) and the app-generated [outputPath]
  * inside `.exports/` — never file contents (payload guard, ADR-0006). A
  * [timeout] bounds the wait (NFR-11: export ≤ 10 s); on any failure the app
- * stays fully usable without the engine (ADR-0005).
+ * stays fully usable when the engine is unavailable (ADR-0024, OQ-049).
  */
 class EmacsExportSource(
     private val engine: () -> EmacsEngine,
