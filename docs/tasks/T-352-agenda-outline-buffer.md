@@ -1,7 +1,7 @@
 # T-352: Повестка и outline на буфере — point/mark, тап, спаны
 
 - **ID:** T-352
-- **Статус:** `in-progress` (круг 5: фиксы ревью round 1 — 3 major + 5 minor закрыты, 2 отложены с обоснованием; JVM 1348/0, outline Robolectric 85/85, instrumented 140/140, Maestro 11 флоу точечно; код в рабочем дереве НЕ закоммичен — впереди коммит после visual sanity WEEK-вида, см. «Точка возобновления»)
+- **Статус:** `done` (коммит `a126627`, 2026-12-09; круг 5 закрыл ревью round 1: 3 major + 5 minor исправлены, D-7/D-8 отложены с обоснованием; JVM 1348/0, outline Robolectric 85/85, instrumented 140/140, Maestro 11/11 точечно, visual sanity light/dark + WEEK PASS. Деплой/полный гейт — T-354 (M83), пакетное ревью — там же)
 - **Milestone / связь:** M83 / [S-061](../specs/S-061-buffer-lists.md) FR-2…FR-5, FR-7
 - **Движок (R-ENGINE):** `нативно`
 
@@ -75,19 +75,23 @@
 | 2026-12-09 | **Закрытие (primary, qwen4max): visual sanity PASS** (повестка+outline light/dark, спаны point/региона, баннеры в символах, M-w→clipboard, тап→point/ENTER→файл; overlay-баннер — существующий паттерн T-315). Пре-проверка R-PRE-REV пройдена (пути/testTags/журнал/запретные зоны). Независимое ревью R-REVIEW-IND запущено (вход: S-061 + T-352 + diff рабочего дерева). Урок среды: adb C-SPC ест Gboard → C-2 (testing-flaky п.35). |
 | 2026-12-09 | **Круг 4 (primary, qwen4max): OUTLINE + Maestro РЕАЛИЗОВАНЫ, всё зелёное.** Outline: буфер из flatten raw-slices (`ListBuffer`), point/mark/goalColumn/меню hoisted в `OutlineScreen`, движения + C-SPC/M-w/RET в `onHostCommand` (SCROLL_UP/DOWN исключены из резолва → `pageCursor`, урок круга 3), тап→point / двойной→меню, спаны point/региона со сдвигом «…», баннер региона в символах, `killRing` проведён через `OutlineRoute`→AppRoot. `withPointRegionSpans`/`tapColumn` вынесены в `ui/list/BufferRowVisuals.kt` (общие с повесткой). Maestro: `doubleTapOn` НЕ распознаётся Compose `combinedClickable` (тайминг между тапами) → миграция на **одиночный `tapOn` (ставит point) + `pressKey: ENTER`** (RET открывает меню/файл; план это санкционирует). Pending/long-press/occur/заголовки секций не тронуты. Прогоны: outline Robolectric **84/84** (+5 новых буферных тестов, 6 меню-тапов→doubleClick, pending→waitUntil), JVM повестки зелёные, instrumented **138/138** (повестка 136 + outline 2 IME, 2 м 14 с), Maestro **9/9** точечно (00,35,39,39a,39b,80,87,98,fold_persist). Код НЕ закоммичен (visual sanity + ревью впереди). Круги: 4 (не завершён; причина доп. круга — объём: outline/Maestro — отдельные этапы плана). |
 
-## Точка возобновления (2026-12-09, круг 4 — реализация ЗАВЕРШЕНА, не закоммичено)
+## Точка возобновления (2026-12-09, ЗАКРЫТО коммитом a126627)
 
-> Дерево: `main` + JVM + androidTest компилируются и зелёные; outline Robolectric
-> **84/84**, instrumented **138/138**, Maestro **9/9** точечно. КОД T-352 в рабочем
-> дереве НЕ закоммичен — продолжать в том же каталоге. Перед коммитом кода:
-> visual sanity (UI) + независимое ревью (R-REVIEW-IND). Handoff-документы —
-> отдельным docs-коммитом. Worktree нет.
+> T-352 закрыт: код+docs в коммите `a126627`, дерево чистое. Проверки круга 5:
+> JVM 1348/0, outline Robolectric 85/85, instrumented 140/140 (6 классов),
+> Maestro 11/11 точечно, visual sanity light/dark + WEEK-спаны заголовков PASS.
+> Ревью round 1 — [отчёт](../reviews/T-352-round1-review.md), карта фиксов —
+> «Ревью round 1 и фиксы круга 5» выше. Worktree нет.
 >
-> **Следующие шаги:** (1) visual sanity outline/повестки; (2) независимое ревью
-> (спека S-061 + контракт T-352 + diff); (3) коммит кода+docs; (4) T-353
-> (occur/clocktable/поиск/версия), затем T-354 гейт M83 (перф/visual/Maestro 43/43/
-> деплой/dogfood + ревью пакета). Урок Maestro: `doubleTapOn` не работает с Compose
-> `combinedClickable` → `tapOn` + `pressKey ENTER` (см. «Осталось», п.7).
+> **Следующие шаги:** (1) **T-353** (occur/clocktable/поиск/версия на том же
+> контракте; clocktable — один Text: спаны + скролл по высоте строки; поиск:
+> фокус поля не перехватывает буквы; Maestro-миграция occur-строк флоу `99` —
+> паттерн `tapOn`+`pressKey ENTER`; кламп `ListBuffer.lineLength` на пустом
+> буфере — наблюдение ревью); (2) **T-354** гейт M83 (перф до/после + замер
+> памяти 400k по D-3, visual, Maestro 43/43, деплой, dogfood, пакетное ревью
+> R-REVIEW-IND; мониторинг D-7); (3) T-355/T-356 → T-357 (M84).
+> Уроки Maestro: `doubleTapOn` не работает с Compose `combinedClickable` →
+> `tapOn` + `pressKey ENTER`; text-regex Maestro — FULL-match (п.36).
 
 ### Готово и проверено ✅
 

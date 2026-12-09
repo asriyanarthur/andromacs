@@ -7,7 +7,7 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-09 (P-008 «ок», S-063 + T-347…T-350; T-346 в работе).
+> Дата последнего обновления: 2026-12-09 (T-352 закрыт коммитом `a126627`; M82 ждёт dogfood).
 
 ## Сейчас
 
@@ -22,7 +22,7 @@
   (isearch clocktable) и [T-334](tasks/T-334-editor-motion-windowed.md)
   (C-n/C-p через пустые строки); ревью —
   [пакет](reviews/M81-S-060-input-layer-review.md), [дельты](reviews/T-333-T-334-round3-review.md).
-  Дальше: M83 (S-061) — T-351 закрыт, [T-352](tasks/T-352-agenda-outline-buffer.md) реализация завершена (круг 4: повестка+outline на буфере, outline Robolectric 84/84, instrumented 138/138, Maestro 9/9; код не закоммичен — visual sanity + ревью + коммит впереди); M84 (S-062).
+  Дальше: M83 (S-061) — T-351/T-352 закрыты ([T-352](tasks/T-352-agenda-outline-buffer.md) коммит `a126627`: ревью 0/3/7, фиксы круга 5; 1348/0 JVM, 85/85 Robolectric, 140/140 instrumented, Maestro 11/11); далее [T-353](tasks/T-353-occur-clocktable-search-version.md), гейт T-354; M84 (S-062).
 - **P-008 закрыт кодом, M82 ждёт dogfood** («ок» 2026-12-09): T-347…T-350
   закрыты, гейт/деплой `52e633f` (T-349); спека
   [S-063](specs/S-063-emacs-always-on.md), [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md).
