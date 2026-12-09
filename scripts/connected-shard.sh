@@ -134,9 +134,11 @@ log "Итог: $TOTAL тестов суммарно, шардов с паден�
 # и дубли). EXPECTED_TOTAL обновляется при изменении сьюта. 425 после T-349
 # (SettingsScreenTest 12→10: настройки выключения движка удалены, S-063)
 # (2026-12-09): 79 outline-тестов переехали на JVM (Robolectric), connected
-# остался с двумя IME-смежными (было 506). T-354 (2026-12-09): +3 стража
-# повестки (emptyRegion/burstReverseCopy/burstRet, ревью M83 F-1/D-2).
-EXPECTED_TOTAL="${EXPECTED_TOTAL:-428}"
+# остался с двумя IME-смежными (было 506). T-352/T-353 выросли точечными
+# прогонами, EXPECTED_TOTAL не обновлялся (425 устарел). T-354 (2026-12-09):
+# сверка по @Test-аннотациям androidTest = 456 (245+211 шардов, 0 skip);
+# +3 стража повестки (emptyRegion/burstReverseCopy/burstRet, ревью M83).
+EXPECTED_TOTAL="${EXPECTED_TOTAL:-456}"
 if [[ "$TOTAL" -ne "$EXPECTED_TOTAL" ]]; then
   fail "Полнота сьюта: $TOTAL ≠ ожидаемых $EXPECTED_TOTAL (потери или дубли шардов)"
   exit 1
