@@ -1,79 +1,81 @@
-# HANDOFF — точка возобновления (2026-12-10; M82+M83 ЗАКРЫТЫ, R-DEBT = 0)
+# HANDOFF — точка возобновления (2026-12-10; M84 гейт зелёный + деплой, dogfood ожидается)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
-> [BACKLOG.md](BACKLOG.md), архивы [M82](history/milestones/M82.md) /
-> [M83](history/milestones/M83.md), спеку [S-062](specs/S-062-agenda-keymap-parity.md)
-> и задачи T-355/T-356/T-357. Команда владельца для старта: «продолжай»
-> (M84) / жалобы dogfood.
+> [BACKLOG.md](BACKLOG.md), архив [M84](history/milestones/M84.md), спеку
+> [S-062](specs/S-062-agenda-keymap-parity.md) и задачи T-355/T-356/T-357/T-359.
+> Команда владельца для старта: dogfood-вердикт по чек-листу
+> [T-357 § Dogfood](tasks/T-357-m84-gate.md) («принимаю» → закрыть M84) /
+> жалобы dogfood → дефект-задачи.
 > Дерево чистое (после handoff-коммита), worktree нет.
-> **M82 и M83 закрыты 2026-12-10** — dogfood п.1–7 обоих milestone
-> подтверждены владельцем (сборка `87146e4`; M83 п.4: А.3 «двойной тап →
-> меню строки» — штатно, T-352/S-061 FR-4, инструкция агента исправлена;
-> Б.3 autorepeat софтовой клавиатуры — принято; вердикт «принимаю оба,
-> закрывай»). **R-DEBT = 0.** Деплой `87146e4` в папке тестирования
-> (sha256 72ef8a4924cf57d0…, 49 352 820 Б) — [реестр](history/deployments.md).
-> Гейт M83 зелёный (T-354, `87146e4`): connected-shard 456, Maestro 43/43,
-> check-90 PASS, перф в базах docs/11, visual light/dark PASS; ревью M83
-> 0/3/3 — major закрыты (`f7896cd`, `a1c3655`, amend `c68b1d7`).
+> **M84 (S-062) реализован и гейт зелёный 2026-12-10** — сборка `133a642`
+> (код `4a59106` feat + `cf02f34` fix T-359) в папке тестирования
+> (sha256 61c66c2e71854380…, 49 554 681 Б) — [реестр](history/deployments.md).
+> Гейт T-357: check.sh SUCCESS; connected-shard 470/0; Maestro 44/44
+> (шардинг ×2, флоу 81 новый); check-90 PASS; перф в базах; visual light/dark
+> PASS. Ревью M84 0/2/10 — major M-1/M-2 и minor m-2…m-6/T-1/T-3/T-4 закрыты
+> кругом 2 ([отчёт](reviews/M84-S-062-review.md)). **R-DEBT = 1** (M84 ждёт
+> dogfood). M82/M83 закрыты 2026-12-10.
 
 ## Где мы
 
-- **M82 (P-008) закрыт 2026-12-10**: [архив M82](history/milestones/M82.md),
-  гейт [T-349](tasks/T-349-emacs-always-on-gate.md) (dogfood п.1–7).
-- **M83 (S-061) закрыт 2026-12-10**: [архив M83](history/milestones/M83.md),
-  [ревью](reviews/M83-S-061-buffer-lists-review.md),
-  [гейт-задача T-354](tasks/T-354-m83-gate.md) (§ «Результат dogfood»).
-- **R-DEBT = 0.** Следующий — **M84 (S-062, keymap повестки)**:
-  T-355 (`s`/`d` через save-pipeline), T-356 (RET-варианты, паритет M-x),
-  гейт T-357 + решение по occur-edit. Старт — по команде владельца;
-  при жалобах — дефект-задачи, не новый milestone.
-- Отложено (dogfood M83 прошёл без жалоб): **D-3/D-4 T-353 + D-8 T-352**
-  (point/регион за ellipsis maxLines=1/2 невидимы; каретка при point==length/
-  пустой строке) — пределы спан-каретки, при жалобе отдельная задача;
-  **D-7 T-352** (гонка tapOn+ENTER с отложенным onClick ~300 мс) — мониторинг,
-  на гейте не флейчила после D-4; **наблюдение 7 ревью M83** (mark повестки
-  переживает навигацию — паритет старого кода) — решение владельца вне M83.
-- **testing-flaky п.37**: список файлов drawer — позиция переживает
-  закрытие, в части scroll-состояний text строки выпадает из a11y-дерева
-  (пиксели корректны). Флоу открывают файл через фильтр (`drawer-filter`);
-  расследование семантики — отдельная задача по запросу владельца.
+- **M84 (S-062) — keymap повестки:** `s`/`d` = org-agenda-schedule/deadline
+  (планирование строки под point через существующий picker + save-pipeline),
+  `RET` = org-agenda-open, `C-u RET` = org-narrow-to-subtree на point;
+  M-x org-agenda-* исполняются сразу на point; pending-row команды без клавиш
+  помечены `mxOnly`; паритет — полный перебор аккордов keymap с whitelist
+  движений; журнал клавиша/M-x идентичен; справка «Клавиши повестки».
+- **T-359 (дефект гейта, предсуществующий):** Rust-сканер читал только первый
+  planning-ключ строки — DEADLINE поверх SCHEDULED терялся моделью. Фикс
+  `parse_planning_all`; найдено авторским прогоном флоу 81 ДО гейта.
+- **Решения primary 2026-12-10 (владелец делегировал, спать):** конфликт
+  записи = поведение S-051 (refresh+журнал, без диалога) — ред. спеки FR-1,
+  OQ-S062-2 (диалог — отдельная спека по решению владельца); occur-edit —
+  отложен (отдельная спека после M84, P-006 §9.2).
+- **Отложено (решение владельца после dogfood M84):** m-1 ревью (журнал
+  отказа `ui.agenda.edit id=org-schedule/deadline` вместо вызванной
+  org-agenda-* — amend контракта onSetPlanning); m-2(б) (баннер pending
+  переживает C-u RET — паритет с меню); T-2 (асимметрия границ чтения/записи
+  на malformed planning-строках — отдельная задача).
+- Прежние отложенные M83 (ellipsis-класс D-3/D-4/D-8, drawer-семантика п.37,
+  mark-навигация наблюдение 7) — без жалоб, остаются наблюдениями.
 
 ## Следующие шаги (порядок)
 
-1. **M84 (S-062)** по команде владельца: T-355 (`s`/`d` через save-pipeline),
-   T-356 (RET-варианты, паритет M-x), гейт T-357 + решение по occur-edit.
-   Перед реализацией — прочитать спеку S-062 и task-контракты (R-TASK/R-CONTRACT).
-2. При жалобах dogfood: ellipsis-класс / drawer-семантика (п.37) / mark-навигация
-   (наблюдение 7) — отдельные S-задачи, не круги M83.
+1. Dogfood владельца по чек-листу T-357 (7 пунктов): «принимаю» → закрыть M84
+   (архив/STATE/BACKLOG, R-DEBT=0); жалобы → дефект-задачи, не новый milestone.
+2. Решение владельца по occur-edit-mode (отдельная спека) и OQ-S062-2
+   (диалог конфликта), m-1/m-2(б)/T-2 — по запросу.
+3. Новый milestone — только после закрытия M84 (R-DEBT).
 
 ## Подводные камни (проверено этой сессией)
 
-- **D-4-класс:** промежуточный ПУСТОЙ буфер (ветка Loading при reload) клампит
-  point в 0 необратимо — guard `lineCount == 0` перед клампом; страж —
-  Robolectric `reload_preservesPointRow_notResetToFirst` (rows в harness должны
-  пустеть в Loading, иначе вакуумный).
-- **Maestro-оркестрация:** шарды запускать ПАРАЛЛЕЛЬНО (`--shard 1/2 --device
-  emulator-5554 & --shard 2/2 --device emulator-5556 & wait`); последовательный
-  запуск = ×2 время. `--only` ОБЯЗАТЕЛЬНО включает 00 (pm clear в run.sh).
-- **adb-навигация после uimode-тоггла ненадёжна** (Back съедается/уходит не
-  туда) — для visual-снимков конкретных экранов использовать scratch zz-флоу
-  (паттерн T-353/T-354: `build/visual-sanity/m83-gate/zz*.yaml`, вне сьюта).
-- **Тест-стражи Compose:** тап ставит point отложенным onClick (~300 мс) —
-  `waitUntil(Selected)`, не `waitForIdle`; теги строк outline = startLine, не
-  ordinal; C-n идёт по визуальным строкам буфера (многострочный slice).
-- **Мутационный контроль** репродьюсеров — канон пакета: откат фикса → красный,
-  возврат → зелёный (JVM 7–16 с на класс).
-- Прежние уроки (Maestro doubleTapOn→tapOn+ENTER, Gboard ест C-SPC → C-2,
-  LazyColumn-стражи assertDoesNotExist, IME-сага, Robolectric ensureInstalled)
-  — в [testing-flaky.md](testing-flaky.md) и истории T-352/T-353.
+- **Maestro умеет буквы повестки через `inputText`** (IME-коммит в
+  KeyHostView.commitText → Keymap, T-328): `pressKey` букв по-прежнему нельзя
+  (OQ-S053-4), но inputText — штатный путь простых клавиатур; флоу 81 это
+  использует. C-u/аппаратные хорды — только instrumented.
+- **Tap по item палитры в scratch-флоу — по тексту ОПИСАНИЯ** (уникален), не
+  по id (testTag item в unmerged-дереве, Maestro его не видит) и не по id-тексту
+  (совпадает с текстом поля ввода — тап уходит в поле).
+- **Planning-строка с двумя ключами** — канон Org и write-пути PlanningEdit;
+  парсер обязан читать все ключи (T-359). Регрессия видна как «запись успешна,
+  повестка не изменилась» + `perf.index.file deadline=N` не растёт.
+- **Отложенный onClick тапа (~300 мс):** между tapOn и буквой — ассерт строки
+  (латентность Maestro); паттерн tap→ENTER флоу 80 эмпирически зелёный.
+- **Мутационный контроль паритет-стражей:** пересечение `names ∩ registry`
+  вакуумно для новых имён — классифицируй whitelist'ом движений (M-1 ревью).
+- Прежние уроки (Maestro-шарды параллельно, --only включает 00, uimode-тоггл
+  ломает adb-навигацию → scratch zz-флоу, waitUntil(Selected) не waitForIdle,
+  мутационный контроль репродьюсеров) — в [testing-flaky.md](testing-flaky.md)
+  и историях T-352/T-353/T-354.
 
 ## Машинные заметки
 
 - `. scripts/env.sh` перед Gradle/adb/эмулятором. Эмулятор — только
   `scripts/avd.sh start` (headless); второй AVD — `AVD=andromacs_test2`.
 - JVM: `./gradlew :app:testDebugUnitTest :core:keys:test :core:editor:test
-  :core:emacs:test`; полный гейт — `scripts/check.sh` + `scripts/connected-shard.sh`
-  (полнота **456**, EXPECTED_TOTAL в скрипте) + Maestro шардингом ×2.
+  :core:emacs:test :core:parser:test`; Rust: `(cd rust/org-parser && cargo test)`.
+- Полный гейт — `scripts/check.sh` + `scripts/connected-shard.sh`
+  (полнота **470**, EXPECTED_TOTAL в скрипте) + Maestro шардингом ×2 (44 флоу).
 - Instrumented точечно: `-Pandroid.testInstrumentationRunnerArguments.class=<FQCN>`;
   тесты редактора — 6 классов, ключи только `pressKey` (OQ-056).
 - Деплой (R-DEPLOY): сборка ПОСЛЕ коммита → `cp` в
