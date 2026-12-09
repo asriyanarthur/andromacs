@@ -93,4 +93,14 @@ class ListBufferTest {
         assertEquals(0, ListBuffer(emptyList()).lineCount)
         assertTrue(ListBuffer(emptyList()).text.isEmpty())
     }
+
+    @Test
+    fun `line length of an empty buffer is zero for any row`() {
+        // T-353 (наблюдение ревью T-352): кламп не должен индексировать пустой список.
+        val empty = ListBuffer(emptyList())
+        assertEquals(0, empty.lineLength(0))
+        assertEquals(0, empty.lineLength(-2))
+        assertEquals(0, empty.lineLength(7))
+        assertEquals(0, ListBuffer(listOf("ab", "")).lineLength(9))
+    }
 }

@@ -223,6 +223,10 @@
     <string name="agenda_mark_region">Mark · регион %1$d</string>
     <!-- S-061 §7 (T-352): символьный регион outline (число символов, не строк). -->
     <string name="outline_mark_region">Mark · регион %1$d</string>
+    <!-- S-061 §7 (T-353): символьный регион occur/clocktable/поиска. -->
+    <string name="occur_mark_region">Mark · регион %1$d</string>
+    <string name="clocktable_mark_region">Mark · регион %1$d</string>
+    <string name="search_mark_region">Mark · регион %1$d</string>
     <string name="mx_desc_set_mark_command">Поставить mark (начало региона)</string>
     <string name="mx_desc_kill_ring_save">Скопировать регион</string>
     <string name="mx_desc_yank">Вставить последнее скопированное</string>

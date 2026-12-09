@@ -17,7 +17,6 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
-| [T-353](tasks/T-353-occur-clocktable-search-version.md) occur/clocktable/поиск/версия на буфере | [S-061](specs/S-061-buffer-lists.md) FR-2, FR-5, FR-6 | M83 | todo |
 | [T-354](tasks/T-354-m83-gate.md) гейт M83, деплой, dogfood | [S-061](specs/S-061-buffer-lists.md) гейт | M83 | todo |
 | [T-355](tasks/T-355-agenda-schedule-deadline.md) повестка: `s`/`d` через save-pipeline | [S-062](specs/S-062-agenda-keymap-parity.md) FR-1, FR-3 | M84 | todo |
 | [T-356](tasks/T-356-agenda-ret-parity.md) повестка: RET-варианты, паритет M-x | [S-062](specs/S-062-agenda-keymap-parity.md) FR-2, FR-4 | M84 | todo |
@@ -33,6 +32,12 @@
 > **2026-12-09, решение владельца по пилоту T-343:** быстрый Robolectric-класс
 > — канон (79), instrumented `OutlineScreenTest` сокращён до 2 IME-тестов,
 > `@Ignore` нет; connected 506 → 427 (`connected-shard.sh`, docs/15).
+
+- **T-353 закрыт 2026-12-09** — occur/clocktable/поиск на буферном контракте
+  S-061 (point/mark/регион, тап→point, RET/двойной→открытие, M-w в общий
+  kill-ring; версия — паритет T-316 без правок); ревью round 1 0/0/7 —
+  D-1/D-2/D-5/D-6/D-7 исправлены кругом 2, D-3/D-4 отложены на dogfood M83;
+  находки F-1/F-2/F-3 — вход T-354 — [задача](tasks/T-353-occur-clocktable-search-version.md).
 
 - **T-351 закрыт 2026-12-09** — `ListBuffer` (символьные offset-ы буфера списка)
   с JVM-тестами и мутационным контролем — [задача](tasks/T-351-listbuffer-core.md).

@@ -59,7 +59,8 @@ class ListBuffer(val lines: List<String>) : MotionDocument {
     /** A coordinate inside the buffer. */
     data class Position(val row: Int, val col: Int)
 
-    fun lineLength(row: Int): Int = lines[row.coerceIn(0, (lineCount - 1).coerceAtLeast(0))].length
+    fun lineLength(row: Int): Int =
+        if (lines.isEmpty()) 0 else lines[row.coerceIn(0, lineCount - 1)].length
 
     /** Clamps an offset into `[0, length]`. */
     fun clamp(offset: Int): Int = offset.coerceIn(0, length)

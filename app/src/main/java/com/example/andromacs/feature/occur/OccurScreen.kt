@@ -1,7 +1,9 @@
 package com.example.andromacs.feature.occur
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -31,30 +33,43 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.example.andromacs.R
+import com.example.andromacs.core.editor.EmacsMotion
+import com.example.andromacs.core.editor.ListBuffer
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OccurMatch
 import com.example.andromacs.core.parser.SearchHighlightSpan
@@ -73,8 +88,12 @@ import com.example.andromacs.core.keys.Keymap
 import com.example.andromacs.core.keys.Keymaps
 import com.example.andromacs.ui.keys.KeyHost
 import com.example.andromacs.ui.keys.KeyHostController
+import com.example.andromacs.ui.keys.PageScroll
 import com.example.andromacs.ui.keys.animateScrollPage
 import com.example.andromacs.ui.keys.panelKeysForward
+import com.example.andromacs.ui.edit.KillRing
+import com.example.andromacs.ui.list.tapColumn
+import com.example.andromacs.ui.list.withPointRegionSpans
 import com.example.andromacs.feature.mx.MxFab
 import com.example.andromacs.feature.mx.MxPaletteSheet
 import com.example.andromacs.feature.mx.MxQuickPanel
@@ -133,6 +152,12 @@ fun OccurRoute(
     onOpenAgenda: (() -> Unit)? = null,
     /** S-049 FR-4: project-replace pair (`true` — regexp). */
     onProjectReplace: ((Boolean) -> Unit)? = null,
+    /**
+     * Сессионный kill-ring приложения (S-059 NFR-2, T-322; S-061 T-353):
+     * `M-w` региона кладёт копию в общий ring — редактор вставит её `C-y`.
+     * `null` (прямые вызовы/тесты) — только системный буфер.
+     */
+    killRing: KillRing? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: OccurViewModel = viewModel(
@@ -169,6 +194,7 @@ fun OccurRoute(
         onClocktable = onClocktable,
         onOpenAgenda = onOpenAgenda,
         onProjectReplace = onProjectReplace,
+        killRing = killRing,
         modifier = modifier,
     )
 }
@@ -229,6 +255,8 @@ fun OccurScreen(
     onOpenAgenda: (() -> Unit)? = null,
     /** S-049 FR-4: project-replace pair (`true` — regexp). */
     onProjectReplace: ((Boolean) -> Unit)? = null,
+    /** S-061 (T-353): общий kill-ring приложения для `M-w` (внедряемый, T-322). */
+    killRing: KillRing? = null,
     modifier: Modifier = Modifier,
 ) {
     val closeLabel = stringResource(R.string.drawer_buffer_close)
@@ -389,13 +417,142 @@ fun OccurScreen(
     val occurKm = remember { occurKeymap() }
     val hostController = remember { KeyHostController("occur", occurKm) }
 
+    // --- S-061 (T-353): буферная модель *Occur* ------------------------------
+    // Буфер = тексты строк снапшота (1 match = 1 строка буфера; номер строки —
+    // вне буфера, как колонка времени повестки). Пересборка только при смене
+    // снапшота (NFR-1). Point/mark hoisted в экране (паттерн outline T-352).
+    val buffer = remember(snapshot) {
+        ListBuffer(snapshot?.matches?.map { it.text } ?: emptyList())
+    }
+    // Ревью T-353 D-2 (класс D-4 T-352): pageCursor читает проекцию ПОСЛЕ
+    // анимации — данные за это время могли пересобраться.
+    val currentBuffer by rememberUpdatedState(buffer)
+    var point by remember { mutableIntStateOf(0) }
+    var mark by remember { mutableStateOf<Int?>(null) }
+    var goalColumn by remember { mutableStateOf<Int?>(null) }
+    var noMarkBanner by remember { mutableStateOf(false) }
+    LaunchedEffect(noMarkBanner) {
+        if (noMarkBanner) {
+            delay(3000)
+            noMarkBanner = false
+        }
+    }
+    // S-061 §8: смена снапшота пересобирает буфер — point клампится, mark снят.
+    LaunchedEffect(buffer) {
+        point = buffer.clamp(point)
+        mark = null
+        goalColumn = null
+    }
+    val regionBounds = remember(mark, point) {
+        mark?.let { m -> minOf(m, point) to maxOf(m, point) }
+    }
+    val regionChars = regionBounds?.let { it.second - it.first }
+    val clipboard = LocalClipboardManager.current
+
+    /** Движение point по offset-ам буфера (S-061 FR-3); журнал пишет KeyHost. */
+    fun movePoint(command: EmacsMotion.Command) {
+        if (buffer.lineCount == 0) return
+        val result = EmacsMotion.move(buffer, point, command, goalColumn = goalColumn)
+        goalColumn = result.goalColumn
+        point = result.offset
+        // Автоскролл: строка под point должна быть видна (FR-3, проекция).
+        val row = buffer.rowOf(point)
+        if (listState.layoutInfo.visibleItemsInfo.none { it.index == row }) {
+            pageScope.launch { listState.animateScrollToItem(row) }
+        }
+    }
+
+    /** Тап ставит point в символ и снимает mark (S-061 FR-4, S-059 FR-2). */
+    fun setPointAt(offset: Int) {
+        goalColumn = null
+        mark = null
+        point = buffer.clamp(offset)
+    }
+
+    /** C-SPC: mark в point, повторный снимает (S-059 FR-2); пустой буфер inert. */
+    fun setMarkCommand() {
+        if (buffer.lineCount == 0) return
+        mark = if (mark != null) null else point
+    }
+
+    /** M-w: символьный регион в системный буфер + общий kill-ring (S-059 FR-4). */
+    fun copyRegionCommand() {
+        // Границы — из ЖИВЫХ mark/point (не remember-проекции): серия клавиш
+        // может обогнать рекомпозицию (урок круга 1 T-353).
+        val m = mark
+        val bounds = m?.let { minOf(it, point) to maxOf(it, point) }
+        // S-059 §8: пустой регион (mark == point) — no-op, копии нет
+        // (канон версии T-316: regionText null → баннер).
+        if (bounds == null || bounds.first == bounds.second) {
+            noMarkBanner = true
+            return
+        }
+        val text = buffer.text(bounds.first, bounds.second)
+        clipboard.setText(AnnotatedString(text))
+        killRing?.push(text)
+        mark = null
+        // S-059 FR-4: point остаётся на конце копии (оба направления региона).
+        point = bounds.second
+        goalColumn = null
+        // Ревью T-353 D-7: конец копии может быть за экраном (обратный
+        // регион) — окно следует за point, как в movePoint (FR-5).
+        val row = buffer.rowOf(point)
+        if (listState.layoutInfo.visibleItemsInfo.none { it.index == row }) {
+            pageScope.launch { listState.animateScrollToItem(row) }
+        }
+    }
+
+    /** RET/двойной тап: прыжок в строку снапшота под point (S-061 FR-4). */
+    fun jumpAtPoint() {
+        val match = snapshot?.matches?.getOrNull(buffer.rowOf(point)) ?: return
+        // T-329 (урок editorScan): прыжок уводит экран из композиции — гасим
+        // фокус хоста ДО этого.
+        hostController.releaseFocusForNavigation()
+        onJump(match)
+    }
+
+    /** C-v/M-v: окно едет страницей, point прижимается к видимой строке (S-058 FR-3). */
+    fun pageCursor(down: Boolean) {
+        pageScope.launch {
+            listState.animateScrollPage(down)
+            val buf = currentBuffer
+            if (buf.lineCount == 0) return@launch
+            val row = buf.rowOf(point)
+            val layout = listState.layoutInfo
+            val visibleRows = PageScroll.visibleRowIndices(
+                layout.visibleItemsInfo, layout.viewportEndOffset, down,
+            )
+            val target = PageScroll.clampIndex(row, visibleRows, down) ?: return@launch
+            // Строка снапшота = одна строка буфера: колонка сохраняется,
+            // клампится длиной целевой строки (offsetOf).
+            val col = point - buf.lineStartOffset(row)
+            val offset = buf.offsetOf(target, col)
+            if (offset != point) {
+                goalColumn = null
+                point = offset
+            }
+        }
+    }
+
     /**
      * Исполнение команд хоста (S-058, имена = прежние журнальные):
      * `Alt+x` — палитра, при открытой панели повторный `C-s`/`C-r` листает
-     * матчи (ревью D-2), `C-g` закрывает панель (иначе — прежний no-op:
-     * палитры может не быть), `C-v`/`M-v` — страница списка (T-311).
+     * матчи (ревью D-2), `C-g` закрывает панель/снимает mark, `C-v`/`M-v` —
+     * страница списка с клампом point (T-311, S-061 FR-3).
      */
     fun onHostCommand(name: String, source: InputSource) {
+        // S-061 FR-3 (T-353): движения point по offset-ам буфера. Страницы
+        // C-v/M-v НЕ движения point: они катят окно через pageCursor —
+        // исключаем SCROLL_UP/DOWN из резолва (урок круга 3 T-352).
+        val motion = EmacsMotion.Command.entries.firstOrNull {
+            it.logName == name &&
+                it != EmacsMotion.Command.SCROLL_UP &&
+                it != EmacsMotion.Command.SCROLL_DOWN
+        }
+        if (motion != null) {
+            if (!mxSheetOpen) movePoint(motion)
+            return
+        }
         when (name) {
             Keymaps.CMD_MX -> mxSheetOpen = true
             Keymaps.CMD_ISEARCH_FORWARD -> {
@@ -414,11 +571,17 @@ fun OccurScreen(
                     currentIndex = (currentIndex - 1 + findMatches.size) % findMatches.size
                 }
             }
-            Keymaps.CMD_KEYBOARD_QUIT -> if (findOpen) onCloseFindPanel() else mxSheetOpen = false
-            Keymaps.CMD_SCROLL_UP ->
-                pageScope.launch { listState.animateScrollPage(down = true) }
-            Keymaps.CMD_SCROLL_DOWN ->
-                pageScope.launch { listState.animateScrollPage(down = false) }
+            Keymaps.CMD_KEYBOARD_QUIT -> when {
+                findOpen -> onCloseFindPanel()
+                mark != null -> mark = null
+                else -> mxSheetOpen = false
+            }
+            Keymaps.CMD_SCROLL_UP -> pageCursor(down = true)
+            Keymaps.CMD_SCROLL_DOWN -> pageCursor(down = false)
+            // S-061 FR-3/FR-4 (T-353): mark, копия региона, прыжок под point.
+            "set-mark-command" -> if (!mxSheetOpen) setMarkCommand()
+            "kill-ring-save" -> if (!mxSheetOpen) copyRegionCommand()
+            "ret" -> if (!mxSheetOpen) jumpAtPoint()
         }
     }
     // S-060 (T-329): фокус-менеджмент — паттерн повестки/outline (T-328):
@@ -660,6 +823,20 @@ fun OccurScreen(
                                         readySnapshot.matches,
                                         key = { _, match -> match.line },
                                     ) { index, match ->
+                                        // S-061 (T-353): point/регион в
+                                        // координатах строки буфера.
+                                        val rowStart = buffer.lineStartOffset(index)
+                                        val pointCol =
+                                            if (buffer.lineCount > 0 && buffer.rowOf(point) == index) {
+                                                point - rowStart
+                                            } else {
+                                                null
+                                            }
+                                        val regionCols = regionBounds?.let { (a, b) ->
+                                            val s = maxOf(a, rowStart)
+                                            val e = minOf(b, rowStart + match.text.length)
+                                            if (e > s) (s - rowStart) until (e - rowStart) else null
+                                        }
                                         OccurMatchRow(
                                             match = match,
                                             findHighlights = if (findOpen) {
@@ -674,13 +851,15 @@ fun OccurScreen(
                                             } else {
                                                 null
                                             },
-                                            // T-329 (урок editorScan): прыжок
-                                            // уводит экран из композиции —
-                                            // гасим фокус хоста ДО этого,
-                                            // иначе Android передаёт фокус
-                                            // корню и следующий экран
-                                            // получает навязанный IME.
-                                            onClick = {
+                                            pointCol = pointCol,
+                                            regionCols = regionCols,
+                                            onTapPoint = { col -> setPointAt(rowStart + col) },
+                                            // S-061 FR-4: открытие — двойной
+                                            // тап/RET. Двойной тап открывает
+                                            // СВОЮ строку (point мог остаться
+                                            // на другой — onClick при двойном
+                                            // тапе не срабатывает).
+                                            onOpen = {
                                                 hostController.releaseFocusForNavigation()
                                                 onJump(match)
                                             },
@@ -700,6 +879,34 @@ fun OccurScreen(
                             .align(Alignment.BottomEnd)
                             .padding(16.dp),
                     )
+                    // S-061 §7 (T-353): modeline региона — число СИМВОЛОВ.
+                    if (regionChars != null) {
+                        Text(
+                            text = stringResource(R.string.occur_mark_region, regionChars),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .testTag("occur-mark-modeline"),
+                        )
+                    }
+                    // S-059 FR-4/§7: «Mark is not set» — авто-скрывающийся баннер.
+                    if (noMarkBanner) {
+                        Text(
+                            text = stringResource(R.string.editor_no_mark),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.errorContainer)
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .testTag("occur-no-mark"),
+                        )
+                    }
                 }
                 // FR-O10: the «Найти» panel is the bottom-most element of the
                 // content — below the list area whose bottom-end corner holds
@@ -766,20 +973,66 @@ fun OccurScreen(
 /**
  * One match row: 1-based monospace number (secondary) + highlighted text.
  * The find spans (FR-O10) paint OVER the occur spans; the current find match
- * gets its own colour on top of both.
+ * gets its own colour on top of both. S-061 (T-353): point/region spans paint
+ * on top of all of them; a single tap places point ([onTapPoint], character
+ * column under the tap), a double tap opens the row ([onOpen]).
  */
 @Composable
 private fun OccurMatchRow(
     match: OccurMatch,
-    onClick: () -> Unit,
+    onOpen: () -> Unit,
     findHighlights: List<IntRange> = emptyList(),
     currentHighlight: IntRange? = null,
+    /** Колонка point в координатах строки (`null` — point в другой строке). */
+    pointCol: Int? = null,
+    /** Регион в координатах строки (`until`-диапазон), либо `null`. */
+    regionCols: IntRange? = null,
+    /** Одиночный тап ставит point в символ под тапом (S-061 FR-4). */
+    onTapPoint: (Int) -> Unit = {},
 ) {
+    // S-061 (T-353): пассивный захват позиции тапа + координаты текста для
+    // разрешения offset (паттерн AgendaRowShell/OutlineRow).
+    var shellOrigin by remember { mutableStateOf(Offset.Zero) }
+    var tapPos by remember { mutableStateOf(Offset.Zero) }
+    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var textBounds by remember { mutableStateOf(Rect.Zero) }
+    val pointColor = MaterialTheme.colorScheme.primaryContainer
+    val base = highlightedText(match.text, match.spans, findHighlights, currentHighlight)
+    // На keystroke пересобирается только эта строка (FR-5): base стабилен,
+    // меняются pointCol/regionCols.
+    val display = remember(base, pointCol, regionCols, pointColor) {
+        withPointRegionSpans(
+            base, pointCol, regionCols,
+            pointColor, pointColor.copy(alpha = 0.45f),
+        )
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("occur-match-${match.line}")
-            .clickable(onClick = onClick)
+            .onGloballyPositioned { shellOrigin = it.boundsInWindow().topLeft }
+            .semantics { selected = pointCol != null }
+            // Пассивный захват позиции тапа (Initial-pass, не консюмит).
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                        pass = PointerEventPass.Initial,
+                    )
+                    tapPos = down.position
+                }
+            }
+            // S-061 FR-4: одиночный тап ставит point (НЕ открывает), двойной
+            // открывает строку. Тап по номеру строки клампится в её начало.
+            .combinedClickable(
+                onClick = {
+                    val col = tapColumn(
+                        tapPos, shellOrigin, textBounds, textLayout, match.text.length,
+                    )
+                    onTapPoint(col)
+                },
+                onDoubleClick = onOpen,
+            )
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Top,
     ) {
@@ -791,10 +1044,12 @@ private fun OccurMatchRow(
             modifier = Modifier.width(56.dp),
         )
         Text(
-            text = highlightedText(match.text, match.spans, findHighlights, currentHighlight),
+            text = display,
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            onTextLayout = { textLayout = it },
+            modifier = Modifier.onGloballyPositioned { textBounds = it.boundsInWindow() },
         )
     }
 }
@@ -853,11 +1108,30 @@ private fun highlightedText(
     }
 }
 /**
- * Карта клавиш *Occur* (S-060, T-329): режим поверх общего root (страницы/
- * isearch/`C-g`/`M-x`). У occur не было `M-s o` — наследованный префикс
- * поглощается (поверхность не принимает его, как раньше).
+ * Карта клавиш *Occur* (S-060, T-329; S-061 T-353): режим поверх общего root
+ * (страницы/isearch/`C-g`/`M-x`) + символьные движения point по offset-ам
+ * буфера (зеркало outlineKeymap). У occur не было `M-s o` — наследованный
+ * префикс поглощается (поверхность не принимает его, как раньше).
  */
 internal fun occurKeymap(): Keymap =
     Keymaps.mode(KeyMode.OCCUR).apply {
+        // S-061 FR-3 (T-353): движения point (страницы C-v/M-v — от root).
+        bind(Chord(KeyCode.N), Binding.Command("next-line"))
+        bind(Chord(KeyCode.P), Binding.Command("previous-line"))
+        bind(Chord(KeyCode.N, ctrl = true), Binding.Command("next-line"))
+        bind(Chord(KeyCode.P, ctrl = true), Binding.Command("previous-line"))
+        bind(Chord(KeyCode.F, ctrl = true), Binding.Command("forward-char"))
+        bind(Chord(KeyCode.B, ctrl = true), Binding.Command("backward-char"))
+        bind(Chord(KeyCode.A, ctrl = true), Binding.Command("beginning-of-line"))
+        bind(Chord(KeyCode.E, ctrl = true), Binding.Command("end-of-line"))
+        bind(Chord(KeyCode.F, alt = true), Binding.Command("forward-word"))
+        bind(Chord(KeyCode.B, alt = true), Binding.Command("backward-word"))
+        bind(Chord(KeyCode.COMMA, alt = true, shift = true), Binding.Command("beginning-of-buffer"))
+        bind(Chord(KeyCode.PERIOD, alt = true, shift = true), Binding.Command("end-of-buffer"))
+        // S-059 FR-2/FR-4: mark, копия региона; S-061 FR-4: RET — прыжок под point.
+        bind(Chord(KeyCode.SPACE, ctrl = true), Binding.Command("set-mark-command"))
+        bind(Chord(KeyCode.DIGIT2, ctrl = true), Binding.Command("set-mark-command"))
+        bind(Chord(KeyCode.W, alt = true), Binding.Command("kill-ring-save"))
+        bind(Chord(KeyCode.ENTER), Binding.Command("ret"))
         bind(Chord(KeyCode.S, alt = true), Binding.Absorb)
     }

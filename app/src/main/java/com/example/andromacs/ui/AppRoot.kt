@@ -920,6 +920,7 @@ internal fun AppRoot(
                     navState = navState.openAgenda()
                 },
                 onProjectReplace = { regex -> projectReplace.openInput(regex) },
+                killRing = container.killRing,
             )
 
             // S-045 FR-C2.2 (T-258): *Clocktable* — read-only отчёт в слоте
@@ -947,6 +948,7 @@ internal fun AppRoot(
                     navState = navState.openAgenda()
                 },
                 onProjectReplace = { regex -> projectReplace.openInput(regex) },
+                killRing = container.killRing,
             )
 
             Screen.CaptureTemplates -> CaptureTemplatesRoute(
@@ -1036,6 +1038,9 @@ internal fun AppRoot(
                 onOpen = { filePath, startLine ->
                     push(Screen.Outline(filePath, startLine))
                 },
+                // S-061 (T-353): общий kill-ring приложения — M-w региона
+                // результатов кладёт копию в ring редактора (T-322).
+                killRing = container.killRing,
             )
 
             is Screen.Editor -> EditorRoute(

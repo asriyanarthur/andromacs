@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -31,6 +32,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -69,6 +71,7 @@ import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.feature.outline.OutlineDocumentRepository
 import com.example.andromacs.feature.outline.OutlineLoadResult
 import com.example.andromacs.feature.outline.OutlineRoute
+import com.example.andromacs.ui.edit.KillRing
 import com.example.andromacs.ui.keys.assertHostNotFocused
 import com.example.andromacs.ui.keys.performKeyInput
 import com.example.andromacs.ui.keys.verticalScrollValue
@@ -149,6 +152,8 @@ class OccurScreenTest {
     private val registry = BufferRegistry(session)
     private val outlineOccur = OccurController()
     private val editorOccur = OccurController()
+    // S-061 (T-353): внедряемый kill-ring (урок T-315 ч.2 — не системный буфер).
+    private val killRing = KillRing()
     private var drawerStateRef: DrawerState? = null
     private var navStateRef: NavState? = null
 
@@ -338,6 +343,7 @@ class OccurScreenTest {
                     onClocktable = { path -> clocktablePath = path },
                     onOpenAgenda = { agendaClicks += 1 },
                     onProjectReplace = { regex -> projectRegex = regex },
+                    killRing = killRing,
                 )
                 else -> Text("unsupported screen")
             }
@@ -449,20 +455,25 @@ class OccurScreenTest {
             .onChildren()[1].fetchSemanticsNode()
         val annotated = textNode.config[SemanticsProperties.Text].single()
         assertTrue("match spans must be highlighted", annotated.spanStyles.isNotEmpty())
-        assertEquals(1, annotated.spanStyles.size)
+        // S-061 (T-353): point=0 рисует каретку-спан поверх match-спана.
+        assertEquals(2, annotated.spanStyles.size)
         // «top body»: the occurrence of «body» spans indices 4..8.
         assertEquals(4, annotated.spanStyles[0].start)
         assertEquals(8, annotated.spanStyles[0].end)
+        // Каретка point — первый символ строки (0..1).
+        assertEquals(0, annotated.spanStyles[1].start)
+        assertEquals(1, annotated.spanStyles[1].end)
     }
 
     @Test
-    fun tapMatch_jumpsScrollOnly_backReturnsToTheListInOneStep() {
+    fun doubleTapMatch_jumpsScrollOnly_backReturnsToTheListInOneStep() {
         setHarness()
         waitOutline()
         runOccur(outlineOccur, "body")
         waitOccurList()
 
-        composeRule.onNodeWithTag("occur-match-3").performClick()
+        // S-061 (T-353): одиночный тап ставит point, открытие — двойной.
+        composeRule.onNodeWithTag("occur-match-3").performTouchInput { doubleClick() }
         // FR-O4 ред. M54 dogfood (T-242): the jump SCROLLS to the owner «Child»
         // (line 2) WITHOUT narrowing — the row is visible, the tree is intact.
         composeRule.waitUntil(5_000) {
@@ -489,7 +500,8 @@ class OccurScreenTest {
         runOccur(outlineOccur, "body")
         waitOccurList()
 
-        composeRule.onNodeWithTag("occur-match-3").performClick()
+        // S-061 (T-353): одиночный тап ставит point, открытие — двойной.
+        composeRule.onNodeWithTag("occur-match-3").performTouchInput { doubleClick() }
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("outline-row-2").fetchSemanticsNodes().isNotEmpty()
         }
@@ -540,7 +552,8 @@ class OccurScreenTest {
         waitOccurList()
         composeRule.onNodeWithTag("occur-match-1").assertTextContains("body alpha", substring = true)
 
-        composeRule.onNodeWithTag("occur-match-1").performClick()
+        // S-061 (T-353): открытие — двойной тап (одиночный ставит point).
+        composeRule.onNodeWithTag("occur-match-1").performTouchInput { doubleClick() }
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
         }
@@ -1101,7 +1114,8 @@ class OccurScreenTest {
         // (three styles), and the find/current colours differ from the occur
         // colour (the visual distinctness itself is checked by screenshots).
         val current = rowSpanStyles("occur-match-1")
-        assertEquals(3, current.size)
+        // S-061 (T-353): + каретка point на строке 0 (point=0).
+        assertEquals(4, current.size)
         assertTrue(current[1].background != current[0].background)
         assertTrue(current[2].background != current[0].background)
         assertTrue(current[2].background != current[1].background)
@@ -1113,7 +1127,8 @@ class OccurScreenTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("occur-find-count").assertTextEquals("2/2")
         assertEquals(3, rowSpanStyles("occur-match-3").size)
-        assertEquals(2, rowSpanStyles("occur-match-1").size)
+        // occur + find + каретка point (point=0 на строке 0).
+        assertEquals(3, rowSpanStyles("occur-match-1").size)
         // › wraps cyclically to the first; ‹ wraps back to the last.
         composeRule.onNodeWithTag("occur-find-next").performClick()
         composeRule.waitForIdle()
@@ -1138,8 +1153,8 @@ class OccurScreenTest {
         composeRule.onNodeWithTag("occur-find-count").assertTextEquals("0/0")
         composeRule.onNodeWithTag("occur-find-prev").assertIsNotEnabled()
         composeRule.onNodeWithTag("occur-find-next").assertIsNotEnabled()
-        // No find layer without matches.
-        assertEquals(1, rowSpanStyles("occur-match-1").size)
+        // No find layer without matches (остаются occur-спан + каретка point).
+        assertEquals(2, rowSpanStyles("occur-match-1").size)
     }
 
     @Test
@@ -1298,8 +1313,8 @@ class OccurScreenTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("occur-find-bar").assertDoesNotExist()
-        // Only the occur span remains; the snapshot/list are untouched.
-        assertEquals(1, rowSpanStyles("occur-match-1").size)
+        // Only the occur span (+ каретка point) remains; the snapshot/list are untouched.
+        assertEquals(2, rowSpanStyles("occur-match-1").size)
         composeRule.onNodeWithTag("occur-count").assertIsDisplayed()
         composeRule.onNodeWithTag("occur-match-1").assertIsDisplayed()
     }
@@ -1363,7 +1378,8 @@ class OccurScreenTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("occur-find-count").assertTextEquals("1/3")
-        assertEquals(3, rowSpanStyles("occur-match-10").size)
+        // point клампится в 0 новой строки 0: occur + find + current + каретка.
+        assertEquals(4, rowSpanStyles("occur-match-10").size)
         assertEquals(2, rowSpanStyles("occur-match-20").size)
     }
     @Test
@@ -1398,5 +1414,166 @@ class OccurScreenTest {
         composeRule.onAllNodesWithTag("occur-find-bar").fetchSemanticsNodes().apply {
             assertTrue("C-g закрывает панель", isEmpty())
         }
+    }
+
+    // ------------------------------------------------------------------
+    // S-061 (T-353): буферная модель — point/mark/регион, тап, RET
+    // ------------------------------------------------------------------
+
+    @Test
+    fun tapMatch_placesPointWithoutJumping() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        // Одиночный тап ставит point (S-061 FR-4) — прыжка НЕТ.
+        // combinedClickable с onDoubleClick ОТКЛАДЫВАЕТ onClick на double-tap
+        // timeout (урок T-352) — waitUntil, не мгновенный ассерт.
+        composeRule.onNodeWithTag("occur-match-3").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onNodeWithTag("occur-match-3").fetchSemanticsNode()
+                .config.getOrElse(SemanticsProperties.Selected) { false }
+        }
+        composeRule.onNodeWithTag("occur-count").assertIsDisplayed()
+        composeRule.onNodeWithTag("occur-match-1").assertIsNotSelected()
+    }
+
+    @Test
+    fun motionKeys_movePointAcrossMatches() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        // point=0 — строка 0; n/p ходят по строкам буфера (S-061 FR-3).
+        composeRule.onNodeWithTag("occur-match-1").assertIsSelected()
+        performKeyInput(KeyCode.N)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-match-3").assertIsSelected()
+        performKeyInput(KeyCode.P)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-match-1").assertIsSelected()
+        // C-e — конец строки буфера, C-a — начало (символьные движения).
+        performKeyInput(KeyCode.E, ctrl = true)
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        // M-w без mark — баннер «Mark is not set», копии нет.
+        composeRule.onNodeWithTag("occur-no-mark").assertIsDisplayed()
+        // Ревью D-6: эффект C-e/C-a доказывается копией всей строки.
+        performKeyInput(KeyCode.A, ctrl = true)
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        performKeyInput(KeyCode.E, ctrl = true)
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals("top body", killRing.head()) }
+    }
+
+    @Test
+    fun pageClamp_pointFollowsVisibleRowsAndKeepsColumn() {
+        // Ревью D-6: страницы клампят point к видимой строке (S-058 FR-3),
+        // колонка сохраняется — страж через копию региона после C-v.
+        outlineRepository.text = buildString {
+            for (i in 0 until 40) append("* H$i\nbody row $i\n")
+        }
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        repeat(5) { performKeyInput(KeyCode.F, ctrl = true) }
+        repeat(2) { performKeyInput(KeyCode.V, ctrl = true) }
+        composeRule.waitForIdle()
+        // Строка 0 за viewport (LazyColumn не composing) — point клампнут
+        // с неё к видимой строке; отсутствие узла сильнее «not selected».
+        composeRule.onNodeWithTag("occur-match-1").assertDoesNotExist()
+        // C-SPC + C-e + M-w: регион от колонки 5 до конца строки point =
+        // «row $k» (строка буфера «body row $k»), k > 0.
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        performKeyInput(KeyCode.E, ctrl = true)
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        composeRule.runOnIdle {
+            val copied = killRing.head()
+            assertTrue("кламп страницы + колонка: $copied", copied != null && copied.startsWith("row ") && copied != "row 0")
+        }
+    }
+
+    @Test
+    fun ret_jumpsToTheMatchUnderPoint() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        performKeyInput(KeyCode.N)
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.ENTER)
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("outline-row-2").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertNull(session.current("home.org").focus)
+    }
+
+    @Test
+    fun markRegionCopy_putsCharacterFragmentInTheSharedKillRing() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        // C-SPC + 4×C-f: регион «top » (4 СИМВОЛА, не строка).
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        repeat(4) { performKeyInput(KeyCode.F, ctrl = true) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-mark-modeline").assertIsDisplayed()
+        composeRule.onNodeWithTag("occur-mark-modeline")
+            .assertTextContains("4", substring = true)
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        // Копия — во внедряемый ring (урок T-315 ч.2), mark снят, point в конце.
+        composeRule.runOnIdle { assertEquals("top ", killRing.head()) }
+        composeRule.onNodeWithTag("occur-mark-modeline").assertDoesNotExist()
+        // Повторный M-w без mark — баннер, ring не изменился.
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-no-mark").assertIsDisplayed()
+        composeRule.runOnIdle { assertEquals("top ", killRing.head()) }
+    }
+
+    @Test
+    fun reverseRegionCopy_leavesPointAtCopyEnd() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        // Обратное выделение: point вперёд, mark назад — конец копии = mark.
+        repeat(4) { performKeyInput(KeyCode.F, ctrl = true) }
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        repeat(4) { performKeyInput(KeyCode.B, ctrl = true) }
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals("top ", killRing.head()) }
+        // point = конец копии (offset 4): C-f кладёт следующий символ в новый регион.
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        performKeyInput(KeyCode.F, ctrl = true)
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals("b", killRing.head()) }
+    }
+
+    @Test
+    fun emptyRegion_mwIsNoOp() {
+        // S-059 §8: mark == point — M-w no-op (копии нет, баннер).
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-no-mark").assertIsDisplayed()
+        composeRule.runOnIdle { assertNull(killRing.head()) }
     }
 }

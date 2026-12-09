@@ -14,14 +14,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.ui.edit.KillRing
 import com.example.andromacs.ui.keys.performKeyInput
 import com.example.andromacs.ui.keys.singleVerticalScrollValue
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.performKeyInput
@@ -704,5 +707,229 @@ class ClocktableScreenTest {
             "после C-v reveal не вернул скролл к матчу: ${composeRule.scrollFraction()}",
             composeRule.scrollFraction() > 0.1f,
         )
+    }
+
+    // ------------------------------------------------------------------
+    // S-061 (T-353): буферная модель — point/mark, скролл к point, тап
+    // ------------------------------------------------------------------
+
+    private fun longReport() = buildString {
+        append("Daily report: [2026-11-24 Tue]\n")
+        repeat(80) { append("| file$it.org | Headline $it | 0:30 |\n") }
+    }
+
+    @Test
+    fun motionEnd_scrollsToPointBelowTheFold_andBack() {
+        // TC-5 (S-061 FR-5): скролл к point по высоте строки — M-> уводит
+        // point в конец отчёта, окно обязано прокрутиться к нему.
+        composeRule.setContent {
+            AndromacsTheme {
+                ClocktableScreen(
+                    snapshot = ClocktableSnapshot(scope = "home.org", block = "today", table = longReport()),
+                    onClose = {},
+                )
+            }
+        }
+        waitTable()
+        composeRule.waitForIdle()
+        assertEquals("отчёт в начале", 0f, composeRule.scrollFraction(), 0.001f)
+
+        performKeyInput(KeyCode.PERIOD, alt = true, shift = true)
+        composeRule.waitUntil(5_000) { composeRule.scrollFraction() > 0.5f }
+
+        performKeyInput(KeyCode.COMMA, alt = true, shift = true)
+        composeRule.waitUntil(5_000) { composeRule.scrollFraction() < 0.05f }
+    }
+
+    @Test
+    fun nextLine_scrollsTheReportStepwise() {
+        composeRule.setContent {
+            AndromacsTheme {
+                ClocktableScreen(
+                    snapshot = ClocktableSnapshot(scope = "home.org", block = "today", table = longReport()),
+                    onClose = {},
+                )
+            }
+        }
+        waitTable()
+        composeRule.waitForIdle()
+        assertEquals(0f, composeRule.scrollFraction(), 0.001f)
+        // 40×C-n — point ниже первого экрана: скролл следует за point.
+        repeat(40) { performKeyInput(KeyCode.N, ctrl = true) }
+        composeRule.waitUntil(5_000) { composeRule.scrollFraction() > 0.1f }
+    }
+
+    @Test
+    fun tap_placesPoint_markRegionCopyPutsTheLineInTheSharedKillRing() {
+        val ring = KillRing()
+        composeRule.setContent {
+            AndromacsTheme {
+                ClocktableScreen(snapshot = report, onClose = {}, killRing = ring)
+            }
+        }
+        waitTable()
+        composeRule.waitForIdle()
+
+        // Тап в начало текста ставит point=0 (S-061 FR-4); C-SPC + C-e —
+        // регион первой строки; баннер показывает СИМВОЛЫ.
+        // Доказательство постановки point тапом: уводим point C-f-ами, тап
+        // возвращает его в 0 — иначе регион был бы короче первой строки.
+        repeat(5) { performKeyInput(KeyCode.F, ctrl = true) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("clocktable-table").performTouchInput {
+            click(Offset(1f, 1f))
+        }
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        performKeyInput(KeyCode.E, ctrl = true)
+        composeRule.waitForIdle()
+        val firstLine = report.table.lines()[0]
+        composeRule.onNodeWithTag("clocktable-mark-modeline").assertIsDisplayed()
+        composeRule.onNodeWithTag("clocktable-mark-modeline")
+            .assertTextContains(firstLine.length.toString(), substring = true)
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        // Копия — во внедряемый ring (урок T-315 ч.2), mark снят.
+        composeRule.runOnIdle { assertEquals(firstLine, ring.head()) }
+        composeRule.onNodeWithTag("clocktable-mark-modeline").assertDoesNotExist()
+    }
+
+    @Test
+    fun noMark_mwShowsTheBanner() {
+        composeRule.setContent {
+            AndromacsTheme { ClocktableScreen(snapshot = report, onClose = {}) }
+        }
+        waitTable()
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("clocktable-no-mark").assertIsDisplayed()
+    }
+
+    @Test
+    fun leadingBlankLine_motionsAndCopyWorkFromTheReportLine() {
+        // Реальный org-clocktable начинает таблицу с `\n` (проверено visual
+        // sanity T-353): строка 0 буфера пустая, point=0 на ней, C-e инертен
+        // (Emacs). C-n уводит на строку отчёта — движения/регион/копия работают.
+        val ring = KillRing()
+        composeRule.setContent {
+            AndromacsTheme {
+                ClocktableScreen(
+                    snapshot = ClocktableSnapshot(
+                        scope = "home.org",
+                        block = "today",
+                        table = "\n" + report.table,
+                    ),
+                    onClose = {},
+                    killRing = ring,
+                )
+            }
+        }
+        waitTable()
+        performKeyInput(KeyCode.N, ctrl = true)
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        performKeyInput(KeyCode.E, ctrl = true)
+        composeRule.waitForIdle()
+        val firstLine = report.table.lines()[0]
+        composeRule.onNodeWithTag("clocktable-mark-modeline")
+            .assertTextContains(firstLine.length.toString(), substring = true)
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals(firstLine, ring.head()) }
+    }
+
+    @Test
+    fun emptyRegion_mwIsNoOp() {
+        // S-059 §8: mark == point — M-w no-op (копии нет, баннер).
+        val ring = KillRing()
+        composeRule.setContent {
+            AndromacsTheme { ClocktableScreen(snapshot = report, onClose = {}, killRing = ring) }
+        }
+        waitTable()
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("clocktable-no-mark").assertIsDisplayed()
+        composeRule.runOnIdle { assertNull(ring.head()) }
+    }
+
+    @Test
+    fun blankTable_markIsInert_emptyBuffer() {
+        // Ревью D-5 (S-061 §8): blank-таблица — пустой буфер: mark не ставится,
+        // движения inert, M-w — баннер без копии.
+        val ring = KillRing()
+        composeRule.setContent {
+            AndromacsTheme {
+                ClocktableScreen(
+                    snapshot = ClocktableSnapshot(scope = "home.org", block = "today", table = ""),
+                    onClose = {},
+                    killRing = ring,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("clocktable-empty").assertIsDisplayed()
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        performKeyInput(KeyCode.N, ctrl = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("clocktable-mark-modeline").assertDoesNotExist()
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("clocktable-no-mark").assertIsDisplayed()
+        composeRule.runOnIdle { assertNull(ring.head()) }
+    }
+
+    @Test
+    fun pageClamp_pointFollowsFullyVisibleLines() {
+        // Ревью D-6: M-v с конца клампит point к последней ЦЕЛИКОМ видимой
+        // строке (начало строки) — страж через копию строки после M-v.
+        val ring = KillRing()
+        composeRule.setContent {
+            AndromacsTheme {
+                ClocktableScreen(
+                    snapshot = ClocktableSnapshot(scope = "home.org", block = "today", table = longReport()),
+                    onClose = {},
+                    killRing = ring,
+                )
+            }
+        }
+        waitTable()
+        performKeyInput(KeyCode.PERIOD, alt = true, shift = true)
+        composeRule.waitUntil(5_000) { composeRule.scrollFraction() > 0.5f }
+        repeat(2) { performKeyInput(KeyCode.V, alt = true) }
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        performKeyInput(KeyCode.E, ctrl = true)
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        composeRule.runOnIdle {
+            val copied = ring.head()
+            assertTrue(
+                "кламп M-v к целиком видимой строке: $copied",
+                copied != null && copied.startsWith("| file") &&
+                    copied != "| file79.org | Headline 79 | 0:30 |",
+            )
+        }
+    }
+
+    @Test
+    fun reverseRegionCopy_leavesPointAtCopyEnd() {
+        // Ревью D-6: зеркало occur reverseRegionCopy для отчёта.
+        val ring = KillRing()
+        composeRule.setContent {
+            AndromacsTheme { ClocktableScreen(snapshot = report, onClose = {}, killRing = ring) }
+        }
+        waitTable()
+        repeat(6) { performKeyInput(KeyCode.F, ctrl = true) }
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        repeat(6) { performKeyInput(KeyCode.B, ctrl = true) }
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals("Daily ", ring.head()) }
+        // point = конец копии (6): следующий символ — «r» («Daily report…»).
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        performKeyInput(KeyCode.F, ctrl = true)
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals("r", ring.head()) }
     }
 }

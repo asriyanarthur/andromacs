@@ -4,8 +4,8 @@ name: "99 Occur: M-x occur → regex → *Occur* → прыжок → Назад
 ---
 # Юзкейс S-041 (US-73, AC-1/AC-8, TC-10): outline demo.org → FAB «M-x» →
 # fuzzy «occur» → regex-диалог → «Задача» → экран *Occur* (номер+текст) →
-# тап по совпадению → заголовок-владелец виден в outline → «Назад» → список
-# *Occur* → ✕.
+# тап по совпадению (ставит point, S-061 T-353) + RET → заголовок-владелец
+# виден в outline → «Назад» → список *Occur* → ✕.
 #
 # Фикстура СУЩЕСТВУЮЩАЯ: .maestro/fixtures/demo.org (per-flow reseed run.sh,
 # T-215). Regex «Задача» матчит единственную строку «* TODO Задача два»
@@ -116,7 +116,12 @@ name: "99 Occur: M-x occur → regex → *Occur* → прыжок → Назад
 # initialStartLine=заголовок-владелец «Задача два», initialFocus=false) — outline
 # ПРОКРУЧЕН к владельцу БЕЗ сужения (scroll-only, баннера «Фокус» нет); журнал
 # ui.occur.jump line=5. Строка-владелец виден, дерево целиком (не сужено).
+# S-061 (T-353): одиночный тап ставит point (строка НЕ открывается), открытие —
+# RET (паттерн T-352: doubleTapOn не распознаётся Compose combinedClickable).
+# Матч единственный — point=0 уже на нужной строке, гонка отложенного onClick
+# (D-7) не влияет.
 - tapOn: ".*Задача два.*"
+- pressKey: ENTER
 - extendedWaitUntil:
     visible: ".*Задача два.*"
     timeout: 30000

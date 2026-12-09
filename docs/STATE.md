@@ -7,7 +7,7 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-09 (T-352 закрыт коммитом `a126627`; M82 ждёт dogfood).
+> Дата последнего обновления: 2026-12-09 (T-353 в работе, ревью round 1; M82 ждёт dogfood).
 
 ## Сейчас
 
@@ -18,16 +18,14 @@
   [архив](history/milestones/M80.md); гейт [T-336](tasks/T-336-m80-gate.md).
 - **M81 закрыт 2026-12-08 (dogfood п.1–7 все подтверждены):** единый слой
   ввода S-060 (P-006 фаза A) — [архив](history/milestones/M81.md); дефекты
-  dogfood закрыты [T-333](tasks/T-333-clocktable-isearch-reveal.md)
-  (isearch clocktable) и [T-334](tasks/T-334-editor-motion-windowed.md)
-  (C-n/C-p через пустые строки); ревью —
-  [пакет](reviews/M81-S-060-input-layer-review.md), [дельты](reviews/T-333-T-334-round3-review.md).
-  Дальше: M83 (S-061) — T-351/T-352 закрыты ([T-352](tasks/T-352-agenda-outline-buffer.md) коммит `a126627`: ревью 0/3/7, фиксы круга 5; 1348/0 JVM, 85/85 Robolectric, 140/140 instrumented, Maestro 11/11); далее [T-353](tasks/T-353-occur-clocktable-search-version.md), гейт T-354; M84 (S-062).
+  T-333/T-334 закрыты, ревью — [пакет](reviews/M81-S-060-input-layer-review.md),
+  [дельты](reviews/T-333-T-334-round3-review.md).
+  Дальше: M83 (S-061) — T-351/T-352/T-353 закрыты ([T-353](tasks/T-353-occur-clocktable-search-version.md):
+  occur/clocktable/search на буфере, ревью 0/0/7, фиксы круга 2; 90/90 instrumented,
+  Maestro 6/6+3/3, visual PASS); гейт [T-354](tasks/T-354-m83-gate.md) (вход F-1/F-2/F-3); M84 (S-062).
 - **P-008 закрыт кодом, M82 ждёт dogfood** («ок» 2026-12-09): T-347…T-350
-  закрыты, гейт/деплой `52e633f` (T-349); спека
-  [S-063](specs/S-063-emacs-always-on.md), [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md).
-  OQ-048/OQ-055 — единый слой ввода (P-006); OQ-053/OQ-054 реализованы;
-  реестр — [OPEN-QUESTIONS](OPEN-QUESTIONS.md).
+  закрыты, гейт/деплой `52e633f` (T-349); спека [S-063](specs/S-063-emacs-always-on.md),
+  [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md); реестр OQ — [OPEN-QUESTIONS](OPEN-QUESTIONS.md).
 - **Процесс (T-296, T-318…T-320):** быстрый режим убран (T-320) — тесты
   задачи обязательны, полный гейт — на пакет и по запросу; R-REVIEW-IND;
   субагенты разрешены; маршрутизация — R-DELEG/R-ESC/R-VARIANT/R-CTX/

@@ -1,6 +1,9 @@
 package com.example.andromacs.feature.search
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,7 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
@@ -35,14 +38,22 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.mx.MxPaletteSheet
@@ -55,20 +66,29 @@ import com.example.andromacs.core.keys.Keymap
 import com.example.andromacs.core.keys.Keymaps
 import com.example.andromacs.ui.keys.KeyHost
 import com.example.andromacs.ui.keys.KeyHostController
+import com.example.andromacs.ui.keys.PageScroll
 import com.example.andromacs.ui.keys.animateScrollPage
 import com.example.andromacs.ui.keys.panelKeysForward
+import com.example.andromacs.ui.edit.KillRing
+import com.example.andromacs.ui.list.tapColumn
+import com.example.andromacs.ui.list.withPointRegionSpans
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
+import com.example.andromacs.core.editor.EmacsMotion
+import com.example.andromacs.core.editor.ListBuffer
 import com.example.andromacs.core.index.IndexStatus
 import com.example.andromacs.core.index.IndexStatusStore
 import com.example.andromacs.core.logging.AppLog
@@ -95,6 +115,8 @@ fun SearchRoute(
      */
     onSwitchToBuffer: (() -> Unit)? = null,
     onKillBuffer: (() -> Unit)? = null,
+    /** S-061 (T-353): общий kill-ring приложения для `M-w` (внедряемый, T-322). */
+    killRing: KillRing? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: SearchViewModel = viewModel(
@@ -141,6 +163,7 @@ fun SearchRoute(
             AppLog.event("ui.search.retry")
             viewModel.retry()
         },
+        killRing = killRing,
         modifier = modifier,
     )
 }
@@ -162,6 +185,8 @@ fun SearchScreen(
     onSwitchToBuffer: (() -> Unit)? = null,
     onKillBuffer: (() -> Unit)? = null,
     onOpenBuffers: (() -> Unit)? = null,
+    /** S-061 (T-353): общий kill-ring приложения для `M-w` (внедряемый, T-322). */
+    killRing: KillRing? = null,
     modifier: Modifier = Modifier,
 ) {
     val drawerLabel = stringResource(R.string.drawer_open)
@@ -184,22 +209,185 @@ fun SearchScreen(
     val searchKm = remember { searchKeymap() }
     val hostController = remember { KeyHostController("search", searchKm) }
 
+    // --- S-061 (T-353): буферная модель поиска -------------------------------
+    // Буфер = строки ОТОБРАЖАЕМОГО списка результатов (файловый — headline,
+    // контентный — текст строки; позиция «файл:строка» — вне буфера, как
+    // колонка времени повестки). Пересборка только при смене данных/раскладки
+    // (NFR-1). Point/mark hoisted в экране (паттерн outline T-352).
+    val buffer = remember(state.results, state.contentResults, state.scope) {
+        ListBuffer(
+            if (state.isContentScope) {
+                state.contentResults.map { it.text }
+            } else {
+                state.results.map { it.headline }
+            },
+        )
+    }
+    // Ревью T-353 D-2 (класс D-4 T-352): pageCursor читает проекцию ПОСЛЕ
+    // анимации — данные за это время могли пересобраться.
+    val currentBuffer by rememberUpdatedState(buffer)
+    var point by remember { mutableIntStateOf(0) }
+    var mark by remember { mutableStateOf<Int?>(null) }
+    var goalColumn by remember { mutableStateOf<Int?>(null) }
+    var noMarkBanner by remember { mutableStateOf(false) }
+    LaunchedEffect(noMarkBanner) {
+        if (noMarkBanner) {
+            delay(3000)
+            noMarkBanner = false
+        }
+    }
+    // S-061 §8: смена данных/раскладки пересобирает буфер — point клампится,
+    // mark снимается.
+    LaunchedEffect(buffer) {
+        point = buffer.clamp(point)
+        mark = null
+        goalColumn = null
+    }
+    val regionBounds = remember(mark, point) {
+        mark?.let { m -> minOf(m, point) to maxOf(m, point) }
+    }
+    val regionChars = regionBounds?.let { it.second - it.first }
+    val clipboard = LocalClipboardManager.current
+
+    /** Движение point по offset-ам буфера (S-061 FR-3); журнал пишет KeyHost. */
+    fun movePoint(command: EmacsMotion.Command) {
+        if (buffer.lineCount == 0) return
+        val result = EmacsMotion.move(buffer, point, command, goalColumn = goalColumn)
+        goalColumn = result.goalColumn
+        point = result.offset
+        // Автоскролл: строка под point должна быть видна (FR-3, проекция).
+        val row = buffer.rowOf(point)
+        if (resultsListState.layoutInfo.visibleItemsInfo.none { it.index == row }) {
+            pageScope.launch { resultsListState.animateScrollToItem(row) }
+        }
+    }
+
+    /** Тап ставит point в символ и снимает mark (S-061 FR-4, S-059 FR-2). */
+    fun setPointAt(offset: Int) {
+        goalColumn = null
+        mark = null
+        point = buffer.clamp(offset)
+    }
+    // S-061 FR-6 (ревью D-1): тап по результату мгновенно (на тап-down)
+    // возвращает фокус хосту, пока поле запроса владеет вводом — отложенный
+    // onClick не должен быть предусловием ENTER/движений.
+    val returnFocusOnTap: () -> Unit = {
+        if (queryFocused) runCatching { hostController.view?.requestFocus() }
+    }
+
+    /** C-SPC: mark в point, повторный снимает (S-059 FR-2); пустой буфер inert. */
+    fun setMarkCommand() {
+        if (buffer.lineCount == 0) return
+        mark = if (mark != null) null else point
+    }
+
+    /** M-w: символьный регион в системный буфер + общий kill-ring (S-059 FR-4). */
+    fun copyRegionCommand() {
+        // Границы — из ЖИВЫХ mark/point (не remember-проекции): серия клавиш
+        // может обогнать рекомпозицию (урок круга 1 T-353).
+        val m = mark
+        val bounds = m?.let { minOf(it, point) to maxOf(it, point) }
+        // S-059 §8: пустой регион (mark == point) — no-op, копии нет
+        // (канон версии T-316: regionText null → баннер).
+        if (bounds == null || bounds.first == bounds.second) {
+            noMarkBanner = true
+            return
+        }
+        val text = buffer.text(bounds.first, bounds.second)
+        clipboard.setText(AnnotatedString(text))
+        killRing?.push(text)
+        mark = null
+        // S-059 FR-4: point остаётся на конце копии (оба направления региона).
+        point = bounds.second
+        goalColumn = null
+        // Ревью T-353 D-7: конец копии может быть за экраном — окно следует
+        // за point, как в movePoint (FR-5).
+        val row = buffer.rowOf(point)
+        if (resultsListState.layoutInfo.visibleItemsInfo.none { it.index == row }) {
+            pageScope.launch { resultsListState.animateScrollToItem(row) }
+        }
+    }
+
+    /** RET/двойной тап: открыть результат под point (S-061 FR-4). */
+    fun openAtPoint() {
+        val row = buffer.rowOf(point)
+        if (state.isContentScope) {
+            val hit = state.contentResults.getOrNull(row) ?: return
+            hostController.releaseFocusForNavigation()
+            logOpen(hit.filePath, hit.openAtLine)
+            onOpen(hit.filePath, hit.openAtLine)
+        } else {
+            val result = state.results.getOrNull(row) ?: return
+            hostController.releaseFocusForNavigation()
+            logOpen(result.filePath, result.startLine)
+            onOpen(result.filePath, result.startLine)
+        }
+    }
+
+    /** C-v/M-v: окно едет страницей, point прижимается к видимой строке (S-058 FR-3). */
+    fun pageCursor(down: Boolean) {
+        pageScope.launch {
+            resultsListState.animateScrollPage(down)
+            val buf = currentBuffer
+            if (buf.lineCount == 0) return@launch
+            val row = buf.rowOf(point)
+            val layout = resultsListState.layoutInfo
+            val visibleRows = PageScroll.visibleRowIndices(
+                layout.visibleItemsInfo, layout.viewportEndOffset, down,
+            )
+            val target = PageScroll.clampIndex(row, visibleRows, down) ?: return@launch
+            val col = point - buf.lineStartOffset(row)
+            val offset = buf.offsetOf(target, col)
+            if (offset != point) {
+                goalColumn = null
+                point = offset
+            }
+        }
+    }
+
     /**
      * Исполнение команд хоста (S-058, имена = прежние журнальные):
      * `Alt+x` — палитра, `C-s`/`C-r` (P-003 §3.4) — фокус в поле запроса
-     * (экран и есть isearch), `C-g` гасит клавиатуру, `C-v`/`M-v` — окно
-     * результатов страницей (T-311).
+     * (экран и есть isearch), `C-g` снимает mark/фокус поля/клавиатуру,
+     * `C-v`/`M-v` — окно результатов страницей с клампом point (T-311).
+     *
+     * S-061 FR-6 (T-353): пока фокус в поле запроса, буквы НЕ перехватываются
+     * поверхностью — `panelOwned` резолвит их картой PANEL (Unbound), аппаратный
+     * ввод идёт в поле (урок T-315 ч.2 п.3). Движения живут после ухода фокуса
+     * из поля (тап по строке возвращает фокус хосту, `C-g` — тоже).
      */
     fun onHostCommand(name: String, source: InputSource) {
+        // S-061 FR-3: движения point; страницы C-v/M-v катят окно через
+        // pageCursor — SCROLL_UP/DOWN исключены из резолва (урок круга 3 T-352).
+        val motion = EmacsMotion.Command.entries.firstOrNull {
+            it.logName == name &&
+                it != EmacsMotion.Command.SCROLL_UP &&
+                it != EmacsMotion.Command.SCROLL_DOWN
+        }
+        if (motion != null) {
+            if (!mxSheetOpen) movePoint(motion)
+            return
+        }
         when (name) {
             Keymaps.CMD_MX -> mxSheetOpen = true
             Keymaps.CMD_ISEARCH_FORWARD -> queryFocus?.requestFocus()
             Keymaps.CMD_ISEARCH_BACKWARD -> queryFocus?.requestFocus()
-            Keymaps.CMD_KEYBOARD_QUIT -> hostController.hideKeyboard()
-            Keymaps.CMD_SCROLL_UP ->
-                pageScope.launch { resultsListState.animateScrollPage(down = true) }
-            Keymaps.CMD_SCROLL_DOWN ->
-                pageScope.launch { resultsListState.animateScrollPage(down = false) }
+            Keymaps.CMD_KEYBOARD_QUIT -> when {
+                mark != null -> mark = null
+                queryFocused -> {
+                    // C-g уводит фокус из поля запроса к хосту — движения по
+                    // результатам становятся доступны (S-061 FR-6).
+                    hostController.hideKeyboard()
+                    runCatching { hostController.view?.requestFocus() }
+                }
+                else -> hostController.hideKeyboard()
+            }
+            Keymaps.CMD_SCROLL_UP -> pageCursor(down = true)
+            Keymaps.CMD_SCROLL_DOWN -> pageCursor(down = false)
+            // S-061 FR-3/FR-4 (T-353): mark, копия региона, открытие под point.
+            "set-mark-command" -> if (!mxSheetOpen) setMarkCommand()
+            "kill-ring-save" -> if (!mxSheetOpen) copyRegionCommand()
+            "ret" -> if (!mxSheetOpen) openAtPoint()
         }
     }
     // S-060 (T-329): фокус-менеджмент — паттерн повестки/outline (T-328):
@@ -280,167 +468,241 @@ fun SearchScreen(
             )
         },
     ) { innerPadding ->
-        Column(
+        // S-061 §7 (T-353): Box — оверлей баннеров региона поверх контента
+        // (паттерн outline/occur).
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp),
+                .padding(innerPadding),
         ) {
-            // S-060 (T-329): хост ввода — KeyHostView; фокус на входе —
-            // клавиши работают без тапа (P-003: клавиатура — тапом в поле).
-            KeyHost(
-                controller = hostController,
-                keymap = searchKm,
-                onCommand = { name, source -> onHostCommand(name, source) },
-                panelOwned = queryFocused || mxSheetOpen,
-                modifier = Modifier.testTag("search-key-host"),
-            )
-            val queryFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
-            LaunchedEffect(Unit) { queryFocus = queryFocusRequester }
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = onQueryChanged,
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(queryFocusRequester)
-                    .onFocusChanged { queryFocused = it.isFocused }
-                    .testTag("search-input"),
-                placeholder = {
-                    Text(
-                        stringResource(
-                            if (state.mode == SearchMode.REGEX) {
-                                R.string.search_placeholder_regex
-                            } else {
-                                R.string.search_placeholder
-                            },
-                        ),
-                    )
-                },
-                leadingIcon = {
-                    Text(
-                        "⌕",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontFamily = FontFamily.Default,
-                    )
-                },
-                singleLine = true,
-            )
-            if (state.regexError != null) {
-                Text(
-                    text = stringResource(R.string.search_regex_error, state.regexError),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+            ) {
+                // S-060 (T-329): хост ввода — KeyHostView; фокус на входе —
+                // клавиши работают без тапа (P-003: клавиатура — тапом в поле).
+                KeyHost(
+                    controller = hostController,
+                    keymap = searchKm,
+                    onCommand = { name, source -> onHostCommand(name, source) },
+                    panelOwned = queryFocused || mxSheetOpen,
+                    modifier = Modifier.testTag("search-key-host"),
+                )
+                val queryFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+                LaunchedEffect(Unit) { queryFocus = queryFocusRequester }
+                OutlinedTextField(
+                    value = state.query,
+                    onValueChange = onQueryChanged,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp)
-                        .testTag("search-regex-error"),
+                        .focusRequester(queryFocusRequester)
+                        .onFocusChanged { queryFocused = it.isFocused }
+                        .testTag("search-input"),
+                    placeholder = {
+                        Text(
+                            stringResource(
+                                if (state.mode == SearchMode.REGEX) {
+                                    R.string.search_placeholder_regex
+                                } else {
+                                    R.string.search_placeholder
+                                },
+                            ),
+                        )
+                    },
+                    leadingIcon = {
+                        Text(
+                            "⌕",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontFamily = FontFamily.Default,
+                        )
+                    },
+                    singleLine = true,
                 )
-            }
-            SearchToggles(
-                state = state,
-                onModeChanged = onModeChanged,
-                onScopeChanged = onScopeChanged,
-            )
-            if (!state.isContentScope) {
-                IndexStatusLine(indexStatus)
-                if (state.indexStale) {
-                    Row(
+                if (state.regexError != null) {
+                    Text(
+                        text = stringResource(R.string.search_regex_error, state.regexError),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("search-stale"),
+                            .padding(top = 4.dp)
+                            .testTag("search-regex-error"),
+                    )
+                }
+                SearchToggles(
+                    state = state,
+                    onModeChanged = onModeChanged,
+                    onScopeChanged = onScopeChanged,
+                )
+                if (!state.isContentScope) {
+                    IndexStatusLine(indexStatus)
+                    if (state.indexStale) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("search-stale"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.search_stale),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                onClick = onReindex,
+                                modifier = Modifier.testTag("search-reindex"),
+                            ) {
+                                Text(stringResource(R.string.search_reindex))
+                            }
+                        }
+                    }
+                }
+                if (state.errorMessage != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = stringResource(R.string.search_stale),
+                            text = stringResource(R.string.search_error),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(
-                            onClick = onReindex,
-                            modifier = Modifier.testTag("search-reindex"),
-                        ) {
-                            Text(stringResource(R.string.search_reindex))
+                        TextButton(onClick = onRetry) {
+                            Text(stringResource(R.string.search_retry))
                         }
                     }
                 }
-            }
-            if (state.errorMessage != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.search_error),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = onRetry) {
-                        Text(stringResource(R.string.search_retry))
-                    }
-                }
-            }
 
-            when {
-                state.isEmptyQuery -> SearchEmpty(
-                    text = stringResource(
-                        if (state.isContentScope) {
-                            R.string.search_empty_query_content
-                        } else {
-                            R.string.search_empty_query
-                        },
-                    ),
-                )
-
-                state.isContentScope -> ContentSearchResults(
-                    state = state,
-                    onOpen = onOpen,
-                    listState = resultsListState,
-                )
-
-                state.loading && state.results.isEmpty() -> Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("search-loading"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator()
-                }
-
-                state.results.isEmpty() -> SearchEmpty(
-                    text = stringResource(R.string.search_no_results),
-                    modifier = Modifier.testTag("search-empty"),
-                )
-
-                else -> LazyColumn(
-                    state = resultsListState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        // S-058 FR-2 (T-310): тап по пустому месту списка
-                        // поднимает экранную клавиатуру (как в outline/occur);
-                        // строка результата открывает файл сама.
-                        .pointerInput(Unit) {
-                            detectTapGestures(onTap = { hostController.showKeyboardFromTap() })
-                        }
-                        .testTag("search-results"),
-                    contentPadding = PaddingValues(vertical = 8.dp),
-                ) {
-                    items(
-                        items = state.results,
-                        key = { result -> "${result.filePath}:${result.startLine}" },
-                    ) { result ->
-                        SearchResultRow(
-                            result = result,
-                            query = state.query,
-                            mode = state.mode,
-                            onClick = {
-                                logOpen(result.filePath, result.startLine)
-                                onOpen(result.filePath, result.startLine)
+                when {
+                    state.isEmptyQuery -> SearchEmpty(
+                        text = stringResource(
+                            if (state.isContentScope) {
+                                R.string.search_empty_query_content
+                            } else {
+                                R.string.search_empty_query
                             },
-                        )
+                        ),
+                    )
+
+                    state.isContentScope -> ContentSearchResults(
+                        state = state,
+                        listState = resultsListState,
+                        buffer = buffer,
+                        point = point,
+                        regionBounds = regionBounds,
+                        onTapPoint = { offset ->
+                            setPointAt(offset)
+                            // Фокус уходит из поля запроса к хосту (S-061 FR-6).
+                            runCatching { hostController.view?.requestFocus() }
+                        },
+                        onTapDown = returnFocusOnTap,
+                        onOpenHit = { hit ->
+                            hostController.releaseFocusForNavigation()
+                            logOpen(hit.filePath, hit.openAtLine)
+                            onOpen(hit.filePath, hit.openAtLine)
+                        },
+                    )
+
+                    state.loading && state.results.isEmpty() -> Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("search-loading"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator()
+                    }
+
+                    state.results.isEmpty() -> SearchEmpty(
+                        text = stringResource(R.string.search_no_results),
+                        modifier = Modifier.testTag("search-empty"),
+                    )
+
+                    else -> LazyColumn(
+                        state = resultsListState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            // S-058 FR-2 (T-310): тап по пустому месту списка
+                            // поднимает экранную клавиатуру (как в outline/occur);
+                            // строка результата: одиночный тап ставит point,
+                            // двойной/RET открывает файл (S-061 FR-4, T-353).
+                            .pointerInput(Unit) {
+                                detectTapGestures(onTap = { hostController.showKeyboardFromTap() })
+                            }
+                            .testTag("search-results"),
+                        contentPadding = PaddingValues(vertical = 8.dp),
+                    ) {
+                        itemsIndexed(
+                            items = state.results,
+                            key = { _, result -> "${result.filePath}:${result.startLine}" },
+                        ) { index, result ->
+                            // S-061 (T-353): point/регион в координатах строки
+                            // буфера; индекс результата = строка буфера.
+                            val rowStart = buffer.lineStartOffset(index)
+                            val pointCol =
+                                if (buffer.lineCount > 0 && buffer.rowOf(point) == index) {
+                                    point - rowStart
+                                } else {
+                                    null
+                                }
+                            val regionCols = regionBounds?.let { (a, b) ->
+                                val s = maxOf(a, rowStart)
+                                val e = minOf(b, rowStart + result.headline.length)
+                                if (e > s) (s - rowStart) until (e - rowStart) else null
+                            }
+                            SearchResultRow(
+                                result = result,
+                                query = state.query,
+                                mode = state.mode,
+                                pointCol = pointCol,
+                                regionCols = regionCols,
+                                onTapPoint = { col ->
+                                    setPointAt(rowStart + col)
+                                    // Фокус уходит из поля запроса к хосту —
+                                    // движения/ENTER работают (S-061 FR-6).
+                                    runCatching { hostController.view?.requestFocus() }
+                                },
+                                onTapDown = returnFocusOnTap,
+                                // S-061 FR-4: открытие — двойной тап/RET.
+                                onOpen = {
+                                    hostController.releaseFocusForNavigation()
+                                    logOpen(result.filePath, result.startLine)
+                                    onOpen(result.filePath, result.startLine)
+                                },
+                            )
+                        }
                     }
                 }
+            }
+            // S-061 §7 (T-353): modeline региона — число СИМВОЛОВ.
+            if (regionChars != null) {
+                Text(
+                    text = stringResource(R.string.search_mark_region, regionChars),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .testTag("search-mark-modeline"),
+                )
+            }
+            // S-059 FR-4/§7: «Mark is not set» — авто-скрывающийся баннер.
+            if (noMarkBanner) {
+                Text(
+                    text = stringResource(R.string.editor_no_mark),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.errorContainer)
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .testTag("search-no-mark"),
+                )
             }
         }
     }
@@ -503,8 +765,15 @@ private fun SearchToggles(
 @Composable
 private fun ContentSearchResults(
     state: SearchUiState,
-    onOpen: (filePath: String, startLine: Int) -> Unit,
     listState: LazyListState,
+    /** S-061 (T-353): буферная модель — point/регион/тап (FR-2…FR-5). */
+    buffer: ListBuffer,
+    point: Int,
+    regionBounds: Pair<Int, Int>?,
+    onTapPoint: (Int) -> Unit,
+    onOpenHit: (ContentSearchHitUi) -> Unit,
+    /** Тап-down: мгновенный возврат фокуса хосту (FR-6, ревью D-1). */
+    onTapDown: () -> Unit = {},
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         if (state.scanning || state.contentResults.isNotEmpty()) {
@@ -582,16 +851,31 @@ private fun ContentSearchResults(
                     .testTag("search-content-results"),
                 contentPadding = PaddingValues(vertical = 8.dp),
             ) {
-                items(
+                itemsIndexed(
                     items = state.contentResults,
-                    key = { hit -> "${hit.filePath}:${hit.line}" },
-                ) { hit ->
+                    key = { _, hit -> "${hit.filePath}:${hit.line}" },
+                ) { index, hit ->
+                    // S-061 (T-353): point/регион в координатах строки буфера.
+                    val rowStart = buffer.lineStartOffset(index)
+                    val pointCol =
+                        if (buffer.lineCount > 0 && buffer.rowOf(point) == index) {
+                            point - rowStart
+                        } else {
+                            null
+                        }
+                    val regionCols = regionBounds?.let { (a, b) ->
+                        val s = maxOf(a, rowStart)
+                        val e = minOf(b, rowStart + hit.text.length)
+                        if (e > s) (s - rowStart) until (e - rowStart) else null
+                    }
                     ContentResultRow(
                         hit = hit,
-                        onClick = {
-                            logOpen(hit.filePath, hit.openAtLine)
-                            onOpen(hit.filePath, hit.openAtLine)
-                        },
+                        pointCol = pointCol,
+                        regionCols = regionCols,
+                        onTapPoint = { col -> onTapPoint(rowStart + col) },
+                        onTapDown = onTapDown,
+                        // S-061 FR-4: открытие — двойной тап/RET.
+                        onOpen = { onOpenHit(hit) },
                     )
                 }
             }
@@ -611,20 +895,67 @@ private fun contentMessageText(message: ContentSearchMessage): String = stringRe
 @Composable
 private fun ContentResultRow(
     hit: ContentSearchHitUi,
-    onClick: () -> Unit,
+    onOpen: () -> Unit,
+    /** S-061 (T-353): колонка point в координатах строки (`null` — другая строка). */
+    pointCol: Int? = null,
+    /** Регион в координатах строки (`until`-диапазон), либо `null`. */
+    regionCols: IntRange? = null,
+    /** Одиночный тап ставит point в символ под тапом (S-061 FR-4). */
+    onTapPoint: (Int) -> Unit = {},
+    /** Тап-down: мгновенный возврат фокуса хосту (FR-6, ревью D-1). */
+    onTapDown: () -> Unit = {},
 ) {
+    // S-061 (T-353): пассивный захват позиции тапа + координаты текста
+    // (паттерн AgendaRowShell/OutlineRow).
+    var shellOrigin by remember { mutableStateOf(Offset.Zero) }
+    var tapPos by remember { mutableStateOf(Offset.Zero) }
+    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var textBounds by remember { mutableStateOf(Rect.Zero) }
+    val pointColor = MaterialTheme.colorScheme.primaryContainer
+    val base = highlightedText(hit.text, hit.spans)
+    val display = remember(base, pointCol, regionCols, pointColor) {
+        withPointRegionSpans(
+            base, pointCol, regionCols,
+            pointColor, pointColor.copy(alpha = 0.45f),
+        )
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("search-content-result-${hit.filePath}-${hit.line}")
-            .clickable(onClick = onClick)
+            .onGloballyPositioned { shellOrigin = it.boundsInWindow().topLeft }
+            .semantics { selected = pointCol != null }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                        pass = PointerEventPass.Initial,
+                    )
+                    tapPos = down.position
+                    // Возврат фокуса хосту на тап-down (FR-6, ревью D-1).
+                    onTapDown()
+                }
+            }
+            // S-061 FR-4: одиночный тап ставит point (НЕ открывает), двойной
+            // открывает файл. Тап по строке позиции клампится в конец строки.
+            .combinedClickable(
+                onClick = {
+                    val col = tapColumn(
+                        tapPos, shellOrigin, textBounds, textLayout, hit.text.length,
+                    )
+                    onTapPoint(col)
+                },
+                onDoubleClick = onOpen,
+            )
             .padding(vertical = 8.dp),
     ) {
         Text(
-            text = highlightedText(hit.text, hit.spans),
+            text = display,
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            onTextLayout = { textLayout = it },
+            modifier = Modifier.onGloballyPositioned { textBounds = it.boundsInWindow() },
         )
         Spacer(Modifier.height(2.dp))
         Text(
@@ -674,13 +1005,60 @@ private fun SearchResultRow(
     result: SearchResult,
     query: String,
     mode: SearchMode,
-    onClick: () -> Unit,
+    onOpen: () -> Unit,
+    /** S-061 (T-353): колонка point в координатах строки (`null` — другая строка). */
+    pointCol: Int? = null,
+    /** Регион в координатах строки (`until`-диапазон), либо `null`. */
+    regionCols: IntRange? = null,
+    /** Одиночный тап ставит point в символ под тапом (S-061 FR-4). */
+    onTapPoint: (Int) -> Unit = {},
+    /** Тап-down: мгновенный возврат фокуса хосту (FR-6, ревью D-1). */
+    onTapDown: () -> Unit = {},
 ) {
+    // S-061 (T-353): пассивный захват позиции тапа + координаты заголовка
+    // (паттерн AgendaRowShell/OutlineRow).
+    var shellOrigin by remember { mutableStateOf(Offset.Zero) }
+    var tapPos by remember { mutableStateOf(Offset.Zero) }
+    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var textBounds by remember { mutableStateOf(Rect.Zero) }
+    val pointColor = MaterialTheme.colorScheme.primaryContainer
+    val title = highlightedTitle(result.headline, query, mode)
+    val display = remember(title, pointCol, regionCols, pointColor) {
+        withPointRegionSpans(
+            title, pointCol, regionCols,
+            pointColor, pointColor.copy(alpha = 0.45f),
+        )
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("search-result-${result.filePath}-${result.startLine}")
-            .clickable(onClick = onClick)
+            .onGloballyPositioned { shellOrigin = it.boundsInWindow().topLeft }
+            .semantics { selected = pointCol != null }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                        pass = PointerEventPass.Initial,
+                    )
+                    tapPos = down.position
+                    // S-061 FR-6 (T-353, ревью D-1): возврат фокуса хосту —
+                    // НА ТАП-DOWN, не в отложенном onClick (double-tap timeout):
+                    // иначе ENTER сразу после тапа уходит в IME поля запроса.
+                    onTapDown()
+                }
+            }
+            // S-061 FR-4: одиночный тап ставит point (НЕ открывает), двойной
+            // открывает файл. Тап по todo-колонке клампится в начало строки.
+            .combinedClickable(
+                onClick = {
+                    val col = tapColumn(
+                        tapPos, shellOrigin, textBounds, textLayout, result.headline.length,
+                    )
+                    onTapPoint(col)
+                },
+                onDoubleClick = onOpen,
+            )
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.Top,
     ) {
@@ -699,10 +1077,12 @@ private fun SearchResultRow(
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = highlightedTitle(result.headline, query, mode),
+                text = display,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                onTextLayout = { textLayout = it },
+                modifier = Modifier.onGloballyPositioned { textBounds = it.boundsInWindow() },
             )
             Spacer(Modifier.height(2.dp))
             Text(
@@ -792,11 +1172,31 @@ private fun SearchEmpty(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * Карта клавиш поиска (S-060, T-329): режим поверх общего root (страницы/
- * isearch/`C-g`/`M-x`). У поиска не было `M-s o` — наследованный префикс
- * поглощается (поверхность не принимает его, как раньше).
+ * Карта клавиш поиска (S-060, T-329; S-061 T-353): режим поверх общего root
+ * (страницы/isearch/`C-g`/`M-x`) + символьные движения point по offset-ам
+ * буфера результатов (зеркало outlineKeymap). Пока фокус в поле запроса,
+ * буквы не перехватываются: `panelOwned` резолвит их картой PANEL (FR-6).
+ * У поиска не было `M-s o` — наследованный префикс поглощается.
  */
 internal fun searchKeymap(): Keymap =
     Keymaps.mode(KeyMode.SEARCH).apply {
+        // S-061 FR-3 (T-353): движения point (страницы C-v/M-v — от root).
+        bind(Chord(KeyCode.N), Binding.Command("next-line"))
+        bind(Chord(KeyCode.P), Binding.Command("previous-line"))
+        bind(Chord(KeyCode.N, ctrl = true), Binding.Command("next-line"))
+        bind(Chord(KeyCode.P, ctrl = true), Binding.Command("previous-line"))
+        bind(Chord(KeyCode.F, ctrl = true), Binding.Command("forward-char"))
+        bind(Chord(KeyCode.B, ctrl = true), Binding.Command("backward-char"))
+        bind(Chord(KeyCode.A, ctrl = true), Binding.Command("beginning-of-line"))
+        bind(Chord(KeyCode.E, ctrl = true), Binding.Command("end-of-line"))
+        bind(Chord(KeyCode.F, alt = true), Binding.Command("forward-word"))
+        bind(Chord(KeyCode.B, alt = true), Binding.Command("backward-word"))
+        bind(Chord(KeyCode.COMMA, alt = true, shift = true), Binding.Command("beginning-of-buffer"))
+        bind(Chord(KeyCode.PERIOD, alt = true, shift = true), Binding.Command("end-of-buffer"))
+        // S-059 FR-2/FR-4: mark, копия региона; S-061 FR-4: RET — открыть под point.
+        bind(Chord(KeyCode.SPACE, ctrl = true), Binding.Command("set-mark-command"))
+        bind(Chord(KeyCode.DIGIT2, ctrl = true), Binding.Command("set-mark-command"))
+        bind(Chord(KeyCode.W, alt = true), Binding.Command("kill-ring-save"))
+        bind(Chord(KeyCode.ENTER), Binding.Command("ret"))
         bind(Chord(KeyCode.S, alt = true), Binding.Absorb)
     }

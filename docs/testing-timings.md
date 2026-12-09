@@ -57,6 +57,14 @@
 | 2026-12-09 | T-352 закрытие: visual sanity повестка+outline light/dark + жесты (тап/C-2/n/n/M-w/ENTER) | ~4 м | 20:13 | PASS | спаны/баннеры в символах/копия в clipboard; C-SPC через adb ест Gboard (п.35) |
 | 2026-12-09 | T-352 круг 5: unit `:app`+`:core:editor` тёплый (1348) | 20 с | 20:4x | 1348/0 после фикса тега меню | +OutlinePageClampTest 3, +updateLocale, +меню-identity Robolectric |
 | 2026-12-09 | T-352 круг 5: connected 6 классов (140) | **2 м 14 с** | 20:5x | 140/0 | после тест-онли фиксов (harness onSetPoint, substring, unmerged, padTop-страж) |
+| 2026-12-09 | T-353 круг 1: unit `:app`+`:core:editor`+`:core:keys` тёплый | 18 с | 21:2x | green | VM не менялись; keymap-биндинги без JVM-стражей |
+| 2026-12-09 | T-353 круг 1: connected R-INSTR 6 классов (121) | **2 м 47 с** | 21:3x | 119/2 | 2 падения — remember-regionBounds устаревал при серии инъекций → живое чтение mark/point |
+| 2026-12-09 | T-353 круг 1: connected точечно occur+search после фикса (58) | 1 м 35 с | 21:4x | 58/0 | reverseRegionCopy + contentScope_copy зелёные |
+| 2026-12-09 | T-353 круг 1: Maestro точечный 00,99,37,101,105,95 | ~6 м | 21:51 | **6/6** | 99/37 мигрированы tapOn+ENTER; 101/105/95 без регресса |
+| 2026-12-09 | T-353 круг 1: connected точечно 3 класса после стражей §8/leading-newline (84) | 1 м 59 с | 22:0x | 84/0 | +emptyRegion ×3, +leadingBlankLine |
+| 2026-12-09 | T-353 круг 1: visual sanity light+dark occur/clocktable/search (zz-флоу + adb-жесты) | ~12 м | 22:10 | PASS | баннеры 36/30/4 символов, регион через строки, M-w→clipboard; уроки: leading `\n` отчёта, кламп тапа в конец короткой строки, toggle C-2 |
+| 2026-12-09 | T-353 круг 2: connected 3 класса после фиксов ревью (90) | 2 м 14 с | 22:3x | 90/0 | +page-кламп ×3, tap→focus, reverse ×2, blank-table; 2 падения стражей (узел за viewport) → assertDoesNotExist |
+| 2026-12-09 | T-353 круг 2: Maestro точечный 00,99,37 | ~2 м | 22:33 | 3/3 | D-1 фикс в продукте (фокус на тап-down) |
 | 2026-12-08 | unit `:app` чистый (1272) | ~5 мин | 16:54 | 1272/0 | `--rerun-tasks`, тёплый демон |
 | 2026-12-08 | компиляция `compileDebugKotlin` (тёплая) | 2–4 с | — | OK | инкрементальная |
 | 2026-12-08 | `check.sh` (тёплый) | ~1 мин | — | SUCCESS | JVM+lint+assemble, кэш |
