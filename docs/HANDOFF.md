@@ -6,10 +6,14 @@
 > (точная карта сделанного/остатка + паттерны миграции тестов + ПЛАН OUTLINE).
 > Команда владельца для старта: «продолжай» / «продолжай по T-352».
 > **Внимание: КОД T-352 в рабочем дереве НЕ закоммичен. main+JVM зелёные,
-> androidTest КОМПИЛИРУЕТСЯ, instrumented повестки 134/136 (2 page-теста —
-> дефекты миграции круга 1, НЕ флаки). НЕ коммитить КОД до зелёного androidTest.
-> Handoff-документы зафиксированы отдельным docs-коммитом (`5e1db98`); код
-> продолжать в том же рабочем дереве.** Worktree нет.
+> androidTest КОМПИЛИРУЕТСЯ. Круг 3 ИСПРАВИЛ 2 page-дефекта (корень: ветка резолва
+> движений в `AgendaScreen.onHostCommand` перехватывала C-v/M-v как
+> `EmacsMotion.SCROLL_UP/DOWN`, минуя `pageCursor`; фикс — исключить их из резолва
+> движений + reanchor point в harness d12). **Повестка 136/136 зелёная (R-INSTR
+> 5 классов) + JVM `:app`/`:core:editor`.** НЕ коммитить КОД до зелёного всего
+> T-352 (outline + Maestro впереди); перед коммитом кода — visual sanity.
+> Handoff-документы — отдельным docs-коммитом; код продолжать в том же рабочем
+> дереве.** Worktree нет.
 
 ## Где мы
 
@@ -36,18 +40,18 @@
 
 ## Следующие шаги (порядок)
 
-1. **T-352 — В РАБОТЕ (круг 2, не завершён).** Буферная модель ПОВЕСТКИ реализована,
-   JVM-зелёная; **instrumented-миграция повестки ЗАВЕРШЕНА** (`AgendaScreenTest`,
-   `AgendaCursorFocusTest`, `AgendaFocusRestorationTest`, `KeysReviewReproTest`,
-   `SharedKillRingFlowTest`), androidTest компилируется, **134/136 зелёные**.
-   ОСТАЛОСЬ (порядок): **(а)** 2 page-теста — дефекты миграции круга 1
-   (`AgendaCursorFocusTest.page_ctrlV…` — журнал пуст; `KeysReviewReproTest.d12…`
-   — harness не reanchor-ит offset при reload); диагностика + гипотезы фикса — в
-   [T-352 § Точка возобновления, п.0](tasks/T-352-agenda-outline-buffer.md).
-   **(б)** OUTLINE (main + ~12 Robolectric тап-тестов) — ПЛАН там же.
-   **(в)** Maestro (`80/35/39/fold_persist/98` → doubleTapOn; pending-тапы и
-   заголовки `75/85` не трогать). **(г)** независимое ревью пакета (R-REVIEW-IND).
-   Коммит КОДА только зелёным. Паттерны/уроки миграции — в task-файле.
+1. **T-352 — В РАБОТЕ (круг 3, не завершён).** Буферная модель ПОВЕСТКИ реализована,
+   JVM-зелёная; instrumented-миграция повестки завершена; **круг 3 исправил 2
+   page-дефекта** (корень + фикс — в
+   [T-352 § Точка возобновления, п.0](tasks/T-352-agenda-outline-buffer.md)):
+   `onHostCommand` больше не резолвит C-v/M-v как движения (исключены
+   `EmacsMotion.SCROLL_UP/DOWN` → идут в `pageCursor`); harness d12 reanchor-ит
+   point при reload. **Повестка 136/136 (R-INSTR) + JVM зелёные.** ОСТАЛОСЬ (порядок):
+   **(б)** OUTLINE (main + ~12 Robolectric тап-тестов) — ПЛАН там же; **УРОК:
+   `onHostCommand` outline тоже НЕ резолвит SCROLL_UP/DOWN как движения** (свой
+   `pageCursor` ~1194). **(в)** Maestro (`80/35/39/fold_persist/98` → doubleTapOn;
+   pending-тапы и заголовки `75/85` не трогать). **(г)** независимое ревью пакета
+   (R-REVIEW-IND). Коммит КОДА только зелёным (весь T-352). Паттерны/уроки — в task-файле.
 2. **T-353** — occur/clocktable/поиск/версия на том же контракте (clocktable —
    один Text: спаны + скролл по высоте строки; поиск: фокус поля не
    перехватывает буквы).

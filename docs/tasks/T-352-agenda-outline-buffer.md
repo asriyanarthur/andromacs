@@ -1,7 +1,7 @@
 # T-352: Повестка и outline на буфере — point/mark, тап, спаны
 
 - **ID:** T-352
-- **Статус:** `in-progress` (круг 2: instrumented-миграция повестки завершена, 134/136 зелёные; 2 page-теста — дефекты миграции круга 1; outline/Maestro впереди — см. «Точка возобновления»)
+- **Статус:** `in-progress` (круг 3: 2 page-дефекта ИСПРАВЛЕНЫ — C-v/M-v больше не резолвятся как движения, harness d12 reanchor-ит point; повестка зелёная; outline/Maestro впереди — см. «Точка возобновления»)
 - **Milestone / связь:** M83 / [S-061](../specs/S-061-buffer-lists.md) FR-2…FR-5, FR-7
 - **Движок (R-ENGINE):** `нативно`
 
@@ -70,6 +70,7 @@
 | 2026-12-09 | Создано по S-061 (R-TASK). Круги: 0. |
 | 2026-12-09 | **Круг 1 (primary, qwen4max): буферная модель повестки реализована, JVM зелёные.** См. «Точка возобновления» ниже. Instrumented-миграция повестки частично, outline/Maestro не начаты. Круги: 1 (не завершён). |
 | 2026-12-09 | **Круг 2 (primary, qwen4max): instrumented-миграция повестки ЗАВЕРШЕНА, androidTest компилируется, 134/136 зелёные.** Мигрированы `AgendaScreenTest` (курсор/регион/recenter/ime/week + `itemTap`→doubleClick + `mxHeadingCommand`→waitUntil), `AgendaFocusRestorationTest`, `KeysReviewReproTest` (harness/lineOf/d13), `SharedKillRingFlowTest` (символьный регион: +1 `n` на каждый ассерт строки). ОСТАЛИСЬ 2 page-теста (дефекты миграции круга 1, см. ниже). Outline/Maestro не начаты. Круги: 2 (не завершён; причина доп. круга — дефект). |
+| 2026-12-09 | **Круг 3 (primary, qwen4max): 2 page-дефекта ИСПРАВЛЕНЫ, повестка 136/136 зелёная.** Корень: ветка резолва движений в `AgendaScreen.onHostCommand` перехватывала C-v/M-v как `EmacsMotion.SCROLL_UP/DOWN` ( point на pageLines=1), минуя `pageCursor` (скролл окна + кламп + журнал, S-058 FR-3) — реальный дефект, не флаки. Фикс main: исключить SCROLL_UP/DOWN из резолва движений. Фикс теста d12: harness reanchor-ит point по identity при reload (зеркало VM). `page_ctrlV…` усилен стражем «страница ≥ половины окна» + «M-v сохраняет point». Прогон: точечно 2/2, полный R-INSTR 5 классов **136/136** (2 м 04 с), JVM `:app`+`:core:editor` зелёные (15 с). Outline/Maestro не начаты. Круги: 3 (не завершён; причина доп. круга — дефект). |
 
 ## Точка возобновления (2026-12-09, круг 1 — НЕ завершён)
 
@@ -142,28 +143,33 @@
 
 ### Осталось ⏳ (порядок)
 
-0. **2 page-теста — дефекты миграции круга 1 (НЕ флаки, воспроизводятся):**
-   - **`AgendaCursorFocusTest.page_ctrlV_scrollsTheWindow_altVBack_andPointStaysVisible`**:
-     ассерт журнала `scroll-up-command` падает — журнал пуст. Диагностика (временная,
-     снята): `point=55 clampedLine=2 names=[perf.emacs.call, perf.emacs.call]` —
-     в журнале НЕТ `ui.agenda.key` вообще, point не уехал на страницу (clampedLine=2).
-     При этом `page_withoutPoint_scrollsTheWindow_andInventsNoPoint` (тот же класс,
-     C-v, point=0) ПРОХОДИТ (скролл есть). Журнальный код `pageCursor` идентичен
-     pre-T-352 (синхронно до launch). Гипотезы: изоляция AppLog между тестами /
-     фокус хоста при 80 строках+IME / упрощённый тест круга 1 потерял setup старого
-     (старый тест был ~140 строк с 60 страницами, новый ~50). Сверить со старым
-     `git show HEAD:...AgendaCursorFocusTest.kt` (стр. 858–995).
-   - **`KeysReviewReproTest.d12_agenda_page_listReloadedDuringThePageAnimation_clampsAgainstTheNewList`**:
-     `line=109` вместо `10`. Причина: harness хранит point как OFFSET и НЕ reanchor-ит
-     его при перезагрузке списка (вставка 30 overdue сверху) — offset указывает на
-     чужую строку нового буфера. Старый harness хранил `cursorKey` (стабильный ключ),
-     поэтому переживал reload. Фикс: harness должен reanchor point по identity записи
-     при смене groups (как `AgendaViewModel.reanchorPoint`, стр. 769), либо тест
-     перевести на реальную VM. `pageCursor` читает currentPoint после анимации —
-     кламп идёт по устаревшему offset.
-   - Прогон затронутых instrumented (R-INSTR) после фикса: `AgendaScreenTest`,
-     `AgendaCursorFocusTest`, `AgendaFocusRestorationTest`, `KeysReviewReproTest`,
-     `SharedKillRingFlowTest`. Visual sanity. Коммит только зелёным.
+0. **2 page-теста — ИСПРАВЛЕНЫ кругом 3 (корневой дефект миграции, НЕ флаки):**
+   - **Корень (общий для обоих):** `EmacsMotion.Command` содержит `SCROLL_UP`
+     («scroll-up-command») / `SCROLL_DOWN` («scroll-down-command») — в РЕДАКТОРЕ
+     страницы двигают point на `pageLines` (S-047). Миграция добавила в начало
+     `AgendaScreen.onHostCommand` ветку резолва движений
+     `EmacsMotion.Command.entries.firstOrNull { it.logName == name }` — она
+     ПЕРЕХВАТЫВАЛА C-v/M-v как движения → `onMove` (point на `pageLines=1`), МИМУЯ
+     `pageCursor` (скролл ОКНА + кламп point + журнал, S-058 FR-3). В реальном
+     приложении C-v/M-v повестки двигали бы point на 1 строку вместо страницы.
+     Диагностика (logcat `T352DIAG`, снята): `onHostCommand name=scroll-up-command
+     keysBlocked=false` есть, `pageCursor enter` НЕТ → ветка движений съедает команду.
+   - **Фикс (main, `AgendaScreen.onHostCommand`):** исключить `SCROLL_UP`/`SCROLL_DOWN`
+     из резолва движений (`it != SCROLL_UP && it != SCROLL_DOWN`) — они принадлежат
+     повестке через `when` → `pageCursor`. Остальные движения (next-line/forward-char/…)
+     rezолвятся как прежде.
+   - **`page_ctrlV…`**: тест усилен регрессионным стражем «страница не короче половины
+     окна» (`clampedLine >= (visibleBefore-2)/2`) + «M-v: point остаётся, пока строка
+     видна» (`assertEquals(beforeBack, state.point)`) — ловит именно этот дефект.
+   - **`d12…`**: harness `KeysReviewReproTest` хранил point как OFFSET и не reanchor-ил
+     при reload. Фикс (тест): `AgendaHarness.update` теперь reanchor-ит point по identity
+     записи + снимает mark (зеркало `AgendaViewModel.reanchored`); добавлен хелпер
+     `reanchorPoint(previous, next)` (полная копия логики VM: тот же ключ → то же место;
+     identity → следуем; исчезла → ordinal-кламп; заголовок → offset-кламп).
+   - **Проверено:** точечный прогон обоих — 2/2 зелёные. Полный R-INSTR затронутых
+     классов — см. историю круга 3. **Урок для OUTLINE:** его `onHostCommand` (план п.4)
+     тоже НЕ должен резолвить SCROLL_UP/DOWN как движения — у outline свой `pageCursor`
+     (OutlineScreen ~1194); повторить исключение, иначе тот же дефект.
 6. **Outline** (main + `OutlineScreenRobolectricTest` ~12 тап-тестов): буфер из
    flatten raw-slices видимых строк (`OutlineFaceText.rawSlice`, БЕЗ ellipsis в
    тексте буфера; сдвиг «…» +1 на `slice[0].length` для свёрнутых строк учитывать
@@ -257,7 +263,10 @@ shellOrigin + `combinedClickable(onClick/onDoubleClick/onLongClick)`.
 3. **outlineKeymap**: добавить движения (n/p/C-n/C-p/C-f/C-b/C-a/C-e/M-f/M-b/
    M-< /M->), `set-mark-command` (C-SPC), `kill-ring-save` (M-w), `ret` (ENTER) —
    зеркало `agendaKeymap` (2509).
-4. **onHostCommand**: резолв движений по `EmacsMotion.Command.logName` → move point;
+4. **onHostCommand**: резолв движений по `EmacsMotion.Command.logName` → move point
+   (**ИСКЛЮЧИТЬ `SCROLL_UP`/`SCROLL_DOWN`** — страницы outline катят окно через свой
+   `pageCursor` ~1194, как повестка; иначе дефект круга 3 повторится: C-v двигает point
+   на 1 вместо страницы, журнал пуст);
    set-mark → mark=point (повторный снимает); kill-ring-save → `buffer.text(min,max)`
    → clipboard + `killRing?.push`, mark снять, point в конец копии (S-059 FR-4);
    ret → открыть меню строки под point; C-g → снять mark. **Добавить `killRing:
