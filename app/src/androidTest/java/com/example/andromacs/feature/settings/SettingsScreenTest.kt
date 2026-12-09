@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -22,11 +21,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.andromacs.app.AppVersion
-import com.example.andromacs.core.emacs.EmacsCommandValidation
 import com.example.andromacs.core.emacs.EngineAvailability
 import com.example.andromacs.core.settings.FontSize
 import com.example.andromacs.ui.theme.AndromacsTheme
-import java.nio.file.Path
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -41,95 +38,64 @@ class SettingsScreenTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun disabledEngine_explainsBaseFlowsWork() {
-        composeRule.setContent {
-            AndromacsTheme {
-                SettingsScreen(state = SettingsUiState(loading = false, enabled = false))
-            }
-        }
-
-        // T-251: the appearance section made the column taller — the engine
-        // switch sits below the fold now; scroll to it (like the status detail).
-        composeRule.onNodeWithTag("emacs-enabled").performScrollTo().assertIsDisplayed()
-        // T-232: the TODO-keywords fallback hint (S-021 FR-12) made the column
-        // taller — the status detail sits below the fold now; scroll to it.
-        composeRule.onNodeWithTag("emacs-status-detail").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("emacs-command").assertIsNotDisplayed()
-    }
-
-    @Test
-    fun switchingOn_showsCommandField() {
-        composeRule.setContent {
-            AndromacsTheme {
-                SettingsScreen(
-                    state = SettingsUiState(loading = false, enabled = true),
-                    onCommandChange = {},
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag("emacs-command").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test
-    fun invalidCommand_disablesSaveAndShowsReason() {
+    fun engineSection_showsStatusAndRestartOnly() {
+        // S-063 FR-4 / TC-7 (T-349): the off-switch, the command field, «Сохранить»
+        // and «Остановить» are gone; only the status and «Перезапустить» remain.
         composeRule.setContent {
             AndromacsTheme {
                 SettingsScreen(
                     state = SettingsUiState(
                         loading = false,
-                        enabled = true,
-                        commandDraft = "emacs --batch",
-                        validation = EmacsCommandValidation.Invalid(
-                            EmacsCommandValidation.Reason.WHITESPACE,
-                        ),
-                    ),
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag("emacs-save").assertIsNotEnabled()
-    }
-
-    @Test
-    fun availableEngine_showsVersionsAndSave() {
-        composeRule.setContent {
-            AndromacsTheme {
-                SettingsScreen(
-                    state = SettingsUiState(
-                        loading = false,
-                        enabled = true,
-                        commandDraft = "/usr/bin/emacs",
-                        validation = EmacsCommandValidation.Valid(Path.of("/usr/bin/emacs")),
                         availability = EngineAvailability.AVAILABLE,
-                        engineVersion = "29.1",
+                        engineVersion = "31.1",
                         protocolVersion = "1",
                     ),
                 )
             }
         }
 
-        composeRule.onNodeWithTag("emacs-save").assertIsEnabled()
-        // The engine status card sits below the fold of the scrolling column.
-        composeRule.onNodeWithText("29.1", substring = true)
+        composeRule.onNodeWithTag("emacs-status-detail").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("emacs-retry").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("31.1", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
+        composeRule.onNodeWithTag("emacs-enabled").assertDoesNotExist()
+        composeRule.onNodeWithTag("emacs-command").assertDoesNotExist()
+        composeRule.onNodeWithTag("emacs-save").assertDoesNotExist()
+        composeRule.onNodeWithTag("emacs-shutdown").assertDoesNotExist()
     }
 
     @Test
-    fun saveButton_reportsClicks() {
-        var saves = 0
+    fun unavailableEngine_showsTheExplanationAndRestart() {
         composeRule.setContent {
             AndromacsTheme {
                 SettingsScreen(
-                    state = SettingsUiState(loading = false, enabled = false),
-                    onSave = { saves++ },
+                    state = SettingsUiState(
+                        loading = false,
+                        availability = EngineAvailability.UNAVAILABLE,
+                    ),
                 )
             }
         }
 
-        composeRule.onNodeWithTag("emacs-save").performScrollTo().performClick()
-        composeRule.runOnIdle { assertEquals(1, saves) }
+        composeRule.onNodeWithTag("emacs-status-detail").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("emacs-retry").performScrollTo().assertIsEnabled()
+    }
+
+    @Test
+    fun retryButton_reportsClicks() {
+        var retries = 0
+        composeRule.setContent {
+            AndromacsTheme {
+                SettingsScreen(
+                    state = SettingsUiState(loading = false),
+                    onRetry = { retries++ },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("emacs-retry").performScrollTo().performClick()
+        composeRule.runOnIdle { assertEquals(1, retries) }
     }
 
     @Test
@@ -137,7 +103,7 @@ class SettingsScreenTest {
         composeRule.setContent {
             AndromacsTheme {
                 SettingsScreen(
-                    state = SettingsUiState(loading = false, enabled = false),
+                    state = SettingsUiState(loading = false),
                     version = AppVersion(
                         versionName = "9.9.9",
                         versionCode = 42,

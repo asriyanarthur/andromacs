@@ -23,11 +23,11 @@
   (C-n/C-p через пустые строки); ревью —
   [пакет](reviews/M81-S-060-input-layer-review.md), [дельты](reviews/T-333-T-334-round3-review.md).
   Дальше: спеки фаз B/C (S-061/S-062) — после P-008.
-- **Пакет P-008 «Emacs всегда включён» — в работе** («ок» 2026-12-09):
-  реализация [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md); спека
-  [S-063](specs/S-063-emacs-always-on.md), задачи T-347…T-350 — [BACKLOG](BACKLOG.md).
-  OQ-048/OQ-055 — единый слой ввода (P-006); OQ-053/OQ-054 реализованы
-  (T-321/T-322); реестр — [OPEN-QUESTIONS](OPEN-QUESTIONS.md).
+- **Пакет P-008 «Emacs всегда включён» — на гейте** («ок» 2026-12-09):
+  T-347/T-348/T-350 закрыты, T-349 — гейт/деплой/dogfood; спека
+  [S-063](specs/S-063-emacs-always-on.md), [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md).
+  OQ-048/OQ-055 — единый слой ввода (P-006); OQ-053/OQ-054 реализованы;
+  реестр — [OPEN-QUESTIONS](OPEN-QUESTIONS.md).
 - **Процесс (T-296, T-318…T-320):** быстрый режим убран (T-320) — тесты
   задачи обязательны, полный гейт — на пакет и по запросу; R-REVIEW-IND;
   субагенты разрешены; маршрутизация — R-DELEG/R-ESC/R-VARIANT/R-CTX/

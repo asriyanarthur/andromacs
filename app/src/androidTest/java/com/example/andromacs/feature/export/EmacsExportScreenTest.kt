@@ -56,18 +56,22 @@ class EmacsExportScreenTest {
         )
 
     @Test
-    fun engineOff_showsExplanationInsteadOfFormatChoice() {
+    fun noopEngine_opensFormatChoice_thenReportsUnavailable() {
+        // S-063 (T-349): the engine is always on; a failed launch is reported
+        // by the export run itself, not by an "engine off" explanation.
         val repository = InMemoryExportRepository()
+        // The run reports the engine as unavailable (a failed launch).
+        repository.nextOutcome = EmacsExportOutcome.Unavailable
         val viewModel = viewModel(NoopEmacsEngine(), repository)
         host(viewModel)
 
         composeRule.runOnIdle { viewModel.start() }
-        composeRule.onNodeWithTag("export-engine-required").assertIsDisplayed()
-        composeRule.onNodeWithTag("export-format-dialog").assertDoesNotExist()
+        composeRule.onNodeWithTag("export-format-dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("export-engine-required").assertDoesNotExist()
+        composeRule.onNodeWithTag("export-format-html").performClick()
 
-        composeRule.onNodeWithTag("export-engine-required-ok").performClick()
-        composeRule.waitUntil(5_000) { viewModel.state.value.phase == EmacsExportPhase.Idle }
-        assertEquals(0, repository.exportCalls)
+        composeRule.waitUntil(5_000) { viewModel.state.value.phase == EmacsExportPhase.Error }
+        composeRule.onNodeWithTag("export-error").assertIsDisplayed()
     }
 
     @Test

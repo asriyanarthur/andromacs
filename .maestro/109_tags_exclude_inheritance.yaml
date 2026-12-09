@@ -56,53 +56,10 @@ name: "109 Не наследуемые теги в поиске: настрой�
     visible: "Настройки"
     timeout: 20000
 
-# --- Шаг 1: включить Emacs-движок (паттерн 86) ------------------------------
-# Org-запросы исполняет движок (ADR-0018), без него query-режим — только
-# ENGINE_REQUIRED. Состояние до шага: настройки, движок выключен (pm clear).
-- scrollUntilVisible:
-    element:
-      id: "emacs-enabled"
-    direction: DOWN
-    timeout: 20000
-# T-339 (гейт T-337): тап по тумблеру терялся — save сохранял OFF, статус
-# «Движок выключен» (иерархия шага 14). Причина: switch disabled на время
-# loading (enabled = !state.loading) + оседание скролла. Детерминированно:
-# ждём enabled, тапаем, проверяем checked=true; если тап потерялся — один
-# повтор (селекторы checked/enabled — паттерн флоу 105).
-- extendedWaitUntil:
-    visible:
-      id: "emacs-enabled"
-      enabled: true
-    timeout: 15000
-- tapOn:
-    id: "emacs-enabled"
-- runFlow:
-    when:
-      notVisible:
-        id: "emacs-enabled"
-        checked: true
-    commands:
-      - tapOn:
-          id: "emacs-enabled"
-- extendedWaitUntil:
-    visible:
-      id: "emacs-enabled"
-      checked: true
-    timeout: 10000
-- swipe:
-    start: 540, 1800
-    end: 540, 900
-- tapOn:
-    id: "emacs-save"
-# Состояние: движок стартует (холодная распаковка данных Emacs — запас 180 с,
-# T-196/86: scrollUntilVisible ждёт появления и доводит узел до 100%).
-- scrollUntilVisible:
-    element:
-      text: "Emacs-движок: доступен"
-    direction: DOWN
-    timeout: 180000
-- assertVisible: "Emacs-движок: доступен"
-# Состояние: движок AVAILABLE (bridge 8 — config/set поддержан).
+# --- Шаг 1: движок всегда включён (S-063, T-349) ----------------------------
+# Настройка выключения удалена: движок стартует вместе с приложением.
+# Экран настроек открыт ради списка тегов (шаг 2); готовность движка
+# проверяется ожиданием результата org-запроса ниже (запас не меньше 15 с).
 
 # --- Шаг 2: сохранить список «ARCHIVE project» ------------------------------
 # Состояние: движок включён; опускаемся к разделу «Не наследуемые теги
