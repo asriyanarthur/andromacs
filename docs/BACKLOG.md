@@ -94,8 +94,8 @@
 [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md) — Emacs всегда включён.
 Порядок работ (владелец, 2026-12-09: «порядок определи сам»;
 выбрано primary): T-346 → P-008 → фазы B/C (M83 = S-061, M84 = S-062)
-[P-006](proposals/P-006-everything-is-a-buffer.md). M83 — dogfood 6/7,
-п.4 (outline) ожидается; M84 — после закрытия M83 (R-DEBT = 1).
+[P-006](proposals/P-006-everything-is-a-buffer.md). M83 — dogfood 6/7 +
+п.4 проверен (ожидается «принимаю»); M84 — после закрытия M83 (R-DEBT = 1).
 M75 (T-303) закрыт 2026-12-05 («принимаю»);
 M73 (S-054) и M74 (T-302) — [архив](history/milestones/README.md).
 
