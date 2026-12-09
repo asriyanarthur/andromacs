@@ -30,6 +30,13 @@
 
 | Дата | Прогон / объём | Длительность | Заверш. | Результат | Примечание |
 |---|---|---|---|---|---|
+| 2026-12-10 | T-355/T-356: JVM точечный (MxCommands/AgendaKeymap/Parity/CursorContract, 67) | 26 с | 01:1x | 66/1 → green | AGENDA_FILE порядок (HEADING раньше FILE) — ожидание исправлено |
+| 2026-12-10 | T-355/T-356: JVM `:app` полный после составов | 17 с | 01:2x | green | +AgendaKeymapParityTest (5), +AgendaViewModelTest страж FR-3 |
+| 2026-12-10 | T-355/T-356: connected R-INSTR AgendaScreenTest+AgendaCursorFocusTest | 1 м 59 с | 01:3x | 124/0 | +9/+2 новых (s/d/C-u RET/M-x org-agenda-*/журнал-паритет) |
+| 2026-12-10 | T-355: Maestro точечный 00,81 (первый прогон) | 51 с флоу | 01:34 | 81 FAIL | дефект парсера T-359: merged planning-строка — индекс терял DEADLINE |
+| 2026-12-10 | T-359: cargo test org-parser (вкл. reparse-инвариант) | ~40 с | 01:4x | 21/0 | +2 scanner-теста; golden/reparse зелёные |
+| 2026-12-10 | T-359: JVM :core:parser+:core:editor+:app | ~1 м (сборка host-либы) + 1 с | 01:4x | green | +OrgDocumentReaderTest merged-planning страж (7/7) |
+| 2026-12-10 | T-355/T-359: Maestro точечный 00,81 (с пересборкой APK) | флоу 81 **26.9 с** | 01:45 | 2/2 PASS | перф s/d: index-pass 11–13 мс, agenda.query 32–34 мс, команда→обновление ≈3 с (с UI-латентностью Maestro); бюджет как у `t` (NFR-1) |
 | 2026-12-09 | T-354 круг 1: check.sh тёплый | 1 м 10 с | 22:4x | SUCCESS | JVM+lint+assemble, кэш |
 | 2026-12-09 | T-354: visual sanity повестка light/dark (`visual-sanity.sh`) | 15 с | 22:43 | PASS | спан point виден в обоих режимах |
 | 2026-12-09 | T-354: Maestro точечный 00,30,105 (visual-подводка) | 2 м 04 с | 22:46 | 3/3 | outline/clocktable сняты zz-флоу + adb (scratch вне сьюта) |
