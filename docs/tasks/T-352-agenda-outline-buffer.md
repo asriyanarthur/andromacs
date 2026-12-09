@@ -1,7 +1,7 @@
 # T-352: Повестка и outline на буфере — point/mark, тап, спаны
 
 - **ID:** T-352
-- **Статус:** `in-progress` (круг 1: буфер повестки готов, JVM зелёные; instrumented/outline/Maestro впереди — см. «Точка возобновления»)
+- **Статус:** `in-progress` (круг 2: instrumented-миграция повестки завершена, 134/136 зелёные; 2 page-теста — дефекты миграции круга 1; outline/Maestro впереди — см. «Точка возобновления»)
 - **Milestone / связь:** M83 / [S-061](../specs/S-061-buffer-lists.md) FR-2…FR-5, FR-7
 - **Движок (R-ENGINE):** `нативно`
 
@@ -69,6 +69,7 @@
 |---|---|
 | 2026-12-09 | Создано по S-061 (R-TASK). Круги: 0. |
 | 2026-12-09 | **Круг 1 (primary, qwen4max): буферная модель повестки реализована, JVM зелёные.** См. «Точка возобновления» ниже. Instrumented-миграция повестки частично, outline/Maestro не начаты. Круги: 1 (не завершён). |
+| 2026-12-09 | **Круг 2 (primary, qwen4max): instrumented-миграция повестки ЗАВЕРШЕНА, androidTest компилируется, 134/136 зелёные.** Мигрированы `AgendaScreenTest` (курсор/регион/recenter/ime/week + `itemTap`→doubleClick + `mxHeadingCommand`→waitUntil), `AgendaFocusRestorationTest`, `KeysReviewReproTest` (harness/lineOf/d13), `SharedKillRingFlowTest` (символьный регион: +1 `n` на каждый ассерт строки). ОСТАЛИСЬ 2 page-теста (дефекты миграции круга 1, см. ниже). Outline/Maestro не начаты. Круги: 2 (не завершён; причина доп. круга — дефект). |
 
 ## Точка возобновления (2026-12-09, круг 1 — НЕ завершён)
 
@@ -117,29 +118,52 @@
 - **`AgendaCursorFocusTest.kt`** (instrumented) мигрирован полностью (буферный
   харнесс: `bufferOf/pointRowKey/firstRowPoint/movePoint/cursoredState`).
 
+### Готово в круге 2 ✅ (instrumented-миграция повестки)
+
+- **`AgendaScreenTest.kt`** мигрирован ПОЛНОСТЬЮ: курсор/регион/recenter/ime/week
+  тесты → offset-модель (`onMove`/`pointRowKey`/`movePoint`/`rowOffset`);
+  `setRegionContent` — символьный регион (mark=point, `buffer.text(from,to)`),
+  modeline-ассерт считает СИМВОЛЫ (`rowOffset(s,2)-rowOffset(s,0)`), копия M-w —
+  `buffer.text(rowOffset0,rowOffset1)`. **`itemTap_opensFileWithoutFocus` →
+  `performTouchInput { doubleClick() }`** (одиночный тап больше не открывает).
+  **`mxHeadingCommand_usesPendingRowAndRunsOnRowTap` → `waitUntil { cycled != null }`**
+  перед ассертом: `combinedClickable` с `onDoubleClick` ОТКЛАДЫВАЕТ `onClick` на
+  double-tap timeout — `runOnIdle` проверял слишком рано (урок: тап-тесты с
+  `performClick`+мгновенным ассертом ломаются, нужен `waitUntil`/doubleClick).
+  Семантика `n/p`: point стартует на первой строке задачи (`firstRowPoint`),
+  `n` идёт по строкам буфера ВКЛЮЧАЯ заголовки — число `n` в тестах уменьшено на 1
+  там, где раньше первый `n` ставил курсор с null.
+- **`AgendaFocusRestorationTest.kt`**, **`KeysReviewReproTest.kt`** (harness
+  `applyMark`=mark=point, `bufferOf`/`pointRowKey`/`lineOf(state)`, `rowTextsOf`=
+  буфер, `regionText`, убраны `AgendaCursor`/`ListCursor`/`regionRows`),
+  **`SharedKillRingFlowTest.kt`** (символьный регион `[mark,point)`: +1 `n` на
+  каждый ассерт строки — 2 строки=2×n, 3 строки=3×n до конца последней) мигрированы.
+- androidTest КОМПИЛИРУЕТСЯ. Прогон 5 классов: **134/136 зелёные**.
+
 ### Осталось ⏳ (порядок)
 
-1. **`AgendaScreenTest.kt`** (~50 ссылок на старый API): хелперы уже добавлены
-   (`bufferOf/pointRowKey/firstRowPoint/rowOffset/movePoint/stateOnRow`),
-   `setCursorContent` мигрирован, 4 RET-состояния → `stateOnRow(1)`. ДОМИГРИРОВАТЬ:
-   `cursor_nThenP` (ассерты `stateOf().cursorKey` → `pointRowKey`),
-   `cursor_hardwareKeysAreBlockedWhileTheFileDrawerIsOpen`, `week_fThenB`,
-   `imeLettersBecomeCommandsAndNeverReachTheField`, `imeRussianLayoutLettersCommandLikeLatin`,
-   `cursor_tCyclesTodo…`, `setRegionContent` (mark/point offset-ы, `regionBounds`,
-   без `ListCursor`), recenter-тесты (×2). Паттерн: `onCursorMove`→`onMove`,
-   `state.cursorKey`→`pointRowKey(state)`, `assertNull(cursorKey)`→`assertEquals(0, point)`.
-2. **`KeysReviewReproTest.kt`** (~20 ссылок): харнесс `applyMark`/`regionRowsOf`/
-   `rowTextsOf` (стр. ~545–611) → offset-модель; `onCursorMove`→`onMove`,
-   `onCursorTo`→`onSetPoint`, `regionRows` убрать; `lineOf(cursorKey)` → проекция
-   point→строка; ассерты `markKey`/`cursorKey` → `mark`/`pointRowKey`. Убрать импорты
-   `AgendaCursor`/`ListCursor`.
-3. **`AgendaFocusRestorationTest.kt`** (4 ссылки, стр. ~204–213): `cursorKey`/
-   `onCursorMove`/`AgendaCursor.move` → point/onMove.
-4. **`SharedKillRingFlowTest.kt`**: проверить баннер `agenda-mark-modeline`
-   (ассертит только displayed — вероятно ок, но копия региона теперь символьная).
-5. Прогон затронутых instrumented (R-INSTR): `AgendaScreenTest`,
-   `AgendaCursorFocusTest`, `AgendaFocusRestorationTest`, `KeysReviewReproTest`,
-   `SharedKillRingFlowTest`. Visual sanity. Коммит только зелёным.
+0. **2 page-теста — дефекты миграции круга 1 (НЕ флаки, воспроизводятся):**
+   - **`AgendaCursorFocusTest.page_ctrlV_scrollsTheWindow_altVBack_andPointStaysVisible`**:
+     ассерт журнала `scroll-up-command` падает — журнал пуст. Диагностика (временная,
+     снята): `point=55 clampedLine=2 names=[perf.emacs.call, perf.emacs.call]` —
+     в журнале НЕТ `ui.agenda.key` вообще, point не уехал на страницу (clampedLine=2).
+     При этом `page_withoutPoint_scrollsTheWindow_andInventsNoPoint` (тот же класс,
+     C-v, point=0) ПРОХОДИТ (скролл есть). Журнальный код `pageCursor` идентичен
+     pre-T-352 (синхронно до launch). Гипотезы: изоляция AppLog между тестами /
+     фокус хоста при 80 строках+IME / упрощённый тест круга 1 потерял setup старого
+     (старый тест был ~140 строк с 60 страницами, новый ~50). Сверить со старым
+     `git show HEAD:...AgendaCursorFocusTest.kt` (стр. 858–995).
+   - **`KeysReviewReproTest.d12_agenda_page_listReloadedDuringThePageAnimation_clampsAgainstTheNewList`**:
+     `line=109` вместо `10`. Причина: harness хранит point как OFFSET и НЕ reanchor-ит
+     его при перезагрузке списка (вставка 30 overdue сверху) — offset указывает на
+     чужую строку нового буфера. Старый harness хранил `cursorKey` (стабильный ключ),
+     поэтому переживал reload. Фикс: harness должен reanchor point по identity записи
+     при смене groups (как `AgendaViewModel.reanchorPoint`, стр. 769), либо тест
+     перевести на реальную VM. `pageCursor` читает currentPoint после анимации —
+     кламп идёт по устаревшему offset.
+   - Прогон затронутых instrumented (R-INSTR) после фикса: `AgendaScreenTest`,
+     `AgendaCursorFocusTest`, `AgendaFocusRestorationTest`, `KeysReviewReproTest`,
+     `SharedKillRingFlowTest`. Visual sanity. Коммит только зелёным.
 6. **Outline** (main + `OutlineScreenRobolectricTest` ~12 тап-тестов): буфер из
    flatten raw-slices видимых строк (`OutlineFaceText.rawSlice`, БЕЗ ellipsis в
    тексте буфера; сдвиг «…» +1 на `slice[0].length` для свёрнутых строк учитывать
