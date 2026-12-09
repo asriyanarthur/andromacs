@@ -228,8 +228,12 @@ class EmacsEngineProvider(
      */
     suspend fun reconfigure(next: EmacsEngineConfig): Boolean {
         val wait = mutex.withLock {
+            // Join a start in flight even before its config is known: the
+            // app-start refresh must not race the holder's first start into
+            // a second process (T-349 gate).
+            if (inFlight != null) return@withLock null
             val running = ready && known == EngineAvailability.AVAILABLE
-            if (next == config && (inFlight != null || running)) return@withLock null
+            if (next == config && running) return@withLock null
             beginStart(next, automatic = false)
         } ?: return false
         wait.await()
@@ -321,14 +325,17 @@ class EmacsEngineProvider(
             } catch (error: Exception) {
                 false
             }
-            mutex.withLock {
+            val superseded = mutex.withLock {
+                if (current !== engine) return@withLock true
                 ready = ok
                 if (ok) known = EngineAvailability.AVAILABLE
                 publishAvailability()
+                false
             }
-            if (ok) {
+            if (ok && !superseded) {
                 scope.launch {
-                    withContext(Handshake) { runCatching { onSettled(engine) } }
+                    val still = mutex.withLock { current === engine }
+                    if (still) withContext(Handshake) { runCatching { onSettled(engine) } }
                 }
             }
         } finally {

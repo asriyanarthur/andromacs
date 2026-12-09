@@ -17,7 +17,7 @@ sealed interface EmacsCaptureRender {
     /** Filled fragment plus the 0-based insertion line computed by the engine. */
     data class Proposed(val insert: String, val line: Int) : EmacsCaptureRender
 
-    /** Engine is not AVAILABLE; no request is sent (FR-7, ADR-0024). */
+    /** Engine is not AVAILABLE; no request is sent (FR-7, ADR-0005). */
     data object Unavailable : EmacsCaptureRender
 
     /** Compare-and-swap mismatch (-32604): the target changed (FR-6, §8). */
@@ -37,7 +37,7 @@ sealed interface EmacsCaptureRender {
  * template, the target path and its revision/hash baseline — never file
  * contents (payload guard, ADR-0006). A [timeout] bounds the wait
  * (NFR-11: capture ≤ 10 s); the caller keeps the native capture path on any
- * failure (ADR-0024).
+ * failure (ADR-0005).
  */
 class EmacsCaptureSource(
     private val engine: () -> EmacsEngine,

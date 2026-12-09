@@ -353,11 +353,17 @@ private fun DrawerBuffers(
             style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
+        // T-358: an inner scrollable here breaks the files list fling (nested
+        // scroll, pre-existing defect exposed by fixture growth): only cap and
+        // scroll when the buffers actually overflow the cap.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 280.dp)
-                .verticalScroll(rememberScrollState()),
+                .then(
+                    if (buffers.size > 4) Modifier.verticalScroll(rememberScrollState())
+                    else Modifier,
+                ),
         ) {
             buffers.forEach { entry ->
                 val isOccur = entry.path == BufferListModel.OCCUR_PATH

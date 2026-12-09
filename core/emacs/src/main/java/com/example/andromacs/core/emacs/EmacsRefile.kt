@@ -27,7 +27,7 @@ sealed interface EmacsRefilePlan {
         val text: String,
     ) : EmacsRefilePlan
 
-    /** Engine is not AVAILABLE; no request is sent (FR-7, ADR-0024). */
+    /** Engine is not AVAILABLE; no request is sent (FR-7, ADR-0005). */
     data object Unavailable : EmacsRefilePlan
 
     /** Compare-and-swap mismatch on either file (-32604): stale (FR-6, §8). */
@@ -53,7 +53,7 @@ sealed interface EmacsRefilePlan {
  * paths, the source/target headline lines and their revision/hash baselines —
  * never file contents (payload guard, ADR-0006). A [timeout] bounds the wait
  * (NFR-11: refile ≤ 10 s); the caller keeps the native refile path on any
- * failure (ADR-0024).
+ * failure (ADR-0005).
  */
 class EmacsRefileSource(
     private val engine: () -> EmacsEngine,
