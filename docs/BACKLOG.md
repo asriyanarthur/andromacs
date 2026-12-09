@@ -18,7 +18,6 @@
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
 | [T-349](tasks/T-349-emacs-always-on-gate.md) тесты, флоу, полный гейт, деплой пакета | [S-063](specs/S-063-emacs-always-on.md) FR-7, гейт | M82 | in-progress |
-| [T-351](tasks/T-351-listbuffer-core.md) ListBuffer — модель буфера списка | [S-061](specs/S-061-buffer-lists.md) FR-1 | M83 | todo |
 | [T-352](tasks/T-352-agenda-outline-buffer.md) повестка и outline на буфере | [S-061](specs/S-061-buffer-lists.md) FR-2…FR-5 | M83 | todo |
 | [T-353](tasks/T-353-occur-clocktable-search-version.md) occur/clocktable/поиск/версия на буфере | [S-061](specs/S-061-buffer-lists.md) FR-2, FR-5, FR-6 | M83 | todo |
 | [T-354](tasks/T-354-m83-gate.md) гейт M83, деплой, dogfood | [S-061](specs/S-061-buffer-lists.md) гейт | M83 | todo |
@@ -36,6 +35,9 @@
 > **2026-12-09, решение владельца по пилоту T-343:** быстрый Robolectric-класс
 > — канон (79), instrumented `OutlineScreenTest` сокращён до 2 IME-тестов,
 > `@Ignore` нет; connected 506 → 427 (`connected-shard.sh`, docs/15).
+
+- **T-351 закрыт 2026-12-09** — `ListBuffer` (символьные offset-ы буфера списка)
+  с JVM-тестами и мутационным контролем — [задача](tasks/T-351-listbuffer-core.md).
 
 - **T-350 закрыт 2026-12-09** — чистка документации пакета: живые документы
   переписаны, 71 исторический файл помечен, комментарии в коде переведены на
