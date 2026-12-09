@@ -9,8 +9,8 @@
 #                                     По умолчанию БЕЗ окна: на headless-эмуляторе
 #                                     instrumented-тесты идут в ~5 раз быстрее,
 #                                     чем с окном (замеры — docs/testing-timings.md).
-#                                     GPU: ANDROMACS_GPU=swiftshader_indirect
-#                                     (дефолт) | host (T-340).
+#                                     GPU: ANDROMACS_GPU=host (дефолт,
+#                                     Metal; T-340) | swiftshader_indirect.
 #                                     Если устройство уже запущено —
 #                                     переиспользуется (для холодного старта:
 #                                     stop, затем start); анимации выключаются
@@ -36,10 +36,13 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$DIR/env.sh"
 
 AVD="${AVD:-andromacs_test}"
-# GPU-режим эмулятора (T-340, P-007 B1): swiftshader_indirect — программный
-# рендер (дефолт, канон T-337); host — GPU хоста (Metal на Apple Silicon).
-# Вердикт о дефолте — только по замерам в тихом контуре (docs/testing-timings.md).
-GPU="${ANDROMACS_GPU:-swiftshader_indirect}"
+# GPU-режим эмулятора (T-340, P-007 B1): host — GPU хоста (Metal на Apple
+# Silicon, ДЕФОЛТ с 2026-12-09: замеры −33–35% на connected, 0 новых флейков);
+# swiftshader_indirect — программный рендер (фолбэк; канон T-337 до T-340).
+# Замеры и условия — docs/testing-timings.md; предупреждение эмулятора
+# «Hardware rendering for OpenGL is deprecated on macOS» — при графических
+# флейках вернуться на swiftshader_indirect.
+GPU="${ANDROMACS_GPU:-host}"
 case "$GPU" in
     swiftshader_indirect|host) ;;
     *) fail "ANDROMACS_GPU: допустимы swiftshader_indirect|host (получено '$GPU')" ;;
