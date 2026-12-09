@@ -362,7 +362,11 @@ Primary — модель, запущенная в основной сессии;
   классов (`-Pandroid.testInstrumentationRunnerArguments.class=<FQCN,…>`).
 - `scripts/connected-shard.sh` (T-341) — полный connected на ДВУХ эмуляторах
   (`andromacs_test` + `andromacs_test2`, AVD2 — 1536M): сборка один раз,
-  `am instrument numShards=2` параллельно, RAM-мониторинг. Замер тихого
+  `am instrument numShards=2` параллельно, RAM-мониторинг. Bootstrap AVD2 на
+  новой машине: `avdmanager create avd -n andromacs_test2 -k
+  "system-images;android-35;google_apis;arm64-v8a" -d pixel_7`, затем
+  `hw.ramSize=1536M` в `~/.android/avd/andromacs_test2.avd/config.ini`.
+  Замер тихого
   контура: 506/0 за ~5 мин (одиночный host — 8,3 мин). `run.sh --shard i/n` —
   Maestro на двух устройствах: `00` первым на каждом, round-robin остальных,
   90+check-90 и пост-проверка 50 — на устройстве своего шарда; замер: 43 флоу

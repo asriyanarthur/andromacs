@@ -48,7 +48,9 @@ ram_report() {
   log "RAM free: ${pct:-?}% ($1)"
   if [[ -n "${pct:-}" && "$pct" -lt 15 ]]; then
     fail "RAM free ${pct}% < 15% — по политике AGENTS.md прогоны останавливаются вне очереди; доложите владельцу"
+    return 1
   fi
+  return 0
 }
 
 # --- Сборка -------------------------------------------------------------------
@@ -62,7 +64,8 @@ TEST_APK="$(ls "$REPO_ROOT"/app/build/outputs/apk/androidTest/debug/*.apk 2>/dev
 [[ -f "$APP_APK" && -n "$TEST_APK" && -f "$TEST_APK" ]] || { fail "Нет APK (app: $APP_APK, test: $TEST_APK)"; exit 2; }
 
 # --- Устройства ---------------------------------------------------------------
-ram_report "до старта"
+# m-4 (ревью P-007): RAM <15% ДО старта — стоп (контракт T-341 AC-1).
+ram_report "до старта" || exit 1
 start_avd() {
   local avd="$1"
   if [[ "$WARM" == "0" ]]; then
@@ -126,5 +129,12 @@ for idx in 0 1; do
     FAILED=$((FAILED + 1))
   fi
 done
-log "Итог: $TOTAL тестов суммарно (ожидалось ~506), шардов с падениями: $FAILED, артефакты: $OUT_DIR"
-[[ "$FAILED" -eq 0 && "$TOTAL" -gt 400 ]] || exit 1
+log "Итог: $TOTAL тестов суммарно, шардов с падениями: $FAILED, артефакты: $OUT_DIR"
+# m-3 (ревью P-007): точное ожидание вместо эвристики >400 (ловит и потери,
+# и дубли). EXPECTED_TOTAL обновляется при росте сьюта (506 = 272+234, T-341).
+EXPECTED_TOTAL="${EXPECTED_TOTAL:-506}"
+if [[ "$TOTAL" -ne "$EXPECTED_TOTAL" ]]; then
+  fail "Полнота сьюта: $TOTAL ≠ ожидаемых $EXPECTED_TOTAL (потери или дубли шардов)"
+  exit 1
+fi
+[[ "$FAILED" -eq 0 ]] || exit 1

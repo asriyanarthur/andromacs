@@ -127,6 +127,48 @@ class GitVersioningTest {
     }
 
     @Test
+    fun `nothing to commit records perf outcome success`() = runTest {
+        // m-6 (ревью P-007): ветка NothingToCommit маппера — SUCCESS.
+        val versioning = gitVersioning(historyFactory = { _, _ -> stubHistory(CommitResult.NothingToCommit) })
+
+        versioning.onSynced(rootId)
+        runCurrent()
+
+        val timing = log.recentRecords().filterIsInstance<LogRecord.Timing>()
+            .single { it.name == "perf.git.commit" }
+        assertEquals(TimingOutcome.SUCCESS, timing.outcome)
+    }
+
+    @Test
+    fun `a corrupt repository records perf outcome failure and the git error`() = runTest {
+        // m-6 (ревью P-007): ветка Corrupt маппера — FAILURE + git.error.
+        val versioning = gitVersioning(
+            historyFactory = { _, _ -> stubHistory(CommitResult.Corrupt("repository is damaged")) },
+        )
+
+        versioning.onSynced(rootId)
+        runCurrent()
+
+        val timing = log.recentRecords().filterIsInstance<LogRecord.Timing>()
+            .single { it.name == "perf.git.commit" }
+        assertEquals(TimingOutcome.FAILURE, timing.outcome)
+        assertTrue(
+            log.recentRecords().filterIsInstance<LogRecord.Event>().any { it.name == "git.error" },
+        )
+    }
+
+    /** m-6: fake history с заданным результатом commitAll (остальное — заглушки). */
+    private fun stubHistory(commitResult: CommitResult): GitHistory = object : GitHistory {
+        override fun commitAll(message: String): CommitResult = commitResult
+        override fun history(relativePath: String, limit: Int): HistoryResult =
+            HistoryResult.Success(emptyList())
+        override fun content(relativePath: String, commitHash: String): ContentResult =
+            ContentResult.Missing
+        override fun reset(): CommitResult = CommitResult.NothingToCommit
+        override fun close() {}
+    }
+
+    @Test
     fun `flush commits a pending save batch immediately`() = runTest {
         val versioning = gitVersioning()
 

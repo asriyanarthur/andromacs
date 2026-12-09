@@ -17,6 +17,7 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
+| [T-346](tasks/T-346-git-perf-outcome-reflock.md) git perf-outcome + ref-lock (follow-up ревью P-007) | [ревью P-007](reviews/P-007-test-speedup-review.md) m-5/m-7 | сопровождение | todo |
 
 > Пакет P-007 «ускорение тестов, этап 2» принят владельцем 2026-12-08 (все
 > 6 пунктов). **Все задачи закрыты**: T-338 (JVM 44→26 с), T-339 (Maestro

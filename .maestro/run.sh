@@ -97,10 +97,22 @@ if [[ -n "$SHARD" ]]; then
   if (( SHARD_N < 1 || SHARD_I < 1 || SHARD_I > SHARD_N )); then
     fail "--shard: i/n вне диапазона (1 ≤ i ≤ n): '$SHARD'"; exit 2
   fi
+  # M-2 (ревью P-007): при n>1 устройство ТОЛЬКО явным --device —
+  # ANDROID_SERIAL общий для обоих экземпляров, «первое загруженное» тоже:
+  # два шарда на одном устройстве затирают seed/pm clear друг друга mid-flow.
+  if (( SHARD_N > 1 )) && [[ -z "$DEVICE" ]]; then
+    fail "--shard $SHARD требует явный --device <id> (общий ANDROID_SERIAL недопустим)"; exit 2
+  fi
   # Свой каталог артефактов на шард (параллельные экземпляры не делят OUT_DIR).
   OUT_DIR="$OUT_DIR-shard-${SHARD_I}-of-${SHARD_N}"
   mkdir -p "$OUT_DIR"
 fi
+# m-2 (ревью P-007): валидация GPU как в avd.sh — иначе эмулятор не стартует
+# и run.sh ждёт 300 с без внятной причины.
+case "${ANDROMACS_GPU:-host}" in
+  swiftshader_indirect|host) ;;
+  *) fail "ANDROMACS_GPU: допустимы swiftshader_indirect|host (получено '${ANDROMACS_GPU}')"; exit 2 ;;
+esac
 
 # --- Проверки окружения -------------------------------------------------------
 for tool in adb emulator maestro; do
@@ -494,7 +506,11 @@ if [[ "$KEEP_EMULATOR" == "0" ]]; then
     log "Гашу эмулятор…"
     adb -s "$DEVICE" emu kill >/dev/null 2>&1
   fi
-  adb kill-server >/dev/null 2>&1
+  # m-1 (ревью P-007): adb-сервер общий — при шардинге первый завершившийся
+  # экземпляр не должен рвать соединение соседнего шарда.
+  if (( SHARD_N <= 1 )); then
+    adb kill-server >/dev/null 2>&1
+  fi
 fi
 
 echo

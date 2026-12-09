@@ -16,6 +16,10 @@
 - `.maestro/37_drawer_search.yaml`, `38_outline_find.yaml`,
   `39c_mx_gestures.yaml`, `65b_todo_file_semantics.yaml`, `96_id_link.yaml`,
   `109_tags_exclude_inheritance.yaml`;
+- **Ред. 2026-12-09 (m-11 ревью P-007):** + `86_emacs_capture.yaml`,
+  `87_emacs_refile.yaml` — AC-3 (полный 43/43) выявил те же классы дрейфа
+  в этих флоу (потерянный тап тумблера; скролл двух контейнеров drawer'а);
+  контракт расширен по факту, патчи проверены ревью (ассерты не ослаблены);
 - `docs/testing-flaky.md` — новые environmental-случаи (если найдены);
 - `docs/testing-timings.md` — строки прогонов;
 - запрещено: `app/src/main` (продукт), seed-фикстуры без пересчёта
