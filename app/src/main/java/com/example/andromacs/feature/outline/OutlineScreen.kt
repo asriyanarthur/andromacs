@@ -1247,6 +1247,11 @@ fun OutlineScreen(
     // S-061 §8: смена данных/фолдинга пересобирает буфер — point клампится,
     // mark снимается, меню исчезнувшей строки закрывается.
     LaunchedEffect(buffer) {
+        if (buffer.lineCount == 0) return@LaunchedEffect
+        // D-4 (гейт T-354): промежуточный ПУСТОЙ буфер ветки Loading не клампит
+        // point в 0 необратимо (reload: Loading → Loaded): ждём реальные данные
+        // и клампим в ближайшую валидную позицию, а не сбрасываем на первую
+        // строку. Иначе RET после reload открывает меню первой строки (39).
         point = buffer.clamp(point)
         mark = null
         goalColumn = null

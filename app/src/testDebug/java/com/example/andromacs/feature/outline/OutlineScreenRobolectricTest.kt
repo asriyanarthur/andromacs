@@ -16,6 +16,7 @@ import com.example.andromacs.ui.keys.performImeText
 import com.example.andromacs.ui.keys.performKeyInput
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -166,6 +167,8 @@ class OutlineScreenRobolectricTest {
     private fun LoadedOutline(
         document: OrgDocument = this@OutlineScreenRobolectricTest.document,
         rawText: String = documentRaw,
+        /** D-4 (гейт T-354): состояние экрана для reload-стража (Loading→Loaded). */
+        stateOverride: OutlineState? = null,
         relativePath: String = "todo.org",
         folding: FoldingState = FoldingState(),
         onToggleFolding: (Headline) -> Unit = {},
@@ -207,7 +210,7 @@ class OutlineScreenRobolectricTest {
             var findPanelOpen by remember { mutableStateOf(false) }
             OutlineScreen(
                 relativePath = relativePath,
-                state = OutlineState.Loaded(document, rawText),
+                state = stateOverride ?: OutlineState.Loaded(document, rawText),
                 onBack = {},
                 folding = folding,
                 onToggleFolding = onToggleFolding,
@@ -222,7 +225,15 @@ class OutlineScreenRobolectricTest {
                 onEdit = onEdit,
                 onSearch = onSearch,
                 initialStartLine = null,
-                rows = rowsOf(document, folding),
+                // D-4 (гейт T-354): rows пусты в Loading — как в VM
+                // (visibleRows), иначе reload-страж вакуумный.
+                rows = if ((stateOverride ?: OutlineState.Loaded(document, rawText))
+                    is OutlineState.Loaded
+                ) {
+                    rowsOf(document, folding)
+                } else {
+                    emptyList()
+                },
                 pendingCommandId = pendingCommandId,
                 onSetPendingCommand = onSetPendingCommand,
                 onOpenAgenda = onOpenAgenda,
@@ -2542,6 +2553,33 @@ class OutlineScreenRobolectricTest {
         performKeyInput(KeyCode.W, alt = true)
         composeRule.waitForIdle()
         composeRule.runOnIdle { assertEquals("* TOD", ring.head()) }
+    }
+
+    @Test
+    fun reload_preservesPointRow_notResetToFirst() {
+        // D-4 (гейт T-354): reload (Loading→Loaded) размонтирует OutlineContent;
+        // point переживает remount (S-061 §8 — кламп в ближайшую валидную
+        // позицию, не сброс на первую строку). Регресс hoisting T-352:
+        // remember внутри OutlineContent терялся на ветке Loading.
+        var state by mutableStateOf<OutlineState>(
+            OutlineState.Loaded(document, documentRaw),
+        )
+        composeRule.setContent { LoadedOutline(stateOverride = state) }
+        composeRule.waitForIdle()
+        // point на вторую строку (тап ставит point, S-061 FR-4; tag = startLine).
+        val row1 = document.roots[1].startLine
+        composeRule.onNodeWithTag("outline-row-$row1").performClick()
+        // point ставится отложенным onClick (double-tap timeout, D-7 T-352).
+        composeRule.waitUntil(5_000) {
+            composeRule.onNodeWithTag("outline-row-$row1").fetchSemanticsNode()
+                .config[SemanticsProperties.Selected] == true
+        }
+        // reload: Loading → Loaded (тот же документ).
+        state = OutlineState.Loading
+        composeRule.waitForIdle()
+        state = OutlineState.Loaded(document, documentRaw)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-row-$row1").assertIsSelected()
     }
 
     @Test

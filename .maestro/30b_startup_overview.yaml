@@ -118,12 +118,20 @@ name: "30b Outline: #+STARTUP — overview свёрнут при открыти�
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000
-- scrollUntilVisible:
-    element:
-      text: "startup-levels\\.org"
-    direction: DOWN
-    timeout: 20000
-- tapOn: "startup-levels.org"
+# Гейт T-354 (testing-flaky п.37): scrollUntilVisible DOWN не находит
+# startup-levels.org — позиция списка переживает закрытие drawer (после
+# шага 1 она у нижнего края, таргет ВЫШЕ), а в части scroll-состояний текст
+# строки выпадает из a11y-дерева (bounds/resource-id есть, text нет).
+# Детерминированный обход — фильтр панели (продуктовая фича, S-020).
+- tapOn:
+    id: "drawer-filter"
+- inputText: "startup-levels"
+- extendedWaitUntil:
+    visible:
+      id: "drawer-file:startup-levels\\.org"
+    timeout: 10000
+- tapOn:
+    id: "drawer-file:startup-levels\\.org"
 # Состояние: outline startup-levels.org загружен; STARTUP show2levels:
 # родители уровня >= 2 свёрнуты — уровни 1–2 видимы, уровень 3 скрыт.
 - extendedWaitUntil:
@@ -136,5 +144,24 @@ name: "30b Outline: #+STARTUP — overview свёрнут при открыти�
 - assertVisible: ".*Подраздел один.*"
 - assertVisible: ".*Подраздел два.*"
 - assertNotVisible: ".*Глубокая заметка.*"
-# T-261 (R-TRACE): финальное состояние — outline startup-levels.org, drawer
-# закрыт (выбор файла из панели закрыл его).
+# Гейт T-354: чистим фильтр панели, чтобы он не тёк в следующие флоу
+# (фильтр — rememberSaveable в drawer).
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+- repeat:
+    times: 3
+    while:
+      notVisible: "Обновить список"
+    commands:
+      - swipe:
+          start: "10%, 50%"
+          end: "90%, 50%"
+          duration: 500
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 14
+- tapOn:
+    point: "95%, 50%"
+# T-261 (R-TRACE): финальное состояние — повестка, drawer закрыт, фильтр пуст.
