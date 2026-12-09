@@ -39,8 +39,6 @@ import java.time.LocalTime
 
 /** Why a custom org-query could not be shown (T-055). */
 enum class AgendaQueryProblem {
-    /** No engine configured in settings. */
-    ENGINE_REQUIRED,
     ENGINE_UNAVAILABLE,
     MIRROR_STALE,
     QUERY_FAILED,
@@ -375,7 +373,7 @@ class AgendaViewModel(
             _state.value = _state.value.copy(
                 query = query,
                 queryActive = false,
-                queryProblem = AgendaQueryProblem.ENGINE_REQUIRED,
+                queryProblem = AgendaQueryProblem.ENGINE_UNAVAILABLE,
             )
             return
         }

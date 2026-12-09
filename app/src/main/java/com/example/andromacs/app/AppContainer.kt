@@ -215,19 +215,18 @@ class AppContainer(context: Context) {
      */
     val emacsEngineProvider: EmacsEngineProvider by lazy {
         EmacsEngineProvider(
-            EmacsEngineConfig(
-                workingDirectory = emacsWorkingDirectory.toPath(),
-                allowedRoot = emacsWorkingDirectory.toPath(),
-            ),
-        ) { config ->
-            val engine = EmacsEngineFactory.create(config, JvmProcessLauncher())
-            // T-091 (S-016 FR-12): every real engine call is journalled by the
-            // decorator. The Noop fallback stays bare: `activateEmacsEngine`
-            // and SettingsViewModel guard on `is NoopEmacsEngine`, and no
-            // consumer calls an UNAVAILABLE engine (availability is checked
-            // first), so no engine call escapes the journal.
-            if (engine is NoopEmacsEngine) engine else InstrumentedEmacsEngine(engine)
-        }
+            scope = applicationScope,
+            firstConfig = { emacsEngineConfig(bundled = bundledEmacsInstaller.ensureInstalled()) },
+            onReady = { engine -> handshakeEmacsEngine(engine) },
+            onSettled = { engine -> settleEmacsEngine(engine) },
+            create = { config ->
+                val engine = EmacsEngineFactory.create(config, JvmProcessLauncher())
+                // T-091 (S-016 FR-12): every real engine call is journalled by
+                // the decorator. The Noop fallback stays bare: a failed launch
+                // makes no calls, so nothing escapes the journal.
+                if (engine is NoopEmacsEngine) engine else InstrumentedEmacsEngine(engine)
+            },
+        )
     }
 
     private companion object {
@@ -303,12 +302,13 @@ class AppContainer(context: Context) {
     val emacsEngines: StateFlow<EmacsEngine> get() = emacsEngineProvider.engine
 
     /**
-     * Starts the bundled engine (ADR-0024): unpacks its data tree when needed
-     * (IO) and gives the holder the engine built on it. Called at app start and
+     * Ensures the bundled engine is running (ADR-0024): unpacks its data tree
+     * when needed (IO) and asks the holder to start it. Called at app start and
      * from the settings screen. A running engine is kept; one that is not
-     * running is started again.
+     * running is started again. The holder itself also starts the engine at
+     * construction (S-063 FR-2).
      *
-     * @return `true` when the engine instance changed
+     * @return `true` when a start was performed
      */
     suspend fun refreshEmacsEngine(): Boolean {
         val startedAt = System.currentTimeMillis()
@@ -322,26 +322,19 @@ class AppContainer(context: Context) {
         if (install != null) {
             Log.i(TAG, "bundled data ready in ${System.currentTimeMillis() - startedAt} ms")
         }
-        val changed = emacsEngineProvider.reconfigure(emacsEngineConfig(bundled = install))
-        if (changed) activateEmacsEngine()
-        return changed
+        return emacsEngineProvider.reconfigure(emacsEngineConfig(bundled = install))
     }
 
-    /** Recreates the engine with the current configuration («Перезапустить»). */
-    suspend fun restartEmacsEngine(): Boolean {
-        val restarted = emacsEngineProvider.restart()
-        if (restarted) activateEmacsEngine()
-        return restarted
-    }
+    /** Recreates the engine («Перезапустить», S-063 FR-4). */
+    suspend fun restartEmacsEngine(): Boolean = emacsEngineProvider.restart()
 
     /**
-     * Handshake after a (re)start, then catch up the engine's known revisions.
-     * The client only becomes AVAILABLE after its first successful call, and
-     * the mirror reconciler only speaks to an AVAILABLE engine (T-049).
+     * Phase (a) of a start (S-063 FR-3.3): the handshake. Runs on the raw
+     * engine inside the holder's Handshake context — a failed hello does not
+     * trigger another restore.
      */
-    private suspend fun activateEmacsEngine() {
-        val engine = emacsEngine
-        if (engine is NoopEmacsEngine) return
+    private suspend fun handshakeEmacsEngine(engine: EmacsEngine): Boolean {
+        if (engine is NoopEmacsEngine) return false
         // A cold bundled Emacs loads its Lisp at startup (~1-3 s on a phone),
         // so the handshake gets the engine's default budget, not the 2 s probe.
         val hello = try {
@@ -351,52 +344,67 @@ class AppContainer(context: Context) {
         } catch (_: Exception) {
             null
         }
-        when (hello) {
+        return when (hello) {
             is EngineResult.Success -> {
                 Log.i(
                     TAG,
                     "emacs engine ready: ${hello.value.engineVersion} " +
                         "(protocol ${hello.value.protocolVersion})",
                 )
-                // S-054 FR-5 (T-300): the engine starts with its own defaults;
-                // the app's non-inherited tag list is applied BEFORE the mirror
-                // is reconciled, so every query of this session sees it. A
-                // failure is only logged (the bridge keeps its current list).
-                try {
-                    applyTagsExcludeFromInheritance(
-                        folderSettingsRepository.readFolderSettings()
-                            .tagsExcludeFromInheritance,
-                    )
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (error: Exception) {
-                    Log.w(TAG, "cannot apply tagsExcludeFromInheritance: ${error.message}")
-                }
-                try {
-                    when (val outcome = emacsMirrorIndexer.reconcileCurrent()) {
-                        is MirrorEngineSyncOutcome.Synced -> Log.i(
-                            TAG,
-                            "mirror reconciled: file/index=${outcome.indexed} " +
-                                "file/changed=${outcome.changed}",
-                        )
-
-                        MirrorEngineSyncOutcome.EngineUnavailable ->
-                            Log.w(TAG, "mirror not reconciled: engine unavailable")
-
-                        is MirrorEngineSyncOutcome.Failed ->
-                            Log.w(TAG, "mirror reconciliation failed: ${outcome.reason}")
-
-                        null -> Unit
-                    }
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (_: Exception) {
-                    // Best-effort; the agenda falls back to native when stale.
-                }
+                true
             }
 
-            is EngineResult.Failure -> Log.w(TAG, "emacs engine hello failed: ${hello.error.message}")
-            else -> Unit
+            is EngineResult.Failure -> {
+                Log.w(TAG, "emacs engine hello failed: ${hello.error.message}")
+                false
+            }
+
+            else -> false
+        }
+    }
+
+    /**
+     * Phase (b) of a start (S-063 FR-3.3): the tag list and the mirror
+     * reconciliation. Detached and best-effort — nobody waits for it, so it
+     * cannot deadlock against a mirror sync waiting for the start (B-1 of the
+     * S-063 spec review).
+     */
+    private suspend fun settleEmacsEngine(engine: EmacsEngine) {
+        if (engine is NoopEmacsEngine) return
+        // S-054 FR-5 (T-300): the engine starts with its own defaults; the
+        // app's non-inherited tag list is applied BEFORE the mirror is
+        // reconciled, so every query of this session sees it. A failure is
+        // only logged (the bridge keeps its current list).
+        try {
+            sendTagsExclude(
+                engine,
+                folderSettingsRepository.readFolderSettings().tagsExcludeFromInheritance,
+            )
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            Log.w(TAG, "cannot apply tagsExcludeFromInheritance: ${error.message}")
+        }
+        try {
+            when (val outcome = emacsMirrorIndexer.reconcileCurrent()) {
+                is MirrorEngineSyncOutcome.Synced -> Log.i(
+                    TAG,
+                    "mirror reconciled: file/index=${outcome.indexed} " +
+                        "file/changed=${outcome.changed}",
+                )
+
+                MirrorEngineSyncOutcome.EngineUnavailable ->
+                    Log.w(TAG, "mirror not reconciled: engine unavailable")
+
+                is MirrorEngineSyncOutcome.Failed ->
+                    Log.w(TAG, "mirror reconciliation failed: ${outcome.reason}")
+
+                null -> Unit
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            // Best-effort; the agenda falls back to native when stale.
         }
     }
 
@@ -432,10 +440,11 @@ class AppContainer(context: Context) {
      * effect; the value is re-sent after the next handshake (FR-5).
      */
     suspend fun applyTagsExcludeFromInheritance(value: String?) {
-        val engine = emacsEngine
-        // While the engine is not running the setting is only stored and will
-        // be sent by `activateEmacsEngine` after the next start.
-        if (engine is NoopEmacsEngine) return
+        sendTagsExclude(emacsEngine, value)
+    }
+
+    /** Sends the effective non-inherited tag list to [engine] (S-054 FR-5). */
+    private suspend fun sendTagsExclude(engine: EmacsEngine, value: String?) {
         val effective = OrgTagsExclusion.fromStorageOrDefault(value)
         try {
             when (val result = engine.configSet(ConfigSetParams(effective))) {
@@ -455,9 +464,6 @@ class AppContainer(context: Context) {
             Log.w(TAG, "config/set tagsExcludeFromInheritance failed: ${error.message}")
         }
     }
-
-    /** Shuts the sidecar down (process death/close) without touching user data. */
-    suspend fun closeEmacsEngine() = emacsEngineProvider.close()
 
     private fun emacsEngineConfig(
         bundled: BundledEmacsInstall? = null,

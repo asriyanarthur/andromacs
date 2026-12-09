@@ -16,6 +16,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -119,25 +120,28 @@ class ClocktableSessionTest {
     // --- engine check BEFORE the request (FR-C2.4, T-055) ----------------------
 
     @Test
-    fun `run without a configured engine shows ENGINE_REQUIRED and sends nothing`() = runTest {
+    fun `run without a source shows ENGINE_UNAVAILABLE and sends nothing`() = runTest {
         val (session, registry) = session(sourceNull = true)
         session.openInput("demo.org")
 
         session.run()
 
-        assertEquals(ClocktableProblem.ENGINE_REQUIRED, session.state.value.problem)
+        assertEquals(ClocktableProblem.ENGINE_UNAVAILABLE, session.state.value.problem)
         assertEquals(ClocktablePhase.INPUT, session.state.value.phase)
         assertNull(registry.clocktable.value)
     }
 
     @Test
-    fun `run with the Noop engine shows ENGINE_REQUIRED`() = runTest {
+    fun `run with the Noop engine reports ENGINE_UNAVAILABLE after the request`() = runTest {
+        // S-063: the engine is always on; a failed launch is reported by the
+        // request itself (the source gates on readiness), not by a pre-check.
         val (session, registry) = session(engine = null)
         session.openInput(null)
 
         session.run()
+        advanceUntilIdle()
 
-        assertEquals(ClocktableProblem.ENGINE_REQUIRED, session.state.value.problem)
+        assertEquals(ClocktableProblem.ENGINE_UNAVAILABLE, session.state.value.problem)
         assertNull(registry.clocktable.value)
     }
 

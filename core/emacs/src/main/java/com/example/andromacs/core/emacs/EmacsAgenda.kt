@@ -125,9 +125,6 @@ class EmacsAgendaSource(
         weekEnd: LocalDate = today.plusDays(7),
     ): EmacsAgendaLoad {
         val current = engine()
-        if (current.availability.first() != EngineAvailability.AVAILABLE) {
-            return EmacsAgendaLoad.Unavailable
-        }
         // Never ask the engine about a mirror it has not seen (T-049).
         val fresh = try {
             freshness()
@@ -138,9 +135,19 @@ class EmacsAgendaSource(
         }
         if (!fresh) return EmacsAgendaLoad.Stale
         return try {
+            var unavailable = false
             val result = withTimeoutOrNull(timeout) {
-                current.agendaBuild(AgendaBuildParams(query), timeout)
-            } ?: return EmacsAgendaLoad.Failed("Engine timeout")
+                // Readiness (and a restore, if needed) shares the caller's
+                // budget (S-063 FR-3.4).
+                if (current.awaitAvailability() != EngineAvailability.AVAILABLE) {
+                    unavailable = true
+                    null
+                } else {
+                    current.agendaBuild(AgendaBuildParams(query), timeout)
+                }
+            }
+            if (unavailable) return EmacsAgendaLoad.Unavailable
+            if (result == null) return EmacsAgendaLoad.Failed("Engine timeout")
             when (result) {
                 is EngineResult.Success -> EmacsAgendaLoad.Loaded(
                     EmacsAgendaMapper.toGroups(result.value, today, weekEnd),

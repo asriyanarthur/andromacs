@@ -1693,7 +1693,6 @@ class AgendaScreenTest {
         composeRule.onNodeWithTag("agenda-query-message").assertDoesNotExist()
 
         val cases = listOf(
-            AgendaQueryProblem.ENGINE_REQUIRED to R.string.agenda_query_engine_required,
             AgendaQueryProblem.ENGINE_UNAVAILABLE to R.string.agenda_query_unavailable,
             AgendaQueryProblem.MIRROR_STALE to R.string.agenda_query_stale,
             AgendaQueryProblem.QUERY_FAILED to R.string.agenda_query_failed,

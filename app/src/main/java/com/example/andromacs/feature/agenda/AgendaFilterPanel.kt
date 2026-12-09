@@ -156,9 +156,6 @@ fun AgendaFilterPanel(
             Text(
                 text = stringResource(
                     when (problem) {
-                        AgendaQueryProblem.ENGINE_REQUIRED ->
-                            R.string.agenda_query_engine_required
-
                         AgendaQueryProblem.ENGINE_UNAVAILABLE ->
                             R.string.agenda_query_unavailable
 

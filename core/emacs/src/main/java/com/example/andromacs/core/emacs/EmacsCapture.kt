@@ -46,13 +46,20 @@ class EmacsCaptureSource(
 
     suspend fun render(params: CaptureRenderParams): EmacsCaptureRender {
         val current = engine()
-        if (current.availability.first() != EngineAvailability.AVAILABLE) {
-            return EmacsCaptureRender.Unavailable
-        }
         return try {
+            var unavailable = false
             val result = withTimeoutOrNull(timeout) {
-                current.captureRender(params, timeout)
-            } ?: return EmacsCaptureRender.Timeout
+                // Readiness (and a restore, if needed) shares the caller's
+                // budget (S-063 FR-3.4).
+                if (current.awaitAvailability() != EngineAvailability.AVAILABLE) {
+                    unavailable = true
+                    null
+                } else {
+                    current.captureRender(params, timeout)
+                }
+            }
+            if (unavailable) return EmacsCaptureRender.Unavailable
+            if (result == null) return EmacsCaptureRender.Timeout
             when (result) {
                 is EngineResult.Success -> EmacsCaptureRender.Proposed(
                     insert = result.value.insert,

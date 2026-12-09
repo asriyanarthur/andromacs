@@ -59,7 +59,9 @@ class MirrorToEngineSync(
     /** Sends everything the engine is missing for [manifest]. */
     suspend fun reconcile(manifest: FileState): MirrorEngineSyncOutcome = mutex.withLock {
         val current = engine()
-        if (current.availability.first() != EngineAvailability.AVAILABLE) {
+        // Readiness restores a dead engine (S-063 FR-3.1); the settle phase of
+        // a start never waits for this mutex, so there is no deadlock here.
+        if (current.awaitAvailability() != EngineAvailability.AVAILABLE) {
             return MirrorEngineSyncOutcome.EngineUnavailable
         }
 

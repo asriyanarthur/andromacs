@@ -17,8 +17,7 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
-| [T-348](tasks/T-348-emacs-autorestart-settings.md) автоперезапуск движка и статус в настройках | [S-063](specs/S-063-emacs-always-on.md) FR-3…FR-5 | M82 | in-progress |
-| [T-349](tasks/T-349-emacs-always-on-gate.md) тесты, флоу, полный гейт, деплой пакета | [S-063](specs/S-063-emacs-always-on.md) FR-7, гейт | M82 | todo |
+| [T-349](tasks/T-349-emacs-always-on-gate.md) тесты, флоу, полный гейт, деплой пакета | [S-063](specs/S-063-emacs-always-on.md) FR-7, гейт | M82 | in-progress |
 | [T-350](tasks/T-350-emacs-always-on-docs.md) чистка документации пакета | [S-063](specs/S-063-emacs-always-on.md) FR-8 | M82 | todo |
 
 > Пакет P-007 «ускорение тестов, этап 2» **закрыт 2026-12-09**: все задачи
@@ -31,6 +30,11 @@
 > **2026-12-09, решение владельца по пилоту T-343:** быстрый Robolectric-класс
 > — канон (79), instrumented `OutlineScreenTest` сокращён до 2 IME-тестов,
 > `@Ignore` нет; connected 506 → 427 (`connected-shard.sh`, docs/15).
+
+- **T-348 закрыт 2026-12-09** — автоперезапуск движка после смерти процесса
+  (один заместитель, запуски в области приложения, лимит 5 с), статус настроек
+  следит за движком; `ENGINE_REQUIRED` удалён —
+  [задача](tasks/T-348-emacs-autorestart-settings.md).
 
 - **T-347 закрыт 2026-12-09** — Emacs всегда включён: настройка выключения
   убрана из модели/фабрики/экрана, движок запускается сам —

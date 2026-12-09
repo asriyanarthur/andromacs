@@ -177,7 +177,7 @@ class AgendaViewModelTest {
         viewModel.runQuery("TODO=\"x\"")
         advanceUntilIdle()
 
-        assertEquals(AgendaQueryProblem.ENGINE_REQUIRED, viewModel.state.value.queryProblem)
+        assertEquals(AgendaQueryProblem.ENGINE_UNAVAILABLE, viewModel.state.value.queryProblem)
         assertFalse(viewModel.state.value.queryActive)
         assertEquals(1, viewModel.state.value.groups.todayCount)
     }

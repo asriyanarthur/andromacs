@@ -1822,15 +1822,12 @@ private fun AgendaModeline(state: AgendaUiState, indexStatus: IndexStatus) {
             )
         }
         // Проблема запроса (S-039 FR-C3, T-224): после запуска панель закрыта,
-        // поэтому ENGINE_REQUIRED/UNAVAILABLE/STALE/FAILED видны здесь —
+        // поэтому UNAVAILABLE/STALE/FAILED видны здесь —
         // error-сегмент строки состояния (строки agenda_query_*).
         state.queryProblem?.let { problem ->
             Text(
                 text = stringResource(
                     when (problem) {
-                        AgendaQueryProblem.ENGINE_REQUIRED ->
-                            R.string.agenda_query_engine_required
-
                         AgendaQueryProblem.ENGINE_UNAVAILABLE ->
                             R.string.agenda_query_unavailable
 

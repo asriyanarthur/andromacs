@@ -65,13 +65,20 @@ class EmacsRefileSource(
         // it too; this keeps the distinct outcome even if the engine is off).
         if (params.sourcePath == params.targetPath) return EmacsRefilePlan.SameFile
         val current = engine()
-        if (current.availability.first() != EngineAvailability.AVAILABLE) {
-            return EmacsRefilePlan.Unavailable
-        }
         return try {
+            var unavailable = false
             val result = withTimeoutOrNull(timeout) {
-                current.refilePlan(params, timeout)
-            } ?: return EmacsRefilePlan.Timeout
+                // Readiness (and a restore, if needed) shares the caller's
+                // budget (S-063 FR-3.4).
+                if (current.awaitAvailability() != EngineAvailability.AVAILABLE) {
+                    unavailable = true
+                    null
+                } else {
+                    current.refilePlan(params, timeout)
+                }
+            }
+            if (unavailable) return EmacsRefilePlan.Unavailable
+            if (result == null) return EmacsRefilePlan.Timeout
             when (result) {
                 is EngineResult.Success -> EmacsRefilePlan.Proposed(
                     rangeStart = result.value.rangeStart,

@@ -43,13 +43,20 @@ class EmacsClocktableSource(
 
     suspend fun load(params: ClockTableParams): EmacsClocktableLoad {
         val current = engine()
-        if (current.availability.first() != EngineAvailability.AVAILABLE) {
-            return EmacsClocktableLoad.Unavailable
-        }
         return try {
+            var unavailable = false
             val result = withTimeoutOrNull(timeout) {
-                current.clockTable(params, timeout)
-            } ?: return EmacsClocktableLoad.Timeout
+                // Readiness (and a restore, if needed) shares the caller's
+                // budget (S-063 FR-3.4).
+                if (current.awaitAvailability() != EngineAvailability.AVAILABLE) {
+                    unavailable = true
+                    null
+                } else {
+                    current.clockTable(params, timeout)
+                }
+            }
+            if (unavailable) return EmacsClocktableLoad.Unavailable
+            if (result == null) return EmacsClocktableLoad.Timeout
             when (result) {
                 is EngineResult.Success -> EmacsClocktableLoad.Loaded(
                     table = result.value.table,

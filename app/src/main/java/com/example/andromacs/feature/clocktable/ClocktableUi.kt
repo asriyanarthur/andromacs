@@ -25,7 +25,7 @@ import com.example.andromacs.R
  * activity-scoped [ClocktableSession]; the dialog owns nothing.
  *
  * Engine problems are shown HERE before/without a request (FR-C2.3/C2.4, the
- * T-055 pattern): [ClocktableProblem.ENGINE_REQUIRED] when no engine is
+ * T-055 pattern): [ClocktableProblem.ENGINE_UNAVAILABLE] when no engine is
  * configured, the rest after a failed attempt. The FILE scope is disabled
  * without a current file (the agenda may have none).
  *
@@ -112,7 +112,6 @@ fun ClocktableDialog(
                 }
                 state.problem?.let { problem ->
                     val message = when (problem) {
-                        ClocktableProblem.ENGINE_REQUIRED -> R.string.clocktable_engine_required
                         ClocktableProblem.ENGINE_UNAVAILABLE -> R.string.clocktable_engine_unavailable
                         ClocktableProblem.TIMEOUT -> R.string.clocktable_timeout
                         ClocktableProblem.FAILED -> R.string.clocktable_failed

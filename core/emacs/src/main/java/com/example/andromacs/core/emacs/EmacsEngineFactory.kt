@@ -3,11 +3,20 @@ package com.example.andromacs.core.emacs
 import java.nio.file.Path
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 
 /**
  * Engine launch configuration (T-046): the bundled distribution (ADR-0012).
@@ -127,62 +136,227 @@ object EmacsEngineFactory {
 }
 
 /**
- * Holds the current engine and swaps it on request (T-046). Since ADR-0024 the
- * configuration does not change at runtime, so a swap is a (re)start.
+ * Holds the current engine and restores it when it dies (T-046; S-063).
  *
- * Reconfiguration is serialized; an unchanged [EmacsEngineConfig] keeps a
- * running engine (no churn), but starts one that is not running. A changed
- * config creates the new engine first, shuts the old one down and only then
- * publishes the new instance. A failed creation falls back to
- * [NoopEmacsEngine], so the UI never sees an exception.
+ * The published engine is one stable [RecoveringEngine] for the whole
+ * lifetime: it forwards calls to the current engine and restores a dead one
+ * (S-063 FR-3), so references taken before a restart keep working.
+ *
+ * Starts run in [scope] — the application scope: a caller's timeout cancels
+ * only its own wait, never the recovery (FR-3.4). A start has two phases
+ * (FR-3.3): (a) stop the previous process, launch the new one, [onReady]
+ * (the handshake) — callers wait for this; (b) [onSettled] (tags, mirror
+ * reconciliation) — detached and never awaited, so a reconciliation holding
+ * the mirror-sync mutex cannot deadlock against a caller waiting for a start.
+ * Both callbacks address the raw engine inside a [Handshake] context: their
+ * calls never trigger another restore.
+ *
+ * Automatic starts are rate-limited (FR-3.5); a start in flight is joined,
+ * never duplicated. The first start is registered at construction, before
+ * any caller can observe the holder.
  */
 class EmacsEngineProvider(
-    initialConfig: EmacsEngineConfig,
+    private val scope: CoroutineScope,
+    private val firstConfig: suspend () -> EmacsEngineConfig,
     private val shutdownTimeout: Duration = 1.seconds,
+    private val autoRestartInterval: Duration = DEFAULT_AUTO_RESTART_INTERVAL,
     private val create: (EmacsEngineConfig) -> EmacsEngine,
+    /** Phase (a): the handshake; `true` when the engine answered. */
+    private val onReady: suspend (EmacsEngine) -> Boolean = { true },
+    /** Phase (b): best-effort settle; never awaited by callers. */
+    private val onSettled: suspend (EmacsEngine) -> Unit = {},
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
 
     private val mutex = Mutex()
+    private val deputy = RecoveringEngine(this)
 
-    private val _engine = MutableStateFlow(createSafely(initialConfig))
+    private var config: EmacsEngineConfig? = null
 
-    /** Currently active engine; replaced by [reconfigure]. */
+    @Volatile
+    private var current: EmacsEngine = NoopEmacsEngine()
+
+    /** Phase (a) of the start in flight; `null` when no start is running. */
+    @Volatile
+    private var inFlight: CompletableDeferred<Unit>? = null
+
+    private var lastAutoStartAt: Long? = null
+
+    /** Phase (a) of the last start succeeded. */
+    @Volatile
+    private var ready = false
+
+    /** Last availability reported by the current engine. */
+    @Volatile
+    private var known: EngineAvailability = EngineAvailability.UNAVAILABLE
+
+    private var availabilityCollector: Job? = null
+
+    private val _engine = MutableStateFlow<EmacsEngine>(deputy)
+
+    /** The published engine: one stable instance for the whole lifetime. */
     val engine: StateFlow<EmacsEngine> = _engine.asStateFlow()
 
-    private var config: EmacsEngineConfig = initialConfig
-
-    /** `true` when the engine was replaced, `false` when nothing changed. */
-    suspend fun reconfigure(next: EmacsEngineConfig): Boolean = mutex.withLock {
-        if (next == config && _engine.value !is NoopEmacsEngine) return false
-        val replacement = createSafely(next)
-        val previous = _engine.value
-        _engine.value = replacement
-        config = next
-        runCatching { previous.shutdown(shutdownTimeout) }
-        true
+    init {
+        val pending = CompletableDeferred<Unit>()
+        inFlight = pending
+        scope.launch {
+            val next = try {
+                firstConfig()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                null
+            }
+            if (next == null) {
+                mutex.withLock {
+                    if (inFlight === pending) inFlight = null
+                    publishAvailability()
+                }
+                pending.complete(Unit)
+            } else {
+                runStart(next, pending)
+            }
+        }
     }
 
     /**
-     * Recreates the engine with the current config (T-047 retry after a crash).
-     * Always publishes a new instance, even when the config is unchanged.
+     * Starts the engine with [next] unless the same configuration is already
+     * running or starting; waits for phase (a). Used by the settings screen.
+     *
+     * @return `true` when a start was performed
      */
-    suspend fun restart(): Boolean = mutex.withLock {
-        val replacement = createSafely(config)
-        val previous = _engine.value
-        _engine.value = replacement
-        runCatching { previous.shutdown(shutdownTimeout) }
-        true
+    suspend fun reconfigure(next: EmacsEngineConfig): Boolean {
+        val wait = mutex.withLock {
+            val running = ready && known == EngineAvailability.AVAILABLE
+            if (next == config && (inFlight != null || running)) return@withLock null
+            beginStart(next, automatic = false)
+        } ?: return false
+        wait.await()
+        return true
     }
 
     /**
-     * Shuts the current engine down and exposes a [NoopEmacsEngine]. The
-     * configuration is kept: [reconfigure] and [restart] start it again.
+     * Manual restart («Перезапустить», S-063 FR-4): always starts, resets the
+     * automatic-start limiter; joins a start already in flight.
      */
-    suspend fun close(): Unit = mutex.withLock {
-        val previous = _engine.value
-        _engine.value = NoopEmacsEngine()
-        runCatching { previous.shutdown(shutdownTimeout) }
-        Unit
+    suspend fun restart(): Boolean {
+        val wait = mutex.withLock {
+            inFlight?.let { return@withLock it }
+            val next = config ?: return@withLock null
+            beginStart(next, automatic = false)
+        } ?: return false
+        wait.await()
+        return true
+    }
+
+    /** The raw engine the deputy forwards to. */
+    internal fun currentEngine(): EmacsEngine = current
+
+    /** Derived availability (S-063 FR-4). */
+    internal fun stateNow(): EngineAvailability = when {
+        inFlight != null -> EngineAvailability.STARTING
+        ready && known == EngineAvailability.AVAILABLE -> EngineAvailability.AVAILABLE
+        else -> EngineAvailability.UNAVAILABLE
+    }
+
+    /**
+     * Makes the engine usable: joins a start in flight, or starts one when the
+     * limiter allows (S-063 FR-3.1). Returns when phase (a) is over.
+     */
+    internal suspend fun ensureRunning(deadEngine: EmacsEngine? = null) {
+        val wait = mutex.withLock {
+            if (deadEngine == null && ready && known == EngineAvailability.AVAILABLE) {
+                return@withLock null
+            }
+            if (deadEngine != null && current !== deadEngine) {
+                // Someone already restored it: join their start, if any.
+                return@withLock inFlight
+            }
+            inFlight?.let { return@withLock it }
+            if (!autoRestartAllowed()) return@withLock null
+            val next = config ?: return@withLock null
+            beginStart(next, automatic = true)
+        }
+        wait?.await()
+    }
+
+    /** Requests a start without waiting for it (S-063 FR-3.2, exportRun). */
+    internal fun requestRestart() {
+        scope.launch { ensureRunning() }
+    }
+
+    /** Called under [mutex]: registers and launches a start. */
+    private fun beginStart(next: EmacsEngineConfig, automatic: Boolean): CompletableDeferred<Unit> {
+        val pending = CompletableDeferred<Unit>()
+        inFlight = pending
+        if (automatic) lastAutoStartAt = clock() else lastAutoStartAt = null
+        scope.launch { runStart(next, pending) }
+        return pending
+    }
+
+    private fun autoRestartAllowed(): Boolean {
+        val last = lastAutoStartAt ?: return true
+        return clock() - last >= autoRestartInterval.inWholeMilliseconds
+    }
+
+    private suspend fun runStart(next: EmacsEngineConfig, pending: CompletableDeferred<Unit>) {
+        val (previous, engine) = mutex.withLock {
+            val prev = current
+            val created = createSafely(next)
+            current = created
+            config = next
+            ready = false
+            known = EngineAvailability.STARTING
+            publishAvailability()
+            observeAvailability(created)
+            prev to created
+        }
+        try {
+            runCatching { previous.shutdown(shutdownTimeout) }
+            val ok = try {
+                withContext(Handshake) { onReady(engine) }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                false
+            }
+            mutex.withLock {
+                ready = ok
+                if (ok) known = EngineAvailability.AVAILABLE
+                publishAvailability()
+            }
+            if (ok) {
+                scope.launch {
+                    withContext(Handshake) { runCatching { onSettled(engine) } }
+                }
+            }
+        } finally {
+            mutex.withLock {
+                if (inFlight === pending) inFlight = null
+                publishAvailability()
+            }
+            pending.complete(Unit)
+        }
+    }
+
+    private fun observeAvailability(engine: EmacsEngine) {
+        availabilityCollector?.cancel()
+        availabilityCollector = scope.launch {
+            engine.availability.collect { value ->
+                mutex.withLock {
+                    if (current === engine) {
+                        known = value
+                        publishAvailability()
+                    }
+                }
+            }
+        }
+    }
+
+    /** Called under [mutex]. */
+    private fun publishAvailability() {
+        deputy.setAvailability(stateNow())
     }
 
     private fun createSafely(config: EmacsEngineConfig): EmacsEngine =
@@ -192,4 +366,125 @@ class EmacsEngineProvider(
             if (error is VirtualMachineError) throw error
             NoopEmacsEngine()
         }
+
+    companion object {
+        /** S-063 FR-3.5: at most one automatic start per this interval. */
+        val DEFAULT_AUTO_RESTART_INTERVAL: Duration = 5.seconds
+    }
+}
+
+/**
+ * The published engine (S-063): forwards every call to the holder's current
+ * engine; a call that finds the transport dead (`CRASHED`) restores the engine
+ * once and repeats on the restored instance (FR-3.2). `exportRun` is not
+ * repeated (the bridge refuses to overwrite its output file); `shutdown` and
+ * `cancel` are plain forwards. Calls made inside a [Handshake] context — the
+ * holder's own start — never restore.
+ */
+internal class RecoveringEngine(
+    private val provider: EmacsEngineProvider,
+) : EmacsEngine {
+
+    private val _availability = MutableStateFlow(EngineAvailability.UNAVAILABLE)
+
+    override val availability: StateFlow<EngineAvailability> = _availability.asStateFlow()
+
+    override val protocolVersion: String = EmacsEngine.PROTOCOL_VERSION
+
+    internal fun setAvailability(value: EngineAvailability) {
+        _availability.value = value
+    }
+
+    override suspend fun awaitAvailability(): EngineAvailability {
+        provider.ensureRunning()
+        return provider.stateNow()
+    }
+
+    override suspend fun hello(timeout: Duration): EngineResult<HelloResult> =
+        call { it.hello(timeout) }
+
+    override suspend fun status(timeout: Duration): EngineResult<StatusResult> =
+        call { it.status(timeout) }
+
+    override suspend fun fileIndex(
+        request: FileIndexParams,
+        timeout: Duration,
+    ): EngineResult<FileIndexResult> = call { it.fileIndex(request, timeout) }
+
+    override suspend fun fileChanged(
+        request: FileChangedParams,
+        timeout: Duration,
+    ): EngineResult<AckResult> = call { it.fileChanged(request, timeout) }
+
+    override suspend fun outlineQuery(
+        request: OutlineQueryParams,
+        timeout: Duration,
+    ): EngineResult<OutlineQueryResult> = call { it.outlineQuery(request, timeout) }
+
+    override suspend fun agendaBuild(
+        request: AgendaBuildParams,
+        timeout: Duration,
+    ): EngineResult<AgendaBuildResult> = call { it.agendaBuild(request, timeout) }
+
+    override suspend fun captureRender(
+        request: CaptureRenderParams,
+        timeout: Duration,
+    ): EngineResult<CaptureRenderResult> = call { it.captureRender(request, timeout) }
+
+    override suspend fun refilePlan(
+        request: RefilePlanParams,
+        timeout: Duration,
+    ): EngineResult<RefilePlanResult> = call { it.refilePlan(request, timeout) }
+
+    override suspend fun exportRun(
+        request: ExportRunParams,
+        timeout: Duration,
+    ): EngineResult<ExportRunResult> = callOnce { it.exportRun(request, timeout) }
+
+    override suspend fun clockTable(
+        request: ClockTableParams,
+        timeout: Duration,
+    ): EngineResult<ClockTableResult> = call { it.clockTable(request, timeout) }
+
+    override suspend fun configSet(
+        request: ConfigSetParams,
+        timeout: Duration,
+    ): EngineResult<AckResult> = call { it.configSet(request, timeout) }
+
+    override suspend fun cancel(
+        requestId: Long?,
+        timeout: Duration,
+    ): EngineResult<AckResult> = provider.currentEngine().cancel(requestId, timeout)
+
+    override suspend fun shutdown(timeout: Duration): EngineResult<AckResult> =
+        provider.currentEngine().shutdown(timeout)
+
+    private suspend fun <T> call(block: suspend (EmacsEngine) -> EngineResult<T>): EngineResult<T> {
+        val engine = provider.currentEngine()
+        val result = block(engine)
+        if (!isDead(result) || inHandshake()) return result
+        // The call's own CRASHED answer is authoritative evidence of death:
+        // the holder's collected availability may lag behind it.
+        provider.ensureRunning(deadEngine = engine)
+        val restored = provider.currentEngine()
+        if (restored === engine || provider.stateNow() != EngineAvailability.AVAILABLE) return result
+        return block(restored)
+    }
+
+    private suspend fun <T> callOnce(block: suspend (EmacsEngine) -> EngineResult<T>): EngineResult<T> {
+        val engine = provider.currentEngine()
+        val result = block(engine)
+        if (isDead(result) && !inHandshake()) provider.requestRestart()
+        return result
+    }
+
+    private fun isDead(result: EngineResult<*>): Boolean =
+        result is EngineResult.Failure && result.error.code == EmacsErrorCode.CRASHED.code
+
+    private suspend fun inHandshake(): Boolean = currentCoroutineContext()[Handshake.Key] != null
+}
+
+/** Marks the holder's own start calls: they address the raw engine (S-063 FR-3.3). */
+internal object Handshake : AbstractCoroutineContextElement(Key) {
+    object Key : CoroutineContext.Key<Handshake>
 }

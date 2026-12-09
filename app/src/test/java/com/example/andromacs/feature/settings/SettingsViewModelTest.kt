@@ -69,6 +69,25 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `the status follows the engine state, including a restore`() = runTest {
+        // S-063 FR-4 / TC-6: the holder publishes one stable engine; the screen
+        // follows its availability through starts and automatic restores.
+        val engine = FakeEngine(availability = EngineAvailability.UNAVAILABLE)
+        val viewModel = viewModel(FakeSettingsRepository(), engine)
+        advanceUntilIdle()
+        assertEquals(EngineAvailability.UNAVAILABLE, viewModel.state.value.availability)
+
+        engine.setAvailability(EngineAvailability.STARTING)
+        advanceUntilIdle()
+        assertEquals(EngineAvailability.STARTING, viewModel.state.value.availability)
+
+        engine.setAvailability(EngineAvailability.AVAILABLE)
+        advanceUntilIdle()
+        assertEquals(EngineAvailability.AVAILABLE, viewModel.state.value.availability)
+        assertEquals("29.1", viewModel.state.value.engineVersion)
+    }
+
+    @Test
     fun `retry restarts the engine and reports it`() = runTest {
         val viewModel = viewModel(FakeSettingsRepository(), FakeEngine())
         advanceUntilIdle()
@@ -440,6 +459,10 @@ class SettingsViewModelTest {
         private val availabilityState = MutableStateFlow(availability)
 
         override val availability: Flow<EngineAvailability> get() = availabilityState
+
+        fun setAvailability(value: EngineAvailability) {
+            availabilityState.value = value
+        }
 
         var helloCalls = 0
         var shutdownCalls = 0

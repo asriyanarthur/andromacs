@@ -43,7 +43,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
 import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EmacsRefileSource
-import com.example.andromacs.core.emacs.NoopEmacsEngine
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgDocument
@@ -62,7 +61,7 @@ fun RefileRoute(
     emacsWriter: EmacsRefileWriter? = null,
     modifier: Modifier = Modifier,
 ) {
-    val engineEnabled = emacsEngine != null && emacsEngine !is NoopEmacsEngine && emacsWriter != null
+    val engineEnabled = emacsEngine != null && emacsWriter != null
     var emacsMode by rememberSaveable { mutableStateOf(false) }
     val useEmacs = emacsMode && engineEnabled
     val emacsSource = remember(emacsEngine) {
@@ -187,7 +186,7 @@ fun RefileScreen(
                 }
                 if (!emacsModeAvailable) {
                     Text(
-                        text = stringResource(R.string.agenda_query_engine_required),
+                        text = stringResource(R.string.refile_emacs_unavailable),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier

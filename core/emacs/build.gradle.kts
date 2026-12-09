@@ -23,6 +23,9 @@ dependencies {
     // JVM-only: Flow/suspend contract (ADR-0009); not an Android dependency.
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.kotlin.test.junit)
+    // Virtual-time tests of the holder's restore rules (S-063, T-348); the
+    // same artifact the app module already uses for its JVM tests.
+    testImplementation(libs.kotlinx.coroutines.test)
 }
 
 tasks.withType<Test>().configureEach {

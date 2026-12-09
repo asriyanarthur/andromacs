@@ -38,10 +38,10 @@ fun EmacsExportDialogs(
     when (state.phase) {
         EmacsExportPhase.Idle -> Unit
 
-        EmacsExportPhase.EngineRequired -> AlertDialog(
+        EmacsExportPhase.EngineUnavailable -> AlertDialog(
             onDismissRequest = onDismiss,
             modifier = modifier.testTag("export-engine-required"),
-            text = { Text(stringResource(R.string.agenda_query_engine_required)) },
+            text = { Text(stringResource(R.string.export_emacs_unavailable)) },
             confirmButton = {
                 TextButton(onClick = onDismiss, modifier = Modifier.testTag("export-engine-required-ok")) {
                     Text(stringResource(R.string.export_emacs_ok))

@@ -448,19 +448,19 @@ class SettingsViewModel(
                 _state.update { it.copy(errorMessage = error.message ?: "Cannot start engine") }
             }
             // The engine starts at app start; the refresh keeps a running one
-            // and starts one that is not running. Probe explicitly afterwards:
-            // the observer also probes new engines.
-            probeHello(engines.value)
+            // and starts one that is not running. The observer probes the
+            // version on each rise to AVAILABLE.
         }
     }
 
     private fun observeEngines() {
         viewModelScope.launch {
             engines.collectLatest { engine ->
-                // A re-emission of the same instance (or a swap that `load`
-                // already probed) must not wipe the versions we just fetched.
+                // A re-emission of the same instance must not wipe the versions
+                // we just fetched.
                 val fresh = engine !== probedEngine
                 if (fresh) {
+                    probedEngine = engine
                     _state.update {
                         it.copy(
                             availability = EngineAvailability.STARTING,
@@ -470,25 +470,28 @@ class SettingsViewModel(
                     }
                 }
                 launch {
+                    // The holder publishes one stable engine (S-063): its
+                    // availability follows every start, including automatic
+                    // restores. Re-probe the version on each rise to AVAILABLE.
+                    var last: EngineAvailability? = null
                     engine.availability.collect { availability ->
-                        // A replaced engine publishes UNAVAILABLE when it is shut
-                        // down; ignore it once it is no longer the current one.
                         if (engines.value === engine) {
                             _state.update { it.copy(availability = availability) }
+                            if (availability == EngineAvailability.AVAILABLE &&
+                                last != EngineAvailability.AVAILABLE
+                            ) {
+                                probeHello(engine)
+                            }
+                            last = availability
                         }
                     }
                 }
-                if (fresh) probeHello(engine)
             }
         }
     }
 
     private suspend fun probeHello(engine: EmacsEngine) {
         if (engine is NoopEmacsEngine) return
-        // The observer and `load` may both want to probe the same instance;
-        // one handshake per engine instance is enough (a restart creates a new one).
-        if (engine === probedEngine) return
-        probedEngine = engine
         try {
             when (val result = engine.hello(helloTimeout)) {
                 is EngineResult.Success -> _state.update {

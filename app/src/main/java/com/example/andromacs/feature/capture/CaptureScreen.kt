@@ -38,7 +38,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.andromacs.R
 import com.example.andromacs.core.emacs.EmacsCaptureSource
 import com.example.andromacs.core.emacs.EmacsEngine
-import com.example.andromacs.core.emacs.NoopEmacsEngine
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.editor.CaptureFormat
@@ -63,8 +62,7 @@ fun CaptureRoute(
     emacsCaptureWriter: EmacsCaptureWriter? = null,
     modifier: Modifier = Modifier,
 ) {
-    val engineEnabled = emacsEngine != null && emacsEngine !is NoopEmacsEngine &&
-        emacsCaptureWriter != null
+    val engineEnabled = emacsEngine != null && emacsCaptureWriter != null
     var emacsMode by rememberSaveable { mutableStateOf(false) }
     val useEmacs = emacsMode && engineEnabled
 
@@ -151,7 +149,7 @@ fun CaptureScreen(
                 )
                 if (!emacsModeAvailable) {
                     Text(
-                        text = stringResource(R.string.agenda_query_engine_required),
+                        text = stringResource(R.string.capture_emacs_unavailable),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.testTag("capture-emacs-required"),

@@ -59,16 +59,14 @@ class EmacsExportViewModelTest {
     )
 
     @Test
-    fun `engine off opens the explanation, not the format choice`() = runTest {
+    fun `a Noop engine still opens the format choice (the engine is always on)`() = runTest {
         val repository = FakeExportRepository()
         val viewModel = viewModel(repository, NoopEmacsEngine(), testScheduler)
 
         viewModel.start()
         advanceUntilIdle()
 
-        assertEquals(EmacsExportPhase.EngineRequired, viewModel.state.value.phase)
-        viewModel.dismiss()
-        assertEquals(EmacsExportPhase.Idle, viewModel.state.value.phase)
+        assertEquals(EmacsExportPhase.ChoosingFormat, viewModel.state.value.phase)
     }
 
     @Test

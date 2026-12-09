@@ -6,7 +6,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EmacsExportPath
-import com.example.andromacs.core.emacs.NoopEmacsEngine
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
 import kotlinx.coroutines.CancellationException
@@ -42,8 +41,8 @@ enum class EmacsExportPhase {
     /** No export dialog is open. */
     Idle,
 
-    /** Engine is off: explanation instead of the format choice (FR-7). */
-    EngineRequired,
+    /** No engine instance is wired: explanation instead of the format choice. */
+    EngineUnavailable,
 
     /** The html/txt format choice is open. */
     ChoosingFormat,
@@ -89,7 +88,7 @@ data class EmacsExportUiState(
 /**
  * Orchestrates one Emacs export (T-096, S-016 US-23, ADR-0023 §3).
  *
- * M-x `org-export` → [start] (engine off → [EmacsExportPhase.EngineRequired]
+ * M-x `org-export` → [start] (engine off → [EmacsExportPhase.EngineUnavailable]
  * with the FR-7 explanation) → format choice → [choose] runs `export/run`
  * through [EmacsExportRepository] (the engine writes ONLY a new temp file in
  * `.exports/`; the source is never modified) → html goes straight to the SAF
@@ -119,7 +118,7 @@ class EmacsExportViewModel(
     fun start() {
         session++
         val current = engine?.invoke()
-        val available = current != null && current !is NoopEmacsEngine
+        val available = current != null
         AppLog.event(
             "ui.export.start",
             attributes = mapOf("engine" to if (available) "on" else "off"),
@@ -128,7 +127,7 @@ class EmacsExportViewModel(
             phase = if (available) {
                 EmacsExportPhase.ChoosingFormat
             } else {
-                EmacsExportPhase.EngineRequired
+                EmacsExportPhase.EngineUnavailable
             },
             safRequest = _state.value.safRequest,
         )
@@ -269,7 +268,7 @@ class EmacsExportViewModel(
     /** Closes a terminal dialog (engine-off explanation / error / done). */
     fun dismiss() {
         val phase = _state.value.phase
-        if (phase == EmacsExportPhase.EngineRequired ||
+        if (phase == EmacsExportPhase.EngineUnavailable ||
             phase == EmacsExportPhase.Error ||
             phase == EmacsExportPhase.Done
         ) {

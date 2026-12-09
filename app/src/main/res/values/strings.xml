@@ -69,7 +69,6 @@
     <string name="clocktable_run">Построить</string>
     <string name="clocktable_cancel">Отмена</string>
     <string name="clocktable_running">Строим таблицу…</string>
-    <string name="clocktable_engine_required">Нужен Emacs-движок: включите его в настройках.</string>
     <string name="clocktable_engine_unavailable">Emacs-движок недоступен — попробуйте ещё раз.</string>
     <string name="clocktable_timeout">Emacs-движок не ответил вовремя — попробуйте ещё раз.</string>
     <string name="clocktable_failed">Не удалось построить таблицу — проверьте файл и движок.</string>
@@ -302,7 +301,7 @@
     <string name="capture_emacs_stale">Предпросмотр устарел: файл изменился. Обновите предпросмотр.</string>
     <string name="capture_emacs_rerender">Обновить</string>
     <string name="capture_emacs_not_synced">Файл не найден в зеркале. Обновите папку и повторите.</string>
-    <string name="capture_emacs_unavailable">Emacs-движок недоступен. Включите его в настройках.</string>
+    <string name="capture_emacs_unavailable">Emacs-движок недоступен — попробуйте ещё раз.</string>
     <string name="capture_emacs_timeout">Emacs не ответил. Попробуйте ещё раз.</string>
     <string name="capture_emacs_engine_error">Ошибка Emacs-движка.</string>
     <string name="capture_emacs_invalid">Некорректный путь или шаблон.</string>
@@ -417,7 +416,6 @@
     <string name="agenda_query_run">Выполнить</string>
     <string name="agenda_query_clear">Сбросить запрос</string>
     <string name="agenda_query_active">Запрос: %1$s</string>
-    <string name="agenda_query_engine_required">Нужен Emacs-движок: включите его в настройках.</string>
     <string name="agenda_query_unavailable">Emacs-движок недоступен — показан нативный список.</string>
     <string name="agenda_query_stale">Зеркало не синхронизировано с движком — обновите файлы.</string>
     <string name="agenda_query_failed">Не удалось выполнить запрос — показан нативный список.</string>
@@ -506,7 +504,7 @@
     <string name="refile_emacs_stale">Предпросмотр устарел: файл изменился. Обновите предпросмотр.</string>
     <string name="refile_emacs_replan">Обновить</string>
     <string name="refile_emacs_not_synced">Файл не найден в зеркале. Обновите папку и повторите.</string>
-    <string name="refile_emacs_unavailable">Emacs-движок недоступен. Включите его в настройках.</string>
+    <string name="refile_emacs_unavailable">Emacs-движок недоступен — попробуйте ещё раз.</string>
     <string name="refile_emacs_timeout">Emacs не ответил. Попробуйте ещё раз.</string>
     <string name="refile_emacs_engine_error">Ошибка Emacs-движка.</string>
     <string name="refile_emacs_invalid">Некорректный заголовок-источник или цель.</string>
@@ -527,7 +525,7 @@
     <string name="export_emacs_saving">Сохранение…</string>
     <string name="export_emacs_saved">Файл сохранён.</string>
     <string name="export_emacs_ok">ОК</string>
-    <string name="export_emacs_unavailable">Emacs-движок недоступен. Включите его в настройках.</string>
+    <string name="export_emacs_unavailable">Emacs-движок недоступен — попробуйте ещё раз.</string>
     <string name="export_emacs_timeout">Emacs не ответил. Попробуйте ещё раз.</string>
     <string name="export_emacs_engine_error">Ошибка Emacs-движка.</string>
     <string name="export_emacs_no_folder">Папка не выбрана. Выберите папку и повторите.</string>

@@ -804,18 +804,22 @@ class OutlineViewModel(
         queryJob?.cancel()
         _queryState.value = OutlineQueryState.Loading(query)
         queryJob = viewModelScope.launch {
+            // Readiness (and a restore, if needed) shares the caller's budget
+            // with the query itself (S-063 FR-3.4).
+            var unavailable = false
             val result: EngineResult<OutlineQueryResult>? = try {
-                if (current.availability.first() != EngineAvailability.AVAILABLE) {
-                    _queryState.value = OutlineQueryState.Unavailable
-                    return@launch
-                }
                 withContext(ioDispatcher) {
                     AppLog.measureSuspend(PERF_OUTLINE_QUERY) {
                         withTimeoutOrNull(engineTimeoutMillis) {
-                            current.outlineQuery(
-                                OutlineQueryParams(path = relativePath, query = query),
-                                engineTimeoutMillis.milliseconds,
-                            )
+                            if (current.awaitAvailability() != EngineAvailability.AVAILABLE) {
+                                unavailable = true
+                                null
+                            } else {
+                                current.outlineQuery(
+                                    OutlineQueryParams(path = relativePath, query = query),
+                                    engineTimeoutMillis.milliseconds,
+                                )
+                            }
                         }
                     }
                 }
@@ -825,15 +829,16 @@ class OutlineViewModel(
                 _queryState.value = OutlineQueryState.Failed(error.message)
                 return@launch
             }
-            _queryState.value = when (result) {
-                null -> OutlineQueryState.Failed("Engine timeout")
-                is EngineResult.Success -> OutlineQueryState.Results(
+            _queryState.value = when {
+                unavailable -> OutlineQueryState.Unavailable
+                result == null -> OutlineQueryState.Failed("Engine timeout")
+                result is EngineResult.Success -> OutlineQueryState.Results(
                     query = query,
                     items = result.value.items,
                     truncated = result.value.truncated,
                 )
 
-                is EngineResult.Failure -> when (result.error.code) {
+                else -> when ((result as EngineResult.Failure).error.code) {
                     EmacsErrorCode.METHOD_NOT_FOUND.code -> OutlineQueryState.Unavailable
                     else -> OutlineQueryState.Failed(result.error.message)
                 }

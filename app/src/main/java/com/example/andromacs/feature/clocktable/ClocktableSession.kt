@@ -4,7 +4,6 @@ import com.example.andromacs.core.emacs.ClockTableParams
 import com.example.andromacs.core.emacs.EmacsClocktableLoad
 import com.example.andromacs.core.emacs.EmacsClocktableSource
 import com.example.andromacs.core.emacs.EmacsEngine
-import com.example.andromacs.core.emacs.NoopEmacsEngine
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.buffer.ClocktableSnapshot
@@ -41,10 +40,7 @@ enum class ClocktableBlock {
  * user input and never reaches the UI/journal (S-016 §9, ADR-0013).
  */
 enum class ClocktableProblem {
-    /** No engine configured — the request is NOT sent (FR-C2.4). */
-    ENGINE_REQUIRED,
-
-    /** Engine configured but not AVAILABLE — the request is NOT sent. */
+    /** Engine not AVAILABLE — the request is NOT sent. */
     ENGINE_UNAVAILABLE,
 
     /** The engine did not answer within the budget (FR-C2.3). */
@@ -154,8 +150,8 @@ class ClocktableSession(
             ClocktableScope.ALL -> ClockTableParams.SCOPE_ALL
         }
         val src = source
-        if (src == null || engine() is NoopEmacsEngine) {
-            _state.update { it.copy(problem = ClocktableProblem.ENGINE_REQUIRED) }
+        if (src == null) {
+            _state.update { it.copy(problem = ClocktableProblem.ENGINE_UNAVAILABLE) }
             return
         }
         _state.update { it.copy(phase = ClocktablePhase.RUNNING, problem = null) }

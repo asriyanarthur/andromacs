@@ -8,8 +8,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertIsNot
-import kotlin.test.assertNotSame
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -105,105 +103,6 @@ class EmacsEngineFactoryTest {
         }
 
         assertIs<NoopEmacsEngine>(EmacsEngineFactory.create(config(), launcher))
-    }
-
-    @Test
-    fun `provider keeps a running engine when config is unchanged`() = runBlocking<Unit> {
-        val launcher = RecordingLauncher()
-        val config = config()
-        val provider = EmacsEngineProvider(config) { EmacsEngineFactory.create(it, launcher) }
-        provider.reconfigure(config)
-
-        val running = provider.engine.value
-        assertEquals(false, provider.reconfigure(config))
-        assertSame(running, provider.engine.value)
-        assertEquals(1, launcher.specs.size)
-        provider.close()
-    }
-
-    @Test
-    fun `provider starts an engine that is not running even with an unchanged config`() = runBlocking<Unit> {
-        var fail = true
-        val launcher = RecordingLauncher()
-        val config = config()
-        // The first attempt failed, like a start before the data tree is ready.
-        val provider = EmacsEngineProvider(config) {
-            if (fail) throw IllegalStateException("not unpacked yet")
-            EmacsEngineFactory.create(it, launcher)
-        }
-        assertIs<NoopEmacsEngine>(provider.engine.value)
-        fail = false
-
-        assertEquals(true, provider.reconfigure(config))
-
-        assertIsNot<NoopEmacsEngine>(provider.engine.value)
-        assertEquals(1, launcher.specs.size)
-    }
-
-    @Test
-    fun `provider replaces and shuts down the previous engine on change`() = runBlocking<Unit> {
-        val created = mutableListOf<RecordingEngine>()
-        val provider = EmacsEngineProvider(config()) {
-            RecordingEngine("engine-${created.size + 1}").also(created::add)
-        }
-
-        val first = created.single()
-        assertEquals(
-            true,
-            provider.reconfigure(config().copy(clientConfig = EmacsClientConfig(maxPending = 5))),
-        )
-
-        assertEquals(2, created.size)
-        assertNotSame(first, provider.engine.value)
-        assertSame(created[1], provider.engine.value)
-        assertEquals(1, first.shutdowns)
-
-        provider.close()
-        assertEquals(1, created[1].shutdowns)
-        assertIs<NoopEmacsEngine>(provider.engine.value)
-    }
-
-    @Test
-    fun `provider restart recreates the engine even with an unchanged config`() = runBlocking<Unit> {
-        val created = mutableListOf<RecordingEngine>()
-        val provider = EmacsEngineProvider(config()) {
-            RecordingEngine("engine-${created.size + 1}").also(created::add)
-        }
-
-        val first = provider.engine.value
-        assertEquals(true, provider.restart())
-
-        assertEquals(2, created.size)
-        assertNotSame(first, provider.engine.value)
-        assertSame(created[1], provider.engine.value)
-        assertEquals(1, created[0].shutdowns)
-        provider.close()
-    }
-
-    @Test
-    fun `provider creation failure exposes noop instead of throwing`() = runBlocking<Unit> {
-        val provider = EmacsEngineProvider(config()) {
-            throw IllegalStateException("boom")
-        }
-
-        assertIs<NoopEmacsEngine>(provider.engine.value)
-        assertTrue(provider.reconfigure(config().copy(allowedRoot = root.resolve("mirror"))))
-        assertIs<NoopEmacsEngine>(provider.engine.value)
-    }
-
-    private class RecordingEngine(
-        private val name: String,
-        private val delegate: EmacsEngine = NoopEmacsEngine(),
-    ) : EmacsEngine by delegate {
-
-        var shutdowns = 0
-
-        override suspend fun shutdown(timeout: Duration): EngineResult<AckResult> {
-            shutdowns++
-            return delegate.shutdown(timeout)
-        }
-
-        override fun toString(): String = name
     }
 
     @Test

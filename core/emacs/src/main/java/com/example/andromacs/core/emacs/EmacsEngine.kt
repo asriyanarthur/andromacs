@@ -1,6 +1,7 @@
 package com.example.andromacs.core.emacs
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -19,18 +20,29 @@ sealed interface EngineResult<out T> {
 }
 
 /**
- * Optional Org semantic engine (S-008, docs/09).
+ * Org semantic engine (S-008, docs/09). Emacs is mandatory and always on
+ * (ADR-0024): the engine starts with the app and restores itself after a
+ * process death (S-063).
  *
  * The interface is typed on the T-041 protocol models. It lives in the pure
  * JVM `:core:emacs` module; Android/transport implementations are added later.
  * `availability` is a Flow so a client can observe STARTING/UNAVAILABLE without
- * blocking base scenarios (ADR-0005).
+ * blocking base scenarios.
  */
 interface EmacsEngine {
 
     val availability: Flow<EngineAvailability>
 
     val protocolVersion: String
+
+    /**
+     * Makes the engine ready for a call, restoring it when it is not running
+     * (S-063 FR-3.1). The default implementation returns the current state
+     * without waiting; the engine holder overrides it with the restore rules.
+     * Callers with a timeout budget invoke it inside their own timeout
+     * (S-063 FR-3.4).
+     */
+    suspend fun awaitAvailability(): EngineAvailability = availability.first()
 
     suspend fun hello(timeout: Duration = DEFAULT_TIMEOUT): EngineResult<HelloResult>
 

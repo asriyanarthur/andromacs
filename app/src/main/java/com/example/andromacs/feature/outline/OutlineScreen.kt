@@ -2552,9 +2552,9 @@ private fun EngineQueryDialog(
                     )
 
                     OutlineQueryState.Unavailable -> Text(
-                        // T-092 (S-016 FR-7): the agenda wording is reused —
-                        // «Включите Emacs-движок в настройках».
-                        text = stringResource(R.string.agenda_query_engine_required),
+                        // S-063 FR-5: the engine is always on; unavailable
+                        // means it did not answer, not that it is switched off.
+                        text = stringResource(R.string.outline_query_failed),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
