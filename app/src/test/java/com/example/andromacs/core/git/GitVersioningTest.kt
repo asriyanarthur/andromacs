@@ -269,6 +269,27 @@ class GitVersioningTest {
         assertEquals("settings", error.attributes["operation"])
     }
 
+    @Test
+    fun `unavailable history reports failure for lookups and reset`() = runTest {
+        // T-346 (ревью F-2): the read/repair API answers Failed as a value when
+        // the history is unavailable — the perf records follow the value.
+        settings.settings = settings.settings.copy(gitHistoryEnabled = false)
+        val versioning = gitVersioning()
+
+        assertTrue(versioning.history("notes.org") is HistoryResult.Failed)
+        assertTrue(versioning.content("notes.org", "HEAD") is ContentResult.Failed)
+        assertTrue(versioning.resetHistory() is CommitResult.Failed)
+
+        val timings = log.recentRecords().filterIsInstance<LogRecord.Timing>()
+        assertEquals(
+            listOf("perf.git.history", "perf.git.content", "perf.git.commit"),
+            timings.map { it.name },
+        )
+        assertTrue(timings.all { it.outcome == TimingOutcome.FAILURE })
+        // Unavailable by design is not an error event.
+        assertTrue(log.recentRecords().filterIsInstance<LogRecord.Event>().isEmpty())
+    }
+
     /** T-346: fake history with a programmable result for every operation. */
     private class FakeHistory(
         val commitResult: CommitResult = CommitResult.NothingToCommit,
