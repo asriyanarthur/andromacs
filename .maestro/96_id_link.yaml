@@ -46,17 +46,23 @@ name: "96 id-ссылки: переход через индекс Room (T-234, S
     timeout: 60000
 
 # Состояние: drawer открыт поверх повестки; список .org (включая
-# id-source.org/id-target.org T-234) — прокручиваем к источнику.
+# id-source.org/id-target.org T-234) — берём источник ФИЛЬТром.
 # T-249 (S-043 FR-13): «☰» повестки убран — drawer открывается свайпом
 # (паттерн флоу 70; старт не у края — системный жест «Назад»).
+# M-1 (ревью P-007, шард-гейт): scrollUntilVisible по drawer'у с секцией
+# «Буферы» скроллил не тот контейнер (состояние буферов зависит от шарда) —
+# канон T-240 (флоу 37/87): фильтр панели, без скролла двух контейнеров.
 - swipe:
     start: "10%, 50%"
     end: "90%, 50%"
     duration: 500
-- scrollUntilVisible:
-    element:
-      text: "id-source\\.org"
-    direction: DOWN
+# Поле фильтра — по testTag (канон флоу 100): placeholder-текст исчезает,
+# когда поле непустое (повторный вход помнит запрос, T-240).
+- tapOn:
+    id: "drawer-filter"
+- inputText: "id-source"
+- extendedWaitUntil:
+    visible: "id-source.org"
     timeout: 20000
 # Состояние: id-source.org открыт в outline; заголовки и тело со ссылками видны.
 - tapOn: "id-source.org"
@@ -97,14 +103,18 @@ name: "96 id-ссылки: переход через индекс Room (T-234, S
 # Состояние: источник открыт повторно (новый ViewModel; индекс уже построен).
 # T-249 (S-043 FR-13): «☰» повестки убран — drawer открывается свайпом
 # (паттерн флоу 70; старт не у края — системный жест «Назад»).
+# M-1: повторный вход — тот же фильтр-канон (поле помнит запрос, T-240;
+# очищаем и вводим заново — самодостаточность без опоры на память поля).
 - swipe:
     start: "10%, 50%"
     end: "90%, 50%"
     duration: 500
-- scrollUntilVisible:
-    element:
-      text: "id-source\\.org"
-    direction: DOWN
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
+- inputText: "id-source"
+- extendedWaitUntil:
+    visible: "id-source.org"
     timeout: 20000
 - tapOn: "id-source.org"
 - extendedWaitUntil:
