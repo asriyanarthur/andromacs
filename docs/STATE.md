@@ -22,7 +22,7 @@
   (isearch clocktable) и [T-334](tasks/T-334-editor-motion-windowed.md)
   (C-n/C-p через пустые строки); ревью —
   [пакет](reviews/M81-S-060-input-layer-review.md), [дельты](reviews/T-333-T-334-round3-review.md).
-  Дальше: M83 (S-061) — T-351 закрыт, [T-352](tasks/T-352-agenda-outline-buffer.md) в работе (повестка зелёная 136/136, круг 3 исправил page-дефект; outline/Maestro впереди); M84 (S-062).
+  Дальше: M83 (S-061) — T-351 закрыт, [T-352](tasks/T-352-agenda-outline-buffer.md) реализация завершена (круг 4: повестка+outline на буфере, outline Robolectric 84/84, instrumented 138/138, Maestro 9/9; код не закоммичен — visual sanity + ревью + коммит впереди); M84 (S-062).
 - **P-008 закрыт кодом, M82 ждёт dogfood** («ок» 2026-12-09): T-347…T-350
   закрыты, гейт/деплой `52e633f` (T-349); спека
   [S-063](specs/S-063-emacs-always-on.md), [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md).

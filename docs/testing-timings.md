@@ -49,6 +49,10 @@
 | 2026-12-09 | T-352 круг 3: connected точечно 2 page-теста (фикс) | 13 с | 19:1x | 2/2 | page_ctrlV + d12 после фикса SCROLL_UP/DOWN-резолва |
 | 2026-12-09 | T-352 круг 3: connected R-INSTR 5 классов повестки (136) | **2 м 04 с** | 19:1x | 136/0 | AgendaScreen/CursorFocus/FocusRestoration/KeysReviewRepro/SharedKillRing |
 | 2026-12-09 | T-352 круг 3: unit `:app` + `:core:editor` тёплый | 15 с | 19:2x | green | после фикса main (onHostCommand) |
+| 2026-12-09 | T-352 круг 4: unit outline Robolectric (84) + JVM повестки, тёплый | 11 с | 19:3x | 84/0 + agenda green | +5 буферных тестов; extract BufferRowVisuals без регресса |
+| 2026-12-09 | T-352 круг 4: connected R-INSTR 6 классов (138: повестка 136 + outline 2 IME) | **2 м 14 с** | 19:4x | 138/0 | тёплый эмулятор; outline OutlineScreenTest не тронут |
+| 2026-12-09 | T-352 круг 4: Maestro точечный 00,35,39,39a,39b,80,87,98,fold_persist (заход 1, doubleTapOn) | ~3 м | 19:38 | 4/9 | doubleTapOn не распознаётся Compose combinedClickable → 5 FAIL |
+| 2026-12-09 | T-352 круг 4: Maestro точечный (заход 2, tapOn+pressKey ENTER) | ~3 м | 19:49 | **9/9** | урок: doubleTapOn→tapOn+RET; pending/long-press/occur не тронуты |
 | 2026-12-08 | unit `:app` чистый (1272) | ~5 мин | 16:54 | 1272/0 | `--rerun-tasks`, тёплый демон |
 | 2026-12-08 | компиляция `compileDebugKotlin` (тёплая) | 2–4 с | — | OK | инкрементальная |
 | 2026-12-08 | `check.sh` (тёплый) | ~1 мин | — | SUCCESS | JVM+lint+assemble, кэш |

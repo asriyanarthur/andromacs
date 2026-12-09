@@ -1,7 +1,7 @@
 # T-352: Повестка и outline на буфере — point/mark, тап, спаны
 
 - **ID:** T-352
-- **Статус:** `in-progress` (круг 3: 2 page-дефекта ИСПРАВЛЕНЫ — C-v/M-v больше не резолвятся как движения, harness d12 reanchor-ит point; повестка зелёная; outline/Maestro впереди — см. «Точка возобновления»)
+- **Статус:** `in-progress` (круг 4: OUTLINE + Maestro РЕАЛИЗОВАНЫ и зелёные — outline Robolectric 84/84, instrumented 138/138, Maestro 9/9 точечно; код в рабочем дереве НЕ закоммичен; впереди visual sanity + независимое ревью + коммит — см. «Точка возобновления»)
 - **Milestone / связь:** M83 / [S-061](../specs/S-061-buffer-lists.md) FR-2…FR-5, FR-7
 - **Движок (R-ENGINE):** `нативно`
 
@@ -71,13 +71,21 @@
 | 2026-12-09 | **Круг 1 (primary, qwen4max): буферная модель повестки реализована, JVM зелёные.** См. «Точка возобновления» ниже. Instrumented-миграция повестки частично, outline/Maestro не начаты. Круги: 1 (не завершён). |
 | 2026-12-09 | **Круг 2 (primary, qwen4max): instrumented-миграция повестки ЗАВЕРШЕНА, androidTest компилируется, 134/136 зелёные.** Мигрированы `AgendaScreenTest` (курсор/регион/recenter/ime/week + `itemTap`→doubleClick + `mxHeadingCommand`→waitUntil), `AgendaFocusRestorationTest`, `KeysReviewReproTest` (harness/lineOf/d13), `SharedKillRingFlowTest` (символьный регион: +1 `n` на каждый ассерт строки). ОСТАЛИСЬ 2 page-теста (дефекты миграции круга 1, см. ниже). Outline/Maestro не начаты. Круги: 2 (не завершён; причина доп. круга — дефект). |
 | 2026-12-09 | **Круг 3 (primary, qwen4max): 2 page-дефекта ИСПРАВЛЕНЫ, повестка 136/136 зелёная.** Корень: ветка резолва движений в `AgendaScreen.onHostCommand` перехватывала C-v/M-v как `EmacsMotion.SCROLL_UP/DOWN` ( point на pageLines=1), минуя `pageCursor` (скролл окна + кламп + журнал, S-058 FR-3) — реальный дефект, не флаки. Фикс main: исключить SCROLL_UP/DOWN из резолва движений. Фикс теста d12: harness reanchor-ит point по identity при reload (зеркало VM). `page_ctrlV…` усилен стражем «страница ≥ половины окна» + «M-v сохраняет point». Прогон: точечно 2/2, полный R-INSTR 5 классов **136/136** (2 м 04 с), JVM `:app`+`:core:editor` зелёные (15 с). Outline/Maestro не начаты. Круги: 3 (не завершён; причина доп. круга — дефект). |
+| 2026-12-09 | **Круг 4 (primary, qwen4max): OUTLINE + Maestro РЕАЛИЗОВАНЫ, всё зелёное.** Outline: буфер из flatten raw-slices (`ListBuffer`), point/mark/goalColumn/меню hoisted в `OutlineScreen`, движения + C-SPC/M-w/RET в `onHostCommand` (SCROLL_UP/DOWN исключены из резолва → `pageCursor`, урок круга 3), тап→point / двойной→меню, спаны point/региона со сдвигом «…», баннер региона в символах, `killRing` проведён через `OutlineRoute`→AppRoot. `withPointRegionSpans`/`tapColumn` вынесены в `ui/list/BufferRowVisuals.kt` (общие с повесткой). Maestro: `doubleTapOn` НЕ распознаётся Compose `combinedClickable` (тайминг между тапами) → миграция на **одиночный `tapOn` (ставит point) + `pressKey: ENTER`** (RET открывает меню/файл; план это санкционирует). Pending/long-press/occur/заголовки секций не тронуты. Прогоны: outline Robolectric **84/84** (+5 новых буферных тестов, 6 меню-тапов→doubleClick, pending→waitUntil), JVM повестки зелёные, instrumented **138/138** (повестка 136 + outline 2 IME, 2 м 14 с), Maestro **9/9** точечно (00,35,39,39a,39b,80,87,98,fold_persist). Код НЕ закоммичен (visual sanity + ревью впереди). Круги: 4 (не завершён; причина доп. круга — объём: outline/Maestro — отдельные этапы плана). |
 
-## Точка возобновления (2026-12-09, круг 1 — НЕ завершён)
+## Точка возобновления (2026-12-09, круг 4 — реализация ЗАВЕРШЕНА, не закоммичено)
 
-> Дерево: `main` + JVM компилируются и зелёные; **androidTest НЕ компилируется**
-> (миграция instrumented не завершена). НЕ коммитить КОД до зелёного androidTest.
-> Handoff-документы зафиксированы отдельным docs-коммитом; код T-352 — в рабочем
-> дереве (не закоммичен), продолжать в том же каталоге.
+> Дерево: `main` + JVM + androidTest компилируются и зелёные; outline Robolectric
+> **84/84**, instrumented **138/138**, Maestro **9/9** точечно. КОД T-352 в рабочем
+> дереве НЕ закоммичен — продолжать в том же каталоге. Перед коммитом кода:
+> visual sanity (UI) + независимое ревью (R-REVIEW-IND). Handoff-документы —
+> отдельным docs-коммитом. Worktree нет.
+>
+> **Следующие шаги:** (1) visual sanity outline/повестки; (2) независимое ревью
+> (спека S-061 + контракт T-352 + diff); (3) коммит кода+docs; (4) T-353
+> (occur/clocktable/поиск/версия), затем T-354 гейт M83 (перф/visual/Maestro 43/43/
+> деплой/dogfood + ревью пакета). Урок Maestro: `doubleTapOn` не работает с Compose
+> `combinedClickable` → `tapOn` + `pressKey ENTER` (см. «Осталось», п.7).
 
 ### Готово и проверено ✅
 
@@ -170,21 +178,30 @@
      классов — см. историю круга 3. **Урок для OUTLINE:** его `onHostCommand` (план п.4)
      тоже НЕ должен резолвить SCROLL_UP/DOWN как движения — у outline свой `pageCursor`
      (OutlineScreen ~1194); повторить исключение, иначе тот же дефект.
-6. **Outline** (main + `OutlineScreenRobolectricTest` ~12 тап-тестов): буфер из
-   flatten raw-slices видимых строк (`OutlineFaceText.rawSlice`, БЕЗ ellipsis в
-   тексте буфера; сдвиг «…» +1 на `slice[0].length` для свёрнутых строк учитывать
-   в тап→offset и спанах). point/mark hoisted (VM или экран). `outlineKeymap`:
-   добавить движения + set-mark-command/kill-ring-save/ret. Одиночный тап→point,
-   двойной→меню строки (`refileMenuOpen`), long-press→сужение (не трогать),
-   pending-тап→команда (не трогать). Спаны point/региона в `rawRow`. `M-w`→kill-ring.
-   Баннер региона (AC-2). Убрать `ListCursor`-потребителей (их нет — outline не
-   использовал курсор).
-7. **Maestro**: одиночный тап строк → doubleTapOn/RET. Флоу: `80` (повестка
-   «Задача из прошлого»), `35`/`39`/`fold_persist`/`98` (outline-строки → меню).
-   Pending-тапы (`39a`, `98` после pending-команды) — одиночный тап СОХРАНИТЬ.
-   Заголовки секций `75`/`85` НЕ трогать. `doubleTapOn` в репо ещё нет (новый
-   синтаксис). Точечный прогон `--only 00,<затронутые>`.
-8. Независимое ревью пакета M83 (R-REVIEW-IND) перед закрытием.
+6. **Outline — РЕАЛИЗОВАН кругом 4 ✅** (main + `OutlineScreenRobolectricTest`):
+   буфер из flatten raw-slices (`ListBuffer`, БЕЗ ellipsis), point/mark/goalColumn/
+   меню hoisted в `OutlineScreen`; `outlineKeymap` + движения/C-SPC/M-w/RET;
+   `onHostCommand` резолвит движения (SCROLL_UP/DOWN исключены → `pageCursor`);
+   тап→point, двойной→меню, long-press/pending не тронуты; спаны point/региона
+   со сдвигом «…» (прямой/обратный); баннер региона в символах; `killRing` проведён.
+   `withPointRegionSpans`/`tapColumn` → `ui/list/BufferRowVisuals.kt` (общие).
+   Тесты: 6 меню-тапов→`doubleClick`, pending→`waitUntil`, +5 новых буферных
+   (тап→point/RET/двойной→меню/M-w→killRing/баннер/no-mark). **84/84 зелёные.**
+7. **Maestro — РЕАЛИЗОВАН кругом 4 ✅, 9/9 точечно.** УРОК: `doubleTapOn`
+   (Maestro 2.10.0) НЕ распознаётся Compose `combinedClickable` — интервал между
+   тапами вне double-tap window, меню/файл не открываются. Робастная миграция
+   (план санкционирует RET): **одиночный `tapOn` (ставит point) + `pressKey: ENTER`**
+   (RET открывает меню строки / файл повестки). Флоу: `35`/`39`/`fold_persist`/`98`
+   (outline→меню), `80` (повестка→файл). Pending-тапы (`39a`/`39b`/`87`/`98` после
+   pending-команды) — одиночный тап СОХРАНЁН (extendedWaitUntil покрывает задержку
+   onClick). Long-press (`36`/`50`/`107`), occur-строки (`99`, T-353 не мигрирован),
+   заголовки секций `75`/`85` — НЕ тронуты. Прогон `--only 00,35,39,39a,39b,80,87,98,fold_persist`.
+8. **ОСТАЛОСЬ перед закрытием T-352:** (а) visual sanity (UI-изменения: спаны/
+   баннеры/жесты outline) — `scripts/visual-sanity.sh`, анализ light/dark;
+   (б) независимое ревью (R-REVIEW-IND) — L-задача; вход ревьюеру: спека S-061 +
+   контракт T-352 + `git diff` рабочего дерева (код НЕ закоммичен); (в) коммит КОДА
+   (только зелёным — уже зелёное) + docs. Деплой/полный гейт — на T-354 (M83).
+9. Независимое ревью пакета M83 (R-REVIEW-IND) перед закрытием milestone (T-354).
 
 ### Паттерны миграции тестов (установлены в круге 1)
 
@@ -211,7 +228,38 @@
   тегам клампится в начало/конец строки.
 - `regionText`/`rowTexts` больше не принимают faces (текст буфера palette-independent).
 
-### ПЛАН OUTLINE (разведка круга 2 — НЕ реализовано)
+### Решения/интерпретации круга 4 — outline (для ревью)
+
+- **point/mark/буфер/меню hoisted в `OutlineScreen`** (не в VM): экран владеет
+  `rows`/`rawText`/`listState`, поэтому буфер (`ListBuffer` из flatten raw-slices)
+  и проекция `rowStartOffsets` строятся там; `OutlineContent`/`OutlineRow` получают
+  их параметрами. Пересборка только при смене `rows`/`rawText` (NFR-1). Reanchor
+  при пересборке — clamp point + mark снять (S-061 §8; identity-reanchor повестки
+  не переносится — у outline нет строкового курсора-предшественника).
+- **M-w: point = конец копии** (`bounds.second`) — строго S-059 FR-4 / S-061 FR-3.
+  **Нюанс для ревью:** region = `[mark, point]`, point всегда один из концов. При
+  прямом выделении (mark < point) point УЖЕ конец копии — движение не нужно; при
+  обратном (mark > point) конец = mark. Outline явно ставит `point = max` (верно
+  для обоих). `AgendaScreen.copyRegionCommand` (круги 1–3) point НЕ двигает —
+  корректно для прямого выделения (тесты `SharedKillRingFlowTest` идут прямо),
+  обратный случай не покрыт. Расхождение минорное; проверить в ревью пакета
+  (outline реализован по спеке, повестку не трогали — R-DISCIPLINE).
+- **Текст буфера outline — БЕЗ ellipsis** (`slice.joinToString("\n")`); «…» только
+  в display (`rawRow`). Спаны point/региона: slice→display ПРЯМОЙ сдвиг (+1 после
+  `slice[0].length`), тап→offset ОБРАТНЫЙ (−1). Регион: start по `shiftStart`
+  (>= offset), end по `shiftEnd` (> offset) — как faces/links в `rawRow`.
+- **Меню hoisted** (`menuRowLine: Int?`): RET и двойной тап открывают меню строки
+  под point; `DropdownMenu` остаётся в `OutlineRow` (якорь строки), expanded по
+  совпадению startLine. При смене данных меню исчезнувшей строки закрывается.
+- **Журнал outline пишет KeyHost** (`journalCommands=true`, `ui.outline.key`) —
+  в отличие от повестки (journalCommands=false, ручной журнал). Новые команды
+  (движения/set-mark/kill-ring-save/ret) журналируются хостом автоматически;
+  ручной журнал в `onHostCommand` outline НЕ добавлен (без дублей).
+- **Maestro:** `doubleTapOn` не работает с Compose `combinedClickable` →
+  `tapOn`+`pressKey ENTER` (см. «Осталось» п.7). Это НЕ дефект реализации outline
+  (Compose-тест `doubleClick()` зелёный 84/84) — ограничение тайминга Maestro.
+
+### ПЛАН OUTLINE (разведка круга 2 — РЕАЛИЗОВАН кругом 4; оставлен как карта кода)
 
 > Карта кода проверена кругом 2. Строка outline — МНОГОСТРОЧНЫЙ raw-slice
 > (заголовок + planning + drawers + body + таблицы), не одна строка как в повестке.
