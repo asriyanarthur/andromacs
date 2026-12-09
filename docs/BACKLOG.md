@@ -18,6 +18,13 @@
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
 | [T-349](tasks/T-349-emacs-always-on-gate.md) тесты, флоу, полный гейт, деплой пакета | [S-063](specs/S-063-emacs-always-on.md) FR-7, гейт | M82 | in-progress |
+| [T-351](tasks/T-351-listbuffer-core.md) ListBuffer — модель буфера списка | [S-061](specs/S-061-buffer-lists.md) FR-1 | M83 | todo |
+| [T-352](tasks/T-352-agenda-outline-buffer.md) повестка и outline на буфере | [S-061](specs/S-061-buffer-lists.md) FR-2…FR-5 | M83 | todo |
+| [T-353](tasks/T-353-occur-clocktable-search-version.md) occur/clocktable/поиск/версия на буфере | [S-061](specs/S-061-buffer-lists.md) FR-2, FR-5, FR-6 | M83 | todo |
+| [T-354](tasks/T-354-m83-gate.md) гейт M83, деплой, dogfood | [S-061](specs/S-061-buffer-lists.md) гейт | M83 | todo |
+| [T-355](tasks/T-355-agenda-schedule-deadline.md) повестка: `s`/`d` через save-pipeline | [S-062](specs/S-062-agenda-keymap-parity.md) FR-1, FR-3 | M84 | todo |
+| [T-356](tasks/T-356-agenda-ret-parity.md) повестка: RET-варианты, паритет M-x | [S-062](specs/S-062-agenda-keymap-parity.md) FR-2, FR-4 | M84 | todo |
+| [T-357](tasks/T-357-m84-gate.md) гейт M84, деплой, dogfood | [S-062](specs/S-062-agenda-keymap-parity.md) гейт | M84 | todo |
 
 > Пакет P-007 «ускорение тестов, этап 2» **закрыт 2026-12-09**: все задачи
 > T-338…T-344 + дефект T-345; ревью 0 blocker/2 major/12 minor — M-1/M-2
@@ -72,7 +79,7 @@
 (`accepted`), задачи T-347…T-350 созданы (R-TASK), реализация идёт.
 Реализация [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md) — Emacs всегда
 включён. Порядок работ (владелец, 2026-12-09: «порядок определи сам»;
-выбрано primary): T-346 → P-008 → фазы B/C
+выбрано primary): T-346 → P-008 → фазы B/C (M83 = S-061, M84 = S-062)
 [P-006](proposals/P-006-everything-is-a-buffer.md) (спеки S-061/S-062 — по
 решениям proposal; номера milestone — после M82).
 M75 (T-303) закрыт 2026-12-05 («принимаю»);
