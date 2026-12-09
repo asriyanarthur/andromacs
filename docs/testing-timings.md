@@ -42,6 +42,9 @@
 | 2026-12-09 | T-354 круг 2: JVM outline + мутация guard ×2 | 7–12 с | 23:4x | red→green | мутационный контроль D-4: без guard красный |
 | 2026-12-09 | T-354 круг 2: JVM полный + connected OutlineScreenTest (2) | 29 с | 23:5x | green | после hoist-отката и guard пустого буфера |
 | 2026-12-09 | T-354: Maestro точечный 00,30b,39 / 00,30b после фиксов | 2 м 19 с / 1 м 44 с | 23:5x | 3/3 | 39 PASS (D-4), 30b PASS (фильтр drawer, п.37) |
+| 2026-12-10 | **T-354 гейт 2: connected-shard ×2** (456) | ~4,5 мин | 00:02 | 455/1 → изолир. 2/2 | EditorWindowedNarrowedTest «прогулка»: SnapshotStateObserver multithreaded (editor вне diff M83) — environmental под шард-нагрузкой; изолированно зелёный (39 с) |
+| 2026-12-10 | **T-354 гейт 2: Maestro шардинг ×2** (43) | ~18 мин параллельно | 00:20 | 42/43 → ретрай 00,70 2/2 | 70 (шард 1) — п.34/37 drawer под нагрузкой; check-90 PASS (шард 2) |
+| 2026-12-10 | T-354 перф-сценарии (тихий 1 эмулятор, zz3–zz7) | ~4 мин | 00:28 | — | outline.load 400k **83 мс** / flatten 3; agenda.query тёплый 53–86 (холодный 175–180); search.query 49; occur.scan 400k **41 мс** (matches=1000 truncated); clock/table 28 мс; scroll6: outline400k 907 мс / agenda1413 1010 мс; Java Heap 400k 23 004 КБ, PSS 186 775 КБ |
 | 2026-12-09 | unit `:app` полный (1355–1360), тёплый | **15 с** green; 56 с–1 м 43 с с падениями до фикса | 15:3x | 1360/0 | до фикса Robolectric-мусор от always-on распаковки (T-347) давал падения и ×4 время |
 | 2026-12-09 | unit `:core:emacs` (151→160) | ~4–6 с | 16:5x | 160/0 | +EmacsEngineProviderTest 14 (T-348) |
 | 2026-12-09 | unit `:core:editor` ListBufferTest (6) | ~1–2 с | 16:0x | 6/0 | T-351, мутационный контроль 5/6 красных |
