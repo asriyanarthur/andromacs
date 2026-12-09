@@ -37,6 +37,13 @@
 | 2026-12-10 | T-359: cargo test org-parser (вкл. reparse-инвариант) | ~40 с | 01:4x | 21/0 | +2 scanner-теста; golden/reparse зелёные |
 | 2026-12-10 | T-359: JVM :core:parser+:core:editor+:app | ~1 м (сборка host-либы) + 1 с | 01:4x | green | +OrgDocumentReaderTest merged-planning страж (7/7) |
 | 2026-12-10 | T-355/T-359: Maestro точечный 00,81 (с пересборкой APK) | флоу 81 **26.9 с** | 01:45 | 2/2 PASS | перф s/d: index-pass 11–13 мс, agenda.query 32–34 мс, команда→обновление ≈3 с (с UI-латентностью Maestro); бюджет как у `t` (NFR-1) |
+| 2026-12-10 | M84 круг 2 (ревью): cargo test + JVM :app/:core:parser | ~40 с + 16 с | 02:0x | green | +6 Rust-ассертов, merged-reparse, мутационный паритет-страж |
+| 2026-12-10 | M84 круг 2: connected R-INSTR AgendaScreenTest+AgendaCursorFocusTest | 2 м 18 с | 02:0x | 127/0 | +3 теста журнала/no-op/empty после фиксов m-2/m-5 |
+| 2026-12-10 | M84 круг 2: Maestro точечный 00,81 (финальный APK, ассерт 2019) | ~3 м (сборка+флоу) | 02:04 | 2/2 PASS | M-2 страж read-пути подтверждён |
+| 2026-12-10 | M84: visual sanity справка+палитра light/dark (zz1/zz2 scratch) | ~2 м | 01:5x | PASS | раздел «Клавиши» и org-agenda-* читаемы в обоих режимах |
+| 2026-12-10 | **T-357 гейт: check.sh** тёплый | ~1 м | 02:09 | SUCCESS | JVM+lint+assembleDebug |
+| 2026-12-10 | **T-357 гейт: connected-shard ×2 холодный** (253+217=470) | ~4,5 мин wall (255.2+203.7 с шардов) | 02:14 | 470/0 | RAM free 69→49→51%; EXPECTED_TOTAL 470 сходится |
+| 2026-12-10 | **T-357 гейт: Maestro шардинг ×2** (23+22=45 прогонов, 44 флоу) | ~19 мин параллельно | 02:35 | 44/44 | флоу 81 PASS (шард 2); check-90 FAIL=0, пост-проверки 90 PASS; agenda.query тёплый 56–83 мс (база M83 53–86), холодный 330 мс под шард-нагрузкой (п.11) |
 | 2026-12-09 | T-354 круг 1: check.sh тёплый | 1 м 10 с | 22:4x | SUCCESS | JVM+lint+assemble, кэш |
 | 2026-12-09 | T-354: visual sanity повестка light/dark (`visual-sanity.sh`) | 15 с | 22:43 | PASS | спан point виден в обоих режимах |
 | 2026-12-09 | T-354: Maestro точечный 00,30,105 (visual-подводка) | 2 м 04 с | 22:46 | 3/3 | outline/clocktable сняты zz-флоу + adb (scratch вне сьюта) |

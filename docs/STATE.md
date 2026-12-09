@@ -7,12 +7,14 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-10 (M82 и M83 закрыты — dogfood п.1–7 подтверждены; R-DEBT = 0; далее M84 по команде владельца).
+> Дата последнего обновления: 2026-12-10 (M84 гейт зелёный + деплой; dogfood ожидается — R-DEBT = 1).
 
 ## Сейчас
 
-- **M79 закрыт 2026-12-07 («ок» по dogfood):** S-058 — [архив](history/milestones/M79.md),
-  [ревью](reviews/M79-M80-keys-isearch-review.md).
+- **M84 (S-062) гейт зелёный 2026-12-10, dogfood ожидается:** keymap повестки
+  s/d/RET/C-u RET + паритет M-x (T-355/T-356) + дефект парсера T-359; гейт/деплой —
+  [T-357](tasks/T-357-m84-gate.md), [архив](history/milestones/M84.md); ревью 0/2/10 — major закрыты ([отчёт](reviews/M84-S-062-review.md)).
+- **M79 закрыт 2026-12-07 («ок»):** S-058 — [архив](history/milestones/M79.md), [ревью](reviews/M79-M80-keys-isearch-review.md).
 - **M80 закрыт 2026-12-08 («работает»/«подтверждаю»):** mark/kill-ring S-059
   (T-314…T-324) + дефект dogfood [T-335](tasks/T-335-yank-narrowed-crash.md) —
   [архив](history/milestones/M80.md); гейт [T-336](tasks/T-336-m80-gate.md).
@@ -21,15 +23,15 @@
   T-333/T-334 закрыты, ревью — [пакет](reviews/M81-S-060-input-layer-review.md),
   [дельты](reviews/T-333-T-334-round3-review.md).
 - **M83 закрыт 2026-12-10 (dogfood п.1–7, «принимаю оба, закрывай»):** S-061,
-  T-351…T-354; гейт/деплой `87146e4` ([T-354](tasks/T-354-m83-gate.md)) —
-  [архив](history/milestones/M83.md). Далее M84 (S-062) — по команде владельца.
+  T-351…T-354; гейт/деплой `87146e4` ([T-354](tasks/T-354-m83-gate.md)) — [архив](history/milestones/M83.md).
 - **M82 закрыт 2026-12-10 (dogfood п.1–7 все подтверждены):** P-008,
   T-347…T-350 + T-358; гейт/деплой `52e633f` (T-349) — [архив](history/milestones/M82.md);
   спека [S-063](specs/S-063-emacs-always-on.md), [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md).
 - **Процесс (T-296, T-318…T-320):** быстрый режим убран (T-320) — тесты
   задачи обязательны, полный гейт — на пакет и по запросу; R-REVIEW-IND;
   субагенты разрешены; маршрутизация — R-DELEG/R-ESC/R-VARIANT/R-CTX/
-  R-PRE-REV/R-ARCH (модели — `.opencode/`). Долг (R-DEBT): 0 (M82/M83 закрыты).
+  R-PRE-REV/R-ARCH (модели — `.opencode/`). Долг (R-DEBT): 1 (M84 гейт зелёный,
+  dogfood ожидается).
 - **P-007 закрыт 2026-12-09:** JVM 26 с, connected ~5 мин, Maestro 43/43
   ~19 мин (шардинг ×2, host-GPU); ревью 0/2/12 — M-1/M-2 закрыты ([отчёт](reviews/P-007-test-speedup-review.md));
   деплой — [реестр](history/deployments.md); m-12 принят владельцем.
@@ -43,11 +45,11 @@
 
 | Milestone | Суть | Спека/ADR | Статус |
 |---|---|---|---|
+| M84 | Keymap повестки: командный паритет org-agenda (S-062, T-355/T-356 + T-359) | S-062 | гейт зелёный 2026-12-10 (connected 470/0, Maestro 44/44, check-90 PASS); dogfood ожидается — [архив](history/milestones/M84.md) |
 | M83 | Буферные списки: символьный point/mark на всех поверхностях (S-061, T-351…T-354) | S-061 | закрыт 2026-12-10 (dogfood п.1–7, «принимаю оба, закрывай») — [архив](history/milestones/M83.md) |
 | M82 | Emacs всегда включён + автоперезапуск (P-008, T-347…T-350, T-358) | S-063 | закрыт 2026-12-10 (dogfood п.1–7 все подтверждены) — [архив](history/milestones/M82.md) |
 | M81 | Единый слой ввода: P-006 фаза A (T-325…T-331; dogfood-дефекты → T-333/T-334) | S-060 | закрыт 2026-12-08 (dogfood п.1–7 подтверждены) — [архив](history/milestones/M81.md) |
 | M80 | mark/region, kill-ring, `M-w`/`C-y`/`M-y` по Emacs (T-314…T-324; дефект dogfood → T-335) | S-059 | закрыт 2026-12-08 («работает»/«подтверждаю»; гейт T-336) — [архив](history/milestones/M80.md) |
-| M79 | Emacs-клавиатура во всех режимах: слой/`M-x`, страницы, isearch, `M-s o` (T-310…T-313) | S-058 | закрыт 2026-12-07 («ок» по dogfood) — [архив](history/milestones/M79.md) |
 
 ## Инфраструктура и процесс (текущее)
 

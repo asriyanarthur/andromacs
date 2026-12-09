@@ -1,7 +1,9 @@
 # T-355: Повестка — `s`/`d` (SCHEDULED/DEADLINE) через save-pipeline
 
 - **ID:** T-355
-- **Статус:** `in-progress`
+- **Статус:** `done` (коммит `4a59106`; 2 круга — круг 2 закрыл ревью M84
+  M-2/m-2…m-6; JVM зелёные, instrumented 127/0 (2 класса), Maestro 00,81 — 2/2
+  дважды (до и после фиксов), visual PASS; полный гейт M84 — T-357)
 - **Milestone / связь:** M84 / [S-062](../specs/S-062-agenda-keymap-parity.md) FR-1, FR-3, FR-5
 - **Движок (R-ENGINE):** `нативно` (планирование — модель v1; запись — save-pipeline)
 

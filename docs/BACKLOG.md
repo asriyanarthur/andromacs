@@ -18,10 +18,15 @@
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
 
-| [T-355](tasks/T-355-agenda-schedule-deadline.md) повестка: `s`/`d` через save-pipeline | [S-062](specs/S-062-agenda-keymap-parity.md) FR-1, FR-3 | M84 | in-progress |
-| [T-356](tasks/T-356-agenda-ret-parity.md) повестка: RET-варианты, паритет M-x | [S-062](specs/S-062-agenda-keymap-parity.md) FR-2, FR-4 | M84 | in-progress |
-| [T-357](tasks/T-357-m84-gate.md) гейт M84, деплой, dogfood | [S-062](specs/S-062-agenda-keymap-parity.md) гейт | M84 | in-progress |
-| [T-359](tasks/T-359-planning-line-multi-keyword.md) парсер: несколько planning-ключей в строке (дефект гейта) | [S-062](specs/S-062-agenda-keymap-parity.md) AC-1 | M84 | in-progress |
+| [T-357](tasks/T-357-m84-gate.md) гейт M84, деплой, dogfood | [S-062](specs/S-062-agenda-keymap-parity.md) гейт | M84 | in-progress (гейт зелёный, dogfood ожидается) |
+
+- **T-355/T-356 закрыты 2026-12-10** (`4a59106`, 2 круга) — keymap повестки
+  `s`/`d`/RET/C-u RET + паритет M-x (S-062): [T-355](tasks/T-355-agenda-schedule-deadline.md),
+  [T-356](tasks/T-356-agenda-ret-parity.md); ревью M84 0/2/10 — major закрыты
+  ([отчёт](reviews/M84-S-062-review.md)).
+- **T-359 закрыт 2026-12-10** (`cf02f34`, 2 круга) — дефект гейта: парсер
+  терял второй planning-ключ строки (DEADLINE поверх SCHEDULED) —
+  [задача](tasks/T-359-planning-line-multi-keyword.md).
 
 > Пакет P-007 «ускорение тестов, этап 2» **закрыт 2026-12-09**: все задачи
 > T-338…T-344 + дефект T-345; ревью 0 blocker/2 major/12 minor — M-1/M-2
