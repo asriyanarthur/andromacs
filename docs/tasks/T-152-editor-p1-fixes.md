@@ -1,7 +1,8 @@
 # T-152: S-028 P1 — dirty из одного места, кэш editableText, дешёвый keystroke
 
 - **ID:** T-152
-- **Статус:** `implemented` (2026-11-14 — FR-1…FR-3, FR-5 реализованы;
+- **Статус:** `done` (закрыт вместе с M35 — [архив](../history/milestones/M35.md)).
+  2026-11-14 — FR-1…FR-3, FR-5 реализованы;
   `:core:editor` 158/158, `:app` 335/335, `assembleDebug` OK; гейт
   E2E/эмулятор и doc-закрытие — T-153)
 - **Milestone:** M35
@@ -91,6 +92,7 @@ M
 `serializedSize` в `EditorBuffer`, дешёвый `withEditableText`, `EditHistory` без
 `toBytes`; `knownDirty` из `EditorRoute`, `remember(buffer, window)` в
 `EditorContent`; новые тесты `EditorBufferCachingTest`; отчёт ниже |
+| 2026-12-09 | Статус в файле приведён к архиву: `done`, задача закрыта вместе с M35 |
 
 ## Отчёт (2026-11-14)
 

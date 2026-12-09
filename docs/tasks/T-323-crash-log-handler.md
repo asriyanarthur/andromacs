@@ -3,7 +3,8 @@
 > S-задача: перехватчик + проводка + JVM-тест.
 
 - **ID:** T-323
-- **Статус:** `in-progress`
+- **Статус:** `done` (закрыт вместе с M80 — 2026-12-08; проводка сработала
+  при разборе T-335 — [архив M80](../history/milestones/M80.md))
 - **Milestone / связь:** M80 (сопровождение dogfood) / [S-013](../specs/S-013-event-log-and-performance-counters.md) FR-5
 - **Движок:** `не применимо`
 
@@ -89,3 +90,4 @@ com.example.andromacs.feature.review.SharedKillRingFlowTest   # 1/1
 |---|---|
 | 2026-12-07 | Создано по итогам dogfood T-322 (краш без следов в журнале). Круги: 1; GLM-5.3. |
 | 2026-12-07 | Реализовано. JVM `:app` 1273/0; `SharedKillRingFlowTest` зелёный (route-level «повестка → редактор», plain+windowed). Попутно найдено: dogfood-крушение T-322 п.2 не воспроизводится ни в одном пути эмулятора — ждём `diagnostics.log`/`diagnostics-crash.log` с устройства. Круги: 1 (2 правки ожиданий теста: имя потока escape, сетка маршрутов в одном setContent); GLM-5.3. |
+| 2026-12-09 | Статус в файле приведён к архиву: `done`, задача закрыта вместе с M80 (2026-12-08) |
