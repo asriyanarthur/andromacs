@@ -1,96 +1,70 @@
-# HANDOFF — точка возобновления (2026-12-09; T-353 ЗАКРЫТ коммитом 48cbef9)
+# HANDOFF — точка возобновления (2026-12-10; T-354 ЗАКРЫТ коммитом 87146e4)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
-> [BACKLOG.md](BACKLOG.md), спеку [S-061](specs/S-061-buffer-lists.md) и
-> контракт [T-354](tasks/T-354-m83-gate.md) (§ «Вход пакетного ревью»).
-> Команда владельца для старта: «продолжай» / «проведи гейт M83».
-> Дерево чистое (после handoff-коммита), worktree нет. T-353 закрыт
-> (`48cbef9`): occur/clocktable/search на ListBuffer, версия — паритет T-316
-> без правок; ревью round 1 0/0/7 — D-1/D-2/D-5/D-6/D-7 исправлены кругом 2,
-> D-3/D-4 отложены на dogfood M83. Проверки: JVM зелёные, instrumented 90/90
-> (3 класса), Maestro 6/6 (00,99,37,101,105,95) + 3/3 (00,99,37), visual
-> light+dark PASS. Деплой `48cbef9` в папке тестирования (sha256
-> 008d44ed5e68267c…, 49 361 628 Б) — [реестр](history/deployments.md);
-> dogfood-чек-лист — [T-353 § Dogfood](tasks/T-353-occur-clocktable-search-version.md).
-> Полный гейт M83 (перф/память 400k/Maestro 43/43/check-90/деплой-гейт/пакетное
-> ревью) — **T-354**, следующая задача.
+> [BACKLOG.md](BACKLOG.md), архив [M83](history/milestones/M83.md) и чек-лист
+> [T-354 § Dogfood](tasks/T-354-m83-gate.md). Команда владельца для старта:
+> «продолжай» / ответы по dogfood M82/M83.
+> Дерево чистое (после handoff-коммита), worktree нет. T-354 закрыт
+> (`87146e4`): гейт M83 зелёный (connected-shard 456 с 1 environmental-ретраем
+> изолированно 2/2; Maestro 43/43 шардингом с ретраем 00,70 — п.34/37;
+> check-90 PASS; перф в базах docs/11; visual light/dark повестка/outline/
+> clocktable PASS). Деплой `87146e4` в папке тестирования (sha256
+> 72ef8a4924cf57d0…, 49 352 820 Б) — [реестр](history/deployments.md).
+> Пакетное ревью M83 0/3/3 — major F-1/F-2/D-1 + minor D-2/D-3 закрыты кругом 1
+> (`f7896cd`), F-3 — amend S-061 FR-2; дефект гейта D-4 закрыт кругом 2
+> (`a1c3655`). **M83 ждёт dogfood владельца** (чек-лист T-354 § Dogfood,
+> 7 пунктов; п.1 — смена семантики тапа обязательна).
 
 ## Где мы
 
-- **M83 (S-061):** T-351/T-352/T-353 закрыты. Осталось: **T-354** — гейт M83:
-  перф до/после в реестр таймингов + замер Java-heap на базе 400k (D-3 T-352:
-  один split), visual, Maestro 43/43 (шардинг; при флейке п.34 — точечный
-  ретрай), check-90, деплой + dogfood-чек-лист, пакетное ревью R-REVIEW-IND
-  (спека S-061 + контракты T-351…T-353 + diff диапазона a126627^..HEAD).
-  **Вход пакетного ревью — находки F-1/F-2/F-3** (§ «Вход пакетного ревью»
-  T-354): F-1 agenda/outline копируют пустой регион (против S-059 §8,
-  major-кандидат), F-2 outline copyRegionCommand stale remember-проекция
-  (major-кандидат), F-3 выровнять FR-2 об исключении версии. F-1/F-2 — фикс
-  тривиален паттерном T-353 (живые mark/point + no-op пустого региона),
-  решает пакетное ревью/primary на гейте. Затем M84: T-355/T-356 → T-357.
-- **P-008 «Emacs всегда включён» закрыт кодом, M82 ждёт dogfood владельца**
-  (чек-лист 7 пунктов [T-349 § Dogfood](tasks/T-349-emacs-always-on-gate.md));
-  деплой M82 — `52e633f`. Долг подтверждения: M82 + M83 = 2 (лимит R-DEBT,
-  M83 санкционирован владельцем «сделай всё» 2026-12-09) — новый milestone
-  не стартовать до dogfood.
-- Отложено с обоснованием: **D-3/D-4 T-353** (point/регион за ellipsis
-  maxLines=2 невидимы; каретка при point==length/пустой строке) — пределы
-  спан-каретки (класс D-8 T-352), проверить на dogfood M83; **D-7 T-352**
-  (гонка tapOn+ENTER с отложенным onClick) — мониторинг на гейте T-354;
-  **D-8 T-352** (спан-каретка конец строки == последний символ) — dogfood M83.
+- **M83 (S-061) закрыт кодом и гейтом**, AC milestone — за владельцем:
+  [архив M83](history/milestones/M83.md), [ревью](reviews/M83-S-061-buffer-lists-review.md),
+  [гейт-задача T-354](tasks/T-354-m83-gate.md) (отчёт + история 2 кругов).
+- **M82 (P-008) тоже ждёт dogfood** (чек-лист [T-349 § Dogfood](tasks/T-349-emacs-always-on-gate.md),
+  7 пунктов; деплой `52e633f`). **R-DEBT: M82+M83 = 2 (лимит)** — M84
+  (S-062, T-355/T-356 → T-357) НЕ стартовать до подтверждения владельцем
+  хотя бы одного milestone; при жалобах — дефект-задачи, не новый milestone.
+- Отложено с обоснованием (dogfood M83): **D-3/D-4 T-353 + D-8 T-352**
+  (point/регион за ellipsis maxLines=1/2 невидимы; каретка при point==length/
+  пустой строке) — пределы спан-каретки, при жалобе отдельная задача;
+  **D-7 T-352** (гонка tapOn+ENTER с отложенным onClick ~300 мс) — мониторинг,
+  на гейте не флейчила после D-4; **наблюдение 7 ревью M83** (mark повестки
+  переживает навигацию — паритет старого кода) — решение владельца вне M83.
+- **testing-flaky п.37** (новое): список файлов drawer — позиция переживает
+  закрытие, в части scroll-состояний text строки выпадает из a11y-дерева
+  (пиксели корректны). Флоу открывают файл через фильтр (`drawer-filter`);
+  расследование семантики — отдельная задача по запросу владельца.
 
 ## Следующие шаги (порядок)
 
-1. **T-354** — гейт M83 (контракт + вход F-1/F-2/F-3): перф до/после
-   (повестка 1413, outline 400k, occur ≤1000, поиск) + память 400k;
-   check.sh → connected-shard (425+) → Maestro 43/43 шардингом → check-90;
-   visual light/dark; пакетное ревью R-REVIEW-IND диапазона M83; фиксы
-   F-1/F-2 по вердикту ревью; деплой + dogfood-чек-лист (T-353 § Dogfood +
-   пункт смены семантики тапа).
-2. **T-355/T-356** — keymap повестки (`s`/`d` через save-pipeline;
-   RET-варианты; паритет keymap↔M-x), затем **T-357** гейт M84 + решение по
-   occur-edit.
+1. **Dogfood владельца M82 + M83** — чек-листы T-349/T-354 § Dogfood.
+   Подтверждение («принимаю» по пунктам) → закрытие milestone: архив
+   M82/M83 обновить, STATE/BACKLOG, R-DEBT пересчитать.
+2. После подтверждения — **M84 (S-062)**: T-355 (`s`/`d` через save-pipeline),
+   T-356 (RET-варианты, паритет M-x), гейт T-357 + решение по occur-edit.
+3. При жалобах dogfood: ellipsis-класс / drawer-семантика (п.37) / mark-навигация
+   (наблюдение 7) — отдельные S-задачи, не круги M83.
 
 ## Подводные камни (проверено этой сессией)
 
-- **Maestro:** `doubleTapOn` (2.10.0) НЕ распознаётся Compose
-  `combinedClickable` → `tapOn` (ставит point) + `pressKey: ENTER`;
-  text-regex — FULL-match (testing-flaky п.36). Sleep-команды в 2.10 нет;
-  гонку отложенного onClick (~300 мс) закрывать в продукте (фокус на
-  тап-down, T-353 D-1) или единственным результатом в фикстуре.
-- **adb-жесты visual:** C-SPC через `keycombination 113 62` ест Gboard →
-  C-2 (`113 9`); C-n=`113 42`, C-f=`113 34`, C-e=`113 33`, C-a=`113 29`,
-  M-w=`57 51`. Тап по центру КОРОТКОЙ строки клампится в её конец — C-f там
-  инертен (Emacs point-max); жесты региона начинать с C-a/C-n. Повторный
-  C-2 при активном mark СНИМАЕТ его (toggle). Реальный org-clocktable
-  начинает таблицу с `\n` — строка 0 буфера пустая, C-e на ней инертен,
-  каретка на `\n` невидима (предел D-8).
-- **LazyColumn-стражи:** узел за viewport НЕ существует в семантике —
-  `assertIsNotSelected` падает «could not find node»; сильнее и корректнее
-  `assertDoesNotExist` (point не может быть на несуществующей строке).
-- **Серии инъекций без waitForIdle** обгоняют рекомпозицию: remember-проекции
-  (regionBounds/buffer) устаревают в обработчиках — читать живые делегаты
-  state / rememberUpdatedState (дефекты круга 1 T-353 и F-2 outline).
-- **IME-сага** (testing-flaky п.25/26): перевязка KeyHostView поднимает IME
-  повторно; ранние hide отклоняются/отменяются. НЕ заменять IMM-hide на
-  insets-композ-hide; `releaseFocusForNavigation` ДО смерти хоста.
-- **Панель файлов**: вложенный `verticalScroll` секции буферов ломает fling
-  списка (T-358); `scrollUntilVisible` в шард-прогоне на двух эмуляторах
-  флейчит (п.34) — при падении точечный перепрогон на одном эмуляторе.
-- **Robolectric**: always-on распаковка Emacs в JVM-тестах мусорила и флейчила
-  сьют — `BundledEmacsInstaller.ensureInstalled` проверяет исполняемый файл до
-  распаковки; не убирать эту проверку.
-- **Движок**: `reconfigure` присоединяется к идущему запуску; фаза (б)
-  рукопожатия отсоединена и не ждёт вызывающими; вызовы рукопожатия идут к
-  сырому движку (метка `Handshake`).
-- **Сборки/установки**: при параллельных задачах Gradle `:app:assembleDebug`
-  может выполниться даже когда sibling-тест упал — перед установкой APK
-  проверять `BUILD SUCCESSFUL` и mtime APK.
-- **Семантика заголовков секций (T-352 D-2)**: шеврон+пробел — один Text
-  (cols 0–1 буфера), title — сдвиг −2; merged-семантика склеивает region с
-  foldDescription шеврона — ассерты на unmerged-дереве.
-- Флейки/среда — сверяться с [testing-flaky.md](testing-flaky.md) ДО
-  расследования; тайминги каждого прогона — в [testing-timings.md](testing-timings.md).
+- **D-4-класс:** промежуточный ПУСТОЙ буфер (ветка Loading при reload) клампит
+  point в 0 необратимо — guard `lineCount == 0` перед клампом; страж —
+  Robolectric `reload_preservesPointRow_notResetToFirst` (rows в harness должны
+  пустеть в Loading, иначе вакуумный).
+- **Maestro-оркестрация:** шарды запускать ПАРАЛЛЕЛЬНО (`--shard 1/2 --device
+  emulator-5554 & --shard 2/2 --device emulator-5556 & wait`); последовательный
+  запуск = ×2 время. `--only` ОБЯЗАТЕЛЬНО включает 00 (pm clear в run.sh).
+- **adb-навигация после uimode-тоггла ненадёжна** (Back съедается/уходит не
+  туда) — для visual-снимков конкретных экранов использовать scratch zz-флоу
+  (паттерн T-353/T-354: `build/visual-sanity/m83-gate/zz*.yaml`, вне сьюта).
+- **Тест-стражи Compose:** тап ставит point отложенным onClick (~300 мс) —
+  `waitUntil(Selected)`, не `waitForIdle`; теги строк outline = startLine, не
+  ordinal; C-n идёт по визуальным строкам буфера (многострочный slice).
+- **Мутационный контроль** репродьюсеров — канон пакета: откат фикса → красный,
+  возврат → зелёный (JVM 7–16 с на класс).
+- Прежние уроки (Maestro doubleTapOn→tapOn+ENTER, Gboard ест C-SPC → C-2,
+  LazyColumn-стражи assertDoesNotExist, IME-сага, Robolectric ensureInstalled)
+  — в [testing-flaky.md](testing-flaky.md) и истории T-352/T-353.
 
 ## Машинные заметки
 
@@ -98,7 +72,7 @@
   `scripts/avd.sh start` (headless); второй AVD — `AVD=andromacs_test2`.
 - JVM: `./gradlew :app:testDebugUnitTest :core:keys:test :core:editor:test
   :core:emacs:test`; полный гейт — `scripts/check.sh` + `scripts/connected-shard.sh`
-  (полнота 425) + `.maestro/run.sh --shard 1/2 & --shard 2/2 & wait`.
+  (полнота **456**, EXPECTED_TOTAL в скрипте) + Maestro шардингом ×2.
 - Instrumented точечно: `-Pandroid.testInstrumentationRunnerArguments.class=<FQCN>`;
   тесты редактора — 6 классов, ключи только `pressKey` (OQ-056).
 - Деплой (R-DEPLOY): сборка ПОСЛЕ коммита → `cp` в
@@ -107,5 +81,5 @@
 - Конец рабочего блока: `scripts/avd.sh stop` (оба AVD), `adb kill-server`,
   `./gradlew --stop` + kill демонов по jps (RAM-политика AGENTS.md).
 - Отчётность: таблица последнего хода `scripts/turn-report.sh` (полная история
-  `--all`/`--history` — по запросу владельца); ntfy-пуш — строго последний
-  tool-call хода (`~/.config/opencode/ntfy-attn.sh`).
+  `--history` — по запросу владельца); ntfy-пуш — строго последний tool-call
+  хода (`~/.config/opencode/ntfy-attn.sh`).
