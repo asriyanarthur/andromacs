@@ -17,7 +17,6 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
-| [T-349](tasks/T-349-emacs-always-on-gate.md) тесты, флоу, полный гейт, деплой пакета | [S-063](specs/S-063-emacs-always-on.md) FR-7, гейт | M82 | in-progress |
 | [T-352](tasks/T-352-agenda-outline-buffer.md) повестка и outline на буфере | [S-061](specs/S-061-buffer-lists.md) FR-2…FR-5 | M83 | todo |
 | [T-353](tasks/T-353-occur-clocktable-search-version.md) occur/clocktable/поиск/версия на буфере | [S-061](specs/S-061-buffer-lists.md) FR-2, FR-5, FR-6 | M83 | todo |
 | [T-354](tasks/T-354-m83-gate.md) гейт M83, деплой, dogfood | [S-061](specs/S-061-buffer-lists.md) гейт | M83 | todo |
@@ -38,6 +37,10 @@
 
 - **T-351 закрыт 2026-12-09** — `ListBuffer` (символьные offset-ы буфера списка)
   с JVM-тестами и мутационным контролем — [задача](tasks/T-351-listbuffer-core.md).
+
+- **T-349 закрыт 2026-12-09** — гейт M82 зелёный (425/0, Maestro 43/43 с
+  точечным ретраем п.34), деплой `52e633f`; **M82 ждёт dogfood владельца**
+  (чек-лист T-349) — [задача](tasks/T-349-emacs-always-on-gate.md).
 
 - **T-358 закрыт 2026-12-09** — fling списка файлов в панели при секции
   «Буферы» (вложенный scroll, предсуществующий дефект) —
