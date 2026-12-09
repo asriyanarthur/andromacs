@@ -7,7 +7,7 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-10 (T-354 закрыт `87146e4`, деплой в реестре; M83 ждёт dogfood; M84 — после подтверждения, R-DEBT).
+> Дата последнего обновления: 2026-12-10 (M82 закрыт — dogfood п.1–7; M83 dogfood 6/7, п.4 outline ожидается; R-DEBT = 1).
 
 ## Сейчас
 
@@ -20,18 +20,16 @@
   ввода S-060 (P-006 фаза A) — [архив](history/milestones/M81.md); дефекты
   T-333/T-334 закрыты, ревью — [пакет](reviews/M81-S-060-input-layer-review.md),
   [дельты](reviews/T-333-T-334-round3-review.md).
-  M83 (S-061): T-351…T-354 закрыты — гейт/деплой `87146e4`
-  ([T-354](tasks/T-354-m83-gate.md): 456 connected, 43/43 Maestro, перф в базах,
-  ревью M83 0/3/3 — major закрыты); **AC ожидается** (dogfood T-354 § Dogfood).
-  Далее M84 (S-062) — только после подтверждения M82/M83 (R-DEBT).
-- **P-008 закрыт кодом, M82 ждёт dogfood** («ок» 2026-12-09): T-347…T-350
-  закрыты, гейт/деплой `52e633f` (T-349); спека [S-063](specs/S-063-emacs-always-on.md),
-  [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md); реестр OQ — [OPEN-QUESTIONS](OPEN-QUESTIONS.md).
+- **M83 (S-061): гейт/деплой `87146e4`, dogfood 6/7 — п.4 (outline) ожидается:**
+  T-351…T-354 закрыты ([T-354](tasks/T-354-m83-gate.md), [архив](history/milestones/M83.md));
+  далее M84 (S-062) — после закрытия M83 (R-DEBT = 1).
+- **M82 закрыт 2026-12-10 (dogfood п.1–7 все подтверждены):** P-008,
+  T-347…T-350 + T-358; гейт/деплой `52e633f` (T-349) — [архив](history/milestones/M82.md);
+  спека [S-063](specs/S-063-emacs-always-on.md), [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md).
 - **Процесс (T-296, T-318…T-320):** быстрый режим убран (T-320) — тесты
   задачи обязательны, полный гейт — на пакет и по запросу; R-REVIEW-IND;
   субагенты разрешены; маршрутизация — R-DELEG/R-ESC/R-VARIANT/R-CTX/
-  R-PRE-REV/R-ARCH (модели — `.opencode/`). Долг (R-DEBT): M82+M83 = 2 (лимит);
-  M84 не стартовать до dogfood владельца.
+  R-PRE-REV/R-ARCH (модели — `.opencode/`). Долг (R-DEBT): M83 = 1.
 - **P-007 закрыт 2026-12-09:** JVM 26 с, connected ~5 мин, Maestro 43/43
   ~19 мин (шардинг ×2, host-GPU); ревью 0/2/12 — M-1/M-2 закрыты ([отчёт](reviews/P-007-test-speedup-review.md));
   деплой — [реестр](history/deployments.md); m-12 принят владельцем.
@@ -45,11 +43,11 @@
 
 | Milestone | Суть | Спека/ADR | Статус |
 |---|---|---|---|
-| M83 | Буферные списки: символьный point/mark на всех поверхностях (S-061, T-351…T-354) | S-061 | гейт/деплой 2026-12-10 (`87146e4`); **AC ожидается** (dogfood T-354) — [архив](history/milestones/M83.md) |
-| M79 | Emacs-клавиатура во всех режимах: слой/`M-x`, страницы, isearch, `M-s o` (T-310…T-313) | S-058 | закрыт 2026-12-07 («ок» по dogfood) — [архив](history/milestones/M79.md) |
-| M80 | mark/region, kill-ring, `M-w`/`C-y`/`M-y` по Emacs (T-314…T-324; дефект dogfood → T-335) | S-059 | закрыт 2026-12-08 («работает»/«подтверждаю»; гейт T-336) — [архив](history/milestones/M80.md) |
+| M83 | Буферные списки: символьный point/mark на всех поверхностях (S-061, T-351…T-354) | S-061 | гейт/деплой 2026-12-10 (`87146e4`); **dogfood 6/7, п.4 outline ожидается** — [архив](history/milestones/M83.md) |
+| M82 | Emacs всегда включён + автоперезапуск (P-008, T-347…T-350, T-358) | S-063 | закрыт 2026-12-10 (dogfood п.1–7 все подтверждены) — [архив](history/milestones/M82.md) |
 | M81 | Единый слой ввода: P-006 фаза A (T-325…T-331; dogfood-дефекты → T-333/T-334) | S-060 | закрыт 2026-12-08 (dogfood п.1–7 подтверждены) — [архив](history/milestones/M81.md) |
-| M82 | Emacs всегда включён + автоперезапуск (P-008, T-347…T-350) | S-063 | гейт/деплой 2026-12-09 (`52e633f`); **AC ожидается** (dogfood T-349) |
+| M80 | mark/region, kill-ring, `M-w`/`C-y`/`M-y` по Emacs (T-314…T-324; дефект dogfood → T-335) | S-059 | закрыт 2026-12-08 («работает»/«подтверждаю»; гейт T-336) — [архив](history/milestones/M80.md) |
+| M79 | Emacs-клавиатура во всех режимах: слой/`M-x`, страницы, isearch, `M-s o` (T-310…T-313) | S-058 | закрыт 2026-12-07 («ок» по dogfood) — [архив](history/milestones/M79.md) |
 
 ## Инфраструктура и процесс (текущее)
 
