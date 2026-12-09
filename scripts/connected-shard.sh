@@ -131,10 +131,11 @@ for idx in 0 1; do
 done
 log "Итог: $TOTAL тестов суммарно, шардов с падениями: $FAILED, артефакты: $OUT_DIR"
 # m-3 (ревью P-007): точное ожидание вместо эвристики >400 (ловит и потери,
-# и дубли). EXPECTED_TOTAL обновляется при росте сьюта. 427 после T-343
+# и дубли). EXPECTED_TOTAL обновляется при изменении сьюта. 425 после T-349
+# (SettingsScreenTest 12→10: настройки выключения движка удалены, S-063)
 # (2026-12-09): 79 outline-тестов переехали на JVM (Robolectric), connected
 # остался с двумя IME-смежными (было 506).
-EXPECTED_TOTAL="${EXPECTED_TOTAL:-427}"
+EXPECTED_TOTAL="${EXPECTED_TOTAL:-425}"
 if [[ "$TOTAL" -ne "$EXPECTED_TOTAL" ]]; then
   fail "Полнота сьюта: $TOTAL ≠ ожидаемых $EXPECTED_TOTAL (потери или дубли шардов)"
   exit 1
