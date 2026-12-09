@@ -45,13 +45,15 @@
   закрыты T-333/T-334) — архив [M81](history/milestones/M81.md), ревью —
   [отчёт](reviews/T-333-T-334-round3-review.md) (пакет:
   [M81-S-060](reviews/M81-S-060-input-layer-review.md)). Деплой —
-  [реестр](history/deployments.md). Дальше по слову владельца: жёсткие
-  флоу-патчи (дрейв 9 ДО-M70-флоу, назначения в
-  [T-331](tasks/T-331-m81-gate.md)) и спеки фаз B/C (S-061/S-062).
+  [реестр](history/deployments.md). Дрейв ДО-M70-флоу закрыт в
+  [T-339](tasks/T-339-maestro-drift-flows.md) (Maestro 43/43); дальше —
+  спеки фаз B/C (S-061/S-062) после P-008.
 
-Решения без кода, ждут спеки (2026-12-06):
-[ADR-0024](adr/0024-emacs-mandatory-and-always-on.md) — Emacs обязателен и
-всегда включён: убрать выбор движка ([OQ-049…OQ-052](OPEN-QUESTIONS.md)).
+Решение без кода (2026-12-06, ред. 2026-12-09):
+[ADR-0024](adr/0024-emacs-mandatory-and-always-on.md) — Emacs всегда включён;
+реализация — [P-008](proposals/P-008-emacs-always-on.md) (`proposed`, ждёт
+«ок»). Порядок работ: P-008 → T-346 → фазы B/C
+[P-006](proposals/P-006-everything-is-a-buffer.md) (владелец, 2026-12-09).
 M75 (T-303) закрыт 2026-12-05 («принимаю»);
 M73 (S-054) и M74 (T-302) — [архив](history/milestones/README.md).
 
