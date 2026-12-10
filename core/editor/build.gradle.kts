@@ -18,8 +18,9 @@ kotlin {
 
 dependencies {
     testImplementation(libs.kotlin.test.junit)
-    // Fixture refile tests locate headline ranges with the real parser (T-050).
-    testImplementation(project(":core:parser"))
+    // Occur-edit core reuses OccurMatch/ContentSearch for the span rescan
+    // (S-065 FR-5, T-366); same pure-JVM edge as :core:emacs / :core:io.
+    implementation(project(":core:parser"))
 }
 
 tasks.withType<Test>().configureEach {

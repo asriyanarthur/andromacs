@@ -18,7 +18,6 @@
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
 | [T-365](tasks/T-365-m85-gate.md) гейт M85/деплой/dogfood | S-064 | M85 | in-progress |
-| [T-366](tasks/T-366-occur-edit-core.md) occur-edit ядро | S-065 | M86 | todo |
 | [T-367](tasks/T-367-occur-edit-keys-ui.md) occur-edit клавиши/UI | S-065 | M86 | todo |
 | [T-368](tasks/T-368-occur-edit-apply.md) occur-edit apply/write-path | S-065 | M86 | todo |
 | [T-369](tasks/T-369-m86-gate.md) гейт M86/деплой/dogfood | S-065 | M86 | todo |
@@ -32,6 +31,10 @@
 > постановок обеих спеки закрыты правками contracts. Отложенные:
 > OQ-S062-2, m-1/m-2(б)/T-2 ревью M84.
 
+- **T-366 закрыт 2026-12-10** (1 круг) — occur-edit ядро:
+  `OccurEditState`/`OccurEditApply.planApply`/`rescanMatches` (S-065
+  FR-2/FR-5), 38 unit + мутационный контроль, check.sh SUCCESS —
+  [T-366](tasks/T-366-occur-edit-core.md); далее T-367.
 - **T-361 закрыт 2026-12-10** («закрывай как ок» владельца, 2 круга) —
   mc-спайк хорд/IME: OQ-S064-1…3 подтверждены (UK латиница — key-события
   CTRL|SHIFT, ЙЦУКЕН — коммиты в окне Ctrl; fan-out/эхо/префиксы — ок);
