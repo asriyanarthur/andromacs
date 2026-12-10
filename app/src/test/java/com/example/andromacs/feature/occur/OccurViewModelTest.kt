@@ -23,6 +23,7 @@ import com.example.andromacs.feature.outline.OutlineDocumentRepository
 import com.example.andromacs.feature.outline.OutlineErrorReason
 import com.example.andromacs.feature.outline.OutlineLoadResult
 import com.example.andromacs.ui.navigation.Screen
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -752,7 +753,8 @@ class OccurViewModelTest {
         // In flight: the mode is still alive, further input is ignored.
         assertEquals("Xbody alpha", viewModel.editState.value!!.currentText(1))
         viewModel.updateEdit(viewModel.editState.value!!.insert("Y"))
-        assertEquals(0, viewModel.abortEdit())
+        // Инертный abort отличим от «отброшено 0 строк» (ревью M86, находка 5).
+        assertNull(viewModel.abortEdit())
         viewModel.ceaseEdit()
         assertEquals("Xbody alpha", viewModel.editState.value!!.currentText(1))
 
@@ -784,6 +786,91 @@ class OccurViewModelTest {
         assertEquals(1, store.writes)
         assertEquals("Xbody alpha", registry.occur.value!!.matches[0].text)
         assertNull(viewModel.notice.value)
+        assertNull(viewModel.editState.value)
+    }
+
+    // --- ревью M86: гонки полёта и причины отказов --------------------------------
+
+    @Test
+    fun leaveDuringThePostRefusalRescan_dropsTheNotice() = runTest {
+        AppLog.install(EventLog())
+        val registry = BufferRegistry()
+        val gate = CompletableDeferred<Unit>()
+        val repository = object : OutlineDocumentRepository {
+            override suspend fun load(relativePath: String): OutlineLoadResult {
+                gate.await()
+                return OutlineLoadResult.Loaded(
+                    TestDocuments.parse(sourceText.lines(), relativePath),
+                    sourceText,
+                )
+            }
+
+            override suspend fun revision(relativePath: String): Long? = 5L
+        }
+        // The file changed under the package: the content guard refuses it.
+        val store = FakeFileStore("* Task one\nbody CHANGED\n* Task two\nbody beta\n".toByteArray())
+        val viewModel = OccurViewModel(registry, repository, UnconfinedTestDispatcher(testScheduler), store)
+        registry.setOccur(scanOf())
+        advanceUntilIdle()
+        viewModel.enterEdit(1, 0)
+        viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
+
+        viewModel.ceaseEdit()
+        advanceUntilIdle() // refused; the rescan is parked on the gate
+        viewModel.discardEditsOnLeave() // the user left *Occur*
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertNull(viewModel.notice.value)
+        assertNull(viewModel.editState.value)
+    }
+
+    @Test
+    fun ceaseEdit_failingRevisionRead_isRefusedAsUnavailable_notAsAWriteError() = runTest {
+        AppLog.install(EventLog())
+        val registry = BufferRegistry()
+        val repository = object : OutlineDocumentRepository {
+            override suspend fun load(relativePath: String): OutlineLoadResult =
+                OutlineLoadResult.Loaded(TestDocuments.parse(sourceText.lines(), relativePath), sourceText)
+
+            override suspend fun revision(relativePath: String): Long? =
+                throw java.io.IOException("manifest unreadable")
+        }
+        val store = FakeFileStore(sourceText.toByteArray())
+        val viewModel = OccurViewModel(registry, repository, UnconfinedTestDispatcher(testScheduler), store)
+        registry.setOccur(scanOf())
+        advanceUntilIdle()
+        viewModel.enterEdit(1, 0)
+        viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
+
+        viewModel.ceaseEdit()
+        advanceUntilIdle()
+
+        assertEquals(OccurEditEvent.Refused(OccurApplyRefusal.SOURCE_UNAVAILABLE), viewModel.notice.value!!.event)
+        assertEquals(0, store.writes)
+        assertEquals(mapOf("refused" to "source_unavailable"), applyEvents().single().attributes)
+    }
+
+    @Test
+    fun ceaseEdit_throwingWrite_isRefusedAsAWriteError() = runTest {
+        AppLog.install(EventLog())
+        val registry = BufferRegistry()
+        val store = object : OccurEditFileStore {
+            override suspend fun read(path: String): OccurFileSource? = OccurFileSource(sourceText.toByteArray(), fresh = true)
+            override suspend fun write(path: String, bytes: ByteArray): SaveOutcome =
+                throw java.io.IOException("disk full")
+        }
+        val viewModel = OccurViewModel(registry, FakeSourceRepository(sourceText), UnconfinedTestDispatcher(testScheduler), store)
+        registry.setOccur(scanOf())
+        advanceUntilIdle()
+        viewModel.enterEdit(1, 0)
+        viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
+
+        viewModel.ceaseEdit()
+        advanceUntilIdle()
+
+        assertEquals(OccurEditEvent.Refused(OccurApplyRefusal.SAVE_ERROR), viewModel.notice.value!!.event)
+        assertEquals(mapOf("refused" to "save_error"), applyEvents().single().attributes)
         assertNull(viewModel.editState.value)
     }
 

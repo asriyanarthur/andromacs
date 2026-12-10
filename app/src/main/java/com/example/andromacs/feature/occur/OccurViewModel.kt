@@ -188,11 +188,13 @@ class OccurViewModel(
     /**
      * `C-c C-k` (FR-6): discards every edit, exits to read-only, journals
      * `ui.occur.edit_abort discarded=N`; the source is never touched.
-     * Returns the discarded dirty-line count.
+     * Returns the discarded dirty-line count; `null` — the command was
+     * INERT (no edit session, or an apply is in flight: nothing is discarded,
+     * the screen must not claim «правки отброшены» — ревью M86, находка 5).
      */
-    fun abortEdit(): Int {
-        val state = _editState.value ?: return 0
-        if (applying) return 0
+    fun abortEdit(): Int? {
+        val state = _editState.value ?: return null
+        if (applying) return null
         val discarded = state.dirtyLines.size
         discardEdits()
         AppLog.event(
@@ -264,8 +266,11 @@ class OccurViewModel(
         throw cancellation
     } catch (_: Exception) {
         // A structural failure of the apply is an honest refusal of the whole
-        // package (the buffer path publishes only after its own guard).
-        OccurApplyOutcome.Refused(OccurApplyRefusal.SAVE_ERROR)
+        // package (the buffer path publishes only after its own guard). It
+        // happened BEFORE any write — the write path classifies its own
+        // failures as SAVE_ERROR (ревью M86, находка 14): nothing was written,
+        // so the reason is «the source is unavailable, try again».
+        OccurApplyOutcome.Refused(OccurApplyRefusal.SOURCE_UNAVAILABLE)
     }
 
     /**
@@ -275,7 +280,6 @@ class OccurViewModel(
      * edit-сессии.
      */
     private suspend fun finishApply(scan: OccurSnapshot, outcome: OccurApplyOutcome) {
-        val alive = _editState.value != null
         // Слот мог убить kill-buffer из панели во время apply — не воскрешаем
         // `*Occur*` (источник уже изменён; показывать результаты некому).
         val slotAlive = registry.occur.value === scan
@@ -289,7 +293,7 @@ class OccurViewModel(
                     registry.setOccur(outcome.snapshot)
                     awaitShown(outcome.snapshot)
                 }
-                if (alive) publishNotice(OccurEditEvent.Applied(outcome.count, outcome.toBuffer))
+                if (sessionAlive()) publishNotice(OccurEditEvent.Applied(outcome.count, outcome.toBuffer))
             }
 
             is OccurApplyOutcome.Refused -> {
@@ -304,12 +308,19 @@ class OccurViewModel(
                     registry.setOccur(refreshed)
                     awaitShown(refreshed)
                 }
-                if (alive) publishNotice(OccurEditEvent.Refused(outcome.reason))
+                if (sessionAlive()) publishNotice(OccurEditEvent.Refused(outcome.reason))
             }
         }
         discardEdits()
         applying = false
     }
+
+    /**
+     * Edit-сессия ещё жива В ЭТОТ МОМЕНТ (читается после каждой suspending
+     * точки — rescan/awaitShown могут висеть, пока пользователь ушёл с экрана:
+     * ревью M86, находка 6): уведомление показывают только живой сессии.
+     */
+    private fun sessionAlive(): Boolean = _editState.value != null
 
     /**
      * Экран уже держит [snapshot] (probe [state] опубликовал его) — режим

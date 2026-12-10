@@ -60,38 +60,67 @@ class OccurEditState private constructor(
      * at the first `\n` (FR-2, Emacs parity); a lone `\r` is treated the same
      * way (safety: [EditorBuffer] line content must stay single-line, and
      * `replaceRanges` would normalize `\r` into a line break). Point advances
-     * past the inserted piece; an empty piece is a no-op.
+     * past the inserted piece; an empty piece is a no-op. Point between the
+     * halves of a surrogate pair moves to the START of the character first
+     * (ревью M86, находка 2).
      */
     fun insert(text: String): OccurEditState {
         val current = currentText(pointLine) ?: return this
         val piece = truncateNewline(text)
         if (piece.isEmpty()) return this
-        val col = pointColumn.coerceIn(0, current.length)
+        val col = charBoundary(current, pointColumn)
         val updated = current.substring(0, col) + piece + current.substring(col)
         return withEdit(pointLine, updated, col + piece.length)
     }
 
     /**
-     * Deletes one UTF-16 unit before point (same unit semantics as the
-     * editor's DEL fan-out, S-064). At column 0 the operation is INERT —
-     * lines are never joined (ADR-0026 п.4).
+     * Deletes one CHARACTER before point — a code point, as Emacs
+     * `delete-backward-char`: a surrogate pair (emoji and other non-BMP
+     * characters) leaves whole, never as a lone half (an unpaired surrogate
+     * would be written to the file as `?`; ревью M86, находка 2). At column
+     * 0 the operation is INERT — lines are never joined (ADR-0026 п.4).
      */
     fun deleteBackward(): OccurEditState {
         val current = currentText(pointLine) ?: return this
-        val col = pointColumn.coerceIn(0, current.length)
+        val col = charBoundary(current, pointColumn)
         if (col == 0) return this
-        val updated = current.substring(0, col - 1) + current.substring(col)
-        return withEdit(pointLine, updated, col - 1)
+        val start = if (
+            col >= 2 &&
+            current[col - 1].isLowSurrogate() &&
+            current[col - 2].isHighSurrogate()
+        ) {
+            col - 2
+        } else {
+            col - 1
+        }
+        val updated = current.substring(0, start) + current.substring(col)
+        return withEdit(pointLine, updated, start)
     }
 
     /**
      * Moves point to ([line], [column]); the column clamps to the current
      * text length of the line (FR-2: shrinking a line clamps point inside
-     * it). A line outside the snapshot leaves the state unchanged.
+     * it) and never sits between the halves of a surrogate pair. A line
+     * outside the snapshot leaves the state unchanged.
      */
     fun withPoint(line: Int, column: Int): OccurEditState {
         val current = currentText(line) ?: return this
-        return OccurEditState(matches, originals, edits, line, column.coerceIn(0, current.length))
+        return OccurEditState(matches, originals, edits, line, charBoundary(current, column))
+    }
+
+    /**
+     * [column] clamped to [text] and moved to the start of the character when
+     * it points between a high and a low surrogate: point is never inside a
+     * character (Emacs parity). The motion layer counts UTF-16 units, so an
+     * edit after `C-b`/`C-f` over a non-BMP character arrives here mid-pair.
+     */
+    private fun charBoundary(text: String, column: Int): Int {
+        val col = column.coerceIn(0, text.length)
+        val insidePair = col > 0 &&
+            col < text.length &&
+            text[col - 1].isHighSurrogate() &&
+            text[col].isLowSurrogate()
+        return if (insidePair) col - 1 else col
     }
 
     /**
@@ -170,6 +199,14 @@ sealed interface OccurApplyPlan {
 
         /** Absolute line number is outside the target (source shrank). */
         LINE_MISSING,
+
+        /**
+         * The edited value carries a lone `\r` (inherited from an EDITOR-scan
+         * line: [EditorBuffer] splits by `\n` only). The write primitive
+         * would turn it into a line break, so the line is not editable here
+         * (ревью M86, находка 8) — a value, not a caller-contract exception.
+         */
+        UNSUPPORTED_LINE,
     }
 }
 
@@ -199,9 +236,11 @@ object OccurEditApply {
      * stay byte-for-byte identical outside the edited text.
      *
      * Caller contract (programming errors throw [IllegalArgumentException]):
-     * edit keys are snapshot lines; edit values contain no `\n`/`\r`
-     * ([OccurEditState] guarantees both). Empty [edits] return [target]
-     * unchanged with no applied lines.
+     * edit keys are snapshot lines; edit values contain no `\n`
+     * ([OccurEditState] truncates newlines). A lone `\r` inherited from the
+     * source line is a [OccurApplyPlan.Refused] value
+     * ([OccurApplyPlan.Refusal.UNSUPPORTED_LINE]) — it cannot be written back
+     * whole. Empty [edits] return [target] unchanged with no applied lines.
      */
     fun planApply(
         snapshot: List<OccurMatch>,
@@ -217,8 +256,11 @@ object OccurEditApply {
         for ((line, text) in sorted) {
             val original = originals[line]
             require(original != null) { "edit line $line is not in the snapshot" }
-            require(!text.contains('\n') && !text.contains('\r')) {
+            require(!text.contains('\n')) {
                 "edit value must be single-line (OccurEditState truncates newlines): line $line"
+            }
+            if (text.contains('\r')) {
+                return OccurApplyPlan.Refused(OccurApplyPlan.Refusal.UNSUPPORTED_LINE, line)
             }
             if (line !in target.lines.indices) {
                 return OccurApplyPlan.Refused(OccurApplyPlan.Refusal.LINE_MISSING, line)

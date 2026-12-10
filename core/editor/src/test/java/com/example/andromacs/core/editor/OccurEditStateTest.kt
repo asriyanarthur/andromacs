@@ -103,6 +103,62 @@ class OccurEditStateTest {
         assertEquals(setOf(5), state.dirtyLines)
     }
 
+    // Ревью M86 (находка 2): не-BMP символы (суррогатные пары) — границы
+    // КОДПОИНТОВ: DEL удаляет символ целиком, point не встаёт между половинами.
+
+    @Test
+    fun `deleteBackward removes a whole non-BMP character`() {
+        val state = OccurEditState.enter(listOf(match(0, "a\uD83D\uDE00b")))
+            .withPoint(0, 3)
+            .deleteBackward()
+        assertEquals("ab", state.currentText(0))
+        assertEquals(1, state.pointColumn)
+        assertEquals(setOf(0), state.dirtyLines)
+    }
+
+    @Test
+    fun `deleteBackward after a non-BMP character removes the BMP unit before it`() {
+        val state = OccurEditState.enter(listOf(match(0, "a\uD83D\uDE00b")))
+            .withPoint(0, 4)
+            .deleteBackward()
+        assertEquals("a\uD83D\uDE00", state.currentText(0))
+        assertEquals(3, state.pointColumn)
+    }
+
+    @Test
+    fun `insert never splits a surrogate pair`() {
+        val state = OccurEditState.enter(listOf(match(0, "\uD83D\uDE00x")))
+            .withPoint(0, 1)
+            .insert("y")
+        assertEquals("y\uD83D\uDE00x", state.currentText(0))
+        assertEquals(1, state.pointColumn)
+    }
+
+    @Test
+    fun `withPoint never lands inside a surrogate pair`() {
+        val state = OccurEditState.enter(listOf(match(0, "a\uD83D\uDE00b"))).withPoint(0, 2)
+        assertEquals(1, state.pointColumn)
+        // Границы пары — легальные позиции.
+        assertEquals(3, state.withPoint(0, 3).pointColumn)
+        assertEquals(4, state.withPoint(0, 99).pointColumn)
+    }
+
+    @Test
+    fun `edited non-BMP text reaches the plan and the bytes whole`() {
+        val edited = OccurEditState.enter(listOf(match(0, "a\uD83D\uDE00b")))
+            .withPoint(0, 3)
+            .deleteBackward()
+            .editedTexts
+        val plan = OccurEditApply.planApply(
+            listOf(match(0, "a\uD83D\uDE00b")),
+            edited,
+            OccurApplyTargetKind.FILE,
+            EditorBuffer.fromText("a\uD83D\uDE00b\n"),
+        )
+        val applied = plan as OccurApplyPlan.Applied
+        assertEquals("ab\n", String(applied.buffer.toBytes(), Charsets.UTF_8))
+    }
+
     @Test
     fun `deleteBackward at column zero never joins lines`() {
         val state = OccurEditState.enter(snapshot(), pointLine = 5)

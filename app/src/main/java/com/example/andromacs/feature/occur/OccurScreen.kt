@@ -75,6 +75,7 @@ import kotlinx.coroutines.launch
 import com.example.andromacs.R
 import com.example.andromacs.core.editor.EmacsMotion
 import com.example.andromacs.core.editor.ListBuffer
+import com.example.andromacs.core.editor.OccurEditApply
 import com.example.andromacs.core.editor.OccurEditState
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OccurMatch
@@ -306,8 +307,11 @@ fun OccurScreen(
     onEnterEdit: (Int?, Int) -> Boolean = { _, _ -> false },
     /** Публикация результата чистой операции (VM.updateEdit). */
     onUpdateEdit: (OccurEditState) -> Unit = {},
-    /** `C-c C-k` (VM.abortEdit): число отброшенных dirty-строк. */
-    onAbortEdit: () -> Int = { 0 },
+    /**
+     * `C-c C-k` (VM.abortEdit): число отброшенных dirty-строк; `null` — команда
+     * была инертна (apply в полёте: ничего не отброшено, сообщения нет).
+     */
+    onAbortEdit: () -> Int? = { 0 },
     /**
      * `C-c C-c` (VM.ceaseEdit, S-065 FR-5): apply пакета; исход приходит
      * асинхронно — [editNotice].
@@ -472,6 +476,11 @@ fun OccurScreen(
     val currentBuffer by rememberUpdatedState(buffer)
     var point by remember { mutableIntStateOf(0) }
     var mark by remember { mutableStateOf<Int?>(null) }
+    // Ревью M86 (находка 7): строка под point последней edit-сессии. При
+    // выходе из режима тексты строк меняются обратно (abort/отказ) — offset
+    // клампится к ЭТОЙ строке, иначе удлинившаяся строка уводит point на
+    // следующую (`buffer.clamp` знает только общую длину).
+    var lastEditRow by remember { mutableStateOf<Int?>(null) }
     var goalColumn by remember { mutableStateOf<Int?>(null) }
     var noMarkBanner by remember { mutableStateOf(false) }
     LaunchedEffect(noMarkBanner) {
@@ -485,9 +494,16 @@ fun OccurScreen(
     // applyEdit, сброс здесь не нужен.
     LaunchedEffect(buffer) {
         if (currentEditState == null) {
-            point = buffer.clamp(point)
+            val row = lastEditRow
+            if (row != null && row < buffer.lineCount) {
+                val col = (point - buffer.lineStartOffset(row)).coerceIn(0, buffer.lineLength(row))
+                point = buffer.offsetOf(row, col)
+            } else {
+                point = buffer.clamp(point)
+            }
             mark = null
             goalColumn = null
+            lastEditRow = null
         }
     }
     // T-367: point.edit следует за VM-состоянием — вход и поворот (правки
@@ -559,6 +575,8 @@ fun OccurScreen(
 
                     OccurApplyRefusal.SOURCE_UNAVAILABLE -> R.string.occur_edit_refused_unavailable
                     OccurApplyRefusal.SAVE_ERROR -> R.string.occur_edit_refused_save
+                    OccurApplyRefusal.BUFFER_DIRTY -> R.string.occur_edit_refused_dirty_buffer
+                    OccurApplyRefusal.LINE_UNSUPPORTED -> R.string.occur_edit_refused_unsupported
                     else -> R.string.occur_edit_refused_changed
                 },
             )
@@ -586,6 +604,7 @@ fun OccurScreen(
         if (buf.lineCount == 0) return
         val pos = buf.positionOf(point)
         val line = es.matches.getOrNull(pos.row)?.line ?: return
+        lastEditRow = pos.row
         onUpdateEdit(es.withPoint(line, pos.col))
     }
 
@@ -605,10 +624,21 @@ fun OccurScreen(
         onUpdateEdit(updated)
         val newBuf = ListBuffer(updated.texts)
         val newRow = updated.matches.indexOfFirst { it.line == updated.pointLine }
-        if (newRow >= 0) point = newBuf.offsetOf(newRow, updated.pointColumn)
+        if (newRow >= 0) {
+            point = newBuf.offsetOf(newRow, updated.pointColumn)
+            lastEditRow = newRow
+        }
         mark = oldMark?.let { m ->
             val mp = buf.positionOf(m)
-            val col = if (mp.row == pos.row) minOf(mp.col, newBuf.lineLength(mp.row)) else mp.col
+            // Mark в редактируемой строке держится за текст (Emacs): правка до
+            // него сдвигает колонку, правка, накрывшая его, ставит его в начало
+            // изменения (ревью M86, находка 4) — M-w копирует отредактированный
+            // текст региона целиком, а не «top bod».
+            val col = if (mp.row == pos.row) {
+                occurMarkColumnAfterEdit(buf.line(pos.row), newBuf.line(pos.row), mp.col)
+            } else {
+                mp.col
+            }
             newBuf.offsetOf(mp.row, col)
         }
         goalColumn = null
@@ -637,6 +667,7 @@ fun OccurScreen(
         val line = snapshot?.matches?.getOrNull(row)?.line
         val col = point - buf.lineStartOffset(row)
         if (onEnterEdit(line, col)) {
+            lastEditRow = row
             editHint = true
         } else if (state is OccurUiState.Empty) {
             showEditMessage(editEmptyMessage)
@@ -650,8 +681,9 @@ fun OccurScreen(
             showEditMessage(editWrongModeMessage)
             return
         }
-        onAbortEdit()
-        showEditMessage(editAbortedMessage)
+        // Ревью M86 (находка 5): abort в полёте apply инертен — «Правки
+        // отброшены» было бы ложью (пакет завершается успехом).
+        if (onAbortEdit() != null) showEditMessage(editAbortedMessage)
     }
 
     /**
@@ -1192,6 +1224,16 @@ fun OccurScreen(
                                             // T-367: в edit-режиме двойной тап
                                             // инертен (паритет RET-обрезки;
                                             // прыжок отбросил бы правки FR-7).
+                                            // Ревью M86 (находка 10): спаны снапшота относятся к
+                                            // тексту СКАНА; на dirty-строке edit-режима подсветка
+                                            // считается по отредактированному тексту (та же query).
+                                            spans = if (editing && rowDirty) {
+                                                remember(snapshot?.query, match, rowText) {
+                                                    occurEditedRowSpans(snapshot?.query.orEmpty(), match.line, rowText)
+                                                }
+                                            } else {
+                                                match.spans
+                                            },
                                             onOpen = {
                                                 if (!editing) {
                                                     hostController.releaseFocusForNavigation()
@@ -1372,6 +1414,8 @@ private fun OccurMatchRow(
     onTapPoint: (Int) -> Unit = {},
     /** S-065 FR-4 (T-367): отредактированный текст строки (edit-режим). */
     editedText: String? = null,
+    /** Спаны подсветки совпадений на [rowText] (на dirty-строке — пересчитанные). */
+    spans: List<SearchHighlightSpan> = match.spans,
     /** Строка dirty (текст отличается от снапшота) — маркер «●». */
     dirty: Boolean = false,
     /** Edit-режим: колонка маркера видна (пустая у чистых строк). */
@@ -1401,11 +1445,11 @@ private fun OccurMatchRow(
         color = MaterialTheme.colorScheme.onTertiaryContainer,
     )
     val base = remember(
-        rowText, match.spans, findHighlights, currentHighlight,
+        rowText, spans, findHighlights, currentHighlight,
         highlight, findStyle, currentStyle,
     ) {
         highlightedText(
-            rowText, match.spans, findHighlights, currentHighlight,
+            rowText, spans, findHighlights, currentHighlight,
             highlight, findStyle, currentStyle,
         )
     }
@@ -1568,6 +1612,49 @@ internal fun occurKeymap(): Keymap =
             ),
         )
     }
+
+/**
+ * Колонка mark в строке, которую только что отредактировали (S-065 FR-2,
+ * ревью M86 находка 4). Маркер держится за текст, как в Emacs: изменение —
+ * диапазон между общим префиксом и общим суффиксом старого и нового текста.
+ * Mark после изменения уезжает на дельту длины; mark внутри накрывшей его
+ * правки встаёт в её начало; mark до изменения стоит на месте — включая
+ * позицию точно в точке вставки (текст, вставленный «на mark», его не
+ * двигает — insertion-type nil). Чистая функция: JVM-тест.
+ */
+internal fun occurMarkColumnAfterEdit(oldLine: String, newLine: String, markCol: Int): Int {
+    val col = markCol.coerceIn(0, oldLine.length)
+    val shortest = minOf(oldLine.length, newLine.length)
+    var prefix = 0
+    while (prefix < shortest && oldLine[prefix] == newLine[prefix]) prefix++
+    var suffix = 0
+    while (
+        suffix < shortest - prefix &&
+        oldLine[oldLine.length - 1 - suffix] == newLine[newLine.length - 1 - suffix]
+    ) {
+        suffix++
+    }
+    val oldEnd = oldLine.length - suffix
+    val newEnd = newLine.length - suffix
+    return when {
+        // Вставка: строго после точки вставки; удаление/замена — после конца.
+        col > prefix && col >= oldEnd -> (col + (newEnd - oldEnd)).coerceAtMost(newLine.length)
+        col > prefix -> prefix
+        else -> col
+    }
+}
+
+/**
+ * Спаны совпадений на ОТРЕДАГИРОВАННОМ тексте dirty-строки edit-режима
+ * (S-065 FR-4, ревью M86 находка 10): спаны снапшота относятся к тексту
+ * скана и после вставки подсвечивают не то слово. Та же query, одна строка.
+ */
+internal fun occurEditedRowSpans(query: String, line: Int, editedText: String): List<SearchHighlightSpan> =
+    OccurEditApply.rescanMatches(
+        query,
+        listOf(OccurMatch(line, "", emptyList())),
+        mapOf(line to editedText),
+    ).first().spans
 
 /** Имена команд occur-edit (S-065 FR-1) = идентификаторы реестра M-x (T-368). */
 internal const val OCCUR_CMD_EDIT_MODE = MxCommands.OCCUR_EDIT_MODE

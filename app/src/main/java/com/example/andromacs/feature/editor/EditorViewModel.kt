@@ -403,8 +403,11 @@ class EditorViewModel(
     private var saveJob: Job? = null
 
     /**
-     * Mirror revision the current buffer was loaded at (S-041 FR-B5, T-238):
-     * [loadOnEnter] reloads a clean buffer only when this revision moved.
+     * Mirror revision the current buffer content corresponds to (S-041 FR-B5,
+     * T-238): [loadOnEnter] reloads a clean buffer only when this revision
+     * moved. Set by [load]; a successful save moves it to the saved revision
+     * (the buffer content IS the mirror content now — ревью M86, находка 1:
+     * a stale value made a just-saved clean buffer look «behind the file»).
      */
     private var loadedRevision: Long? = null
 
@@ -412,6 +415,8 @@ class EditorViewModel(
      * S-065 FR-5 (T-368): read-only view of [loadedRevision] for the occur-edit
      * target resolution — a CLEAN buffer loaded at another mirror revision than
      * the current one is behind the file and must not receive the package.
+     * Follows the buffer's own successful save (the content was not changed
+     * in flight): saved buffer == mirror at the saved revision.
      */
     val loadedMirrorRevision: Long? get() = loadedRevision
 
@@ -1253,9 +1258,51 @@ class EditorViewModel(
             minimalChangeSpan(buffer.lines[line], edits.getValue(line), document.lineStartOffset(line))
         }
         applyMxEdit(plan.buffer, editedLine = plan.appliedLines.first(), editSpans = spans)
+        shiftPointForPackage(spans)
         // S-064: fake-курсоры клампятся к границам новой длины (паритет undo).
         clampMcToBuffer(plan.buffer)
         return plan
+    }
+
+    /**
+     * Курсор, mark и mc-курсоры — абсолютные offset'ы, а пакет меняет длину
+     * строк (ревью M86, находка 13): позиции ЗА правкой уезжают на её дельту,
+     * позиции внутри заменённого куска — в его конец (как маркеры Emacs).
+     * Смещённая выборка публикуется запросом — экран ставит курсор по
+     * возвращении из `*Occur*` ([EditorSelectionRequest], путь undo/redo и M-x).
+     * Span'ы — координаты СТАРОГО буфера, по строкам пакета по возрастанию.
+     */
+    private fun shiftPointForPackage(spans: List<MxEditSpan>) {
+        fun shift(offset: Int): Int {
+            var result = offset
+            for (span in spans) {
+                when {
+                    offset >= span.to -> result += span.replacementLength - (span.to - span.from)
+                    offset > span.from -> return (span.from + span.replacementLength).coerceAtLeast(0)
+                }
+            }
+            return result.coerceAtLeast(0)
+        }
+
+        val previousStart = selectionStart
+        val previousEnd = selectionEnd
+        val nextStart = shift(selectionStart)
+        val nextEnd = shift(selectionEnd)
+        mark = mark?.let(::shift)
+        mcMasterPoint = shift(mcMasterPoint)
+        mc?.let { state ->
+            mc = MultiCursorState(
+                state.cursors.map { FakeCursor(shift(it.point), it.mark?.let(::shift)) },
+            )
+        }
+        lastYank = null
+        selectionStart = nextStart
+        selectionEnd = nextEnd
+        if (nextStart != previousStart || nextEnd != previousEnd) {
+            selectionToken++
+            _selectionRequest.value = EditorSelectionRequest(nextStart, nextEnd, selectionToken)
+        }
+        if (mark != null) publishMarkState(mark, nextEnd)
     }
 
     /**
@@ -3433,10 +3480,13 @@ class EditorViewModel(
 
             when (outcome) {
                 is SaveOutcome.Saved -> {
+                    val savedRevision = outcome.result.revision
                     val current = _state.value as? EditorState.Loaded
                     if (current != null && current.buffer.toBytes().contentEquals(bytes)) {
                         val savedBuffer = history?.markSaved() ?: current.buffer.markSaved()
                         _state.value = EditorState.Loaded(savedBuffer)
+                        // The buffer now equals the mirror at the saved revision.
+                        loadedRevision = savedRevision
                         _saveState.value = EditorSaveState.Saved(
                             revision = outcome.result.revision,
                             usedFallback = outcome.result.usedFallback,
@@ -3527,10 +3577,13 @@ class EditorViewModel(
     private fun applyConflictOutcome(outcome: ConflictOutcome, savedBytes: ByteArray) {
         when (outcome) {
             is ConflictOutcome.MineSaved -> {
+                val savedRevision = outcome.result.revision
                 val current = _state.value as? EditorState.Loaded
                 if (current != null && current.buffer.toBytes().contentEquals(savedBytes)) {
                     val savedBuffer = history?.markSaved() ?: current.buffer.markSaved()
                     _state.value = EditorState.Loaded(savedBuffer)
+                    // The buffer now equals the mirror at the saved revision.
+                    loadedRevision = savedRevision
                     _saveState.value = EditorSaveState.Saved(
                         revision = outcome.result.revision,
                         usedFallback = outcome.result.usedFallback,

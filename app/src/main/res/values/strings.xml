@@ -69,6 +69,8 @@
     <string name="occur_edit_refused_line">Правки отброшены: строка источника изменилась — повторите occur</string>
     <string name="occur_edit_refused_unavailable">Правки отброшены: источник недоступен — откройте файл или повторите occur</string>
     <string name="occur_edit_refused_save">Правки отброшены: ошибка записи</string>
+    <string name="occur_edit_refused_dirty_buffer">Правки отброшены: в редакторе есть несохранённые правки — сохраните буфер или выполните occur из редактора</string>
+    <string name="occur_edit_refused_unsupported">Правки отброшены: в строке источника одиночный CR — правьте её в редакторе</string>
     <string name="occur_edit_wrong_mode">Команда не действует в этом режиме</string>
 
     <!-- Clocktable (T-258, S-045 FR-C2, §7): диалог scope/block и буфер *Clocktable*. -->

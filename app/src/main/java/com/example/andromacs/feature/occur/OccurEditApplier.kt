@@ -33,6 +33,14 @@ enum class OccurApplyRefusal {
     /** Stale token, buffer path: the editor buffer was edited since the scan. */
     BUFFER_EDITED,
 
+    /**
+     * The scan carries NO buffer token (an outline/file scan) while the live
+     * editor buffer of the file is DIRTY: there is no baseline to tell
+     * «edited since the scan» from «dirty all along», and the snapshot lines
+     * describe the file, not the buffer (ревью M86, находка 3).
+     */
+    BUFFER_DIRTY,
+
     /** The mirror bytes do not match the manifest (external edit not synced). */
     MIRROR_STALE,
 
@@ -44,6 +52,12 @@ enum class OccurApplyRefusal {
 
     /** Content guard: a dirty line is outside the source (source shrank). */
     LINE_MISSING,
+
+    /**
+     * The edited line carries a lone `\r` inherited from the source: the
+     * write primitive would turn it into a line break (ревью M86, находка 8).
+     */
+    LINE_UNSUPPORTED,
 
     /** No live editor buffer and no file revision to apply to. */
     SOURCE_UNAVAILABLE,
@@ -149,8 +163,10 @@ class MirrorOccurEditFileStore(
  *    (ADR-0020) — unless it is CLEAN and loaded at another mirror revision
  *    (behind the file: the mirror is newer, the buffer reloads on its next
  *    entry anyway). Buffer path: **stale token (buffer)** — the editor's edit
- *    counter moved since the scan → refused; then the content guard, then ONE
- *    undo record of the editor ([EditorViewModel.applyOccurEdits]).
+ *    counter moved since the scan → refused; a scan WITHOUT a counter (an
+ *    outline/file scan) over a DIRTY buffer is refused too (no baseline);
+ *    then the content guard, then ONE undo record of the editor
+ *    ([EditorViewModel.applyOccurEdits]).
  * 3. **File path:** needs [OccurSnapshot.sourceRevision] (`null` — the source
  *    is unavailable: «откройте файл или повторите occur»); mirror bytes →
  *    pure plan (content guard) → freshness mirror vs manifest → one
@@ -200,9 +216,17 @@ class OccurEditApplier(
         edits: Map<Int, String>,
         editor: EditorViewModel,
     ): OccurApplyOutcome {
+        // Non-null: the caller resolved the loaded state before (apply).
+        val loaded = checkNotNull(editor.state.value as? EditorState.Loaded)
         val scanCount = snapshot.sourceEditCount
         if (scanCount != null && editor.editCount != scanCount) {
             return OccurApplyOutcome.Refused(OccurApplyRefusal.BUFFER_EDITED)
+        }
+        if (scanCount == null && loaded.buffer.isDirty) {
+            // No baseline token + unsaved buffer edits: the snapshot lines are
+            // the FILE's, the buffer is not — nothing can prove they still
+            // line up (duplicates pass the content guard).
+            return OccurApplyOutcome.Refused(OccurApplyRefusal.BUFFER_DIRTY)
         }
         return when (val plan = editor.applyOccurEdits(snapshot.matches, edits)) {
             is OccurApplyPlan.Applied -> OccurApplyOutcome.Applied(
@@ -253,7 +277,17 @@ class OccurEditApplier(
         if (!source.fresh) {
             return@withContext OccurApplyOutcome.Refused(OccurApplyRefusal.MIRROR_STALE)
         }
-        when (val outcome = store.write(snapshot.sourcePath, plan.buffer.toBytes())) {
+        // Only the WRITE itself maps to SAVE_ERROR (ревью M86, находка 14):
+        // a failure before it is «the source is unavailable», said by the
+        // caller's catch — never «ошибка записи» without a write.
+        val outcome = try {
+            store.write(snapshot.sourcePath, plan.buffer.toBytes())
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            return@withContext OccurApplyOutcome.Refused(OccurApplyRefusal.SAVE_ERROR)
+        }
+        when (outcome) {
             is SaveOutcome.Saved -> OccurApplyOutcome.Applied(
                 snapshot = snapshot.copy(
                     matches = OccurEditApply.rescanMatches(snapshot.query, snapshot.matches, edits),
@@ -273,5 +307,6 @@ class OccurEditApplier(
     private fun OccurApplyPlan.Refused.refusal(): OccurApplyRefusal = when (reason) {
         OccurApplyPlan.Refusal.LINE_CHANGED -> OccurApplyRefusal.LINE_CHANGED
         OccurApplyPlan.Refusal.LINE_MISSING -> OccurApplyRefusal.LINE_MISSING
+        OccurApplyPlan.Refusal.UNSUPPORTED_LINE -> OccurApplyRefusal.LINE_UNSUPPORTED
     }
 }

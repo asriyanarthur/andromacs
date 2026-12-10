@@ -92,6 +92,7 @@ import com.example.andromacs.ui.navigation.Screen
 import com.example.andromacs.ui.navigation.ScreenBackGuard
 import com.example.andromacs.ui.theme.AndromacsTheme
 import kotlin.math.abs
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -1764,6 +1765,8 @@ class OccurScreenTest {
         dirtyMarker(1).assertDoesNotExist()
         assertTrue(rowText("occur-match-1").contains("top body"))
         composeRule.onNodeWithTag("occur-edit-message").assertIsDisplayed()
+        // AC-3 «без записи» — на уровне файловой цели (покрытие ревью M86).
+        composeRule.runOnIdle { assertEquals(0, fileStore.writes) }
         // read-only снова принимает движения голыми n/p.
         performKeyInput(KeyCode.N)
         composeRule.waitForIdle()
@@ -2203,7 +2206,148 @@ class OccurScreenTest {
         composeRule.onNodeWithTag("occur-edit-indicator").assertDoesNotExist()
         assertTrue(rowText("occur-match-1").contains("top body"))
         dirtyMarker(1).assertDoesNotExist()
+        // AC-3 «без записи» — на уровне файловой цели (покрытие ревью M86).
+        composeRule.runOnIdle { assertEquals(0, fileStore.writes) }
     }
+    // ------------------------------------------------------------------
+    // Фикс-круг ревью M86: mark держится за текстом (находка 4), point после
+    // abort/отказа остаётся в строке (7), abort в полёте apply не лжёт
+    // «правки отброшены» (5), подсветка dirty-строки — по отредактированному
+    // тексту (10).
+    // ------------------------------------------------------------------
+
+    /** Store с «затвором» на записи: apply висит в полёте, пока затвор закрыт. */
+    private inner class GatedFileStore(private val gate: CompletableDeferred<Unit>) : OccurEditFileStore {
+        var writes = 0
+
+        override suspend fun read(path: String): OccurFileSource? =
+            OccurFileSource(outlineRepository.text.toByteArray(), fresh = true)
+
+        override suspend fun write(path: String, bytes: ByteArray): SaveOutcome {
+            gate.await()
+            writes++
+            outlineRepository.text = bytes.decodeToString()
+            outlineRepository.revision = 6L
+            return SaveOutcome.Saved(
+                SaveSuccess(path, FileFingerprint.of(bytes), revision = 6L, usedFallback = false),
+            )
+        }
+    }
+
+    /** Диапазоны всех спанов текста строки [tag] (в координатах текста строки). */
+    private fun rowSpanRanges(tag: String): List<IntRange> {
+        val rowText = composeRule.onNodeWithTag(tag, useUnmergedTree = true)
+            .onChildren()
+            .fetchSemanticsNodes()
+            .flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }
+            .maxByOrNull { it.text.length }
+            ?: error("no text node in $tag")
+        return rowText.spanStyles.map { it.start until it.end }
+    }
+
+    @Test
+    fun editMode_markAfterPointShiftsOnInsert_mwCopiesTheWholeLine() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+
+        // C-e (mark = конец строки), C-a, ввод «X» в начале: mark уезжает за
+        // текстом (Emacs) на колонку 9; M-w копирует [1, 9) — «top body»
+        // целиком, а не «top bod».
+        performKeyInput(KeyCode.E, ctrl = true)
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        performKeyInput(KeyCode.A, ctrl = true)
+        performImeText("X")
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals("top body", killRing.head()) }
+    }
+
+    @Test
+    fun editMode_abortKeepsPointOnTheEditedLine() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+
+        // «top body» + «XY» на конце: point на колонке 10; после abort строку
+        // вернули (8 символов) — point клампится к её концу, а не уезжает на
+        // строку 3.
+        performKeyInput(KeyCode.E, ctrl = true)
+        performImeText("XY")
+        composeRule.waitForIdle()
+        assertTrue(rowText("occur-match-1").contains("top bodyXY"))
+        performKeyInput(KeyCode.C, ctrl = true)
+        performKeyInput(KeyCode.K, ctrl = true)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("occur-edit-indicator").assertDoesNotExist()
+        composeRule.onNodeWithTag("occur-match-1").assertIsSelected()
+        composeRule.onNodeWithTag("occur-match-3").assertIsNotSelected()
+        // Point в конце восстановленной строки: движение назад остаётся в ней.
+        performKeyInput(KeyCode.B, ctrl = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-match-1").assertIsSelected()
+    }
+
+    @Test
+    fun editMode_abortWhileApplyInFlight_doesNotClaimDiscard() {
+        val gate = CompletableDeferred<Unit>()
+        val store = GatedFileStore(gate)
+        setHarness(occurFileStore = store)
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+        performImeText("X")
+        composeRule.waitForIdle()
+
+        performKeyInput(KeyCode.C, ctrl = true)
+        performKeyInput(KeyCode.C, ctrl = true)
+        composeRule.waitForIdle()
+        // Apply висит на затворе записи; C-c C-k в полёте инертен — сообщение
+        // «Правки отброшены» было бы ложью: пакет завершится успехом.
+        performKeyInput(KeyCode.C, ctrl = true)
+        performKeyInput(KeyCode.K, ctrl = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-edit-message").assertDoesNotExist()
+        composeRule.onNodeWithTag("occur-edit-indicator").assertIsDisplayed()
+        assertTrue(rowText("occur-match-1").contains("Xtop body"))
+
+        gate.complete(Unit)
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-edit-indicator").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag("occur-edit-message").assertTextContains("Применено", substring = true)
+        composeRule.runOnIdle { assertEquals(1, store.writes) }
+    }
+
+    @Test
+    fun editMode_spansOfADirtyRowFollowTheEditedText() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        // Спаны снапшота: «body» = 4..8 в «top body».
+        assertTrue(rowSpanRanges("occur-match-1").contains(4 until 8))
+        enterEdit()
+
+        // «XXtop body»: подсветка — на «body» (6..10), а не на «p bo» (4..8).
+        performKeyInput(KeyCode.A, ctrl = true)
+        performImeText("XX")
+        composeRule.waitForIdle()
+        val ranges = rowSpanRanges("occur-match-1")
+        assertTrue("spans=$ranges", ranges.contains(6 until 10))
+        assertTrue("spans=$ranges", 4 until 8 !in ranges)
+        // Соседняя чистая строка («child body»: body = 6..10) рисует спаны
+        // снапшота как раньше.
+        assertTrue(rowSpanRanges("occur-match-3").contains(6 until 10))
+    }
+
     // ------------------------------------------------------------------
     // Перф-замер гейта T-369 (S-065 §10): occur ~1 МБ → 1000 строк, правка
     // 50 строк в OCCUR_EDIT, один apply в файл. Числа — PROBE-строки logcat

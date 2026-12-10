@@ -355,6 +355,138 @@ class OccurEditApplierTest {
         assertFalse(editor.isDirty)
     }
 
+    // --- ревью M86, находка 1: ревизия чистого буфера следует его сохранению ----
+
+    /** Repository whose revision MOVES on save, like the real manifest. */
+    private class BumpingEditorRepository(private val text: String) : EditorDocumentRepository {
+        var revisionValue: Long? = 5L
+
+        override suspend fun load(relativePath: String): EditorLoadResult =
+            EditorLoadResult.Loaded(EditorBuffer.fromText(text))
+
+        override suspend fun revision(relativePath: String): Long? = revisionValue
+    }
+
+    private class BumpingSaveRepository(private val repository: BumpingEditorRepository) : EditorSaveRepository {
+        override suspend fun save(relativePath: String, bytes: ByteArray): SaveOutcome {
+            repository.revisionValue = 6L
+            return SaveOutcome.Saved(
+                SaveSuccess(relativePath, FileFingerprint.of(bytes), revision = 6L, usedFallback = false),
+            )
+        }
+    }
+
+    private fun TestScope.savedEditor(registry: BufferRegistry): EditorViewModel {
+        val repository = BumpingEditorRepository(sourceLines.joinToString("\n") + "\n")
+        val viewModel = EditorViewModel(
+            relativePath = "home.org",
+            repository = repository,
+            saveRepository = BumpingSaveRepository(repository),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            bufferRegistry = registry,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        registry.attachEditor("home.org", viewModel)
+        return viewModel
+    }
+
+    @Test
+    fun `clean buffer saved since the load is NOT behind - the package goes to the buffer`() = runTest {
+        // Править → C-x C-s → occur из этого же редактора → e → C-c C-c:
+        // источник — открытый буфер (AC-2), файл не пишется.
+        val registry = BufferRegistry()
+        val editor = savedEditor(registry)
+        editor.onTextChanged("* Task one EDIT\nbody alpha\n* Task two\nbody beta\n")
+        editor.save()
+        advanceUntilIdle()
+        assertFalse(editor.isDirty)
+        val scan = snapshot(view = BufferView.EDITOR, revision = 6L, editCount = editor.editCount)
+        val store = FakeFileStore(bytes = sourceBytes)
+
+        val applied = applier(registry, store).apply(scan, edits, currentRevision = 6L)
+            as OccurApplyOutcome.Applied
+
+        assertTrue(applied.toBuffer)
+        assertEquals("body ALPHA", editor.buffer().lines[1])
+        assertTrue(editor.isDirty)
+        assertEquals(0, store.writes)
+    }
+
+    @Test
+    fun `dirty scan whose buffer was saved before the apply goes to the buffer - not refused as unavailable`() = runTest {
+        val registry = BufferRegistry()
+        val editor = savedEditor(registry)
+        editor.onTextChanged("* Task one EDIT\nbody alpha\n* Task two\nbody beta\n")
+        // Снапшот взят, пока буфер был грязным (токен ревизии неизвестен)…
+        val scan = snapshot(view = BufferView.EDITOR, revision = null, editCount = editor.editCount)
+        // …затем его сохранили.
+        editor.save()
+        advanceUntilIdle()
+
+        val applied = applier(registry, FakeFileStore(bytes = sourceBytes)).apply(scan, edits, currentRevision = 6L)
+
+        assertTrue((applied as OccurApplyOutcome.Applied).toBuffer)
+        assertEquals("body ALPHA", editor.buffer().lines[1])
+    }
+
+    // --- ревью M86, находка 3: скан без токена + грязный буфер -------------------
+
+    @Test
+    fun `outline scan over a DIRTY buffer without a token is refused - duplicates cannot pass`() = runTest {
+        val registry = BufferRegistry()
+        val editor = editor(registry)
+        // Above the original line a COPY of it was inserted (unsaved): the
+        // «number + text» guard passes on the duplicate.
+        editor.onTextChanged(
+            listOf(sourceLines[0], sourceLines[1], sourceLines[1], sourceLines[2], sourceLines[3])
+                .joinToString("\n") + "\n",
+        )
+        val before = editor.buffer()
+
+        val outcome = applier(registry, FakeFileStore(bytes = sourceBytes))
+            .apply(snapshot(), mapOf(1 to "body ALPHA"), currentRevision = 5L)
+
+        assertEquals(OccurApplyOutcome.Refused(OccurApplyRefusal.BUFFER_DIRTY), outcome)
+        assertEquals(before, editor.buffer())
+    }
+
+    // --- ревью M86, находка 8/14: одинокий CR и сбой самой записи ----------------
+
+    @Test
+    fun `a line with a lone CR is refused as unsupported - never an exception`() = runTest {
+        val registry = BufferRegistry()
+        val editor = editor(registry, text = "head\r\ntail\r\nx\ry\r\n")
+        assertEquals("x\ry", editor.buffer().lines[2])
+        val scan = OccurSnapshot(
+            sourcePath = "home.org",
+            sourceView = BufferView.EDITOR,
+            query = "x",
+            matches = listOf(OccurMatch(2, "x\ry", emptyList())),
+            truncated = false,
+            sourceRevision = null,
+            sourceEditCount = editor.editCount,
+        )
+
+        val outcome = applier(registry, FakeFileStore(bytes = sourceBytes)).apply(scan, mapOf(2 to "Xx\ry"), 5L)
+
+        assertEquals(OccurApplyOutcome.Refused(OccurApplyRefusal.LINE_UNSUPPORTED), outcome)
+        assertEquals("x\ry", editor.buffer().lines[2])
+    }
+
+    @Test
+    fun `a throwing write is a save error`() = runTest {
+        val store = object : OccurEditFileStore {
+            override suspend fun read(path: String): OccurFileSource? = OccurFileSource(sourceBytes, fresh = true)
+            override suspend fun write(path: String, bytes: ByteArray): SaveOutcome =
+                throw java.io.IOException("disk full")
+        }
+
+        val outcome = applier(BufferRegistry(), store).apply(snapshot(), edits, currentRevision = 5L)
+
+        assertEquals(OccurApplyOutcome.Refused(OccurApplyRefusal.SAVE_ERROR), outcome)
+    }
+
     @Test
     fun `buffer edited since the scan is refused by the counter - buffer untouched`() = runTest {
         val registry = BufferRegistry()

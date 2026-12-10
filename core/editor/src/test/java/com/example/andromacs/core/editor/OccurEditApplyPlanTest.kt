@@ -218,12 +218,20 @@ class OccurEditApplyPlanTest {
                 OccurApplyTargetKind.FILE, target,
             )
         }
-        assertFailsWith<IllegalArgumentException> {
-            OccurEditApply.planApply(
-                listOf(match(1, "b")), mapOf(1 to "B\rX"),
-                OccurApplyTargetKind.FILE, target,
-            )
-        }
+    }
+
+    @Test
+    fun `edit value with a lone CR is a refusal value, not an exception`() {
+        // Ревью M86 (находка 8): строка EDITOR-скана может нести одинокий CR
+        // (EditorBuffer делит строки только по `\n`); `replaceRanges` превратил
+        // бы его в перенос строки — пакет отказывает целиком, ничего не записано.
+        val target = EditorBuffer.fromBytes("head\r\ntail\r\nx\ry\r\n".toByteArray())
+        assertEquals("x\ry", target.lines[2])
+        val plan = OccurEditApply.planApply(
+            listOf(match(2, "x\ry")), mapOf(2 to "Xx\ry"),
+            OccurApplyTargetKind.FILE, target,
+        )
+        assertEquals(OccurApplyPlan.Refused(OccurApplyPlan.Refusal.UNSUPPORTED_LINE, 2), plan)
     }
 
     @Test

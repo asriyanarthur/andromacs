@@ -26,6 +26,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -55,11 +56,14 @@ class EditorViewModelOccurApplyTest {
         AppLog.reset()
     }
 
+    /** The manifest revision MOVES on save (ревью M86, находка 1), as in production. */
     private class FakeEditorRepository(private val text: String) : EditorDocumentRepository {
+        var revisionValue: Long? = 5L
+
         override suspend fun load(relativePath: String): EditorLoadResult =
             EditorLoadResult.Loaded(EditorBuffer.fromText(text))
 
-        override suspend fun revision(relativePath: String): Long? = 5L
+        override suspend fun revision(relativePath: String): Long? = revisionValue
     }
 
     private class FakeSaveRepository : EditorSaveRepository {
@@ -67,10 +71,12 @@ class EditorViewModelOccurApplyTest {
             private set
         var lastBytes: ByteArray? = null
             private set
+        var repository: FakeEditorRepository? = null
 
         override suspend fun save(relativePath: String, bytes: ByteArray): SaveOutcome {
             calls++
             lastBytes = bytes
+            repository?.revisionValue = 6L
             return SaveOutcome.Saved(
                 SaveSuccess(relativePath, FileFingerprint.of(bytes), revision = 6L, usedFallback = false),
             )
@@ -94,9 +100,10 @@ class EditorViewModelOccurApplyTest {
         narrowingSession: NarrowingSession = NarrowingSession(),
         killRing: KillRing = KillRing(),
     ): EditorViewModel {
+        val repository = FakeEditorRepository(text).also { save.repository = it }
         val viewModel = EditorViewModel(
             relativePath = "todo.org",
-            repository = FakeEditorRepository(text),
+            repository = repository,
             saveRepository = save,
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
             killRing = killRing,
@@ -256,7 +263,89 @@ class EditorViewModelOccurApplyTest {
 
         assertFalse(viewModel.isDirty)
         assertEquals(before, viewModel.editCount)
+        // Ревью M86, находка 1: ревизия буфера следует ЕГО сохранению — иначе
+        // чистый только что сохранённый буфер выглядит «отстающим от файла».
+        assertEquals(6L, viewModel.loadedMirrorRevision)
+    }
+
+    @Test
+    fun `loadedMirrorRevision follows the buffer save - re-entry keeps the live clean buffer`() = runTest {
+        val viewModel = loaded()
         assertEquals(5L, viewModel.loadedMirrorRevision)
+        viewModel.onTextChanged("* A X\nbody a\n* B\nbody b\n")
+        viewModel.save()
+        advanceUntilIdle()
+        assertEquals(6L, viewModel.loadedMirrorRevision)
+        assertFalse(viewModel.isDirty)
+
+        // The buffer IS the mirror content at revision 6: nothing to reload.
+        val savedBuffer = viewModel.buffer()
+        viewModel.loadOnEnter()
+        advanceUntilIdle()
+        assertSame(savedBuffer, viewModel.buffer())
+    }
+
+    // --- ревью M86, находка 13: курсор/mark под дельтой пакета -------------------
+    // Текст: «* A\n»(0..3) «body a»(4..9) «\n» «* B\n»(11..14) «body b»(15..20) «\n»;
+    // точка-максимум 22. Пакет: строка 1 «body a» → «body A edited» (+7).
+
+    @Test
+    fun `the cursor at point-max stays at point-max when an edited line grows`() = runTest {
+        val viewModel = loaded()
+        viewModel.onSelectionChanged(22, 22)
+        val tokenBefore = viewModel.selectionRequest.value?.token ?: 0
+
+        viewModel.applyOccurEdits(matches(), edits)
+
+        val request = viewModel.selectionRequest.value!!
+        assertEquals(29, request.start)
+        assertEquals(29, request.end)
+        assertTrue("token ${request.token} <= $tokenBefore", request.token > tokenBefore)
+        assertEquals(29, viewModel.buffer().editableText().length)
+    }
+
+    @Test
+    fun `a region below the package shifts with its text`() = runTest {
+        val viewModel = loaded()
+        viewModel.onSelectionChanged(21, 21) // конец «body b»
+        viewModel.setMark(15) // начало «body b»
+
+        viewModel.applyOccurEdits(matches(), mapOf(1 to "body A edited"))
+
+        val request = viewModel.selectionRequest.value!!
+        assertEquals(28, request.end)
+        assertEquals(22, viewModel.markState.value.mark)
+        assertEquals(22, viewModel.markState.value.start)
+        assertEquals(28, viewModel.markState.value.endExclusive)
+    }
+
+    @Test
+    fun `a cursor inside a replaced piece moves to its end - at its start it stays`() = runTest {
+        val viewModel = loaded()
+        // «body b» → «note b»: общий суффикс « b» — заменён кусок [15, 19)
+        // старого буфера («body»), длина замены 4.
+        viewModel.onSelectionChanged(17, 17) // внутри «body»
+
+        viewModel.applyOccurEdits(matches(), mapOf(3 to "note b"))
+
+        assertEquals(19, viewModel.selectionRequest.value!!.start)
+
+        // Курсор В НАЧАЛЕ заменённого куска (как маркер Emacs) стоит на месте.
+        val other = loaded()
+        other.onSelectionChanged(15, 15)
+        other.applyOccurEdits(matches(), mapOf(3 to "note b"))
+        assertNull(other.selectionRequest.value)
+    }
+
+    @Test
+    fun `a cursor that no edited line crosses is not moved - no selection request`() = runTest {
+        val viewModel = loaded()
+        viewModel.onSelectionChanged(2, 2) // «* A», до всех строк пакета
+        assertNull(viewModel.selectionRequest.value)
+
+        viewModel.applyOccurEdits(matches(), edits)
+
+        assertNull(viewModel.selectionRequest.value)
     }
 
     // --- the byte marker of the narrowing end (T-373) -------------------------
