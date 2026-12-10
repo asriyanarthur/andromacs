@@ -22,18 +22,18 @@
 | [T-363](tasks/T-363-mc-keys-mx.md) mc-клавиши/M-x/паритет | S-064 | M85 | todo |
 | [T-364](tasks/T-364-mc-ui-ime.md) mc-UI/IME-адаптер | S-064 | M85 | todo |
 | [T-365](tasks/T-365-m85-gate.md) гейт M85/деплой/dogfood | S-064 | M85 | todo |
-| [T-366](tasks/T-366-occur-edit-core.md) occur-edit ядро | S-065 | M86 | blocked |
-| [T-367](tasks/T-367-occur-edit-keys-ui.md) occur-edit клавиши/UI | S-065 | M86 | blocked |
-| [T-368](tasks/T-368-occur-edit-apply.md) occur-edit apply/write-path | S-065 | M86 | blocked |
-| [T-369](tasks/T-369-m86-gate.md) гейт M86/деплой/dogfood | S-065 | M86 | blocked |
+| [T-366](tasks/T-366-occur-edit-core.md) occur-edit ядро | S-065 | M86 | todo |
+| [T-367](tasks/T-367-occur-edit-keys-ui.md) occur-edit клавиши/UI | S-065 | M86 | todo |
+| [T-368](tasks/T-368-occur-edit-apply.md) occur-edit apply/write-path | S-065 | M86 | todo |
+| [T-369](tasks/T-369-m86-gate.md) гейт M86/деплой/dogfood | S-065 | M86 | todo |
 
 > Задачи созданы 2026-12-10 по команде владельца «распиши задачи»;
 > **реализация не стартует до отдельной команды владельца** («к реализации
 > не приступай»). M85 (multiple-cursors): [P-009](proposals/P-009-multiple-cursors.md)
 > accepted, спека S-064/ADR-0025 accepted, OQ-058 закрыт. M86 (occur-edit):
-> спека S-065/ADR-0026 `proposed` — задачи blocked до «ок» владельца по
-> спеке. Порядок M85→M86 — предложение primary (владелец может поменять).
-> Отложенные: OQ-S062-2, m-1/m-2(б)/T-2 ревью M84.
+> спека S-065/ADR-0026 accepted 2026-12-10 («ок по постановке»). Порядок
+> M85→M86 — предложение primary (владелец может поменять). Отложенные:
+> OQ-S062-2, m-1/m-2(б)/T-2 ревью M84.
 
 - **T-355/T-356 закрыты 2026-12-10** (`4a59106`, 2 круга) — keymap повестки
   `s`/`d`/RET/C-u RET + паритет M-x (S-062): [T-355](tasks/T-355-agenda-schedule-deadline.md),
