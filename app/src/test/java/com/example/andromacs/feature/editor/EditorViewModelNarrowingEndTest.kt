@@ -526,4 +526,79 @@ class EditorViewModelNarrowingEndTest {
         assertTrue(viewModel.visibleSlice().isEmpty())
         assertTrue(!viewModel.narrowingState.value.focusLost)
     }
+
+    // --- Круг 3 ревью: K1/K2 ------------------------------------------------
+
+    /** Гарнесс оконного сужения (>150 KiB): поддерево в середине файла. */
+    private fun TestScope.windowedNarrowed(): Pair<EditorViewModel, Int> {
+        val subLine = 6000
+        val text = buildString {
+            for (i in 0 until subLine) append("* filler $i ${"x".repeat(30)}\n")
+            append("** Sub $subLine\n")
+            for (j in 1 until 115) append("*** leaf $j ${"y".repeat(20)}\n")
+            for (i in 0 until 2000) append("* tail $i ${"x".repeat(30)}\n")
+        }
+        val session = NarrowingSession().apply {
+            setFocus(
+                "todo.org",
+                OutlineFocus(title = "Sub $subLine", level = 2, startLine = subLine),
+                IntRange(subLine, subLine + 114),
+            )
+        }
+        val ring = KillRing().apply { push("rowA") }
+        val viewModel = loaded(text, killRing = ring, narrowingSession = session)
+        val egv = ListMotionDocument(viewModel.buffer().lines, viewModel.buffer().endsWithNewline)
+            .lineStartOffset(subLine + 115)
+        viewModel.yank(egv)
+        return viewModel to egv
+    }
+
+    /** K1: оконный МНОГОСТРОЧНЫЙ batch-набор в пустое окно — маркер, хвост скрыт. */
+    @Test
+    fun `windowed batch typing into empty narrowing keeps the tail hidden`() = runTest {
+        val (viewModel, _) = windowedNarrowed()
+        val editWindow = requireNotNull(viewModel.windowState.value.window)
+        // delete-all доступной части → пустое сужение.
+        viewModel.onWindowTextChanged(editWindow, "")
+        assertTrue(viewModel.visibleSlice().isEmpty())
+        // Многострочный batch БЕЗ завершающего \n (K1): свои строки видны,
+        // хвост скрыт, маркер за набором.
+        val w2 = requireNotNull(viewModel.windowState.value.window)
+        viewModel.onWindowTextChanged(w2, "X\nY")
+        assertNotNull(viewModel.narrowingState.value.endOffset)
+        assertEquals("X\nY", viewModel.visibleSlice())
+        assertTrue(viewModel.text().contains("Y* tail 0"))
+    }
+
+    /** N1 оконный: однострочный набор и набор с `\n` из пустого окна. */
+    @Test
+    fun `windowed single-line and newline typing into empty narrowing`() = runTest {
+        val (viewModel, _) = windowedNarrowed()
+        val editWindow = requireNotNull(viewModel.windowState.value.window)
+        viewModel.onWindowTextChanged(editWindow, "")
+        assertTrue(viewModel.visibleSlice().isEmpty())
+        val w2 = requireNotNull(viewModel.windowState.value.window)
+        viewModel.onWindowTextChanged(w2, "X")
+        assertNotNull(viewModel.narrowingState.value.endOffset)
+        assertEquals("X", viewModel.visibleSlice())
+        assertTrue(!viewModel.visibleSlice().contains("* tail 0"))
+        // Набор с завершающим \n — построчный конец (канонизация).
+        val w3 = requireNotNull(viewModel.windowState.value.window)
+        viewModel.onWindowTextChanged(w3, "X\n")
+        assertNull(viewModel.narrowingState.value.endOffset)
+        assertEquals("X\n", viewModel.visibleSlice())
+        assertTrue(!viewModel.visibleSlice().contains("* tail 0"))
+    }
+
+    /** K2: fallback IME delete-backward ЗА EGV клампится (хвост не правится). */
+    @Test
+    fun `mc IME fallback delete-backward beyond EGV is clamped`() = runTest {
+        val viewModel = merged() // EGV=17, хвост «* C» с 17
+        assertTrue(viewModel.mcMarkNextLines(8))
+        viewModel.movePointTo(8, 17, "hardware", "test")
+        // diff НЕ на master (19 ≠ 17) → fallback; диапазон за EGV.
+        assertTrue(viewModel.mcImeEdit(McImeEdit.DeleteBackward(19, 1)))
+        assertEquals("* A\n* B\nbody\nrowA* C\n", viewModel.text())
+        assertEquals(17, viewModel.narrowingState.value.endOffset)
+    }
 }

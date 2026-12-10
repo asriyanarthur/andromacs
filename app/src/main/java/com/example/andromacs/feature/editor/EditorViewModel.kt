@@ -757,6 +757,11 @@ class EditorViewModel(
         // Narrowing is the outer bound (ADR-0020 §6): the focus range grows or
         // shrinks with the lines edited inside it, but is never replaced by the
         // (smaller) visible window.
+        // T-373 K1 (ревью круг 3): пустота outer фиксируется ДО
+        // keepNarrowingCoveringWindow — рост маскирует пустоту при
+        // многострочном batch (паритет whole-file N1: проверка СТАРОГО окна).
+        val outerWasEmpty =
+            narrowingBefore.window?.let { it.startLine == it.endExclusive } == true
         keepNarrowingCoveringWindow(edit.buffer, oldLineCount)
         // T-373: маркер EGV обновляется ОТДЕЛЬНО от построчного сдвига —
         // early-return keepNarrowingCoveringWindow по line-delta == 0 не
@@ -773,12 +778,11 @@ class EditorViewModel(
                 canonicalizeNarrowingEnd(updated, outerNow.startLine, target)
             }
         }
-        // T-373 N1 (ревью круг 2): пустое сужение — набор есть вставка на
-        // границе E: канонизация маркера (без `\n` — partial, хвост скрыт).
+        // T-373 N1 (ревью круг 2) / K1 (круг 3): пустое сужение — набор есть
+        // вставка на границе E: канонизация маркера (без `\n` — partial, хвост
+        // скрыт); пустота проверяется по СТАРОМУ outer (outerWasEmpty).
         val outerAfter = _narrowing.value.window
-        if (markerTarget == null && outerAfter != null &&
-            outerAfter.startLine == outerAfter.endExclusive
-        ) {
+        if (markerTarget == null && outerWasEmpty && outerAfter != null) {
             val ws = motionDocument(loaded.buffer).lineStartOffset(window.startLine)
             canonicalizeNarrowingEnd(updated, outerAfter.startLine, ws + lfText(text).length)
         }
@@ -2842,8 +2846,17 @@ class EditorViewModel(
         val loaded = _state.value as? EditorState.Loaded ?: return null
         val buffer = loaded.buffer
         val full = MultiCursorState.editableLength(buffer)
-        val from = start.coerceIn(0, full)
-        val to = endExclusive.coerceIn(from, full)
+        var from = start.coerceIn(0, full)
+        var to = endExclusive.coerceIn(from, full)
+        // T-373 K2 (ревью круг 3): partial-режим — fallback-диапазоны клампятся
+        // к [B,E] (defense in depth ВСЕХ fallback-путей, паритет replaceRange).
+        val narrowing = _narrowing.value
+        val partialEnd = narrowing.endOffset
+        if (narrowing.window != null && partialEnd != null) {
+            val b = motionDocument(buffer).lineStartOffset(narrowing.window.startLine)
+            from = from.coerceIn(b, partialEnd)
+            to = to.coerceIn(from, partialEnd)
+        }
         val edit = EditorBuffer.RangeEdit(from, to, text)
         val next = buffer.replaceRanges(listOf(edit))
         val newMasterPoint = MultiCursorState.remapOffset(mcMasterPoint, edit)

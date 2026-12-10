@@ -389,6 +389,35 @@ N4 IME delete-forward на EGV, N5 undo/redo пустого окна) — red д
 | check.sh | SUCCESS (cargo 23/0, JVM test/lint/assembleDebug) |
 | Maestro 00,50,97,90 | PASS 4/4; check-90 FAIL=0 (PSS 210 МБ) |
 
+## Амандменты контракта по ревью круг 3 (круг 4, 2026-12-10)
+
+Ревью круга 3 (коммит `e139435`): 0 blocker / 1 major (K1) / 1 minor (K2);
+N4/N5 закрыты, N1 — частично (оконный многострочный batch). Круг 4
+закрывает K1/K2.
+
+- **K1 (оконный batch-набор в пустое окно):** пустота outer фиксируется
+  ДО `keepNarrowingCoveringWindow` (`outerWasEmpty` по СТАРОМУ окну —
+  паритет whole-file N1); рост outer при многострочном batch не маскирует
+  пустоту, N1-канонизация срабатывает.
+- **K2 (fallback за EGV):** кламп `[B,E]` перенесён в `mcFallbackEdit` —
+  покрывает ВСЕ fallback-пути (DeleteBackward/DeleteForward/Insert/Replace
+  IME, overlap-фолбэки), паритет `replaceRange`; верх диапазона тоже
+  клампится (асимметрия N4 устранена).
+- **Тесты круга 4:** +3 JVM (K1 оконный batch, N1 оконный однострочный +
+  `\n`, K2 fallback за EGV) — K1/K2 red до фикса → green; оконный
+  однострочный/`\n` конструктивно зелёные (закреплены).
+
+**Проверки (круг 4):**
+
+| Проверка | Результат |
+|---|---|
+| Репродьюсеры K1/K2 до фикса | 2 red → green после |
+| JVM точечный (30 + MarkTest + core:editor) | SUCCESS |
+| JVM полный (`:app` + core editor/emacs/keys/parser) | SUCCESS |
+| Instrumented регресс (13 классов incl. перф) | 129/129, 0 fail |
+| check.sh | SUCCESS (cargo 23/0, JVM test/lint/assembleDebug) |
+| Maestro 00,50,97,90 | PASS 4/4; check-90 FAIL=0 (PSS 210 МБ) |
+
 ## Отчёт о реализации (круг 1, 2026-12-10)
 
 Реализован контракт A-гибрида (R-ARCH) полностью:
