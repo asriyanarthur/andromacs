@@ -30,6 +30,9 @@
 
 | Дата | Прогон / объём | Длительность | Заверш. | Результат | Примечание |
 |---|---|---|---|---|---|
+| 2026-12-11 | T-375: check.sh (cargo + JVM test/lint/assembleDebug) | 1 м 10 с | 01:43 | SUCCESS | `:app` JVM 1553/0 (116 классов; LauncherIconTest 4) |
+| 2026-12-11 | T-375: JVM LauncherIconTest (холодный старт демонов) + мутационный контроль ×4 | 18 с / ≈7 с каждый | 01:40–01:42 | 4/4 red→green | масштаб/safe-зона, передние конечности, clip-path, app_name |
+| 2026-12-11 | T-375: assembleDebug + installDebug (тёплые демоны) | 4 с | 01:41 | — | visual sanity иконки и подписи light/dark ~1 мин; холодный старт эмулятора — перед этим |
 | 2026-12-11 | T-374: check.sh (cargo + JVM test/lint/assembleDebug) | 1 м 20 с | 01:14 | SUCCESS | `:app` JVM 1552/0 (116 классов, +3 LauncherIconTest) |
 | 2026-12-11 | T-374: JVM LauncherIconTest (Robolectric NATIVE-рендер) + мутационный контроль ×5 | 2–4 с / ≈5 с каждый | 01:04–01:11 | 4 red→green + 1 эквивалентная | масштаб/safe-зона, badge, дуга головы, stroke-кольцо; NATIVE-рендер совпал с эмулятором API 35 |
 | 2026-12-11 | T-374: assembleDebug + installDebug (тёплые демоны); холодный старт эмулятора | 2 с; ~12 с | 01:16 | — | visual sanity иконки (app info + app drawer light/dark) ~1 мин |

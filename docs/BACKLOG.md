@@ -38,9 +38,10 @@
   M-x-квартет + паритет-страж; JVM +56, OccurScreenTest 66/66, регресс
   Occur+editor 191/191 — [T-368](tasks/T-368-occur-edit-apply.md);
   далее T-369 (гейт M86: Maestro-флоу, полный гейт, ревью, деплой, dogfood).
-- **T-374 закрыт 2026-12-11** (`412fcd0`, 1 круг) — иконка приложения по SVG
-  владельца (adaptive icon, 2 vector-слоя, `LauncherIconTest`); ждёт
-  подтверждения внешнего вида по dogfood-чек-листу — [T-374](tasks/T-374-app-icon-andromacs-svg.md).
+- **T-375 закрыт 2026-12-11** (`d3c7ef0`, 1 круг) — иконка icon3 (робот
+  Android с emacs-значком) + имя «Andromacs» с заглавной; ждёт подтверждения
+  внешнего вида по dogfood-чек-листу — [T-375](tasks/T-375-app-icon-v3-andromacs-label.md)
+  (заменяет иконку T-374 `412fcd0`).
 
 - **T-367 закрыт 2026-12-10** (1 круг, `11c8ac5`) — occur-edit клавиши/UI/ввод:
   режим OCCUR_EDIT, self-insert (hook + целый коммит), OccurEditState в VM,

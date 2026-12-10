@@ -109,10 +109,17 @@ AC-самопроверка:
 - AC-3 ✅ `the launcher label is Andromacs`; скриншоты; `check.sh` SUCCESS.
 - AC-4 ⏳ ждёт dogfood владельца.
 
-Проверки: `scripts/check.sh` — SUCCESS (`:app` JVM 1553/0 = 1552 + 1).
-Instrumented и Maestro — честный SKIP: ресурсы иконки, одна строка и
-JVM-тест; код и экраны не тронуты. Ревью R-REVIEW-IND не запускалось
-(S-задача — по усмотрению primary).
+Проверки: `scripts/check.sh` — SUCCESS (1 м 10 с; `:app` JVM 1553/0 =
+1552 + 1). Instrumented и Maestro — честный SKIP: ресурсы иконки, одна
+строка и JVM-тест; код и экраны не тронуты. Ревью R-REVIEW-IND не
+запускалось (S-задача — по усмотрению primary).
+
+Деплой: код — `d3c7ef0` (сборка с чистого дерева, метка в APK — `d3c7ef0`
+без `+dirty`), `andromacs-app-debug-arm64-v8a.apk`, 49 554 944 Б, sha256
+`a8dfa4e1a4be9067bcead987f60db98b4e11abcdc8d15d2a09458a3595af1f30`; строка —
+в [реестре](../history/deployments.md). Состав — HEAD: код M86 (T-366…T-368,
+гейт T-369 ещё не шёл) + T-374/T-375. Деплойная сборка установлена на
+эмулятор и стартует (visual-sanity.sh).
 
 ## Точка возобновления
 
@@ -124,4 +131,4 @@ JVM-тест; код и экраны не тронуты. Ревью R-REVIEW-IN
 | Дата | Что |
 |---|---|
 | 2026-12-11 | Создано (primary): команда владельца — icon3 + «Andromacs» с заглавной |
-| 2026-12-11 | Реализовано (primary glm-5.4): vector по icon3 + `app_name` + `LauncherIconTest` (4), visual sanity, `check.sh` SUCCESS, деплой — реестр. Круги: 1 |
+| 2026-12-11 | Реализовано (primary glm-5.4): vector по icon3 + `app_name` + `LauncherIconTest` (4), visual sanity, `check.sh` SUCCESS, код `d3c7ef0`, деплой — реестр. Круги: 1 |
