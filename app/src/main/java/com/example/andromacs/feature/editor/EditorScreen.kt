@@ -2348,7 +2348,22 @@ private fun EditorContent(
      * (ADR-0020 §4, T-155 §8.1). The latest selection is flushed on commit.
      */
     fun reportSelection(value: TextFieldValue = fieldValue) {
-        if (!windowed) return
+        if (!windowed) {
+            // T-372 (S-059 FR-2): whole-file/narrowed — пользовательская выборка
+            // (тап/тач-выделение) идёт в VM и снимает mark. Прежде путь молчал:
+            // mark переживал тач-выделение, modeline врал, следующее движение
+            // якорилось от старого mark-региона и затирало тач-регион.
+            // Композицию не трогаем — коммит пришлёт апдейт без composition
+            // (оконный путь ниже откладывает репорт по той же причине).
+            if (value.composition == null) {
+                val origin = fieldOrigin()
+                onSelectionChanged(
+                    origin + value.selection.start,
+                    origin + value.selection.end,
+                )
+            }
+            return
+        }
         // The field's own start offset, not the (possibly newer) VM prop: a
         // deferred window shift means the visible text still belongs to the
         // previous window.
@@ -3341,11 +3356,27 @@ private fun EditorContent(
                                 requireUnconsumed = false,
                                 pass = PointerEventPass.Initial,
                             )
+                            // T-372: тач на поле — намерение пользователя (тап/
+                            // тач-выделение), не эхо IME. Очередь эхо (T-371 D-C)
+                            // чистится: пользовательская выборка, совпавшая с
+                            // недавней программной (mark-регион/курсор), не должна
+                            // поглощаться — иначе mark не снимается и поле откатывает
+                            // тач-регион. Программные записи (issueFieldSelection/
+                            // синк-эффекты) наполняют очередь заново — эхо после
+                            // потреблённых коммитов снова под guard'ом.
+                            imeEchoSelections.clear()
                             val up = waitForUpOrCancellation(pass = PointerEventPass.Initial) ?: return@awaitEachGesture
                             val drag = up.position - down.position
                             if (drag.getDistance() > viewConfiguration.touchSlop) {
                                 return@awaitEachGesture
                             }
+                            // T-372 (S-059 FR-2): тап/long-press — пользовательская
+                            // выборка, mark снимается. Обычно это делает
+                            // onValueChange→reportSelection, но Compose НЕ стреляет
+                            // onValueChange при неизменившемся диапазоне (long-press
+                            // слова, уже выделенного mark-регионом) — снимаем на жесте.
+                            // Скролл/fling (drag > slop) mark не трогает.
+                            onClearMark()
                             val textLayout = layout ?: return@awaitEachGesture
                             val current = fieldValue.text
                             val offset = textLayout.getOffsetForPosition(up.position)

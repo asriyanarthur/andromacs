@@ -18,6 +18,7 @@
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
 | [T-365](tasks/T-365-m85-gate.md) гейт M85/деплой/dogfood | S-064 | M85 | in-progress |
+| [T-372](tasks/T-372-touch-selection-mark.md) тач-выделение при mark (дефект dogfood) | S-059/S-064 | M85 | in-progress |
 | [T-368](tasks/T-368-occur-edit-apply.md) occur-edit apply/write-path | S-065 | M86 | todo |
 | [T-369](tasks/T-369-m86-gate.md) гейт M86/деплой/dogfood | S-065 | M86 | todo |
 
