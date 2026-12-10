@@ -17,7 +17,6 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
-| [T-373](tasks/T-373-narrowed-yank-boundary.md) граница сужения EGV — вставка на point-max не раскрывает следующую задачу (дефект; фикс + 4 круга ревью PASS 0/0/0, dogfood ожидается) | S-017/S-059 | — | in-progress |
 | [T-368](tasks/T-368-occur-edit-apply.md) occur-edit apply/write-path | S-065 | M86 | todo |
 | [T-369](tasks/T-369-m86-gate.md) гейт M86/деплой/dogfood | S-065 | M86 | todo |
 

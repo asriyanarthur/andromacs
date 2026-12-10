@@ -7,7 +7,7 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-10 (T-373 фикс реализован — байтовая граница сужения EGV, проверки зелёные, ревью/dogfood ожидаются; M85 закрыт; M86: T-366/T-367 закрыты, далее T-368).
+> Дата последнего обновления: 2026-12-10 (T-373 закрыт — dogfood подтверждён «принимаю», ревью 4 круга PASS 0/0/0; M85 закрыт; M86: T-366/T-367 закрыты, далее T-368).
 
 ## Сейчас
 
@@ -33,9 +33,8 @@
 - **P-007 закрыт 2026-12-09:** JVM 26 с, connected ~5 мин, Maestro 43/43 ~19 мин
   (шардинг ×2); ревью 0/2/12 — M-1/M-2 закрыты ([отчёт](reviews/P-007-test-speedup-review.md));
   T-343: Robolectric — канон (79 JVM, connected 2 IME-теста; 506 → 427).
-- **M85 закрыт 2026-12-10 (dogfood п.1–7 подтверждён, «сработало, оба пункта»/«все работает»):** multiple-cursors S-064/ADR-0025, T-361…T-365 + дефекты dogfood T-370 (`C-x C-s`)/T-371 (выделения)/T-372 (тач) — [архив](history/milestones/M85.md); гейт [T-365](tasks/T-365-m85-gate.md) (486/0, Maestro 45/45, перф 1.2), ревью 0/7/8 закрыты (`40ca4ff`). R-DEBT = 0.
+- **M85 закрыт 2026-12-10 (dogfood п.1–7 подтверждён, «сработало, оба пункта»/«все работает»):** multiple-cursors S-064/ADR-0025, T-361…T-365 + дефекты dogfood T-370 (`C-x C-s`)/T-371 (выделения)/T-372 (тач)/T-373 (сужение EGV, пост-закрытие, «принимаю») — [архив](history/milestones/M85.md); гейт [T-365](tasks/T-365-m85-gate.md) (486/0, Maestro 45/45, перф 1.2), ревью 0/7/8 закрыты (`40ca4ff`); T-373 — 4 круга ревью PASS ([отчёт](reviews/T-373-narrowed-yank-boundary-review.md)). R-DEBT = 0.
 - **S-065 occur-edit (M86) — в работе:** [T-366](tasks/T-366-occur-edit-core.md) ядро (`ad7002a`) и [T-367](tasks/T-367-occur-edit-keys-ui.md) клавиши/UI/ввод (`11c8ac5`, 60/60 instrumented, мутации 3/3, visual+F-9) закрыты; T-368 apply (cease-seam готов)/T-369 гейт todo. R-DEBT = 0.
-- **T-373 (дефект сужения/yank, вне milestone) — фикс + 4 круга ревью, ревью PASS (круг 4 0/0/0), dogfood ожидается:** граница сужения — маркер Emacs EGV (`endOffset`, S-017 FR-4 amend T-373); коммиты `3570e28`/`b7dd42b`/`e139435`/`8ace96d`; ревью 0/6/2 → 0/1/4 → 0/1/1 → 0/0/0; проверки: JVM зелёные, instrumented 129/129, Maestro 4/4, check.sh SUCCESS — [T-373](tasks/T-373-narrowed-yank-boundary.md), [ревью](reviews/T-373-narrowed-yank-boundary-review.md); деплой — [реестр](history/deployments.md).
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)
