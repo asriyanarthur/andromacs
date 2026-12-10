@@ -157,7 +157,9 @@ log "Итог: $TOTAL тестов суммарно, шардов с паден�
 # T-368 (2026-12-11, M86 occur-edit apply): +6 OccurScreenTest (apply в файл/
 # буфер, отказ по ревизии, отказ без источника, выход без dirty, M-x-квартет,
 # M-x goto; seam-тест переписан) = 533. Сверка по raw @Test.
-EXPECTED_TOTAL="${EXPECTED_TOTAL:-533}"
+# T-369 (2026-12-11, гейт M86): +1 перф-проба OccurScreenTest
+# (perfProbe_thousandRows_fiftyEdits_oneFileWrite) = 534.
+EXPECTED_TOTAL="${EXPECTED_TOTAL:-534}"
 if [[ "$TOTAL" -ne "$EXPECTED_TOTAL" ]]; then
   fail "Полнота сьюта: $TOTAL ≠ ожидаемых $EXPECTED_TOTAL (потери или дубли шардов)"
   exit 1

@@ -41,6 +41,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.input.key.Key
+import android.os.SystemClock
+import android.util.Log
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.test.espresso.Espresso
@@ -53,6 +55,8 @@ import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SaveSuccess
 import com.example.andromacs.core.keys.KeyCode
 import com.example.andromacs.core.parser.OccurMatch
+import com.example.andromacs.core.parser.OccurScan
+import com.example.andromacs.core.parser.OccurScanResult
 import com.example.andromacs.core.parser.OrgParseConfig
 import com.example.andromacs.core.parser.RustOrgParserEngine
 import com.example.andromacs.core.parser.SearchHighlightSpan
@@ -91,6 +95,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -150,7 +155,10 @@ class OccurScreenTest {
     }
 
     // * Top(0) / top body(1) / ** Child(2) / child body(3)
-    private val outlineRepository = FakeOutlineRepository("* Top\ntop body\n** Child\nchild body\n")
+    // `var`: перф-проба T-369 подменяет корпус (сам тест — ниже по классу);
+    // у остальных тестов — исходный небольшой текст (новый экземпляр класса
+    // на каждый тест).
+    private var outlineRepository = FakeOutlineRepository("* Top\ntop body\n** Child\nchild body\n")
     private val editorRepository = FakeEditorRepository("* Task\nbody alpha\n")
     private val session = NarrowingSession()
     private val registry = BufferRegistry(session)
@@ -2195,5 +2203,136 @@ class OccurScreenTest {
         composeRule.onNodeWithTag("occur-edit-indicator").assertDoesNotExist()
         assertTrue(rowText("occur-match-1").contains("top body"))
         dirtyMarker(1).assertDoesNotExist()
+    }
+    // ------------------------------------------------------------------
+    // Перф-замер гейта T-369 (S-065 §10): occur ~1 МБ → 1000 строк, правка
+    // 50 строк в OCCUR_EDIT, один apply в файл. Числа — PROBE-строки logcat
+    // (тег OccurEditPerf) → отчёт гейта и реестр таймингов; ассерты — только
+    // корректность (бюджет не в ассертах: канон — эмулятор, разброс —
+    // docs/testing-flaky.md п.11).
+    // ------------------------------------------------------------------
+
+    /**
+     * Корпус: 6000 строк × ~176 байт ≈ 1,03 МиБ; «token» в каждой 6-й строке
+     * → ровно 1000 совпадений (лимит снапшота S-041 FR-O2, без усечения —
+     * скан проходит весь файл). Контроль «до» (путь M83, без пересборки
+     * буфера): 50 движений `C-n` в read-only. «После» (S-065 FR-2): 50
+     * IME-коммитов «X» + 49 движений `C-n` в edit-режиме (пересборка буфера
+     * на КАЖДЫЙ коммит — O(снапшота); движения буфер не пересобирают), затем
+     * `C-c C-c` — одна запись файла 50 строк (fake-store: без SAF I/O, но с
+     * хэшем fingerprint и декодированием, как в конвейере сохранения).
+     * Латентность — SystemClock вокруг ввода + waitForIdle (паттерн
+     * EditorMultiCursorPerfTest гейта T-365); движения за пределами окна
+     * включают анимацию автоскролла — одинаково в обоих режимах.
+     */
+    @Test
+    fun perfProbe_thousandRows_fiftyEdits_oneFileWrite() {
+        fun <T> timed(block: () -> T): Pair<Long, T> {
+            val started = SystemClock.elapsedRealtime()
+            val result = block()
+            return (SystemClock.elapsedRealtime() - started) to result
+        }
+
+        val lines = (0 until 6_000).map { index ->
+            "line %04d %s %s".format(index, if (index % 6 == 0) "token" else "filler", "x".repeat(160))
+        }
+        val corpusBytes = lines.sumOf { it.toByteArray().size } + lines.size
+
+        // 1) Скан — продуктовый вызов OccurScan (чистый, вне main thread).
+        val (scanColdMs, cold) = timed { OccurScan.scan(lines, "token") }
+        val (scanWarmMs, warm) = timed { OccurScan.scan(lines, "token") }
+        val scan = warm as OccurScanResult.Success
+        assertTrue(cold is OccurScanResult.Success)
+        assertEquals(1000, scan.matches.size)
+        assertFalse(scan.truncated)
+
+        outlineRepository = FakeOutlineRepository(lines.joinToString("\n") + "\n")
+        registry.setOccur(
+            OccurSnapshot(
+                sourcePath = "home.org",
+                sourceView = BufferView.OUTLINE,
+                query = "token",
+                matches = scan.matches,
+                truncated = scan.truncated,
+                sourceRevision = 5L,
+                scanStart = 0,
+                scanEndExclusive = lines.size,
+            ),
+        )
+        setHarness(NavState.of(Screen.Agenda).push(Screen.Occur))
+        waitOccurList()
+
+        fun moveTimed(): Long = timed {
+            performKeyInput(KeyCode.N, ctrl = true)
+            composeRule.waitForIdle()
+        }.first
+
+        fun commitTimed(): Long = timed {
+            performImeText("X")
+            composeRule.waitForIdle()
+        }.first
+
+        // 2) Контроль «до»: read-only occur, 1000 строк — 50 движений C-n.
+        val readOnlyMoves = LongArray(50) { moveTimed() }
+        performKeyInput(KeyCode.COMMA, alt = true, shift = true) // M-<: point → начало
+        composeRule.waitForIdle()
+
+        // 3) Edit-режим: 50 коммитов (по одному в строках 0..49) + 49 движений.
+        enterEdit()
+        val commits = ArrayList<Long>(50)
+        val editMoves = ArrayList<Long>(49)
+        repeat(50) { index ->
+            commits += commitTimed()
+            if (index < 49) editMoves += moveTimed()
+        }
+        composeRule.onNodeWithTag("occur-edit-indicator").assertTextContains("50", substring = true)
+
+        // 4) Apply: одна запись файла 50 строк; режим закрыт.
+        val (applyMs, _) = timed {
+            performKeyInput(KeyCode.C, ctrl = true)
+            performKeyInput(KeyCode.C, ctrl = true)
+            composeRule.waitForIdle()
+            composeRule.waitUntil(60_000) {
+                composeRule.onAllNodesWithTag("occur-edit-indicator").fetchSemanticsNodes().isEmpty()
+            }
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithTag("occur-edit-message").assertTextContains("Применено строк: 50", substring = true)
+        composeRule.onNodeWithTag("occur-edit-indicator").assertDoesNotExist()
+
+        // Корректность пакета: ровно одна запись, изменены ровно строки
+        // 6·i (i = 0..49) — по одному «X» в колонке i (point следует за
+        // вводом, C-n сохраняет колонку); остальные 5950 строк побайтно те же.
+        assertEquals(1, fileStore.writes)
+        // `lines()` сохраняет пустой хвост за финальным newline.
+        val written = String(fileStore.lastBytes!!).lines()
+        assertEquals("", written.last())
+        val writtenLines = written.dropLast(1)
+        assertEquals(lines.size, writtenLines.size)
+        val changed = writtenLines.indices.filter { writtenLines[it] != lines[it] }
+        assertEquals((0 until 50).map { it * 6 }, changed)
+        for (row in 0 until 50) {
+            val source = lines[row * 6]
+            assertEquals(source.substring(0, row) + "X" + source.substring(row), writtenLines[row * 6])
+        }
+
+        Log.i(
+            "OccurEditPerf",
+            "PROBE scan: corpus=${corpusBytes}B lines=${lines.size} matches=${scan.matches.size} " +
+                "truncated=${scan.truncated} | cold=${scanColdMs}ms warm=${scanWarmMs}ms",
+        )
+        Log.i(
+            "OccurEditPerf",
+            "PROBE keys @1000 rows: readOnly C-n x50 avg=${readOnlyMoves.average().toLong()}ms " +
+                "max=${readOnlyMoves.max()}ms | edit C-n x49 avg=${editMoves.average().toLong()}ms " +
+                "max=${editMoves.max()}ms | edit commit x50 avg=${commits.average().toLong()}ms " +
+                "max=${commits.max()}ms | commit/readOnlyMove=" +
+                "%.1f".format(commits.average() / readOnlyMoves.average()),
+        )
+        Log.i(
+            "OccurEditPerf",
+            "PROBE apply file: dirty=50 lines=${lines.size} bytes=${fileStore.lastBytes!!.size} " +
+                "took=${applyMs}ms writes=${fileStore.writes}",
+        )
     }
 }
