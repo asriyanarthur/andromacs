@@ -1,65 +1,37 @@
-# HANDOFF — точка возобновления (2026-12-10; M85 ЗАКРЫТ — dogfood п.1–7 + T-370/T-371/T-372 подтверждены, R-DEBT 0; T-373 дефект сужения/yank — root-cause подтверждён, фикс следующей сессией; M86: далее T-368; контур остановлен в конце блока)
+# HANDOFF — точка возобновления (2026-12-10; T-373 фикс + 4 круга, ревью круга 4 в работе, dogfood ожидается; M86: далее T-368; контур остановлен в конце блока)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
-> [BACKLOG.md](BACKLOG.md). **Приоритет — [T-373](tasks/T-373-narrowed-yank-boundary.md)**
-> (дефект сужения/yank, root-cause подтверждён, фикс не реализован): читать
-> task-файл → репродьюсер `EditorNarrowedYankTest` (red, В РАБОЧЕМ ДЕРЕВЕ,
-> не закоммичен) → R-ARCH бриф по байтовой границе сужения → реализация.
-> Параллельно/далее — M86 [T-368](tasks/T-368-occur-edit-apply.md) (спека
-> [S-065](specs/S-065-occur-edit-mode.md)).
-> **M85 ЗАКРЫТ 2026-12-10** — [архив](history/milestones/M85.md) (отчёт
-> пакета R-MODEL). Dogfood п.1–7 подтверждён («сработало, оба пункта»/«все
-> работает»); дефекты dogfood T-370 (`C-x C-s`, `5c47119`), T-371 (выделения
-> с клавиатуры, `19d2a38`), T-372 (тач-выделение при mark, `b4243ee`) —
-> исправлены и подтверждены. R-DEBT = 0. Последний деплой M85 — `b4243ee`
-> (sha `cf2015d4…`), [реестр](history/deployments.md).
-> **T-373 (новый дефект владельца, 2026-12-10, вне milestone):** «открываем
-> суженную задачу, копируем что-нибудь и вставляем в последний символ в
-> задаче → следующая задача попадает в видимую часть». Root-cause
-> ПОДТВЕРЖДЁН репродьюсером (red): сужение построчное, вставка БЕЗ `\n` на
-> point-max (= начало строки следующей задачи) сливается с ней,
-> `shiftNarrowingForMxEdit` (T-335 D-1) растит сужение на ЦЕЛУЮ слитую строку
-> → следующая задача видна. Вставка С `\n` — корректна. Канон Emacs —
-> байтовый EGV-маркер (конец = конец вставки, следующая задача за ним).
-> **Фикс — модельное изменение S-017 (M/L, рекомендуется R-ARCH):**
-> байтовая граница конца сужения + поддержание сквозь правки
-> (shiftNarrowingForMxEdit / onTextChanged→replaceWindowEdit / view /
-> pointMax). Дизайн и риски — в task-файле T-373 § Точка возобновления.
-> Репродьюсер в рабочем дереве (не коммитить red без фикса, R-HANDOFF/T-352).
-> Контур (эмулятор/демоны) остановлен в конце рабочего блока 2026-12-10
-> (RAM-политика AGENTS.md); холодный старт — `scripts/avd.sh start`.
-> Краш-лог владельца (Dec 7–8, getHorizontalPosition) — исторический,
-> класс T-335 (кламп layout'а уже в коде); новых крашей в сессии нет
-> (подтверждено журналом diagnostics 2026-12-10).
-> **M86: T-367 закрыт** (`11c8ac5`): режим OCCUR_EDIT, self-insert
-> (hook + целый коммит), OccurEditState в VM, modeline/dirty, lifecycle;
-> 60/60 instrumented, мутации 3/3, visual light/dark + F-9.
-> **Следующее — T-368 (apply/write-path):** seam готов —
-> `OccurViewModel.ceaseEdit()` = false (режим жив, подсказка); имена команд
+> [BACKLOG.md](BACKLOG.md).
+> **T-373 (дефект сужения/yank, вне milestone) — фикс реализован,
+> ревью круга 4 / dogfood ожидаются:** граница сужения — маркер Emacs
+> EGV (`EditorNarrowingState.endOffset`, абсолютный LF-offset
+> `editableText()`; S-017 FR-4 amend T-373, R-ARCH A-гибрид: null =
+> построчный конец байт-в-байт прежний, partial = клип view + write
+> через `replaceRanges [B,E)` + маркер сквозь все пути правок).
+> Коммиты: `3570e28` (фикс), `b7dd42b` (D1–D6), `e139435` (N1/N4/N5),
+> `8ace96d` (K1/K2). Ревью R-REVIEW-IND: 0/6/2 → 0/1/4 → 0/1/1;
+> круг 4 — в работе ([отчёт](reviews/T-373-narrowed-yank-boundary-review.md)).
+> Проверки: JVM полные зелёные (30 маркер-кейсов JVM + 7 instrumented),
+> instrumented 129/129, мутации m1–m4/m6 red→green, Maestro 00/50/97/90
+> 4/4 ×3, check.sh SUCCESS ×4. **Деплой `b2aad8a`** (sha `13fe596b…`,
+> [реестр](history/deployments.md)). **Dogfood:** чек-лист
+> [T-373](tasks/T-373-narrowed-yank-boundary.md) (4 пункта: вставка в
+> конце суженной задачи без/с `\n`, большой файл, регресс правок внутри).
+> **Отложено по решению владельца:** D7 (stale-маркер composing-гонка,
+> пре-existing класс T-162), N2 (table-строки после слитой, контривед),
+> N3 (правка после E при коротком yank `"*"`, контривед) — отдельные
+> задачи по запросу. Закрытие T-373 — после ревью круга 4 + dogfood.
+> **M86: далее [T-368](tasks/T-368-occur-edit-apply.md)** (apply/write-path,
+> спека [S-065](specs/S-065-occur-edit-mode.md)): seam готов —
+> `OccurViewModel.ceaseEdit()` = false (режим жив, подсказка); имена
 > OCCUR_CMD_* в OccurScreen.kt; ядро T-366 `planApply`/`rescanMatches`;
 > instrumented-кейс `editMode_ceaseSeamKeepsModeAndEdits` переписать под
 > apply. Деплой M86-продуктовый — на гейте T-369.
-> **T-366 (ядро) закрыт** (`ad7002a`, 1 круг): `OccurEditState` +
-> `OccurEditApply.planApply`/`rescanMatches` (`core/editor`), зависимость
-> core:editor→core:parser (main); 38 unit, мутационный контроль 3 мутации.
-> **M85 (multiple-cursors) — гейт зелёный, деплой выполнен, dogfood
-> ожидается** (чек-лист P-009 §7 в T-365 § Dogfood, 7 пунктов). Ревью пакета
-> M85 — **0 blocker / 7 major / 8 minor**
-> ([отчёт](reviews/M85-S-064-review.md), диапазон `7b56dee..167d885`);
-> все major + 6 minor закрыты фикс-кругом `40ca4ff` (репродьюсеры
-> red→green), m-3 отклонён с обоснованием (Emacs current-column в
-> point-max = len(last)), m-5/m-1 — амандменты спеки S-064.
-> Гейт: check.sh SUCCESS; connected-shard **486/0**; Maestro **45/45**
-> (новый флоу 110 TC-7; ретраи 99/101 — п.34, 100/39c — D-3 харнесс);
-> check-90 FAIL=0; перф 100 курсоров/407k оконный — **фактор 1.2**
-> (298 мс/коммит vs 241 одиночный, ANR нет); visual home+mc light/dark
-> (`build/visual-sanity/20261210-164229/`, `mc-t365/`).
-> Деплой — [реестр](history/deployments.md) (`55c728b`, код `40ca4ff`/
-> `deaa4bd`, sha `e81205e5…`). Дерево main чистое (после handoff-коммита).
-> **Следующее:** подтверждение владельца по dogfood → закрытие M85
-> (архив M85, STATE/BACKLOG, отчёт пакета R-MODEL) → **M86 (T-366…T-369,
-> occur-edit S-065/ADR-0026)** — готов к старту. **R-DEBT = 0**
-> (M85 не подтверждён — 1 из 2 допустимых).
+> **M85 ЗАКРЫТ** ([архив](history/milestones/M85.md)), R-DEBT = 0.
+> Контур (эмулятор/демоны) остановлен в конце рабочего блока 2026-12-10
+> (RAM-политика AGENTS.md); холодный старт — `scripts/avd.sh start`.
+> Конфиг агентов: architect/reviewer — qwen4-max без #high (дефолтный
+> reasoning), architect steps 30 (коммиты 62d19c9/be0b62d).
 
 ## Где мы
 
@@ -83,46 +55,58 @@
   на malformed planning-строках — отдельная задача).
 - Прежние отложенные M83 (ellipsis-класс D-3/D-4/D-8, drawer-семантика п.37,
   mark-навигация наблюдение 7) — без жалоб, остаются наблюдениями.
-- **M85 (multiple-cursors, P-009/S-064/ADR-0025) — в работе:** T-361 спайк,
-  T-362 ядро, T-363 клавиши+реестр, T-364 UI/IME/VM закрыты 2026-12-10
-  (`167d885`); остался T-365 (ревью пакета → гейт → деплой → dogfood).
-  Контракты T-362…T-364 уточнены по находкам ревью/спайка; аддитивное ядро
-  T-364 (`replaceLastYank`, `remapOffset`) — амандмент контракта T-364.
-- **M86 (occur-edit, S-065/ADR-0026) — в работе:** ревью постановки 0/6/5
-  закрыто правками (`27be751`); **T-366 ядро закрыт 2026-12-10**
-  (`ad7002a`): `OccurEditState` (тексты по абсолютному номеру, point,
-  dirty, newline-обрезка `\n`/`\r`, no-join, revert), `planApply`
-  (guard all-or-nothing по snapshot-тексту; носитель цели — EditorBuffer,
-  один проход replaceRanges; Refused LINE_CHANGED/LINE_MISSING),
-  `rescanMatches` (spans по dirty-строкам, переставшие совпадать
-  остаются). Контракт T-366 уточнён при старте (EditorBuffer вместо
-  голого targetLines — байтовая сохранность). Далее **T-367**
-  (клавиши/UI/ввод), T-368 (apply/write-path), T-369 (гейт). Эталон —
-  Emacs 31.1 `replace.el` (проверен по локальному бандлу).
+- **M85 (multiple-cursors, P-009/S-064/ADR-0025) — ЗАКРЫТ 2026-12-10**
+  (dogfood п.1–7 + T-370/T-371/T-372 подтверждены): T-361…T-365,
+  гейт 486/0 + Maestro 45/45, ревью 0/7/8 закрыто (`40ca4ff`) —
+  [архив](history/milestones/M85.md).
+- **M86 (occur-edit, S-065/ADR-0026) — в работе:** **T-366 ядро закрыт**
+  (`ad7002a`): `OccurEditState`, `planApply` (guard all-or-nothing по
+  snapshot-тексту, носитель цели — EditorBuffer, один проход
+  replaceRanges), `rescanMatches`. **T-367 клавиши/UI/ввод закрыт**
+  (`11c8ac5`): режим OCCUR_EDIT, self-insert hook + целый коммит,
+  modeline/dirty, lifecycle; 60/60 instrumented. Далее **T-368**
+  (apply/write-path), T-369 (гейт). Эталон — Emacs 31.1 `replace.el`.
 
 ## Следующие шаги (порядок)
 
-1. **T-373 (дефект сужения/yank) — приоритет следующей сессии (ПОДГОТОВКА):**
-   root-cause подтверждён репродьюсером (red, в рабочем дереве). Читать
-   [T-373](tasks/T-373-narrowed-yank-boundary.md) § Точка возобновления →
-   **готовый R-ARCH-бриф** (§ R-ARCH-бриф) → запустить субагента `architect`
-   (read-only) → рекомендация/ADR-амандмент S-017 → реализация → регресс
-   T-334/T-335 + editor → мутационный контроль → деплой. M85 закрыт
-   (T-372 подтверждён «все работает»).
-2. **T-368 (apply/write-path)** — следующая задача M86 (можно параллельно
-   с T-373, поведения независимы): резолв цели (буфер/файл/недоступен),
-   stale-токен → guard T-366 → CAS, отказ all-or-nothing + refresh + журнал,
-   метаданные снапшота, undo-пакет, M-x-команды + паритет-страж; cease-seam и
-   OCCUR_CMD_* готовы (T-367).
+1. **T-373 — завершение:** вердикт ревью круга 4 (отчёт
+   [reviews/T-373](reviews/T-373-narrowed-yank-boundary-review.md), секция
+   «Круг 4») → при находках фикс-круг по тому же паттерну (репродьюсер
+   red → фикс → регресс → ревью). Dogfood владельца — чек-лист T-373
+   (4 пункта) → закрытие задачи (статус done, BACKLOG-строка уходит,
+   STATE-строка обновляется). Отложенные D7/N2/N3 — отдельные задачи
+   по запросу владельца.
+2. **T-368 (apply/write-path)** — следующая задача M86: резолв цели
+   (буфер/файл/недоступен), stale-токен → guard T-366 → CAS, отказ
+   all-or-nothing + refresh + журнал, метаданные снапшота, undo-пакет,
+   M-x-команды + паритет-страж; cease-seam и OCCUR_CMD_* готовы (T-367).
 3. T-369 (гейт M86 + деплой + dogfood).
-4. Отложенные (по запросу): OQ-S062-2, m-1/m-2(б)/T-2 ревью M84; наблюдения
-   M83. Наблюдение 3 спайка (C-n+mark не расширяет регион) — закрыто T-371
-   (якорь движений от курсора), подтверждено владельцем.
+4. Отложенные (по запросу): D7/N2/N3 T-373; OQ-S062-2, m-1/m-2(б)/T-2
+   ревью M84; наблюдения M83.
 5. Инфраструктурные хвосты: GPLv3-разбор (до публичного релиза), подпись
    release-сборки; CI — «пока не надо» (владелец).
 
 ## Подводные камни (проверено этой сессией)
 
+- **T-373 маркер EGV — уроки фикс-кругов:** (1) вставка на `lineStart(k)`
+  сливается со строкой k (СЛЕДУЮЩЕЙ), не k−1 — фикстуры D3 дважды
+  ошибались этим; слитая строка = строка за старым endExclusive. (2) mc
+  DEL fake на колонке 0 слитой строки удаляет ПРЕДЫДУЩИЙ разделитель
+  (склейка), не символ предыдущей строки. (3) пустое окно сужения
+  `(start,start)` после delete-all: typing — граничная вставка, маркер
+  канонизируется (`E′=B+lenLF`); пустота outer фиксируется ДО
+  `keepNarrowingCoveringWindow` (рост маскирует пустоту, K1);
+  `looksLikeFocusHeadline(empty)=true` (иначе undo/redo → ложный
+  focusLost, N5). (4) ревьюер пишет отчёт в рабочее дерево — сборка
+  во время ревью даёт `+dirty`-метку: собирать ДО запуска ревьюера
+  или коммитить отчёт перед сборкой. (5) мутация `false &&` ломает
+  smart-cast Kotlin — мутировать write/условие, не guard. (6) m4
+  (remember-ключ endOffset) поведенчески не отличим на продуктовых
+  путях (буфер меняется синхронно с маркером) — проверяемость
+  синтетическим экран-кейсом (смена маркера при том же буфере).
+  (7) no-span headline-правки слитой строки: внутристрочные (delta
+  строк==0) сдвигают E, вставка/удаление строк вокруг — нет (D5);
+  слитая строка МОЖЕТ начинаться с `*`/`|` (yank заголовка/таблицы).
 - **T-372 тач-выделение при mark (3 фактора):** (1) очередь эхо IME (T-371
   D-C) поглощает пользовательскую тач-выборку, совпавшую с недавней
   программной (mark-регион/курсор пути) — тач на поле обязан чистить очередь
@@ -181,11 +165,10 @@
 - **performCyrillicChord в редакторе — no-op** (`view == null`, T-330):
   коммит-путь с окном модификаторов в instrumented — composeKeyInput
   CtrlLeft down/up + performTextInput (прецедент ClocktableScreenTest).
-- **EXPECTED_TOTAL connected = raw @Test** (486): assume-skip
+- **EXPECTED_TOTAL connected = raw @Test** (527 после T-373: 486 M85 +
+  17 T-367 + 15 dogfood-фиксы + 8 T-373 + 1 синтетический m4): assume-skip
   rust-пробы входит в OK-счёт без точки; «дельта raw/прогон» прошлых
   гейтов — артефакт сверки raw на более позднем коммите, не потери.
-- **mc remap в тестах:** point следует за СВОЕЙ правкой и сдвигается более
-
 - **mc remap в тестах:** point следует за СВОЕЙ правкой и сдвигается более
   ранними правками fan-out (master 3 + fake 0, вставка X → master 5, fake 1;
   не 4). Ожидания считать через все edits конец→начало; JVM-проба
@@ -229,10 +212,11 @@
 - JVM: `./gradlew :app:testDebugUnitTest :core:keys:test :core:editor:test
   :core:emacs:test :core:parser:test`; Rust: `(cd rust/org-parser && cargo test)`.
 - Полный гейт — `scripts/check.sh` + `scripts/connected-shard.sh`
-  (полнота **486** = raw @Test; EXPECTED_TOTAL в скрипте) + Maestro
+  (полнота **527** = raw @Test; EXPECTED_TOTAL в скрипте) + Maestro
   шардингом ×2 (45 флоу, включая 110 TC-7).
 - Instrumented точечно: `-Pandroid.testInstrumentationRunnerArguments.class=<FQCN>`;
-  тесты редактора — 6 классов, ключи только `pressKey` (OQ-056).
+  тесты редактора — 12 классов + EditorNarrowedYankTest (T-373), ключи
+  только `pressKey` (OQ-056).
 - Деплой (R-DEPLOY): сборка ПОСЛЕ коммита → `cp` в
   `/Users/asriyanarthur/all/projects/2021-01-01 progs/` → sha256 → строка в
   [реестр](history/deployments.md) + dogfood-чек-лист в task-файле.
