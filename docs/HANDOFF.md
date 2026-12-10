@@ -1,20 +1,21 @@
-# HANDOFF — точка возобновления (2026-12-11; T-374 ЗАКРЫТ — иконка по SVG владельца, ждёт dogfood; T-368 ЗАКРЫТ — occur-edit apply; M86: далее T-369 гейт; контур остановлен в конце блока)
+# HANDOFF — точка возобновления (2026-12-11; T-375 ЗАКРЫТ — иконка icon3 + «Andromacs», ждёт dogfood; T-374 заменён; T-368 ЗАКРЫТ; M86: T-369 гейт СТАРТОВАН; контур запущен)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
 > [BACKLOG.md](BACKLOG.md). **Приоритет — M86
 > [T-369](tasks/T-369-m86-gate.md)** (гейт M86: Maestro-флоу, полный гейт,
 > ревью пакета, деплой, dogfood; спека [S-065](specs/S-065-occur-edit-mode.md)):
 > реализация пакета закончена — T-366 `ad7002a`, T-367 `11c8ac5`,
-> T-368 `d00779e`. **Старт T-369 — по слову владельца** (ход закончен по
-> «как закончишь одну — напиши»; отчёт о T-368 отправлен 2026-12-11).
-> **T-374 ЗАКРЫТ 2026-12-11** (код `412fcd0`, docs `d2cee2c`, 1 круг; вне
-> milestone — команда владельца «измени иконку приложения на
-> andromacs-icon2.svg»): adaptive icon — 2 vector-слоя (градиент-фон +
-> emacs-круг/телефон «E»/значок Android), `LauncherIconTest` 3/3, check.sh
-> SUCCESS. **Ждёт AC-4 — подтверждения внешнего вида владельцем** (чек-лист —
-> [T-374](tasks/T-374-app-icon-andromacs-svg.md) § Dogfood); monochrome-слой
-> не делался (по запросу). **APK в папке владельца — теперь `412fcd0`**: в нём
-> впервые код M86 (T-366…T-368, полный гейт T-369 ещё не шёл).
+> T-368 `d00779e`. **Старт T-369 дан 2026-12-11** — команда владельца «сожми
+> контекст и приступи к следующей задаче из тех которые можно взять»; гейт
+> идёт сразу после T-375.
+> **T-375 ЗАКРЫТ 2026-12-11** (код `d3c7ef0`, docs `ef3d20a`, 1 круг; вне
+> milestone — команда владельца «возьми andromacs-icon3.svg … andromacs с
+> большой буквы в списке приложений»): adaptive icon — робот Android с
+> emacs-значком (2 vector-слоя), `app_name` = «Andromacs», `LauncherIconTest`
+> 4/4, check.sh SUCCESS. **Ждёт AC-4 — подтверждения внешнего вида** (чек-лист
+> [T-375](tasks/T-375-app-icon-v3-andromacs-label.md)). Заменяет T-374 (код
+> `412fcd0`, icon2 — закрыт без подтверждения). **APK в папке владельца —
+> `d3c7ef0`**: код M86 (T-366…T-368) + T-374/T-375; полный гейт T-369 ещё не шёл.
 > **T-368 ЗАКРЫТ 2026-12-11** (код `d00779e`, docs `7e861c1`, 1 круг):
 > apply occur-edit — резолв цели в момент apply (буфер редактора / файл),
 > stale-токены (ревизия файла / счётчик правок буфера), all-or-nothing
@@ -27,8 +28,9 @@
 > **M85 ЗАКРЫТ** ([архив](history/milestones/M85.md)), T-373 «принимаю»
 > (маркер EGV, [отчёт ревью](reviews/T-373-narrowed-yank-boundary-review.md)),
 > R-DEBT = 0. Отложенные D7/N2/N3 — в хвостах M85 (по запросу).
-> Контур (эмулятор/демоны) остановлен в конце рабочего блока 2026-12-11
-> (RAM-политика AGENTS.md); холодный старт — `scripts/avd.sh start`.
+> Контур (emulator-5554, демоны Gradle) **запущен** для гейта T-369;
+> остановить в конце рабочего блока (RAM-политика AGENTS.md); холодный старт —
+> `scripts/avd.sh start`.
 > Конфиг агентов: primary и architect/reviewer — glm-5.4 на Zhipu
 > (`zhipuai-coding-plan`, без #high — дефолтный reasoning), architect steps 30;
 > explore/general — deepseek-v4.1-flash на alibaba-token-plan (у Zhipu
@@ -71,16 +73,17 @@
   `editCount`), `OccurEditFileStore`/`MirrorOccurEditFileStore`,
   асинхронный `ceaseEdit` + notice + перескан, M-x-квартет; OccurScreenTest
   66/66. Далее **T-369** (гейт). Эталон — Emacs 31.1 `replace.el`.
-- **T-374 (иконка, вне milestone) — ЗАКРЫТ 2026-12-11, ждёт dogfood AC-4:**
-  adaptive icon по SVG владельца `andromacs-icon2.svg` — 2 vector-слоя
-  (градиент-фон + emacs-круг/телефон «E»/значок Android целиком в
-  safe-зоне ⌀66dp), `LauncherIconTest` (проводка слоёв, NATIVE-рендер 15
-  проб, safe-зона); деплой — реестр. Правки (масштаб, monochrome) — по слову
-  владельца.
+- **T-375 (иконка icon3 + «Andromacs», вне milestone) — ЗАКРЫТ 2026-12-11,
+  ждёт dogfood AC-4:** adaptive icon по SVG владельца `andromacs-icon3.svg`
+  (робот с emacs-значком, 2 vector-слоя, safe-зона ⌀66dp), `app_name` =
+  «Andromacs», `LauncherIconTest` (проводка, имя, NATIVE-рендер 15 проб,
+  safe-зона); деплой — реестр. Заменяет T-374 (icon2, `412fcd0`). Правки
+  (масштаб, monochrome) — по слову владельца.
 
 ## Следующие шаги (порядок)
 
-1. **T-369 (гейт M86)** — по слову владельца: (а) новый Maestro-флоу
+1. **T-369 (гейт M86)** — **стартовал 2026-12-11** (команда владельца);
+   статус и ход — в [T-369](tasks/T-369-m86-gate.md) § История: (а) новый Maestro-флоу
    occur-edit (следующий свободный номер — 111; механика «M-x
    occur-edit-mode → `inputText` → M-x occur-cease-edit» проверена
    одноразовым zz-флоу T-368 — матчеры и фильтр палитры в
@@ -96,16 +99,28 @@
    m-1/m-2(б)/T-2 ревью M84; наблюдения M83.
 3. Инфраструктурные хвосты: GPLv3-разбор (до публичного релиза), подпись
    release-сборки; CI — «пока не надо» (владелец).
-4. **T-374 dogfood (ждёт владельца):** иконка на устройстве — чек-лист в
-   [T-374](tasks/T-374-app-icon-andromacs-svg.md) § Dogfood; «принимаю» →
-   строка истории T-374 + правка строки STATE. Не устроил масштаб/рамка или
-   нужен monochrome (тематические иконки) — правка
-   `ic_launcher_foreground.xml` (сэмплы теста заданы в координатах SVG,
-   масштаб переживают), monochrome — новый drawable + `<monochrome>` в обоих
-   `mipmap-anydpi-v26`.
+4. **T-375 dogfood (ждёт владельца):** иконка-робот и подпись «Andromacs» на
+   устройстве — чек-лист в [T-375](tasks/T-375-app-icon-v3-andromacs-label.md)
+   § Dogfood; «принимаю» → строка истории T-375 + правка строки STATE. Новый
+   вариант SVG или monochrome — правка `ic_launcher_foreground.xml` и проб
+   `LauncherIconTest` (координаты исходника переживают масштаб/сдвиг).
 
 ## Подводные камни (проверено этой сессией)
 
+- **T-375 icon3 — уроки:** (1) SVG → VectorDrawable: `<use>` выписывается
+  повторно; `clipPath` → `<clip-path>` первым ребёнком `<group>`; группы НЕ
+  наследуют stroke/fill — атрибуты на каждом `<path>`; `rotate(a cx cy)` →
+  `<group rotation pivot>`; у градиента только start/center/end (стоп 0.55 →
+  0.5, расхождение ≤ 5/255). (2) Внешний `translate` исходника свёрнут во
+  внешнюю группу: тест вычисляет точку SVG, попадающую в центр слоя, по
+  pivot/translate/scale — пробы в координатах исходника переживают
+  масштаб/сдвиг. (3) Проба тонкой полосы (контур 5 единиц) — по нормали
+  кривой расчётом, не на глаз; порядок слоёв — парой проб («поверх» = зелёный
+  поверх значка, «за» = градиент на месте конечности). (4) Метку launcher'а в
+  Robolectric даёт `ApplicationInfo.loadLabel` — дешёвый тест `app_name`.
+  (5) Мутационный скрипт: restore только в `finally`; собственные assert'ы
+  скрипта — не про текст мутанта (комментарий в шапке vector упоминал
+  clip-path → ложный отказ скрипта, мутант на минуту остался в файле).
 - **T-374 иконка — уроки:** (1) **VectorDrawable: путь с градиентной
   заливкой + stroke рисует штрих градиентом заливки** (один SkPaint на
   заливку и штрих в `FullPath::draw` платформы; воспроизведено на API 34 —
@@ -281,10 +296,11 @@
   тесты редактора — 12 классов, ключи
   только `pressKey` (OQ-056).
 - Иконка/вектор-ресурсы: `./gradlew :app:testDebugUnitTest --tests
-  com.example.andromacs.LauncherIconTest` (~4 с тёплый) — рендер слоёв без
+  com.example.andromacs.LauncherIconTest` (~4 с тёплый, 18 с холодный; 4 теста
+  — проводка, имя, рендер, safe-зона) — рендер слоёв без
   эмулятора; visual sanity иконки — app info (`am start -a
   android.settings.APPLICATION_DETAILS_SETTINGS -d package:…`) + app drawer
-  (свайп вверх с домашнего), артефакты `build/visual-sanity/icon-t374/`.
+  (свайп вверх с домашнего), артефакты `build/visual-sanity/icon-t37[45]/`.
 - Деплой (R-DEPLOY): сборка ПОСЛЕ коммита → `cp` в
   `/Users/asriyanarthur/all/projects/2021-01-01 progs/` → sha256 → строка в
   [реестр](history/deployments.md) + dogfood-чек-лист в task-файле.
