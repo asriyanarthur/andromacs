@@ -19,7 +19,8 @@ class MxCommandsTest {
         // S-059 (T-314): +set-mark-command/kill-ring-save/yank/yank-pop (35 → 39).
         // S-062 (T-355/T-356): +org-agenda-schedule/deadline/open (39 → 42).
         // S-064 (T-363/T-364): +8 multiple-cursors (42 → 50).
-        assertEquals(50, MxCommands.REGISTRY.size)
+        // S-065 (T-368): +4 occur-edit (50 → 54).
+        assertEquals(54, MxCommands.REGISTRY.size)
         assertEquals(
             MxCommands.REGISTRY.size,
             MxCommands.REGISTRY.map { command -> command.id }.distinct().size,
@@ -33,7 +34,8 @@ class MxCommandsTest {
         // S-058 FR-5 (T-312): +isearch-forward в палитре повестки (7 → 8).
         // S-062 (T-356): +org-agenda-open (RET, всегда) (8 → 9).
         assertEquals(9, MxCommands.forAgenda(true, true, true, true, true, true).size)
-        assertEquals(10, MxCommands.forMode(MxMode.OCCUR).size)
+        // S-065 (T-368): +4 occur-edit в палитре *Occur* (10 → 14).
+        assertEquals(14, MxCommands.forMode(MxMode.OCCUR).size)
         assertEquals(10, MxCommands.forMode(MxMode.CLOCKTABLE).size)
         // byId resolves the whole registry, including editor/agenda-only ids.
         MxCommands.REGISTRY.forEach { command ->
@@ -442,43 +444,39 @@ class MxCommandsTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `forOccur is the buffer core plus the S-049 global commands by id`() {
+    fun `forOccur is the buffer core plus the S-049 global commands and the S-065 occur-edit quartet by id`() {
         val commands = MxCommands.forOccur()
 
         // S-049 FR-4: isearch-forward + buffer core + global capture /
         // agenda / clocktable / project pair, файловая группа по id.
-        assertEquals(
-            listOf(
-                MxCommands.ISEARCH_FORWARD,
-                MxCommands.KILL_BUFFER,
-                MxCommands.LIST_BUFFERS,
-                MxCommands.ORG_AGENDA_LIST,
-                MxCommands.ORG_CAPTURE,
-                MxCommands.ORG_CLOCK_OUT,
-                MxCommands.ORG_CLOCKTABLE,
-                MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
-                MxCommands.PROJECT_REPLACE,
-                MxCommands.SWITCH_TO_BUFFER,
-            ),
-            commands.map { it.id },
+        // S-065 FR-1 (T-368): +квартет occur-edit (canonical order, по id).
+        val ids = listOf(
+            MxCommands.ISEARCH_FORWARD,
+            MxCommands.KILL_BUFFER,
+            MxCommands.LIST_BUFFERS,
+            MxCommands.OCCUR_ABORT_EDIT,
+            MxCommands.OCCUR_CEASE_EDIT,
+            MxCommands.OCCUR_EDIT_MODE,
+            MxCommands.OCCUR_MODE_GOTO_OCCURRENCE,
+            MxCommands.ORG_AGENDA_LIST,
+            MxCommands.ORG_CAPTURE,
+            MxCommands.ORG_CLOCK_OUT,
+            MxCommands.ORG_CLOCKTABLE,
+            MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
+            MxCommands.PROJECT_REPLACE,
+            MxCommands.SWITCH_TO_BUFFER,
         )
-        assertEquals(10, commands.size)
+        assertEquals(ids, commands.map { it.id })
+        assertEquals(14, commands.size)
         assertTrue(commands.all { it.kind == MxCommand.Kind.FILE })
         // occur itself stays hidden (results are already on screen); heading
         // commands need a headline target and are not part of this palette.
         assertTrue(commands.none { it.id == MxCommands.OCCUR })
         assertTrue(commands.none { it.kind == MxCommand.Kind.HEADING })
-        // Те же объекты реестра, что в палитре outline.
-        assertEquals(MxCommands.byId(MxCommands.ISEARCH_FORWARD), commands[0])
-        assertEquals(MxCommands.byId(MxCommands.KILL_BUFFER), commands[1])
-        assertEquals(MxCommands.byId(MxCommands.LIST_BUFFERS), commands[2])
-        assertEquals(MxCommands.byId(MxCommands.ORG_AGENDA_LIST), commands[3])
-        assertEquals(MxCommands.byId(MxCommands.ORG_CAPTURE), commands[4])
-        assertEquals(MxCommands.byId(MxCommands.ORG_CLOCK_OUT), commands[5])
-        assertEquals(MxCommands.byId(MxCommands.ORG_CLOCKTABLE), commands[6])
-        assertEquals(MxCommands.byId(MxCommands.PROJECT_QUERY_REPLACE_REGEXP), commands[7])
-        assertEquals(MxCommands.byId(MxCommands.PROJECT_REPLACE), commands[8])
-        assertEquals(MxCommands.byId(MxCommands.SWITCH_TO_BUFFER), commands[9])
+        // Те же объекты реестра, что в остальных палитрах.
+        assertEquals(ids.map { MxCommands.byId(it) }, commands)
+        // У квартета есть клавиши — «только M-x» его не помечает.
+        assertTrue(commands.none { it.mxOnly })
     }
 
     @Test
@@ -520,8 +518,12 @@ class MxCommandsTest {
         assertEquals(6, MxCommands.forAgenda(true, true, true).size)
         assertEquals(1, MxCommands.QUICK_OUTLINE.size)
         assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
-        // forOccur — подмножество ALL, новых записей реестра не добавляет.
-        assertTrue(MxCommands.forOccur().all { it in MxCommands.ALL })
+        // Буферное ядро + глобальные команды forOccur — подмножество ALL;
+        // S-065 (T-368): квартет occur-edit — отдельные OCCUR-only записи.
+        val occurEditIds = MxCommands.OCCUR_FILE.map { it.id }.toSet()
+        assertEquals(4, occurEditIds.size)
+        assertTrue(MxCommands.forOccur().filter { it.id !in occurEditIds }.all { it in MxCommands.ALL })
+        assertEquals(occurEditIds, MxCommands.forOccur().map { it.id }.toSet() - MxCommands.ALL.map { it.id }.toSet())
     }
 
     @Test
@@ -535,6 +537,36 @@ class MxCommandsTest {
         assertEquals(MxCommands.SWITCH_TO_BUFFER, MxCommands.filter(occur, "буф").first().id)
         assertEquals(occur, MxCommands.filter(occur, ""))
         assertTrue(MxCommands.filter(occur, "org-todo").isEmpty())
+        // S-065 (T-368): квартет ищется по id/алиасам.
+        assertEquals(MxCommands.OCCUR_EDIT_MODE, MxCommands.filter(occur, "occur-edit-mode").first().id)
+        assertEquals(MxCommands.OCCUR_CEASE_EDIT, MxCommands.filter(occur, "occur-cease").first().id)
+        assertEquals(MxCommands.OCCUR_ABORT_EDIT, MxCommands.filter(occur, "occur-abort").first().id)
+        assertEquals(
+            MxCommands.OCCUR_MODE_GOTO_OCCURRENCE,
+            MxCommands.filter(occur, "occur-mode-goto").first().id,
+        )
+    }
+
+    @Test
+    fun `the occur-edit quartet is OCCUR-only`() {
+        // S-065 FR-1 (T-368): только палитра *Occur* (паттерн EDITOR_FILE/
+        // AGENDA_FILE); прочие поверхности команду правки строк не получают.
+        val quartet = setOf(
+            MxCommands.OCCUR_EDIT_MODE,
+            MxCommands.OCCUR_CEASE_EDIT,
+            MxCommands.OCCUR_ABORT_EDIT,
+            MxCommands.OCCUR_MODE_GOTO_OCCURRENCE,
+        )
+        assertEquals(quartet, MxCommands.OCCUR_FILE.map { it.id }.toSet())
+        assertTrue(MxCommands.ALL.none { it.id in quartet })
+        assertTrue(MxCommands.forEditor().none { it.id in quartet })
+        assertTrue(MxCommands.forClocktable().none { it.id in quartet })
+        assertTrue(MxCommands.forSearch().none { it.id in quartet })
+        assertTrue(MxCommands.forVersion().none { it.id in quartet })
+        assertTrue(MxCommands.forAgenda(true, true, true, true, true, true).none { it.id in quartet })
+        // S-049 FR-6: правое меню не расширяется (как глобальными командами).
+        assertTrue(MxCommands.QUICK_OCCUR.none { it.id in quartet })
+        assertEquals(4, quartet.size)
     }
 
     // ------------------------------------------------------------------
@@ -743,7 +775,8 @@ class MxCommandsTest {
         // Составы пяти существующих режимов не изменились.
         assertEquals(30, MxCommands.ALL.size)
         assertEquals(41, MxCommands.forEditor().size)
-        assertEquals(10, MxCommands.forOccur().size)
+        // S-065 (T-368): *Occur* + квартет occur-edit (10 → 14).
+        assertEquals(14, MxCommands.forOccur().size)
         assertEquals(10, MxCommands.forClocktable().size)
     }
 
@@ -1081,7 +1114,7 @@ class MxCommandsTest {
         MxCommands.ORG_CLOCK_OUT,
     )
 
-    /** Диспетчер *Occur* (OccurScreen.runMxCommand; S-049 FR-4). */
+    /** Диспетчер *Occur* (OccurScreen.runMxCommand; S-049 FR-4; S-065 FR-1). */
     private val occurDispatchers = setOf(
         MxCommands.ISEARCH_FORWARD,
         MxCommands.KILL_BUFFER,
@@ -1093,6 +1126,11 @@ class MxCommandsTest {
         MxCommands.PROJECT_REPLACE,
         MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
         MxCommands.SWITCH_TO_BUFFER,
+        // S-065 FR-1 (T-368): occur-edit квартет.
+        MxCommands.OCCUR_EDIT_MODE,
+        MxCommands.OCCUR_CEASE_EDIT,
+        MxCommands.OCCUR_ABORT_EDIT,
+        MxCommands.OCCUR_MODE_GOTO_OCCURRENCE,
     )
 
     /** Диспетчер *Clocktable* (ClocktableScreen.runMxCommand; S-049 FR-4). */

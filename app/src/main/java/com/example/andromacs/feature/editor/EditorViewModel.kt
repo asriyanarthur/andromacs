@@ -18,6 +18,9 @@ import com.example.andromacs.core.editor.LargeFileEditPolicy
 import com.example.andromacs.core.editor.MasterCursor
 import com.example.andromacs.core.editor.MotionDocument
 import com.example.andromacs.core.editor.MultiCursorState
+import com.example.andromacs.core.editor.OccurApplyPlan
+import com.example.andromacs.core.editor.OccurApplyTargetKind
+import com.example.andromacs.core.editor.OccurEditApply
 import com.example.andromacs.core.editor.MarkOutcome
 import com.example.andromacs.core.editor.FanOutResult
 import com.example.andromacs.core.editor.OrgTable
@@ -38,6 +41,7 @@ import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
+import com.example.andromacs.core.parser.OccurMatch
 import com.example.andromacs.core.parser.OrgTodoKeywords
 import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.feature.buffer.BufferRegistry
@@ -405,6 +409,25 @@ class EditorViewModel(
     private var loadedRevision: Long? = null
 
     /**
+     * S-065 FR-5 (T-368): read-only view of [loadedRevision] for the occur-edit
+     * target resolution — a CLEAN buffer loaded at another mirror revision than
+     * the current one is behind the file and must not receive the package.
+     */
+    val loadedMirrorRevision: Long? get() = loadedRevision
+
+    /**
+     * S-065 FR-5 (T-368): монотонный счётчик правок содержимого буфера —
+     * stale-токен occur-edit для buffer-path. Снапшот occur запоминает значение
+     * на скане ([com.example.andromacs.feature.buffer.OccurSnapshot.sourceEditCount]);
+     * apply отказывает всему пакету, если счётчик ушёл. Растёт на ЛЮБУЮ смену
+     * содержимого (набор, M-x, таблицы, mc, undo/redo, загрузка/внешняя
+     * перезагрузка); сохранение (markSaved) содержимого не меняет — не считается.
+     */
+    val editCount: Long get() = editCountValue
+
+    private var editCountValue: Long = 0L
+
+    /**
      * Occur jump line waiting for the load to finish (S-041 FR-O4, T-239):
      * a jump requested while the buffer is (re)loading is applied right
      * after [initWindow] — the released-buffer reopen of FR-O6.
@@ -413,6 +436,12 @@ class EditorViewModel(
 
     val isDirty: Boolean
         get() = (_state.value as? EditorState.Loaded)?.buffer?.isDirty == true
+
+    /** Публикация буфера ПОСЛЕ правки содержимого (T-368): двигает [editCount]. */
+    private fun publishEdited(buffer: EditorBuffer) {
+        editCountValue++
+        _state.value = EditorState.Loaded(buffer)
+    }
 
     /** Loads (or reloads) the file from the mirror; resets unsaved state. */
     fun load() {
@@ -449,7 +478,7 @@ class EditorViewModel(
                 EditorLoadResult.Failure(EditorErrorReason.READ_ERROR, error.message)
             }
 
-            _state.value = when (result) {
+            when (result) {
                 is EditorLoadResult.Loaded -> {
                     history = EditHistory(result.buffer)
                     publishHistory()
@@ -469,10 +498,11 @@ class EditorViewModel(
                     loadedRevision = withContext(ioDispatcher) {
                         repository.revision(relativePath)
                     }
-                    EditorState.Loaded(result.buffer)
+                    publishEdited(result.buffer)
                 }
 
-                is EditorLoadResult.Failure -> EditorState.Error(result.reason, result.message)
+                is EditorLoadResult.Failure ->
+                    _state.value = EditorState.Error(result.reason, result.message)
             }
         }
     }
@@ -661,7 +691,7 @@ class EditorViewModel(
         goalColumn = null
         val updated = currentHistory.record(next)
         trimWindowHistory()
-        _state.value = EditorState.Loaded(updated)
+        publishEdited(updated)
         revalidateWindow(updated)
         // S-059 FR-2/FR-6: набор завершает регион и цикл yank-pop.
         clearMarkCycle()
@@ -752,7 +782,7 @@ class EditorViewModel(
         goalColumn = null
         val updated = currentHistory.record(edit.buffer)
         trimWindowHistory()
-        _state.value = EditorState.Loaded(updated)
+        publishEdited(updated)
 
         // Narrowing is the outer bound (ADR-0020 §6): the focus range grows or
         // shrinks with the lines edited inside it, but is never replaced by the
@@ -915,7 +945,7 @@ class EditorViewModel(
         val currentHistory = history ?: EditHistory(buffer).also { history = it }
         val updated = currentHistory.record(next)
         trimWindowHistory()
-        _state.value = EditorState.Loaded(updated)
+        publishEdited(updated)
         // T-373 D3: табличные правки строго до слитой строки — сдвиг E
         // байтовой дельтой (число строк не меняется, окно прежнее).
         if (prevNarrowing.endOffset != null && prevNarrowing.window != null) {
@@ -1178,13 +1208,75 @@ class EditorViewModel(
             } else {
                 0
             },
-            editSpan = MxEditSpan(offset, offset, replLen),
+            editSpans = listOf(MxEditSpan(offset, offset, replLen)),
         )
         selectionStart = cursor
         selectionEnd = cursor
         selectionToken++
         _selectionRequest.value = EditorSelectionRequest(cursor, cursor, selectionToken)
         return true
+    }
+
+    /**
+     * Cross-buffer entry point of occur-edit (S-065 FR-5, ADR-0026 п.2/п.8,
+     * T-368): applies the edited lines of `*Occur*` to THIS buffer as ONE
+     * buffer change — dirty, no forced save, ONE undo record (a single editor
+     * undo — the status-line ↶ / M-x `undo` — returns every line of the
+     * package in one step). The caller (the occur apply) resolved the target
+     * and checked the stale token; the content guard itself is the pure
+     * [OccurEditApply.planApply] — a refusal is a value and leaves the buffer
+     * untouched.
+     *
+     * The package never changes the line count (a line is replaced by a
+     * single-line text), so the narrowing window and the edit window keep
+     * their lines. The byte marker of the narrowing end (T-373) follows the
+     * MINIMAL change of every edited line: a change before EGV shifts it, a
+     * change in the hidden tail of the merged line does not.
+     *
+     * @return the plan ([OccurApplyPlan.Applied] once it is published), `null`
+     *   — no loaded buffer (the caller resolves the target before)
+     */
+    fun applyOccurEdits(
+        snapshotMatches: List<OccurMatch>,
+        edits: Map<Int, String>,
+    ): OccurApplyPlan? {
+        val buffer = (_state.value as? EditorState.Loaded)?.buffer ?: return null
+        val plan = OccurEditApply.planApply(
+            snapshotMatches,
+            edits,
+            OccurApplyTargetKind.BUFFER,
+            buffer,
+        )
+        if (plan !is OccurApplyPlan.Applied || plan.appliedLines.isEmpty()) return plan
+        val document = motionDocument(buffer)
+        val spans = plan.appliedLines.map { line ->
+            minimalChangeSpan(buffer.lines[line], edits.getValue(line), document.lineStartOffset(line))
+        }
+        applyMxEdit(plan.buffer, editedLine = plan.appliedLines.first(), editSpans = spans)
+        // S-064: fake-курсоры клампятся к границам новой длины (паритет undo).
+        clampMcToBuffer(plan.buffer)
+        return plan
+    }
+
+    /**
+     * Минимальная область изменения строки (T-368): общий префикс/суффикс
+     * старого и нового текста. `[from, to)` — координаты СТАРОГО буфера,
+     * `replacementLength` — длина заменённого куска в НОВОЙ строке.
+     */
+    private fun minimalChangeSpan(old: String, new: String, lineStart: Int): MxEditSpan {
+        val maxPrefix = minOf(old.length, new.length)
+        var prefix = 0
+        while (prefix < maxPrefix && old[prefix] == new[prefix]) prefix++
+        val maxSuffix = maxPrefix - prefix
+        var suffix = 0
+        while (suffix < maxSuffix && old[old.length - 1 - suffix] == new[new.length - 1 - suffix]) {
+            suffix++
+        }
+        return MxEditSpan(
+            from = lineStart + prefix,
+            to = lineStart + old.length - suffix,
+            replacementLength = new.length - suffix - prefix,
+        )
     }
 
     /**
@@ -1510,7 +1602,7 @@ class EditorViewModel(
             applyMxEdit(
                 next,
                 editedLine = match.line,
-                editSpan = MxEditSpan(start, end, replLen),
+                editSpans = listOf(MxEditSpan(start, end, replLen)),
             )
             session.replacedCount++
         }
@@ -1572,16 +1664,18 @@ class EditorViewModel(
      * range at least to it, so the tail of a multi-line insert (its last row
      * merging with the next file line) is never left invisible.
      *
-     * [editSpan] (T-373) — точный span правки в координатах СТАРОГО буфера
-     * (передают replaceRange/mxInsertText/applyReplacement): после построчного
-     * сдвига двигает байтовый маркер конца сужения (EGV); вставка без `\n`
-     * на point-max создаёт partial-режим — следующая задача за EGV не видна.
+     * [editSpans] (T-373) — точные span'ы правки в координатах СТАРОГО буфера
+     * (передают replaceRange/mxInsertText/applyReplacement — один span;
+     * occur-edit T-368 — по одному минимальному span на строку пакета): после
+     * построчного сдвига двигают байтовый маркер конца сужения (EGV); вставка
+     * без `\n` на point-max создаёт partial-режим — следующая задача за EGV
+     * не видна.
      */
     private fun applyMxEdit(
         next: EditorBuffer,
         editedLine: Int,
         editedEndLineExclusive: Int = 0,
-        editSpan: MxEditSpan? = null,
+        editSpans: List<MxEditSpan> = emptyList(),
     ) {
         val loaded = _state.value as? EditorState.Loaded ?: return
         if (next === loaded.buffer) return
@@ -1594,12 +1688,12 @@ class EditorViewModel(
         val currentHistory = history ?: EditHistory(loaded.buffer).also { history = it }
         val updated = currentHistory.record(next)
         trimWindowHistory()
-        _state.value = EditorState.Loaded(updated)
+        publishEdited(updated)
 
         val delta = updated.lineCount - oldLineCount
         shiftNarrowingForMxEdit(editedLine, delta, editedEndLineExclusive, updated.lineCount)
         // T-373: байтовый маркер конца сужения (EGV) — после построчного сдвига.
-        shiftNarrowingEndForMxEdit(prevNarrowing, oldBuffer, updated, editSpan, editedLine)
+        shiftNarrowingEndForMxEdit(prevNarrowing, oldBuffer, updated, editSpans, editedLine)
         revalidateWindow(updated)
         windowDocument?.update(updated)
         windowController?.let { controller ->
@@ -1760,6 +1854,24 @@ class EditorViewModel(
     }
 
     /**
+     * Сдвиг маркера EGV несколькими непересекающимися правками пакета
+     * occur-edit (T-368; паритет fold [shiftNarrowingEndForMc]): правки до E
+     * складывают свои дельты, правки после E маркер не трогают, пересечение E —
+     * defensive конец заменённой области.
+     */
+    private fun shiftMarkerForSpans(oldEnd: Int, spans: List<MxEditSpan>): Int {
+        var acc = 0
+        for (span in spans.sortedBy { it.from }) {
+            when {
+                span.to <= oldEnd -> acc += span.replacementLength - (span.to - span.from)
+                span.from >= oldEnd -> Unit
+                else -> return span.from + span.replacementLength + acc
+            }
+        }
+        return oldEnd + acc
+    }
+
+    /**
      * Поддержание endOffset после M-x/yank-правки (T-373). Вызывается ПОСЛЕ
      * построчного [shiftNarrowingForMxEdit]. Null-режим без точного span не
      * трогаем (нулевое изменение поведения); partial создаётся ТОЛЬКО точным
@@ -1769,19 +1881,28 @@ class EditorViewModel(
      * (D5 амандмент: слитая строка может начинаться с `*` — yank заголовка
      * без `\n`; keyword/planning правят видимый префикс ДО E); вставка/удаление
      * строк вокруг слитой строки и правки после неё E не двигают.
+     *
+     * Несколько span (пакет occur-edit, T-368) — непересекающиеся правки в
+     * координатах СТАРОГО буфера: маркер складывает дельты правок до E и не
+     * замечает правки после E ([shiftMarkerForSpans]).
      */
     private fun shiftNarrowingEndForMxEdit(
         prev: EditorNarrowingState,
         old: EditorBuffer,
         new: EditorBuffer,
-        span: MxEditSpan?,
+        spans: List<MxEditSpan>,
         editedLine: Int,
     ) {
         val prevWindow = prev.window ?: return
-        if (span == null && prev.endOffset == null) return
+        if (spans.isEmpty() && prev.endOffset == null) return
         val oldEnd = narrowingEnd(old, prev)
-        val newEnd = if (span != null) {
-            shiftMarkerForEdit(oldEnd, span.from, span.to, span.replacementLength)
+        val newEnd = if (spans.isNotEmpty()) {
+            if (spans.size == 1) {
+                val span = spans[0]
+                shiftMarkerForEdit(oldEnd, span.from, span.to, span.replacementLength)
+            } else {
+                shiftMarkerForSpans(oldEnd, spans)
+            }
         } else {
             val deltaBytes =
                 MultiCursorState.editableLength(new) - MultiCursorState.editableLength(old)
@@ -2213,7 +2334,7 @@ class EditorViewModel(
             } else {
                 0
             },
-            editSpan = MxEditSpan(from, to, replLen),
+            editSpans = listOf(MxEditSpan(from, to, replLen)),
         )
         selectionStart = after
         selectionEnd = after
@@ -2947,7 +3068,7 @@ class EditorViewModel(
             val currentHistory = history ?: EditHistory(old).also { history = it }
             val updated = currentHistory.record(result.buffer)
             trimWindowHistory()
-            _state.value = EditorState.Loaded(updated)
+            publishEdited(updated)
             // M-5: границы сдвигаются правками вне окна/сужения.
             val prevNarrowing = _narrowing.value
             val (newNarrowing, newWindow) = shiftMcBoundaries(old, updated, edits)
@@ -3178,7 +3299,7 @@ class EditorViewModel(
         // current (grown) one (S-029 FR-3).
         val restoredSnapshot = takeSnapshot()
         pushSnapshot(currentSnapshot())
-        _state.value = EditorState.Loaded(restored)
+        publishEdited(restored)
         applyRestoredWindow(restored, restoredSnapshot?.narrowing, restoredSnapshot?.narrowingEndOffset)
         applyRestoredEditWindow(restored, previousLineCount, restoredSnapshot)
         // S-064 FR-7 (m-6 ревью): undo/redo run-once — fake-курсоры clamp'ятся
@@ -3432,7 +3553,7 @@ class EditorViewModel(
                 replaceSession = null
                 _replaceState.value = null
                 _replaceDone.value = null
-                _state.value = EditorState.Loaded(externalBuffer)
+                publishEdited(externalBuffer)
                 _narrowing.value = EditorNarrowingState()
                 windowDocument = null
                 windowController = null

@@ -39,6 +39,15 @@ data class OutlineBufferState(
  * @property sourceRevision mirror revision at scan time — the stale banner
  *   compares it against the current one (FR-O6); `null` for an editor scan
  *   of unsaved content (always potentially stale after a save)
+ * @property sourceEditCount occur-edit stale token of the BUFFER path
+ *   (S-065 FR-5, T-368): the editor's edit counter at scan time — the apply
+ *   refuses the whole package when it moved. `null` — not an editor scan
+ * @property scanStart first scanned line, [scanEndExclusive] — exclusive end
+ *   (T-368): the narrowing range of an outline scan, kept so a rescan after a
+ *   refused apply covers the same lines; the defaults — the whole buffer
+ * @property stale the post-refusal rescan could not read the source
+ *   (S-065 FR-5: «источник недоступен — снапшот помечается stale»); shows
+ *   the FR-O6 banner until the next occur run
  */
 data class OccurSnapshot(
     val sourcePath: String,
@@ -47,6 +56,10 @@ data class OccurSnapshot(
     val matches: List<OccurMatch>,
     val truncated: Boolean,
     val sourceRevision: Long? = null,
+    val sourceEditCount: Long? = null,
+    val scanStart: Int = 0,
+    val scanEndExclusive: Int = Int.MAX_VALUE,
+    val stale: Boolean = false,
 )
 
 /**

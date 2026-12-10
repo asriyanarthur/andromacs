@@ -62,7 +62,14 @@
     <string name="occur_edit_hint">Editing: C-c C-c применить, C-c C-k отменить</string>
     <string name="occur_edit_aborted">Правки отброшены</string>
     <string name="occur_edit_empty">Нет строк для редактирования</string>
-    <string name="occur_edit_apply_pending">Применение правок пока не доступно</string>
+    <!-- occur-edit apply (T-368, S-065 FR-5/FR-1, §7): сообщение причины, без диалога -->
+    <string name="occur_edit_applied_file">Применено строк: %1$d</string>
+    <string name="occur_edit_applied_buffer">Применено строк: %1$d — буфер не сохранён</string>
+    <string name="occur_edit_refused_changed">Правки отброшены: источник изменился — повторите occur</string>
+    <string name="occur_edit_refused_line">Правки отброшены: строка источника изменилась — повторите occur</string>
+    <string name="occur_edit_refused_unavailable">Правки отброшены: источник недоступен — откройте файл или повторите occur</string>
+    <string name="occur_edit_refused_save">Правки отброшены: ошибка записи</string>
+    <string name="occur_edit_wrong_mode">Команда не действует в этом режиме</string>
 
     <!-- Clocktable (T-258, S-045 FR-C2, §7): диалог scope/block и буфер *Clocktable*. -->
     <string name="clocktable_dialog_title">Таблица времени (org-clocktable)</string>
@@ -86,6 +93,11 @@
 
     <!-- M-x: команды буферов и sheet switch-to-buffer (T-240, S-041 FR-M1/M2, §7) -->
     <string name="mx_desc_occur">Найти строки по regex (Occur)</string>
+    <!-- S-065 FR-1 (T-368): occur-edit квартет, только палитра *Occur*. -->
+    <string name="mx_desc_occur_edit_mode">Править строки Occur на месте</string>
+    <string name="mx_desc_occur_cease_edit">Применить правки Occur к источнику</string>
+    <string name="mx_desc_occur_abort_edit">Отменить правки Occur</string>
+    <string name="mx_desc_occur_mode_goto_occurrence">Перейти к вхождению под курсором</string>
     <string name="mx_desc_list_buffers">Список буферов (панель)</string>
     <string name="mx_desc_switch_to_buffer">Переключить буфер</string>
     <string name="mx_desc_kill_buffer">Закрыть текущий буфер</string>

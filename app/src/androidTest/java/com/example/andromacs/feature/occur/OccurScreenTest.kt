@@ -25,6 +25,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -64,6 +65,7 @@ import com.example.andromacs.feature.editor.EditorDocumentRepository
 import com.example.andromacs.feature.editor.EditorLoadResult
 import com.example.andromacs.feature.editor.EditorRoute
 import com.example.andromacs.feature.editor.EditorSaveRepository
+import com.example.andromacs.feature.editor.EditorState
 import com.example.andromacs.feature.files.FileDrawerContent
 import com.example.andromacs.feature.files.FolderSetupState
 import com.example.andromacs.feature.mx.MxBufferSheet
@@ -154,6 +156,31 @@ class OccurScreenTest {
     private val registry = BufferRegistry(session)
     private val outlineOccur = OccurController()
     private val editorOccur = OccurController()
+
+    /**
+     * S-065 FR-5 (T-368): fake of the FILE-path apply source — the «mirror»
+     * is the text of the fake outline repository; a write also moves the
+     * revision (the real save pipeline does), so the outline reloads.
+     */
+    private inner class FakeFileStore : OccurEditFileStore {
+        var writes = 0
+        var lastBytes: ByteArray? = null
+
+        override suspend fun read(path: String): OccurFileSource? =
+            OccurFileSource(outlineRepository.text.toByteArray(), fresh = true)
+
+        override suspend fun write(path: String, bytes: ByteArray): SaveOutcome {
+            writes++
+            lastBytes = bytes
+            outlineRepository.text = bytes.decodeToString()
+            outlineRepository.revision = 6L
+            return SaveOutcome.Saved(
+                SaveSuccess(path, FileFingerprint.of(bytes), revision = 6L, usedFallback = false),
+            )
+        }
+    }
+
+    private val fileStore = FakeFileStore()
     // S-061 (T-353): внедряемый kill-ring (урок T-315 ч.2 — не системный буфер).
     private val killRing = KillRing()
     private var drawerStateRef: DrawerState? = null
@@ -168,7 +195,7 @@ class OccurScreenTest {
     private var projectRegex: Boolean? = null
 
     @Composable
-    private fun Harness(initial: NavState) {
+    private fun Harness(initial: NavState, occurFileStore: OccurEditFileStore?) {
         var navState by remember { mutableStateOf(initial) }
         navStateRef = navState
         val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -346,6 +373,8 @@ class OccurScreenTest {
                     onOpenAgenda = { agendaClicks += 1 },
                     onProjectReplace = { regex -> projectRegex = regex },
                     killRing = killRing,
+                    // S-065 FR-5 (T-368): same file-path store AppRoot wires.
+                    fileStore = occurFileStore,
                 )
                 else -> Text("unsupported screen")
             }
@@ -371,12 +400,15 @@ class OccurScreenTest {
 
     // --- helpers -------------------------------------------------------------
 
-    private fun setHarness(initial: NavState = NavState.of(Screen.Agenda).push(Screen.Outline("home.org"))) {
+    private fun setHarness(
+        initial: NavState = NavState.of(Screen.Agenda).push(Screen.Outline("home.org")),
+        occurFileStore: OccurEditFileStore? = fileStore,
+    ) {
         captureClicks = 0
         agendaClicks = 0
         clocktablePath = null
         projectRegex = null
-        composeRule.setContent { AndromacsTheme { Harness(initial) } }
+        composeRule.setContent { AndromacsTheme { Harness(initial, occurFileStore) } }
         composeRule.waitForIdle()
     }
 
@@ -1747,10 +1779,49 @@ class OccurScreenTest {
         assertTrue(rowText("occur-match-1").contains("Xtop body"))
     }
 
+    // ------------------------------------------------------------------
+    // S-065 FR-5 (T-368): apply — буфер редактора / файл / отказ, M-x.
+    // ------------------------------------------------------------------
+
+    /**
+     * `C-c C-c` — apply (FR-5). Apply идёт асинхронно (IO: чтение ревизии/
+     * источника) — ждём выхода edit-режима, а не только recomposition.
+     */
+    private fun ceaseEdit() {
+        performKeyInput(KeyCode.C, ctrl = true)
+        performKeyInput(KeyCode.C, ctrl = true)
+        composeRule.waitForIdle()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-edit-indicator").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.waitForIdle()
+    }
+
+    private fun editorBufferText(): String? =
+        (registry.editor("home.org")?.state?.value as? EditorState.Loaded)?.buffer?.editableText()
+
     @Test
-    fun editMode_ceaseSeamKeepsModeAndEdits() {
-        // T-367 seam: apply подключается в T-368 — режим жив, правки не
-        // теряются молча, подсказка показана.
+    fun editMode_ceaseWithoutAFileSource_refusesAndExits() {
+        // T-368: буфера редактора нет, файловая цель не подключена — отказ
+        // всего пакета («источник недоступен»), правки отброшены, не молча.
+        setHarness(occurFileStore = null)
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+        performImeText("X")
+        composeRule.waitForIdle()
+
+        ceaseEdit()
+
+        composeRule.onNodeWithTag("occur-edit-message").assertTextContains("недоступен", substring = true)
+        composeRule.onNodeWithTag("occur-edit-indicator").assertDoesNotExist()
+        dirtyMarker(1).assertDoesNotExist()
+        assertTrue(rowText("occur-match-1").contains("top body"))
+    }
+
+    @Test
+    fun editMode_ceaseAppliesToTheFile_readOnlyWithTheSavedLines() {
         setHarness()
         waitOutline()
         runOccur(outlineOccur, "body")
@@ -1759,12 +1830,160 @@ class OccurScreenTest {
         performImeText("X")
         composeRule.waitForIdle()
 
-        performKeyInput(KeyCode.C, ctrl = true)
-        performKeyInput(KeyCode.C, ctrl = true)
+        ceaseEdit()
+
+        // Result message, read-only occur, ONE write of the source file.
+        composeRule.onNodeWithTag("occur-edit-message").assertTextContains("Применено", substring = true)
+        composeRule.onNodeWithTag("occur-edit-indicator").assertDoesNotExist()
+        dirtyMarker(1).assertDoesNotExist()
+        composeRule.waitUntil(5_000) { rowText("occur-match-1").contains("Xtop body") }
+        composeRule.runOnIdle {
+            assertEquals(1, fileStore.writes)
+            assertEquals("* Top\nXtop body\n** Child\nchild body\n", String(fileStore.lastBytes!!))
+            assertEquals(6L, registry.occur.value?.sourceRevision)
+        }
+
+        // The source (outline) shows the saved line after the write.
+        composeRule.onNodeWithTag("occur-close").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("occur-edit-message").assertIsDisplayed()
+        waitOutline()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodes(hasText("Xtop body", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun editMode_ceaseAppliesToTheEditorBuffer_undoReturnsTheWholePackage() {
+        setHarness(NavState.of(Screen.Agenda).push(Screen.Editor("home.org")))
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitUntil(5_000) { registry.editor("home.org") != null }
+        // Unsaved edits through the VM seam: occur searches the BUFFER.
+        composeRule.runOnUiThread {
+            registry.editor("home.org")?.onTextChanged("* Task EDIT\nbody alpha\n")
+        }
+        composeRule.waitForIdle()
+        runOccur(editorOccur, "body")
+        waitOccurList()
+        enterEdit()
+        performImeText("X")
+        composeRule.waitForIdle()
+
+        ceaseEdit()
+
+        // Buffer path: the line is applied, the FILE is not written.
+        composeRule.onNodeWithTag("occur-edit-message").assertTextContains("не сохранён", substring = true)
+        composeRule.onNodeWithTag("occur-edit-indicator").assertDoesNotExist()
+        composeRule.waitUntil(5_000) { rowText("occur-match-1").contains("Xbody alpha") }
+        composeRule.runOnIdle { assertEquals(0, fileStore.writes) }
+
+        // Back in the editor the buffer carries the package; ONE undo step
+        // returns the whole package (ред. F-6).
+        composeRule.onNodeWithTag("occur-close").performClick()
+        composeRule.waitForIdle()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("editor-undo").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("editor-text").assertTextContains("Xbody alpha", substring = true)
+        composeRule.onNodeWithTag("editor-undo").performClick()
+        composeRule.waitForIdle()
+        composeRule.runOnIdle {
+            assertEquals("* Task EDIT\nbody alpha\n", editorBufferText())
+        }
+    }
+
+    @Test
+    fun editMode_ceaseRefusedWhenTheSourceChanged_rescansAndExits() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+        performImeText("X")
+        composeRule.waitForIdle()
+        // An external change moves the mirror revision — the stale token.
+        outlineRepository.revision = 6L
+        outlineRepository.text = "* Top\ntop body changed\n** Child\nchild body\n"
+        composeRule.waitForIdle()
+
+        ceaseEdit()
+
+        // Whole package dropped (no write), the mode is gone, and occur shows
+        // the RESCANNED rows of the changed source (ред. F-4).
+        composeRule.onNodeWithTag("occur-edit-message").assertTextContains("изменился", substring = true)
+        composeRule.onNodeWithTag("occur-edit-indicator").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(0, fileStore.writes) }
+        composeRule.waitUntil(5_000) { rowText("occur-match-1").contains("top body changed") }
+    }
+
+    @Test
+    fun editMode_ceaseWithoutEdits_justExits() {
+        // §8: «C-c C-c без dirty — просто выход».
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+
+        ceaseEdit()
+
+        composeRule.onNodeWithTag("occur-edit-indicator").assertDoesNotExist()
+        composeRule.onNodeWithTag("occur-edit-message").assertDoesNotExist()
+        composeRule.runOnIdle { assertEquals(0, fileStore.writes) }
+    }
+
+    @Test
+    fun occurMx_editCommands_enterAbortAndWrongModeIsANoOp() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        // FR-1: the quartet is in the palette; occur-edit-mode enters.
+        openOccurPalette()
+        composeRule.onNodeWithTag("mx-item-occur-edit-mode", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-occur-cease-edit", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-occur-abort-edit", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-occur-mode-goto-occurrence", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("mx-item-occur-edit-mode", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("occur-edit-indicator").assertIsDisplayed()
-        assertTrue(rowText("occur-match-1").contains("Xtop body"))
+
+        // ред. F-8: a command outside its mode is a no-op + message. In edit
+        // mode the jump would discard the edits (FR-7).
+        openOccurPalette()
+        composeRule.onNodeWithTag("mx-item-occur-mode-goto-occurrence", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-edit-indicator").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.occur_edit_wrong_mode)).assertIsDisplayed()
+
+        // occur-abort-edit via M-x leaves the mode; in read-only it is a no-op.
+        openOccurPalette()
+        composeRule.onNodeWithTag("mx-item-occur-abort-edit", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-edit-indicator").assertDoesNotExist()
+        openOccurPalette()
+        composeRule.onNodeWithTag("mx-item-occur-abort-edit", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(context.getString(R.string.occur_edit_wrong_mode)).assertIsDisplayed()
+        composeRule.onNodeWithTag("occur-count").assertIsDisplayed()
+    }
+
+    @Test
+    fun readOnly_mxGotoOccurrence_jumpsToTheSourceLine() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        // Point is on the first row («top body», line 1) → its owner «* Top».
+        openOccurPalette()
+        composeRule.onNodeWithTag("mx-item-occur-mode-goto-occurrence", useUnmergedTree = true).performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("outline-row-0").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("occur-count").assertDoesNotExist()
     }
 
     @Test
@@ -1932,17 +2151,26 @@ class OccurScreenTest {
         waitOccurList()
         enterEdit()
 
-        // ЙЦУКЕН-хорда через окно (спайк T-361): DOWN Ctrl → commit 'с' → UP.
-        // C-c C-c — команда (seam), НЕ текст; окно модификаторов гасит перехват.
-        performCyrillicChord('с')
-        performCyrillicChord('с')
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("occur-edit-message").assertIsDisplayed()
-        composeRule.onNodeWithTag("occur-edit-indicator").assertIsDisplayed()
         // Голый ЙЦУКЕН-коммит вне окна — текст ОРИГИНАЛЬНЫМ символом.
         performImeText("т")
         composeRule.waitForIdle()
         assertTrue(rowText("occur-match-1").contains("тtop body"))
+
+        // ЙЦУКЕН-хорда через окно (спайк T-361): DOWN Ctrl → commit 'с' → UP.
+        // C-c C-c — команда (apply), НЕ текст: окно модификаторов гасит
+        // перехват; T-368 — пакет применён к файлу, режим закрыт.
+        performCyrillicChord('с')
+        performCyrillicChord('с')
+        composeRule.waitForIdle()
+        // Apply асинхронен — ждём выхода режима.
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("occur-edit-indicator").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag("occur-edit-message").assertTextContains("Применено", substring = true)
+        composeRule.waitUntil(5_000) { rowText("occur-match-1").contains("тtop body") }
+        composeRule.runOnIdle {
+            assertEquals("* Top\nтtop body\n** Child\nchild body\n", String(fileStore.lastBytes!!))
+        }
     }
 
     @Test

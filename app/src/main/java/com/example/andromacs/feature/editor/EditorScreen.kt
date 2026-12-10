@@ -610,6 +610,9 @@ fun EditorRoute(
             onRun = { query ->
                 val loaded = viewModel.state.value as? EditorState.Loaded
                 if (loaded != null) {
+                    // S-065 FR-5 (T-368): счётчик правок читается вместе с
+                    // строками буфера — одна пара «тексты + токен» на скане.
+                    val editCount = viewModel.editCount
                     occurLauncher.run(
                         scope = occurScope,
                         source = OccurSource(
@@ -617,6 +620,7 @@ fun EditorRoute(
                             view = BufferView.EDITOR,
                             lines = loaded.buffer.lines,
                             dirty = loaded.buffer.isDirty,
+                            editCount = editCount,
                         ),
                         query = query,
                         revisionOf = { path -> repository.revision(path) },

@@ -58,6 +58,14 @@ object MxCommands {
     const val SWITCH_TO_BUFFER = "switch-to-buffer"
     const val KILL_BUFFER = "kill-buffer"
 
+    // S-065 FR-1 (T-368): occur-edit of `*Occur*` — Emacs-имена replace.el.
+    // Все четыре имеют клавиши (e / C-c C-c / C-c C-k; `C-c C-c` в read-only —
+    // goto-occurrence, mode-зависимый паритет), режим — только OCCUR.
+    const val OCCUR_EDIT_MODE = "occur-edit-mode"
+    const val OCCUR_CEASE_EDIT = "occur-cease-edit"
+    const val OCCUR_ABORT_EDIT = "occur-abort-edit"
+    const val OCCUR_MODE_GOTO_OCCURRENCE = "occur-mode-goto-occurrence"
+
     // Editor-only commands (S-038 FR-E2, ред. M53, T-235): they act on the
     // editor buffer/ViewModel, not on the outline.
     const val SAVE_BUFFER = "save-buffer"
@@ -595,6 +603,36 @@ object MxCommands {
             aliases = listOf("открыть", "открыть строку", "перейти"),
             modes = setOf(MxMode.AGENDA),
         ),
+
+        // ---- OCCUR-only: occur-edit (S-065 FR-1, T-368) ------------------
+        MxCommand(
+            id = OCCUR_EDIT_MODE,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_occur_edit_mode,
+            aliases = listOf("правка строк", "редактировать occur", "occur edit"),
+            modes = setOf(MxMode.OCCUR),
+        ),
+        MxCommand(
+            id = OCCUR_CEASE_EDIT,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_occur_cease_edit,
+            aliases = listOf("применить правки", "применить"),
+            modes = setOf(MxMode.OCCUR),
+        ),
+        MxCommand(
+            id = OCCUR_ABORT_EDIT,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_occur_abort_edit,
+            aliases = listOf("отменить правки occur", "отбросить правки"),
+            modes = setOf(MxMode.OCCUR),
+        ),
+        MxCommand(
+            id = OCCUR_MODE_GOTO_OCCURRENCE,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_occur_mode_goto_occurrence,
+            aliases = listOf("к вхождению", "прыжок"),
+            modes = setOf(MxMode.OCCUR),
+        ),
     ).sortedWith(CANONICAL_ORDER)
 
     /** Commands of [mode], in canonical order (S-049 FR-2). */
@@ -626,6 +664,13 @@ object MxCommands {
      */
     val AGENDA_FILE: List<MxCommand> =
         REGISTRY.filter { it.modes == setOf(MxMode.AGENDA) }
+
+    /**
+     * `*Occur*`-only entries: the occur-edit quartet of S-065 FR-1 (T-368) —
+     * the OCCUR counterpart of [EDITOR_FILE]/[AGENDA_FILE].
+     */
+    val OCCUR_FILE: List<MxCommand> =
+        REGISTRY.filter { it.modes == setOf(MxMode.OCCUR) }
 
     /**
      * Commands of [all] matching [query] (FR-M3): fuzzy over the id **and** the
@@ -709,7 +754,8 @@ object MxCommands {
 
     /**
      * The `*Occur*` palette (S-041 FR-O9): `isearch-forward` + the three
-     * buffer commands + the S-049 global commands (10 entries).
+     * buffer commands + the S-049 global commands + the S-065 occur-edit
+     * quartet (14 entries).
      */
     fun forOccur(): List<MxCommand> = forMode(MxMode.OCCUR)
 

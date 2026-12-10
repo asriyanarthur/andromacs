@@ -30,6 +30,9 @@ import kotlinx.coroutines.withContext
  * @property endIndex exclusive end of the scanned range
  * @property dirty unsaved editor changes at scan time: the snapshot revision
  *   is `null` then (always potentially stale after a save, FR-O6)
+ * @property editCount editor's edit counter at scan time (S-065 FR-5, T-368):
+ *   the BUFFER-path stale token of occur-edit ([OccurSnapshot.sourceEditCount]);
+ *   `null` — not an editor scan
  */
 data class OccurSource(
     val path: String,
@@ -38,6 +41,7 @@ data class OccurSource(
     val startIndex: Int = 0,
     val endIndex: Int = lines.size,
     val dirty: Boolean = false,
+    val editCount: Long? = null,
 )
 
 /** Corpus helpers of the occur scan (S-041 FR-O2, T-239). */
@@ -135,6 +139,11 @@ class OccurLauncher(
                             matches = result.matches,
                             truncated = result.truncated,
                             sourceRevision = revision,
+                            // S-065 FR-5 (T-368): stale-токен buffer-path и
+                            // диапазон скана (сужение) — для apply/перескана.
+                            sourceEditCount = source.editCount,
+                            scanStart = source.startIndex,
+                            scanEndExclusive = source.endIndex,
                         ),
                     )
                     AppLog.event(

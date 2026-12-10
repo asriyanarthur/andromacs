@@ -119,4 +119,22 @@ class OccurFreshnessTest {
     fun editorDirtyScan_bufferKilled_isStale() {
         assertTrue(OccurFreshness.isStale(snapshot(BufferView.EDITOR, null), currentRevision = 5L, editorBuffer = null))
     }
+
+    // --- explicit stale flag (S-065 FR-5, T-368) -------------------------------
+    //
+    // Отказ apply, когда источник недоступен и для перескана: снапшот помечен
+    // явным флагом — баннер показывают прежние строки.
+
+    @Test
+    fun snapshotMarkedStale_isStale_evenWhenTheRevisionAgrees() {
+        val marked = snapshot(BufferView.OUTLINE, 5L).copy(stale = true)
+        assertTrue(OccurFreshness.isStale(marked, currentRevision = 5L, editorBuffer = null))
+        assertTrue(OccurFreshness.isStale(marked, currentRevision = null, editorBuffer = null))
+    }
+
+    @Test
+    fun snapshotMarkedStale_isStale_evenWhenTheBufferStillReadsTheSame() {
+        val marked = snapshot(BufferView.EDITOR, null).copy(stale = true)
+        assertTrue(OccurFreshness.isStale(marked, currentRevision = 5L, editorBuffer = dirtyElsewhere))
+    }
 }

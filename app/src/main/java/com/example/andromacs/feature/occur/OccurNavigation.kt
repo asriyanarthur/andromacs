@@ -81,6 +81,9 @@ object OccurFreshness {
         currentRevision: Long?,
         editorBuffer: EditorBuffer?,
     ): Boolean {
+        // S-065 FR-5 (T-368): отказ apply без доступного источника для
+        // перескана — снапшот явно помечен, баннер показывают старые строки.
+        if (snapshot.stale) return true
         val scanRevision = snapshot.sourceRevision
         if (scanRevision != null && currentRevision != null && scanRevision != currentRevision) {
             return true

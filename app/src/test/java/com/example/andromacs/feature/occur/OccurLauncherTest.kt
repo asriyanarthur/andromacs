@@ -61,6 +61,62 @@ class OccurLauncherTest {
         endIndex: Int = lines.size,
     ) = OccurSource("home.org", view, lines, startIndex, endIndex, dirty)
 
+    /** Editor scan: the buffer token and the scan range travel with the snapshot (T-368). */
+    @Test
+    fun run_keepsTheBufferEditTokenAndTheScanRange() = runTest {
+        val registry = BufferRegistry()
+        val launcher = OccurLauncher(registry, UnconfinedTestDispatcher())
+
+        launcher.run(
+            scope = this,
+            source = OccurSource(
+                path = "home.org",
+                view = BufferView.EDITOR,
+                lines = lines,
+                startIndex = 2,
+                endIndex = 4,
+                dirty = true,
+                editCount = 7L,
+            ),
+            query = "body",
+            revisionOf = { 5L },
+            onInvalidRegex = { error("unexpected: $it") },
+            onSuccess = {},
+        )
+        advanceUntilIdle()
+
+        val snapshot = requireNotNull(registry.occur.value)
+        // S-065 FR-5: the BUFFER-path stale token; a dirty scan has no revision.
+        assertEquals(7L, snapshot.sourceEditCount)
+        assertNull(snapshot.sourceRevision)
+        // The scan range (a narrowing) is kept for the post-refusal rescan.
+        assertEquals(2, snapshot.scanStart)
+        assertEquals(4, snapshot.scanEndExclusive)
+        assertEquals(listOf(3), snapshot.matches.map { it.line })
+    }
+
+    @Test
+    fun run_wholeBufferOutlineScan_hasNoBufferToken() = runTest {
+        val registry = BufferRegistry()
+        val launcher = OccurLauncher(registry, UnconfinedTestDispatcher())
+
+        launcher.run(
+            scope = this,
+            source = source(),
+            query = "body",
+            revisionOf = { 5L },
+            onInvalidRegex = { error("unexpected: $it") },
+            onSuccess = {},
+        )
+        advanceUntilIdle()
+
+        val snapshot = requireNotNull(registry.occur.value)
+        assertNull(snapshot.sourceEditCount)
+        assertEquals(0, snapshot.scanStart)
+        assertEquals(lines.size, snapshot.scanEndExclusive)
+        assertFalse(snapshot.stale)
+    }
+
     @Test
     fun run_publishesSnapshot_touchesMru_remembersQuery() = runTest {
         val registry = BufferRegistry()

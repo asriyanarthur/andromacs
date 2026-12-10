@@ -81,6 +81,8 @@ import com.example.andromacs.feature.outline.FoldingStateStore
 import com.example.andromacs.feature.outline.MirrorOutlineDocumentRepository
 import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.feature.outline.OutlineDocumentRepository
+import com.example.andromacs.feature.occur.MirrorOccurEditFileStore
+import com.example.andromacs.feature.occur.OccurEditFileStore
 import com.example.andromacs.feature.properties.MirrorPropertiesRepository
 import com.example.andromacs.feature.properties.PropertiesRepository
 import com.example.andromacs.feature.projectreplace.ProjectReplaceSession
@@ -770,6 +772,18 @@ class AppContainer(context: Context) {
     }
 
     val editorSaveRepository: EditorSaveRepository get() = safSavePipeline
+
+    /**
+     * S-065 FR-5 (T-368): occur-edit apply to a FILE source (no live editor
+     * buffer of the file) — fresh mirror bytes in, ONE save-pipeline write out.
+     */
+    val occurEditFileStore: OccurEditFileStore by lazy {
+        MirrorOccurEditFileStore(
+            settingsRepository = folderSettingsRepository,
+            mirrorStore = mirrorStore,
+            saveRepository = safSavePipeline,
+        )
+    }
 
     /** Capture templates in DataStore (T-054); the built-in inbox is implicit. */
     val captureTemplateRepository: CaptureTemplateRepository by lazy {

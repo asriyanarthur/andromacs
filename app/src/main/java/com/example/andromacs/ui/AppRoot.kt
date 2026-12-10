@@ -921,6 +921,8 @@ internal fun AppRoot(
                 },
                 onProjectReplace = { regex -> projectReplace.openInput(regex) },
                 killRing = container.killRing,
+                // S-065 FR-5 (T-368): file-path apply of occur-edit.
+                fileStore = container.occurEditFileStore,
             )
 
             // S-045 FR-C2.2 (T-258): *Clocktable* — read-only отчёт в слоте

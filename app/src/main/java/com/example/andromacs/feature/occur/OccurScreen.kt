@@ -167,16 +167,24 @@ fun OccurRoute(
      * `null` (прямые вызовы/тесты) — только системный буфер.
      */
     killRing: KillRing? = null,
+    /**
+     * S-065 FR-5 (T-368): file-path source of the occur-edit apply (the
+     * mirror + one save-pipeline write). `null` (direct calls/tests) — only
+     * the buffer path applies, a file source is refused as unavailable.
+     */
+    fileStore: OccurEditFileStore? = null,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: OccurViewModel = viewModel(
         key = "occur",
-        factory = OccurViewModel.factory(registry, repository),
+        factory = OccurViewModel.factory(registry, repository, fileStore),
     )
     val state by viewModel.state.collectAsState()
     // S-065 (T-367): edit-состояние живёт в VM (поворот сохраняет правки,
     // ред. F-9); экран получает его с операциями-колбэками (stateless-паттерн).
     val editState by viewModel.editState.collectAsState()
+    // S-065 FR-5 (T-368): исход apply — one-shot уведомление VM (сообщение).
+    val editNotice by viewModel.notice.collectAsState()
     // FR-O7: one record per screen showing; `screen` is the source view
     // (outline/editor) — never the query or the match texts.
     LaunchedEffect(Unit) {
@@ -224,6 +232,8 @@ fun OccurRoute(
         onUpdateEdit = viewModel::updateEdit,
         onAbortEdit = viewModel::abortEdit,
         onCeaseEdit = viewModel::ceaseEdit,
+        editNotice = editNotice,
+        onNoticeShown = viewModel::dismissNotice,
         modifier = modifier,
     )
 }
@@ -298,8 +308,15 @@ fun OccurScreen(
     onUpdateEdit: (OccurEditState) -> Unit = {},
     /** `C-c C-k` (VM.abortEdit): число отброшенных dirty-строк. */
     onAbortEdit: () -> Int = { 0 },
-    /** `C-c C-c` (VM.ceaseEdit): `true` — режим вышел (apply — T-368). */
-    onCeaseEdit: () -> Boolean = { false },
+    /**
+     * `C-c C-c` (VM.ceaseEdit, S-065 FR-5): apply пакета; исход приходит
+     * асинхронно — [editNotice].
+     */
+    onCeaseEdit: () -> Unit = {},
+    /** One-shot исход apply (VM.notice): применённый пакет или причина отказа. */
+    editNotice: OccurEditNotice? = null,
+    /** Экран показал уведомление (VM.dismissNotice). */
+    onNoticeShown: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val closeLabel = stringResource(R.string.drawer_buffer_close)
@@ -307,7 +324,7 @@ fun OccurScreen(
     // S-065 (T-367): сообщения edit-режима (lint: stringResource, не context).
     val editEmptyMessage = stringResource(R.string.occur_edit_empty)
     val editAbortedMessage = stringResource(R.string.occur_edit_aborted)
-    val editApplyPendingMessage = stringResource(R.string.occur_edit_apply_pending)
+    val editWrongModeMessage = stringResource(R.string.occur_edit_wrong_mode)
 
     // ------------------------------------------------------------------
     // Inplace find over the match texts (S-041 FR-O10 ред. M54 dogfood-2,
@@ -414,44 +431,9 @@ fun OccurScreen(
         }
     }
     var mxSheetOpen by rememberSaveable { mutableStateOf(false) }
-    val runMxCommand: (MxCommand) -> Unit = { command ->
-        when (command.id) {
-            // FR-O10: «Найти» opens the inplace panel; the query is NEVER
-            // logged (privacy, the S-037 FR-S6 pattern).
-            MxCommands.ISEARCH_FORWARD -> {
-                onOpenFindPanel()
-                AppLog.event(
-                    "ui.occur.find_open",
-                    attributes = mapOf("matches" to findMatches.size.toString()),
-                )
-            }
-            MxCommands.KILL_BUFFER -> onKillBuffer?.invoke()
-            MxCommands.LIST_BUFFERS -> onOpenDrawer?.invoke()
-            MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
-            // S-052: global clock-out.
-            MxCommands.ORG_CLOCK_OUT -> onClockOut?.invoke()
-            // S-049 FR-4: global capture / agenda / clocktable / project pair.
-            MxCommands.ORG_CAPTURE -> onOpenCapture?.invoke()
-            MxCommands.ORG_CLOCKTABLE -> onClocktable?.invoke(snapshot?.sourcePath)
-            MxCommands.ORG_AGENDA_LIST -> onOpenAgenda?.invoke()
-            MxCommands.PROJECT_REPLACE -> onProjectReplace?.invoke(false)
-            MxCommands.PROJECT_QUERY_REPLACE_REGEXP -> onProjectReplace?.invoke(true)
-        }
-        // FR-O9/FR-M2: управление буферами — target=buffer; файловые
-        // диспетчеры — target=file. Запрос палитры не логируется.
-        val target = when (command.id) {
-            MxCommands.KILL_BUFFER,
-            MxCommands.LIST_BUFFERS,
-            MxCommands.SWITCH_TO_BUFFER,
-            MxCommands.ISEARCH_FORWARD,
-            -> "buffer"
-            else -> "file"
-        }
-        AppLog.event(
-            "ui.mx.command",
-            attributes = mapOf("id" to command.id, "target" to target),
-        )
-    }
+    // Диспетчер команд палитры (runMxCommand) объявлен НИЖЕ локальных функций
+    // occur-edit (S-065 T-368): его ветки диспетчеризуют вход/apply/abort
+    // через функции экрана — порядок объявлений Kotlin.
     // S-058 FR-5 (ревью D-14): панель, открытая по C-s, сразу принимает
     // запрос — фокус получает её поле, а не скрытый держатель ввода.
     // Фокус — только при открытии по клавише (C-s/C-r); открытие тапом
@@ -522,8 +504,8 @@ fun OccurScreen(
     val clipboard = LocalClipboardManager.current
 
     // --- S-065 (T-367): occur-edit — ввод, правки, вход/выходы ---------------
-    // Подсказка входа и сообщения (abort/seam/пустой снапшот) — авто-скрытие
-    // 3 с, паттерн noMarkBanner.
+    // Подсказка входа и сообщения (abort/пустой снапшот/исход apply) —
+    // авто-скрытие 3 с, паттерн noMarkBanner.
     var editHint by remember { mutableStateOf(false) }
     LaunchedEffect(editHint) {
         if (editHint) {
@@ -531,11 +513,62 @@ fun OccurScreen(
             editHint = false
         }
     }
-    var editMessage by remember { mutableStateOf<String?>(null) }
+    /**
+     * Сообщение edit-режима. [id] отличает равные тексты (состояние сливает
+     * равные значения — таймер авто-скрытия перезапускается);
+     * [error] — отказ/предупреждение (errorContainer) или результат apply
+     * (primaryContainer, стиль Emacs message).
+     */
+    class OccurMessage(val id: Int, val text: String, val error: Boolean)
+
+    var editMessage by remember { mutableStateOf<OccurMessage?>(null) }
+    var editMessageSeq by remember { mutableIntStateOf(0) }
     LaunchedEffect(editMessage) {
         if (editMessage != null) {
             delay(3000)
             editMessage = null
+        }
+    }
+
+    fun showEditMessage(text: String, error: Boolean = true) {
+        editMessageSeq++
+        editMessage = OccurMessage(editMessageSeq, text, error)
+    }
+
+    // S-065 FR-5 (T-368): исход apply — сообщение результата/причины отказа
+    // (§7, без диалога). Текст читается в композиции (stringResource), one-shot
+    // VM гасится после показа.
+    val editNoticeMessage: String? = if (editNotice == null) {
+        null
+    } else {
+        when (val event = editNotice.event) {
+            is OccurEditEvent.Applied -> stringResource(
+                if (event.toBuffer) {
+                    R.string.occur_edit_applied_buffer
+                } else {
+                    R.string.occur_edit_applied_file
+                },
+                event.count,
+            )
+
+            is OccurEditEvent.Refused -> stringResource(
+                when (event.reason) {
+                    OccurApplyRefusal.LINE_CHANGED,
+                    OccurApplyRefusal.LINE_MISSING,
+                    -> R.string.occur_edit_refused_line
+
+                    OccurApplyRefusal.SOURCE_UNAVAILABLE -> R.string.occur_edit_refused_unavailable
+                    OccurApplyRefusal.SAVE_ERROR -> R.string.occur_edit_refused_save
+                    else -> R.string.occur_edit_refused_changed
+                },
+            )
+        }
+    }
+    val editNoticeIsError: Boolean = editNotice?.event is OccurEditEvent.Refused
+    LaunchedEffect(editNotice) {
+        if (editNotice != null) {
+            showEditMessage(editNoticeMessage!!, error = editNoticeIsError)
+            onNoticeShown()
         }
     }
 
@@ -593,7 +626,12 @@ fun OccurScreen(
 
     /** `e` (FR-1): вход в edit-режим; пустой снапшот инертен с подсказкой (§8). */
     fun enterEditMode() {
-        if (editing) return
+        // S-065 (T-368, ред. F-8): команда вне своего режима — no-op + сообщение
+        // (достижимо только через M-x: в edit-режиме `e` — текст).
+        if (editing) {
+            showEditMessage(editWrongModeMessage)
+            return
+        }
         val buf = buffer
         val row = buf.rowOf(point)
         val line = snapshot?.matches?.getOrNull(row)?.line
@@ -601,23 +639,32 @@ fun OccurScreen(
         if (onEnterEdit(line, col)) {
             editHint = true
         } else if (state is OccurUiState.Empty) {
-            editMessage = editEmptyMessage
+            showEditMessage(editEmptyMessage)
         }
     }
 
     /** `C-c C-k` (FR-6): отброс правок + выход в read-only. */
     fun abortEditMode() {
-        if (!editing) return
+        if (!editing) {
+            // Только M-x (в read-only `C-c C-k` не связан): ред. F-8.
+            showEditMessage(editWrongModeMessage)
+            return
+        }
         onAbortEdit()
-        editMessage = editAbortedMessage
+        showEditMessage(editAbortedMessage)
     }
 
-    /** `C-c C-c` (FR-5): apply — seam T-368 (правки живы, режим жив). */
+    /**
+     * `C-c C-c` (FR-5): apply пакета. Сам режим закрывает VM (без dirty —
+     * просто выход, §8); исход приходит уведомлением [editNotice].
+     */
     fun ceaseEditMode() {
-        if (!editing) return
-        if (!onCeaseEdit()) {
-            editMessage = editApplyPendingMessage
+        if (!editing) {
+            // Только M-x (в read-only `C-c C-c` — прыжок): ред. F-8.
+            showEditMessage(editWrongModeMessage)
+            return
         }
+        onCeaseEdit()
     }
 
     /** Движение point по offset-ам буфера (S-061 FR-3); журнал пишет KeyHost. */
@@ -684,6 +731,19 @@ fun OccurScreen(
         // фокус хоста ДО этого.
         hostController.releaseFocusForNavigation()
         onJump(match)
+    }
+
+    /**
+     * `occur-mode-goto-occurrence` (FR-1): прыжок под point — только в
+     * read-only. В edit-режиме прыжок уводил бы экран и отбрасывал правки
+     * (FR-7; паритет инертных RET/двойного тапа) — no-op + сообщение.
+     */
+    fun gotoOccurrence() {
+        if (editing) {
+            showEditMessage(editWrongModeMessage)
+            return
+        }
+        jumpAtPoint()
     }
 
     /** C-v/M-v: окно едет страницей, point прижимается к видимой строке (S-058 FR-3). */
@@ -758,13 +818,13 @@ fun OccurScreen(
             "set-mark-command" -> if (!mxSheetOpen) setMarkCommand()
             "kill-ring-save" -> if (!mxSheetOpen) copyRegionCommand()
             "ret" -> if (!mxSheetOpen) jumpAtPoint()
-            // S-065 (T-367): occur-edit — вход/выходы, newline-обрезка, DEL.
+            // S-065 (T-367/T-368): occur-edit — вход/выходы, newline-обрезка, DEL.
             // «newline»/«delete-backward-char» — фундаментальные команды
-            // OCCUR_EDIT (whitelist, паттерн EditorKeys; паритет — T-368).
+            // OCCUR_EDIT (whitelist, паритет-страж OccurKeymapParityTest).
             OCCUR_CMD_EDIT_MODE -> if (!mxSheetOpen) enterEditMode()
             OCCUR_CMD_CEASE_EDIT -> if (!mxSheetOpen) ceaseEditMode()
             OCCUR_CMD_ABORT_EDIT -> if (!mxSheetOpen) abortEditMode()
-            OCCUR_CMD_GOTO_OCCURRENCE -> if (!mxSheetOpen) jumpAtPoint()
+            OCCUR_CMD_GOTO_OCCURRENCE -> if (!mxSheetOpen) gotoOccurrence()
             "newline" -> if (editing && !mxSheetOpen) applyEdit { it.insert("\n") }
             "delete-backward-char" -> if (editing && !mxSheetOpen) applyEdit { it.deleteBackward() }
         }
@@ -797,6 +857,55 @@ fun OccurScreen(
             if (editing) { input -> editSelfInsert(input) } else null
         hostController.onCommitText =
             if (editing) { text -> applyEdit { it.insert(text) } } else null
+    }
+    val runMxCommand: (MxCommand) -> Unit = { command ->
+        when (command.id) {
+            // FR-O10: «Найти» opens the inplace panel; the query is NEVER
+            // logged (privacy, the S-037 FR-S6 pattern).
+            MxCommands.ISEARCH_FORWARD -> {
+                onOpenFindPanel()
+                AppLog.event(
+                    "ui.occur.find_open",
+                    attributes = mapOf("matches" to findMatches.size.toString()),
+                )
+            }
+            MxCommands.KILL_BUFFER -> onKillBuffer?.invoke()
+            MxCommands.LIST_BUFFERS -> onOpenDrawer?.invoke()
+            MxCommands.SWITCH_TO_BUFFER -> onSwitchToBuffer?.invoke()
+            // S-052: global clock-out.
+            MxCommands.ORG_CLOCK_OUT -> onClockOut?.invoke()
+            // S-049 FR-4: global capture / agenda / clocktable / project pair.
+            MxCommands.ORG_CAPTURE -> onOpenCapture?.invoke()
+            MxCommands.ORG_CLOCKTABLE -> onClocktable?.invoke(snapshot?.sourcePath)
+            MxCommands.ORG_AGENDA_LIST -> onOpenAgenda?.invoke()
+            MxCommands.PROJECT_REPLACE -> onProjectReplace?.invoke(false)
+            MxCommands.PROJECT_QUERY_REPLACE_REGEXP -> onProjectReplace?.invoke(true)
+            // S-065 FR-1/FR-5 (T-368): occur-edit — те же обработчики, что у
+            // клавиш; команда вне своего режима — no-op + сообщение (ред. F-8).
+            OCCUR_CMD_EDIT_MODE -> enterEditMode()
+            OCCUR_CMD_CEASE_EDIT -> ceaseEditMode()
+            OCCUR_CMD_ABORT_EDIT -> abortEditMode()
+            OCCUR_CMD_GOTO_OCCURRENCE -> gotoOccurrence()
+        }
+        // FR-O9/FR-M2: управление буферами — target=buffer; файловые
+        // диспетчеры — target=file. Запрос палитры не логируется.
+        val target = when (command.id) {
+            MxCommands.KILL_BUFFER,
+            MxCommands.LIST_BUFFERS,
+            MxCommands.SWITCH_TO_BUFFER,
+            MxCommands.ISEARCH_FORWARD,
+            // S-065: occur-edit правит содержимое буфера *Occur* → source.
+            OCCUR_CMD_EDIT_MODE,
+            OCCUR_CMD_CEASE_EDIT,
+            OCCUR_CMD_ABORT_EDIT,
+            OCCUR_CMD_GOTO_OCCURRENCE,
+            -> "buffer"
+            else -> "file"
+        }
+        AppLog.event(
+            "ui.mx.command",
+            attributes = mapOf("id" to command.id, "target" to target),
+        )
     }
     if (mxSheetOpen) {
         MxPaletteSheet(
@@ -1153,13 +1262,27 @@ fun OccurScreen(
                             )
                         }
                         editMessage?.let { message ->
+                            // T-368: отказ/предупреждение — errorContainer,
+                            // результат apply — primaryContainer (стиль
+                            // Emacs message, как подсказка входа).
+                            val errorStyle = message.error
                             Text(
-                                text = message,
+                                text = message.text,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                color = if (errorStyle) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(MaterialTheme.colorScheme.errorContainer)
+                                    .background(
+                                        if (errorStyle) {
+                                            MaterialTheme.colorScheme.errorContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        },
+                                    )
                                     .padding(horizontal = 16.dp, vertical = 6.dp)
                                     .testTag("occur-edit-message"),
                             )
@@ -1446,11 +1569,11 @@ internal fun occurKeymap(): Keymap =
         )
     }
 
-/** Имена команд occur-edit (S-065 FR-1, T-367); реестр M-x/паритет — T-368. */
-internal const val OCCUR_CMD_EDIT_MODE = "occur-edit-mode"
-internal const val OCCUR_CMD_CEASE_EDIT = "occur-cease-edit"
-internal const val OCCUR_CMD_ABORT_EDIT = "occur-abort-edit"
-internal const val OCCUR_CMD_GOTO_OCCURRENCE = "occur-mode-goto-occurrence"
+/** Имена команд occur-edit (S-065 FR-1) = идентификаторы реестра M-x (T-368). */
+internal const val OCCUR_CMD_EDIT_MODE = MxCommands.OCCUR_EDIT_MODE
+internal const val OCCUR_CMD_CEASE_EDIT = MxCommands.OCCUR_CEASE_EDIT
+internal const val OCCUR_CMD_ABORT_EDIT = MxCommands.OCCUR_ABORT_EDIT
+internal const val OCCUR_CMD_GOTO_OCCURRENCE = MxCommands.OCCUR_MODE_GOTO_OCCURRENCE
 
 /**
  * Символ self-insert из несвязанного ввода (S-065 FR-3, T-367): голые коммиты
@@ -1492,7 +1615,7 @@ internal fun occurEditKeymap(): Keymap =
         bind(Chord(KeyCode.SPACE, ctrl = true), Binding.Command("set-mark-command"))
         bind(Chord(KeyCode.DIGIT2, ctrl = true), Binding.Command("set-mark-command"))
         bind(Chord(KeyCode.W, alt = true), Binding.Command("kill-ring-save"))
-        // Выходы: C-c C-c — apply (seam T-368), C-c C-k — отброс (FR-6).
+        // Выходы: C-c C-c — apply (FR-5, T-368), C-c C-k — отброс (FR-6).
         bind(
             Chord(KeyCode.C, ctrl = true),
             Binding.Prefix(

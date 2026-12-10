@@ -17,13 +17,16 @@ import com.example.andromacs.feature.buffer.OccurSnapshot
 import com.example.andromacs.feature.editor.EditorDocumentRepository
 import com.example.andromacs.feature.editor.EditorLoadResult
 import com.example.andromacs.feature.editor.EditorSaveRepository
+import com.example.andromacs.feature.editor.EditorState
 import com.example.andromacs.feature.editor.EditorViewModel
 import com.example.andromacs.feature.outline.OutlineDocumentRepository
+import com.example.andromacs.feature.outline.OutlineErrorReason
 import com.example.andromacs.feature.outline.OutlineLoadResult
 import com.example.andromacs.ui.navigation.Screen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -33,6 +36,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -419,19 +423,372 @@ class OccurViewModelTest {
         assertNull(viewModel.editState.value)
     }
 
+    // --- occur-edit apply (S-065 FR-5/FR-7, T-368) ---------------------------
+
+    private val sourceText = "* Task one\nbody alpha\n* Task two\nbody beta\n"
+
+    /** Outline repository fake: `rawText` is the rescan corpus, [revision] the token. */
+    private class FakeSourceRepository(
+        var text: String,
+        var revision: Long? = 5L,
+    ) : OutlineDocumentRepository {
+        var failLoad = false
+
+        override suspend fun load(relativePath: String): OutlineLoadResult =
+            if (failLoad) {
+                OutlineLoadResult.Failure(OutlineErrorReason.READ_ERROR, "boom")
+            } else {
+                OutlineLoadResult.Loaded(
+                    document = TestDocuments.parse(text.lines(), relativePath),
+                    rawText = text,
+                )
+            }
+
+        override suspend fun revision(relativePath: String): Long? = revision
+    }
+
+    /** File-path source fake: the «mirror» bytes + one recorded write. */
+    private class FakeFileStore(var bytes: ByteArray) : OccurEditFileStore {
+        var fresh = true
+        var reads = 0
+            private set
+        var writes = 0
+            private set
+        var lastBytes: ByteArray? = null
+            private set
+
+        override suspend fun read(path: String): OccurFileSource? {
+            reads++
+            return OccurFileSource(bytes, fresh)
+        }
+
+        override suspend fun write(path: String, bytes: ByteArray): SaveOutcome {
+            writes++
+            lastBytes = bytes
+            this.bytes = bytes
+            return SaveOutcome.Saved(
+                SaveSuccess(path, FileFingerprint.of(bytes), revision = 6L, usedFallback = false),
+            )
+        }
+    }
+
+    /** Snapshot of `body` over [text] as the launcher would publish it (lines 1 and 3). */
+    private fun scanOf(
+        text: String = sourceText,
+        view: BufferView = BufferView.OUTLINE,
+        revision: Long? = 5L,
+        editCount: Long? = null,
+    ): OccurSnapshot {
+        val lines = text.lines()
+        val body = { line: Int -> "body" in lines[line] }
+        val matches = lines.indices.filter(body).map { line ->
+            val start = lines[line].indexOf("body")
+            OccurMatch(line, lines[line], listOf(SearchHighlightSpan(start, start + 4)))
+        }
+        return OccurSnapshot(
+            sourcePath = "home.org",
+            sourceView = view,
+            query = "body",
+            matches = matches,
+            truncated = false,
+            sourceRevision = revision,
+            sourceEditCount = editCount,
+        )
+    }
+
+    private fun TestScope.liveEditor(registry: BufferRegistry, text: String): EditorViewModel {
+        val editor = EditorViewModel(
+            relativePath = "home.org",
+            repository = FakeEditorRepository(text),
+            saveRepository = FakeSaveRepository(),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            bufferRegistry = registry,
+        )
+        editor.load()
+        advanceUntilIdle()
+        registry.attachEditor("home.org", editor)
+        return editor
+    }
+
+    private fun applyEvents(): List<LogRecord.Event> = AppLog.log.recentRecords()
+        .filterIsInstance<LogRecord.Event>()
+        .filter { it.name == "ui.occur.edit_apply" }
+
     @Test
-    fun ceaseEdit_t367Seam_keepsModeAndEdits() = runTest {
-        // T-367: apply не подключён (T-368) — режим жив, правки не теряются.
+    fun ceaseEdit_withoutDirty_justExits_andJournalsZero() = runTest {
+        AppLog.install(EventLog())
         val registry = BufferRegistry()
         val viewModel = viewModel(registry)
-        registry.setOccur(snapshot())
+        registry.setOccur(scanOf())
+        advanceUntilIdle()
+        val shown = registry.occur.value
+        viewModel.enterEdit(1, 0)
+
+        viewModel.ceaseEdit()
+        advanceUntilIdle()
+
+        // §8: «C-c C-c без dirty — просто выход» — без apply и уведомления.
+        assertNull(viewModel.editState.value)
+        assertNull(viewModel.notice.value)
+        assertSame(shown, registry.occur.value)
+        assertEquals(listOf(mapOf("applied" to "0")), applyEvents().map { it.attributes })
+    }
+
+    @Test
+    fun ceaseEdit_appliesToTheFile_replacesTheSnapshotAndNotifies() = runTest {
+        AppLog.install(EventLog())
+        val registry = BufferRegistry()
+        val store = FakeFileStore(sourceText.toByteArray())
+        val viewModel = OccurViewModel(
+            registry,
+            FakeSourceRepository(sourceText),
+            UnconfinedTestDispatcher(testScheduler),
+            store,
+        )
+        registry.setOccur(scanOf())
+        advanceUntilIdle()
+        viewModel.enterEdit(1, 0)
+        viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
+        viewModel.updateEdit(viewModel.editState.value!!.withPoint(3, 0).insert("note "))
+
+        viewModel.ceaseEdit()
+        advanceUntilIdle()
+
+        // Read-only again; ONE write carrying both lines.
+        assertNull(viewModel.editState.value)
+        assertEquals(1, store.writes)
+        assertEquals(
+            "* Task one\nXbody alpha\n* Task two\nnote body beta\n",
+            String(store.lastBytes!!),
+        )
+        // The slot shows the applied texts with rescanned spans and the new
+        // revision; the screen learns the result from the notice.
+        val updated = registry.occur.value!!
+        assertEquals(listOf("Xbody alpha", "note body beta"), updated.matches.map { it.text })
+        assertEquals(listOf(SearchHighlightSpan(1, 5)), updated.matches[0].spans)
+        assertEquals(listOf(SearchHighlightSpan(5, 9)), updated.matches[1].spans)
+        assertEquals(6L, updated.sourceRevision)
+        assertEquals(BufferView.OUTLINE, updated.sourceView)
+        assertEquals(OccurEditEvent.Applied(2, toBuffer = false), viewModel.notice.value!!.event)
+        assertEquals(listOf(mapOf("applied" to "2")), applyEvents().map { it.attributes })
+        viewModel.dismissNotice()
+        assertNull(viewModel.notice.value)
+    }
+
+    @Test
+    fun ceaseEdit_refusedByRevision_rescansExitsAndNotifies() = runTest {
+        AppLog.install(EventLog())
+        val registry = BufferRegistry()
+        // The source changed externally AFTER the scan: a line was inserted.
+        val changed = "* Task one\ninserted\nbody alpha\n* Task two\nbody beta\n"
+        val repository = FakeSourceRepository(changed, revision = 6L)
+        val store = FakeFileStore(changed.toByteArray())
+        val viewModel = OccurViewModel(registry, repository, UnconfinedTestDispatcher(testScheduler), store)
+        registry.setOccur(scanOf())
         advanceUntilIdle()
         viewModel.enterEdit(1, 0)
         viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
 
-        assertFalse(viewModel.ceaseEdit())
-        assertEquals("Xbody", viewModel.editState.value!!.currentText(1))
+        viewModel.ceaseEdit()
+        advanceUntilIdle()
+
+        // Whole package dropped: nothing written, the source keeps the line.
+        assertEquals(0, store.reads)
+        assertEquals(0, store.writes)
+        assertNull(viewModel.editState.value)
+        assertEquals(
+            OccurEditEvent.Refused(OccurApplyRefusal.SOURCE_REVISION_CHANGED),
+            viewModel.notice.value!!.event,
+        )
+        assertEquals(
+            listOf(mapOf("refused" to "source_revision_changed")),
+            applyEvents().map { it.attributes },
+        )
+        // ред. F-4: read-only occur with the RESCANNED snapshot — the line
+        // numbers follow the external insertion, the revision is the new one.
+        val rescanned = registry.occur.value!!
+        assertEquals(listOf(2, 4), rescanned.matches.map { it.line })
+        assertEquals("body alpha", rescanned.matches[0].text)
+        assertEquals(6L, rescanned.sourceRevision)
+        assertFalse(rescanned.stale)
     }
+
+    @Test
+    fun ceaseEdit_refusedWithUnreadableSource_marksTheSnapshotStale() = runTest {
+        AppLog.install(EventLog())
+        val registry = BufferRegistry()
+        val repository = FakeSourceRepository(sourceText).apply { failLoad = true }
+        // The mirrored dirty line differs from the snapshot: the guard refuses.
+        val store = FakeFileStore("* Task one\nbody changed\n* Task two\nbody beta\n".toByteArray())
+        val viewModel = OccurViewModel(registry, repository, UnconfinedTestDispatcher(testScheduler), store)
+        registry.setOccur(scanOf())
+        advanceUntilIdle()
+        viewModel.enterEdit(1, 0)
+        viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
+
+        viewModel.ceaseEdit()
+        advanceUntilIdle()
+
+        assertEquals(0, store.writes)
+        assertEquals(
+            OccurEditEvent.Refused(OccurApplyRefusal.LINE_CHANGED),
+            viewModel.notice.value!!.event,
+        )
+        // The rescan could not read the source: the previous rows stay and
+        // the stale banner explains it (the revision alone would not).
+        val marked = registry.occur.value!!
+        assertTrue(marked.stale)
+        assertEquals(listOf(1, 3), marked.matches.map { it.line })
+        assertEquals(5L, marked.sourceRevision)
+        val state = viewModel.state.value
+        assertTrue(state is OccurUiState.Ready && state.stale)
+    }
+
+    @Test
+    fun ceaseEdit_withoutAFileStore_refusesAsUnavailable() = runTest {
+        AppLog.install(EventLog())
+        val registry = BufferRegistry()
+        // Direct calls/tests without a store: only the buffer path can apply.
+        val viewModel = OccurViewModel(registry, FakeSourceRepository(sourceText), UnconfinedTestDispatcher(testScheduler))
+        registry.setOccur(scanOf())
+        advanceUntilIdle()
+        viewModel.enterEdit(1, 0)
+        viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
+
+        viewModel.ceaseEdit()
+        advanceUntilIdle()
+
+        assertNull(viewModel.editState.value)
+        assertEquals(
+            OccurEditEvent.Refused(OccurApplyRefusal.SOURCE_UNAVAILABLE),
+            viewModel.notice.value!!.event,
+        )
+        assertEquals("body alpha", registry.occur.value!!.matches[0].text)
+    }
+
+    @Test
+    fun ceaseEdit_appliesToTheLiveEditorBuffer_andTheNextCycleIsNotStale() = runTest {
+        AppLog.install(EventLog())
+        val registry = BufferRegistry()
+        val editor = liveEditor(registry, sourceText)
+        editor.onTextChanged("* Task one EDIT\nbody alpha\n* Task two\nbody beta\n")
+        val store = FakeFileStore(sourceText.toByteArray())
+        val viewModel = OccurViewModel(registry, FakeSourceRepository(sourceText), UnconfinedTestDispatcher(testScheduler), store)
+        registry.setOccur(scanOf(view = BufferView.EDITOR, revision = null, editCount = editor.editCount))
+        advanceUntilIdle()
+        viewModel.enterEdit(1, 0)
+        viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
+
+        viewModel.ceaseEdit()
+        advanceUntilIdle()
+
+        // The buffer is the target: dirty, the FILE is not written.
+        assertEquals(0, store.writes)
+        assertEquals(
+            "* Task one EDIT\nXbody alpha\n* Task two\nbody beta\n",
+            editor.bufferText(),
+        )
+        assertTrue(editor.isDirty)
+        assertEquals(OccurEditEvent.Applied(1, toBuffer = true), viewModel.notice.value!!.event)
+        val updated = registry.occur.value!!
+        assertEquals(BufferView.EDITOR, updated.sourceView)
+        assertNull(updated.sourceRevision)
+        assertEquals(editor.editCount, updated.sourceEditCount)
+
+        // ред. F-5: the second cycle over the updated snapshot is not stale.
+        viewModel.dismissNotice()
+        viewModel.enterEdit(3, 0)
+        viewModel.updateEdit(viewModel.editState.value!!.insert("note "))
+        viewModel.ceaseEdit()
+        advanceUntilIdle()
+
+        assertEquals(OccurEditEvent.Applied(1, toBuffer = true), viewModel.notice.value!!.event)
+        assertEquals(
+            "* Task one EDIT\nXbody alpha\n* Task two\nnote body beta\n",
+            editor.bufferText(),
+        )
+    }
+
+    @Test
+    fun ceaseEdit_editorBufferEditedAfterTheScan_isRefusedByTheCounter() = runTest {
+        AppLog.install(EventLog())
+        val registry = BufferRegistry()
+        val editor = liveEditor(registry, sourceText)
+        val viewModel = OccurViewModel(registry, FakeSourceRepository(sourceText), UnconfinedTestDispatcher(testScheduler))
+        registry.setOccur(scanOf(view = BufferView.EDITOR, revision = null, editCount = editor.editCount))
+        advanceUntilIdle()
+        viewModel.enterEdit(1, 0)
+        viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
+        // A later edit of the buffer outside the dirty lines.
+        editor.onTextChanged("* Task one LATER\nbody alpha\n* Task two\nbody beta\n")
+
+        viewModel.ceaseEdit()
+        advanceUntilIdle()
+
+        assertEquals(
+            OccurEditEvent.Refused(OccurApplyRefusal.BUFFER_EDITED),
+            viewModel.notice.value!!.event,
+        )
+        assertEquals("body alpha", (editor.state.value as EditorState.Loaded).buffer.lines[1])
+        // The rescan reads the LIVE buffer (the source of an editor scan).
+        val rescanned = registry.occur.value!!
+        assertEquals(editor.editCount, rescanned.sourceEditCount)
+        assertNull(rescanned.sourceRevision)
+    }
+
+    @Test
+    fun ceaseEdit_whileAnApplyIsInFlight_isInert() = runTest {
+        AppLog.install(EventLog())
+        val registry = BufferRegistry()
+        val store = FakeFileStore(sourceText.toByteArray())
+        // A non-eager IO dispatcher keeps the apply in flight.
+        val viewModel = OccurViewModel(registry, FakeSourceRepository(sourceText), StandardTestDispatcher(testScheduler), store)
+        registry.setOccur(scanOf())
+        advanceUntilIdle()
+        viewModel.enterEdit(1, 0)
+        viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
+
+        viewModel.ceaseEdit()
+        // In flight: the mode is still alive, further input is ignored.
+        assertEquals("Xbody alpha", viewModel.editState.value!!.currentText(1))
+        viewModel.updateEdit(viewModel.editState.value!!.insert("Y"))
+        assertEquals(0, viewModel.abortEdit())
+        viewModel.ceaseEdit()
+        assertEquals("Xbody alpha", viewModel.editState.value!!.currentText(1))
+
+        advanceUntilIdle()
+
+        assertEquals(1, store.writes)
+        assertNull(viewModel.editState.value)
+        assertEquals(OccurEditEvent.Applied(1, toBuffer = false), viewModel.notice.value!!.event)
+        assertEquals(1, applyEvents().size)
+    }
+
+    @Test
+    fun leaveDuringAnApply_updatesTheSlotSilently() = runTest {
+        AppLog.install(EventLog())
+        val registry = BufferRegistry()
+        val store = FakeFileStore(sourceText.toByteArray())
+        val viewModel = OccurViewModel(registry, FakeSourceRepository(sourceText), StandardTestDispatcher(testScheduler), store)
+        registry.setOccur(scanOf())
+        advanceUntilIdle()
+        viewModel.enterEdit(1, 0)
+        viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
+        viewModel.ceaseEdit()
+
+        // FR-7: the screen is left while the write is in flight.
+        viewModel.discardEditsOnLeave()
+        advanceUntilIdle()
+
+        // The source changed — the slot shows it; no stale message on return.
+        assertEquals(1, store.writes)
+        assertEquals("Xbody alpha", registry.occur.value!!.matches[0].text)
+        assertNull(viewModel.notice.value)
+        assertNull(viewModel.editState.value)
+    }
+
+    private fun EditorViewModel.bufferText(): String =
+        (state.value as EditorState.Loaded).buffer.editableText()
 
     @Test
     fun newOccurRun_discardsEdits() = runTest {

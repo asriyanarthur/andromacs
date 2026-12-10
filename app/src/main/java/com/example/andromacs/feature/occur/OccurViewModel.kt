@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.andromacs.core.editor.OccurEditState
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OccurMatch
+import com.example.andromacs.core.parser.OccurScan
+import com.example.andromacs.core.parser.OccurScanResult
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.buffer.BufferView
 import com.example.andromacs.feature.buffer.OccurSnapshot
@@ -21,10 +23,27 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/**
+ * Result of one `occur-cease-edit`, shown by the screen as an Emacs-style
+ * message (S-065 §7, T-368): applied count, or the refusal cause.
+ */
+sealed interface OccurEditEvent {
+    data class Applied(val count: Int, val toBuffer: Boolean) : OccurEditEvent
+    data class Refused(val reason: OccurApplyRefusal) : OccurEditEvent
+}
+
+/**
+ * One-shot cease-edit result of the ViewModel ([token] keeps two equal events
+ * distinct for a `StateFlow` collector — the `EditorViewModel.replaceDone`
+ * pattern).
+ */
+data class OccurEditNotice(val event: OccurEditEvent, val token: Long)
 
 /** UI state of the `*Occur*` screen (S-041 FR-O3, T-239). */
 sealed interface OccurUiState {
@@ -59,6 +78,13 @@ class OccurViewModel(
     private val registry: BufferRegistry,
     private val repository: OutlineDocumentRepository? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /**
+     * S-065 FR-5 (T-368): file-path source of the occur-edit apply (mirror
+     * bytes + one save-pipeline write). `null` (direct calls/tests) — the
+     * FILE path is unavailable: a package without a live editor buffer is
+     * refused as «источник недоступен».
+     */
+    fileStore: OccurEditFileStore? = null,
 ) : ViewModel() {
 
     private val refreshTrigger = MutableStateFlow(0)
@@ -112,6 +138,9 @@ class OccurViewModel(
     /** Identity of the snapshot the edit session entered over (FR-7). */
     private var editSnapshot: OccurSnapshot? = null
 
+    /** Apply в полёте: ввод, abort и повторный `C-c C-c` не принимаются. */
+    private var applying = false
+
     init {
         // FR-7: a NEW occur run / kill of the slot discards the edits — the
         // snapshot instance is replaced (referential identity, not content:
@@ -119,9 +148,12 @@ class OccurViewModel(
         // StateFlow сливает равные значения — идентичное содержимое не
         // эмиссит; через UI это недостижимо (новый запуск — с другого экрана,
         // уход отбрасывает правки discardEditsOnLeave; kill эмиссит null).
+        // T-368: собственная замена снапшота apply (finishApply) правки не
+        // отбрасывает — режим закрывается там, когда экран уже держит новые
+        // строки (иначе кадр с прежними текстами — мигание).
         viewModelScope.launch {
             registry.occur.collect { snapshot ->
-                if (_editState.value != null && snapshot !== editSnapshot) {
+                if (_editState.value != null && !applying && snapshot !== editSnapshot) {
                     discardEdits()
                 }
             }
@@ -135,7 +167,7 @@ class OccurViewModel(
      * shows the inert hint, S-065 §8).
      */
     fun enterEdit(pointLine: Int?, pointColumn: Int): Boolean {
-        if (_editState.value != null) return false
+        if (_editState.value != null || applying) return false
         val snapshot = registry.occur.value ?: return false
         if (snapshot.matches.isEmpty()) return false
         val entered = OccurEditState.enter(snapshot.matches, pointLine)
@@ -149,7 +181,7 @@ class OccurViewModel(
      * — the screen syncs point BEFORE the op and reads the state after it).
      */
     fun updateEdit(state: OccurEditState) {
-        if (_editState.value == null) return
+        if (_editState.value == null || applying) return
         _editState.value = state
     }
 
@@ -160,6 +192,7 @@ class OccurViewModel(
      */
     fun abortEdit(): Int {
         val state = _editState.value ?: return 0
+        if (applying) return 0
         val discarded = state.dirtyLines.size
         discardEdits()
         AppLog.event(
@@ -169,20 +202,201 @@ class OccurViewModel(
         return discarded
     }
 
+    // ------------------------------------------------------------------
+    // occur-edit apply (S-065 FR-5, ADR-0026 п.2/3/7, T-368)
+    // ------------------------------------------------------------------
+
+    /** Резолв цели, stale-токены, guard и запись пакета (см. класс). */
+    private val applier = OccurEditApplier(registry, fileStore, ioDispatcher)
+
+    private val _notice = MutableStateFlow<OccurEditNotice?>(null)
+
+    /** One-shot результат `occur-cease-edit` для сообщения экрана. */
+    val notice: StateFlow<OccurEditNotice?> = _notice.asStateFlow()
+
+    private var noticeToken = 0L
+
+    /** Экран показал уведомление (гасит one-shot). */
+    fun dismissNotice() {
+        _notice.value = null
+    }
+
+    private fun publishNotice(event: OccurEditEvent) {
+        noticeToken++
+        _notice.value = OccurEditNotice(event, noticeToken)
+    }
+
     /**
-     * `C-c C-c` (FR-5) — T-368 seam: the apply (target resolve / stale token /
-     * write) is NOT wired yet, so the mode stays alive and the edits are kept
-     * (no silent loss); the screen shows the pending hint. T-368 replaces
-     * this body with apply+exit and returns `true` on exit.
+     * `C-c C-c` (FR-5): applies EVERY dirty line to the source and returns
+     * to read-only occur. The target is resolved at apply time (live editor
+     * buffer or mirror file — [OccurEditApplier]); the outcome arrives
+     * asynchronously as [notice] and the snapshot of the slot is replaced
+     * (updated texts/spans after success, the rescan of the same query after
+     * a refusal). Journal: `ui.occur.edit_apply applied=N` / `refused=<cause>`.
+     *
+     * Without dirty lines the command just exits (S-065 §8). While an apply
+     * is in flight the command is inert.
      */
-    fun ceaseEdit(): Boolean = false
+    fun ceaseEdit() {
+        val state = _editState.value ?: return
+        if (applying) return
+        val snapshot = registry.occur.value ?: return
+        if (!state.isDirty) {
+            discardEdits()
+            AppLog.event(APPLY_EVENT, attributes = mapOf("applied" to "0"))
+            return
+        }
+        applying = true
+        viewModelScope.launch {
+            finishApply(snapshot, runApply(snapshot, state.editedTexts))
+        }
+    }
+
+    private suspend fun runApply(
+        snapshot: OccurSnapshot,
+        edits: Map<Int, String>,
+    ): OccurApplyOutcome = try {
+        // The stale token and the target resolution read the revision ONCE,
+        // off the main thread (the probe pattern above).
+        val revision = withContext(ioDispatcher) { repository?.revision(snapshot.sourcePath) }
+        applier.apply(snapshot, edits, revision)
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Exception) {
+        // A structural failure of the apply is an honest refusal of the whole
+        // package (the buffer path publishes only after its own guard).
+        OccurApplyOutcome.Refused(OccurApplyRefusal.SAVE_ERROR)
+    }
+
+    /**
+     * Исход apply: журнал → замена снапшота слота → уведомление → выход в
+     * read-only. Снапшот обновляется и при уходе с экрана в полёте (источник
+     * уже изменён — слот обязан это показать); уведомление — только живой
+     * edit-сессии.
+     */
+    private suspend fun finishApply(scan: OccurSnapshot, outcome: OccurApplyOutcome) {
+        val alive = _editState.value != null
+        // Слот мог убить kill-buffer из панели во время apply — не воскрешаем
+        // `*Occur*` (источник уже изменён; показывать результаты некому).
+        val slotAlive = registry.occur.value === scan
+        when (outcome) {
+            is OccurApplyOutcome.Applied -> {
+                AppLog.event(
+                    APPLY_EVENT,
+                    attributes = mapOf("applied" to outcome.count.toString()),
+                )
+                if (slotAlive) {
+                    registry.setOccur(outcome.snapshot)
+                    awaitShown(outcome.snapshot)
+                }
+                if (alive) publishNotice(OccurEditEvent.Applied(outcome.count, outcome.toBuffer))
+            }
+
+            is OccurApplyOutcome.Refused -> {
+                AppLog.event(
+                    APPLY_EVENT,
+                    attributes = mapOf("refused" to outcome.reason.token),
+                )
+                // FR-5 (ред. F-4): после отказа — read-only с пересканированным
+                // снапшотом (источник недоступен — помеченный stale прежний).
+                if (slotAlive) {
+                    val refreshed = rescan(scan)
+                    registry.setOccur(refreshed)
+                    awaitShown(refreshed)
+                }
+                if (alive) publishNotice(OccurEditEvent.Refused(outcome.reason))
+            }
+        }
+        discardEdits()
+        applying = false
+    }
+
+    /**
+     * Экран уже держит [snapshot] (probe [state] опубликовал его) — режим
+     * закрывается только после этого: между отредактированными и новыми
+     * текстами строк нет кадра с прежними. Сравнение по значению: равный
+     * снапшот StateFlow не переиздаёт, а экран с равным содержимым уже верен.
+     */
+    private suspend fun awaitShown(snapshot: OccurSnapshot) {
+        state.first { ui ->
+            when (ui) {
+                is OccurUiState.Ready -> ui.snapshot == snapshot
+                else -> true
+            }
+        }
+    }
+
+    /**
+     * Перескан тем же запросом после отказа: корпус — живой буфер
+     * редактора (источник EDITOR) либо зеркало через `repository.load` (тот
+     * же путь, что скан outline); диапазон — как на скане. Источник
+     * недоступен — снапшот помечается [OccurSnapshot.stale], строки прежние.
+     */
+    private suspend fun rescan(snapshot: OccurSnapshot): OccurSnapshot {
+        val editor = if (snapshot.sourceView == BufferView.EDITOR) {
+            registry.editor(snapshot.sourcePath)
+        } else {
+            null
+        }
+        val live = editor?.state?.value as? EditorState.Loaded
+        val lines: List<String> = when {
+            live != null -> live.buffer.lines
+            else -> mirrorLines(snapshot.sourcePath) ?: return snapshot.copy(stale = true)
+        }
+        val result = try {
+            withContext(ioDispatcher) {
+                OccurScan.scan(
+                    lines = lines,
+                    query = snapshot.query,
+                    startIndex = snapshot.scanStart,
+                    endIndex = snapshot.scanEndExclusive,
+                )
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            return snapshot.copy(stale = true)
+        }
+        if (result !is OccurScanResult.Success) return snapshot.copy(stale = true)
+        val revision = if (live != null && live.buffer.isDirty) {
+            null
+        } else {
+            try {
+                withContext(ioDispatcher) { repository?.revision(snapshot.sourcePath) }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return snapshot.copy(
+            matches = result.matches,
+            truncated = result.truncated,
+            sourceRevision = revision,
+            sourceEditCount = if (live != null) editor?.editCount else null,
+            stale = false,
+        )
+    }
+
+    /** Строки зеркала — корпус скана outline (`rawText.lines()`). */
+    private suspend fun mirrorLines(path: String): List<String>? = try {
+        withContext(ioDispatcher) {
+            (repository?.load(path) as? OutlineLoadResult.Loaded)?.rawText?.lines()
+        }
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Exception) {
+        null
+    }
 
     /**
      * FR-7 lifecycle: leaving the screen discards the edits silently (no
      * confirmation — the S-041 FR-B8 safe default). Rotation does NOT call
-     * this (the route checks `isChangingConfigurations`).
+     * this (the route checks `isChangingConfigurations`). A notice of a
+     * finished apply is dropped with the screen (no stale message on return).
      */
     fun discardEditsOnLeave() {
+        _notice.value = null
         discardEdits()
     }
 
@@ -228,17 +442,25 @@ class OccurViewModel(
     }
 
     companion object {
+        /** S-065 FR-5 (T-368): журнал apply — `applied=N` или `refused=<cause>`. */
+        private const val APPLY_EVENT = "ui.occur.edit_apply"
+
         /** Manual DI (OQ-009): the route supplies the registry/repository. */
         fun factory(
             registry: BufferRegistry,
             repository: OutlineDocumentRepository? = null,
+            fileStore: OccurEditFileStore? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass.isAssignableFrom(OccurViewModel::class.java)) {
                     "Unknown ViewModel class: ${modelClass.name}"
                 }
-                return OccurViewModel(registry = registry, repository = repository) as T
+                return OccurViewModel(
+                    registry = registry,
+                    repository = repository,
+                    fileStore = fileStore,
+                ) as T
             }
         }
     }

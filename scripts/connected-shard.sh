@@ -154,7 +154,10 @@ log "Итог: $TOTAL тестов суммарно, шардов с паден�
 # T-370/T-371/T-372: +15 = 519 (HEAD после закрытия M85).
 # T-373 (2026-12-10): +7 EditorNarrowedYankTest (репродьюсер + граничные
 # кейсы EGV) +1 EditorScreenStateTest (partialEndOffset-ключ remember) = 527.
-EXPECTED_TOTAL="${EXPECTED_TOTAL:-527}"
+# T-368 (2026-12-11, M86 occur-edit apply): +6 OccurScreenTest (apply в файл/
+# буфер, отказ по ревизии, отказ без источника, выход без dirty, M-x-квартет,
+# M-x goto; seam-тест переписан) = 533. Сверка по raw @Test.
+EXPECTED_TOTAL="${EXPECTED_TOTAL:-533}"
 if [[ "$TOTAL" -ne "$EXPECTED_TOTAL" ]]; then
   fail "Полнота сьюта: $TOTAL ≠ ожидаемых $EXPECTED_TOTAL (потери или дубли шардов)"
   exit 1
