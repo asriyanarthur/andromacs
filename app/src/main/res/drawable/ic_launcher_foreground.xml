@@ -1,36 +1,119 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Andromacs glyph (T-250): Android head on the emacs-purple background. -->
+<!-- Andromacs launcher icon, foreground layer (T-374): the artwork of the
+     owner's andromacs-icon2.svg, converted 1:1 to vector paths.
+
+     Coordinates are the 512x512 units of the SVG.  The outer group shrinks the
+     canvas about its centre and moves the centre to (54, 54), so that the whole
+     artwork fits into the adaptive-icon safe zone (circle 66dp of the 108dp
+     layer): the farthest point is the rim of the Android badge,
+     (152*sqrt(2) + 64*0.94) * 0.119 = 32.75dp < 33dp.  The inner groups are the
+     `transform` attributes of the SVG; rectangles became paths, the stroked
+     ring became a disc (see below). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <group
-        android:scaleX="0.5"
-        android:scaleY="0.5"
-        android:translateX="27"
-        android:translateY="27">
-        <!-- antennae -->
-        <path
-            android:strokeColor="#3DDC84"
-            android:strokeWidth="6"
-            android:strokeLineCap="round"
-            android:pathData="M39,50 L26,34" />
-        <path
-            android:strokeColor="#3DDC84"
-            android:strokeWidth="6"
-            android:strokeLineCap="round"
-            android:pathData="M69,50 L82,34" />
-        <!-- head: semicircle with a flat bottom -->
-        <path
-            android:fillColor="#3DDC84"
-            android:pathData="M18,74 A36,36 0 0 1 90,74 Z" />
-        <!-- eyes -->
+        android:translateX="-202"
+        android:translateY="-202"
+        android:pivotX="256"
+        android:pivotY="256"
+        android:scaleX="0.119"
+        android:scaleY="0.119">
+        <!-- Emacs circle. The white ring of the SVG (r=232, stroke 12) is a white
+             disc underneath the gradient disc: a path must not combine a
+             gradient fill with a stroke — the platform paints such a stroke
+             with the fill's gradient (verified on API 34 and 35, T-374). -->
         <path
             android:fillColor="#FFFFFF"
-            android:pathData="M43,63 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0 Z" />
-        <path
-            android:fillColor="#FFFFFF"
-            android:pathData="M65,63 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0 Z" />
+            android:pathData="M256,256 m-238,0 a238,238 0 1,0 476,0 a238,238 0 1,0 -476,0 Z" />
+        <path android:pathData="M256,256 m-226,0 a226,226 0 1,0 452,0 a226,226 0 1,0 -452,0 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="radial"
+                    android:centerX="200.32"
+                    android:centerY="172.48"
+                    android:gradientRadius="348"
+                    android:startColor="#C3A4F0"
+                    android:centerColor="#7F4FC0"
+                    android:endColor="#3E2168" />
+            </aapt:attr>
+        </path>
+        <!-- Phone with the Emacs-style "E": scale(1.22) about the canvas centre -->
+        <group
+            android:pivotX="256"
+            android:pivotY="256"
+            android:scaleX="1.22"
+            android:scaleY="1.22">
+            <!-- body -->
+            <path
+                android:fillColor="#FFFFFF"
+                android:pathData="M212,120 h88 a26,26 0 0 1 26,26 v220 a26,26 0 0 1 -26,26 h-88 a26,26 0 0 1 -26,-26 v-220 a26,26 0 0 1 26,-26 Z" />
+            <!-- screen -->
+            <path
+                android:fillColor="#2A1846"
+                android:pathData="M208,148 h96 a10,10 0 0 1 10,10 v190 a10,10 0 0 1 -10,10 h-96 a10,10 0 0 1 -10,-10 v-190 a10,10 0 0 1 10,-10 Z" />
+            <!-- speaker -->
+            <path
+                android:fillColor="#2A1846"
+                android:pathData="M239.5,131 h33 a3.5,3.5 0 0 1 3.5,3.5 a3.5,3.5 0 0 1 -3.5,3.5 h-33 a3.5,3.5 0 0 1 -3.5,-3.5 a3.5,3.5 0 0 1 3.5,-3.5 Z" />
+            <!-- home button -->
+            <path
+                android:fillColor="#2A1846"
+                android:pathData="M256,375 m-8,0 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0 Z" />
+            <!-- the "E" -->
+            <path
+                android:strokeColor="#E9DCFF"
+                android:strokeWidth="16"
+                android:strokeLineCap="round"
+                android:pathData="M292,196 C262,176 222,184 224,214 C226,240 256,250 278,252" />
+            <path
+                android:strokeColor="#E9DCFF"
+                android:strokeWidth="16"
+                android:strokeLineCap="round"
+                android:pathData="M278,252 C246,254 218,266 220,296 C222,328 266,336 294,314" />
+            <path
+                android:strokeColor="#E9DCFF"
+                android:strokeWidth="16"
+                android:strokeLineCap="round"
+                android:pathData="M252,252 L286,252" />
+        </group>
+        <!-- Android badge in the top-right corner: scale(0.94) about its centre,
+             centre moved from (380, 392) to (408, 104) -->
+        <group
+            android:translateX="28"
+            android:translateY="-288"
+            android:pivotX="380"
+            android:pivotY="392"
+            android:scaleX="0.94"
+            android:scaleY="0.94">
+            <path
+                android:fillColor="#140B26"
+                android:pathData="M380,392 m-64,0 a64,64 0 1,0 128,0 a64,64 0 1,0 -128,0 Z" />
+            <!-- antennae -->
+            <path
+                android:strokeColor="#3DDC84"
+                android:strokeWidth="8"
+                android:strokeLineCap="round"
+                android:pathData="M352,370 L340,350" />
+            <path
+                android:strokeColor="#3DDC84"
+                android:strokeWidth="8"
+                android:strokeLineCap="round"
+                android:pathData="M408,370 L420,350" />
+            <!-- head: semicircle with a flat bottom -->
+            <path
+                android:fillColor="#3DDC84"
+                android:pathData="M330,412 A50,50 0 0 1 430,412 Z" />
+            <!-- eyes -->
+            <path
+                android:fillColor="#140B26"
+                android:pathData="M360,392 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0 Z" />
+            <path
+                android:fillColor="#140B26"
+                android:pathData="M400,392 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0 Z" />
+        </group>
     </group>
 </vector>

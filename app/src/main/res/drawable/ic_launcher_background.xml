@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Andromacs launcher icon, background layer (T-374): the diagonal gradient
+     of the owner's andromacs-icon2.svg (512x512 canvas).  The launcher mask
+     decides the tile shape, so the rounded square of the SVG is not drawn —
+     the gradient fills the whole 108dp layer. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M0,0 L108,0 L108,108 L0,108 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="108"
+                android:endY="108"
+                android:startColor="#2D1F50"
+                android:endColor="#140B26" />
+        </aapt:attr>
+    </path>
+</vector>
