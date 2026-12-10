@@ -30,6 +30,9 @@
 
 | Дата | Прогон / объём | Длительность | Заверш. | Результат | Примечание |
 |---|---|---|---|---|---|
+| 2026-12-11 | T-374: check.sh (cargo + JVM test/lint/assembleDebug) | 1 м 20 с | 01:14 | SUCCESS | `:app` JVM 1552/0 (116 классов, +3 LauncherIconTest) |
+| 2026-12-11 | T-374: JVM LauncherIconTest (Robolectric NATIVE-рендер) + мутационный контроль ×5 | 2–4 с / ≈5 с каждый | 01:04–01:11 | 4 red→green + 1 эквивалентная | масштаб/safe-зона, badge, дуга головы, stroke-кольцо; NATIVE-рендер совпал с эмулятором API 35 |
+| 2026-12-11 | T-374: assembleDebug + installDebug (тёплые демоны); холодный старт эмулятора | 2 с; ~12 с | 01:16 | — | visual sanity иконки (app info + app drawer light/dark) ~1 мин |
 | 2026-12-11 | T-368: JVM точечный (occur/mx/editor VM/parity, 30 классов) | 8 с | 00:07 | 408/408 | тёплые демоны |
 | 2026-12-11 | T-368: мутационный контроль ×7 (4 тест-класса) | ≈2 мин суммарно | 00:08 | 7/7 red→green | applier (токены, резолв), VM-editor (undo-пакет, маркер EGV, счётчик), VM occur (notice) |
 | 2026-12-11 | T-368: connected OccurScreenTest (60→66) | 1 м 51 с | 00:06 | 66/66 | холодный старт эмулятора ~18 с (avd.sh); compile androidTest в прогоне |

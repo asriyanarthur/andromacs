@@ -145,6 +145,13 @@ assembleDebug; `:app` JVM 1552/0 = 1549 + 3). Instrumented и Maestro —
 (safe-zone), форму плитки задаёт launcher; monochrome-слой не добавлен
 (lint `MonochromeLauncherIcon` — прежнее предупреждение, было и до T-374).
 
+Деплой: код — `412fcd0` (сборка с чистого дерева, метка сборки в APK —
+`412fcd0` без `+dirty`), `andromacs-app-debug-arm64-v8a.apk`, 49 554 944 Б,
+sha256 `91c2bc6f4ac11cfe88299572508e1e46ca47f805ee0c9dd483a5d7e3af6de7bd`;
+строка — в [реестре](../history/deployments.md). В сборку вошёл и код M86
+(T-366…T-368, гейт T-369 ещё не шёл): прежний APK в папке был без occur-edit
+apply. Деплойная сборка установлена на эмулятор и стартует (visual-sanity.sh).
+
 ## Точка возобновления
 
 Задача закрыта, ждёт AC-4. Если владельца не устроит масштаб/рамка или
@@ -158,4 +165,4 @@ assembleDebug; `:app` JVM 1552/0 = 1549 + 3). Instrumented и Maestro —
 | Дата | Что |
 |---|---|
 | 2026-12-11 | Создано (primary): команда владельца «измени иконку приложения на andromacs-icon2.svg» |
-| 2026-12-11 | Реализовано (primary glm-5.4): 2 vector-слоя + `LauncherIconTest` (3), visual sanity, `check.sh` SUCCESS, деплой — реестр. Круги: 1; причина правки внутри круга — урок платформы (stroke поверх градиента), пойман тестом |
+| 2026-12-11 | Реализовано (primary glm-5.4): 2 vector-слоя + `LauncherIconTest` (3), visual sanity, `check.sh` SUCCESS, код `412fcd0`, деплой — реестр. Круги: 1; правка внутри круга — урок платформы (stroke поверх градиента), пойман тестом |

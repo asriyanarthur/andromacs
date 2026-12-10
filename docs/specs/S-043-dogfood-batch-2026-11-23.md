@@ -168,6 +168,10 @@ BackRouting о панелях не знает (`BackRouting.kt:63-71`); в ре�
 
 ### FR-6 (п.6). Иконка: зелёный андроид на фоне emacs-значка
 
+> ред. 2026-12-11: дизайн ниже заменён решением владельца — adaptive icon по
+> его SVG `andromacs-icon2.svg` (тёмный градиент, emacs-круг с кольцом,
+> телефон с «E», значок Android); реализация — [T-374](../tasks/T-374-app-icon-andromacs-svg.md).
+
 **Сейчас:** adaptive icon (`mipmap-anydpi-v26/ic_launcher.xml`),
 foreground — белая 10-лучёвая звезда (`drawable/ic_launcher_foreground.xml`),
 background — `#1E3A5F` (`values/ic_launcher_background.xml`).
