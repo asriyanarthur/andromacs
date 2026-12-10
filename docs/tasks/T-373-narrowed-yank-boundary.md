@@ -41,9 +41,19 @@ T-335) расширяет сужение до `editedEndLineExclusive = lineOf(a
 - AC-1: репродьюсер зелёный — вставка в конце суженной задачи не показывает
   следующую задачу (сужение/видимая часть не включает её исходный текст).
 - AC-2: регресс сужения/окна (EditorWindowedNarrowedTest, T-335-кейсы) и
-  editor-классов зелёный без правок ожиданий; JVM editor + check.sh.
+  editor-классов зелёный; JVM editor + check.sh. **Амандмент 2026-12-10
+  (R-CONTRACT, по R-ARCH §4.7):** два JVM-кейса T-335 D-1
+  (`EditorViewModelMarkTest`: `yank at the narrowing end boundary stays
+  visible…`, `single-line yank…`) закрепляют ДЕФЕКТ — ассертят видимость
+  слитой строки ЦЕЛИКОМ (`rowC* C`/`rowA* C`). Их ожидания уточняются:
+  вставленный текст виден, исходный текст следующей задачи — НЕТ
+  (канон Emacs EGV); буфер/байты вне правки и undo-ассерты не меняются.
+  Остальные ожидания — без правок.
 - AC-3: Maestro точечный (00,50,97,90) PASS.
-- AC-4: мутационный контроль: откат фикса → репродьюсер red.
+- AC-4: мутационный контроль: откат фикса → репродьюсер red (m1); плюс
+  m2 (write partial через replaceWindowEdit → потеря хвоста), m3 (снапшот
+  без endOffset → undo), m4 (remember-ключ без endOffset → stale-срез),
+  m6 (пропуск маркера в оконном typing) — по плану R-ARCH §5.
 
 ## Definition of done
 
@@ -69,6 +79,114 @@ AC выполнены; docs обновлены; коммит Conventional; де�
 
 - Фикс границы не должен сломать T-335 (вставка на point-max принадлежит
   сужению — Emacs BEGV/EGV) и T-334 (ходьба C-n/C-p по сужению).
+
+## Контракт реализации (ред. 2026-12-10, R-ARCH вариант A-гибрид)
+
+R-ARCH выполнен (субагент `architect`, отчёт в сессии 2026-12-10):
+рекомендация — **A-гибрид**: `endOffset: Int?` поверх построчной модели,
+два режима, partial-write через существующий `EditorBuffer.replaceRanges`
+(S-064/ADR-0025). Варианты B (байтовая первичная модель) и C1–C4 отклонены
+с обоснованием (широкий refactor / невидимая вставка / «чинка» буфера /
+потеря single-source-of-truth / blast-radius typing T-103).
+
+**Координаты:** `endOffset` — абсолютный LF-offset пространства
+`editableText()` (UTF-16 code units, CRLF нормализован), НЕ UTF-8-байты
+(паритет point/selection/RangeEdit, ADR-0025). Имя `endOffset` (не
+`endByteOffset`).
+
+**Модель:**
+- `EditorNarrowingState.endOffset: Int? = null`; null = конец по строке
+  `lineStartOffset(endExclusive)` — ВСЕ прежние пути байт-в-байт прежние
+  (вся новая логика под guard `!= null` либо создаёт partial только на
+  граничном merge). Инвариант non-null:
+  `lineStartOffset(endExclusive−1) < endOffset < lineStartOffset(endExclusive)`
+  и `endOffset < documentLength`.
+- Эффективный конец `E = endOffset ?: lineStartOffset(endExclusive)`;
+  `pointMax = E` в `movePoint`/`movePointTo`/`mcBounds`. EmacsMotion НЕ
+  менять — кламп `[pointMin, pointMax]` уже корректен для mid-line E
+  (проверено: C-e/C-n/vertical/word клампятся).
+- Маркер-правила (Emacs insertion-type t), правка `[from,to)→repl` в
+  координатах СТАРОГО буфера, `Δ = lenLF(repl) − (to−from)`:
+  `to ≤ E → E+=Δ`; чистая вставка в E → `E = from+lenLF(repl)`;
+  `from ≥ E → без изм.`; пересечение E — defensive `E = from+lenLF(repl)`
+  (входы partial-режима клампятся к `[B,E]`).
+- Канонизация после сдвига: E на начале строки k → `window=(start,k)`,
+  `endOffset=null`; E внутри строки k → `window=(start,k+1)`,
+  `endOffset=E`; E == documentLength → `window=(start,lineCount)`, null.
+- `lenLF` = длина после нормализации `\r\n`/`\r` → `\n`. Субфикс
+  координатной консистентности (латентный CRLF-баг, отмечен R-ARCH §4.6):
+  `after`/курсор в replaceRange/mxInsertText и `searchFrom` в
+  applyReplacement считаются в LF-длине.
+
+**Пути правок (поддержание маркера):**
+1. `replaceRange` (yank/M-y), `mxInsertText`, `applyReplacement` — точный
+   span `(from,to,lenLF)` новым опциональным параметром `applyMxEdit`;
+   маркер обновляется ПОСЛЕ построчного `shiftNarrowingForMxEdit`
+   (построчная логика D-1/D-2/N-1 не меняется). В partial-режиме входы
+   клампятся к `[B,E]`; в null-режиме клампинг НЕ добавляется (нулевое
+   изменение поведения).
+2. `applyMxEdit` без span (planning/TODO/clock/ID): маркер трогаем ТОЛЬКО
+   если уже partial; `editedLine < endExclusive−1 → E += байтовая дельта
+   буфера`; правка на/после последней строки E не двигает (defensive).
+   Merged-строка не начинается с `*` → headline-команды её не таргетируют
+   (принятый компромисс, R-ARCH §4.5).
+3. `onTextChanged` (typing whole-file/narrowed): partial →
+   `replaceRanges(RangeEdit(B, E, text))` (невидимый хвост НЕ входит в
+   write-диапазон — сохраняется движком дословно), `E' = B + lenLF(text)`,
+   канонизация. Null → прежний `replaceWindowEdit` (T-103: разделитель
+   сохраняется, слияния нет).
+4. `onWindowTextChanged` (typing оконный): partial и `E ≥ конца
+   editWindow` → прежний preserving-endings write + `E += lenLF(text) −
+   (We−Ws)`; partial и E внутри editWindow → `replaceRanges(RangeEdit(Ws,
+   E, text))`, `E' = Ws + lenLF(text)`, editWindow производный от E';
+   канонизация + `setOuterBounds`/`setWindow`. Early-return
+   `keepNarrowingCoveringWindow` по line-delta==0 маркер НЕ пропускает
+   (маркер обновляется в вызывающем пути отдельно, мутация m6).
+5. mc fan-out (`applyMcEdit`/`shiftMcBoundaries`): байтовый fold по
+   сортированным правкам в координатах СТАРОГО буфера против oldE
+   (`end ≤ oldE → acc+=Δ`; `start ≥ oldE → без изм.`; пересечение —
+   defensive). Partial → канонизация всегда; null → partial создаётся
+   ТОЛЬКО граничной вставкой в oldE без завершающего `\n` (паритет D-1).
+6. Undo/redo: `WindowSnapshot.narrowingEndOffset: Int?`;
+   `currentSnapshot()` пишет, `applyRestoredWindow` восстанавливает с
+   валидацией инварианта к восстановленному буферу (невалиден → сброс
+   endOffset, окно прежним путём).
+7. Сброс: `showWholeFile`/`releaseBuffer`/`resolveNarrowing`/
+   `mxNarrowToSubtree`/TheirLoaded — свежий `EditorNarrowingState()`
+   (endOffset=null автоматически); `revalidateWindow` — сброс endOffset
+   при инвалидации окна/инварианта; `applySessionNarrowing` «local window
+   wins» — endOffset сохраняется (copy).
+
+**View (EditorScreen):**
+- срез `text` и `findCorpus` клипаются до `E − origin` (origin =
+  windowStartOffset в оконном / lineStart(narrow.startLine) в narrowed
+  whole-file); ключи `remember` ОБЯЗАТЕЛЬНО включают `endOffset`
+  (мутация m4). Клип — substring среза поддерева, O(поддерева) (T-156).
+- `narrowedWindowOf`/`narrowWindow` валидируют partial-инвариант
+  (defensive: невалидный endOffset игнорируется).
+- Выборка/курсор клампятся длиной клипа существующими coerce-путями
+  (localSelection/absoluteCursorOffset/applyInsertedRegion) — правок не
+  требуют; IME-diff submitText шлёт текст поля (клипнутый) — VM
+  partial-ветка его обрабатывает.
+
+**Запреты:** `EditorWindow` не менять; EmacsMotion не менять; буфер не
+«чинить» разделителем (после widen слитый текст виден — канон); null-режим
+байт-в-байт прежний; без новых зависимостей; red-репродьюсер не коммитить
+без фикса.
+
+**Проверки:** JVM `:app:testDebugUnitTest :core:editor:test :core:emacs:test
+:core:keys:test :core:parser:test`; instrumented точечно
+`EditorNarrowedYankTest` + регресс editor-классов (EditorWindowedNarrowedTest,
+EditorMarkKillRingTest, SharedKillRingFlowTest, EditorScreenStateTest, mc);
+Maestro 00,50,97,90; `scripts/check.sh`; мутации m1–m4,m6.
+
+**Тесты (новые):** JVM `EditorViewModelNarrowingEndTest` (маркер: граничная
+вставка без/с `\n`, typing после merge + байтовая сохранность хвоста,
+канонизация backspace/`\n`, M-y, undo/redo, widen, кламп движений,
+mxInsertText); instrumented расширения `EditorNarrowedYankTest` (yank с
+`\n`, typing после merge → widen видит слитые байты, M-y, undo, C-e/C-n на
+частичной строке, оконный вариант >150 KiB). Амандмент 2 JVM-ожиданий D-1
+(AC-2) — вставка видна, следующая задача скрыта.
 
 ## Зависимости
 
@@ -129,11 +247,15 @@ Int?` (null = конец по строке `lineStartOffset(endExclusive)`; non-
 ВСТАВЛЕННЫЙ текст, не следующую задачу; сверить ассерты T-335). Полная
 регрессия editor-классов обязательна.
 
-**Следующая сессия:** прочитать этот файл → репродьюсер (red) → R-ARCH бриф
-по байтовой границе сужения (модель S-017, маркер-семантика EGV, пути правок)
-→ реализация → регресс T-334/T-335 + editor → мутационный контроль → деплой.
-Репродьюсер `EditorNarrowedYankTest.kt` — в рабочем дереве (не коммитить red
-без фикса; паттерн R-HANDOFF T-352).
+**Сессия 2026-12-10 (вторая половина):** R-ARCH выполнен (вариант
+A-гибрид, отчёт в сессии); чек-лист дочитывания закрыт primary
+(EmacsMotion — кламп корректен, правок не требует; SharedKillRingFlowTest
+ассерты остаются зелёными; project-replace widen'ит до записи; ADR-0020
+§3/§6 сверены). Red подтверждён на эмуляторе в этой сессии. Контракт
+реализации зафиксирован выше; AC-2 амандирован (2 JVM-кейса D-1 закрепляют
+дефект). Далее: реализация по контракту → тесты → регресс → мутации →
+деплой. Репродьюсер `EditorNarrowedYankTest.kt` — в рабочем дереве (не
+коммитить red без фикса; паттерн R-HANDOFF T-352).
 
 ## R-ARCH-бриф (готов к запуску субагента `architect`, read-only)
 
@@ -175,9 +297,67 @@ BEGV/EGV (после widen слитый текст виден — буфер н�
 **Выход:** рекомендация + риски + компромиссы → в ADR/амандмент S-017 (автор
 ADR — primary), затем реализация по контракту.
 
+## Отчёт о реализации (круг 1, 2026-12-10)
+
+Реализован контракт A-гибрида (R-ARCH) полностью:
+
+- **Модель:** `EditorNarrowingState.endOffset: Int?` (абсолютный LF-offset,
+  KDoc инварианта); null-режим байт-в-байт прежний.
+- **VM:** хелперы `narrowingEnd`/`canonicalizeNarrowingEnd`/
+  `shiftMarkerForEdit`/`lfText` + `MxEditSpan`; `applyMxEdit` — опциональный
+  точный span + маркер после построчного сдвига; `replaceRange`/
+  `mxInsertText`/`applyReplacement` — span + клампинг partial-входов к [B,E];
+  `onTextChanged`/`onWindowTextChanged` — partial-ветки через `replaceRanges`
+  (хвост вне write-диапазона); mc — байтовый fold `shiftNarrowingEndForMc`;
+  `pointMax = EGV` в movePoint/movePointTo/mcBounds; `WindowSnapshot.
+  narrowingEndOffset` + валидация в applyRestoredWindow/revalidateWindow.
+- **View:** клип `text`/`findCorpus` до EGV, ключи remember включают
+  endOffset; выборка/курсор клампятся существующими coerce-путями.
+- **Субфиксы (зафиксированы в контракте):** LF-длина вместо `text.length`
+  (координатная консистентность, латентный CRLF-баг R-ARCH §4.6);
+  `mxInsertText` передаёт editedEndLineExclusive (паритет T-335 D-1/D-2);
+  `shiftMcBoundaries` растит окно на delta==0 граничной вставке (паритет
+  D-1 для mc — иначе вставка на EGV невидима в оконном режиме).
+- **EmacsMotion/EditorWindow не менялись** (кламп конструктивно корректен).
+
+**Тесты:** `EditorNarrowedYankTest` 7 instrumented (репродьюсер + `\n`-yank,
+typing→widen, M-y, undo, кламп C-e/C-n/C-f, оконный >150 KiB);
+`EditorViewModelNarrowingEndTest` 13 JVM (маркер: typing/backspace/
+канонизация/M-y/undo-redo/widen/движения/mxInsertText/mc/CRLF/оконный);
+амандмент 2 JVM-кейсов D-1 (AC-2: вставка видна, следующая задача скрыта;
+буфер/undo-ассерты прежние) + D-2 assertNull; `EditorScreenStateTest` +1
+синтетический (смена endOffset при том же буфере — проверяемость m4).
+Страж полноты: EXPECTED_TOTAL 486 → **527** (T-367 +17, dogfood-фиксы +15,
+T-373 +8; сверка по raw @Test).
+
+**Проверки (круг 1):**
+
+| Проверка | Результат |
+|---|---|
+| JVM точечный (NarrowingEndTest + MarkTest) | 42/42 |
+| JVM полный (`:app` + core editor/emacs/keys/parser) | SUCCESS |
+| Instrumented регресс (13 классов: editor-пакет + SharedKillRingFlowTest, incl. перф) | 128/128, 0 fail |
+| Instrumented контроль (репродьюсер 7 + синтетический 1) | 8/8 |
+| Мутации m1 (маркер applyMxEdit off) | red: репродьюсер «Task B found 1» → green |
+| Мутации m2 (partial-write через replaceWindowEdit) | red: 5 typing-кейсов (потеря хвоста) → green |
+| Мутации m3 (снапшот без endOffset) | red: undo/redo-кейс → green |
+| Мутации m4 (remember-ключ без endOffset) | red: синтетический stale-срез → green |
+| Мутации m6 (маркер оконного typing off) | red: windowed-кейс → green |
+| Maestro 00,50,97,90 | PASS 4/4; check-90 FAIL=0 (PSS 211 МБ) |
+| check.sh | SUCCESS (cargo 23/0, JVM test/lint/assembleDebug) |
+
+Мутационный контроль m4: продуктовые пути меняют буфер синхронно с
+маркером, поэтому ключ remember — защитная гигиена; проверяемость
+обеспечена синтетическим экран-кейсом (смена маркера при том же буфере).
+
+**AC:** AC-1 ✓ (репродьюсер green), AC-2 ✓ (регресс green; 2 D-1-ожидания
+амандированы с обоснованием — закрепляли дефект), AC-3 ✓ (Maestro 4/4),
+AC-4 ✓ (m1 red→green + m2/m3/m4/m6).
+
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-12-10 | Создан по дефекту владельца (вставка в конце суженной задачи показывает следующую); гипотеза — построчное сужение + слияние на point-max |
 | 2026-12-10 | Root-cause подтверждён репродьюсером (red, в рабочем дереве): merge без `\n` на point-max, shiftNarrowingForMxEdit растит сужение на целую слитую строку. Дизайн фикса — байтовая граница EGV (M/L, R-ARCH). Реализация — следующая сессия |
+| 2026-12-10 | R-ARCH выполнен (A-гибрид: endOffset LF-маркер, два режима, partial-write через replaceRanges); чек-лист дочитывания закрыт; контракт реализации зафиксирован; AC-2 амандирован (2 JVM-кейса D-1 закрепляли дефект); red подтверждён на эмуляторе |

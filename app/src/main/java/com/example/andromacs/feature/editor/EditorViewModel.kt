@@ -31,6 +31,7 @@ import com.example.andromacs.core.editor.ReplaceEngine
 import com.example.andromacs.core.editor.TodoEditResult
 import com.example.andromacs.core.editor.TodoKeywordEdit
 import com.example.andromacs.core.editor.TodoTarget
+import com.example.andromacs.core.editor.WindowEdit
 import com.example.andromacs.core.io.save.ConflictOutcome
 import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveErrorCode
@@ -614,16 +615,33 @@ class EditorViewModel(
         val loaded = _state.value as? EditorState.Loaded ?: return
         // Captured before the narrowing window follows the typed text below.
         val previousSnapshot = currentSnapshot()
-        val window = _narrowing.value.window
+        val narrowing = _narrowing.value
+        val window = narrowing.window
         val next: EditorBuffer
-        if (window != null && window.endExclusive <= loaded.buffer.lineCount) {
+        if (window != null && narrowing.endOffset != null &&
+            window.endExclusive <= loaded.buffer.lineCount
+        ) {
+            // T-373 partial-режим: поле показало клип [B, E); пишем байтовый
+            // диапазон через replaceRanges — невидимый хвост слитой строки
+            // НЕ входит в диапазон и сохраняется движком дословно (S-017
+            // FR-5). EGV = конец набранного текста; канонизация решает,
+            // остался ли конец частичным (набор без `\n`) или строка
+            // завершилась (набор с `\n` → построчный конец).
+            val document = motionDocument(loaded.buffer)
+            val b = document.lineStartOffset(window.startLine)
+            next = loaded.buffer.replaceRanges(
+                listOf(EditorBuffer.RangeEdit(b, narrowing.endOffset, text)),
+            )
+            if (next === loaded.buffer) return
+            canonicalizeNarrowingEnd(next, window.startLine, b + lfText(text).length)
+        } else if (window != null && window.endExclusive <= loaded.buffer.lineCount) {
             // The typed text may span more/fewer lines than the old window; the
             // window must follow it, otherwise the field would show only a
             // prefix of the input and the next edit would drop the rest.
             val edit = loaded.buffer.replaceWindowEdit(window, text)
             if (edit.buffer === loaded.buffer) return
             next = edit.buffer
-            _narrowing.value = _narrowing.value.copy(window = edit.window)
+            _narrowing.value = narrowing.copy(window = edit.window)
         } else {
             next = loaded.buffer.withEditableText(text)
             if (next === loaded.buffer) return
@@ -685,7 +703,37 @@ class EditorViewModel(
             return
         }
         val oldLineCount = loaded.buffer.lineCount
-        val edit = loaded.buffer.replaceWindowEditPreservingEndings(window, text)
+        // T-373: partial-режим сужения в оконном редакторе. E >= конца
+        // editWindow — окно целиком ДО доступного конца: прежний
+        // preserving-endings write, маркер сдвигается байтовой дельтой окна.
+        // E внутри editWindow — поле показало клип [Ws, E): пишем байтовый
+        // диапазон (хвост слитой строки сохраняется), EGV = конец набранного.
+        val narrowingBefore = _narrowing.value
+        val partialEnd = narrowingBefore.endOffset
+        val edit: WindowEdit
+        val markerTarget: Int?
+        val markerUncapped: Boolean
+        if (narrowingBefore.window != null && partialEnd != null) {
+            val document = motionDocument(loaded.buffer)
+            val ws = document.lineStartOffset(window.startLine)
+            val we = document.lineStartOffset(window.endExclusive)
+            if (partialEnd >= we) {
+                edit = loaded.buffer.replaceWindowEditPreservingEndings(window, text)
+                markerTarget = partialEnd + lfText(text).length - (we - ws)
+                markerUncapped = false
+            } else {
+                val next = loaded.buffer.replaceRanges(
+                    listOf(EditorBuffer.RangeEdit(ws, partialEnd, text)),
+                )
+                edit = WindowEdit(next, window)
+                markerTarget = ws + lfText(text).length
+                markerUncapped = true
+            }
+        } else {
+            edit = loaded.buffer.replaceWindowEditPreservingEndings(window, text)
+            markerTarget = null
+            markerUncapped = false
+        }
         if (edit.buffer === loaded.buffer) return
 
         val currentHistory = history ?: EditHistory(loaded.buffer).also { history = it }
@@ -702,13 +750,38 @@ class EditorViewModel(
         // shrinks with the lines edited inside it, but is never replaced by the
         // (smaller) visible window.
         keepNarrowingCoveringWindow(edit.buffer, oldLineCount)
+        // T-373: маркер EGV обновляется ОТДЕЛЬНО от построчного сдвига —
+        // early-return keepNarrowingCoveringWindow по line-delta == 0 не
+        // пропускает байтовую дельту merge (мутация m6, R-ARCH §4.2).
+        if (markerTarget != null) {
+            val outerNow = _narrowing.value.window
+            if (outerNow != null) {
+                val target = if (markerUncapped) {
+                    markerTarget
+                } else {
+                    val cap = motionDocument(updated).lineStartOffset(outerNow.endExclusive)
+                    minOf(markerTarget, cap)
+                }
+                canonicalizeNarrowingEnd(updated, outerNow.startLine, target)
+            }
+        }
         revalidateWindow(updated)
         clearMarkCycle()
 
         windowDocument?.update(updated)
         controller.onDocumentChanged(oldLineCount, updated.lineCount)
         controller.setOuterBounds(_narrowing.value.window)
-        controller.setWindow(edit.window)
+        // T-373: при E внутри editWindow набранный текст кончается на EGV —
+        // editWindow следует за канонизированной внешней границей.
+        val effectiveEditWindow = if (markerUncapped) {
+            EditorWindow(
+                window.startLine,
+                _narrowing.value.window?.endExclusive ?: edit.window.endExclusive,
+            )
+        } else {
+            edit.window
+        }
+        controller.setWindow(effectiveEditWindow)
         currentEditWindow = controller.window
         publishWindow()
 
@@ -1038,14 +1111,33 @@ class EditorViewModel(
         if (text.isEmpty()) return false
         val buffer = loaded.buffer
         val full = buffer.editableText()
-        val offset = absoluteCursorOffset.coerceIn(0, full.length)
+        var offset = absoluteCursorOffset.coerceIn(0, full.length)
+        // T-373: partial-режим — вставка за EGV невозможна (кламп к [B, E]).
+        val narrowing = _narrowing.value
+        val partialEnd = narrowing.endOffset
+        if (narrowing.window != null && partialEnd != null) {
+            val b = motionDocument(buffer).lineStartOffset(narrowing.window.startLine)
+            offset = offset.coerceIn(b, partialEnd)
+        }
         val next = buffer.withEditableText(
             full.substring(0, offset) + text + full.substring(offset),
         )
         if (next === buffer) return false
         val line = lineOfAbsoluteOffset(buffer, offset)
-        applyMxEdit(next, editedLine = line)
-        val cursor = (offset + text.length).coerceAtMost(next.editableText().length)
+        val replLen = lfText(text).length
+        val cursor = (offset + replLen).coerceAtMost(next.editableText().length)
+        // T-373 (паритет T-335 D-1/D-2): точный конец правки растит сужение/
+        // окно на граничной вставке (delta==0 merge без `\n` — слитая строка).
+        applyMxEdit(
+            next,
+            editedLine = line,
+            editedEndLineExclusive = if (cursor > offset) {
+                lineOfAbsoluteOffset(next, cursor - 1) + 1
+            } else {
+                0
+            },
+            editSpan = MxEditSpan(offset, offset, replLen),
+        )
         selectionStart = cursor
         selectionEnd = cursor
         selectionToken++
@@ -1355,12 +1447,17 @@ class EditorViewModel(
         val next = buffer.withEditableText(
             full.substring(0, start) + match.replacement + full.substring(end),
         )
-        val delta = match.replacement.length - (end - start)
+        val replLen = lfText(match.replacement).length
+        val delta = replLen - (end - start)
         if (next !== buffer) {
-            applyMxEdit(next, editedLine = match.line)
+            applyMxEdit(
+                next,
+                editedLine = match.line,
+                editSpan = MxEditSpan(start, end, replLen),
+            )
             session.replacedCount++
         }
-        session.searchFrom = start + match.replacement.length
+        session.searchFrom = start + replLen
         if (session.wrapped) session.wrapLimit += delta
     }
 
@@ -1417,10 +1514,22 @@ class EditorViewModel(
      * span): an insertion at the narrowing/window END boundary grows the
      * range at least to it, so the tail of a multi-line insert (its last row
      * merging with the next file line) is never left invisible.
+     *
+     * [editSpan] (T-373) — точный span правки в координатах СТАРОГО буфера
+     * (передают replaceRange/mxInsertText/applyReplacement): после построчного
+     * сдвига двигает байтовый маркер конца сужения (EGV); вставка без `\n`
+     * на point-max создаёт partial-режим — следующая задача за EGV не видна.
      */
-    private fun applyMxEdit(next: EditorBuffer, editedLine: Int, editedEndLineExclusive: Int = 0) {
+    private fun applyMxEdit(
+        next: EditorBuffer,
+        editedLine: Int,
+        editedEndLineExclusive: Int = 0,
+        editSpan: MxEditSpan? = null,
+    ) {
         val loaded = _state.value as? EditorState.Loaded ?: return
         if (next === loaded.buffer) return
+        val oldBuffer = loaded.buffer
+        val prevNarrowing = _narrowing.value
         val oldLineCount = loaded.buffer.lineCount
         val previousSnapshot = currentSnapshot()
         undoWindows.addLast(previousSnapshot)
@@ -1432,6 +1541,8 @@ class EditorViewModel(
 
         val delta = updated.lineCount - oldLineCount
         shiftNarrowingForMxEdit(editedLine, delta, editedEndLineExclusive, updated.lineCount)
+        // T-373: байтовый маркер конца сужения (EGV) — после построчного сдвига.
+        shiftNarrowingEndForMxEdit(prevNarrowing, oldBuffer, updated, editSpan, editedLine)
         revalidateWindow(updated)
         windowDocument?.update(updated)
         windowController?.let { controller ->
@@ -1513,6 +1624,146 @@ class EditorViewModel(
             else -> return
         }
         _narrowing.value = _narrowing.value.copy(window = moved)
+    }
+
+    // --- T-373: байтовый конец сужения (Emacs EGV, S-017 FR-4 amend) --------
+    //
+    // Два режима: endOffset == null — канонический построчный конец, ВСЕ
+    // прежние пути байт-в-байт прежние; endOffset != null — partial-режим
+    // (вставка без `\n` на point-max слилась со следующей строкой файла):
+    // доступная область кончается ВНУТРИ последней строки окна, невидимый
+    // хвост живёт в буфере и виден после widen. Координаты — абсолютные
+    // LF-offset'ы editableText() (паритет point/RangeEdit, ADR-0025).
+
+    /** Точный span правки в координатах СТАРОГО буфера (T-373): [from,to) → repl LF-длины. */
+    private data class MxEditSpan(val from: Int, val to: Int, val replacementLength: Int)
+
+    /** LF-нормализованный текст (`\r\n`/`\r` → `\n`, семантика EditorBuffer). */
+    private fun lfText(text: String): String =
+        text.replace("\r\n", "\n").replace('\r', '\n')
+
+    /** Эффективный доступный конец E сужения в координатах [buffer]. */
+    private fun narrowingEnd(buffer: EditorBuffer, narrowing: EditorNarrowingState): Int {
+        val document = motionDocument(buffer)
+        val window = narrowing.window ?: return document.documentLength()
+        return narrowing.endOffset ?: document.lineStartOffset(window.endExclusive)
+    }
+
+    /**
+     * Канонизация доступного конца [end] (координаты НОВОГО буфера) при
+     * старте сужения [startLine]: E на начале строки k → построчный конец
+     * (window = (start, k), endOffset = null); E внутри строки k → partial
+     * (window = (start, k+1), endOffset = E); E == длина документа →
+     * построчный конец до EOF. Инвариант partial соблюдается конструктивно.
+     */
+    private fun canonicalizeNarrowingEnd(buffer: EditorBuffer, startLine: Int, end: Int) {
+        val current = _narrowing.value
+        val document = motionDocument(buffer)
+        val docLen = document.documentLength()
+        val e = end.coerceIn(document.lineStartOffset(startLine), docLen)
+        if (e == docLen) {
+            _narrowing.value = current.copy(
+                window = EditorWindow(startLine, buffer.lineCount),
+                endOffset = null,
+            )
+            return
+        }
+        val line = document.lineOfOffset(e)
+        _narrowing.value = if (e == document.lineStartOffset(line)) {
+            current.copy(
+                window = EditorWindow(startLine, maxOf(line, startLine + 1)),
+                endOffset = null,
+            )
+        } else {
+            current.copy(
+                window = EditorWindow(startLine, line + 1),
+                endOffset = e,
+            )
+        }
+    }
+
+    /**
+     * Сдвиг маркера EGV одной правкой (Emacs insertion-type t): правка целиком
+     * до E (включая замену, кончающуюся в E, и чистую вставку в E) двигает E
+     * на байтовую дельту; правка после E не трогает; пересечение E —
+     * defensive конец вставки (входы partial-режима клампятся, не пересекают).
+     */
+    private fun shiftMarkerForEdit(e: Int, from: Int, to: Int, replLen: Int): Int = when {
+        to <= e -> e + replLen - (to - from)
+        from >= e -> e
+        else -> from + replLen
+    }
+
+    /**
+     * Поддержание endOffset после M-x/yank-правки (T-373). Вызывается ПОСЛЕ
+     * построчного [shiftNarrowingForMxEdit]. Null-режим без точного span не
+     * трогаем (нулевое изменение поведения); partial создаётся ТОЛЬКО точным
+     * span граничной вставки (канонизация даёт non-null лишь когда E внутри
+     * строки). Без span (headline-команды) маркер сдвигается байтовой дельтой
+     * буфера только для правок строго до последней строки окна — merged-
+     * строка не начинается с `*`, headline-команды её не таргетируют
+     * (принятый компромисс R-ARCH §4.5); правки на/после неё E не двигают.
+     */
+    private fun shiftNarrowingEndForMxEdit(
+        prev: EditorNarrowingState,
+        old: EditorBuffer,
+        new: EditorBuffer,
+        span: MxEditSpan?,
+        editedLine: Int,
+    ) {
+        val prevWindow = prev.window ?: return
+        if (span == null && prev.endOffset == null) return
+        val oldEnd = narrowingEnd(old, prev)
+        val newEnd = if (span != null) {
+            shiftMarkerForEdit(oldEnd, span.from, span.to, span.replacementLength)
+        } else {
+            val deltaBytes =
+                MultiCursorState.editableLength(new) - MultiCursorState.editableLength(old)
+            if (editedLine < prevWindow.endExclusive - 1) oldEnd + deltaBytes else oldEnd
+        }
+        val shifted = _narrowing.value.window ?: return
+        val cap = motionDocument(new).lineStartOffset(shifted.endExclusive)
+        canonicalizeNarrowingEnd(new, shifted.startLine, minOf(newEnd, cap))
+    }
+
+    /**
+     * T-373: маркер EGV сквозь mc fan-out (S-064). Fold по сортированным
+     * правкам в координатах СТАРОГО буфера против oldE: правки до/на E
+     * накапливают байтовую дельту, правки после E не трогают, пересечение —
+     * defensive конец вставки. Partial-режим канонизируется всегда; null-
+     * режим создаёт partial ТОЛЬКО граничной вставкой в oldE без
+     * завершающего `\n` (паритет T-335 D-1 / yank).
+     */
+    private fun shiftNarrowingEndForMc(
+        prev: EditorNarrowingState,
+        old: EditorBuffer,
+        new: EditorBuffer,
+        edits: List<EditorBuffer.RangeEdit>,
+    ) {
+        prev.window ?: return
+        val oldE = narrowingEnd(old, prev)
+        val boundaryInsert = edits.any { edit ->
+            edit.start == oldE && edit.end == oldE &&
+                edit.replacement.isNotEmpty() && !lfText(edit.replacement).endsWith("\n")
+        }
+        if (prev.endOffset == null && !boundaryInsert) return
+        var acc = 0
+        var crossed: Int? = null
+        for (edit in edits.sortedBy { it.start }) {
+            val replLen = lfText(edit.replacement).length
+            when {
+                edit.end <= oldE -> acc += replLen - (edit.end - edit.start)
+                edit.start >= oldE -> Unit
+                else -> {
+                    crossed = edit.start + replLen + acc
+                    break
+                }
+            }
+        }
+        val newE = crossed ?: (oldE + acc)
+        val shifted = _narrowing.value.window ?: return
+        val cap = motionDocument(new).lineStartOffset(shifted.endExclusive)
+        canonicalizeNarrowingEnd(new, shifted.startLine, minOf(newE, cap))
     }
 
     /**
@@ -1630,13 +1881,12 @@ class EditorViewModel(
         val loaded = _state.value as? EditorState.Loaded ?: return null
         val buffer = loaded.buffer
         val document = motionDocument(buffer)
-        val narrowing = _narrowing.value.window
+        val narrowingState = _narrowing.value
+        val narrowing = narrowingState.window
         val pointMin = if (narrowing == null) 0 else document.lineStartOffset(narrowing.startLine)
-        val pointMax = if (narrowing == null) {
-            document.documentLength()
-        } else {
-            document.lineStartOffset(narrowing.endExclusive)
-        }
+        // T-373: pointMax = EGV — в partial-режиме внутри последней строки
+        // (EmacsMotion клампится им конструктивно, C-e/C-n → EGV).
+        val pointMax = narrowingEnd(buffer, narrowingState)
         val motion = EmacsMotion.move(
             document = document,
             offset = absoluteOffset,
@@ -1663,13 +1913,11 @@ class EditorViewModel(
     fun movePointTo(currentAbsolute: Int, target: Int, source: String, logName: String): Int? {
         val loaded = _state.value as? EditorState.Loaded ?: return null
         val document = motionDocument(loaded.buffer)
-        val narrowing = _narrowing.value.window
+        val narrowingState = _narrowing.value
+        val narrowing = narrowingState.window
         val pointMin = if (narrowing == null) 0 else document.lineStartOffset(narrowing.startLine)
-        val pointMax = if (narrowing == null) {
-            document.documentLength()
-        } else {
-            document.lineStartOffset(narrowing.endExclusive)
-        }
+        // T-373: pointMax = EGV (partial-режим — внутри последней строки).
+        val pointMax = narrowingEnd(loaded.buffer, narrowingState)
         val clamped = target.coerceIn(pointMin, pointMax)
         goalColumn = null
         publishPoint(clamped, source, logName)
@@ -1852,13 +2100,26 @@ class EditorViewModel(
         val loaded = _state.value as? EditorState.Loaded ?: return null
         val buffer = loaded.buffer
         val full = buffer.editableText()
-        val from = start.coerceIn(0, full.length)
-        val to = endExclusive.coerceIn(from, full.length)
+        var from = start.coerceIn(0, full.length)
+        var to = endExclusive.coerceIn(from, full.length)
+        // T-373: partial-режим — входы клампятся к доступной области [B, E]
+        // (Emacs: правка за EGV невозможна). Null-режим не клампится —
+        // поведение прежнее (нулевое изменение, R-ARCH).
+        val narrowing = _narrowing.value
+        val partialEnd = narrowing.endOffset
+        if (narrowing.window != null && partialEnd != null) {
+            val b = motionDocument(buffer).lineStartOffset(narrowing.window.startLine)
+            from = from.coerceIn(b, partialEnd)
+            to = to.coerceIn(from, partialEnd)
+        }
         val next = buffer.withEditableText(
             full.substring(0, from) + text + full.substring(to),
         )
         if (next === buffer) return null
-        val after = (from + text.length).coerceAtMost(next.editableText().length)
+        // T-373: LF-длина вставки (координатная консистентность editableText;
+        // латентный CRLF-баг text.length отмечен R-ARCH §4.6).
+        val replLen = lfText(text).length
+        val after = (from + replLen).coerceAtMost(next.editableText().length)
         // T-335 (D-2): точный конец правки — exclusive-конец последней
         // ТРОНУТОЙ строки: смещение последнего вставленного символа, а НЕ
         // `after` — вставка с завершающим `\n` оставляет `after` ровно на
@@ -1873,6 +2134,7 @@ class EditorViewModel(
             } else {
                 0
             },
+            editSpan = MxEditSpan(from, to, replLen),
         )
         selectionStart = after
         selectionEnd = after
@@ -1974,16 +2236,13 @@ class EditorViewModel(
     // fan-out-команда = один снапшот undo; правки вне окна сдвигают границы
     // edit-window/narrowing (M-5 ревью). Ошибки пакета — подсказки, не краши.
 
-    /** Границы доступной части буфера (narrowing, S-064 FR-9). */
+    /** Границы доступной части буфера (narrowing, S-064 FR-9; T-373: EGV). */
     private fun mcBounds(buffer: EditorBuffer): Pair<Int, Int> {
         val document = motionDocument(buffer)
-        val narrowing = _narrowing.value.window
+        val narrowingState = _narrowing.value
+        val narrowing = narrowingState.window
         val min = if (narrowing == null) 0 else document.lineStartOffset(narrowing.startLine)
-        val max = if (narrowing == null) {
-            document.documentLength()
-        } else {
-            document.lineStartOffset(narrowing.endExclusive)
-        }
+        val max = narrowingEnd(buffer, narrowingState)
         return min to max
     }
 
@@ -2575,10 +2834,13 @@ class EditorViewModel(
             trimWindowHistory()
             _state.value = EditorState.Loaded(updated)
             // M-5: границы сдвигаются правками вне окна/сужения.
+            val prevNarrowing = _narrowing.value
             val (newNarrowing, newWindow) = shiftMcBoundaries(old, updated, edits)
             if (newNarrowing != null && newNarrowing != _narrowing.value.window) {
                 _narrowing.value = _narrowing.value.copy(window = newNarrowing)
             }
+            // T-373: байтовый маркер EGV сквозь fan-out (после построчного).
+            shiftNarrowingEndForMc(prevNarrowing, old, updated, edits)
             revalidateWindow(updated)
             windowDocument?.update(updated)
             windowController?.let { controller ->
@@ -2630,7 +2892,13 @@ class EditorViewModel(
         val total = MultiCursorState.editableLength(old)
         fun lineOf(offset: Int): Int =
             if (offset == total && old.endsWithNewline) old.lineCount else document.lineOfOffset(offset)
-        data class EditLines(val startLine: Int, val endLine: Int, val delta: Int)
+        data class EditLines(
+            val startLine: Int,
+            val endLine: Int,
+            val delta: Int,
+            /** T-373: чистая вставка с непустым текстом (delta==0 merge на END). */
+            val boundaryInsert: Boolean,
+        )
         val lines = edits.map { edit ->
             val sl = lineOf(edit.start)
             val added = edit.replacement.count { it == '\n' }
@@ -2647,7 +2915,7 @@ class EditorViewModel(
                 else -> old.lineCount - 1
             }
             val delta = added - (el - sl) + if (atEof && edit.start == total) 1 else 0
-            EditLines(sl, el, delta)
+            EditLines(sl, el, delta, edit.start == edit.end && edit.replacement.isNotEmpty())
         }
         fun shift(range: EditorWindow?): EditorWindow? {
             range ?: return null
@@ -2658,9 +2926,16 @@ class EditorViewModel(
                     edit.endLine < range.startLine -> before += edit.delta
                     edit.startLine >= range.endExclusive -> {
                         // Вставка ровно на END границе принадлежит диапазону
-                        // (T-335 D-1: point-max сужения/окна).
-                        if (edit.startLine == range.endExclusive && edit.delta > 0) {
-                            inside += edit.delta
+                        // (T-335 D-1: point-max сужения/окна). T-373: delta==0
+                        // merge (вставка без `\n` сливается со следующей
+                        // строкой) тоже растит конец на слитую строку —
+                        // паритет D-1, иначе вставка на EGV невидима.
+                        if (edit.startLine == range.endExclusive) {
+                            if (edit.delta > 0) {
+                                inside += edit.delta
+                            } else if (edit.boundaryInsert) {
+                                inside += 1
+                            }
                         }
                     }
                     else -> inside += edit.delta
@@ -2768,7 +3043,7 @@ class EditorViewModel(
         val restoredSnapshot = takeSnapshot()
         pushSnapshot(currentSnapshot())
         _state.value = EditorState.Loaded(restored)
-        applyRestoredWindow(restored, restoredSnapshot?.narrowing)
+        applyRestoredWindow(restored, restoredSnapshot?.narrowing, restoredSnapshot?.narrowingEndOffset)
         applyRestoredEditWindow(restored, previousLineCount, restoredSnapshot)
         // S-064 FR-7 (m-6 ревью): undo/redo run-once — fake-курсоры clamp'ятся
         // к границам восстановленного буфера и НЕ восстанавливают до-правочные
@@ -2843,15 +3118,31 @@ class EditorViewModel(
      * "show whole file"); a range that no longer matches the buffer falls back
      * to the whole file with the "focus not found" explanation (FR-8).
      */
-    private fun applyRestoredWindow(buffer: EditorBuffer, window: EditorWindow?) {
+    private fun applyRestoredWindow(
+        buffer: EditorBuffer,
+        window: EditorWindow?,
+        endOffset: Int? = null,
+    ) {
         val current = _narrowing.value
         if (current.window == null) return
         if (window == null || window.endExclusive > buffer.lineCount ||
             !looksLikeFocusHeadline(buffer, window)
         ) {
-            _narrowing.value = current.copy(window = null, focusLost = true)
+            _narrowing.value = current.copy(window = null, focusLost = true, endOffset = null)
         } else {
-            _narrowing.value = current.copy(window = window)
+            // T-373: маркер EGV восстанавливается из снапшота и валидируется
+            // к восстановленному буферу (инвариант partial); невалиден —
+            // сброс к построчному концу (defensive, окно прежним путём).
+            val valid = endOffset != null && run {
+                val document = motionDocument(buffer)
+                endOffset > document.lineStartOffset(window.endExclusive - 1) &&
+                    endOffset < document.lineStartOffset(window.endExclusive) &&
+                    endOffset < document.documentLength()
+            }
+            _narrowing.value = current.copy(
+                window = window,
+                endOffset = if (valid) endOffset else null,
+            )
         }
     }
 
@@ -3137,6 +3428,7 @@ class EditorViewModel(
 
     private fun currentSnapshot(): WindowSnapshot = WindowSnapshot(
         narrowing = _narrowing.value.window,
+        narrowingEndOffset = _narrowing.value.endOffset,
         editWindow = currentEditWindow,
         selectionStart = selectionStart,
         selectionEnd = selectionEnd,
@@ -3269,8 +3561,18 @@ class EditorViewModel(
     private fun revalidateWindow(buffer: EditorBuffer) {
         val current = _narrowing.value
         val window = current.window ?: return
-        if (window.endExclusive <= buffer.lineCount) return
-        _narrowing.value = current.copy(window = null, focusLost = true)
+        if (window.endExclusive > buffer.lineCount) {
+            _narrowing.value = current.copy(window = null, focusLost = true, endOffset = null)
+            return
+        }
+        // T-373: инвариант partial-маркера к текущему буферу; нарушен — сброс
+        // к построчному концу (окно остаётся, defensive).
+        val endOffset = current.endOffset ?: return
+        val document = motionDocument(buffer)
+        val valid = endOffset > document.lineStartOffset(window.endExclusive - 1) &&
+            endOffset < document.lineStartOffset(window.endExclusive) &&
+            endOffset < document.documentLength()
+        if (!valid) _narrowing.value = current.copy(endOffset = null)
     }
 
     /**
@@ -3297,6 +3599,8 @@ class EditorViewModel(
      */
     private data class WindowSnapshot(
         val narrowing: EditorWindow?,
+        /** T-373: маркер EGV сужения на момент снапшота (null — построчный). */
+        val narrowingEndOffset: Int? = null,
         val editWindow: EditorWindow?,
         val selectionStart: Int,
         val selectionEnd: Int,

@@ -16,11 +16,24 @@ import com.example.andromacs.core.editor.FakeCursor
  * @property window half-open line range of the focused subtree, or `null`
  * @property title focused headline title for the banner
  * @property focusLost `true` when the session focus could not be applied
+ * @property endOffset T-373 (S-017 FR-4 amend): accessible end of the narrowing
+ *   (Emacs EGV) as an ABSOLUTE LF offset of the `editableText()` space (the
+ *   same coordinates as point/selection/[EditorBuffer.RangeEdit], ADR-0025 —
+ *   not UTF-8 bytes). `null` — the canonical line-based end
+ *   `lineStartOffset(window.endExclusive)`; every pre-T-373 path behaves
+ *   byte-for-byte as before. Non-null — the accessible region ends INSIDE the
+ *   last line of [window] (an insert without a trailing `\n` at point-max
+ *   merged with the next file line; the hidden tail stays in the buffer and
+ *   becomes visible on widen). Invariant:
+ *   `lineStartOffset(endExclusive−1) < endOffset < lineStartOffset(endExclusive)`
+ *   and `endOffset < documentLength`. The line [window] always rounds UP to
+ *   cover the whole merged line; the field clips its slice at [endOffset].
  */
 data class EditorNarrowingState(
     val window: EditorWindow? = null,
     val title: String? = null,
     val focusLost: Boolean = false,
+    val endOffset: Int? = null,
 ) {
 
     /** `true` while the editor shows only the focused subtree. */

@@ -1,0 +1,310 @@
+package com.example.andromacs.feature.editor
+
+import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.editor.EditorWindow
+import com.example.andromacs.core.editor.EmacsMotion
+import com.example.andromacs.core.editor.ListMotionDocument
+import com.example.andromacs.core.io.FileFingerprint
+import com.example.andromacs.core.io.save.SaveOutcome
+import com.example.andromacs.core.io.save.SaveSuccess
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.core.parser.OutlineFocus
+import com.example.andromacs.feature.outline.NarrowingSession
+import com.example.andromacs.ui.edit.KillRing
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * T-373 (S-017 FR-4 amend, R-ARCH A-гибрид): байтовый маркер конца сужения
+ * (Emacs EGV) — `EditorNarrowingState.endOffset`. Вставка без `\n` на
+ * point-max сливается со строкой следующей задачи физически, но EGV = конец
+ * вставки: следующая задача за EGV не видна; невидимый хвост сохраняется
+ * write-путями дословно и виден после widen. Null-режим (без merge) —
+ * прежнее построчное поведение.
+ *
+ * Базовый сценарий: "* A\n* B\nbody\n* C\n", сужение [1,3) («* B», «body»),
+ * B = 4, point-max = 13; yank "rowA" → merge "rowA* C", EGV = 17.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class EditorViewModelNarrowingEndTest {
+
+    private val mainDispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(mainDispatcher)
+        AppLog.reset()
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+        AppLog.reset()
+    }
+
+    private class FakeEditorRepository(private val text: String) : EditorDocumentRepository {
+        override suspend fun load(relativePath: String): EditorLoadResult =
+            EditorLoadResult.Loaded(EditorBuffer.fromText(text))
+
+        override suspend fun revision(relativePath: String): Long? = 5L
+    }
+
+    private class FakeSaveRepository : EditorSaveRepository {
+        override suspend fun save(relativePath: String, bytes: ByteArray): SaveOutcome =
+            SaveOutcome.Saved(
+                SaveSuccess(relativePath, FileFingerprint.of(bytes), revision = 6L, usedFallback = false),
+            )
+    }
+
+    private fun sessionB() = NarrowingSession().apply {
+        setFocus("todo.org", OutlineFocus(title = "B", level = 2, startLine = 1), 1..2)
+    }
+
+    private fun TestScope.loaded(
+        text: String,
+        killRing: KillRing = KillRing(),
+        narrowingSession: NarrowingSession = NarrowingSession(),
+    ): EditorViewModel {
+        val viewModel = EditorViewModel(
+            relativePath = "todo.org",
+            repository = FakeEditorRepository(text),
+            saveRepository = FakeSaveRepository(),
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            killRing = killRing,
+            narrowingSession = narrowingSession,
+        )
+        viewModel.load()
+        advanceUntilIdle()
+        return viewModel
+    }
+
+    private fun EditorViewModel.text(): String =
+        (state.value as EditorState.Loaded).buffer.editableText()
+
+    private fun EditorViewModel.buffer(): EditorBuffer =
+        (state.value as EditorState.Loaded).buffer
+
+    /** Видимая часть: срез окна, клипнутый до EGV (паритет EditorScreen). */
+    private fun EditorViewModel.visibleSlice(): String {
+        val narrowing = narrowingState.value
+        val window = narrowing.window ?: return text()
+        val raw = buffer().windowText(window)
+        val end = narrowing.endOffset ?: return raw
+        val origin = ListMotionDocument(buffer().lines, buffer().endsWithNewline)
+            .lineStartOffset(window.startLine)
+        return raw.substring(0, (end - origin).coerceIn(0, raw.length))
+    }
+
+    private fun EditorViewModel.move(command: EmacsMotion.Command, offset: Int): Int =
+        requireNotNull(movePoint(command, offset, viewportLines = 40, source = "hardware"))
+
+    /** Сужение [1,3) + yank "rowA" на point-max (13) → partial EGV = 17. */
+    private fun TestScope.merged(): EditorViewModel {
+        val ring = KillRing().apply { push("rowA") }
+        val viewModel = loaded("* A\n* B\nbody\n* C\n", killRing = ring, narrowingSession = sessionB())
+        assertEquals(EditorWindow(1, 3), viewModel.narrowingState.value.window)
+        viewModel.yank(13)
+        assertEquals(EditorWindow(1, 4), viewModel.narrowingState.value.window)
+        assertEquals(17, viewModel.narrowingState.value.endOffset)
+        assertEquals("* A\n* B\nbody\nrowA* C\n", viewModel.text())
+        assertEquals("* B\nbody\nrowA", viewModel.visibleSlice())
+        return viewModel
+    }
+
+    @Test
+    fun `typing after boundary merge preserves the hidden tail`() = runTest {
+        val viewModel = merged()
+        // Поле показало клип "* B\nbody\nrowA"; набор "X" в конце.
+        viewModel.onTextChanged("* B\nbody\nrowAX")
+        assertEquals("* A\n* B\nbody\nrowAX* C\n", viewModel.text())
+        assertEquals(18, viewModel.narrowingState.value.endOffset)
+        assertEquals(EditorWindow(1, 4), viewModel.narrowingState.value.window)
+        assertEquals("* B\nbody\nrowAX", viewModel.visibleSlice())
+        assertTrue(!viewModel.visibleSlice().contains("* C"))
+    }
+
+    @Test
+    fun `typing newline at partial end canonicalizes to line mode`() = runTest {
+        val viewModel = merged()
+        viewModel.onTextChanged("* B\nbody\nrowA\n")
+        assertEquals("* A\n* B\nbody\nrowA\n* C\n", viewModel.text())
+        assertEquals(EditorWindow(1, 4), viewModel.narrowingState.value.window)
+        assertNull(viewModel.narrowingState.value.endOffset)
+        assertEquals("* B\nbody\nrowA\n", viewModel.visibleSlice())
+    }
+
+    @Test
+    fun `backspace at partial end shrinks the marker`() = runTest {
+        val viewModel = merged()
+        viewModel.onTextChanged("* B\nbody\nrow")
+        assertEquals("* A\n* B\nbody\nrow* C\n", viewModel.text())
+        assertEquals(16, viewModel.narrowingState.value.endOffset)
+        assertEquals("* B\nbody\nrow", viewModel.visibleSlice())
+    }
+
+    @Test
+    fun `backspace eating the merge restores line mode`() = runTest {
+        val viewModel = merged()
+        // Съедены "rowA" и завершающий \n предыдущей строки — слияния больше нет.
+        viewModel.onTextChanged("* B\nbody\n")
+        assertEquals("* A\n* B\nbody\n* C\n", viewModel.text())
+        assertEquals(EditorWindow(1, 3), viewModel.narrowingState.value.window)
+        assertNull(viewModel.narrowingState.value.endOffset)
+    }
+
+    @Test
+    fun `yankPop replaces the insert and moves the marker`() = runTest {
+        val ring = KillRing().apply { push("olderRow"); push("rowA") }
+        val viewModel = loaded("* A\n* B\nbody\n* C\n", killRing = ring, narrowingSession = sessionB())
+        viewModel.yank(13)
+        assertEquals(17, viewModel.narrowingState.value.endOffset)
+        viewModel.yankPop()
+        assertEquals("* A\n* B\nbody\nolderRow* C\n", viewModel.text())
+        assertEquals(21, viewModel.narrowingState.value.endOffset)
+        assertEquals("* B\nbody\nolderRow", viewModel.visibleSlice())
+    }
+
+    @Test
+    fun `undo and redo restore the marker`() = runTest {
+        val viewModel = merged()
+        viewModel.undo()
+        assertEquals("* A\n* B\nbody\n* C\n", viewModel.text())
+        assertEquals(EditorWindow(1, 3), viewModel.narrowingState.value.window)
+        assertNull(viewModel.narrowingState.value.endOffset)
+        viewModel.redo()
+        assertEquals("* A\n* B\nbody\nrowA* C\n", viewModel.text())
+        assertEquals(EditorWindow(1, 4), viewModel.narrowingState.value.window)
+        assertEquals(17, viewModel.narrowingState.value.endOffset)
+        assertEquals("* B\nbody\nrowA", viewModel.visibleSlice())
+    }
+
+    @Test
+    fun `widen resets the marker and shows the merged bytes`() = runTest {
+        val viewModel = merged()
+        viewModel.showWholeFile()
+        assertNull(viewModel.narrowingState.value.window)
+        assertNull(viewModel.narrowingState.value.endOffset)
+        // Канон Emacs: буфер не «чинится» — после widen слитый текст виден.
+        assertEquals("* A\n* B\nbody\nrowA* C\n", viewModel.text())
+    }
+
+    @Test
+    fun `motions clamp to EGV on the partial last line`() = runTest {
+        val viewModel = merged()
+        // Физический конец слитой строки — 20; доступный конец (EGV) — 17.
+        assertEquals(17, viewModel.move(EmacsMotion.Command.END_OF_LINE, 14))
+        assertEquals(17, viewModel.move(EmacsMotion.Command.NEXT_LINE, 17))
+        assertEquals(17, viewModel.move(EmacsMotion.Command.END_OF_BUFFER, 4))
+        assertEquals(13, viewModel.move(EmacsMotion.Command.BEGINNING_OF_LINE, 17))
+        assertEquals(17, viewModel.movePointTo(17, 25, "hardware", "test"))
+    }
+
+    @Test
+    fun `mxInsertText at EGV creates the partial end`() = runTest {
+        val viewModel = loaded("* A\n* B\nbody\n* C\n", narrowingSession = sessionB())
+        assertTrue(viewModel.mxInsertText(13, "X"))
+        assertEquals("* A\n* B\nbody\nX* C\n", viewModel.text())
+        assertEquals(EditorWindow(1, 4), viewModel.narrowingState.value.window)
+        assertEquals(14, viewModel.narrowingState.value.endOffset)
+        assertEquals("* B\nbody\nX", viewModel.visibleSlice())
+    }
+
+    @Test
+    fun `insertion inside the narrowing shifts the marker`() = runTest {
+        val viewModel = merged()
+        assertTrue(viewModel.mxInsertText(4, "Z"))
+        assertEquals("* A\nZ* B\nbody\nrowA* C\n", viewModel.text())
+        assertEquals(18, viewModel.narrowingState.value.endOffset)
+        assertEquals(EditorWindow(1, 4), viewModel.narrowingState.value.window)
+        assertEquals("Z* B\nbody\nrowA", viewModel.visibleSlice())
+    }
+
+    @Test
+    fun `mc fan-out at EGV creates the partial end`() = runTest {
+        val viewModel = loaded("* A\n* B\nbody\n* C\n", narrowingSession = sessionB())
+        // master на строке «body», колонка 0 (offset 8); fake — следующая
+        // строка, та же колонка = EGV (13). Колонка 1 (offset 9) дала бы
+        // pos 14 > pointMax — маркировка за доступной границей невозможна.
+        assertTrue(viewModel.mcMarkNextLines(8))
+        assertEquals(2, viewModel.mcState.value.count)
+        assertTrue(viewModel.mcInsert("X"))
+        assertEquals("* A\n* B\nXbody\nX* C\n", viewModel.text())
+        assertEquals(EditorWindow(1, 4), viewModel.narrowingState.value.window)
+        assertEquals(15, viewModel.narrowingState.value.endOffset)
+        assertEquals("* B\nXbody\nX", viewModel.visibleSlice())
+    }
+
+    @Test
+    fun `windowed partial typing preserves the hidden tail`() = runTest {
+        // >150 KiB → оконный режим; поддерево в середине файла (паттерн
+        // EditorWindowedNarrowedTest). Мутация m6: пропуск маркера в
+        // onWindowTextChanged (early-return по line-delta == 0) → red.
+        val subLine = 6000
+        val text = buildString {
+            for (i in 0 until subLine) append("* filler $i ${"x".repeat(30)}\n")
+            append("** Sub $subLine\n")
+            for (j in 1 until 115) append("*** leaf $j ${"y".repeat(20)}\n")
+            for (i in 0 until 2000) append("* tail $i ${"x".repeat(30)}\n")
+        }
+        val session = NarrowingSession().apply {
+            setFocus(
+                "todo.org",
+                OutlineFocus(title = "Sub $subLine", level = 2, startLine = subLine),
+                IntRange(subLine, subLine + 114),
+            )
+        }
+        val ring = KillRing().apply { push("rowA") }
+        val viewModel = loaded(text, killRing = ring, narrowingSession = session)
+        val windowed = viewModel.windowState.value.window
+        assertTrue("большой файл обязан быть оконным", windowed != null)
+        val document = ListMotionDocument(viewModel.buffer().lines, viewModel.buffer().endsWithNewline)
+        val egv = document.lineStartOffset(subLine + 115)
+        viewModel.yank(egv)
+        assertEquals(egv + 4, viewModel.narrowingState.value.endOffset)
+
+        // Поле оконного редактора: срез editWindow, клипнутый до EGV.
+        val editWindow = requireNotNull(viewModel.windowState.value.window)
+        val origin = viewModel.windowState.value.startOffset
+        val raw = viewModel.buffer().windowText(editWindow)
+        val clipped = raw.substring(0, (egv + 4 - origin).coerceIn(0, raw.length))
+        assertTrue(clipped.endsWith("rowA"))
+        viewModel.onWindowTextChanged(editWindow, clipped + "X")
+
+        // Хвост «* tail 0 …» сохранён дословно; EGV сдвинут за набор.
+        val expected = text.substring(0, egv) + "rowAX" + text.substring(egv)
+        assertEquals(expected, viewModel.text())
+        assertEquals(egv + 5, viewModel.narrowingState.value.endOffset)
+        assertTrue(viewModel.visibleSlice().endsWith("rowAX"))
+        assertTrue(!viewModel.visibleSlice().contains("* tail 0"))
+    }
+
+    @Test
+    fun `crlf bytes survive partial typing`() = runTest {
+        val ring = KillRing().apply { push("rowA") }
+        val viewModel = loaded(
+            "* A\r\n* B\r\nbody\r\n* C\r\n",
+            killRing = ring,
+            narrowingSession = sessionB(),
+        )
+        viewModel.yank(13)
+        viewModel.onTextChanged("* B\nbody\nrowAX")
+        // Разделители нетронутых строк и стиль документа сохранены (FR-5).
+        assertEquals(
+            "* A\r\n* B\r\nbody\r\nrowAX* C\r\n",
+            String(viewModel.buffer().toBytes(), Charsets.UTF_8),
+        )
+    }
+}

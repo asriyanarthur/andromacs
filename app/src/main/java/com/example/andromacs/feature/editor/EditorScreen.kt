@@ -1211,11 +1211,30 @@ private fun EditorContent(
     val editWindow = windowState.window?.takeIf { it.endExclusive <= buffer.lineCount }
     val windowed = editWindow != null
     val windowStartOffset = if (windowed) windowState.startOffset else 0
-    val text = remember(buffer, narrowWindow, editWindow) {
-        when {
+    // T-373 (S-017 FR-4 amend): доступный конец сужения EGV — в partial-режиме
+    // срез клипается до него (невидимый хвост слитой строки живёт в буфере,
+    // виден после widen). Ключи remember ОБЯЗаны включать endOffset — иначе
+    // stale-срез после сдвига маркера (мутация m4).
+    val narrowEndOffset = narrowing.endOffset?.takeIf { narrowWindow != null }
+    fun sliceOrigin(): Int = when {
+        editWindow != null -> windowStartOffset
+        narrowWindow != null -> {
+            var base = 0
+            for (index in 0 until narrowWindow.startLine) base += buffer[index].length + 1
+            base
+        }
+        else -> 0
+    }
+    val text = remember(buffer, narrowWindow, editWindow, narrowEndOffset) {
+        val raw = when {
             editWindow != null -> buffer.windowText(editWindow)
             narrowWindow != null -> buffer.windowText(narrowWindow)
             else -> buffer.editableText()
+        }
+        if (narrowEndOffset == null) {
+            raw
+        } else {
+            raw.substring(0, (narrowEndOffset - sliceOrigin()).coerceIn(0, raw.length))
         }
     }
 
@@ -1643,8 +1662,17 @@ private fun EditorContent(
     LaunchedEffect(findOpen) {
         if (!findOpen) findQuery = ""
     }
-    val findCorpus = remember(buffer, narrowWindow) {
-        if (narrowWindow != null) buffer.windowText(narrowWindow) else buffer.editableText()
+    val findCorpus = remember(buffer, narrowWindow, narrowEndOffset) {
+        val raw = if (narrowWindow != null) buffer.windowText(narrowWindow) else buffer.editableText()
+        // T-373: корпус поиска клипается до EGV — матч не пересечёт доступный
+        // конец сужения (невидимый хвост не ищется, R-ARCH §4.5).
+        if (narrowEndOffset == null || narrowWindow == null) {
+            raw
+        } else {
+            var base = 0
+            for (index in 0 until narrowWindow.startLine) base += buffer[index].length + 1
+            raw.substring(0, (narrowEndOffset - base).coerceIn(0, raw.length))
+        }
     }
     val findCorpusOrigin = remember(buffer, narrowWindow) {
         if (narrowWindow == null) {

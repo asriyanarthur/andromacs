@@ -150,7 +150,11 @@ log "Итог: $TOTAL тестов суммарно, шардов с паден�
 # RustParserInstrumentedTest — assumeTrue-skip без точки, но входит в
 # OK-счёт). Прежняя «дельта 473/470» — артефакт сверки raw на коммите
 # позже гейт-прогона M84, не потери шардов.
-EXPECTED_TOTAL="${EXPECTED_TOTAL:-486}"
+# T-367 (2026-12-10, M86 occur-edit): +17 = 504; дефекты dogfood M85
+# T-370/T-371/T-372: +15 = 519 (HEAD после закрытия M85).
+# T-373 (2026-12-10): +7 EditorNarrowedYankTest (репродьюсер + граничные
+# кейсы EGV) +1 EditorScreenStateTest (partialEndOffset-ключ remember) = 527.
+EXPECTED_TOTAL="${EXPECTED_TOTAL:-527}"
 if [[ "$TOTAL" -ne "$EXPECTED_TOTAL" ]]; then
   fail "Полнота сьюта: $TOTAL ≠ ожидаемых $EXPECTED_TOTAL (потери или дубли шардов)"
   exit 1

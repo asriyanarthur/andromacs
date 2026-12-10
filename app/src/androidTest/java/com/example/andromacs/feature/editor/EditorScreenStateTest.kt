@@ -189,6 +189,35 @@ class EditorScreenStateTest : EditorScreenTestBase() {
         composeRule.runOnIdle { assertTrue(discarded) }
     }
 
+    /**
+     * T-373 (мутация m4): ключ remember среза ОБЯЗАН включать endOffset —
+     * смена маркера при ТОМ ЖЕ буфере/окне (синтетический сценарий: все
+     * продуктовые пути меняют буфер вместе с маркером) пере-клипает поле.
+     */
+    @Test
+    fun partialEndOffset_changeWithSameBuffer_reclipsSlice() {
+        val merged = EditorBuffer.fromText("* TODO Task A\nbody A\nbody A* TODO Task B\n")
+        var endOffset by mutableStateOf<Int?>(27)
+        composeRule.setContent {
+            AndromacsTheme {
+                EditorScreen(
+                    relativePath = "todo.org",
+                    state = EditorState.Loaded(merged),
+                    narrowing = EditorNarrowingState(
+                        window = EditorWindow(0, 3),
+                        title = "Task A",
+                        endOffset = endOffset,
+                    ),
+                )
+            }
+        }
+        assertEquals("* TODO Task A\nbody A\nbody A", fieldGeometry().text)
+        // Маркер отступил (backspace) — буфер и окно те же.
+        endOffset = 26
+        composeRule.waitForIdle()
+        assertEquals("* TODO Task A\nbody A\nbody ", fieldGeometry().text)
+    }
+
     @Test
     fun narrowed_showsTheSegmentInTheStatusLine_andTapWidens() {
         var shownAll = false

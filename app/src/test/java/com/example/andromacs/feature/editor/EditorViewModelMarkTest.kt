@@ -313,18 +313,25 @@ class EditorViewModelMarkTest {
         assertEquals(point, inserted.start)
 
         // Конец сужения вырос за вставку: последняя строка вставки слилась
-        // со следующей строкой файла («rowC* C») и тоже видна.
+        // со следующей строкой файла («rowC* C»). T-373 (амандмент D-1,
+        // AC-2): ВИДИМА только вставка — EGV = конец «rowC» (13 + 14 = 27),
+        // хвост «* C» за EGV скрыт (канон Emacs; прежний ассерт целой слитой
+        // строки закреплял дефект dogfood 2026-12-10).
         val narrowing = viewModel.narrowingState.value
         assertEquals(EditorWindow(1, 6), narrowing.window)
-        val slice = (viewModel.state.value as EditorState.Loaded)
+        assertEquals(27, narrowing.endOffset)
+        val raw = (viewModel.state.value as EditorState.Loaded)
             .buffer.windowText(narrowing.window!!)
-        assertEquals("* B\nbody\nrowA\nrowB\nrowC* C\n", slice)
+        assertEquals("* B\nbody\nrowA\nrowB\nrowC* C\n", raw)
+        // Видимая часть — клип до EGV (B = lineStart(1) = 4).
+        assertEquals("* B\nbody\nrowA\nrowB\nrowC", raw.substring(0, 27 - 4))
         // Буфер — весь файл; вне сужения байты не тронуты.
         assertEquals("* A\n* B\nbody\nrowA\nrowB\nrowC* C\n", viewModel.text())
-        // Undo — один шаг, возвращает и сужение, и текст.
+        // Undo — один шаг, возвращает и сужение, и маркер, и текст.
         viewModel.undo()
         assertEquals("* A\n* B\nbody\n* C\n", viewModel.text())
         assertEquals(EditorWindow(1, 3), viewModel.narrowingState.value.window)
+        assertNull(viewModel.narrowingState.value.endOffset)
     }
 
     @Test
@@ -343,11 +350,16 @@ class EditorViewModelMarkTest {
         )
         // point-max сужения [1,3): абсолютное смещение начала строки 3.
         viewModel.yank(13)
-        // Конец = max(3 + 0, конец правки 4) = 4 — слипшаяся строка видна.
-        assertEquals(EditorWindow(1, 4), viewModel.narrowingState.value.window)
-        val slice = (viewModel.state.value as EditorState.Loaded)
-            .buffer.windowText(viewModel.narrowingState.value.window!!)
-        assertEquals("* B\nbody\nrowA* C\n", slice)
+        // T-373 (амандмент D-1, AC-2): окно = max(3 + 0, конец правки 4) = 4,
+        // но EGV = конец вставки (13 + 4 = 17): виден «rowA», хвост «* C»
+        // за EGV скрыт (прежний ассерт целой слитой строки закреплял дефект).
+        val narrowing = viewModel.narrowingState.value
+        assertEquals(EditorWindow(1, 4), narrowing.window)
+        assertEquals(17, narrowing.endOffset)
+        val raw = (viewModel.state.value as EditorState.Loaded)
+            .buffer.windowText(narrowing.window!!)
+        assertEquals("* B\nbody\nrowA* C\n", raw)
+        assertEquals("* B\nbody\nrowA", raw.substring(0, 17 - 4))
         assertEquals("* A\n* B\nbody\nrowA* C\n", viewModel.text())
     }
 
@@ -370,6 +382,8 @@ class EditorViewModelMarkTest {
         // Вставка строк 3–5; конец сужения — за последней тронутой строкой,
         // соседний заголовок «* C» (строка 6) остаётся ВНЕ среза.
         assertEquals(EditorWindow(1, 6), viewModel.narrowingState.value.window)
+        // T-373: завершающий `\n` канонизирует конец в построчный (D-2 прежен).
+        assertNull(viewModel.narrowingState.value.endOffset)
         val slice = (viewModel.state.value as EditorState.Loaded)
             .buffer.windowText(viewModel.narrowingState.value.window!!)
         assertEquals("* B\nbody\nrowA\nrowB\nrowC\n", slice)
