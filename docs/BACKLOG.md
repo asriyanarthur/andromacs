@@ -18,7 +18,6 @@
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
 | [T-365](tasks/T-365-m85-gate.md) гейт M85/деплой/dogfood | S-064 | M85 | in-progress |
-| [T-367](tasks/T-367-occur-edit-keys-ui.md) occur-edit клавиши/UI | S-065 | M86 | todo |
 | [T-368](tasks/T-368-occur-edit-apply.md) occur-edit apply/write-path | S-065 | M86 | todo |
 | [T-369](tasks/T-369-m86-gate.md) гейт M86/деплой/dogfood | S-065 | M86 | todo |
 
@@ -31,6 +30,11 @@
 > постановок обеих спеки закрыты правками contracts. Отложенные:
 > OQ-S062-2, m-1/m-2(б)/T-2 ревью M84.
 
+- **T-367 закрыт 2026-12-10** (1 круг, `11c8ac5`) — occur-edit клавиши/UI/ввод:
+  режим OCCUR_EDIT, self-insert (hook + целый коммит), OccurEditState в VM,
+  modeline/dirty, lifecycle; 60/60 instrumented, мутационный контроль 3/3,
+  visual light/dark + F-9, Maestro 00/99/101 — [T-367](tasks/T-367-occur-edit-keys-ui.md);
+  далее T-368 (apply; cease-seam готов).
 - **T-366 закрыт 2026-12-10** (1 круг) — occur-edit ядро:
   `OccurEditState`/`OccurEditApply.planApply`/`rescanMatches` (S-065
   FR-2/FR-5), 38 unit + мутационный контроль, check.sh SUCCESS —

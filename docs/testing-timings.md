@@ -30,6 +30,15 @@
 
 | Дата | Прогон / объём | Длительность | Заверш. | Результат | Примечание |
 |---|---|---|---|---|---|
+| 2026-12-10 | T-367: Maestro точечный 00,99,101 | ~2 м | 17:5x | 3/3 PASS | read-only occur без регресса новых биндингов e/C-c |
+| 2026-12-10 | T-367: visual occur-edit light/dark (zz-флоу + uimode-тоггл) | ~2 м | 17:47 | PASS | modeline/dirty/курсор читаемы; правки пережили пересоздание activity (F-9); артефакты build/visual-sanity/occur-edit-t367 |
+| 2026-12-10 | T-367: connected OccurScreenTest после мутационного контроля | 1 м 48 с | 18:0x | 60/60 | восстановление 3 мутаций green |
+| 2026-12-10 | T-367: мутационный контроль ×3 (JVM + точечные instrumented) | 5 с / 11 с / ~10 с | 17:5x | red→green | ctrl-фильтр selfInsertChar (2 JVM red) / перехват целого коммита (newline-тест red) / пересчёт mark (markClamps red) |
+| 2026-12-10 | T-367: connected OccurScreenTest (после фиксов live-состояния и newOccur) | 1 м 48 с | 17:4x | 60/60 | 18 новых edit-кейсов; фикс гонки серии клавиш (editStateLive) |
+| 2026-12-10 | T-367+M85: connected EditorMultiCursorTest+OccurScreenTest | 2 м 01 с | 17:3x | 70/71 | репродьюсер коммит-пути C-c C-< зелёный (dogfood M85 п.3); 1 падение newOccur… — тест-хелпер, исправлен |
+| 2026-12-10 | T-367: connected R-INSTR 6 классов (occur/KeyHost/agenda×3/KeysReviewRepro) | 4 м 26 с | 17:2x | 2 падения | hardwareBareLetters — гонка проекции (фикс editStateLive); newOccur… — диалог не на occur-экране (фикс registry.setOccur) |
+| 2026-12-10 | T-367: check.sh (после lint-фикса stringResource) | 7 с | 17:1x | SUCCESS | JVM+lint+assembleDebug; первая итерация — 3 lint-ошибки LocalContextGetResourceValueCall |
+| 2026-12-10 | T-367: JVM затронутые (:core:keys + :app occur/keys/parity) | 2–3 с | 17:0x | green | +LayoutsCharForTest/OccurEditKeysTest/KeyHostControllerUnboundTest, OccurViewModelTest +12 |
 | 2026-12-10 | T-366: check.sh тёплый (после мутационного контроля) | 2 с | 17:5x | SUCCESS | JVM+lint+assembleDebug; зависимость core:editor→core:parser без регресса |
 | 2026-12-10 | T-366: мутационный контроль ×3 (точечные классы) | ~1 с каждый | 17:4x | red→green | обрезка newline / content guard / dirty-очистка — 4/3/1 тестов red, восстановлено |
 | 2026-12-10 | T-366: JVM :core:editor+:core:parser полные (+38 новых) | 11 с | 17:3x | green | OccurEditStateTest 18 + OccurEditApplyPlanTest 20; существующие без правок (AC-4) |

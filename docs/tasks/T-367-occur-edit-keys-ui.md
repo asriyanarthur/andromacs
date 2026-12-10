@@ -1,9 +1,10 @@
 # T-367: occur-edit клавиши/UI — режим OCCUR_EDIT, рендер строки, ввод
 
 - **ID:** T-367
-- **Статус:** `todo` (S-065 accepted 2026-12-10 «ок по постановке»;
-  старт — команда владельца 2026-12-10 «приступай к реализации», порядок
-  M85→M86; после T-366)
+- **Статус:** `done` (2026-12-10, 1 круг; старт по команде владельца
+  «пока я проверяю продолжи разработку»; M85 dogfood у владельца —
+  R-DEBT 1 из 2, поведения независимы; после T-366 `ad7002a`;
+  коммит `11c8ac5`; ревью пакета — T-369)
 - **Milestone:** M86
 - **Связь со спецификацией:** [S-065](../specs/S-065-occur-edit-mode.md)
   FR-1/FR-3/FR-4/FR-8, TC-3/TC-5; [ADR-0026](../adr/0026-occur-edit-batch-apply.md)
@@ -51,6 +52,63 @@ RET/двойной тап→jump, `occurKeymap()` L1129–1150 (занято: `n
    S-060 FR-11) — вход/набор/обрезка newline/no-join/тап/выходы;
    visual sanity light/dark.
 
+## Уточнения контракта (primary, старт 2026-12-10)
+
+1. **Self-insert hook:** `KeyHostController.onUnboundInput: ((KeyInput) -> Unit)?`
+   (аддитивно, default null — прочие поверхности не затронуты): вызывается на
+   `Resolution.Unbound` ВНЕ активного префикса и вне panelOwned. Экран ставит
+   hook только в OCCUR_EDIT: key-события без модификаторов →
+   `Layouts.charFor(key, shift)` (новая чистая функция `:core:keys`) → вставка.
+   **Целый коммит:** нормализатор дробит коммит посимвольно — обрезка `\n`
+   (FR-2) на посимвольном пути вставила бы хвост после newline; поэтому
+   `KeyHostView.onRawCommit` + `KeyHostController.onCommitText` перехватывают
+   ЦЕЛОЙ коммит (одна операция `insert`, ядро обрезает по первый `\n`/`\r`).
+   Перехват гасится окном модификаторов (хорды ЙЦУКЕН — прежний путь),
+   активным префиксом и panelOwned. `performImeText` тест-хелпер переведён на
+   путь `commitText` (`offerImeCommit`) — вне edit поведение прежне.
+   Ctrl/Alt/Meta — команды, не текст; «undefined key» префикса текст не
+   вставляет. Аппаратный Caps Lock в key-событиях не учитывается (metaState
+   CAPS не входит в `Mods`); UK-коммиты несут регистр сами — наблюдение,
+   не блокер.
+2. **Карта OCCUR_EDIT:** родитель — `Keymaps.root` (НЕ occurKeymap: голые
+   `n`/`p` не должны наследоваться как движения); движения-хорды, `C-SPC`/`C-@`,
+   `M-w` продублированы явно; `M-s` — Absorb (паритет read-only occur).
+   `ENTER` → `newline` (вставка `\n` → обрезка ядром = no-op, FR-2),
+   `BACKSPACE` → `delete-backward-char` (имена — whitelist фундаментальных
+   команд, паттерн EditorKeys; паритет-страж T-368 их учитывает).
+   Прочие хорды (`C-k`/`C-y`/`C-w`/`M-d`/`C-/`/Delete…) не биндятся → Unbound
+   (ред. F-7). Self-insert не журналируется (паритет редактора: набор текста
+   не пишет `ui.*.key`); командные клавиши журналит KeyHost как прежде.
+3. **cease-edit — seam T-368:** `OccurViewModel.ceaseEdit()` в T-367 возвращает
+   `false` (apply не подключён), режим ЖИВ, подсказка «Применение правок пока
+   не доступно» — правки не теряются молча. T-368 заменяет тело на apply+выход
+   (FR-5). Abort (`C-c C-k`) реализован полностью (FR-6: отброс+выход+журнал
+   `ui.occur.edit_abort discarded=N`).
+4. **testTags (уточнение §7 S-065):** `occur-edit-indicator` — modeline
+   «Occur-Edit · N» (статическая строка под count/stale, не overlay — не
+   конфликтует с region-modeline); `occur-edit-row-<line>` — маркер dirty
+   «●» в строке (есть только у dirty-строк в edit-режиме); `occur-edit-hint` —
+   подсказка входа, `occur-edit-message` — сообщения (abort/seam/пустой
+   снапшот), авто-скрытие 3 с (паттерн noMarkBanner). `occur-match-<line>`
+   сохранён.
+5. **Point/mark:** point экрана — offset пересобранного буфера; edit-операции
+   синхронизируют `OccurEditState.withPoint(line, col)` ДО операции и кладут
+   point из состояния ПОСЛЕ (синхронно, урок T-353 «серия клавиш обгоняет
+   рекомпозицию»); mark внутри изменённой строки клампится к её концу, в
+   остальных — пересчитывается `offsetOf` под сдвиги. Операции читают живой
+   буфер из `editState.texts` (не композиционный remember). Поворот: point
+   восстанавливается из VM-состояния эффектом; mark — сбрасывается (правки
+   сохраняются, F-9; регион между поворотами не гарантирован).
+6. **Lifecycle FR-7:** уход с экрана — `DisposableEffect` в `OccurRoute` с
+   проверкой `Activity.isChangingConfigurations` (поворот/uimode — правки живы,
+   VM activity-scoped); новый запуск occur/kill слота — коллектор
+   `registry.occur` в VM сравнивает идентичность снапшота со снапшотом входа.
+7. **Двойной тап в edit-режиме инертен** (паритет RET: RET в edit — обрезка
+   newline, не прыжок; прыжок ушёл бы с экрана и отбросил правки FR-7).
+   Одиночный тап ставит point внутри строки (урок T-315, `tapColumn`).
+8. **Find-панель (ред. F-7):** корпус в edit-режиме — отображаемые
+   (отредактированные) тексты; режим жив, фокус панели забирает буквы.
+
 ## Acceptance criteria
 
 - AC-1: TC-3 — резолв режима (self-insert голых, `n`/`p`/`e` текст, хорды,
@@ -74,8 +132,63 @@ AC выполнены; unit + connected затронутых классов (R-I
 
 ## Необходимые тесты
 
-- unit `:core:keys` (OCCUR_EDIT), unit `:app` (маршрутизация ввода);
-- instrumented `OccurScreenTest`-расширение.
+- unit `:core:keys`: `LayoutsCharForTest` (charFor, 5 тестов);
+- unit `:app`: `OccurEditKeysTest` (TC-3 резолв + selfInsertChar + 2 мутации,
+  14 тестов), `OccurViewModelTest`-расширение (enter/update/abort/cease-seam/
+  lifecycle, 12 новых), `KeyHostControllerUnboundTest` (hooks, 9 тестов,
+  Robolectric);
+- instrumented: `OccurScreenTest`-расширение (18 новых edit-кейсов, всего
+  60/60), `EditorMultiCursorTest` (регресс + репродьюсер коммит-пути C-c C-<
+  для dogfood M85 п.3 — коммит `e47414d`), `KeyHostTest`, `AgendaScreenTest`,
+  `AgendaCursorFocusTest`, `AgendaFocusRestorationTest`, `KeysReviewReproTest`
+  (R-INSTR, затронутый IME-путь).
+
+## Результат (2026-12-10, круг 1)
+
+- Реализация полная (контракт + уточнения 1–8): KeyMode.OCCUR_EDIT,
+  occurEditKeymap (root-родитель), read-only `e`/`C-c C-c`; self-insert
+  hook + перехват целого коммита; OccurEditState в VM (enter/update/abort/
+  cease-seam/discard); lifecycle (DisposableEffect + isChangingConfigurations,
+  коллектор идентичности снапшота); рендер (modeline/dirty-маркер/подсказка/
+  сообщения), find по отображаемому тексту, M-w по отредактированному,
+  тап→point, двойной тап инертен в edit.
+- **Гонка серии клавиш (найдено instrumented, круг 1):** композиционная
+  проекция editState отстаёт — вторая правка теряла первую; фикс —
+  `editStateLive` (прямое чтение VM) для обработчиков.
+- check.sh SUCCESS; JVM затронутые зелёные; connected: OccurScreenTest
+  **60/60**, EditorMultiCursorTest/KeyHostTest/agenda-классы/KeysReviewRepro
+  зелёные; Maestro точечный 00,99,101 — PASS (read-only occur без регресса).
+- **Мутационный контроль (3 мутации, red→green):** (1) ctrl-фильтр
+  selfInsertChar отключён → 2 JVM-теста red; (2) перехват целого коммита
+  отключён → editMode_newlineTruncated red (хвост после \n вставлялся);
+  (3) пересчёт mark отключён → editMode_markClamps red. Восстановлено,
+  OccurScreenTest 60/60 green.
+- **Visual light/dark PASS** (`build/visual-sanity/occur-edit-t367/`):
+  modeline «Occur-Edit · 1», dirty-маркер «●», курсор-спан читаемы в обеих
+  темах; uimode-тоггл (пересоздание activity) правки СОХРАНИЛ (F-9) —
+  иерархия dark содержит «Occur-Edit · 1» и «XYZ». Одноразовый zz-флоу
+  (IME-коммиты 'e'/'XYZ' через KeyHostView) удалён после прогона.
+- Деплой — на гейте T-369 (паттерн M85; APK владельца для M85-dogfood
+  не перезаписывается).
+
+### Самопроверка AC
+
+- **AC-1:** OccurEditKeysTest (резолв OCCUR_EDIT/read-only, selfInsertChar,
+  2 мутации); существующие режимы — EditorMcKeysTest/Editor+AgendaKeymapParity/
+  KeymapRegistryNamesTest зелёные БЕЗ правок ожиданий; KeyHostTest/agenda
+  instrumented зелёные (IME-путь не затронут).
+- **AC-2:** OccurScreenTest 18 новых edit-кейсов (вход/набор IME+hardware/
+  обрезка/no-join/движения/abort/C-g/cease-seam/find по отредактированному/
+  M-w/тап/двойной тап/read-only прыжок/undefined-префикс/новый occur/уход/
+  кламп mark/ЙЦУКЕН-коммиты); testTags occur-* сохранены (42 прежних теста
+  зелёные), новые — occur-edit-indicator/occur-edit-row-<line>/
+  occur-edit-hint/occur-edit-message.
+- **AC-3:** пересборка одной строки — base-remember строки по rowText
+  (D-3 паттерн), буфер — remember по структурному равенству текстов;
+  visual light/dark читаемы (артефакты выше).
+- **AC-4:** read-only occur прежне (прежние тесты без правок ожиданий);
+  ListBuffer/OccurScan/OccurSnapshot не изменены (git diff только
+  контрактные файлы + аддитивные hooks).
 
 ## Риски
 
@@ -95,15 +208,30 @@ L (1,5–2 дня)
 ## Затронутые файлы
 
 - `core/keys/src/main/java/com/example/andromacs/core/keys/Keymap.kt` (KeyMode)
+- `core/keys/src/main/java/com/example/andromacs/core/keys/Layouts.kt` (charFor — уточнение 1)
+- `core/keys/src/main/java/com/example/andromacs/core/keys/KeyNormalizer.kt` (currentMods — уточнение 1)
+- `app/src/main/java/com/example/andromacs/ui/keys/KeyHost.kt` (onUnboundInput/onCommitText — уточнение 1)
+- `app/src/main/java/com/example/andromacs/ui/keys/KeyHostView.kt` (onRawCommit — уточнение 1)
+- `app/src/androidTest/java/com/example/andromacs/ui/keys/ScreenKeyTestSupport.kt` (performImeText — уточнение 1)
 - `app/src/main/java/com/example/andromacs/feature/occur/OccurScreen.kt`
 - `app/src/main/java/com/example/andromacs/feature/occur/OccurViewModel.kt`
   (OccurEditState-владелец, пересборка ListBuffer)
+- `app/src/main/res/values/strings.xml` (строки edit-режима)
 - `app/src/androidTest/java/com/example/andromacs/feature/occur/OccurScreenTest.kt`
 - unit-тесты `:core:keys`, `:app`
 
 ## Точка возобновления
 
-Создан 2026-12-10 (план); S-065 accepted 2026-12-10. Старт — по команде владельца.
+Задача закрыта 2026-12-10 (круг 1, коммит `11c8ac5`). Следующая — **T-368**
+(apply/write-path): seam готов — `OccurViewModel.ceaseEdit()` возвращает
+false (режим жив, подсказка «Применение правок пока не доступно»); T-368
+заменяет тело на apply+выход (резолв цели/stale-токен/guard T-366
+`planApply`/`rescanMatches`), добавляет M-x-команды
+(`occur-edit-mode`/`occur-cease-edit`/`occur-abort-edit`/
+`occur-mode-goto-occurrence` — имена-константы OCCUR_CMD_* в OccurScreen.kt)
+и паритет-страж (whitelist «newline»/«delete-backward-char»).
+Instrumented-кейс `editMode_ceaseSeamKeepsModeAndEdits` T-368 перепишет под
+apply. Контракт — [T-368](T-368-occur-edit-apply.md).
 
 ## История изменений
 
@@ -112,3 +240,4 @@ L (1,5–2 дня)
 | 2026-12-10 | Создан по команде владельца «распиши задачи» (S-065 proposed) |
 | 2026-12-10 | S-065 accepted («ок по постановке»); статус todo |
 | 2026-12-10 | Контракт уточнён по ревью постановки S-065 (F-3/F-7/F-9): OccurEditState в OccurViewModel, пересборка ListBuffer из отредактированных текстов, point/mark-модель, find-панель по отображаемому тексту, поворот |
+| 2026-12-10 | Круг 1 (primary, qwen4-max): старт по «пока я проверяю продолжи разработку»; уточнения контракта 1–8 (self-insert hook + перехват целого коммита, root-родитель карты, cease-seam T-368, testTags, point/mark-синхронизация, lifecycle, двойной тап инертен, find-корпус); реализация + тесты (JVM +40, instrumented +18); найдена и исправлена гонка серии клавиш (editStateLive); мутационный контроль 3 мутации red→green; check.sh SUCCESS; connected 60/60 + 5 классов; visual light/dark + uimode-тоггл F-9; Maestro 00/99/101 PASS; коммит `11c8ac5`; статус done |
