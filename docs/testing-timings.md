@@ -30,6 +30,12 @@
 
 | Дата | Прогон / объём | Длительность | Заверш. | Результат | Примечание |
 |---|---|---|---|---|---|
+| 2026-12-10 | T-360 круг 2 (ревью m-1/m-2): connected 3 класса (136, +d-тест) | 2 м 23 с | 08:3x | 136/0 | runCatching-обёртка + d-тест; check.sh SUCCESS, Maestro 00,81 2/2 (1 м 13 с) |
+| 2026-12-10 | T-360: connected мутационный контроль (2 новых теста, по одному) | 11 с + 15 с + 11 с | 08:1x | red→green | красный на старом коде (mInputShown=false), зелёный с фиксом (OK и Отмена) |
+| 2026-12-10 | T-360: connected R-INSTR 3 класса (AgendaScreenTest+FocusRestoration+CursorFocus, 135) | 2 м 10 с | 08:1x | 135/0 | Back-гейт и focus-тесты без регресса |
+| 2026-12-10 | T-360: check.sh тёплый | 1 м 08 с | 08:1x | SUCCESS | JVM+lint+assembleDebug |
+| 2026-12-10 | T-360: Maestro точечный 00,81 | 1 м 13 с | 08:18 | 2/2 PASS | s/d планирование без регресса |
+| 2026-12-10 | T-360: visual sanity повестка light/dark | ~15 с | 08:21 | PASS | фон/читаемость/org-faces без регресса; эмпирически mInputShown=true после OK, Back закрывает picker |
 | 2026-12-10 | T-355/T-356: JVM точечный (MxCommands/AgendaKeymap/Parity/CursorContract, 67) | 26 с | 01:1x | 66/1 → green | AGENDA_FILE порядок (HEADING раньше FILE) — ожидание исправлено |
 | 2026-12-10 | T-355/T-356: JVM `:app` полный после составов | 17 с | 01:2x | green | +AgendaKeymapParityTest (5), +AgendaViewModelTest страж FR-3 |
 | 2026-12-10 | T-355/T-356: connected R-INSTR AgendaScreenTest+AgendaCursorFocusTest | 1 м 59 с | 01:3x | 124/0 | +9/+2 новых (s/d/C-u RET/M-x org-agenda-*/журнал-паритет) |

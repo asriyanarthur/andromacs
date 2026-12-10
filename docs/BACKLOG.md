@@ -18,7 +18,8 @@
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
 
-| [T-357](tasks/T-357-m84-gate.md) гейт M84, деплой, dogfood | [S-062](specs/S-062-agenda-keymap-parity.md) гейт | M84 | in-progress (гейт зелёный, dogfood ожидается) |
+| [T-357](tasks/T-357-m84-gate.md) гейт M84, деплой, dogfood | [S-062](specs/S-062-agenda-keymap-parity.md) гейт | M84 | in-progress (гейт зелёный; dogfood п.2–7 подтверждены, п.1 дефект → T-360) |
+| [T-360](tasks/T-360-agenda-picker-keyboard-restore.md) клавиатура после planning-picker | [S-062](specs/S-062-agenda-keymap-parity.md) FR-1 | M84 | in-progress (фикс + тесты зелёные, ревью 0/0/2 minor закрыты; деплой/dogfood ожидается) |
 
 - **T-355/T-356 закрыты 2026-12-10** (`4a59106`, 2 круга) — keymap повестки
   `s`/`d`/RET/C-u RET + паритет M-x (S-062): [T-355](tasks/T-355-agenda-schedule-deadline.md),
