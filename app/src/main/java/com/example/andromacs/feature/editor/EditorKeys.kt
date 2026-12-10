@@ -149,3 +149,23 @@ internal fun insertedChar(old: TextFieldValue, new: TextFieldValue): Char? {
     if (!new.text.regionMatches(at + 1, old.text, at, old.text.length - at)) return null
     return new.text[at]
 }
+
+/**
+ * Single character that REPLACED the whole active selection of [old] to
+ * produce [new] (M-4 review M85): IME commitText with a region replaces it,
+ * so a chord commit in the Ctrl window (ЙЦУКЕН, OQ-S064-1) arrives as a
+ * one-char region replacement, not an insertion. `null` for anything else.
+ * Used ONLY inside the modifier window — ordinary region replacements
+ * outside it keep the text flow.
+ */
+internal fun replacedRegionChar(old: TextFieldValue, new: TextFieldValue): Char? {
+    if (new.composition != null || old.composition != null) return null
+    if (old.selection.collapsed || !new.selection.collapsed) return null
+    val s = minOf(old.selection.start, old.selection.end)
+    val e = maxOf(old.selection.start, old.selection.end)
+    if (new.text.length != old.text.length - (e - s) + 1) return null
+    if (new.selection.start != s + 1) return null
+    if (!new.text.regionMatches(0, old.text, 0, s)) return null
+    if (!new.text.regionMatches(s + 1, old.text, e, old.text.length - e)) return null
+    return new.text[s]
+}

@@ -1349,8 +1349,13 @@ private fun EditorContent(
     // S-064 FR-1/FR-4: подсказки mc (ошибки пакета/фолбэк) — авто-скрывающийся
     // баннер (паттерн noMarkBanner); токен VM отличает повтор той же строки.
     var mcHintVisible by remember { mutableStateOf(false) }
+    // m-4 (ревью M85): потреблённая VM-подсказка не показывается повторно
+    // после скрытия локальной (эффект перезапускается по mcLocalHint=null).
+    var mcHintShownToken by remember { mutableStateOf(0) }
     LaunchedEffect(mcUi.hintToken, mcLocalHint) {
-        if (mcUi.hint != null || mcLocalHint != null) {
+        val vmFresh = mcUi.hint != null && mcUi.hintToken != mcHintShownToken
+        if (vmFresh || mcLocalHint != null) {
+            if (vmFresh) mcHintShownToken = mcUi.hintToken
             mcHintVisible = true
             delay(MX_NO_HEADLINE_TIMEOUT_MS)
             mcHintVisible = false
@@ -3041,7 +3046,12 @@ private fun EditorContent(
                     // прочие ctrl-коммиты — прежний текстовый поток).
                     val winMods = mcMachine.currentMods()
                     if (winMods.ctrl || winMods.alt) {
+                        // M-4 (ревью M85): коммит хорды с АКТИВНЫМ регионом —
+                        // односимвольная замена региона (commitText), не
+                        // вставка; резолв ДО fan-out, иначе символ заменяет
+                        // регионы всех курсоров.
                         val ins = insertedChar(fieldValue, value)
+                            ?: replacedRegionChar(fieldValue, value)
                         if (ins != null) {
                             // C-s/C-r в mc — Absorb+подсказка (FR-3): коммит
                             // ЙЦУКЕН не должен вставлять символ fan-out'ом.
@@ -3058,7 +3068,11 @@ private fun EditorContent(
                             )
                             val isMcMarking = resolution is Resolution.Command &&
                                 resolution.name in MC_MARKING_NAMES
-                            if (mcActive || isMcMarking) {
+                            // M-5 (ревью M85): префиксы C-S-c/C-c взводятся
+                            // коммитом и ВНЕ mc (FR-9 исключение; других
+                            // префиксов в EDITOR нет) — иначе вход edit-lines/
+                            // mark-all коммитом недостижим.
+                            if (mcActive || isMcMarking || resolution is Resolution.Prefix) {
                                 val consumed = hostController.injectConsuming(commitInput)
                                 if (consumed) {
                                     imeResyncTick += 1
@@ -3078,8 +3092,11 @@ private fun EditorContent(
                             (value.selection == staleMc ||
                                 value.selection == TextRange(staleMc.start + 1, staleMc.end + 1))
                         if (echoMc) return@BasicTextField
-                        // RET (IME-newline коммит) — выход БЕЗ вставки (FR-3).
-                        if (insertedChar(fieldValue, value) == '\n') {
+                        // RET (IME-newline коммит) — выход БЕЗ вставки (FR-3);
+                        // с активным регионом коммит заменяет регион (M-4).
+                        if (insertedChar(fieldValue, value) == '\n' ||
+                            replacedRegionChar(fieldValue, value) == '\n'
+                        ) {
                             mc!!.toggleMode()
                             imeResyncTick += 1
                             return@BasicTextField
@@ -3297,8 +3314,7 @@ private fun EditorContent(
                                 requireUnconsumed = false,
                                 pass = PointerEventPass.Initial,
                             )
-                            val up = waitForUpOrCancellation(pass = PointerEventPass.Initial)
-                                ?: return@awaitEachGesture
+                            val up = waitForUpOrCancellation(pass = PointerEventPass.Initial) ?: return@awaitEachGesture
                             val drag = up.position - down.position
                             if (drag.getDistance() > viewConfiguration.touchSlop) {
                                 return@awaitEachGesture
@@ -3948,7 +3964,9 @@ private fun EditorStatusLine(
             }
             // S-064 FR-5 (T-364): `mc:N` рядом с Mark/Регион (N включает
             // master); отдельный узел — тесты/скриншоты читают индикатор.
-            if (mcCount > 1) {
+            // m-2 (ревью M85): режим активен и при 1 курсоре (слияние fake) —
+            // индикатор mc:1 жив, авто-выхода спека не предусматривает.
+            if (mcCount > 0) {
                 Text(
                     text = "mc:$mcCount",
                     style = style,

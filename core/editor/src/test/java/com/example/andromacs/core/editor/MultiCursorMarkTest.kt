@@ -53,6 +53,14 @@ class MultiCursorMarkTest {
     }
 
     @Test
+    fun `edit-lines at point-max uses the last line length (T-365 repro)`() {
+        // Колонка point-max — длина последней строки (2): fake строки 0 в 2,
+        // строки 1 — её конец (7); master (8) исключён.
+        val out = MultiCursorState.editLines(buffer("aaaa\nbb\n"), mark = 0, point = 8)
+        assertEquals(listOf(FakeCursor(2), FakeCursor(7)), ok(out))
+    }
+
+    @Test
     fun `edit-lines without mark is an error value`() {
         val b = buffer("a\nb\n")
         assertEquals("Mark a set of lines first", err(MultiCursorState.editLines(b, null, 0)))
@@ -167,7 +175,49 @@ class MultiCursorMarkTest {
         assertEquals(listOf(FakeCursor(1)), ok(out))
     }
 
+    @Test
+    fun `mark-previous without region at point-max uses the last line length (T-365 repro)`() {
+        // Emacs current-column at point-max = длина последней строки (2), не
+        // 3 (финальный \n не символ строки): fake на строке 0 в колонке 2.
+        val b = buffer("aaaa\nbb\n")
+        val out = MultiCursorState.markPreviousLikeThis(b, MasterCursor(8), emptyList(), null)
+        assertEquals(listOf(FakeCursor(2)), ok(out))
+    }
+
+    @Test
+    fun `mark-previous match must end before earliest region start (M-1 review M85)`() {
+        // Канон search-backward от 2: совпадение [0,2); перекрывающее [1,3)
+        // залезало бы в регион master [2,4).
+        val b = buffer("aaaa\n")
+        val out = MultiCursorState.markPreviousLikeThis(b, MasterCursor(4, 2), emptyList(), "aa")
+        assertEquals(listOf(FakeCursor(2, 0)), ok(out))
+    }
+
     // ---- mark-all -------------------------------------------------------
+
+    @Test
+    fun `mark-all does not produce overlapping regions (M-1 review M85)`() {
+        val b = buffer("aaaa\n")
+        // master-регион [1,3): оба неперекрывающихся совпадения [0,2)/[2,4)
+        // пересекают его → пропускаются (предусловие replaceRanges FR-2).
+        val out = MultiCursorState.markAllLikeThis(b, MasterCursor(3, 1), "aa")
+        val cursors = ok(out)
+        val ranges = (cursors.map { it.regionStart to it.regionEnd } + listOf(1 to 3))
+            .sortedBy { it.first }
+        for (i in 0 until ranges.size - 1) {
+            assertTrue(ranges[i].second <= ranges[i + 1].first)
+        }
+        assertTrue(cursors.isEmpty())
+    }
+
+    @Test
+    fun `mark-all steps from match end, not match start (M-1 review M85)`() {
+        val b = buffer("aaaa\n")
+        // master [0,2): совпадение 0 исключено (master), [2,4) — следующее
+        // НЕперекрывающееся; шаг +1 дал бы пересекающееся [1,3).
+        val out = MultiCursorState.markAllLikeThis(b, MasterCursor(2, 0), "aa")
+        assertEquals(listOf(FakeCursor(4, 2)), ok(out))
+    }
 
     @Test
     fun `mark-all marks every occurrence except master`() {

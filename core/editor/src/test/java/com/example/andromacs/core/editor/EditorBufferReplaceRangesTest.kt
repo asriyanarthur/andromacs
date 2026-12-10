@@ -81,6 +81,31 @@ class EditorBufferReplaceRangesTest {
     }
 
     @Test
+    fun `zero-width empty edit at point-max is identity (M-7 review M85)`() {
+        val b = buffer("a\n")
+        val out = b.replaceRanges(listOf(EditorBuffer.RangeEdit(2, 2, "")))
+        assertSame(b, out)
+        assertEquals("a\n", out.editableText())
+    }
+
+    @Test
+    fun `edit covering the final newline deletes it (m-1 review M85)`() {
+        val b = buffer("a\n")
+        // DEL на point-max вне mc удаляет финальный newline — паритет.
+        val out = b.replaceRanges(listOf(EditorBuffer.RangeEdit(1, 2, "")))
+        assertEquals("a", out.editableText())
+        assertTrue(!out.endsWithNewline)
+    }
+
+    @Test
+    fun `edit covering the final newline with trailing newline keeps it (m-1)`() {
+        val b = buffer("a\n")
+        val out = b.replaceRanges(listOf(EditorBuffer.RangeEdit(1, 2, "x\n")))
+        assertEquals("ax\n", out.editableText())
+        assertTrue(out.endsWithNewline)
+    }
+
+    @Test
     fun `CRLF separators outside edits are byte-preserved`() {
         val bytes = "a\r\nb\r\nc\r\n".toByteArray()
         val b = EditorBuffer.fromBytes(bytes)

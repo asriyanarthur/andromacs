@@ -241,6 +241,32 @@ class EditorKeysTest {
         assertNull(insertedChar(old, value("x", 1)))
     }
 
+    // --- replacedRegionChar (M-4 ревью M85, T-365) ---------------------------
+
+    @Test
+    fun singleCharRegionReplacementIsDetected() {
+        // Коммит хорды в окне Ctrl с активным регионом: commitText заменяет
+        // регион одним символом, курсор — за символом.
+        val old = TextFieldValue("foo bar", TextRange(0, 3))
+        assertEquals('Ю', replacedRegionChar(old, value("Ю bar", 1)))
+        // Реверсивный регион — тот же детект.
+        val rev = TextFieldValue("foo bar", TextRange(3, 0))
+        assertEquals('Ю', replacedRegionChar(rev, value("Ю bar", 1)))
+    }
+
+    @Test
+    fun regionReplacementOfOtherShapePassesThrough() {
+        val old = TextFieldValue("foo bar", TextRange(0, 3))
+        // Multi-char замена (автокоррекция региона) — не хорда.
+        assertNull(replacedRegionChar(old, value("XY bar", 2)))
+        // Удаление региона — не хорда.
+        assertNull(replacedRegionChar(old, value(" bar", 0)))
+        // Схлопнутый old — путь insertedChar, не этот детектор.
+        assertNull(replacedRegionChar(value("foo bar", 3), value("fooX bar", 4)))
+        // Курсор не за символом — не коммит.
+        assertNull(replacedRegionChar(old, TextFieldValue("Ю bar", TextRange(0))))
+    }
+
     @Test
     fun compositionPassesThrough() {
         val composing = TextFieldValue("ab", TextRange(2), composition = TextRange(1, 2))

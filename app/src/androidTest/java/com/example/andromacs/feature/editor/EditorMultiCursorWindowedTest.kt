@@ -178,5 +178,18 @@ class EditorMultiCursorWindowedTest : EditorScreenTestBase() {
             4000,
             Regex("token").findAll(saved).count(),
         )
+
+        // m-8 (ревью M85, T-365): границы сужения после line-count-меняющей
+        // правки на END-границе. M-> (run-once) — master в конец сужения
+        // (последний лист); C-j fan-out удваивает строки листьев. Хвостовая
+        // строка master (« yyyy…») видна в поле ТОЛЬКО если endExclusive
+        // сужения расширился (shiftMcBoundaries): байты save от границ не
+        // зависят, ensureVisible внутри outer-bounds сужение не расширяет.
+        performKeyInput(KeyCode.PERIOD, alt = true, shift = true) // M->
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.J, ctrl = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-text")
+            .assertTextContains("\n " + "y".repeat(20), substring = true)
     }
 }

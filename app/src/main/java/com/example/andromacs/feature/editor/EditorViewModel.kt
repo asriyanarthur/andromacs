@@ -1582,7 +1582,10 @@ class EditorViewModel(
         // S-064 FR-6: тап двигает master-point (fake-курсоры живут, mark снят
         // выше); цикл M-y обрывается любой пользовательской выборкой.
         if (mc != null) {
-            mcMasterPoint = selectionEnd
+            // m-7 (ревью M85): cursor-сторона выборки — selection.start поля
+            // (паритет mcPoint()/absoluteCursorOffset экрана); selectionEnd —
+            // anchor, для backward-выделения это мин-сторона, не point.
+            mcMasterPoint = selectionStart
             mcLastYankLength = null
             mcPublish(mc!!.cursors)
         }
@@ -1984,14 +1987,16 @@ class EditorViewModel(
      * Master-курсор для fan-out: point — [mcMasterPoint]; mark — активный mark
      * VM либо тач-выделение поля (законный источник региона, паритет S-059).
      */
-    private fun mcMaster(): MasterCursor {
-        val touchMark = if (mark == null && selectionStart != selectionEnd) {
-            minOf(selectionStart, selectionEnd)
-        } else {
-            null
-        }
-        return MasterCursor(mcMasterPoint, mark ?: touchMark)
-    }
+    private fun mcMaster(): MasterCursor = MasterCursor(mcMasterPoint, mark ?: mcTouchMark())
+
+    /**
+     * Anchor тач-выделения (M-2/m-7 ревью M85): регион — [cursor, anchor],
+     * cursor-сторона — selection.start (паритет mcPoint() экрана), anchor —
+     * selection.end. min-сторона теряла ориентацию backward-выделения и
+     * обнуляла регион forward.
+     */
+    private fun mcTouchMark(): Int? =
+        if (mark == null && selectionStart != selectionEnd) selectionEnd else null
 
     private fun mcPublish(cursors: List<FakeCursor>, hint: String? = null) {
         if (hint != null) mcHintToken++
@@ -2027,9 +2032,15 @@ class EditorViewModel(
     }
 
     /** Вход/расширение: >1 курсора включает режим (FR-6), иначе подсказка. */
-    private fun mcEnterOrExtend(cursors: List<FakeCursor>, point: Int) {
+    private fun mcEnterOrExtend(
+        cursors: List<FakeCursor>,
+        point: Int,
+        emptyHint: String = "no more matches found.",
+    ) {
         if (cursors.isEmpty()) {
-            mcHint("no more matches found.")
+            // m-6 (ревью M85): пустой результат edit-lines — не сообщение
+            // поиска вхождений.
+            mcHint(emptyHint)
             return
         }
         mc = MultiCursorState(cursors)
@@ -2042,9 +2053,13 @@ class EditorViewModel(
     }
 
     /** Итог маркирующей команды ядра: Ok — вход/расширение, Err — подсказка. */
-    private fun mcApplyMarkOutcome(outcome: MarkOutcome, point: Int): Boolean {
+    private fun mcApplyMarkOutcome(
+        outcome: MarkOutcome,
+        point: Int,
+        emptyHint: String = "no more matches found.",
+    ): Boolean {
         when (outcome) {
-            is MarkOutcome.Ok -> mcEnterOrExtend(outcome.cursors, point)
+            is MarkOutcome.Ok -> mcEnterOrExtend(outcome.cursors, point, emptyHint)
             is MarkOutcome.Err -> mcHint(outcome.message)
         }
         return true
@@ -2058,8 +2073,9 @@ class EditorViewModel(
         val loaded = _state.value as? EditorState.Loaded ?: return false
         val buffer = loaded.buffer
         val (min, max) = mcBounds(buffer)
+        // Регион — mark VM либо тач-выделение (паритет S-059, M-2 ревью M85).
         val p = point.coerceIn(min, max)
-        val outcome = MultiCursorState.editLines(buffer, mark, p, min, max)
+        val outcome = MultiCursorState.editLines(buffer, mark ?: mcTouchMark(), p, min, max)
         if (outcome is MarkOutcome.Ok && outcome.cursors.isNotEmpty()) {
             // FR-1: mark снимается; master остаётся в point.
             mark = null
@@ -2072,7 +2088,7 @@ class EditorViewModel(
             mcPublish(outcome.cursors)
             return true
         }
-        return mcApplyMarkOutcome(outcome, p)
+        return mcApplyMarkOutcome(outcome, p, emptyHint = "Mark a set of lines first")
     }
 
     /** Регион master для поиска: mark-регион VM либо тач-выделение поля. */
@@ -2096,9 +2112,11 @@ class EditorViewModel(
         val loaded = _state.value as? EditorState.Loaded ?: return false
         val buffer = loaded.buffer
         val (min, max) = mcBounds(buffer)
+        // M-2 (ревью M85): тач-регион участвует как mark master; point —
+        // экранный (cursor-сторона), до входа mcMasterPoint не авторитетен.
         val p = point.coerceIn(min, max)
+        val master = MasterCursor(p, mark ?: mcTouchMark())
         val region = mcRegionText(buffer, p, touchRegion)
-        val master = MasterCursor(p, mark)
         val cursors = mc?.cursors ?: emptyList()
         val outcome = if (forward) {
             MultiCursorState.markNextLikeThis(buffer, master, cursors, region, min, max)
@@ -2114,8 +2132,9 @@ class EditorViewModel(
         val buffer = loaded.buffer
         val (min, max) = mcBounds(buffer)
         val p = point.coerceIn(min, max)
+        val master = MasterCursor(p, mark ?: mcTouchMark())
         val region = mcRegionText(buffer, p, touchRegion) ?: ""
-        val outcome = MultiCursorState.markAllLikeThis(buffer, MasterCursor(p, mark), region, min, max)
+        val outcome = MultiCursorState.markAllLikeThis(buffer, master, region, min, max)
         return mcApplyMarkOutcome(outcome, p)
     }
 
@@ -2131,7 +2150,7 @@ class EditorViewModel(
         val buffer = loaded.buffer
         val (min, max) = mcBounds(buffer)
         val p = point.coerceIn(min, max)
-        val master = MasterCursor(p, mark)
+        val master = MasterCursor(p, mark ?: mcTouchMark())
         val cursors = mc?.cursors ?: emptyList()
         val outcome = if (forward) {
             MultiCursorState.markNextLikeThis(buffer, master, cursors, null, min, max)
@@ -2502,6 +2521,14 @@ class EditorViewModel(
         val sorted = ranges.distinct().sortedBy { it.first }
         for (index in 0 until sorted.size - 1) {
             if (sorted[index].second > sorted[index + 1].first) return true
+            // M-3 (ревью M85): zero-width вставка на НАЧАЛЕ нетривиального
+            // региона — пересечение (replaceRanges слил бы их в композит).
+            if (sorted[index].first == sorted[index].second &&
+                sorted[index].first == sorted[index + 1].first &&
+                sorted[index + 1].second > sorted[index + 1].first
+            ) {
+                return true
+            }
         }
         return false
     }
@@ -2532,7 +2559,10 @@ class EditorViewModel(
     private fun applyMcEdit(result: FanOutResult, edits: List<EditorBuffer.RangeEdit>, hint: String? = null) {
         val loaded = _state.value as? EditorState.Loaded ?: return
         val old = loaded.buffer
-        if (result.buffer !== old) {
+        // m-1 (ревью M85): no-op fan-out (содержимое не изменилось) не пишет
+        // undo-снапшот и не трогает save-state; сравнение по содержанию, не
+        // по ссылке (replaceRanges может вернуть новый instance-тождество).
+        if (result.buffer !== old && result.buffer.editableText() != old.editableText()) {
             val oldLineCount = old.lineCount
             undoWindows.addLast(currentSnapshot())
             redoWindows.clear()
@@ -2599,9 +2629,21 @@ class EditorViewModel(
         data class EditLines(val startLine: Int, val endLine: Int, val delta: Int)
         val lines = edits.map { edit ->
             val sl = lineOf(edit.start)
-            val el = lineOf(edit.end)
             val added = edit.replacement.count { it == '\n' }
-            EditLines(sl, el, added - (el - sl))
+            // M-6 (ревью M85): правки на виртуальной EOF-позиции (end == total
+            // при финальном newline): zero-width вставка материализует
+            // фантомную строку (+1 к added); правка, ПОКРЫВАЮЩАЯ финальный
+            // newline, потребляет фантомную строку (el — последняя реальная
+            // строка, если replacement не заканчивается \n).
+            val atEof = edit.end == total && old.endsWithNewline
+            val el = when {
+                !atEof -> lineOf(edit.end)
+                edit.start == total -> old.lineCount
+                edit.replacement.endsWith("\n") -> old.lineCount
+                else -> old.lineCount - 1
+            }
+            val delta = added - (el - sl) + if (atEof && edit.start == total) 1 else 0
+            EditLines(sl, el, delta)
         }
         fun shift(range: EditorWindow?): EditorWindow? {
             range ?: return null

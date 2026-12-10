@@ -10,6 +10,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.andromacs.core.keys.KeyCode
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.LogRecord
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.performKeyInput as composeKeyInput
 import com.example.andromacs.ui.keys.performKeyInput
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,6 +25,7 @@ import org.junit.runner.RunWith
  * newline, журнал command=mc/… source=hardware, modeline mc:N.
  * IME-набор — performTextInput (коммит в поле, адаптер FR-4).
  */
+@OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class EditorMultiCursorTest : EditorScreenTestBase() {
 
@@ -213,5 +217,51 @@ class EditorMultiCursorTest : EditorScreenTestBase() {
             .performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("editor-mc-modeline").assertTextContains("mc:2")
+    }
+
+    @Test
+    fun ctrlCommitWithActiveRegionMarksNextNotReplaces() {
+        // M-4 (ревью M85, T-365): ЙЦУКЕН-коммит хорды с АКТИВНЫМ регионом
+        // (commitText заменяет регион символом) — команда, не порча текста.
+        setRouteContent("foo bar\nfoo baz\n")
+        emacsFocusAndHome()
+        performKeyInput(KeyCode.SPACE, ctrl = true) // mark 0
+        performKeyInput(KeyCode.F, alt = true) // M-f → point 3, регион "foo"
+        composeRule.waitForIdle()
+        // Окно Ctrl (DOWN/UP кормят ModifierMachine) + коммит 'Ю' = C->
+        // ЙЦУКЕН: commitText заменяет регион одним символом (M-4).
+        composeRule.onNodeWithTag("editor-text").composeKeyInput { keyDown(Key.CtrlLeft) }
+        composeRule.onNodeWithTag("editor-text").performTextInput("Ю")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-text").composeKeyInput { keyUp(Key.CtrlLeft) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-mc-modeline").assertTextContains("mc:2")
+        composeRule.onNodeWithTag("editor-text")
+            .assertTextContains("foo bar\nfoo baz\n", substring = true)
+    }
+
+    @Test
+    fun ctrlCommitPrefixEntersEditLinesOutsideMc() {
+        // M-5 (ревью M85, T-365): префикс C-S-c взводится коммитом ВНЕ mc;
+        // второй коммит с регионом — mc/edit-lines, символы не вставляются.
+        setRouteContent("aaa\nbbb\n")
+        emacsFocusAndHome()
+        performKeyInput(KeyCode.SPACE, ctrl = true) // mark 0
+        performKeyInput(KeyCode.N, ctrl = true) // point 4, регион [0,4)
+        composeRule.waitForIdle()
+        // Префикс C-S-c коммитом 'С' в окне Ctrl (M-5), затем второй коммит.
+        composeRule.onNodeWithTag("editor-text").composeKeyInput { keyDown(Key.CtrlLeft) }
+        composeRule.onNodeWithTag("editor-text").performTextInput("С")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-text").composeKeyInput { keyUp(Key.CtrlLeft) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-text").composeKeyInput { keyDown(Key.CtrlLeft) }
+        composeRule.onNodeWithTag("editor-text").performTextInput("С")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-text").composeKeyInput { keyUp(Key.CtrlLeft) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-mc-modeline").assertTextContains("mc:2")
+        composeRule.onNodeWithTag("editor-text")
+            .assertTextContains("aaa\nbbb\n", substring = true)
     }
 }

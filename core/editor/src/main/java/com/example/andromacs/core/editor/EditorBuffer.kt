@@ -651,7 +651,11 @@ class EditorBuffer private constructor(
      * and rejected by ADR-0025.
      */
     fun replaceRanges(edits: List<RangeEdit>): EditorBuffer {
-        if (edits.isEmpty()) return this
+        // Zero-width empty edits are identity (M-7 review M85): C-d at EOF
+        // must not materialize the phantom line; filtering keeps the
+        // sorted/non-overlap preconditions intact.
+        val effective = edits.filter { it.start != it.end || it.replacement.isNotEmpty() }
+        if (effective.isEmpty()) return this
         val starts = IntArray(lines.size + 1)
         var acc = 0
         for (index in lines.indices) {
@@ -661,13 +665,13 @@ class EditorBuffer private constructor(
         starts[lines.size] = acc
         val total = if (lines.isEmpty()) 0 else acc - 1 + if (endsWithNewline) 1 else 0
 
-        for (index in edits.indices) {
-            val edit = edits[index]
+        for (index in effective.indices) {
+            val edit = effective[index]
             require(edit.start in 0..total && edit.end in edit.start..total) {
                 "range out of bounds: ${edit.start}..${edit.end} (length $total)"
             }
             if (index > 0) {
-                val prev = edits[index - 1]
+                val prev = effective[index - 1]
                 require(prev.end <= edit.start) {
                     "ranges must be sorted and non-overlapping: $prev then $edit"
                 }
@@ -695,7 +699,7 @@ class EditorBuffer private constructor(
         // emit pass advances monotonically (non-overlap guarantees the gap is
         // a single-line substring; bytes of the gap are preserved verbatim).
         val merged = ArrayList<RangeEdit>()
-        for (edit in edits) {
+        for (edit in effective) {
             val last = merged.lastOrNull()
             if (last != null) {
                 val (lastEl, lastEc) = locate(last.end)
@@ -709,6 +713,13 @@ class EditorBuffer private constructor(
             }
             merged += edit
         }
+
+        // m-1 (review M85): an edit COVERING the final newline deletes it
+        // (parity with single-cursor DEL / withEditableText "final newline
+        // follows text"); edits not covering it preserve the state (TC-2).
+        val coversFinalNewline = endsWithNewline &&
+            merged.last().end == total && merged.last().start < total
+        var tailEndsWithNewline = false
 
         val newTexts = ArrayList<String>()
         val sources = ArrayList<Int?>()
@@ -724,12 +735,25 @@ class EditorBuffer private constructor(
             val repl = normalizeNewlines(edit.replacement)
             val prefix = if (sl == lines.size) "" else lines[sl].substring(0, sc)
             val suffix = if (el == lines.size) "" else lines[el].substring(ec)
-            val blockLines = (prefix + repl + suffix).split('\n')
+            val splitLines = (prefix + repl + suffix).split('\n')
+            // At the virtual EOF the trailing empty split element IS the final
+            // newline (newEndings.last carries it) — emitting it as a line
+            // would double the newline (m-1/M-7 review M85).
+            val atEof = el == lines.size
+            val blockLines =
+                if (atEof && splitLines.size > 1 && splitLines.last().isEmpty()) {
+                    splitLines.dropLast(1)
+                } else {
+                    splitLines
+                }
             for ((blockIndex, blockLine) in blockLines.withIndex()) {
                 newTexts += blockLine
                 // The block's last line inherits the end boundary's separator;
                 // created lines use the document style (assigned below).
                 sources += if (blockIndex == blockLines.lastIndex && el < lines.size) el else null
+            }
+            if (atEof) {
+                tailEndsWithNewline = splitLines.size > 1 && splitLines.last().isEmpty()
             }
             cursor = if (el == lines.size) lines.size else el + 1
         }
@@ -742,8 +766,13 @@ class EditorBuffer private constructor(
         val newEndings = ArrayList<LineEnding?>(newTexts.size)
         for (index in newTexts.indices) {
             if (index == newTexts.lastIndex) {
-                // Preserve the document's final-newline state and exact style.
-                newEndings += endings.lastOrNull()
+                // Preserve the document's final-newline state and exact style,
+                // unless an edit covered it (m-1): then it follows the text.
+                newEndings += if (coversFinalNewline) {
+                    if (tailEndsWithNewline) endings.lastOrNull() ?: lineEndingStyle else null
+                } else {
+                    endings.lastOrNull()
+                }
             } else {
                 val source = sources[index]
                 newEndings += if (source == null) lineEndingStyle else endings[source] ?: lineEndingStyle

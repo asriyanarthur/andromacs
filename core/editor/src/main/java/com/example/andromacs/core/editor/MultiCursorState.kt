@@ -265,6 +265,17 @@ class MultiCursorState(val cursors: List<FakeCursor> = emptyList()) {
         // ------------------------------------------------------------------
 
         /**
+         * Emacs `current-column` at [point]: offset within the line clamped to
+         * the line length — at point-max of a trailing-newline buffer the
+         * final `\n` is not a line character (T-365 gate defect: the raw
+         * difference gave length+1 and shifted mark-lines/edit-lines columns).
+         */
+        private fun pointColumn(document: ListMotionDocument, point: Int): Int {
+            val line = document.lineOfOffset(point)
+            return minOf(point - document.lineStartOffset(line), document.line(line).length)
+        }
+
+        /**
          * `mc/edit-lines`: a cursor on every line of the mark..point region at
          * the POINT column; short lines — cursor at their end; master stays at
          * point (its position is excluded). Active mark required; the caller
@@ -279,7 +290,7 @@ class MultiCursorState(val cursors: List<FakeCursor> = emptyList()) {
         ): MarkOutcome {
             if (mark == null) return MarkOutcome.Err("Mark a set of lines first")
             val document = ListMotionDocument(buffer.lines, buffer.endsWithNewline)
-            val column = point - document.lineStartOffset(document.lineOfOffset(point))
+            val column = pointColumn(document, point)
             val fromLine = document.lineOfOffset(minOf(mark, point).coerceIn(pointMin, pointMax))
             val toLine = document.lineOfOffset(maxOf(mark, point).coerceIn(pointMin, pointMax))
             val out = ArrayList<FakeCursor>()
@@ -332,7 +343,7 @@ class MultiCursorState(val cursors: List<FakeCursor> = emptyList()) {
                 val anchor = if (forward) all.maxByOrNull { it.point }!! else all.minByOrNull { it.point }!!
                 val document = ListMotionDocument(buffer.lines, buffer.endsWithNewline)
                 val line = document.lineOfOffset(anchor.point)
-                val column = anchor.point - document.lineStartOffset(line)
+                val column = pointColumn(document, anchor.point)
                 val targetLine = line + if (forward) 1 else -1
                 if (targetLine < 0 || targetLine >= document.lineCount) {
                     return MarkOutcome.Err("no more matches found.")
@@ -355,7 +366,10 @@ class MultiCursorState(val cursors: List<FakeCursor> = emptyList()) {
                 if (found < 0 || found + region.length > pointMax) -1 else found
             } else {
                 val before = all.minOf { it.regionStart }.coerceAtMost(pointMax)
-                val found = text.lastIndexOf(region, before - 1)
+                // Канон search-backward (M-1 ревью M85): конец совпадения ≤
+                // границы поиска — старт не дальше before - region.length,
+                // иначе совпадение залезает в регион самого раннего курсора.
+                val found = text.lastIndexOf(region, before - region.length)
                 if (found < pointMin) -1 else found
             }
             if (matchStart < 0) return MarkOutcome.Err("no more matches found.")
@@ -379,14 +393,20 @@ class MultiCursorState(val cursors: List<FakeCursor> = emptyList()) {
             val text = buffer.editableText()
             val backward = master.mark != null && master.point < master.mark
             val masterStart = master.regionStart
+            val masterEnd = master.regionEnd
             val out = ArrayList<FakeCursor>()
+            // Канон search-forward (M-1 ревью M85): шаг от КОНЦА совпадения —
+            // перекрывающиеся вхождения не маркируются; совпадения,
+            // пересекающие регион master, пропускаются (предусловие
+            // непересечения replaceRanges, FR-2).
             var found = text.indexOf(region, pointMin)
             while (found >= 0 && found + region.length <= pointMax) {
-                if (found != masterStart) {
-                    out += if (backward) FakeCursor(found, found + region.length)
-                    else FakeCursor(found + region.length, found)
+                val end = found + region.length
+                val overlapsMaster = found < masterEnd && masterStart < end
+                if (found != masterStart && !overlapsMaster) {
+                    out += if (backward) FakeCursor(found, end) else FakeCursor(end, found)
                 }
-                found = text.indexOf(region, found + 1)
+                found = text.indexOf(region, end)
             }
             return limited(out)
         }

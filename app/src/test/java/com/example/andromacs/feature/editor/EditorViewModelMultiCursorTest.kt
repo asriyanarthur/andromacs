@@ -416,4 +416,89 @@ class EditorViewModelMultiCursorTest {
         viewModel.releaseBuffer()
         assertFalse(viewModel.mcState.value.active)
     }
+
+    // --- фикс-круг ревью M85 (M-2/M-3/M-6/m-1/m-7) -------------------------
+    // Конвенция выборки поля (S-060): cursor-сторона — selection.start,
+    // anchor — selection.end; forward-тач-выделение слова [0,3) приходит как
+    // (3,0), backward — как (0,3).
+
+    @Test
+    fun `mark-next with touch selection finds the NEXT occurrence (M-2 review M85)`() = runTest {
+        val viewModel = loaded("foo foo\n")
+        viewModel.onSelectionChanged(3, 0) // тач: cursor 3, anchor 0
+        assertTrue(viewModel.mcMarkNext(3, "foo"))
+        // Не дубликат текущего региона: следующее вхождение [4,7), forward.
+        assertEquals(listOf(7), viewModel.mcState.value.cursors.map { it.point })
+        assertEquals(listOf(4), viewModel.mcState.value.cursors.map { it.mark })
+    }
+
+    @Test
+    fun `mark-next with backward touch selection keeps orientation (M-2, m-7)`() = runTest {
+        val viewModel = loaded("foo foo\n")
+        viewModel.onSelectionChanged(0, 3) // тач backward: cursor 0, anchor 3
+        assertTrue(viewModel.mcMarkNext(0, "foo"))
+        assertEquals(listOf(4), viewModel.mcState.value.cursors.map { it.point })
+        assertEquals(listOf(7), viewModel.mcState.value.cursors.map { it.mark })
+    }
+
+    @Test
+    fun `backward touch selection keeps cursor-side master point (m-7 review M85)`() = runTest {
+        val viewModel = loaded("aa\nbb\n")
+        viewModel.enterEditLines(3)
+        viewModel.onSelectionChanged(5, 2) // реверсивное выделение, cursor 5
+        assertEquals(5, viewModel.mcState.value.masterPoint)
+        // IME-вставка у cursor-стороны — fan-out, не фолбэк.
+        assertTrue(viewModel.mcImeEdit(McImeEdit.Insert(5, "x")))
+        // Transient-mark: регион master [2,5) заменён, fake 0 получил вставку.
+        assertEquals("xaax\n", viewModel.text())
+        assertNull(viewModel.mcState.value.hint)
+    }
+
+    @Test
+    fun `insert at fake region start falls back to master only (M-3 review M85)`() = runTest {
+        val viewModel = loaded("bc bc\n")
+        viewModel.setMark(0)
+        viewModel.movePointTo(0, 2, "hardware", "test-setup")
+        assertTrue(viewModel.mcMarkNext(2, "bc")) // fake region [3,5)
+        viewModel.onSelectionChanged(3, 3) // тап в mark fake-курсора
+        assertTrue(viewModel.mcInsert("Z"))
+        // Фолбэк только master: fake не правится и не теряется.
+        assertEquals("bc Zbc\n", viewModel.text())
+        assertEquals(1, viewModel.mcState.value.cursors.size)
+        assertTrue(viewModel.mcState.value.hint != null)
+    }
+
+    @Test
+    fun `narrowing grows after insert at point-max (M-6 review M85)`() = runTest {
+        val viewModel = loaded("* H\na\nb\n")
+        assertTrue(viewModel.mxNarrowToSubtree(0))
+        viewModel.setMark(4)
+        viewModel.movePointTo(4, 6, "hardware", "test-setup")
+        assertTrue(viewModel.mcEditLines(6))
+        viewModel.movePoint(EmacsMotion.Command.END_OF_BUFFER, 6, 40, "hardware")
+        assertTrue(viewModel.mcInsert("x"))
+        val buffer = (viewModel.state.value as EditorState.Loaded).buffer
+        assertEquals(4, buffer.lineCount)
+        assertEquals(4, viewModel.narrowingState.value.window!!.endExclusive)
+    }
+
+    @Test
+    fun `DEL at point-max in mc deletes the final newline (m-1 review M85)`() = runTest {
+        val viewModel = loaded("a\nb\n")
+        viewModel.enterEditLines(2)
+        viewModel.movePoint(EmacsMotion.Command.END_OF_BUFFER, 2, 40, "hardware")
+        assertTrue(viewModel.mcDeleteBackward())
+        assertEquals("a\nb", viewModel.text())
+    }
+
+    @Test
+    fun `no-op fan-out does not record undo snapshot (m-1 review M85)`() = runTest {
+        val viewModel = loaded("a\nb\n")
+        viewModel.enterEditLines(2)
+        viewModel.movePoint(EmacsMotion.Command.BEGINNING_OF_BUFFER, 2, 40, "hardware")
+        // Все курсоры в 0: DEL — тождество, снапшота нет.
+        assertTrue(viewModel.mcDeleteBackward())
+        assertEquals("a\nb\n", viewModel.text())
+        assertFalse(viewModel.historyState.value.canUndo)
+    }
 }
