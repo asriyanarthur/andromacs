@@ -17,8 +17,7 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
-| [T-365](tasks/T-365-m85-gate.md) гейт M85/деплой/dogfood | S-064 | M85 | in-progress |
-| [T-372](tasks/T-372-touch-selection-mark.md) тач-выделение при mark (дефект dogfood) | S-059/S-064 | M85 | in-progress |
+| [T-373](tasks/T-373-narrowed-yank-boundary.md) вставка в конце суженной задачи показывает следующую (дефект) | S-017/S-059 | — | in-progress |
 | [T-368](tasks/T-368-occur-edit-apply.md) occur-edit apply/write-path | S-065 | M86 | todo |
 | [T-369](tasks/T-369-m86-gate.md) гейт M86/деплой/dogfood | S-065 | M86 | todo |
 
@@ -30,14 +29,9 @@
 > спека S-065/ADR-0026 accepted 2026-12-10 («ок по постановке»); ревью
 > постановок обеих спеки закрыты правками contracts. Отложенные:
 > OQ-S062-2, m-1/m-2(б)/T-2 ревью M84.
+> **M85 закрыт 2026-12-10** (multiple-cursors, T-361…T-365 + T-370/T-371/T-372)
+> — [архив M85](history/milestones/M85.md).
 
-- **T-371 закрыт 2026-12-10** (1 круг, `19d2a38`) — выделения с клавиатуры:
-  якорь курсора из markState, region-запрос в оконном пути, очередь эхо IME;
-  репродьюсеры 6/6, регресс 110/110 — [T-371](tasks/T-371-region-motion-anchor.md);
-  ждём перепроверку владельцем.
-- **T-370 закрыт 2026-12-10** (1 круг, `5c47119`) — `C-x C-s` = save-buffer
-  (взаимозаменяем с кнопкой/M-x, в mc режим жив): dogfood M85 п.7 по команде
-  владельца — [T-370](tasks/T-370-editor-save-key.md); ждём перепроверку.
 - **T-367 закрыт 2026-12-10** (1 круг, `11c8ac5`) — occur-edit клавиши/UI/ввод:
   режим OCCUR_EDIT, self-insert (hook + целый коммит), OccurEditState в VM,
   modeline/dirty, lifecycle; 60/60 instrumented, мутационный контроль 3/3,
@@ -47,22 +41,6 @@
   `OccurEditState`/`OccurEditApply.planApply`/`rescanMatches` (S-065
   FR-2/FR-5), 38 unit + мутационный контроль, check.sh SUCCESS —
   [T-366](tasks/T-366-occur-edit-core.md); далее T-367.
-- **T-361 закрыт 2026-12-10** («закрывай как ок» владельца, 2 круга) —
-  mc-спайк хорд/IME: OQ-S064-1…3 подтверждены (UK латиница — key-события
-  CTRL|SHIFT, ЙЦУКЕН — коммиты в окне Ctrl; fan-out/эхо/префиксы — ок);
-  код на ветке `spike/t-361-mc` (не влит), отчёт —
-  [T-361](tasks/T-361-mc-spike.md).
-- **T-362 закрыт 2026-12-10** (`a5ba522`, 1 круг) — mc-ядро:
-  `MultiCursorState` (fan-out/коллизии/лимит), `EditorBuffer.replaceRanges`
-  (один проход), маркирующие алгоритмы; TC-1…TC-3, :core:editor 416/0 —
-  [T-362](tasks/T-362-mc-core-fanout.md).
-- **T-363/T-364 закрыты 2026-12-10** (1 круг каждый, `167d885`): клавишный
-  слой (`f370617`) + mc-UI/IME/VM и реестр M-x/паритет (атомарно) —
-  [T-363](tasks/T-363-mc-keys-mx.md), [T-364](tasks/T-364-mc-ui-ime.md);
-  JVM 1416/0 + 420/0 + 44/0, connected 99/99, Maestro 00/50/97, visual
-  light/dark. Ревью пакета M85 — 0/7/8 ([отчёт](reviews/M85-S-064-review.md)),
-  major закрыты фикс-кругом T-365 (`40ca4ff`); гейт T-365 зелёный
-  (486/0, Maestro 45/45, перф фактор 1.2), далее деплой/dogfood.
 
 - **T-355/T-356 закрыты 2026-12-10** (`4a59106`, 2 круга) — keymap повестки
   `s`/`d`/RET/C-u RET + паритет M-x (S-062): [T-355](tasks/T-355-agenda-schedule-deadline.md),
@@ -151,6 +129,9 @@ M73 (S-054) и M74 (T-302) — [архив](history/milestones/README.md).
 
 ## Закрытые пакеты (указатели, без деталей)
 
+- **S-064** (multiple-cursors: курсоры на строках/вхождениях, P-009), M85 —
+  закрыт 2026-12-10 (dogfood п.1–7 подтверждён, «сработало, оба пункта»/«все
+  работает»; дефекты dogfood → T-370/T-371/T-372); архив — [M85](history/milestones/M85.md).
 - **S-062** (keymap повестки: командный паритет org-agenda, P-006 фаза C), M84 —
   закрыт 2026-12-10 (dogfood п.1–7 подтверждён, «все работает, закрывай задачу»;
   дефект dogfood п.1 → T-360); архив — [M84](history/milestones/M84.md).
