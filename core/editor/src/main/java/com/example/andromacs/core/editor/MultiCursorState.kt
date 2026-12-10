@@ -74,27 +74,43 @@ class MultiCursorState(val cursors: List<FakeCursor> = emptyList()) {
     /**
      * Deletes [n] chars before every cursor (DEL fan-out); an active mark
      * deletes the cursor's region instead (Emacs delete-active-region).
+     * [pointMin] (T-373 D4) clamps the ranges — DEL at the accessible start
+     * is inert (Emacs beginning-of-buffer); the default keeps the old behaviour.
      */
-    fun deleteBackward(buffer: EditorBuffer, master: MasterCursor, n: Int = 1): FanOutResult =
+    fun deleteBackward(
+        buffer: EditorBuffer,
+        master: MasterCursor,
+        n: Int = 1,
+        pointMin: Int = 0,
+    ): FanOutResult =
         applyEdits(buffer, master, clearMarks = true) { point, mark ->
             if (mark != null) {
                 EditorBuffer.RangeEdit(minOf(point, mark), maxOf(point, mark), "")
             } else {
-                EditorBuffer.RangeEdit(maxOf(0, point - n), point, "")
+                // coerceAtMost: курсор за pointMin (defensive) — zero-width, не инверсия.
+                EditorBuffer.RangeEdit(maxOf(pointMin, point - n).coerceAtMost(point), point, "")
             }
         }
 
-    /** Deletes [n] chars after every cursor (`C-d` fan-out); region-aware. */
-    fun deleteForward(buffer: EditorBuffer, master: MasterCursor, n: Int = 1): FanOutResult {
-        val length = editableLength(buffer)
-        return applyEdits(buffer, master, clearMarks = true) { point, mark ->
+    /**
+     * Deletes [n] chars after every cursor (`C-d` fan-out); region-aware.
+     * [pointMax] (T-373 D4) clamps the ranges — C-d at the accessible end is
+     * inert (Emacs end-of-buffer); the default keeps the old behaviour.
+     */
+    fun deleteForward(
+        buffer: EditorBuffer,
+        master: MasterCursor,
+        n: Int = 1,
+        pointMax: Int = editableLength(buffer),
+    ): FanOutResult =
+        applyEdits(buffer, master, clearMarks = true) { point, mark ->
             if (mark != null) {
                 EditorBuffer.RangeEdit(minOf(point, mark), maxOf(point, mark), "")
             } else {
-                EditorBuffer.RangeEdit(point, minOf(length, point + n), "")
+                // coerceAtLeast: курсор за pointMax (defensive) — zero-width, не инверсия.
+                EditorBuffer.RangeEdit(point, minOf(pointMax, point + n).coerceAtLeast(point), "")
             }
         }
-    }
 
     /**
      * `M-y` fan-out (S-064 FR-7, T-364): replaces the last yank at EVERY

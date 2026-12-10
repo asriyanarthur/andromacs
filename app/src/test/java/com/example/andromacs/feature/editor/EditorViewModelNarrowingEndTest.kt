@@ -9,6 +9,7 @@ import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SaveSuccess
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OutlineFocus
+import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.ui.edit.KillRing
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +23,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -306,5 +308,178 @@ class EditorViewModelNarrowingEndTest {
             "* A\r\n* B\r\nbody\r\nrowAX* C\r\n",
             String(viewModel.buffer().toBytes(), Charsets.UTF_8),
         )
+    }
+
+    // --- Фикс-круг ревью R-REVIEW-IND (D1–D6, D8) ---------------------------
+
+    /** D1: удаление всего видимого среза — сужение пустое (BEGV==EGV), хвост скрыт. */
+    @Test
+    fun `delete-all of partial slice keeps the next task hidden`() = runTest {
+        val viewModel = merged()
+        viewModel.onTextChanged("")
+        assertEquals("* A\n* C\n", viewModel.text())
+        assertTrue("сужение пустое (канон Emacs BEGV==EGV)", viewModel.visibleSlice().isEmpty())
+    }
+
+    /** D1/D8: single-line сужение — граничная вставка и delete-all. */
+    @Test
+    fun `single-line narrowing boundary insert and delete-all`() = runTest {
+        val session = NarrowingSession().apply {
+            setFocus("todo.org", OutlineFocus(title = "A", level = 1, startLine = 0), 0..0)
+        }
+        val ring = KillRing().apply { push("x") }
+        val viewModel = loaded("* A\n* B\n", killRing = ring, narrowingSession = session)
+        viewModel.yank(4)
+        assertEquals("* A\nx* B\n", viewModel.text())
+        assertEquals(5, viewModel.narrowingState.value.endOffset)
+        assertEquals("* A\nx", viewModel.visibleSlice())
+        viewModel.onTextChanged("")
+        assertEquals("* B\n", viewModel.text())
+        assertTrue(viewModel.visibleSlice().isEmpty())
+    }
+
+    /** D2: query-replace в partial — корпус клипнут до EGV, хвост не ищется/не правится. */
+    @Test
+    fun `query-replace in partial mode cannot touch the hidden tail`() = runTest {
+        val viewModel = merged()
+        // «C» есть ТОЛЬКО в скрытом хвосте — матч не должен найтись.
+        assertEquals(
+            ReplaceStartResult.NoMatches,
+            viewModel.startQueryReplace("C", "Z", regexMode = false, absoluteCursorOffset = 4),
+        )
+        assertEquals("* A\n* B\nbody\nrowA* C\n", viewModel.text())
+        // Положительный контроль: замена ВНУТРИ доступной части работает.
+        assertEquals(
+            ReplaceStartResult.Started,
+            viewModel.startQueryReplace("rowA", "rowZ", regexMode = false, absoluteCursorOffset = 4),
+        )
+        viewModel.confirmReplace()
+        assertEquals("* A\n* B\nbody\nrowZ* C\n", viewModel.text())
+        assertEquals(17, viewModel.narrowingState.value.endOffset)
+        assertEquals("* B\nbody\nrowZ", viewModel.visibleSlice())
+    }
+
+    /** D3: таблица, затрагивающая слитую строку, не выравнивается (хвост дословно). */
+    @Test
+    fun `table align touching the merged line is refused in partial mode`() = runTest {
+        val session = NarrowingSession().apply {
+            setFocus("todo.org", OutlineFocus(title = "A", level = 1, startLine = 0), 0..3)
+        }
+        // Слитая строка САМА табличная: строка ЗА сужением — табличная
+        // «| x |y|»; yank «| z» на EGV сливается с ней → «| z| x |y|»
+        // (начинается и кончается «|» — строка таблицы).
+        val ring = KillRing().apply { push("| z") }
+        val viewModel = loaded(
+            "* A\n| a |b|\n| c |d|\n| e |f|\n| x |y|\n",
+            killRing = ring,
+            narrowingSession = session,
+        )
+        val egv = 4 + 8 + 8 + 8 // lineStart(4)
+        viewModel.yank(egv)
+        assertEquals(egv + 3, viewModel.narrowingState.value.endOffset)
+        // Tab на строке таблицы: выравнивание задело бы слитую строку → отказ.
+        viewModel.onTableTab(5)
+        assertEquals("* A\n| a |b|\n| c |d|\n| e |f|\n| z| x |y|\n", viewModel.text())
+        assertEquals(egv + 3, viewModel.narrowingState.value.endOffset)
+        assertTrue(!viewModel.visibleSlice().contains("| x |y|"))
+    }
+
+    /** D3: таблица ДО слитой строки выравнивается, маркер сдвигается байтовой дельтой. */
+    @Test
+    fun `table align before the merged line shifts the marker`() = runTest {
+        val session = NarrowingSession().apply {
+            setFocus("todo.org", OutlineFocus(title = "A", level = 1, startLine = 0), 0..2)
+        }
+        val ring = KillRing().apply { push("X") }
+        val viewModel = loaded("* A\n| a |b|\nbody\n* B\n", killRing = ring, narrowingSession = session)
+        val egv = 4 + 8 + 5 // lineStart(3)
+        viewModel.yank(egv)
+        assertEquals(egv + 1, viewModel.narrowingState.value.endOffset)
+        assertTrue(viewModel.onTableTab(5))
+        // Выравнивание «| a |b|» → «| a | b |» (+2 байта): EGV сдвинут, хвост дословно.
+        assertEquals(egv + 3, viewModel.narrowingState.value.endOffset)
+        assertTrue(viewModel.text().endsWith("X* B\n"))
+        assertTrue(viewModel.visibleSlice().endsWith("X"))
+        assertTrue(!viewModel.visibleSlice().contains("* B"))
+    }
+
+    /** D4: mc C-d на EGV инертен (Emacs end-of-buffer), хвост не удаляется. */
+    @Test
+    fun `mc C-d at EGV must not delete the hidden tail`() = runTest {
+        val viewModel = merged()
+        assertTrue(viewModel.mcMarkNextLines(8)) // master 8, fake 13
+        viewModel.movePointTo(8, 17, "hardware", "test") // master → EGV
+        assertTrue(viewModel.mcDeleteForward())
+        // Удалён только символ у fake (13: «r» строки «rowA»); правка на E инертна.
+        assertEquals("* A\n* B\nbody\nowA* C\n", viewModel.text())
+        assertEquals(16, viewModel.narrowingState.value.endOffset)
+    }
+
+    /** D4 (симметрия): mc DEL на B не правит текст ДО сужения. */
+    @Test
+    fun `mc DEL at B must not delete text before the narrowing`() = runTest {
+        val viewModel = merged()
+        assertTrue(viewModel.mcMarkNextLines(8)) // master 8, fake 13
+        viewModel.movePointTo(8, 4, "hardware", "test") // master → B
+        assertTrue(viewModel.mcDeleteBackward())
+        // Master на B инертен; fake на 13 (колонка 0 слитой строки) удаляет
+        // ПРЕДЫДУЩИЙ разделитель (12) — «body» склеивается с видимой частью.
+        assertEquals("* A\n* B\nbodyrowA* C\n", viewModel.text())
+        assertEquals(16, viewModel.narrowingState.value.endOffset)
+    }
+
+    /** D5: headline-команда на слитой строке с `*` сдвигает EGV (правка до E). */
+    @Test
+    fun `org-todo on a starred merged line shifts EGV`() = runTest {
+        val session = NarrowingSession().apply {
+            setFocus("todo.org", OutlineFocus(title = "A", level = 1, startLine = 0), 0..0)
+        }
+        val ring = KillRing().apply { push("* X") }
+        val viewModel = loaded("* A\n* B\n", killRing = ring, narrowingSession = session)
+        viewModel.yank(4) // «* A\n* X* B\n», window (0,2), EGV=7
+        assertEquals(7, viewModel.narrowingState.value.endOffset)
+        viewModel.movePointTo(4, 5, "hardware", "test")
+        assertTrue(viewModel.mxCycleTodo(5, TodoKeywordSet.DEFAULT))
+        assertEquals("* A\n* TODO X* B\n", viewModel.text())
+        assertEquals(12, viewModel.narrowingState.value.endOffset)
+        assertEquals("* A\n* TODO X", viewModel.visibleSlice())
+    }
+
+    /** D6: mc-замена региона, кончающаяся на E (null-режим) — partial создаётся (N-1). */
+    @Test
+    fun `mc region-yank ending at point-max stays visible`() = runTest {
+        val viewModel = loaded("* A\n* B\nbody\n* C\n", narrowingSession = sessionB())
+        assertTrue(viewModel.mcMarkNextLines(4)) // master 4, fake 8 (внутри региона → fallback)
+        assertTrue(viewModel.mcSetMark())
+        viewModel.movePointTo(4, 13, "hardware", "test") // регион master [4,13)
+        assertTrue(viewModel.mcInsert("X"))
+        assertEquals("* A\nX* C\n", viewModel.text())
+        assertEquals(5, viewModel.narrowingState.value.endOffset)
+        assertEquals("X", viewModel.visibleSlice())
+    }
+
+    /** D8: EOF без финального newline — граничная вставка остаётся построчной (E==docLen). */
+    @Test
+    fun `boundary insert at EOF without final newline stays line mode`() = runTest {
+        val session = NarrowingSession().apply {
+            setFocus("todo.org", OutlineFocus(title = "B", level = 1, startLine = 1), 1..1)
+        }
+        val ring = KillRing().apply { push("X") }
+        val viewModel = loaded("* A\n* B", killRing = ring, narrowingSession = session)
+        viewModel.yank(7) // point-max = docLen (нет финального \n)
+        assertEquals("* A\n* BX", viewModel.text())
+        assertNull(viewModel.narrowingState.value.endOffset)
+        assertEquals("* BX", viewModel.visibleSlice())
+    }
+
+    /** D8: CRLF-ТЕКСТ вставки в LF-документ — lfText-координаты, маркер за вставкой. */
+    @Test
+    fun `crlf insert text into lf document keeps marker coordinates`() = runTest {
+        val ring = KillRing().apply { push("rowA\r\nrowB") }
+        val viewModel = loaded("* A\n* B\nbody\n* C\n", killRing = ring, narrowingSession = sessionB())
+        viewModel.yank(13)
+        assertEquals("* A\n* B\nbody\nrowA\nrowB* C\n", viewModel.text())
+        assertEquals(22, viewModel.narrowingState.value.endOffset) // 13 + lenLF(9)
+        assertEquals("* B\nbody\nrowA\nrowB", viewModel.visibleSlice())
     }
 }

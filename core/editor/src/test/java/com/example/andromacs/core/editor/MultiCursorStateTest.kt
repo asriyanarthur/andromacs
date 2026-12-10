@@ -99,6 +99,33 @@ class MultiCursorStateTest {
     }
 
     @Test
+    fun `deleteForward clamps ranges at pointMax`() {
+        // T-373 D4: граница доступной области (EGV сужения) клампится.
+        val b = buffer("abc\ndef\n")
+        val state = MultiCursorState(listOf(FakeCursor(4)))
+        val res = state.deleteForward(b, MasterCursor(1), pointMax = 5)
+        assertEquals("ac\nef\n", res.buffer.editableText())
+    }
+
+    @Test
+    fun `deleteForward at pointMax is inert`() {
+        // T-373 D4: C-d на EGV — end-of-buffer, скрытый хвост не удаляется.
+        val b = buffer("abc\ndef\n")
+        val res = MultiCursorState().deleteForward(b, MasterCursor(4), pointMax = 4)
+        assertEquals("abc\ndef\n", res.buffer.editableText())
+        assertEquals(4, res.masterPoint)
+    }
+
+    @Test
+    fun `deleteBackward at pointMin is inert`() {
+        // T-373 D4: DEL на B — beginning-of-buffer, текст до сужения цел.
+        val b = buffer("aaa\nbbb\n")
+        val res = MultiCursorState().deleteBackward(b, MasterCursor(4), pointMin = 4)
+        assertEquals("aaa\nbbb\n", res.buffer.editableText())
+        assertEquals(4, res.masterPoint)
+    }
+
+    @Test
     fun `newline fans out`() {
         val b = buffer("aaa\nbbb\n")
         val state = MultiCursorState(listOf(FakeCursor(5)))
