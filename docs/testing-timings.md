@@ -30,6 +30,9 @@
 
 | Дата | Прогон / объём | Длительность | Заверш. | Результат | Примечание |
 |---|---|---|---|---|---|
+| 2026-12-10 | T-371: мутационный контроль ×2 (точечный EditorRegionMotionTest) | 14 с / 16 с | 19:0x | red→green | D-A collapsed поверх region → 3 оконных red; D-B якорь от mark → 2 медленных red |
+| 2026-12-10 | T-371: connected 9 editor-классов (110, incl. 6 репродьюсеров) | 2 м 15 с | 18:5x | 110/110 | регресс mark/mc/windowed/mx/find без правок ожиданий |
+| 2026-12-10 | T-371: репродьюсеры EditorRegionMotionTest (6) до фикса | 15 с | 18:4x | 4 FAIL | D-A оконный region потерян; D-B курсор застревает на 1 (медленные) |
 | 2026-12-10 | T-370: Maestro точечный 00,50,97 | ~2 м | 18:0x | 3/3 PASS | редактор без регресса C-x-префикса |
 | 2026-12-10 | T-370: connected EditorKeysTest+EditorMultiCursorTest (32) | 42 с | 18:0x | 32/32 | +2 новых C-x C-s (save calls=1; mc переживает) |
 | 2026-12-10 | T-370: JVM EditorKeysTest/parity/mc + check.sh | 5 с + 1 с | 17:5x | green/SUCCESS | +2 unit-резолва C-x C-s |

@@ -33,7 +33,7 @@
 - **P-007 закрыт 2026-12-09:** JVM 26 с, connected ~5 мин, Maestro 43/43 ~19 мин
   (шардинг ×2); ревью 0/2/12 — M-1/M-2 закрыты ([отчёт](reviews/P-007-test-speedup-review.md));
   T-343: Robolectric — канон (79 JVM, connected 2 IME-теста; 506 → 427).
-- **M85 multiple-cursors — гейт зелёный, dogfood частично подтверждён:** п.1/2/4/5/6 — ок; п.3 (UK `C-c C-<`) — разъяснено ожидание (все вхождения), ждём перепроверку <2 с/журнал; п.7 → [T-370](tasks/T-370-editor-save-key.md) (`C-x C-s` = save-buffer, закрыт `5c47119`, ждём перепроверку); результаты — [T-365](tasks/T-365-m85-gate.md) § Dogfood. [S-064](specs/S-064-multiple-cursors.md)/ADR-0025; ревью 0/7/8 закрыты (`40ca4ff`); гейт 486/0, Maestro 45/45, перф 1.2.
+- **M85 multiple-cursors — гейт зелёный, dogfood частично подтверждён:** п.1/2/4/5/6 — ок; п.3 (UK `C-c C-<`) — разъяснено ожидание (все вхождения), ждём перепроверку <2 с/журнал; п.7 → [T-370](tasks/T-370-editor-save-key.md) (`C-x C-s` = save-buffer, закрыт `5c47119`); дефект выделений с клавиатуры → [T-371](tasks/T-371-region-motion-anchor.md) (закрыт `19d2a38`, ждём перепроверку); результаты — [T-365](tasks/T-365-m85-gate.md) § Dogfood. [S-064](specs/S-064-multiple-cursors.md)/ADR-0025; ревью 0/7/8 закрыты (`40ca4ff`); гейт 486/0, Maestro 45/45, перф 1.2.
 - **S-065 occur-edit (M86) — в работе:** [T-366](tasks/T-366-occur-edit-core.md) ядро (`ad7002a`) и [T-367](tasks/T-367-occur-edit-keys-ui.md) клавиши/UI/ввод (`11c8ac5`, 60/60 instrumented, мутации 3/3, visual+F-9) закрыты; T-368 apply (cease-seam готов)/T-369 гейт todo. R-DEBT 1 из 2 (M85).
 - **Последний деплой:** [реестр](history/deployments.md).
 
