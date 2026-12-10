@@ -541,3 +541,712 @@ AC формально выполнены, но FR-4 amend/FR-5 нарушают�
   PreservingEndings/windowText), EditorWindow.kt, MultiCursorState.kt,
   HeadingAtCursor.kt, EmacsMotion (не в diff — запрет соблюдён),
   OccurViewModel.kt (apply — seam T-368, вне объёма).
+
+---
+
+# Круг 2 (коммит b7dd42b)
+
+- **Вход:** спека S-017 (FR-3/FR-4 amend T-335 + amend T-373, FR-5), ADR-0020
+  §3/§6; контракт T-373 (§ Контракт реализации + § Амандменты контракта по ревью
+  круг 2 + отчёты кругов); отчёт круга 1 (D1–D8, рекомендации §4); diff
+  `git show b7dd42b`. Контекст круга 1 (`3570e28`) — только взаимодействие,
+  целиком не перепроверялся. История реализации и объяснения автора не
+  запрашивались; отчёт о фикс-круге в task-файле использован только как перечень
+  заявленных проверок (не как доказательство).
+- **Ревьюер:** субагент, свежий контекст. Код не правился; единственная запись —
+  эта секция.
+- **Метод:** статический разбор diff + текущего кода всех затронутых путей и их
+  downstream (пустое окно, undo/redo, screen, wrap query-replace, table-движок,
+  mc/IME). Трассировка граничных случаев по коду. JVM/instrumented/Maestro
+  ревьюером независимо не перепрогонялись — репродьюсеры ниже даны как
+  тест-спецификации для исполнителя (паритет метода круга 1).
+
+## Вердикт круга 2
+
+**Условный pass.** Фикс-круг корректно реализует амандменты контракта и закрывает
+НЕПОСРЕДСТВЕННЫЕ сценарии D1–D6 без регресса null-режима: core `pointMin`/
+`pointMax` аддитивны (дефолты байт-в-байт прежние, защитный coerce не инвертирует
+диапазон), вся новая VM-логика под guard `endOffset != null` / `span != null`,
+запреты соблюдены (`EditorWindow`/`EmacsMotion` не менялись, буфер не «чинится»).
+**D2 и D6 закрыты полностью и корректно.** D1/D3/D4/D5 закрыты в своих
+непосредственных сценариях, но downstream/граничные пробелы амандментов остаются
+(код следует букве амандмента, а амандмент неполон — класс «пробел контракта»,
+как D5 круга 1). Найдена **1 major** (N1, downstream D1) и **4 minor** (N2–N5).
+Закрытие T-373 без разбора N1 не рекомендуется; N2–N5 — по решению владельца
+(фикс либо явный амандмент + принятие).
+
+**Счётчик новых находок круга 2: blocker 0 / major 1 / minor 4.**
+
+| # | Severity | Суть | Путь | Связь |
+|---|---|---|---|---|
+| N1 | major | пустое окно D1 = null-режим; следующий набор (`replaceWindowEdit` empty-range) сливает текст со скрытым хвостом и раскрывает его — симптом T-373 возвращается | onTextChanged / onWindowTextChanged null-ветка | downstream D1 |
+| N2 | minor | table-отказ проверяет ТОЛЬКО слитую строку; выравнивание табличных строк ПОСЛЕ неё (вне сужения) пишется, и их байтовая дельта сдвигает E → раскрытие хвоста + правка скрытых строк | applyTableAction refusal + marker shift | остаток D3 |
+| N3 | minor | D5-правило сдвигает E для ЛЮБОЙ внутристрочной правки слитой строки (deltaLines==0), в т.ч. ПОСЛЕ E (короткий yank `"*"` + org-todo) → хвост раскрывается | shiftNarrowingEndForMxEdit no-span | остаток D5 |
+| N4 | minor | D4-кламп не распространён на `mcImeEdit.DeleteForward` (и fallback `DeleteBackward`): диапазон клампится длиной БУФЕРА, не EGV/B | mcImeEdit | неполнота D4 |
+| N5 | minor | undo/redo снапшота пустого окна: `looksLikeFocusHeadline` читает строку ЗА окном (хвост) → «фокус не найден» → widen, хвост виден | applyRestoredWindow | downstream D1 |
+
+## Статус D1–D7 (круг 2)
+
+| # | Статус | Комментарий |
+|---|---|---|
+| D1 | закрыт частично | канонизация E′==B → пустое окно `(start,start)` корректна (EditorViewModel.kt:1708–1720), null-режим сохраняет ≥1 строку; screen/percent/revalidate пустое окно переживают. НО downstream: N1 (набор раскрывает хвост), N5 (undo/redo widen) |
+| D2 | закрыт | `replaceCorpus` клипнут до EGV (1408–1422), `applyReplacement` кламп `[B,E]` (1474–1482); wrap-семантика сохранена (cursor coerce в клип, searchFrom/wrapLimit в LF-дельте); положительный контроль в тесте |
+| D3 | закрыт частично | отказ на изменении слитой строки + сдвиг E байтовой дельтой для таблиц до границы корректны (860–906), moveColumnAt покрыт тем же refusal, noop-журнал корректен. НО остаток N2 (строки после слитой) |
+| D4 | закрыт частично | core pointMin/pointMax аддитивны + защитный coerce; mcDeleteForward/mcDeleteBackward/mcImeEdit.DeleteBackward клампят partial; fallback через rangeFor. НО N4 (DeleteForward не клампится) |
+| D5 | закрыт частично | амандмент соответствует коду (1772–1777): внутристрочная правка слитой строки deltaLines==0 сдвигает E; вставка/удаление строк вокруг — нет. НО N3 (правка ПОСЛЕ E при коротком yank) |
+| D6 | закрыт | boundaryEdit расширен с чистой вставки на замену до E без `\n` (1803–1807); shiftMcBoundaries mergeText растит окно (3026–3038, guard endExclusive<lineCount); M-5/M-6 не сломаны (проверки заявлены зелёными) |
+| D7 | отложен обоснованно | пре-existing класс гонки T-162 (stale-маркер composing); отсрочка приемлема, отдельная задача по запросу владельца (рекомендация §4.5 круга 1 допускает) |
+
+## 1. Что проверено и подтверждено (без дефектов)
+
+### 1.1 D1 — канонизация и непосредственный downstream пустого окна
+- `canonicalizeNarrowingEnd` (1708–1720): при `e == lineStartOffset(line)`,
+  `line == startLine` и `current.endOffset != null` → `endExclusive = startLine`
+  (пустое окно), `endOffset = null`. Null-режим (`current.endOffset == null`)
+  сохраняет `maxOf(line, startLine+1)` — прежняя конвенция ≥1 строки ✓.
+- `EditorWindow` допускает `endExclusive == startLine` (EditorWindow.kt:20–22) ✓;
+  `windowText` пустого окна = "" (EditorBuffer.kt:262) ✓.
+- `revalidateWindow` (3658–3673): пустое окно `endExclusive <= lineCount`,
+  `endOffset == null` → early-return, окно не сбрасывается ✓.
+- screen: `narrowedWindowOf` (3901–3905) принимает пустое окно
+  (`endExclusive <= lineCount`); `text` = "" (1228–1239); `statusPercent`
+  accessible=0 → `EditorStatus.percent` возвращает 100 («Bot»), деления на ноль
+  нет (EditorStatus.kt:34) ✓.
+- JVM-тесты D1 (delete-all + single-line) корректны: буфер/хвост сохранён,
+  visibleSlice пуст ✓. **Пробел — downstream N1/N5 (ниже).**
+
+### 1.2 D2 — query-replace
+- `replaceCorpus` клипается до EGV (1417–1418), паритет view-корпуса поиска ✓.
+- `applyReplacement` кламп входов `[B,E]` в partial (1478–1482), defense in depth
+  поверх клипнутого корпуса ✓; span передаётся в applyMxEdit → маркер сдвигается ✓.
+- wrap-семантика не сломана: `startQueryReplace` cursor coerce в
+  `[origin, origin+corpus.length]` (1287), `wrapLimit`/`searchFrom` в абсолютных
+  LF-координатах, дельта после wrap-правки следует за длиной (1496–1497) ✓.
+- тест: NoMatches для «C» (только в хвосте) + положительный контроль «rowA»→«rowZ»
+  (E=17 не меняется) — ассерты строгие, не ослаблены ✓.
+
+### 1.3 D3 — org-table (непосредственные сценарии)
+- отказ при изменении слитой строки (865–870): `result.lines[mergedLine] !=
+  buffer[mergedLine]` → noop-журнал + `false`; буфер/маркер нетронуты ✓.
+- moveColumnAt идёт через тот же applyTableAction → тот же refusal ✓.
+- таблицы строго до слитой строки: сдвиг E байтовой дельтой (898–906),
+  `minOf(oldE+deltaBytes, cap)`, канонизация; число строк не меняется ✓.
+- D3-фикстуры сверены трассировкой: refusal-кейс (слитая строка сама табличная,
+  выравнивание меняет её → отказ) и shift-кейс («| a |b|»→«| a | b |», +2 байта,
+  E=egv+3, хвост «X* B» дословно) — ожидания корректны ✓. **Пробел — N2.**
+
+### 1.4 D4 — core + mc (заявленные пути)
+- core `deleteBackward`/`deleteForward` (MultiCursorState.kt:80–113): аддитивные
+  `pointMin=0`/`pointMax=editableLength` — дефолты байт-в-байт прежние;
+  защитный `coerceAtMost(point)`/`coerceAtLeast(point)` даёт zero-width, не
+  инверсию ✓. 3 core-теста (кламп/инертность C-d на EGV/DEL на B) корректны ✓.
+- VM `mcDeleteForward` max=EGV (2708), `mcDeleteBackward` min=B (2679–2683),
+  `mcImeEdit.DeleteBackward` min=B (2744–2759); fallback через rangeFor ✓.
+  null-режим не клампится (max=length/min=0) — нулевое изменение ✓.
+- mc-DEL-фикстура (fake на 13 удаляет разделитель 12, «body» склеивается с
+  видимой частью, master на B инертен, E=16) — трассировка подтверждает
+  ожидание, ассерт не ослаблен ✓. **Пробел — N4.**
+
+### 1.5 D5 — headline на слитой строке (непосредственный сценарий)
+- амандмент соответствует коду (1772–1777): `editedLine == endExclusive−1 &&
+  deltaLines == 0 → oldEnd + deltaBytes`; вставка/удаление строк вокруг
+  (deltaLines != 0) и правки после слитой строки E не двигают ✓.
+- D5-тест (yank «* X», org-todo вставляет «TODO » ДО E, E=12, visibleSlice
+  «* A\n* TODO X») — трассировка подтверждает, ассерты строгие ✓. **Пробел — N3.**
+
+### 1.6 D6 — mc-замена региона до E
+- `shiftNarrowingEndForMc.boundaryEdit` (1803–1807): `edit.end == oldE &&
+  replacement.isNotEmpty() && !endsWith("\n")` — создание partial расширено с
+  чистой вставки на замену (FR-4 amend T-335 N-1) ✓; чистое удаление (empty repl)
+  и замена с `\n` partial не создают ✓.
+- `shiftMcBoundaries.mergeText` (3026–3038): замена, кончающаяся ТОЧНО на END
+  (`endOffset == lineStartOffset(endExclusive)`), без `\n`, растит окно на 1;
+  guard `endExclusive < old.lineCount` (EOF не растёт) ✓; partial-режим не
+  растит повторно (E < lineStart(endExclusive), условие ложно) ✓.
+- D6-тест (fallback, регион [4,13)→«X», E=5, visibleSlice «X») — трассировка
+  подтверждает; M-5/M-6 mc-кейсы не сломаны (заявлены зелёными) ✓.
+
+### 1.7 Регресс-безопасность / запреты
+- core-дефолты аддитивны, null-режим конструктивно байт-в-байт прежний ✓.
+- `EditorWindow`/`EmacsMotion` не менялись (diff только VM + MultiCursorState +
+  тесты + docs) ✓; буфер не «чинится» разделителем ✓; новых зависимостей нет ✓.
+- EXPECTED_TOTAL без изменений (527) — новые тесты JVM/core, raw-счётчик
+  androidTest не затронут ✓.
+
+## 2. Новые находки круга 2
+
+### N1 — major: пустое окно D1 — null-режим; следующий набор раскрывает скрытый хвост (downstream D1)
+
+**Локация:** `onTextChanged` null-ветка (EditorViewModel.kt:637–644) →
+`EditorBuffer.replaceWindowEdit` empty-range (EditorBuffer.kt:319–329);
+аналогично `onWindowTextChanged` null-ветка → `replaceWindowEditPreservingEndings`
+→ `insertAtBoundary` (EditorBuffer.kt:486–489).
+
+**Механизм.** Канонизация D1 создаёт пустое окно `(start,start)` с
+`endOffset = null` (инвариант non-null маркера для пустого окна невозможен:
+`lineStart(end−1) < E < lineStart(end)` не определён при `end == start`). Т.е.
+пустое окно — это NULL-режим. Следующий набор идёт по null-ветке
+`replaceWindowEdit(empty range, text)`: текст БЕЗ завершающего `\n` вставляется
+на границе строки и физически сливается со СЛЕДУЮЩЕЙ строкой — которая после
+delete-all состоит ТОЛЬКО из скрытого хвоста (следующая задача). Окно растёт до
+`(start, start+1)`, `endOffset` остаётся null → видимая часть = вся слитая строка
+включая хвост. Симптом T-373 («следующая задача видна») возвращается на следующем
+же keystroke. Emacs: набор в пустом сужении (BEGV==EGV) двигает EGV за вставленный
+текст (insertion-type t), хвост остаётся скрыт.
+
+**Достижимость:** сужение → partial (yank на point-max) → выделить всё видимое +
+DEL (delete-all, сценарий D1) → набрать символ. Штатная последовательность
+«переписать тело задачи». Both whole-file и оконный режим.
+
+**Нарушение:** S-017 FR-4 amend T-373 («следующая задача за EGV НЕ видна»),
+FR-5; амандмент D1 («хвост не раскрывается») — закрыт только в момент delete-all,
+не сквозь последующие правки. Пробел амандмента: он не описывает downstream
+пустого окна (null-режим с 0 строк — состояние, которого прежде не было).
+
+**Репродьюсер (JVM, паттерн EditorViewModelNarrowingEndTest):**
+```kotlin
+@Test fun `typing into the emptied partial slice keeps the next task hidden`() = runTest {
+    val vm = merged()                 // "* A\n* B\nbody\nrowA* C\n", window (1,4), EGV=17
+    vm.onTextChanged("")              // D1: пустое окно (1,1), хвост скрыт
+    assertTrue(vm.visibleSlice().isEmpty())
+    vm.onTextChanged("x")             // следующий набор
+    // ОЖИДАНИЕ (канон Emacs / FR-4): хвост "* C" скрыт, виден только "x"
+    assertEquals("x", vm.visibleSlice())
+    // ФАКТ: buffer=="* A\nx* C\n", window=(1,2), endOffset=null,
+    //       visibleSlice()=="x* C\n" — задача C раскрыта
+}
+```
+Вариант single-line: `"* A\n* B\n"`, сужение [0,1), yank "x" → E=5;
+`onTextChanged("")` → окно (0,0); `onTextChanged("y")` → «y* B» виден.
+Оконный вариант — через `onWindowTextChanged` (insertAtBoundary merge).
+
+**Существующие тесты:** D1-тесты проверяют только delete-all в одиночку;
+набор после delete-all не покрыт.
+
+**Направление фикса (для исполнителя, не правка ревью):** пустое окно должно
+сохранять маркерную семантику при последующих правках — либо typing-ветка
+распознаёт пустое окно и создаёт partial на merge (как span-пути yank/mxInsertText
+уже делают корректно), либо иное представление пустого среза, не сваливающееся в
+null-режим. Span-пути (yank/mxInsertText/mc) на пустом окне partial создают
+корректно — дефект специфичен для typing/null-ветки.
+
+---
+
+### N2 — minor: table-отказ проверяет только слитую строку; строки ПОСЛЕ неё правятся и сдвигают E (остаток D3)
+
+**Локация:** `applyTableAction` refusal (EditorViewModel.kt:865–870) + marker
+shift (898–906); `OrgTable.tableRange` (OrgTable.kt:82–90) — таблица = максимальная
+цепочка смежных табличных строк, может продолжаться ЗА слитой строкой.
+
+**Механизм.** Refusal срабатывает только если изменена САМА слитая строка
+(`result.lines[mergedLine] != buffer[mergedLine]`). Если слитая строка — табличная
+и УЖЕ выровнена (не меняется), а табличные строки ПОСЛЕ неё (вне сужения, за EGV)
+меняются, отказ не срабатывает: `applyTableLines` пишет их (байты за EGV
+изменены — FR-4/FR-5), а marker shift считает `deltaBytes` по ВСЕМУ буферу
+(включая post-E дельту) → E сдвигается на чужую дельту → часть хвоста раскрывается
+(при большой дельте — cap → сброс маркера → раскрытие целой слитой строки).
+
+**Достижимость (контривед):** требует yank ТОЧНО выровненного табличного фрагмента
+(например `"| q    "` с точным padding) + невыровненные табличные строки за
+сужением. Не штатный жест, но логический пробел реален: отказ должен проверять
+ЛЮБУЮ строку `>= mergedLine`, а не только слитую; дельта для E — только по правкам
+ДО E.
+
+**Нарушение:** FR-4 amend («правки после EGV маркер не трогают», «не
+редактируется»), FR-5. Амандмент D3 сформулирован уже спеки («выравнивание,
+затрагивающее слитую строку» — только слитая, не строки после).
+
+**Репродьюсер (JVM):**
+```kotlin
+@Test fun `table align must not edit rows after the merged line`() = runTest {
+    // "* A\n| a | b |\n| x | y |\n| long | z |\n", сужение [0,2) (focus A 0..1)
+    val ring = KillRing().apply { push("| q    ") } // точно выровненный фрагмент
+    val vm = loaded(fixture, killRing = ring, narrowingSession = focusA(0..1))
+    val egv = /* lineStart(2) */ 14
+    vm.yank(egv) // слитая строка 2 = "| q    | x | y |", EGV=21, window (0,3)
+    vm.onTableTab(5) // выравнивает строки 1..3; слитая строка 2 НЕ меняется,
+                     // строки 1 и 3 (за EGV) меняются
+    // ОЖИДАНИЕ: отказ ЛИБО сдвиг E только по pre-E дельте; строка 3 дословна, хвост скрыт
+    assertTrue(vm.text().endsWith("| long | z |\n"))   // строка 3 не правится
+    assertTrue(!vm.visibleSlice().contains("| x"))     // хвост скрыт
+    // ФАКТ: строка 3 → "| long | z |   |" (+4), E=21+11=32 (вместо 28),
+    //       visibleSlice раскрывает "| x " хвоста
+}
+```
+
+**Существующие тесты:** D3-тесты — слитая строка меняется (refusal) либо таблица
+строго до слитой; случай «слитая не меняется + строки после меняются» не покрыт.
+
+---
+
+### N3 — minor: D5 сдвигает E для внутристрочной правки ПОСЛЕ E при коротком yank (остаток D5)
+
+**Локация:** `shiftNarrowingEndForMxEdit` no-span (EditorViewModel.kt:1772–1777);
+`TodoKeywordEdit.insert` (TodoKeywordEdit.kt:101–115) — вставка keyword после
+stars+whitespace.
+
+**Механизм.** D5-правило `editedLine == endExclusive−1 && deltaLines == 0 →
+oldEnd + deltaBytes` предполагает, что внутристрочная правка слитой строки всегда
+ДО E. Но если yank КОРОЧЕ stars+gap (например `"*"`), E оказывается в начале
+слитой строки, а keyword-вставка org-todo (после stars+space) — ПОСЛЕ E.
+Правка после EGV не должна двигать маркер (Emacs), но правило сдвигает E на
+deltaBytes → часть скрытого хвоста раскрывается.
+
+**Достижимость (контривед):** yank одиночной `"*"` (или `"**"`) на point-max +
+org-todo на слитой строке. Копирование одного символа-звёздочки — легальный, но
+нештатный жест. Для yank полноценного заголовка (`"* X"`) keyword-вставка ДО E —
+непосредственный сценарий D5 корректен.
+
+**Нарушение:** FR-4 amend («правки после EGV его не трогают»). Амандмент D5
+(«внутристрочные правки … меняют видимый префикс ДО E») — предпосылка не всегда
+верна. No-span путь не знает позицию правки внутри строки и не может отличить
+до-E от после-E.
+
+**Репродьюсер (JVM):**
+```kotlin
+@Test fun `org-todo after a short star yank must not shift EGV past the edit`() = runTest {
+    // "* A\n* B\n", сужение [0,1) (focus A 0..0), kill-ring "*"
+    val vm = loaded("* A\n* B\n", killRing = ring("*"), narrowingSession = focusA(0..0))
+    vm.yank(4)                       // "* A\n** B\n", EGV=5, window (0,2)
+    vm.mxCycleTodo(5, TodoKeywordSet.DEFAULT) // вставка "TODO " на offset 7 (> EGV=5)
+    // ОЖИДАНИЕ (Emacs: правка после EGV): EGV остаётся 5, виден "*"
+    assertEquals(5, vm.narrowingState.value.endOffset)
+    // ФАКТ: EGV=10, visibleSlice=="** TOD" — байты хвоста раскрыты
+}
+```
+Смежное наблюдение (не отдельный дефект): при снятии keyword, ПЕРЕСЕКАЮЩЕМ E
+(yank `"* TODO"` + хвост `" rest"`), no-span byte-delta аппроксимация даёт E′ на 1
+меньше канонного `from+lenLF` — видимо сужение чуть короче, но хвост скрыт;
+последствие ограничено, в рамках принятой амандментом аппроксимации.
+
+**Существующие тесты:** D5-тест — yank полноценного заголовка (правка до E);
+короткий yank / правка после E не покрыты.
+
+---
+
+### N4 — minor: D4-кламп не распространён на mcImeEdit.DeleteForward (неполнота D4)
+
+**Локация:** `mcImeEdit` DeleteForward-ветка (EditorViewModel.kt:2771–2792):
+`rangeFor` клампится `length` (весь буфер), `state.deleteForward(..., edit.count)`
+без `pointMax`; fallback `DeleteBackward` (2768) — `maxOf(0, at−count)`, не B.
+
+**Механизм.** D4-амандмент клампит `C-d`/`DEL`/`IME-backspace`, но не
+`IME-forward-delete`. В partial-режиме `mcImeEdit.DeleteForward(at=E, count≥1)`
+удаляет первый символ скрытого хвоста (диапазон не клампится EGV) — тот же дефект,
+что D4, через непроклампленный путь. Аналогично fallback `DeleteBackward(at=B)`
+правит текст ДО сужения.
+
+**Достижимость:** UI-путь сейчас не генерирует out-of-range diff (поле клипнуто до
+EGV, forward-delete на конце поля невозможен) — независимо не воспроизводится без
+гонки D7 (stale-поле). Но `mcImeEdit` — публичный API VM; defense-in-depth должен
+клампить, как mcDeleteForward. Классификация minor (гигиена/неполнота амандмента,
+не самостоятельно достижимый UI-дефект).
+
+**Нарушение:** FR-4 amend / FR-5 (потенциально), дух D4 («mc-удаления клампятся
+[B,E]»). Амандмент D4 перечисляет не все deletion-пути.
+
+**Репродьюсер (JVM, прямой вызов API):**
+```kotlin
+@Test fun `mc IME forward-delete at EGV must not delete the hidden tail`() = runTest {
+    val vm = merged()                 // EGV=17, хвост "* C" с offset 17
+    vm.mcMarkNextLines(8)
+    vm.movePointTo(8, 17, "hardware", "test") // master на EGV
+    vm.mcImeEdit(McImeEdit.DeleteForward(at = 17, count = 1))
+    // ОЖИДАНИЕ: инертно на EGV (end-of-buffer), хвост дословно
+    assertEquals("* A\n* B\nbody\nrowA* C\n", vm.text())
+    // ФАКТ: удалён '*' хвоста → "* A\n* B\nbody\nrowA C\n"
+}
+```
+
+**Существующие тесты:** D4-тесты — C-d/DEL (mcDeleteForward/mcDeleteBackward);
+mcImeEdit.DeleteForward на EGV не покрыт.
+
+---
+
+### N5 — minor: undo/redo пустого окна — looksLikeFocusHeadline читает хвост → widen (downstream D1)
+
+**Локация:** `applyRestoredWindow` (EditorViewModel.kt:3225–3228) →
+`looksLikeFocusHeadline` (3604–3608): `buffer.lines.getOrNull(window.startLine)`.
+
+**Механизм.** Для пустого окна `(start,start)` `lines[startLine]` — строка ЗА
+окном (скрытый хвост, следующая задача), а не сфокусированный заголовок. После
+delete-all заголовок фокуса удалён, хвост не содержит title →
+`looksLikeFocusHeadline` = false → undo/redo снапшота пустого окна сбрасывает
+окно в widen (`focusLost`). Хвост становится виден (весь файл). Проверка
+`looksLikeFocusHeadline` пре-existing (класс валидации FR-8), но пустое окно —
+новое состояние D1, делающее её достижимой именно для сужения с удалённым
+заголовком. Спека edge case «пользователь удалил сфокусированный заголовок →
+диапазон остаётся текстовой областью» — widen с пояснением это санкционированный
+FR-8 fallback, не молчаливая порча; потому minor.
+
+**Достижимость:** delete-all (пустое окно) → undo → redo.
+
+**Нарушение:** FR-4 amend (хвост виден после redo), FR-8 edge case (диапазон
+должен оставаться). Пре-existing класс валидации, newly reachable via D1.
+
+**Репродьюсер (JVM):**
+```kotlin
+@Test fun `redo of the emptied slice keeps the narrowing`() = runTest {
+    val vm = merged()
+    vm.onTextChanged("")              // пустое окно (1,1)
+    vm.undo()                         // восстанавливает partial (1,4) EGV=17
+    vm.redo()                         // восстанавливает снапшот пустого окна (1,1)
+    // ОЖИДАНИЕ: пустое сужение сохранено, хвост скрыт
+    assertNotNull(vm.narrowingState.value.window)
+    assertTrue(vm.visibleSlice().isEmpty())
+    // ФАКТ: window=null, focusLost=true, visibleSlice=="* A\n* C\n" (весь файл)
+}
+```
+
+**Существующие тесты:** undo/redo partial covered (снапшот с endOffset), но
+undo/redo именно пустого окна — нет.
+
+## 3. Достаточность тестов круга 2
+
+- **+11 JVM +3 core** соответствуют заявленным D1–D6/D8-репродьюсерам; ожидания
+  сверены трассировкой (D3-фикстуры, mc-DEL fake-разделитель, D5/D6/EOF/CRLF) —
+  все корректны, **ослабленных ассертов нет**: D1 ассертит пустой visibleSlice +
+  сохранность буфера; D2 — NoMatches + положительный контроль с точным EGV;
+  D3 — дословный буфер + точный EGV + скрытость хвоста; D4 — точный буфер + EGV;
+  D5/D6 — точный буфер + EGV + visibleSlice; core — точный буфер + masterPoint.
+- **Пробелы покрытия** (следствие N1–N5): набор после delete-all (N1);
+  undo/redo пустого окна (N5); таблица со слитой строкой, не меняющейся при
+  выравнивании, и строками после неё (N2); короткий yank + org-todo (N3);
+  mcImeEdit.DeleteForward на EGV (N4). Каждый закрывается репродьюсером
+  соответствующей находки.
+- Мутационный план круга 2 не расширялся (m1–m4/m6 круга 1); пути N1–N5 мутациями
+  не покрыты — то же ограничение полноты, что D8.10 круга 1 (наблюдение, не
+  отдельный дефект: контракт круга 2 мутации не требовал).
+- Заявленные проверки круга 2 (JVM полные SUCCESS, instrumented 129/129,
+  check.sh SUCCESS, Maestro 4/4 с environmental-ретраем 00, 9 red до фикса)
+  приняты как заявленные в отчёте о фикс-круге; независимо не перепрогонялись.
+  Red→green репродьюсеров D1–D6 согласуется с трассировкой (до фикса каждый из
+  D1–D6 действительно давал описанный дефект).
+
+## 4. Оценка AC и рекомендаций круга 1
+
+| Пункт | Статус | Комментарий |
+|---|---|---|
+| AC-1 | ✓ | основной сценарий остаётся исправленным (круг 1 подтверждён; круг 2 не регрессит) |
+| AC-2 | ✓ | регресс заявлен зелёным; null-режим конструктивно прежний (core-дефолты аддитивны); амандменты D3/D5/D6 зафиксированы в контракте до фикса |
+| AC-3 | ✓ (принято как заявлено) | Maestro 4/4; ретрай 00 — environmental (SAF-пикер), путь фиксом не затронут |
+| AC-4 | ✓ (принято как заявлено) | мутации круга 1 m1–m4/m6; полнота плана ограничена (наблюдение §3) |
+| Ревью §4.1 (D2/D4) | выполнено частично | D2 полностью; D4 — заявленные пути, пробел N4 |
+| Ревью §4.2 (D1) | выполнено частично | пустое окно по контракту; downstream N1/N5 |
+| Ревью §4.3 (D3) | выполнено частично | решение primary (отказ + сдвиг) реализовано; пробел N2 |
+| Ревью §4.4 (D5/D6) | выполнено частично | амандменты + код; D6 полностью, D5 пробел N3 |
+| Ревью §4.5 (D7) | выполнено | отсрочка с обоснованием, приемлема |
+| Ревью §4.6 (D8) | выполнено частично | репродьюсеры D1–D6 добавлены; downstream-пробелы §3 |
+
+## 5. Рекомендации круга 2
+
+1. **N1 (major)** — разобрать до закрытия T-373: пустое окно не должно сваливаться
+   в null-режим typing-путей (фикс typing-ветки либо иное представление пустого
+   среза + амандмент контракта D1). Минимальный репродьюсер — §2 N1.
+2. **N2–N5 (minor)** — по решению владельца: фикс в этом же пакете (все четыре
+   локальны: refusal по строкам `>= mergedLine` + дельта только pre-E; уточнение
+   D5-правила/кламп headline-таргетинга; кламп mcImeEdit.DeleteForward/fallback;
+   валидация пустого окна в applyRestoredWindow) либо явный амандмент + принятие
+   с отдельной задачей. N4/N5 разумно закрыть сразу (однострочные кламп/условие).
+3. Повторное независимое ревью (R-REVIEW-IND) — на пакет по N1 (+N2–N5, если
+   фиксируются); круг 3.
+4. D7 — оставить отложенным (пре-existing T-162), отдельная задача по запросу
+   владельца; N4 отмечает смежный непроклампленный путь, который стоит включить
+   в ту же задачу, если она будет открыта.
+
+## 6. Приложение: проверенные файлы круга 2
+
+- diff `b7dd42b`: EditorViewModel.kt (+141/−39: D1-канонизация, D2-клип/кламп,
+  D3-refusal/сдвиг, D4-клампы mc, D5-no-span, D6-boundaryEdit/mergeText),
+  MultiCursorState.kt (+32/−16: аддитивные pointMin/pointMax + coerce),
+  EditorViewModelNarrowingEndTest.kt (+175: 11 JVM), MultiCursorStateTest.kt
+  (+27: 3 core), task-файл (амандменты + отчёт круга 2), отчёт круга 1 (в коммите).
+- Контекст (трассировка downstream, не менялся): EditorBuffer.kt
+  (replaceWindowEdit empty-range / insertAtBoundary / windowText / grownWindow),
+  EditorWindow.kt, EditorScreen.kt (narrowedWindowOf / text / statusPercent),
+  EditorStatus.kt (percent), OrgTable.kt (tableRange/alignAt/moveColumnAt),
+  TodoKeywordEdit.kt (insert/remove), HeadingAtCursor.kt, McImeDiff.kt,
+  keepNarrowingCoveringWindow / revalidateWindow / applyRestoredWindow /
+  looksLikeFocusHeadline / shiftMcBoundaries / applyMcEdit (noop-guard m-1).
+
+---
+
+# Круг 3 (коммит e139435)
+
+- **Вход:** спека S-017 (FR-3/FR-4 amend T-335 + amend T-373, FR-5); контракт
+  T-373 (§ Контракт реализации, § Амандменты по ревью круг 2 (круг 3): N1/N4/N5,
+  N2/N3 отложены владельцем); отчёт кругов 1–2 (D1–D8, N1–N5); diff
+  `git show e139435`. Контекст `3570e28`/`b7dd42b` — только взаимодействие,
+  целиком не перепроверялся. История реализации и объяснения автора не
+  запрашивались; отчёт о фикс-круге в task-файле использован только как перечень
+  заявленных проверок (не как доказательство).
+- **Ревьюер:** субагент, свежий контекст. Код не правился; единственная запись —
+  эта секция.
+- **Метод:** статический разбор diff + текущего кода затронутых путей и их
+  downstream (`canonicalizeNarrowingEnd`, `keepNarrowingCoveringWindow`,
+  `EditWindowController`, `EditorBuffer.replaceWindowEdit`/`insertAtBoundary`,
+  `applyRestoredWindow`/`resolveNarrowing`/`windowFor`, `mcBounds`/`movePointTo`).
+  Трассировка граничных случаев по коду. JVM/instrumented/Maestro ревьюером
+  независимо не перепрогонялись — репродьюсеры ниже даны как тест-спецификации
+  для исполнителя (паритет метода кругов 1–2).
+
+## Вердикт круга 3
+
+**Условный pass.** N5 закрыт полностью и корректно; N4 закрыт в основном
+сценарии (DeleteForward fan-out/fallback клампится EGV, null-режим байт-в-байт
+прежний); N1 закрыт для whole-file typing (одно- и многострочный набор,
+трассировка + тест) и для оконного ОДНОстрочного набора, но **оконный
+многострочный batch-набор в пустое окно не канонизируется** — собственная
+правка пользователя становится невидимой (класс D-1/N-1, FR-4 amend T-335).
+Запреты соблюдены (`EditorWindow`/`EmacsMotion` не менялись, буфер не «чинится»,
+новых зависимостей нет, null-режим конструктивно прежний). N2/N3/D7 отложены
+владельцем — фикс круга 3 их не усугубил (не переподнимаются).
+
+**Счётчик новых находок круга 3: blocker 0 / major 1 / minor 1.**
+
+| # | Severity | Суть | Путь | Связь |
+|---|---|---|---|---|
+| K1 | major | оконный многострочный набор (без завершающего `\n`) в пустое окно: `keepNarrowingCoveringWindow` растит outer до непустого ДО N1-блока → блок пропускается → null-окно на 1 строку, собственные строки правки невидимы | onWindowTextChanged N1-блок / keepNarrowingCoveringWindow | остаток N1 |
+| K2 | minor | fallback `DeleteBackward` клампится только снизу (`partialMin`); верх `edit.at` не клампится `partialMax` — out-of-range API-вызов правит хвост за EGV | mcImeEdit DeleteBackward fallback | остаток N4 (defense-in-depth) |
+
+## Статус N1/N4/N5 (круг 3)
+
+| # | Статус | Комментарий |
+|---|---|---|
+| N1 | закрыт частично | whole-file: пустое окно → `E′=B+lenLF(text)`, без `\n` partial / с `\n` построчно — корректно (тест + трассировка). Оконный: однострочный merge (delta==0) корректен; многострочный batch без `\n` — K1 |
+| N4 | закрыт (основной сценарий) | DeleteForward fan-out (`rangeFor`/`deleteForward(pointMax)`) + fallback клампятся EGV; null-режим `partialMax=length`/`partialMin=0` — нулевое изменение. Остаток K2 (minor, верх fallback DeleteBackward) |
+| N5 | закрыт | `looksLikeFocusHeadline(empty)=true`; undo/redo пустого снапшота сохраняет сужение (тест); `resolveNarrowing`/`windowFor` пустых окон не создают → ложных сужений нет |
+
+## 1. Что проверено и подтверждено (без дефектов)
+
+### 1.1 N1 — whole-file typing (onTextChanged)
+- N1-блок (EditorViewModel.kt:645–652) в null-ветке срабатывает ТОЛЬКО при
+  `window.startLine == window.endExclusive` (старое окно пустое); непустое
+  null-окно и partial-ветка не затронуты → нормальный typing не сломан ✓.
+- `replaceWindowEdit` empty-range (EditorBuffer.kt:321–329) вставляет текст на
+  границе B; без `\n` сливается со следующей строкой (хвост). `b` считается по
+  СТАРОМУ буферу — для вставки на B координата B в новом буфере не меняется ✓.
+- `canonicalizeNarrowingEnd(next, start, B+lenLF(text))` (1712–1744): без `\n`
+  E внутри слитой строки → partial `(start, line+1)`, хвост скрыт; с `\n`
+  E на начале строки → построчный конец; `E==docLen` → до EOF ✓.
+- Тест `typing after delete-all…`: «X» → buffer `* A\nX* C\n`, EGV=5,
+  visibleSlice «X»; «X\nY» → partial-ветка `replaceRanges([4,5))`, EGV=7,
+  visibleSlice «X\nY» — трассировка подтверждает, ассерты строгие ✓.
+- `text==""` в пустое окно → `replaceWindowEdit` no-op (`normalized==windowText`)
+  → early-return, состояние не меняется ✓.
+
+### 1.2 N1 — оконный однострочный набор (onWindowTextChanged)
+- Пустое outer `(s,s)`, `endOffset=null` → null-ветка (740–744):
+  `replaceWindowEditPreservingEndings` empty-range → `insertAtBoundary`
+  (EditorBuffer.kt:486–489) merge без `\n`, delta строк == 0.
+- `keepNarrowingCoveringWindow` (3565–3579): delta==0 → early-return, outer
+  остаётся `(s,s)` → N1-блок (776–784) срабатывает: `ws=B`,
+  `canonicalize(updated, s, B+lenLF(text))` → partial, хвост скрыт ✓.
+- `EditWindowController.setOuterBounds`/`setWindow` для пустых bounds дают
+  окно `(s,s)` (EditWindowController.kt:248–252, 270–274) — пустое сужение
+  переживает controller ✓. `ws` по `window.startLine` == `outerAfter.startLine`
+  (bounds-check 708–711 принуждает editWindow==(s,s)) — координатно консистентно ✓.
+- Набор с завершающим `\n` (delta>0): `keepNarrowing` растит outer ровно на
+  число новых строк → построчный конец, хвост скрыт — корректно (N1-блок не
+  нужен, результат совпадает с амандментом) ✓.
+
+### 1.3 N4 — mcImeEdit (заявленные пути)
+- `partialMin`/`partialMax` (2753–2761): partial → B/EGV; null → 0/length.
+  DeleteForward fan-out `rangeFor` (2799–2802) клампится `partialMax`,
+  `state.deleteForward(pointMax=partialMax)` (2808), fallback (2817)
+  `minOf(partialMax, at+count)` ✓.
+- Курсоры клампятся `[B,E]` (`mcBounds` 2315–2322, `movePointTo` 1993–1996) →
+  нижняя граница fan-out безопасна; region-ветка (mark) в пределах `[B,E]` ✓.
+- Тест `mc IME delete-forward at EGV…`: master на E=17 инертен (zero-width),
+  fake на 13 удаляет «r», EGV=16 — трассировка подтверждает ✓.
+- null-режим: `partialMax=length`, `partialMin=0` — все клампы сводятся к
+  прежним `length`/`0`, нулевое изменение поведения ✓.
+
+### 1.4 N5 — looksLikeFocusHeadline / undo-restored
+- `looksLikeFocusHeadline` (3630–3638): пустое окно → true (проверять нечего);
+  непустое — прежняя проверка `*`+title ✓.
+- `applyRestoredWindow` (3244–3270): empty-window снапшот → true → окно
+  сохраняется, `endOffset` валидируется (null для пустого) → нет ложного
+  «фокус потерян»/widen ✓. Тест `undo redo of empty narrowing snapshot…`:
+  undo → EGV=17, redo → window `(1,1)`, visibleSlice пуст, focusLost=false —
+  трассировка подтверждает ✓.
+- Ложных сужений не создаёт: `resolveNarrowing` (3610–3624) берёт окно из
+  `windowFor` (3640–3647), который для пустого range возвращает null →
+  пустые окна в resolve не попадают; `applySessionNarrowing` (3660–3677)
+  «local window wins» сохраняет пустое окно без re-resolve ✓.
+
+### 1.5 Регресс-безопасность / запреты
+- Вся новая логика под guard пустого окна / `endOffset != null`; null-режим
+  конструктивно байт-в-байт прежний ✓.
+- `EditorWindow`/`EmacsMotion` не менялись (diff только VM + тесты + docs) ✓;
+  буфер не «чинится» разделителем ✓; новых зависимостей нет ✓.
+- EXPECTED_TOTAL не затронут (новые тесты JVM) ✓.
+- N2/N3/D7 (отложены владельцем): фикс круга 3 их путей не касается —
+  не усугублены ✓.
+
+## 2. Новые находки круга 3
+
+### K1 — major: оконный многострочный набор в пустое окно — собственная правка невидима (остаток N1)
+
+**Локация:** `onWindowTextChanged` N1-блок (EditorViewModel.kt:776–784) в
+связке с `keepNarrowingCoveringWindow` (3565–3579, вызов 760).
+
+**Механизм.** Пустое outer `(s,s)` (после delete-all partial-среза), набор
+многострочного текста БЕЗ завершающего `\n` одним коммитом (IME-paste/batch):
+`insertAtBoundary` вставляет строки и сливает последнюю со скрытым хвостом,
+delta строк > 0. `keepNarrowingCoveringWindow` (вызывается ДО N1-блока) растит
+outer на delta: `(s,s) → (s,s+1)`. N1-блок проверяет `outerAfter.startLine ==
+outerAfter.endExclusive` — outer уже НЕ пустое → блок пропускается;
+`markerTarget == null` (null-режим) → маркер не создаётся. Результат:
+null-окно `(s,s+1)` показывает только ПЕРВУЮ набранную строку; остальные
+строки правки (слитая с хвостом) — ЗА окном, невидимы до widen. Хвост при этом
+скрыт (FR-5 не нарушена), но СОБСТВЕННАЯ правка пользователя невидима — класс
+D-1/N-1 («невидимая вставка за статической границей», dogfood M80).
+
+Асимметрия с whole-file: там N1-блок проверяет СТАРОЕ окно (`window.startLine ==
+window.endExclusive`, 649) и срабатывает независимо от роста `edit.window`;
+в оконном проверяется outer ПОСЛЕ `keepNarrowing` — рост маскирует пустоту.
+
+**Достижимость:** оконный режим (>150 KiB) → сужение → partial (yank на
+point-max) → выделить всё видимое + DEL (пустое окно, editWindow стартует на
+границе сужения) → многострочная вставка одним коммитом (paste). Последовательный
+посимвольный набор НЕ задевает (каждый коммит однострочный; Enter идёт через
+partial-ветку). Уже уже N1, но штатный жест (paste в опустошённую задачу).
+
+**Нарушение:** S-017 FR-4 amend T-335 («вставка на границе конца принадлежит
+диапазону — конец растёт до exclusive-конца последней ТРОНУТОЙ строки») и
+амандмент N1 («оконный typing-путь канонизирует `E′=B+lenLF(text)`»).
+
+**Репродьюсер (JVM, паттерн `windowed partial typing preserves the hidden tail`):**
+```kotlin
+@Test fun `windowed multiline typing into emptied slice keeps own lines visible`() = runTest {
+    // >150 KiB фикстура (как windowed partial typing), сужение Sub, yank "rowA"
+    // на EGV → partial; editWindow стартует на границе сужения (ws==B).
+    val viewModel = /* windowed merged fixture */
+    val editWindow = requireNotNull(viewModel.windowState.value.window)
+    viewModel.onWindowTextChanged(editWindow, "")          // delete-all → пустое (s,s)
+    assertTrue(viewModel.visibleSlice().isEmpty())
+    val empty = requireNotNull(viewModel.windowState.value.window)
+    viewModel.onWindowTextChanged(empty, "X\nY")           // batch без завершающего \n
+    // ОЖИДАНИЕ (амандмент N1 / FR-4): partial E=B+3, видны ОБЕ свои строки, хвост скрыт
+    assertEquals("X\nY", viewModel.visibleSlice())
+    assertEquals(/* B+3 */ , viewModel.narrowingState.value.endOffset)
+    // ФАКТ: endOffset==null, window=(s,s+1), visibleSlice()=="X\n" — «Y» невидим
+}
+```
+
+**Существующие тесты:** N1-тест круга 3 — только whole-file (`onTextChanged`);
+оконный N1 (одно- и многострочный) не покрыт. Однострочный оконный корректен
+по трассировке, но также не закреплён тестом.
+
+**Направление фикса (для исполнителя, не правка ревью):** фиксировать пустоту
+outer ДО `keepNarrowingCoveringWindow` (паритет whole-file: захват старого
+окна) либо вычислять `markerTarget` для пустого outer в null-ветке; канонизация
+`E′=ws+lenLF(text)` после роста outer. Однострочный случай (delta==0) уже
+корректен — фикс не должен его регрессить.
+
+---
+
+### K2 — minor: fallback DeleteBackward не клампится сверху (partialMax) — defense-in-depth асимметрия (остаток N4)
+
+**Локация:** `mcImeEdit` DeleteBackward fallback (EditorViewModel.kt:2794):
+`mcFallbackEdit(maxOf(partialMin, edit.at - edit.count), edit.at, "")` —
+низ клампится B, верх `edit.at` НЕ клампится `partialMax`.
+
+**Механизм.** Амандмент N4 требует кламп `[B,E]` для fallback DeleteBackward.
+DeleteForward fallback клампится сверху (`minOf(partialMax, at+count)`, 2817),
+DeleteBackward — только снизу. Для in-contract входов (`edit.at ≤ E`, поле
+клипнуто) верх естественно ≤ E — дефект не проявляется. Для out-of-range
+API-вызова (`edit.at > E`, тот же класс stale-поля/публичного API, что сам N4)
+диапазон `[max(B,at−count), at)` выходит за EGV → правит байты скрытого хвоста.
+`mcFallbackEdit` (2841–2846) coerces к длине БУФЕРА, не EGV.
+
+**Достижимость:** UI-путь не генерирует `at > E` (поле клипнуто до EGV) —
+как и сам N4, это гигиена публичного API / defense-in-depth, не самостоятельно
+достижимый UI-дефект. Классификация minor.
+
+**Нарушение:** дух амандмента N4 («fallback DeleteBackward клампятся [B,E]»);
+FR-4 amend / FR-5 потенциально (при out-of-range входе).
+
+**Репродьюсер (JVM, прямой вызов API):**
+```kotlin
+@Test fun `mc IME backward-delete fallback must not edit past EGV`() = runTest {
+    val viewModel = merged()                       // EGV=17, хвост "* C" с 17
+    viewModel.mcMarkNextLines(8)
+    viewModel.movePointTo(8, 8, "hardware", "test") // master 8 ≠ edit.at → fallback
+    viewModel.mcImeEdit(McImeEdit.DeleteBackward(at = 19, count = 1)) // out-of-range
+    // ОЖИДАНИЕ: кламп [B,E] → инертно/в пределах [B,17], хвост дословно
+    assertEquals("* A\n* B\nbody\nrowA* C\n", viewModel.text())
+    // ФАКТ: from=max(4,18)=18, to=19 → удалён пробел хвоста → "rowA*C\n"
+}
+```
+
+**Существующие тесты:** N4-тест — DeleteForward fan-out на EGV; fallback
+DeleteBackward (тем более out-of-range) не покрыт.
+
+**Направление фикса:** `minOf(partialMax, edit.at)` верх fallback DeleteBackward
+(паритет DeleteForward fallback); для `at ≤ E` поведение не меняется.
+
+## 3. Достаточность тестов круга 3
+
+- **+3 JVM** соответствуют заявленным N1/N4/N5-репродьюсерам; ожидания сверены
+  трассировкой — корректны, **ослабленных ассертов нет**: N1 — точный буфер +
+  EGV + visibleSlice (одно- и многострочный); N4 — точный буфер + EGV; N5 —
+  EGV после undo + окно/visibleSlice/focusLost после redo.
+- **Пробелы покрытия** (следствие K1/K2 + незакрытые ветви амандмента):
+  1. оконный N1 — однострочный (корректен по трассировке, не закреплён) и
+     многострочный (K1, дефект);
+  2. N1 набор с завершающим `\n` в пустое окно (построчная канонизация —
+     трассировка верна, теста нет);
+  3. N4 fallback DeleteForward / DeleteBackward (в т.ч. out-of-range K2);
+  4. N5 redo пустого окна в ОКОННОМ режиме (тест — whole-file).
+- Мутационный план круга 3 не расширялся; пути K1/K2 мутациями не покрыты —
+  то же ограничение полноты, что D8.10 круга 1 / §3 круга 2 (наблюдение, не
+  отдельный дефект: контракт круга 3 мутации не требовал).
+- Заявленные проверки круга 3 (3 red→green, JVM полные SUCCESS, instrumented
+  129/129, check.sh SUCCESS, Maestro 4/4 + check-90 FAIL=0) приняты как
+  заявленные в отчёте о фикс-круге; независимо не перепрогонялись. Red→green
+  N1/N4/N5 согласуется с трассировкой (до фикса каждый давал описанный дефект).
+
+## 4. Оценка AC и рекомендаций круга 2
+
+| Пункт | Статус | Комментарий |
+|---|---|---|
+| AC-1 | ✓ | основной сценарий остаётся исправленным (круг 1 подтверждён; круг 3 не регрессит) |
+| AC-2 | ✓ | регресс заявлен зелёным; null-режим конструктивно прежний; амандменты N1/N4/N5 зафиксированы в контракте до фикса |
+| AC-3 | ✓ (принято как заявлено) | Maestro 4/4 + check-90 FAIL=0 |
+| AC-4 | ✓ (принято как заявлено) | мутации круга 1 m1–m4/m6; полнота плана ограничена (§3) |
+| Ревью круга 2 §5.1 (N1) | выполнено частично | whole-file + оконный однострочный; остаток K1 (оконный многострочный) |
+| Ревью круга 2 §5.2 (N4/N5) | выполнено | N5 полностью; N4 основной сценарий, остаток K2 (minor) |
+| Ревью круга 2 §5.4 (D7) | выполнено | отложен обоснованно, не усугублён |
+
+## 5. Рекомендации круга 3
+
+1. **K1 (major)** — разобрать до закрытия T-373: оконный N1-блок должен
+   фиксировать пустоту outer ДО `keepNarrowingCoveringWindow` (паритет
+   whole-file) либо канонизировать маркер для пустого outer в null-ветке.
+   Минимальный репродьюсер — §2 K1. Закрепить тестом и однострочный оконный
+   случай (сейчас корректен, но не покрыт).
+2. **K2 (minor)** — по решению владельца: однострочный кламп
+   `minOf(partialMax, edit.at)` в fallback DeleteBackward (паритет
+   DeleteForward) либо явный амандмент + принятие (defense-in-depth,
+   UI-недостижим). Разумно закрыть сразу.
+3. Повторное независимое ревью (R-REVIEW-IND) — на пакет по K1 (+K2, если
+   фиксируется); круг 4.
+4. N2/N3/D7 — оставить отложенными (решение владельца); фикс круга 3 их не
+   усугубил. Пробелы тест-покрытия §3 (завершающий `\n`, fallback-пути,
+   оконный N5) закрыть вместе с K1/K2.
+
+## 6. Приложение: проверенные файлы круга 3
+
+- diff `e139435`: EditorViewModel.kt (+38/−4: N1 whole-file/оконный блоки,
+  N4 partialMin/partialMax + клампы DeleteForward/fallback DeleteBackward,
+  N5 looksLikeFocusHeadline empty→true), EditorViewModelNarrowingEndTest.kt
+  (+44: 3 JVM N1/N4/N5), task-файл (амандменты круга 3 + отчёт).
+- Контекст (трассировка downstream, не менялся): EditorBuffer.kt
+  (replaceWindowEdit empty-range / replaceWindowEditPreservingEndings /
+  insertAtBoundary / grownWindow / windowText), EditWindowController.kt
+  (setOuterBounds / setWindow / onDocumentChanged пустых bounds),
+  canonicalizeNarrowingEnd / keepNarrowingCoveringWindow / revalidateWindow /
+  applyRestoredWindow / resolveNarrowing / windowFor / applySessionNarrowing /
+  mcBounds / movePointTo / mcFallbackEdit.
