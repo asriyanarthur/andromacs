@@ -18,8 +18,9 @@
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
 
-| [T-357](tasks/T-357-m84-gate.md) гейт M84, деплой, dogfood | [S-062](specs/S-062-agenda-keymap-parity.md) гейт | M84 | in-progress (гейт зелёный; dogfood п.2–7 подтверждены, п.1 дефект → T-360) |
-| [T-360](tasks/T-360-agenda-picker-keyboard-restore.md) клавиатура после planning-picker | [S-062](specs/S-062-agenda-keymap-parity.md) FR-1 | M84 | in-progress (фикс + тесты зелёные, ревью 0/0/2 minor закрыты; деплой/dogfood ожидается) |
+> Активных задач нет: M84 закрыт 2026-12-10 (dogfood п.1–7 подтверждён).
+> Новый milestone — по решению владельца (кандидат: occur-edit-mode, отдельная
+> спека P-006 §9.2; отложенные OQ-S062-2, m-1/m-2(б)/T-2 ревью M84).
 
 - **T-355/T-356 закрыты 2026-12-10** (`4a59106`, 2 круга) — keymap повестки
   `s`/`d`/RET/C-u RET + паритет M-x (S-062): [T-355](tasks/T-355-agenda-schedule-deadline.md),
@@ -108,6 +109,9 @@ M73 (S-054) и M74 (T-302) — [архив](history/milestones/README.md).
 
 ## Закрытые пакеты (указатели, без деталей)
 
+- **S-062** (keymap повестки: командный паритет org-agenda, P-006 фаза C), M84 —
+  закрыт 2026-12-10 (dogfood п.1–7 подтверждён, «все работает, закрывай задачу»;
+  дефект dogfood п.1 → T-360); архив — [M84](history/milestones/M84.md).
 - **S-061** (буферные списки: символьный point/mark на всех списковых
   поверхностях, P-006 фаза B), M83 — закрыт 2026-12-10 (dogfood п.1–7,
   «принимаю оба, закрывай»); архив — [M83](history/milestones/M83.md).
