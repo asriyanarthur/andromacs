@@ -30,6 +30,9 @@
 > постановок обеих спеки закрыты правками contracts. Отложенные:
 > OQ-S062-2, m-1/m-2(б)/T-2 ревью M84.
 
+- **T-370 закрыт 2026-12-10** (1 круг, `5c47119`) — `C-x C-s` = save-buffer
+  (взаимозаменяем с кнопкой/M-x, в mc режим жив): dogfood M85 п.7 по команде
+  владельца — [T-370](tasks/T-370-editor-save-key.md); ждём перепроверку.
 - **T-367 закрыт 2026-12-10** (1 круг, `11c8ac5`) — occur-edit клавиши/UI/ввод:
   режим OCCUR_EDIT, self-insert (hook + целый коммит), OccurEditState в VM,
   modeline/dirty, lifecycle; 60/60 instrumented, мутационный контроль 3/3,

@@ -30,6 +30,9 @@
 
 | Дата | Прогон / объём | Длительность | Заверш. | Результат | Примечание |
 |---|---|---|---|---|---|
+| 2026-12-10 | T-370: Maestro точечный 00,50,97 | ~2 м | 18:0x | 3/3 PASS | редактор без регресса C-x-префикса |
+| 2026-12-10 | T-370: connected EditorKeysTest+EditorMultiCursorTest (32) | 42 с | 18:0x | 32/32 | +2 новых C-x C-s (save calls=1; mc переживает) |
+| 2026-12-10 | T-370: JVM EditorKeysTest/parity/mc + check.sh | 5 с + 1 с | 17:5x | green/SUCCESS | +2 unit-резолва C-x C-s |
 | 2026-12-10 | T-367: Maestro точечный 00,99,101 | ~2 м | 17:5x | 3/3 PASS | read-only occur без регресса новых биндингов e/C-c |
 | 2026-12-10 | T-367: visual occur-edit light/dark (zz-флоу + uimode-тоггл) | ~2 м | 17:47 | PASS | modeline/dirty/курсор читаемы; правки пережили пересоздание activity (F-9); артефакты build/visual-sanity/occur-edit-t367 |
 | 2026-12-10 | T-367: connected OccurScreenTest после мутационного контроля | 1 м 48 с | 18:0x | 60/60 | восстановление 3 мутаций green |
