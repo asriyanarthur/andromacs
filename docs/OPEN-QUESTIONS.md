@@ -115,22 +115,11 @@
 - **Этап:** после M51. Ссылки: [ADR-0023](adr/0023-engine-computes-app-writes.md),
   [T-095](tasks/T-095-emacs-refile.md), T-067.
 
-## OQ-058 — Multiple-cursors (P-009): старт и дефолты — открыт (2026-12-10)
-
-- **Вопрос:** реализовывать ли multiple-cursors с дефолтными клавишами пакета
-  (`C-S-c C-S-c` / `C->` / `C-<` / `C-c C-<`) и принять ли дефолты пропозала
-  (`M-w`/`C-y` в mc-режиме, `RET`-выход без newline, лимит 1000 курсоров,
-  undo run-once, фолбэк хорд на UK)?
-- **Дефолт:** пакет готов к старту после «ок» владельца (M85: спека S-064,
-  ADR-0025, задачи T-361…T-365, спайк первым); дефолты — §10 пропозала.
-  Порядок работ против кандидата occur-edit-mode — за владельцем.
-- **Этап:** решение до старта спеки (R-TASK). Ссылки:
-  [P-009](proposals/P-009-multiple-cursors.md).
-
 ## Решённые (индекс)
 
 | OQ | Дата | Ответ (кратко) | Источник |
 |---|---|---|---|
+| OQ-058 | 2026-12-10 | Multiple-cursors — **делаем**: «ок» владельца по P-009, дефолты §10 приняты (M-w/C-y через `\n` в общий ring, RET-выход без newline, лимит 1000, undo run-once, фолбэк хорд по спайку); спека S-064/ADR-0025 и задачи T-361…T-365 созданы; задачи occur-edit (T-366…T-369, S-065 proposed) — по той же команде; реализация — по отдельной команде владельца | [P-009](proposals/P-009-multiple-cursors.md), [S-064](specs/S-064-multiple-cursors.md), [S-065](specs/S-065-occur-edit-mode.md) |
 | OQ-048 | 2026-12-07 | Единый слой ввода — **делаем**: фундамент большого пакета P-006 «Everything is a buffer» (решение владельца «сразу большой пакет»); спеки S-060…S-062 и старт кода — после закрытия M79/M80 по dogfood | [P-006](proposals/P-006-everything-is-a-buffer.md), [P-005](proposals/P-005-unified-input-layer.md) |
 | OQ-053 | 2026-12-07 | Один kill-ring на приложение, как в Emacs: общий инстанс в AppContainer, M-w редактора/повестки/версии кладёт в него, C-y/M-y читает редактор; без персистентности | [T-322](tasks/T-322-shared-kill-ring.md), [S-059](specs/S-059-mark-copy-yank.md) |
 | OQ-054 | 2026-12-07 | `M-w` в повестке снимает mark — приведение к S-059 FR-4 (как редактор и версия) | [T-321](tasks/T-321-agenda-mw-clears-mark.md), [S-059](specs/S-059-mark-copy-yank.md) |
@@ -267,3 +256,9 @@
 | OQ-S061-1 | Подсказка о смене семантики тапа (одиночный тап ставит point, не открывает) | открыт (дефолт: нет подсказки; пересмотр — dogfood M83) | [S-061](specs/S-061-buffer-lists.md) |
 | OQ-S062-1 | `r`/`g` (rebuild/refresh) повестки с клавиатуры | открыт (дефолт: нет, есть «Обновить» в панели; пересмотр — dogfood M84) | [S-062](specs/S-062-agenda-keymap-parity.md) |
 | OQ-S062-2 | Диалог конфликта для agenda-правок (`s`/`d`/`t`) | открыт (дефолт M84: S-051 — refresh + журнал, save-pipeline отклоняет конфликт; диалог — отдельная спека по решению владельца) | [S-062](specs/S-062-agenda-keymap-parity.md) |
+| OQ-S064-1 | Доставка shift-хорд `C->`/`C-<`/`C-S-c` с UK (key-событие CTRL\|SHIFT vs коммит в окне Ctrl) | открыт (вердикт спайка T-361; провал → фолбэк «аппаратная + M-x», AC понижается) | [S-064](specs/S-064-multiple-cursors.md) |
+| OQ-S064-2 | Diff-fan-out IME в mc-режиме: эхо-гонки, composition (Gboard) | открыт (вердикт спайка T-361; провал → mc только на hardware/UK-коммитах, composition блокируется с подсказкой) | [S-064](specs/S-064-multiple-cursors.md) |
+| OQ-S064-3 | `C-c`-префикс в EDITOR: регресс hardware-copy/флоу редактора | открыт (осознанное отступление P-009 §3.2; проверка спайка T-361 и гейта T-365) | [S-064](specs/S-064-multiple-cursors.md) |
+| OQ-S065-1 | Batch apply против живого переноса Emacs (occur-edit) | открыт (дефолт batch — ADR-0026; принимается «ок» владельца по S-065) | [S-065](specs/S-065-occur-edit-mode.md) |
+| OQ-S065-2 | Composing-превью IME в строке occur-edit | открыт (дефолт: не-цель v1, `setComposingText` поглощён; пересмотр — жалобы на Gboard-подобный ввод) | [S-065](specs/S-065-occur-edit-mode.md) |
+| OQ-S065-3 | All-or-nothing против частичного применения при изменённых строках | открыт (дефолт all-or-nothing + refresh; пересмотр — запрос владельца) | [S-065](specs/S-065-occur-edit-mode.md) |
