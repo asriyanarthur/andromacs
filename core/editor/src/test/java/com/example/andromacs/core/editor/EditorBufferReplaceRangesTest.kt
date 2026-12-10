@@ -1,0 +1,196 @@
+package com.example.andromacs.core.editor
+
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+/**
+ * TC-2 (S-064 §14, T-362): [EditorBuffer.replaceRanges] — one pass,
+ * byte-faithful outside edits, separators/BOM/CRLF/final newline preserved,
+ * preconditions enforced. Mutation control: exact byte assertions catch a
+ * wrong separator source, a lost final newline or an off-by-one remap.
+ */
+class EditorBufferReplaceRangesTest {
+
+    private val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+
+    private fun buffer(text: String) = EditorBuffer.fromText(text)
+
+    @Test
+    fun `empty edit list returns the same instance`() {
+        val b = buffer("a\nb\n")
+        assertSame(b, b.replaceRanges(emptyList()))
+    }
+
+    @Test
+    fun `single insertion mid-line`() {
+        val b = buffer("hello world\n")
+        val out = b.replaceRanges(listOf(EditorBuffer.RangeEdit(5, 5, " big")))
+        assertEquals("hello big world\n", out.editableText())
+        assertTrue(out.endsWithNewline)
+    }
+
+    @Test
+    fun `multiple non-overlapping edits apply in one pass`() {
+        val b = buffer("aaa\nbbb\nccc\n")
+        val out = b.replaceRanges(
+            listOf(
+                EditorBuffer.RangeEdit(0, 0, "X"),
+                EditorBuffer.RangeEdit(4, 4, "Y"),
+                EditorBuffer.RangeEdit(8, 8, "Z"),
+            ),
+        )
+        assertEquals("Xaaa\nYbbb\nZccc\n", out.editableText())
+        // One pass: no serialized text built (T-156 seam).
+        assertEquals(0, out.textBuildCount)
+    }
+
+    @Test
+    fun `deletion across lines keeps surrounding separators`() {
+        val b = buffer("a\nb\nc\nd\n")
+        // Remove "b\nc\n" (offsets 2..6): the \n after a stays, d survives.
+        val out = b.replaceRanges(listOf(EditorBuffer.RangeEdit(2, 6, "")))
+        assertEquals("a\nd\n", out.editableText())
+    }
+
+    @Test
+    fun `whole line content deletion keeps its separator`() {
+        val b = buffer("a\nb\n")
+        // Range covers only "a" (0..1), not its \n → empty first line stays.
+        val out = b.replaceRanges(listOf(EditorBuffer.RangeEdit(0, 1, "")))
+        assertEquals("\nb\n", out.editableText())
+    }
+
+    @Test
+    fun `replacement with newlines unfolds into lines`() {
+        val b = buffer("start\nend\n")
+        val out = b.replaceRanges(listOf(EditorBuffer.RangeEdit(6, 9, "X\nY")))
+        assertEquals("start\nX\nY\n", out.editableText())
+    }
+
+    @Test
+    fun `insertion at point-max after final newline`() {
+        val b = buffer("a\n")
+        val out = b.replaceRanges(listOf(EditorBuffer.RangeEdit(2, 2, "b")))
+        // Final-newline state preserved (replaceRange rule): "a\nb\n".
+        assertEquals("a\nb\n", out.editableText())
+        assertTrue(out.endsWithNewline)
+    }
+
+    @Test
+    fun `CRLF separators outside edits are byte-preserved`() {
+        val bytes = "a\r\nb\r\nc\r\n".toByteArray()
+        val b = EditorBuffer.fromBytes(bytes)
+        // LF offset 2 = start of line "b"; insert X before it.
+        val out = b.replaceRanges(listOf(EditorBuffer.RangeEdit(2, 2, "X")))
+        // a/c separators stay CRLF; new content uses style.
+        assertContentEquals("a\r\nXb\r\nc\r\n".toByteArray(), out.toBytes())
+    }
+
+    @Test
+    fun `mixed endings outside edits survive`() {
+        val b = EditorBuffer.fromBytes("a\r\nb\nc\r\n".toByteArray())
+        val out = b.replaceRanges(listOf(EditorBuffer.RangeEdit(0, 1, "Z")))
+        assertContentEquals("Z\r\nb\nc\r\n".toByteArray(), out.toBytes())
+    }
+
+    @Test
+    fun `BOM preserved across batch edit`() {
+        val b = EditorBuffer.fromBytes(bom + "a\nb\n".toByteArray())
+        val out = b.replaceRanges(listOf(EditorBuffer.RangeEdit(0, 0, "X")))
+        assertTrue(out.hadBom)
+        assertContentEquals(bom + "Xa\nb\n".toByteArray(), out.toBytes())
+    }
+
+    @Test
+    fun `missing final newline stays missing`() {
+        val b = buffer("a\nb")
+        val out = b.replaceRanges(listOf(EditorBuffer.RangeEdit(0, 0, "X")))
+        assertEquals("Xa\nb", out.editableText())
+        assertTrue(!out.endsWithNewline)
+    }
+
+    @Test
+    fun `adjacent ranges are allowed`() {
+        val b = buffer("abcd\n")
+        val out = b.replaceRanges(
+            listOf(
+                EditorBuffer.RangeEdit(1, 2, "X"),
+                EditorBuffer.RangeEdit(2, 3, "Y"),
+            ),
+        )
+        assertEquals("aXYd\n", out.editableText())
+    }
+
+    @Test
+    fun `unsorted ranges throw`() {
+        val b = buffer("abcd\n")
+        assertFailsWith<IllegalArgumentException> {
+            b.replaceRanges(
+                listOf(
+                    EditorBuffer.RangeEdit(3, 3, "Y"),
+                    EditorBuffer.RangeEdit(1, 1, "X"),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `overlapping ranges throw`() {
+        val b = buffer("abcd\n")
+        assertFailsWith<IllegalArgumentException> {
+            b.replaceRanges(
+                listOf(
+                    EditorBuffer.RangeEdit(1, 3, "X"),
+                    EditorBuffer.RangeEdit(2, 4, "Y"),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `identical ranges throw — caller deduplicates`() {
+        val b = buffer("abcd\n")
+        assertFailsWith<IllegalArgumentException> {
+            b.replaceRanges(
+                listOf(
+                    EditorBuffer.RangeEdit(2, 2, "X"),
+                    EditorBuffer.RangeEdit(2, 2, "X"),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `out of bounds range throws`() {
+        val b = buffer("ab\n")
+        assertFailsWith<IllegalArgumentException> {
+            b.replaceRanges(listOf(EditorBuffer.RangeEdit(0, 99, "X")))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            b.replaceRanges(listOf(EditorBuffer.RangeEdit(-1, 0, "X")))
+        }
+    }
+
+    @Test
+    fun `empty document insertion`() {
+        val b = EditorBuffer.fromText("")
+        val out = b.replaceRanges(listOf(EditorBuffer.RangeEdit(0, 0, "new")))
+        assertEquals("new", out.editableText())
+    }
+
+    @Test
+    fun `bytes outside edits are identical — large doc`() {
+        val lines = List(500) { "line $it payload" }
+        val b = buffer(lines.joinToString("\n") + "\n")
+        val original = b.toBytes()
+        // Edit only line 250: insert a marker at its start.
+        val offset = lines.take(250).sumOf { it.length + 1 }
+        val out = b.replaceRanges(listOf(EditorBuffer.RangeEdit(offset, offset, ">>")))
+        val expected = String(original).replaceFirst("line 250 payload", ">>line 250 payload")
+        assertContentEquals(expected.toByteArray(), out.toBytes())
+    }
+}

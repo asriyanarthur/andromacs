@@ -628,6 +628,130 @@ class EditorBuffer private constructor(
         return withState(lines = newTexts, endings = newEndings)
     }
 
+    /**
+     * Batch range edit in absolute LF offsets (`editableText` coordinates,
+     * S-064 FR-2 / ADR-0025). [replacement] may span lines; its newlines are
+     * normalized to [lineEndingStyle]. `start == end` — insertion;
+     * empty [replacement] — deletion.
+     */
+    data class RangeEdit(val start: Int, val end: Int, val replacement: String)
+
+    /**
+     * Applies non-overlapping [edits] in ONE pass over the lines (S-064 FR-2,
+     * T-362): separators of untouched lines, BOM, mixed line endings and the
+     * final-newline state are preserved byte-for-byte (ADR-0020 §3).
+     *
+     * Preconditions (caller contract): edits sorted by [RangeEdit.start],
+     * non-overlapping (adjacent allowed), identical ranges deduplicated by the
+     * caller; violation throws [IllegalArgumentException] (programming error,
+     * not user input). Empty list returns `this`.
+     *
+     * O(document + edits): no serialized text is built (the [textBuildCount]
+     * seam proves it); N sequential [replaceRange] calls are O(N×document)
+     * and rejected by ADR-0025.
+     */
+    fun replaceRanges(edits: List<RangeEdit>): EditorBuffer {
+        if (edits.isEmpty()) return this
+        val starts = IntArray(lines.size + 1)
+        var acc = 0
+        for (index in lines.indices) {
+            starts[index] = acc
+            acc += lines[index].length + 1
+        }
+        starts[lines.size] = acc
+        val total = if (lines.isEmpty()) 0 else acc - 1 + if (endsWithNewline) 1 else 0
+
+        for (index in edits.indices) {
+            val edit = edits[index]
+            require(edit.start in 0..total && edit.end in edit.start..total) {
+                "range out of bounds: ${edit.start}..${edit.end} (length $total)"
+            }
+            if (index > 0) {
+                val prev = edits[index - 1]
+                require(prev.end <= edit.start) {
+                    "ranges must be sorted and non-overlapping: $prev then $edit"
+                }
+                require(prev.start != edit.start || prev.end != edit.end) {
+                    "identical ranges must be deduplicated by the caller: $edit"
+                }
+            }
+        }
+
+        // LF offset → (line, column); `total` past the final newline is the
+        // virtual append position (lineCount, 0).
+        fun locate(offset: Int): Pair<Int, Int> {
+            if (lines.isEmpty()) return 0 to 0
+            if (offset == total && endsWithNewline) return lines.size to 0
+            var low = 0
+            var high = lines.size - 1
+            while (low < high) {
+                val mid = (low + high + 1) / 2
+                if (starts[mid] <= offset) low = mid else high = mid - 1
+            }
+            return low to (offset - starts[low])
+        }
+
+        // Merge adjacent edits sharing a line into one composite edit so the
+        // emit pass advances monotonically (non-overlap guarantees the gap is
+        // a single-line substring; bytes of the gap are preserved verbatim).
+        val merged = ArrayList<RangeEdit>()
+        for (edit in edits) {
+            val last = merged.lastOrNull()
+            if (last != null) {
+                val (lastEl, lastEc) = locate(last.end)
+                val (sl, sc) = locate(edit.start)
+                if (sl == lastEl && sl < lines.size) {
+                    val gap = lines[sl].substring(lastEc, sc)
+                    merged[merged.lastIndex] =
+                        RangeEdit(last.start, edit.end, last.replacement + gap + edit.replacement)
+                    continue
+                }
+            }
+            merged += edit
+        }
+
+        val newTexts = ArrayList<String>()
+        val sources = ArrayList<Int?>()
+        var cursor = 0
+        for (edit in merged) {
+            val (sl, sc) = locate(edit.start)
+            val (el, ec) = locate(edit.end)
+            while (cursor < sl) {
+                newTexts += lines[cursor]
+                sources += cursor
+                cursor++
+            }
+            val repl = normalizeNewlines(edit.replacement)
+            val prefix = if (sl == lines.size) "" else lines[sl].substring(0, sc)
+            val suffix = if (el == lines.size) "" else lines[el].substring(ec)
+            val blockLines = (prefix + repl + suffix).split('\n')
+            for ((blockIndex, blockLine) in blockLines.withIndex()) {
+                newTexts += blockLine
+                // The block's last line inherits the end boundary's separator;
+                // created lines use the document style (assigned below).
+                sources += if (blockIndex == blockLines.lastIndex && el < lines.size) el else null
+            }
+            cursor = if (el == lines.size) lines.size else el + 1
+        }
+        while (cursor < lines.size) {
+            newTexts += lines[cursor]
+            sources += cursor
+            cursor++
+        }
+
+        val newEndings = ArrayList<LineEnding?>(newTexts.size)
+        for (index in newTexts.indices) {
+            if (index == newTexts.lastIndex) {
+                // Preserve the document's final-newline state and exact style.
+                newEndings += endings.lastOrNull()
+            } else {
+                val source = sources[index]
+                newEndings += if (source == null) lineEndingStyle else endings[source] ?: lineEndingStyle
+            }
+        }
+        return withState(lines = newTexts, endings = newEndings)
+    }
+
     private fun withState(
         lines: List<String> = this.lines,
         endings: List<LineEnding?> = this.endings,
