@@ -1,23 +1,25 @@
-# HANDOFF — точка возобновления (2026-12-10; T-373 ЗАКРЫТ — dogfood «принимаю», ревью 4 круга PASS; M86: далее T-368; контур остановлен в конце блока)
+# HANDOFF — точка возобновления (2026-12-11; T-368 ЗАКРЫТ — occur-edit apply; M86: далее T-369 гейт; контур остановлен в конце блока)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
 > [BACKLOG.md](BACKLOG.md). **Приоритет — M86
-> [T-368](tasks/T-368-occur-edit-apply.md)** (occur-edit apply/write-path,
-> спека [S-065](specs/S-065-occur-edit-mode.md)): seam готов —
-> `OccurViewModel.ceaseEdit()` = false (режим жив, подсказка); имена
-> OCCUR_CMD_* в OccurScreen.kt; ядро T-366 `planApply`/`rescanMatches`;
-> instrumented-кейс `editMode_ceaseSeamKeepsModeAndEdits` переписать под
-> apply. Деплой M86-продуктовый — на гейте T-369.
-> **T-373 ЗАКРЫТ 2026-12-10** (dogfood подтверждён «принимаю»; ревью
-> круга 4 PASS 0/0/0): граница сужения — маркер Emacs EGV
-> (`EditorNarrowingState.endOffset`, S-017 FR-4 amend T-373, R-ARCH
-> A-гибрид). Коммиты `3570e28`/`b7dd42b`/`e139435`/`8ace96d`, ревью
-> 0/6/2 → 0/1/4 → 0/1/1 → 0/0/0 ([отчёт](reviews/T-373-narrowed-yank-boundary-review.md));
-> деплой `b2aad8a` (sha `13fe596b…`, [реестр](history/deployments.md)).
-> Архив — [M85](history/milestones/M85.md) (дефект dogfood пост-закрытия).
-> Отложенные D7/N2/N3 — в хвостах M85 (отдельные задачи по запросу).
-> **M85 ЗАКРЫТ** ([архив](history/milestones/M85.md)), R-DEBT = 0.
-> Контур (эмулятор/демоны) остановлен в конце рабочего блока 2026-12-10
+> [T-369](tasks/T-369-m86-gate.md)** (гейт M86: Maestro-флоу, полный гейт,
+> ревью пакета, деплой, dogfood; спека [S-065](specs/S-065-occur-edit-mode.md)):
+> реализация пакета закончена — T-366 `ad7002a`, T-367 `11c8ac5`,
+> T-368 `d00779e`. **Старт T-369 — по слову владельца** (ход закончен по
+> «как закончишь одну — напиши»; отчёт о T-368 отправлен 2026-12-11).
+> **T-368 ЗАКРЫТ 2026-12-11** (код `d00779e`, docs `7e861c1`, 1 круг):
+> apply occur-edit — резолв цели в момент apply (буфер редактора / файл),
+> stale-токены (ревизия файла / счётчик правок буфера), all-or-nothing
+> guard, одна undo-запись пакета, перескан после отказа, M-x-квартет.
+> Проверки: `check.sh` SUCCESS (`:app` JVM 1549/0), OccurScreenTest 66/66,
+> регресс Occur + 11 editor-классов 191/191, Maestro 00/99/101 3/3, visual
+> light/dark; мутации 7/7 red→green. Ревью пакета — вход T-369.
+> Деплой M86-продуктовый — на гейте T-369 (APK в папке владельца — `b2aad8a`
+> от T-373, occur-edit apply в нём ещё нет).
+> **M85 ЗАКРЫТ** ([архив](history/milestones/M85.md)), T-373 «принимаю»
+> (маркер EGV, [отчёт ревью](reviews/T-373-narrowed-yank-boundary-review.md)),
+> R-DEBT = 0. Отложенные D7/N2/N3 — в хвостах M85 (по запросу).
+> Контур (эмулятор/демоны) остановлен в конце рабочего блока 2026-12-11
 > (RAM-политика AGENTS.md); холодный старт — `scripts/avd.sh start`.
 > Конфиг агентов: primary и architect/reviewer — glm-5.4 на Zhipu
 > (`zhipuai-coding-plan`, без #high — дефолтный reasoning), architect steps 30;
@@ -50,28 +52,64 @@
   (dogfood п.1–7 + T-370/T-371/T-372 подтверждены): T-361…T-365,
   гейт 486/0 + Maestro 45/45, ревью 0/7/8 закрыто (`40ca4ff`) —
   [архив](history/milestones/M85.md).
-- **M86 (occur-edit, S-065/ADR-0026) — в работе:** **T-366 ядро закрыт**
-  (`ad7002a`): `OccurEditState`, `planApply` (guard all-or-nothing по
-  snapshot-тексту, носитель цели — EditorBuffer, один проход
-  replaceRanges), `rescanMatches`. **T-367 клавиши/UI/ввод закрыт**
+- **M86 (occur-edit, S-065/ADR-0026) — в работе, код пакета готов:**
+  **T-366 ядро закрыт** (`ad7002a`): `OccurEditState`, `planApply` (guard
+  all-or-nothing по snapshot-тексту, носитель цели — EditorBuffer, один
+  проход replaceRanges), `rescanMatches`. **T-367 клавиши/UI/ввод закрыт**
   (`11c8ac5`): режим OCCUR_EDIT, self-insert hook + целый коммит,
-  modeline/dirty, lifecycle; 60/60 instrumented. Далее **T-368**
-  (apply/write-path), T-369 (гейт). Эталон — Emacs 31.1 `replace.el`.
+  modeline/dirty, lifecycle; 60/60 instrumented. **T-368 apply закрыт**
+  (`d00779e`): `OccurEditApplier` (резолв цели, stale-токены, guard, одна
+  запись), `EditorViewModel.applyOccurEdits` (одна undo-запись пакета,
+  `editCount`), `OccurEditFileStore`/`MirrorOccurEditFileStore`,
+  асинхронный `ceaseEdit` + notice + перескан, M-x-квартет; OccurScreenTest
+  66/66. Далее **T-369** (гейт). Эталон — Emacs 31.1 `replace.el`.
 
 ## Следующие шаги (порядок)
 
-1. **T-368 (apply/write-path)** — следующая задача M86: резолв цели
-   (буфер/файл/недоступен), stale-токен → guard T-366 → CAS, отказ
-   all-or-nothing + refresh + журнал, метаданные снапшота, undo-пакет,
-   M-x-команды + паритет-страж; cease-seam и OCCUR_CMD_* готовы (T-367).
-2. T-369 (гейт M86 + деплой + dogfood).
-3. Отложенные (по запросу): D7/N2/N3 T-373 (хвосты M85); OQ-S062-2,
+1. **T-369 (гейт M86)** — по слову владельца: (а) новый Maestro-флоу
+   occur-edit (следующий свободный номер — 111; механика «M-x
+   occur-edit-mode → `inputText` → M-x occur-cease-edit» проверена
+   одноразовым zz-флоу T-368 — матчеры и фильтр палитры в
+   [T-368 § Результат](tasks/T-368-occur-edit-apply.md)); (б) полный гейт:
+   `check.sh` → `connected-shard.sh` (полнота **533**) → Maestro шардингом
+   ×2 → check-90 → перф-замер (occur 1000 строк, правка 50, apply) →
+   visual; (в) независимое ревью пакета R-REVIEW-IND (вход — S-065 +
+   контракты T-366…T-368 + diff `ad7002a^..d00779e`); (г) деплой (сборка
+   после коммита → cp → sha256 → реестр) + dogfood-чек-лист 7 пунктов
+   (формулировки п.1/п.2 уточнены в T-368); (д) закрытие M86 (архив,
+   отчёт пакета).
+2. Отложенные (по запросу): D7/N2/N3 T-373 (хвосты M85); OQ-S062-2,
    m-1/m-2(б)/T-2 ревью M84; наблюдения M83.
-4. Инфраструктурные хвосты: GPLv3-разбор (до публичного релиза), подпись
+3. Инфраструктурные хвосты: GPLv3-разбор (до публичного релиза), подпись
    release-сборки; CI — «пока не надо» (владелец).
 
 ## Подводные камни (проверено этой сессией)
 
+- **T-368 occur-edit apply — уроки:** (1) порядок объявлений Kotlin для
+  локальных функций: диспетчер палитры `runMxCommand` перенесён НИЖЕ
+  локальных функций экрана (иначе `Unresolved reference`); новая локальная
+  функция, зовущая `jumpAtPoint`, объявляется после неё. (2) Apply
+  асинхронен (IO): в instrumented ждать ВЫХОДА режима
+  (`waitUntil` индикатор пуст), а не только `waitForIdle`; в VM режим
+  закрывается после того как экран получил новый снапшот
+  (`awaitShown` — сравнение по ЗНАЧЕНИЮ: равный снапшот StateFlow не
+  переиздаёт), иначе кадр с прежними текстами. (3) Одноразовый
+  `notice` через StateFlow несёт токен (равные события различимы);
+  экранные сообщения — `OccurMessage(id, …)`, таймер 3 с перезапускается.
+  (4) Резолв цели: чистый буфер, загруженный с ДРУГОЙ ревизией зеркала,
+  пакет не получает (идёт в файл) — иначе правки поверх устаревшего буфера
+  уходят в файл через диалог конфликта. (5) Пакет в буфер = один
+  `applyMxEdit` с минимальным span на строку: span всей строки слитой
+  строки (T-373 partial) раскрывал бы скрытый хвост. (6) Maestro:
+  `text` — полносовпадающий regex — в occur строка = текст снапшота, в
+  outline та же строка с лидирующими отступами (`.*XYZ.*Текст…`);
+  сообщение apply живёт 3 с — снимать `takeScreenshot` внутри флоу
+  (`visual-sanity.sh` снимает только стартовый экран); в палитре
+  `*Occur*` запрос «occur» оставляет 4 пункта квартета — фильтровать по
+  полному id. (7) «`C-/` в редакторе» в спеках S-065/ADR-0026 — клавиша
+  НЕ связана: undo = ↶ в строке статуса / M-x `undo`. (8) Maestro-флоу в
+  `.maestro/` с префиксом `zz_` запускается точечно (`--only 00,zz`) и
+  удаляется после прогона (не коммитить).
 - **T-373 маркер EGV — уроки фикс-кругов:** (1) вставка на `lineStart(k)`
   сливается со строкой k (СЛЕДУЮЩЕЙ), не k−1 — фикстуры D3 дважды
   ошибались этим; слитая строка = строка за старым endExclusive. (2) mc
@@ -149,8 +187,9 @@
 - **performCyrillicChord в редакторе — no-op** (`view == null`, T-330):
   коммит-путь с окном модификаторов в instrumented — composeKeyInput
   CtrlLeft down/up + performTextInput (прецедент ClocktableScreenTest).
-- **EXPECTED_TOTAL connected = raw @Test** (527 после T-373: 486 M85 +
-  17 T-367 + 15 dogfood-фиксы + 8 T-373 + 1 синтетический m4): assume-skip
+- **EXPECTED_TOTAL connected = raw @Test** (533 после T-368: 486 M85 +
+  17 T-367 + 15 dogfood-фиксы + 8 T-373 + 1 синтетический m4 + 6 T-368):
+  assume-skip
   rust-пробы входит в OK-счёт без точки; «дельта raw/прогон» прошлых
   гейтов — артефакт сверки raw на более позднем коммите, не потери.
 - **mc remap в тестах:** point следует за СВОЕЙ правкой и сдвигается более
@@ -196,10 +235,11 @@
 - JVM: `./gradlew :app:testDebugUnitTest :core:keys:test :core:editor:test
   :core:emacs:test :core:parser:test`; Rust: `(cd rust/org-parser && cargo test)`.
 - Полный гейт — `scripts/check.sh` + `scripts/connected-shard.sh`
-  (полнота **527** = raw @Test; EXPECTED_TOTAL в скрипте) + Maestro
-  шардингом ×2 (45 флоу, включая 110 TC-7).
+  (полнота **533** = raw @Test; EXPECTED_TOTAL в скрипте) + Maestro
+  шардингом ×2 (45 флоу, включая 110 TC-7; T-369 добавляет флоу occur-edit).
 - Instrumented точечно: `-Pandroid.testInstrumentationRunnerArguments.class=<FQCN>`;
-  тесты редактора — 12 классов + EditorNarrowedYankTest (T-373), ключи
+  OccurScreenTest (66) + 11 editor-классов = 191 за ~4 м 20 с (T-368);
+  тесты редактора — 12 классов, ключи
   только `pressKey` (OQ-056).
 - Деплой (R-DEPLOY): сборка ПОСЛЕ коммита → `cp` в
   `/Users/asriyanarthur/all/projects/2021-01-01 progs/` → sha256 → строка в
