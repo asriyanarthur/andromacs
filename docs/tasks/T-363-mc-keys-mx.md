@@ -60,6 +60,42 @@ root — `core/keys/src/main/java/com/example/andromacs/core/keys/Keymap.kt`
 AC выполнены; тесты зелёные; docs обновлены; коммит Conventional;
 ревью пакета — T-365. Круги/модель — в историю.
 
+## Отчёт о реализации — клавишный слой (2026-12-10, коммит `f370617`)
+
+- `core/keys`: `KeyMode.MC`; двухступенчатый резолв ctrl-коммита
+  (`chordForShiftVariant` + `resolveChord`): shift-вариант первым
+  (символьная таблица `'>'`/`'<'`, заглавная буква), fallback без Shift
+  при Unbound (Caps Lock/автозаглавные). Без Ctrl поведение прежнее.
+- `EditorKeys`: четыре биндинга пакета в EDITOR (`C-S-c`-префикс →
+  `mc/edit-lines`, `C->`/`C-<`, `C-c`-префикс → `C-<` = mark-all);
+  `mcKeymap` (потомок EDITOR): `C-g`→mc/keyboard-quit, `RET`→
+  multiple-cursors-mode, `DEL`→delete-backward-char, `C-d`→delete-char,
+  `C-j`→newline, `C-s`/`C-r`→Absorb. Константы имён — `MxCommands.MC_*`.
+- Тесты: `KeymapShiftChordTest` (TC-4 core: двухступенчатость, caps,
+  `'>'`/`'<'`/`'C'`/`'Ю'`, префикс-таймаут/C-g-обход), `EditorMcKeysTest`
+  (четыре аккорда key+коммит, режим MC, `C-c` только EDITOR, mc не
+  биндится вне EDITOR). `:core:keys` 44/0, `:app` unit зелёный,
+  check.sh SUCCESS.
+
+### Coupling: реестр M-x атомарно с T-364
+
+AC-2 (8 команд в `forEditor` + паритет-страж) ОТЛОЖЕН до T-364: тест
+`MxCommandsTest.editor registry matches the live dispatchers exactly`
+требует диспетчер в `EditorScreen.runEditorCommand` для каждой команды
+реестра. Диспетчеры mc-команд и их исполнение (fan-out через
+`MultiCursorState` в VM) — предмет T-364. Реестр без диспетчеров ломает
+паритет (мёртвые пункты палитры), поэтому реестр + диспетчеры +
+VM-исполнение + паритет-страж лендятся атомарно в T-364. Константы
+`MxCommands.MC_*` и строки `mx_desc_mc_*` добавлены (задел). Находка
+спайка 1 (модификаторы после префикса) — в адаптере EditorScreen (T-364).
+
+### Самопроверка по AC (клавишный слой)
+
+- AC-1 (TC-4): `KeymapShiftChordTest` + `EditorMcKeysTest` ✓.
+- AC-2: отложен до T-364 (атомарно с диспетчерами).
+- AC-3: `ctrlCPrefixIsEditorOnly`, `mcMarkingCommandsAreNotBoundOutsideEditor` ✓.
+- AC-4: `:core:keys:test` 44/0, `:app:testDebugUnitTest` зелёный, check.sh SUCCESS ✓.
+
 ## Dogfood-чек-лист
 
 Не применимо (клавиши без UI-исполнения проверяются в T-364/T-365).
@@ -93,7 +129,15 @@ M (0,5–1 день)
 
 ## Точка возобновления
 
-Создан 2026-12-10 (план). Старт — по команде владельца после T-362.
+Клавишный слой готов 2026-12-10 (`f370617`): двухступенчатый chordFor,
+KeyMode.MC, биндинги EDITOR/MC, тесты (AC-1/3/4). **Остаток T-363 (AC-2)
+лендится атомарно с T-364**: реестр `forEditor` (8 команд, константы
+`MxCommands.MC_*` и строки `mx_desc_mc_*` уже есть) + диспетчеры
+`runEditorCommand` + VM-исполнение fan-out + паритет-страж
+(keymap↔registry и registry↔dispatcher). Далее T-364: MultiCursorState в
+VM, point из VM (находка 3), синхронный схлоп selection (находка 4),
+фолбэк M-4 (находка 5), модификаторы после префикса (находка 1),
+оконный контроллер, рендер fake-курсов, modeline mc:N, instrumented.
 
 ## История изменений
 
@@ -101,3 +145,4 @@ M (0,5–1 день)
 |---|---|
 | 2026-12-10 | Создан по команде владельца «распиши задачи» (P-009 accepted) |
 | 2026-12-10 | Контракт уточнён по ревью постановки S-064 (M-1): двухступенчатый резолв ctrl-коммита + символьная таблица `'>'`/`'<'`; AC-1 — caps lock-кейс |
+| 2026-12-10 | Клавишный слой реализован (`f370617`): chordFor/KeyMode.MC/биндинги/тесты, check.sh SUCCESS. AC-2 (реестр+паритет) отложен до T-364 — coupling реестр↔диспетчер (атомарно). Круги: 1. Модель: primary (qwen4-max) |

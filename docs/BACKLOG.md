@@ -43,6 +43,10 @@
   `MultiCursorState` (fan-out/коллизии/лимит), `EditorBuffer.replaceRanges`
   (один проход), маркирующие алгоритмы; TC-1…TC-3, :core:editor 416/0 —
   [T-362](tasks/T-362-mc-core-fanout.md).
+- **T-363 клавишный слой готов 2026-12-10** (`f370617`) — двухступенчатый
+  chordFor, KeyMode.MC, биндинги EDITOR/MC, тесты (AC-1/3/4); остаток
+  AC-2 (реестр M-x + паритет) лендится атомарно с T-364 (coupling
+  реестр↔диспетчер) — [T-363](tasks/T-363-mc-keys-mx.md).
 
 - **T-355/T-356 закрыты 2026-12-10** (`4a59106`, 2 круга) — keymap повестки
   `s`/`d`/RET/C-u RET + паритет M-x (S-062): [T-355](tasks/T-355-agenda-schedule-deadline.md),
