@@ -7,7 +7,7 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-10 (M84 закрыт — dogfood п.1–7 подтверждён; R-DEBT = 0).
+> Дата последнего обновления: 2026-12-10 (M84 закрыт; P-009 multiple-cursors — proposed, ждёт владельца, OQ-058; R-DEBT = 0).
 
 ## Сейчас
 
@@ -30,10 +30,10 @@
   задачи обязательны, полный гейт — на пакет и по запросу; R-REVIEW-IND;
   субагенты разрешены; маршрутизация — R-DELEG/R-ESC/R-VARIANT/R-CTX/
   R-PRE-REV/R-ARCH (модели — `.opencode/`). Долг (R-DEBT): 0.
-- **P-007 закрыт 2026-12-09:** JVM 26 с, connected ~5 мин, Maestro 43/43
-  ~19 мин (шардинг ×2, host-GPU); ревью 0/2/12 — M-1/M-2 закрыты ([отчёт](reviews/P-007-test-speedup-review.md));
-  деплой — [реестр](history/deployments.md); m-12 принят владельцем.
+- **P-007 закрыт 2026-12-09:** JVM 26 с, connected ~5 мин, Maestro 43/43 ~19 мин
+  (шардинг ×2); ревью 0/2/12 — M-1/M-2 закрыты ([отчёт](reviews/P-007-test-speedup-review.md));
   T-343: Robolectric — канон (79 JVM, connected 2 IME-теста; 506 → 427).
+- **P-009 proposed (2026-12-10):** multiple-cursors с дефолтными клавишами пакета — [пропозал](proposals/P-009-multiple-cursors.md); старт и дефолты — OQ-058, ждёт владельца.
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)
