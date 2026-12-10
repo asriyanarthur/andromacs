@@ -33,6 +33,76 @@
    shasum → строка в реестре → dogfood-чек-лист владельцу.
 5. Закрытие: архив M86, STATE/BACKLOG, отчёт пакета (круги/делегации/находки).
 
+## Фикс-круг находок ревью (R-REVIEW-IND, отчёт [M86-S-065-review.md](../reviews/M86-S-065-review.md))
+
+Ревью 2026-12-11: **0 blocker / 2 major / 12 minor**. Major и 8 minor
+исправлены до полного гейта; репродьюсеры — тесты круга, мутационный
+контроль: каждый фикс снят → red. 3 minor отложены как OQ (вне M86), один
+закрыт doc-правкой. Круг входит в T-369 (паттерн M84/M85: ревью → фиксы → гейт).
+
+- **1 (major) — чистый буфер, сохранённый после загрузки, считался
+  «отстающим»:** `loadedRevision` обновлялся только в `load()` → после
+  сохранения ревизия буфера оставалась прежней → `behind = true` → пакет шёл
+  в ФАЙЛ (буфер не dirty, undo пакета нет) либо ложно отклонялся как
+  `source_unavailable` для скана по грязному буферу. Фикс: `loadedRevision`
+  следует успешному сохранению буфера (`save()`/`MineSaved`, содержимое не
+  менялось в полёте). Побочно (S-041 FR-B5): `loadOnEnter` больше не
+  перезагружает чистый буфер после его собственного сохранения.
+- **2 (major) — DEL/insert по UTF-16-единице резали суррогатные пары:** emoji
+  → непарный суррогат → `?` в файле. Фикс: `deleteBackward` удаляет кодпоинт;
+  `insert`/`withPoint` не ставят point между половинами пары.
+- **3 — скан без токена буфера + живой dirty-буфер:** отказ `buffer_dirty`
+  (дубликаты строк проходили content guard); подсказка «сохраните буфер или
+  выполните occur из редактора».
+- **4 — mark в редактируемой строке не сдвигался** (`M-w` копировал «top
+  bod»): `occurMarkColumnAfterEdit` — маркер держится за текстом (Emacs).
+- **5 — abort в полёте apply показывал «Правки отброшены»:** `abortEdit()`
+  возвращает `Int?` (`null` — инертен), экран молчит.
+- **6 — «висячее» уведомление после ухода во время перескана:** живость
+  edit-сессии читается непосредственно перед публикацией.
+- **7 — point после abort/отказа уезжал на следующую строку:** кламп к строке
+  edit-сессии.
+- **8 — одинокий CR в строке EDITOR-скана → IAE → «ошибка записи»:** отказ
+  значением `line_unsupported` (примитив записи превратил бы CR в перенос).
+- **10 — подсветка dirty-строки по спанам скана съезжала:** спаны считаются
+  по отредактированному тексту (та же query).
+- **13 — курсор/mark/mc редактора-цели не сдвигались под дельту пакета:**
+  сдвиг через span'ы правки + `selectionRequest`.
+- **14 — сбой чтения ревизии выдавался за «ошибку записи»:** `save_error` —
+  только сбой самой записи; сбой до записи — `source_unavailable`.
+- **Справочно:** спека/ADR говорили «`C-/` в редакторе» — док-правка (undo —
+  ↶/M-x `undo`); в abort/leave-тесты добавлен `writes == 0` (AC-3).
+
+### Самопроверка фиксов (R-DISCIPLINE)
+
+| Находка | Фикс (файл) | Проверка (мутация → red) |
+|---|---|---|
+| 1 | `EditorViewModel`: `loadedRevision` после save/MineSaved | JVM `OccurEditApplierTest` +2, `EditorViewModelOccurApplyTest` +1 (ред. 1 тест) — 2 + 2 red |
+| 2 | `OccurEditState`: кодпоинтный DEL, границы пар | `:core:editor` `OccurEditStateTest` +5 — 2 + 2 red |
+| 3 | `OccurEditApplier`: `BUFFER_DIRTY` | `OccurEditApplierTest` +1 — red |
+| 4 | `OccurScreen.applyEdit` + `occurMarkColumnAfterEdit` | JVM `OccurEditRowLogicTest` +7; instrumented `editMode_markAfterPointShiftsOnInsert_mwCopiesTheWholeLine` — red |
+| 5 | VM `abortEdit(): Int?`; экран молчит | JVM `ceaseEdit_whileAnApplyIsInFlight_isInert`; instrumented `editMode_abortWhileApplyInFlight_doesNotClaimDiscard` — 1 + 1 red |
+| 6 | VM `sessionAlive()` перед публикацией | JVM `leaveDuringThePostRefusalRescan_dropsTheNotice` — red |
+| 7 | `OccurScreen`: кламп point к строке сессии | instrumented `editMode_abortKeepsPointOnTheEditedLine` — red |
+| 8 | `OccurEditApply.planApply`: `Refused(UNSUPPORTED_LINE)` | `:core:editor` `OccurEditApplyPlanTest` +1 — red; `OccurEditApplierTest` `LINE_UNSUPPORTED` |
+| 10 | `OccurScreen`: спаны dirty-строки | JVM `OccurEditRowLogicTest` +2; instrumented `editMode_spansOfADirtyRowFollowTheEditedText` — red |
+| 13 | `EditorViewModel.shiftPointForPackage` | JVM `EditorViewModelOccurApplyTest` +4 — 3 red |
+| 14 | Applier: try вокруг write; VM catch → `source_unavailable` | JVM `OccurViewModelTest` +2 — 1 + 1 red |
+
+### Отложенные (вне гейта; OQ — S-065 §16 и реестр OPEN-QUESTIONS)
+
+- **9** — аппаратные key-события: символ по таблице раскладки, не
+  `getUnicodeChar` (не-US раскладки/Caps Lock/AltGr) — слой S-060, UK
+  владельца шлёт коммиты IME — **OQ-S065-6**.
+- **11** — файловый путь apply вне общего `mirrorMutex`; `SAVE_ERROR` после
+  recovery-копии — системный вопрос save-pipeline (паттерн
+  `MirrorPlanningRepository`) — **OQ-S065-5**.
+- **12** — невалидный UTF-8 вне dirty-строк переписывается через U+FFFD —
+  дефолт «источник — валидный UTF-8» (S-065 §9) — **OQ-S065-4**.
+- Наблюдение: `EmacsMotion` `C-b`/`C-f` считают UTF-16-единицы во всех
+  списочных поверхностях (данные occur-edit не портятся) — **OQ-S065-7**;
+  `OccurEditKeysTest.mutation_*` — слабый контроль (не дефект продукта).
+
 ## Acceptance criteria
 
 - AC-1…AC-7 S-065 подтверждены прогонами и владельцем.
@@ -97,8 +167,12 @@ M (1 день)
 ## Точка возобновления
 
 Стартовал 2026-12-11 (команда владельца). Порядок — § «Описание работы»
-п.1–5; прогресс фиксируется строками в § «История изменений» и здесь:
-что сделано / что дальше. Контур (эмулятор, демоны) запущен.
+п.1–5; прогресс — § «История изменений» и здесь. Контур (эмулятор, демоны)
+запущен. **Сделано:** п.1 (флоу 111, авторский прогон PASS), перф-проба
+(S-065 §10), п.3 ревью пакета (0/2/12) → фикс-круг (major ×2 + minor ×8,
+тесты red→green, мутационный контроль 15/15, `check.sh` SUCCESS — `:app`
+JVM 1575/0). **Дальше:** повторное ревью фиксов → полный гейт (п.2) →
+деплой (п.4) → закрытие M86 (п.5).
 
 ## История изменений
 
@@ -110,3 +184,4 @@ M (1 день)
 | 2026-12-11 | T-368 закрыт: чек-лист п.1/п.2 уточнён — undo в редакторе = ↶/M-x `undo` (клавиша `C-/` не связана), «файл не открыт» = буфер редактора не жив в сессии (иначе правки идут в буфер); урок матчера для флоу TC-6 — в T-368 § Результат |
 | 2026-12-11 | Старт (primary glm-5.4): команда владельца «сожми контекст и приступи к следующей задаче из тех которые можно взять» (после T-375); статус `in-progress` |
 | 2026-12-11 | П.1: Maestro-флоу **№111** (`111_occur_edit.yaml`: abort, apply в файл ×2 — второй без ложного stale, apply в буфер редактора, undo-пакет); авторский прогон `--only 00,111` PASS (2 круга: pre-fill regex-диалога → `eraseText`). Перф-проба `OccurScreenTest.perfProbe_thousandRows_fiftyEdits_oneFileWrite` (полнота 533 → 534). Ревью пакета R-REVIEW-IND: [M86-S-065-review.md](../reviews/M86-S-065-review.md) — **0 blocker / 2 major / 12 minor** → фикс-круг до полного гейта |
+| 2026-12-11 | Фикс-круг ревью (primary glm-5.4): major 1/2 + minor 3/4/5/6/7/8/10/13/14 исправлены (JVM +22, instrumented +4, мутационный контроль 15/15 red→green); 9/11/12 → OQ-S065-4…7; док-правка «`C-/`» (S-065, ADR-0026); visual occur-edit light/dark (TC-7); `check.sh` SUCCESS. Далее: повторное ревью → полный гейт |
