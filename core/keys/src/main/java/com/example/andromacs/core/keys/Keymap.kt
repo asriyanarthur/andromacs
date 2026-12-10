@@ -12,8 +12,10 @@ data class Chord(
 )
 
 /** Режим поверхности (S-060 FR-5); PANEL — форвардер полей панелей (FR-6).
- *  MC — потомок EDITOR на время multiple-cursors-mode (S-064 FR-3, T-363). */
-enum class KeyMode { AGENDA, OUTLINE, OCCUR, CLOCKTABLE, SEARCH, VERSION, EDITOR, PANEL, MC }
+ *  MC — потомок EDITOR на время multiple-cursors-mode (S-064 FR-3, T-363).
+ *  OCCUR_EDIT — редактирование строк *Occur* (S-065 FR-1/FR-3, T-367):
+ *  голые символы — self-insert, движения-хорды наследуются от root. */
+enum class KeyMode { AGENDA, OUTLINE, OCCUR, CLOCKTABLE, SEARCH, VERSION, EDITOR, PANEL, MC, OCCUR_EDIT }
 
 /** Что привязано к аккорду: команда, префиксная карта или поглощение. */
 sealed interface Binding {

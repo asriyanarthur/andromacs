@@ -61,6 +61,16 @@ class KeyHostView(
         normalizer.reset()
     }
 
+    /**
+     * Перехват ЦЕЛОГО IME-коммита (S-065 FR-2, T-367): occur-edit обрезает
+     * вставку по первый `\n` на целом коммите, а не посимвольно. `true` —
+     * коммит обработан поверхностью, нормализатор не вызывается. Хост
+     * вызывает перехват ТОЛЬКО вне окна модификаторов (хорды ЙЦУКЕН идут
+     * прежним путём); контроллер дополнительно гасит его при активном
+     * префиксе/панели. `null` — поведение прежних поверхностей не меняется.
+     */
+    var onRawCommit: ((CharSequence) -> Boolean)? = null
+
     // --- аппаратный путь ----------------------------------------------------
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -137,7 +147,7 @@ class KeyHostView(
         return object : BaseInputConnection(this, false) {
 
             override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
-                offerCommit(text)
+                offerImeCommit(text)
                 return true
             }
 
@@ -170,6 +180,16 @@ class KeyHostView(
 
     internal fun offerCommit(text: CharSequence) {
         emit(normalizer.offer(RawEvent.Commit(text)))
+    }
+
+    /** Путь `commitText` (T-367): перехват целого коммита вне окна хорды. */
+    internal fun offerImeCommit(text: CharSequence) {
+        val intercept = onRawCommit
+        if (intercept != null) {
+            val mods = normalizer.currentMods()
+            if (!mods.ctrl && !mods.alt && !mods.meta && intercept(text)) return
+        }
+        offerCommit(text)
     }
 
     internal fun offerDelete(beforeLength: Int, afterLength: Int) {

@@ -57,6 +57,12 @@
     <string name="occur_cancel">Отмена</string>
     <string name="occur_loading">Ищем…</string>
     <string name="occur_unavailable">Результаты недоступны — выполните occur снова</string>
+    <!-- occur-edit (T-367, S-065 FR-1/FR-4/FR-6, §7) -->
+    <string name="occur_edit_modeline">Occur-Edit · %1$d</string>
+    <string name="occur_edit_hint">Editing: C-c C-c применить, C-c C-k отменить</string>
+    <string name="occur_edit_aborted">Правки отброшены</string>
+    <string name="occur_edit_empty">Нет строк для редактирования</string>
+    <string name="occur_edit_apply_pending">Применение правок пока не доступно</string>
 
     <!-- Clocktable (T-258, S-045 FR-C2, §7): диалог scope/block и буфер *Clocktable*. -->
     <string name="clocktable_dialog_title">Таблица времени (org-clocktable)</string>

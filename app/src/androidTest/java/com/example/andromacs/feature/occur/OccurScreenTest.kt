@@ -73,6 +73,8 @@ import com.example.andromacs.feature.outline.OutlineLoadResult
 import com.example.andromacs.feature.outline.OutlineRoute
 import com.example.andromacs.ui.edit.KillRing
 import com.example.andromacs.ui.keys.assertHostNotFocused
+import com.example.andromacs.ui.keys.performCyrillicChord
+import com.example.andromacs.ui.keys.performImeText
 import com.example.andromacs.ui.keys.performKeyInput
 import com.example.andromacs.ui.keys.verticalScrollValue
 import com.example.andromacs.ui.navigation.BackSignals
@@ -1575,5 +1577,395 @@ class OccurScreenTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("occur-no-mark").assertIsDisplayed()
         composeRule.runOnIdle { assertNull(killRing.head()) }
+    }
+
+    // ------------------------------------------------------------------
+    // S-065 (T-367): occur-edit — вход, набор, обрезка/no-join, тап,
+    // выходы, dirty-индикатор/modeline, find по отредактированному тексту.
+    // Клавиши — только инъекция KeyInput (FR-8, S-060 FR-11).
+    // ------------------------------------------------------------------
+
+    /** Вход в edit-режим клавишей `e` (FR-1). */
+    private fun enterEdit() {
+        performKeyInput(KeyCode.E)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-edit-indicator").assertIsDisplayed()
+    }
+
+    private fun rowText(tag: String): String =
+        composeRule.onNodeWithTag(tag, useUnmergedTree = true)
+            .onChildren()
+            .fetchSemanticsNodes()
+            .flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }
+            .joinToString("") { it.text }
+
+    private fun dirtyMarker(line: Int) =
+        composeRule.onNodeWithTag("occur-edit-row-$line", useUnmergedTree = true)
+
+    @Test
+    fun editMode_eEnters_modelineAndHint() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        composeRule.onNodeWithTag("occur-edit-indicator").assertDoesNotExist()
+
+        enterEdit()
+        composeRule.onNodeWithTag("occur-edit-indicator")
+            .assertTextContains("Occur-Edit", substring = true)
+        composeRule.onNodeWithTag("occur-edit-hint").assertIsDisplayed()
+        // Подсказка входа — стиль Emacs message (S-065 §7).
+        composeRule.onNodeWithTag("occur-edit-hint")
+            .assertTextContains("C-c C-c", substring = true)
+    }
+
+    @Test
+    fun editMode_imeCommitInsertsAtPoint_dirtyMarkerAndCount() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+
+        performImeText("X")
+        composeRule.waitForIdle()
+        assertTrue("Xtop body", rowText("occur-match-1").contains("Xtop body"))
+        // dirty-маркер только у изменённой строки; modeline считает dirty.
+        dirtyMarker(1).assertIsDisplayed()
+        dirtyMarker(3).assertDoesNotExist()
+        composeRule.onNodeWithTag("occur-edit-indicator")
+            .assertTextContains("1", substring = true)
+    }
+
+    @Test
+    fun editMode_hardwareBareLettersAreText_notMotions() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+
+        // Голые n/p — текст (FR-3), point не уходит на другую строку.
+        performKeyInput(KeyCode.N)
+        performKeyInput(KeyCode.P)
+        composeRule.waitForIdle()
+        assertTrue(rowText("occur-match-1").contains("nptop body"))
+        composeRule.onNodeWithTag("occur-match-1").assertIsSelected()
+        composeRule.onNodeWithTag("occur-match-3").assertIsNotSelected()
+    }
+
+    @Test
+    fun editMode_newlineTruncated_backspaceNoJoin() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+
+        // RET/коммит '\n' в конце строки — обрезка (FR-2), режим жив.
+        performKeyInput(KeyCode.E, ctrl = true)
+        performKeyInput(KeyCode.ENTER)
+        performImeText("\n")
+        composeRule.waitForIdle()
+        assertTrue(rowText("occur-match-1").contains("top body"))
+        composeRule.onNodeWithTag("occur-edit-indicator").assertIsDisplayed()
+        // Многострочный коммит вставляется до первого \n.
+        performKeyInput(KeyCode.A, ctrl = true)
+        performImeText("ab\ncd")
+        composeRule.waitForIdle()
+        assertTrue(rowText("occur-match-1").contains("abtop body"))
+        // Backspace в начале строки НЕ склеивает (ADR-0026 п.4).
+        performKeyInput(KeyCode.A, ctrl = true)
+        performKeyInput(KeyCode.BACKSPACE)
+        composeRule.waitForIdle()
+        assertTrue(rowText("occur-match-1").contains("abtop body"))
+        composeRule.onNodeWithTag("occur-match-3").assertIsDisplayed()
+        // Обычный Backspace внутри строки работает: «abtop body», point
+        // после C-f в колонке 1 — удаляется 'a' → «btop body».
+        performKeyInput(KeyCode.F, ctrl = true)
+        performKeyInput(KeyCode.BACKSPACE)
+        composeRule.waitForIdle()
+        assertTrue(rowText("occur-match-1").contains("btop body"))
+    }
+
+    @Test
+    fun editMode_motionChordsMovePoint_typingEditsSecondLine() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+
+        performKeyInput(KeyCode.N, ctrl = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-match-3").assertIsSelected()
+        performImeText("Z")
+        composeRule.waitForIdle()
+        assertTrue(rowText("occur-match-3").contains("Zchild body"))
+        dirtyMarker(3).assertIsDisplayed()
+        dirtyMarker(1).assertDoesNotExist()
+    }
+
+    @Test
+    fun editMode_abortDiscardsAndExits() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+        performImeText("X")
+        composeRule.waitForIdle()
+
+        // C-c C-k (FR-6): отброс + выход в read-only.
+        performKeyInput(KeyCode.C, ctrl = true)
+        performKeyInput(KeyCode.K, ctrl = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-edit-indicator").assertDoesNotExist()
+        dirtyMarker(1).assertDoesNotExist()
+        assertTrue(rowText("occur-match-1").contains("top body"))
+        composeRule.onNodeWithTag("occur-edit-message").assertIsDisplayed()
+        // read-only снова принимает движения голыми n/p.
+        performKeyInput(KeyCode.N)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-match-3").assertIsSelected()
+    }
+
+    @Test
+    fun editMode_ctrlGKeepsModeAlive() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+        performImeText("X")
+        composeRule.waitForIdle()
+
+        performKeyInput(KeyCode.G, ctrl = true)
+        composeRule.waitForIdle()
+        // C-g — keyboard-quit (префикс/mark), режим жив (FR-1).
+        composeRule.onNodeWithTag("occur-edit-indicator").assertIsDisplayed()
+        assertTrue(rowText("occur-match-1").contains("Xtop body"))
+    }
+
+    @Test
+    fun editMode_ceaseSeamKeepsModeAndEdits() {
+        // T-367 seam: apply подключается в T-368 — режим жив, правки не
+        // теряются молча, подсказка показана.
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+        performImeText("X")
+        composeRule.waitForIdle()
+
+        performKeyInput(KeyCode.C, ctrl = true)
+        performKeyInput(KeyCode.C, ctrl = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-edit-message").assertIsDisplayed()
+        composeRule.onNodeWithTag("occur-edit-indicator").assertIsDisplayed()
+        assertTrue(rowText("occur-match-1").contains("Xtop body"))
+    }
+
+    @Test
+    fun editMode_findSearchesEditedText() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+        performImeText("X")
+        composeRule.waitForIdle()
+
+        // C-s — наследованный поиск; корпус — отображаемый текст (ред. F-7).
+        performKeyInput(KeyCode.S, ctrl = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-find-bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("occur-find-input").performTextInput("Xtop")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-find-count").assertTextEquals("1/1")
+        // Режим переживает поиск; закрытие панели — буквы снова правят.
+        performKeyInput(KeyCode.G, ctrl = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-edit-indicator").assertIsDisplayed()
+    }
+
+    @Test
+    fun editMode_mwCopiesEditedRegion() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+        performImeText("X")
+        composeRule.waitForIdle()
+
+        // Регион от point (после X) до конца строки — копия ОТРЕДАКТИРОВАННОГО
+        // текста (FR-2): «top body», не «Xtop body».
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        performKeyInput(KeyCode.E, ctrl = true)
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals("top body", killRing.head()) }
+    }
+
+    @Test
+    fun editMode_tapPlacesPointInsideLine_noJump() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+
+        // Одиночный тап по второй строке ставит point внутри неё (FR-4,
+        // урок T-315); двойной тап в edit-режиме инертен (контракт T-367).
+        composeRule.onNodeWithTag("occur-match-3").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onNodeWithTag("occur-match-3").fetchSemanticsNode()
+                .config.getOrElse(SemanticsProperties.Selected) { false }
+        }
+        performImeText("Z")
+        composeRule.waitForIdle()
+        assertTrue(rowText("occur-match-3").contains("Z"))
+        dirtyMarker(3).assertIsDisplayed()
+        composeRule.onNodeWithTag("occur-count").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("occur-match-1").performTouchInput { doubleClick() }
+        composeRule.waitForIdle()
+        // Прыжка нет — экран occur жив, режим жив.
+        composeRule.onNodeWithTag("occur-count").assertIsDisplayed()
+        composeRule.onNodeWithTag("occur-edit-indicator").assertIsDisplayed()
+    }
+
+    @Test
+    fun readOnly_ctrlCCtrlCJumpsToOccurrence() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        // FR-1: C-c C-c в read-only — прыжок как RET (паритет Emacs).
+        performKeyInput(KeyCode.N)
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.C, ctrl = true)
+        performKeyInput(KeyCode.C, ctrl = true)
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("outline-row-2").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun readOnly_ctrlCUndefinedKey_prefixDies() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+
+        // C-c C-k в read-only — «undefined key» (T-313): ничего не происходит.
+        performKeyInput(KeyCode.C, ctrl = true)
+        performKeyInput(KeyCode.K, ctrl = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-edit-indicator").assertDoesNotExist()
+        composeRule.onNodeWithTag("occur-count").assertIsDisplayed()
+        // Префикс умер — `e` снова входит в edit.
+        enterEdit()
+    }
+
+    @Test
+    fun editMode_newOccurWithDifferentQuery_discardsEdits() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+        performImeText("X")
+        composeRule.waitForIdle()
+
+        // FR-7: новый запуск occur (другой запрос) отбрасывает правки.
+        // Снапшот заменяется напрямую через реестр (паттерн харнесса
+        // newOccurSnapshot_recomputesFind…: диалог occur живёт в outline/
+        // editor-маршрутах, не на экране *Occur*).
+        val replacement = OccurSnapshot(
+            sourcePath = "home.org",
+            sourceView = BufferView.OUTLINE,
+            query = "child",
+            matches = listOf(OccurMatch(3, "child body", listOf(SearchHighlightSpan(0, 5)))),
+            truncated = false,
+            sourceRevision = 5L,
+        )
+        composeRule.runOnUiThread { registry.setOccur(replacement) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-edit-indicator").assertDoesNotExist()
+        composeRule.onNodeWithTag("occur-match-1").assertDoesNotExist()
+        assertTrue(rowText("occur-match-3").contains("child body"))
+    }
+
+    @Test
+    fun editMode_markClampsWhenLineShrinks() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+
+        // mark в конце строки (8), point уходит влево и удаляет 3 символа:
+        // «top body» → «toody» (len 5); mark клампится к концу строки (5),
+        // регион [2,5) = 3 СИМВОЛА (контракт T-367/FR-2).
+        performKeyInput(KeyCode.E, ctrl = true)
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        repeat(3) { performKeyInput(KeyCode.B, ctrl = true) }
+        repeat(3) { performKeyInput(KeyCode.BACKSPACE) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-mark-modeline").assertIsDisplayed()
+        composeRule.onNodeWithTag("occur-mark-modeline")
+            .assertTextContains("3", substring = true)
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals("ody", killRing.head()) }
+    }
+
+    @Test
+    fun editMode_cyrillicCtrlCommitsResolveCommands_bareCommitIsText() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+
+        // ЙЦУКЕН-хорда через окно (спайк T-361): DOWN Ctrl → commit 'с' → UP.
+        // C-c C-c — команда (seam), НЕ текст; окно модификаторов гасит перехват.
+        performCyrillicChord('с')
+        performCyrillicChord('с')
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-edit-message").assertIsDisplayed()
+        composeRule.onNodeWithTag("occur-edit-indicator").assertIsDisplayed()
+        // Голый ЙЦУКЕН-коммит вне окна — текст ОРИГИНАЛЬНЫМ символом.
+        performImeText("т")
+        composeRule.waitForIdle()
+        assertTrue(rowText("occur-match-1").contains("тtop body"))
+    }
+
+    @Test
+    fun editMode_leaveAndReturn_discardsEdits() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+        performImeText("X")
+        composeRule.waitForIdle()
+
+        // Уход с экрана (✕) — FR-7 отброс; возврат через drawer находит
+        // read-only occur с оригинальными текстами (снапшот тот же).
+        composeRule.onNodeWithTag("occur-close").performClick()
+        composeRule.waitForIdle()
+        waitOutline()
+        openDrawer()
+        composeRule.onNodeWithTag("drawer-buffer-occur").performClick()
+        composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == false }
+        waitOccurList()
+        composeRule.onNodeWithTag("occur-edit-indicator").assertDoesNotExist()
+        assertTrue(rowText("occur-match-1").contains("top body"))
+        dirtyMarker(1).assertDoesNotExist()
     }
 }

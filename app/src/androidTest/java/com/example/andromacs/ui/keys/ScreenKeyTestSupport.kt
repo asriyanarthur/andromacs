@@ -83,10 +83,12 @@ fun performCyrillicChord(char: Char, ctrl: Boolean = true, alt: Boolean = false)
 /**
  * IME-коммит через настоящий View-хост (T-328) — эквивалент бывшего
  * `onNodeWithTag("agenda-ime-field").performTextInput(...)`.
+ * T-367: путь `commitText` (перехват целого коммита occur-edit, FR-2);
+ * вне edit-режима поведение прежне (посимвольная нормализация).
  */
 fun performImeText(text: String) {
     val host = KeyHostRegistry.current() ?: error("нет активного KeyHost")
-    host.view?.offerCommit(text)
+    host.view?.offerImeCommit(text)
 }
 
 /** Фокус классического View, опубликованный семантикой [KeyHostFocus]. */

@@ -120,6 +120,31 @@ class KeyHostController(val screen: String, initialKeymap: Keymap) {
     /** `false` — журнал пишут сами обработчики поверхности (повестка). */
     var journalCommands: Boolean = true
     var onCommand: (name: String, source: InputSource) -> Unit = { _, _ -> }
+
+    /**
+     * Hook несвязанного ввода (S-065 FR-3, T-367): self-insert OCCUR_EDIT.
+     * Вызывается на [Resolution.Unbound] ВНЕ активного префикса («undefined
+     * key» префикса текст не вставляет) и вне panelOwned (панель владеет
+     * вводом). `null` — поведение прежних поверхностей не меняется.
+     */
+    var onUnboundInput: ((KeyInput) -> Unit)? = null
+
+    /**
+     * Hook ЦЕЛОГО IME-коммита (S-065 FR-2, T-367): occur-edit вставляет коммит
+     * одной операцией (обрезка по первый `\n` — на целом коммите). Вызывается
+     * вне активного префикса и панели; окно модификаторов гасит перехват в
+     * [KeyHostView] (хорды ЙЦУКЕН — прежний путь). `null` — путь прежний.
+     */
+    var onCommitText: ((String) -> Unit)? = null
+
+    /** Перехват коммита из [KeyHostView]: `true` — коммит обработан hook'ом. */
+    internal fun handleRawCommit(text: CharSequence): Boolean {
+        val handler = onCommitText ?: return false
+        if (panelOwned) return false
+        if (pending?.active(SystemClock.elapsedRealtime()) == true) return false
+        handler(text.toString())
+        return true
+    }
     var pending: PendingPrefix? = null
     var view: KeyHostView? = null
 
@@ -134,6 +159,7 @@ class KeyHostController(val screen: String, initialKeymap: Keymap) {
 
     fun inject(input: KeyInput): Resolution {
         val now = SystemClock.elapsedRealtime()
+        val prefixActive = pending?.active(now) == true
         val effective = when {
             panelOwned -> panelKeymap
             // Коммиты IME — через свой слой (легаси-псевдонимы T-328);
@@ -150,7 +176,11 @@ class KeyHostController(val screen: String, initialKeymap: Keymap) {
                 onCommand(resolution.name, input.source)
             }
             is Resolution.Prefix -> pending = PendingPrefix(resolution.map, now)
-            Resolution.Unbound -> pending = null
+            Resolution.Unbound -> {
+                pending = null
+                // T-367: self-insert(edit) — только вне префикса/панели.
+                if (!prefixActive && !panelOwned) onUnboundInput?.invoke(input)
+            }
         }
         return resolution
     }
@@ -334,6 +364,8 @@ fun KeyHost(
             KeyHostView(context) { input -> controller.inject(input) }
                 .also { view ->
                     view.setOnFocusChangeListener { _, focused -> hostHasFocus = focused }
+                    // T-367: перехват целого коммита (occur-edit FR-2).
+                    view.onRawCommit = { text -> controller.handleRawCommit(text) }
                     controller.view = view
                 }
         },

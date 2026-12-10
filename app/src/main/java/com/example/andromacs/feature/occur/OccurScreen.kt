@@ -1,5 +1,8 @@
 package com.example.andromacs.feature.occur
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -29,6 +32,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -51,6 +55,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -70,6 +75,7 @@ import kotlinx.coroutines.launch
 import com.example.andromacs.R
 import com.example.andromacs.core.editor.EmacsMotion
 import com.example.andromacs.core.editor.ListBuffer
+import com.example.andromacs.core.editor.OccurEditState
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OccurMatch
 import com.example.andromacs.core.parser.SearchHighlightSpan
@@ -83,9 +89,12 @@ import com.example.andromacs.core.keys.Binding
 import com.example.andromacs.core.keys.Chord
 import com.example.andromacs.core.keys.InputSource
 import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.core.keys.KeyInput
 import com.example.andromacs.core.keys.KeyMode
 import com.example.andromacs.core.keys.Keymap
 import com.example.andromacs.core.keys.Keymaps
+import com.example.andromacs.core.keys.Layouts
+import com.example.andromacs.core.keys.PrefixMap
 import com.example.andromacs.ui.keys.KeyHost
 import com.example.andromacs.ui.keys.KeyHostController
 import com.example.andromacs.ui.keys.PageScroll
@@ -165,6 +174,9 @@ fun OccurRoute(
         factory = OccurViewModel.factory(registry, repository),
     )
     val state by viewModel.state.collectAsState()
+    // S-065 (T-367): edit-состояние живёт в VM (поворот сохраняет правки,
+    // ред. F-9); экран получает его с операциями-колбэками (stateless-паттерн).
+    val editState by viewModel.editState.collectAsState()
     // FR-O7: one record per screen showing; `screen` is the source view
     // (outline/editor) — never the query or the match texts.
     LaunchedEffect(Unit) {
@@ -175,6 +187,17 @@ fun OccurRoute(
                 "screen" to (registry.occur.value?.sourceView?.name?.lowercase() ?: "none"),
             ),
         )
+    }
+    // S-065 FR-7 (T-367): уход с экрана отбрасывает правки occur-edit.
+    // Поворот/uimode-пересоздание — НЕ уход: isChangingConfigurations=true,
+    // состояние живёт в activity-scoped VM (ред. F-9).
+    val routeContext = LocalContext.current
+    DisposableEffect(Unit) {
+        onDispose {
+            if (routeContext.findActivity()?.isChangingConfigurations != true) {
+                viewModel.discardEditsOnLeave()
+            }
+        }
     }
     OccurScreen(
         state = state,
@@ -195,6 +218,12 @@ fun OccurRoute(
         onOpenAgenda = onOpenAgenda,
         onProjectReplace = onProjectReplace,
         killRing = killRing,
+        editState = editState,
+        editStateLive = { viewModel.editState.value },
+        onEnterEdit = viewModel::enterEdit,
+        onUpdateEdit = viewModel::updateEdit,
+        onAbortEdit = viewModel::abortEdit,
+        onCeaseEdit = viewModel::ceaseEdit,
         modifier = modifier,
     )
 }
@@ -257,10 +286,28 @@ fun OccurScreen(
     onProjectReplace: ((Boolean) -> Unit)? = null,
     /** S-061 (T-353): общий kill-ring приложения для `M-w` (внедряемый, T-322). */
     killRing: KillRing? = null,
+    /** S-065 (T-367): edit-состояние VM — единственный владелец текстов
+     *  (`null` — read-only occur). */
+    editState: OccurEditState? = null,
+    /** Живое чтение edit-состояния VM для обработчиков: серия клавиш обгоняет
+     *  рекомпозицию (урок T-353) — композиционная проекция отстаёт. */
+    editStateLive: () -> OccurEditState? = { editState },
+    /** Вход в edit-режим (VM.enterEdit); `false` — нет снапшота/пустой. */
+    onEnterEdit: (Int?, Int) -> Boolean = { _, _ -> false },
+    /** Публикация результата чистой операции (VM.updateEdit). */
+    onUpdateEdit: (OccurEditState) -> Unit = {},
+    /** `C-c C-k` (VM.abortEdit): число отброшенных dirty-строк. */
+    onAbortEdit: () -> Int = { 0 },
+    /** `C-c C-c` (VM.ceaseEdit): `true` — режим вышел (apply — T-368). */
+    onCeaseEdit: () -> Boolean = { false },
     modifier: Modifier = Modifier,
 ) {
     val closeLabel = stringResource(R.string.drawer_buffer_close)
     val drawerLabel = stringResource(R.string.drawer_open)
+    // S-065 (T-367): сообщения edit-режима (lint: stringResource, не context).
+    val editEmptyMessage = stringResource(R.string.occur_edit_empty)
+    val editAbortedMessage = stringResource(R.string.occur_edit_aborted)
+    val editApplyPendingMessage = stringResource(R.string.occur_edit_apply_pending)
 
     // ------------------------------------------------------------------
     // Inplace find over the match texts (S-041 FR-O10 ред. M54 dogfood-2,
@@ -281,16 +328,24 @@ fun OccurScreen(
         if (!findOpen) findQuery = ""
     }
     val snapshot = (state as? OccurUiState.Ready)?.snapshot
+    // S-065 (T-367): edit-состояние VM — единственный владелец текстов в
+    // OCCUR_EDIT; find-панель ищет по ОТОБРАЖАЕМЫМ текстам (ред. F-7).
+    // currentEditState — живое значение для обработчиков (серия клавиш
+    // обгоняет рекомпозицию, урок T-353).
+    val currentEditState by rememberUpdatedState(editState)
+    val editing = editState != null
+    val findCorpus: List<String> =
+        editState?.texts ?: snapshot?.matches?.map { it.text } ?: emptyList()
     val findComputation: Pair<List<OccurFindMatch>, String?> =
-        remember(snapshot, findQuery, findRegexMode) {
-            if (snapshot == null || findQuery.isBlank()) {
+        remember(findCorpus, findQuery, findRegexMode) {
+            if (findCorpus.isEmpty() || findQuery.isBlank()) {
                 emptyList<OccurFindMatch>() to null
             } else {
                 val matches = ArrayList<OccurFindMatch>()
                 var regexError: String? = null
-                snapshot.matches.forEachIndexed { index, match ->
+                findCorpus.forEachIndexed { index, text ->
                     val ranges: List<IntRange> = if (findRegexMode) {
-                        when (val result = RegexFind.matches(match.text, findQuery)) {
+                        when (val result = RegexFind.matches(text, findQuery)) {
                             is FindResult.Found -> result.ranges
                             is FindResult.InvalidRegex -> {
                                 regexError = result.message
@@ -298,7 +353,7 @@ fun OccurScreen(
                             }
                         }
                     } else {
-                        TextFind.matches(match.text, findQuery)
+                        TextFind.matches(text, findQuery)
                     }
                     for (range in ranges) {
                         matches += OccurFindMatch(rowIndex = index, range = range)
@@ -309,7 +364,7 @@ fun OccurScreen(
         }
     val findMatches = findComputation.first
     val findRegexError = findComputation.second
-    var currentIndex by remember(snapshot, findQuery, findRegexMode) { mutableStateOf(0) }
+    var currentIndex by remember(findCorpus, findQuery, findRegexMode) { mutableStateOf(0) }
     val currentMatch = findMatches.getOrNull(currentIndex)
     val matchesByRow = remember(findMatches) { findMatches.groupBy { match -> match.rowIndex } }
     // FR-O10; ред. S-043 FR-5 (T-254, T-262): the list scrolls to the row of the
@@ -415,14 +470,20 @@ fun OccurScreen(
     // (`ui.occur.key`, `ui.mx.open screen=occur`), формат прежний.
     val pageScope = rememberCoroutineScope()
     val occurKm = remember { occurKeymap() }
+    // S-065 FR-1/FR-3 (T-367): карта edit-режима — голые символы не команды.
+    val occurEditKm = remember { occurEditKeymap() }
     val hostController = remember { KeyHostController("occur", occurKm) }
 
     // --- S-061 (T-353): буферная модель *Occur* ------------------------------
     // Буфер = тексты строк снапшота (1 match = 1 строка буфера; номер строки —
     // вне буфера, как колонка времени повестки). Пересборка только при смене
     // снапшота (NFR-1). Point/mark hoisted в экране (паттерн outline T-352).
-    val buffer = remember(snapshot) {
-        ListBuffer(snapshot?.matches?.map { it.text } ?: emptyList())
+    // S-065 FR-2 (T-367): в OCCUR_EDIT буфер пересобирается из отредактированных
+    // текстов на каждое изменение текста (исключение из S-061 FR-2, снапшот
+    // ≤1000 строк); ключ — структурное равенство текстов, движения point
+    // (withPoint) буфер не пересобирают.
+    val buffer = remember(snapshot, editState?.texts) {
+        ListBuffer(editState?.texts ?: snapshot?.matches?.map { it.text } ?: emptyList())
     }
     // Ревью T-353 D-2 (класс D-4 T-352): pageCursor читает проекцию ПОСЛЕ
     // анимации — данные за это время могли пересобраться.
@@ -438,10 +499,21 @@ fun OccurScreen(
         }
     }
     // S-061 §8: смена снапшота пересобирает буфер — point клампится, mark снят.
+    // В edit-режиме пересборка идёт от правок (T-367): point/mark ведёт
+    // applyEdit, сброс здесь не нужен.
     LaunchedEffect(buffer) {
-        point = buffer.clamp(point)
-        mark = null
-        goalColumn = null
+        if (currentEditState == null) {
+            point = buffer.clamp(point)
+            mark = null
+            goalColumn = null
+        }
+    }
+    // T-367: point.edit следует за VM-состоянием — вход и поворот (правки
+    // живут в VM, ред. F-9); на правках идемпотентен с applyEdit.
+    LaunchedEffect(editing, buffer) {
+        val es = currentEditState ?: return@LaunchedEffect
+        val row = es.matches.indexOfFirst { it.line == es.pointLine }
+        if (row >= 0) point = buffer.offsetOf(row, es.pointColumn)
     }
     val regionBounds = remember(mark, point) {
         mark?.let { m -> minOf(m, point) to maxOf(m, point) }
@@ -449,14 +521,115 @@ fun OccurScreen(
     val regionChars = regionBounds?.let { it.second - it.first }
     val clipboard = LocalClipboardManager.current
 
+    // --- S-065 (T-367): occur-edit — ввод, правки, вход/выходы ---------------
+    // Подсказка входа и сообщения (abort/seam/пустой снапшот) — авто-скрытие
+    // 3 с, паттерн noMarkBanner.
+    var editHint by remember { mutableStateOf(false) }
+    LaunchedEffect(editHint) {
+        if (editHint) {
+            delay(3000)
+            editHint = false
+        }
+    }
+    var editMessage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(editMessage) {
+        if (editMessage != null) {
+            delay(3000)
+            editMessage = null
+        }
+    }
+
+    /**
+     * Живой буфер edit-операций: тексты VM, не композиционный remember —
+     * серия клавиш обгоняет рекомпозицию (урок T-353). Вне edit — прежний
+     * буфер снапшота.
+     */
+    fun liveBuffer(): ListBuffer =
+        editStateLive()?.let { ListBuffer(it.texts) } ?: buffer
+
+    /** Синхронизация point экрана → OccurEditState (до операции/после движения). */
+    fun syncEditPoint(buf: ListBuffer) {
+        val es = editStateLive() ?: return
+        if (buf.lineCount == 0) return
+        val pos = buf.positionOf(point)
+        val line = es.matches.getOrNull(pos.row)?.line ?: return
+        onUpdateEdit(es.withPoint(line, pos.col))
+    }
+
+    /**
+     * Правка строки под point (FR-2): withPoint ДО операции, point/mark ПОСЛЕ
+     * ведутся синхронно; mark внутри изменённой строки клампится к её концу,
+     * в остальных — пересчитывается под сдвиг offset'ов (контракт T-367).
+     */
+    fun applyEdit(op: (OccurEditState) -> OccurEditState) {
+        val es = editStateLive() ?: return
+        val buf = ListBuffer(es.texts)
+        if (buf.lineCount == 0) return
+        val pos = buf.positionOf(point)
+        val line = es.matches.getOrNull(pos.row)?.line ?: return
+        val oldMark = mark
+        val updated = op(es.withPoint(line, pos.col))
+        onUpdateEdit(updated)
+        val newBuf = ListBuffer(updated.texts)
+        val newRow = updated.matches.indexOfFirst { it.line == updated.pointLine }
+        if (newRow >= 0) point = newBuf.offsetOf(newRow, updated.pointColumn)
+        mark = oldMark?.let { m ->
+            val mp = buf.positionOf(m)
+            val col = if (mp.row == pos.row) minOf(mp.col, newBuf.lineLength(mp.row)) else mp.col
+            newBuf.offsetOf(mp.row, col)
+        }
+        goalColumn = null
+        // Автоскролл: строка под point видна (паттерн movePoint).
+        if (newRow >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == newRow }) {
+            pageScope.launch { listState.animateScrollToItem(newRow) }
+        }
+    }
+
+    /** Self-insert голых key-событий (FR-3): charFor; коммиты — onCommitText. */
+    fun editSelfInsert(input: KeyInput) {
+        val ch = selfInsertChar(input) ?: return
+        applyEdit { it.insert(ch.toString()) }
+    }
+
+    /** `e` (FR-1): вход в edit-режим; пустой снапшот инертен с подсказкой (§8). */
+    fun enterEditMode() {
+        if (editing) return
+        val buf = buffer
+        val row = buf.rowOf(point)
+        val line = snapshot?.matches?.getOrNull(row)?.line
+        val col = point - buf.lineStartOffset(row)
+        if (onEnterEdit(line, col)) {
+            editHint = true
+        } else if (state is OccurUiState.Empty) {
+            editMessage = editEmptyMessage
+        }
+    }
+
+    /** `C-c C-k` (FR-6): отброс правок + выход в read-only. */
+    fun abortEditMode() {
+        if (!editing) return
+        onAbortEdit()
+        editMessage = editAbortedMessage
+    }
+
+    /** `C-c C-c` (FR-5): apply — seam T-368 (правки живы, режим жив). */
+    fun ceaseEditMode() {
+        if (!editing) return
+        if (!onCeaseEdit()) {
+            editMessage = editApplyPendingMessage
+        }
+    }
+
     /** Движение point по offset-ам буфера (S-061 FR-3); журнал пишет KeyHost. */
     fun movePoint(command: EmacsMotion.Command) {
-        if (buffer.lineCount == 0) return
-        val result = EmacsMotion.move(buffer, point, command, goalColumn = goalColumn)
+        val buf = if (editing) liveBuffer() else buffer
+        if (buf.lineCount == 0) return
+        val result = EmacsMotion.move(buf, point, command, goalColumn = goalColumn)
         goalColumn = result.goalColumn
         point = result.offset
+        if (editing) syncEditPoint(buf)
         // Автоскролл: строка под point должна быть видна (FR-3, проекция).
-        val row = buffer.rowOf(point)
+        val row = buf.rowOf(point)
         if (listState.layoutInfo.visibleItemsInfo.none { it.index == row }) {
             pageScope.launch { listState.animateScrollToItem(row) }
         }
@@ -467,6 +640,7 @@ fun OccurScreen(
         goalColumn = null
         mark = null
         point = buffer.clamp(offset)
+        if (editing) syncEditPoint(liveBuffer())
     }
 
     /** C-SPC: mark в point, повторный снимает (S-059 FR-2); пустой буфер inert. */
@@ -487,13 +661,14 @@ fun OccurScreen(
             noMarkBanner = true
             return
         }
-        val text = buffer.text(bounds.first, bounds.second)
+        val text = (if (editing) liveBuffer() else buffer).text(bounds.first, bounds.second)
         clipboard.setText(AnnotatedString(text))
         killRing?.push(text)
         mark = null
         // S-059 FR-4: point остаётся на конце копии (оба направления региона).
         point = bounds.second
         goalColumn = null
+        if (editing) syncEditPoint(liveBuffer())
         // Ревью T-353 D-7: конец копии может быть за экраном (обратный
         // регион) — окно следует за point, как в movePoint (FR-5).
         val row = buffer.rowOf(point)
@@ -530,6 +705,7 @@ fun OccurScreen(
             if (offset != point) {
                 goalColumn = null
                 point = offset
+                if (editing) syncEditPoint(liveBuffer())
             }
         }
     }
@@ -582,6 +758,15 @@ fun OccurScreen(
             "set-mark-command" -> if (!mxSheetOpen) setMarkCommand()
             "kill-ring-save" -> if (!mxSheetOpen) copyRegionCommand()
             "ret" -> if (!mxSheetOpen) jumpAtPoint()
+            // S-065 (T-367): occur-edit — вход/выходы, newline-обрезка, DEL.
+            // «newline»/«delete-backward-char» — фундаментальные команды
+            // OCCUR_EDIT (whitelist, паттерн EditorKeys; паритет — T-368).
+            OCCUR_CMD_EDIT_MODE -> if (!mxSheetOpen) enterEditMode()
+            OCCUR_CMD_CEASE_EDIT -> if (!mxSheetOpen) ceaseEditMode()
+            OCCUR_CMD_ABORT_EDIT -> if (!mxSheetOpen) abortEditMode()
+            OCCUR_CMD_GOTO_OCCURRENCE -> if (!mxSheetOpen) jumpAtPoint()
+            "newline" -> if (editing && !mxSheetOpen) applyEdit { it.insert("\n") }
+            "delete-backward-char" -> if (editing && !mxSheetOpen) applyEdit { it.deleteBackward() }
         }
     }
     // S-060 (T-329): фокус-менеджмент — паттерн повестки/outline (T-328):
@@ -602,6 +787,16 @@ fun OccurScreen(
                 if (hostController.keyboardShownByTap) hostController.view?.showKeyboard()
             }
         }
+    }
+    // S-065 FR-3 (T-367): self-insert голых символов в OCCUR_EDIT — hook
+    // несвязанного ввода контроллера (key-события) + hook целого коммита
+    // (обрезка `\n` на целом коммите, FR-2). Вне edit-режима hooks сняты —
+    // поведение read-only occur прежне.
+    LaunchedEffect(editing) {
+        hostController.onUnboundInput =
+            if (editing) { input -> editSelfInsert(input) } else null
+        hostController.onCommitText =
+            if (editing) { text -> applyEdit { it.insert(text) } } else null
     }
     if (mxSheetOpen) {
         MxPaletteSheet(
@@ -712,7 +907,7 @@ fun OccurScreen(
                 // экранная клавиатура — по тапу по контенту (P-003).
                 KeyHost(
                     controller = hostController,
-                    keymap = occurKm,
+                    keymap = if (editing) occurEditKm else occurKm,
                     onCommand = { name, source -> onHostCommand(name, source) },
                     panelOwned = findOpen || mxSheetOpen,
                     modifier = Modifier.testTag("occur-key-host"),
@@ -796,6 +991,24 @@ fun OccurScreen(
                                             .testTag("occur-stale"),
                                     )
                                 }
+                                // S-065 FR-4 (T-367): modeline edit-режима +
+                                // dirty-счётчик — статическая строка (не overlay,
+                                // не конфликтует с region-modeline).
+                                if (editing) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.occur_edit_modeline,
+                                            editState?.dirtyLines?.size ?: 0,
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(MaterialTheme.colorScheme.primaryContainer)
+                                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                                            .testTag("occur-edit-indicator"),
+                                    )
+                                }
                                 // S-043 FR-5 (ред. T-262): пока открыта панель
                                 // поиска, у списка есть нижний отступ ≈ viewport −
                                 // gap — иначе матч у КОНЦА списка не поднимается на
@@ -825,6 +1038,11 @@ fun OccurScreen(
                                     ) { index, match ->
                                         // S-061 (T-353): point/регион в
                                         // координатах строки буфера.
+                                        // S-065 FR-4 (T-367): в edit-режиме
+                                        // строка показывает отредактированный
+                                        // текст + dirty-маркер.
+                                        val rowText = editState?.currentText(match.line) ?: match.text
+                                        val rowDirty = editState?.dirtyLines?.contains(match.line) == true
                                         val rowStart = buffer.lineStartOffset(index)
                                         val pointCol =
                                             if (buffer.lineCount > 0 && buffer.rowOf(point) == index) {
@@ -834,11 +1052,14 @@ fun OccurScreen(
                                             }
                                         val regionCols = regionBounds?.let { (a, b) ->
                                             val s = maxOf(a, rowStart)
-                                            val e = minOf(b, rowStart + match.text.length)
+                                            val e = minOf(b, rowStart + rowText.length)
                                             if (e > s) (s - rowStart) until (e - rowStart) else null
                                         }
                                         OccurMatchRow(
                                             match = match,
+                                            editedText = if (editing) rowText else null,
+                                            dirty = editing && rowDirty,
+                                            editing = editing,
                                             findHighlights = if (findOpen) {
                                                 matchesByRow[index]?.map { it.range }.orEmpty()
                                             } else {
@@ -859,9 +1080,14 @@ fun OccurScreen(
                                             // СВОЮ строку (point мог остаться
                                             // на другой — onClick при двойном
                                             // тапе не срабатывает).
+                                            // T-367: в edit-режиме двойной тап
+                                            // инертен (паритет RET-обрезки;
+                                            // прыжок отбросил бы правки FR-7).
                                             onOpen = {
-                                                hostController.releaseFocusForNavigation()
-                                                onJump(match)
+                                                if (!editing) {
+                                                    hostController.releaseFocusForNavigation()
+                                                    onJump(match)
+                                                }
                                             },
                                         )
                                     }
@@ -906,6 +1132,38 @@ fun OccurScreen(
                                 .padding(horizontal = 16.dp, vertical = 6.dp)
                                 .testTag("occur-no-mark"),
                         )
+                    }
+                    // S-065 §7 (T-367): подсказка входа и сообщения edit-режима
+                    // (abort/seam/пустой снапшот) — авто-скрытие 3 с.
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth(),
+                    ) {
+                        if (editHint) {
+                            Text(
+                                text = stringResource(R.string.occur_edit_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                                    .testTag("occur-edit-hint"),
+                            )
+                        }
+                        editMessage?.let { message ->
+                            Text(
+                                text = message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.errorContainer)
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                                    .testTag("occur-edit-message"),
+                            )
+                        }
                     }
                 }
                 // FR-O10: the «Найти» panel is the bottom-most element of the
@@ -989,7 +1247,14 @@ private fun OccurMatchRow(
     regionCols: IntRange? = null,
     /** Одиночный тап ставит point в символ под тапом (S-061 FR-4). */
     onTapPoint: (Int) -> Unit = {},
+    /** S-065 FR-4 (T-367): отредактированный текст строки (edit-режим). */
+    editedText: String? = null,
+    /** Строка dirty (текст отличается от снапшота) — маркер «●». */
+    dirty: Boolean = false,
+    /** Edit-режим: колонка маркера видна (пустая у чистых строк). */
+    editing: Boolean = false,
 ) {
+    val rowText = editedText ?: match.text
     // S-061 (T-353): пассивный захват позиции тапа + координаты текста для
     // разрешения offset (паттерн AgendaRowShell/OutlineRow).
     var shellOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -1013,11 +1278,11 @@ private fun OccurMatchRow(
         color = MaterialTheme.colorScheme.onTertiaryContainer,
     )
     val base = remember(
-        match.text, match.spans, findHighlights, currentHighlight,
+        rowText, match.spans, findHighlights, currentHighlight,
         highlight, findStyle, currentStyle,
     ) {
         highlightedText(
-            match.text, match.spans, findHighlights, currentHighlight,
+            rowText, match.spans, findHighlights, currentHighlight,
             highlight, findStyle, currentStyle,
         )
     }
@@ -1048,7 +1313,7 @@ private fun OccurMatchRow(
             .combinedClickable(
                 onClick = {
                     val col = tapColumn(
-                        tapPos, shellOrigin, textBounds, textLayout, match.text.length,
+                        tapPos, shellOrigin, textBounds, textLayout, rowText.length,
                     )
                     onTapPoint(col)
                 },
@@ -1064,6 +1329,21 @@ private fun OccurMatchRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.width(56.dp),
         )
+        // S-065 FR-4 (T-367): dirty-маркер строки в edit-режиме; у чистых
+        // строк — пустая колонка той же ширины (текст не смещается).
+        if (editing) {
+            Text(
+                text = if (dirty) "●" else " ",
+                fontFamily = AppMono,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier
+                    .width(14.dp)
+                    .then(
+                        if (dirty) Modifier.testTag("occur-edit-row-${match.line}") else Modifier,
+                    ),
+            )
+        }
         Text(
             text = display,
             style = MaterialTheme.typography.bodyMedium,
@@ -1125,6 +1405,9 @@ private fun highlightedText(
  * (страницы/isearch/`C-g`/`M-x`) + символьные движения point по offset-ам
  * буфера (зеркало outlineKeymap). У occur не было `M-s o` — наследованный
  * префикс поглощается (поверхность не принимает его, как раньше).
+ * S-065 FR-1 (T-367): `e` — вход в occur-edit, `C-c C-c` — прыжок к
+ * вхождению (паритет Emacs `occur-mode-goto-occurrence`); `C-c C-k` в
+ * read-only не связан — «undefined key», префикс умирает (T-313).
  */
 internal fun occurKeymap(): Keymap =
     Keymaps.mode(KeyMode.OCCUR).apply {
@@ -1147,4 +1430,92 @@ internal fun occurKeymap(): Keymap =
         bind(Chord(KeyCode.W, alt = true), Binding.Command("kill-ring-save"))
         bind(Chord(KeyCode.ENTER), Binding.Command("ret"))
         bind(Chord(KeyCode.S, alt = true), Binding.Absorb)
+        // S-065 FR-1 (T-367): вход в edit-режим и прыжок по C-c C-c.
+        bind(Chord(KeyCode.E), Binding.Command(OCCUR_CMD_EDIT_MODE))
+        bind(
+            Chord(KeyCode.C, ctrl = true),
+            Binding.Prefix(
+                PrefixMap(
+                    id = "C-c",
+                    bindings = mapOf(
+                        Chord(KeyCode.C, ctrl = true) to
+                            Binding.Command(OCCUR_CMD_GOTO_OCCURRENCE),
+                    ),
+                ),
+            ),
+        )
     }
+
+/** Имена команд occur-edit (S-065 FR-1, T-367); реестр M-x/паритет — T-368. */
+internal const val OCCUR_CMD_EDIT_MODE = "occur-edit-mode"
+internal const val OCCUR_CMD_CEASE_EDIT = "occur-cease-edit"
+internal const val OCCUR_CMD_ABORT_EDIT = "occur-abort-edit"
+internal const val OCCUR_CMD_GOTO_OCCURRENCE = "occur-mode-goto-occurrence"
+
+/**
+ * Символ self-insert из несвязанного ввода (S-065 FR-3, T-367): голые коммиты
+ * несут символ сами, key-события переводятся [Layouts.charFor] (Shift —
+ * регистр/верхний символ). Ctrl/Alt/Meta — команды, не текст; непечатные
+ * клавиши — `null`. Caps Lock аппаратных key-событий не учитывается (metaState
+ * CAPS не входит в Mods) — UK-коммиты несут регистр сами (наблюдение T-367).
+ */
+internal fun selfInsertChar(input: KeyInput): Char? {
+    if (input.mods.ctrl || input.mods.alt || input.mods.meta) return null
+    return input.char ?: input.key?.let { Layouts.charFor(it, input.mods.shift) }
+}
+
+/**
+ * Карта OCCUR_EDIT (S-065 FR-1/FR-3, T-367): родитель — root, НЕ occurKeymap
+ * (голые `n`/`p`/`e`/`r` — текст, а не движения/команды). Движения-хорды,
+ * mark/копия продублированы явно; self-insert голых символов идёт через
+ * hook несвязанного ввода контроллера (KeyHostController.onUnboundInput).
+ * `RET` — newline-обрезка (FR-2: вставка `\n` ядром обрезается в no-op),
+ * `DEL` — удаление назад внутри строки (no-join, ADR-0026 п.4); прочие
+ * хорды (`C-k`/`C-y`/`C-w`/`M-d`/`C-/`/Delete…) не биндятся — Unbound
+ * (ред. F-7 ревью постановки). `C-g` наследован от root — keyboard-quit,
+ * режим жив; `C-s`/`C-r` — наследованный поиск по отображаемому тексту.
+ */
+internal fun occurEditKeymap(): Keymap =
+    Keymaps.mode(KeyMode.OCCUR_EDIT).apply {
+        // Движения (зеркало read-only occur, S-061 FR-3).
+        bind(Chord(KeyCode.N, ctrl = true), Binding.Command("next-line"))
+        bind(Chord(KeyCode.P, ctrl = true), Binding.Command("previous-line"))
+        bind(Chord(KeyCode.F, ctrl = true), Binding.Command("forward-char"))
+        bind(Chord(KeyCode.B, ctrl = true), Binding.Command("backward-char"))
+        bind(Chord(KeyCode.A, ctrl = true), Binding.Command("beginning-of-line"))
+        bind(Chord(KeyCode.E, ctrl = true), Binding.Command("end-of-line"))
+        bind(Chord(KeyCode.F, alt = true), Binding.Command("forward-word"))
+        bind(Chord(KeyCode.B, alt = true), Binding.Command("backward-word"))
+        bind(Chord(KeyCode.COMMA, alt = true, shift = true), Binding.Command("beginning-of-buffer"))
+        bind(Chord(KeyCode.PERIOD, alt = true, shift = true), Binding.Command("end-of-buffer"))
+        // Регион/копия — по отредактированному тексту (FR-2/FR-3).
+        bind(Chord(KeyCode.SPACE, ctrl = true), Binding.Command("set-mark-command"))
+        bind(Chord(KeyCode.DIGIT2, ctrl = true), Binding.Command("set-mark-command"))
+        bind(Chord(KeyCode.W, alt = true), Binding.Command("kill-ring-save"))
+        // Выходы: C-c C-c — apply (seam T-368), C-c C-k — отброс (FR-6).
+        bind(
+            Chord(KeyCode.C, ctrl = true),
+            Binding.Prefix(
+                PrefixMap(
+                    id = "C-c",
+                    bindings = mapOf(
+                        Chord(KeyCode.C, ctrl = true) to Binding.Command(OCCUR_CMD_CEASE_EDIT),
+                        Chord(KeyCode.K, ctrl = true) to Binding.Command(OCCUR_CMD_ABORT_EDIT),
+                    ),
+                ),
+            ),
+        )
+        // RET — обрезка newline (FR-2); DEL — удаление назад (no-join).
+        bind(Chord(KeyCode.ENTER), Binding.Command("newline"))
+        bind(Chord(KeyCode.BACKSPACE), Binding.Command("delete-backward-char"))
+        // M-s поглощён — паритет read-only occur (новый occur отбросил бы
+        // правки, FR-7; поверхность не принимает префикс).
+        bind(Chord(KeyCode.S, alt = true), Binding.Absorb)
+    }
+
+/** Activity из Compose-контекста (FR-7 lifecycle, T-367): поворот ≠ уход. */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}

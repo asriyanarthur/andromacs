@@ -3,6 +3,7 @@ package com.example.andromacs.feature.occur
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.andromacs.core.editor.OccurEditState
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OccurMatch
 import com.example.andromacs.feature.buffer.BufferRegistry
@@ -18,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -94,6 +96,99 @@ class OccurViewModel(
             snapshot = snapshot,
             stale = OccurFreshness.isStale(snapshot, revision, editorBuffer),
         )
+    }
+
+    // ------------------------------------------------------------------
+    // occur-edit (S-065 FR-1/FR-2/FR-6/FR-7, T-367): the VM is the single
+    // owner of the edited texts — rotation keeps the edits (ред. F-9), the
+    // screen rebuilds its ListBuffer from [OccurEditState.texts].
+    // ------------------------------------------------------------------
+
+    private val _editState = MutableStateFlow<OccurEditState?>(null)
+
+    /** Live edit state; `null` — read-only occur. */
+    val editState: StateFlow<OccurEditState?> = _editState.asStateFlow()
+
+    /** Identity of the snapshot the edit session entered over (FR-7). */
+    private var editSnapshot: OccurSnapshot? = null
+
+    init {
+        // FR-7: a NEW occur run / kill of the slot discards the edits — the
+        // snapshot instance is replaced (referential identity, not content:
+        // a rescan of the same query is still a new snapshot). Нюанс T-367:
+        // StateFlow сливает равные значения — идентичное содержимое не
+        // эмиссит; через UI это недостижимо (новый запуск — с другого экрана,
+        // уход отбрасывает правки discardEditsOnLeave; kill эмиссит null).
+        viewModelScope.launch {
+            registry.occur.collect { snapshot ->
+                if (_editState.value != null && snapshot !== editSnapshot) {
+                    discardEdits()
+                }
+            }
+        }
+    }
+
+    /**
+     * Enters the edit mode over the CURRENT registry snapshot (FR-1 `e`):
+     * point lands on ([pointLine], [pointColumn]) — the screen passes its
+     * buffer position. `false` — no snapshot / empty matches (the screen
+     * shows the inert hint, S-065 §8).
+     */
+    fun enterEdit(pointLine: Int?, pointColumn: Int): Boolean {
+        if (_editState.value != null) return false
+        val snapshot = registry.occur.value ?: return false
+        if (snapshot.matches.isEmpty()) return false
+        val entered = OccurEditState.enter(snapshot.matches, pointLine)
+        _editState.value = entered.withPoint(entered.pointLine, pointColumn)
+        editSnapshot = snapshot
+        return true
+    }
+
+    /**
+     * Publishes a pure core operation result (withPoint/insert/deleteBackward
+     * — the screen syncs point BEFORE the op and reads the state after it).
+     */
+    fun updateEdit(state: OccurEditState) {
+        if (_editState.value == null) return
+        _editState.value = state
+    }
+
+    /**
+     * `C-c C-k` (FR-6): discards every edit, exits to read-only, journals
+     * `ui.occur.edit_abort discarded=N`; the source is never touched.
+     * Returns the discarded dirty-line count.
+     */
+    fun abortEdit(): Int {
+        val state = _editState.value ?: return 0
+        val discarded = state.dirtyLines.size
+        discardEdits()
+        AppLog.event(
+            "ui.occur.edit_abort",
+            attributes = mapOf("discarded" to discarded.toString()),
+        )
+        return discarded
+    }
+
+    /**
+     * `C-c C-c` (FR-5) — T-368 seam: the apply (target resolve / stale token /
+     * write) is NOT wired yet, so the mode stays alive and the edits are kept
+     * (no silent loss); the screen shows the pending hint. T-368 replaces
+     * this body with apply+exit and returns `true` on exit.
+     */
+    fun ceaseEdit(): Boolean = false
+
+    /**
+     * FR-7 lifecycle: leaving the screen discards the edits silently (no
+     * confirmation — the S-041 FR-B8 safe default). Rotation does NOT call
+     * this (the route checks `isChangingConfigurations`).
+     */
+    fun discardEditsOnLeave() {
+        discardEdits()
+    }
+
+    private fun discardEdits() {
+        _editState.value = null
+        editSnapshot = null
     }
 
     /**

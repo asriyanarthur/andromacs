@@ -25,6 +25,9 @@ class KeyNormalizer(private val machine: ModifierMachine = ModifierMachine()) {
         machine.reset()
     }
 
+    /** Модификаторы окна хорды сейчас (T-367: перехват коммита вне окна). */
+    fun currentMods(): Mods = machine.currentMods()
+
     private fun onKey(e: RawEvent.KeyEvent): List<KeyInput> {
         if (e.key.isModifier) {
             machine.onKeyEvent(e.key, e.action, e.repeat)

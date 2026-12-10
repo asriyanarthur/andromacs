@@ -63,4 +63,37 @@ object Layouts {
             else -> null
         }
     }
+
+    /**
+     * Печатный символ key-события для self-insert (S-065 FR-3, T-367):
+     * обратная сторона [keyFor] для аппаратных клавиш без Ctrl/Alt — US-раскладка,
+     * Shift даёт верхний регистр/символ. Непечатные клавиши (стрелки, Enter,
+     * Tab, модификаторы…) — `null` (текст не вставляется). Коммиты IME несут
+     * символ сами ([KeyInput.char]) и эту таблицу не используют.
+     */
+    fun charFor(key: KeyCode, shift: Boolean): Char? {
+        if (key >= KeyCode.A && key <= KeyCode.Z) {
+            val ch = 'a' + (key.ordinal - KeyCode.A.ordinal)
+            return if (shift) ch.uppercaseChar() else ch
+        }
+        if (key >= KeyCode.DIGIT0 && key <= KeyCode.DIGIT9) {
+            val digit = key.ordinal - KeyCode.DIGIT0.ordinal
+            return if (shift) ")!@#$%^&*("[digit] else '0' + digit
+        }
+        return when (key) {
+            KeyCode.SPACE -> ' '
+            KeyCode.COMMA -> if (shift) '<' else ','
+            KeyCode.PERIOD -> if (shift) '>' else '.'
+            KeyCode.SLASH -> if (shift) '?' else '/'
+            KeyCode.SEMICOLON -> if (shift) ':' else ';'
+            KeyCode.APOSTROPHE -> if (shift) '"' else '\''
+            KeyCode.LEFT_BRACKET -> if (shift) '{' else '['
+            KeyCode.RIGHT_BRACKET -> if (shift) '}' else ']'
+            KeyCode.BACKSLASH -> if (shift) '|' else '\\'
+            KeyCode.GRAVE -> if (shift) '~' else '`'
+            KeyCode.MINUS -> if (shift) '_' else '-'
+            KeyCode.EQUAL -> if (shift) '+' else '='
+            else -> null
+        }
+    }
 }

@@ -313,4 +313,202 @@ class OccurViewModelTest {
 
         assertNull(target)
     }
+
+    // --- occur-edit state (S-065 FR-1/FR-6/FR-7, T-367) -----------------------
+
+    @Test
+    fun enterEdit_createsStateAtTheGivenPoint() = runTest {
+        val registry = BufferRegistry()
+        val viewModel = viewModel(registry)
+        registry.setOccur(snapshot(matches = listOf(match(line = 1, text = "top body"), match(line = 3, text = "child body"))))
+        advanceUntilIdle()
+
+        assertTrue(viewModel.enterEdit(pointLine = 3, pointColumn = 2))
+        val state = viewModel.editState.value
+        assertTrue(state != null)
+        assertEquals(3, state!!.pointLine)
+        assertEquals(2, state.pointColumn)
+        assertFalse(state.isDirty)
+        assertEquals(listOf("top body", "child body"), state.texts)
+    }
+
+    @Test
+    fun enterEdit_clampsColumnToTheLineLength() = runTest {
+        val registry = BufferRegistry()
+        val viewModel = viewModel(registry)
+        registry.setOccur(snapshot())
+        advanceUntilIdle()
+
+        assertTrue(viewModel.enterEdit(pointLine = 1, pointColumn = 99))
+        assertEquals(4, viewModel.editState.value!!.pointColumn) // "body".length
+    }
+
+    @Test
+    fun enterEdit_noSnapshotOrEmptyMatches_isFalse() = runTest {
+        val registry = BufferRegistry()
+        val viewModel = viewModel(registry)
+        advanceUntilIdle()
+        assertFalse(viewModel.enterEdit(null, 0))
+
+        registry.setOccur(snapshot(matches = emptyList()))
+        advanceUntilIdle()
+        assertFalse(viewModel.enterEdit(null, 0))
+        assertNull(viewModel.editState.value)
+    }
+
+    @Test
+    fun enterEdit_twice_doesNotResetEdits() = runTest {
+        val registry = BufferRegistry()
+        val viewModel = viewModel(registry)
+        registry.setOccur(snapshot())
+        advanceUntilIdle()
+        assertTrue(viewModel.enterEdit(1, 0))
+        viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
+
+        assertFalse(viewModel.enterEdit(1, 0))
+        assertEquals("Xbody", viewModel.editState.value!!.currentText(1))
+    }
+
+    @Test
+    fun updateEdit_publishesTheCoreOperation() = runTest {
+        val registry = BufferRegistry()
+        val viewModel = viewModel(registry)
+        registry.setOccur(snapshot())
+        advanceUntilIdle()
+        viewModel.enterEdit(1, 0)
+
+        viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
+        assertEquals("Xbody", viewModel.editState.value!!.currentText(1))
+        assertEquals(setOf(1), viewModel.editState.value!!.dirtyLines)
+
+        // Вне edit-режима публикация игнорируется (режим — владелец).
+        val stale = viewModel.editState.value!!
+        viewModel.abortEdit()
+        viewModel.updateEdit(stale)
+        assertNull(viewModel.editState.value)
+    }
+
+    @Test
+    fun abortEdit_discardsAndJournalsTheCount() = runTest {
+        AppLog.install(EventLog())
+        val registry = BufferRegistry()
+        val viewModel = viewModel(registry)
+        registry.setOccur(snapshot(matches = listOf(match(line = 1), match(line = 3, text = "child body"))))
+        advanceUntilIdle()
+        viewModel.enterEdit(1, 0)
+        viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
+        viewModel.updateEdit(viewModel.editState.value!!.withPoint(3, 0).insert("Y"))
+
+        assertEquals(2, viewModel.abortEdit())
+        assertNull(viewModel.editState.value)
+        val abort = AppLog.log.recentRecords()
+            .filterIsInstance<LogRecord.Event>()
+            .single { it.name == "ui.occur.edit_abort" }
+        assertEquals(mapOf("discarded" to "2"), abort.attributes)
+    }
+
+    @Test
+    fun abortEdit_withoutEdits_exitsWithZero() = runTest {
+        val registry = BufferRegistry()
+        val viewModel = viewModel(registry)
+        registry.setOccur(snapshot())
+        advanceUntilIdle()
+        viewModel.enterEdit(1, 0)
+
+        assertEquals(0, viewModel.abortEdit())
+        assertNull(viewModel.editState.value)
+    }
+
+    @Test
+    fun ceaseEdit_t367Seam_keepsModeAndEdits() = runTest {
+        // T-367: apply не подключён (T-368) — режим жив, правки не теряются.
+        val registry = BufferRegistry()
+        val viewModel = viewModel(registry)
+        registry.setOccur(snapshot())
+        advanceUntilIdle()
+        viewModel.enterEdit(1, 0)
+        viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
+
+        assertFalse(viewModel.ceaseEdit())
+        assertEquals("Xbody", viewModel.editState.value!!.currentText(1))
+    }
+
+    @Test
+    fun newOccurRun_discardsEdits() = runTest {
+        val registry = BufferRegistry()
+        val viewModel = viewModel(registry)
+        registry.setOccur(snapshot())
+        advanceUntilIdle()
+        viewModel.enterEdit(1, 0)
+        viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
+
+        // FR-7: новый запуск occur — снапшот заменён (изменившиеся матчи).
+        registry.setOccur(snapshot(matches = listOf(match(line = 3, text = "child body"))))
+        advanceUntilIdle()
+        assertNull(viewModel.editState.value)
+    }
+
+    @Test
+    fun equalSnapshotReplacement_isConflatedByStateFlow_editsStay() = runTest {
+        // Нюанс T-367: StateFlow сливает РАВНЫЕ значения — повторный setOccur
+        // с идентичным содержимым не эмиссит, коллектор идентичности его не
+        // видит. Через UI недостижимо: новый запуск occur выполняется с
+        // другого экрана (уход с occur-экрана отбрасывает правки, FR-7
+        // discardEditsOnLeave); kill слота эмиссит null. Поведение зафиксировано.
+        val registry = BufferRegistry()
+        val viewModel = viewModel(registry)
+        registry.setOccur(snapshot())
+        advanceUntilIdle()
+        viewModel.enterEdit(1, 0)
+        viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
+
+        registry.setOccur(snapshot()) // равный снапшот — нет эмиссии
+        advanceUntilIdle()
+        assertEquals("Xbody", viewModel.editState.value!!.currentText(1))
+    }
+
+    @Test
+    fun killOccur_discardsEdits() = runTest {
+        val registry = BufferRegistry()
+        val viewModel = viewModel(registry)
+        registry.setOccur(snapshot())
+        advanceUntilIdle()
+        viewModel.enterEdit(1, 0)
+
+        registry.kill(BufferListModel.OCCUR_PATH)
+        advanceUntilIdle()
+        assertNull(viewModel.editState.value)
+    }
+
+    @Test
+    fun refresh_sameSnapshotInstance_keepsEdits() = runTest {
+        // Повторный probe (вход на экран/refresh) НЕ отбрасывает правки:
+        // снапшот тот же инстанс (FR-7 — только новый запуск/уход).
+        val registry = BufferRegistry()
+        val viewModel = viewModel(registry)
+        registry.setOccur(snapshot())
+        advanceUntilIdle()
+        viewModel.enterEdit(1, 0)
+        viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
+
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertEquals("Xbody", viewModel.editState.value!!.currentText(1))
+    }
+
+    @Test
+    fun discardEditsOnLeave_clearsSilently() = runTest {
+        AppLog.install(EventLog())
+        val registry = BufferRegistry()
+        val viewModel = viewModel(registry)
+        registry.setOccur(snapshot())
+        advanceUntilIdle()
+        viewModel.enterEdit(1, 0)
+        viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
+
+        viewModel.discardEditsOnLeave()
+        assertNull(viewModel.editState.value)
+        // Lifecycle-отброс не журналируется как abort (это не команда).
+        assertTrue(AppLog.log.recentRecords().none { it.toString().contains("edit_abort") })
+    }
 }
