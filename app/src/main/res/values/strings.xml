@@ -211,6 +211,15 @@
     <string name="mx_desc_save_buffer">Сохранить файл</string>
     <string name="mx_desc_undo">Отменить правку</string>
     <string name="mx_desc_undo_redo">Повторить правку</string>
+    <!-- S-064 FR-8 (T-363): multiple-cursors. -->
+    <string name="mx_desc_mc_edit_lines">Курсор на каждой строке региона</string>
+    <string name="mx_desc_mc_mark_next">Курсор на следующем вхождении региона</string>
+    <string name="mx_desc_mc_mark_previous">Курсор на предыдущем вхождении региона</string>
+    <string name="mx_desc_mc_mark_all">Курсоры на всех вхождениях региона</string>
+    <string name="mx_desc_mc_quit">Выйти из режима курсоров (C-g)</string>
+    <string name="mx_desc_mc_mode">Режим multiple-cursors (вход/выход)</string>
+    <string name="mx_desc_mc_mark_next_lines">Курсор на следующей строке (без региона)</string>
+    <string name="mx_desc_mc_mark_previous_lines">Курсор на предыдущей строке (без региона)</string>
     <!-- S-043 FR-12 (T-255): активный timestamp сегодня в курсор. -->
     <string name="mx_desc_org_time_stamp">Вставить дату сегодня (active timestamp)</string>
     <!-- S-048 FR-1a (T-279): toggle-truncate-lines — обрезка длинных строк. -->

@@ -8,6 +8,7 @@ import com.example.andromacs.core.keys.KeyCode
 import com.example.andromacs.core.keys.KeyMode
 import com.example.andromacs.core.keys.Keymap
 import com.example.andromacs.core.keys.Keymaps
+import com.example.andromacs.core.keys.PrefixMap
 import com.example.andromacs.feature.mx.MxCommands
 
 /**
@@ -25,6 +26,12 @@ import com.example.andromacs.feature.mx.MxCommands
 
 /** `C-l` — единственная команда редактора вне реестра M-x (S-057, T-309). */
 internal const val EDITOR_CMD_RECENTER = "recenter-top-bottom"
+
+/** Фундаментальные команды редактирования mc-режима вне реестра M-x
+ *  (S-064 FR-3, T-363; паритет-whitelist, как движения EmacsMotion). */
+internal const val EDITOR_CMD_DELETE_BACKWARD = "delete-backward-char"
+internal const val EDITOR_CMD_DELETE_CHAR = "delete-char"
+internal const val EDITOR_CMD_NEWLINE = "newline"
 
 /**
  * Движения (S-047 FR-1) как биндинги EDITOR-режима; `logName`
@@ -69,6 +76,53 @@ internal fun editorKeymap(occurAvailable: Boolean): Keymap =
         if (!occurAvailable) {
             bind(Chord(KeyCode.S, alt = true), Binding.Absorb)
         }
+        // S-064 FR-3 (T-363): четыре биндинга multiple-cursors (P-009 §3.2).
+        // `C-c` становится префиксом — hardware-copy Ctrl+C в редакторе
+        // осознанно уступает Emacs-семантике (копирование — M-w, P-009 §3.2).
+        bind(
+            Chord(KeyCode.C, ctrl = true, shift = true),
+            Binding.Prefix(
+                PrefixMap(
+                    id = "C-S-c",
+                    bindings = mapOf(
+                        Chord(KeyCode.C, ctrl = true, shift = true) to
+                            Binding.Command(MxCommands.MC_EDIT_LINES),
+                    ),
+                ),
+            ),
+        )
+        bind(Chord(KeyCode.PERIOD, ctrl = true, shift = true), Binding.Command(MxCommands.MC_MARK_NEXT))
+        bind(Chord(KeyCode.COMMA, ctrl = true, shift = true), Binding.Command(MxCommands.MC_MARK_PREVIOUS))
+        bind(
+            Chord(KeyCode.C, ctrl = true),
+            Binding.Prefix(
+                PrefixMap(
+                    id = "C-c",
+                    bindings = mapOf(
+                        Chord(KeyCode.COMMA, ctrl = true, shift = true) to
+                            Binding.Command(MxCommands.MC_MARK_ALL),
+                    ),
+                ),
+            ),
+        )
+    }
+
+/**
+ * Режим multiple-cursors (S-064 FR-3, T-363): потомок EDITOR. `C-g` —
+ * двухступенчатый mc/keyboard-quit, `RET` — выход без вставки, `DEL`/`C-d`/
+ * `C-j` — fan-out удаления/newline, `C-s`/`C-r` — Absorb (isearch несовместим).
+ * Движения/`C-SPC`/`M-w`/`C-y`/`M-y` наследуются и получают fan-out-семантику
+ * в VM (S-064 FR-7, T-364). Имена — журнальные `ui.editor.key command=…`.
+ */
+internal fun mcKeymap(occurAvailable: Boolean): Keymap =
+    Keymaps.mode(KeyMode.MC, parent = editorKeymap(occurAvailable)).apply {
+        bind(Chord(KeyCode.G, ctrl = true), Binding.Command(MxCommands.MC_KEYBOARD_QUIT))
+        bind(Chord(KeyCode.ENTER), Binding.Command(MxCommands.MC_MODE))
+        bind(Chord(KeyCode.BACKSPACE), Binding.Command(EDITOR_CMD_DELETE_BACKWARD))
+        bind(Chord(KeyCode.D, ctrl = true), Binding.Command(EDITOR_CMD_DELETE_CHAR))
+        bind(Chord(KeyCode.J, ctrl = true), Binding.Command(EDITOR_CMD_NEWLINE))
+        bind(Chord(KeyCode.S, ctrl = true), Binding.Absorb)
+        bind(Chord(KeyCode.R, ctrl = true), Binding.Absorb)
     }
 
 /** Имя команды → движение VM (S-047; `null` — команда не движение). */

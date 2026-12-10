@@ -80,6 +80,19 @@ object MxCommands {
     const val YANK = "yank"
     const val YANK_POP = "yank-pop"
 
+    // S-064 FR-8 (T-363): multiple-cursors — Emacs-имена пакета. Четыре
+    // маркирующие команды имеют клавиши (P-009 §3.2); mc/keyboard-quit и
+    // multiple-cursors-mode биндятся в режиме MC; mark-next/previous-lines —
+    // только M-x (безрегионный путь C->/C-<).
+    const val MC_EDIT_LINES = "mc/edit-lines"
+    const val MC_MARK_NEXT = "mc/mark-next-like-this"
+    const val MC_MARK_PREVIOUS = "mc/mark-previous-like-this"
+    const val MC_MARK_ALL = "mc/mark-all-like-this"
+    const val MC_KEYBOARD_QUIT = "mc/keyboard-quit"
+    const val MC_MODE = "multiple-cursors-mode"
+    const val MC_MARK_NEXT_LINES = "mc/mark-next-lines"
+    const val MC_MARK_PREVIOUS_LINES = "mc/mark-previous-lines"
+
     // S-044 FR-R1/FR-R3 (T-256; ред. T-265): interactive buffer replacement
     // from the cursor. `replace-string` is an ALIAS of query-replace.
     const val QUERY_REPLACE = "query-replace"

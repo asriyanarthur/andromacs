@@ -11,8 +11,9 @@ data class Chord(
     val shift: Boolean = false,
 )
 
-/** Режим поверхности (S-060 FR-5); PANEL — форвардер полей панелей (FR-6). */
-enum class KeyMode { AGENDA, OUTLINE, OCCUR, CLOCKTABLE, SEARCH, VERSION, EDITOR, PANEL }
+/** Режим поверхности (S-060 FR-5); PANEL — форвардер полей панелей (FR-6).
+ *  MC — потомок EDITOR на время multiple-cursors-mode (S-064 FR-3, T-363). */
+enum class KeyMode { AGENDA, OUTLINE, OCCUR, CLOCKTABLE, SEARCH, VERSION, EDITOR, PANEL, MC }
 
 /** Что привязано к аккорду: команда, префиксная карта или поглощение. */
 sealed interface Binding {
@@ -67,7 +68,24 @@ class Keymap internal constructor(
         pending: PendingPrefix? = null,
         now: Long = 0L,
     ): Resolution {
+        // S-064 FR-3 (T-363, ред. M-1 ревью): двухступенчатый резолв
+        // ctrl-коммита — сначала shift-вариант (символ/регистр значим),
+        // не связан → прежний регистронезависимый аккорд (Caps Lock/
+        // автозаглавные не ломают ctrl-команды). Без Ctrl поведение прежнее.
+        val shiftVariant = chordForShiftVariant(input)
+        if (shiftVariant != null) {
+            val res = resolveChord(shiftVariant, pending, now)
+            if (res !is Resolution.Unbound) return res
+        }
         val chord = chordFor(input) ?: return Resolution.Unbound
+        return resolveChord(chord, pending, now)
+    }
+
+    private fun resolveChord(
+        chord: Chord,
+        pending: PendingPrefix?,
+        now: Long,
+    ): Resolution {
         // Активный префикс владеет вводом; C-g глобален и префикс обходит —
         // `M-s C-g` исполняет keyboard-quit, как в Emacs.
         if (pending != null && pending.active(now) && chord != QUIT) {
@@ -116,6 +134,28 @@ class Keymap internal constructor(
                 alt = mods.alt,
                 shift = mods.shift,
             )
+        }
+
+        /**
+         * Shift-вариант ctrl-коммита (S-064 FR-3, T-363; вердикт спайка T-361:
+         * ЙЦУКЕН коммитит заглавный `'Ю'` в окне Ctrl+Shift). Символьная
+         * таблица `'>'`/`'<'` (Layouts их не маппит) + заглавная буква →
+         * shift+буква. Без Ctrl — null (поведение не меняется); key-события
+         * несут metaState сами — вариант не нужен. Резолв пробует его первым,
+         * при Unbound откатывается к [chordFor] (caps/автозаглавные).
+         */
+        internal fun chordForShiftVariant(input: KeyInput): Chord? {
+            if (input.key != null) return null
+            val ch = input.char ?: return null
+            if (!input.mods.ctrl) return null
+            return when {
+                ch == '>' -> Chord(KeyCode.PERIOD, ctrl = true, shift = true)
+                ch == '<' -> Chord(KeyCode.COMMA, ctrl = true, shift = true)
+                ch.isUpperCase() -> Layouts.keyFor(ch)?.let {
+                    Chord(it, ctrl = true, shift = true)
+                }
+                else -> null
+            }
         }
     }
 }
