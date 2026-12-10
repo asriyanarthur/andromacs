@@ -482,4 +482,48 @@ class EditorViewModelNarrowingEndTest {
         assertEquals(22, viewModel.narrowingState.value.endOffset) // 13 + lenLF(9)
         assertEquals("* B\nbody\nrowA\nrowB", viewModel.visibleSlice())
     }
+
+    // --- Круг 2 ревью: N1/N4/N5 ---------------------------------------------
+
+    /** N1: набор после delete-all (пустое окно) не раскрывает скрытый хвост. */
+    @Test
+    fun `typing after delete-all of partial slice keeps the tail hidden`() = runTest {
+        val viewModel = merged()
+        viewModel.onTextChanged("") // пустое окно (1,1), EGV==B
+        viewModel.onTextChanged("X")
+        assertEquals("* A\nX* C\n", viewModel.text())
+        assertEquals(5, viewModel.narrowingState.value.endOffset)
+        assertEquals("X", viewModel.visibleSlice())
+        // Многострочный набор: строки принадлежат сужению, хвост за EGV.
+        viewModel.onTextChanged("X\nY")
+        assertEquals("* A\nX\nY* C\n", viewModel.text())
+        assertEquals(7, viewModel.narrowingState.value.endOffset)
+        assertEquals("X\nY", viewModel.visibleSlice())
+    }
+
+    /** N4: IME delete-forward на EGV инертен (defense in depth публичного API). */
+    @Test
+    fun `mc IME delete-forward at EGV must not delete the hidden tail`() = runTest {
+        val viewModel = merged()
+        assertTrue(viewModel.mcMarkNextLines(8)) // master 8, fake 13
+        viewModel.movePointTo(8, 17, "hardware", "test") // master → EGV
+        assertTrue(viewModel.mcImeEdit(McImeEdit.DeleteForward(17, 1)))
+        // Правка master на E инертна; fake удаляет «r» (13).
+        assertEquals("* A\n* B\nbody\nowA* C\n", viewModel.text())
+        assertEquals(16, viewModel.narrowingState.value.endOffset)
+    }
+
+    /** N5: undo/redo снапшота пустого окна сохраняет сужение (не «фокус потерян»). */
+    @Test
+    fun `undo redo of empty narrowing snapshot keeps the narrowing`() = runTest {
+        val viewModel = merged()
+        viewModel.onTextChanged("")
+        assertTrue(viewModel.visibleSlice().isEmpty())
+        viewModel.undo()
+        assertEquals(17, viewModel.narrowingState.value.endOffset)
+        viewModel.redo()
+        assertEquals(EditorWindow(1, 1), viewModel.narrowingState.value.window)
+        assertTrue(viewModel.visibleSlice().isEmpty())
+        assertTrue(!viewModel.narrowingState.value.focusLost)
+    }
 }

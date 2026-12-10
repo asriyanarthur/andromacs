@@ -642,6 +642,14 @@ class EditorViewModel(
             if (edit.buffer === loaded.buffer) return
             next = edit.buffer
             _narrowing.value = narrowing.copy(window = edit.window)
+            // T-373 N1 (ревью круг 2): пустое окно (E′==B после delete-all) —
+            // набор есть вставка НА границе E: канонизация маркера (без `\n`
+            // создаёт partial, скрытый хвост не раскрывается на следующем
+            // keystroke; с `\n` — построчный конец).
+            if (window.startLine == window.endExclusive) {
+                val b = motionDocument(loaded.buffer).lineStartOffset(window.startLine)
+                canonicalizeNarrowingEnd(next, window.startLine, b + lfText(text).length)
+            }
         } else {
             next = loaded.buffer.withEditableText(text)
             if (next === loaded.buffer) return
@@ -764,6 +772,15 @@ class EditorViewModel(
                 }
                 canonicalizeNarrowingEnd(updated, outerNow.startLine, target)
             }
+        }
+        // T-373 N1 (ревью круг 2): пустое сужение — набор есть вставка на
+        // границе E: канонизация маркера (без `\n` — partial, хвост скрыт).
+        val outerAfter = _narrowing.value.window
+        if (markerTarget == null && outerAfter != null &&
+            outerAfter.startLine == outerAfter.endExclusive
+        ) {
+            val ws = motionDocument(loaded.buffer).lineStartOffset(window.startLine)
+            canonicalizeNarrowingEnd(updated, outerAfter.startLine, ws + lfText(text).length)
         }
         revalidateWindow(updated)
         clearMarkCycle()
@@ -2733,6 +2750,15 @@ class EditorViewModel(
         val loaded = _state.value as? EditorState.Loaded ?: return false
         val master = mcMaster()
         val length = MultiCursorState.editableLength(loaded.buffer)
+        // T-373 N4 (ревью круг 2): partial-режим — диапазоны IME-удалений
+        // клампятся к [B,E] (defense in depth публичного API VM).
+        val narrowingBounds = _narrowing.value
+        val partialMin = if (narrowingBounds.endOffset != null && narrowingBounds.window != null) {
+            motionDocument(loaded.buffer).lineStartOffset(narrowingBounds.window.startLine)
+        } else {
+            0
+        }
+        val partialMax = narrowingBounds.endOffset ?: length
         when (edit) {
             is McImeEdit.Insert -> {
                 if (edit.at == master.point) return mcInsert(edit.text)
@@ -2765,21 +2791,21 @@ class EditorViewModel(
                     applyMcEdit(result, edits)
                     return true
                 }
-                mcFallbackEdit(maxOf(0, edit.at - edit.count), edit.at, "")
+                mcFallbackEdit(maxOf(partialMin, edit.at - edit.count), edit.at, "")
                 return true
             }
             is McImeEdit.DeleteForward -> {
                 if (edit.at == master.point) {
                     val rangeFor = { point: Int, m: Int? ->
                         if (m != null) minOf(point, m) to maxOf(point, m)
-                        else point to minOf(length, point + edit.count)
+                        else point to minOf(partialMax, point + edit.count)
                     }
                     if (mcFanOutOverlaps(state, master, rangeFor)) {
                         val (s, e) = rangeFor(master.point, master.mark)
                         mcFallbackEdit(s, e, "")
                         return true
                     }
-                    val result = state.deleteForward(loaded.buffer, master, edit.count)
+                    val result = state.deleteForward(loaded.buffer, master, edit.count, pointMax = partialMax)
                     val edits = mcPreparedEdits(state, master, rangeFor) { s, e ->
                         EditorBuffer.RangeEdit(s, e, "")
                     }
@@ -2788,7 +2814,7 @@ class EditorViewModel(
                     applyMcEdit(result, edits)
                     return true
                 }
-                mcFallbackEdit(edit.at, minOf(length, edit.at + edit.count), "")
+                mcFallbackEdit(edit.at, minOf(partialMax, edit.at + edit.count), "")
                 return true
             }
             is McImeEdit.Replace -> {
@@ -3602,6 +3628,10 @@ class EditorViewModel(
      * the first line must start with `*` and contain the focused title.
      */
     private fun looksLikeFocusHeadline(buffer: EditorBuffer, window: EditorWindow): Boolean {
+        // T-373 N5 (ревью круг 2): пустое окно (delete-all сужения) — проверять
+        // нечего; строка ЗА окном — скрытый хвост, не фокус (иначе undo/redo
+        // снапшота пустого окна давал бы ложный «фокус потерян» → widen).
+        if (window.startLine == window.endExclusive) return true
         val title = narrowingSession.current(relativePath).focus?.title ?: return false
         val line = buffer.lines.getOrNull(window.startLine) ?: return false
         return line.startsWith("*") && line.contains(title)
