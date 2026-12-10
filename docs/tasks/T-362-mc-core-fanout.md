@@ -1,9 +1,9 @@
 # T-362: mc-ядро — MultiCursorState, fan-out, EditorBuffer.replaceRanges
 
 - **ID:** T-362
-- **Статус:** `in-progress` (старт 2026-12-10 после закрытия T-361
-  владельцем «закрывай как ок»; вердикты спайка подтверждены,
-  фолбэки не требуются)
+- **Статус:** `done` (реализован 2026-12-10, коммит `a5ba522`;
+  `:core:editor:test` 416/0, `:app:testDebugUnitTest` зелёный;
+  независимое ревью пакета — на гейте T-365)
 - **Milestone:** M85
 - **Связь со спецификацией:** [S-064](../specs/S-064-multiple-cursors.md)
   FR-1/FR-2, TC-1…TC-3; [ADR-0025](../adr/0025-multiple-cursors-fanout.md)
@@ -73,6 +73,48 @@ AC выполнены; `:core:editor:test` зелёный; docs обновлен
 Conventional; независимое ревью пакета — на гейте T-365 (R-REVIEW-IND).
 Круги/модель — в историю.
 
+## Отчёт о реализации (2026-12-10, коммит `a5ba522`)
+
+- `EditorBuffer.RangeEdit` + `replaceRanges` (additive): один проход по
+  строкам, смежные правки на одной строке предварительно сливаются
+  (gap-байты сохраняются); предусловия (сортировка/непересечение/
+  дедупликация) — `IllegalArgumentException`; разделители/BOM/CRLF/
+  финальный newline сохранены; `textBuildCount` seam доказывает отсутствие
+  сборки полного текста (один проход). Существующие API не тронуты.
+- `MultiCursorState.kt` (новый): `FakeCursor`/`MasterCursor`/`FanOutResult`/
+  `MarkOutcome`; fan-out `insert`/`newline`/`deleteBackward`/`deleteForward`
+  (region-aware transient-mark, mark потреблённого региона снимается),
+  `move` (whitelist FR-7, `M-<`/`M->` — require-отказ), `setMark` (toggle
+  per-cursor S-059); remap offset'ов конец→начало, слияние коллизий
+  (master приоритетен); маркирующие `editLines`/`markNextLikeThis`/
+  `markPreviousLikeThis`/`markAllLikeThis` (канон P-009 §1, previous — от
+  самого раннего, ошибки — значения, лимит 1000 общее число).
+- Тесты: `EditorBufferReplaceRangesTest` (TC-2), `MultiCursorStateTest`
+  (TC-1), `MultiCursorMarkTest` (TC-3) — точные offset/byte-ассерты.
+
+### Самопроверка по AC (R-DISCIPLINE)
+
+- AC-1 (TC-1): `MultiCursorStateTest` — fan-out вставки/удаления/newline/
+  движений, коллизии (`coincident points merge`, `duplicate fake points`),
+  mark-ориентация (`backward region orientation`) ✓.
+- AC-2 (TC-2): `EditorBufferReplaceRangesTest` — один проход
+  (`textBuildCount`), CRLF/BOM/финальный newline/смешанные разделители,
+  предусловия (unsorted/overlapping/identical/out-of-bounds throw) ✓.
+- AC-3 (TC-3): `MultiCursorMarkTest` — колонка/короткие строки/направление,
+  регистр/заворот/ориентация, previous от самого раннего (m-1 repro),
+  ошибки — значения ✓.
+- AC-4: лимит — `limit 1000 total` (999 ok/1000 refused), `edit-lines over
+  limit` ✓.
+- AC-5: существующие тесты `:core:editor` зелёные без правок ожиданий
+  (416/0); `:app:testDebugUnitTest` зелёный ✓.
+
+### Мутационный контроль
+
+Тесты поймали реальные дефекты ДО фикса (круг 1): смежные правки на одной
+строке (без pre-merge второй проход перечитывал уже потреблённую строку)
+ и remap точки на границе региона (`>` вместо `>=` — point не следовал за
+вставкой). Точные offset/byte-ассерты — не вакуумные пересечения.
+
 ## Dogfood-чек-лист
 
 Не применимо (чистое ядро, UI нет); продуктовая проверка — T-364/T-365.
@@ -105,7 +147,11 @@ M (1,5–2 дня)
 
 ## Точка возобновления
 
-Создан 2026-12-10 (план). Старт — по команде владельца после T-361.
+**T-362 закрыт 2026-12-10** (`a5ba522`): ядро mc готово (MultiCursorState,
+replaceRanges, маркирующие алгоритмы, TC-1…TC-3). Следующая — T-363
+(клавиши/M-x/паритет): двухступенчатый chordFor в продакшен + модификаторы
+после префикса (находка 1 спайка), режим MC, реестр. Ядро T-362 не
+зависит от UI; T-364 интегрирует MultiCursorState в VM/EditorScreen.
 
 ## История изменений
 
@@ -113,3 +159,4 @@ M (1,5–2 дня)
 |---|---|
 | 2026-12-10 | Создан по команде владельца «распиши задачи» (P-009 accepted) |
 | 2026-12-10 | Контракт уточнён по ревью постановки S-064 (M-2/M-3/m-1/m-5): перечень fan-out-движений, слияние коллизий, предусловия replaceRanges, previous от самого раннего, лимит — общее число |
+| 2026-12-10 | Реализован (`a5ba522`): replaceRanges + MultiCursorState + маркирующие алгоритмы; TC-1…TC-3 (~50 тестов), мутационный контроль поймал 2 дефекта до фикса; :core:editor 416/0, :app unit зелёный. Круги: 1. Модель: primary (qwen4-max) |

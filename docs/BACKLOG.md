@@ -17,8 +17,7 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
-| [T-362](tasks/T-362-mc-core-fanout.md) mc-ядро (fan-out/replaceRanges) | S-064 | M85 | in-progress |
-| [T-363](tasks/T-363-mc-keys-mx.md) mc-клавиши/M-x/паритет | S-064 | M85 | todo |
+| [T-363](tasks/T-363-mc-keys-mx.md) mc-клавиши/M-x/паритет | S-064 | M85 | in-progress |
 | [T-364](tasks/T-364-mc-ui-ime.md) mc-UI/IME-адаптер | S-064 | M85 | todo |
 | [T-365](tasks/T-365-m85-gate.md) гейт M85/деплой/dogfood | S-064 | M85 | todo |
 | [T-366](tasks/T-366-occur-edit-core.md) occur-edit ядро | S-065 | M86 | todo |
@@ -40,6 +39,10 @@
   CTRL|SHIFT, ЙЦУКЕН — коммиты в окне Ctrl; fan-out/эхо/префиксы — ок);
   код на ветке `spike/t-361-mc` (не влит), отчёт —
   [T-361](tasks/T-361-mc-spike.md).
+- **T-362 закрыт 2026-12-10** (`a5ba522`, 1 круг) — mc-ядро:
+  `MultiCursorState` (fan-out/коллизии/лимит), `EditorBuffer.replaceRanges`
+  (один проход), маркирующие алгоритмы; TC-1…TC-3, :core:editor 416/0 —
+  [T-362](tasks/T-362-mc-core-fanout.md).
 
 - **T-355/T-356 закрыты 2026-12-10** (`4a59106`, 2 круга) — keymap повестки
   `s`/`d`/RET/C-u RET + паритет M-x (S-062): [T-355](tasks/T-355-agenda-schedule-deadline.md),
