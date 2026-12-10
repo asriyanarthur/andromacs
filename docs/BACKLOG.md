@@ -17,7 +17,7 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
-| [T-365](tasks/T-365-m85-gate.md) гейт M85/деплой/dogfood | S-064 | M85 | todo |
+| [T-365](tasks/T-365-m85-gate.md) гейт M85/деплой/dogfood | S-064 | M85 | in-progress |
 | [T-366](tasks/T-366-occur-edit-core.md) occur-edit ядро | S-065 | M86 | todo |
 | [T-367](tasks/T-367-occur-edit-keys-ui.md) occur-edit клавиши/UI | S-065 | M86 | todo |
 | [T-368](tasks/T-368-occur-edit-apply.md) occur-edit apply/write-path | S-065 | M86 | todo |
@@ -45,7 +45,9 @@
   слой (`f370617`) + mc-UI/IME/VM и реестр M-x/паритет (атомарно) —
   [T-363](tasks/T-363-mc-keys-mx.md), [T-364](tasks/T-364-mc-ui-ime.md);
   JVM 1416/0 + 420/0 + 44/0, connected 99/99, Maestro 00/50/97, visual
-  light/dark. Независимое ревью пакета — вход T-365.
+  light/dark. Ревью пакета M85 — 0/7/8 ([отчёт](reviews/M85-S-064-review.md)),
+  major закрыты фикс-кругом T-365 (`40ca4ff`); гейт T-365 зелёный
+  (486/0, Maestro 45/45, перф фактор 1.2), далее деплой/dogfood.
 
 - **T-355/T-356 закрыты 2026-12-10** (`4a59106`, 2 круга) — keymap повестки
   `s`/`d`/RET/C-u RET + паритет M-x (S-062): [T-355](tasks/T-355-agenda-schedule-deadline.md),
