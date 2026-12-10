@@ -264,4 +264,32 @@ class EditorMultiCursorTest : EditorScreenTestBase() {
         composeRule.onNodeWithTag("editor-text")
             .assertTextContains("aaa\nbbb\n", substring = true)
     }
+
+    @Test
+    fun ctrlCommitPrefixMarkAllWithRegion() {
+        // Dogfood M85 п.3 (T-365): C-c C-< КОММИТАМИ ЙЦУКЕН (окно Ctrl) с
+        // активным регионом — mark-all, символы не вставляются/не заменяют
+        // регион. Путь: коммит 'с' в окне Ctrl → префикс C-c; коммит 'Б'
+        // (shift-вариант 'б'→COMMA) в окне Ctrl → mc/mark-all-like-this.
+        setRouteContent("foo x\nfoo y\nfoo z\n")
+        emacsFocusAndHome()
+        performKeyInput(KeyCode.SPACE, ctrl = true) // mark 0
+        performKeyInput(KeyCode.F, alt = true) // M-f → point 3, регион "foo"
+        composeRule.waitForIdle()
+        // C-c коммитом 'с' в окне Ctrl.
+        composeRule.onNodeWithTag("editor-text").composeKeyInput { keyDown(Key.CtrlLeft) }
+        composeRule.onNodeWithTag("editor-text").performTextInput("с")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-text").composeKeyInput { keyUp(Key.CtrlLeft) }
+        composeRule.waitForIdle()
+        // C-< коммитом 'Б' в окне Ctrl (заглавный = shift-вариант chordFor).
+        composeRule.onNodeWithTag("editor-text").composeKeyInput { keyDown(Key.CtrlLeft) }
+        composeRule.onNodeWithTag("editor-text").performTextInput("Б")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-text").composeKeyInput { keyUp(Key.CtrlLeft) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-mc-modeline").assertTextContains("mc:3")
+        composeRule.onNodeWithTag("editor-text")
+            .assertTextContains("foo x\nfoo y\nfoo z\n", substring = true)
+    }
 }
