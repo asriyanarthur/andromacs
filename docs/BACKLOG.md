@@ -17,7 +17,8 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
-| [T-368](tasks/T-368-occur-edit-apply.md) occur-edit apply/write-path | S-065 | M86 | todo |
+| Задача | Спека | Milestone | Статус |
+|---|---|---|---|
 | [T-369](tasks/T-369-m86-gate.md) гейт M86/деплой/dogfood | S-065 | M86 | todo |
 
 > Задачи созданы 2026-12-10 по команде владельца «распиши задачи»;
@@ -31,11 +32,18 @@
 > **M85 закрыт 2026-12-10** (multiple-cursors, T-361…T-365 + T-370/T-371/T-372)
 > — [архив M85](history/milestones/M85.md).
 
+- **T-368 закрыт 2026-12-11** (`d00779e`, 1 круг) — occur-edit apply:
+  резолв цели в момент apply (буфер редактора / файл), stale-токены,
+  all-or-nothing guard, одна undo-запись пакета, перескан после отказа,
+  M-x-квартет + паритет-страж; JVM +56, OccurScreenTest 66/66, регресс
+  Occur+editor 191/191 — [T-368](tasks/T-368-occur-edit-apply.md);
+  далее T-369 (гейт M86: Maestro-флоу, полный гейт, ревью, деплой, dogfood).
+
 - **T-367 закрыт 2026-12-10** (1 круг, `11c8ac5`) — occur-edit клавиши/UI/ввод:
   режим OCCUR_EDIT, self-insert (hook + целый коммит), OccurEditState в VM,
   modeline/dirty, lifecycle; 60/60 instrumented, мутационный контроль 3/3,
   visual light/dark + F-9, Maestro 00/99/101 — [T-367](tasks/T-367-occur-edit-keys-ui.md);
-  далее T-368 (apply; cease-seam готов).
+  apply — T-368 (закрыт).
 - **T-366 закрыт 2026-12-10** (1 круг) — occur-edit ядро:
   `OccurEditState`/`OccurEditApply.planApply`/`rescanMatches` (S-065
   FR-2/FR-5), 38 unit + мутационный контроль, check.sh SUCCESS —

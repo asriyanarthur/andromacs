@@ -30,6 +30,12 @@
 
 | Дата | Прогон / объём | Длительность | Заверш. | Результат | Примечание |
 |---|---|---|---|---|---|
+| 2026-12-11 | T-368: JVM точечный (occur/mx/editor VM/parity, 30 классов) | 8 с | 00:07 | 408/408 | тёплые демоны |
+| 2026-12-11 | T-368: мутационный контроль ×7 (4 тест-класса) | ≈2 мин суммарно | 00:08 | 7/7 red→green | applier (токены, резолв), VM-editor (undo-пакет, маркер EGV, счётчик), VM occur (notice) |
+| 2026-12-11 | T-368: connected OccurScreenTest (60→66) | 1 м 51 с | 00:06 | 66/66 | холодный старт эмулятора ~18 с (avd.sh); compile androidTest в прогоне |
+| 2026-12-11 | T-368: connected Occur + 11 editor-классов (191) | 4 м 11 с | 00:13 | 191/191 | EditorViewModel — все пути публикации (publishEdited); Gradle целиком 4 м 20 с |
+| 2026-12-11 | T-368: Maestro точечный 00,99,101 (--no-build) | 2 м 09 с | 00:15 | 3/3 | read-only occur без регресса |
+| 2026-12-11 | T-368: check.sh (cargo + JVM test/lint/assembleDebug) | 52 с | 00:21 | SUCCESS | `:app` JVM 1549/0 (115 классов) |
 | 2026-12-10 | T-371: мутационный контроль ×2 (точечный EditorRegionMotionTest) | 14 с / 16 с | 19:0x | red→green | D-A collapsed поверх region → 3 оконных red; D-B якорь от mark → 2 медленных red |
 | 2026-12-10 | T-371: connected 9 editor-классов (110, incl. 6 репродьюсеров) | 2 м 15 с | 18:5x | 110/110 | регресс mark/mc/windowed/mx/find без правок ожиданий |
 | 2026-12-10 | T-371: репродьюсеры EditorRegionMotionTest (6) до фикса | 15 с | 18:4x | 4 FAIL | D-A оконный region потерян; D-B курсор застревает на 1 (медленные) |
