@@ -96,6 +96,20 @@ class MultiCursorState(val cursors: List<FakeCursor> = emptyList()) {
         }
     }
 
+    /**
+     * `M-y` fan-out (S-064 FR-7, T-364): replaces the last yank at EVERY
+     * cursor — anchor = point − [lastLength] (the shared length of the previous
+     * `C-y`/`M-y` insertion), clamped to the buffer start. Marks deactivate.
+     */
+    fun replaceLastYank(
+        buffer: EditorBuffer,
+        master: MasterCursor,
+        lastLength: Int,
+        text: String,
+    ): FanOutResult = applyEdits(buffer, master, clearMarks = true) { point, _ ->
+        EditorBuffer.RangeEdit(maxOf(0, point - lastLength), point, text)
+    }
+
     // ------------------------------------------------------------------
     // Motion / mark fan-out (buffer unchanged)
     // ------------------------------------------------------------------
@@ -179,20 +193,30 @@ class MultiCursorState(val cursors: List<FakeCursor> = emptyList()) {
         return FanOutResult(newBuffer, masterPoint, masterMark, merged)
     }
 
-    private fun remap(offset: Int, edit: EditorBuffer.RangeEdit): Int {
-        val delta = edit.replacement.length - (edit.end - edit.start)
-        return when {
-            offset >= edit.end -> offset + delta
-            // A point at the edit start follows the inserted text (region
-            // replace puts point after the replacement, either orientation).
-            offset >= edit.start -> edit.start + edit.replacement.length
-            else -> offset
-        }
-    }
+    private fun remap(offset: Int, edit: EditorBuffer.RangeEdit): Int =
+        remapOffset(offset, edit)
 
     companion object {
         /** Product cursor limit — total count including master (S-064 FR-2). */
         const val MAX_CURSORS = 1000
+
+        /**
+         * Offset remap under one range edit (S-064 FR-2): after the edit —
+         * shift by the delta; inside/at the start — follow the replacement
+         * end; before — unchanged. Shared with the ViewModel's master-only
+         * fallback (S-064 FR-4, M-4 review), where fake cursors survive an
+         * unclassifiable IME diff with shift/clamp.
+         */
+        fun remapOffset(offset: Int, edit: EditorBuffer.RangeEdit): Int {
+            val delta = edit.replacement.length - (edit.end - edit.start)
+            return when {
+                offset >= edit.end -> offset + delta
+                // A point at the edit start follows the inserted text (region
+                // replace puts point after the replacement, either orientation).
+                offset >= edit.start -> edit.start + edit.replacement.length
+                else -> offset
+            }
+        }
 
         /** FR-7 fan-out motion whitelist (canon P-009 §1; M-2 review). */
         val FANOUT_MOTIONS: Set<EmacsMotion.Command> = setOf(

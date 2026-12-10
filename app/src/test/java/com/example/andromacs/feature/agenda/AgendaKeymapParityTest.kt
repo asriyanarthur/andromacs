@@ -160,6 +160,7 @@ class AgendaKeymapParityTest {
     fun mxOnlyMarksExactlyThePendingRowCommandsWithoutKeys() {
         // S-062 FR-4: «только M-x» — pending-row команды без клавиш. org-todo
         // (t), org-narrow-to-subtree (C-u RET) и org-agenda-* клавиши имеют.
+        // S-064 FR-8 (T-363/T-364): +mc/mark-next/previous-lines (только M-x).
         assertEquals(
             setOf(
                 MxCommands.ORG_SCHEDULE,
@@ -168,6 +169,8 @@ class AgendaKeymapParityTest {
                 MxCommands.ORG_ID_GET_CREATE,
                 MxCommands.ORG_REFILE,
                 MxCommands.ORG_SET_PROPERTY,
+                MxCommands.MC_MARK_NEXT_LINES,
+                MxCommands.MC_MARK_PREVIOUS_LINES,
             ),
             MxCommands.REGISTRY.filter { it.mxOnly }.map { it.id }.toSet(),
         )

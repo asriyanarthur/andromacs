@@ -486,6 +486,67 @@ object MxCommands {
             aliases = listOf("история вставок", "предыдущая вставка", "yank-pop", "m-y"),
             modes = setOf(MxMode.EDITOR),
         ),
+        // S-064 FR-8 (T-363/T-364): multiple-cursors — Emacs-имена пакета.
+        // Четыре маркирующие команды + quit/toggle имеют клавиши (режим MC);
+        // mark-next/previous-lines — только M-x (mxOnly, безрегионный путь).
+        MxCommand(
+            id = MC_EDIT_LINES,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_mc_edit_lines,
+            aliases = listOf("курсоры на строках", "строки региона", "edit-lines", "c-s-c c-s-c"),
+            modes = setOf(MxMode.EDITOR),
+        ),
+        MxCommand(
+            id = MC_MARK_NEXT,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_mc_mark_next,
+            aliases = listOf("следующее вхождение", "mark-next", "c->"),
+            modes = setOf(MxMode.EDITOR),
+        ),
+        MxCommand(
+            id = MC_MARK_PREVIOUS,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_mc_mark_previous,
+            aliases = listOf("предыдущее вхождение", "mark-previous", "c-<"),
+            modes = setOf(MxMode.EDITOR),
+        ),
+        MxCommand(
+            id = MC_MARK_ALL,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_mc_mark_all,
+            aliases = listOf("все вхождения", "mark-all", "c-c c-<"),
+            modes = setOf(MxMode.EDITOR),
+        ),
+        MxCommand(
+            id = MC_KEYBOARD_QUIT,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_mc_quit,
+            aliases = listOf("выйти из курсоров", "mc-quit", "c-g"),
+            modes = setOf(MxMode.EDITOR),
+        ),
+        MxCommand(
+            id = MC_MODE,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_mc_mode,
+            aliases = listOf("режим курсоров", "multiple-cursors", "mc-mode", "ret"),
+            modes = setOf(MxMode.EDITOR),
+        ),
+        MxCommand(
+            id = MC_MARK_NEXT_LINES,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_mc_mark_next_lines,
+            aliases = listOf("курсор на следующей строке", "mark-next-lines"),
+            modes = setOf(MxMode.EDITOR),
+            mxOnly = true, // S-064 FR-8: клавиши нет (безрегионный путь C->).
+        ),
+        MxCommand(
+            id = MC_MARK_PREVIOUS_LINES,
+            kind = MxCommand.Kind.FILE,
+            descriptionRes = R.string.mx_desc_mc_mark_previous_lines,
+            aliases = listOf("курсор на предыдущей строке", "mark-previous-lines"),
+            modes = setOf(MxMode.EDITOR),
+            mxOnly = true, // S-064 FR-8: клавиши нет.
+        ),
         // S-043 FR-12 (T-255): активный timestamp сегодня в курсор (алиас
         // insert-date — emacs-имя org-time-stamp остаётся id).
         MxCommand(

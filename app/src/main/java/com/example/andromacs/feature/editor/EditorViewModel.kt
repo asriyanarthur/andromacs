@@ -12,9 +12,14 @@ import com.example.andromacs.core.editor.EditWindowPolicy
 import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.editor.EditorWindow
 import com.example.andromacs.core.editor.EmacsMotion
+import com.example.andromacs.core.editor.FakeCursor
 import com.example.andromacs.core.editor.HeadingAtCursor
 import com.example.andromacs.core.editor.LargeFileEditPolicy
+import com.example.andromacs.core.editor.MasterCursor
 import com.example.andromacs.core.editor.MotionDocument
+import com.example.andromacs.core.editor.MultiCursorState
+import com.example.andromacs.core.editor.MarkOutcome
+import com.example.andromacs.core.editor.FanOutResult
 import com.example.andromacs.core.editor.OrgTable
 import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.editor.PlanningEdit
@@ -366,6 +371,28 @@ class EditorViewModel(
     val markState: StateFlow<MarkState> = _markState.asStateFlow()
 
     private var markToken: Int = 0
+
+    // --- multiple-cursors (S-064, T-364) ------------------------------------
+
+    /** Fake-курсоры mc-режима; `null` — режим выключен (master — point/mark). */
+    private var mc: MultiCursorState? = null
+
+    /**
+     * Авторитетный point master в mc-режиме (находка 3 спайка T-361):
+     * fan-out исполняется от него, а не от selection.start поля (при активном
+     * mark поле держит регион, selection.start — mark-сторона).
+     */
+    private var mcMasterPoint: Int = 0
+
+    /** Общая длина последнего yank — якорь `M-y` на каждом курсоре (FR-7). */
+    private var mcLastYankLength: Int? = null
+
+    private val _mcState = MutableStateFlow(McUiState())
+
+    /** Состояние mc для экрана: fake-курсоры, point master, подсказки. */
+    val mcState: StateFlow<McUiState> = _mcState.asStateFlow()
+
+    private var mcHintToken: Int = 0
 
     private var loadJob: Job? = null
     private var saveJob: Job? = null
@@ -1043,6 +1070,8 @@ class EditorViewModel(
         val target = mxPropertiesTarget(buffer, line)
         if (target.endLineExclusive <= target.startLine) return false
         val window = EditorWindow(target.startLine, target.endLineExclusive)
+        // S-064 FR-6: изменение narrowing — выход из mc-режима.
+        mcExit()
         _narrowing.value = EditorNarrowingState(
             window = window,
             title = mxHeadlineTitle(buffer[line]),
@@ -1550,6 +1579,13 @@ class EditorViewModel(
         }
         selectionStart = start.coerceAtLeast(0)
         selectionEnd = end.coerceAtLeast(0)
+        // S-064 FR-6: тап двигает master-point (fake-курсоры живут, mark снят
+        // выше); цикл M-y обрывается любой пользовательской выборкой.
+        if (mc != null) {
+            mcMasterPoint = selectionEnd
+            mcLastYankLength = null
+            mcPublish(mc!!.cursors)
+        }
         // S-059: состояние региона следует за выделением пользователя (тач-
         // выделение — законный источник `M-w`), регион из mark снят.
         if (hadRegion || _markState.value.start != selectionStart ||
@@ -1639,6 +1675,8 @@ class EditorViewModel(
 
     /** Window follow + selection publish + journal of a point motion (T-273). */
     private fun publishPoint(target: Int, source: String, logName: String) {
+        // S-064 (находка 3): point master в mc-режиме следует за движениями VM.
+        if (mc != null) mcMasterPoint = target
         val controller = windowController
         val activeMark = mark
         if (controller != null && currentEditWindow != null) {
@@ -1870,6 +1908,8 @@ class EditorViewModel(
     private fun resetMark() {
         mark = null
         lastYank = null
+        // S-064 FR-6: загрузка/перезагрузка/выгрузка буфера — выход из mc.
+        mcExit()
         publishMarkState(null, 0)
     }
 
@@ -1920,6 +1960,694 @@ class EditorViewModel(
         override fun documentLength(): Int = windowIndex.documentLength()
     }
 
+    // --- multiple-cursors (S-064 FR-1…FR-7, T-364) ---------------------------
+    //
+    // Master — point/mark VM (mcMasterPoint — авторитетный point, находка 3
+    // спайка T-361); fake-курсоры — MultiCursorState ядра (T-362). Одна
+    // fan-out-команда = один снапшот undo; правки вне окна сдвигают границы
+    // edit-window/narrowing (M-5 ревью). Ошибки пакета — подсказки, не краши.
+
+    /** Границы доступной части буфера (narrowing, S-064 FR-9). */
+    private fun mcBounds(buffer: EditorBuffer): Pair<Int, Int> {
+        val document = motionDocument(buffer)
+        val narrowing = _narrowing.value.window
+        val min = if (narrowing == null) 0 else document.lineStartOffset(narrowing.startLine)
+        val max = if (narrowing == null) {
+            document.documentLength()
+        } else {
+            document.lineStartOffset(narrowing.endExclusive)
+        }
+        return min to max
+    }
+
+    /**
+     * Master-курсор для fan-out: point — [mcMasterPoint]; mark — активный mark
+     * VM либо тач-выделение поля (законный источник региона, паритет S-059).
+     */
+    private fun mcMaster(): MasterCursor {
+        val touchMark = if (mark == null && selectionStart != selectionEnd) {
+            minOf(selectionStart, selectionEnd)
+        } else {
+            null
+        }
+        return MasterCursor(mcMasterPoint, mark ?: touchMark)
+    }
+
+    private fun mcPublish(cursors: List<FakeCursor>, hint: String? = null) {
+        if (hint != null) mcHintToken++
+        val previous = _mcState.value
+        _mcState.value = McUiState(
+            modeActive = mc != null,
+            cursors = cursors,
+            masterPoint = mcMasterPoint,
+            hint = if (hint != null) hint else previous.hint,
+            hintToken = if (hint != null) mcHintToken else previous.hintToken,
+        )
+    }
+
+    /** Подсказка пакета/фолбэка (баннер экрана, стиль S-059). */
+    private fun mcHint(message: String) {
+        mcPublish(mc?.cursors ?: emptyList(), message)
+    }
+
+    /**
+     * Выход из mc-режима (S-064 FR-6): `RET`, второй `C-g`, M-x toggle, смена
+     * буфера/экрана, перезагрузка файла, изменение narrowing. Mark master
+     * снимается, fake-курсоры удаляются; буфер не меняется.
+     */
+    fun mcExit() {
+        if (mc == null) return
+        mc = null
+        mcLastYankLength = null
+        clearMarkCycle()
+        publishMarkState(null, mcMasterPoint)
+        // Выборку не публикуем: RET/C-g/M-x экран схлопывает СИНХРОННО
+        // (находка 4), lifecycle-выходы управляют курсором сами (load/release).
+        _mcState.value = McUiState(masterPoint = mcMasterPoint)
+    }
+
+    /** Вход/расширение: >1 курсора включает режим (FR-6), иначе подсказка. */
+    private fun mcEnterOrExtend(cursors: List<FakeCursor>, point: Int) {
+        if (cursors.isEmpty()) {
+            mcHint("no more matches found.")
+            return
+        }
+        mc = MultiCursorState(cursors)
+        mcMasterPoint = point
+        mcLastYankLength = null
+        val masterMark = mark
+        if (masterMark != null) publishRegion(masterMark, point) else publishSelection(point, point)
+        publishMarkState(masterMark, point)
+        mcPublish(cursors)
+    }
+
+    /** Итог маркирующей команды ядра: Ok — вход/расширение, Err — подсказка. */
+    private fun mcApplyMarkOutcome(outcome: MarkOutcome, point: Int): Boolean {
+        when (outcome) {
+            is MarkOutcome.Ok -> mcEnterOrExtend(outcome.cursors, point)
+            is MarkOutcome.Err -> mcHint(outcome.message)
+        }
+        return true
+    }
+
+    /**
+     * `mc/edit-lines` (FR-1): курсор на каждой строке региона в колонке point;
+     * активный mark обязателен, после успеха mark снимается.
+     */
+    fun mcEditLines(point: Int): Boolean {
+        val loaded = _state.value as? EditorState.Loaded ?: return false
+        val buffer = loaded.buffer
+        val (min, max) = mcBounds(buffer)
+        val p = point.coerceIn(min, max)
+        val outcome = MultiCursorState.editLines(buffer, mark, p, min, max)
+        if (outcome is MarkOutcome.Ok && outcome.cursors.isNotEmpty()) {
+            // FR-1: mark снимается; master остаётся в point.
+            mark = null
+            lastYank = null
+            mc = MultiCursorState(outcome.cursors)
+            mcMasterPoint = p
+            mcLastYankLength = null
+            publishSelection(p, p)
+            publishMarkState(null, p)
+            mcPublish(outcome.cursors)
+            return true
+        }
+        return mcApplyMarkOutcome(outcome, p)
+    }
+
+    /** Регион master для поиска: mark-регион VM либо тач-выделение поля. */
+    private fun mcRegionText(buffer: EditorBuffer, point: Int, touchRegion: String?): String? {
+        val m = mark ?: return touchRegion
+        val full = buffer.editableText()
+        val start = minOf(m, point).coerceIn(0, full.length)
+        val end = maxOf(m, point).coerceIn(start, full.length)
+        return if (end > start) full.substring(start, end) else touchRegion
+    }
+
+    /** `mc/mark-next-like-this` (FR-1): вперёд от самого дальнего курсора. */
+    fun mcMarkNext(point: Int, touchRegion: String? = null): Boolean =
+        mcMarkLikeThis(point, touchRegion, forward = true)
+
+    /** `mc/mark-previous-like-this` (FR-1): назад от самого раннего курсора. */
+    fun mcMarkPrevious(point: Int, touchRegion: String? = null): Boolean =
+        mcMarkLikeThis(point, touchRegion, forward = false)
+
+    private fun mcMarkLikeThis(point: Int, touchRegion: String?, forward: Boolean): Boolean {
+        val loaded = _state.value as? EditorState.Loaded ?: return false
+        val buffer = loaded.buffer
+        val (min, max) = mcBounds(buffer)
+        val p = point.coerceIn(min, max)
+        val region = mcRegionText(buffer, p, touchRegion)
+        val master = MasterCursor(p, mark)
+        val cursors = mc?.cursors ?: emptyList()
+        val outcome = if (forward) {
+            MultiCursorState.markNextLikeThis(buffer, master, cursors, region, min, max)
+        } else {
+            MultiCursorState.markPreviousLikeThis(buffer, master, cursors, region, min, max)
+        }
+        return mcApplyMarkOutcome(outcome, p)
+    }
+
+    /** `mc/mark-all-like-this` (FR-1): все вхождения доступной части буфера. */
+    fun mcMarkAll(point: Int, touchRegion: String? = null): Boolean {
+        val loaded = _state.value as? EditorState.Loaded ?: return false
+        val buffer = loaded.buffer
+        val (min, max) = mcBounds(buffer)
+        val p = point.coerceIn(min, max)
+        val region = mcRegionText(buffer, p, touchRegion) ?: ""
+        val outcome = MultiCursorState.markAllLikeThis(buffer, MasterCursor(p, mark), region, min, max)
+        return mcApplyMarkOutcome(outcome, p)
+    }
+
+    /** `mc/mark-next-lines` (только M-x, FR-8): следующая строка БЕЗ региона
+     *  (канон: регион игнорируется, в отличие от mark-next-like-this). */
+    fun mcMarkNextLines(point: Int): Boolean = mcMarkLines(point, forward = true)
+
+    /** `mc/mark-previous-lines` (только M-x, FR-8): предыдущая строка. */
+    fun mcMarkPreviousLines(point: Int): Boolean = mcMarkLines(point, forward = false)
+
+    private fun mcMarkLines(point: Int, forward: Boolean): Boolean {
+        val loaded = _state.value as? EditorState.Loaded ?: return false
+        val buffer = loaded.buffer
+        val (min, max) = mcBounds(buffer)
+        val p = point.coerceIn(min, max)
+        val master = MasterCursor(p, mark)
+        val cursors = mc?.cursors ?: emptyList()
+        val outcome = if (forward) {
+            MultiCursorState.markNextLikeThis(buffer, master, cursors, null, min, max)
+        } else {
+            MultiCursorState.markPreviousLikeThis(buffer, master, cursors, null, min, max)
+        }
+        return mcApplyMarkOutcome(outcome, p)
+    }
+
+    /**
+     * `mc/keyboard-quit` (FR-3, m-2 ревью): ступень 1 — снять mark'и всех
+     * курсоров; ступень 2 — выход. Нет mark'ов ни у одного — выход сразу.
+     */
+    fun mcKeyboardQuit(): Boolean {
+        val state = mc ?: return false
+        val anyMark = mark != null || state.cursors.any { it.mark != null }
+        if (anyMark) {
+            mark = null
+            lastYank = null
+            mcLastYankLength = null
+            mc = MultiCursorState(state.cursors.map { it.copy(mark = null) })
+            publishSelection(mcMasterPoint, mcMasterPoint)
+            publishMarkState(null, mcMasterPoint)
+            mcPublish(mc!!.cursors)
+        } else {
+            mcExit()
+        }
+        return true
+    }
+
+    /**
+     * `multiple-cursors-mode` (FR-6, m-7 ревью): в mc — выход (`RET` без
+     * вставки); вне mc — no-op + подсказка (вход только маркирующей командой).
+     */
+    fun mcToggleMode(): Boolean {
+        if (mc != null) {
+            mcExit()
+        } else {
+            mcHint("mc: вход маркирующей командой (C-> / C-S-c C-S-c)")
+        }
+        return true
+    }
+
+    /**
+     * Fan-out движение (FR-7 whitelist `C-f/b/n/p`, `M-f/b`, `C-a/e`;
+     * `M-<`/`M->` — run-once и сюда не доходят, M-2 ревью). Буфер не меняется;
+     * mark'и живут (регионы расширяются), коллизии сливаются. Возвращает новый
+     * point master для синхронной выборки экрана (T-272).
+     */
+    fun mcMove(command: EmacsMotion.Command, viewportLines: Int, source: String): Int? {
+        val state = mc ?: return null
+        val loaded = _state.value as? EditorState.Loaded ?: return null
+        if (command !in MultiCursorState.FANOUT_MOTIONS) return null
+        val buffer = loaded.buffer
+        val (min, max) = mcBounds(buffer)
+        val result = state.move(buffer, mcMaster(), command, min, max)
+        mark = result.masterMark
+        mcMasterPoint = result.masterPoint
+        mcLastYankLength = null
+        goalColumn = null
+        mc = MultiCursorState(result.cursors)
+        publishPoint(result.masterPoint, source, command.logName)
+        mcPublish(result.cursors)
+        return result.masterPoint
+    }
+
+    /** `C-SPC` fan-out (FR-7, m-4 ревью): set-mark независимо на каждом курсоре. */
+    fun mcSetMark(): Boolean {
+        val state = mc ?: return false
+        val loaded = _state.value as? EditorState.Loaded ?: return false
+        val result = state.setMark(loaded.buffer, mcMaster())
+        mark = result.masterMark
+        mcMasterPoint = result.masterPoint
+        mcLastYankLength = null
+        mc = MultiCursorState(result.cursors)
+        publishSelection(result.masterPoint, result.masterPoint)
+        publishMarkState(mark, result.masterPoint)
+        mcPublish(result.cursors)
+        return true
+    }
+
+    /**
+     * `M-w` в mc (FR-7, m-4 ревью): регионы всех курсоров с активным mark в
+     * порядке буфера через `\n` ОДНОЙ записью в общий kill-ring; курсоры без
+     * mark пропускаются; после копии mark'и снимаются, point каждого курсора —
+     * на конце его копии. `null` — нет ни одного mark (экран: «Mark is not set»).
+     */
+    fun mcKillRingSave(): String? {
+        val state = mc ?: return null
+        val loaded = _state.value as? EditorState.Loaded ?: return null
+        val full = loaded.buffer.editableText()
+        val master = mcMaster()
+        val marked = ArrayList<FakeCursor>()
+        state.cursors.filterTo(marked) { it.mark != null && it.regionEnd > it.regionStart }
+        if (master.mark != null && master.regionEnd > master.regionStart) {
+            marked += FakeCursor(master.point, master.mark)
+        }
+        if (marked.isEmpty()) return null
+        marked.sortBy { it.regionStart }
+        val joined = marked.joinToString("\n") { full.substring(it.regionStart, it.regionEnd) }
+        killRing.push(joined)
+        lastYank = null
+        mcLastYankLength = null
+        // Point каждого курсора — конец его копии; mark'и сняты.
+        val newMasterPoint = if (master.mark != null) master.regionEnd else master.point
+        val movedFakes = state.cursors.map { cursor ->
+            if (cursor.mark != null) FakeCursor(cursor.regionEnd, null) else cursor
+        }
+        mark = null
+        mcMasterPoint = newMasterPoint
+        val merged = MultiCursorState.mergeCollisions(newMasterPoint, null, movedFakes)
+        mc = MultiCursorState(merged)
+        publishSelection(newMasterPoint, newMasterPoint)
+        publishMarkState(null, newMasterPoint)
+        mcPublish(merged)
+        return joined
+    }
+
+    /**
+     * `C-y` fan-out (FR-7, дефолт §10 P-009): вставка головы ring на всех
+     * курсорах (регион с mark заменяется). Возвращает регион вставки master.
+     */
+    fun mcYank(interprogramPaste: String? = null): Region? {
+        val state = mc ?: return null
+        val loaded = _state.value as? EditorState.Loaded ?: return null
+        if (!interprogramPaste.isNullOrEmpty() && interprogramPaste != killRing.head()) {
+            killRing.push(interprogramPaste)
+        }
+        val text = killRing.head() ?: return null
+        val master = mcMaster()
+        val rangeFor = { point: Int, m: Int? ->
+            if (m != null) minOf(point, m) to maxOf(point, m) else point to point
+        }
+        if (mcFanOutOverlaps(state, master, rangeFor)) {
+            return mcFallbackEdit(master.regionStart, master.regionEnd, text)
+        }
+        val result = state.insert(loaded.buffer, master, text)
+        val edits = mcPreparedEdits(state, master, rangeFor) { s, e -> EditorBuffer.RangeEdit(s, e, text) }
+        val inserted = Region(result.masterPoint - text.length, result.masterPoint)
+        lastYank = inserted
+        mcLastYankLength = text.length
+        applyMcEdit(result, edits)
+        return inserted
+    }
+
+    /**
+     * `M-y` fan-out (FR-7, ред. m-4): замена последней вставки на каждом
+     * курсоре; якорь = point − общая длина последнего yank, clamp к границам
+     * буфера. Вне цикла — подсказка, `null`.
+     */
+    fun mcYankPop(): Region? {
+        val state = mc ?: return null
+        val loaded = _state.value as? EditorState.Loaded ?: return null
+        val length = mcLastYankLength
+        if (length == null) {
+            mcHint("mc: нет вставки для M-y")
+            return null
+        }
+        val text = killRing.older() ?: return null
+        val master = mcMaster()
+        val rangeFor = { point: Int, _: Int? -> maxOf(0, point - length) to point }
+        if (mcFanOutOverlaps(state, master, rangeFor)) {
+            return mcFallbackEdit(maxOf(0, master.point - length), master.point, text)
+        }
+        val result = state.replaceLastYank(loaded.buffer, master, length, text)
+        val edits = mcPreparedEdits(state, master, rangeFor) { s, e -> EditorBuffer.RangeEdit(s, e, text) }
+        val inserted = Region(result.masterPoint - text.length, result.masterPoint)
+        lastYank = inserted
+        mcLastYankLength = text.length
+        applyMcEdit(result, edits)
+        return inserted
+    }
+
+    /** Fan-out вставки строки (self-insert IME / `C-j` через [mcNewline]). */
+    fun mcInsert(text: String): Boolean {
+        val state = mc ?: return false
+        val loaded = _state.value as? EditorState.Loaded ?: return false
+        val master = mcMaster()
+        val rangeFor = { point: Int, m: Int? ->
+            if (m != null) minOf(point, m) to maxOf(point, m) else point to point
+        }
+        if (mcFanOutOverlaps(state, master, rangeFor)) {
+            mcFallbackEdit(master.regionStart, master.regionEnd, text)
+            return true
+        }
+        val result = state.insert(loaded.buffer, master, text)
+        val edits = mcPreparedEdits(state, master, rangeFor) { s, e -> EditorBuffer.RangeEdit(s, e, text) }
+        lastYank = null
+        mcLastYankLength = null
+        applyMcEdit(result, edits)
+        return true
+    }
+
+    /** `C-j` (FR-3, m-3 ревью): newline на всех курсорах, без автоотступа. */
+    fun mcNewline(): Boolean = mcInsert("\n")
+
+    /** `DEL` fan-out (FR-3): удаление назад на всех курсорах (регион с mark). */
+    fun mcDeleteBackward(): Boolean {
+        val state = mc ?: return false
+        val loaded = _state.value as? EditorState.Loaded ?: return false
+        val master = mcMaster()
+        val rangeFor = { point: Int, m: Int? ->
+            if (m != null) minOf(point, m) to maxOf(point, m) else maxOf(0, point - 1) to point
+        }
+        if (mcFanOutOverlaps(state, master, rangeFor)) {
+            val (s, e) = rangeFor(master.point, master.mark)
+            mcFallbackEdit(s, e, "")
+            return true
+        }
+        val result = state.deleteBackward(loaded.buffer, master)
+        val edits = mcPreparedEdits(state, master, rangeFor) { s, e -> EditorBuffer.RangeEdit(s, e, "") }
+        lastYank = null
+        mcLastYankLength = null
+        applyMcEdit(result, edits)
+        return true
+    }
+
+    /** `C-d` fan-out (FR-3): удаление вперёд на всех курсорах (регион с mark). */
+    fun mcDeleteForward(): Boolean {
+        val state = mc ?: return false
+        val loaded = _state.value as? EditorState.Loaded ?: return false
+        val master = mcMaster()
+        val length = MultiCursorState.editableLength(loaded.buffer)
+        val rangeFor = { point: Int, m: Int? ->
+            if (m != null) minOf(point, m) to maxOf(point, m) else point to minOf(length, point + 1)
+        }
+        if (mcFanOutOverlaps(state, master, rangeFor)) {
+            val (s, e) = rangeFor(master.point, master.mark)
+            mcFallbackEdit(s, e, "")
+            return true
+        }
+        val result = state.deleteForward(loaded.buffer, master)
+        val edits = mcPreparedEdits(state, master, rangeFor) { s, e -> EditorBuffer.RangeEdit(s, e, "") }
+        lastYank = null
+        mcLastYankLength = null
+        applyMcEdit(result, edits)
+        return true
+    }
+
+    /**
+     * IME-адаптер (FR-4): классифицированный diff в абсолютных offset'ах.
+     * Операция в master → fan-out; diff вне master/региона (автокоррекция,
+     * selectAll, регион с fake-курсорами) → фолбэк только master + подсказка
+     * (M-4 ревью); fake-курсоры переживают со сдвигом/clamp.
+     */
+    fun mcImeEdit(edit: McImeEdit): Boolean {
+        val state = mc ?: return false
+        val loaded = _state.value as? EditorState.Loaded ?: return false
+        val master = mcMaster()
+        val length = MultiCursorState.editableLength(loaded.buffer)
+        when (edit) {
+            is McImeEdit.Insert -> {
+                if (edit.at == master.point) return mcInsert(edit.text)
+                return mcFallbackEdit(edit.at, edit.at, edit.text) != null
+            }
+            is McImeEdit.DeleteBackward -> {
+                if (edit.at == master.point) {
+                    val rangeFor = { point: Int, m: Int? ->
+                        if (m != null) minOf(point, m) to maxOf(point, m)
+                        else maxOf(0, point - edit.count) to point
+                    }
+                    if (mcFanOutOverlaps(state, master, rangeFor)) {
+                        val (s, e) = rangeFor(master.point, master.mark)
+                        mcFallbackEdit(s, e, "")
+                        return true
+                    }
+                    val result = state.deleteBackward(loaded.buffer, master, edit.count)
+                    val edits = mcPreparedEdits(state, master, rangeFor) { s, e ->
+                        EditorBuffer.RangeEdit(s, e, "")
+                    }
+                    lastYank = null
+                    mcLastYankLength = null
+                    applyMcEdit(result, edits)
+                    return true
+                }
+                mcFallbackEdit(maxOf(0, edit.at - edit.count), edit.at, "")
+                return true
+            }
+            is McImeEdit.DeleteForward -> {
+                if (edit.at == master.point) {
+                    val rangeFor = { point: Int, m: Int? ->
+                        if (m != null) minOf(point, m) to maxOf(point, m)
+                        else point to minOf(length, point + edit.count)
+                    }
+                    if (mcFanOutOverlaps(state, master, rangeFor)) {
+                        val (s, e) = rangeFor(master.point, master.mark)
+                        mcFallbackEdit(s, e, "")
+                        return true
+                    }
+                    val result = state.deleteForward(loaded.buffer, master, edit.count)
+                    val edits = mcPreparedEdits(state, master, rangeFor) { s, e ->
+                        EditorBuffer.RangeEdit(s, e, "")
+                    }
+                    lastYank = null
+                    mcLastYankLength = null
+                    applyMcEdit(result, edits)
+                    return true
+                }
+                mcFallbackEdit(edit.at, minOf(length, edit.at + edit.count), "")
+                return true
+            }
+            is McImeEdit.Replace -> {
+                if (master.mark != null &&
+                    edit.start == master.regionStart && edit.end == master.regionEnd
+                ) {
+                    return mcInsert(edit.text)
+                }
+                mcFallbackEdit(edit.start, edit.end, edit.text)
+                return true
+            }
+            is McImeEdit.Fallback -> {
+                mcFallbackEdit(edit.start, edit.end, edit.text)
+                return true
+            }
+        }
+    }
+
+    /**
+     * Фолбэк M-4 (FR-4): ОДНА операция модели в месте diff без fan-out +
+     * подсказка; fake-курсоры переживают со сдвигом offset'ов (внутри
+     * изменённого диапазона — clamp к его концу), коллизии сливаются (FR-2).
+     */
+    private fun mcFallbackEdit(start: Int, endExclusive: Int, text: String): Region? {
+        val loaded = _state.value as? EditorState.Loaded ?: return null
+        val buffer = loaded.buffer
+        val full = MultiCursorState.editableLength(buffer)
+        val from = start.coerceIn(0, full)
+        val to = endExclusive.coerceIn(from, full)
+        val edit = EditorBuffer.RangeEdit(from, to, text)
+        val next = buffer.replaceRanges(listOf(edit))
+        val newMasterPoint = MultiCursorState.remapOffset(mcMasterPoint, edit)
+        val newMark = mark?.let { MultiCursorState.remapOffset(it, edit) }
+        val state = mc
+        val remapped = state?.cursors?.map { cursor ->
+            FakeCursor(
+                MultiCursorState.remapOffset(cursor.point, edit),
+                cursor.mark?.let { MultiCursorState.remapOffset(it, edit) },
+            )
+        } ?: emptyList()
+        val merged = MultiCursorState.mergeCollisions(newMasterPoint, newMark, remapped)
+        mark = newMark
+        mcMasterPoint = newMasterPoint
+        lastYank = null
+        mcLastYankLength = null
+        mc = MultiCursorState(merged)
+        applyMcEdit(
+            FanOutResult(next, newMasterPoint, newMark, merged),
+            listOf(edit),
+            hint = "mc: правка только в master-курсоре",
+        )
+        return Region(from, (from + text.length).coerceAtMost(MultiCursorState.editableLength(next)))
+    }
+
+    /**
+     * Предусловие `replaceRanges` (FR-2): диапазоны операций master + fake не
+     * пересекаются (смежные допустимы, идентичные дедуплицируются). Пересечение
+     * (регион master с fake-курсорами, регионы после C-SPC+движения) — фолбэк
+     * только master (M-4), не исключение.
+     */
+    private fun mcFanOutOverlaps(
+        state: MultiCursorState,
+        master: MasterCursor,
+        rangeFor: (Int, Int?) -> Pair<Int, Int>,
+    ): Boolean {
+        val ranges = ArrayList<Pair<Int, Int>>(state.cursors.size + 1)
+        ranges += rangeFor(master.point, master.mark)
+        state.cursors.forEach { ranges += rangeFor(it.point, it.mark) }
+        val sorted = ranges.distinct().sortedBy { it.first }
+        for (index in 0 until sorted.size - 1) {
+            if (sorted[index].second > sorted[index + 1].first) return true
+        }
+        return false
+    }
+
+    /** Подготовленные правки fan-out (дедуп + сортировка) — для границ окна. */
+    private fun mcPreparedEdits(
+        state: MultiCursorState,
+        master: MasterCursor,
+        rangeFor: (Int, Int?) -> Pair<Int, Int>,
+        editFor: (Int, Int) -> EditorBuffer.RangeEdit,
+    ): List<EditorBuffer.RangeEdit> {
+        val edits = ArrayList<EditorBuffer.RangeEdit>(state.cursors.size + 1)
+        val (ms, me) = rangeFor(master.point, master.mark)
+        edits += editFor(ms, me)
+        state.cursors.forEach { cursor ->
+            val (s, e) = rangeFor(cursor.point, cursor.mark)
+            edits += editFor(s, e)
+        }
+        return edits.distinct().sortedBy { it.start }
+    }
+
+    /**
+     * Общий хвост fan-out-правки (FR-6/FR-2, M-5 ревью): ОДИН снапшот undo на
+     * команду, границы narrowing/edit-window пересчитываются по всем правкам
+     * (правки вне окна сдвигают границы), окно следует за master, выборка и
+     * mark публикуются, поле переиздаётся из модели (ADR-0025 п.3).
+     */
+    private fun applyMcEdit(result: FanOutResult, edits: List<EditorBuffer.RangeEdit>, hint: String? = null) {
+        val loaded = _state.value as? EditorState.Loaded ?: return
+        val old = loaded.buffer
+        if (result.buffer !== old) {
+            val oldLineCount = old.lineCount
+            undoWindows.addLast(currentSnapshot())
+            redoWindows.clear()
+            val currentHistory = history ?: EditHistory(old).also { history = it }
+            val updated = currentHistory.record(result.buffer)
+            trimWindowHistory()
+            _state.value = EditorState.Loaded(updated)
+            // M-5: границы сдвигаются правками вне окна/сужения.
+            val (newNarrowing, newWindow) = shiftMcBoundaries(old, updated, edits)
+            if (newNarrowing != null && newNarrowing != _narrowing.value.window) {
+                _narrowing.value = _narrowing.value.copy(window = newNarrowing)
+            }
+            revalidateWindow(updated)
+            windowDocument?.update(updated)
+            windowController?.let { controller ->
+                controller.onDocumentChanged(oldLineCount, updated.lineCount)
+                controller.setOuterBounds(_narrowing.value.window)
+                if (newWindow != null) controller.setWindow(newWindow)
+                val document = motionDocument(updated)
+                val line = document.lineOfOffset(result.masterPoint)
+                controller.ensureVisible(EditorWindow(line, line))
+                currentEditWindow = controller.window
+                publishWindow()
+            }
+            publishHistory()
+            if (_saveState.value !is EditorSaveState.Saving) {
+                _saveState.value = EditorSaveState.Idle
+            }
+        }
+        goalColumn = null
+        mcMasterPoint = result.masterPoint
+        mark = result.masterMark
+        mc = MultiCursorState(result.cursors)
+        val masterMark = result.masterMark
+        if (masterMark != null) {
+            publishRegion(masterMark, result.masterPoint)
+        } else {
+            publishSelection(result.masterPoint, result.masterPoint)
+        }
+        publishMarkState(masterMark, result.masterPoint)
+        mcPublish(result.cursors, hint)
+    }
+
+    /**
+     * Пересчёт границ narrowing/edit-window после fan-out (M-5 ревью): правки
+     * целиком ДО диапазона сдвигают обе границы; правки внутри (или на END
+     * границе с вставкой — паритет T-335 D-1) меняют его конец; правки после —
+     * не трогают. Диапазон пересекающий START conservatively расширяет конец.
+     */
+    private fun shiftMcBoundaries(
+        old: EditorBuffer,
+        new: EditorBuffer,
+        edits: List<EditorBuffer.RangeEdit>,
+    ): Pair<EditorWindow?, EditorWindow?> {
+        val narrowing = _narrowing.value.window
+        val window = currentEditWindow
+        if (edits.isEmpty() || (narrowing == null && window == null)) {
+            return narrowing to window
+        }
+        val document = motionDocument(old)
+        val total = MultiCursorState.editableLength(old)
+        fun lineOf(offset: Int): Int =
+            if (offset == total && old.endsWithNewline) old.lineCount else document.lineOfOffset(offset)
+        data class EditLines(val startLine: Int, val endLine: Int, val delta: Int)
+        val lines = edits.map { edit ->
+            val sl = lineOf(edit.start)
+            val el = lineOf(edit.end)
+            val added = edit.replacement.count { it == '\n' }
+            EditLines(sl, el, added - (el - sl))
+        }
+        fun shift(range: EditorWindow?): EditorWindow? {
+            range ?: return null
+            var before = 0
+            var inside = 0
+            for (edit in lines) {
+                when {
+                    edit.endLine < range.startLine -> before += edit.delta
+                    edit.startLine >= range.endExclusive -> {
+                        // Вставка ровно на END границе принадлежит диапазону
+                        // (T-335 D-1: point-max сужения/окна).
+                        if (edit.startLine == range.endExclusive && edit.delta > 0) {
+                            inside += edit.delta
+                        }
+                    }
+                    else -> inside += edit.delta
+                }
+            }
+            if (before == 0 && inside == 0) return range
+            val start = (range.startLine + before).coerceIn(0, maxOf(0, new.lineCount - 1))
+            val end = (range.endExclusive + before + inside).coerceIn(start + 1, new.lineCount)
+            return EditorWindow(start, end)
+        }
+        return shift(narrowing) to shift(window)
+    }
+
+    /**
+     * Clamp fake-курсоров после undo/redo (FR-7, m-6 ревью): курсоры НЕ
+     * восстанавливают до-правочные offset'ы — дрейф ожидаем; коллизии сливаются.
+     */
+    private fun clampMcToBuffer(buffer: EditorBuffer) {
+        val state = mc ?: return
+        val length = MultiCursorState.editableLength(buffer)
+        // Point master следует за восстановленной выборкой (оконный режим
+        // публикует её из снапшота); вне окна selectionEnd — текущий point.
+        mcMasterPoint = selectionEnd.coerceIn(0, length)
+        mark = mark?.coerceIn(0, length)
+        mcLastYankLength = null
+        val clamped = state.cursors.map { cursor ->
+            FakeCursor(cursor.point.coerceIn(0, length), cursor.mark?.coerceIn(0, length))
+        }
+        val merged = MultiCursorState.mergeCollisions(mcMasterPoint, mark, clamped)
+        mc = MultiCursorState(merged)
+        mcPublish(merged)
+    }
+
     /**
      * The viewport was scrolled to document line [absoluteLine]; the window
      * follows in chunks when the viewport (plus margin) leaves it (ADR-0020 §4).
@@ -1948,6 +2676,8 @@ class EditorViewModel(
         val current = _narrowing.value
         if (current.window == null && !current.focusLost) return
         AppLog.event("ui.editor.narrow_widen")
+        // S-064 FR-6: изменение narrowing — выход из mc-режима.
+        mcExit()
         narrowingSession.clearFocus(relativePath)
         _narrowing.value = EditorNarrowingState()
         windowController?.setOuterBounds(null)
@@ -1994,6 +2724,10 @@ class EditorViewModel(
         _state.value = EditorState.Loaded(restored)
         applyRestoredWindow(restored, restoredSnapshot?.narrowing)
         applyRestoredEditWindow(restored, previousLineCount, restoredSnapshot)
+        // S-064 FR-7 (m-6 ревью): undo/redo run-once — fake-курсоры clamp'ятся
+        // к границам восстановленного буфера и НЕ восстанавливают до-правочные
+        // offset'ы (дрейф курсоров после undo — ожидаемое поведение).
+        clampMcToBuffer(restored)
         trimWindowHistory()
         _saveState.value = EditorSaveState.Idle
         publishHistory()
@@ -2463,6 +3197,7 @@ class EditorViewModel(
         val focus = narrowingSession.current(relativePath).focus
         if (focus == null) {
             if (current.window == null && current.title == null && !current.focusLost) return
+            mcExit() // S-064 FR-6: изменение narrowing — выход из mc.
             _narrowing.value = EditorNarrowingState()
             applyNarrowingBounds(null)
             return
@@ -2471,6 +3206,7 @@ class EditorViewModel(
         if (window != null && window.startLine == focus.startLine) return
         val next = resolveNarrowing(buffer)
         if (next == current) return
+        mcExit() // S-064 FR-6: изменение narrowing — выход из mc.
         _narrowing.value = next
         applyNarrowingBounds(next.window)
     }

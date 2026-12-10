@@ -194,4 +194,54 @@ class MultiCursorStateTest {
         assertEquals("ab\n", res.buffer.editableText())
         assertEquals(0, res.masterPoint)
     }
+
+    // --- T-364 (аддитивное ядро): M-y fan-out + remap для фолбэка -----------
+
+    @Test
+    fun `replaceLastYank replaces the anchor range at every cursor`() {
+        val b = buffer("aXXa\nbXXb\n")
+        // Последний yank длины 2: master point 3 (после "aXX"), fake 8.
+        val state = MultiCursorState(listOf(FakeCursor(8)))
+        val res = state.replaceLastYank(b, MasterCursor(3), lastLength = 2, text = "Y")
+        assertEquals("aYa\nbYb\n", res.buffer.editableText())
+        assertEquals(2, res.masterPoint)
+        assertEquals(listOf(6), res.cursors.map { it.point })
+    }
+
+    @Test
+    fun `replaceLastYank clamps the anchor to the buffer start`() {
+        val b = buffer("ab\ncd\n")
+        // Point 1, длина 5 → якорь clamp'ится к 0.
+        val res = MultiCursorState().replaceLastYank(b, MasterCursor(1), lastLength = 5, text = "Z")
+        assertEquals("Zb\ncd\n", res.buffer.editableText())
+        assertEquals(1, res.masterPoint)
+    }
+
+    @Test
+    fun `replaceLastYank uses the anchor, clears marks, keeps order`() {
+        val b = buffer("aXXa\nbXXb\n")
+        // Master region [1,3), fake с mark [6,8): якорь M-y — point − длина,
+        // mark не участвует; после замены mark'и сняты.
+        val state = MultiCursorState(listOf(FakeCursor(8, 6)))
+        val res = state.replaceLastYank(b, MasterCursor(3, 1), lastLength = 2, text = "Y")
+        assertEquals("aYa\nbYb\n", res.buffer.editableText())
+        assertEquals(2, res.masterPoint)
+        assertNull(res.masterMark)
+        assertEquals(listOf(6), res.cursors.map { it.point })
+        assertNull(res.cursors[0].mark)
+    }
+
+    @Test
+    fun `remapOffset shifts after, clamps inside, keeps before`() {
+        val edit = EditorBuffer.RangeEdit(2, 5, "XY")
+        assertEquals(1, MultiCursorState.remapOffset(1, edit)) // до правки
+        assertEquals(4, MultiCursorState.remapOffset(2, edit)) // начало → конец замены
+        assertEquals(4, MultiCursorState.remapOffset(4, edit)) // внутри → clamp
+        assertEquals(4, MultiCursorState.remapOffset(5, edit)) // конец → конец замены
+        assertEquals(6, MultiCursorState.remapOffset(7, edit)) // после → сдвиг (delta −1)
+        // Удаление: delta отрицательный.
+        val del = EditorBuffer.RangeEdit(2, 5, "")
+        assertEquals(2, MultiCursorState.remapOffset(4, del))
+        assertEquals(4, MultiCursorState.remapOffset(7, del))
+    }
 }

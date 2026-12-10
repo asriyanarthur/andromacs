@@ -2,6 +2,7 @@ package com.example.andromacs.feature.editor
 
 import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.editor.EditorWindow
+import com.example.andromacs.core.editor.FakeCursor
 
 /**
  * Narrowed view state of the editor (S-017 FR-3…FR-8, T-103).
@@ -49,4 +50,25 @@ sealed interface EditorState {
         val reason: EditorErrorReason,
         val message: String? = null,
     ) : EditorState
+}
+
+/**
+ * Multiple-cursors UI state (S-064 FR-5/FR-6, T-364): fake cursors in absolute
+ * LF offsets (master lives in the VM point/mark), the authoritative master
+ * point for the screen's synchronous selection updates (спайк T-361 находка 3)
+ * and a one-shot package hint (errors are values, FR-1). [active] — more than
+ * one cursor; [count] includes the master (modeline `mc:N`, m-5 review).
+ */
+data class McUiState(
+    /** Режим включён (fake-курсоры могли слиться в master — FR-2 коллизии). */
+    val modeActive: Boolean = false,
+    val cursors: List<FakeCursor> = emptyList(),
+    val masterPoint: Int = 0,
+    val hint: String? = null,
+    val hintToken: Int = 0,
+) {
+    val active: Boolean get() = modeActive
+
+    /** Total cursor count including master. */
+    val count: Int get() = cursors.size + 1
 }

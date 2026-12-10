@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -93,16 +94,21 @@ import com.example.andromacs.R
 import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.editor.EditorWindow
 import com.example.andromacs.core.editor.EmacsMotion
+import com.example.andromacs.core.editor.MultiCursorState
 import com.example.andromacs.core.emacs.EmacsEngine
 import com.example.andromacs.core.emacs.EmacsExportPath
 import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.keys.InputSource
+import com.example.andromacs.core.keys.KeyAction
 import com.example.andromacs.core.keys.KeyCode
 import com.example.andromacs.core.keys.KeyInput
 import com.example.andromacs.core.keys.Keymaps
+import com.example.andromacs.core.keys.Layouts
+import com.example.andromacs.core.keys.ModifierMachine
 import com.example.andromacs.core.keys.Mods
+import com.example.andromacs.core.keys.Resolution
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OrgFaceScanner
 import com.example.andromacs.core.parser.OrgFaceSpan
@@ -359,6 +365,32 @@ fun EditorRoute(
     // in composition.
     val dirty = (state as? EditorState.Loaded)?.buffer?.isDirty == true
 
+    // S-064 (T-364): связка mc-команд VM с экраном одним параметром.
+    val mcBinding = remember(viewModel) {
+        McBinding(
+            state = viewModel.mcState,
+            editLines = viewModel::mcEditLines,
+            markNext = viewModel::mcMarkNext,
+            markPrevious = viewModel::mcMarkPrevious,
+            markAll = viewModel::mcMarkAll,
+            markNextLines = viewModel::mcMarkNextLines,
+            markPreviousLines = viewModel::mcMarkPreviousLines,
+            keyboardQuit = viewModel::mcKeyboardQuit,
+            toggleMode = viewModel::mcToggleMode,
+            move = viewModel::mcMove,
+            setMark = viewModel::mcSetMark,
+            killRingSave = viewModel::mcKillRingSave,
+            yank = viewModel::mcYank,
+            yankPop = viewModel::mcYankPop,
+            insert = viewModel::mcInsert,
+            newline = viewModel::mcNewline,
+            deleteBackward = viewModel::mcDeleteBackward,
+            deleteForward = viewModel::mcDeleteForward,
+            imeEdit = viewModel::mcImeEdit,
+            exit = viewModel::mcExit,
+        )
+    }
+
     // T-154/T-164: guard against losing unsaved input on a pathological line.
     // Since the windowed editor (S-029, ADR-0020 §9) the field holds only a
     // line window, so file size is no longer the hazard; a **single** line
@@ -519,6 +551,8 @@ fun EditorRoute(
             onKillBuffer = onKillBuffer,
             // S-045 FR-C2.1 (T-258): общий диспетчер org-clocktable.
             onClocktable = onClocktable,
+            // S-064 (T-364): multiple-cursors — состояние и команды VM.
+            mc = mcBinding,
             blockCursorEnabled = blockCursorEnabled,
             // S-048 FR-3a (T-279): режим обрезки строк из настроек.
             truncateLinesEnabled = truncateLinesEnabled,
@@ -783,6 +817,12 @@ fun EditorScreen(
      */
     onSwitchToBuffer: (() -> Unit)? = null,
     /**
+     * S-064 (T-364): multiple-cursors — состояние и диспетчеры VM одним
+     * параметром. `null` (прямые вызовы/тесты без VM) — mc недоступен,
+     * поведение редактора не меняется (AC-4).
+     */
+    mc: McBinding? = null,
+    /**
      * `kill-buffer` (S-041 FR-M2, T-240): kills the current buffer (the
      * AppRoot dirty dialog of T-238). Always visible (FR-M3); `null` — no-op.
      */
@@ -793,6 +833,8 @@ fun EditorScreen(
     val dirty = knownDirty ?: ((state as? EditorState.Loaded)?.buffer?.isDirty == true)
     val saving = saveState is EditorSaveState.Saving
     val mark = markState?.collectAsState()?.value ?: MarkState()
+    // S-064 FR-5: modeline `mc:N` (N включает master, m-5 ревью).
+    val mcUi = mc?.state?.collectAsState()?.value ?: McUiState()
     // Позиция курсора в строке статуса (Emacs `%p`): экран публикует строку
     // документа под курсором, статус считает процент от доступных строк
     // (суженный диапазон; в оконном режиме — весь документ, S-029).
@@ -898,6 +940,8 @@ fun EditorScreen(
                     onOccur = onOccur,
                     onSwitchToBuffer = onSwitchToBuffer,
                     onKillBuffer = onKillBuffer,
+                    // S-064 (T-364): mc-состояние/команды в контент редактора.
+                    mc = mc,
                     findPanelOpen = findPanelOpen,
                     onOpenFindPanel = onOpenFindPanel,
                     onCloseFindPanel = onCloseFindPanel,
@@ -933,6 +977,7 @@ fun EditorScreen(
             loading = state is EditorState.Loading,
             narrowing = statusNarrowing,
             mark = mark,
+            mcCount = if (mcUi.active) mcUi.count else 0,
             percent = statusPercent,
             canUndo = canUndo,
             canRedo = canRedo,
@@ -1147,6 +1192,11 @@ private fun EditorContent(
      * (FR-T5); the callback opens the hoisted scope/block dialog.
      */
     onClocktable: (() -> Unit)? = null,
+    /**
+     * S-064 (T-364): multiple-cursors — состояние и диспетчеры VM. `null` —
+     * mc недоступен (прямые вызовы/тесты), поток ввода байт-в-байт прежний.
+     */
+    mc: McBinding? = null,
 ) {
     // Fall back to the whole document if a range does not fit the buffer (the
     // VM re-validates, but the screen must never crash on a stale range).
@@ -1258,14 +1308,35 @@ private fun EditorContent(
     // M-x — `ui.mx.open` в контроллере, S-058 FR-4).
     val editorKm = remember(onOccur != null) { editorKeymap(onOccur != null) }
     val hostController = remember { KeyHostController("editor", editorKm) }
+    // S-064 (T-364): mc-состояние VM, карта режима MC и окно модификаторов
+    // для ctrl-коммитов ЙЦУКЕН (вердикт спайка T-361 OQ-S064-1).
+    val mcUi = mc?.state?.collectAsState()?.value ?: McUiState()
+    val mcActive = mc != null && mcUi.active
+    val mcKm = remember(onOccur != null) { mcKeymap(onOccur != null) }
+    val mcMachine = remember { ModifierMachine() }
+    // Baseline текста поля до начала IME-композиции (FR-4: fan-out по коммиту;
+    // во время композиции модель не меняется, fake-курсоры статичны).
+    var mcCompositionBaseline by remember { mutableStateOf<TextFieldValue?>(null) }
+    // Локальная подсказка адаптера (isearch-absorb FR-3) — тот же баннер.
+    var mcLocalHint by remember { mutableStateOf<String?>(null) }
+    // Выход из mc (RET/C-g/lifecycle) сбрасывает baseline композиции.
+    LaunchedEffect(mcActive) {
+        if (!mcActive) mcCompositionBaseline = null
+    }
     DisposableEffect(Unit) {
         KeyHostRegistry.install(hostController)
-        onDispose { KeyHostRegistry.uninstall(hostController) }
+        onDispose {
+            KeyHostRegistry.uninstall(hostController)
+            // S-064 FR-6: смена экрана — выход из mc-режима.
+            mc?.exit?.invoke()
+        }
     }
     // Открытие панели/диалога сбрасывает ожидающий префикс (S-058 FR-6,
     // T-313); смена экрана чистит состояние вместе с remember.
     LaunchedEffect(findPanelOpen, mxSheetOpen, mxPlanning, pendingDatePick, replaceSession != null) {
         hostController.pending = null
+        // Окно модификаторов умирает при открытии панели (паттерн T-313).
+        mcMachine.reset()
     }
     var imeResyncTick by remember { mutableIntStateOf(0) }
     val clipboard = LocalClipboardManager.current
@@ -1273,6 +1344,17 @@ private fun EditorContent(
         if (noMarkBanner) {
             delay(MX_NO_HEADLINE_TIMEOUT_MS)
             noMarkBanner = false
+        }
+    }
+    // S-064 FR-1/FR-4: подсказки mc (ошибки пакета/фолбэк) — авто-скрывающийся
+    // баннер (паттерн noMarkBanner); токен VM отличает повтор той же строки.
+    var mcHintVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(mcUi.hintToken, mcLocalHint) {
+        if (mcUi.hint != null || mcLocalHint != null) {
+            mcHintVisible = true
+            delay(MX_NO_HEADLINE_TIMEOUT_MS)
+            mcHintVisible = false
+            mcLocalHint = null
         }
     }
     // S-041 FR-M1/M3 (ред. M54, T-240; ред. M57, T-254/T-255; ред. M58,
@@ -1418,6 +1500,9 @@ private fun EditorContent(
     // S-047 FR-5 (T-269): курсор-блок — полупрозрачный primary ПОД текстом
     // (символ читается; точная Emacs-инверсия глифа — осознанное упрощение).
     val blockCursorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+    // S-064 FR-5 (T-364): регион fake-курсора — цвет выделения поля (паритет
+    // с master-регионом BasicTextField, читаемость light/dark).
+    val mcRegionColor = LocalTextSelectionColors.current.backgroundColor
     val highlight = remember(readyHighlight, orgFaces) {
         OrgHighlightTransformation(readyHighlight?.second ?: emptyList(), orgFaces)
     }
@@ -1454,6 +1539,35 @@ private fun EditorContent(
      */
     fun absoluteCursorOffset(): Int =
         fieldOrigin() + fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+
+    /**
+     * Истинный point master в абсолютных offset'ах (S-064, находка 3 спайка
+     * T-361): при активном mark поле держит РЕГИОН (selection.start —
+     * mark-сторона), point — противоположный конец региона из markState VM.
+     */
+    fun mcPoint(): Int {
+        val p = if (markState.active) {
+            val m = markState.mark ?: markState.start
+            if (m == markState.start) markState.endExclusive else markState.start
+        } else {
+            absoluteCursorOffset()
+        }
+        return p.coerceIn(0, fieldOrigin() + fieldValue.text.length)
+    }
+
+    /**
+     * Синхронная выборка после mc-команды (T-272, находка 4 спайка T-361):
+     * поле схлопывается к point master СРАЗУ (иначе набор заменяет устаревший
+     * регион); текст переиздаётся из модели синк-эффектом, тик форсирует
+     * рекомпозицию value-based BasicTextField.
+     */
+    fun applyMcPoint(point: Int) {
+        imeStaleSelection = fieldValue.selection
+        val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
+        fieldValue = fieldValue.copy(selection = TextRange(local))
+        absoluteSelection = TextRange(point, point)
+        imeResyncTick += 1
+    }
 
     /**
      * Применяет к полю результат `C-y`/`M-y` из VM (S-059 FR-5/FR-6): точка
@@ -1786,6 +1900,43 @@ private fun EditorContent(
     }
 
     /**
+     * S-064 FR-1/FR-8 (T-364): маркирующие команды — общий путь клавиши и
+     * M-x. Point из markState VM (находка 3 спайка T-361), тач-выделение
+     * поля — законный регион поиска; ошибки пакета — подсказка VM.
+     */
+    fun runMcMarking(name: String): Boolean {
+        if (mc == null) return false
+        val point = mcPoint()
+        val sel = fieldValue.selection
+        val touchRegion = if (!sel.collapsed) {
+            val text = fieldValue.text
+            text.substring(
+                sel.min.coerceIn(0, text.length),
+                sel.max.coerceIn(0, text.length),
+            )
+        } else {
+            null
+        }
+        val ok = when (name) {
+            MxCommands.MC_EDIT_LINES -> mc.editLines(point)
+            MxCommands.MC_MARK_NEXT -> mc.markNext(point, touchRegion)
+            MxCommands.MC_MARK_PREVIOUS -> mc.markPrevious(point, touchRegion)
+            MxCommands.MC_MARK_ALL -> mc.markAll(point, touchRegion)
+            MxCommands.MC_MARK_NEXT_LINES -> mc.markNextLines(point)
+            MxCommands.MC_MARK_PREVIOUS_LINES -> mc.markPreviousLines(point)
+            else -> return false
+        }
+        if (!ok) return false
+        // edit-lines снимает mark — схлоп СИНХРОННО (находка 4); остальные
+        // маркировки регион сохраняют (selectionRequest VM).
+        if (name == MxCommands.MC_EDIT_LINES) {
+            applyMcPoint(mc.state.value.masterPoint)
+        }
+        imeResyncTick += 1
+        return true
+    }
+
+    /**
      * Диспетчер M-x редактора (S-038 FR-E3/E4, T-235): FILE-команды буфера
      * выполняются сразу, строчные применяются к заголовку под курсором
      * (pending-режима «тапни строку» нет — FR-E6). Правки идут через VM одним
@@ -1861,41 +2012,86 @@ private fun EditorContent(
             MxCommands.KILL_BUFFER -> onKillBuffer?.invoke()
             // S-059 FR-2/FR-4/FR-5/FR-6 (T-314): запасной вход — те же
             // команды, что клавишами C-SPC/M-w/C-y/M-y.
+            // S-064 FR-7 (T-364): в mc-режиме — fan-out семантика.
             MxCommands.SET_MARK_COMMAND -> {
-                val point = absoluteCursorOffset()
-                if (onSetMark(point)) {
-                    imeStaleSelection = fieldValue.selection
-                    val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
-                    fieldValue = fieldValue.copy(selection = TextRange(local))
-                    absoluteSelection = TextRange(point, point)
+                if (mcActive) {
+                    if (mc!!.setMark()) applyMcPoint(mc.state.value.masterPoint)
+                } else {
+                    val point = absoluteCursorOffset()
+                    if (onSetMark(point)) {
+                        imeStaleSelection = fieldValue.selection
+                        val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
+                        fieldValue = fieldValue.copy(selection = TextRange(local))
+                        absoluteSelection = TextRange(point, point)
+                    }
                 }
             }
             MxCommands.KILL_RING_SAVE -> {
-                val selection = fieldValue.selection
-                val (start, end) = if (selection.collapsed) {
-                    markState.start to markState.endExclusive
+                if (mcActive) {
+                    val copied = mc!!.killRingSave()
+                    if (copied == null) {
+                        noMarkBanner = true
+                    } else {
+                        clipboard.setText(AnnotatedString(copied))
+                        applyMcPoint(mc.state.value.masterPoint)
+                    }
                 } else {
-                    fieldOrigin() + selection.min to fieldOrigin() + selection.max
-                }
-                val copied = onKillRingSave(start, end)
-                if (copied == null) {
-                    noMarkBanner = true
-                } else {
-                    clipboard.setText(AnnotatedString(copied))
-                    val point = minOf(start, end) + copied.length
-                    imeStaleSelection = fieldValue.selection
-                    val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
-                    fieldValue = fieldValue.copy(selection = TextRange(local))
-                    absoluteSelection = TextRange(point, point)
+                    val selection = fieldValue.selection
+                    val (start, end) = if (selection.collapsed) {
+                        markState.start to markState.endExclusive
+                    } else {
+                        fieldOrigin() + selection.min to fieldOrigin() + selection.max
+                    }
+                    val copied = onKillRingSave(start, end)
+                    if (copied == null) {
+                        noMarkBanner = true
+                    } else {
+                        clipboard.setText(AnnotatedString(copied))
+                        val point = minOf(start, end) + copied.length
+                        imeStaleSelection = fieldValue.selection
+                        val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
+                        fieldValue = fieldValue.copy(selection = TextRange(local))
+                        absoluteSelection = TextRange(point, point)
+                    }
                 }
             }
-            MxCommands.YANK -> onYank(
-                absoluteCursorOffset(),
-                // T-324: Emacs interprogram-paste — системный буфер входит в
-                // kill-ring, если не равен голове.
-                clipboard.getText()?.text,
-            )?.let { applyInsertedRegion(it) }
-            MxCommands.YANK_POP -> onYankPop()?.let { applyInsertedRegion(it) }
+            MxCommands.YANK -> if (mcActive) {
+                if (mc!!.yank(clipboard.getText()?.text) != null) {
+                    applyMcPoint(mc.state.value.masterPoint)
+                }
+            } else {
+                onYank(
+                    absoluteCursorOffset(),
+                    // T-324: Emacs interprogram-paste — системный буфер входит в
+                    // kill-ring, если не равен голове.
+                    clipboard.getText()?.text,
+                )?.let { applyInsertedRegion(it) }
+            }
+            MxCommands.YANK_POP -> if (mcActive) {
+                if (mc!!.yankPop() != null) {
+                    applyMcPoint(mc.state.value.masterPoint)
+                }
+            } else {
+                onYankPop()?.let { applyInsertedRegion(it) }
+            }
+            // S-064 FR-8 (T-363/T-364): multiple-cursors в палитре — те же
+            // диспетчеры, что клавишами (паритет keymap↔registry↔dispatcher).
+            MxCommands.MC_EDIT_LINES,
+            MxCommands.MC_MARK_NEXT,
+            MxCommands.MC_MARK_PREVIOUS,
+            MxCommands.MC_MARK_ALL,
+            MxCommands.MC_MARK_NEXT_LINES,
+            MxCommands.MC_MARK_PREVIOUS_LINES,
+            -> runMcMarking(command.id)
+            MxCommands.MC_KEYBOARD_QUIT -> {
+                if (mcActive && mc!!.keyboardQuit()) {
+                    applyMcPoint(mc.state.value.masterPoint)
+                }
+            }
+            MxCommands.MC_MODE -> {
+                mc?.toggleMode()
+                imeResyncTick += 1
+            }
             MxCommands.ORG_TODO ->
                 if (!onMxCycleTodo(absoluteCursorOffset())) mxNoHeadline = true
             // T-236 (S-009 §18 FR-ID7): UUID только при отсутствии :ID:;
@@ -2011,6 +2207,12 @@ private fun EditorContent(
         fieldValue.composition,
     ) {
         if (!windowed) {
+            // S-064 FR-4 (T-364): IME-композиция в mc — поле держит композицию,
+            // модель на baseline; перезапись поля убила бы композицию. Fan-out
+            // по коммиту; ключ fieldValue.composition перезапустит эффект.
+            if (mcCompositionBaseline != null && fieldValue.composition != null) {
+                return@LaunchedEffect
+            }
             // Whole-file / narrowed path: `selectionRequest` is honoured here as
             // well (S-033 FR-B3, T-183). Before the table operations the request
             // was only ever published in windowed mode; a whole-file `Tab` on a
@@ -2237,6 +2439,16 @@ private fun EditorContent(
      */
     fun runEditorCommand(name: String, source: String): Boolean {
         val motion = motionFor(name)
+        // S-064 FR-7 (T-364): fan-out движения whitelist'а — от point VM
+        // (находка 3 спайка T-361), логические строки ядра; визуальный путь
+        // C-n/C-p ниже — только вне mc. `M-<`/`M->` — run-once (M-2 ревью):
+        // fan-out схлопнул бы курсоры в offset 0. Журнал пишет VM (publishPoint).
+        if (mcActive && motion != null && motion in MultiCursorState.FANOUT_MOTIONS) {
+            val target = mc!!.move(motion, viewportLines(), source) ?: return false
+            visualGoalColumn = null
+            applyMcPoint(target)
+            return true
+        }
         if (motion != null) {
             // T-273 (ред. OQ-S047-3): C-n/C-p шагают по ЭКРАННЫМ (визуальным)
             // строкам текущего окна — паритет Emacs visual-line-mode; на
@@ -2317,6 +2529,41 @@ private fun EditorContent(
         }
         visualGoalColumn = null
         when (name) {
+            // S-064 FR-1/FR-8 (T-364): маркирующие команды — вход/расширение
+            // mc (общий путь клавиши и M-x — runMcMarking). Журнал — общий
+            // хвост диспетчера (FR-8).
+            MxCommands.MC_EDIT_LINES,
+            MxCommands.MC_MARK_NEXT,
+            MxCommands.MC_MARK_PREVIOUS,
+            MxCommands.MC_MARK_ALL,
+            MxCommands.MC_MARK_NEXT_LINES,
+            MxCommands.MC_MARK_PREVIOUS_LINES,
+            -> {
+                if (!runMcMarking(name)) return false
+            }
+            // S-064 FR-3/FR-6: двухступенчатый C-g и RET-выход режима MC.
+            MxCommands.MC_KEYBOARD_QUIT -> {
+                if (!mcActive || !mc!!.keyboardQuit()) return false
+                applyMcPoint(mc.state.value.masterPoint)
+            }
+            MxCommands.MC_MODE -> {
+                if (mc == null) return false
+                mc.toggleMode()
+                imeResyncTick += 1
+            }
+            // S-064 FR-3: DEL/C-d/C-j режима MC — fan-out удаления/newline.
+            EDITOR_CMD_DELETE_BACKWARD -> {
+                if (!mcActive || !mc!!.deleteBackward()) return false
+                applyMcPoint(mc.state.value.masterPoint)
+            }
+            EDITOR_CMD_DELETE_CHAR -> {
+                if (!mcActive || !mc!!.deleteForward()) return false
+                applyMcPoint(mc.state.value.masterPoint)
+            }
+            EDITOR_CMD_NEWLINE -> {
+                if (!mcActive || !mc!!.newline()) return false
+                applyMcPoint(mc.state.value.masterPoint)
+            }
             Keymaps.CMD_ISEARCH_FORWARD -> when {
                 !findOpen -> {
                     onReplaceStop()
@@ -2391,52 +2638,81 @@ private fun EditorContent(
             }
             // S-059 FR-2 (T-314): mark = point; следующие движения расширяют
             // регион через VM (publishPoint публикует диапазон).
+            // S-064 FR-7 (T-364): в mc — set-mark независимо на каждом курсоре.
             MxCommands.SET_MARK_COMMAND -> {
-                val point = absoluteCursorOffset()
-                if (!onSetMark(point)) return false
-                // Поле получает схлопнутый регион синхронно (mark == point).
-                imeStaleSelection = fieldValue.selection
-                val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
-                fieldValue = fieldValue.copy(selection = TextRange(local))
-                absoluteSelection = TextRange(point, point)
-            }
-            // S-059 FR-4: M-w — в системный буфер обмена + внутренний ring.
-            // Источник — тач-выделение поля, иначе mark/point регион. Без
-            // региона — «Mark is not set», копии нет.
-            MxCommands.KILL_RING_SAVE -> {
-                val selection = fieldValue.selection
-                val (start, end) = if (selection.collapsed) {
-                    markState.start to markState.endExclusive
+                if (mcActive) {
+                    if (!mc!!.setMark()) return false
+                    applyMcPoint(mc.state.value.masterPoint)
                 } else {
-                    fieldOrigin() + selection.min to fieldOrigin() + selection.max
-                }
-                val copied = onKillRingSave(start, end)
-                if (copied == null) {
-                    noMarkBanner = true
-                } else {
-                    clipboard.setText(AnnotatedString(copied))
-                    // Emacs `kill-ring-save` снимает mark, point — на конце
-                    // региона: поле получает схлопнутый курсор СИНХРОННО
-                    // (T-272), следующий C-y/движение идут оттуда.
-                    val point = minOf(start, end) + copied.length
+                    val point = absoluteCursorOffset()
+                    if (!onSetMark(point)) return false
+                    // Поле получает схлопнутый регион синхронно (mark == point).
                     imeStaleSelection = fieldValue.selection
                     val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
                     fieldValue = fieldValue.copy(selection = TextRange(local))
                     absoluteSelection = TextRange(point, point)
                 }
             }
+            // S-059 FR-4: M-w — в системный буфер обмена + внутренний ring.
+            // Источник — тач-выделение поля, иначе mark/point регион. Без
+            // региона — «Mark is not set», копии нет.
+            // S-064 FR-7 (T-364): в mc — join регионов всех курсоров через \n.
+            MxCommands.KILL_RING_SAVE -> {
+                if (mcActive) {
+                    val copied = mc!!.killRingSave()
+                    if (copied == null) {
+                        noMarkBanner = true
+                    } else {
+                        clipboard.setText(AnnotatedString(copied))
+                        applyMcPoint(mc.state.value.masterPoint)
+                    }
+                } else {
+                    val selection = fieldValue.selection
+                    val (start, end) = if (selection.collapsed) {
+                        markState.start to markState.endExclusive
+                    } else {
+                        fieldOrigin() + selection.min to fieldOrigin() + selection.max
+                    }
+                    val copied = onKillRingSave(start, end)
+                    if (copied == null) {
+                        noMarkBanner = true
+                    } else {
+                        clipboard.setText(AnnotatedString(copied))
+                        // Emacs `kill-ring-save` снимает mark, point — на конце
+                        // региона: поле получает схлопнутый курсор СИНХРОННО
+                        // (T-272), следующий C-y/движение идут оттуда.
+                        val point = minOf(start, end) + copied.length
+                        imeStaleSelection = fieldValue.selection
+                        val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
+                        fieldValue = fieldValue.copy(selection = TextRange(local))
+                        absoluteSelection = TextRange(point, point)
+                    }
+                }
+            }
             // S-059 FR-5 (ред. T-324): C-y — вставка головы ring в point
             // (регион заменяется); системный буфер входит в голову, если
             // не равен ей (Emacs interprogram-paste).
+            // S-064 FR-7 (T-364): в mc — вставка на всех курсорах.
             MxCommands.YANK -> {
-                val inserted = onYank(absoluteCursorOffset(), clipboard.getText()?.text)
-                    ?: return false
-                applyInsertedRegion(inserted)
+                if (mcActive) {
+                    val inserted = mc!!.yank(clipboard.getText()?.text) ?: return false
+                    applyMcPoint(mc.state.value.masterPoint)
+                } else {
+                    val inserted = onYank(absoluteCursorOffset(), clipboard.getText()?.text)
+                        ?: return false
+                    applyInsertedRegion(inserted)
+                }
             }
             // S-059 FR-6: M-y — замена последней вставки более старым элементом.
+            // S-064 FR-7 (T-364): в mc — якорь point − длина последнего yank.
             MxCommands.YANK_POP -> {
-                val inserted = onYankPop() ?: return false
-                applyInsertedRegion(inserted)
+                if (mcActive) {
+                    val inserted = mc!!.yankPop() ?: return false
+                    applyMcPoint(mc.state.value.masterPoint)
+                } else {
+                    val inserted = onYankPop() ?: return false
+                    applyInsertedRegion(inserted)
+                }
             }
             // S-058 FR-4 (T-310): Alt+x открывает палитру; `x` не вставляется.
             // Журнал палитры — `ui.mx.open` — пишет контроллер; дубль
@@ -2463,12 +2739,13 @@ private fun EditorContent(
 
     // S-060 (T-330): контроллер видит свежие колбэк и карту (SideEffect-паттерн
     // KeyHost); журнал команд пишет runEditorCommand — journalCommands=false.
+    // S-064 FR-3: в mc-режиме карта MC (потомок EDITOR: C-g/RET/DEL/C-d/C-j).
     val onHostCommand: (String, InputSource) -> Unit = { name, source ->
         runEditorCommand(name, journalSource(source))
     }
     val latestOnHostCommand by rememberUpdatedState(onHostCommand)
     SideEffect {
-        hostController.keymap = editorKm
+        hostController.keymap = if (mcActive) mcKm else editorKm
         hostController.onCommand = latestOnHostCommand
         hostController.journalCommands = false
     }
@@ -2524,6 +2801,16 @@ private fun EditorContent(
             // общий Keymap (точные: Meta больше не псевдоним Alt);
             // C-g во время обхода останавливает его (FR-1).
             .onPreviewKeyEvent { event ->
+                // S-064 (T-364): окно модификаторов для ctrl-коммитов ЙЦУКЕН
+                // (вердикт T-361): DOWN/UP кормят машину ДО логики потребления.
+                val nativeForMods = event.nativeKeyEvent
+                AndroidKeys.toKeyCode(nativeForMods.keyCode)?.let { k ->
+                    mcMachine.onKeyEvent(
+                        k,
+                        if (event.type == KeyEventType.KeyDown) KeyAction.DOWN else KeyAction.UP,
+                        nativeForMods.repeatCount,
+                    )
+                }
                 if (event.type != KeyEventType.KeyDown) {
                     false
                 } else if (replaceSession != null) {
@@ -2564,7 +2851,12 @@ private fun EditorContent(
                     val armed = hostController.pending
                     if (editorFieldFocused && armed != null && armed.active(SystemClock.elapsedRealtime())) {
                         val keyCode = AndroidKeys.toKeyCode(native.keyCode)
-                        if (keyCode != null) {
+                        if (keyCode != null && keyCode.isModifier) {
+                            // S-064 (находка 1 спайка T-361): модификатор после
+                            // префикса — НЕ «вторая клавиша» (SHIFT DOWN приходит
+                            // раньше буквы shift-хорды); окно обновлено выше,
+                            // префикс жив — иначе C-S-c C-S-c / C-c C-< не работают.
+                        } else if (keyCode != null) {
                             hostController.inject(KeyInput.key(keyCode, mods))
                         } else {
                             // Незнакомая клавиша — «undefined key»: префикс
@@ -2578,7 +2870,16 @@ private fun EditorContent(
                         false
                     } else if (editorFieldFocused) {
                         // Поле редактора в фокусе: команды + взведение M-s.
-                        injectHardwareKey(event)
+                        // S-064 FR-3: C-s/C-r в mc — Absorb+подсказка (isearch
+                        // несовместим с fan-out; карта MC гасит биндинг).
+                        if (mcActive && event.isCtrlPressed &&
+                            (event.key == Key.S || event.key == Key.R)
+                        ) {
+                            mcLocalHint = "mc: поиск недоступен (C-s/C-r)"
+                            true
+                        } else {
+                            injectHardwareKey(event)
+                        }
                     } else if (findOpen && mods.ctrl) {
                         // Панель «Найти» владеет вводом (S-047 FR-3c,
                         // S-058 FR-7): уровень экрана — только экранные
@@ -2628,6 +2929,22 @@ private fun EditorContent(
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .testTag("editor-no-mark"),
             )
+        }
+        // S-064 FR-1/FR-4 (T-364): подсказка mc — ошибки пакета («Mark a set
+        // of lines first», «no more matches found.»), фолбэк M-4, isearch-absorb.
+        if (mcHintVisible) {
+            val hint = mcLocalHint ?: mcUi.hint
+            if (hint != null) {
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .testTag("editor-mc-hint"),
+                )
+            }
         }
         // T-236 (FR-ID7): «уже есть ID» — сообщение тем же паттерном баннера.
         if (mxIdExists) {
@@ -2714,6 +3031,88 @@ private fun EditorContent(
                         if (inserted != null) {
                             hostController.inject(KeyInput.commit(inserted))
                             imeResyncTick += 1
+                            return@BasicTextField
+                        }
+                    }
+                    // S-064 (T-364): ctrl-коммит внутри окна модификаторов
+                    // (ЙЦУКЕН, вердикт спайка T-361 OQ-S064-1): двухступенчатый
+                    // chordFor резолвит хорду, символ не вставляется. ВНЕ mc
+                    // потребляются только маркирующие команды пакета (AC-4:
+                    // прочие ctrl-коммиты — прежний текстовый поток).
+                    val winMods = mcMachine.currentMods()
+                    if (winMods.ctrl || winMods.alt) {
+                        val ins = insertedChar(fieldValue, value)
+                        if (ins != null) {
+                            // C-s/C-r в mc — Absorb+подсказка (FR-3): коммит
+                            // ЙЦУКЕН не должен вставлять символ fan-out'ом.
+                            if (mcActive && mcIsearchAbsorb(ins)) {
+                                mcLocalHint = "mc: поиск недоступен (C-s/C-r)"
+                                imeResyncTick += 1
+                                return@BasicTextField
+                            }
+                            val commitInput = KeyInput.commit(ins, winMods.copy(shift = ins.isUpperCase()))
+                            val resolution = hostController.keymap.resolve(
+                                commitInput,
+                                null,
+                                SystemClock.elapsedRealtime(),
+                            )
+                            val isMcMarking = resolution is Resolution.Command &&
+                                resolution.name in MC_MARKING_NAMES
+                            if (mcActive || isMcMarking) {
+                                val consumed = hostController.injectConsuming(commitInput)
+                                if (consumed) {
+                                    imeResyncTick += 1
+                                    return@BasicTextField
+                                }
+                            }
+                        }
+                    }
+                    // S-064 FR-4 (T-364): mc-адаптер — diff ДО submitText.
+                    // Модель — единственный писатель fan-out (ADR-0025 п.3);
+                    // поле переиздаётся из модели синк-эффектом.
+                    if (mcActive) {
+                        // T-272: selection-only эхо IME со старым курсором.
+                        val staleMc = imeStaleSelection
+                        val echoMc = staleMc != null &&
+                            value.text == fieldValue.text &&
+                            (value.selection == staleMc ||
+                                value.selection == TextRange(staleMc.start + 1, staleMc.end + 1))
+                        if (echoMc) return@BasicTextField
+                        // RET (IME-newline коммит) — выход БЕЗ вставки (FR-3).
+                        if (insertedChar(fieldValue, value) == '\n') {
+                            mc!!.toggleMode()
+                            imeResyncTick += 1
+                            return@BasicTextField
+                        }
+                        // Композиция у master: поле держит её, модель — на
+                        // baseline, fake-курсоры статичны; fan-out по коммиту.
+                        if (value.composition != null) {
+                            if (mcCompositionBaseline == null) mcCompositionBaseline = fieldValue
+                            fieldValue = value
+                            return@BasicTextField
+                        }
+                        val baseline = mcCompositionBaseline
+                        val oldForDiff = if (baseline != null) {
+                            mcCompositionBaseline = null
+                            baseline
+                        } else {
+                            fieldValue
+                        }
+                        val edit = classifyMcImeDiff(oldForDiff, value).toAbsolute(fieldOrigin())
+                        if (edit != null) {
+                            mc!!.imeEdit(edit)
+                            imeStaleSelection = value.selection
+                            // Поле временно держит master-only правку; синк-
+                            // эффект переиздаст его из модели (fan-out).
+                            fieldValue = value
+                            imeResyncTick += 1
+                            return@BasicTextField
+                        }
+                        // NoChange (отмена композиции/selection-only): тап
+                        // двигает master-point, mark снимается (FR-6) —
+                        // обычный поток ниже (текст не менялся).
+                        if (baseline != null) {
+                            fieldValue = value
                             return@BasicTextField
                         }
                     }
@@ -2813,6 +3212,78 @@ private fun EditorContent(
                                     size = Size(box.width, box.height),
                                     cornerRadius = CornerRadius(2.dp.toPx()),
                                 )
+                            }
+                        }
+                        // S-064 FR-5 (T-364): fake-курсоры и их регионы — спаны
+                        // в координатах поля (абсолютные → локальные, маппинг
+                        // T-157/T-158); курсоры вне edit-window/narrowing не
+                        // рисуются (правки их достигают — fan-out VM).
+                        if (mcActive) {
+                            val tl = layout
+                            val ft = fieldValue.text
+                            if (tl != null && tl.layoutInput.text.length == ft.length) {
+                                val origin = fieldOrigin()
+                                mcUi.cursors.forEach { cursor ->
+                                    // Регион fake-курсора — цвет выделения поля.
+                                    if (cursor.mark != null && ft.isNotEmpty()) {
+                                        val s = cursor.regionStart - origin
+                                        val e = cursor.regionEnd - origin
+                                        if (e > 0 && s < ft.length && e > s) {
+                                            val from = s.coerceIn(0, ft.length)
+                                            val to = e.coerceIn(0, ft.length)
+                                            if (to > from) {
+                                                val firstLine = tl.getLineForOffset(from.coerceAtMost(ft.length - 1))
+                                                val lastLine = tl.getLineForOffset((to - 1).coerceAtMost(ft.length - 1))
+                                                for (line in firstLine..lastLine) {
+                                                    val segStart = maxOf(from, tl.getLineStart(line))
+                                                    val segEnd = minOf(to, tl.getLineEnd(line, visibleEnd = false))
+                                                    if (segEnd > segStart) {
+                                                        val left = tl.getHorizontalPosition(segStart, true)
+                                                        val right = tl.getHorizontalPosition(segEnd, true)
+                                                        drawRect(
+                                                            color = mcRegionColor,
+                                                            topLeft = Offset(left, tl.getLineTop(line)),
+                                                            size = Size(
+                                                                right - left,
+                                                                tl.getLineBottom(line) - tl.getLineTop(line),
+                                                            ),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    // Курсор — блок цвета master (FR-5).
+                                    val local = cursor.point - origin
+                                    if (local in 0..ft.length) {
+                                        val minWidth = 2.dp.toPx()
+                                        val box = if (ft.isEmpty()) {
+                                            val height = if (lineHeightPx > 0f) {
+                                                lineHeightPx
+                                            } else {
+                                                tl.getLineBottom(0)
+                                            }
+                                            Rect(0f, 0f, minWidth, height)
+                                        } else {
+                                            val boxOffset = local.coerceAtMost(ft.length - 1)
+                                            val charBox = tl.getBoundingBox(boxOffset)
+                                            val left = if (local > boxOffset) charBox.right else charBox.left
+                                            val advance = cellAdvance(tl, ft, boxOffset)
+                                            Rect(
+                                                left = left,
+                                                top = charBox.top,
+                                                right = left + maxOf(advance, minWidth),
+                                                bottom = charBox.bottom,
+                                            )
+                                        }
+                                        drawRoundRect(
+                                            color = blockCursorColor,
+                                            topLeft = Offset(box.left, box.top),
+                                            size = Size(box.width, box.height),
+                                            cornerRadius = CornerRadius(2.dp.toPx()),
+                                        )
+                                    }
+                                }
                             }
                         }
                         drawContent()
@@ -3071,6 +3542,26 @@ private fun EditorContent(
  * (S-030 FR-C4, T-170): a typing session logs ~1 of 20 keystrokes, not all.
  */
 private const val HIGHLIGHT_MEASURE_EVERY: Int = 20
+
+/**
+ * S-064 FR-8 (T-364): маркирующие команды пакета — потребляются ctrl-коммитом
+ * ЙЦУКЕН и ВНЕ mc-режима (вход в режим, вердикт T-361 OQ-S064-1); прочие
+ * ctrl-коммиты вне mc — прежний текстовый поток (AC-4).
+ */
+private val MC_MARKING_NAMES: Set<String> = setOf(
+    MxCommands.MC_EDIT_LINES,
+    MxCommands.MC_MARK_NEXT,
+    MxCommands.MC_MARK_PREVIOUS,
+    MxCommands.MC_MARK_ALL,
+    MxCommands.MC_MARK_NEXT_LINES,
+    MxCommands.MC_MARK_PREVIOUS_LINES,
+)
+
+/** `C-s`/`C-r` коммитом (ЙЦУКЕН `ы`/`к`) — Absorb+подсказка в mc (FR-3). */
+private fun mcIsearchAbsorb(ch: Char): Boolean {
+    val key = Layouts.keyFor(ch.lowercaseChar())
+    return key == KeyCode.S || key == KeyCode.R
+}
 
 /**
  * Quiet period after the last keystroke before the background span scan runs
@@ -3332,6 +3823,8 @@ private fun EditorStatusLine(
     loading: Boolean,
     narrowing: EditorNarrowingState,
     mark: MarkState,
+    /** S-064 FR-5: `mc:N` (0 — режим выключен, сегмент не рисуется). */
+    mcCount: Int = 0,
     percent: Int?,
     canUndo: Boolean,
     canRedo: Boolean,
@@ -3451,6 +3944,19 @@ private fun EditorStatusLine(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("editor-mark-modeline"),
+                )
+            }
+            // S-064 FR-5 (T-364): `mc:N` рядом с Mark/Регион (N включает
+            // master); отдельный узел — тесты/скриншоты читают индикатор.
+            if (mcCount > 1) {
+                Text(
+                    text = "mc:$mcCount",
+                    style = style,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("editor-mc-modeline"),
                 )
             }
         }

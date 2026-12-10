@@ -18,7 +18,8 @@ class MxCommandsTest {
         // S-049 FR-1/FR-2: one REGISTRY, one entry per command, modes as data.
         // S-059 (T-314): +set-mark-command/kill-ring-save/yank/yank-pop (35 → 39).
         // S-062 (T-355/T-356): +org-agenda-schedule/deadline/open (39 → 42).
-        assertEquals(42, MxCommands.REGISTRY.size)
+        // S-064 (T-363/T-364): +8 multiple-cursors (42 → 50).
+        assertEquals(50, MxCommands.REGISTRY.size)
         assertEquals(
             MxCommands.REGISTRY.size,
             MxCommands.REGISTRY.map { command -> command.id }.distinct().size,
@@ -27,7 +28,8 @@ class MxCommandsTest {
         assertEquals(MxCommands.ALL, MxCommands.forMode(MxMode.OUTLINE))
         assertEquals(30, MxCommands.forMode(MxMode.OUTLINE).size)
         // S-059 (T-314): +4 mark/kill-ring команды (29 → 33).
-        assertEquals(33, MxCommands.forMode(MxMode.EDITOR).size)
+        // S-064 (T-363/T-364): +8 multiple-cursors (33 → 41).
+        assertEquals(41, MxCommands.forMode(MxMode.EDITOR).size)
         // S-058 FR-5 (T-312): +isearch-forward в палитре повестки (7 → 8).
         // S-062 (T-356): +org-agenda-open (RET, всегда) (8 → 9).
         assertEquals(9, MxCommands.forAgenda(true, true, true, true, true, true).size)
@@ -511,8 +513,9 @@ class MxCommandsTest {
         // S-049 FR-4: forOccur вырос до 9 (глобальные команды).
         // S-050: forEditor=29 (editor-паритет), ALL/forAgenda не изменились.
         // S-059 (T-314): forEditor=33 (+mark/kill-ring, только EDITOR).
+        // S-064 (T-363/T-364): forEditor=41 (+multiple-cursors, только EDITOR).
         assertEquals(30, MxCommands.ALL.size)
-        assertEquals(33, MxCommands.forEditor().size)
+        assertEquals(41, MxCommands.forEditor().size)
         // S-062 (T-356): +org-agenda-open (5 → 6).
         assertEquals(6, MxCommands.forAgenda(true, true, true).size)
         assertEquals(1, MxCommands.QUICK_OUTLINE.size)
@@ -539,7 +542,7 @@ class MxCommandsTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `forEditor is the thirty-three S-050 S-059 commands in stable order`() {
+    fun `forEditor is the forty-one S-050 S-059 S-064 commands in stable order`() {
         val commands = MxCommands.forEditor()
 
         // Ред. M54 (T-240): +occur/list-buffers/switch-to-buffer/kill-buffer;
@@ -550,6 +553,8 @@ class MxCommandsTest {
         // диспетчер зеркала); ред. M59 (T-258, S-045 FR-C2.1): +org-clocktable
         // (общий диспетчер отчёта времени); ред. S-048 (T-279):
         // +toggle-truncate-lines; FR-M3 — строчная группа, затем файловая по id.
+        // S-064 (T-363/T-364): +8 multiple-cursors (mc/* и multiple-cursors-mode
+        // встают между list-buffers и occur по id).
         assertEquals(
             listOf(
                 MxCommands.ORG_CLOCK_IN,
@@ -564,6 +569,14 @@ class MxCommandsTest {
                 MxCommands.KILL_BUFFER,
                 MxCommands.KILL_RING_SAVE,
                 MxCommands.LIST_BUFFERS,
+                MxCommands.MC_EDIT_LINES,
+                MxCommands.MC_KEYBOARD_QUIT,
+                MxCommands.MC_MARK_ALL,
+                MxCommands.MC_MARK_NEXT,
+                MxCommands.MC_MARK_NEXT_LINES,
+                MxCommands.MC_MARK_PREVIOUS,
+                MxCommands.MC_MARK_PREVIOUS_LINES,
+                MxCommands.MC_MODE,
                 MxCommands.OCCUR,
                 MxCommands.ORG_AGENDA_LIST,
                 MxCommands.ORG_CAPTURE,
@@ -588,8 +601,8 @@ class MxCommandsTest {
             ),
             commands.map { it.id },
         )
-        // S-059 (T-314): +4 mark/kill-ring (29 → 33).
-        assertEquals(33, commands.size)
+        // S-059 (T-314): +4 mark/kill-ring (29 → 33); S-064: +8 mc (33 → 41).
+        assertEquals(41, commands.size)
         // Строчные — из реестра outline (те же объекты), файловые editor-only
         // и widen — kind FILE.
         assertEquals(
@@ -600,16 +613,17 @@ class MxCommandsTest {
         assertEquals(MxCommands.byId(MxCommands.ORG_TODO), commands[7])
         assertEquals(MxCommands.byId(MxCommands.YANK_POP), commands.last())
         // Буферные команды — те же объекты реестра (byId ищет ALL).
-        assertEquals(MxCommands.byId(MxCommands.OCCUR), commands[12])
+        assertEquals(MxCommands.byId(MxCommands.OCCUR), commands[20])
         assertEquals(MxCommands.byId(MxCommands.KILL_BUFFER), commands[9])
         // isearch-forward — общий объект реестра (S-043 FR-5).
         assertEquals(MxCommands.byId(MxCommands.ISEARCH_FORWARD), commands[8])
         // org-time-stamp — editor-only запись EDITOR_FILE (S-043 FR-12).
-        // S-059: kill-ring-save вставился в FILE-группу (сдвиг индексов на 1).
-        assertEquals(MxCommands.ORG_TIME_STAMP, commands[18].id)
-        assertTrue(commands[18] in MxCommands.EDITOR_FILE)
+        // S-059: kill-ring-save вставился в FILE-группу (сдвиг индексов на 1);
+        // S-064: +8 mc-записей перед occur (сдвиг ещё на 8).
+        assertEquals(MxCommands.ORG_TIME_STAMP, commands[26].id)
+        assertTrue(commands[26] in MxCommands.EDITOR_FILE)
         // org-clocktable — общая запись реестра (S-045 FR-C2.1).
-        assertEquals(MxCommands.byId(MxCommands.ORG_CLOCKTABLE), commands[16])
+        assertEquals(MxCommands.byId(MxCommands.ORG_CLOCKTABLE), commands[24])
     }
 
     @Test
@@ -649,7 +663,8 @@ class MxCommandsTest {
         }
         // editor-only записи — kind FILE с описаниями и алиасами FR-E2/FR-12.
         // S-059 (T-314): +4 mark/kill-ring команды (4 → 8).
-        assertEquals(8, MxCommands.EDITOR_FILE.size)
+        // S-064 (T-363/T-364): +8 multiple-cursors (8 → 16).
+        assertEquals(16, MxCommands.EDITOR_FILE.size)
         assertTrue(MxCommands.EDITOR_FILE.all { it.kind == MxCommand.Kind.FILE })
         assertTrue(MxCommands.EDITOR_FILE.all { it.descriptionRes != 0 && it.aliases.isNotEmpty() })
         val byId = MxCommands.EDITOR_FILE.associateBy { it.id }
@@ -727,7 +742,7 @@ class MxCommandsTest {
         assertTrue(MxCommands.forVersion().none { it.id in forbidden })
         // Составы пяти существующих режимов не изменились.
         assertEquals(30, MxCommands.ALL.size)
-        assertEquals(33, MxCommands.forEditor().size)
+        assertEquals(41, MxCommands.forEditor().size)
         assertEquals(10, MxCommands.forOccur().size)
         assertEquals(10, MxCommands.forClocktable().size)
     }
@@ -1027,6 +1042,15 @@ class MxCommandsTest {
         MxCommands.KILL_RING_SAVE,
         MxCommands.YANK,
         MxCommands.YANK_POP,
+        // S-064 FR-8 (T-363/T-364): multiple-cursors (клавиши + M-x).
+        MxCommands.MC_EDIT_LINES,
+        MxCommands.MC_MARK_NEXT,
+        MxCommands.MC_MARK_PREVIOUS,
+        MxCommands.MC_MARK_ALL,
+        MxCommands.MC_KEYBOARD_QUIT,
+        MxCommands.MC_MODE,
+        MxCommands.MC_MARK_NEXT_LINES,
+        MxCommands.MC_MARK_PREVIOUS_LINES,
     )
 
     /** Диспетчер повестки (AgendaScreen onCommand). */
