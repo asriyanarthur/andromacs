@@ -1102,8 +1102,28 @@ fun AgendaScreen(
             }
             // Ввод уже включался на этом экране и клавиатура не физическая.
             imeRequested && !hardwareKeyboard && !findPanelOpen -> {
-                runCatching { hostController.view?.requestFocus() }
-                hostController.view?.showKeyboard()
+                // T-360 (dogfood M84 п.1): клавиатура обязана вернуться после
+                // picker/панели. Прежний ОДИН showSoftInput гонялся с возвратом
+                // фокуса окна (picker — отдельное окно) и перепривязкой IME —
+                // отклонялся, клавиатура оставалась скрытой навсегда (тап по
+                // строке ставит point, но IME не зовёт).
+                val view = hostController.view ?: return@LaunchedEffect
+                // wantsSoftInput взводим ДО requestFocus: перепривязка IME при
+                // возврате фокуса (onCreateInputConnection) иначе постит
+                // отложенный hide (wantsSoftInput ещё false) и гасит подъём.
+                // m-2 (ревью T-360): обёртка симметрична ретраям ниже.
+                runCatching { view.showKeyboard() }
+                runCatching { view.requestFocus() }
+                // Ретраи ПО РЕЗУЛЬТАТУ (паттерн T-328): окно возвращает фокус
+                // асинхронно, ранний showSoftInput отклоняется. Стоп на первом
+                // принятом запросе — после ручного скрытия не поднимаем (T-292).
+                repeat(6) {
+                    if (dialogOpenNow || findPanelNow) return@LaunchedEffect
+                    if (runCatching { view.showKeyboard() }.getOrDefault(false)) {
+                        return@LaunchedEffect
+                    }
+                    delay(120)
+                }
             }
             // Панель isearch открыта: фокус остаётся у её поля (ревью D-5).
             findPanelOpen -> Unit

@@ -2,6 +2,7 @@ package com.example.andromacs.feature.agenda
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.os.ParcelFileDescriptor
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +81,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.ui.keys.KeyHostRegistry
 import com.example.andromacs.ui.keys.performImeText
 import com.example.andromacs.ui.keys.performKeyInput
 import com.example.andromacs.ui.keys.toKeyCode
@@ -162,6 +164,26 @@ class AgendaScreenTest {
         composeRule.waitForIdle()
         runCatching { Espresso.closeSoftKeyboard() }
         composeRule.waitForIdle()
+    }
+
+    /** Системная клавиатура сейчас показана? (`dumpsys input_method`, `mInputShown`). */
+    private fun imeShown(): String {
+        val descriptor = InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand("dumpsys input_method")
+        val text = ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().readText()
+        return text.lineSequence().firstOrNull { it.trim().startsWith("mInputShown=") }
+            ?.trim() ?: "mInputShown=<no line>"
+    }
+
+    /** Поднять экранную клавиатуру хоста (опорная точка FR-9, паттерн KeysReviewRepro). */
+    private fun raiseHostKeyboard() {
+        composeRule.runOnUiThread {
+            val host = KeyHostRegistry.current() ?: error("хост повестки не скомпозирован")
+            check(host.view?.requestFocus() == true) { "фокус не взят" }
+            check(host.view!!.showKeyboard()) { "showSoftInput не принят" }
+        }
+        composeRule.mainClock.advanceTimeBy(1_500)
+        Thread.sleep(1_200)
     }
 
     private fun openPanel() {
@@ -2960,6 +2982,78 @@ class AgendaScreenTest {
         assertEquals(0, writes)
         assertEquals(before, bufferTextOf(stateOf()))
         composeRule.onNodeWithTag("agenda-mx-date-picker").assertDoesNotExist()
+    }
+
+    @Test
+    fun schedule_keyS_keyboardReturnsAfterPickerConfirm() {
+        // T-360 (dogfood M84 п.1): после `s` → picker → OK экранная клавиатура
+        // возвращается (restore-ветка dialogOpen), а не остаётся скрытой.
+        // Красный ДО фикса: одиночный showSoftInput отклонялся при возврате
+        // фокуса окна picker. Back-гейт не трогаем (picker всё ещё гасит IME).
+        var written = false
+        setPlanningContent(onSetPlanning = { _, _, _, _ -> written = true })
+        raiseHostKeyboard()
+        assertTrue("до picker клавиатура показана: ${imeShown()}", imeShown().endsWith("true"))
+
+        performKeyInput(KeyCode.S)
+        awaitPlanningPicker()
+        composeRule.onNodeWithText("OK").performClick()
+        composeRule.waitUntil(5_000) { written }
+        composeRule.onNodeWithTag("agenda-mx-date-picker").assertDoesNotExist()
+        // Restore-ветка: ретраи showSoftInput (окно возвращает фокус асинхронно).
+        composeRule.mainClock.advanceTimeBy(2_000)
+        composeRule.waitForIdle()
+        Thread.sleep(1_500)
+        assertTrue(
+            "T-360: после OK planning-picker клавиатура возвращается; ${imeShown()}",
+            imeShown().endsWith("true"),
+        )
+    }
+
+    @Test
+    fun schedule_keyS_keyboardReturnsAfterPickerCancel() {
+        // T-360: «Отмена» picker — тот же restore-путь, клавиатура возвращается.
+        var writes = 0
+        setPlanningContent(onSetPlanning = { _, _, _, _ -> writes++ })
+        raiseHostKeyboard()
+        assertTrue("до picker клавиатура показана: ${imeShown()}", imeShown().endsWith("true"))
+
+        performKeyInput(KeyCode.S)
+        awaitPlanningPicker()
+        composeRule.onNodeWithText("Отмена").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("agenda-mx-date-picker").assertDoesNotExist()
+        composeRule.mainClock.advanceTimeBy(2_000)
+        composeRule.waitForIdle()
+        Thread.sleep(1_500)
+        assertEquals(0, writes)
+        assertTrue(
+            "T-360: после «Отмена» planning-picker клавиатура возвращается; ${imeShown()}",
+            imeShown().endsWith("true"),
+        )
+    }
+
+    @Test
+    fun deadline_keyD_keyboardReturnsAfterPickerConfirm() {
+        // T-360 m-1 (ревью): зеркало s-теста для `d` (DEADLINE) — AC-1 требует
+        // возврат клавиатуры и после `d`; restore-путь общий, прямой регресс-тест.
+        var written = false
+        setPlanningContent(onSetPlanning = { _, _, _, _ -> written = true })
+        raiseHostKeyboard()
+        assertTrue("до picker клавиатура показана: ${imeShown()}", imeShown().endsWith("true"))
+
+        performKeyInput(KeyCode.D)
+        awaitPlanningPicker()
+        composeRule.onNodeWithText("OK").performClick()
+        composeRule.waitUntil(5_000) { written }
+        composeRule.onNodeWithTag("agenda-mx-date-picker").assertDoesNotExist()
+        composeRule.mainClock.advanceTimeBy(2_000)
+        composeRule.waitForIdle()
+        Thread.sleep(1_500)
+        assertTrue(
+            "T-360: после OK DEADLINE-picker клавиатура возвращается; ${imeShown()}",
+            imeShown().endsWith("true"),
+        )
     }
 
     @Test
