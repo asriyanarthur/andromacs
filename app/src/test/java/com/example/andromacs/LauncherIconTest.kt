@@ -23,9 +23,9 @@ import kotlin.math.hypot
 import kotlin.math.max
 
 /**
- * Guard for the launcher icon (T-374).
+ * Guard for the launcher icon (T-374, T-375).
  *
- * The adaptive icon is a hand conversion of the owner's `andromacs-icon2.svg`
+ * The adaptive icon is a hand conversion of the owner's `andromacs-icon3.svg`
  * (512x512 canvas) into two vector layers. Three things can go wrong without
  * failing the build:
  *
@@ -75,7 +75,7 @@ class LauncherIconTest {
 
         val failures = mutableListOf<String>()
         for (element in FLAT_ELEMENTS) {
-            val actual = image.getPixel(pixelOf(element.x), pixelOf(element.y))
+            val actual = image.getPixel(pixelX(element.x), pixelY(element.y))
             // RGB is pinned exactly, alpha must be fully opaque.
             if (Color.alpha(actual) != 0xFF || (actual and 0xFFFFFF) != element.colour) {
                 failures += "${element.name}: expected ${hex(element.colour)}, got ${hex(actual)}"
@@ -86,10 +86,18 @@ class LauncherIconTest {
         failures += colourCloseTo("bg top-left", sampleDp(image, 1f, 1f), 0x2D1F50, 3)
         failures += colourCloseTo("bg middle", sampleDp(image, 1f, 107f), 0x20153B, 3)
         failures += colourCloseTo("bg bottom-right", sampleDp(image, 107f, 107f), 0x140B26, 3)
-        // <radialGradient id="emacs" cx=0.38 cy=0.32 r=0.75>: the highlight sits
-        // in the upper-left of the circle, the rim shade in the lower-right.
-        failures += colourCloseTo("emacs highlight", sampleSvg(image, 90f, 150f), 0x976DD1, 8)
-        failures += colourCloseTo("emacs shade", sampleSvg(image, 420f, 400f), 0x4A2978, 8)
+        // <radialGradient id="emacs" cx=0.35 cy=0.3 r=0.8> over the badge at
+        // (256, 300) r=135: the highlight sits in its upper-left, the rim shade
+        // in its lower-right.  The middle stop of the SVG is at 0.55, the
+        // layer's at 0.5, hence the loose tolerance.
+        failures += colourCloseTo("badge highlight", sampleSvg(image, 170f, 300f), 0x906BCE, 8)
+        failures += colourCloseTo("badge shade", sampleSvg(image, 350f, 370f), 0x522F87, 8)
+        // <ellipse cx=215 cy=240 rx=70 ry=38 fill="#ffffff" opacity="0.12">:
+        // 12% of white over the gradient.
+        failures += colourCloseTo("badge gloss", sampleSvg(image, 175f, 262f), 0xAB8FDD, 10)
+        // The legs are drawn behind the badge: where the badge covers a leg,
+        // the pixel is the gradient, not green.
+        failures += colourCloseTo("leg behind the badge", sampleSvg(image, 246f, 398f), 0x613B9C, 8)
 
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
@@ -116,6 +124,14 @@ class LauncherIconTest {
             "artwork reaches $farthestDp dp from the centre, safe zone is $SAFE_RADIUS_DP dp",
             farthestDp <= SAFE_RADIUS_DP,
         )
+    }
+
+    @Test
+    fun `the launcher label is Andromacs`() {
+        val app = RuntimeEnvironment.getApplication()
+        val info: ApplicationInfo = app.packageManager.getApplicationInfo(app.packageName, 0)
+        assertEquals("Andromacs", app.getString(R.string.app_name))
+        assertEquals("Andromacs", info.loadLabel(app.packageManager).toString())
     }
 
     // --- helpers ---------------------------------------------------------
@@ -152,13 +168,20 @@ class LauncherIconTest {
 
     /** Pixel of the probe at a point of the 512x512 SVG canvas. */
     private fun sampleSvg(image: Bitmap, x: Float, y: Float): Int =
-        image.getPixel(pixelOf(x), pixelOf(y))
+        image.getPixel(pixelX(x), pixelY(y))
 
-    private fun pixelOf(svgCoordinate: Float): Int =
-        ((CENTRE_DP + (svgCoordinate - placement.pivot) * placement.scale) * SCALE).toInt()
+    private fun pixelX(svgX: Float): Int =
+        ((CENTRE_DP + (svgX - placement.centreX) * placement.scale) * SCALE).toInt()
 
-    /** The outer `<group>` of the foreground: how the SVG canvas sits in the layer. */
-    private class Placement(val scale: Float, val pivot: Float)
+    private fun pixelY(svgY: Float): Int =
+        ((CENTRE_DP + (svgY - placement.centreY) * placement.scale) * SCALE).toInt()
+
+    /**
+     * The outer `<group>` of the foreground: the SVG point that lands on the
+     * centre of the layer, and the scale.  A group maps `pivot` to
+     * `pivot + translate` and scales about it.
+     */
+    private class Placement(val scale: Float, val centreX: Float, val centreY: Float)
 
     private val placement: Placement by lazy {
         val parser = resources.getLayout(R.drawable.ic_launcher_foreground)
@@ -167,10 +190,14 @@ class LauncherIconTest {
             fun attr(name: String) = parser.getAttributeValue(NS_ANDROID, name).toFloat()
 
             assertEquals("uniform scale", attr("scaleX"), attr("scaleY"), 0f)
-            assertEquals("square pivot", attr("pivotX"), attr("pivotY"), 0f)
-            assertEquals("centred on x", CENTRE_DP, attr("translateX") + attr("pivotX"), 0.01f)
-            assertEquals("centred on y", CENTRE_DP, attr("translateY") + attr("pivotY"), 0.01f)
-            return@lazy Placement(attr("scaleX"), attr("pivotX"))
+            val scale = attr("scaleX")
+            fun centre(pivot: Float, translate: Float) =
+                pivot + (CENTRE_DP - pivot - translate) / scale
+            return@lazy Placement(
+                scale,
+                centre(attr("pivotX"), attr("translateX")),
+                centre(attr("pivotY"), attr("translateY")),
+            )
         }
         throw AssertionError("ic_launcher_foreground has no outer <group>")
     }
@@ -206,23 +233,27 @@ class LauncherIconTest {
 
         /**
          * Flat-filled parts of the SVG, each probed at a point well inside it.
-         * The points are in the 512x512 canvas **after** the `transform` of the
-         * SVG (phone ×1.22 about the canvas centre, Android badge ×0.94 about
-         * its own centre, moved to (408, 104)).
+         * The points are in the 512x512 canvas of the source file (inner
+         * `transform` attributes applied, the outer `translate(0 -10)` is not:
+         * the foreground folds it into its own group).
          */
         private val FLAT_ELEMENTS = listOf(
-            // A white disc under the gradient disc: the same path must not carry
-            // both, the platform paints that stroke with the fill's gradient.
-            Element("white ring of the emacs circle", 256f, 24f, 0xFFFFFF),
-            Element("phone body", 177.92f, 285.28f, 0xFFFFFF),
-            Element("phone screen", 199.88f, 138.88f, 0x2A1846),
-            Element("speaker", 256f, 107.77f, 0x2A1846),
-            Element("home button", 256f, 401.18f, 0x2A1846),
-            Element("the E", 271.86f, 251.12f, 0xE9DCFF),
-            Element("android badge base", 408f, 144.42f, 0x140B26),
-            Element("android head", 408f, 100.24f, 0x3DDC84),
-            Element("android eye", 389.2f, 104f, 0x140B26),
-            Element("android antenna", 376.04f, 73.92f, 0x3DDC84),
+            // Rings of the badge are discs: the same path must not carry both
+            // a gradient and a stroke, the platform paints that stroke with
+            // the fill's gradient.
+            Element("dark rim of the badge", 256f, 157.25f, 0x140B26),
+            Element("white ring of the badge", 256f, 165f, 0xFFFFFF),
+            Element("the E (scale 0.9 applied)", 216.4f, 255f, 0xFFFFFF),
+            Element("head", 256f, 130f, 0x3DDC84),
+            Element("head outline", 256f, 92f, 0x140B26),
+            Element("eye", 222f, 140f, 0x140B26),
+            Element("antenna", 202f, 95f, 0x3DDC84),
+            Element("antenna outline", 207.17f, 91.96f, 0x140B26),
+            Element("arm", 104f, 282f, 0x3DDC84),
+            Element("arm outline", 108.65f, 325.39f, 0x140B26),
+            // legL ends at (198, 405): inside clipPath#front, so it lies over
+            // the badge there.
+            Element("leg over the badge", 198f, 405f, 0x3DDC84),
         )
     }
 }

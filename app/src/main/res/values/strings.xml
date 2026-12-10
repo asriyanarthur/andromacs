@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">andromacs</string>
+    <string name="app_name">Andromacs</string>
 
     <!-- Folder setup (T-011, S-002) -->
     <string name="folder_picker_title">Выберите папку</string>
