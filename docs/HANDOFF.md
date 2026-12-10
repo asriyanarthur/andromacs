@@ -19,8 +19,10 @@
 > **M85 ЗАКРЫТ** ([архив](history/milestones/M85.md)), R-DEBT = 0.
 > Контур (эмулятор/демоны) остановлен в конце рабочего блока 2026-12-10
 > (RAM-политика AGENTS.md); холодный старт — `scripts/avd.sh start`.
-> Конфиг агентов: architect/reviewer — qwen4-max без #high (дефолтный
-> reasoning), architect steps 30 (коммиты 62d19c9/be0b62d).
+> Конфиг агентов: primary и architect/reviewer — glm-5.4 на Zhipu
+> (`zhipuai-coding-plan`, без #high — дефолтный reasoning), architect steps 30;
+> explore/general — deepseek-v4.1-flash на alibaba-token-plan (у Zhipu
+> DeepSeek нет); qwen исключён (решение владельца 2026-12-10).
 
 ## Где мы
 

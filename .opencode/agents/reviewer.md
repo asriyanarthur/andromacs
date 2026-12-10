@@ -1,7 +1,7 @@
 ---
 description: Независимое ревью R-REVIEW-IND — спека + контракт + diff, отчёт в docs/reviews/
 mode: subagent
-model: alibaba-token-plan/qwen4-max
+model: zhipuai-coding-plan/glm-5.4
 permissions:
   - action: edit
     resource: "*"
