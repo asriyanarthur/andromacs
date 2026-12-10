@@ -7,7 +7,7 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-10 (M84 закрыт; P-009 accepted — задачи M85/M86 расписаны, реализация по команде владельца; R-DEBT = 0).
+> Дата последнего обновления: 2026-12-10 (M84 закрыт; S-064/S-065 accepted — задачи M85/M86 готовы, реализация по команде владельца; R-DEBT = 0).
 
 ## Сейчас
 
@@ -34,7 +34,7 @@
   (шардинг ×2); ревью 0/2/12 — M-1/M-2 закрыты ([отчёт](reviews/P-007-test-speedup-review.md));
   T-343: Robolectric — канон (79 JVM, connected 2 IME-теста; 506 → 427).
 - **P-009 accepted (2026-12-10, «ок»):** multiple-cursors — спека [S-064](specs/S-064-multiple-cursors.md)/ADR-0025, задачи T-361…T-365 (M85) созданы; реализация — по команде владельца.
-- **S-065 occur-edit (M86) — proposed:** задачи T-366…T-369 созданы (blocked), ждут «ок» по [спеке](specs/S-065-occur-edit-mode.md); порядок M85→M86 — предложение primary.
+- **S-065 occur-edit (M86) — accepted 2026-12-10 («ок по постановке»):** задачи T-366…T-369 (todo); реализация — по команде владельца; порядок M85→M86 — предложение primary.
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)
