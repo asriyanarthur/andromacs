@@ -1,8 +1,9 @@
 # T-367: occur-edit клавиши/UI — режим OCCUR_EDIT, рендер строки, ввод
 
 - **ID:** T-367
-- **Статус:** `todo` (S-065 accepted 2026-12-10 «ок по постановке»; план
-  2026-12-10; **старт реализации — по отдельной команде владельца**)
+- **Статус:** `todo` (S-065 accepted 2026-12-10 «ок по постановке»;
+  старт — команда владельца 2026-12-10 «приступай к реализации», порядок
+  M85→M86; после T-366)
 - **Milestone:** M86
 - **Связь со спецификацией:** [S-065](../specs/S-065-occur-edit-mode.md)
   FR-1/FR-3/FR-4/FR-8, TC-3/TC-5; [ADR-0026](../adr/0026-occur-edit-batch-apply.md)
@@ -35,6 +36,14 @@ RET/двойной тап→jump, `occurKeymap()` L1129–1150 (занято: `n
    подсказка входа «Editing: C-c C-c применить, C-c C-k отменить»;
    пересборка одной строки (гибрид S-061). Тап в edit-режиме → point внутри
    строки (`TextLayoutResult.getOffsetForPosition`, урок T-315).
+   Модель point (ред. F-3 ревью): `OccurEditState` живёт в
+   `OccurViewModel` (единственный владелец текстов; поворот экрана —
+   правки сохраняются, ред. F-9); в OCCUR_EDIT `ListBuffer` пересобирается
+   из отредактированных текстов на каждое изменение текста (исключение
+   из S-061 FR-2, снапшот ≤1000 строк); point/mark — offset'ы этого
+   буфера, `M-w`/регион копируют отредактированный текст; при укорачивании
+   строки mark/point клампятся, offset'ы остальных строк пересчитываются.
+   Find-панель в edit-режиме ищет по отображаемому тексту (ред. F-7).
 3. Ввод: `commitText`/`deleteSurroundingText` в OCCUR_EDIT маршрутизируются
    в `OccurEditState` (не в командный резолв); `setComposingText` поглощён
    как сегодня (не-цель S-065).
@@ -87,6 +96,8 @@ L (1,5–2 дня)
 
 - `core/keys/src/main/java/com/example/andromacs/core/keys/Keymap.kt` (KeyMode)
 - `app/src/main/java/com/example/andromacs/feature/occur/OccurScreen.kt`
+- `app/src/main/java/com/example/andromacs/feature/occur/OccurViewModel.kt`
+  (OccurEditState-владелец, пересборка ListBuffer)
 - `app/src/androidTest/java/com/example/andromacs/feature/occur/OccurScreenTest.kt`
 - unit-тесты `:core:keys`, `:app`
 
@@ -100,3 +111,4 @@ L (1,5–2 дня)
 |---|---|
 | 2026-12-10 | Создан по команде владельца «распиши задачи» (S-065 proposed) |
 | 2026-12-10 | S-065 accepted («ок по постановке»); статус todo |
+| 2026-12-10 | Контракт уточнён по ревью постановки S-065 (F-3/F-7/F-9): OccurEditState в OccurViewModel, пересборка ListBuffer из отредактированных текстов, point/mark-модель, find-панель по отображаемому тексту, поворот |
