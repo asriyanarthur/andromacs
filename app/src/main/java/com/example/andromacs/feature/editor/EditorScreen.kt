@@ -1268,7 +1268,26 @@ private fun EditorContent(
     // СТАРЫМ курсором (reconciliation-эхо). Пока guard жив, такие эхо не
     // применяются — иначе они откатывают синхронно выставленную выборку
     // Emacs-команды (0 строк за нажатие) или дают прыжок через строки.
-    var imeStaleSelection by remember { mutableStateOf<TextRange?>(null) }
+    // T-371 (dogfood M85: «C-SPC → C-f застревает»): с mark поле чередует
+    // collapsed/region выборки, и ОДНОГО stale-слота не хватает — позднее эхо
+    // промежуточной программной выборки не матчится и откатывает курсор.
+    // Guard хранит очередь последних программных выборок (старая+новая на
+    // каждую синхронную запись); эхо = совпадение с любой из них.
+    val imeEchoSelections = remember { ArrayDeque<TextRange>() }
+    fun pushImeEcho(selection: TextRange) {
+        imeEchoSelections.addLast(selection)
+        while (imeEchoSelections.size > 16) imeEchoSelections.removeFirst()
+    }
+    fun isImeEcho(selection: TextRange): Boolean =
+        imeEchoSelections.any {
+            it == selection || TextRange(it.start + 1, it.end + 1) == selection
+        }
+    /** Программная выборка поля: в очередь эхо — старая и новая выборки (T-371). */
+    fun issueFieldSelection(local: TextRange) {
+        pushImeEcho(fieldValue.selection)
+        pushImeEcho(local)
+        fieldValue = fieldValue.copy(selection = local)
+    }
     // T-273: goal column визуальных шагов C-n/C-p (Emacs visual-line-mode);
     // сбрасывается любой другой командой, правкой, тапом, стрелками.
     var visualGoalColumn by remember { mutableStateOf<Int?>(null) }
@@ -1541,9 +1560,19 @@ private fun EditorContent(
     /**
      * Absolute document offset of the field's cursor — координатное
      * пространство M-x-команд редактора (заголовок/TODO/ID/timestamp).
+     * T-371 (dogfood M85: «C-SPC → C-f застревает»): с активным mark поле
+     * держит РЕГИОН, и selection.start — сторона mark, не курсор; движения
+     * якорились от mark и не шли дальше первого шага. Сторона курсора
+     * выводится из markState (mark + сортированный регион).
      */
-    fun absoluteCursorOffset(): Int =
-        fieldOrigin() + fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+    fun absoluteCursorOffset(): Int {
+        val ms = markState
+        val m = ms.mark
+        if (m != null && ms.start != ms.endExclusive) {
+            return if (m == ms.start) ms.endExclusive else ms.start
+        }
+        return fieldOrigin() + fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+    }
 
     /**
      * Истинный point master в абсолютных offset'ах (S-064, находка 3 спайка
@@ -1567,9 +1596,8 @@ private fun EditorContent(
      * рекомпозицию value-based BasicTextField.
      */
     fun applyMcPoint(point: Int) {
-        imeStaleSelection = fieldValue.selection
         val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
-        fieldValue = fieldValue.copy(selection = TextRange(local))
+        issueFieldSelection(TextRange(local))
         absoluteSelection = TextRange(point, point)
         imeResyncTick += 1
     }
@@ -1581,8 +1609,7 @@ private fun EditorContent(
      */
     fun applyInsertedRegion(inserted: Region) {
         val local = (inserted.endExclusive - fieldOrigin()).coerceIn(0, fieldValue.text.length)
-        imeStaleSelection = fieldValue.selection
-        fieldValue = fieldValue.copy(selection = TextRange(local))
+        issueFieldSelection(TextRange(local))
         absoluteSelection = TextRange(inserted.endExclusive, inserted.endExclusive)
     }
 
@@ -2024,9 +2051,8 @@ private fun EditorContent(
                 } else {
                     val point = absoluteCursorOffset()
                     if (onSetMark(point)) {
-                        imeStaleSelection = fieldValue.selection
                         val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
-                        fieldValue = fieldValue.copy(selection = TextRange(local))
+                        issueFieldSelection(TextRange(local))
                         absoluteSelection = TextRange(point, point)
                     }
                 }
@@ -2053,9 +2079,8 @@ private fun EditorContent(
                     } else {
                         clipboard.setText(AnnotatedString(copied))
                         val point = minOf(start, end) + copied.length
-                        imeStaleSelection = fieldValue.selection
                         val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
-                        fieldValue = fieldValue.copy(selection = TextRange(local))
+                        issueFieldSelection(TextRange(local))
                         absoluteSelection = TextRange(point, point)
                     }
                 }
@@ -2240,6 +2265,8 @@ private fun EditorContent(
                 } else {
                     TextRange(fieldValue.selection.start.coerceIn(0, text.length))
                 }
+                pushImeEcho(fieldValue.selection)
+                pushImeEcho(selection)
                 fieldValue = TextFieldValue(text, selection)
             }
             lastWindowStartLine = Int.MIN_VALUE
@@ -2286,6 +2313,8 @@ private fun EditorContent(
             } else {
                 TextRange(fieldValue.selection.start.coerceIn(0, text.length))
             }
+            pushImeEcho(fieldValue.selection)
+            pushImeEcho(selection)
             fieldValue = TextFieldValue(text, selection)
             // `fieldValue` now shows this window: subsequent edits/selection
             // reports must use its coordinates until the next rewrite.
@@ -2464,7 +2493,10 @@ private fun EditorContent(
                 val textLayout = layout
                 val text = fieldValue.text
                 if (textLayout != null && textLayout.lineCount > 0 && text.isNotEmpty()) {
-                    val local = fieldValue.selection.start.coerceIn(0, text.length)
+                    // T-371: якорь — сторона КУРСОРА региона (не selection.start,
+                    // который с mark равен mark): иначе C-n/C-p не идут дальше
+                    // первого шага в режиме выделения.
+                    val local = (absoluteCursorOffset() - fieldOrigin()).coerceIn(0, text.length)
                     // Compose (ui-text, MultiParagraph) относит offset
                     // символа `\n` к строке, которую он завершает; курсор в
                     // конце непустой строки L стоит на её `\n`, и probe
@@ -2510,9 +2542,8 @@ private fun EditorContent(
                             source,
                             name,
                         ) ?: return false
-                        imeStaleSelection = fieldValue.selection
                         val applied = (target - fieldOrigin()).coerceIn(0, text.length)
-                        fieldValue = fieldValue.copy(selection = TextRange(applied))
+                        issueFieldSelection(TextRange(applied))
                         absoluteSelection = TextRange(target, target)
                         return true
                     }
@@ -2526,9 +2557,8 @@ private fun EditorContent(
             // T-272: selection СИНХРОННО — асинхронный selectionRequest
             // проигрывает гонку IME-эхо после commitText. Оконный сдвиг окна
             // VM публикует отдельно, синк-эффект перестроит текст консистентно.
-            imeStaleSelection = fieldValue.selection
             val local = (target - fieldOrigin()).coerceIn(0, fieldValue.text.length)
-            fieldValue = fieldValue.copy(selection = TextRange(local))
+            issueFieldSelection(TextRange(local))
             absoluteSelection = TextRange(target, target)
             return true
         }
@@ -2652,9 +2682,8 @@ private fun EditorContent(
                     val point = absoluteCursorOffset()
                     if (!onSetMark(point)) return false
                     // Поле получает схлопнутый регион синхронно (mark == point).
-                    imeStaleSelection = fieldValue.selection
                     val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
-                    fieldValue = fieldValue.copy(selection = TextRange(local))
+                    issueFieldSelection(TextRange(local))
                     absoluteSelection = TextRange(point, point)
                 }
             }
@@ -2687,9 +2716,8 @@ private fun EditorContent(
                         // региона: поле получает схлопнутый курсор СИНХРОННО
                         // (T-272), следующий C-y/движение идут оттуда.
                         val point = minOf(start, end) + copied.length
-                        imeStaleSelection = fieldValue.selection
                         val local = (point - fieldOrigin()).coerceIn(0, fieldValue.text.length)
-                        fieldValue = fieldValue.copy(selection = TextRange(local))
+                        issueFieldSelection(TextRange(local))
                         absoluteSelection = TextRange(point, point)
                     }
                 }
@@ -3090,11 +3118,7 @@ private fun EditorContent(
                     // поле переиздаётся из модели синк-эффектом.
                     if (mcActive) {
                         // T-272: selection-only эхо IME со старым курсором.
-                        val staleMc = imeStaleSelection
-                        val echoMc = staleMc != null &&
-                            value.text == fieldValue.text &&
-                            (value.selection == staleMc ||
-                                value.selection == TextRange(staleMc.start + 1, staleMc.end + 1))
+                        val echoMc = value.text == fieldValue.text && isImeEcho(value.selection)
                         if (echoMc) return@BasicTextField
                         // RET (IME-newline коммит) — выход БЕЗ вставки (FR-3);
                         // с активным регионом коммит заменяет регион (M-4).
@@ -3122,7 +3146,7 @@ private fun EditorContent(
                         val edit = classifyMcImeDiff(oldForDiff, value).toAbsolute(fieldOrigin())
                         if (edit != null) {
                             mc!!.imeEdit(edit)
-                            imeStaleSelection = value.selection
+                            pushImeEcho(value.selection)
                             // Поле временно держит master-only правку; синк-
                             // эффект переиздаст его из модели (fan-out).
                             fieldValue = value
@@ -3133,19 +3157,17 @@ private fun EditorContent(
                         // двигает master-point, mark снимается (FR-6) —
                         // обычный поток ниже (текст не менялся).
                         if (baseline != null) {
+                            pushImeEcho(value.selection)
                             fieldValue = value
                             return@BasicTextField
                         }
                     }
                     // T-272: selection-only эхо IME со старым курсором после
                     // потреблённого commit не применяем (откат выборки).
-                    val stale = imeStaleSelection
-                    val echo = stale != null &&
-                        value.text == fieldValue.text &&
-                        (value.selection == stale ||
-                            value.selection == TextRange(stale.start + 1, stale.end + 1))
+                    // T-371: эхо матчится с ЛЮБОЙ из последних программных
+                    // выборок (очередь), а не с одним stale-слотом.
+                    val echo = value.text == fieldValue.text && isImeEcho(value.selection)
                     if (!echo) {
-                        imeStaleSelection = null
                         visualGoalColumn = null
                         // Compare against the field's OWN previous text, not the VM
                         // `text` prop (which is derived from the possibly newer
@@ -3154,6 +3176,7 @@ private fun EditorContent(
                         // old window text into a new coordinate space (T-162 hypothesis
                         // 3).
                         val changed = value.text != fieldValue.text
+                        if (changed) imeEchoSelections.clear()
                         fieldValue = value
                         if (changed) submitText(value.text)
                         // The VM needs the cursor in document coordinates to shift the

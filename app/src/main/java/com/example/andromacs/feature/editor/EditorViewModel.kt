@@ -1691,12 +1691,16 @@ class EditorViewModel(
             if (activeMark != null) {
                 // S-059 FR-3: с mark движение расширяет регион — поле получает
                 // диапазон [mark, point], а не схлопнутый курсор.
+                // T-371: НЕ публиковать следом collapsed-запрос — StateFlow
+                // сливает значения, и регион терялся (оконный режим, dogfood
+                // M85: «выделение не работает»).
                 publishRegion(activeMark, target)
+            } else {
+                // Схлопнутый курсор публикует selectionRequest и в оконном
+                // режиме (T-272: экран применяет его СИНХРОННО по возвращённому
+                // offset, а оконный сдвиг окна делает ensureVisible выше).
+                publishSelection(target, target)
             }
-            // Схлопнутый курсор публикует selectionRequest и в оконном режиме
-            // (T-272: экран применяет его СИНХРОННО по возвращённому offset,
-            // а оконный сдвиг окна делает ensureVisible выше).
-            publishSelection(target, target)
         } else {
             // Whole-file path: the applyJump convention (T-183) — the field
             // honours the request below the windowed threshold too.
