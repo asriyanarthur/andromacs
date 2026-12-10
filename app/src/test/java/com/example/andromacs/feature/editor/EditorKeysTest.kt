@@ -279,4 +279,38 @@ class EditorKeysTest {
     fun insertionAwayFromCursorPassesThrough() {
         assertNull(insertedChar(value("ab", 0), value("abf", 3)))
     }
+
+    // --- T-370: C-x C-s = save-buffer (dogfood M85 п.7) -----------------------
+
+    @Test
+    fun ctrlXCtrlSResolvesSaveBufferInEditorAndMc() {
+        val mc = mcKeymap(occurAvailable = true)
+        for (map in listOf(km, mc)) {
+            val first = map.resolve(key(KeyCode.X, ctrl = true))
+            assertTrue("C-x — префикс", first is Resolution.Prefix)
+            val pending = PendingPrefix((first as Resolution.Prefix).map, 0L)
+            assertEquals(
+                command(MxCommands.SAVE_BUFFER),
+                map.resolve(key(KeyCode.S, ctrl = true), pending, now = 0L),
+            )
+            // Прочие C-x — «undefined key» (префикс умирает, T-313).
+            val first2 = map.resolve(key(KeyCode.X, ctrl = true)) as Resolution.Prefix
+            assertEquals(
+                Resolution.Unbound,
+                map.resolve(key(KeyCode.F, ctrl = true), PendingPrefix(first2.map, 0L), now = 0L),
+            )
+        }
+    }
+
+    @Test
+    fun ctrlXCtrlSResolvesFromYtsukenCommits() {
+        // ЙЦУКЕН в окне Ctrl: 'ч' → позиция X, 'ы' → позиция S (Layouts).
+        val first = km.resolve(commit('ч', ctrl = true))
+        assertTrue(first is Resolution.Prefix)
+        val pending = PendingPrefix((first as Resolution.Prefix).map, 0L)
+        assertEquals(
+            command(MxCommands.SAVE_BUFFER),
+            km.resolve(commit('ы', ctrl = true), pending, now = 0L),
+        )
+    }
 }

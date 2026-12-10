@@ -14,6 +14,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.performKeyInput as composeKeyInput
 import com.example.andromacs.ui.keys.performKeyInput
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -291,5 +292,26 @@ class EditorMultiCursorTest : EditorScreenTestBase() {
         composeRule.onNodeWithTag("editor-mc-modeline").assertTextContains("mc:3")
         composeRule.onNodeWithTag("editor-text")
             .assertTextContains("foo x\nfoo y\nfoo z\n", substring = true)
+    }
+
+    @Test
+    fun ctrlXCtrlS_savesInMcMode_andKeepsMode() {
+        // T-370 (dogfood M85 п.7): C-x C-s в mc — save (run-once, S-064 FR-7),
+        // режим переживает; путь тот же, что кнопка (счётчик репозитория).
+        val save = FakeRouteSaveRepository()
+        setRouteContent("foo x\nfoo y\n", saveRepository = save)
+        emacsFocusAndHome()
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        performKeyInput(KeyCode.N, ctrl = true)
+        performKeyInput(KeyCode.C, ctrl = true, shift = true)
+        performKeyInput(KeyCode.C, ctrl = true, shift = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("editor-mc-modeline").assertTextContains("mc:2")
+        typeIntoField("Z")
+        performKeyInput(KeyCode.X, ctrl = true)
+        performKeyInput(KeyCode.S, ctrl = true)
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals(1, save.calls) }
+        assertTrue("mc переживает C-x C-s", mcModelineExists())
     }
 }

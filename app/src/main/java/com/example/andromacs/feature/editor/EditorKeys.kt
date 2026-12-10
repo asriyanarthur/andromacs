@@ -73,6 +73,20 @@ internal fun editorKeymap(occurAvailable: Boolean): Keymap =
         bind(Chord(KeyCode.W, alt = true), Binding.Command(MxCommands.KILL_RING_SAVE))
         bind(Chord(KeyCode.Y, ctrl = true), Binding.Command(MxCommands.YANK))
         bind(Chord(KeyCode.Y, alt = true), Binding.Command(MxCommands.YANK_POP))
+        // T-370 (dogfood M85 п.7): C-x C-s = save-buffer — взаимозаменяем с
+        // кнопкой top bar и M-x (S-047 §3 фаза 2 закрыта запросом владельца).
+        // Переопределяет пустой C-x-префикс root; прочие C-x — «undefined key».
+        bind(
+            Chord(KeyCode.X, ctrl = true),
+            Binding.Prefix(
+                PrefixMap(
+                    id = Keymaps.PREFIX_C_X,
+                    bindings = mapOf(
+                        Chord(KeyCode.S, ctrl = true) to Binding.Command(MxCommands.SAVE_BUFFER),
+                    ),
+                ),
+            ),
+        )
         if (!occurAvailable) {
             bind(Chord(KeyCode.S, alt = true), Binding.Absorb)
         }

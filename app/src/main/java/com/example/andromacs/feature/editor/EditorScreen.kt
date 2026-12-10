@@ -2733,6 +2733,10 @@ private fun EditorContent(
             Keymaps.CMD_OCCUR -> {
                 onOccur?.invoke() ?: return false
             }
+            // T-370 (dogfood M85 п.7): C-x C-s — тот же onSave, что кнопка
+            // top bar и M-x save-buffer (взаимозаменяемы). В mc — run-once
+            // (S-064 FR-7): режим переживает сохранение.
+            MxCommands.SAVE_BUFFER -> onSave()
             else -> return false
         }
         AppLog.event(

@@ -510,4 +510,17 @@ class EditorKeysTest : EditorScreenTestBase() {
         composeRule.waitForIdle()
         assertEquals("префикс умер — обычный ввод", "oab\ncd\n", editorFieldText())
     }
+
+    @Test
+    fun ctrlXCtrlS_dispatchesSaveLikeTheButton() {
+        // T-370 (dogfood M85 п.7): C-x C-s вызывает тот же save-pipeline,
+        // что кнопка top bar и M-x save-buffer (счётчик репозитория = 1).
+        val save = FakeRouteSaveRepository()
+        setRouteContent("* TODO Task\nBody\n", saveRepository = save)
+        emacsFocusAndHome()
+        pressKey(AndroidKeyEvent.KEYCODE_X, AndroidKeyEvent.META_CTRL_ON)
+        pressKey(AndroidKeyEvent.KEYCODE_S, AndroidKeyEvent.META_CTRL_ON)
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals(1, save.calls) }
+    }
 }
