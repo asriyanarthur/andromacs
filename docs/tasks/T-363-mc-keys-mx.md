@@ -1,9 +1,8 @@
 # T-363: mc-клавиши — биндинги пакета, режим MC, реестр M-x и паритет
 
 - **ID:** T-363
-- **Статус:** `in-progress` (старт 2026-12-10 после T-362; ядро mc готово,
-  вердикты спайка подтверждены — двухступенчатый chordFor + модификаторы
-  после префикса обязательны)
+- **Статус:** `done` (клавишный слой `f370617`; AC-2 реестр+паритет закрыт
+  атомарно с T-364 2026-12-10; ревью пакета — T-365)
 - **Milestone:** M85
 - **Связь со спецификацией:** [S-064](../specs/S-064-multiple-cursors.md)
   FR-3/FR-8/FR-9, TC-4; [ADR-0025](../adr/0025-multiple-cursors-fanout.md) п.4
@@ -96,6 +95,24 @@ VM-исполнение + паритет-страж лендятся атома�
 - AC-3: `ctrlCPrefixIsEditorOnly`, `mcMarkingCommandsAreNotBoundOutsideEditor` ✓.
 - AC-4: `:core:keys:test` 44/0, `:app:testDebugUnitTest` зелёный, check.sh SUCCESS ✓.
 
+### Отчёт AC-2 (2026-12-10, атомарно с T-364, коммит `167d885`)
+
+- Реестр `forEditor`: 8 записей S-064 FR-8 (`mc/edit-lines`,
+  `mc/mark-next/previous-like-this`, `mc/mark-all-like-this`,
+  `mc/keyboard-quit`, `multiple-cursors-mode`, `mc/mark-next/previous-lines`
+  — последние две `mxOnly`); описания `mx_desc_mc_*` (задел T-363).
+- Диспетчеры: `runEditorCommand` (клавиши) + `runMxCommand` (палитра) —
+  общие `runMcMarking`/mc-ветки; паритет registry↔dispatcher —
+  `MxCommandsTest.editor registry matches the live dispatchers exactly`
+  (editorDispatchers +8) ✓.
+- Паритет keymap↔registry: `EditorKeymapParityTest` — полный перебор
+  аккордов EDITOR/MC + префиксов, whitelist движений/фундаментальных
+  команд (не вакуумное пересечение), мутационный контроль в обе стороны
+  (левое имя вне реестра ловится; mc-команда без биндинга ловится) ✓.
+- Смежное: `AgendaKeymapParityTest.mxOnlyMarks…` расширен двумя mc-именами
+  (mxOnly-страж всего реестра).
+- Круги: 1 (AC-2 landed в круге T-364). Модель: primary (qwen4-max).
+
 ## Dogfood-чек-лист
 
 Не применимо (клавиши без UI-исполнения проверяются в T-364/T-365).
@@ -129,15 +146,11 @@ M (0,5–1 день)
 
 ## Точка возобновления
 
-Клавишный слой готов 2026-12-10 (`f370617`): двухступенчатый chordFor,
-KeyMode.MC, биндинги EDITOR/MC, тесты (AC-1/3/4). **Остаток T-363 (AC-2)
-лендится атомарно с T-364**: реестр `forEditor` (8 команд, константы
-`MxCommands.MC_*` и строки `mx_desc_mc_*` уже есть) + диспетчеры
-`runEditorCommand` + VM-исполнение fan-out + паритет-страж
-(keymap↔registry и registry↔dispatcher). Далее T-364: MultiCursorState в
-VM, point из VM (находка 3), синхронный схлоп selection (находка 4),
-фолбэк M-4 (находка 5), модификаторы после префикса (находка 1),
-оконный контроллер, рендер fake-курсов, modeline mc:N, instrumented.
+**T-363 закрыт 2026-12-10**: клавишный слой (`f370617`) + AC-2
+(реестр/диспетчеры/паритет) атомарно с T-364. Все AC зелёные
+(`EditorMcKeysTest`, `EditorKeymapParityTest`, `MxCommandsTest`).
+Далее — T-365: независимое ревью пакета T-363/T-364, гейт M85, деплой,
+dogfood.
 
 ## История изменений
 
@@ -146,3 +159,4 @@ VM, point из VM (находка 3), синхронный схлоп selection 
 | 2026-12-10 | Создан по команде владельца «распиши задачи» (P-009 accepted) |
 | 2026-12-10 | Контракт уточнён по ревью постановки S-064 (M-1): двухступенчатый резолв ctrl-коммита + символьная таблица `'>'`/`'<'`; AC-1 — caps lock-кейс |
 | 2026-12-10 | Клавишный слой реализован (`f370617`): chordFor/KeyMode.MC/биндинги/тесты, check.sh SUCCESS. AC-2 (реестр+паритет) отложен до T-364 — coupling реестр↔диспетчер (атомарно). Круги: 1. Модель: primary (qwen4-max) |
+| 2026-12-10 | AC-2 закрыт атомарно с T-364: реестр 8 команд, диспетчеры клавиши+M-x, паритет-стражи с мутационным контролем; задача done. Круги: 1. Модель: primary (qwen4-max) |

@@ -1,8 +1,8 @@
 # T-364: mc-UI — fake-курсоры, modeline, IME-адаптер mc-режима, VM
 
 - **ID:** T-364
-- **Статус:** `todo` (план 2026-12-10; старт — команда владельца
-  2026-12-10 «приступай к реализации», порядок M85→M86; после T-363)
+- **Статус:** `done` (реализация 2026-12-10, коммит `167d885`; независимое
+  ревью пакета — T-365, паттерн T-362; dogfood — гейт T-365)
 - **Milestone:** M85
 - **Связь со спецификацией:** [S-064](../specs/S-064-multiple-cursors.md)
   FR-4…FR-7/FR-10, TC-5/TC-6; [ADR-0025](../adr/0025-multiple-cursors-fanout.md)
@@ -111,7 +111,68 @@ L (2–3 дня)
 
 ## Точка возобновления
 
-Создан 2026-12-10 (план). Старт — по команде владельца после T-363.
+**T-364 реализован 2026-12-10** (1 круг): VM mc-блок (маркировка/fan-out/
+M-w-join/M-y-якорь/undo-clamp/lifecycle/оконные границы), IME-адаптер
+(diff-классификатор + composition-baseline + ctrl-коммиты ЙЦУКЕН + фолбэк
+M-4), рендер fake-курсоров/регионов, modeline mc:N, реестр M-x + паритет
+(остаток T-363 AC-2 закрыт этим же коммитом). Зелёное: JVM :app/:core:editor/
+:core:keys, check.sh SUCCESS, connected 99/99 (10 новых mc + 89 регресса
+без правок ожиданий), Maestro 00/50/97 PASS, visual light/dark читаемы.
+Следующее: T-365 (независимое ревью пакета T-363/T-364 → гейт → деплой →
+dogfood). Артефакты visual: `build/visual-sanity/mc-t364/`.
+
+## Отчёт о реализации (2026-12-10)
+
+- **VM (`EditorViewModel`)**: `mc: MultiCursorState?` + `mcMasterPoint`
+  (авторитетный point, находка 3) + `mcLastYankLength` (якорь M-y) +
+  `mcState: StateFlow<McUiState>` (fake-курсоры, point, подсказки-токен).
+  Маркировка FR-1 через ядро T-362 (ошибки — подсказки); fan-out
+  insert/newline/DEL/C-d/движения whitelist/SetMark/M-w-join/M-y;
+  `mcImeEdit` валидирует операцию против master (вне master → фолбэк);
+  `mcFallbackEdit` — одна правка модели + remap fake (clamp внутри
+  диапазона) + подсказка; `applyMcEdit` — один снапшот undo,
+  `shiftMcBoundaries` пересчитывает narrowing/edit-window по всем правкам
+  (M-5), окно следует за master; lifecycle-выходы: resetMark (load/release),
+  mxNarrowToSubtree/showWholeFile/applySessionNarrowing, экран (dispose);
+  undo/redo — `clampMcToBuffer` (дрейф ожидаем, m-6).
+- **Аддитивное ядро (`MultiCursorState`, амандмент контракта)**:
+  `replaceLastYank` (M-y fan-out) + публичный `remapOffset` (фолбэк VM);
+  тесты TC-1-класса дополнены (4 теста).
+- **Экран (`EditorScreen`)**: `McBinding` (состояние+диспетчеры одним
+  параметром, `null` — прежнее поведение); карта MC переключается
+  SideEffect; `runEditorCommand`/`runMxCommand` — mc-диспетчеры (фан-out
+  движения от point VM, маркировка, quit/toggle, DEL/C-d/C-j, M-w/C-y/M-y);
+  IME-адаптер `onValueChange`: ctrl-коммиты окна модификаторов
+  (`ModifierMachine`, вне mc потребляются только маркирующие — AC-4),
+  RET-коммит → выход, composition-baseline (модель на baseline, fan-out по
+  коммиту), diff → `mcImeEdit`, поле переиздаётся из модели; синк-эффект
+  whole-file не перезаписывает композицию; модификатор после префикса не
+  убивает префикс (находка 1); C-g/quit/edit-lines/M-w/set-mark схлопывают
+  selection СИНХРОННО (находка 4); рендер fake-курсоров (блок цвета master)
+  и регионов (цвет выделения поля) в `drawWithContent`, вне окна не
+  рисуются; modeline `mc:N` (тег `editor-mc-modeline`); баннер подсказок
+  (`editor-mc-hint`); isearch C-s/C-r в mc — absorb+подсказка (оба пути
+  доставки).
+- **Реестр (остаток T-363 AC-2)**: 8 записей EDITOR (`mc/*` +
+  `multiple-cursors-mode`; mark-next/previous-lines — mxOnly); паритет
+  keymap↔registry — `EditorKeymapParityTest` (полный перебор аккордов
+  EDITOR/MC, whitelist движений/фундаментальных, мутационный контроль в
+  обе стороны); registry↔dispatcher — `MxCommandsTest.editorDispatchers`.
+- **Журнал**: существующий `ui.editor.emacs_key command=<имя> source=…`
+  (T-363 «без новых форматов»: имя события прежнее, имена команд mc/… —
+  в атрибуте; формулировка FR-8 `ui.editor.key` прочитана как формат
+  атрибутов, нового события не вводилось).
+- **Тесты**: `McImeDiffTest` (16), `EditorViewModelMultiCursorTest` (24),
+  `EditorViewModelMcLargeBufferTest` (1, байты вне правок точно),
+  `EditorKeymapParityTest` (6), `MultiCursorStateTest` +4; instrumented
+  `EditorMultiCursorTest` (8) + `EditorMultiCursorWindowedTest` (2).
+- **Прогоны**: JVM :app 1416/0, :core:editor 420/0, :core:keys 44/0;
+  check.sh SUCCESS; connected 99/99 за 2 м 07 с
+  (8 классов редактора); Maestro 00/50/97 PASS; visual light/dark —
+  fake-курсор/регион читаемы, `mc:2` в строке статуса над клавиатурой.
+- **Круги: 1** (правки ожиданий тестов в том же круге: арифметика remap
+  и transient-mark для C-j по региону — дефектов реализации не найдено;
+  JVM-проба подтвердила корректность кода). Модель: primary (qwen4-max).
 
 ## История изменений
 
@@ -119,3 +180,4 @@ L (2–3 дня)
 |---|---|
 | 2026-12-10 | Создан по команде владельца «распиши задачи» (P-009 accepted) |
 | 2026-12-10 | Контракт уточнён по ревью постановки S-064 (M-2/M-4/M-5/m-4/m-5/m-6): перечень движений, классификатор IME-diff с фолбэком, оконный контроллер VM, детали M-w/M-y, mc:N с master, дрейф после undo |
+| 2026-12-10 | Реализован (`167d885`, 1 круг): VM mc-блок, IME-адаптер, рендер, modeline, реестр+паритет (AC-2 T-363), тесты JVM/connected/visual зелёные. Аддитивное ядро replaceLastYank/remapOffset — амандмент контракта. Круги: 1. Модель: primary (qwen4-max) |

@@ -17,8 +17,6 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
-| [T-363](tasks/T-363-mc-keys-mx.md) mc-клавиши/M-x/паритет | S-064 | M85 | in-progress |
-| [T-364](tasks/T-364-mc-ui-ime.md) mc-UI/IME-адаптер | S-064 | M85 | todo |
 | [T-365](tasks/T-365-m85-gate.md) гейт M85/деплой/dogfood | S-064 | M85 | todo |
 | [T-366](tasks/T-366-occur-edit-core.md) occur-edit ядро | S-065 | M86 | todo |
 | [T-367](tasks/T-367-occur-edit-keys-ui.md) occur-edit клавиши/UI | S-065 | M86 | todo |
@@ -43,10 +41,11 @@
   `MultiCursorState` (fan-out/коллизии/лимит), `EditorBuffer.replaceRanges`
   (один проход), маркирующие алгоритмы; TC-1…TC-3, :core:editor 416/0 —
   [T-362](tasks/T-362-mc-core-fanout.md).
-- **T-363 клавишный слой готов 2026-12-10** (`f370617`) — двухступенчатый
-  chordFor, KeyMode.MC, биндинги EDITOR/MC, тесты (AC-1/3/4); остаток
-  AC-2 (реестр M-x + паритет) лендится атомарно с T-364 (coupling
-  реестр↔диспетчер) — [T-363](tasks/T-363-mc-keys-mx.md).
+- **T-363/T-364 закрыты 2026-12-10** (1 круг каждый, `167d885`): клавишный
+  слой (`f370617`) + mc-UI/IME/VM и реестр M-x/паритет (атомарно) —
+  [T-363](tasks/T-363-mc-keys-mx.md), [T-364](tasks/T-364-mc-ui-ime.md);
+  JVM 1416/0 + 420/0 + 44/0, connected 99/99, Maestro 00/50/97, visual
+  light/dark. Независимое ревью пакета — вход T-365.
 
 - **T-355/T-356 закрыты 2026-12-10** (`4a59106`, 2 круга) — keymap повестки
   `s`/`d`/RET/C-u RET + паритет M-x (S-062): [T-355](tasks/T-355-agenda-schedule-deadline.md),

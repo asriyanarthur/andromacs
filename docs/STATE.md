@@ -7,7 +7,7 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-10 (M85: T-361/T-362 закрыты, T-363 клавишный слой готов — реестр атомарно с T-364; M86 после M85; R-DEBT = 0).
+> Дата последнего обновления: 2026-12-10 (M85: T-361…T-364 закрыты, далее T-365 — ревью пакета/гейт/dogfood; M86 после M85; R-DEBT = 0).
 
 ## Сейчас
 
@@ -33,7 +33,7 @@
 - **P-007 закрыт 2026-12-09:** JVM 26 с, connected ~5 мин, Maestro 43/43 ~19 мин
   (шардинг ×2); ревью 0/2/12 — M-1/M-2 закрыты ([отчёт](reviews/P-007-test-speedup-review.md));
   T-343: Robolectric — канон (79 JVM, connected 2 IME-теста; 506 → 427).
-- **M85 multiple-cursors — в работе:** [S-064](specs/S-064-multiple-cursors.md)/ADR-0025; T-361 спайк + [T-362](tasks/T-362-mc-core-fanout.md) mc-ядро закрыты; [T-363](tasks/T-363-mc-keys-mx.md) клавишный слой готов (реестр M-x атомарно с T-364); далее T-364/T-365.
+- **M85 multiple-cursors — в работе:** [S-064](specs/S-064-multiple-cursors.md)/ADR-0025; T-361 спайк, [T-362](tasks/T-362-mc-core-fanout.md) ядро, [T-363](tasks/T-363-mc-keys-mx.md) клавиши+реестр, [T-364](tasks/T-364-mc-ui-ime.md) UI/IME/VM закрыты; далее T-365 (ревью пакета → гейт → dogfood).
 - **S-065 occur-edit (M86) — готов к старту после M85:** ревью постановки 0/6/5 закрыто ([отчёт](reviews/S-065-ADR-0026-spec-review.md)); задачи T-366…T-369 (todo), контракты уточнены.
 - **Последний деплой:** [реестр](history/deployments.md).
 
