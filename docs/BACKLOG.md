@@ -17,8 +17,7 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
-| [T-361](tasks/T-361-mc-spike.md) mc-спайк (хорды/IME) | S-064 | M85 | in-progress |
-| [T-362](tasks/T-362-mc-core-fanout.md) mc-ядро (fan-out/replaceRanges) | S-064 | M85 | todo |
+| [T-362](tasks/T-362-mc-core-fanout.md) mc-ядро (fan-out/replaceRanges) | S-064 | M85 | in-progress |
 | [T-363](tasks/T-363-mc-keys-mx.md) mc-клавиши/M-x/паритет | S-064 | M85 | todo |
 | [T-364](tasks/T-364-mc-ui-ime.md) mc-UI/IME-адаптер | S-064 | M85 | todo |
 | [T-365](tasks/T-365-m85-gate.md) гейт M85/деплой/dogfood | S-064 | M85 | todo |
@@ -31,10 +30,16 @@
 > **старт реализации — команда владельца 2026-12-10 «приступай к реализации,
 > в любом удобном порядке»** (порядок M85→M86 — предложение primary).
 > M85 (multiple-cursors): [P-009](proposals/P-009-multiple-cursors.md)
-> accepted, спека S-064/ADR-0025 accepted, OQ-058 закрыт; T-361 стартовал
-> (вход — независимое ревью спеки/ADR). M86 (occur-edit): спека
-> S-065/ADR-0026 accepted 2026-12-10 («ок по постановке»); ревью спеки —
-> вход T-366. Отложенные: OQ-S062-2, m-1/m-2(б)/T-2 ревью M84.
+> accepted, спека S-064/ADR-0025 accepted, OQ-058 закрыт. M86 (occur-edit):
+> спека S-065/ADR-0026 accepted 2026-12-10 («ок по постановке»); ревью
+> постановок обеих спеки закрыты правками contracts. Отложенные:
+> OQ-S062-2, m-1/m-2(б)/T-2 ревью M84.
+
+- **T-361 закрыт 2026-12-10** («закрывай как ок» владельца, 2 круга) —
+  mc-спайк хорд/IME: OQ-S064-1…3 подтверждены (UK латиница — key-события
+  CTRL|SHIFT, ЙЦУКЕН — коммиты в окне Ctrl; fan-out/эхо/префиксы — ок);
+  код на ветке `spike/t-361-mc` (не влит), отчёт —
+  [T-361](tasks/T-361-mc-spike.md).
 
 - **T-355/T-356 закрыты 2026-12-10** (`4a59106`, 2 круга) — keymap повестки
   `s`/`d`/RET/C-u RET + паритет M-x (S-062): [T-355](tasks/T-355-agenda-schedule-deadline.md),
