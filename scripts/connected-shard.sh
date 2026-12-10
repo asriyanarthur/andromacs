@@ -142,7 +142,15 @@ log "Итог: $TOTAL тестов суммарно, шардов с паден�
 # org-agenda-*) +2 AgendaCursorFocusTest (журнал-паритет) = 467.
 # Ревью M84 (m-2/m-5): +2 AgendaScreenTest (empty/no-op журнал, RET-pending
 # журнал) +1 AgendaCursorFocusTest (open паритет) = 470.
-EXPECTED_TOTAL="${EXPECTED_TOTAL:-470}"
+# T-365 (2026-12-10, M85): +10 instrumented mc (EditorMultiCursorTest 8 +
+# EditorMultiCursorWindowedTest 2) = 480; фикс-круг ревью M85: +2
+# (EditorMultiCursorTest: ctrl-коммит с регионом M-4, префикс коммитом M-5)
+# +1 перф-проба EditorMultiCursorPerfTest (100 курсоров/400k, гейт T-365)
+# = 486. Сверка по @Test: 486 raw = 486 прогон (покласово совпадает;
+# RustParserInstrumentedTest — assumeTrue-skip без точки, но входит в
+# OK-счёт). Прежняя «дельта 473/470» — артефакт сверки raw на коммите
+# позже гейт-прогона M84, не потери шардов.
+EXPECTED_TOTAL="${EXPECTED_TOTAL:-486}"
 if [[ "$TOTAL" -ne "$EXPECTED_TOTAL" ]]; then
   fail "Полнота сьюта: $TOTAL ≠ ожидаемых $EXPECTED_TOTAL (потери или дубли шардов)"
   exit 1

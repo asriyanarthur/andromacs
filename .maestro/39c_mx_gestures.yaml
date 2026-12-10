@@ -28,15 +28,18 @@ name: "39c M-x жестами: agenda-палитра (org-capture), левый �
     timeout: 60000
 # Гейт M81: повестка может поднять клавиатуру (M70, если ввод включался в
 # живом процессе) — FAB/palette сжимаются. Детерминированное гашение:
-# открываем палитру (её поле поднимает IME), затем двойной Back — первый
-# гасит IME, второй закрывает палитру (обратный порядок 39c-класса).
+# открываем палитру (её поле поднимает IME), Back #1 гасит IME
+# (hideKeyboard с ассертом), Back #2 закрывает палитру — pressKey БЕЗ
+# ассерта: rebind-raise IME-хоста после закрытия палитры (M81) на тихом
+# эмуляторе ломает двойной hideKeyboard (D-3 гейта T-365, паттерн 100).
+# Повторный тап FAB ниже работает и при поднятом IME (FR-E1).
 - tapOn: "M-x"
 - extendedWaitUntil:
     visible: "Найти команду…"
     timeout: 15000
 - tapOn: "Поле команды M-x"
 - hideKeyboard
-- hideKeyboard
+- pressKey: "BACK"
 - extendedWaitUntil:
     visible: "Agenda: .*"
     timeout: 15000

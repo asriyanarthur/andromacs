@@ -1,0 +1,129 @@
+appId: com.example.andromacs
+name: "110 Editor: multiple-cursors — M-x mark-previous-lines, inputText fan-out, RET-выход (T-365, S-064 TC-7)"
+
+---
+# TC-7 S-064 §14 (T-365): M-x-вход маркировки (mxOnly-команда
+# mc/mark-previous-lines — без региона, клавиши нет, FR-8), inputText-набор
+# (IME-коммит → diff-классификатор → fan-out, FR-4), проверка текста ОБЕИХ
+# позиций, RET-выход без newline (FR-3/FR-6).
+#
+# Фикстура СУЩЕСТВУЮЩАЯ: .maestro/fixtures/demo.org (per-flow reseed run.sh,
+# T-215). Файл заканчивается `\n` (16 строк + финальный newline): тап ниже
+# текста ставит курсор в САМЫЙ конец буфера — пустая строка 17, колонка 0
+# (паттерн флоу 97; editableText включает финальный \n).
+#
+# Геометрия сценария (колонки/строки детерминированы):
+#   тап ниже текста → конец буфера; ОДИН аппаратный DPAD_UP (plain UP
+#   Emacs-перехватчиком не трогается, паттерн 97) → master на строке 16
+#   «  Готово.» в колонке 0 (внутренняя позиция, не edge point-max);
+#   mc/mark-previous-lines → fake на строке 15 «* DONE Сделано три» в
+#   колонке 0 (без региона — предыдущая строка в той же колонке, FR-1);
+#   inputText «XX» → fake: «XX* DONE Сделано три», master: «XX  Готово.»;
+#   RET → выход без newline; inputText «Y» → ТОЛЬКО master («XXY  Готово.»),
+#   строка 15 не меняется — доказательство выхода и отсутствия newline.
+#
+# Тап по пункту палитры — по тексту ОПИСАНИЯ (уникален; урок HANDOFF/T-364:
+# id item в unmerged-дереве Maestro не видит, id-текст совпадает с полем).
+# Поле редактора — ОДИН многострочный узел: ассерты DOTALL `(?s).*…*`
+# (T-186); `\n` в регэкспе — литерал перевода строки.
+#
+# Трассировка R-TRACE — в комментариях «Состояние» после каждого шага.
+
+# Состояние: seed-папка восстановлена run.sh (demo.org исходный), приложение
+# установлено, папка выбрана флоу 00 (pm clear стирает выбор — 00 обязателен
+# в --only, R-RERUN).
+- launchApp
+# Состояние: домашний экран — повестка (S-022).
+- extendedWaitUntil:
+    visible: "Agenda: .*"
+    timeout: 60000
+
+# Состояние: drawer открыт (паттерн 97: два свайпа + ожидание «Обновить
+# список», T-249/флейк одиночного свайпа).
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+- extendedWaitUntil:
+    visible: "Обновить список"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      text: "demo\\.org"
+    direction: DOWN
+    timeout: 20000
+# Состояние: demo.org открыт в outline.
+- tapOn: "demo.org"
+- extendedWaitUntil:
+    visible: ".*Заголовок один.*"
+    timeout: 30000
+
+# Состояние: редактор открыт ЦЕЛИКОМ (outline-edit-action, S-043 FR-9);
+# курсор после загрузки — в конце текста (S-029 whole-file path).
+- tapOn:
+    id: "outline-edit-action"
+- extendedWaitUntil:
+    visible: '(?s).*Задача два.*'
+    timeout: 30000
+
+# Состояние: тап ниже текста → курсор в САМЫЙ конец буфера (после финального
+# \n), IME открыт, FAB «M-x» видна (паттерн 97).
+- tapOn:
+    point: "50%, 75%"
+- extendedWaitUntil:
+    visible: "M-x"
+    timeout: 15000
+# Состояние: DPAD_UP на визуальную строку выше → master на строке 16
+# «  Готово.» в колонке 0 (Android-движение поля, не Emacs-команда).
+- pressKey: "Remote Dpad Up"
+
+# Состояние: палитра открыта; запрос «mark-previous-lines» находит mxOnly-
+# команду mc/mark-previous-lines (алиас/id). Тап по ОПИСАНИЮ — уникален.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "mark-previous-lines"
+- extendedWaitUntil:
+    visible: ".*Курсор на предыдущей строке \\(без региона\\).*"
+    timeout: 15000
+# Состояние: mc-режим ВКЛЮЧЁН: master — строка 16 «  Готово.» колонка 0,
+# fake — строка 15 «* DONE Сделано три» колонка 0; modeline «mc:2»
+# (N с master, FR-5); палитра закрыта, фокус вернулся в поле редактора.
+- tapOn: ".*Курсор на предыдущей строке \\(без региона\\).*"
+- extendedWaitUntil:
+    visible: "mc:2"
+    timeout: 15000
+
+# Состояние: IME-коммит «XX» → diff-классификатор (вставка строки в master) →
+# fan-out на ОБА курсора (FR-4): строка 15 «XX* DONE Сделано три», строка 16
+# «XX  Готово.». Поле переиздано из модели; mc:2 жив.
+- inputText: "XX"
+- extendedWaitUntil:
+    visible: '(?s).*XX\* DONE Сделано три\nXX  Готово\..*'
+    timeout: 15000
+- assertVisible: "mc:2"
+
+# Состояние: аппаратный RET в KeyMode.MC → выход БЕЗ вставки newline
+# (FR-3/FR-6): fake-курсор снят, modeline mc-сегмент исчез, текст не изменился.
+- pressKey: "ENTER"
+- extendedWaitUntil:
+    notVisible: "mc:2"
+    timeout: 15000
+
+# Состояние: контрольный набор «Y» вне mc-режима — правка ТОЛЬКО master
+# (строка 16 «XXY  Готово.»): если бы RET вставил newline, «XXY» не был бы
+# смежен с «  Готово.»; если бы режим жил, «Y» попал бы и в строку 15
+# («XXY* DONE…»). Оба дефекта ловятся ассертами ниже.
+- inputText: "Y"
+- extendedWaitUntil:
+    visible: '(?s).*XXY  Готово\..*'
+    timeout: 15000
+- assertNotVisible: '(?s).*XXY\* DONE.*'
+- assertVisible: '(?s).*XX\* DONE Сделано три.*'
+- assertVisible: "M-x"
