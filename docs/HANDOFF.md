@@ -23,9 +23,10 @@
 > **M85 ЗАКРЫТ** ([архив](history/milestones/M85.md)), T-373 «принимаю».
 > Контур (оба AVD, adb, демоны Gradle) **остановлен** в конце рабочего блока
 > (RAM-политика AGENTS.md); холодный старт — `scripts/avd.sh start`.
-> Конфиг агентов: primary и architect/reviewer — glm-5.4 на Zhipu
-> (`zhipuai-coding-plan`), architect steps 30; explore/general —
-> deepseek-v4.1-flash на alibaba-token-plan; qwen исключён.
+> Конфиг агентов: primary и architect/reviewer — qwen4-max на
+> alibaba-token-plan, architect steps 30; explore/general —
+> deepseek-v4.1-flash на alibaba-token-plan (прежняя схема glm-5.4/Zhipu
+> отменена решением владельца 2026-12-11).
 
 ## Где мы
 
