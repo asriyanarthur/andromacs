@@ -2447,7 +2447,11 @@ private fun EditorContent(
             }
             var anchor: ScrollAnchor? = null
             var exactTargetPx: Int? = null
-            if (scrollDrivenShift && oldLayout != null && lineHeightPx > 0f) {
+            // T-376 dogfood (C-v «прыгает и обратно возвращается»): the exact
+            // old-layout counter-scroll applies to CURSOR-driven shifts too —
+            // the average-lineHeight estimate under-subtracts wrapped lines,
+            // the viewport lands too deep and caret-into-view pulls it back.
+            if (oldLayout != null && lineHeightPx > 0f) {
                 val yOld = (scrollState.value - contentTopPadPx).toFloat().coerceAtLeast(0f)
                 val visual = visualLineAt(oldLayout, yOld)
                 val anchorOffset = oldLayout.getLineStart(visual)

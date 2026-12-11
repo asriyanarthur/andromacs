@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -148,6 +149,50 @@ class EditorWindowedScrollTest : EditorScreenTestBase() {
         assertTrue("fling продвинул вьюпорт ($topAfter)", topAfter >= 600)
         val shifts = windowRecords() - baseline
         assertTrue("чанковые сдвиги при fling: $shifts", shifts in 1..40)
+    }
+
+    @Test
+    fun cv_pageDown_noRevertAfterSettle() {
+        // Dogfood T-376 (2026-12-11): «C-v иногда прыгает и обратно
+        // возвращается; только дважды подряд помогает». Репродьюсер:
+        // обёрнутые строки (переменная высота), C-v + замеры сразу и после
+        // задержки (отложенные эффекты не должны откатывать курсор/вьюпорт).
+        val wrapped = List(3000) { "* line $it ${"y".repeat(120)}" }.joinToString("\n") + "\n"
+        AppLog.reset()
+        setRouteContent(wrapped)
+        emacsFocusAndHome()
+        var prevAbs = 0
+        repeat(30) { i ->
+            composeRule.onNodeWithTag("editor-text").performKeyPress(
+                androidx.compose.ui.input.key.KeyEvent(
+                    android.view.KeyEvent(0L, 0L, android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_V, 0, android.view.KeyEvent.META_CTRL_ON),
+                ),
+            )
+            // Transient-замер ДО settle: средний counter-scroll на обёрнутых
+            // строках уводил вьюпорт слишком глубоко, caret-into-view тянул
+            // назад («прыгает и обратно возвращается», dogfood T-376).
+            val imm = fieldGeometry()
+            composeRule.waitForIdle()
+            val g1 = fieldGeometry()
+            assertTrue(
+                "вьюпорт откатился после settle (step $i): ${imm.scroll} -> ${g1.scroll}",
+                g1.scroll >= imm.scroll - 2,
+            )
+            val head1 = Regex("\\* line (\\d+)").find(g1.text.substringBefore('\n'))!!
+                .groupValues[1].toInt()
+            val abs1 = head1 + g1.text.substring(0, g1.selection.start).count { it == '\n' }
+            Thread.sleep(700)
+            composeRule.waitForIdle()
+            val g2 = fieldGeometry()
+            val head2 = Regex("\\* line (\\d+)").find(g2.text.substringBefore('\n'))!!
+                .groupValues[1].toInt()
+            val abs2 = head2 + g2.text.substring(0, g2.selection.start).count { it == '\n' }
+            println("T376-CV step=$i abs1=$abs1 abs2=$abs2 head1=$head1 head2=$head2 scroll1=${g1.scroll} scroll2=${g2.scroll}")
+            assertTrue("курсор откатился после задержки: $abs1 -> $abs2 (step $i)", abs2 >= abs1)
+            assertTrue("вьюпорт откатился после задержки: $head1 -> $head2 (step $i)", head2 >= head1 - 2)
+            assertTrue("C-v не двигает курсор (step $i): $prevAbs -> $abs2", abs2 > prevAbs)
+            prevAbs = abs2
+        }
     }
 
     @Test
