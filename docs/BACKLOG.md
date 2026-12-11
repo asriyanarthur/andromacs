@@ -20,6 +20,7 @@
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
 | [T-376](tasks/T-376-chunked-scroll-windowed-editor.md) chunked-scroll оконного редактора + рецентр окна после widen | S-029 | вне milestone | in-progress |
+| [T-377](tasks/T-377-outline-page-snap-return.md) outline C-v «прыгает и обратно возвращается» — stale-layout доводка страницы | S-058 | вне milestone | in-progress |
 
 > Задачи созданы 2026-12-10 по команде владельца «распиши задачи»;
 > **старт реализации — команда владельца 2026-12-10 «приступай к реализации,
