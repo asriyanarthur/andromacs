@@ -1,4 +1,4 @@
-# HANDOFF — точка возобновления (2026-12-11; **T-379 и T-378 ЗАКРЫТЫ** («работает. закрывай.»); T-376 ожидает dogfood (п.3 подтверждён, остальные пункты открыты); T-377 ЗАКРЫТ; R-DEBT = 1; деплой `731d353` — реестр; reviewer/architect наследуют модель основной сессии; debug T-379 снят; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
+# HANDOFF — точка возобновления (2026-12-11; **T-376…T-379 ЗАКРЫТЫ**; активных milestone/задач нет; R-DEBT = 0; T-376 круг 2 — auto-widen удалён, occur/прыжки внутри сужения включая partial-EGV; финальное ревью PASS 0/0/0, check.sh SUCCESS, instrumented 83/83, Maestro 11/11 с environmental-rerun; reviewer/architect наследуют модель основной сессии; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
 > [BACKLOG.md](BACKLOG.md). **Активных milestone нет.**
@@ -25,28 +25,27 @@
 > БЕЗ snap; дистанция = средняя высота × (ЦЕЛИКОМ видимые строки − 2);
 > snapPageEdge/snapCutPx/distancePx/rowsDistancePx удалены. Мгновенный
 > scrollToItem отклонён: краш «performMeasureAndLayout during measure
-> layout» внутри кадра. Debug `ui.page.debug` + `Log.i("T379")` — В СБОРКЕ
-> до подтверждения dogfood (если залипание повторится — лог покажет
-> дистанцию/позиции; снять при закрытии, N8). Урок методики: Thread.sleep
+> layout» внутри кадра. **ЗАКРЫТ владельцем «работает»; временный debug
+> `ui.page.debug`/`Log.i("T379")` снят.** Урок методики: Thread.sleep
 > не двигает тест-клок Compose — mainClock.advanceTimeBy. Гейт круга 2:
 > PageScrollTest 8/8, outline 95/95, instrumented (pageDown_realRender_series
 > + AgendaCursorFocusTest), Maestro 11/11; ревью PASS 0/0/2 (minor закрыты) —
 > [отчёт](reviews/T-379-page-snap-stale-review.md). Задача —
 > [T-379](tasks/T-379-page-snap-stale-projection.md).
-> **T-376 (вне milestone)** реализовано 2026-12-11 кругом 1 (primary
-> qwen4-max): chunked-scroll оконного редактора + рецентр widen +
-> auto-widen прыжка вне сужения —
-> [T-376](tasks/T-376-chunked-scroll-windowed-editor.md) (отчёт круга,
-> верификация, dogfood-чек-лист 6 пунктов; п.3 C-v/M-v подтверждён).
+> **T-376 ЗАКРЫТ 2026-12-11 (2 круга):** chunked-scroll оконного редактора +
+> рецентр widen подтверждены владельцем. По п.1 владелец закрепил Emacs-
+> семантику: occur НЕ ищет вне сужения и прыжок его НЕ снимает. Круг 2 удалил
+> auto-widen, ограничил editor→occur narrowing (включая partial-EGV scan/
+> rescan/byte-exact apply), внешние цели клампятся, empty EOF/mc покрыты.
+> Ревью 0/1/2 → 0/2/1 → PASS 0/0/0 — [T-376](tasks/T-376-chunked-scroll-windowed-editor.md).
 > Dogfood-расследование C-v («прыгает и обратно возвращается») по логу
 > владельца: нажатия шли в OUTLINE → дефект доводки страницы списка →
 > **T-377 ЗАКРЫТ** («теперь C-v/M-v работает хорошо»,
 > [T-377](tasks/T-377-outline-page-snap-return.md), фикс withFrameNanos +
 > guard cut < first.size); попутно в редакторе точный counter-scroll
 > распространён на cursor-driven сдвиги (`4a3a659`).
-> Статусы `in-progress` до «принимаю» владельца по чек-листам; при жалобах
-> на потерю импульса fling (m-2) — отдельная задача prefetch окна по
-> направлению fling.
+> При жалобах на потерю импульса fling (m-2) — отдельная задача prefetch
+> окна по направлению fling; без жалобы не стартовать.
 > **M86 ЗАКРЫТ 2026-12-11** (dogfood п.1–7 + нюансы, «принимаю догфуд»):
 > occur-edit S-065/ADR-0026, T-366…T-369 — [архив](history/milestones/M86.md);
 > гейт `857a735`: check.sh SUCCESS (`:app` JVM 1582/0), connected 541/541
@@ -63,10 +62,9 @@
 > **M85 ЗАКРЫТ** ([архив](history/milestones/M85.md)), T-373 «принимаю».
 > Контур (оба AVD, adb, демоны Gradle) **остановлен** в конце рабочего блока
 > (RAM-политика AGENTS.md); холодный старт — `scripts/avd.sh start`.
-> Конфиг агентов: primary и architect/reviewer — qwen4-max на
-> alibaba-token-plan, architect steps 30; explore/general —
-> deepseek-v4.1-flash на alibaba-token-plan (прежняя схема glm-5.4/Zhipu
-> отменена решением владельца 2026-12-11; коммит `4d48211`).
+> Конфиг агентов: primary/executor и architect/reviewer — МОДЕЛЬ ТЕКУЩЕЙ
+> основной сессии (поле model у reviewer/architect не задано, наследование);
+> explore/general — deepseek-v4.1-flash на alibaba-token-plan.
 
 ## Где мы
 
@@ -106,34 +104,24 @@
   «Andromacs», `LauncherIconTest` (проводка, имя, NATIVE-рендер 15 проб,
   safe-зона); деплой — реестр. Заменяет T-374 (icon2, `412fcd0`). Правки
   (масштаб, monochrome) — по слову владельца.
-- **T-377 (реализовано 2026-12-11, in-progress до dogfood, вне milestone):**
-  outline C-v «прыгает и обратно возвращается» (dogfood-лог: нажатия
-  `ui.outline.key source=ime`, burst «дважды подряд»): `snapPageEdge` читал
-  stale `layoutInfo` (отставание на кадр под нагрузкой) → доводка откатывала
-  окно на страницу; второе нажатие отменяло snap-back. Фикс: `withFrameNanos`
-  + guard `cut < first.size`; свежая проекция на выходе `animateScrollPage`.
-  Регресс Robolectric (одиночные строго вперёд + burst), outline 89/89 —
-  [T-377](tasks/T-377-outline-page-snap-return.md).
-- **T-376 (реализовано 2026-12-11, in-progress до dogfood, вне milestone):**
-  chunked-scroll оконного редактора (коллектор scroll→window без ратчета
-  T-162: атомарная пара, single-flight ack, канал delta-скроллов; точный
-  counter-scroll + якорная коррекция; caret-into-view после правки),
-  рецентр `showWholeFile` на каретку (AC-2), auto-widen прыжка вне сужения
-  (AC-3, решение: матч обязан быть видим — наш occur whole-file). Гейт:
-  JVM 4526/0, зона 206/206, Maestro 15/15 + check-90; ревью 0/0/3 minor
-  закрыты; деплой `23d5120` — реестр. Наблюдение m-2: fling гасится на
-  границе чанка (проверить на устройстве). Отчёт/уроки —
-  [T-376](tasks/T-376-chunked-scroll-windowed-editor.md), testing-flaky п.39–41.
+- **T-377 — ЗАКРЫТ 2026-12-11 («C-v/M-v работает хорошо»):** outline page
+  return исправлен `withFrameNanos` + guard; последующее залипание вынесено
+  и закрыто T-379 — [T-377](tasks/T-377-outline-page-snap-return.md).
+- **T-376 — ЗАКРЫТ 2026-12-11:** chunked-scroll без ратчета + рецентр widen;
+  occur/find/isearch и прыжки остаются внутри narrowing. Partial-EGV хранит
+  visible `text` + полный `sourceText`: скан/rescan не видят hidden suffix,
+  occur-edit сохраняет его и пишет согласованные текущие bounds/EGV. Пустое
+  narrowing на EOF = boundary lineCount/document.length; прыжок не снимает mc.
+  Гейт круга 2: check.sh SUCCESS, instrumented 83/83, Maestro 11/11 с
+  environmental-rerun; ревью PASS 0/0/0. Отчёт — [T-376](tasks/T-376-chunked-scroll-windowed-editor.md),
+  testing-flaky п.39–41/45. Наблюдение m-2 — только по жалобе владельца.
 
 ## Следующие шаги (порядок)
 
-1. **T-376 — dogfood владельца** (чек-лист 6 пунктов в task-файле; п.3
-   C-v/M-v подтверждён 2026-12-11): «принимаю» → закрыть задачу; жалобы на
-   потерю импульса fling (m-2) → отдельная задача prefetch окна по
-   направлению fling (без counter-scroll во время fling). **T-379 и T-378
-   ЗАКРЫТЫ 2026-12-11** («работает. закрывай.»); T-377 закрыт. Кандидаты в
-   следующий milestone (по слову владельца): OQ-S065-4…7, D-1 (фокус поля),
-   OQ-S062-2.
+1. **Открытых реализованных задач нет; T-376…T-379 закрыты 2026-12-11.**
+   Следующий milestone — по слову владельца; кандидаты: OQ-S065-4…7,
+   D-1 (фокус поля), OQ-S062-2. Жалоба на потерю импульса fling (T-376 m-2) →
+   отдельная prefetch-задача, без counter-scroll во время fling.
 2. Отложенные (по запросу): D7/N2/N3 T-373 (хвосты M85); OQ-S062-2,
    m-1/m-2(б)/T-2 ревью M84; наблюдения M83.
 3. Инфраструктурные хвосты: GPLv3-разбор (до публичного релиза), подпись

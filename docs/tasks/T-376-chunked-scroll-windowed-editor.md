@@ -1,8 +1,9 @@
 # T-376: Оконный редактор — chunked-scroll + рецентр окна после widen
 
 - **ID:** T-376
-- **Статус:** `in-progress` — реализовано 2026-12-11, гейт зелёный, ревью PASS
-  (0/0/3, minor закрыты); ожидает dogfood владельца (R-DEBT = 1)
+- **Статус:** `done` — 2026-12-11: владелец исправил п.1 dogfood до семантики
+  Emacs (сужение сохраняется) и подтвердил остальные пункты; круг 2 завершён,
+  финальное независимое ревью PASS (0/0/0), гейты зелёные
 - **Milestone:** вне milestone (старт — по слову владельца, после dogfood M86)
 - **Связь со спецификацией:** [S-029](../specs/S-029-windowed-editor.md)
   (отложенный «chunked-scroll polish», § «Ограничения»); widen —
@@ -52,13 +53,15 @@ S-029 § «Ограничения» — «chunked-scroll polish, контур M3
    (`EditorViewModel.kt:3306`) после `setOuterBounds(null)` делает
    `ensureVisible` строки текущей каретки — окно после widen всегда содержит
    точку (сейчас пересборка идёт вокруг прежнего `visibleStartLine`).
-3. **Наблюдение (решить в круге, AC-3):** прыжок (occur/find/isearch) к строке
-   вне активного сужения публикует точку вне окна: `initWindow`
-   (`EditorViewModel.kt:3673`) клампит окно к сужению, но `publishSelection`
-   (строки 3692–3696) — нет, каретка рисуется у края окна. Решение по
-   Emacs-паритету: кламп точки к сужению либо снятие/расширение сужения при
-   прыжке; минимум — задокументировать. AC-2 закрывает видимый синдром
-   независимо от этого решения.
+3. **Сужение и навигация (AC-3, ред. владельца 2026-12-11):** occur/find/
+   isearch работают только в доступной части сужённого буфера; прыжок НЕ
+   снимает сужение. Устаревшая/внешняя цель за его пределами клампится к
+   ближайшей доступной строке, чтобы точка не оставалась невидимой вне окна.
+   Auto-widen круга 1 (`widenForJumpOutsideNarrowing`, журнал `trigger=jump`)
+   удалить: владелец подтвердил семантику Emacs — «после сужения все функции
+   работают внутри него». Редакторский occur тоже получает `startIndex`/
+   `endIndex` активного сужения (раньше диапазон задавался только в outline).
+   AC-2 закрывает рецентр при явном widen независимо от этого правила.
 4. Docs при закрытии: снять «chunked-scroll polish отложен» в S-029
    § «Ограничения» и docs/11 «Оговорки»; строку «контур M37+» в
    history/milestones/README.md заменить ссылкой на эту задачу.
@@ -73,8 +76,15 @@ S-029 § «Ограничения» — «chunked-scroll polish, контур M3
   (паттерн T-162).
 - AC-2: После «Показать весь файл» окно содержит каретку: если точка была вне
   окна сужения (прыжок из occur), окно центрируется на ней.
-- AC-3: Решение по п.3 (прыжок вне сужения) зафиксировано в отчёте круга +
-  покрыто тестом.
+- AC-3 (ред. владельца 2026-12-11): occur в outline и редакторе ищет только
+  внутри активного сужения; find/isearch сохраняют тот же корпус. Прыжок внутри
+  сужения и устаревший прыжок за его пределы НЕ снимают сужение; внешняя цель
+  клампится к ближайшей доступной строке; у пустого сужения — к единственной
+  границе (на EOF это `lineCount`/конец текста). Partial-EGV клипует последнюю
+  строку occur и её rescan; occur-edit правит только видимый префикс, скрытый
+  suffix сохраняется и участвует в content-guard. Multiple-cursors не снимаются.
+  Журнала `ui.editor.narrow_widen` с `trigger=jump` нет. Покрыто JVM-тестами
+  обоих режимов/load-path/core/apply/rescan и instrumented editor→occur.
 
 ## Definition of done
 
@@ -89,10 +99,10 @@ S-029 § «Ограничения» — «chunked-scroll polish, контур M3
 
 ## Dogfood-чек-лист
 
-1. Воспроизведение синдрома (home.org): сужение в outline → occur → прыжок на
-   строку вне сужения — сужение снято автоматически, окно центрировано на
-   матче (AC-3); листание до конца файла — доезжает до последней строки без
-   «стены» (AC-1).
+1. Сужение в outline → occur: текст вне сужения НЕ находится (корректно, как
+   в Emacs); прыжок по найденному матчу остаётся в сужении. Листание внутри
+   сужения — без «стены» (AC-1/AC-3). После явного «Сужено» → widen листание
+   до конца файла — до последней строки (AC-1/AC-2).
 2. Сужение → прыжок на строку внутри сужения → тап «Сужено» (widen) — окно
    содержит каретку (AC-2); листание свайпом вниз до EOF и вверх до первой
    строки — без «преграды», визуальная позиция не «прыгает» (AC-1).
@@ -116,6 +126,15 @@ S-029 § «Ограничения» — «chunked-scroll polish, контур M3
 - Instrumented `EditorScreenTest` (оконный режим): скролл поля → сдвиг окна
   (счётчик сдвигов ≤ bound — канарейка ратчета), набор после скролла —
   каретка/байты, C-v/M-v через границу окна.
+- Instrumented `OccurScreenTest`: editor→occur при narrowing не возвращает
+  внешние совпадения; абсолютные номера/scan-range верны, прыжок сохраняет
+  сужение и session focus; partial-EGV не возвращает скрытый suffix.
+- JVM boundary: пустое сужение на EOF (whole-file/windowed) публикует доступную
+  границу; внешний прыжок сохраняет mc (мутация `mcExit()` → RED).
+- Core `OccurScanTest`/`OccurEditApplyPlanTest` + VM apply/rescan: partial-EGV
+  клип, полный source-guard, скрытый suffix побайтово, сдвиг scanEndOffset после
+  apply, текущий EGV при post-refusal rescan, переход пустого prefix в line-mode
+  и freshness по sourceText (неизменный partial fresh, hidden-tail edit stale).
 - Мутационный контроль (R-DISCIPLINE): отключение коллектора → AC-1 red;
   удаление рецентра → AC-2 red; **red-лог обязателен** (урок T-369: `false &&`
   ломает smart cast — мутировать write/условие, не guard).
@@ -143,14 +162,19 @@ M (1–2 дня; скролл-петля — самый рискованный �
 ## Затронутые файлы
 
 - `app/src/main/java/com/example/andromacs/feature/editor/EditorScreen.kt`
-  (коллектор скролла ~2858–2872, вызовы 478/907/1095; counter-scroll),
-  `EditorViewModel.kt` (`showWholeFile` 3306, `onWindowScrolledToLine` 3291,
-  `initWindow` 3673), `core/editor/.../EditWindowController.kt` (только если
-  не хватает API), тесты JVM/instrumented, docs (S-029, 11, milestones/README).
+  (scroll/counter-scroll; editor→occur line-range + EGV),
+  `EditorViewModel.kt` (window/recentring, accessible jump, partial apply).
+- `feature/occur/OccurLauncher.kt`, `OccurViewModel.kt`, `OccurEditApplier.kt`,
+  `feature/buffer/BufferRegistry.kt` (partial-EGV scan/rescan/apply metadata).
+- `core/parser/.../OccurScan.kt`, `core/editor/.../OccurEditState.kt`;
+  `core/editor/.../EditWindowController.kt` НЕ менялся.
+- Тесты JVM/instrumented; docs (S-029, S-041, 11, milestones/README).
 
-## Отчёт о реализации (круг 1, 2026-12-11)
+## Отчёт о реализации (круги 1–2, 2026-12-11)
 
-**Круги: 1; primary — qwen4-max (alibaba-token-plan).**
+**Круги: 2; круг 1 — primary qwen4-max (alibaba-token-plan); круг 2 —
+primary k3.1-pro (kimi-code-plan-global), причина «спека»: решение владельца
+отменило auto-widen и подтвердило Emacs-семантику сужения.**
 
 ### AC-1 — chunked-scroll без ратчета T-162
 
@@ -217,17 +241,31 @@ M (1–2 дня; скролл-петля — самый рискованный �
 `applyRestoredEditWindow`/`jumpToLine`). Whole-file путь и focusLost-кейс не
 затронуты (контроллера нет — прежний код).
 
-### AC-3 — решение: прыжок вне сужения СНИМАЕТ сужение (auto-widen)
+### AC-3 — итог круга 2: сужение сохраняется (решение владельца)
 
-Обоснование: Emacs `occur` ищет только доступную часть сужённого буфера;
-наш occur — по всему файлу (S-041, продуктовое решение), поэтому прыжок
-обязан ПОКАЗАТЬ матч. Кламп точки к сужению посадил бы каретку на случайную
-граничную строку (синдром диагностики 2026-12-11: курсор у края окна).
-Сужение — состояние вида (S-017 FR-7): буфер и outline-фильтр не трогаются,
-сессия focus cleared, mc-выход (S-064 FR-6), журнал `ui.editor.narrow_widen`
-с `trigger=jump`. Реализация: `widenForJumpOutsideNarrowing` (идемпотентна)
-в `applyJump` (оба режима) и `initWindow` (load-path прыжка открытого заново
-буфера). Покрыто 4 JVM-тестами (windowed/whole-file/load-path/inside-keep).
+Dogfood круга 1 опроверг исходную посылку auto-widen: occur из сужённого
+outline не находит текст вне сужения — и не должен; в Emacs после сужения все
+функции работают внутри него. Владелец подтвердил остальные пункты чек-листа.
+
+Auto-widen (`widenForJumpOutsideNarrowing`, `trigger=jump`) удалён. `applyJump`
+и load-path `initWindow` используют `accessibleJumpLine`: нормальная цель не
+меняется, устаревшая/внешняя клампится к ближайшей доступной строке; session
+focus, mc-режим, буфер и журнал widen не трогаются. Editor→occur теперь тоже
+передаёт диапазон активного сужения в `OccurSource` (outline уже это делал);
+абсолютные номера строк и scan-range occur-edit сохраняются. Find/isearch уже
+использовали narrowed-срез и не менялись.
+
+Дельта-ревью нашло partial-EGV пробел: одного line-range мало для скрытого
+suffix последней строки. Фикс: `OccurScan.accessibleEndOffset` клипует видимый
+`OccurMatch.text`; полный `sourceText` сохраняется для строгого guard и apply
+только видимого prefix. Live post-refusal rescan читает ТЕКУЩИЕ bounds/EGV;
+file fallback — `OccurSnapshot.scanEndOffset` исходного скана. После apply
+buffer сохраняет согласованную текущую пару line-range/EGV (включая переход
+пустого prefix в line-mode), file сдвигает EGV по сумме delta. Freshness dirty
+partial сравнивает полный `sourceText`. Пустое сужение на EOF публикует boundary `lineCount`/
+document.length; mc сохраняется тестом + мутацией `mcExit()` → RED. Покрыто 8
+AC-3 JVM-кейсами VM (13 всего в классе), core scan/apply/rescan, VM apply/
+post-refusal rescan и 2 instrumented editor→occur сценариями (line/partial).
 
 Интерпретация AC-1 «набор в каретку»: каретка поля — видимый курсор; если
 окно ушло от каретки листанием, курсор клампится к краю окна (существующий
@@ -238,8 +276,8 @@ submitText/reportSelection).
 
 ### Тесты и мутационный контроль
 
-- JVM: `EditorViewModelWindowScrollTest` — 9 (чанковые счётчики ≤ bound,
-  байт-в-байт набор после scroll-сдвигов, AC-2 ×2, AC-3 ×4);
+- JVM: `EditorViewModelWindowScrollTest` — 13 (чанковые счётчики ≤ bound,
+  байт-в-байт набор после scroll-сдвигов, AC-2 ×2, AC-3 ×8);
   `EditWindowControllerTest` +2 (проход до EOF/обратно чанками, bound).
 - Instrumented: `EditorWindowedScrollTest` — 6 (свайп+ScrollBy до EOF,
   канарейка ратчета ≤50 сдвигов/8000 строк, набор в каретку + видимость
@@ -307,7 +345,29 @@ submitText/reportSelection).
   (`build/visual-sanity/20261211-094201/`); редактор large-edit.org: глубина
   после свайпов (Section 15) и возврат к заголовку — scratch-флоу zz PASS
   (флоу удалён), снимки light/dark редактора там же.
-- Деплой: <ЗАПОЛНИТЬ — реестр>.
+### Верификация круга 2 (финальная)
+
+- `scripts/check.sh` — SUCCESS; затронутые JVM-классы editor/occur/core зелёные.
+  Два wall-clock/инфраструктурных транзиента не относятся к продукту:
+  `OrgFaceScannerTest` fuzz 154 мс → изолированный PASS (testing-flaky п.45);
+  Maestro driver timeout 102 + сломанная сессия 107/111 → rerun 00,38,102,107,111
+  PASS 5/5; итоговый затронутый набор 11/11.
+- Instrumented `OccurScreenTest` + `EditorWindowedScrollTest` — **83/83**
+  (76+7), включая line/partial narrowing editor→occur.
+- RED→GREEN: auto-widen 4 JVM; empty EOF 2; partial scan instrumented; вторая
+  проверка ревью — current-EGV/empty-prefix/freshness 3/3 RED → GREEN. mc мутация
+  `mcExit()` → RED, restore → GREEN.
+- Независимое ревью круга 2: 0/1/2 → 0/2/1 → **PASS 0/0/0**, все находки
+  закрыты ([отчёт](../reviews/T-376-chunked-scroll-review.md)).
+- Visual sanity light/dark — читаемо, новых визуальных контролов нет
+  (`build/visual-sanity/20261211-192738/`; первый запуск — известный п.44,
+  повтор PASS).
+- Деплой: [реестр](../history/deployments.md).
+
+## Точка возобновления
+
+Задача закрыта; неподтверждённых AC нет. Наблюдение m-2 (fling теряет импульс
+на границе чанка) — только при жалобе владельца вести отдельной prefetch-задачей.
 
 ## История изменений
 
@@ -315,3 +375,5 @@ submitText/reportSelection).
 |---|---|
 | 2026-12-11 | Создана по команде владельца «заведи задачу» (разбор диагностики 2026-12-11: «скролл-преграда» после сужение→widen; краша нет, ограничение S-029) |
 | 2026-12-11 | Круг 1 (primary qwen4-max): реализация AC-1/2/3; тесты JVM 10 + core 2 + instrumented 6; мутации M1/M2 red; ревью R-REVIEW-IND 0/0/3 (minor закрыты); гейт JVM 4526/0, зона 206/206, Maestro 15/15 + check-90 0 fail; визуал light/dark; ожидает dogfood владельца |
+| 2026-12-11 | Круг 2 (primary k3.1-pro; причина «спека» — решение владельца): auto-widen удалён; occur в обоих источниках уважает narrowing, включая partial-EGV scan/rescan/byte-exact apply; прыжки клампятся, empty EOF и mc покрыты. Ревью 0/1/2 → 0/2/1 → PASS 0/0/0; check.sh SUCCESS, instrumented 83/83, Maestro 11/11 с environmental-rerun, visual light/dark |
+| 2026-12-11 | **ЗАКРЫТО:** владелец подтвердил пункты 2–6 и ранее п.3; п.1 разрешён как корректное поведение Emacs (текст вне сужения не находится), неверный auto-widen удалён. R-DEBT = 0 |
