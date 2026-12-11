@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +53,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -150,6 +152,8 @@ import com.example.andromacs.ui.theme.AppMono
 import com.example.andromacs.ui.theme.AndromacsTheme
 import com.example.andromacs.ui.theme.LocalOrgFaces
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -1249,7 +1253,55 @@ private fun EditorContent(
     // against the newer prop would mix two coordinate spaces.
     var fieldValueWindow by remember { mutableStateOf(editWindow) }
     var fieldValueStartOffset by remember { mutableIntStateOf(windowStartOffset) }
+    // T-376 (S-029 chunked-scroll): scroll→window report state. The epoch is
+    // bumped by the sync effect after every applied rewrite + counter-scroll;
+    // collector samples that went stale while queued are discarded (the
+    // T-162 desync frame). `scrollShiftPending` marks a report that asked the
+    // VM to shift — the sync effect consumes it to tell scroll-driven shifts
+    // (exact counter-scroll + anchor) from cursor-driven ones (bring-into-view
+    // owns their final position).
+    var scrollReportEpoch by remember { mutableIntStateOf(0) }
+    var scrollShiftPending by remember { mutableStateOf(false) }
+    var lastScrollReportLine by remember { mutableIntStateOf(Int.MIN_VALUE) }
+    var lastScrollReportWindowStart by remember { mutableIntStateOf(Int.MIN_VALUE) }
+    // T-376 single-flight: after a report the collector waits until the sync
+    // applies the shift (or the prop proves the VM did not shift). Without
+    // this a fast fling issues several reports BEFORE one recomposition —
+    // the VM shifts several chunks ahead of the screen and the counter-scroll
+    // delta spans chunks (viewport yank, reverse ratchet; fling test 2026-12-11).
+    var scrollAwaitingAck by remember { mutableStateOf(false) }
+    var lastReportedWindow by remember { mutableStateOf<EditorWindow?>(null) }
+    var pendingScrollAnchor by remember { mutableStateOf<ScrollAnchor?>(null) }
+    // T-376 (m-3 ревью): after an external selection / text change the caret
+    // must be VISIBLE — Compose bring-into-view is unreliable across window
+    // rewrites (typing at a clamped caret left the char off-screen). Pure
+    // scroll-driven shifts never set this (the caret may legitimately stay
+    // off-screen while the user scrolls).
+    var pendingCaretVisible by remember { mutableStateOf(false) }
+    // Scroll offset of the settled (window, text) pair after the last sync /
+    // anchor correction. A sample AT rest is not a scroll: reporting it would
+    // shift the window away from a freshly opened/jumped position (the field
+    // opens at scroll 0 = window top, inside the look-ahead margin).
+    var scrollRestPx by remember { mutableIntStateOf(0) }
+    val lineStartsCache = remember { LogicalLineStartsCache() }
+    // T-376: ALL programmatic scrolls go through ONE consumer as relative
+    // deltas. Keyed effects are cancelled+relaunched on every chunk shift;
+    // suspend scrolls inside them either queue behind the fling mutex (stale
+    // targets) or drop intermediate syncs (stale shift markers) — both yank
+    // the viewport (live telemetry 2026-12-11). The sync bodies stay
+    // synchronous (markers fresh), the executor serializes the scrolls.
+    val scrollCommands = remember { Channel<ScrollDelta>(Channel.UNLIMITED) }
     val submitText: (String) -> Unit = { newText ->
+        // T-376: a user edit supersedes any pending scroll-anchor correction
+        // (bring-into-view of the cursor owns the position from now on) and
+        // consumes the scroll-shift marker (m-1 ревью T-376: a stale marker
+        // would misclassify the edit's window adoption as scroll-driven).
+        pendingScrollAnchor = null
+        scrollShiftPending = false
+        // T-376 (m-3): a user edit must leave the caret VISIBLE (the window
+        // may have scrolled away from it; Compose bring-into-view is
+        // unreliable across window rewrites).
+        pendingCaretVisible = true
         val target = fieldValueWindow
         if (target != null) onWindowTextChanged(target, newText) else onTextChanged(newText)
     }
@@ -1315,6 +1367,17 @@ private fun EditorContent(
     // сбрасывается любой другой командой, правкой, тапом, стрелками.
     var visualGoalColumn by remember { mutableStateOf<Int?>(null) }
     val scrollState = rememberScrollState()
+    // T-376: single consumer of programmatic scroll deltas (see scrollCommands).
+    LaunchedEffect(windowed) {
+        for (cmd in scrollCommands) {
+            withContext(NonCancellable) {
+                scrollState.stopScroll()
+                val target = (scrollState.value + cmd.deltaPx)
+                    .coerceIn(0, maxOf(0, scrollState.maxValue))
+                if (target != scrollState.value) scrollState.scrollTo(target)
+            }
+        }
+    }
     // S-057 (T-309): `C-l` — recenter-top-bottom. Позиция сбрасывается в центр
     // при смене файла/окна, как требуется контрактом.
     var recenterPosition by remember { mutableStateOf(RecenterPosition.CENTER) }
@@ -2305,6 +2368,12 @@ private fun EditorContent(
             fieldValueWindow = null
             fieldValueStartOffset = 0
             pendingWindowSync = false
+            // T-376: scroll-report state belongs to the windowed path only.
+            scrollShiftPending = false
+            scrollAwaitingAck = false
+            pendingScrollAnchor = null
+            pendingCaretVisible = false
+            scrollRestPx = scrollState.value
             return@LaunchedEffect
         }
 
@@ -2326,10 +2395,21 @@ private fun EditorContent(
             }
             // Nothing external to apply; keep the shift marker in sync.
             lastWindowStartLine = startLine
+            // T-376: a no-op scroll report must not leak its marker into a
+            // later cursor-driven shift.
+            scrollShiftPending = false
+            scrollAwaitingAck = false
             return@LaunchedEffect
         }
 
         pendingWindowSync = false
+        // T-376: scroll-driven shift = a pending report AND no new external
+        // selection request (cursor jumps keep the legacy counter-scroll and
+        // let bring-into-view place the cursor).
+        val scrollDrivenShift = scrollShiftPending && windowShifted && !requestIsNew
+        scrollShiftPending = false
+        scrollAwaitingAck = false
+        val oldFieldText = fieldValue.text
         val newRequest = request?.takeIf { it.token != appliedSelectionToken }
         if (newRequest != null) {
             appliedSelectionToken = newRequest.token
@@ -2354,15 +2434,66 @@ private fun EditorContent(
             fieldValueStartOffset = windowStartOffset
         }
 
-        if (previousStart != Int.MIN_VALUE && previousStart != startLine &&
-            lineHeightPx > 0f
-        ) {
+        if (previousStart != Int.MIN_VALUE && previousStart != startLine) {
             val delta = startLine - previousStart
-            val targetPx = (scrollState.value - delta * lineHeightPx).roundToInt()
-                .coerceIn(0, maxOf(0, scrollState.maxValue))
-            if (targetPx != scrollState.value) scrollState.scrollTo(targetPx)
+            // T-376: exact counter-scroll for scroll-driven shifts. The old
+            // layout still covers the OLD field text here (the rewrite above
+            // has not been laid out yet): a downshift drops a known prefix,
+            // so its REAL pixel height (wrapped lines included) is measurable.
+            // The average-lineHeight estimate of T-158 jumped on wrapped lines
+            // and fed the T-162 ratchet.
+            val oldLayout = layout?.takeIf {
+                it.layoutInput.text.text == oldFieldText && it.lineCount > 0
+            }
+            var anchor: ScrollAnchor? = null
+            var exactTargetPx: Int? = null
+            if (scrollDrivenShift && oldLayout != null && lineHeightPx > 0f) {
+                val yOld = (scrollState.value - contentTopPadPx).toFloat().coerceAtLeast(0f)
+                val visual = visualLineAt(oldLayout, yOld)
+                val anchorOffset = oldLayout.getLineStart(visual)
+                val starts = lineStartsCache.of(oldFieldText)
+                val anchorLocal = logicalLineOfOffset(starts, anchorOffset)
+                anchor = ScrollAnchor(
+                    absoluteLine = previousStart + anchorLocal,
+                    fractionPx = yOld - oldLayout.getLineTop(visual),
+                    estimatedTargetPx = 0,
+                )
+                if (delta > 0) {
+                    val cut = starts[minOf(delta, starts.size - 1)]
+                    val dropPx = if (cut >= oldFieldText.length) {
+                        oldLayout.getLineBottom(oldLayout.lineCount - 1)
+                    } else {
+                        oldLayout.getLineTop(oldLayout.getLineForOffset(cut))
+                    }
+                    exactTargetPx = (scrollState.value - dropPx).roundToInt()
+                        .coerceIn(0, maxOf(0, scrollState.maxValue))
+                }
+            }
+            val targetPx = exactTargetPx
+                ?: (scrollState.value - delta * lineHeightPx).roundToInt()
+                    .coerceIn(0, maxOf(0, scrollState.maxValue))
+            if (targetPx != scrollState.value) {
+                // Relative delta: the single executor applies it after any
+                // earlier queued scroll, so concurrent shifts compose.
+                scrollCommands.trySend(ScrollDelta(targetPx - scrollState.value))
+            }
+            // Upshifts prepend lines whose heights the old layout cannot know:
+            // the anchor refines the estimate when the NEW layout arrives.
+            pendingScrollAnchor = anchor?.copy(estimatedTargetPx = targetPx)
         }
         lastWindowStartLine = startLine
+        // T-376: the (window, text, scroll) pair is consistent again — stale
+        // collector samples are discarded, new reports may flow. The settled
+        // scroll offset is the new rest: only a REAL scroll away from it is
+        // reported (a freshly opened window rests at scroll 0 = window top).
+        scrollRestPx = scrollState.value
+        scrollReportEpoch++
+        // Caret into view after an external selection request or a user edit
+        // (m-3; the edit's window adoption shifts with textDiffers and NO
+        // scroll marker). A pure scroll-driven shift keeps the viewport where
+        // the user scrolled (textDiffers is true on EVERY window rewrite).
+        pendingCaretVisible = pendingCaretVisible || requestIsNew ||
+            (textDiffers && !scrollDrivenShift)
 
         // The deferred cursor/scroll notifications are flushed only now, after
         // the visible text (and the scroll offset) match the VM state.
@@ -2370,6 +2501,80 @@ private fun EditorContent(
             pendingSelectionReport = null
             onSelectionChanged(selection.start, selection.end)
         }
+    }
+
+    // T-376: residual counter-scroll correction once the NEW layout arrives.
+    // An upshift prepends lines whose real heights (wrapping) the old layout
+    // cannot know; the anchor's exact position refines the average estimate.
+    // The correction is a DELTA over the estimate, so scrolling that happened
+    // between the shift and the layout is preserved. Cursor-driven shifts
+    // never set the anchor (bring-into-view owns their final position); an
+    // anchor that left the window is dropped.
+    LaunchedEffect(pendingScrollAnchor, layout, fieldValue.text, windowed) {
+        val anchor = pendingScrollAnchor ?: return@LaunchedEffect
+        if (!windowed) {
+            pendingScrollAnchor = null
+            return@LaunchedEffect
+        }
+        val tl = layout ?: return@LaunchedEffect
+        if (tl.lineCount == 0 || tl.layoutInput.text.text != fieldValue.text) {
+            // Frame race (T-335 pattern): wait for the layout of the NEW text.
+            return@LaunchedEffect
+        }
+        val window = fieldValueWindow
+        if (window == null) {
+            pendingScrollAnchor = null
+            return@LaunchedEffect
+        }
+        val starts = lineStartsCache.of(fieldValue.text)
+        val localLine = anchor.absoluteLine - window.startLine
+        if (localLine < 0 || localLine >= starts.size - 1 ||
+            starts[localLine] >= fieldValue.text.length
+        ) {
+            // The anchor line left the window (a cursor jump superseded the
+            // scroll shift) — nothing to preserve.
+            pendingScrollAnchor = null
+            return@LaunchedEffect
+        }
+        val visual = tl.getLineForOffset(starts[localLine])
+        val exactPx = (tl.getLineTop(visual) + anchor.fractionPx + contentTopPadPx)
+            .roundToInt().coerceIn(0, maxOf(0, scrollState.maxValue))
+        val correction = exactPx - anchor.estimatedTargetPx
+        pendingScrollAnchor = null
+        if (correction != 0) {
+            scrollCommands.trySend(ScrollDelta(correction))
+        }
+        scrollRestPx = scrollState.value + correction
+    }
+
+    // T-376 (m-3 ревью): minimal caret bring-into-view once the NEW layout
+    // arrives after typing / an external selection request. Compose's own
+    // bring-into-view does not reliably fire across window rewrites; without
+    // this a keystroke at a clamped caret (window scrolled away from the
+    // cursor) landed off-screen. Minimal scroll: only when the caret line is
+    // outside the viewport; never runs for pure scroll-driven shifts.
+    LaunchedEffect(pendingCaretVisible, layout, fieldValue.text, fieldValue.selection, windowed) {
+        if (!pendingCaretVisible || !windowed) return@LaunchedEffect
+        val tl = layout ?: return@LaunchedEffect
+        if (tl.lineCount == 0 || tl.layoutInput.text.text != fieldValue.text) {
+            // Frame race (T-335 pattern): wait for the layout of the NEW text.
+            return@LaunchedEffect
+        }
+        pendingCaretVisible = false
+        val viewport = scrollState.viewportSize
+        if (viewport <= 0 || fieldValue.text.isEmpty()) return@LaunchedEffect
+        val offset = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+        val probe = offset.coerceAtMost(fieldValue.text.length - 1)
+        val line = tl.getLineForOffset(probe)
+        val top = tl.getLineTop(line).roundToInt() + contentTopPadPx
+        val bottom = tl.getLineBottom(line).roundToInt() + contentTopPadPx
+        val current = scrollState.value
+        val target = when {
+            top < current -> top
+            bottom > current + viewport -> bottom - viewport
+            else -> return@LaunchedEffect
+        }
+        scrollCommands.trySend(ScrollDelta(target - current))
     }
 
     /**
@@ -2380,6 +2585,12 @@ private fun EditorContent(
      * (ADR-0020 §4, T-155 §8.1). The latest selection is flushed on commit.
      */
     fun reportSelection(value: TextFieldValue = fieldValue) {
+        // T-376 (m-1 ревью): пользовательская выборка — намерение, не скролл.
+        // Холостой scroll-репорт мог оставить маркер (синк не перезапускается
+        // на равном окне); тап/выделение сдвигают окно БЕЗ selectionRequest —
+        // маркер обязан сброситься, иначе сдвиг ошибочно классифицируется
+        // scroll-driven и якорь переопределит bring-into-view.
+        scrollShiftPending = false
         if (!windowed) {
             // T-372 (S-059 FR-2): whole-file/narrowed — пользовательская выборка
             // (тап/тач-выделение) идёт в VM и снимает mark. Прежде путь молчал:
@@ -2855,21 +3066,93 @@ private fun EditorContent(
         return consumed
     }
 
-    // Gate T-161 round 1: the scroll→window report (`snapshotFlow {
-    // scrollState.value }` → `onWindowScrolledToLine`) fed back into the same
-    // state it reacted to. The pixel offset is rewritten by the counter-scroll
-    // correction after every window shift and by Compose's bring-into-view,
-    // while `rememberUpdatedState(fieldValueWindow)` lags by a frame; the next
-    // emission then computed a document line from the NEW scroll and the OLD
-    // window and asked the VM to shift again — a chunk-sized ratchet
-    // (start 0 ↔ 10439, 2196 `perf.editor.window` events) that moved the window
-    // away from the cursor and made typing land at the window edge.
-    //
-    // The scroll-driven shift is therefore disabled for now (correctness first,
-    // T-162 §Риски; chunked scroll restoration is a follow-up). The window still
-    // follows the **cursor** (`reportSelection` → `onSelectionChanged` →
-    // `ensureVisible`), in chunks, only when the cursor actually reaches the
-    // margin — a few shifts per typing session, never per keystroke.
+    // T-376 (S-029 «chunked-scroll polish», AC-1): the scroll→window report
+    // is RESTORED without the T-162 ratchet. Gate T-161 round 1 died because
+    // the collector paired a NEW scroll offset with an OLD window projection
+    // (`rememberUpdatedState` lags a frame) and asked the VM to shift again —
+    // 2196 `perf.editor.window` events, typing at the window edge. Defences:
+    // 1. the sample reads scroll, the window that ACTUALLY owns the field text
+    //    (`fieldValueWindow`), the text and its layout in ONE snapshot — the
+    //    pair can never desync (T-162 lesson 3);
+    // 2. the sync effect bumps `scrollReportEpoch` after rewrite + counter-
+    //    scroll; samples that went stale while queued are discarded;
+    // 3. while a shift is pending application (`fieldValueWindow` != the VM
+    //    prop) or an anchor correction is pending, no new report is issued —
+    //    one shift per scroll event;
+    // 4. the counter-scroll of a scroll-driven shift is exact (old-layout
+    //    pixel heights, anchor correction), so the post-shift emission
+    //    computes the SAME absolute line and the controller stays put;
+    // 5. the VM/controller still only shifts when the viewport + margin
+    //    leaves the window, in `EditWindowPolicy.chunkLines` chunks.
+    // The window keeps following the **cursor** as before (`reportSelection`
+    // → `onSelectionChanged` → `ensureVisible`).
+    val latestEditWindow by rememberUpdatedState(editWindow)
+    // scrollAwaitingAck is a KEY: the collector's own state writes are not
+    // composition reads, so without a keyed read no recomposition (and thus
+    // no SideEffect ack release) would ever happen (live telemetry 2026-12-11).
+    LaunchedEffect(windowed, scrollAwaitingAck) {
+        if (!windowed) return@LaunchedEffect
+        snapshotFlow {
+            ScrollReportSample(
+                scrollPx = scrollState.value,
+                window = fieldValueWindow,
+                text = fieldValue.text,
+                composing = fieldValue.composition != null,
+                layout = layout,
+                epoch = scrollReportEpoch,
+            )
+        }.collect { sample ->
+            if (sample.epoch != scrollReportEpoch) return@collect
+            // At rest = not a scroll (fresh open / post-sync settle).
+            if (sample.scrollPx == scrollRestPx) return@collect
+            // Single-flight: a previous report is not applied/detected yet.
+            if (scrollAwaitingAck) return@collect
+            val window = sample.window ?: return@collect
+            if (sample.composing || pendingWindowSync) return@collect
+            if (pendingScrollAnchor != null) return@collect
+            if (window != latestEditWindow) return@collect
+            val tl = sample.layout ?: return@collect
+            if (tl.lineCount == 0 || tl.layoutInput.text.text != sample.text) return@collect
+            val y = (sample.scrollPx - contentTopPadPx).toFloat().coerceAtLeast(0f)
+            val visual = visualLineAt(tl, y)
+            val local = logicalLineOfOffset(lineStartsCache.of(sample.text), tl.getLineStart(visual))
+            val topAbs = window.startLine + local
+            if (topAbs == lastScrollReportLine &&
+                window.startLine == lastScrollReportWindowStart
+            ) {
+                return@collect
+            }
+            lastScrollReportLine = topAbs
+            lastScrollReportWindowStart = window.startLine
+            scrollShiftPending = true
+            lastReportedWindow = window
+            scrollAwaitingAck = true
+            onWindowScrolledToLine(topAbs)
+        }
+    }
+
+    // T-376: dedup reset only on mode transitions — the collector restarts on
+    // every ack transition and must NOT forget its last report (else no-op
+    // reports loop forever at rest, live telemetry 2026-12-11).
+    LaunchedEffect(windowed) {
+        lastScrollReportLine = Int.MIN_VALUE
+        lastScrollReportWindowStart = Int.MIN_VALUE
+    }
+
+    // T-376 single-flight ack: the prop equal to the reported-against window
+    // proves the VM did NOT shift (no-op report) — release the collector even
+    // though no sync runs, and settle the rest at the current offset so
+    // at-rest samples stop reporting.
+    // SideEffect, NOT LaunchedEffect: consecutive reports coalesce ack
+    // true->false->true into one recomposition with UNCHANGED keys — a keyed
+    // effect would never re-run and the collector would stay blocked
+    // (live telemetry 2026-12-11). SideEffect runs on every recomposition.
+    SideEffect {
+        if (scrollAwaitingAck && editWindow == lastReportedWindow) {
+            scrollAwaitingAck = false
+            scrollRestPx = scrollState.value
+        }
+    }
 
 
     Column(
@@ -3739,6 +4022,83 @@ private fun cellAdvance(layout: TextLayoutResult, text: String, offset: Int): Fl
 
 internal fun shouldApplyWindowedSync(composing: Boolean, hasExternalWork: Boolean): Boolean =
     hasExternalWork && !composing
+
+/**
+ * T-376: viewport-top anchor of a scroll-driven window shift, captured BEFORE
+ * the field rewrite. [absoluteLine] is the document line at the viewport top,
+ * [fractionPx] the sub-line pixel fraction (wrapped lines keep their visual
+ * position), [estimatedTargetPx] the counter-scroll value actually applied —
+ * the correction effect compares the exact new-layout position against it.
+ */
+private data class ScrollDelta(val deltaPx: Int)
+
+private data class ScrollAnchor(
+    val absoluteLine: Int,
+    val fractionPx: Float,
+    val estimatedTargetPx: Int,
+)
+
+/**
+ * T-376: atomic (scroll, window, text, layout) sample of the scroll→window
+ * collector — all values read in ONE snapshot so the pair can never desync
+ * (the T-162 ratchet was a new scroll paired with an old window projection).
+ */
+private data class ScrollReportSample(
+    val scrollPx: Int,
+    val window: EditorWindow?,
+    val text: String,
+    val composing: Boolean,
+    val layout: TextLayoutResult?,
+    val epoch: Int,
+)
+
+/**
+ * T-376: logical-line start offsets of a field text, cached by identity.
+ * `starts[l]` = offset of the first char of logical line `l`; the last entry
+ * is `text.length` (the end boundary). Rebuilt only when the text instance
+ * changes (a keystroke or a window rewrite), O(text) then O(log n) lookups.
+ */
+private class LogicalLineStartsCache {
+    private var text: String? = null
+    private var starts: IntArray = intArrayOf(0, 0)
+
+    fun of(text: String): IntArray {
+        if (text === this.text) return starts
+        var newlines = 0
+        for (index in text.indices) if (text[index] == '\n') newlines++
+        val arr = IntArray(newlines + 2)
+        var line = 1
+        for (index in text.indices) {
+            if (text[index] == '\n') arr[line++] = index + 1
+        }
+        arr[newlines + 1] = text.length
+        this.text = text
+        this.starts = arr
+        return arr
+    }
+}
+
+/** Logical line containing [offset] (binary search over [starts]). */
+private fun logicalLineOfOffset(starts: IntArray, offset: Int): Int {
+    var lo = 0
+    var hi = starts.size - 1
+    while (lo < hi) {
+        val mid = (lo + hi + 1) / 2
+        if (starts[mid] <= offset) lo = mid else hi = mid - 1
+    }
+    return lo
+}
+
+/** Visual line at pixel [y] of the text layout (binary search, `y >= 0`). */
+private fun visualLineAt(layout: TextLayoutResult, y: Float): Int {
+    var lo = 0
+    var hi = layout.lineCount - 1
+    while (lo < hi) {
+        val mid = (lo + hi + 1) / 2
+        if (layout.getLineTop(mid) <= y) lo = mid else hi = mid - 1
+    }
+    return lo
+}
 
 /**
  * A planning line tapped by the user, captured as absolute offsets into the

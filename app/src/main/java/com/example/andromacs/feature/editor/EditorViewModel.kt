@@ -585,6 +585,7 @@ class EditorViewModel(
      */
     private fun applyJump(buffer: EditorBuffer, line: Int) {
         val target = line.coerceIn(0, maxOf(0, buffer.lineCount - 1))
+        widenForJumpOutsideNarrowing(target)
         if (isWindowed(buffer)) {
             initWindow(buffer, target)
             return
@@ -599,6 +600,27 @@ class EditorViewModel(
         selectionEnd = offset
         selectionToken++
         _selectionRequest.value = EditorSelectionRequest(offset, offset, selectionToken)
+    }
+
+    /**
+     * T-376 (AC-3): a jump (occur/find, S-041 FR-O4) to a line OUTSIDE the
+     * active narrowing widens the view instead of clamping the point to the
+     * narrowing edge. Emacs `occur` searches only the accessible portion of a
+     * narrowed buffer; this app's occur is whole-file (S-041), so the jump
+     * must SHOW the match — clamping would land on an unrelated boundary line
+     * and draw the cursor at the window edge (the 2026-12-11 diagnostics).
+     * Narrowing is a view state: the buffer and the outline filter stay
+     * untouched (S-017 FR-7); the session focus is cleared like [showWholeFile].
+     * Idempotent: a second call with no narrowing does nothing.
+     */
+    private fun widenForJumpOutsideNarrowing(targetLine: Int) {
+        val narrowing = _narrowing.value.window ?: return
+        if (targetLine >= narrowing.startLine && targetLine < narrowing.endExclusive) return
+        AppLog.event("ui.editor.narrow_widen", attributes = mapOf("trigger" to "jump"))
+        // S-064 FR-6: изменение narrowing — выход из mc-режима.
+        mcExit()
+        narrowingSession.clearFocus(relativePath)
+        _narrowing.value = EditorNarrowingState()
     }
 
     /**
@@ -3317,9 +3339,21 @@ class EditorViewModel(
         narrowingSession.clearFocus(relativePath)
         _narrowing.value = EditorNarrowingState()
         windowController?.setOuterBounds(null)
-        windowController?.let {
-            currentEditWindow = it.window
+        windowController?.let { controller ->
+            // T-376 (AC-2): widen re-centers the window on the CURSOR, not on
+            // the old viewport. setOuterBounds rebuilds around visibleStartLine,
+            // so a point published outside the narrowed window (the occur-jump
+            // syndrome of the 2026-12-11 diagnostics) would stay outside the
+            // field after widening. ensureVisible brings it back (jumpToLine
+            // pattern); the selection request remaps the field cursor.
+            val document = windowDocument
+            if (document != null) {
+                val line = document.lineOfOffset(maxOf(selectionStart, selectionEnd))
+                controller.ensureVisible(EditorWindow(line, line))
+            }
+            currentEditWindow = controller.window
             publishWindow()
+            publishSelection(selectionStart, selectionEnd)
         }
     }
 
@@ -3671,6 +3705,11 @@ class EditorViewModel(
      * window on that line (S-012 FR-9).
      */
     private fun initWindow(buffer: EditorBuffer, startLine: Int?) {
+        // T-376 (AC-3): the load-path jump (constructor initialStartLine of an
+        // occur reopen) widens too when the target left the session narrowing.
+        if (startLine != null) {
+            widenForJumpOutsideNarrowing(startLine.coerceIn(0, maxOf(0, buffer.lineCount - 1)))
+        }
         currentEditWindow = null
         if (!isWindowed(buffer)) {
             windowDocument = null

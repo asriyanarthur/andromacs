@@ -373,4 +373,65 @@ class EditWindowControllerTest {
         }
     }
 
+    // --- T-376: chunked scroll reports (AC-1) ------------------------------
+
+    /**
+     * The screen reports the viewport top while the user scrolls down (the
+     * `onWindowScrolledToLine` shape: a viewport-sized range, not a cursor).
+     * The window must walk to EOF in whole chunks with a BOUNDED number of
+     * shifts — the ratchet canary (T-162 produced thousands of shifts for a
+     * single typing session).
+     */
+    @Test
+    fun scrollReportSequenceWalksToEofInBoundedChunks() {
+        val lines = 8000
+        val controller = EditWindowController(document(lines))
+        val visible = controller.policy.visibleLines
+        var previous = controller.window
+        var shifts = 0
+        var top = 0
+        while (top < lines - visible) {
+            controller.ensureVisible(EditorWindow(top, top + visible))
+            if (controller.window != previous) {
+                shifts++
+                assertEquals(
+                    0,
+                    controller.window.startLine % controller.policy.chunkLines,
+                    "shift must land on a chunk boundary: ${controller.window}",
+                )
+                previous = controller.window
+            }
+            assertContains(controller.window, top)
+            top += visible / 2
+        }
+        controller.ensureVisible(EditorWindow(lines - 1, lines))
+        assertEquals(lines, controller.window.endExclusive)
+        val bound = lines / controller.policy.chunkLines + 4
+        assertTrue(shifts in 1..bound, "shifts=$shifts must be within 1..$bound")
+    }
+
+    /** The same walk upwards from EOF: chunked, bounded, clamped at line 0. */
+    @Test
+    fun scrollReportSequenceWalksBackToTopInBoundedChunks() {
+        val lines = 8000
+        val controller = EditWindowController(document(lines), initialStartLine = lines - 1)
+        val visible = controller.policy.visibleLines
+        var previous = controller.window
+        var shifts = 0
+        var top = lines - visible
+        while (top > 0) {
+            controller.ensureVisible(EditorWindow(top, top + visible))
+            if (controller.window != previous) {
+                shifts++
+                previous = controller.window
+            }
+            assertContains(controller.window, top)
+            top -= visible / 2
+        }
+        controller.ensureVisible(EditorWindow(0, visible))
+        assertEquals(0, controller.window.startLine)
+        val bound = lines / controller.policy.chunkLines + 4
+        assertTrue(shifts in 1..bound, "shifts=$shifts must be within 1..$bound")
+    }
+
 }
