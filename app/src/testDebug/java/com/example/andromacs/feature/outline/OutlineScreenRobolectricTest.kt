@@ -2387,7 +2387,10 @@ class OutlineScreenRobolectricTest {
         // подряд помогает»): одиночные нажатия с settle обязаны продвигать
         // окно СТРОГО вперёд; burst без settle — net вперёд, без отката ниже
         // старта (stale-layout доводка страницы откатывала окно на страницу).
-        val lines = (0 until 80).flatMap { listOf("* Headline $it", "body $it") }
+        // T-379 круг 2: страница = полные строки − 2; фикстура 120 строк
+        // (было 80): 6 одиночных + burst НЕ упираются в конец списка —
+        // иначе burst находился бы у края и «продвинуть дальше» невозможно.
+        val lines = (0 until 120).flatMap { listOf("* Headline $it", "body $it") }
         val longDocument = parseDocument(lines, "todo.org")
         val listState = LazyListState()
         composeRule.setContent {

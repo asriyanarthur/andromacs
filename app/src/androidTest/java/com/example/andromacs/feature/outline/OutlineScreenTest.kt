@@ -16,11 +16,17 @@ import com.example.andromacs.core.parser.OrgParseConfig
 import com.example.andromacs.core.parser.OutlineEntry
 import com.example.andromacs.core.parser.OutlineTree
 import com.example.andromacs.core.parser.RustOrgParserEngine
+import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.core.keys.KeyInput
+import com.example.andromacs.core.keys.Mods
+import com.example.andromacs.core.logging.AppLog
+import com.example.andromacs.ui.keys.KeyHostRegistry
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.occur.OccurController
 import com.example.andromacs.ui.theme.AndromacsTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -156,6 +162,54 @@ class OutlineScreenTest {
         composeRule.waitUntil(5_000) { registry.occur.value != null }
 
         assertEquals(listOf(2), registry.occur.value?.matches?.map { it.line })
+    }
+
+    @Test
+    fun pageDown_realRender_series() {
+        // T-379 debug: серия позиций на РЕАЛЬНОМ рендере (устройство/эмулятор,
+        // не Robolectric): 8 одиночных C-v, замеры каждые 150 мс — видно,
+        // куда едет окно и где его возвращает. Замеры — в logcat (T379) и
+        // AppLog (ui.page.series + ui.page.debug в PageScroll).
+        val lines = List(200) { index -> "* H$index" }
+        val doc = parseDocument(lines, "long.org")
+        val raw = lines.joinToString("\n")
+        val listState = androidx.compose.foundation.lazy.LazyListState()
+        composeRule.setContent {
+            AndromacsTheme {
+                OutlineScreen(
+                    relativePath = "long.org",
+                    state = OutlineState.Loaded(doc, raw),
+                    onBack = {},
+                    rows = OutlineTree.flatten(doc.roots, emptySet()),
+                    listState = listState,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        // Тест-клок Compose: Thread.sleep кадры НЕ двигает (первый прогон —
+        // все анимации выполнились в конце теста). Шагаем кадры явно.
+        composeRule.mainClock.autoAdvance = false
+        var last = 0
+        repeat(8) { step ->
+            val host = KeyHostRegistry.current()
+            val resolution = host?.inject(KeyInput.key(KeyCode.V, Mods(ctrl = true)))
+            android.util.Log.i("T379", "step $step: host=${host != null} resolution=$resolution")
+            val series = StringBuilder()
+            repeat(8) {
+                composeRule.mainClock.advanceTimeBy(150)
+                series.append("[${listState.firstVisibleItemIndex}/${listState.firstVisibleItemScrollOffset}]")
+            }
+            android.util.Log.i("T379", "step $step: $series")
+            AppLog.event(
+                "ui.page.series",
+                attributes = mapOf("step" to step.toString(), "series" to series.toString()),
+            )
+            assertTrue("шаг $step: окно продвинулось", listState.firstVisibleItemIndex >= last)
+            last = listState.firstVisibleItemIndex
+        }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertTrue("8 страниц продвигают окно", last > 10)
     }
 
     private class FakeOutlineRepository(

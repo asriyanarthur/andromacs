@@ -1,16 +1,18 @@
 package com.example.andromacs.ui.keys
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.withFrameNanos
-import kotlin.math.abs
+import com.example.andromacs.core.logging.AppLog
 import kotlin.math.max
 
 /**
  * Страница `C-v`/`M-v` — `scroll-up-command`/`scroll-down-command` (S-058 FR-3,
- * T-311).
+ * T-311; ред. T-379).
  *
  * Emacs: едет **окно**, а не курсор — почти на весь экран с перекрытием в
  * [OVERLAP_ROWS] строки (`next-screen-context-lines` = 2), чтобы контекст не
@@ -33,17 +35,6 @@ object PageScroll {
     fun pageRows(visibleRows: Int): Int = max(1, visibleRows - OVERLAP_ROWS)
 
     /**
-     * Смещение окна в пикселях для списка: `viewport × pageRows / visibleRows`
-     * — то же, что `viewport − OVERLAP × (средняя высота видимой строки)`.
-     * `0f` — листать нечего (пустой viewport или ни одной видимой строки:
-     * пустой/ещё не разложенный список — страницы инертны, без ошибок).
-     */
-    fun distancePx(viewportPx: Int, visibleRows: Int): Float {
-        if (viewportPx <= 0 || visibleRows <= 0) return 0f
-        return viewportPx * pageRows(visibleRows) / visibleRows.toFloat()
-    }
-
-    /**
      * Смещение окна для моноширинного текста с известной высотой строки:
      * `viewport − OVERLAP × lineHeight`. `0f` — в viewport меньше [OVERLAP_ROWS]
      * строк (страница инертна).
@@ -54,26 +45,11 @@ object PageScroll {
     }
 
     /**
-     * Смещение окна по строкам: `(visible − 2) × средняя высота видимой
-     * строки`. Отличие от [distancePx]: заголовки дней, часовые линии и прочие
-     * некстрочные элементы viewport не крадут перекрытие — на экране остаётся
-     * ровно две строки контекста. `0f` — видимых строк нет.
-     *
-     * @param visibleRowHeights высоты видимых строк (только настоящие строки)
-     */
-    fun rowsDistancePx(visibleRowHeights: List<Int>): Float {
-        if (visibleRowHeights.isEmpty()) return 0f
-        val total = visibleRowHeights.sum()
-        if (total <= 0) return 0f
-        val average = total.toFloat() / visibleRowHeights.size
-        return average * pageRows(visibleRowHeights.size)
-    }
-
-    /**
-     * Какие видимые строки годятся для клампинга курсора. Вниз: все видимые —
-     * верхний край выровнен по строке ([PageScroll.snapCutPx]). Вверх: только ЦЕЛИКОМ
-     * видимые — нижняя строка может быть срезана (как в Emacs), курсор на
-     * «одном пикселе строки» не ставим.
+     * Какие видимые строки годятся для клампинга курсора. Вниз: все видимые.
+     * Вверх: только ЦЕЛИКОМ видимые — нижняя строка может быть срезана
+     * (как в Emacs), курсор на «одном пикселе строки» не ставим.
+     * (T-379: доводки/snap больше нет — верхняя строка тоже может быть
+     * срезанной, это осознанная цена, S-058 шапка.)
      */
     fun visibleRowIndices(
         visible: List<LazyListItemInfo>,
@@ -82,38 +58,6 @@ object PageScroll {
     ): List<Int> = visible
         .filter { down || it.offset + it.size <= viewportEndOffset }
         .map { it.index }
-
-    /**
-     * Доводка окна до границы строки — из снимка видимых строк ДО анимации и
-     * ФАКТИЧЕСКИ потреблённого смещения [consumed] (его возвращает
-     * `animateScrollBy`). Без чтения `layoutInfo` после анимации: под
-     * нагрузкой проекция stale → «доводка» откатывала окно на страницу
-     * (T-377 снизил, но не устранил; dogfood T-379: одиночные C-v залипают,
-     * частая серия пробивает — она отменяет ошибочный snap-back).
-     *
-     * Строка j после скролла: `offset(j) − consumed`. Первая строка,
-     * пересекающая верхний край ([viewportStartOffset]), если срезана сверху
-     * (cut > 0) — возвращаем докрутку назад на cut. `cut < size` по
-     * построению (строка пересекает край). Строки вне снимка (вверх за край /
-     * вниз за страницу) неизвестны → 0f: ошибочный snap-back невозможен.
-     * Цена: M-v вверх обычно без доводки (верхняя строка может остаться
-     * срезанной — как нижняя в Emacs).
-     */
-    fun snapCutPx(
-        visible: List<LazyListItemInfo>,
-        consumed: Float,
-        viewportStartOffset: Int,
-    ): Float {
-        if (consumed == 0f) return 0f
-        for (item in visible) {
-            val newOffset = item.offset - consumed
-            if (newOffset + item.size > viewportStartOffset) {
-                val cut = viewportStartOffset - newOffset
-                return if (cut > 0f) -cut else 0f
-            }
-        }
-        return 0f
-    }
 
     /**
      * Клампинг курсора после страницы (S-058 FR-3, Emacs `scroll-up-command`):
@@ -140,16 +84,20 @@ object PageScroll {
 }
 
 /**
- * Страница списка (outline, `*Occur*`, повестка, результаты поиска): окно
- * едет на страницу ([PageScroll.rowsDistancePx] — по средней высоте видимых
- * строк), у границ `LazyList` сам клампит смещение (без «прыжка»). [isRow]
- * отделяет настоящие строки от заголовков/часовых линий повестки — перекрытие
- * считается по строкам.
+ * Страница списка (outline, `*Occur*`, повестка, результаты поиска): окно едет
+ * на страницу **короткой прямой анимацией** (100 мс, линейная) — всегда в
+ * нужную сторону, БЕЗ snap-back (T-379 круг 2, решение владельца: «сделай
+ * чтобы анимация не была такая странная; в Emacs он всегда вниз уходит
+ * и всё»).
  *
- * Emacs листает целыми строками: пиксельная прокрутка может срезать верхнюю
- * строку, поэтому окно доводится до её границы ([PageScroll.snapCutPx],
- * несколько px — по снимку ДО анимации, без stale-проекции; T-379).
- * M-v вверх обычно без доводки: новая верхняя строка вне снимка.
+ * Прежние варианты (spring animateScrollBy + доводка по layoutInfo) читали
+ * stale-проекцию и откатывали окно назад (T-377 → T-379: C-v залипал).
+ * Теперь доводки нет вовсе; верхняя строка может остаться срезанной — как
+ * нижняя в Emacs. Страница — по ЦЕЛИКОМ видимым строкам (window-height):
+ * `средняя высота строки × (полные строки − 2)`. [isRow] отделяет настоящие
+ * строки от заголовков/часовых линий повестки. Мгновенный scrollToItem
+ * отклонён: краш «performMeasureAndLayout during measure layout» при вызове
+ * внутри кадра.
  */
 suspend fun LazyListState.animateScrollPage(
     down: Boolean,
@@ -157,27 +105,47 @@ suspend fun LazyListState.animateScrollPage(
 ) {
     val info = layoutInfo
     val rows = info.visibleItemsInfo.filter(isRow)
-    val byRows = PageScroll.rowsDistancePx(rows.map { it.size })
-    val distance = if (byRows > 0f) {
-        byRows
-    } else {
-        PageScroll.distancePx(info.viewportEndOffset - info.viewportStartOffset, rows.size)
+    if (rows.isEmpty()) return
+    // Страница — по ЦЕЛИКОМ видимым строкам (window-height в Emacs — полные
+    // строки): срезанная снизу строка страницу не увеличивает.
+    val fullRows = rows.count {
+        it.offset >= info.viewportStartOffset && it.offset + it.size <= info.viewportEndOffset
     }
+    val average = rows.sumOf { it.size }.toFloat() / rows.size
+    val distance = average * PageScroll.pageRows(fullRows)
     if (distance <= 0f) return
-    // T-379: доводка считается из снимка ДО анимации и фактически
-    // потреблённого смещения — layoutInfo после анимации НЕ читается
-    // (stale-проекция под нагрузкой откатывала окно на страницу: T-377
-    // снизил, но не устранил; dogfood — C-v залипает).
-    val beforeVisible = info.visibleItemsInfo
-    val viewportStart = info.viewportStartOffset
-    val consumed = animateScrollBy(if (down) distance else -distance)
-    // Край списка: окно не сдвинулось — доводить нечего (иначе M-v у начала
-    // списка «подталкивал» бы список вниз).
-    if (consumed == 0f) return
-    val snap = PageScroll.snapCutPx(beforeVisible, consumed, viewportStart)
-    if (snap != 0f) animateScrollBy(snap)
-    // T-377: гарантируем свежую проекцию на выходе — pageCursor клампит point
-    // по видимым строкам сразу после страницы.
+    val beforeIndex = firstVisibleItemIndex
+    val beforeOffset = firstVisibleItemScrollOffset
+    // T-379 (круг 2, решение владельца): страница — короткая ПРЯМАЯ анимация
+    // вперёд/назад (100 мс, линейная), БЕЗ snap-back и доводки по layoutInfo:
+    // «сделай чтобы анимация не была такая странная; в Emacs он всегда вниз
+    // уходит и всё». Прежние animateScrollBy(spring) + snapPageEdge читали
+    // stale-проекцию и откатывали окно (T-377 → T-379: C-v залипал, «вниз,
+    // потом вверх»). Теперь возврата нет конструктивно; верхняя строка может
+    // остаться срезанной — как нижняя в Emacs. Мгновенный scrollToItem НЕ
+    // используем: он падает «performMeasureAndLayout during measure layout»,
+    // если вызван внутри кадра (instrumented-репродьюсер поймал).
+    animateScrollBy(
+        if (down) distance else -distance,
+        animationSpec = tween(durationMillis = 100, easing = LinearEasing),
+    )
+    // T-379 debug (временно, снять после dogfood): факт каждой страницы.
+    val after = "$firstVisibleItemIndex/$firstVisibleItemScrollOffset"
+    android.util.Log.i(
+        "T379",
+        "down=$down distance=${distance.toInt()} before=$beforeIndex/$beforeOffset after=$after",
+    )
+    AppLog.event(
+        "ui.page.debug",
+        attributes = mapOf(
+            "down" to down.toString(),
+            "distance" to distance.toInt().toString(),
+            "before" to "$beforeIndex/$beforeOffset",
+            "after" to after,
+        ),
+    )
+    // T-377: свежая проекция на выходе — pageCursor клампит point по видимым
+    // строкам сразу после страницы.
     withFrameNanos { }
 }
 
