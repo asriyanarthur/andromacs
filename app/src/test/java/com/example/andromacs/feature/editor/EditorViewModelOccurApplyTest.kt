@@ -429,7 +429,10 @@ class EditorViewModelOccurApplyTest {
     fun `occur edit in the VISIBLE prefix of the merged line shifts the marker - the tail stays hidden`() = runTest {
         val viewModel = merged()
 
-        viewModel.applyOccurEdits(mergedMatch(3, "rowA* C"), mapOf(3 to "roowA* C"))
+        viewModel.applyOccurEdits(
+            listOf(OccurMatch(3, "rowA", emptyList(), sourceText = "rowA* C")),
+            mapOf(3 to "roowA"),
+        )
 
         assertEquals("* A\n* B\nbody\nroowA* C\n", viewModel.text())
         assertEquals(18, viewModel.narrowingState.value.endOffset)

@@ -58,6 +58,7 @@ import com.example.andromacs.core.parser.OccurMatch
 import com.example.andromacs.core.parser.OccurScan
 import com.example.andromacs.core.parser.OccurScanResult
 import com.example.andromacs.core.parser.OrgParseConfig
+import com.example.andromacs.core.parser.OutlineFocus
 import com.example.andromacs.core.parser.RustOrgParserEngine
 import com.example.andromacs.core.parser.SearchHighlightSpan
 import com.example.andromacs.feature.buffer.BufferListModel
@@ -608,6 +609,71 @@ class OccurScreenTest {
         Espresso.pressBack()
         composeRule.waitForIdle()
         waitOccurList()
+    }
+
+    @Test
+    fun editorScan_narrowedBuffer_excludesOutsideMatches_jumpKeepsNarrowing() {
+        editorRepository.text = "* A\noutside needle\n* B\ninside needle\n"
+        session.setFocus(
+            "home.org",
+            OutlineFocus(title = "B", level = 1, startLine = 2),
+            2..3,
+        )
+        setHarness(NavState.of(Screen.Agenda).push(Screen.Editor("home.org")))
+        composeRule.waitUntil(5_000) { registry.editor("home.org") != null }
+        composeRule.waitUntil(5_000) {
+            registry.editor("home.org")?.narrowingState?.value?.isNarrowed == true
+        }
+
+        runOccur(editorOccur, "needle")
+        waitOccurList()
+
+        // Absolute line numbers are retained, but line 1 outside the focus
+        // is not scanned (T-376 AC-3; S-041 FR-O2 — editor parity with outline).
+        assertEquals(listOf(3), registry.occur.value?.matches?.map { it.line })
+        assertEquals(2, registry.occur.value?.scanStart)
+        assertEquals(4, registry.occur.value?.scanEndExclusive)
+        composeRule.onNodeWithTag("occur-match-3")
+            .assertTextContains("inside needle", substring = true)
+
+        composeRule.onNodeWithTag("occur-match-3").performTouchInput { doubleClick() }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitUntil(5_000) {
+            registry.editor("home.org")?.selectionRequest?.value?.start ==
+                "* A\noutside needle\n* B\n".length
+        }
+        assertTrue(registry.editor("home.org")?.narrowingState?.value?.isNarrowed == true)
+        assertEquals("B", session.current("home.org").focus?.title)
+    }
+
+    @Test
+    fun editorScan_partialNarrowing_excludesHiddenTailAfterEgv() {
+        editorRepository.text = "* A\n* B\nbody\n* C HIDDEN_NEEDLE\n"
+        session.setFocus(
+            "home.org",
+            OutlineFocus(title = "B", level = 1, startLine = 1),
+            1..2,
+        )
+        setHarness(NavState.of(Screen.Agenda).push(Screen.Editor("home.org")))
+        composeRule.waitUntil(5_000) {
+            registry.editor("home.org")?.narrowingState?.value?.window?.endExclusive == 3
+        }
+
+        // point-max=13; вставка без LF сливает следующую строку, но EGV=17
+        // оставляет доступным только префикс «rowA» последней строки окна.
+        composeRule.runOnUiThread {
+            registry.editor("home.org")!!.yank(13, interprogramPaste = "rowA")
+        }
+        composeRule.waitUntil(5_000) {
+            registry.editor("home.org")?.narrowingState?.value?.endOffset == 17
+        }
+
+        runOccur(editorOccur, "HIDDEN_NEEDLE")
+        composeRule.waitUntil(5_000) { registry.occur.value?.query == "HIDDEN_NEEDLE" }
+
+        assertEquals(emptyList<Int>(), registry.occur.value?.matches?.map { it.line })
     }
 
     @Test

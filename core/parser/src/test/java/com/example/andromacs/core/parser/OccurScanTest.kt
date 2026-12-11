@@ -152,6 +152,24 @@ class OccurScanTest {
     }
 
     @Test
+    fun `partial narrowing searches only the visible prefix and retains the source line`() {
+        val lines = listOf("* B", "body", "rowA* C HIDDEN_NEEDLE")
+
+        val hidden = assertIs<OccurScanResult.Success>(
+            OccurScan.scan(lines, "HIDDEN_NEEDLE", accessibleEndOffset = 13),
+        )
+        assertEquals(emptyList<OccurMatch>(), hidden.matches)
+
+        val visible = assertIs<OccurScanResult.Success>(
+            OccurScan.scan(lines, "rowA|HIDDEN_NEEDLE", accessibleEndOffset = 13),
+        ).matches.single()
+        assertEquals(2, visible.line)
+        assertEquals("rowA", visible.text)
+        assertEquals("rowA* C HIDDEN_NEEDLE", visible.sourceText)
+        assertEquals(listOf(SearchHighlightSpan(0, 4)), visible.spans)
+    }
+
+    @Test
     fun `matching is case sensitive unless the pattern says otherwise`() {
         val lines = listOf("Fix the Door", "fix the door")
 

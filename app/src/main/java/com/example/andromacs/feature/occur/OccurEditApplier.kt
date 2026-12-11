@@ -229,19 +229,30 @@ class OccurEditApplier(
             return OccurApplyOutcome.Refused(OccurApplyRefusal.BUFFER_DIRTY)
         }
         return when (val plan = editor.applyOccurEdits(snapshot.matches, edits)) {
-            is OccurApplyPlan.Applied -> OccurApplyOutcome.Applied(
-                snapshot = snapshot.copy(
-                    matches = OccurEditApply.rescanMatches(snapshot.query, snapshot.matches, edits),
-                    // The buffer is dirty now: like any editor scan of unsaved
-                    // content its revision is `null`, the counter is the token.
-                    sourceView = BufferView.EDITOR,
-                    sourceRevision = null,
-                    sourceEditCount = editor.editCount,
-                    stale = false,
-                ),
-                count = plan.appliedLines.size,
-                toBuffer = true,
-            )
+            is OccurApplyPlan.Applied -> {
+                val narrowing = editor.narrowingState.value
+                val scanWindow = narrowing.window
+                OccurApplyOutcome.Applied(
+                    snapshot = snapshot.copy(
+                        matches = OccurEditApply.rescanMatches(snapshot.query, snapshot.matches, edits),
+                        // The buffer is dirty now: like any editor scan of unsaved
+                        // content its revision is `null`, the counter is the token.
+                        sourceView = BufferView.EDITOR,
+                        sourceRevision = null,
+                        sourceEditCount = editor.editCount,
+                        // T-376: store the CURRENT coherent narrowing pair.
+                        // Deleting the whole visible prefix can canonicalize EGV
+                        // to line mode AND shrink endExclusive; updating only the
+                        // offset would reopen the hidden suffix on the next rescan.
+                        scanStart = scanWindow?.startLine ?: 0,
+                        scanEndExclusive = scanWindow?.endExclusive ?: plan.buffer.lineCount,
+                        scanEndOffset = if (scanWindow == null) null else narrowing.endOffset,
+                        stale = false,
+                    ),
+                    count = plan.appliedLines.size,
+                    toBuffer = true,
+                )
+            }
 
             is OccurApplyPlan.Refused -> OccurApplyOutcome.Refused(plan.refusal())
             null -> OccurApplyOutcome.Refused(OccurApplyRefusal.SOURCE_UNAVAILABLE)
@@ -297,6 +308,7 @@ class OccurEditApplier(
                     matches = updatedMatches,
                     sourceRevision = outcome.result.revision,
                     sourceEditCount = null,
+                    scanEndOffset = shiftedScanEndOffset(snapshot, edits),
                     stale = false,
                 ),
                 count = plan.appliedLines.size,
@@ -305,6 +317,15 @@ class OccurEditApplier(
 
             is SaveOutcome.Conflict -> OccurApplyOutcome.Refused(OccurApplyRefusal.CONFLICT)
             is SaveOutcome.Error -> OccurApplyOutcome.Refused(OccurApplyRefusal.SAVE_ERROR)
+        }
+    }
+
+    /** EGV after a file-path partial-prefix apply (T-376). */
+    private fun shiftedScanEndOffset(snapshot: OccurSnapshot, edits: Map<Int, String>): Int? {
+        val end = snapshot.scanEndOffset ?: return null
+        val originals = snapshot.matches.associateBy { it.line }
+        return end + edits.entries.sumOf { (line, edited) ->
+            edited.length - originals.getValue(line).text.length
         }
     }
 

@@ -120,6 +120,25 @@ class OccurFreshnessTest {
         assertTrue(OccurFreshness.isStale(snapshot(BufferView.EDITOR, null), currentRevision = 5L, editorBuffer = null))
     }
 
+    @Test
+    fun editorDirtyScan_partialNarrowing_sameCompleteLine_isFresh() {
+        val clean = EditorBuffer.fromText("saved\n")
+        val unchanged = clean.withEditableText("rowA* C HIDDEN\n")
+        val snapshot = OccurSnapshot(
+            sourcePath = "home.org",
+            sourceView = BufferView.EDITOR,
+            query = "rowA",
+            matches = listOf(OccurMatch(0, "rowA", emptyList(), "rowA* C HIDDEN")),
+            truncated = false,
+            sourceRevision = null,
+        )
+
+        assertFalse(OccurFreshness.isStale(snapshot, currentRevision = 5L, editorBuffer = unchanged))
+
+        val hiddenChanged = clean.withEditableText("rowA* C CHANGED\n")
+        assertTrue(OccurFreshness.isStale(snapshot, currentRevision = 5L, editorBuffer = hiddenChanged))
+    }
+
     // --- explicit stale flag (S-065 FR-5, T-368) -------------------------------
     //
     // Отказ apply, когда источник недоступен и для перескана: снапшот помечен

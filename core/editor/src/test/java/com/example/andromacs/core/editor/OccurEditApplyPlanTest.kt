@@ -245,6 +245,43 @@ class OccurEditApplyPlanTest {
         }
     }
 
+    @Test
+    fun `partial narrowing edits only the visible prefix and preserves the hidden suffix`() {
+        val target = EditorBuffer.fromText("head\nrowA* C\n")
+        val partial = OccurMatch(1, "rowA", emptyList(), sourceText = "rowA* C")
+
+        val result = applied(
+            OccurEditApply.planApply(
+                listOf(partial),
+                mapOf(1 to "rowAX"),
+                OccurApplyTargetKind.BUFFER,
+                target,
+            ),
+        )
+        assertContentEquals(utf8("head\nrowAX* C\n"), result.buffer.toBytes())
+
+        val rescanned = OccurEditApply.rescanMatches("rowA", listOf(partial), mapOf(1 to "rowAX"))
+        assertEquals("rowAX", rescanned.single().text)
+        assertEquals("rowAX* C", rescanned.single().sourceText)
+        assertEquals(listOf(SearchHighlightSpan(0, 4)), rescanned.single().spans)
+    }
+
+    @Test
+    fun `partial narrowing guard still refuses a changed hidden suffix`() {
+        val partial = OccurMatch(1, "rowA", emptyList(), sourceText = "rowA* C")
+        val target = EditorBuffer.fromText("head\nrowA* C CHANGED\n")
+
+        val plan = OccurEditApply.planApply(
+            listOf(partial),
+            mapOf(1 to "rowAX"),
+            OccurApplyTargetKind.BUFFER,
+            target,
+        )
+
+        assertEquals(OccurApplyPlan.Refusal.LINE_CHANGED, refused(plan).reason)
+        assertContentEquals(utf8("head\nrowA* C CHANGED\n"), target.toBytes())
+    }
+
     // ------------------------------------------------------------------
     // Spans rescan (AC-3)
     // ------------------------------------------------------------------

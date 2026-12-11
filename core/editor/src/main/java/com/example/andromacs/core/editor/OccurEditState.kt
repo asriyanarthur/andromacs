@@ -228,14 +228,16 @@ object OccurEditApply {
      * for byte fidelity).
      *
      * Content guard (FR-5 step 2): EVERY dirty line's current target text
-     * must equal the SNAPSHOT text — comparing against the edited text
-     * would let a second apply pass silently. Any mismatch refuses the
-     * whole package before a single byte is changed.
+     * must equal the SNAPSHOT [OccurMatch.sourceText] — comparing against the
+     * edited text would let a second apply pass silently. Any mismatch refuses
+     * the whole package before a single byte is changed.
      *
      * The write itself is one [EditorBuffer.replaceRanges] pass: each dirty
      * line is replaced WITHOUT its separator, so separators of changed and
      * untouched lines, mixed line endings, BOM and the final-newline state
-     * stay byte-for-byte identical outside the edited text.
+     * stay byte-for-byte identical outside the edited text. Under partial
+     * narrowing (T-376) only the visible [OccurMatch.text] prefix is replaced;
+     * the guarded hidden suffix is preserved.
      *
      * Caller contract (programming errors throw [IllegalArgumentException]):
      * edit keys are snapshot lines; edit values contain no `\n`
@@ -251,13 +253,20 @@ object OccurEditApply {
         target: EditorBuffer,
     ): OccurApplyPlan {
         if (edits.isEmpty()) return OccurApplyPlan.Applied(target, emptyList())
-        val originals = snapshot.associate { it.line to it.text }
+        val originals = snapshot.associateBy { it.line }
         val sorted = edits.toSortedMap()
 
-        // Guard pass FIRST — all-or-nothing (FR-5, OQ-S065-3).
+        // Guard pass FIRST — all-or-nothing (FR-5, OQ-S065-3). Partial narrowing
+        // (T-376): match.text is the visible prefix, while sourceText guards the
+        // COMPLETE source line, including its hidden suffix. A hidden-tail edit
+        // since the scan therefore refuses the package instead of passing as a
+        // mere prefix match.
         for ((line, text) in sorted) {
             val original = originals[line]
             require(original != null) { "edit line $line is not in the snapshot" }
+            require(original.sourceText.startsWith(original.text)) {
+                "partial match text must be a prefix of sourceText: line $line"
+            }
             require(!text.contains('\n')) {
                 "edit value must be single-line (OccurEditState truncates newlines): line $line"
             }
@@ -267,7 +276,7 @@ object OccurEditApply {
             if (line !in target.lines.indices) {
                 return OccurApplyPlan.Refused(OccurApplyPlan.Refusal.LINE_MISSING, line)
             }
-            if (target.lines[line] != original) {
+            if (target.lines[line] != original.sourceText) {
                 return OccurApplyPlan.Refused(OccurApplyPlan.Refusal.LINE_CHANGED, line)
             }
         }
@@ -280,8 +289,15 @@ object OccurEditApply {
         var offset = 0
         for (index in target.lines.indices) {
             if (next < keys.size && keys[next] == index) {
-                val length = target.lines[index].length
-                rangeEdits += EditorBuffer.RangeEdit(offset, offset + length, sorted.getValue(index))
+                // Ordinary match: text == the whole source line. Partial EGV:
+                // replace ONLY its visible prefix; the guarded hidden suffix
+                // stays byte-for-byte untouched (T-376 AC-3).
+                val visibleLength = originals.getValue(index).text.length
+                rangeEdits += EditorBuffer.RangeEdit(
+                    offset,
+                    offset + visibleLength,
+                    sorted.getValue(index),
+                )
                 next++
             }
             offset += target.lines[index].length + 1
@@ -306,7 +322,11 @@ object OccurEditApply {
         return matches.map { match ->
             val edited = edits[match.line] ?: return@map match
             val spans = (matcher.match(edited) as? ContentMatch.Found)?.spans ?: emptyList()
-            match.copy(text = edited, spans = spans)
+            // Keep the hidden suffix in the source-side guard/text while the
+            // visible row and its spans contain only the edited accessible
+            // prefix (T-376 partial narrowing).
+            val hiddenSuffix = match.sourceText.substring(match.text.length)
+            match.copy(text = edited, spans = spans, sourceText = edited + hiddenSuffix)
         }
     }
 }

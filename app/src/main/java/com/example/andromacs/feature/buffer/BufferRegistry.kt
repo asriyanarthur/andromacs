@@ -43,8 +43,11 @@ data class OutlineBufferState(
  *   (S-065 FR-5, T-368): the editor's edit counter at scan time — the apply
  *   refuses the whole package when it moved. `null` — not an editor scan
  * @property scanStart first scanned line, [scanEndExclusive] — exclusive end
- *   (T-368): the narrowing range of an outline scan, kept so a rescan after a
- *   refused apply covers the same lines; the defaults — the whole buffer
+ *   (T-368): the narrowing range. A live-editor rescan uses CURRENT bounds;
+ *   a file-only fallback keeps these scan-time bounds (T-376)
+ * @property scanEndOffset optional absolute UTF-16/LF narrowing end inside the
+ *   last line (T-376); retained for the partial-prefix file fallback and
+ *   replaced by the current EGV after a live rescan/apply
  * @property stale the post-refusal rescan could not read the source
  *   (S-065 FR-5: «источник недоступен — снапшот помечается stale»); shows
  *   the FR-O6 banner until the next occur run
@@ -60,6 +63,7 @@ data class OccurSnapshot(
     val scanStart: Int = 0,
     val scanEndExclusive: Int = Int.MAX_VALUE,
     val stale: Boolean = false,
+    val scanEndOffset: Int? = null,
 )
 
 /**

@@ -9,6 +9,7 @@ import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventLog
 import com.example.andromacs.core.logging.LogRecord
 import com.example.andromacs.core.parser.OccurMatch
+import com.example.andromacs.core.parser.OutlineFocus
 import com.example.andromacs.core.parser.SearchHighlightSpan
 import com.example.andromacs.feature.buffer.BufferListModel
 import com.example.andromacs.feature.buffer.BufferRegistry
@@ -21,6 +22,7 @@ import com.example.andromacs.feature.editor.EditorState
 import com.example.andromacs.feature.editor.EditorViewModel
 import com.example.andromacs.feature.outline.OutlineDocumentRepository
 import com.example.andromacs.feature.outline.OutlineErrorReason
+import com.example.andromacs.feature.outline.NarrowingSession
 import com.example.andromacs.feature.outline.OutlineLoadResult
 import com.example.andromacs.ui.navigation.Screen
 import kotlinx.coroutines.CompletableDeferred
@@ -497,11 +499,16 @@ class OccurViewModelTest {
         )
     }
 
-    private fun TestScope.liveEditor(registry: BufferRegistry, text: String): EditorViewModel {
+    private fun TestScope.liveEditor(
+        registry: BufferRegistry,
+        text: String,
+        narrowingSession: NarrowingSession = NarrowingSession(),
+    ): EditorViewModel {
         val editor = EditorViewModel(
             relativePath = "home.org",
             repository = FakeEditorRepository(text),
             saveRepository = FakeSaveRepository(),
+            narrowingSession = narrowingSession,
             ioDispatcher = UnconfinedTestDispatcher(testScheduler),
             bufferRegistry = registry,
         )
@@ -735,6 +742,121 @@ class OccurViewModelTest {
         val rescanned = registry.occur.value!!
         assertEquals(editor.editCount, rescanned.sourceEditCount)
         assertNull(rescanned.sourceRevision)
+    }
+
+    @Test
+    fun ceaseEdit_partialNarrowing_postRefusalRescanStillExcludesHiddenTail() = runTest {
+        AppLog.install(EventLog())
+        val session = NarrowingSession().apply {
+            setFocus(
+                "home.org",
+                OutlineFocus(title = "B", level = 1, startLine = 1),
+                1..2,
+            )
+        }
+        val registry = BufferRegistry()
+        val editor = liveEditor(registry, "* A\n* B\nbody\n* C HIDDEN\n", session)
+        editor.yank(13, interprogramPaste = "rowA")
+        assertEquals(17, editor.narrowingState.value.endOffset)
+        val viewModel = OccurViewModel(
+            registry,
+            FakeSourceRepository(editor.bufferText()),
+            UnconfinedTestDispatcher(testScheduler),
+        )
+        registry.setOccur(
+            OccurSnapshot(
+                sourcePath = "home.org",
+                sourceView = BufferView.EDITOR,
+                query = "rowA|HIDDEN",
+                matches = listOf(
+                    OccurMatch(
+                        line = 3,
+                        text = "rowA",
+                        spans = listOf(SearchHighlightSpan(0, 4)),
+                        sourceText = "rowA* C HIDDEN",
+                    ),
+                ),
+                truncated = false,
+                sourceRevision = null,
+                // Force BUFFER_EDITED: the post-refusal path rescans the SAME
+                // live buffer without applying the edit-session text.
+                sourceEditCount = editor.editCount - 1,
+                scanStart = 1,
+                scanEndExclusive = 4,
+                scanEndOffset = 17,
+            ),
+        )
+        advanceUntilIdle()
+        viewModel.enterEdit(3, 0)
+        viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
+
+        viewModel.ceaseEdit()
+        advanceUntilIdle()
+
+        assertEquals(
+            OccurEditEvent.Refused(OccurApplyRefusal.BUFFER_EDITED),
+            viewModel.notice.value!!.event,
+        )
+        val match = registry.occur.value!!.matches.single()
+        assertEquals("rowA", match.text)
+        assertEquals("rowA* C HIDDEN", match.sourceText)
+        assertEquals(listOf(SearchHighlightSpan(0, 4)), match.spans)
+        assertEquals(17, registry.occur.value!!.scanEndOffset)
+    }
+
+    @Test
+    fun ceaseEdit_partialNarrowing_postRefusalRescanUsesCurrentEgv() = runTest {
+        val session = NarrowingSession().apply {
+            setFocus("home.org", OutlineFocus(title = "B", level = 1, startLine = 1), 1..2)
+        }
+        val registry = BufferRegistry()
+        val editor = liveEditor(registry, "* A\n* B\nbody\n* C HIDDEN\n", session)
+        editor.yank(13, interprogramPaste = "rowA")
+        val viewModel = OccurViewModel(
+            registry,
+            FakeSourceRepository(editor.bufferText()),
+            UnconfinedTestDispatcher(testScheduler),
+        )
+        registry.setOccur(
+            OccurSnapshot(
+                sourcePath = "home.org",
+                sourceView = BufferView.EDITOR,
+                query = "rowA|\\* C",
+                matches = listOf(
+                    OccurMatch(
+                        line = 3,
+                        text = "rowA",
+                        spans = listOf(SearchHighlightSpan(0, 4)),
+                        sourceText = "rowA* C HIDDEN",
+                    ),
+                ),
+                truncated = false,
+                sourceRevision = null,
+                sourceEditCount = editor.editCount,
+                scanStart = 1,
+                scanEndExclusive = 4,
+                scanEndOffset = 17,
+            ),
+        )
+        advanceUntilIdle()
+        viewModel.enterEdit(3, 0)
+        viewModel.updateEdit(viewModel.editState.value!!.insert("X"))
+
+        // Real deletion before EGV: current EGV=13, stale scan EGV=17 would
+        // expose four chars of the hidden suffix after the new line start.
+        editor.onTextChanged("* B\n\nrowA")
+        assertEquals(13, editor.narrowingState.value.endOffset)
+        viewModel.ceaseEdit()
+        advanceUntilIdle()
+
+        assertEquals(
+            OccurEditEvent.Refused(OccurApplyRefusal.BUFFER_EDITED),
+            viewModel.notice.value!!.event,
+        )
+        val refreshed = registry.occur.value!!
+        assertEquals("rowA", refreshed.matches.single().text)
+        assertEquals(listOf(SearchHighlightSpan(0, 4)), refreshed.matches.single().spans)
+        assertEquals(13, refreshed.scanEndOffset)
     }
 
     @Test

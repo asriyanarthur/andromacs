@@ -97,7 +97,10 @@ object OccurFreshness {
         if (editorBuffer.isDirty != scanWasDirty) return true
         if (scanWasDirty) {
             return snapshot.matches.any { match ->
-                editorBuffer.lines.getOrNull(match.line) != match.text
+                // T-376 partial narrowing: text is only the visible prefix;
+                // freshness guards the COMPLETE scan-time source line, so an
+                // unchanged partial row is fresh and a hidden-tail edit is stale.
+                editorBuffer.lines.getOrNull(match.line) != match.sourceText
             }
         }
         return false

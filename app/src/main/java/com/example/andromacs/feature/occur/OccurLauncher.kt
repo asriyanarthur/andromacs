@@ -26,8 +26,11 @@ import kotlinx.coroutines.withContext
  * @property lines the WHOLE buffer lines: outline — `rawText.lines()`
  *   (folding does NOT limit the scan), editor — `EditorBuffer.lines` of the
  *   VM (unsaved edits included)
- * @property startIndex first scanned line (narrowing, outline only)
+ * @property startIndex first scanned line (active narrowing in either view)
  * @property endIndex exclusive end of the scanned range
+ * @property accessibleEndOffset optional absolute UTF-16/LF narrowing end
+ *   inside the last line (T-376): only the visible prefix is searched; the
+ *   complete source line remains in `OccurMatch.sourceText` for occur-edit
  * @property dirty unsaved editor changes at scan time: the snapshot revision
  *   is `null` then (always potentially stale after a save, FR-O6)
  * @property editCount editor's edit counter at scan time (S-065 FR-5, T-368):
@@ -42,6 +45,7 @@ data class OccurSource(
     val endIndex: Int = lines.size,
     val dirty: Boolean = false,
     val editCount: Long? = null,
+    val accessibleEndOffset: Int? = null,
 )
 
 /** Corpus helpers of the occur scan (S-041 FR-O2, T-239). */
@@ -110,6 +114,7 @@ class OccurLauncher(
                             query = query,
                             startIndex = source.startIndex,
                             endIndex = source.endIndex,
+                            accessibleEndOffset = source.accessibleEndOffset,
                         )
                     }
                 }
@@ -144,6 +149,7 @@ class OccurLauncher(
                             sourceEditCount = source.editCount,
                             scanStart = source.startIndex,
                             scanEndExclusive = source.endIndex,
+                            scanEndOffset = source.accessibleEndOffset,
                         ),
                     )
                     AppLog.event(

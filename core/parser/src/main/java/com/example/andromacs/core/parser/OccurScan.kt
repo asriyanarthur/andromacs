@@ -5,14 +5,20 @@ package com.example.andromacs.core.parser
  *
  * @property line absolute 0-based line index in the whole buffer (not relative
  *   to the narrowed range), so the UI can jump to the source line directly.
- * @property text the original, unmodified line text.
+ * @property text accessible line text; under partial narrowing (T-376 AC-3)
+ *   this is only the visible prefix, so hidden matches are never displayed.
  * @property spans every occurrence of the pattern inside [text]
  *   (half-open, as [SearchHighlightSpan]).
+ * @property sourceText complete scan-time source line for the occur-edit
+ *   content guard. Defaults to [text] on ordinary line-based scans; when text
+ *   is clipped at the narrowing end, the hidden suffix stays available for a
+ *   byte-faithful apply but is never shown or searched.
  */
 data class OccurMatch(
     val line: Int,
     val text: String,
     val spans: List<SearchHighlightSpan>,
+    val sourceText: String = text,
 )
 
 /** Outcome of [OccurScan.scan]; the regex error is a value, never an exception. */
@@ -48,7 +54,11 @@ object OccurScan {
      * - the range is clamped to `[0, lines.size]`; `startIndex >= endIndex`
      *   yields no matches;
      * - at most [limit] matching lines are returned, `truncated = true` when
-     *   more lines matched.
+     *   more lines matched;
+     * - [accessibleEndOffset] is an optional absolute UTF-16/LF offset of the
+     *   narrowing end (T-376): the last accessible line is clipped there,
+     *   matches/spans cover only its visible prefix, and [OccurMatch.sourceText]
+     *   retains the complete line for a byte-faithful occur-edit apply.
      */
     fun scan(
         lines: List<String>,
@@ -56,6 +66,7 @@ object OccurScan {
         startIndex: Int = 0,
         endIndex: Int = lines.size,
         limit: Int = DEFAULT_LIMIT,
+        accessibleEndOffset: Int? = null,
     ): OccurScanResult {
         val searchQuery = SearchQuery(query, mode = SearchMode.REGEX)
         if (searchQuery.isEmpty) return OccurScanResult.Success(emptyList(), truncated = false)
@@ -72,12 +83,27 @@ object OccurScan {
         if (start >= end || limit <= 0) return OccurScanResult.Success(emptyList(), truncated = false)
 
         val matches = ArrayList<OccurMatch>()
+        var lineStartOffset = 0
+        for (index in 0 until start) lineStartOffset += lines[index].length + 1
         var index = start
         while (index < end) {
-            val line = lines[index]
-            when (val match = matcher.match(line)) {
+            val sourceLine = lines[index]
+            val visibleLength = accessibleEndOffset
+                ?.let { end -> (end - lineStartOffset).coerceIn(0, sourceLine.length) }
+                ?: sourceLine.length
+            val visibleLine = if (visibleLength == sourceLine.length) {
+                sourceLine
+            } else {
+                sourceLine.substring(0, visibleLength)
+            }
+            when (val match = matcher.match(visibleLine)) {
                 is ContentMatch.Found -> {
-                    matches += OccurMatch(line = index, text = line, spans = match.spans)
+                    matches += OccurMatch(
+                        line = index,
+                        text = visibleLine,
+                        spans = match.spans,
+                        sourceText = sourceLine,
+                    )
                     if (matches.size > limit) {
                         return OccurScanResult.Success(matches.take(limit), truncated = true)
                     }
@@ -87,6 +113,7 @@ object OccurScan {
 
                 ContentMatch.NotFound -> Unit
             }
+            lineStartOffset += sourceLine.length + 1
             index++
         }
         return OccurScanResult.Success(matches, truncated = false)

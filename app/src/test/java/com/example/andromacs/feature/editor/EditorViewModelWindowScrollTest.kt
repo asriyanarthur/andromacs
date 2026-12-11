@@ -29,8 +29,8 @@ import org.junit.Test
  * T-376 (S-029 chunked-scroll): JVM tests of the scroll→window report
  * (AC-1 — chunked shifts with a bounded counter, byte-exact typing after
  * scroll-driven shifts), the widen recenter on the cursor (AC-2) and the
- * jump-outside-narrowing decision (AC-3 — auto-widen, the occur jump shows
- * the match instead of clamping to the narrowing edge).
+ * jump-outside-narrowing decision (AC-3, owner amendment 2026-12-11 —
+ * narrowing is preserved; a stale/external target clamps to its edge).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditorViewModelWindowScrollTest {
@@ -196,9 +196,9 @@ class EditorViewModelWindowScrollTest {
 
     @Test
     fun showWholeFile_pointOutsideWindow_recentersOnCursor() = runTest {
-        // The 2026-12-11 syndrome: narrowing [500, 2500), a published point
-        // outside it (the pre-T-376 occur jump) — the window stayed inside
-        // the narrowing while the cursor lived outside the field.
+        // Defensive form of the 2026-12-11 syndrome: narrowing [500, 2500)
+        // and a stale externally published point outside it. Normal jumps are
+        // clamped by AC-3; explicit widen must nevertheless recenter on point.
         val viewModel = loadedWindowed(session = narrowedSession(500, 2499))
         assertEquals(EditorWindow(500, 2500), viewModel.narrowingState.value.window)
         val outside = offsetOfLine(viewModel.buffer(), 3000)
@@ -235,27 +235,27 @@ class EditorViewModelWindowScrollTest {
         assertFalse(viewModel.narrowingState.value.isNarrowed)
     }
 
-    // --- AC-3: jump outside the narrowing widens (shows the match) ---------
+    // --- AC-3: narrowing survives every jump; stale targets stay inside ----
 
     @Test
-    fun windowedJump_outsideNarrowing_widensAndCentersOnMatch() = runTest {
+    fun windowedJump_outsideNarrowing_keepsNarrowingAndClampsToLastLine() = runTest {
         val session = narrowedSession(500, 599)
         val viewModel = loadedWindowed(session = session)
         assertTrue(viewModel.narrowingState.value.isNarrowed)
 
         viewModel.jumpToLine(3000)
 
-        assertFalse(viewModel.narrowingState.value.isNarrowed)
-        assertNull(session.current("todo.org").focus)
+        assertEquals(EditorWindow(500, 600), viewModel.narrowingState.value.window)
+        assertEquals("line 500", session.current("todo.org").focus?.title)
         val window = viewModel.windowState.value.window!!
-        assertTrue(3000 in window.startLine until window.endExclusive)
-        val expected = offsetOfLine(viewModel.buffer(), 3000)
+        assertTrue(window.startLine >= 500 && window.endExclusive <= 600)
+        assertTrue(599 in window.startLine until window.endExclusive)
+        val expected = offsetOfLine(viewModel.buffer(), 599)
         assertEquals(expected, viewModel.selectionRequest.value?.start)
         assertEquals(expected, viewModel.selectionRequest.value?.end)
-        val widen = AppLog.log.recentRecords().filter { it.name == "ui.editor.narrow_widen" }
-        assertEquals(1, widen.size)
-        assertEquals("jump", widen.single().attributes["trigger"])
-        // The buffer is untouched by the view widening.
+        assertTrue(
+            AppLog.log.recentRecords().none { it.name == "ui.editor.narrow_widen" },
+        )
         assertEquals(largeText(), viewModel.buffer().text())
     }
 
@@ -277,7 +277,7 @@ class EditorViewModelWindowScrollTest {
     }
 
     @Test
-    fun wholeFileNarrowedJump_outside_widens() = runTest {
+    fun wholeFileNarrowedJump_outside_staysInside() = runTest {
         val text = "* A\n* B\nbody\n* C\n"
         val session = NarrowingSession().apply {
             setFocus("todo.org", OutlineFocus(title = "B", level = 1, startLine = 1), 1..2)
@@ -289,42 +289,102 @@ class EditorViewModelWindowScrollTest {
 
         viewModel.jumpToLine(3)
 
-        assertFalse(viewModel.narrowingState.value.isNarrowed)
+        assertEquals(EditorWindow(1, 3), viewModel.narrowingState.value.window)
+        assertEquals("B", session.current("todo.org").focus?.title)
         assertNull(viewModel.windowState.value.window)
-        // «* A\n» (4) + «* B\n» (4) + «body\n» (5) = 13.
-        assertEquals(13, viewModel.selectionRequest.value?.start)
+        // Target clamps from «* C» (line 3) to «body» (line 2): 4 + 4 = 8.
+        assertEquals(8, viewModel.selectionRequest.value?.start)
+        assertTrue(
+            AppLog.log.recentRecords().none { it.name == "ui.editor.narrow_widen" },
+        )
     }
 
     @Test
-    fun windowedJump_outsideNarrowing_secondJumpIsIdempotent() = runTest {
-        // m-3 ревью T-376: повторный прыжок не пишет второй widen и не ломает
-        // уже снятое сужение (идемпотентность widenForJumpOutsideNarrowing).
+    fun windowedJump_outsideNarrowing_aboveAndBelow_neverWidens() = runTest {
         val session = narrowedSession(500, 599)
         val viewModel = loadedWindowed(session = session)
 
         viewModel.jumpToLine(3000)
-        viewModel.jumpToLine(3000)
+        assertEquals(offsetOfLine(viewModel.buffer(), 599), viewModel.selectionRequest.value?.start)
+        viewModel.jumpToLine(0)
 
-        assertFalse(viewModel.narrowingState.value.isNarrowed)
-        assertNull(session.current("todo.org").focus)
-        val widen = AppLog.log.recentRecords().filter { it.name == "ui.editor.narrow_widen" }
-        assertEquals(1, widen.size)
+        assertEquals(EditorWindow(500, 600), viewModel.narrowingState.value.window)
+        assertEquals("line 500", session.current("todo.org").focus?.title)
+        assertTrue(
+            AppLog.log.recentRecords().none { it.name == "ui.editor.narrow_widen" },
+        )
         val window = viewModel.windowState.value.window!!
-        assertTrue(3000 in window.startLine until window.endExclusive)
-        assertEquals(offsetOfLine(viewModel.buffer(), 3000), viewModel.selectionRequest.value?.start)
+        assertTrue(500 in window.startLine until window.endExclusive)
+        assertEquals(offsetOfLine(viewModel.buffer(), 500), viewModel.selectionRequest.value?.start)
+        assertEquals(largeText(), viewModel.buffer().text())
     }
 
     @Test
-    fun loadPath_initialStartLineOutsideNarrowing_widens() = runTest {
-        // The occur reopen of a killed buffer: Screen.Editor(initialStartLine)
-        // lands outside the session focus — the match must be shown.
+    fun loadPath_initialStartLineOutsideNarrowing_staysInside() = runTest {
+        // Reopening a killed buffer from a stale occur snapshot must not widen
+        // the buffer: the best-effort target is the nearest accessible line.
         val session = narrowedSession(500, 599)
         val viewModel = loadedWindowed(session = session, initialStartLine = 3000)
 
-        assertFalse(viewModel.narrowingState.value.isNarrowed)
-        assertNull(session.current("todo.org").focus)
+        assertEquals(EditorWindow(500, 600), viewModel.narrowingState.value.window)
+        assertEquals("line 500", session.current("todo.org").focus?.title)
         val window = viewModel.windowState.value.window!!
-        assertTrue(3000 in window.startLine until window.endExclusive)
-        assertEquals(offsetOfLine(viewModel.buffer(), 3000), viewModel.selectionRequest.value?.start)
+        assertTrue(599 in window.startLine until window.endExclusive)
+        assertEquals(offsetOfLine(viewModel.buffer(), 599), viewModel.selectionRequest.value?.start)
+        assertTrue(
+            AppLog.log.recentRecords().none { it.name == "ui.editor.narrow_widen" },
+        )
+    }
+
+    @Test
+    fun wholeFileJump_emptyNarrowingAtEof_publishesAccessibleBoundary() = runTest {
+        val session = NarrowingSession().apply {
+            setFocus(
+                "todo.org",
+                OutlineFocus(title = "B", level = 1, startLine = 1),
+                1..1,
+            )
+        }
+        val viewModel = viewModel("* A\n* B\n", session)
+        viewModel.load()
+        advanceUntilIdle()
+        viewModel.onTextChanged("")
+        assertEquals(EditorWindow(1, 1), viewModel.narrowingState.value.window)
+
+        viewModel.jumpToLine(0)
+
+        assertEquals(EditorWindow(1, 1), viewModel.narrowingState.value.window)
+        assertEquals(viewModel.buffer().editableText().length, viewModel.selectionRequest.value?.start)
+    }
+
+    @Test
+    fun windowedJump_emptyNarrowingAtEof_publishesWindowOrigin() = runTest {
+        val viewModel = loadedWindowed(session = narrowedSession(7999, 7999))
+        viewModel.onTextChanged("")
+        val empty = viewModel.narrowingState.value.window
+        assertEquals(7999, empty?.startLine)
+        assertEquals(empty?.startLine, empty?.endExclusive)
+
+        viewModel.jumpToLine(0)
+
+        val window = viewModel.windowState.value.window!!
+        assertEquals(window.startLine, window.endExclusive)
+        assertEquals(viewModel.windowState.value.startOffset, viewModel.selectionRequest.value?.start)
+        assertEquals(viewModel.buffer().editableText().length, viewModel.selectionRequest.value?.start)
+    }
+
+    @Test
+    fun windowedJump_outsideNarrowing_keepsMultipleCursors() = runTest {
+        val viewModel = loadedWindowed(session = narrowedSession(500, 599))
+        val point = offsetOfLine(viewModel.buffer(), 550)
+        assertTrue(viewModel.mcMarkNext(point))
+        val cursors = viewModel.mcState.value.cursors
+        assertTrue(viewModel.mcState.value.active)
+
+        viewModel.jumpToLine(3000)
+
+        assertTrue(viewModel.mcState.value.active)
+        assertEquals(cursors, viewModel.mcState.value.cursors)
+        assertEquals(EditorWindow(500, 600), viewModel.narrowingState.value.window)
     }
 }

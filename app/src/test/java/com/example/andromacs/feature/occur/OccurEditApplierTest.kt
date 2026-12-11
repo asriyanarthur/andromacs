@@ -1,6 +1,7 @@
 package com.example.andromacs.feature.occur
 
 import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.core.editor.EditorWindow
 import com.example.andromacs.core.io.FileFingerprint
 import com.example.andromacs.core.io.save.ConflictOutcome
 import com.example.andromacs.core.io.save.ConflictResolution
@@ -10,6 +11,9 @@ import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SaveSuccess
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OccurMatch
+import com.example.andromacs.core.parser.OccurScan
+import com.example.andromacs.core.parser.OccurScanResult
+import com.example.andromacs.core.parser.OutlineFocus
 import com.example.andromacs.core.parser.SearchHighlightSpan
 import com.example.andromacs.feature.buffer.BufferRegistry
 import com.example.andromacs.feature.buffer.BufferView
@@ -19,6 +23,7 @@ import com.example.andromacs.feature.editor.EditorLoadResult
 import com.example.andromacs.feature.editor.EditorSaveRepository
 import com.example.andromacs.feature.editor.EditorState
 import com.example.andromacs.feature.editor.EditorViewModel
+import com.example.andromacs.feature.outline.NarrowingSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -193,6 +198,88 @@ class OccurEditApplierTest {
         assertEquals(BufferView.OUTLINE, applied.snapshot.sourceView)
         assertFalse(applied.snapshot.stale)
         assertEquals("body", applied.snapshot.query)
+    }
+
+    @Test
+    fun `file partial narrowing preserves the hidden suffix and shifts the rescan boundary`() = runTest {
+        val source = "* A\n* B\nbody\nrowA* C HIDDEN\n"
+        val store = FakeFileStore(bytes = source.toByteArray())
+        val scan = OccurSnapshot(
+            sourcePath = "home.org",
+            sourceView = BufferView.EDITOR,
+            query = "rowA|HIDDEN",
+            matches = listOf(
+                OccurMatch(
+                    line = 3,
+                    text = "rowA",
+                    spans = listOf(SearchHighlightSpan(0, 4)),
+                    sourceText = "rowA* C HIDDEN",
+                ),
+            ),
+            truncated = false,
+            sourceRevision = 5L,
+            scanStart = 1,
+            scanEndExclusive = 4,
+            scanEndOffset = 17,
+        )
+
+        val applied = applier(BufferRegistry(), store)
+            .apply(scan, mapOf(3 to "rowAX"), currentRevision = 5L) as OccurApplyOutcome.Applied
+
+        assertEquals("* A\n* B\nbody\nrowAX* C HIDDEN\n", store.lastBytes!!.decodeToString())
+        assertEquals(18, applied.snapshot.scanEndOffset)
+        assertEquals("rowAX", applied.snapshot.matches.single().text)
+        assertEquals("rowAX* C HIDDEN", applied.snapshot.matches.single().sourceText)
+        assertEquals(listOf(SearchHighlightSpan(0, 4)), applied.snapshot.matches.single().spans)
+    }
+
+    @Test
+    fun bufferPartialApply_emptyVisiblePrefix_doesNotRescanHiddenSuffix() = runTest {
+        val session = NarrowingSession().apply {
+            setFocus("home.org", OutlineFocus(title = "B", level = 1, startLine = 1), 1..2)
+        }
+        val registry = BufferRegistry()
+        val editor = EditorViewModel(
+            relativePath = "home.org",
+            repository = FakeEditorRepository("* A\n* B\nbody\n* C HIDDEN\n"),
+            saveRepository = FakeSaveRepository(),
+            narrowingSession = session,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            bufferRegistry = registry,
+        )
+        editor.load()
+        advanceUntilIdle()
+        registry.attachEditor("home.org", editor)
+        editor.yank(13, interprogramPaste = "rowA")
+        val scan = OccurSnapshot(
+            sourcePath = "home.org",
+            sourceView = BufferView.EDITOR,
+            query = "rowA|\\* C",
+            matches = listOf(
+                OccurMatch(3, "rowA", listOf(SearchHighlightSpan(0, 4)), "rowA* C HIDDEN"),
+            ),
+            truncated = false,
+            sourceRevision = null,
+            sourceEditCount = editor.editCount,
+            scanStart = 1,
+            scanEndExclusive = 4,
+            scanEndOffset = 17,
+        )
+
+        val applied = applier(registry, null)
+            .apply(scan, mapOf(3 to ""), currentRevision = 5L) as OccurApplyOutcome.Applied
+        assertEquals(EditorWindow(1, 3), editor.narrowingState.value.window)
+        assertNull(editor.narrowingState.value.endOffset)
+
+        val rescanned = OccurScan.scan(
+            lines = editor.buffer().lines,
+            query = scan.query,
+            startIndex = applied.snapshot.scanStart,
+            endIndex = applied.snapshot.scanEndExclusive,
+            accessibleEndOffset = applied.snapshot.scanEndOffset,
+        ) as OccurScanResult.Success
+
+        assertTrue(rescanned.matches.isEmpty())
     }
 
     @Test

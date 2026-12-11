@@ -617,14 +617,29 @@ fun EditorRoute(
                     // S-065 FR-5 (T-368): счётчик правок читается вместе с
                     // строками буфера — одна пара «тексты + токен» на скане.
                     val editCount = viewModel.editCount
+                    // T-376 (AC-3, ред. владельца): occur уважает narrowing и
+                    // в редакторе, как уже делал outline (S-041 FR-O2). Полный
+                    // список строк сохраняет абсолютные номера OccurMatch.
+                    val narrowingState = viewModel.narrowingState.value
+                    val narrowing = narrowingState.window?.takeIf {
+                        it.startLine >= 0 && it.endExclusive >= it.startLine &&
+                            it.endExclusive <= loaded.buffer.lineCount
+                    }
                     occurLauncher.run(
                         scope = occurScope,
                         source = OccurSource(
                             path = relativePath,
                             view = BufferView.EDITOR,
                             lines = loaded.buffer.lines,
+                            startIndex = narrowing?.startLine ?: 0,
+                            endIndex = narrowing?.endExclusive ?: loaded.buffer.lineCount,
                             dirty = loaded.buffer.isDirty,
                             editCount = editCount,
+                            accessibleEndOffset = if (narrowing == null) {
+                                null
+                            } else {
+                                narrowingState.endOffset
+                            },
                         ),
                         query = query,
                         revisionOf = { path -> repository.revision(path) },

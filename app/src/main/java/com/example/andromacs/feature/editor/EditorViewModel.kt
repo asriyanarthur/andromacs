@@ -584,18 +584,14 @@ class EditorViewModel(
      * request — the field honours it below the threshold too (T-183).
      */
     private fun applyJump(buffer: EditorBuffer, line: Int) {
-        val target = line.coerceIn(0, maxOf(0, buffer.lineCount - 1))
-        widenForJumpOutsideNarrowing(target)
+        val target = accessibleJumpLine(buffer, line)
         if (isWindowed(buffer)) {
             initWindow(buffer, target)
             return
         }
-        // Absolute LF offset of the line start (the editableText convention
-        // of BufferWindowDocument.lineStartOffset).
-        var offset = 0
-        for (index in 0 until target) {
-            offset += buffer.lines[index].length + 1
-        }
+        // Absolute LF offset of the line start. lineStartOffset(lineCount) is
+        // the sole accessible boundary of an empty narrowing at EOF (T-376).
+        val offset = motionDocument(buffer).lineStartOffset(target)
         selectionStart = offset
         selectionEnd = offset
         selectionToken++
@@ -603,24 +599,29 @@ class EditorViewModel(
     }
 
     /**
-     * T-376 (AC-3): a jump (occur/find, S-041 FR-O4) to a line OUTSIDE the
-     * active narrowing widens the view instead of clamping the point to the
-     * narrowing edge. Emacs `occur` searches only the accessible portion of a
-     * narrowed buffer; this app's occur is whole-file (S-041), so the jump
-     * must SHOW the match — clamping would land on an unrelated boundary line
-     * and draw the cursor at the window edge (the 2026-12-11 diagnostics).
-     * Narrowing is a view state: the buffer and the outline filter stay
-     * untouched (S-017 FR-7); the session focus is cleared like [showWholeFile].
-     * Idempotent: a second call with no narrowing does nothing.
+     * T-376 (AC-3, owner amendment 2026-12-11): every jump stays inside the
+     * accessible portion of the buffer, as in Emacs. Occur/find/isearch already
+     * produce only accessible matches; a stale snapshot or an external line
+     * target is clamped to the nearest narrowing edge. Narrowing, its session
+     * focus, multiple-cursors and the buffer itself are deliberately untouched.
+     *
+     * The line range is half-open; an empty/degenerate defensive range still
+     * resolves to a valid document line instead of an inverted coerceIn range.
      */
-    private fun widenForJumpOutsideNarrowing(targetLine: Int) {
-        val narrowing = _narrowing.value.window ?: return
-        if (targetLine >= narrowing.startLine && targetLine < narrowing.endExclusive) return
-        AppLog.event("ui.editor.narrow_widen", attributes = mapOf("trigger" to "jump"))
-        // S-064 FR-6: изменение narrowing — выход из mc-режима.
-        mcExit()
-        narrowingSession.clearFocus(relativePath)
-        _narrowing.value = EditorNarrowingState()
+    private fun accessibleJumpLine(buffer: EditorBuffer, line: Int): Int {
+        val narrowing = _narrowing.value.window
+        if (narrowing != null && narrowing.startLine == narrowing.endExclusive) {
+            // Empty narrowing has exactly one accessible position: its boundary.
+            // At EOF that is lineCount/document.length, NOT the hidden previous
+            // line (review T-376 round 2, minor 2).
+            return narrowing.startLine.coerceIn(0, buffer.lineCount)
+        }
+        val documentLast = maxOf(0, buffer.lineCount - 1)
+        val target = line.coerceIn(0, documentLast)
+        if (narrowing == null) return target
+        val first = narrowing.startLine.coerceIn(0, documentLast)
+        val last = (narrowing.endExclusive - 1).coerceIn(first, documentLast)
+        return target.coerceIn(first, last)
     }
 
     /**
@@ -1277,7 +1278,10 @@ class EditorViewModel(
         if (plan !is OccurApplyPlan.Applied || plan.appliedLines.isEmpty()) return plan
         val document = motionDocument(buffer)
         val spans = plan.appliedLines.map { line ->
-            minimalChangeSpan(buffer.lines[line], edits.getValue(line), document.lineStartOffset(line))
+            // T-376 partial narrowing: the edit value is only the visible
+            // prefix. Compare the COMPLETE old/new source lines so the hidden
+            // suffix is preserved and the EGV marker shifts by the real delta.
+            minimalChangeSpan(buffer.lines[line], plan.buffer.lines[line], document.lineStartOffset(line))
         }
         applyMxEdit(plan.buffer, editedLine = plan.appliedLines.first(), editSpans = spans)
         shiftPointForPackage(spans)
@@ -3341,11 +3345,11 @@ class EditorViewModel(
         windowController?.setOuterBounds(null)
         windowController?.let { controller ->
             // T-376 (AC-2): widen re-centers the window on the CURSOR, not on
-            // the old viewport. setOuterBounds rebuilds around visibleStartLine,
-            // so a point published outside the narrowed window (the occur-jump
-            // syndrome of the 2026-12-11 diagnostics) would stay outside the
-            // field after widening. ensureVisible brings it back (jumpToLine
-            // pattern); the selection request remaps the field cursor.
+            // the old viewport. setOuterBounds rebuilds around visibleStartLine;
+            // a defensive/stale point outside the narrowed window would stay
+            // outside the field after widening. ensureVisible brings it back
+            // (jumpToLine pattern); the selection request remaps the cursor.
+            // AC-3 (owner amendment): jumps themselves never widen the view.
             val document = windowDocument
             if (document != null) {
                 val line = document.lineOfOffset(maxOf(selectionStart, selectionEnd))
@@ -3705,11 +3709,9 @@ class EditorViewModel(
      * window on that line (S-012 FR-9).
      */
     private fun initWindow(buffer: EditorBuffer, startLine: Int?) {
-        // T-376 (AC-3): the load-path jump (constructor initialStartLine of an
-        // occur reopen) widens too when the target left the session narrowing.
-        if (startLine != null) {
-            widenForJumpOutsideNarrowing(startLine.coerceIn(0, maxOf(0, buffer.lineCount - 1)))
-        }
+        // T-376 (AC-3, ред. владельца): load-path прыжка (например, reopen из
+        // устаревшего *Occur*) тоже остаётся внутри активного сужения.
+        val targetLine = startLine?.let { accessibleJumpLine(buffer, it) }
         currentEditWindow = null
         if (!isWindowed(buffer)) {
             windowDocument = null
@@ -3721,16 +3723,15 @@ class EditorViewModel(
         val controller = EditWindowController(
             document = document,
             policy = EditWindowPolicy(),
-            initialStartLine = startLine,
+            initialStartLine = targetLine,
             outerBounds = _narrowing.value.window,
         )
         windowDocument = document
         windowController = controller
         currentEditWindow = controller.window
         publishWindow()
-        if (startLine != null) {
-            val line = startLine.coerceIn(0, maxOf(0, buffer.lineCount - 1))
-            val offset = document.lineStartOffset(line)
+        if (targetLine != null) {
+            val offset = document.lineStartOffset(targetLine)
             publishSelection(offset, offset)
         }
     }

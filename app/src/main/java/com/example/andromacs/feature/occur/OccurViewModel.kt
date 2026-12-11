@@ -344,7 +344,8 @@ class OccurViewModel(
     /**
      * Перескан тем же запросом после отказа: корпус — живой буфер
      * редактора (источник EDITOR) либо зеркало через `repository.load` (тот
-     * же путь, что скан outline); диапазон — как на скане. Источник
+     * же путь, что скан outline). Live editor — ТЕКУЩИЕ narrowing bounds/EGV;
+     * file-only fallback — диапазон/EGV исходного скана (T-376). Источник
      * недоступен — снапшот помечается [OccurSnapshot.stale], строки прежние.
      */
     private suspend fun rescan(snapshot: OccurSnapshot): OccurSnapshot {
@@ -358,13 +359,29 @@ class OccurViewModel(
             live != null -> live.buffer.lines
             else -> mirrorLines(snapshot.sourcePath) ?: return snapshot.copy(stale = true)
         }
+        // T-376 AC-3: a LIVE editor may have moved/shrunk narrowing before the
+        // refused apply. Rescan the CURRENT accessible bounds in the SAME
+        // coordinates as the lines just read — never the stale absolute EGV.
+        // A file-only fallback keeps the snapshot's original scan bounds.
+        val narrowing = if (live != null) editor?.narrowingState?.value else null
+        val currentWindow = narrowing?.window?.takeIf {
+            it.startLine >= 0 && it.endExclusive >= it.startLine && it.endExclusive <= lines.size
+        }
+        val scanStart = if (live != null) currentWindow?.startLine ?: 0 else snapshot.scanStart
+        val scanEnd = if (live != null) currentWindow?.endExclusive ?: lines.size else snapshot.scanEndExclusive
+        val scanEndOffset = when {
+            live == null -> snapshot.scanEndOffset
+            currentWindow == null -> null
+            else -> narrowing?.endOffset
+        }
         val result = try {
             withContext(ioDispatcher) {
                 OccurScan.scan(
                     lines = lines,
                     query = snapshot.query,
-                    startIndex = snapshot.scanStart,
-                    endIndex = snapshot.scanEndExclusive,
+                    startIndex = scanStart,
+                    endIndex = scanEnd,
+                    accessibleEndOffset = scanEndOffset,
                 )
             }
         } catch (cancellation: CancellationException) {
@@ -389,6 +406,9 @@ class OccurViewModel(
             truncated = result.truncated,
             sourceRevision = revision,
             sourceEditCount = if (live != null) editor?.editCount else null,
+            scanStart = scanStart,
+            scanEndExclusive = scanEnd,
+            scanEndOffset = scanEndOffset,
             stale = false,
         )
     }
