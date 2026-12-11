@@ -425,17 +425,35 @@ class MxCommandsTest {
 
     @Test
     fun `the buffer commands do not change QUICK_OUTLINE`() {
-        // AC-D2: быстрое меню левого свайпа — прежний единственный isearch.
-        assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
-        assertEquals(1, MxCommands.QUICK_OUTLINE.size)
+        // AC-D2: быстрое меню левого свайпа — isearch + глобальная свёртка
+        // (S-036 §17 FR-G4, T-378); буферные команды состав не меняют.
+        assertEquals(
+            listOf(
+                MxCommands.ISEARCH_FORWARD,
+                MxCommands.ORG_SHOW_SUBALL,
+                MxCommands.OUTLINE_HIDE_SUBALL,
+            ),
+            MxCommands.QUICK_OUTLINE.map { it.id },
+        )
+        assertEquals(3, MxCommands.QUICK_OUTLINE.size)
     }
 
     @Test
-    fun `quick outline menu is the single isearch-forward command`() {
-        assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
-        assertEquals(MxCommand.Kind.FILE, MxCommands.QUICK_OUTLINE.single().kind)
-        // Пункт берётся из реестра (тот же объект, что в палитре).
-        assertEquals(MxCommands.byId(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.single())
+    fun `quick outline menu is isearch-forward plus the fold-all pair`() {
+        // S-036 §17 FR-G4 (T-378): isearch + «Развернуть/Свернуть все поддеревья».
+        assertEquals(
+            listOf(
+                MxCommands.ISEARCH_FORWARD,
+                MxCommands.ORG_SHOW_SUBALL,
+                MxCommands.OUTLINE_HIDE_SUBALL,
+            ),
+            MxCommands.QUICK_OUTLINE.map { it.id },
+        )
+        assertTrue(MxCommands.QUICK_OUTLINE.all { it.kind == MxCommand.Kind.FILE })
+        // Пункты берутся из реестра (те же объекты, что в палитре).
+        assertEquals(MxCommands.byId(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.first())
+        assertEquals(MxCommands.byId(MxCommands.ORG_SHOW_SUBALL), MxCommands.QUICK_OUTLINE[1])
+        assertEquals(MxCommands.byId(MxCommands.OUTLINE_HIDE_SUBALL), MxCommands.QUICK_OUTLINE[2])
     }
 
     // ------------------------------------------------------------------
@@ -516,8 +534,16 @@ class MxCommandsTest {
         assertEquals(41, MxCommands.forEditor().size)
         // S-062 (T-356): +org-agenda-open (5 → 6).
         assertEquals(6, MxCommands.forAgenda(true, true, true).size)
-        assertEquals(1, MxCommands.QUICK_OUTLINE.size)
-        assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
+        // S-036 §17 (T-378): QUICK_OUTLINE=3 (+пара глобальной свёртки).
+        assertEquals(3, MxCommands.QUICK_OUTLINE.size)
+        assertEquals(
+            listOf(
+                MxCommands.ISEARCH_FORWARD,
+                MxCommands.ORG_SHOW_SUBALL,
+                MxCommands.OUTLINE_HIDE_SUBALL,
+            ),
+            MxCommands.QUICK_OUTLINE.map { it.id },
+        )
         // Буферное ядро + глобальные команды forOccur — подмножество ALL;
         // S-065 (T-368): квартет occur-edit — отдельные OCCUR-only записи.
         val occurEditIds = MxCommands.OCCUR_FILE.map { it.id }.toSet()
@@ -827,12 +853,19 @@ class MxCommandsTest {
         )
         assertEquals(MxCommands.byId(MxCommands.ORG_ID_GET_CREATE), editor[2])
         // forAgenda/QUICK_OUTLINE не меняются (T-236; T-249: +agenda-help;
-        // S-062/T-356: +org-agenda-open).
+        // S-062/T-356: +org-agenda-open; S-036 §17/T-378: QUICK_OUTLINE=3).
         assertEquals(
             listOf(MxCommands.AGENDA_HELP, MxCommands.ISEARCH_FORWARD, MxCommands.ORG_AGENDA_OPEN, MxCommands.ORG_CAPTURE),
             MxCommands.forAgenda(captureAvailable = true).map { it.id },
         )
-        assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
+        assertEquals(
+            listOf(
+                MxCommands.ISEARCH_FORWARD,
+                MxCommands.ORG_SHOW_SUBALL,
+                MxCommands.OUTLINE_HIDE_SUBALL,
+            ),
+            MxCommands.QUICK_OUTLINE.map { it.id },
+        )
     }
 
     // ------------------------------------------------------------------

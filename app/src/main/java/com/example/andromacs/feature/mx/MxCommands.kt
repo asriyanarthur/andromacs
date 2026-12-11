@@ -748,9 +748,15 @@ object MxCommands {
     /**
      * The outline quick menu of the right-to-left swipe (S-038 FR-G3): v1 is
      * the single `isearch-forward` FILE command. Extensible — new commands are
-     * appended here without a UI change.
+     * appended here without a UI change. S-036 §17 FR-G4 (T-378): глобальная
+     * свёртка — «Развернуть/Свернуть все поддеревья» (догфуд: всё свёрнуто
+     * STARTUP'ом, развернуть нечем).
      */
-    val QUICK_OUTLINE: List<MxCommand> = listOfNotNull(byId(ISEARCH_FORWARD))
+    val QUICK_OUTLINE: List<MxCommand> = listOfNotNull(
+        byId(ISEARCH_FORWARD),
+        byId(ORG_SHOW_SUBALL),
+        byId(OUTLINE_HIDE_SUBALL),
+    )
 
     /**
      * The `*Occur*` palette (S-041 FR-O9): `isearch-forward` + the three

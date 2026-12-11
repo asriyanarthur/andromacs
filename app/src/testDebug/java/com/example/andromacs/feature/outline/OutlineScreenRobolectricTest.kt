@@ -12,11 +12,13 @@ package com.example.andromacs.feature.outline
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.input.key.Key
 import com.example.andromacs.core.keys.KeyCode
+import com.example.andromacs.ui.keys.KeyHostRegistry
 import com.example.andromacs.ui.keys.performImeText
 import com.example.andromacs.ui.keys.performKeyInput
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +60,7 @@ import com.example.andromacs.R
 import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.ui.edit.KillRing
 import com.example.andromacs.core.parser.FoldingState
+import com.example.andromacs.core.parser.FoldingKey
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgParseConfig
@@ -483,12 +486,13 @@ class OutlineScreenRobolectricTest {
     }
 
     @Test
-    fun rowHasNoChevron() {
+    fun rowHasNoChevronForLeafRows() {
         composeRule.setContent { LoadedOutline() }
 
-        // FR-A3/FR-R6: the 18 dp chevron column is gone; folding lives in the
-        // row menu only (S-037 FR-R1 removed the M43 key bar as well).
-        composeRule.onNodeWithTag("outline-fold-0").assertDoesNotExist()
+        // S-036 §17 FR-G1 (T-378): шеврон вернулся как кнопка свёртки у строк
+        // с детьми (outline-fold-0 — foldButton_visibleForParentOnly); у строк
+        // без детей кнопки нет (пустой слот выравнивания 32 dp).
+        composeRule.onNodeWithTag("outline-fold-$childLine").assertDoesNotExist()
         composeRule.onNodeWithTag("outline-body-0", useUnmergedTree = true)
             .assertIsDisplayed()
     }
@@ -2640,5 +2644,101 @@ class OutlineScreenRobolectricTest {
         document = parseDocument(shifted, "todo.org")
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("outline-focus-0").assertDoesNotExist()
+    }
+
+    // --- S-036 §17 (T-378): кнопка свёртки строки + кнопка клавиатуры --------
+
+    @Test
+    fun foldButton_visibleForParentOnly() {
+        composeRule.setContent { LoadedOutline() }
+        composeRule.waitForIdle()
+        // Родитель (line 0, ребёнок line 3) — кнопка есть, глиф развёрнутого.
+        composeRule.onNodeWithTag("outline-fold-0").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-fold-0").assertTextEquals("▾")
+        composeRule.onNodeWithTag("outline-fold-0").assertContentDescriptionEquals(
+            context.getString(R.string.outline_collapse_subtree),
+        )
+        // Листья — кнопки нет (пустой слот выравнивания).
+        composeRule.onNodeWithTag("outline-fold-$childLine").assertDoesNotExist()
+        composeRule.onNodeWithTag("outline-fold-${document.roots[1].startLine}")
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun foldButton_collapsedParent_showsExpandGlyphAndHidesChildren() {
+        val collapsed = FoldingState(setOf(FoldingKey.of(document.roots[0])))
+        composeRule.setContent { LoadedOutline(folding = collapsed) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-fold-0").assertTextEquals("▸")
+        composeRule.onNodeWithTag("outline-fold-0").assertContentDescriptionEquals(
+            context.getString(R.string.outline_expand_subtree),
+        )
+        composeRule.onNodeWithTag("outline-row-$childLine").assertDoesNotExist()
+    }
+
+    @Test
+    fun foldButton_glyphFollowsFoldingState() {
+        var folding by mutableStateOf(FoldingState())
+        composeRule.setContent { LoadedOutline(folding = folding) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-fold-0").assertTextEquals("▾")
+        folding = FoldingState(setOf(FoldingKey.of(document.roots[0])))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-fold-0").assertTextEquals("▸")
+    }
+
+    @Test
+    fun foldButton_clickTogglesFoldingOfThatHeadline() {
+        var toggled: Headline? = null
+        composeRule.setContent { LoadedOutline(onToggleFolding = { toggled = it }) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-fold-0").performClick()
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals(0, toggled?.startLine) }
+    }
+
+    @Test
+    fun foldButton_clickDoesNotMovePointOrOpenMenu() {
+        composeRule.setContent { LoadedOutline() }
+        composeRule.waitForIdle()
+        // point — на второй строке (тап ставит point, S-061 FR-4).
+        val row1 = document.roots[1].startLine
+        composeRule.onNodeWithTag("outline-row-$row1").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onNodeWithTag("outline-row-$row1").fetchSemanticsNode()
+                .config[SemanticsProperties.Selected] == true
+        }
+        // Тап кнопки свёртки первой строки: point не переезжает, меню нет.
+        composeRule.onNodeWithTag("outline-fold-0").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-row-$row1").assertIsSelected()
+        composeRule.onNodeWithTag("outline-fold-menu-0").assertDoesNotExist()
+    }
+
+    @Test
+    fun keyboardButton_raisesKeyboardViaHost() {
+        composeRule.setContent { LoadedOutline() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-keyboard-action").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-keyboard-action").assertContentDescriptionEquals(
+            context.getString(R.string.outline_keyboard),
+        )
+        composeRule.onNodeWithTag("outline-keyboard-action").performClick()
+        composeRule.waitForIdle()
+        composeRule.runOnIdle {
+            val host = KeyHostRegistry.current()
+            assertNotNull("хост outline скомпозирован", host)
+            assertTrue("клавиатура поднята по тапу (P-003)", host!!.keyboardShownByTap)
+        }
+    }
+
+    @Test
+    fun quickPanel_hasFoldAllCommands() {
+        composeRule.setContent { LoadedOutline(quickPanelOpen = true) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-quick-item-org-show-suball", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-quick-item-outline-hide-suball", useUnmergedTree = true)
+            .assertIsDisplayed()
     }
 }

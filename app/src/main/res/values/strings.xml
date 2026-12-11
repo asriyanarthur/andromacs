@@ -111,6 +111,8 @@
     <!-- Outline (T-025, S-004) -->
     <string name="outline_back">Назад</string>
     <string name="outline_edit">Редактировать</string>
+    <!-- S-036 §17 FR-G3 (T-378): кнопка подъёма экранной клавиатуры. -->
+    <string name="outline_keyboard">Клавиатура</string>
     <string name="outline_loading">Читаем файл…</string>
     <string name="outline_refile">Перенести…</string>
     <string name="outline_properties">Свойства…</string>
