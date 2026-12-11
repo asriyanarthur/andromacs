@@ -7,7 +7,6 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.withFrameNanos
-import com.example.andromacs.core.logging.AppLog
 import kotlin.math.max
 
 /**
@@ -114,8 +113,6 @@ suspend fun LazyListState.animateScrollPage(
     val average = rows.sumOf { it.size }.toFloat() / rows.size
     val distance = average * PageScroll.pageRows(fullRows)
     if (distance <= 0f) return
-    val beforeIndex = firstVisibleItemIndex
-    val beforeOffset = firstVisibleItemScrollOffset
     // T-379 (круг 2, решение владельца): страница — короткая ПРЯМАЯ анимация
     // вперёд/назад (100 мс, линейная), БЕЗ snap-back и доводки по layoutInfo:
     // «сделай чтобы анимация не была такая странная; в Emacs он всегда вниз
@@ -128,21 +125,6 @@ suspend fun LazyListState.animateScrollPage(
     animateScrollBy(
         if (down) distance else -distance,
         animationSpec = tween(durationMillis = 100, easing = LinearEasing),
-    )
-    // T-379 debug (временно, снять после dogfood): факт каждой страницы.
-    val after = "$firstVisibleItemIndex/$firstVisibleItemScrollOffset"
-    android.util.Log.i(
-        "T379",
-        "down=$down distance=${distance.toInt()} before=$beforeIndex/$beforeOffset after=$after",
-    )
-    AppLog.event(
-        "ui.page.debug",
-        attributes = mapOf(
-            "down" to down.toString(),
-            "distance" to distance.toInt().toString(),
-            "before" to "$beforeIndex/$beforeOffset",
-            "after" to after,
-        ),
     )
     // T-377: свежая проекция на выходе — pageCursor клампит point по видимым
     // строкам сразу после страницы.
