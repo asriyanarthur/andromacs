@@ -34,7 +34,7 @@
 - **M86 (S-065 occur-edit) — ЗАКРЫТ 2026-12-11 (dogfood п.1–7 «принимаю догфуд»):** T-366…T-369
   ([гейт T-369](tasks/T-369-m86-gate.md): connected 541/541, Maestro 46/46 флоу; ревью 2 круга
   [0/2/12 → 0/1/5](reviews/M86-S-065-review.md), закрыты), деплой — [реестр](history/deployments.md); [архив](history/milestones/M86.md). R-DEBT = 0.
-- **T-378 (in-progress, вне milestone):** outline — кнопка Tab (org-cycle на строке под point, аппаратный Tab тоже) + кнопка «⌨» + глобальная свёртка в быстрой панели (S-036 §17); шевроны круга 1 отменены владельцем (визуальный шум) — реализовано кругом 2, гейт зелёный (Robolectric 95/95, MxCommands 44/44, Maestro 11/11 + 30c, visual light/dark); дельта-ревью и dogfood ожидают — [T-378](tasks/T-378-outline-fold-button-keyboard.md).
+- **T-378 (in-progress, вне milestone):** итог по dogfood (3 круга): outline — кнопка «⌨» + аппаратный Tab = org-cycle на point; шевроны, кнопка Tab и свайп-свёртка отменены владельцем (лишние); строки/меню/быстрая панель — как прежде (S-036 §17) — [T-378](tasks/T-378-outline-fold-button-keyboard.md).
 - **T-376 (in-progress, вне milestone):** chunked-scroll оконного редактора + рецентр окна после widen + auto-widen прыжка вне сужения — реализовано 2026-12-11 + dogfood-фикс counter-scroll (`4a3a659`), гейт зелёный, ревью 0/0/3 minor закрыты; п.3 чек-листа (C-v/M-v) подтверждён владельцем, остальные ожидают — [T-376](tasks/T-376-chunked-scroll-windowed-editor.md).
 - **Последний деплой:** [реестр](history/deployments.md).
 
