@@ -15,15 +15,19 @@
 
 ## Активные задачи
 
-Активных задач нет.
+### M87 — editor-only Org-буфер (P-012/S-066)
 
-> **P-012 `accepted` 2026-12-12:** [editor-only без Outline](proposals/P-012-unified-file-buffer.md).
+| Задача | Суть | Спека | Статус |
+|---|---|---|---|
+| [T-384](tasks/T-384-editor-only-cutover.md) | Первый cutover: все входы → Editor, полное удаление Outline; T-383 закрыт, ревью PASS | S-066 | in-progress |
+| [T-385](tasks/T-385-visible-projection-spike.md) | VisibleProjection/IME Go-No-Go спайк на editor-only дереве | S-066 | todo |
+
+> **P-012/S-066 `accepted` 2026-12-12:** [editor-only без Outline](proposals/P-012-unified-file-buffer.md).
 > Один редактируемый Org-буфер; folding, narrowing и структурные команды — прямо
 > в редакторе. **Outline удаляется первым implementation-этапом, без fallback;
 > временные debug-регрессии приняты, далее fix-forward.** Локальные правки dirty +
-> общий undo + явный save, как в Emacs.
-> Реализация не начата: сначала выполняется запрошенное владельцем сжатие контекста;
-> затем S-066 и задачи этапов 0–2, ADR и остальные задачи — после Go/No-Go спайка.
+> общий undo + явный save, как в Emacs. Запрошенное сжатие контекста выполнено;
+> этап 0 идёт. ADR и задачи этапов 3–5 — после Go/No-Go спайка T-385.
 >
 > **P-011/T-381/T-382 `cancelled`:** оптимизация тапа удаляемого Outline не
 > реализуется; кода, тестов, ревью и деплоя не было. T-380/P-010 закрыты —
