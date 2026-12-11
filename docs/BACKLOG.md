@@ -15,23 +15,16 @@
 
 ## Активные задачи
 
-| Задача | Спека | Milestone | Статус |
-|---|---|---|---|
-| [T-381](tasks/T-381-outline-immediate-point.md) | [P-011](proposals/P-011-outline-immediate-point.md) / S-061 | вне milestone | todo |
-| [T-382](tasks/T-382-outline-point-latency-gate.md) | [P-011](proposals/P-011-outline-immediate-point.md) / S-061 | вне milestone | todo |
+Активных задач нет.
 
-> **P-011 `proposed` 2026-12-11:** убрать ~300 мс double-tap timeout из
-> одиночного tap→point в outline, сохранив double/long/drag/pending. Контракты
-> созданы; код не начат. Старт T-381 — после принятия P-011 и отдельной команды
-> владельца на реализацию; T-382 — real-render гейт, независимое ревью и dogfood.
-> T-380/P-010 закрыты 2026-12-11 («принимаю») — указатель в «Закрытые пакеты».
->
-> **P-012 `proposed` 2026-12-11:** [объединение Outline/Editor](proposals/P-012-unified-file-buffer.md)
-> в один `Screen.File` и общий `FileBufferSession`; два renderer'а, локальное
-> переключение без Back-стека. Write-policy принята: все правки dirty + общий undo
-> + явный save, как в Emacs. Outline-представление сохраняется, поэтому P-011 не
-> отменяется; рекомендован порядок P-011 → P-012, минимум P-011 до этапа 3 P-012.
+> **P-012 `proposed` 2026-12-11:** [editor-only без Outline](proposals/P-012-unified-file-buffer.md).
+> Один редактируемый Org-буфер; folding, narrowing и структурные команды — прямо
+> в редакторе. Локальные правки dirty + общий undo + явный save, как в Emacs.
 > Спека/ADR/задачи и код не начаты; старт — после `accepted` и отдельной команды.
+>
+> **P-011/T-381/T-382 `cancelled`:** оптимизация тапа удаляемого Outline не
+> реализуется; кода, тестов, ревью и деплоя не было. T-380/P-010 закрыты —
+> указатель в «Закрытые пакеты».
 
 > Задачи созданы 2026-12-10 по команде владельца «распиши задачи»;
 > **старт реализации — команда владельца 2026-12-10 «приступай к реализации,
