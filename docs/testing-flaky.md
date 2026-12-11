@@ -379,3 +379,23 @@
     inputText имени, tap по `id: drawer-file:<name>`), фильтр очищать в
     конце флоу (rememberSaveable — течёт в следующие флоу); placeholder
     фильтра в a11y есть только пока поле пусто (п.17-класс).
+
+38. **`OccurVisualTest`/`MxVisualTest`: «Failed to build unique file:
+    /storage/emulated/0/Pictures/t239-…png»** (гейт T-369, 2026-12-11;
+    2 падения в полном connected, изолированный рерун класса — тот же FAIL).
+    - Причина: визуальные классы публикуют снимки в `Pictures/` через
+      MediaStore с фиксированными именами; каждый connected-прогон на живущем
+      AVD добавляет комплект копий («… (N).png»). При 32 одноимённых файлах
+      MediaStore отказывает строить уникальное имя — падают первыми имена,
+      которые чаще всего снимались (t239-*-dialog). Накопление: 40+ файлов
+      на имя после ~30 прогонов. Не продукт: приложение не может удалить
+      файлы прошлой установки (владелец сброшен при uninstall), а
+      `contentResolver.delete` из теста молча видит только свою установку.
+    - Обход/фикс: `scripts/connected-shard.sh` перед инструментацией удаляет
+      прошлые снимки тестов (t239-/t240-/t242-/t243-*) через
+      `adb shell content delete`. Для одиночного connected-прогона — та же
+      команда руками (двухшардовый скрипт делает это сам):
+      `adb shell "content delete --uri content://media/external/images/media
+      --where \"_display_name LIKE 't239-%' OR _display_name LIKE 't240-%' OR
+      _display_name LIKE 't242-%' OR _display_name LIKE 't243-%'\""`.
+      После чистки класс зелёный (10/10).

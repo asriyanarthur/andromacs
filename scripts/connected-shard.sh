@@ -87,6 +87,17 @@ for d in "$D1" "$D2"; do
 done
 ok "APK установлены на оба устройства"
 
+# T-369 (testing-flaky п.38): визуальные классы (OccurVisualTest, MxVisualTest)
+# публикуют снимки в Pictures/ через MediaStore — на живущем AVD копии
+# накапливаются («t239-light-dialog (N).png»), и при 32 одноимённых файлах
+# MediaStore отказывает «Failed to build unique file». Приложение не может
+# удалить файлы прошлой установки (владелец сброшен при uninstall) — чистим
+# через shell: на устройстве остаётся комплект последнего прогона.
+for d in "$D1" "$D2"; do
+  adb -s "$d" shell "content delete --uri content://media/external/images/media --where \"_display_name LIKE 't239-%' OR _display_name LIKE 't240-%' OR _display_name LIKE 't242-%' OR _display_name LIKE 't243-%'\"" \
+    > "$OUT_DIR/cleanup-$d.log" 2>&1 || log "Чистка снимков визуальных тестов на $d не удалась (продолжаем)"
+done
+
 # --- Инструментация (параллельно) ----------------------------------------------
 TEST_PKG="com.example.andromacs.test"
 RUNNER="androidx.test.runner.AndroidJUnitRunner"
