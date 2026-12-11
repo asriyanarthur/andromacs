@@ -25,38 +25,51 @@ Root-cause: продолжение T-377. `snapPageEdge` читает `layoutInf
 
 ## Решение
 
-Доводка НЕ читает `layoutInfo` после анимации вообще: считается из снимка
-видимых строк ДО анимации + фактически потреблённого `animateScrollBy`
-смещения (оно возвращается вызовом). Строка j после скролла:
-`offset(j) − consumed`; первая строка, пересекающая верхний край, если
-срезана сверху (cut > 0) — докрутка назад на cut. `cut < size` по построению.
-Строки вне снимка (вверх за край / вниз за страницу) — доводки нет (0f):
-ошибочный snap-back невозможен конструктивно. Цена: M-v вверх обычно без
-доводки (верхняя строка может остаться срезанной — как нижняя в Emacs).
+**Круг 2 (итог, решение владельца):** страница — **короткая прямая анимация
+(100 мс, линейная)** в нужную сторону, БЕЗ snap-back и доводки по layoutInfo:
+«сделай чтобы анимация не была такая странная; в Emacs он всегда вниз уходит
+и всё». Страница — по ЦЕЛИКОМ видимым строкам (window-height): средняя
+высота × (полные строки − 2). Верхняя строка может остаться срезанной — как
+нижняя в Emacs. Возврата/залипания нет конструктивно. Debug `ui.page.debug`
+(distance/before/after) — временно, до подтверждения dogfood.
+
+Отклонённые варианты круга 2: мгновенный scrollToItem — краш
+«performMeasureAndLayout during measure layout» при вызове внутри кадра
+(пойман instrumented-репродьюсером); snapCutPx (круг 1) — не помог на
+устройстве.
+
+История круга 1 (не помогло, заменено кругом 2): доводка из before-снимка +
+consumed устраняла stale-чтение, но владелец на устройстве (19a3dc1)
+по-прежнему видел залипание и «вниз, потом вверх» (сама анимация + snap) —
+устранено снятием snap и заменой spring на короткий линейный tween.
 
 ## Описание работы
 
-- `PageScroll.snapCutPx(visible, consumed, viewportStartOffset): Float` —
-  чистая арифметика (JVM-тесты).
-- `animateScrollPage`: снимок `visibleItemsInfo` + `viewportStartOffset` ДО;
-  `consumed = animateScrollBy(...)`; `consumed == 0f` → выход (край);
-  `snapCutPx` → докрутка; `withFrameNanos` на выходе сохранён (pageCursor).
-  `snapPageEdge` удалён.
-- Тесты: PageScrollTest (snapCutPx: типичный вниз/выровненный/край/вверх/
-  за пределами снимка; cut < size всегда); Robolectric outline — 25 × C-v
-  на 150 строках: монотонно вперёд, конец достигается (нет залипания);
-  существующие T-377 тесты (строго вперёд + burst) зелёные.
+- `animateScrollPage` (LazyListState): `rows = visibleItemsInfo.filter(isRow)`;
+  пусто → инертно; `fullRows` = строки целиком в viewport; `distance =
+  средняя высота × pageRows(fullRows)`; `animateScrollBy(±distance,
+  tween(100, LinearEasing))`; БЕЗ snap; `withFrameNanos` на выходе
+  (pageCursor).
+- Удалены: `snapPageEdge`, `snapCutPx`, `distancePx`, `rowsDistancePx`
+  (пиксельная дистанция-фолбэк/доводка больше не нужны).
+- Тесты: PageScrollTest — pageRows/textDistancePx/clamp (8); Robolectric
+  outline — `pageDown_neverSticks` + T-377 тесты (фикстура burst 120 строк:
+  иначе burst у края); instrumented OutlineScreenTest
+  (pageDown_realRender_series — замеры кадров; урок: Thread.sleep кадры
+  тест-клока не двигает — mainClock.advanceTimeBy).
 
-Запреты: не менять дистанцию страницы (rowsDistancePx/distancePx), point-кламп,
-ScrollState-вариант (версии/clocktable), редактор (S-047/T-376).
+Запреты: не менять point-кламп, ScrollState-вариант (версии/clocktable),
+редактор (S-047/T-376). Дистанция страницы — меняется по решению владельца
+(круг 2: полные строки × средняя высота, tween 100 мс).
 
 ## Acceptance criteria
 
 - AC-1: серия одиночных C-v в outline (overview, длинный файл) двигает окно
   на страницу за нажатие, БЕЗ возвратов/залипания; M-v симметрично (без
   откатов); конец файла достигается.
-- AC-2: доводка ≤ высоты срезанной строки всегда (по построению, JVM-тесты);
-  края списка без «подталкивания».
+- AC-2: никакого «вниз-вверх»: страница — короткая прямая анимация (100 мс)
+  в нужную сторону, без snap-back; верхняя строка может остаться срезанной
+  (как нижняя в Emacs); края списка инертны.
 - AC-3: регресс не сломлен: T-377 тесты, agenda/occur/search страницы
   (общий animateScrollPage), point-кламп.
 - AC-4: тесты зелёные (JVM + Robolectric + instrumented outline); Maestro-
@@ -75,7 +88,8 @@ ScrollState-вариант (версии/clocktable), редактор (S-047/T-
 
 ## Необходимые тесты
 
-- JVM `PageScrollTest`: snapCutPx (вниз/вверх/край/вне снимка/инвариант cut).
+- JVM `PageScrollTest`: pageRows/textDistancePx/clampIndex (8; пиксельная
+  доводка удалена — snapCutPx-тесты круга 1 сняты вместе с функцией).
 - Robolectric `OutlineScreenRobolectricTest`: `pageDown_neverSticks…`
   (150 строк, 25 × C-v, монотонность + достижение конца); T-377 тесты.
 - Instrumented: `OutlineScreenTest` (R-INSTR).
@@ -84,9 +98,10 @@ ScrollState-вариант (версии/clocktable), редактор (S-047/T-
 
 ## Риски
 
-- M-v вверх без доводки → верхняя строка может быть срезана (осознанно,
-  как нижняя в Emacs; зафиксировано в спеке S-058 примечанием при закрытии).
-- Общий animateScrollPage (agenda/occur/search) — подсеть Maestro + JVM.
+- Страница по полным строкам × средняя высота: на повестке с заголовками/
+  часовыми линиями — приближение Emacs, подсеть Maestro.
+- Debug-лог `ui.page.debug` — временный, снять после подтверждения dogfood.
+- Мгновенный scrollToItem отклонён (краш внутри кадра) — не возвращать.
 
 ## Зависимости
 
@@ -101,10 +116,20 @@ S–M (1 файл + тесты; shared-код — подсеть).
 - `app/src/main/java/com/example/andromacs/ui/keys/PageScroll.kt`
 - `app/src/test/java/com/example/andromacs/ui/keys/PageScrollTest.kt`
 - `app/src/testDebug/java/com/example/andromacs/feature/outline/OutlineScreenRobolectricTest.kt`
+- `app/src/androidTest/java/com/example/andromacs/feature/outline/OutlineScreenTest.kt`
+  (pageDown_realRender_series — репродьюсер/замеры на реальном рендере)
+- `app/src/androidTest/java/com/example/andromacs/feature/agenda/AgendaCursorFocusTest.kt`
+  (комментарии под снятие snap)
+- `.opencode/agents/reviewer.md`, `.opencode/agents/architect.md`
+  (наследование модели основной сессии — поле model убрано)
+- `docs/15-agent-workflow.md` (маршрутизация), `docs/history/process-notes.md`
+- `docs/specs/S-058-emacs-keys-all-modes.md` (шапка — правка T-379)
 
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-12-11 | Создано по dogfood владельца (C-v залипает, 8eb3475); root-cause: stale-layout snap-back пережил T-377; решение — snap из before-снимка + consumed |
-| 2026-12-11 | Круг 1 (primary qwen4-max): snapCutPx + animateScrollPage без post-animation layoutInfo; PageScrollTest 19/19 (+7), outline Robolectric 95/95 (pageDown_neverSticks), instrumented OutlineScreenTest, Maestro 11/11 (00,30,30b,30c,38,39a,70,80,99,101,fold_persist). Ревью R-REVIEW-IND PASS 0/0/1 ([отчёт](../reviews/T-379-page-snap-stale-review.md)): minor-1 (dangling KDoc snapPageEdge) закрыт; комментарии AgendaCursorFocusTest обновлены, класс прогнан зелёный (рекомендация ревью). Оговорка N2: Robolectric не воспроизводит device-stale — мутационный смысл у JVM-инварианта cut<size, device — dogfood |
+| 2026-12-11 | Круг 1 (primary qwen4-max): snapCutPx + animateScrollPage без post-animation layoutInfo; PageScrollTest 19/19, outline 95/95, Maestro 11/11. Ревью PASS 0/0/1 (minor закрыт); AgendaCursorFocusTest зелёный. Оговорка N2: Robolectric не воспроизводит device-stale |
+| 2026-12-11 | Dogfood 19a3dc1: НЕ ПОМОГЛО — залипает; при открытой IME «вниз, потом вверх». Замеры на эмуляторе (pageDown_realRender_series): серия ровная (16 строк/нажатие) — устройство отличается; урок методики: Thread.sleep не двигает тест-клок Compose (кадры шагать mainClock.advanceTimeBy) |
+| 2026-12-11 | Круг 2 (primary qwen4-max; причина: спека — решение владельца «как в Emacs, всегда вниз»): страница — короткая ПРЯМАЯ анимация (tween 100 мс, LinearEasing) по дистанции «средняя высота × (полные строки − 2)», snap-back УДАЛЁН; snapPageEdge/snapCutPx/distancePx/rowsDistancePx удалены; debug ui.page.debug оставлен до dogfood. Мгновенный scrollToItem отклонён внутри круга (краш «performMeasureAndLayout during measure layout» внутри кадра). Процесс: reviewer/architect — наследование модели основной сессии (поле model убрано). Гейт: JVM 8/8 + outline 95/95, instrumented OutlineScreenTest + AgendaCursorFocusTest, Maestro 11/11. Дельта-ревью PASS 0/0/2 ([отчёт](../reviews/T-379-page-snap-stale-review.md)): minor-2/3 (документарные) закрыты; N8 (debug — снять после dogfood), N9 (device-залипание не воспроизводится на эмуляторе — подтверждение только dogfood владельца) |

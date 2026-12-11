@@ -115,3 +115,9 @@ AGENTS.md того времени:
   чек-листа подтверждён, остальные пункты ожидают. (3) Маршрутизация
   моделей: primary/architect/reviewer — qwen4-max на alibaba-token-plan
   (коммит `4d48211`).
+- **2026-12-11 (пятая серия):** маршрутизация моделей — reviewer/architect/
+  executor = МОДЕЛЬ ТЕКУЩЕЙ ОСНОВНОЙ СЕССИИ (наследование, не жёсткая запись):
+  у субагентов reviewer/architect поле `model` убрано (.opencode/agents);
+  explore/general — deepseek-v4.1-flash, как прежде. Конфиг primary —
+  `.opencode/opencode.jsonc` (model). Причина: модель основной сессии может
+  переключаться — субагенты должны следовать за ней.

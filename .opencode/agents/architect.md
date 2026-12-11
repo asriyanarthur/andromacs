@@ -1,7 +1,6 @@
 ---
 description: Консультация по архитектуре и ADR — самодостаточный бриф → варианты, риски, рекомендация (R-ARCH)
 mode: subagent
-model: alibaba-token-plan/qwen4-max
 steps: 30
 permissions:
   - action: edit
