@@ -1,4 +1,4 @@
-# HANDOFF — точка возобновления (2026-12-11; **T-376…T-379 ЗАКРЫТЫ**; активных milestone/задач нет; R-DEBT = 0; T-376 круг 2 — auto-widen удалён, occur/прыжки внутри сужения включая partial-EGV; финальное ревью PASS 0/0/0, check.sh SUCCESS, instrumented 83/83, Maestro 11/11 с environmental-rerun; reviewer/architect наследуют модель основной сессии; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
+# HANDOFF — точка возобновления (2026-12-11; **T-376…T-379 ЗАКРЫТЫ**; активных milestone/задач нет; R-DEBT = 0; T-376 круг 2 — auto-widen удалён, occur/прыжки внутри сужения включая partial-EGV; финальное ревью PASS 0/0/0, check.sh SUCCESS, instrumented 83/83, Maestro 11/11 с environmental-rerun; деплой `eb8fb31` — реестр; reviewer/architect наследуют модель основной сессии; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
 > [BACKLOG.md](BACKLOG.md). **Активных milestone нет.**
