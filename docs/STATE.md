@@ -7,7 +7,7 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-11 (M86 и T-376…T-380 закрыты; P-012 переписан как editor-only, P-011/T-381…T-382 отменены; код не начат).
+> Дата последнего обновления: 2026-12-12 (M86 и T-376…T-380 закрыты; P-012 переписан как editor-only с немедленным удалением Outline, P-011/T-381…T-382 отменены; код не начат).
 
 ## Сейчас
 
@@ -34,7 +34,7 @@
 - **M86 (S-065 occur-edit) — ЗАКРЫТ 2026-12-11 (dogfood п.1–7 «принимаю догфуд»):** T-366…T-369
   ([гейт T-369](tasks/T-369-m86-gate.md): connected 541/541, Maestro 46/46 флоу; ревью 2 круга
   [0/2/12 → 0/1/5](reviews/M86-S-065-review.md), закрыты), деплой — [реестр](history/deployments.md); [архив](history/milestones/M86.md). R-DEBT = 0.
-- **Предложения:** [P-012](proposals/P-012-unified-file-buffer.md) — `proposed`, теперь **editor-only с полным удалением Outline**: один редактируемый Org-буфер, folding/narrowing и структурные команды в редакторе; локальные правки dirty + общий undo + явный save приняты 2026-12-11. [P-011](proposals/P-011-outline-immediate-point.md) / [T-381](tasks/T-381-outline-immediate-point.md)…[T-382](tasks/T-382-outline-point-latency-gate.md) — `cancelled`, реализации не было. Спека/ADR/задачи P-012 — после `accepted`, код — по отдельной команде. Активных milestone/задач нет, R-DEBT = 0.
+- **Предложения:** [P-012](proposals/P-012-unified-file-buffer.md) — `proposed`, **editor-only: Outline удаляется первым implementation-этапом без fallback**, затем fix-forward; один редактируемый Org-буфер, folding/narrowing и структурные команды в редакторе; локальные правки dirty + общий undo + явный save приняты 2026-12-11. [P-011](proposals/P-011-outline-immediate-point.md) / [T-381](tasks/T-381-outline-immediate-point.md)…[T-382](tasks/T-382-outline-point-latency-gate.md) — `cancelled`, реализации не было. Спека/ADR/задачи P-012 — после `accepted`, код — по отдельной команде. Активных milestone/задач нет, R-DEBT = 0.
 - **P-010 / [T-380](tasks/T-380-outline-status-line.md) — ЗАКРЫТЫ 2026-12-11 («принимаю»):** [пропозал](proposals/P-010-outline-editor-chrome.md) освободил верх outline от TopAppBar/action row; статус, ⌨/✎/⤢, сужение и mark — в нижней mode line. S-043/S-036/S-020/S-019 обновлены; реализация, независимое ревью и dogfood подтверждены. Последний деплой — [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)

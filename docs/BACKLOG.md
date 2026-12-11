@@ -17,9 +17,11 @@
 
 Активных задач нет.
 
-> **P-012 `proposed` 2026-12-11:** [editor-only без Outline](proposals/P-012-unified-file-buffer.md).
+> **P-012 `proposed` 2026-12-11, ред. 2026-12-12:** [editor-only без Outline](proposals/P-012-unified-file-buffer.md).
 > Один редактируемый Org-буфер; folding, narrowing и структурные команды — прямо
-> в редакторе. Локальные правки dirty + общий undo + явный save, как в Emacs.
+> в редакторе. **Outline удаляется первым implementation-этапом, без fallback;
+> временные debug-регрессии приняты, далее fix-forward.** Локальные правки dirty +
+> общий undo + явный save, как в Emacs.
 > Спека/ADR/задачи и код не начаты; старт — после `accepted` и отдельной команды.
 >
 > **P-011/T-381/T-382 `cancelled`:** оптимизация тапа удаляемого Outline не
