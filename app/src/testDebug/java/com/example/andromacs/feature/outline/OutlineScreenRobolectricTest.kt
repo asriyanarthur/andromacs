@@ -2378,6 +2378,42 @@ class OutlineScreenRobolectricTest {
         assertTrue("M-v с конца листает вверх", listState.firstVisibleItemIndex < end)
     }
     @Test
+    fun ctrlV_singlePresses_strictlyForward_burstNeverReturns() {
+        // T-377 (dogfood: «C-v прыгает и обратно возвращается, только дважды
+        // подряд помогает»): одиночные нажатия с settle обязаны продвигать
+        // окно СТРОГО вперёд; burst без settle — net вперёд, без отката ниже
+        // старта (stale-layout доводка страницы откатывала окно на страницу).
+        val lines = (0 until 80).flatMap { listOf("* Headline $it", "body $it") }
+        val longDocument = parseDocument(lines, "todo.org")
+        val listState = LazyListState()
+        composeRule.setContent {
+            LoadedOutline(
+                document = longDocument,
+                rawText = lines.joinToString("\n"),
+                listState = listState,
+            )
+        }
+        composeRule.waitForIdle()
+        var prev = listState.firstVisibleItemIndex
+        repeat(6) { i ->
+            performKeyInput(KeyCode.V, ctrl = true)
+            composeRule.waitForIdle()
+            val first = listState.firstVisibleItemIndex
+            assertTrue("C-v откатил окно (step $i): $prev -> $first", first > prev)
+            prev = first
+        }
+        val beforeBurst = listState.firstVisibleItemIndex
+        repeat(4) { performKeyInput(KeyCode.V, ctrl = true) }
+        composeRule.waitForIdle()
+        val afterBurst = listState.firstVisibleItemIndex
+        assertTrue(
+            "burst откатил окно ниже старта: $beforeBurst -> $afterBurst",
+            afterBurst >= beforeBurst,
+        )
+        assertTrue("burst продвинул окно: $beforeBurst -> $afterBurst", afterBurst > beforeBurst)
+    }
+
+    @Test
     fun ctrlS_opensTheFindPanel_ctrlGCloses() {
         // S-058 FR-5 (T-312): C-s открывает панель «Найти», C-g закрывает.
         composeRule.setContent { LoadedOutline() }

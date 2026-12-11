@@ -4,6 +4,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.withFrameNanos
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -136,6 +137,9 @@ suspend fun LazyListState.animateScrollPage(
     // списка «подталкивал» бы список вниз).
     if (after == before) return
     snapPageEdge()
+    // T-377: гарантируем свежую проекцию на выходе — pageCursor клампит point
+    // по видимым строкам сразу после страницы.
+    withFrameNanos { }
 }
 
 /**
@@ -145,6 +149,13 @@ suspend fun LazyListState.animateScrollPage(
  * срезанной — как в Emacs (там её подрезает mode line).
  */
 private suspend fun LazyListState.snapPageEdge() {
+    // T-377 (dogfood: C-v «прыгает и обратно возвращается»): layoutInfo может
+    // отставать от завершённой анимации на кадр (нагрузка IME/рекомпозиций на
+    // устройстве). Stale-проекция даёт first.offset строки ПРЕДЫДУЩЕЙ страницы
+    // → cut ≈ высоте страницы → «доводка» откатывала окно на страницу назад;
+    // второе нажатие подряд отменяло snap-back (отсюда «дважды помогает»).
+    // Ждём свежий кадр и не доводим больше высоты срезанной строки.
+    withFrameNanos { }
     val info = layoutInfo
     val first = info.visibleItemsInfo.firstOrNull() ?: return
     // Верхний видимый край — `viewportStartOffset` (он равен −contentPadding.top:
@@ -153,7 +164,7 @@ private suspend fun LazyListState.snapPageEdge() {
     // начала, а не край: доводка по нему оставляла бы над первой целой строкой
     // 8 dp «хвоста» предыдущей. Разбор — в отчёте ревью (D-9, не дефект).
     val cut = info.viewportStartOffset - first.offset
-    if (cut > 0) animateScrollBy(-cut.toFloat())
+    if (cut > 0 && cut < first.size) animateScrollBy(-cut.toFloat())
 }
 
 /**
