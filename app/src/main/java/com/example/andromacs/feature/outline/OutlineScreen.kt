@@ -4,7 +4,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -1311,6 +1310,17 @@ fun OutlineScreen(
         point = buffer.clamp(offset)
     }
 
+    /**
+     * S-036 §17 FR-G6 (T-378): `org-cycle` на заголовке под point — кнопка
+     * «Tab» в ряду действий и аппаратный Tab делят этот путь. Строка без
+     * детей — no-op (как Tab на листе в Emacs); point не двигается.
+     */
+    fun foldAtPoint() {
+        val rowIndex = rowIndexOf(point) ?: return
+        val entry = rows.getOrNull(rowIndex) ?: return
+        if (entry.hasChildren) onToggleFolding(entry.headline)
+    }
+
     /** C-SPC: mark в point, повторный снимает (S-059 FR-2). */
     fun setMarkCommand() {
         if (buffer.lineCount == 0) return
@@ -1413,6 +1423,8 @@ fun OutlineScreen(
             Keymaps.CMD_SCROLL_UP -> pageCursor(down = true)
             Keymaps.CMD_SCROLL_DOWN -> pageCursor(down = false)
             Keymaps.CMD_OCCUR -> onOccur?.invoke()
+            // S-036 §17 FR-G6 (T-378): Tab — org-cycle на строке под point.
+            "org-cycle" -> if (!dialogOpenNow) foldAtPoint()
             // S-061 FR-3/FR-4 (T-352): mark, копия региона, открытие меню под point.
             "set-mark-command" -> if (!dialogOpenNow) setMarkCommand()
             "kill-ring-save" -> if (!dialogOpenNow) copyRegionCommand()
@@ -1688,6 +1700,8 @@ fun OutlineScreen(
                         onClearNarrowing = onClearNarrowing,
                         // S-036 §17 FR-G3 (T-378): клавиатура по тапу (P-003).
                         onShowKeyboard = { hostController.showKeyboardFromTap() },
+                        // S-036 §17 FR-G6 (T-378): Tab — org-cycle на point.
+                        onFoldAtPoint = { foldAtPoint() },
                     )
                 }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -2177,6 +2191,8 @@ private fun OutlineActionRow(
     onClearNarrowing: () -> Unit,
     /** S-036 §17 FR-G3 (T-378): подъём экранной клавиатуры по тапу (P-003). */
     onShowKeyboard: (() -> Unit)? = null,
+    /** S-036 §17 FR-G6 (T-378): org-cycle на строке под point (кнопка Tab). */
+    onFoldAtPoint: (() -> Unit)? = null,
 ) {
     val active = narrowing.isActive
     val parts = mutableListOf<String>()
@@ -2211,6 +2227,7 @@ private fun OutlineActionRow(
     val editLabel = stringResource(R.string.outline_edit)
     val widenLabel = stringResource(R.string.outline_narrow_show_all)
     val keyboardLabel = stringResource(R.string.outline_keyboard)
+    val tabLabel = stringResource(R.string.outline_key_tab)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2229,6 +2246,19 @@ private fun OutlineActionRow(
             )
         } else {
             Spacer(modifier = Modifier.weight(1f))
+        }
+        // S-036 §17 FR-G6 (T-378): кнопка Tab — org-cycle на строке под point
+        // (решение владельца: «как в Emacs, ничего лишнего»; шевроны строк
+        // отменены как визуальный шум).
+        if (onFoldAtPoint != null) {
+            IconButton(
+                onClick = onFoldAtPoint,
+                modifier = Modifier
+                    .testTag("outline-tab-action")
+                    .semantics { contentDescription = tabLabel },
+            ) {
+                Text("Tab", style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Default)
+            }
         }
         // S-036 §17 FR-G3 (T-378): видимая кнопка клавиатуры — тап по зазорам
         // списка (S-058 FR-2) не обнаруживается при полном экране строк.
@@ -2399,186 +2429,149 @@ private fun OutlineRow(
         )
     }
     Box {
-        // S-036 §17 FR-G1 (T-378): видимая кнопка свёртки слева — догфуд
-        // владельца: меню по двойному тапу не обнаруживается, свёрнутую
-        // задачу нельзя развернуть. Слот 32 dp у ВСЕХ строк (у листьев —
-        // пустой): org-текст выровнен единообразно. Тап кнопки — только
-        // свёртка (FR-G2): point/меню/narrowing живут на текстовой Column.
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-        ) {
-            if (entry.hasChildren) {
-                val foldLabel = stringResource(
-                    if (isCollapsed) {
-                        R.string.outline_expand_subtree
-                    } else {
-                        R.string.outline_collapse_subtree
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("outline-row-${headline.startLine}")
+                .onGloballyPositioned { shellOrigin = it.boundsInWindow().topLeft }
+                .semantics { selected = pointCol != null }
+                // S-061 (T-352): пассивный захват позиции тапа (Initial-pass,
+                // не консюмит) — разрешение offset против layout текста ниже.
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(
+                            requireUnconsumed = false,
+                            pass = PointerEventPass.Initial,
+                        )
+                        tapPos = down.position
+                    }
+                }
+                // S-061 FR-4 (T-352): одиночный тап ставит point (НЕ открывает),
+                // двойной открывает меню строки, долгий тап сужает дерево
+                // (S-032 FR-C1 — жест не меняется). Pending-тап запускает команду.
+                .combinedClickable(
+                    onClick = {
+                        if (onPendingTap != null) {
+                            // S-038 FR-T2: «tap a row» mode — short tap is the
+                            // target choice (long tap keeps narrowing below).
+                            onPendingTap.invoke(entry)
+                        } else {
+                            val displayOffset = tapColumn(
+                                tapPos, shellOrigin, textBounds, textLayout, display.length,
+                            )
+                            // ОБРАТНЫЙ сдвиг ellipsis: display → slice-координаты.
+                            val sliceOffset = if (hasEllipsis && displayOffset > ellipsisOffset) {
+                                displayOffset - 1
+                            } else {
+                                displayOffset
+                            }
+                            onTapPoint(sliceOffset.coerceIn(0, sliceLength))
+                        }
+                    },
+                    onDoubleClick = {
+                        // S-061 FR-4: двойной тап открывает меню строки. В
+                        // pending-режиме двойной тап — no-op (команда ждёт одиночный).
+                        if (onPendingTap == null) onOpenMenu()
+                    },
+                    onLongClick = {
+                        // state — по фокусу ДО toggle (S-032 FR-C1).
+                        AppLog.event(
+                            "ui.outline.row.focus_toggle",
+                            attributes = mapOf(
+                                "line" to headline.startLine.toString(),
+                                "state" to if (isFocused) "widen" else "narrow",
+                            ),
+                        )
+                        onToggleFocus(headline)
                     },
                 )
-                Box(
-                    modifier = Modifier
-                        .width(32.dp)
-                        .clickable { onToggle(headline) }
-                        .padding(top = 8.dp, bottom = 8.dp)
-                        .testTag("outline-fold-${headline.startLine}")
-                        .semantics { contentDescription = foldLabel },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (isCollapsed) "▸" else "▾",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontFamily = FontFamily.Default,
-                    )
-                }
-            } else {
-                Spacer(modifier = Modifier.width(32.dp))
-            }
-            Column(
+                .padding(
+                    start = 8.dp + (indentSteps * 16).dp,
+                    end = 12.dp,
+                    top = 8.dp,
+                    bottom = 8.dp,
+                ),
+        ) {
+            // S-033 FR-D2: the raw file lines of the headline — stars,
+            // TODO/priority/tags, planning, drawers, body and tables —
+            // monospaced with the editor palette, exactly as in the editor.
+            // No `maxLines`/ellipsis: the whole note is visible at once.
+            // S-036 FR-A1: no chevron column any more — the text starts at the
+            // level indent and takes the whole row width.
+            // S-048 FR-8 (T-281): truncate-lines ON — no wrap + per-row
+            // horizontal scroll (the text is measured unbounded, each logical
+            // line stays one visual line); OFF — the current wrap 1:1.
+            val rowScrollState = rememberScrollState()
+            Text(
+                text = display,
+                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = AppMono),
+                color = MaterialTheme.colorScheme.onSurface,
+                softWrap = !truncateLinesEnabled,
+                onTextLayout = { textLayout = it },
                 modifier = Modifier
-                    .weight(1f)
-                    .testTag("outline-row-${headline.startLine}")
-                    .onGloballyPositioned { shellOrigin = it.boundsInWindow().topLeft }
-                    .semantics { selected = pointCol != null }
-                    // S-061 (T-352): пассивный захват позиции тапа (Initial-pass,
-                    // не консюмит) — разрешение offset против layout текста ниже.
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(
-                                requireUnconsumed = false,
-                                pass = PointerEventPass.Initial,
-                            )
-                            tapPos = down.position
-                        }
-                    }
-                    // S-061 FR-4 (T-352): одиночный тап ставит point (НЕ открывает),
-                    // двойной открывает меню строки, долгий тап сужает дерево
-                    // (S-032 FR-C1 — жест не меняется). Pending-тап запускает команду.
-                    .combinedClickable(
-                        onClick = {
-                            if (onPendingTap != null) {
-                                // S-038 FR-T2: «tap a row» mode — short tap is the
-                                // target choice (long tap keeps narrowing below).
-                                onPendingTap.invoke(entry)
-                            } else {
-                                val displayOffset = tapColumn(
-                                    tapPos, shellOrigin, textBounds, textLayout, display.length,
-                                )
-                                // ОБРАТНЫЙ сдвиг ellipsis: display → slice-координаты.
-                                val sliceOffset = if (hasEllipsis && displayOffset > ellipsisOffset) {
-                                    displayOffset - 1
-                                } else {
-                                    displayOffset
-                                }
-                                onTapPoint(sliceOffset.coerceIn(0, sliceLength))
-                            }
-                        },
-                        onDoubleClick = {
-                            // S-061 FR-4: двойной тап открывает меню строки. В
-                            // pending-режиме двойной тап — no-op (команда ждёт одиночный).
-                            if (onPendingTap == null) onOpenMenu()
-                        },
-                        onLongClick = {
-                            // state — по фокусу ДО toggle (S-032 FR-C1).
-                            AppLog.event(
-                                "ui.outline.row.focus_toggle",
-                                attributes = mapOf(
-                                    "line" to headline.startLine.toString(),
-                                    "state" to if (isFocused) "widen" else "narrow",
-                                ),
-                            )
-                            onToggleFocus(headline)
-                        },
-                    )
-                    .padding(
-                        start = 8.dp + (indentSteps * 16).dp,
-                        end = 12.dp,
-                        top = 8.dp,
-                        bottom = 8.dp,
-                    ),
-            ) {
-                // S-033 FR-D2: the raw file lines of the headline — stars,
-                // TODO/priority/tags, planning, drawers, body and tables —
-                // monospaced with the editor palette, exactly as in the editor.
-                // No `maxLines`/ellipsis: the whole note is visible at once.
-                // S-036 FR-A1 (ред. §17 FR-G1, T-378): текст начинается с
-                // отступа уровня после слота кнопки свёртки (32 dp).
-                // S-048 FR-8 (T-281): truncate-lines ON — no wrap + per-row
-                // horizontal scroll (the text is measured unbounded, each logical
-                // line stays one visual line); OFF — the current wrap 1:1.
-                val rowScrollState = rememberScrollState()
-                Text(
-                    text = display,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontFamily = AppMono),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    softWrap = !truncateLinesEnabled,
-                    onTextLayout = { textLayout = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onGloballyPositioned { textBounds = it.boundsInWindow() }
-                        .then(
-                            if (truncateLinesEnabled) {
-                                Modifier
-                                    .horizontalScroll(rowScrollState)
-                                    // S-048 FR-8a (T-281): экранный горизонтальный
-                                    // свайп (быстрая панель/drawer, OutlineScreen
-                                    // root) иначе забирает драг у строки. Строка
-                                    // потребляет его в Initial-проходе (parent-детектор
-                                    // слушает Main) и скроллит себя; короткие строки
-                                    // (maxValue==0) и вертикальные драги не трогаем —
-                                    // жест экрана работает как раньше. Fling в v1 нет.
-                                    .pointerInput(rowScrollState) {
-                                        awaitEachGesture {
-                                            val down = awaitFirstDown(
-                                                requireUnconsumed = false,
-                                                pass = PointerEventPass.Initial,
-                                            )
-                                            var dragging = false
-                                            while (true) {
-                                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                                val change = event.changes
-                                                    .firstOrNull { it.id == down.id } ?: break
-                                                if (!change.pressed) break
-                                                if (!dragging && rowScrollState.maxValue > 0) {
-                                                    val dx = change.position.x - down.position.x
-                                                    val dy = change.position.y - down.position.y
-                                                    dragging = abs(dx) > viewConfiguration.touchSlop &&
-                                                        abs(dx) > abs(dy)
-                                                }
-                                                if (dragging) {
-                                                    val dx = change.positionChange().x
-                                                    if (dx != 0f) {
-                                                        rowScrollState.dispatchRawDelta(-dx)
-                                                        change.consume()
-                                                    }
+                    .fillMaxWidth()
+                    .onGloballyPositioned { textBounds = it.boundsInWindow() }
+                    .then(
+                        if (truncateLinesEnabled) {
+                            Modifier
+                                .horizontalScroll(rowScrollState)
+                                // S-048 FR-8a (T-281): экранный горизонтальный
+                                // свайп (быстрая панель/drawer, OutlineScreen
+                                // root) иначе забирает драг у строки. Строка
+                                // потребляет его в Initial-проходе (parent-детектор
+                                // слушает Main) и скроллит себя; короткие строки
+                                // (maxValue==0) и вертикальные драги не трогаем —
+                                // жест экрана работает как раньше. Fling в v1 нет.
+                                .pointerInput(rowScrollState) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(
+                                            requireUnconsumed = false,
+                                            pass = PointerEventPass.Initial,
+                                        )
+                                        var dragging = false
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                                            val change = event.changes
+                                                .firstOrNull { it.id == down.id } ?: break
+                                            if (!change.pressed) break
+                                            if (!dragging && rowScrollState.maxValue > 0) {
+                                                val dx = change.position.x - down.position.x
+                                                val dy = change.position.y - down.position.y
+                                                dragging = abs(dx) > viewConfiguration.touchSlop &&
+                                                    abs(dx) > abs(dy)
+                                            }
+                                            if (dragging) {
+                                                val dx = change.positionChange().x
+                                                if (dx != 0f) {
+                                                    rowScrollState.dispatchRawDelta(-dx)
+                                                    change.consume()
                                                 }
                                             }
                                         }
                                     }
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .testTag("outline-body-${headline.startLine}"),
-                )
-
-                // Sum of the closed clock intervals inside the subtree (T-052,
-                // T-142). A zero total is not interesting: there is nothing to
-                // show, and the line would only add noise to every row.
-                clockTotal?.takeIf { total -> !total.isZero }?.let { total ->
-                    Text(
-                        text = stringResource(
-                            R.string.outline_clock_total,
-                            ClockEngine.formatDuration(total),
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .padding(top = 4.dp)
-                            .testTag("outline-clock-${headline.startLine}"),
+                                }
+                        } else {
+                            Modifier
+                        },
                     )
-                }
+                    .testTag("outline-body-${headline.startLine}"),
+            )
+
+            // Sum of the closed clock intervals inside the subtree (T-052,
+            // T-142). A zero total is not interesting: there is nothing to
+            // show, and the line would only add noise to every row.
+            clockTotal?.takeIf { total -> !total.isZero }?.let { total ->
+                Text(
+                    text = stringResource(
+                        R.string.outline_clock_total,
+                        ClockEngine.formatDuration(total),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .testTag("outline-clock-${headline.startLine}"),
+                )
             }
         }
 
@@ -3263,6 +3256,9 @@ internal fun outlineKeymap(occurAvailable: Boolean): Keymap =
         bind(Chord(KeyCode.DIGIT2, ctrl = true), Binding.Command("set-mark-command"))
         bind(Chord(KeyCode.W, alt = true), Binding.Command("kill-ring-save"))
         bind(Chord(KeyCode.ENTER), Binding.Command("ret"))
+        // S-036 §17 FR-G6 (T-378): Tab — org-cycle на строке под point
+        // (решение владельца: «кнопка tab сворачивает/разворачивает»).
+        bind(Chord(KeyCode.TAB), Binding.Command("org-cycle"))
         if (!occurAvailable) {
             bind(Chord(KeyCode.S, alt = true), Binding.Absorb)
         }

@@ -60,7 +60,6 @@ import com.example.andromacs.R
 import com.example.andromacs.core.editor.PlanningDate
 import com.example.andromacs.ui.edit.KillRing
 import com.example.andromacs.core.parser.FoldingState
-import com.example.andromacs.core.parser.FoldingKey
 import com.example.andromacs.core.parser.Headline
 import com.example.andromacs.core.parser.OrgDocument
 import com.example.andromacs.core.parser.OrgParseConfig
@@ -486,13 +485,14 @@ class OutlineScreenRobolectricTest {
     }
 
     @Test
-    fun rowHasNoChevronForLeafRows() {
+    fun rowHasNoChevron() {
         composeRule.setContent { LoadedOutline() }
 
-        // S-036 §17 FR-G1 (T-378): шеврон вернулся как кнопка свёртки у строк
-        // с детьми (outline-fold-0 — foldButton_visibleForParentOnly); у строк
-        // без детей кнопки нет (пустой слот выравнивания 32 dp).
-        composeRule.onNodeWithTag("outline-fold-$childLine").assertDoesNotExist()
+        // FR-A3/FR-R6: the 18 dp chevron column is gone; folding lives in the
+        // row menu only (S-037 FR-R1 removed the M43 key bar as well).
+        // S-036 §17 (T-378, круг 2): шеврон-кнопка предлагалась и отменена
+        // владельцем (визуальный шум) — свёртка: меню + кнопка Tab (FR-G6).
+        composeRule.onNodeWithTag("outline-fold-0").assertDoesNotExist()
         composeRule.onNodeWithTag("outline-body-0", useUnmergedTree = true)
             .assertIsDisplayed()
     }
@@ -2646,73 +2646,75 @@ class OutlineScreenRobolectricTest {
         composeRule.onNodeWithTag("outline-focus-0").assertDoesNotExist()
     }
 
-    // --- S-036 §17 (T-378): кнопка свёртки строки + кнопка клавиатуры --------
+    // --- S-036 §17 (T-378): кнопка Tab (org-cycle) + кнопка клавиатуры -------
+    // Круг 2: шевроны строк отменены владельцем (визуальный шум) — строки
+    // без кнопок/отступов; свёртка — кнопка «Tab» и аппаратный Tab (FR-G6).
 
     @Test
-    fun foldButton_visibleForParentOnly() {
-        composeRule.setContent { LoadedOutline() }
-        composeRule.waitForIdle()
-        // Родитель (line 0, ребёнок line 3) — кнопка есть, глиф развёрнутого.
-        composeRule.onNodeWithTag("outline-fold-0").assertIsDisplayed()
-        composeRule.onNodeWithTag("outline-fold-0").assertTextEquals("▾")
-        composeRule.onNodeWithTag("outline-fold-0").assertContentDescriptionEquals(
-            context.getString(R.string.outline_collapse_subtree),
-        )
-        // Листья — кнопки нет (пустой слот выравнивания).
-        composeRule.onNodeWithTag("outline-fold-$childLine").assertDoesNotExist()
-        composeRule.onNodeWithTag("outline-fold-${document.roots[1].startLine}")
-            .assertDoesNotExist()
-    }
-
-    @Test
-    fun foldButton_collapsedParent_showsExpandGlyphAndHidesChildren() {
-        val collapsed = FoldingState(setOf(FoldingKey.of(document.roots[0])))
-        composeRule.setContent { LoadedOutline(folding = collapsed) }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("outline-fold-0").assertTextEquals("▸")
-        composeRule.onNodeWithTag("outline-fold-0").assertContentDescriptionEquals(
-            context.getString(R.string.outline_expand_subtree),
-        )
-        composeRule.onNodeWithTag("outline-row-$childLine").assertDoesNotExist()
-    }
-
-    @Test
-    fun foldButton_glyphFollowsFoldingState() {
-        var folding by mutableStateOf(FoldingState())
-        composeRule.setContent { LoadedOutline(folding = folding) }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("outline-fold-0").assertTextEquals("▾")
-        folding = FoldingState(setOf(FoldingKey.of(document.roots[0])))
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("outline-fold-0").assertTextEquals("▸")
-    }
-
-    @Test
-    fun foldButton_clickTogglesFoldingOfThatHeadline() {
+    fun tabButton_togglesFoldingOfRowUnderPoint() {
         var toggled: Headline? = null
         composeRule.setContent { LoadedOutline(onToggleFolding = { toggled = it }) }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("outline-fold-0").performClick()
+        // point по умолчанию на первой строке (line 0 — родитель).
+        composeRule.onNodeWithTag("outline-tab-action").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-tab-action").assertContentDescriptionEquals(
+            context.getString(R.string.outline_key_tab),
+        )
+        composeRule.onNodeWithTag("outline-tab-action").performClick()
         composeRule.waitForIdle()
         composeRule.runOnIdle { assertEquals(0, toggled?.startLine) }
     }
 
     @Test
-    fun foldButton_clickDoesNotMovePointOrOpenMenu() {
-        composeRule.setContent { LoadedOutline() }
+    fun tabButton_onLeafRow_isNoOp() {
+        var toggled: Headline? = null
+        composeRule.setContent { LoadedOutline(onToggleFolding = { toggled = it }) }
         composeRule.waitForIdle()
-        // point — на второй строке (тап ставит point, S-061 FR-4).
+        // point на лист «Проект» (второй корень, детей нет).
         val row1 = document.roots[1].startLine
         composeRule.onNodeWithTag("outline-row-$row1").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onNodeWithTag("outline-row-$row1").fetchSemanticsNode()
                 .config[SemanticsProperties.Selected] == true
         }
-        // Тап кнопки свёртки первой строки: point не переезжает, меню нет.
-        composeRule.onNodeWithTag("outline-fold-0").performClick()
+        composeRule.onNodeWithTag("outline-tab-action").performClick()
         composeRule.waitForIdle()
+        composeRule.runOnIdle { assertNull("Tab на листе — no-op", toggled) }
+        // point не сдвинут кнопкой.
         composeRule.onNodeWithTag("outline-row-$row1").assertIsSelected()
-        composeRule.onNodeWithTag("outline-fold-menu-0").assertDoesNotExist()
+    }
+
+    @Test
+    fun hardwareTab_togglesFoldingOfRowUnderPoint() {
+        var toggled: Headline? = null
+        composeRule.setContent { LoadedOutline(onToggleFolding = { toggled = it }) }
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.TAB)
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals(0, toggled?.startLine) }
+    }
+
+    @Test
+    fun tabButton_collapseThenExpand_roundTrip() {
+        // Сквозной цикл через hoisted folding: свернуть → «…», дети скрыты;
+        // развернуть → дети снова видны. point на родителе (line 0).
+        var folding by mutableStateOf(FoldingState())
+        composeRule.setContent {
+            LoadedOutline(
+                folding = folding,
+                onToggleFolding = { headline -> folding = folding.toggle(headline) },
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-row-$childLine").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-tab-action").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-row-$childLine").assertDoesNotExist()
+        composeRule.onNodeWithTag("outline-body-0", useUnmergedTree = true)
+            .assertTextContains("…", substring = true)
+        composeRule.onNodeWithTag("outline-tab-action").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-row-$childLine").assertIsDisplayed()
     }
 
     @Test
