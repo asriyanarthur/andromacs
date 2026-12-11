@@ -11,7 +11,8 @@
 > жесты, аппаратный Tab, folding и M-x не менялись. check.sh SUCCESS; профильные
 > 105/105, instrumented 48+19, 17 различных Maestro-флоу PASS, visual
 > light/dark/narrow/IME. Деплой — [реестр](history/deployments.md); остаётся AC-7.
-> Контур AVD/adb/Gradle будет остановлен после handoff-коммита.
+> Контур AVD/adb/Gradle остановлен после handoff-коммита; холодный старт —
+> `scripts/avd.sh start`.
 > **T-378 (вне milestone, dogfood-запрос владельца 2026-12-11):** в outline
 > свёрнутую задачу нельзя было развернуть (меню — двойной тап, не
 > обнаруживается; одиночный тап = point по S-061), клавиатура поднималась
