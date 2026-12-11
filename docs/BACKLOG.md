@@ -19,7 +19,7 @@
 |---|---|---|---|
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
-| [T-376](tasks/T-376-chunked-scroll-windowed-editor.md) chunked-scroll оконного редактора + рецентр окна после widen | S-029 | вне milestone | todo |
+| [T-376](tasks/T-376-chunked-scroll-windowed-editor.md) chunked-scroll оконного редактора + рецентр окна после widen | S-029 | вне milestone | in-progress |
 
 > Задачи созданы 2026-12-10 по команде владельца «распиши задачи»;
 > **старт реализации — команда владельца 2026-12-10 «приступай к реализации,
@@ -38,11 +38,10 @@
   [архив M86](history/milestones/M86.md). Отложенные находки — OQ-S065-4…7;
   наблюдение D-1 (фокус поля) и скролл-«преграда» → [T-376](tasks/T-376-chunked-scroll-windowed-editor.md)
   (todo).
-- **T-376 (todo, вне milestone):** оконный редактор — chunked-scroll (чистое
-  листание упирается в границу окна) + рецентр окна после widen на каретку
-  (синдром «скролл-преграда» из диагностики 2026-12-11; краша нет) —
-  [T-376](tasks/T-376-chunked-scroll-windowed-editor.md); старт — по слову
-  владельца.
+- **T-376 (in-progress, вне milestone):** chunked-scroll + рецентр widen +
+  auto-widen прыжка — реализовано 2026-12-11 (круг 1), гейт зелёный, ревью
+  PASS 0/0/3 (minor закрыты); ожидает dogfood владельца —
+  [T-376](tasks/T-376-chunked-scroll-windowed-editor.md).
 - **T-368 закрыт 2026-12-11** (`d00779e`, 1 круг) — occur-edit apply:
   резолв цели в момент apply (буфер редактора / файл), stale-токены,
   all-or-nothing guard, одна undo-запись пакета, перескан после отказа,
