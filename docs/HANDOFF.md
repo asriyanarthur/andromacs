@@ -1,8 +1,15 @@
-# HANDOFF — точка возобновления (2026-12-12; **P-012 `accepted`: EDITOR-ONLY + НЕМЕДЛЕННОЕ УДАЛЕНИЕ Outline; P-011/T-381/T-382 `cancelled`; код НЕ начат и ждёт COMPACTION**; активных milestone/задач нет; R-DEBT = 0; следующий шаг — завершить ручное сжатие контекста, затем S-066 + задачи cutover/удаления и спайка; ADR и этапы 3–5 — после Go/No-Go; T-376…T-380 закрыты; reviewer/architect наследуют модель основной сессии; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
+# HANDOFF — точка возобновления (2026-12-12; **M87: P-012/S-066 accepted; compaction выполнен; T-383 DONE + review PASS, T-384 IN-PROGRESS (cutover/удаление Outline), T-385 todo; production cutover ещё не начат**; коммит baseline `1bd5c41`; дерево после handoff-коммита чистое; check.sh SUCCESS, core 481/481, app JVM 1612/1612, connected 126/126; R-DEBT = 0; ADR/этапы 3–5 — после Go/No-Go; reviewer/architect наследуют модель основной сессии; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
-> [BACKLOG.md](BACKLOG.md). **Активных milestone нет.**
-> **P-012 — ПЕРЕПИСАН 2026-12-11 В EDITOR-ONLY, ДОПОЛНЕН 2026-12-12 НЕМЕДЛЕННЫМ УДАЛЕНИЕМ; реализация НЕ начата:**
+> [BACKLOG.md](BACKLOG.md). **Активен M87, текущая задача T-384.**
+> **T-383 ЗАКРЫТ (`1bd5c41`):** инвентарь T-383 A–E, S-066 и контракты
+> T-384/T-385, 1 МБ characterization; check.sh SUCCESS, core 481/481, app JVM
+> 1612/1612, connected 126/126. Ревью 0/2/2 → PASS 0/0/0:
+> [круг 1](reviews/S-066-stage0-review.md), [круг 2](reviews/S-066-stage0-review-round2.md).
+> Environmental: короткий timeout → пустой failure/Process crashed на первом
+> connected тесте, холодный AVD-restart по testing-flaky п.27 дал 126/126.
+> Production и APK в T-383 не менялись; эмулятор/Gradle оставлены тёплыми для T-384.
+> **P-012 — ПЕРЕПИСАН 2026-12-11 В EDITOR-ONLY, ДОПОЛНЕН 2026-12-12 НЕМЕДЛЕННЫМ УДАЛЕНИЕМ; compaction выполнен, этап 0 начат:**
 > [proposal](proposals/P-012-unified-file-buffer.md). Владелец явно выбрал полный
 > отказ от Outline-представления: остаётся один редактируемый Org-буфер/экран;
 > folding, narrowing, TODO/planning/properties, ссылки и структурные команды должны
@@ -155,14 +162,14 @@
 
 ## Следующие шаги (порядок)
 
-1. **P-012 `accepted` 2026-12-12:** сначала завершить ручное сжатие контекста,
-   явно запрошенное владельцем перед реализацией. Затем по
-   [proposal](proposals/P-012-unified-file-buffer.md) создать S-066 и task-контракты
-   этапов 0–2: инвентаризация → cutover/удаление Outline первым пакетом → спайк
-   уже на editor-only дереве. ADR и задачи этапов 3–5 — после Go/No-Go. Не
-   возвращать Outline при дефектах/No-Go; чинить fix-forward. P-011/T-381/T-382
-   отменены, зависимостью не являются. Сборка/оставшиеся тесты и защита `.org`
-   обязательны даже при принятых временных UI-регрессиях.
+1. **M87 / T-384 in-progress:** выполнить [cutover](tasks/T-384-editor-only-cutover.md)
+   по полному инвентарю T-383 A–E: навигационные guards → shared loader/
+   NarrowingSession → Screen/AppRoot/Registry/Occur/M-x → удаление Outline и
+   rewrite/delete tests/Maestro → профильные гейты, ревью, деплой/dogfood.
+   Затем [T-385](tasks/T-385-visible-projection-spike.md) — спайк уже на
+   editor-only дереве. ADR и задачи этапов 3–5 — после Go/No-Go. Не возвращать
+   Outline при дефектах/No-Go; чинить fix-forward. Сборка/оставшиеся тесты и
+   защита `.org` обязательны даже при принятых временных UI-регрессиях.
 2. Если владелец выбирает другой пакет, кандидаты: OQ-S065-4…7, D-1 (фокус
    поля), OQ-S062-2. Жалоба на потерю импульса fling (T-376 m-2) → отдельная
    prefetch-задача, без counter-scroll во время fling.
