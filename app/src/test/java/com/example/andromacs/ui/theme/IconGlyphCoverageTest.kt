@@ -29,6 +29,7 @@ class IconGlyphCoverageTest {
         '\u2630', // ☰ menu
         '\u2715', // ✕ close
         '\u2315', // ⌕ search
+        '\u2328', // ⌨ keyboard (T-378)
         '\u2190', // ← back
         '\u270E', // ✎ edit
         '\u2922', // ⤢ widen
