@@ -7,7 +7,7 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-11 (M86 и вне-milestone T-376…T-380 ЗАКРЫТЫ; активных milestone/задач нет).
+> Дата последнего обновления: 2026-12-11 (M86 и T-376…T-380 закрыты; P-011/T-381…T-382 подготовлены, код не начат).
 
 ## Сейчас
 
@@ -34,8 +34,8 @@
 - **M86 (S-065 occur-edit) — ЗАКРЫТ 2026-12-11 (dogfood п.1–7 «принимаю догфуд»):** T-366…T-369
   ([гейт T-369](tasks/T-369-m86-gate.md): connected 541/541, Maestro 46/46 флоу; ревью 2 круга
   [0/2/12 → 0/1/5](reviews/M86-S-065-review.md), закрыты), деплой — [реестр](history/deployments.md); [архив](history/milestones/M86.md). R-DEBT = 0.
-- **T-376…T-379 — ЗАКРЫТЫ 2026-12-11:** оконный редактор листается чанками, widen рецентрирует каретку, occur/прыжки остаются внутри сужения (включая partial-EGV); outline — «⌨» + аппаратный Tab; C-v/M-v — без залипания/snap-back. Подробности — [BACKLOG](BACKLOG.md) (закрытые указатели) и task-файлы.
-- **P-010 / [T-380](tasks/T-380-outline-status-line.md) — ЗАКРЫТЫ 2026-12-11 («принимаю»):** [пропозал](proposals/P-010-outline-editor-chrome.md) освободил верх outline от TopAppBar/action row; статус, ⌨/✎/⤢, сужение и mark — в нижней mode line. S-043/S-036/S-020/S-019 обновлены; реализация, независимое ревью и dogfood подтверждены. Последний деплой — [реестр](history/deployments.md). Активных задач нет, R-DEBT = 0.
+- **P-011 / [T-381](tasks/T-381-outline-immediate-point.md)…[T-382](tasks/T-382-outline-point-latency-gate.md) — `proposed`/`todo`:** одиночный tap→point в outline без ~300 мс double-tap timeout; double/long/drag/pending сохраняются. Proposal и контракты готовы; S-061 и код не менялись. Старт — после `accepted` и отдельной команды владельца. Активных milestone нет, R-DEBT = 0.
+- **P-010 / [T-380](tasks/T-380-outline-status-line.md) — ЗАКРЫТЫ 2026-12-11 («принимаю»):** [пропозал](proposals/P-010-outline-editor-chrome.md) освободил верх outline от TopAppBar/action row; статус, ⌨/✎/⤢, сужение и mark — в нижней mode line. S-043/S-036/S-020/S-019 обновлены; реализация, независимое ревью и dogfood подтверждены. Последний деплой — [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)
 

@@ -1,7 +1,19 @@
-# HANDOFF — точка возобновления (2026-12-11; **T-376…T-380 ЗАКРЫТЫ**; активных milestone/задач нет; R-DEBT = 0; T-376 круг 2 — auto-widen удалён, occur/прыжки внутри сужения включая partial-EGV; финальное ревью PASS 0/0/0, check.sh SUCCESS, instrumented 83/83, Maestro 11/11 с environmental-rerun; деплой `eb8fb31` — реестр; reviewer/architect наследуют модель основной сессии; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
+# HANDOFF — точка возобновления (2026-12-11; **P-011 `proposed`, T-381/T-382 `todo`, код НЕ начат**; активных milestone нет; R-DEBT = 0; цель — outline tap→point на tap-up без ~300 мс double-tap timeout; следующий шаг — принятие P-011 + команда на реализацию, затем S-061 NFR-3/TC-7 и красный real-touch страж T-381; T-376…T-380 закрыты; reviewer/architect наследуют модель основной сессии; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
 > [BACKLOG.md](BACKLOG.md). **Активных milestone нет.**
+> **P-011 — подготовлен, ожидает принятия; реализация НЕ начата:**
+> [proposal](proposals/P-011-outline-immediate-point.md),
+> [T-381](tasks/T-381-outline-immediate-point.md),
+> [T-382](tasks/T-382-outline-point-latency-gate.md). Root-cause: обычный
+> `OutlineRow.combinedClickable` с `onDoubleClick` откладывает `onTapPoint` на
+> `doubleTapTimeoutMillis` (~300 мс). Рекомендованный контракт: обычный point —
+> немедленно на tap-up, double-click распознаётся локально по pointer event
+> timestamps; pending остаётся на прежнем пути. Не менять point на down, другие
+> экраны и открытие/parse outline. После `accepted` + отдельной команды: S-061
+> NFR-3/TC-7 → красный real-touch Robolectric-страж → код T-381 → проверки/деплой
+> → real-render + независимое ревью + dogfood T-382. План закоммичен `7a5cc85`;
+> продуктовый diff отсутствует, APK не собирался.
 > **P-010/T-380 — ЗАКРЫТЫ 2026-12-11 («принимаю»):**
 > [пропозал](proposals/P-010-outline-editor-chrome.md),
 > [задача](tasks/T-380-outline-status-line.md), [ревью](reviews/T-380-review.md).
@@ -11,7 +23,7 @@
 > жесты, аппаратный Tab, folding и M-x не менялись. check.sh SUCCESS; профильные
 > 105/105, instrumented 48+19, 17 различных Maestro-флоу PASS, visual
 > light/dark/narrow/IME. Деплой — [реестр](history/deployments.md); AC-7
-> подтверждён владельцем «принимаю». Активных задач нет, R-DEBT = 0.
+> подтверждён владельцем «принимаю». По P-010 открытых задач нет, R-DEBT = 0.
 > Контур AVD/adb/Gradle остановлен после handoff-коммита; холодный старт —
 > `scripts/avd.sh start`.
 > **T-378 (вне milestone, dogfood-запрос владельца 2026-12-11):** в outline
@@ -130,15 +142,20 @@
 
 ## Следующие шаги (порядок)
 
-1. **Открытых задач нет; T-376…T-380 закрыты 2026-12-11.** Следующий пакет —
-   по слову владельца; кандидаты: OQ-S065-4…7, D-1 (фокус поля), OQ-S062-2.
-   Жалоба на потерю импульса fling (T-376 m-2) → отдельная prefetch-задача,
-   без counter-scroll во время fling.
-2. Отложенные (по запросу): D7/N2/N3 T-373 (хвосты M85); OQ-S062-2,
+1. **P-011/T-381/T-382:** proposal и контракты созданы 2026-12-11, статус
+   `proposed`/`todo`; код, S-061 и тесты ещё не менялись. Дождаться принятия
+   P-011 и отдельной команды на реализацию. Затем строго T-381 §«Точка
+   возобновления»: S-061 NFR-3/TC-7 → красный real-touch страж → немедленный
+   tap-up point с сохранением double/long/drag/pending → проверки и деплой;
+   после этого real-render + независимое ревью + dogfood T-382.
+2. Если владелец выбирает другой пакет, кандидаты: OQ-S065-4…7, D-1 (фокус
+   поля), OQ-S062-2. Жалоба на потерю импульса fling (T-376 m-2) → отдельная
+   prefetch-задача, без counter-scroll во время fling.
+3. Отложенные (по запросу): D7/N2/N3 T-373 (хвосты M85); OQ-S062-2,
    m-1/m-2(б)/T-2 ревью M84; наблюдения M83.
-3. Инфраструктурные хвосты: GPLv3-разбор (до публичного релиза), подпись
+4. Инфраструктурные хвосты: GPLv3-разбор (до публичного релиза), подпись
    release-сборки; CI — «пока не надо» (владелец).
-4. Иконка (по запросу): новый вариант SVG или monochrome — правка
+5. Иконка (по запросу): новый вариант SVG или monochrome — правка
    `ic_launcher_foreground.xml` и проб `LauncherIconTest` (координаты
    исходника переживают масштаб/сдвиг).
 
