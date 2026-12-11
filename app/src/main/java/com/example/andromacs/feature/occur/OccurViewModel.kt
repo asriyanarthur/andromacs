@@ -305,8 +305,12 @@ class OccurViewModel(
                 // снапшотом (источник недоступен — помеченный stale прежний).
                 if (slotAlive) {
                     val refreshed = rescan(scan)
-                    registry.setOccur(refreshed)
-                    awaitShown(refreshed)
+                    // A NEW occur could replace the slot while the rescan ran —
+                    // its results are not overwritten by the old query.
+                    if (registry.occur.value === scan) {
+                        registry.setOccur(refreshed)
+                        awaitShown(refreshed)
+                    }
                 }
                 if (sessionAlive()) publishNotice(OccurEditEvent.Refused(outcome.reason))
             }

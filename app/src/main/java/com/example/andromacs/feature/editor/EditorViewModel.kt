@@ -1276,9 +1276,20 @@ class EditorViewModel(
         fun shift(offset: Int): Int {
             var result = offset
             for (span in spans) {
+                if (span.from == span.to) {
+                    // Pure insertion: a position strictly AFTER the insertion
+                    // point moves; AT the point it stays before the inserted
+                    // text (an Emacs marker of the default insertion type).
+                    if (offset > span.from) result += span.replacementLength
+                    continue
+                }
                 when {
                     offset >= span.to -> result += span.replacementLength - (span.to - span.from)
-                    offset > span.from -> return (span.from + span.replacementLength).coerceAtLeast(0)
+                    // Inside the replaced piece: the END of the replacement in
+                    // the NEW buffer — plus the deltas of the spans already
+                    // passed (ревью M86, круг 2, N1).
+                    offset > span.from ->
+                        return (result - offset + span.from + span.replacementLength).coerceAtLeast(0)
                 }
             }
             return result.coerceAtLeast(0)
@@ -3607,6 +3618,9 @@ class EditorViewModel(
                 _replaceState.value = null
                 _replaceDone.value = null
                 publishEdited(externalBuffer)
+                // The clean buffer now equals the mirror at the external
+                // revision (ревью M86, круг 2, N2).
+                loadedRevision = outcome.revision
                 _narrowing.value = EditorNarrowingState()
                 windowDocument = null
                 windowController = null

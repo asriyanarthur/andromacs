@@ -476,11 +476,14 @@ fun OccurScreen(
     val currentBuffer by rememberUpdatedState(buffer)
     var point by remember { mutableIntStateOf(0) }
     var mark by remember { mutableStateOf<Int?>(null) }
-    // Ревью M86 (находка 7): строка под point последней edit-сессии. При
-    // выходе из режима тексты строк меняются обратно (abort/отказ) — offset
-    // клампится к ЭТОЙ строке, иначе удлинившаяся строка уводит point на
-    // следующую (`buffer.clamp` знает только общую длину).
-    var lastEditRow by remember { mutableStateOf<Int?>(null) }
+    // Ревью M86 (находка 7; круг 2 — N3/N4): строка и колонка point
+    // последней edit-сессии — в координатах СТРОКИ (не offset: строки выше
+    // тоже правятся). При выходе из режима тексты меняются обратно
+    // (abort/отказ) — point клампится к ЭТОЙ строке и колонке, иначе
+    // удлинившаяся строка уводит его на следующую (`buffer.clamp` знает
+    // только общую длину). rememberSaveable: поворот восстанавливает пару.
+    var lastEditRow by rememberSaveable { mutableIntStateOf(-1) }
+    var lastEditCol by rememberSaveable { mutableIntStateOf(0) }
     var goalColumn by remember { mutableStateOf<Int?>(null) }
     var noMarkBanner by remember { mutableStateOf(false) }
     LaunchedEffect(noMarkBanner) {
@@ -495,15 +498,16 @@ fun OccurScreen(
     LaunchedEffect(buffer) {
         if (currentEditState == null) {
             val row = lastEditRow
-            if (row != null && row < buffer.lineCount) {
-                val col = (point - buffer.lineStartOffset(row)).coerceIn(0, buffer.lineLength(row))
-                point = buffer.offsetOf(row, col)
+            if (row >= 0 && row < buffer.lineCount) {
+                // Колонка — из edit-сессии, не из offset отредактированного
+                // буфера (круг 2, N3): строки выше могли изменить длину.
+                point = buffer.offsetOf(row, lastEditCol.coerceIn(0, buffer.lineLength(row)))
             } else {
                 point = buffer.clamp(point)
             }
             mark = null
             goalColumn = null
-            lastEditRow = null
+            lastEditRow = -1
         }
     }
     // T-367: point.edit следует за VM-состоянием — вход и поворот (правки
@@ -511,7 +515,11 @@ fun OccurScreen(
     LaunchedEffect(editing, buffer) {
         val es = currentEditState ?: return@LaunchedEffect
         val row = es.matches.indexOfFirst { it.line == es.pointLine }
-        if (row >= 0) point = buffer.offsetOf(row, es.pointColumn)
+        if (row >= 0) {
+            point = buffer.offsetOf(row, es.pointColumn)
+            lastEditRow = row
+            lastEditCol = es.pointColumn
+        }
     }
     val regionBounds = remember(mark, point) {
         mark?.let { m -> minOf(m, point) to maxOf(m, point) }
@@ -605,6 +613,7 @@ fun OccurScreen(
         val pos = buf.positionOf(point)
         val line = es.matches.getOrNull(pos.row)?.line ?: return
         lastEditRow = pos.row
+        lastEditCol = pos.col
         onUpdateEdit(es.withPoint(line, pos.col))
     }
 
@@ -627,15 +636,25 @@ fun OccurScreen(
         if (newRow >= 0) {
             point = newBuf.offsetOf(newRow, updated.pointColumn)
             lastEditRow = newRow
+            lastEditCol = updated.pointColumn
         }
         mark = oldMark?.let { m ->
             val mp = buf.positionOf(m)
             // Mark в редактируемой строке держится за текст (Emacs): правка до
             // него сдвигает колонку, правка, накрывшая его, ставит его в начало
             // изменения (ревью M86, находка 4) — M-w копирует отредактированный
-            // текст региона целиком, а не «top bod».
+            // текст региона целиком, а не «top bod». Диапазон правки — ТОЧНЫЙ
+            // (обе операции occur-edit правят в point), а не выведенный из
+            // общего префикса/суффикса (круг 2, N5: повторяющиеся символы).
             val col = if (mp.row == pos.row) {
-                occurMarkColumnAfterEdit(buf.line(pos.row), newBuf.line(pos.row), mp.col)
+                val oldLength = buf.lineLength(pos.row)
+                val newLength = newBuf.lineLength(pos.row)
+                val delta = newLength - oldLength
+                // Вставка: [p, p) длиной delta (p = точка после минус delta);
+                // удаление: [p', p' − delta) (p' = точка после).
+                val changeStart = if (delta >= 0) updated.pointColumn - delta else updated.pointColumn
+                val changeEnd = if (delta >= 0) changeStart else changeStart - delta
+                occurMarkColumnAfterEdit(mp.col, oldLength, changeStart, changeEnd, newLength)
             } else {
                 mp.col
             }
@@ -668,6 +687,7 @@ fun OccurScreen(
         val col = point - buf.lineStartOffset(row)
         if (onEnterEdit(line, col)) {
             lastEditRow = row
+            lastEditCol = col
             editHint = true
         } else if (state is OccurUiState.Empty) {
             showEditMessage(editEmptyMessage)
@@ -705,7 +725,10 @@ fun OccurScreen(
         if (buf.lineCount == 0) return
         val result = EmacsMotion.move(buf, point, command, goalColumn = goalColumn)
         goalColumn = result.goalColumn
-        point = result.offset
+        // Ревью M86 (круг 2, N6): EmacsMotion считает UTF-16-единицы — point
+        // не остаётся между половинами не-BMP символа: вперёд — за пару,
+        // остальные движения — перед ней (OQ-S065-7 для прочих поверхностей).
+        point = occurCharBoundaryOffset(buf, result.offset, forward = command == EmacsMotion.Command.FORWARD_CHAR)
         if (editing) syncEditPoint(buf)
         // Автоскролл: строка под point должна быть видна (FR-3, проекция).
         val row = buf.rowOf(point)
@@ -718,7 +741,7 @@ fun OccurScreen(
     fun setPointAt(offset: Int) {
         goalColumn = null
         mark = null
-        point = buffer.clamp(offset)
+        point = occurCharBoundaryOffset(buffer, buffer.clamp(offset), forward = false)
         if (editing) syncEditPoint(liveBuffer())
     }
 
@@ -1614,34 +1637,49 @@ internal fun occurKeymap(): Keymap =
     }
 
 /**
- * Колонка mark в строке, которую только что отредактировали (S-065 FR-2,
- * ревью M86 находка 4). Маркер держится за текст, как в Emacs: изменение —
- * диапазон между общим префиксом и общим суффиксом старого и нового текста.
- * Mark после изменения уезжает на дельту длины; mark внутри накрывшей его
- * правки встаёт в её начало; mark до изменения стоит на месте — включая
- * позицию точно в точке вставки (текст, вставленный «на mark», его не
- * двигает — insertion-type nil). Чистая функция: JVM-тест.
+ * Колонка mark в строке после правки (S-065 FR-2, ревью M86: находка 4,
+ * круг 2 — N5). Изменение задано ТОЧНО в координатах старого текста строки:
+ * кусок `[changeStart, changeEnd)` заменён так, что новая длина строки —
+ * [newLength]. Маркер держится за текст, как в Emacs:
+ * - после изменения — уезжает на дельту длины; для чистой вставки
+ *   (`changeStart == changeEnd`) — только строго после точки вставки: текст,
+ *   вставленный «на mark», его не двигает (insertion-type nil);
+ * - внутри накрывшей его правки — встаёт в начало изменения;
+ * - до изменения — стоит на месте.
  */
-internal fun occurMarkColumnAfterEdit(oldLine: String, newLine: String, markCol: Int): Int {
-    val col = markCol.coerceIn(0, oldLine.length)
-    val shortest = minOf(oldLine.length, newLine.length)
-    var prefix = 0
-    while (prefix < shortest && oldLine[prefix] == newLine[prefix]) prefix++
-    var suffix = 0
-    while (
-        suffix < shortest - prefix &&
-        oldLine[oldLine.length - 1 - suffix] == newLine[newLine.length - 1 - suffix]
-    ) {
-        suffix++
-    }
-    val oldEnd = oldLine.length - suffix
-    val newEnd = newLine.length - suffix
+internal fun occurMarkColumnAfterEdit(
+    markCol: Int,
+    oldLength: Int,
+    changeStart: Int,
+    changeEnd: Int,
+    newLength: Int,
+): Int {
+    val col = markCol.coerceIn(0, oldLength)
     return when {
-        // Вставка: строго после точки вставки; удаление/замена — после конца.
-        col > prefix && col >= oldEnd -> (col + (newEnd - oldEnd)).coerceAtMost(newLine.length)
-        col > prefix -> prefix
+        col > changeStart && col >= changeEnd -> (col + (newLength - oldLength)).coerceAtMost(newLength)
+        col > changeStart -> changeStart
         else -> col
     }
+}
+
+/**
+ * Point не остаётся между половинами суррогатной пары (не-BMP символ):
+ * [forward] округляет колонку ЗА пару, иначе — ПЕРЕД ней. Слой движений
+ * (`EmacsMotion`) считает UTF-16-единицы (ревью M86, круг 2 — N6).
+ */
+internal fun occurCharBoundary(text: String, column: Int, forward: Boolean): Int {
+    if (column <= 0 || column >= text.length) return column
+    val insidePair = text[column - 1].isHighSurrogate() && text[column].isLowSurrogate()
+    if (!insidePair) return column
+    return if (forward) column + 1 else column - 1
+}
+
+/** [occurCharBoundary] для offset'а буфера: строка под ним + округление колонки. */
+internal fun occurCharBoundaryOffset(buffer: ListBuffer, offset: Int, forward: Boolean): Int {
+    val clamped = buffer.clamp(offset)
+    val row = buffer.rowOf(clamped)
+    val column = clamped - buffer.lineStartOffset(row)
+    return buffer.lineStartOffset(row) + occurCharBoundary(buffer.line(row), column, forward)
 }
 
 /**

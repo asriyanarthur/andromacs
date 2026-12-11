@@ -2,6 +2,8 @@ package com.example.andromacs.feature.occur
 
 import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.io.FileFingerprint
+import com.example.andromacs.core.io.save.ConflictOutcome
+import com.example.andromacs.core.io.save.ConflictResolution
 import com.example.andromacs.core.io.save.SaveConflict
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveOutcome
@@ -428,6 +430,54 @@ class OccurEditApplierTest {
 
         assertTrue((applied as OccurApplyOutcome.Applied).toBuffer)
         assertEquals("body ALPHA", editor.buffer().lines[1])
+    }
+
+    // --- ревью M86, круг 2 (N2): KEEP_THEIRS — ревизия следует новому содержимому ---
+
+    @Test
+    fun `KEEP_THEIRS moves the buffer revision with its new content - the package goes to the buffer`() = runTest {
+        val registry = BufferRegistry()
+        val repository = BumpingEditorRepository(sourceLines.joinToString("\n") + "\n")
+        val external = "* Task one\nbody external\n* Task two\nbody beta\n".toByteArray()
+        val save = object : EditorSaveRepository {
+            override suspend fun save(relativePath: String, bytes: ByteArray): SaveOutcome =
+                SaveOutcome.Conflict(SaveConflict(relativePath, null, FileFingerprint.of(bytes)))
+
+            override suspend fun resolve(
+                conflict: SaveConflict,
+                resolution: ConflictResolution,
+                bytes: ByteArray,
+            ): ConflictOutcome {
+                repository.revisionValue = 7L
+                return ConflictOutcome.TheirsLoaded(external, FileFingerprint.of(external), 7L)
+            }
+        }
+        val editor = EditorViewModel(
+            relativePath = "home.org",
+            repository = repository,
+            saveRepository = save,
+            ioDispatcher = UnconfinedTestDispatcher(testScheduler),
+            bufferRegistry = registry,
+        )
+        editor.load()
+        advanceUntilIdle()
+        registry.attachEditor("home.org", editor)
+        editor.onTextChanged("* Task one EDIT\nbody alpha\n* Task two\nbody beta\n")
+        editor.save()
+        advanceUntilIdle()
+        editor.resolveConflict(ConflictResolution.KEEP_THEIRS)
+        advanceUntilIdle()
+        assertFalse(editor.isDirty)
+
+        assertEquals(7L, editor.loadedMirrorRevision)
+        val scan = snapshot(view = BufferView.EDITOR, revision = 7L, editCount = editor.editCount)
+            .copy(matches = listOf(match(3, "body beta")))
+        val store = FakeFileStore(bytes = external)
+
+        val outcome = applier(registry, store).apply(scan, mapOf(3 to "note beta"), currentRevision = 7L)
+
+        assertTrue((outcome as OccurApplyOutcome.Applied).toBuffer)
+        assertEquals(0, store.writes)
     }
 
     // --- ревью M86, находка 3: скан без токена + грязный буфер -------------------

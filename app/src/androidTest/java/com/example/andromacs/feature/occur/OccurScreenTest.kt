@@ -2348,6 +2348,92 @@ class OccurScreenTest {
         assertTrue(rowSpanRanges("occur-match-3").contains(6 until 10))
     }
 
+    // --- ревью M86, круг 2: колонка точки после правки строк выше (N3); DEL над
+    // не-BMP символом после движения (N6).
+
+    @Test
+    fun editMode_abortAfterEditingARowAbove_keepsThePointColumn() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        enterEdit()
+
+        // Строка 0 удлинилась на 10; point — строка 1 («child body»), колонка 2.
+        performImeText("XXXXXXXXXX")
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.N, ctrl = true)
+        repeat(8) { performKeyInput(KeyCode.B, ctrl = true) }
+        composeRule.waitForIdle()
+        performKeyInput(KeyCode.C, ctrl = true)
+        performKeyInput(KeyCode.K, ctrl = true)
+        composeRule.waitForIdle()
+
+        // После abort строку 0 вернули: колонка 2 СОХРАНИЛАСЬ (не конец
+        // строки) — регион [0, 2) копирует «ch».
+        composeRule.onNodeWithTag("occur-match-3").assertIsSelected()
+        performKeyInput(KeyCode.SPACE, ctrl = true)
+        performKeyInput(KeyCode.A, ctrl = true)
+        performKeyInput(KeyCode.W, alt = true)
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals("ch", killRing.head()) }
+    }
+
+    /** Снапшот из одной строки «a😀b» (a(0), high(1), low(2), b(3)). */
+    private fun emojiSnapshot(): OccurSnapshot = OccurSnapshot(
+        sourcePath = "home.org",
+        sourceView = BufferView.OUTLINE,
+        query = "b",
+        matches = listOf(OccurMatch(1, "a\uD83D\uDE00b", listOf(SearchHighlightSpan(3, 4)))),
+        truncated = false,
+        sourceRevision = 5L,
+    )
+
+    @Test
+    fun editMode_cForwardStepsOverEmoji_delRemovesTheWholeCharacter() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        // Экран *Occur* открыт; снапшот заменён одной строкей «a😀b» (паттерн
+        // newOccurSnapshot_recomputesFind…).
+        composeRule.runOnUiThread { registry.setOccur(emojiSnapshot()) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-count").assertTextContains("1 совпадений", substring = true)
+        enterEdit()
+
+        // C-f: 0 → 1 (после «a») → 3 (ЗА emoji), не между половинами (2);
+        // DEL удаляет символ целиком.
+        performKeyInput(KeyCode.F, ctrl = true)
+        performKeyInput(KeyCode.F, ctrl = true)
+        performKeyInput(KeyCode.BACKSPACE)
+        composeRule.waitForIdle()
+        assertTrue(rowText("occur-match-1"), rowText("occur-match-1").endsWith("ab"))
+    }
+
+    @Test
+    fun editMode_cBackwardStepsOverEmoji_delRemovesTheCharacterBeforeIt() {
+        setHarness()
+        waitOutline()
+        runOccur(outlineOccur, "body")
+        waitOccurList()
+        // Экран *Occur* открыт; снапшот заменён одной строкей «a😀b» (паттерн
+        // newOccurSnapshot_recomputesFind…).
+        composeRule.runOnUiThread { registry.setOccur(emojiSnapshot()) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("occur-count").assertTextContains("1 совпадений", substring = true)
+        enterEdit()
+
+        // C-e (4) → C-b (3, после emoji) → C-b (1, ПЕРЕД emoji); DEL удаляет «a».
+        performKeyInput(KeyCode.E, ctrl = true)
+        performKeyInput(KeyCode.B, ctrl = true)
+        performKeyInput(KeyCode.B, ctrl = true)
+        performKeyInput(KeyCode.BACKSPACE)
+        composeRule.waitForIdle()
+        val text = rowText("occur-match-1")
+        assertTrue("row=$text", text.endsWith("\uD83D\uDE00b") && !text.contains("a\uD83D"))
+    }
+
     // ------------------------------------------------------------------
     // Перф-замер гейта T-369 (S-065 §10): occur ~1 МБ → 1000 строк, правка
     // 50 строк в OCCUR_EDIT, один apply в файл. Числа — PROBE-строки logcat

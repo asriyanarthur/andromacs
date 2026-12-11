@@ -292,6 +292,8 @@ class EditorViewModelTest {
         assertFalse(viewModel.isDirty)
         assertEquals("external\n", (viewModel.state.value as EditorState.Loaded).buffer.text())
         assertEquals(EditorSaveState.TheirsLoaded, viewModel.saveState.value)
+        // Ревью M86, круг 2 (N2): чистый буфер равен зеркалу на ревизии внешнего файла.
+        assertEquals(3L, viewModel.loadedMirrorRevision)
     }
 
     @Test

@@ -1,5 +1,5 @@
 appId: com.example.andromacs
-name: "111 Occur: occur-edit — M-x вход, abort, apply в файл и в буфер редактора, undo-пакет (T-369, S-065 TC-6)"
+name: "111 Occur: occur-edit — M-x вход, abort, apply в файл и в буфер редактора, undo-пакет, буфер после сохранения (T-369, S-065 TC-6)"
 
 ---
 # TC-6 S-065 §14 (T-369, гейт M86): occur-edit-mode — правка строк *Occur*
@@ -18,6 +18,14 @@ name: "111 Occur: occur-edit — M-x вход, abort, apply в файл и в б
 #   occur-cease-edit → «Применено строк: 1 — буфер не сохранён» → «Закрыть
 #   буфер» → в редакторе строка с правкой → M-x undo возвращает весь пакет
 #   ОДНИМ шагом (ред. F-6), правки части A (уже в файле) не тронуты.
+# Часть C — буфер, СОХРАНЁННЫЙ после загрузки (ревью M86, находка 1): правка
+#   «Q» в теле заметки (тап по узлу поля editor-text) → M-x save-buffer
+#   (ревизия файла ушла вперёд) → occur из
+#   этого же редактора → M-x occur-edit-mode → inputText «W» → M-x
+#   occur-cease-edit → «Применено строк: 1 — буфер не сохранён»: цель —
+#   открытый буфер, а не файл (до фикса сохранённый буфер считался «отстающим»
+#   и пакет писал файл). Флаги modeline («-UUU»/«*UUU», узел
+#   editor-status-flags) отличают clean/dirty без привязки к позиции курсора.
 #
 # Фикстура СУЩЕСТВУЮЩАЯ: .maestro/fixtures/demo.org (per-flow reseed run.sh,
 # T-215). Regex «екст» матчит две строки (сверено с фикстурой): строка 4 файла
@@ -29,7 +37,8 @@ name: "111 Occur: occur-edit — M-x вход, abort, apply в файл и в б
 # После abort/apply буфер пересобирается из снапшота, point остаётся на том же
 # offset (кламп) — правки следующих циклов попадают в колонку 2 и 4:
 #   «ZZ  Текст…» (цикл 1, отброшен) → «  XXТекст…» (цикл 2, запись файла) →
-#   «  XXYТекст…» (цикл 3).
+#   «  XXYТекст…» (цикл 3). Части B/C: свежий экран *Occur* → point = 0,
+#   правки «YY»/«W» — в колонке 0 строки «* TODO Задача два».
 #
 # Особенности матчеров (docs/testing-flaky.md):
 # - п.17/36: text — полносовпадающий regex; в *Occur* текст строки — отдельный
@@ -420,6 +429,144 @@ name: "111 Occur: occur-edit — M-x вход, abort, apply в файл и в б
 - assertNotVisible: '(?s).*YY\* TODO Задача два.*'
 - assertVisible: '(?s).*XXYТекст первой заметки.*'
 - assertVisible: "M-x"
-# Финальное состояние (R-TRACE): редактор demo.org, occur-пакет отменён undo,
-# файл на устройстве содержит правки части A (строка 4 «  XXYТекст первой
-# заметки.»); per-flow reseed восстановит demo.org перед следующим флоу.
+
+# --- Часть C: буфер, сохранённый после загрузки (ревью M86, находка 1) --------
+# Состояние: буфер чистый (flags modeline «-UUU:----F1», узел
+# editor-status-flags); поле редактора НЕ в фокусе — как и при входе в
+# редактор из outline, клавиатура видна, но ввод не доходит до тапа по полю
+# (урок авторского прогона: тап по точке экрана попадает в клавиатуру).
+# Тап по УЗЛУ поля (id) фокусирует его — паттерн флоу 50/97/110.
+- assertVisible: "-UUU:.*"
+- tapOn:
+    id: "editor-text"
+- extendedWaitUntil:
+    visible: "M-x"
+    timeout: 15000
+# Состояние: «Q» набран в позицию тапа (строка тела, вне строк occur) — буфер
+# dirty: flags «*UUU:----F1»; файл не пишется.
+- inputText: "Q"
+- extendedWaitUntil:
+    visible: "\\*UUU:.*"
+    timeout: 15000
+
+# Состояние: палитра редактора, запрос «сох» (алиас) → save-buffer.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "сох"
+- extendedWaitUntil:
+    visible: ".*save-buffer.*"
+    timeout: 15000
+# Состояние: файл записан (строка 4 с правками части A + «Q» в конце), буфер
+# чистый; ревизия манифеста ушла вперёд — ревизия буфера следует его
+# сохранению (фикс находки 1).
+- tapOn: ".*save-buffer.*"
+- extendedWaitUntil:
+    visible: ".*Сохранено.*"
+    timeout: 30000
+- assertVisible: "-UUU:.*"
+
+# Состояние: occur из СОХРАНЁННОГО редактора: диалог предзаполнен «Задача»
+# (lastOccurQuery) — очищаем (паттерн 37/39a/100).
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "occur"
+- tapOn: ".*Найти строки по regex.*"
+- extendedWaitUntil:
+    visible: "occur \\(regex\\)"
+    timeout: 15000
+- tapOn: "occur \\(regex\\)"
+- eraseText: 10
+- inputText: "Задача"
+- hideKeyboard
+- tapOn: "Найти"
+# Состояние: *Occur*: 1 совпадение (строка 6), источник — чистый буфер
+# редактора на новой ревизии файла.
+- extendedWaitUntil:
+    visible: ".*совпадений в demo.org.*"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: ".*Задача два.*"
+    timeout: 15000
+
+# Состояние: edit-режим; «W» в колонке 0: «W* TODO Задача два».
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "occur-edit-mode"
+- extendedWaitUntil:
+    visible: ".*Править строки Occur на месте.*"
+    timeout: 15000
+- tapOn: ".*Править строки Occur на месте.*"
+- extendedWaitUntil:
+    visible: "Occur-Edit.*0"
+    timeout: 15000
+- extendedWaitUntil:
+    notVisible: "Editing: C-c C-c применить.*"
+    timeout: 15000
+- inputText: "W"
+- extendedWaitUntil:
+    visible: "W\\* TODO Задача два"
+    timeout: 15000
+- assertVisible: "Occur-Edit.*1"
+
+# Состояние: apply — цель ОТКРЫТЫЙ БУФЕР (содержимое = сохранённый файл на
+# текущей ревизии): одна правка буфера, файл НЕ пишется, сообщение «Применено
+# строк: 1 — буфер не сохранён». До фикса: «Применено строк: 1» + запись файла.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "occur-cease-edit"
+- extendedWaitUntil:
+    visible: ".*Применить правки Occur к источнику.*"
+    timeout: 15000
+- tapOn: ".*Применить правки Occur к источнику.*"
+- extendedWaitUntil:
+    visible: "Применено строк: 1 — буфер не сохранён"
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible: "Occur-Edit.*"
+    timeout: 15000
+- extendedWaitUntil:
+    notVisible: "Применено строк: 1.*"
+    timeout: 15000
+
+# Состояние: ✕ *Occur* → редактор с применённым пакетом (буфер dirty — «*UUU»).
+- tapOn: "Закрыть буфер"
+- extendedWaitUntil:
+    visible: '(?s).*W\* TODO Задача два.*'
+    timeout: 30000
+- assertVisible: "\\*UUU:.*"
+
+# Состояние: M-x undo — один шаг возвращает пакет (и только его): «W» снят,
+# сохранённая до того «Q» на месте.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "undo"
+- extendedWaitUntil:
+    visible: ".*Отменить правку.*"
+    timeout: 15000
+- tapOn: ".*Отменить правку.*"
+- extendedWaitUntil:
+    visible: '(?s).*\n\* TODO Задача два.*'
+    timeout: 15000
+- assertNotVisible: '(?s).*W\* TODO Задача два.*'
+- assertVisible: "M-x"
+# Буфер снова равен сохранённому файлу — «-UUU»: undo снял ТОЛЬКО пакет,
+# сохранённая до него «Q» осталась (иначе буфер был бы dirty — «*UUU»).
+- assertVisible: "-UUU:.*"
+# Финальное состояние (R-TRACE): редактор demo.org — оба occur-пакета отменены
+# undo, в буфере и файле правки части A (строка 4) и «Q» в конце; per-flow
+# reseed восстановит demo.org перед следующим флоу.

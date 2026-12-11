@@ -124,10 +124,12 @@ class OccurEditState private constructor(
     }
 
     /**
-     * Discards every edit (FR-6 abort / refused apply, FR-7 lifecycle):
-     * texts revert to the snapshot, point stays on its line and clamps to
-     * the ORIGINAL text length. Mode exit itself belongs to the ViewModel
-     * (T-367) — the state is simply dropped or reverted.
+     * Pure helper: the state with every edit discarded — texts revert to the
+     * snapshot, point stays on its line and clamps to the ORIGINAL text
+     * length. The product exits the edit mode by DROPPING the state (the
+     * ViewModel, T-367/T-368) and clamps the screen point itself; this
+     * value is used by tests only (ревью M86: KDoc described an exit path
+     * that does not exist).
      */
     fun revert(): OccurEditState {
         if (edits.isEmpty()) return this

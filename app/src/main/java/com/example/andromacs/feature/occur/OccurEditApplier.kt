@@ -287,10 +287,14 @@ class OccurEditApplier(
         } catch (_: Exception) {
             return@withContext OccurApplyOutcome.Refused(OccurApplyRefusal.SAVE_ERROR)
         }
+        // Rescanned BEFORE the write (ревью M86, круг 2): after a successful
+        // write nothing may throw — a failure here would be «refused» over an
+        // already changed file.
+        val updatedMatches = OccurEditApply.rescanMatches(snapshot.query, snapshot.matches, edits)
         when (outcome) {
             is SaveOutcome.Saved -> OccurApplyOutcome.Applied(
                 snapshot = snapshot.copy(
-                    matches = OccurEditApply.rescanMatches(snapshot.query, snapshot.matches, edits),
+                    matches = updatedMatches,
                     sourceRevision = outcome.result.revision,
                     sourceEditCount = null,
                     stale = false,

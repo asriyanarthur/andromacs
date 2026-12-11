@@ -348,6 +348,49 @@ class EditorViewModelOccurApplyTest {
         assertNull(viewModel.selectionRequest.value)
     }
 
+    // --- ревью M86, круг 2 (N1): позиция внутри заменённого куска при нескольких span'ах
+
+    @Test
+    fun `a cursor inside a replaced piece of a LATER line carries the earlier deltas`() = runTest {
+        val viewModel = loaded()
+        viewModel.onSelectionChanged(17, 17) // внутри «body» строки 3
+        viewModel.setMark(16)
+
+        // Строка 1: +7; строка 3: «body b» → «note b» (span [15, 19), замена 4).
+        viewModel.applyOccurEdits(matches(), mapOf(1 to "body A edited", 3 to "note b"))
+
+        assertEquals("* A\nbody A edited\n* B\nnote b\n", viewModel.text())
+        // Конец замены в НОВОМ буфере — после «note» строки 3 (15 + 4 + 7).
+        assertEquals(26, viewModel.selectionRequest.value!!.start)
+        assertEquals(26, viewModel.markState.value.mark)
+    }
+
+    @Test
+    fun `a cursor inside a replaced piece carries a NEGATIVE earlier delta`() = runTest {
+        val viewModel = loaded()
+        viewModel.onSelectionChanged(17, 17)
+
+        // Строка 1: «body a» → «b» (−5); строка 3: «body b» → «note b».
+        viewModel.applyOccurEdits(matches(), mapOf(1 to "b", 3 to "note b"))
+
+        assertEquals("* A\nb\n* B\nnote b\n", viewModel.text())
+        // «note» строки 3 заканчивается на offset 14 нового буфера.
+        assertEquals(14, viewModel.selectionRequest.value!!.start)
+    }
+
+    @Test
+    fun `the cursor exactly at the insertion point stays before the inserted text`() = runTest {
+        val viewModel = loaded()
+        viewModel.onSelectionChanged(4, 4) // начало «body a»
+
+        viewModel.applyOccurEdits(matches(), mapOf(1 to "Xbody a"))
+
+        assertEquals("* A\nXbody a\n* B\nbody b\n", viewModel.text())
+        // Вставка ровно в point — курсор остаётся ПЕРЕД вставкой (Emacs):
+        // позиция не изменилась, запроса выборки нет.
+        assertNull(viewModel.selectionRequest.value)
+    }
+
     // --- the byte marker of the narrowing end (T-373) -------------------------
 
     private fun sessionB() = NarrowingSession().apply {
