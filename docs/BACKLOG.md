@@ -20,8 +20,6 @@
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
 | [T-376](tasks/T-376-chunked-scroll-windowed-editor.md) chunked-scroll оконного редактора + рецентр окна после widen | S-029 | вне milestone | in-progress |
-| [T-378](tasks/T-378-outline-fold-button-keyboard.md) outline: кнопка клавиатуры + аппаратный Tab (org-cycle) | S-036 §17 | вне milestone | in-progress |
-| [T-379](tasks/T-379-page-snap-stale-projection.md) C-v залипает: snap страницы из before-снимка, без stale-проекции | S-058 | вне milestone | in-progress |
 
 > Задачи созданы 2026-12-10 по команде владельца «распиши задачи»;
 > **старт реализации — команда владельца 2026-12-10 «приступай к реализации,
@@ -151,6 +149,13 @@ M75 (T-303) закрыт 2026-12-05 («принимаю»);
 M73 (S-054) и M74 (T-302) — [архив](history/milestones/README.md).
 
 ## Закрытые пакеты (указатели, без деталей)
+
+- **T-379** (C-v/M-v залипание в списках, S-058) — закрыт 2026-12-11
+  («работает. закрывай.»): страница — прямой tween 100 мс без snap-back;
+  debug снят при закрытии — [T-379](tasks/T-379-page-snap-stale-projection.md).
+- **T-378** (outline: кнопка «⌨» + аппаратный Tab = org-cycle, S-036 §17) —
+  закрыт 2026-12-11: «принимаю» + итоговая редакция по отменам владельца
+  (шевроны/кнопка Tab/свайп-свёртка отменены) — [T-378](tasks/T-378-outline-fold-button-keyboard.md).
 
 - **T-377** (outline C-v jump-return, stale-layout доводка страницы, S-058) —
   закрыт 2026-12-11: подтверждение владельца «теперь C-v/M-v работает

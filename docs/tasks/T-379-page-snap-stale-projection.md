@@ -1,7 +1,8 @@
 # T-379: Outline/списки — C-v залипает (snap-back по stale-проекции, устранение зависимости)
 
 - **ID:** T-379
-- **Статус:** `in-progress`
+- **Статус:** `done` — 2026-12-11: владелец «работает. закрывай.» (круг 2,
+  прямой tween без snap; debug ui.page.debug/Log.i снят при закрытии — N8)
 - **Milestone:** вне milestone (дефект dogfood владельца, сборка `8eb3475`)
 - **Связь со спецификацией:** S-058 FR-3 (страницы C-v/M-v); продолжение T-377
 - **Обоснование выбора движка:** `не применимо` — арифметика скролла списков.
@@ -132,4 +133,5 @@ S–M (1 файл + тесты; shared-код — подсеть).
 | 2026-12-11 | Создано по dogfood владельца (C-v залипает, 8eb3475); root-cause: stale-layout snap-back пережил T-377; решение — snap из before-снимка + consumed |
 | 2026-12-11 | Круг 1 (primary qwen4-max): snapCutPx + animateScrollPage без post-animation layoutInfo; PageScrollTest 19/19, outline 95/95, Maestro 11/11. Ревью PASS 0/0/1 (minor закрыт); AgendaCursorFocusTest зелёный. Оговорка N2: Robolectric не воспроизводит device-stale |
 | 2026-12-11 | Dogfood 19a3dc1: НЕ ПОМОГЛО — залипает; при открытой IME «вниз, потом вверх». Замеры на эмуляторе (pageDown_realRender_series): серия ровная (16 строк/нажатие) — устройство отличается; урок методики: Thread.sleep не двигает тест-клок Compose (кадры шагать mainClock.advanceTimeBy) |
-| 2026-12-11 | Круг 2 (primary qwen4-max; причина: спека — решение владельца «как в Emacs, всегда вниз»): страница — короткая ПРЯМАЯ анимация (tween 100 мс, LinearEasing) по дистанции «средняя высота × (полные строки − 2)», snap-back УДАЛЁН; snapPageEdge/snapCutPx/distancePx/rowsDistancePx удалены; debug ui.page.debug оставлен до dogfood. Мгновенный scrollToItem отклонён внутри круга (краш «performMeasureAndLayout during measure layout» внутри кадра). Процесс: reviewer/architect — наследование модели основной сессии (поле model убрано). Гейт: JVM 8/8 + outline 95/95, instrumented OutlineScreenTest + AgendaCursorFocusTest, Maestro 11/11. Дельта-ревью PASS 0/0/2 ([отчёт](../reviews/T-379-page-snap-stale-review.md)): minor-2/3 (документарные) закрыты; N8 (debug — снять после dogfood), N9 (device-залипание не воспроизводится на эмуляторе — подтверждение только dogfood владельца) |
+| 2026-12-11 | Круг 2 (primary qwen4-max; причина: спека — решение владельца «как в Emacs, всегда вниз»): страница — короткая ПРЯМАЯ анимация (tween 100 мс, LinearEasing) по дистанции «средняя высота × (полные строки − 2)», snap-back УДАЛЁН; snapPageEdge/snapCutPx/distancePx/rowsDistancePx удалены. Мгновенный scrollToItem отклонён (краш внутри кадра). Гейт: JVM 8/8 + outline 95/95, instrumented, Maestro 11/11; ревью PASS 0/0/2 ([отчёт](../reviews/T-379-page-snap-stale-review.md)), minor закрыты. Процесс: reviewer/architect — наследование модели основной сессии |
+| 2026-12-11 | **ЗАКРЫТО: владелец «работает. закрывай.»** (AC-1…AC-5 по dogfood). Debug `ui.page.debug` + `Log.i("T379")` снят (N8), JVM зона зелёная после снятия |
