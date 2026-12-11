@@ -1,7 +1,9 @@
 package com.example.andromacs.ui.keys
 
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -123,5 +125,75 @@ class PageScrollTest {
         assertNull(PageScroll.clampIndex(cursorIndex = -1, visibleRowIndices = listOf(1, 2), down = true))
         assertNull(PageScroll.clampIndex(cursorIndex = 4, visibleRowIndices = emptyList(), down = true))
         assertNull(PageScroll.clampIndex(cursorIndex = 4, visibleRowIndices = emptyList(), down = false))
+    }
+
+    // --- snapCutPx: доводка из снимка ДО анимации + consumed (T-379) --------
+
+    private data class FakeItem(
+        override val index: Int,
+        override val offset: Int,
+        override val size: Int,
+    ) : LazyListItemInfo {
+        override val key: Any get() = index
+        override val contentType: Any? get() = null
+    }
+
+    private fun items(vararg sizes: Int): List<LazyListItemInfo> {
+        var at = 0
+        return sizes.mapIndexed { index, size ->
+            FakeItem(index = index, offset = at, size = size).also { at += size }
+        }
+    }
+
+    private fun uniform(count: Int, size: Int): List<LazyListItemInfo> =
+        items(*IntArray(count) { size })
+
+    @Test
+    fun snapCut_down_snapsBackOnlyTheCutPartOfTheTopRow() {
+        // 10 строк по 100 px, страница 850 px: строка 8 срезана на 50 px —
+        // доводка −50 (верхний край выравнивается на строку 8).
+        assertEquals(-50f, PageScroll.snapCutPx(uniform(10, 100), consumed = 850f, viewportStartOffset = 0), 0.01f)
+    }
+
+    @Test
+    fun snapCut_down_alignedOrFullyVisibleRow_isNoOp() {
+        // Строка 8 ровно у края — доводить нечего.
+        assertEquals(0f, PageScroll.snapCutPx(uniform(10, 100), consumed = 800f, viewportStartOffset = 0), 0.01f)
+        // С contentPadding (start=−21): consumed=821 → строка 8 ровно на
+        // −21 = start → cut=0 → 0.
+        assertEquals(0f, PageScroll.snapCutPx(uniform(10, 100), consumed = 821f, viewportStartOffset = -21), 0.01f)
+        // А consumed=820 (на 1 px меньше): край −21 внутри строки 7
+        // ([−120,−20]) — доводка −99 до её границы (верхняя строка целая).
+        assertEquals(-99f, PageScroll.snapCutPx(uniform(10, 100), consumed = 820f, viewportStartOffset = -21), 0.01f)
+    }
+
+    @Test
+    fun snapCut_up_isNoOp_newTopRowIsOutsideSnapshot() {
+        // Вверх: новая первая строка — выше снимка (неизвестна) — доводки нет,
+        // ошибочный snap-back невозможен.
+        assertEquals(0f, PageScroll.snapCutPx(uniform(10, 100), consumed = -850f, viewportStartOffset = 0), 0.01f)
+    }
+
+    @Test
+    fun snapCut_beyondSnapshotOrZero_isNoOp() {
+        assertEquals(0f, PageScroll.snapCutPx(uniform(10, 100), consumed = 5000f, viewportStartOffset = 0), 0.01f)
+        assertEquals(0f, PageScroll.snapCutPx(uniform(10, 100), consumed = 0f, viewportStartOffset = 0), 0.01f)
+        assertEquals(0f, PageScroll.snapCutPx(emptyList(), consumed = 100f, viewportStartOffset = 0), 0.01f)
+    }
+
+    @Test
+    fun snapCut_neverExceedsTheCutRowSize_staleProjectionImpossible() {
+        // Высокие строки: страница 900 px, строка 500 px — доводка 400
+        // (< 500 по построению). Stale-проекция прежнего кода давала cut ≈ 900
+        // (откат на страницу) — здесь такое значение невозможно.
+        val snap = PageScroll.snapCutPx(items(500, 500, 500), consumed = 900f, viewportStartOffset = 0)
+        assertEquals(-400f, snap, 0.01f)
+        assertTrue(kotlin.math.abs(snap) < 500f)
+    }
+
+    @Test
+    fun snapCut_smallConsumedAtBottom_snapsOnlyThatPart() {
+        // Край списка: анимация потребила лишь 30 px (кламп) — доводка −30.
+        assertEquals(-30f, PageScroll.snapCutPx(uniform(10, 100), consumed = 30f, viewportStartOffset = 0), 0.01f)
     }
 }

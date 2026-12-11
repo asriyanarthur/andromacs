@@ -852,7 +852,7 @@ class AgendaCursorFocusTest {
         }
         focusAgenda()
         val listBounds = composeRule.onNodeWithTag("agenda-list").fetchSemanticsNode().boundsInRoot
-        // Верхний content-padding списка (зона паддинга видима, snapPageEdge).
+        // Верхний content-padding списка (зона паддинга видима, PageScroll.snapCutPx (T-379)).
         val padTop = composeRule.onNodeWithTag("agenda-day-$today")
             .fetchSemanticsNode().boundsInRoot.top - listBounds.top
 
@@ -907,7 +907,7 @@ class AgendaCursorFocusTest {
         // Ревью T-352 D-9: кламп не «слишком рано» — строка перед point не
         // должна быть ЦЕЛИКОМ в контент-viewport (сразу после C-v, до M-v).
         // Верхний край контента = listTop + contentPadding: срезанная строка
-        // после snap живёт в зоне паддинга (snapPageEdge); padTop меряем по
+        // после snap живёт в зоне паддинга (PageScroll.snapCutPx (T-379)); padTop меряем по
         // заголовку дня на нулевом скролле.
         val prevNodes = composeRule.onAllNodesWithTag(rowTagOfLine(clampedLine - 1))
             .fetchSemanticsNodes()

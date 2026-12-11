@@ -71,7 +71,7 @@ object PageScroll {
 
     /**
      * Какие видимые строки годятся для клампинга курсора. Вниз: все видимые —
-     * верхний край выровнен по строке ([snapPageEdge]). Вверх: только ЦЕЛИКОМ
+     * верхний край выровнен по строке ([PageScroll.snapCutPx]). Вверх: только ЦЕЛИКОМ
      * видимые — нижняя строка может быть срезана (как в Emacs), курсор на
      * «одном пикселе строки» не ставим.
      */
@@ -82,6 +82,38 @@ object PageScroll {
     ): List<Int> = visible
         .filter { down || it.offset + it.size <= viewportEndOffset }
         .map { it.index }
+
+    /**
+     * Доводка окна до границы строки — из снимка видимых строк ДО анимации и
+     * ФАКТИЧЕСКИ потреблённого смещения [consumed] (его возвращает
+     * `animateScrollBy`). Без чтения `layoutInfo` после анимации: под
+     * нагрузкой проекция stale → «доводка» откатывала окно на страницу
+     * (T-377 снизил, но не устранил; dogfood T-379: одиночные C-v залипают,
+     * частая серия пробивает — она отменяет ошибочный snap-back).
+     *
+     * Строка j после скролла: `offset(j) − consumed`. Первая строка,
+     * пересекающая верхний край ([viewportStartOffset]), если срезана сверху
+     * (cut > 0) — возвращаем докрутку назад на cut. `cut < size` по
+     * построению (строка пересекает край). Строки вне снимка (вверх за край /
+     * вниз за страницу) неизвестны → 0f: ошибочный snap-back невозможен.
+     * Цена: M-v вверх обычно без доводки (верхняя строка может остаться
+     * срезанной — как нижняя в Emacs).
+     */
+    fun snapCutPx(
+        visible: List<LazyListItemInfo>,
+        consumed: Float,
+        viewportStartOffset: Int,
+    ): Float {
+        if (consumed == 0f) return 0f
+        for (item in visible) {
+            val newOffset = item.offset - consumed
+            if (newOffset + item.size > viewportStartOffset) {
+                val cut = viewportStartOffset - newOffset
+                return if (cut > 0f) -cut else 0f
+            }
+        }
+        return 0f
+    }
 
     /**
      * Клампинг курсора после страницы (S-058 FR-3, Emacs `scroll-up-command`):
@@ -115,7 +147,9 @@ object PageScroll {
  * считается по строкам.
  *
  * Emacs листает целыми строками: пиксельная прокрутка может срезать верхнюю
- * строку, поэтому окно доводится до её границы ([snapPageEdge], несколько px).
+ * строку, поэтому окно доводится до её границы ([PageScroll.snapCutPx],
+ * несколько px — по снимку ДО анимации, без stale-проекции; T-379).
+ * M-v вверх обычно без доводки: новая верхняя строка вне снимка.
  */
 suspend fun LazyListState.animateScrollPage(
     down: Boolean,
@@ -130,41 +164,21 @@ suspend fun LazyListState.animateScrollPage(
         PageScroll.distancePx(info.viewportEndOffset - info.viewportStartOffset, rows.size)
     }
     if (distance <= 0f) return
-    val before = firstVisibleItemIndex to firstVisibleItemScrollOffset
-    animateScrollBy(if (down) distance else -distance)
-    val after = firstVisibleItemIndex to firstVisibleItemScrollOffset
+    // T-379: доводка считается из снимка ДО анимации и фактически
+    // потреблённого смещения — layoutInfo после анимации НЕ читается
+    // (stale-проекция под нагрузкой откатывала окно на страницу: T-377
+    // снизил, но не устранил; dogfood — C-v залипает).
+    val beforeVisible = info.visibleItemsInfo
+    val viewportStart = info.viewportStartOffset
+    val consumed = animateScrollBy(if (down) distance else -distance)
     // Край списка: окно не сдвинулось — доводить нечего (иначе M-v у начала
     // списка «подталкивал» бы список вниз).
-    if (after == before) return
-    snapPageEdge()
+    if (consumed == 0f) return
+    val snap = PageScroll.snapCutPx(beforeVisible, consumed, viewportStart)
+    if (snap != 0f) animateScrollBy(snap)
     // T-377: гарантируем свежую проекцию на выходе — pageCursor клампит point
     // по видимым строкам сразу после страницы.
     withFrameNanos { }
-}
-
-/**
- * Доводка окна до границы строки после страницы (Emacs листает строками):
- * верхний край окна всегда начинается с ЦЕЛОЙ строки — срезанная строка
- * сверху докручивается обратно (несколько px). Нижняя строка может остаться
- * срезанной — как в Emacs (там её подрезает mode line).
- */
-private suspend fun LazyListState.snapPageEdge() {
-    // T-377 (dogfood: C-v «прыгает и обратно возвращается»): layoutInfo может
-    // отставать от завершённой анимации на кадр (нагрузка IME/рекомпозиций на
-    // устройстве). Stale-проекция даёт first.offset строки ПРЕДЫДУЩЕЙ страницы
-    // → cut ≈ высоте страницы → «доводка» откатывала окно на страницу назад;
-    // второе нажатие подряд отменяло snap-back (отсюда «дважды помогает»).
-    // Ждём свежий кадр и не доводим больше высоты срезанной строки.
-    withFrameNanos { }
-    val info = layoutInfo
-    val first = info.visibleItemsInfo.firstOrNull() ?: return
-    // Верхний видимый край — `viewportStartOffset` (он равен −contentPadding.top:
-    // контент в зоне верхнего отступа остаётся видимым — документация Compose
-    // LazyListLayoutInfo). offset 0 — это позиция ПЕРВОЙ строки списка у
-    // начала, а не край: доводка по нему оставляла бы над первой целой строкой
-    // 8 dp «хвоста» предыдущей. Разбор — в отчёте ревью (D-9, не дефект).
-    val cut = info.viewportStartOffset - first.offset
-    if (cut > 0 && cut < first.size) animateScrollBy(-cut.toFloat())
 }
 
 /**

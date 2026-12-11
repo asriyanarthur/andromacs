@@ -2733,4 +2733,31 @@ class OutlineScreenRobolectricTest {
         composeRule.onNodeWithTag("outline-quick-item-outline-hide-suball", useUnmergedTree = true)
             .assertDoesNotExist()
     }
+
+    @Test
+    fun pageDown_neverSticks_reachesEndOfLongList() {
+        // T-379 (dogfood: C-v залипает на overview): 25 одиночных C-v на 150
+        // заголовках — окно монотонно вперёд и достигает конца списка.
+        // Stale-snap-back прежнего кода возвращал окно назад (залипание).
+        val lines = List(150) { index -> "* H$index" }
+        val doc = parseDocument(lines, "long.org")
+        val listState = LazyListState()
+        composeRule.setContent {
+            LoadedOutline(
+                document = doc,
+                rawText = lines.joinToString("\n"),
+                listState = listState,
+            )
+        }
+        composeRule.waitForIdle()
+        var lastIndex = 0
+        repeat(25) { step ->
+            performKeyInput(KeyCode.V, ctrl = true)
+            composeRule.waitForIdle()
+            val current = listState.firstVisibleItemIndex
+            assertTrue("шаг $step: окно не откатилось ($current < $lastIndex)", current >= lastIndex)
+            lastIndex = current
+        }
+        assertTrue("25 страниц достигают конца 150 строк, залипания нет", lastIndex > 100)
+    }
 }
