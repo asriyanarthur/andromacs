@@ -35,7 +35,7 @@
   ([гейт T-369](tasks/T-369-m86-gate.md): connected 541/541, Maestro 46/46 флоу; ревью 2 круга
   [0/2/12 → 0/1/5](reviews/M86-S-065-review.md), закрыты), деплой — [реестр](history/deployments.md); [архив](history/milestones/M86.md). R-DEBT = 0.
 - **T-376…T-379 — ЗАКРЫТЫ 2026-12-11:** оконный редактор листается чанками, widen рецентрирует каретку, occur/прыжки остаются внутри сужения (включая partial-EGV); outline — «⌨» + аппаратный Tab; C-v/M-v — без залипания/snap-back. Подробности — [BACKLOG](BACKLOG.md) (закрытые указатели) и task-файлы.
-- **P-010 (Outline в компоновке редактора) — `proposed`:** [пропозал](proposals/P-010-outline-editor-chrome.md) освобождает верх от TopAppBar/action row и переносит статус, ⌨/✎/⤢, сужение и mark в нижнюю mode line; решения владельца ожидаются, кода/активной задачи нет. Последний деплой — [реестр](history/deployments.md).
+- **P-010 — `accepted` («ок» 2026-12-11), [T-380](tasks/T-380-outline-status-line.md) `todo`:** [пропозал](proposals/P-010-outline-editor-chrome.md) освобождает верх outline от TopAppBar/action row и переносит статус, ⌨/✎/⤢, сужение и mark в нижнюю mode line; S-043/S-036/S-020/S-019 обновлены, реализация — по отдельной команде. Последний деплой — [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)
 
