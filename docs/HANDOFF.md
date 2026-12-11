@@ -1,4 +1,4 @@
-# HANDOFF — точка возобновления (2026-12-11; **T-378 РЕАЛИЗОВАНО** (кнопка свёртки строки + «⌨» + глобальная свёртка в быстрой панели), ревью PASS 0/0/2, гейт зелёный, ожидает dogfood; T-376 ожидает dogfood (п.3 подтверждён); T-377 ЗАКРЫТ; R-DEBT = 2; деплой `2417796` — реестр; контур остановлен в конце блока; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
+# HANDOFF — точка возобновления (2026-12-11; **T-378 круг 2 РЕАЛИЗОВАН** по dogfood-фидбеку: шевроны строк ОТМЕНЕНЫ владельцем (визуальный шум), вместо них кнопка Tab = org-cycle на point + аппаратный Tab; «⌨» и быстрая панель сохранены; гейт зелёный, дельта-ревью + dogfood ожидают; T-376 ожидает dogfood (п.3 подтверждён); T-377 ЗАКРЫТ; R-DEBT = 2; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
 > [BACKLOG.md](BACKLOG.md). **Активных milestone нет.**
@@ -7,18 +7,18 @@
 > обнаруживается; одиночный тап = point по S-061), клавиатура поднималась
 > только тапом по зазорам списка (S-058 FR-2) — при полном экране строк
 > зазоров нет. Правка [S-036 §17](specs/S-036-outline-tab-folding.md)
-> (FR-G1…G4, accepted по запросу владельца): кнопка «▸/▾» у строк с детьми
-> (слот 32 dp у всех строк), кнопка «⌨» в ряду действий
-> (showKeyboardFromTap, P-003), QUICK_OUTLINE += org-show-suball /
-> outline-hide-suball. Реализация `18d75f5`, docs `2417796`; гейт:
-> Robolectric outline 96/96 (+7), MxCommandsTest 44/44, instrumented
-> outline-классы, Maestro 11/11 + новый 30c (трассировка R-TRACE; финальное
-> состояние demo.org развёрнуто — безопасно для 111), visual light/dark;
-> ревью [PASS 0/0/2](reviews/T-378-outline-fold-button-review.md)
-> (статическое: shell ревьюера запрещён; minor-1 гонка BACK с холодным
-> Gboard закрыт inputText-синхронизацией по testing-flaky п.25, minor-2
-> контракт). Dogfood-чек-лист 6 пунктов — в task-файле; статус in-progress
-> до «принимаю».
+> (FR-G, accepted по запросам владельца). Круг 1 (шевроны «▸/▾» + слот
+> 32 dp) ОТМЕНЁН владельцем по догфуду («визуальный шум», «как в Emacs»).
+> **Итог (круг 2):** строки без шевронов/отступов (FR-A1); кнопка «Tab»
+> в ряду действий = org-cycle на строке под point (`foldAtPoint`, лист —
+> no-op), KeyCode.TAB привязан в keymap outline → org-cycle (аппаратный
+> Tab = кнопка); кнопка «⌨» (showKeyboardFromTap, P-003); QUICK_OUTLINE
+> += org-show-suball / outline-hide-suball. Гейт круга 2: Robolectric
+> outline 95/95, MxCommandsTest 44/44, instrumented outline-классы,
+> Maestro 11/11 + 30c (point+Tab), visual light/dark; ревью круга 1
+> [PASS 0/0/2](reviews/T-378-outline-fold-button-review.md), дельта-ревью
+> круга 2 — там же. Dogfood-чек-лист 6 пунктов — в task-файле; статус
+> in-progress до «принимаю».
 > **T-376 (вне milestone)** реализовано 2026-12-11 кругом 1 (primary
 > qwen4-max): chunked-scroll оконного редактора + рецентр widen +
 > auto-widen прыжка вне сужения —

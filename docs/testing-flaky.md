@@ -433,3 +433,16 @@
       `adb shell am force-stop com.google.android.inputmethod.latin` перед
       прогоном; в instrumented — performTouchInput по узлу поля (поле выше
       IME в тест-окне).
+42. **Maestro: `selected`/`containsDescendants`+`selected` не видят Compose-строку
+    (T-378, 2026-12-11).** Семантика `selected = true` (point строки outline,
+    S-061) на Column строки в матчерах Maestro не находится: ни compound
+    `text+selected` (selected на контейнере, текст на дочернем узле), ни
+    `containsDescendants+selected` — extendedWaitUntil падает по таймауту,
+    хотя point реально установлен (флоу без ожидания проходит).
+    - Обход: НЕ ждать point селекторами; разнести установку point (тап строки)
+      и зависимое действие по шагам флоу — между ними другие шаги (секунды)
+      гасят double-tap timeout (~300 мс) onClick строки (30c: point в шаге 3,
+      Tab — в шаге 5, между ними клавиатура).
+    - Родственно: testTag как `id` требует `semantics { testTagsAsResourceId =
+      true }` (Maestro core-selectors) — глобально не включён, id-селекторы
+      по тегам строк не использовать.
