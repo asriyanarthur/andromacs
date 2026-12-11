@@ -1,40 +1,33 @@
-# HANDOFF — точка возобновления (2026-12-11; T-375 ЗАКРЫТ — иконка icon3 + «Andromacs», ждёт dogfood; T-374 заменён; T-368 ЗАКРЫТ; M86: T-369 гейт СТАРТОВАН; контур запущен)
+# HANDOFF — точка возобновления (2026-12-11; T-369 — ГЕЙТ M86 ПРОЙДЕН, деплой, ЖДЁТ DOGFOOD; T-375 ждёт dogfood; контур остановлен в конце блока)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
-> [BACKLOG.md](BACKLOG.md). **Приоритет — M86
-> [T-369](tasks/T-369-m86-gate.md)** (гейт M86: Maestro-флоу, полный гейт,
-> ревью пакета, деплой, dogfood; спека [S-065](specs/S-065-occur-edit-mode.md)):
-> реализация пакета закончена — T-366 `ad7002a`, T-367 `11c8ac5`,
-> T-368 `d00779e`. **Старт T-369 дан 2026-12-11** — команда владельца «сожми
-> контекст и приступи к следующей задаче из тех которые можно взять»; гейт
-> идёт сразу после T-375.
-> **T-375 ЗАКРЫТ 2026-12-11** (код `d3c7ef0`, docs `ef3d20a`, 1 круг; вне
-> milestone — команда владельца «возьми andromacs-icon3.svg … andromacs с
-> большой буквы в списке приложений»): adaptive icon — робот Android с
-> emacs-значком (2 vector-слоя), `app_name` = «Andromacs», `LauncherIconTest`
-> 4/4, check.sh SUCCESS. **Ждёт AC-4 — подтверждения внешнего вида** (чек-лист
-> [T-375](tasks/T-375-app-icon-v3-andromacs-label.md)). Заменяет T-374 (код
-> `412fcd0`, icon2 — закрыт без подтверждения). **APK в папке владельца —
-> `d3c7ef0`**: код M86 (T-366…T-368) + T-374/T-375; полный гейт T-369 ещё не шёл.
-> **T-368 ЗАКРЫТ 2026-12-11** (код `d00779e`, docs `7e861c1`, 1 круг):
-> apply occur-edit — резолв цели в момент apply (буфер редактора / файл),
-> stale-токены (ревизия файла / счётчик правок буфера), all-or-nothing
-> guard, одна undo-запись пакета, перескан после отказа, M-x-квартет.
-> Проверки: `check.sh` SUCCESS (`:app` JVM 1549/0), OccurScreenTest 66/66,
-> регресс Occur + 11 editor-классов 191/191, Maestro 00/99/101 3/3, visual
-> light/dark; мутации 7/7 red→green. Ревью пакета — вход T-369.
-> Продуктовый деплой M86 (гейт + dogfood-чек-лист occur-edit) — на гейте
-> T-369; APK в папке владельца — с T-374 (сборка HEAD, код M86 уже внутри).
-> **M85 ЗАКРЫТ** ([архив](history/milestones/M85.md)), T-373 «принимаю»
-> (маркер EGV, [отчёт ревью](reviews/T-373-narrowed-yank-boundary-review.md)),
-> R-DEBT = 0. Отложенные D7/N2/N3 — в хвостах M85 (по запросу).
-> Контур (emulator-5554, демоны Gradle) **запущен** для гейта T-369;
-> остановить в конце рабочего блока (RAM-политика AGENTS.md); холодный старт —
-> `scripts/avd.sh start`.
+> [BACKLOG.md](BACKLOG.md). **Приоритет — dogfood M86**: владелец проверяет
+> чек-лист [T-369](tasks/T-369-m86-gate.md) § Dogfood (7 пунктов + нюансы
+> гейта) на сборке из [реестра](history/deployments.md); «принимаю» →
+> закрытие M86 (архив + отчёт пакета — заготовка в T-369), дефекты dogfood —
+> новые task-файлы. Другой активной задачи в BACKLOG нет.
+> **T-369 — гейт пройден 2026-12-11** (primary glm-5.4, 3 круга): флоу 111
+> (occur-edit: abort, apply в файл ×2, apply в буфер, undo-пакет, буфер после
+> сохранения); полный гейт на финальном коде `857a735`: check.sh SUCCESS
+> (`:app` JVM 1582/0), connected 541/541 (1 environmental IME п.30 — рерун
+> 108/108), Maestro 46/46 флоу, check-90 PASS, перф (docs/11), visual
+> light/dark. Ревью пакета R-REVIEW-IND — 2 круга:
+> [0/2/12](reviews/M86-S-065-review.md) →
+> [0/1/5](reviews/M86-S-065-review-round2.md), закрыты (`68883c6`,
+> `fb2efdc`); отложено — OQ-S065-4…7.
+> **Наблюдение D-1 (не M86, предсуществующее):** после возврата из `*Occur*`
+> в редактор поле не в фокусе при видимой клавиатуре — ввод не доходит до
+> тапа по полю; то же при входе в редактор из outline. Исправление —
+> отдельная задача слоя ввода (S-060/T-329); сообщено владельцу.
+> **T-375 ЗАКРЫТ 2026-12-11** (код `d3c7ef0`): иконка icon3 + имя «Andromacs»;
+> ждёт AC-4 — подтверждения внешнего вида
+> ([T-375](tasks/T-375-app-icon-v3-andromacs-label.md)).
+> **M85 ЗАКРЫТ** ([архив](history/milestones/M85.md)), T-373 «принимаю».
+> Контур (оба AVD, adb, демоны Gradle) **остановлен** в конце рабочего блока
+> (RAM-политика AGENTS.md); холодный старт — `scripts/avd.sh start`.
 > Конфиг агентов: primary и architect/reviewer — glm-5.4 на Zhipu
-> (`zhipuai-coding-plan`, без #high — дефолтный reasoning), architect steps 30;
-> explore/general — deepseek-v4.1-flash на alibaba-token-plan (у Zhipu
-> DeepSeek нет); qwen исключён (решение владельца 2026-12-10).
+> (`zhipuai-coding-plan`), architect steps 30; explore/general —
+> deepseek-v4.1-flash на alibaba-token-plan; qwen исключён.
 
 ## Где мы
 
@@ -62,17 +55,15 @@
   (dogfood п.1–7 + T-370/T-371/T-372 подтверждены): T-361…T-365,
   гейт 486/0 + Maestro 45/45, ревью 0/7/8 закрыто (`40ca4ff`) —
   [архив](history/milestones/M85.md).
-- **M86 (occur-edit, S-065/ADR-0026) — в работе, код пакета готов:**
-  **T-366 ядро закрыт** (`ad7002a`): `OccurEditState`, `planApply` (guard
-  all-or-nothing по snapshot-тексту, носитель цели — EditorBuffer, один
-  проход replaceRanges), `rescanMatches`. **T-367 клавиши/UI/ввод закрыт**
-  (`11c8ac5`): режим OCCUR_EDIT, self-insert hook + целый коммит,
-  modeline/dirty, lifecycle; 60/60 instrumented. **T-368 apply закрыт**
-  (`d00779e`): `OccurEditApplier` (резолв цели, stale-токены, guard, одна
-  запись), `EditorViewModel.applyOccurEdits` (одна undo-запись пакета,
-  `editCount`), `OccurEditFileStore`/`MirrorOccurEditFileStore`,
-  асинхронный `ceaseEdit` + notice + перескан, M-x-квартет; OccurScreenTest
-  66/66. Далее **T-369** (гейт). Эталон — Emacs 31.1 `replace.el`.
+- **M86 (occur-edit, S-065/ADR-0026) — ГЕЙТ ПРОЙДЕН 2026-12-11, ждёт
+  dogfood:** T-366 `ad7002a`, T-367 `11c8ac5`, T-368 `d00779e`, гейт T-369
+  (флоу 111, полнота connected 541, Maestro 46 флоу / 47 прогонов). Ревью
+  пакета 2 круга: 0/2/12 → 0/1/5 — фиксы `68883c6` (резолв цели после
+  сохранения, кодпоинтный DEL, `buffer_dirty`, mark за текстом, abort в
+  полёте, точка после abort, `line_unsupported`, спаны dirty-строки, сдвиг
+  курсора, `save_error` только для записи) и `fb2efdc` (N1 — сдвиг курсора
+  при нескольких span'ах, KEEP_THEIRS, пара (row, col), точный диапазон
+  mark, движения по кодпоинтам). Эталон — Emacs 31.1 `replace.el`.
 - **T-375 (иконка icon3 + «Andromacs», вне milestone) — ЗАКРЫТ 2026-12-11,
   ждёт dogfood AC-4:** adaptive icon по SVG владельца `andromacs-icon3.svg`
   (робот с emacs-значком, 2 vector-слоя, safe-зона ⌀66dp), `app_name` =
@@ -82,19 +73,15 @@
 
 ## Следующие шаги (порядок)
 
-1. **T-369 (гейт M86)** — **стартовал 2026-12-11** (команда владельца);
-   статус и ход — в [T-369](tasks/T-369-m86-gate.md) § История: (а) новый Maestro-флоу
-   occur-edit (следующий свободный номер — 111; механика «M-x
-   occur-edit-mode → `inputText` → M-x occur-cease-edit» проверена
-   одноразовым zz-флоу T-368 — матчеры и фильтр палитры в
-   [T-368 § Результат](tasks/T-368-occur-edit-apply.md)); (б) полный гейт:
-   `check.sh` → `connected-shard.sh` (полнота **533**) → Maestro шардингом
-   ×2 → check-90 → перф-замер (occur 1000 строк, правка 50, apply) →
-   visual; (в) независимое ревью пакета R-REVIEW-IND (вход — S-065 +
-   контракты T-366…T-368 + diff `ad7002a^..d00779e`); (г) деплой (сборка
-   после коммита → cp → sha256 → реестр) + dogfood-чек-лист 7 пунктов
-   (формулировки п.1/п.2 уточнены в T-368); (д) закрытие M86 (архив,
-   отчёт пакета).
+1. **Dogfood M86 (ждёт владельца):** чек-лист
+   [T-369](tasks/T-369-m86-gate.md) § Dogfood — 7 пунктов + нюансы гейта
+   (сохранённый буфер, аппаратная клавиатура, emoji, `buffer_dirty`, фокус
+   поля после возврата из `*Occur*`). «Принимаю» → архив
+   `docs/history/milestones/M86.md` (заготовка отчёта пакета — в T-369),
+   STATE/BACKLOG, milestone-строка M86 в таблице STATE (M81 → архив).
+   Дефект dogfood — новый task-файл (R-TASK). После закрытия M86 активных
+   задач нет — следующий milestone по слову владельца; кандидаты из ревью:
+   OQ-S065-4…7, D-1 (фокус поля), OQ-S062-2.
 2. Отложенные (по запросу): D7/N2/N3 T-373 (хвосты M85); OQ-S062-2,
    m-1/m-2(б)/T-2 ревью M84; наблюдения M83.
 3. Инфраструктурные хвосты: GPLv3-разбор (до публичного релиза), подпись
@@ -106,6 +93,28 @@
    `LauncherIconTest` (координаты исходника переживают масштаб/сдвиг).
 
 ## Подводные камни (проверено этой сессией)
+
+- **T-369 гейт — уроки:** (1) Ревьюер-субагент: первый запуск вернул текст
+  «сдался» без единого чтения кода (проверено по сессии:
+  `opencode api get /api/session/<id>/message` — 0 tool-call'ов); повтор с
+  action-first брифом и патчами НА ДИСКЕ (`build/review-m86/*.patch` +
+  индексы строк) сработал — отчёт субагента сверять с его сессией, не верить
+  тексту. (2) Maestro: `tapOn: point` при открытой клавиатуре попадает в
+  неё, а не в поле; `inputText` требует фокуса поля — тап по узлу (`id:
+  editor-text` / текст узла); `takeScreenshot` — только относительный путь
+  внутри папки вывода; `--only` матчит номер до первого `_` (`--only 00,zz`).
+  (3) Regex-диалог occur предзаполнен (`lastOccurQuery`) — `eraseText` перед
+  новым запросом. (4) Сборка «до фикса» для E2E red→green: `git stash -u` →
+  `git revert --no-commit <fix>` → `:app:assembleDebug` → `git revert
+  --abort` → `stash pop` (сверить хэш diff до/после). (5) Мутационный
+  контроль: мутант с `false &&` теряет smart cast и НЕ компилируется —
+  «red=[]» без проверки `BUILD FAILED`/XML ложен; всегда смотреть лог.
+  (6) MediaStore: 32 одноимённых снимка в Pictures → «Failed to build
+  unique file» (testing-flaky п.38; чистка в `connected-shard.sh`) —
+  приложение не может удалить файлы прошлой установки. (7) Поле редактора
+  не в фокусе после возврата с host-экрана (D-1): `adb shell input text` в
+  редактор не вставляет (путь IME без served-соединения), `input keyevent` —
+  вставляет; Maestro `inputText` работает после тапа по полю.
 
 - **T-375 icon3 — уроки:** (1) SVG → VectorDrawable: `<use>` выписывается
   повторно; `clipPath` → `<clip-path>` первым ребёнком `<group>`; группы НЕ
@@ -241,7 +250,8 @@
 - **performCyrillicChord в редакторе — no-op** (`view == null`, T-330):
   коммит-путь с окном модификаторов в instrumented — composeKeyInput
   CtrlLeft down/up + performTextInput (прецедент ClocktableScreenTest).
-- **EXPECTED_TOTAL connected = raw @Test** (533 после T-368: 486 M85 +
+- **EXPECTED_TOTAL connected = raw @Test** (541 после T-369: 533 + 1
+  перф-проба + 4 + 3 OccurScreenTest фикс-кругов; было 533 после T-368: 486 M85 +
   17 T-367 + 15 dogfood-фиксы + 8 T-373 + 1 синтетический m4 + 6 T-368):
   assume-skip
   rust-пробы входит в OK-счёт без точки; «дельта raw/прогон» прошлых
@@ -289,8 +299,9 @@
 - JVM: `./gradlew :app:testDebugUnitTest :core:keys:test :core:editor:test
   :core:emacs:test :core:parser:test`; Rust: `(cd rust/org-parser && cargo test)`.
 - Полный гейт — `scripts/check.sh` + `scripts/connected-shard.sh`
-  (полнота **533** = raw @Test; EXPECTED_TOTAL в скрипте) + Maestro
-  шардингом ×2 (45 флоу, включая 110 TC-7; T-369 добавляет флоу occur-edit).
+  (полнота **541** = raw @Test; EXPECTED_TOTAL в скрипте; скрипт чистит
+  снимки визуальных тестов — testing-flaky п.38) + Maestro шардингом ×2
+  (46 флоу, 47 прогонов с 00; 110 TC-7, 111 TC-6 occur-edit).
 - Instrumented точечно: `-Pandroid.testInstrumentationRunnerArguments.class=<FQCN>`;
   OccurScreenTest (66) + 11 editor-классов = 191 за ~4 м 20 с (T-368);
   тесты редактора — 12 классов, ключи

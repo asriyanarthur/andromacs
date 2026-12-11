@@ -7,25 +7,23 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-11 (T-375 — иконка icon3 + имя «Andromacs», деплой; T-368 закрыт — occur-edit apply; M86: T-366/T-367/T-368 закрыты, далее T-369 гейт).
+> Дата последнего обновления: 2026-12-11 (T-369 — гейт M86 пройден, ревью пакета 2 круга, деплой; ждёт dogfood; T-375 — иконка icon3 + имя «Andromacs», ждёт dogfood).
 
 ## Сейчас
 
 - **M84 закрыт 2026-12-10 (dogfood п.1–7, «все работает, закрывай задачу»):** S-062,
   T-355/T-356 + T-359 + дефект dogfood [T-360](tasks/T-360-agenda-picker-keyboard-restore.md); гейт — [T-357](tasks/T-357-m84-gate.md), [архив](history/milestones/M84.md).
 - **M79 закрыт 2026-12-07 («ок»):** S-058 — [архив](history/milestones/M79.md), [ревью](reviews/M79-M80-keys-isearch-review.md).
-- **M80 закрыт 2026-12-08 («работает»/«подтверждаю»):** mark/kill-ring S-059
-  (T-314…T-324) + дефект dogfood [T-335](tasks/T-335-yank-narrowed-crash.md) —
-  [архив](history/milestones/M80.md); гейт [T-336](tasks/T-336-m80-gate.md).
+- **M80 закрыт 2026-12-08 («работает»/«подтверждаю»):** mark/kill-ring S-059 (T-314…T-324)
+  + дефект dogfood [T-335](tasks/T-335-yank-narrowed-crash.md) — [архив](history/milestones/M80.md); гейт [T-336](tasks/T-336-m80-gate.md).
 - **M81 закрыт 2026-12-08 (dogfood п.1–7 все подтверждены):** единый слой
   ввода S-060 (P-006 фаза A) — [архив](history/milestones/M81.md); дефекты
   T-333/T-334 закрыты, ревью — [пакет](reviews/M81-S-060-input-layer-review.md),
   [дельты](reviews/T-333-T-334-round3-review.md).
 - **M83 закрыт 2026-12-10 (dogfood п.1–7, «принимаю оба, закрывай»):** S-061,
   T-351…T-354; гейт/деплой `87146e4` ([T-354](tasks/T-354-m83-gate.md)) — [архив](history/milestones/M83.md).
-- **M82 закрыт 2026-12-10 (dogfood п.1–7 все подтверждены):** P-008,
-  T-347…T-350 + T-358; гейт/деплой `52e633f` (T-349) — [архив](history/milestones/M82.md);
-  спека [S-063](specs/S-063-emacs-always-on.md), [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md).
+- **M82 закрыт 2026-12-10 (dogfood п.1–7 все подтверждены):** P-008, T-347…T-350 + T-358;
+  гейт/деплой `52e633f` (T-349) — [архив](history/milestones/M82.md); спека [S-063](specs/S-063-emacs-always-on.md), [ADR-0024](adr/0024-emacs-mandatory-and-always-on.md).
 - **Процесс (T-296, T-318…T-320):** быстрый режим убран (T-320) — тесты
   задачи обязательны, полный гейт — на пакет и по запросу; R-REVIEW-IND;
   субагенты разрешены; маршрутизация — R-DELEG/R-ESC/R-VARIANT/R-CTX/
@@ -34,7 +32,9 @@
   (шардинг ×2); ревью 0/2/12 — M-1/M-2 закрыты ([отчёт](reviews/P-007-test-speedup-review.md));
   T-343: Robolectric — канон (79 JVM, connected 2 IME-теста; 506 → 427).
 - **M85 закрыт 2026-12-10 (dogfood п.1–7 подтверждён, «сработало, оба пункта»/«все работает»):** multiple-cursors S-064/ADR-0025, T-361…T-365 + дефекты dogfood T-370 (`C-x C-s`)/T-371 (выделения)/T-372 (тач)/T-373 (сужение EGV, пост-закрытие, «принимаю») — [архив](history/milestones/M85.md); гейт [T-365](tasks/T-365-m85-gate.md) (486/0, Maestro 45/45, перф 1.2), ревью 0/7/8 закрыты (`40ca4ff`); T-373 — 4 круга ревью PASS ([отчёт](reviews/T-373-narrowed-yank-boundary-review.md)). R-DEBT = 0.
-- **S-065 occur-edit (M86) — в работе:** [T-366](tasks/T-366-occur-edit-core.md) ядро (`ad7002a`), [T-367](tasks/T-367-occur-edit-keys-ui.md) клавиши/UI/ввод (`11c8ac5`) и [T-368](tasks/T-368-occur-edit-apply.md) apply (`d00779e`: буфер/файл, stale-токены, undo-пакет, M-x-квартет; OccurScreenTest 66/66) закрыты; [T-369](tasks/T-369-m86-gate.md) гейт todo. R-DEBT = 0.
+- **S-065 occur-edit (M86) — гейт пройден 2026-12-11, ЖДЁТ DOGFOOD:** T-366…T-369
+  ([гейт T-369](tasks/T-369-m86-gate.md): connected 541/541, Maestro 46/46 флоу; ревью 2 круга
+  [0/2/12 → 0/1/5](reviews/M86-S-065-review.md), закрыты); деплой — [реестр](history/deployments.md). R-DEBT = 1.
 - **T-375 иконка icon3 + «Andromacs» (вне milestone) — реализована 2026-12-11:** робот с emacs-значком (2 vector-слоя), имя с заглавной; ждёт подтверждения внешнего вида (AC-4 dogfood) — [T-375](tasks/T-375-app-icon-v3-andromacs-label.md) (заменяет T-374).
 - **Последний деплой:** [реестр](history/deployments.md).
 
