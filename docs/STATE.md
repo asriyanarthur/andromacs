@@ -7,7 +7,7 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-11 (T-369 — гейт M86 пройден, ревью пакета 2 круга, деплой; ждёт dogfood; T-375 — иконка icon3 + имя «Andromacs», ждёт dogfood; T-376 создана).
+> Дата последнего обновления: 2026-12-11 (M86 ЗАКРЫТ — dogfood «принимаю догфуд»; T-375 AC-4 подтверждён; T-376 создана, todo).
 
 ## Сейчас
 
@@ -31,11 +31,11 @@
   (шардинг ×2); ревью 0/2/12 — M-1/M-2 закрыты ([отчёт](reviews/P-007-test-speedup-review.md));
   T-343: Robolectric — канон (79 JVM, connected 2 IME-теста; 506 → 427).
 - **M85 закрыт 2026-12-10 (dogfood п.1–7 подтверждён, «сработало, оба пункта»/«все работает»):** multiple-cursors S-064/ADR-0025, T-361…T-365 + дефекты dogfood T-370 (`C-x C-s`)/T-371 (выделения)/T-372 (тач)/T-373 (сужение EGV, пост-закрытие, «принимаю») — [архив](history/milestones/M85.md); гейт [T-365](tasks/T-365-m85-gate.md) (486/0, Maestro 45/45, перф 1.2), ревью 0/7/8 закрыты (`40ca4ff`); T-373 — 4 круга ревью PASS ([отчёт](reviews/T-373-narrowed-yank-boundary-review.md)). R-DEBT = 0.
-- **S-065 occur-edit (M86) — гейт пройден 2026-12-11, ЖДЁТ DOGFOOD:** T-366…T-369
+- **M86 (S-065 occur-edit) — ЗАКРЫТ 2026-12-11 (dogfood п.1–7 «принимаю догфуд»):** T-366…T-369
   ([гейт T-369](tasks/T-369-m86-gate.md): connected 541/541, Maestro 46/46 флоу; ревью 2 круга
-  [0/2/12 → 0/1/5](reviews/M86-S-065-review.md), закрыты); деплой — [реестр](history/deployments.md). R-DEBT = 1.
-- **T-375 иконка icon3 + «Andromacs» (вне milestone) — реализована 2026-12-11:** ждёт AC-4 dogfood (внешний вид) — [T-375](tasks/T-375-app-icon-v3-andromacs-label.md) (заменяет T-374).
-- **T-376 (создана 2026-12-11, todo, вне milestone):** оконный редактор — chunked-scroll (листание упирается в край окна) + рецентр окна после widen — [T-376](tasks/T-376-chunked-scroll-windowed-editor.md).
+  [0/2/12 → 0/1/5](reviews/M86-S-065-review.md), закрыты), деплой — [реестр](history/deployments.md); [архив](history/milestones/M86.md). R-DEBT = 0.
+- **T-375 иконка icon3 + «Andromacs» — ЗАКРЫТА 2026-12-11:** AC-4 dogfood подтверждён («принимаю догфуд») — [T-375](tasks/T-375-app-icon-v3-andromacs-label.md) (заменяет T-374).
+- **T-376 (todo, вне milestone):** оконный редактор — chunked-scroll (листание упирается в край окна) + рецентр окна после widen — [T-376](tasks/T-376-chunked-scroll-windowed-editor.md).
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)
@@ -45,11 +45,11 @@
 
 | Milestone | Суть | Спека/ADR | Статус |
 |---|---|---|---|
+| M86 | occur-edit: правка строк `*Occur*` с переносом в источник (T-366…T-369) | S-065/ADR-0026 | закрыт 2026-12-11 (dogfood п.1–7, «принимаю догфуд») — [архив](history/milestones/M86.md) |
 | M85 | Multiple-cursors: курсоры на строках/вхождениях (S-064, T-361…T-365 + T-370/T-371/T-372) | S-064/ADR-0025 | закрыт 2026-12-10 (dogfood п.1–7, «сработало, оба пункта»/«все работает») — [архив](history/milestones/M85.md) |
 | M84 | Keymap повестки: командный паритет org-agenda (S-062, T-355/T-356 + T-359 + T-360) | S-062 | закрыт 2026-12-10 (dogfood п.1–7, «все работает, закрывай задачу») — [архив](history/milestones/M84.md) |
 | M83 | Буферные списки: символьный point/mark на всех поверхностях (S-061, T-351…T-354) | S-061 | закрыт 2026-12-10 (dogfood п.1–7, «принимаю оба, закрывай») — [архив](history/milestones/M83.md) |
 | M82 | Emacs всегда включён + автоперезапуск (P-008, T-347…T-350, T-358) | S-063 | закрыт 2026-12-10 (dogfood п.1–7 все подтверждены) — [архив](history/milestones/M82.md) |
-| M81 | Единый слой ввода: P-006 фаза A (T-325…T-331; dogfood-дефекты → T-333/T-334) | S-060 | закрыт 2026-12-08 (dogfood п.1–7 подтверждены) — [архив](history/milestones/M81.md) |
 
 ## Инфраструктура и процесс (текущее)
 
