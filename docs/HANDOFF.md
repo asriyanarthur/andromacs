@@ -1,15 +1,17 @@
-# HANDOFF — точка возобновления (2026-12-11; **T-376…T-379 ЗАКРЫТЫ**; активных milestone нет; **T-380 todo**, P-010 accepted, код не начат; R-DEBT = 0; T-376 круг 2 — auto-widen удалён, occur/прыжки внутри сужения включая partial-EGV; финальное ревью PASS 0/0/0, check.sh SUCCESS, instrumented 83/83, Maestro 11/11 с environmental-rerun; деплой `eb8fb31` — реестр; reviewer/architect наследуют модель основной сессии; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
+# HANDOFF — точка возобновления (2026-12-11; **T-376…T-379 ЗАКРЫТЫ**; активных milestone нет; **T-380 in-progress — dogfood**, реализация/ревью PASS; R-DEBT = 0; T-376 круг 2 — auto-widen удалён, occur/прыжки внутри сужения включая partial-EGV; финальное ревью PASS 0/0/0, check.sh SUCCESS, instrumented 83/83, Maestro 11/11 с environmental-rerun; деплой `eb8fb31` — реестр; reviewer/architect наследуют модель основной сессии; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
 > [BACKLOG.md](BACKLOG.md). **Активных milestone нет.**
-> **P-010 — `accepted` («ок» владельца 2026-12-11), T-380 `todo`:**
-> [пропозал](proposals/P-010-outline-editor-chrome.md) и
-> [контракт](tasks/T-380-outline-status-line.md). Убрать TopAppBar и ряд действий;
-> контент начинается под system bar, внизу над nav/IME — mode line с файлом
-> `(Outline)`, позицией по point, сужением/mark и кнопками ⌨/✎/⤢. ← — системная
-> «Назад», ☰ — свайп/M-x `list-buffers`; жесты, аппаратный Tab, folding и M-x
-> не менять. Спеки S-043/S-036/S-020/S-019 обновлены; кода нет, реализация —
-> по отдельной команде владельца.
+> **P-010/T-380 — реализация и независимое ревью PASS, APK выдан в dogfood:**
+> [пропозал](proposals/P-010-outline-editor-chrome.md),
+> [задача](tasks/T-380-outline-status-line.md), [ревью](reviews/T-380-review.md).
+> TopAppBar/action row/mark-overlay удалены; контент начинается под system bar,
+> внизу над nav/IME — mode line с `(Outline)`, позицией по point, сужением/mark
+> и кнопками ⌨/✎/⤢ (48 dp). ← — системная «Назад», ☰ — свайп/M-x list-buffers;
+> жесты, аппаратный Tab, folding и M-x не менялись. check.sh SUCCESS; профильные
+> 105/105, instrumented 48+19, 17 различных Maestro-флоу PASS, visual
+> light/dark/narrow/IME. Деплой — [реестр](history/deployments.md); остаётся AC-7.
+> Контур AVD/adb/Gradle будет остановлен после handoff-коммита.
 > **T-378 (вне milestone, dogfood-запрос владельца 2026-12-11):** в outline
 > свёрнутую задачу нельзя было развернуть (меню — двойной тап, не
 > обнаруживается; одиночный тап = point по S-061), клавиатура поднималась
@@ -126,10 +128,11 @@
 
 ## Следующие шаги (порядок)
 
-1. **T-380 `todo`, реализация по отдельной команде владельца:** P-010 accepted,
-   спеки и [task-контракт](tasks/T-380-outline-status-line.md) готовы. Старт —
-   чистый `OutlineStatus` → корневой layout → status line → тестовая проводка;
-   инвентаризированы instrumented-классы и все ☰ из outline в флоу 37/70/87/100.
+1. **T-380 — dogfood владельца по 7 пунктам task-файла:** проверить свободный
+   верх, нижние ⌨/✎ и status над IME, редактор/Back, сужение/⤢, mark, drawer
+   через M-x, dark/длинный текст. После подтверждения AC-7 — закрыть задачу,
+   BACKLOG/STATE и зафиксировать handoff. Реализация и независимое ревью уже
+   зелёные; новый код не начинать до результата dogfood.
 2. **Открытых реализованных задач нет; T-376…T-379 закрыты 2026-12-11.**
    Следующий milestone — по слову владельца; кандидаты: OQ-S065-4…7,
    D-1 (фокус поля), OQ-S062-2. Жалоба на потерю импульса fling (T-376 m-2) →
