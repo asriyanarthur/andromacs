@@ -161,7 +161,9 @@ log "Итог: $TOTAL тестов суммарно, шардов с паден�
 # (perfProbe_thousandRows_fiftyEdits_oneFileWrite) = 534.
 # T-369 фикс-круг ревью M86: +4 OccurScreenTest (mark за текстом, point после
 # abort, abort в полёте, спаны dirty-строки) = 538.
-EXPECTED_TOTAL="${EXPECTED_TOTAL:-538}"
+# T-369 круг 2 ревью M86: +3 OccurScreenTest (колонка точки после правки
+# строки выше, C-f/C-b над emoji + DEL) = 541.
+EXPECTED_TOTAL="${EXPECTED_TOTAL:-541}"
 if [[ "$TOTAL" -ne "$EXPECTED_TOTAL" ]]; then
   fail "Полнота сьюта: $TOTAL ≠ ожидаемых $EXPECTED_TOTAL (потери или дубли шардов)"
   exit 1

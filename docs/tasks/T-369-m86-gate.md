@@ -138,13 +138,18 @@
 | N5 | `OccurScreen.applyEdit` + `occurMarkColumnAfterEdit(mark, old, from, to, new)` | JVM `OccurEditRowLogicTest` (переписан, 9) |
 | N6 | `OccurScreen.movePoint`/`setPointAt` + `occurCharBoundary` | JVM `OccurEditRowLogicTest` +2; instrumented +2 (C-f над emoji — мутация red) |
 
+`check.sh` SUCCESS: `:app` JVM 1582/0 (117 классов; было 1575), `:core:editor`
+475/0; instrumented OccurScreenTest 74/74 + регресс 6 классов редактора
+96/96; полнота connected 538 → 541.
+
 ## Гейт-находки (авторские прогоны)
 
 - **Флоу 111, часть C** — E2E-закрепление major 1: «правка в редакторе →
   M-x save-buffer → occur из этого же редактора → правка → apply» →
   «Применено строк: 1 — буфер не сохранён», undo снимает только пакет
   (флаги modeline `-UUU`/`*UUU` отличают clean/dirty). Авторский прогон
-  PASS; на сборке ДО фикс-круга — FAIL в части C.
+  PASS (4 м 46 с); на сборке ДО фикс-круга — FAIL ровно на этом ассерте
+  (пакет ушёл в файл) — red→green на уровне E2E.
 - **D-1 (наблюдение, предсуществующее — не M86):** после возврата из
   `*Occur*` (✕) в редактор поле НЕ в фокусе при видимой клавиатуре — ввод не
   доходит до тапа по полю; то же при входе в редактор из outline.
