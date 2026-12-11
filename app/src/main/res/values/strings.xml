@@ -113,8 +113,6 @@
     <string name="outline_edit">Редактировать</string>
     <!-- S-036 §17 FR-G3 (T-378): кнопка подъёма экранной клавиатуры. -->
     <string name="outline_keyboard">Клавиатура</string>
-    <!-- S-036 §17 FR-G6 (T-378): кнопка Tab — org-cycle на строке под point. -->
-    <string name="outline_key_tab">Свернуть/развернуть поддерево</string>
     <string name="outline_loading">Читаем файл…</string>
     <string name="outline_refile">Перенести…</string>
     <string name="outline_properties">Свойства…</string>

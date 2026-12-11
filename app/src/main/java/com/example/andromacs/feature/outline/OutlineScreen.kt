@@ -1311,9 +1311,10 @@ fun OutlineScreen(
     }
 
     /**
-     * S-036 §17 FR-G6 (T-378): `org-cycle` на заголовке под point — кнопка
-     * «Tab» в ряду действий и аппаратный Tab делят этот путь. Строка без
-     * детей — no-op (как Tab на листе в Emacs); point не двигается.
+     * S-036 §17 FR-G6 (T-378, ред. круга 3): `org-cycle` на заголовке под
+     * point — аппаратный Tab через keymap/диспетчер хоста. Строка без детей —
+     * no-op (как Tab на листе в Emacs); point не двигается. (Экранная кнопка
+     * Tab предлагалась и отменена владельцем — «лишняя».)
      */
     fun foldAtPoint() {
         val rowIndex = rowIndexOf(point) ?: return
@@ -1700,8 +1701,6 @@ fun OutlineScreen(
                         onClearNarrowing = onClearNarrowing,
                         // S-036 §17 FR-G3 (T-378): клавиатура по тапу (P-003).
                         onShowKeyboard = { hostController.showKeyboardFromTap() },
-                        // S-036 §17 FR-G6 (T-378): Tab — org-cycle на point.
-                        onFoldAtPoint = { foldAtPoint() },
                     )
                 }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -2191,8 +2190,6 @@ private fun OutlineActionRow(
     onClearNarrowing: () -> Unit,
     /** S-036 §17 FR-G3 (T-378): подъём экранной клавиатуры по тапу (P-003). */
     onShowKeyboard: (() -> Unit)? = null,
-    /** S-036 §17 FR-G6 (T-378): org-cycle на строке под point (кнопка Tab). */
-    onFoldAtPoint: (() -> Unit)? = null,
 ) {
     val active = narrowing.isActive
     val parts = mutableListOf<String>()
@@ -2227,7 +2224,6 @@ private fun OutlineActionRow(
     val editLabel = stringResource(R.string.outline_edit)
     val widenLabel = stringResource(R.string.outline_narrow_show_all)
     val keyboardLabel = stringResource(R.string.outline_keyboard)
-    val tabLabel = stringResource(R.string.outline_key_tab)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2247,19 +2243,8 @@ private fun OutlineActionRow(
         } else {
             Spacer(modifier = Modifier.weight(1f))
         }
-        // S-036 §17 FR-G6 (T-378): кнопка Tab — org-cycle на строке под point
-        // (решение владельца: «как в Emacs, ничего лишнего»; шевроны строк
-        // отменены как визуальный шум).
-        if (onFoldAtPoint != null) {
-            IconButton(
-                onClick = onFoldAtPoint,
-                modifier = Modifier
-                    .testTag("outline-tab-action")
-                    .semantics { contentDescription = tabLabel },
-            ) {
-                Text("Tab", style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Default)
-            }
-        }
+        // S-036 §17 (T-378, круг 3): кнопка Tab отменена владельцем («лишняя»);
+        // org-cycle — аппаратный Tab (keymap) и меню строки.
         // S-036 §17 FR-G3 (T-378): видимая кнопка клавиатуры — тап по зазорам
         // списка (S-058 FR-2) не обнаруживается при полном экране строк.
         if (onShowKeyboard != null) {

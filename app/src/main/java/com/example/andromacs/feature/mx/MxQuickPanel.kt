@@ -28,10 +28,9 @@ import com.example.andromacs.R
  * T-227 is gone (owner's dogfood remark: «исправь чтобы справа открывалась»).
  *
  * Header «Команды» + «✕» close button (`outline-quick-panel-close`), then the
- * command rows without an input field. Состав — [MxCommands.QUICK_OUTLINE]
- * (isearch-forward + пара глобальной свёртки, S-036 §17 FR-G4/T-378); меню
- * расширяется — новые команды добавляются в список реестра без правок UI.
- * Rows reuse
+ * command rows without an input field. v1 has a single item
+ * (`isearch-forward`, [MxCommands.QUICK_OUTLINE]); the menu is extensible —
+ * new commands are added to the registry list without a UI change. Rows reuse
  * the palette renderer [MxPaletteItem] (id monospace + Russian description),
  * tagged `outline-quick-item-<id>`. A tap calls [onCommand]; the caller closes
  * the panel and dispatches through the same `runMxCommand` as the palette.

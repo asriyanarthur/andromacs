@@ -147,11 +147,18 @@ name: "fold_persist: свёртка живёт между сессиями (S-04
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000
-- scrollUntilVisible:
-    element:
-      text: "fold-persist-fresh\\.org"
-    direction: DOWN
-    timeout: 20000
+# T-378 (гейт круга 3): scrollUntilVisible DOWN предполагал цель НИЖЕ
+# вьюпорта, но drawer помнит позицию списка с прошлого открытия (тот же
+# процесс, back без рестарта) — цель оказалась ВЫШЕ, скролл уходил на дно.
+# Детерминированный путь — фильтр drawer (канон 30b, testing-flaky п.37/п.43).
+# Ревью T-378 major-5: фильтр rememberSaveable — ОБЯЗАТЕЛЬНО очистить в конце
+# флоу (см. финальный шаг), иначе течёт в следующие флоу подсети.
+- tapOn: "Фильтр по имени или пути"
+- inputText: "fold-persist-fresh"
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "fold-persist-fresh.org"
+    timeout: 15000
 - tapOn: "fold-persist-fresh.org"
 - extendedWaitUntil:
     visible: ".*Раздел Гамма.*"
@@ -161,5 +168,27 @@ name: "fold_persist: свёртка живёт между сессиями (S-04
 # заголовки верхнего уровня видны, дети скрыты.
 - assertVisible: ".*Раздел Дельта.*"
 - assertNotVisible: ".*Пункт гамма.*"
-# T-264 (R-TRACE): финальное состояние — outline fold-persist-fresh.org,
-# STARTUP overview, drawer закрыт.
+# Ревью T-378 major-5 (канон п.37): фильтр drawer — rememberSaveable,
+# переживает флоу — очищаем в конце, иначе «fold-persist-fresh» отфильтрует
+# файлы следующего флоу подсети (108 truncate.org таймаутился бы).
+# Паттерн самоочистки 30b; eraseText = длина «fold-persist-fresh» (18).
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
+- repeat:
+    times: 3
+    while:
+      notVisible: "Обновить список"
+    commands:
+      - swipe:
+          start: "10%, 50%"
+          end: "90%, 50%"
+          duration: 500
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 18
+- tapOn:
+    point: "95%, 50%"
+# T-264/T-378 (R-TRACE): финальное состояние — повестка, drawer закрыт,
+# фильтр пуст; .el-стор содержит развёрнутую Альфу (fold-persist.org).

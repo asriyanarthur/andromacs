@@ -2646,43 +2646,10 @@ class OutlineScreenRobolectricTest {
         composeRule.onNodeWithTag("outline-focus-0").assertDoesNotExist()
     }
 
-    // --- S-036 §17 (T-378): кнопка Tab (org-cycle) + кнопка клавиатуры -------
-    // Круг 2: шевроны строк отменены владельцем (визуальный шум) — строки
-    // без кнопок/отступов; свёртка — кнопка «Tab» и аппаратный Tab (FR-G6).
-
-    @Test
-    fun tabButton_togglesFoldingOfRowUnderPoint() {
-        var toggled: Headline? = null
-        composeRule.setContent { LoadedOutline(onToggleFolding = { toggled = it }) }
-        composeRule.waitForIdle()
-        // point по умолчанию на первой строке (line 0 — родитель).
-        composeRule.onNodeWithTag("outline-tab-action").assertIsDisplayed()
-        composeRule.onNodeWithTag("outline-tab-action").assertContentDescriptionEquals(
-            context.getString(R.string.outline_key_tab),
-        )
-        composeRule.onNodeWithTag("outline-tab-action").performClick()
-        composeRule.waitForIdle()
-        composeRule.runOnIdle { assertEquals(0, toggled?.startLine) }
-    }
-
-    @Test
-    fun tabButton_onLeafRow_isNoOp() {
-        var toggled: Headline? = null
-        composeRule.setContent { LoadedOutline(onToggleFolding = { toggled = it }) }
-        composeRule.waitForIdle()
-        // point на лист «Проект» (второй корень, детей нет).
-        val row1 = document.roots[1].startLine
-        composeRule.onNodeWithTag("outline-row-$row1").performClick()
-        composeRule.waitUntil(5_000) {
-            composeRule.onNodeWithTag("outline-row-$row1").fetchSemanticsNode()
-                .config[SemanticsProperties.Selected] == true
-        }
-        composeRule.onNodeWithTag("outline-tab-action").performClick()
-        composeRule.waitForIdle()
-        composeRule.runOnIdle { assertNull("Tab на листе — no-op", toggled) }
-        // point не сдвинут кнопкой.
-        composeRule.onNodeWithTag("outline-row-$row1").assertIsSelected()
-    }
+    // --- S-036 §17 (T-378): аппаратный Tab (org-cycle) + кнопка клавиатуры ---
+    // Круг 3: шевроны строк и кнопка Tab отменены владельцем (визуальный шум/
+    // «лишняя»); свёртка — аппаратный Tab (FR-G6) и меню строки; быстрая
+    // панель — прежняя (FR-G4 отменён).
 
     @Test
     fun hardwareTab_togglesFoldingOfRowUnderPoint() {
@@ -2695,7 +2662,26 @@ class OutlineScreenRobolectricTest {
     }
 
     @Test
-    fun tabButton_collapseThenExpand_roundTrip() {
+    fun hardwareTab_onLeafRow_isNoOp() {
+        var toggled: Headline? = null
+        composeRule.setContent { LoadedOutline(onToggleFolding = { toggled = it }) }
+        composeRule.waitForIdle()
+        // point на лист «Проект» (второй корень, детей нет).
+        val row1 = document.roots[1].startLine
+        composeRule.onNodeWithTag("outline-row-$row1").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onNodeWithTag("outline-row-$row1").fetchSemanticsNode()
+                .config[SemanticsProperties.Selected] == true
+        }
+        performKeyInput(KeyCode.TAB)
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertNull("Tab на листе — no-op", toggled) }
+        // point не сдвинут.
+        composeRule.onNodeWithTag("outline-row-$row1").assertIsSelected()
+    }
+
+    @Test
+    fun hardwareTab_collapseThenExpand_roundTrip() {
         // Сквозной цикл через hoisted folding: свернуть → «…», дети скрыты;
         // развернуть → дети снова видны. point на родителе (line 0).
         var folding by mutableStateOf(FoldingState())
@@ -2707,12 +2693,12 @@ class OutlineScreenRobolectricTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("outline-row-$childLine").assertIsDisplayed()
-        composeRule.onNodeWithTag("outline-tab-action").performClick()
+        performKeyInput(KeyCode.TAB)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("outline-row-$childLine").assertDoesNotExist()
         composeRule.onNodeWithTag("outline-body-0", useUnmergedTree = true)
             .assertTextContains("…", substring = true)
-        composeRule.onNodeWithTag("outline-tab-action").performClick()
+        performKeyInput(KeyCode.TAB)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("outline-row-$childLine").assertIsDisplayed()
     }
@@ -2735,12 +2721,16 @@ class OutlineScreenRobolectricTest {
     }
 
     @Test
-    fun quickPanel_hasFoldAllCommands() {
+    fun quickPanel_staysIsearchOnly() {
+        // S-036 §17 FR-G4 (T-378 круг 3): пара глобальной свёртки отменена
+        // владельцем («пока свайпы не нужны для сворачивания») — панель прежняя.
         composeRule.setContent { LoadedOutline(quickPanelOpen = true) }
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("outline-quick-item-isearch-forward", useUnmergedTree = true)
+            .assertIsDisplayed()
         composeRule.onNodeWithTag("outline-quick-item-org-show-suball", useUnmergedTree = true)
-            .assertIsDisplayed()
+            .assertDoesNotExist()
         composeRule.onNodeWithTag("outline-quick-item-outline-hide-suball", useUnmergedTree = true)
-            .assertIsDisplayed()
+            .assertDoesNotExist()
     }
 }
