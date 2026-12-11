@@ -67,7 +67,7 @@ name: "36 Outline: кнопка «Назад» отменяет сужение, 
     timeout: 15000
 - assertVisible: ".*Сделано три.*"
 - assertNotVisible: "Фокус:.*"
-- assertVisible: "demo.org"
+- assertVisible: ".*demo.org.*"
 
 # Второе «Назад» → выход из файла: домашний экран (повестка).
 # Состояние: повестка, drawer закрыт.

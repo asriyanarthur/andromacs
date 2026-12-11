@@ -87,7 +87,6 @@ class OutlineScreenTest {
             OutlineScreen(
                 relativePath = "todo.org",
                 state = OutlineState.Loaded(document, documentRaw),
-                onBack = {},
                 rows = rowsOf(document),
             )
         }
@@ -179,7 +178,6 @@ class OutlineScreenTest {
                 OutlineScreen(
                     relativePath = "long.org",
                     state = OutlineState.Loaded(doc, raw),
-                    onBack = {},
                     rows = OutlineTree.flatten(doc.roots, emptySet()),
                     listState = listState,
                 )

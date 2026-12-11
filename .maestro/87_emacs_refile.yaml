@@ -149,7 +149,18 @@ name: "87 Emacs-refile: план двух файлов → предпросмо�
 # (живой буфер demo.org) скроллил не тот контейнер — second.org не найден
 # за 20 с. Канон T-240 (флоу 37): берём файл ФИЛЬТром панели, без скролла
 # по двум scrollable-контейнерам.
-- tapOn: "☰"
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "list-buffers"
+- extendedWaitUntil:
+    visible:
+      text: ".*Список буферов.*"
+    timeout: 15000
+- tapOn:
+    text: ".*Список буферов.*"
 - extendedWaitUntil:
     visible: "Фильтр по имени или пути"
     timeout: 15000
@@ -163,5 +174,5 @@ name: "87 Emacs-refile: план двух файлов → предпросмо�
     visible: ".*Заголовок один.*"
     timeout: 30000
 # T-261 (R-TRACE): финальное состояние — outline second.org (перенесённый
-# заголовок виден), drawer закрыт (☰-шаг открывал панель из закрытого
+# заголовок виден), drawer закрыт (M-x list-buffers открыл панель из закрытого
 # состояния, выбор файла закрыл её).

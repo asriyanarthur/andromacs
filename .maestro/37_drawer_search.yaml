@@ -4,10 +4,10 @@ name: "37 Панель выбора файла и поиск по regex (S-020)"
 ---
 # T-115 (S-020): два пользовательских сценария на устройстве.
 #
-# A. Панель выбора файла: свайп/«☰» → список файлов → тап по другому файлу
+# A. Панель выбора файла: свайп/M-x list-buffers → список → тап по файлу
 #    открывает его; «Назад» при открытой панели закрывает панель, файл
 #    остаётся открытым (FR-A4, FR-A5).
-# B. «Поиск» в шапке outline → режим «Регулярное выражение» + область
+# B. «Поиск» в drawer → режим «Регулярное выражение» + область
 #    «Все файлы» → неверное выражение даёт сообщение без падения (FR-B6),
 #    затем совпадение (файл · строка · фрагмент) → тап открывает нужный файл
 #    на заголовке-владельце строки (FR-B5), «Назад» возвращает в поиск.
@@ -66,7 +66,18 @@ name: "37 Панель выбора файла и поиск по regex (S-020)"
 # сдвигает список файлов вниз — second.org больше не виден без скролла
 # (проверено прогоном). Берём его ФИЛЬТром панели (детерминированно, без
 # скролла по двум scrollable-контейнерам); паттерн флоу 100.
-- tapOn: "☰"
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "list-buffers"
+- extendedWaitUntil:
+    visible:
+      text: ".*Список буферов.*"
+    timeout: 15000
+- tapOn:
+    text: ".*Список буферов.*"
 - extendedWaitUntil:
     visible: "Буферы"
     timeout: 15000
@@ -79,7 +90,7 @@ name: "37 Панель выбора файла и поиск по regex (S-020)"
 - extendedWaitUntil:
     visible: ".*Второй заголовок.*"
     timeout: 30000
-- assertVisible: "second.org"
+- assertVisible: ".*second.org.*"
 - assertNotVisible: ".*Заголовок один.*"
 
 # «Назад» при открытой панели закрывает её, а файл остаётся открытым.
@@ -91,7 +102,18 @@ name: "37 Панель выбора файла и поиск по regex (S-020)"
 # между ними падал. Если IME всё же жив — первый «Назад» гасит его.
 # Детерминированно: «Назад» пока панель открыта (≤2); маркер — «Буферы»
 # (верх панели, виден всегда; «Обновить список» может быть ниже кромки).
-- tapOn: "☰"
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "list-buffers"
+- extendedWaitUntil:
+    visible:
+      text: ".*Список буферов.*"
+    timeout: 15000
+- tapOn:
+    text: ".*Список буферов.*"
 - extendedWaitUntil:
     visible: "Буферы"
     timeout: 15000
@@ -116,8 +138,19 @@ name: "37 Панель выбора файла и поиск по regex (S-020)"
 # открывается из панели (drawer-search, S-020 FR-B1).
 # Гейт M81: свайп по только-что-закрытому drawer'е теряется (edge-зона
 # anchoredDraggable съедает жест, 4/4 потери в раунде 7) — открываем
-# панель детерминированно: ☰ в шапке outline (тот же onOpenDrawer).
-- tapOn: "☰"
+# панель детерминированно: M-x list-buffers (P-010; тот же onOpenDrawer).
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "list-buffers"
+- extendedWaitUntil:
+    visible:
+      text: ".*Список буферов.*"
+    timeout: 15000
+- tapOn:
+    text: ".*Список буферов.*"
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 15000
@@ -156,14 +189,18 @@ name: "37 Панель выбора файла и поиск по regex (S-020)"
 - extendedWaitUntil:
     visible: "Фокус: Второй заголовок"
     timeout: 30000
-- assertVisible: "second.org"
+- assertVisible: ".*second.org.*"
 - assertNotVisible: ".*Вторая задача.*"
 
-# «Назад» из файла — обратно в поиск (а не на список файлов).
-# S-043 FR-9 (T-255): «Назад» outline — иконка ← (testTag outline-back);
-# кнопка шапки всегда покидает файл (в отличие от системной «Назад»).
-- tapOn:
-    id: "outline-back"
+# P-010 (T-380): визуальной кнопки ← больше нет. Системная «Назад» №1
+# снимает сужение и оставляет second.org; №2 возвращается в поиск.
+- back
+- extendedWaitUntil:
+    visible: ".*Вторая задача.*"
+    timeout: 20000
+- assertNotVisible: "Фокус: Второй заголовок"
+- assertVisible: ".*second.org.*"
+- back
 - extendedWaitUntil:
     visible: "Все файлы"
     timeout: 20000
@@ -174,8 +211,8 @@ name: "37 Панель выбора файла и поиск по regex (S-020)"
 - extendedWaitUntil:
     visible: ".*Второй заголовок.*"
     timeout: 20000
-- assertVisible: "second.org"
+- assertVisible: ".*second.org.*"
 - assertNotVisible: "Заголовок Org"
-# T-261 (R-TRACE): финальное состояние — outline second.org, drawer закрыт
-# (оба ☰-шага части A открывали панель из закрытого состояния и закрывали
-# её «Назад»/выбором файла; часть B закрыла панель переходом в поиск).
+# R-TRACE: финальное состояние — outline second.org, drawer закрыт. Все три
+# открытия панели из outline выполнены через M-x list-buffers (P-010); часть B
+# закрыла панель переходом в поиск, два системных Back прошли widen → поиск.

@@ -325,7 +325,6 @@ class KeysReviewReproTest {
             OutlineScreen(
                 relativePath = "todo.org",
                 state = OutlineState.Loaded(document, rawText),
-                onBack = {},
                 rows = rows,
                 findPanelOpen = findOpen,
                 onOpenFindPanel = { findOpen = true },
@@ -376,36 +375,31 @@ class KeysReviewReproTest {
         composeRule.onNodeWithTag("outline-find-count").assertTextEquals("2/2") // C-r — предыдущий матч
     }
 
-    // ---- D-9. Страница списка: верхний край не доводится до целой строки -----
+    // ---- D-9. Страница списка: исторический snap-страж, ред. T-379 ---------
 
     @Test
-    fun d9_outline_afterPage_theTopRowIsNotCut() {
-        // T-311 п.3: «после пиксельной прокрутки верхний край доводится до
-        // границы первой видимой строки»; dogfood 3: «верхняя строка всегда целая».
+    fun d9_outline_afterPage_movesForwardWithoutSnapBack() {
+        // T-379 отменил snapPageEdge и старое требование «верхняя строка всегда
+        // целая»: страница — прямой tween, верхняя строка может быть срезана как
+        // нижняя в Emacs. Актуальный инвариант — монотонное движение вперёд без
+        // возвратов. Не требуем выравнивание offset, отменённое владельцем.
         val listState = setOutline(longOutline)
+        val firstIndices = mutableListOf<Int>()
         val report = StringBuilder()
         repeat(6) {
             performKeyInput(KeyCode.V, ctrl = true)
             settleScroll()
             composeRule.runOnIdle {
                 val first = listState.layoutInfo.visibleItemsInfo.first()
+                firstIndices += first.index
                 report.append("C-v: first=#${first.index} offset=${first.offset}px; ")
             }
         }
-        composeRule.runOnIdle {
-            val first = listState.layoutInfo.visibleItemsInfo.first()
-            // Верхний видимый край — viewportStartOffset (−contentPadding.top:
-            // контент в зоне отступа виден), а не offset 0. Строка целая, когда
-            // её верх не выше края. (Правка по разбору D-9: исходное условие
-            // `first.offset >= 0` считало краем offset 0.)
-            assertTrue(
-                "D-9: верхний край окна после страницы — с ЦЕЛОЙ строки; первая строка срезана " +
-                    "на ${listState.layoutInfo.viewportStartOffset - first.offset}px сверху " +
-                    "(viewportStartOffset=${listState.layoutInfo.viewportStartOffset}px, " +
-                    "firstVisibleItemScrollOffset=${listState.firstVisibleItemScrollOffset}px). $report",
-                first.offset >= listState.layoutInfo.viewportStartOffset,
-            )
-        }
+        assertTrue(
+            "D-9 ред. T-379: серия C-v движется только вперёд, без snap-back. $report",
+            firstIndices.zipWithNext().all { (before, after) -> after >= before } &&
+                firstIndices.last() > firstIndices.first(),
+        )
     }
 
     // ---- D-10. Клавиши read-only экрана: до тапа и после C-g слой жив -------

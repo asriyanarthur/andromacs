@@ -213,7 +213,6 @@ class OutlineScreenRobolectricTest {
             OutlineScreen(
                 relativePath = relativePath,
                 state = stateOverride ?: OutlineState.Loaded(document, rawText),
-                onBack = {},
                 folding = folding,
                 onToggleFolding = onToggleFolding,
                 onCollapseAll = onCollapseAll,
@@ -282,7 +281,6 @@ class OutlineScreenRobolectricTest {
                 OutlineScreen(
                     relativePath = "todo.org",
                     state = OutlineState.Loaded(document, documentRaw),
-                    onBack = {},
                     rows = rowsOf(document),
                     linkDialog = OutlineLinkDialog(
                         message = context.getString(R.string.outline_link_external),
@@ -334,7 +332,7 @@ class OutlineScreenRobolectricTest {
     fun loaded_showsTitleTodoPriorityTagsAndPlanning() {
         composeRule.setContent { LoadedOutline() }
 
-        composeRule.onNodeWithText("todo.org").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-status-text").assertTextContains("todo.org", substring = true)
         // S-033 FR-D2: everything is one raw monospaced Text per row, so the
         // parts are matched as substrings of that text.
         composeRule.onAllNodesWithText("TODO", substring = true)[0].assertIsDisplayed()
@@ -393,7 +391,6 @@ class OutlineScreenRobolectricTest {
                 OutlineScreen(
                     relativePath = "long.org",
                     state = OutlineState.Loaded(longDocument, longLines.joinToString("\n")),
-                    onBack = {},
                     initialStartLine = 20,
                     rows = rowsOf(longDocument),
                 )
@@ -412,7 +409,6 @@ class OutlineScreenRobolectricTest {
                 OutlineScreen(
                     relativePath = "empty.org",
                     state = OutlineState.Loaded(empty, ""),
-                    onBack = {},
                     rows = remember { emptyList<OutlineEntry>() },
                 )
             }
@@ -537,35 +533,160 @@ class OutlineScreenRobolectricTest {
 
     @Test
     fun editAction_callsCallback() {
-        // S-043 FR-9 (T-255): «Редактировать» — иконка ✎ в ряду действий
+        // P-010 (T-380): «Редактировать» — иконка ✎ в нижней status line
         // (testTag outline-edit-action), не текстовая кнопка шапки.
         var edited = false
         composeRule.setContent { LoadedOutline(onEdit = { edited = true }) }
 
+        composeRule.onNodeWithTag("outline-edit-action")
+            .assertContentDescriptionEquals(context.getString(R.string.outline_edit))
         composeRule.onNodeWithTag("outline-edit-action").assertIsDisplayed().performClick()
         composeRule.runOnIdle { assertTrue(edited) }
     }
 
     @Test
-    fun topBar_hasOnlyBackAndDrawerIcons() {
-        // S-043 FR-9 (T-255): панель = только ← и ☰; ⌕/«Редактировать»/⋮ убраны.
+    fun noTopChrome_statusLineShowsFileModeAndActions() {
+        // P-010 (T-380): TopAppBar и отдельного action-row больше нет;
+        // файл/режим/позиция и прежние действия собраны в нижней mode line.
         composeRule.setContent {
             LoadedOutline(onSearch = {}, onEdit = {}, onOpenDrawer = {})
         }
 
-        composeRule.onNodeWithTag("outline-back").assertIsDisplayed()
-        composeRule.onNodeWithTag("drawer-open").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-back").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer-open").assertDoesNotExist()
+        composeRule.onNodeWithTag("outline-action-row").assertDoesNotExist()
         composeRule.onNodeWithTag("outline-search").assertDoesNotExist()
         composeRule.onNodeWithText("⋮").assertDoesNotExist()
-        // Текстовой кнопки «Редактировать» в шапке больше нет (✎ — иконка).
         composeRule.onNodeWithText(context.getString(R.string.outline_edit)).assertDoesNotExist()
-        // ✎ доступна в ряду действий под панелью.
+        composeRule.onNodeWithTag("outline-status").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-status-text")
+            .assertTextEquals("todo.org (Outline) 0%")
+        composeRule.onNodeWithTag("outline-keyboard-action").assertIsDisplayed()
         composeRule.onNodeWithTag("outline-edit-action").assertIsDisplayed()
     }
 
     @Test
+    fun statusLine_loadingHasNoPositionOrActions() {
+        composeRule.setContent {
+            LoadedOutline(stateOverride = OutlineState.Loading, onEdit = {})
+        }
+
+        composeRule.onNodeWithTag("outline-status").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-status-text")
+            .assertTextEquals("загрузка… todo.org (Outline)")
+        composeRule.onNodeWithTag("outline-keyboard-action").assertDoesNotExist()
+        composeRule.onNodeWithTag("outline-edit-action").assertDoesNotExist()
+    }
+
+    @Test
+    fun statusLine_errorHasNoPositionOrActions() {
+        composeRule.setContent {
+            LoadedOutline(
+                stateOverride = OutlineState.Error(OutlineErrorReason.NOT_IN_MIRROR),
+                onEdit = {},
+            )
+        }
+
+        composeRule.onNodeWithTag("outline-status").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-status-text")
+            .assertTextEquals("todo.org (Outline)")
+        composeRule.onNodeWithTag("outline-keyboard-action").assertDoesNotExist()
+        composeRule.onNodeWithTag("outline-edit-action").assertDoesNotExist()
+    }
+
+    @Test
+    fun statusLine_isBelowList_andActionBoundsStayInsideIt() {
+        composeRule.setContent { LoadedOutline(onEdit = {}) }
+        composeRule.waitForIdle()
+
+        val list = composeRule.onNodeWithTag("outline-list").fetchSemanticsNode().boundsInRoot
+        val status = composeRule.onNodeWithTag("outline-status").fetchSemanticsNode().boundsInRoot
+        assertTrue("status line ниже списка", status.top >= list.bottom - 0.5f)
+        val minTargetPx = 48f * composeRule.density.density
+        listOf("outline-keyboard-action", "outline-edit-action").forEach { tag ->
+            val action = composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "$tag: touch-target 48dp по ширине (${action.width}px < ${minTargetPx}px)",
+                action.width >= minTargetPx - 0.5f,
+            )
+            assertTrue(
+                "$tag: touch-target 48dp по высоте (${action.height}px < ${minTargetPx}px)",
+                action.height >= minTargetPx - 0.5f,
+            )
+            assertTrue("$tag: внутри status line по вертикали", action.top >= status.top - 0.5f)
+            assertTrue("$tag: внутри status line по вертикали", action.bottom <= status.bottom + 0.5f)
+            assertTrue("$tag: внутри status line по горизонтали", action.left >= status.left - 0.5f)
+            assertTrue("$tag: внутри status line по горизонтали", action.right <= status.right + 0.5f)
+        }
+    }
+
+    @Test
+    fun statusPosition_followsPoint_firstMiddleAndBot() {
+        val lines = listOf("* First", "* Middle", "* Last")
+        val doc = parseDocument(lines, "long.org")
+        composeRule.setContent {
+            LoadedOutline(
+                document = doc,
+                rawText = lines.joinToString("\n"),
+                relativePath = "long.org",
+            )
+        }
+
+        composeRule.onNodeWithTag("outline-status-text")
+            .assertTextEquals("long.org (Outline) 0%")
+        composeRule.onNodeWithTag("outline-row-1").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onNodeWithTag("outline-row-1").fetchSemanticsNode()
+                .config[SemanticsProperties.Selected] == true
+        }
+        composeRule.onNodeWithTag("outline-status-text")
+            .assertTextEquals("long.org (Outline) 50%")
+        composeRule.onNodeWithTag("outline-row-2").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onNodeWithTag("outline-row-2").fetchSemanticsNode()
+                .config[SemanticsProperties.Selected] == true
+        }
+        composeRule.onNodeWithTag("outline-status-text")
+            .assertTextEquals("long.org (Outline) Bot")
+    }
+
+    @Test
+    fun statusLine_longFileAndNarrowingDoNotHideActions() {
+        val focus = OutlineFocus(
+            title = "Очень длинный заголовок сужения, который не должен вытеснить кнопки",
+            level = 1,
+            startLine = 0,
+        )
+        composeRule.setContent {
+            LoadedOutline(
+                relativePath = "this-is-a-very-long-outline-file-name-that-must-be-ellipsized.org",
+                narrowing = OutlineNarrowing(focus = focus),
+                onEdit = {},
+            )
+        }
+
+        composeRule.onNodeWithTag("outline-status").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-status-text").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-narrow-banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-keyboard-action").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-edit-action").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-narrow-show-all").assertIsDisplayed()
+        val status = composeRule.onNodeWithTag("outline-status").fetchSemanticsNode().boundsInRoot
+        listOf(
+            "outline-keyboard-action",
+            "outline-edit-action",
+            "outline-narrow-show-all",
+        ).forEach { tag ->
+            val action = composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            assertTrue("$tag: длинный basename не вытесняет действие", action.right <= status.right + 0.5f)
+            assertTrue("$tag: действие остаётся в status line", action.left >= status.left - 0.5f)
+            assertTrue("$tag: действие остаётся в status line", action.bottom <= status.bottom + 0.5f)
+        }
+    }
+
+    @Test
     fun editAction_isVisibleWithoutNarrowing() {
-        // FR-9: ✎ видна ВСЕГДА — без сужения (ряд действий, не баннер).
+        // FR-9 ред. P-010: ✎ видна в Loaded без сужения, в нижней status line.
         composeRule.setContent { LoadedOutline(onEdit = {}) }
 
         composeRule.onNodeWithTag("outline-edit-action").assertIsDisplayed()
@@ -575,14 +696,13 @@ class OutlineScreenRobolectricTest {
 
     @Test
     fun editAction_isVisibleForAnEmptyDocument() {
-        // FR-9: ✎ доступна и для пустого файла (ряд выше области списка).
+        // FR-9 ред. P-010: ✎ доступна и для пустого файла (status line вне списка).
         val empty = parseDocument(emptyList())
         composeRule.setContent {
             AndromacsTheme {
                 OutlineScreen(
                     relativePath = "empty.org",
                     state = OutlineState.Loaded(empty, ""),
-                    onBack = {},
                     rows = remember { emptyList<OutlineEntry>() },
                     onEdit = {},
                 )
@@ -594,7 +714,7 @@ class OutlineScreenRobolectricTest {
 
     @Test
     fun widenAction_appearsOnlyWithNarrowing_andClearsIt() {
-        // FR-9: ⤢ рядом с ✎ только при сужении; тап снимает сужение.
+        // FR-9 ред. P-010: ⤢ рядом с ✎ внизу только при сужении; тап снимает его.
         var cleared = 0
         val focus = OutlineFocus(title = "Fix the door handle", level = 1, startLine = 0)
         composeRule.setContent {
@@ -607,6 +727,8 @@ class OutlineScreenRobolectricTest {
 
         composeRule.onNodeWithTag("outline-edit-action").assertIsDisplayed()
         composeRule.onNodeWithTag("outline-narrow-show-all").assertIsDisplayed()
+        composeRule.onNodeWithTag("outline-narrow-show-all")
+            .assertContentDescriptionEquals(context.getString(R.string.outline_narrow_show_all))
         composeRule.onNodeWithTag("outline-narrow-show-all").performClick()
         composeRule.runOnIdle { assertTrue(cleared == 1) }
     }
@@ -683,7 +805,6 @@ class OutlineScreenRobolectricTest {
                 OutlineScreen(
                     relativePath = "missing.org",
                     state = OutlineState.Error(OutlineErrorReason.NOT_IN_MIRROR),
-                    onBack = {},
                     onRetry = { retried = true },
                 )
             }
@@ -907,7 +1028,6 @@ class OutlineScreenRobolectricTest {
             OutlineScreen(
                 relativePath = "todo.org",
                 state = OutlineState.Loaded(document, documentRaw),
-                onBack = {},
                 rows = rowsOf(document),
                 findPanelOpen = findPanelOpen,
                 onOpenFindPanel = onOpenFindPanel,
@@ -1163,7 +1283,6 @@ class OutlineScreenRobolectricTest {
                 OutlineScreen(
                     relativePath = "missing.org",
                     state = OutlineState.Error(OutlineErrorReason.NOT_IN_MIRROR),
-                    onBack = {},
                 )
             }
         }
@@ -1179,7 +1298,6 @@ class OutlineScreenRobolectricTest {
                 OutlineScreen(
                     relativePath = "empty.org",
                     state = OutlineState.Loaded(empty, ""),
-                    onBack = {},
                     rows = remember { emptyList<OutlineEntry>() },
                 )
             }
@@ -1708,6 +1826,12 @@ class OutlineScreenRobolectricTest {
      * so the tap lands on the link annotation, not on the row around it.
      */
     private fun clickBodyLink(bodyTag: String, targetPart: String) {
+        // Полный JVM-сьют: дождаться завершения async-load OutlineRoute, иначе
+        // waitForIdle иногда пропускает кадр Loading и fetch падает до клика.
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag(bodyTag, useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         val node = composeRule.onNodeWithTag(bodyTag, useUnmergedTree = true)
         val results = mutableListOf<TextLayoutResult>()
         node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!
@@ -1888,6 +2012,10 @@ class OutlineScreenRobolectricTest {
     }
 
     private fun openIdCreateCommand() {
+        // Как и clickBodyLink: FAB появляется только после Loaded, не Loading.
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("outline-mx-fab").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("outline-mx-fab").performClick()
         composeRule.waitForIdle()
         // «org-id» — однозначный префикс id команды (латиница: ввод в
@@ -2546,6 +2674,10 @@ class OutlineScreenRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("outline-mark-modeline")
             .assertTextEquals(context.getString(R.string.outline_mark_region, 5))
+        val status = composeRule.onNodeWithTag("outline-status").fetchSemanticsNode().boundsInRoot
+        val mark = composeRule.onNodeWithTag("outline-mark-modeline").fetchSemanticsNode().boundsInRoot
+        assertTrue("mark — сегмент нижней status line", mark.top >= status.top - 0.5f)
+        assertTrue("mark — сегмент нижней status line", mark.bottom <= status.bottom + 0.5f)
         // M-w кладёт символьный фрагмент в общий kill-ring.
         performKeyInput(KeyCode.W, alt = true)
         composeRule.waitForIdle()

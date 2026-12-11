@@ -73,15 +73,18 @@ name: "100 Буферы: панель → переключение → dirty →
           start: "10%, 50%"
           end: "90%, 50%"
           duration: 500
-# Состояние: drawer открыт, буферов нет (секция «Буферы» скрыта); demo.org
-# за нижним краем списка файлов — скролл как в 39a/97.
+# Состояние: drawer открыт, буферов нет (секция «Буферы» скрыта). Берём
+# demo.org ФИЛЬТром, а не scrollUntilVisible: позиция списка переживает флоу,
+# поэтому нужный файл может оказаться как ниже, так и ВЫШЕ текущего viewport.
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000
-- scrollUntilVisible:
-    element:
-      text: "demo\\.org"
-    direction: DOWN
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
+- inputText: "demo"
+- extendedWaitUntil:
+    visible: ".*demo.org.*"
     timeout: 20000
 # Состояние: demo.org открыт в outline; реестр MRU=[demo.org(OUTLINE)].
 - tapOn: "demo.org"
@@ -92,13 +95,26 @@ name: "100 Буферы: панель → переключение → dirty →
 # Состояние: drawer открыт ПОВТОРНО из outline demo.org; секция «Буферы»
 # видна (1 строка: demo.org, текущий). Второй файл берём ФИЛЬТром списка
 # файлов (надёжнее скролла при живой секции буферов).
-- tapOn: "☰"
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "list-buffers"
+- extendedWaitUntil:
+    visible:
+      text: ".*Список буферов.*"
+    timeout: 15000
+- tapOn:
+    text: ".*Список буферов.*"
 - extendedWaitUntil:
     visible: "Буферы"
     timeout: 15000
 - assertVisible:
     id: "drawer-buffer:demo.org"
-- tapOn: "Фильтр по имени или пути"
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
 - inputText: "second"
 # Состояние: фильтр фильтрует ОБЕ секции (FR-B2 ред. M54 dogfood, T-242):
 # список файлов — second.org; буфер demo.org не матчит «second» — секция
@@ -118,7 +134,18 @@ name: "100 Буферы: панель → переключение → dirty →
 # (виден только second.org). Сбрасываем запрос: тап по полю фокусирует его,
 # eraseText очищает, «Назад» гасит IME (панель остаётся открытой). После сброса
 # секция «Буферы» — 2 строки в MRU-порядке: second.org (текущий, `.`) и demo.org.
-- tapOn: "☰"
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "list-buffers"
+- extendedWaitUntil:
+    visible:
+      text: ".*Список буферов.*"
+    timeout: 15000
+- tapOn:
+    text: ".*Список буферов.*"
 - extendedWaitUntil:
     visible: "Буферы"
     timeout: 15000

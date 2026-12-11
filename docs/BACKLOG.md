@@ -17,7 +17,7 @@
 
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
-| [T-380](tasks/T-380-outline-status-line.md) — Outline без верхней панели, нижняя status line | [P-010](proposals/P-010-outline-editor-chrome.md) / S-043 FR-9 | вне milestone | todo |
+| [T-380](tasks/T-380-outline-status-line.md) — Outline без верхней панели, нижняя status line | [P-010](proposals/P-010-outline-editor-chrome.md) / S-043 FR-9 | вне milestone | in-progress |
 
 > P-010 принят владельцем («ок», 2026-12-11); спеки и контракт T-380 готовы.
 > Старт реализации — отдельная команда владельца. Других активных задач нет.

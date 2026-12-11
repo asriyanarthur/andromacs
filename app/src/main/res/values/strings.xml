@@ -109,8 +109,9 @@
     <string name="switch_buffer_input_description">Поле поиска буфера</string>
 
     <!-- Outline (T-025, S-004) -->
-    <string name="outline_back">Назад</string>
     <string name="outline_edit">Редактировать</string>
+    <!-- Нижняя mode line outline (P-010, T-380). -->
+    <string name="outline_status_mode" translatable="false">(Outline)</string>
     <!-- S-036 §17 FR-G3 (T-378): кнопка подъёма экранной клавиатуры. -->
     <string name="outline_keyboard">Клавиатура</string>
     <string name="outline_loading">Читаем файл…</string>

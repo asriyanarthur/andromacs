@@ -9,8 +9,8 @@ name: "70 Повестка — домашний экран, файлы — из 
 # T-249 (S-043 FR-13): верхняя строка повестки убрана — кнопки «☰» больше
 # нет, drawer открывается ТОЛЬКО свайпом (детектор корневого Box). Свайп
 # начинается не у самого края (≈10%): у края системный жест «Назад»
-# перехватывает раньше приложения. «☰» outline (после открытия файла)
-# сохранён — второй drawer-шаг ниже тапает его.
+# перехватывает раньше приложения. В outline второй drawer-шаг ниже
+# открывается через M-x list-buffers (P-010).
 #
 # Трассировка R-TRACE — состояние после каждого шага в комментариях.
 # Состояние: seed-папка восстановлена run.sh (per-flow reseed, T-215);
@@ -72,19 +72,34 @@ name: "70 Повестка — домашний экран, файлы — из 
 # «Буферы» (demo.org открыт шагом выше) он не влезает в первый экран drawer.
 # Голое `visible:` зависел от порядка mtime и падал в точечном прогоне.
 # Состояние: drawer открыт, second.org виден.
-- scrollUntilVisible:
-    element:
-      text: "second\\.org"
-    direction: DOWN
+# Как и в 100: позиция drawer переживает предыдущие флоу, поэтому второй
+# файл берём ФИЛЬТром, а не direction-зависимым scrollUntilVisible.
+- tapOn:
+    id: "drawer-filter"
+- eraseText: 20
+- inputText: "second"
+- extendedWaitUntil:
+    visible: ".*second.org.*"
     timeout: 20000
 - tapOn: "second.org"
 # Состояние: outline second.org.
 - extendedWaitUntil:
     visible: ".*Второй заголовок.*"
     timeout: 30000
-# «☰» здесь — кнопка шапки OUTLINE (она сохранена, T-249 трогает только
-# повестку). Состояние: drawer открыт поверх outline second.org.
-- tapOn: "☰"
+# P-010: шапки OUTLINE больше нет — drawer открывается M-x list-buffers.
+# Состояние: drawer открыт поверх outline second.org.
+- tapOn: "M-x"
+- extendedWaitUntil:
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "list-buffers"
+- extendedWaitUntil:
+    visible:
+      text: ".*Список буферов.*"
+    timeout: 15000
+- tapOn:
+    text: ".*Список буферов.*"
 - extendedWaitUntil:
     visible: "Обновить список"
     timeout: 20000

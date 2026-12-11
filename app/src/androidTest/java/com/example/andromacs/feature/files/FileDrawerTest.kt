@@ -17,6 +17,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
 import com.example.andromacs.core.io.OrgFileSummary
+import com.example.andromacs.core.parser.OrgParseConfig
+import com.example.andromacs.core.parser.OutlineTree
+import com.example.andromacs.core.parser.RustOrgParserEngine
 import com.example.andromacs.feature.buffer.BufferEntry
 import com.example.andromacs.feature.buffer.BufferListModel
 import com.example.andromacs.feature.buffer.BufferView
@@ -54,9 +57,15 @@ class FileDrawerTest {
     private val loaded = FolderSetupState.Loaded(folderUri = FOLDER_URI, files = files)
 
     @Test
-    fun hamburger_opensDrawer_currentFileSelected_tapOpensFile() {
+    fun mxListBuffers_opensDrawer_currentFileSelected_tapOpensFile() {
         var opened: String? = null
         var drawerStateRef: DrawerState? = null
+        val outlineDocument = RustOrgParserEngine.parseText(
+            text = "* Inbox",
+            path = "inbox.org",
+            config = OrgParseConfig.DEFAULT,
+        )
+        val outlineRows = OutlineTree.flatten(outlineDocument.roots, emptySet())
 
         composeRule.setContent {
             AndromacsTheme {
@@ -82,15 +91,20 @@ class FileDrawerTest {
                 ) {
                     OutlineScreen(
                         relativePath = "inbox.org",
-                        state = OutlineState.Loading,
-                        onBack = {},
+                        state = OutlineState.Loaded(outlineDocument, "* Inbox"),
+                        rows = outlineRows,
                         onOpenDrawer = { scope.launch { drawerState.open() } },
                     )
                 }
             }
         }
 
-        composeRule.onNodeWithTag("drawer-open").performClick()
+        // P-010 (T-380): ☰ в шапке outline больше нет; тот же drawer открывается
+        // через существующий M-x list-buffers.
+        composeRule.onNodeWithTag("outline-mx-fab").performClick()
+        composeRule.onNodeWithTag("mx-input").performTextInput("list-buffers")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             drawerStateRef?.isOpen == true
         }

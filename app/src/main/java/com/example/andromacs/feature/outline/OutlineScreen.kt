@@ -22,8 +22,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -43,10 +46,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -515,14 +517,6 @@ fun OutlineRoute(
         }
     }
 
-    // The top-bar button always leaves the file. The system Back unwinds the
-    // narrowing first: with an active narrowing (focus after a long press on a
-    // row or a filter from the menu) it cancels it instead of leaving the file
-    // (S-019 FR-7); the next Back leaves the file.
-    val loggedBack = {
-        AppLog.event("ui.outline.back")
-        onBack()
-    }
     // Системная «Назад» — единственный диспетчер в корне (S-026 FR-3): экран
     // сообщает, что сужение активно, и снимает его сам (M21); без сужения
     // диспетчер снимает экран.
@@ -560,7 +554,6 @@ fun OutlineRoute(
         onSetFilter = viewModel::setFilter,
         onClearNarrowing = viewModel::clearNarrowing,
         onToggleFocus = viewModel::toggleFocus,
-        onBack = loggedBack,
         onEdit = loggedEdit,
         onOpenDrawer = onOpenDrawer,
         quickPanelOpen = quickPanelOpen,
@@ -717,7 +710,6 @@ fun OutlineRoute(
 fun OutlineScreen(
     relativePath: String,
     state: OutlineState,
-    onBack: () -> Unit,
     folding: FoldingState = FoldingState(),
     onToggleFolding: (Headline) -> Unit = {},
     onCollapseAll: () -> Unit = {},
@@ -1493,12 +1485,6 @@ fun OutlineScreen(
     }
     val fileName = relativePath.substringAfterLast('/')
     val onEditAction = onEdit
-    val drawerLabel = stringResource(R.string.drawer_open)
-    // S-043 FR-9 (T-255): панель = только иконки ← и ☰. «Назад» — иконка с
-    // contentDescription «Назад» (a11y/testTag сохранены); ⌕/«Редактировать»/⋮
-    // убраны — поиск в M-x (isearch-forward), edit — ✎ в ряду действий,
-    // ⋮-команды — в M-x (FR-10).
-    val backLabel = stringResource(R.string.outline_back)
     // S-038 FR-G3/FR-G4 (ред. T-228): horizontal swipe on the outline root,
     // the AgendaScreen pattern (T-222/T-223, порог ≈56.dp). Right-to-left opens
     // the quick RIGHT panel; left-to-right closes it when open, otherwise opens
@@ -1545,46 +1531,17 @@ fun OutlineScreen(
                 )
             },
     ) {
-        Scaffold(
+        // P-010 (T-380): как в редакторе T-317 — постоянного верхнего chrome
+        // нет; Surface сохраняет фон/LocalContentColor в light/dark, а единая
+        // status line находится последним элементом ниже контента, над nav/IME.
+        Surface(
             modifier = Modifier.fillMaxSize(),
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = fileName,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier
-                                .testTag("outline-back")
-                                .semantics { contentDescription = backLabel },
-                        ) {
-                            Text("←", style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Default)
-                        }
-                    },
-                    actions = {
-                        onOpenDrawer?.let { open ->
-                            IconButton(
-                                onClick = open,
-                                modifier = Modifier
-                                    .testTag("drawer-open")
-                                    .semantics { contentDescription = drawerLabel },
-                            ) {
-                                Text("☰", fontFamily = FontFamily.Default)
-                            }
-                        }
-                    },
-                )
-            },
-        ) { innerPadding ->
+            color = MaterialTheme.colorScheme.background,
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .systemBarsPadding()
                     // S-043 FR-5 (ред. T-262, круг 3): пока открыта клавиатура
                     // (панель поиска), контент ужимается НАД IME. Без этого
                     // система панорамирует всё окно (adjustPan) и матч «на 10%
@@ -1602,7 +1559,7 @@ fun OutlineScreen(
                     panelOwned = findOpen || dialogOpenNow,
                     modifier = Modifier.testTag("outline-key-host"),
                 )
-                // S-038 FR-T2: the «tap a row» banner sits right under the top bar,
+                // S-038 FR-T2: the «tap a row» banner sits at the content top,
                 // above the error banners — it is the most transient state.
                 pendingCommandId?.let { id ->
                     MxTargetBanner(
@@ -1680,29 +1637,6 @@ fun OutlineScreen(
                             .testTag("outline-focus-lost"),
                     )
                 }
-                // S-043 FR-9 (T-255): ряд действий под панелью — ✎ «Редактировать»
-                // виден ВСЕГДА в Loaded (даже без сужения и для пустого файла),
-                // ⤢ «Показать весь файл» — только при сужении. Текст баннера
-                // сужения живёт в этом же ряду (слева), поэтому отдельной строки
-                // баннера больше нет. Ряд ВЫШЕ области списка — ✎ доступна и когда
-                // OutlineContent показывает пустой документ/пустое сужение.
-                if (state is OutlineState.Loaded) {
-                    OutlineActionRow(
-                        narrowing = narrowing,
-                        // T-329 (урок editorScan): ✎ уводит в редактор —
-                        // гасим фокус хоста ДО навигации, иначе Android
-                        // передаёт фокус утилизированного View корню и поле
-                        // редактора получает навязанный IME (первый Back
-                        // съедается клавиатурой).
-                        onEdit = {
-                            hostController.releaseFocusForNavigation()
-                            onEditAction?.invoke()
-                        },
-                        onClearNarrowing = onClearNarrowing,
-                        // S-036 §17 FR-G3 (T-378): клавиатура по тапу (P-003).
-                        onShowKeyboard = { hostController.showKeyboardFromTap() },
-                    )
-                }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     when (state) {
                         OutlineState.Loading -> LoadingContent()
@@ -1751,7 +1685,6 @@ fun OutlineScreen(
                             rowStartOffsets = rowStartOffsets,
                             point = point,
                             mark = mark,
-                            regionChars = regionChars,
                             noMarkBanner = noMarkBanner,
                             menuRowLine = menuRowLine,
                             onSetPoint = { offset -> setPointAt(offset) },
@@ -1763,6 +1696,33 @@ fun OutlineScreen(
                         is OutlineState.Error -> ErrorContent(state = state, onRetry = onRetry)
                     }
                 }
+                OutlineStatusLine(
+                    fileName = fileName,
+                    loading = state is OutlineState.Loading,
+                    loaded = state is OutlineState.Loaded,
+                    positionPercent = if (state is OutlineState.Loaded) {
+                        OutlineStatus.percent(rowIndexOf(point), rows.size)
+                    } else {
+                        null
+                    },
+                    narrowing = narrowing,
+                    regionChars = if (state is OutlineState.Loaded) regionChars else null,
+                    onShowKeyboard = if (state is OutlineState.Loaded) {
+                        { hostController.showKeyboardFromTap() }
+                    } else {
+                        null
+                    },
+                    onEdit = if (state is OutlineState.Loaded && onEditAction != null) {
+                        {
+                            // T-329: гасим фокус хоста ДО навигации в редактор.
+                            hostController.releaseFocusForNavigation()
+                            onEditAction.invoke()
+                        }
+                    } else {
+                        null
+                    },
+                    onClearNarrowing = onClearNarrowing,
+                )
             }
         }
         // S-038 FR-G3 (ред. T-228): overlay правой быстрой панели поверх
@@ -1840,8 +1800,6 @@ private fun OutlineContent(
     rowStartOffsets: IntArray,
     point: Int,
     mark: Int?,
-    /** Число символов активного региона (баннер), `null` — mark не поставлен. */
-    regionChars: Int?,
     noMarkBanner: Boolean,
     /** startLine строки с открытым меню (hoisted: RET и двойной тап). */
     menuRowLine: Int?,
@@ -1946,8 +1904,8 @@ private fun OutlineContent(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // S-043 FR-9 (T-255): баннер сужения переехал в ряд действий над списком
-        // (OutlineActionRow в OutlineScreen) — здесь только список/панель поиска.
+        // P-010 (T-380): сужение и действия находятся в нижней OutlineStatusLine
+        // (в OutlineScreen) — здесь только список/панель поиска.
         if (rows.isEmpty()) {
             Box(
                 modifier = Modifier
@@ -2067,20 +2025,6 @@ private fun OutlineContent(
                     onOpen = onOpenMx,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
                 )
-                // S-061 §7 (T-352): modeline региона — число СИМВОЛОВ (не строк).
-                if (regionChars != null) {
-                    Text(
-                        text = stringResource(R.string.outline_mark_region, regionChars),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                            .testTag("outline-mark-modeline"),
-                    )
-                }
                 // S-059 FR-4/§7: «Mark is not set» — авто-скрывающийся баннер.
                 if (noMarkBanner) {
                     Text(
@@ -2171,27 +2115,25 @@ private fun MxTargetBanner(
 }
 
 /**
- * The action row under the top bar (S-043 FR-9, T-255; replaces the narrowing
- * banner of S-012 FR-8).
+ * Единая нижняя mode line outline (P-010, T-380; паттерн T-317).
  *
- * ✎ «Редактировать» ([onEdit]) is visible ALWAYS in the loaded outline — even
- * without a narrowing and for an empty document (the row lives above the list
- * area, so the empty-state of [OutlineContent] does not hide it). ⤢ «Показать
- * весь файл» ([onClearNarrowing]) appears only while a narrowing/focus is
- * active, next to ✎. The narrowing description (focus title / filter criteria)
- * is the left part of the same row when active, so there is no separate banner
- * line anymore. contentDescription/testTag of both actions are preserved for
- * a11y and the instrumented/Maestro checks.
+ * В Loaded слева — необязательные сужение/имя/позиция/mark, справа — прежние
+ * ⌨/✎/⤢. В Loading/Error полоса остаётся видимой, но действий и позиции нет.
+ * Все необязательные тексты занимают не больше одной строки с ellipsis.
  */
 @Composable
-private fun OutlineActionRow(
+private fun OutlineStatusLine(
+    fileName: String,
+    loading: Boolean,
+    loaded: Boolean,
+    positionPercent: Int?,
     narrowing: OutlineNarrowing,
+    regionChars: Int?,
+    onShowKeyboard: (() -> Unit)?,
     onEdit: (() -> Unit)?,
     onClearNarrowing: () -> Unit,
-    /** S-036 §17 FR-G3 (T-378): подъём экранной клавиатуры по тапу (P-003). */
-    onShowKeyboard: (() -> Unit)? = null,
 ) {
-    val active = narrowing.isActive
+    val active = loaded && narrowing.isActive
     val parts = mutableListOf<String>()
     if (active) {
         val filter = narrowing.filter
@@ -2221,46 +2163,89 @@ private fun OutlineActionRow(
             )
         }
     }
+    val style = MaterialTheme.typography.bodySmall.copy(fontFamily = AppMono)
+    val statusText = buildString {
+        if (loading) {
+            append(stringResource(R.string.editor_status_loading))
+            append(' ')
+        }
+        append(fileName)
+        append(' ')
+        append(stringResource(R.string.outline_status_mode))
+        if (!loading && positionPercent != null) {
+            append(' ')
+            append(if (positionPercent >= 100) "Bot" else "$positionPercent%")
+        }
+    }
+    val markLabel = if (loaded && regionChars != null) {
+        stringResource(R.string.outline_mark_region, regionChars)
+    } else {
+        null
+    }
     val editLabel = stringResource(R.string.outline_edit)
     val widenLabel = stringResource(R.string.outline_narrow_show_all)
     val keyboardLabel = stringResource(R.string.outline_keyboard)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .testTag("outline-action-row"),
+            .heightIn(min = 48.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 8.dp)
+            .testTag("outline-status"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (active) {
+        Column(modifier = Modifier.weight(1f)) {
+            if (active) {
+                Text(
+                    text = parts.joinToString(" · "),
+                    style = style,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("outline-narrow-banner"),
+                )
+            }
             Text(
-                text = parts.joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
+                text = statusText,
+                style = style,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .weight(1f)
-                    .testTag("outline-narrow-banner"),
+                    .fillMaxWidth()
+                    .testTag("outline-status-text"),
             )
-        } else {
-            Spacer(modifier = Modifier.weight(1f))
+            markLabel?.let { label ->
+                Text(
+                    text = label,
+                    style = style,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("outline-mark-modeline"),
+                )
+            }
         }
-        // S-036 §17 (T-378, круг 3): кнопка Tab отменена владельцем («лишняя»);
-        // org-cycle — аппаратный Tab (keymap) и меню строки.
-        // S-036 §17 FR-G3 (T-378): видимая кнопка клавиатуры — тап по зазорам
-        // списка (S-058 FR-2) не обнаруживается при полном экране строк.
-        if (onShowKeyboard != null) {
+        if (loaded && onShowKeyboard != null) {
             IconButton(
                 onClick = onShowKeyboard,
                 modifier = Modifier
+                    .size(48.dp)
                     .testTag("outline-keyboard-action")
                     .semantics { contentDescription = keyboardLabel },
             ) {
                 Text("⌨", style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Default)
             }
         }
-        if (onEdit != null) {
+        if (loaded && onEdit != null) {
             IconButton(
                 onClick = onEdit,
                 modifier = Modifier
+                    .size(48.dp)
                     .testTag("outline-edit-action")
                     .semantics { contentDescription = editLabel },
             ) {
@@ -2271,6 +2256,7 @@ private fun OutlineActionRow(
             IconButton(
                 onClick = onClearNarrowing,
                 modifier = Modifier
+                    .size(48.dp)
                     .testTag("outline-narrow-show-all")
                     .semantics { contentDescription = widenLabel },
             ) {
@@ -2907,7 +2893,6 @@ private fun OutlineScreenPreview() {
         OutlineScreen(
             relativePath = "todo.org",
             state = OutlineState.Loaded(document, rawText),
-            onBack = {},
             rows = OutlineTree.flatten(document.roots, emptySet()),
         )
     }

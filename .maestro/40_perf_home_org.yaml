@@ -52,8 +52,9 @@ name: "40 Производительность: реальный файл home.o
     visible: "home.org"
     timeout: 60000
 - tapOn: "home.org"
+# P-010: имя файла теперь — часть нижней status line `home.org (Outline) …`.
 - extendedWaitUntil:
-    visible: "home.org"
+    visible: ".*home.org.*"
     timeout: 60000
 
 # Редактор: ещё одна измеряемая операция (perf.editor.load).

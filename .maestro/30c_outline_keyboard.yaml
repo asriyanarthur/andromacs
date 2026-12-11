@@ -40,7 +40,7 @@ name: "30c Outline: кнопка клавиатуры поднимает IME, в
     direction: DOWN
     timeout: 20000
 - tapOn: "demo.org"
-# Состояние: outline demo.org загружен, кнопка «⌨» в ряду действий.
+# Состояние: outline demo.org загружен, кнопка «⌨» в нижней status line (P-010).
 - extendedWaitUntil:
     visible: ".*Заголовок один.*"
     timeout: 30000
@@ -55,6 +55,14 @@ name: "30c Outline: кнопка клавиатуры поднимает IME, в
 # Состояние после шага: outline цел, IME погашен первым Back.
 - tapOn: "Клавиатура"
 - inputText: "x"
+# P-010: пока IME открыта (inputText синхронизировал её), нижняя status line
+# и обе постоянные кнопки остаются видимыми НАД клавиатурой, а не под ней.
+- assertVisible:
+    id: "outline-status"
+- assertVisible:
+    id: "outline-keyboard-action"
+- assertVisible:
+    id: "outline-edit-action"
 - hideKeyboard
 - extendedWaitUntil:
     visible: ".*Заголовок один.*"

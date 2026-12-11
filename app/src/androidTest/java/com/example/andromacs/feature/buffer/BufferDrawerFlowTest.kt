@@ -402,9 +402,9 @@ class BufferDrawerFlowTest {
     }
 
     private fun openDrawer() {
-        // ☰ верхнего экрана (outline) или кнопка повестки в harness. В редакторе
-        // ☰ больше нет (T-317): панель открывается M-x `list-buffers` — тот же
-        // путь, что у владельца на устройстве.
+        // ☰ остаётся только на поверхностях со старой шапкой / кнопке повестки.
+        // В редакторе (T-317) и outline (P-010/T-380) шапки нет: выбираем FAB
+        // текущей поверхности и открываем панель через M-x `list-buffers`.
         when {
             composeRule.onAllNodesWithTag("drawer-open")
                 .fetchSemanticsNodes().isNotEmpty() -> "drawer-open"
@@ -413,7 +413,14 @@ class BufferDrawerFlowTest {
                 .fetchSemanticsNodes().isNotEmpty() -> "agenda-drawer"
 
             else -> {
-                openMxCommand("editor-mx-fab", "list-buffers")
+                val fabTag = when {
+                    composeRule.onAllNodesWithTag("outline-mx-fab")
+                        .fetchSemanticsNodes().isNotEmpty() -> "outline-mx-fab"
+                    composeRule.onAllNodesWithTag("editor-mx-fab")
+                        .fetchSemanticsNodes().isNotEmpty() -> "editor-mx-fab"
+                    else -> error("Нет M-x FAB для открытия drawer")
+                }
+                openMxCommand(fabTag, "list-buffers")
                 composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true)
                     .performClick()
                 composeRule.waitForIdle()
@@ -448,7 +455,7 @@ class BufferDrawerFlowTest {
     }
 
     /**
-     * S-043 FR-9 (T-255): «Редактировать» — иконка ✎ в ряду действий outline
+     * P-010 (T-380): «Редактировать» — иконка ✎ в нижней status line outline
      * (testTag `outline-edit-action`), текстовой кнопки в шапке больше нет.
      */
     private fun openEditorFromOutline() {
