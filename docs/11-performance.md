@@ -580,6 +580,7 @@ OQ-020/OQ-021 на устройстве.
 | Метрика | База | Источник |
 |---|---|---|
 | mc fan-out keystroke (100 курсоров, ~400 КиБ, оконный; compose-commit путь) | avg 298 мс/коммит vs одиночный 241 мс — фактор 1.2, ANR нет | гейт T-365 (проба EditorMultiCursorPerfTest) |
+| occur-edit (S-065): скан occur 1,07 МБ → 1000 строк; commit в OCCUR_EDIT при 1000 строках; apply 50 строк в файл | скан cold 15 / warm 12 мс (бюджет S-041 ≤ 300 мс/МБ); commit avg 34 мс, max 50 мс — не хуже read-only `C-n` (avg 40 мс); apply 116 мс, одна запись | гейт T-369 (проба `OccurScreenTest.perfProbe_thousandRows_fiftyEdits_oneFileWrite`, 3 прогона) |
 | `perf.outline.load` (гейт-прогон, `home.org`) | ≤ 275–287 мс (база M40); тёплый 5–17 мс | гейты M40+ |
 | `perf.outline.flatten` (тёплый) | ≤ 4 мс | база M40 |
 | Эталон устройства (владелец, 2026-11-16, `home.org`) | outline.load 38 мс (parse 35, flatten 4) | § «Замер на реальном устройстве» |

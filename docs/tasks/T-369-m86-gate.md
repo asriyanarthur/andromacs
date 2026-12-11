@@ -103,6 +103,77 @@
   списочных поверхностях (данные occur-edit не портятся) — **OQ-S065-7**;
   `OccurEditKeysTest.mutation_*` — слабый контроль (не дефект продукта).
 
+## Круг 2 ревью (R-REVIEW-IND, отчёт [M86-S-065-review-round2.md](../reviews/M86-S-065-review-round2.md))
+
+Проверка фикс-круга: из 14 находок круга 1 закрыты 10, частично 1 (№13),
+отложены 3 (OQ-S065-4…6 — допустимо). Фиксы внесли **1 major + 5 minor** —
+исправлены тем же кругом:
+
+- **N1 (major)** — `shiftPointForPackage`: позиция внутри заменённого куска
+  теряла дельты предыдущих span'ов (курсор/mark уезжали строкой выше). Фикс:
+  `result − offset + span.from + replacementLength`; в точке чистой вставки
+  позиция стоит (Emacs, insertion-type nil).
+- **N2** — `TheirsLoaded` (KEEP_THEIRS): `loadedRevision = outcome.revision`.
+- **N3** — колонка point при выходе из edit-режима считалась из offset'ов
+  (строки выше тоже правились) → пара (row, col) edit-сессии.
+- **N4** — после поворота пара (row, col) восстанавливается эффектом входа +
+  `rememberSaveable`. Instrumented-теста нет (честный пропуск): харнесс
+  `OccurScreenTest` не эмулирует recreate (nav-состояние харнесса не
+  saveable); уровень VM покрыт (`OccurViewModelTest`, поворот).
+- **N5** — mark: диапазон правки ТОЧНЫЙ (обе операции occur-edit правят в
+  point), не выведенный из префикса/суффикса — повторяющиеся символы.
+- **N6** — движения occur не оставляют point между половинами суррогатной
+  пары (вперёд — за пару, прочие — перед ней); DEL после `C-f` над emoji
+  удаляет emoji, после `C-b` — символ перед ним (Emacs).
+- Наблюдения ревьюера (внесены): спаны пересчитываются ДО записи файла;
+  слот перепроверяется после перескана; KDoc `OccurEditState.revert()`;
+  FR-5/§8 спеки.
+
+| Находка | Фикс (файл) | Проверка (мутация → red) |
+|---|---|---|
+| N1 | `EditorViewModel.shiftPointForPackage` | JVM `EditorViewModelOccurApplyTest` +3 — 2 + 1 red |
+| N2 | `EditorViewModel`: ветка `TheirsLoaded` | JVM `OccurEditApplierTest` +1, `EditorViewModelTest` (+ассерт) — 1 + 1 red |
+| N3 | `OccurScreen`: `lastEditCol`, кламп по паре | instrumented `editMode_abortAfterEditingARowAbove_keepsThePointColumn` — red |
+| N4 | `OccurScreen`: эффект входа + `rememberSaveable` | код-ревью (теста нет — см. выше) |
+| N5 | `OccurScreen.applyEdit` + `occurMarkColumnAfterEdit(mark, old, from, to, new)` | JVM `OccurEditRowLogicTest` (переписан, 9) |
+| N6 | `OccurScreen.movePoint`/`setPointAt` + `occurCharBoundary` | JVM `OccurEditRowLogicTest` +2; instrumented +2 (C-f над emoji — мутация red) |
+
+## Гейт-находки (авторские прогоны)
+
+- **Флоу 111, часть C** — E2E-закрепление major 1: «правка в редакторе →
+  M-x save-buffer → occur из этого же редактора → правка → apply» →
+  «Применено строк: 1 — буфер не сохранён», undo снимает только пакет
+  (флаги modeline `-UUU`/`*UUU` отличают clean/dirty). Авторский прогон
+  PASS; на сборке ДО фикс-круга — FAIL в части C.
+- **D-1 (наблюдение, предсуществующее — не M86):** после возврата из
+  `*Occur*` (✕) в редактор поле НЕ в фокусе при видимой клавиатуре — ввод не
+  доходит до тапа по полю; то же при входе в редактор из outline.
+  Подтверждено на сборке без фикс-круга (APK до `68883c6`): тот же симптом.
+  Все флоу с набором тапают поле (50/97/110); часть C — тап по узлу
+  `editor-text`. Исправление — отдельная задача слоя ввода (S-060/T-329),
+  сообщить владельцу.
+- **Урок Maestro:** `tapOn: point` при открытой клавиатуре попадает в неё,
+  а не в поле; `inputText` требует фокуса поля (узел с текстом/id), иначе
+  ввод теряется молча. Запрос regex-диалога предзаполнен (`lastOccurQuery`)
+  — перед новым запросом `eraseText`.
+
+## Перф-замер гейта (S-065 §10; 2026-12-11, тихий эмулятор)
+
+Проба `OccurScreenTest.perfProbe_thousandRows_fiftyEdits_oneFileWrite`
+(3 прогона, разброс ≤ 3 мс): корпус 6000 строк ≈ 1,07 МБ, «token» в каждой
+6-й → ровно 1000 совпадений (лимит снапшота, без усечения — скан проходит
+весь файл).
+
+| Операция | Замер | База/бюджет |
+|---|---|---|
+| Скан `OccurScan` (1,07 МБ → 1000 строк) | cold 15 мс, warm 12 мс | ≤ 300 мс/МБ (S-041 §10) — запас ×20 |
+| Коммит в OCCUR_EDIT при 1000 строках (пересборка буфера O(снапшота)) — 50 коммитов | avg 34 мс, max 50 мс (33–35 по прогонам) | read-only `C-n` при тех же 1000 строках (путь M83): avg 40 мс, max 150 мс — фактор 0.8–0.9, не хуже |
+| Движение `C-n` в edit-режиме — 49 | avg 37 мс, max 100 мс | то же |
+| Apply 50 dirty-строк в файл (1,07 МБ, одна запись; fake-store без SAF I/O, с хэшем fingerprint) | 116 мс, `writes = 1` | одна запись на пакет (S-065 §6) |
+
+Строка — в [docs/11](../11-performance.md) § «Гейт-базы»; существующие базы
+гейта не менялись (пути `outline.load`/`flatten` код M86 не трогал).
+
 ## Acceptance criteria
 
 - AC-1…AC-7 S-065 подтверждены прогонами и владельцем.
