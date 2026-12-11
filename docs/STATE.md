@@ -7,7 +7,7 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-11 (M86 ЗАКРЫТ; T-376 + T-377 реализованы, ожидают dogfood).
+> Дата последнего обновления: 2026-12-11 (M86 ЗАКРЫТ; T-376 ожидает dogfood; T-378 реализовано, ревью/dogfood ожидают).
 
 ## Сейчас
 
@@ -26,7 +26,7 @@
 - **Процесс (T-296, T-318…T-320):** быстрый режим убран (T-320) — тесты
   задачи обязательны, полный гейт — на пакет и по запросу; R-REVIEW-IND;
   субагенты разрешены; маршрутизация — R-DELEG/R-ESC/R-VARIANT/R-CTX/
-  R-PRE-REV/R-ARCH (модели — `.opencode/`). Долг (R-DEBT): 0.
+  R-PRE-REV/R-ARCH (модели — `.opencode/`). Долг (R-DEBT): 2 (T-376, T-378).
 - **P-007 закрыт 2026-12-09:** JVM 26 с, connected ~5 мин, Maestro 43/43 ~19 мин
   (шардинг ×2); ревью 0/2/12 — M-1/M-2 закрыты ([отчёт](reviews/P-007-test-speedup-review.md));
   T-343: Robolectric — канон (79 JVM, connected 2 IME-теста; 506 → 427).
@@ -34,7 +34,7 @@
 - **M86 (S-065 occur-edit) — ЗАКРЫТ 2026-12-11 (dogfood п.1–7 «принимаю догфуд»):** T-366…T-369
   ([гейт T-369](tasks/T-369-m86-gate.md): connected 541/541, Maestro 46/46 флоу; ревью 2 круга
   [0/2/12 → 0/1/5](reviews/M86-S-065-review.md), закрыты), деплой — [реестр](history/deployments.md); [архив](history/milestones/M86.md). R-DEBT = 0.
-- **T-377 — ЗАКРЫТ 2026-12-11:** outline C-v jump-return (stale-layout доводка) — подтверждение владельца «теперь C-v/M-v работает хорошо» — [T-377](tasks/T-377-outline-page-snap-return.md).
+- **T-378 (in-progress, вне milestone):** outline — кнопка свёртки строки «▸/▾» + кнопка «⌨» + глобальная свёртка в быстрой панели (S-036 §17, dogfood-запрос владельца) — реализовано 2026-12-11, гейт зелёный (Robolectric 96/96, MxCommands 44/44, Maestro 11/11 + 30c, visual light/dark); ревью и dogfood ожидают — [T-378](tasks/T-378-outline-fold-button-keyboard.md).
 - **T-376 (in-progress, вне milestone):** chunked-scroll оконного редактора + рецентр окна после widen + auto-widen прыжка вне сужения — реализовано 2026-12-11 + dogfood-фикс counter-scroll (`4a3a659`), гейт зелёный, ревью 0/0/3 minor закрыты; п.3 чек-листа (C-v/M-v) подтверждён владельцем, остальные ожидают — [T-376](tasks/T-376-chunked-scroll-windowed-editor.md).
 - **Последний деплой:** [реестр](history/deployments.md).
 

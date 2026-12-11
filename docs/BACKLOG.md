@@ -20,6 +20,7 @@
 | Задача | Спека | Milestone | Статус |
 |---|---|---|---|
 | [T-376](tasks/T-376-chunked-scroll-windowed-editor.md) chunked-scroll оконного редактора + рецентр окна после widen | S-029 | вне milestone | in-progress |
+| [T-378](tasks/T-378-outline-fold-button-keyboard.md) outline: видимая кнопка свёртки строки + кнопка клавиатуры | S-036 §17 | вне milestone | in-progress |
 
 > Задачи созданы 2026-12-10 по команде владельца «распиши задачи»;
 > **старт реализации — команда владельца 2026-12-10 «приступай к реализации,
