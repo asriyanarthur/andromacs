@@ -1,4 +1,4 @@
-# HANDOFF — точка возобновления (2026-12-11; **T-379 РЕАЛИЗОВАН** (C-v залипает → snap страницы из before-снимка + consumed, stale-проекция устранена конструктивно; M-v вверх без доводки — задокументировано S-058); гейт зелёный (JVM 19/19 + outline 95/95, instrumented, Maestro 11/11), ревью + dogfood ожидают; T-378 итог (⌨ + аппаратный Tab) ждёт dogfood; T-376 ждёт dogfood (п.3 подтверждён); T-377 ЗАКРЫТ; R-DEBT = 3; деплой `19a3dc1` — реестр; контур остановлен в конце блока; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
+# HANDOFF — точка возобновления (2026-12-11; **T-379 круг 2** (C-v залипает → страница прямым tween 100 мс, snap-back УДАЛЁН; мгновенный scrollToItem отклонён — краш внутри кадра; debug ui.page.debug в сборке до dogfood); гейт зелёный, дельта-ревью PASS 0/0/2; reviewer/architect НАСЛЕДУЮТ модель основной сессии (поле model убрано); T-378 итог (⌨ + аппаратный Tab) ждёт dogfood; T-376 ждёт dogfood; T-377 ЗАКРЫТ; R-DEBT = 3; деплой `dc0099c` — реестр; контур остановлен в конце блока; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
 > [BACKLOG.md](BACKLOG.md). **Активных milestone нет.**
@@ -17,16 +17,21 @@
 > MxCommands/MxQuickPanel/MxCommandsTest — как до T-378. Ревью кругов 1–2 —
 > [отчёт](reviews/T-378-outline-fold-button-review.md); дельта круга 3 —
 > там же. Dogfood-чек-лист 5 пунктов — в task-файле.
-> **T-379 (вне milestone, dogfood-дефект на 8eb3475):** C-v залипает в
-> outline (медленные нажатия без продвижения, частая серия пробивает) —
-> продолжение T-377: `snapPageEdge` читал stale `layoutInfo` после анимации.
-> Фикс: `PageScroll.snapCutPx(visible, consumed, viewportStartOffset)` —
-> доводка из снимка ДО анимации + потреблённого `animateScrollBy`;
-  `layoutInfo` после анимации не читается; `snapPageEdge` удалён.
-> Цена (задокументирована в S-058 шапке): M-v вверх обычно без доводки.
-> Гейт: PageScrollTest 19/19 (+7), outline Robolectric 95/95 (новый
-> pageDown_neverSticks: 150 строк × 25 C-v), instrumented, Maestro 11/11;
-> ревью — [T-379](reviews/T-379-page-snap-stale-review.md). Задача —
+> **T-379 (вне milestone, dogfood-дефект, 2 круга):** C-v залипает в outline
+> (медленные нажатия без продвижения, частая серия пробивает; при IME —
+> «вниз, потом вверх»). Круг 1 (snapCutPx из before-снимка) — НЕ ПОМОГ
+> на устройстве. **Круг 2 (итог по решению владельца «как в Emacs, всегда
+> вниз»):** страница — `animateScrollBy(±distance, tween(100, LinearEasing))`
+> БЕЗ snap; дистанция = средняя высота × (ЦЕЛИКОМ видимые строки − 2);
+> snapPageEdge/snapCutPx/distancePx/rowsDistancePx удалены. Мгновенный
+> scrollToItem отклонён: краш «performMeasureAndLayout during measure
+> layout» внутри кадра. Debug `ui.page.debug` + `Log.i("T379")` — В СБОРКЕ
+> до подтверждения dogfood (если залипание повторится — лог покажет
+> дистанцию/позиции; снять при закрытии, N8). Урок методики: Thread.sleep
+> не двигает тест-клок Compose — mainClock.advanceTimeBy. Гейт круга 2:
+> PageScrollTest 8/8, outline 95/95, instrumented (pageDown_realRender_series
+> + AgendaCursorFocusTest), Maestro 11/11; ревью PASS 0/0/2 (minor закрыты) —
+> [отчёт](reviews/T-379-page-snap-stale-review.md). Задача —
 > [T-379](tasks/T-379-page-snap-stale-projection.md).
 > **T-376 (вне milestone)** реализовано 2026-12-11 кругом 1 (primary
 > qwen4-max): chunked-scroll оконного редактора + рецентр widen +
