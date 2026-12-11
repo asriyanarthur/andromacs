@@ -34,8 +34,8 @@
 - **M86 (S-065 occur-edit) — ЗАКРЫТ 2026-12-11 (dogfood п.1–7 «принимаю догфуд»):** T-366…T-369
   ([гейт T-369](tasks/T-369-m86-gate.md): connected 541/541, Maestro 46/46 флоу; ревью 2 круга
   [0/2/12 → 0/1/5](reviews/M86-S-065-review.md), закрыты), деплой — [реестр](history/deployments.md); [архив](history/milestones/M86.md). R-DEBT = 0.
-- **T-377 (in-progress, вне milestone):** outline C-v «прыгает и обратно возвращается» — stale-layout доводка страницы (withFrameNanos + guard); реализовано 2026-12-11, outline 89/89; ожидает dogfood — [T-377](tasks/T-377-outline-page-snap-return.md).
-- **T-376 (in-progress, вне milestone):** chunked-scroll оконного редактора + рецентр окна после widen + auto-widen прыжка вне сужения — реализовано 2026-12-11 + dogfood-фикс counter-scroll (`4a3a659`), гейт зелёный, ревью 0/0/3 minor закрыты; ожидает dogfood владельца — [T-376](tasks/T-376-chunked-scroll-windowed-editor.md).
+- **T-377 — ЗАКРЫТ 2026-12-11:** outline C-v jump-return (stale-layout доводка) — подтверждение владельца «теперь C-v/M-v работает хорошо» — [T-377](tasks/T-377-outline-page-snap-return.md).
+- **T-376 (in-progress, вне milestone):** chunked-scroll оконного редактора + рецентр окна после widen + auto-widen прыжка вне сужения — реализовано 2026-12-11 + dogfood-фикс counter-scroll (`4a3a659`), гейт зелёный, ревью 0/0/3 minor закрыты; п.3 чек-листа (C-v/M-v) подтверждён владельцем, остальные ожидают — [T-376](tasks/T-376-chunked-scroll-windowed-editor.md).
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)
