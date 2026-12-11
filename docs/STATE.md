@@ -7,12 +7,11 @@
 > milestone); активные задачи — [docs/BACKLOG.md](BACKLOG.md); деплои —
 > [реестр](history/deployments.md); environmental-падения —
 > [docs/testing-flaky.md](testing-flaky.md).
-> Дата последнего обновления: 2026-12-11 (T-369 — гейт M86 пройден, ревью пакета 2 круга, деплой; ждёт dogfood; T-375 — иконка icon3 + имя «Andromacs», ждёт dogfood).
+> Дата последнего обновления: 2026-12-11 (T-369 — гейт M86 пройден, ревью пакета 2 круга, деплой; ждёт dogfood; T-375 — иконка icon3 + имя «Andromacs», ждёт dogfood; T-376 создана).
 
 ## Сейчас
 
-- **M84 закрыт 2026-12-10 (dogfood п.1–7, «все работает, закрывай задачу»):** S-062,
-  T-355/T-356 + T-359 + дефект dogfood [T-360](tasks/T-360-agenda-picker-keyboard-restore.md); гейт — [T-357](tasks/T-357-m84-gate.md), [архив](history/milestones/M84.md).
+- **M84 закрыт 2026-12-10 (dogfood п.1–7, «все работает, закрывай задачу»):** S-062, T-355/T-356 + T-359 + дефект dogfood [T-360](tasks/T-360-agenda-picker-keyboard-restore.md); гейт — [T-357](tasks/T-357-m84-gate.md), [архив](history/milestones/M84.md).
 - **M79 закрыт 2026-12-07 («ок»):** S-058 — [архив](history/milestones/M79.md), [ревью](reviews/M79-M80-keys-isearch-review.md).
 - **M80 закрыт 2026-12-08 («работает»/«подтверждаю»):** mark/kill-ring S-059 (T-314…T-324)
   + дефект dogfood [T-335](tasks/T-335-yank-narrowed-crash.md) — [архив](history/milestones/M80.md); гейт [T-336](tasks/T-336-m80-gate.md).
@@ -35,7 +34,8 @@
 - **S-065 occur-edit (M86) — гейт пройден 2026-12-11, ЖДЁТ DOGFOOD:** T-366…T-369
   ([гейт T-369](tasks/T-369-m86-gate.md): connected 541/541, Maestro 46/46 флоу; ревью 2 круга
   [0/2/12 → 0/1/5](reviews/M86-S-065-review.md), закрыты); деплой — [реестр](history/deployments.md). R-DEBT = 1.
-- **T-375 иконка icon3 + «Andromacs» (вне milestone) — реализована 2026-12-11:** робот с emacs-значком (2 vector-слоя), имя с заглавной; ждёт подтверждения внешнего вида (AC-4 dogfood) — [T-375](tasks/T-375-app-icon-v3-andromacs-label.md) (заменяет T-374).
+- **T-375 иконка icon3 + «Andromacs» (вне milestone) — реализована 2026-12-11:** ждёт AC-4 dogfood (внешний вид) — [T-375](tasks/T-375-app-icon-v3-andromacs-label.md) (заменяет T-374).
+- **T-376 (создана 2026-12-11, todo, вне milestone):** оконный редактор — chunked-scroll (листание упирается в край окна) + рецентр окна после widen — [T-376](tasks/T-376-chunked-scroll-windowed-editor.md).
 - **Последний деплой:** [реестр](history/deployments.md).
 
 ## Milestones (последние 5; ранние — в архиве)
