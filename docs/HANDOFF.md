@@ -1,7 +1,18 @@
-# HANDOFF — точка возобновления (2026-12-12; **M87: T-383/T-384 DONE; T-385 IN-PROGRESS / DECISION INCOMPLETE**; Dogfood T-384 подтверждён; State token 4/4 + scroll 1/1, общий legacy+State 54/54 + guards 134/134 + unit 481/1346 + check.sh + 00/90/check-90 PASS; R-REVIEW-IND круги 5→6: deferred resume и exact handle/source oracle исправлены, follow-up 0/0/0; следующий круг — полная State safe-edit/IME/a11y/large-save матрица + real composing/cancel + memory-budget; ADR/этапы 3–5 НЕ созданы; production не менялся; test-only код НЕ коммитится; контур остановлен (free 78%); R-DEBT = 0; Outline НЕ восстанавливать)
+# HANDOFF — точка возобновления (2026-12-12; **M87: T-385 DONE / GO; ADR-0027 ACCEPTED; следующий T-386**; полный spike legacy+State 122/122 + guards 134/134 + JVM 481/1346 + check.sh + 00/90/check-90 PASS; real Gboard composing/UK Compose/TalkBack/handwriting PASS; stage-paired heap/PSS все 12 stages paired-median PASS; R-REVIEW-IND спайк R11 GO 0/0/0, ADR R2 ACCEPT 0/0/0; test `c71db147`, architecture/docs `cc82885d`; production не менялся, APK deploy не требуется; контур AVD/adb/Gradle/Kotlin остановлен, free 79%; R-DEBT = 0; Outline/B/C НЕ восстанавливать)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
-> [BACKLOG.md](BACKLOG.md). **Активен M87, текущая задача T-385.**
+> [BACKLOG.md](BACKLOG.md). **Активен M87, следующая задача T-386.**
+> **T-385 ЗАКРЫТ:** кандидат A на public `BasicTextField(TextFieldState,
+> scrollState=…)` получил GO. Полный набор **122/122**, editor guards **134/134**,
+> core **481/481**, app JVM **1346/1346**, `check.sh`, Maestro 00/90 и standalone
+> check-90 зелёные. Реальные Gboard Korean composing update/commit/cancel, UK
+> commit-only Compose/cancel, TalkBack и handwriting выполнены; 400 КиБ/≥1 МиБ
+> exact save и stage-paired memory зелёные. Независимые вердикты:
+> [спайк GO R11 0/0/0](reviews/T-385-visible-projection-review-round11.md),
+> [ADR ACCEPT R2 0/0/0](reviews/T-385-adr-0027-review-round2.md).
+> Test-only код — `c71db147`; [ADR-0027](adr/0027-editor-only-visible-projection.md),
+> DECISIONS, S-066 и контракты T-386…T-389 — `cc82885d`. Полный отчёт —
+> [T-385](tasks/T-385-visible-projection-spike.md). Production/APK не менялись.
 > **T-383 ЗАКРЫТ (`1bd5c41`):** инвентарь T-383 A–E, S-066 и контракты
 > T-384/T-385, 1 МБ characterization; check.sh SUCCESS, core 481/481, app JVM
 > 1612/1612, connected 126/126. Ревью 0/2/2 → PASS 0/0/0:
@@ -172,18 +183,15 @@
 
 ## Следующие шаги (порядок)
 
-1. **M87 / T-385, следующий круг:** State/publicOrigin same-frame gate **4/4 PASS**;
-   State+ScrollState chunk/anchor/real-handle gate **1/1 PASS**, общий legacy+State
-   **54/54**. Ревью круга 5 нашло потерю deferred request и слабый handle oracle;
-   оба исправлены и повторены (deferred resume автоматический после finish + новый
-   layout; fixed-edge/word-boundary/canonical-source assertions); follow-up ревью
-   круг 6 — **0/0/0**. Теперь нужна полная
-   State safe-edit/IME/a11y/large-save матрица, реальная клавиатурная composing
-   update/commit/cancel-сессия и числовой editor-attributable memory-budget ≤3×
-   размера файла (S-029 §6/AC-6). Затем связанные guards/гейт и R-REVIEW-IND.
-   Отчёт — [T-385](reviews/T-385-visible-projection-spike-report.md), task-контракт —
-   [здесь](tasks/T-385-visible-projection-spike.md). ADR не создавать; Outline не
-   восстанавливать.
+1. **M87 / T-386, следующий production-этап:** реализовать чистую
+   `VisibleProjection` + `VisibleProjectionEditCompiler` в `core/editor`, без Compose/UI.
+   Источник — [ADR-0027](adr/0027-editor-only-visible-projection.md) (accepted) и
+   [контракт T-386](tasks/T-386-visible-projection-core.md). Обязательны mapping run
+   boundaries/EOF/reversed selection, insertion-only affinity, containing-run non-empty
+   edits, stale/direct-prefix/atomic composition, RevealReject и все nextProjection
+   guards до mutation. Проверки: профильные JVM + `:core:editor:test`, mutation controls;
+   Editor UI ещё не подключать. Затем последовательно T-387 (State integration),
+   T-388 (folding/sparse/structural parity), T-389 (полный гейт/deploy/owner dogfood).
 2. Если владелец выбирает другой пакет, кандидаты: OQ-S065-4…7, D-1 (фокус
    поля), OQ-S062-2. Жалоба на потерю импульса fling (T-376 m-2) → отдельная
    prefetch-задача, без counter-scroll во время fling.
@@ -195,15 +203,19 @@
 
 ## Подводные камни (проверено этой сессией)
 
-- **T-385:** legacy projection green ≠ Go; captured-token legacy protocol —
-  технический No-Go. State feasibility файлы — `StateTokenFeasibilitySpikeTest.kt`
-  и `StateScrollProjectionSpikeTest.kt`: public InputTransformation/originalText/
-  originalSelection/ScrollState, без internal API. State handle geometry: content Y
-  минус `ScrollState.value`, не тянуть через popup; есть initial positive control и
-  exact source-selection oracle (testing-flaky §46). Bytecode AAR/javap —
-  `build/spike-t385/`; State gate-логи — `build/T-385-state-*.log`. Test-only код
-  находится в `app/src/androidTest/.../editor/spike/`; production отсутствует в diff,
-  эксперимент намеренно не закоммичен.
+- **T-385 итоговые уроки:** (1) non-empty delete/replace обязан принадлежать одному
+  containing run; START/END affinity — только insertion, иначе Backspace может удалить
+  скрытый source. (2) Public original `state.composition` различает conflated composing;
+  direct prefix компилируется общим helper до composition при любом observer timing.
+  (3) `sourceToVisible` обязан обрабатывать конец КАЖДОГО run; forward/reversed reissue
+  используют directional affinity. (4) nextSource/ranges/token/projection проверяются до
+  source/dirty/undo mutation. (5) Fresh Gboard Korean требует дождаться
+  `HmmDataFacilitator: Opening pack for language ko`; UK Compose — IME-internal,
+  commit-only, Android composition не имитировать. (6) Memory — cold warmup + пять
+  stage-paired циклов, paired-median heap/PSS по решению владельца; raw noise публикуется.
+  Test-only код теперь закоммичен `c71db147`; AAR/javap — `build/spike-t385/`, полный
+  лог/XML — `build/T-385-full-spike-matrix-round10-fixes.*`, memory probes —
+  `build/T-385-state-memory-stage-paired-final-probes.log`.
 - **T-384:** (1) previous refresh key — в per-path VM, потому что route-local
   remember умирает под Properties/Refile/Versions; (2) Mx palette — отдельное
   окно, Maestro тапает описание, не testTag; (3) Back после M-x может сначала
