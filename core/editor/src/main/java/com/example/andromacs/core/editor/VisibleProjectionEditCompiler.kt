@@ -31,7 +31,10 @@ enum class ProjectionDecision {
     /** The command does not belong to the current generation; the source is untouched. */
     REJECT_STALE,
 
-    /** The command would have been ambiguous at hidden bytes: everything is revealed, the source is untouched. */
+    /**
+     * The command would have been ambiguous at hidden bytes: what the
+     * [ProjectionRevealPolicy] names is revealed, the source is untouched.
+     */
     REVEAL_REJECT,
 }
 
@@ -389,9 +392,10 @@ sealed interface ProjectionEffect {
 }
 
 /**
- * Visibility a reveal+reject switches to. The default unfolds everything,
- * which is right for a document shown whole; a windowed editor supplies a
- * policy that keeps the byte cap of ADR-0020 and shows the selection.
+ * Visibility a reveal+reject switches to. [ALL] unfolds everything, which is
+ * right for a document shown whole; a windowed editor supplies a policy that
+ * keeps the byte cap of ADR-0020 and shows the selection. The session takes
+ * the policy as a required constructor argument — there is no default.
  */
 fun interface ProjectionRevealPolicy {
     /** Visible ranges after a reveal for the [selection] that was active. */

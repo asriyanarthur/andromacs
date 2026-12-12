@@ -367,6 +367,19 @@ class VisibleProjectionEditCompilerTest {
         assertEquals(ProjectionRevealReason.DIFF_TOUCHES_JOINT, reason(range(6, 7), shown.removeRange(6, 7)))
         // A caret a visibility change has put somewhere.
         assertEquals(ProjectionRevealReason.CARET_CLAMPED, reason(point(7), shown.removeRange(6, 7), caretClamped = true))
+        // An insertion on a joint the selection does not touch (three runs).
+        val threeRuns = "aaaa\nHIDDEN\nbbbb\nHIDDEN\ncccc\n"
+        val distant = VisibleProjection.of("buf", 0L, 0L, threeRuns.length, listOf(SourceRange(0, 5), SourceRange(12, 17), SourceRange(24, 29)))
+        val away = compiler.compile(
+            distant,
+            ProjectedValue("aaaa\nbbbb\ncccc\n", range(2, 4)),
+            ProjectedValue("aaaa\nbbbb\nXcccc\n", point(11)),
+            threeRuns,
+            ProjectionAffinity.END,
+            false,
+            point(0),
+        )
+        assertEquals(ProjectionRevealReason.INSERTION_AWAY_FROM_SELECTION, (away as ProjectionCompileResult.Reveal).reason)
         // The same edits with an unambiguous selection go through.
         assertEquals(null, reason(range(8, 10), shown.removeRange(8, 10)))
         assertEquals(null, reason(point(8), shown.removeRange(7, 8)))
@@ -1448,6 +1461,19 @@ class VisibleProjectionEditCompilerTest {
         assertEquals("* Head\n", editor.field.text)
         assertFalse(editor.session.hasCompositionBase)
         editor.assertConsistent()
+
+        // The same with an observer that is told the field still composes:
+        // the command is refused before a session is anchored on it.
+        val composing = foldedEditor()
+        composing.select(point(8))
+        assertEquals(accept, composing.queue(shown.replaceRange(8, 8, "e"), point(9), composingAfter = true))
+        composing.reissueUntold()
+        composing.composing = true
+        assertEquals(stale, composing.decisionOf { composing.sync() })
+        assertEquals(secret, composing.source)
+        assertEquals(shown, composing.field.text)
+        assertFalse(composing.session.hasCompositionBase)
+        composing.assertConsistent()
     }
 
     @Test
@@ -1654,13 +1680,17 @@ class VisibleProjectionEditCompilerTest {
         val editor = foldedEditor()
         editor.select(point(8))
         editor.propose(shown.replaceRange(8, 8, "가"), point(9), composingAfter = true)
-        // `finishComposingText` followed by `setSelection` in the same frame.
+        // `finishComposingText`, then the caret is put in front of `가`:
+        // the selection differs from the tentative value and from the base.
+        val composingText = editor.field.text
+        assertEquals(point(9), editor.field.selection)
         editor.composing = false
-        editor.field = ProjectedValue(editor.field.text, point(9))
+        editor.field = ProjectedValue(composingText, point(8))
         editor.sync()
         assertEquals("* Head\nSECRET\nb가ody\n* Tail\n", editor.source)
         assertEquals(1, editor.applied.size)
-        assertEquals(ProjectionSelection.point(16), editor.session.absoluteSelection)
+        assertEquals(ProjectionSelection.point(15), editor.session.absoluteSelection)
+        assertEquals(point(8), editor.field.selection)
         editor.assertConsistent()
     }
 
@@ -2089,6 +2119,198 @@ class VisibleProjectionEditCompilerTest {
         // Typing continues from the position that was chosen.
         assertEquals(accept, editor.type("Z"))
         assertEquals("* HZead\nSECRET\nbody\n* Tail\n", editor.source)
+    }
+
+    // ==================================================================
+    // Independent review, round 2 — minor findings
+    // ==================================================================
+
+    @Test
+    fun `R2-m1 a projection that shows nothing survives a visibility request`() {
+        // Everything is hidden; the one caret position is at source 3.
+        val baseline = Editor("SECRET", listOf(SourceRange.point(3)), initialSelection = point(3))
+        assertEquals(accept, baseline.type("X"))
+        assertEquals("SECXRET", baseline.source)
+
+        val requested = Editor("SECRET", listOf(SourceRange.point(3)), initialSelection = point(3))
+        val version = requested.session.token.projectionVersion
+        requested.apply(requested.session.requestVisibility(requested.session.projection.visibleRanges(), requested.source))
+        // The caret position is not moved to the start, nothing is clamped or rewritten.
+        assertEquals(version, requested.session.token.projectionVersion)
+        assertEquals(ProjectionSelection.point(3), requested.session.absoluteSelection)
+        assertFalse(requested.session.caretClamped)
+        assertTrue(requested.rewrites.isEmpty())
+        assertEquals(accept, requested.type("X"))
+        assertEquals("SECXRET", requested.source)
+
+        // The one caret position can be asked for elsewhere.
+        val beforeMove = requested.session.token.projectionVersion
+        requested.apply(requested.session.requestVisibility(listOf(SourceRange.point(5)), requested.source))
+        assertEquals(beforeMove + 1, requested.session.token.projectionVersion)
+        assertEquals(ProjectionSelection.point(5), requested.session.absoluteSelection)
+        // The caret was moved there by the change, not chosen: as after any
+        // such change the next edit reveals until a selection says otherwise.
+        assertTrue(requested.session.caretClamped)
+        requested.select(point(0))
+        assertEquals(accept, requested.type("Y"))
+        assertEquals("SECXRYET", requested.source)
+        requested.assertConsistent()
+
+        // An empty document: a redundant request does not stale a queued command.
+        val empty = Editor("", listOf(SourceRange.point(0)))
+        assertEquals(accept, empty.queue("X", point(1)))
+        empty.visibility(SourceRange.point(0))
+        empty.sync()
+        assertEquals("X", empty.source)
+        assertEquals(0, empty.session.reissueCount)
+        empty.assertConsistent()
+    }
+
+    @Test
+    fun `R2-m4 a visibility request after a recovery is one reissue`() {
+        val editor = foldedEditor()
+        editor.select(point(8))
+        editor.propose(shown.replaceRange(8, 8, "draft"), point(13), composingAfter = true)
+        editor.visibility(SourceRange(0, 7))
+        assertNotNull(editor.session.pendingVisibility)
+        editor.buffer = editor.buffer.replaceRanges(listOf(EditorBuffer.RangeEdit(26, 26, "!")))
+        editor.visibility(SourceRange(14, 26))
+        // One instruction for the field, and the counter says so.
+        assertEquals(1, editor.rewrites.size)
+        assertEquals(1, editor.session.reissueCount)
+        assertNull(editor.session.pendingVisibility)
+        assertEquals("body\n* Tail\n", editor.field.text)
+        editor.assertConsistent()
+    }
+
+    @Test
+    fun `a redundant visibility request replaces an older deferred one without a rewrite`() {
+        val editor = foldedEditor()
+        editor.select(point(8))
+        // Deferred by the composing flag alone: no session is anchored.
+        editor.composing = true
+        editor.visibility(SourceRange(0, 7))
+        assertNotNull(editor.session.pendingVisibility)
+        editor.composing = false
+        val token = editor.session.token
+        // The published visibility again: nothing to switch to…
+        editor.visibility(*folded.toTypedArray())
+        assertEquals(token, editor.session.token)
+        assertEquals(0, editor.session.reissueCount)
+        assertEquals(shown, editor.field.text)
+        // …but the deferred request is gone.
+        assertNull(editor.session.pendingVisibility)
+        editor.assertConsistent()
+    }
+
+    @Test
+    fun `a deferred visibility applied by a refused observation ends the composition the session reports`() {
+        val editor = foldedEditor()
+        editor.select(point(8))
+        editor.composing = true
+        editor.visibility(SourceRange(0, 7))
+        assertNotNull(editor.session.pendingVisibility)
+        // Refused by a selection outside the text: the text is not rewritten by the refusal…
+        editor.field = ProjectedValue(shown, point(shown.length + 5))
+        editor.composing = true
+        assertEquals(stale, editor.decisionOf { editor.sync() })
+        // …the deferred visibility rewrites it, and no composition is reported afterwards.
+        assertEquals("* Head\n", editor.field.text)
+        assertNull(editor.session.pendingVisibility)
+        assertFalse(editor.session.composing)
+        assertFalse(editor.session.hasCompositionBase)
+        editor.assertConsistent()
+    }
+
+    @Test
+    fun `R2-m5 two direct commands of one frame at the virtual end keep both`() {
+        // The observer runs between the commands: two edits.
+        val split = Editor("a\n", listOf(SourceRange(0, 2)))
+        split.select(point(2))
+        assertEquals(accept, split.queue("a\nX", point(3)))
+        split.sync()
+        assertEquals(accept, split.queue("a\nXY\n", point(4)))
+        split.sync()
+        assertEquals("a\nXY\n", split.source)
+        assertEquals(listOf(EditorBuffer.RangeEdit(2, 2, "X"), EditorBuffer.RangeEdit(3, 3, "Y")), split.applied)
+
+        // The same commands in one frame: the second is based on the text as
+        // the IME produced it, before the field shows the appended line break.
+        val oneFrame = Editor("a\n", listOf(SourceRange(0, 2)))
+        oneFrame.select(point(2))
+        assertEquals(accept, oneFrame.queue("a\nX", point(3)))
+        assertEquals(accept, oneFrame.queue("a\nXY", point(4)))
+        oneFrame.sync()
+        assertEquals("a\nXY\n", oneFrame.source)
+        assertEquals(split.applied, oneFrame.applied)
+        assertEquals(0, oneFrame.session.staleCount)
+        // One instruction for the field: the final text, the line break included.
+        assertEquals(ProjectedValue("a\nXY\n", point(4)), oneFrame.field)
+        assertEquals(1, oneFrame.rewrites.size)
+        oneFrame.assertConsistent()
+        // Three in one frame.
+        val three = Editor("a\n", listOf(SourceRange(0, 2)))
+        three.select(point(2))
+        assertEquals(accept, three.queue("a\nX", point(3)))
+        assertEquals(accept, three.queue("a\nXY", point(4)))
+        assertEquals(accept, three.queue("a\nXYZ", point(5)))
+        three.sync()
+        assertEquals("a\nXYZ\n", three.source)
+        assertEquals(3, three.applied.size)
+        three.assertConsistent()
+    }
+
+    @Test
+    fun `R2-m5b a composition that starts right after a normalizing command of one frame is refused - the direct edit stays`() {
+        // The observer runs in between: the direct edit and the composition are both kept.
+        val split = Editor("a\n", listOf(SourceRange(0, 2)))
+        split.select(point(2))
+        assertEquals(accept, split.queue("a\nX", point(3)))
+        split.sync()
+        assertEquals(accept, split.queue("a\nX가\n", point(4), composingAfter = true))
+        assertEquals(accept, split.queue("a\nX가나\n", point(5), composingAfter = false))
+        split.sync()
+        assertEquals("a\nX가나\n", split.source)
+        assertEquals(2, split.applied.size)
+
+        // One frame: the field has not shown the appended line break when the
+        // IME starts composing. The rewrite ends that composition, so it is
+        // stale — while the session ends up consistent for the IME's next command.
+        val oneFrame = Editor("a\n", listOf(SourceRange(0, 2)))
+        oneFrame.select(point(2))
+        assertEquals(accept, oneFrame.queue("a\nX", point(3)))
+        assertEquals(accept, oneFrame.queue("a\nX가", point(4), composingAfter = true))
+        oneFrame.sync()
+        assertEquals(listOf(EditorBuffer.RangeEdit(2, 2, "X")), oneFrame.applied)
+        assertEquals("a\nX\n", oneFrame.source)
+        assertEquals(1, oneFrame.session.staleCount)
+        assertFalse(oneFrame.session.hasCompositionBase)
+        assertFalse(oneFrame.session.composing)
+        assertEquals(ProjectedValue("a\nX\n", point(3)), oneFrame.field)
+        oneFrame.assertConsistent()
+        // The IME starts over on the rewritten field.
+        assertEquals(accept, oneFrame.queue("a\nX가\n", point(4), composingAfter = true))
+        assertEquals(accept, oneFrame.propose("a\nX가나\n", point(5), composingAfter = false))
+        assertEquals("a\nX가나\n", oneFrame.source)
+        assertEquals(split.applied, oneFrame.applied)
+        oneFrame.assertConsistent()
+    }
+
+    @Test
+    fun `R2-m5c a command of one frame inside text normalized just before is stale`() {
+        // CRLF typed in the first command is stored as LF: the following
+        // command's coordinates have no exact counterpart.
+        val editor = Editor("ab\ncd\n", listOf(SourceRange(0, 6)))
+        editor.select(point(2))
+        assertEquals(accept, editor.queue("abX\r\nYcd\n", point(6)))
+        // Backspace right after the line break, as the IME sees it.
+        assertEquals(accept, editor.queue("abX\r\ncd\n", point(5)))
+        editor.sync()
+        // The first edit is kept, the ambiguous second one is refused.
+        assertEquals("abX\nYcd\n", editor.source)
+        assertEquals(1, editor.applied.size)
+        assertEquals(1, editor.session.staleCount)
+        editor.assertConsistent()
     }
 
     // Large documents

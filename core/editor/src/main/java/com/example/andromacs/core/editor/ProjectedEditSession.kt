@@ -69,6 +69,16 @@ private class Workspace(var source: CharSequence) {
         effects += ProjectionEffect.RewriteField(text, selection)
         rewroteField = true
     }
+
+    /**
+     * The field is rewritten at the end of a frame; every instruction to
+     * rewrite it that a command of the frame ordered is superseded, wherever
+     * it is in the list.
+     */
+    fun rewriteFinally(text: String, selection: ProjectionSelection) {
+        effects.removeAll { it is ProjectionEffect.RewriteField }
+        rewrite(text, selection)
+    }
 }
 
 private class Step(
@@ -105,8 +115,8 @@ private class Prepared(val state: ProjectionSessionState, val ok: Boolean)
  *    and therefore commits what is not tentative anymore.
  *
  * `source` is always the LF text of the buffer (`EditorBuffer.editableText`).
- * Per call the session reads the visible text and the edited range once —
- * never the whole document.
+ * Per call the session reads only the visible text and the edited range —
+ * O(visible), never the whole document.
  *
  * @param bufferIdentity identifies the buffer; a token of another buffer is stale
  * @param source initial LF source text
@@ -271,7 +281,7 @@ class ProjectedEditSession(
         source: CharSequence,
     ): List<ProjectionEffect> {
         val work = Workspace(source)
-        state = observeInto(observed, composing, work)
+        publish(observeInto(observed, composing, work), work)
         return work.effects
     }
 
@@ -298,9 +308,11 @@ class ProjectedEditSession(
             if (composing) observeComposition(current, pending, observed, work)
             else observeWithoutComposition(current, pending, observed, work)
         }
+        // A refusal that rewrote the field ended the composition.
         var result = published(current.copy(composing = composing), work)
         // No composition is open once the field has been observed: a
-        // visibility that waited for one is applied now, exactly once.
+        // visibility that waited for one is applied now, exactly once. The
+        // caller publishes the result after it: that rewrite counts as well.
         if (result.compositionBase == null) result = applyPendingVisibility(result, work)
         return result
     }
@@ -315,8 +327,11 @@ class ProjectedEditSession(
     private fun published(current: ProjectionSessionState, work: Workspace): ProjectionSessionState =
         if (work.rewroteField) current.copy(composing = false, compositionBase = null) else current
 
+    /** Publishes the state of a finished call; a rewrite of the field counts once per instruction. */
     private fun publish(current: ProjectionSessionState, work: Workspace) {
-        state = published(current, work)
+        val rewrites = work.effects.count { it is ProjectionEffect.RewriteField }
+        val result = published(current, work)
+        state = if (rewrites == 0) result else result.copy(reissueCount = result.reissueCount + rewrites)
     }
 
     /** State to commit when [observe] is refused, or `null` to go on. */
@@ -406,9 +421,11 @@ class ProjectedEditSession(
      * effects rewrite the field (the source had changed behind the session),
      * which ends it.
      *
-     * A request for the visibility that is already published changes nothing:
-     * no new generation, no rewrite — a redundant request must not make
-     * commands in flight stale.
+     * With no composition in the way, a request for the visibility that is
+     * already published changes nothing — no new generation, no rewrite —, so
+     * a redundant request does not make commands in flight stale. Visibility
+     * is compared in canonical form: what the runs show, including the one
+     * caret position of a projection that shows nothing.
      *
      * @param composing whether the field has an active composition
      */
@@ -419,18 +436,20 @@ class ProjectedEditSession(
     ): List<ProjectionEffect> {
         val work = Workspace(source)
         val current = recoverIfSourceChanged(state, work)
+        // Validated and canonical once (sorted, merged, clamped): a deferred
+        // request must not fail later, inside an observation.
+        val requested = VisibleProjection.of(current.projection.bufferIdentity, 0L, 0L, work.source.length, ranges)
         val compositionOpen = current.compositionBase != null || (composing && !work.rewroteField)
         if (compositionOpen) {
-            publish(current.copy(pendingVisibility = VisibleProjection.union(ranges)), work)
+            publish(current.copy(pendingVisibility = requested.visibleRanges()), work)
             return work.effects
         }
-        val next = VisibleProjection.union(ranges)
-        if (!work.rewroteField && next == current.projection.visibleRanges()) {
+        if (!work.rewroteField && requested.runs == current.projection.runs) {
             // Nothing to switch to; an older deferred request is replaced nonetheless.
             if (current.pendingVisibility != null) publish(current.copy(pendingVisibility = null), work)
             return work.effects
         }
-        publish(applyVisibility(current.copy(pendingVisibility = null), next, work), work)
+        publish(applyVisibility(current.copy(pendingVisibility = null), requested.visibleRanges(), work), work)
         return work.effects
     }
 
@@ -444,7 +463,7 @@ class ProjectedEditSession(
         composing: Boolean = state.composing,
     ): List<ProjectionEffect> {
         val base = state.pendingVisibility ?: state.projection.visibleRanges()
-        return requestVisibility(VisibleProjection.union(base + ranges), source, composing)
+        return requestVisibility(base + ranges, source, composing)
     }
 
     /** Reveals everything that is hidden. */
@@ -576,13 +595,25 @@ class ProjectedEditSession(
             return Prepared(refusePending(current, observed, work), false)
         }
         var after = current
+        var normalized = false
         for (index in 0 until sessionStart) {
             val item = pending[index]
-            if (item.base != after.publicValue) return Prepared(refusePending(after, observed, work), false)
-            val step = applyLive(after, requireCurrentToken = false, item.issued, item.base, item.candidate, work)
+            val coordinates = chained(after, pending, index, item)
+            if (coordinates == null) return Prepared(refusePending(after, observed, work), false)
+            val (base, candidate) = coordinates
+            val step = applyLive(after, requireCurrentToken = false, item.issued, base, candidate, work)
             after = step.state
             if (step.decision == ProjectionDecision.REVEAL_REJECT) return Prepared(after, false)
             if (step.decision != ProjectionDecision.ACCEPT) return Prepared(reissueCurrent(after, observed, work), false)
+            normalized = normalized || step.rewroteField
+        }
+        if (normalized) {
+            // A direct command of this frame rewrote the field (its text was
+            // normalized), but the field has not been rewritten yet: the IME
+            // started the composition on the text as it knows it. That
+            // composition cannot survive the rewrite and is stale; the direct
+            // prefix stays.
+            return Prepared(refusePending(after, observed, work), false)
         }
         val sessionBase = if (sessionStart == 0) pending[0].base else pending[sessionStart - 1].candidate
         if (sessionBase != pending[sessionStart].base) return Prepared(refusePending(after, observed, work), false)
@@ -647,12 +678,13 @@ class ProjectedEditSession(
         var normalized = false
         while (index < pending.size) {
             val item = pending[index]
-            val firstIsStale = index == 0 && item.issued != after.projection.token
-            if (firstIsStale || item.base != after.publicValue) {
+            val coordinates = chained(after, pending, index, item)
+            if (coordinates == null) {
                 after = refusePending(after, observed, work)
                 break
             }
-            val step = applyLive(after, requireCurrentToken = false, item.issued, item.base, item.candidate, work)
+            val (base, candidate) = coordinates
+            val step = applyLive(after, requireCurrentToken = false, item.issued, base, candidate, work)
             after = step.state
             if (step.decision != ProjectionDecision.ACCEPT) {
                 if (step.decision == ProjectionDecision.REJECT_STALE) after = reissueCurrent(after, observed, work)
@@ -664,9 +696,61 @@ class ProjectedEditSession(
         if (index == pending.size) {
             // Every command was accepted: the field shows what they produced
             // (or the normalized text a rewrite just ordered).
-            after = publish(after, if (normalized) after.publicValue else observed)
+            if (normalized) {
+                after = publish(after, after.publicValue)
+                // One instruction for the field: the final text, tail included.
+                work.rewriteFinally(after.publicValue.text, after.publicValue.selection)
+            } else {
+                after = publish(after, observed)
+            }
         }
         return after
+    }
+
+    /**
+     * The command [pending]\[[index]] of a frame as it may be compiled, or
+     * `null` when it is stale.
+     *
+     * Commands of one frame are chained as the IME saw them: the first must
+     * be based on the value the session published, each following one on the
+     * candidate of the one before. What is compiled is the same command in
+     * the coordinates of the text the session published meanwhile — they
+     * differ when an earlier command of the frame had its text normalized.
+     */
+    private fun chained(
+        after: ProjectionSessionState,
+        pending: List<PendingProjectionTransformation>,
+        index: Int,
+        item: PendingProjectionTransformation,
+    ): Pair<ProjectedValue, ProjectedValue>? {
+        val firstIsStale = index == 0 && item.issued != after.projection.token
+        val asTheImeSawIt = if (index == 0) after.publicValue else pending[index - 1].candidate
+        if (firstIsStale || item.base != asTheImeSawIt) return null
+        return inPublishedCoordinates(after.projectedText, asTheImeSawIt.text, item.base, item.candidate)
+    }
+
+    /**
+     * A command in the coordinates of [published], the text the session
+     * published after the previous command of the frame. The two differ only
+     * when that command had its text normalized — the final line break of an
+     * insertion at the virtual end is appended after it — while the field
+     * still shows the text as the IME produced it: the next command is based
+     * on that text.
+     *
+     * @return `null` when the normalization is not an appended tail: an edit
+     *   inside normalized line breaks has no exact counterpart and is stale
+     */
+    private fun inPublishedCoordinates(
+        published: String,
+        raw: String,
+        base: ProjectedValue,
+        candidate: ProjectedValue,
+    ): Pair<ProjectedValue, ProjectedValue>? {
+        if (published == raw) return base to candidate
+        if (!published.startsWith(raw)) return null
+        // Everything the IME saw is still where it was, the tail comes after it.
+        val tail = published.substring(raw.length)
+        return ProjectedValue(published, base.selection) to ProjectedValue(candidate.text + tail, candidate.selection)
     }
 
     /** The field now shows [value]; the next live command must be based on it. */
@@ -737,8 +821,7 @@ class ProjectedEditSession(
         )
         return when (result) {
             is ProjectionCompileResult.SelectionOnly -> Step(
-                // The next command of the frame is based on what this one produced.
-                followSelection(current, baseValue.selection, candidate.selection).copy(publicValue = candidate),
+                followSelection(current, baseValue.selection, candidate.selection),
                 ProjectionDecision.ACCEPT,
             )
 
@@ -863,7 +946,6 @@ class ProjectedEditSession(
             caretClamped = clamped,
             publicValue = value,
             queuedValue = value,
-            reissueCount = current.reissueCount + 1,
         )
     }
 
