@@ -1,0 +1,238 @@
+# T-385 — факты и матрица VisibleProjection (спайк, не независимое ревью)
+
+Дата: 2026-12-12. Исполнитель: primary Kimi K3.1 Pro.
+**Текущий вердикт: DECISION INCOMPLETE; независимые ревизии кругов 1/2/3 — NO-GO
+(1/5/0, 3/2/2 и 4/0/1), круг 4 — DECISION INCOMPLETE (3 blocker/1 major),
+текущие исправления — 49/49 PASS.** Этот файл —
+воспроизводимый отчёт спайка; независимые ревью оформляются отдельно.
+
+## 1. Фактическая база Compose
+
+Использованы только локальные артефакты версии **1.10.2** (Compose BOM
+`2026.01.01`). `classes.jar` распакованы в `build/spike-t385/`; разбор —
+`javap -c -p`, JDK из `scripts/env.sh`.
+
+| Модуль | AAR в Gradle cache | SHA-256 AAR |
+|---|---|---|
+| foundation-android | `androidx.compose.foundation/foundation-android/1.10.2/b61380798a21b30331d922bffddbcdf978ab78dd/foundation.aar` | `068554eb9901a03ac119fe03d153034911c87d8f3886e69bdc840ac21db16cd0` |
+| ui-android | `androidx.compose.ui/ui-android/1.10.2/116d55d9482c8ad477d5bb8fe5ac89706a3984ba/ui.aar` | `e379afb41373cca55dbecebea972ddb61b05daa5073d8e90cf1073967b6c4068` |
+| ui-text-android | `androidx.compose.ui/ui-text-android/1.10.2/9c0338d901f366af5b6cd3717d95157fc16765cf/ui-text.aar` | `4707709335fe698525c25f136564a4e9997aa78f4e1a579853e3fef27692d13d` |
+| ui-test-junit4-android | `androidx.compose.ui/ui-test-junit4-android/1.10.2/a32cc9921c94f658b20d4eeed15054278784860f/ui-test-junit4.aar` | `cf33db608a1cb9a366a616a88c9f1813344d6609dc519226caefe8c644a4d199` |
+
+Полные выводы: `build/spike-t385/CoreTextFieldKt.javap.txt`,
+`TextFieldDelegateCompanion.javap.txt`, `RecordingInputConnection.javap.txt`,
+`CoreTextFieldSemanticsModifierNode.javap.txt`, `TextInputServiceAndroid.javap.txt`,
+`EditProcessor.javap.txt`, `ValidatingOffsetMapping.javap.txt`.
+
+## 2. Координаты и ограничения legacy BasicTextField(TextFieldValue)
+
+1. `CoreTextField` вызывает `VisualTransformation.filterWithValidation` только для
+   отображения; `LegacyTextFieldState.processor` (`EditProcessor`) сбрасывается
+   исходным `TextFieldValue`. `TextFieldDelegate.Companion.onEditCommand` делает
+   `EditProcessor.apply(commands)` → `inputSession.updateState(...)` →
+   `onValueChange(newValue)`. Следовательно, callback кандидата A работает в
+   координатах реальной visible строки; у B callback и `EditProcessor` работают
+   в raw/исходных offsets, а не в transformed offsets.
+2. `TextInputServiceAndroid.createInputConnection` создаёт
+   `RecordingInputConnection(state, ...)` из исходного `TextFieldValue`.
+   `getTextBeforeCursor/getTextAfterCursor/getSelectedText` вызывают extensions
+   непосредственно над этим значением. `commitText`, `setComposingText`,
+   `deleteSurroundingText(InCodePoints)` и `setSelection` создают обычные
+   `EditCommand`; `OffsetMapping` в этих вызовах не участвует. Для B это означает
+   доступ IME к скрытому raw text и скрытым offsets; для A — только к проекции.
+3. `CoreTextFieldSemanticsModifierNode.applySemantics` публикует:
+   `InputText = value.annotatedString` и `FillableData` из него же (raw/full field);
+   `EditableText = transformedText.text`; `TextSelectionRange = value.selection`.
+   `ACTION_SET_TEXT`/autofill выполняют `DeleteAllCommand + CommitTextCommand`
+   над raw `EditProcessor`; `ACTION_SET_SELECTION` при `traverse=false` переводит
+   transformed offsets через `transformedToOriginal`, при `traverse=true` принимает
+   raw offsets. `copyText/cutText/pasteText` используют штатный selection manager.
+4. `TextLayoutResult` передаётся в IME через
+   `TextInputServiceAndroid.updateTextLayoutResult(value, offsetMapping, layout, …)`;
+   tap/cursor также проходят `transformedToOriginal`. У B скрытые offsets могут
+   отображаться в один transformed joint; у A transformation identity, поэтому
+   layout offsets непосредственно соответствуют видимой проекции.
+5. `TextInputServiceAndroid.updateState`: selection/composition-only обновление
+   вызывает `InputMethodManager.updateSelection`, не `restartInput`; при смене
+   текста/selection/composition относительно прежнего внешнего значения возможен
+   `restartInputImmediately`. Поэтому спайк обязан не создавать новый текст при
+   selection-only echo и отбрасывать stale callback по identity/editCount/version.
+6. `ValidatingOffsetMapping` проверяет только диапазоны результата. Он не делает
+   неинъективный mapping безопасным и не участвует в командах `InputConnection`.
+7. Runtime stack trace подтвердил активный новый legacy-adapter:
+   `foundation.text.input.internal.RecordingInputConnection` →
+   `LegacyTextInputMethodRequest` → прежний `TextFieldDelegate`. Он использует тот же
+   raw `TextFieldValue` для before/after/composing/delete/selection. На API 34+
+   `performHandwritingGesture`/`previewHandwritingGesture` идут через
+   `HandwritingGestureApi34`; insert вычисляет offset по `TextLayoutResult`, delete —
+   диапазон по screen rect, затем создаёт обычный `EditCommand`.
+   Полный разбор: `build/spike-t385/FoundationRecordingInputConnection.javap.txt` и
+   `HandwritingGestureApi34.javap.txt`.
+8. Private/internal Compose API в harness не используются: только публичный
+   `BasicTextField`, `TextFieldValue`, semantics и Android `InputConnection`/
+   handwriting gestures. Собственный `InputConnection`, LazyColumn и production
+   fallback не создаются.
+
+## 3. Red/green контроль
+
+- Red-контроль: `replaceAcrossFoldJoint_revealsAndRejectsWithoutSourceMutation`
+  до включения joint-guard дал фактический `IndexOutOfBoundsException` из
+  `VisibleProjectionSpikeController.compileEdit` в реальном IME callback
+  (`TextFieldDelegate.onEditCommand` ← `RecordingInputConnection.finishComposingText`);
+  1/1 FAILED, 0 skipped. Лог: `build/T-385-unsafe-joint-red.log`.
+  Первый запуск выявил и исправил compile-only ошибку test harness
+  (`layoutResult` private setter), сам по себе red-доказательством не считается.
+- Green: joint/selection guards включены до любого source mutation; лог
+  `build/T-385-unsafe-joint-green.log`. Полная матрица и последующие
+  review-fix прогоны перечислены ниже. Никакой `SKIP`/`NOT-RUN` не считается
+  PASS или основанием для Go.
+
+## 4. Реальный контур ввода/a11y
+
+- Эмулятор `andromacs_test`, arm64 API 35, headless; Gboard — установленный
+  `com.google.android.inputmethod.latin`, Unexpected Keyboard 2.2.1 установлен из
+  официального GitHub release `Julow/Unexpected-Keyboard` только на тестовый AVD.
+  APK SHA-256 `14296902591e5e3c8f9040b3fc8a309d0071cd0fa4085c159f1187a48722881d`
+  совпал с digest релиза. В проект зависимость не добавлена.
+- TalkBack — системный `com.google.android.marvin.talkback/.TalkBackService`;
+  проверка ждёт фактический bound service. UiAutomation получает
+  `FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES`, interactive windows и not-important
+  views; системный permission prompt закрывается отдельно, не считается PASS приложения.
+- Handwriting вызывается публичными `InsertGesture`/`DeleteGesture` API 34+ на
+  реальном `InputConnection`; результат обязан быть
+  `HANDWRITING_GESTURE_RESULT_SUCCESS`, не fallback. Preview delete также проверяется.
+
+## 5. Матрица решения
+
+Общий набор: `build/T-385-spike-final.log`; фактический XML —
+`app/build/outputs/androidTest-results/connected/debug/TEST-andromacs_test(AVD) - 15-_app-.xml`.
+Ниже каждая строка ссылается на исполняемый тест, а не на предположение.
+
+После исправлений первого/второго/третьего ревью: **49/49 PASS, 0 failures,
+0 skipped** — `build/T-385-review-round3-fixes.log` и фактический XML.
+
+| Область S-066/T-385 | Статус | Воспроизводимые тесты |
+|---|---|---|
+| Вставка/замена, collapsed/forward/backward, Unicode/RTL | PASS | `collapsedForwardBackwardSelectionAndUnicode_stayInsideSourceRun`; `insertAtFoldJoint_usesExplicitAffinityOnBothSides`; `insertAtFoldJoint_endAffinityInsertsBeforeHiddenRun` |
+| Backspace/Delete/replace на joints и через runs | PASS | `backspaceAtFoldJoint_revealsAndRejectsBeforeHiddenMutation`; `deleteAtFoldJoint_revealsAndRejectsBeforeHiddenMutation`; `replaceAcrossFoldJoint_revealsAndRejectsWithoutSourceMutation`; `replacementTouchingEitherFoldJointEdge_isRejected`; `secondEditAfterReveal_changesOnlyTheNowVisibleRun` |
+| Code-point API, включая surrogate boundary | PASS | `deleteInCodePointsAtFoldJoint_revealsAndRejects`; `deleteInCodePointsAfterEmoji_removesWholeEmojiOnly` |
+| IME before/after, composing update/commit/cancel, no-net text, composing region | **PARTIAL / DECISION INCOMPLETE**: real InputConnection API PASS, но реальная composing-сессия клавиатуры НЕ получена | `realInputConnection_seesOnlyVisibleTextAndSupportsCompositionCommit`; `compositionCancel_restoresBaseAndAppliesDeferredVisibilityWithoutEdit`; `compositionWithNoNetText_doesNotCreateDirtyOrUndo`; `setComposingRegionWithoutTextChange_defersVisibilityAndFinishAppliesIt` |
+| Late callback после cancel/reveal, включая после принятой правки и deferred visibility | PASS | `lateCompositionCallbacksAfterCancelWithoutVisibilityChange_areRejected`; `stalePreRevealCallbackAfterAcceptedEdit_cannotDeleteHiddenSource`; `lateCallbackAfterCancelFollowingAcceptedEdit_isRejected`; `lateCallbackAfterCancelWithDeferredVisibility_isRejected`; `lateCallbackAfterNoNetFinish_isRejected` — единая monotonic projection.version, включая terminal no-net finish |
+| Hardware Backspace/Forward Delete | PASS | `hardwareBackspace_insideRunPreservesHiddenBytes`; `hardwareForwardDelete_insideRunPreservesHiddenBytes` |
+| Tap, long-press, drag и настоящие handles | PASS | `tapLongPressAndDrag_useVisibleCoordinates`; `SelectionHandleProjectionSpikeTest.selectionHandleDrag_usesVisibleProjectionOffsets` |
+| Copy/cut/paste с exact assertions | PASS | `copySelection_clipboardContainsOnlyVisibleText` (`"\nbody\n"`); `cutAcrossFoldJoint_rejectsAndPasteAfterRevealUsesVisibleClipboardText` (exact source + clipboard) |
+| Semantics/autofill, SET_TEXT/SET_SELECTION, visible TextLayoutResult | PASS | `semanticsExposeOnlyProjection_andLayoutUsesVisibleOffsets` (включая `FillableData`); `semanticsSetTextAcrossFoldJoint_isRejectedThenWorksAfterReveal`; `semanticsSetSelection_forwardAndBackwardMapWithoutTextReissue` |
+| Gboard / Unexpected Keyboard real keys | PASS — direct commit, composition=null | `gboardRealKey_commitUsesVisibleCoordinates`; `unexpectedKeyboardRealKey_commitUsesVisibleCoordinates` (2 commit); `gboardRealKeySequence_commitAndSpaceUseVisibleCoordinates`; `gboardRealDelete_cancelsLastCommitWithoutHiddenInput` |
+| Наблюдаемый restart/selection echo | PASS | `selectionStorm_realComposeInputDoesNotRestartServedConnection` — явный restartInput меняет observable, затем 20 selection updates + внешняя пауза оставляют его неизменным |
+| TalkBack и реальный ACTION_SET_TEXT | PASS | `talkBackAccessibilityTree_hasNoHiddenTextAndSetTextIsRejected` (bound service обязателен) |
+| Handwriting insert/delete + preview | PASS | `handwritingInsertGesture_usesVisibleLayoutAndPreservesHiddenText`; `handwritingDeleteAtFoldJoint_previewThenRevealReject`; baseline захвачен ДО preview; result=SUCCESS |
+| Identity/editCount/projection, stale и selection-only echo | PASS | `staleCallbackAndSelectionEcho_cannotWriteOrRestartContent`; lambda захватывает выданную projection |
+| Fold/unfold/reveal/window/narrowing и byte bounds | PASS | `foldUnfoldWindowShiftAndHiddenReveal_areViewOnly`; `narrowingBegvEgv_editCannotChangeOutsideText`; `narrowingBegvAndEgv_insertionsUseExplicitAffinityWithoutOutsideMutation`; `targetedHiddenMatchReveal_doesNotRevealSecondHiddenRange`; `bomCrlfEofEmptyAndAllHidden_keepExactSourceOutsideEdit` |
+| Canonical selection на joint | PASS | `visibleSelectionEndingAtJoint_hasCanonicalRangeWithoutHiddenExpansion` — forward/backward, без скрытого расширения |
+| 400 КиБ и ≥1 МБ giant fold, open/save | PASS | `large400kFixture_giantFoldedSubtree_hasSmallFieldAndEditableSource`; `syntheticMegabyte_giantFoldedSubtree_noBinderOverflowAndNoHiddenSemantics`; ввод, selection, internal ScrollBy, fold/window и **EditorViewModel.load → onTextChanged → save** с полным byte-array comparison |
+| B — falsification-control, не решение | PASS (unsafe подтверждён) | `semanticsAndAutofill_keepRawHiddenTextDespiteVisibleEditableText`; `realInputConnection_readsAndComposesHiddenRawTextAtVisibleJoint`; `hardwareDeleteAtVisibleJoint_deletesHiddenRawCharacter`; `rawSelectionInsideFold_isAnInvisibleCaretAtTheSameTransformedOffset` |
+
+Реальные Gboard/UK в текущем контуре отправляют direct commit с
+`composition=null`; это не закрывает строку composing update/cancel. Ручной
+`closeConnection + controller.cancelComposition()` доказывает только модельный путь.
+По M-1 второго ревью обязательная реальная composition/cancel строка остаётся
+**NOT-RUN / decision incomplete**, а не PASS.
+
+Важный integration-факт: внешний `Modifier.verticalScroll` на legacy поле в спайке
+ломал координаты SelectionHandle popup. Без него internal scroller и публичный
+`ScrollBy` проходят large-file проверку, а системный swipe по реальной handle меняет
+selection. Возврат внешнего modifier без отдельного popup regression запрещён;
+см. [testing-flaky §46](../testing-flaky.md).
+
+Прочие факты:
+- `./gradlew :core:editor:test :app:testDebugUnitTest` — core **481/481**, app
+  **1346/1346**, 0 failures/skips; `build/T-385-unit-final.log` + XML.
+- `scripts/check.sh` — SUCCESS (`build/T-385-check.log`).
+- Maestro `00,90` PASS, standalone `check-90 emulator-5554` FAIL=0 после
+  environmental adb-offline retry (testing-flaky §44); логи
+  `build/T-385-maestro-90.log`, `build/T-385-check-90.log`.
+- Perf logcat — `build/T-385-perf.log`. В выполненных тестах 0 skipped;
+  обязательные B-2 (state+scroll), B-3 (memory) и real-composing проверки
+  остаются `NOT-RUN / decision incomplete`.
+
+## 6. Large-file факты
+
+- Фикстура: 409 237 байт (путь на AVD `/data/local/tmp/andromacs-t385-large-400k.org`).
+  Cold commit 512 мс; следующие 4 — 133/134/133/133 мс. Поле после правок — 58
+  символов; heap delta +3 519 344 байта в этом прогоне (GC-noisy факт, не бюджет).
+- Synthetic giant subtree: исходник ≥1 МиБ; cold 517 мс, warmed 149/164/137/149/151 мс.
+  Поле 1046 символов, полный source после правок 1 156 048 байт; FATAL/ANR/binder
+  overflow нет, hidden body отсутствует в `InputText`; `FillableData` отдельно
+  проверен на folded harness выше.
+- Тот же AVD после холодного restart, `EditorMultiCursorPerfTest`: single avg 236 мс,
+  max 282 мс; mc100 avg 272 мс. Warmed A 137–164 мс ниже single baseline;
+  cold не приводит к ANR. Холодные значения включают Compose instrumentation +
+  ожидание кадров, не только чистый compiler. Guards: 134/134 PASS, 0 skipped,
+  `build/T-385-editor-guards-cold.log`; повтор после review-fix —
+  `build/T-385-editor-guards-final.log`, тоже 134/134, 0 skipped.
+
+## 7. Итог на текущей границе — DECISION INCOMPLETE
+
+Независимый R-ARCH (2026-12-12) не принял Go и не объявил технический No-Go:
+
+- Зелёная legacy-матрица доказывает projection/edit safety с **внутренним**
+  scroller BasicTextField, но legacy API не даёт публично читать/менять его
+  `ScrollState`. `ScrollBy` сам по себе не сохраняет текущий чанковый offset/anchor
+  алгоритм ADR-0020.
+- Внешний `verticalScroll`, нужный текущему EditorScreen, имеет воспроизведённый
+  native-handle popup defect. Убрать его, не заменив читаемый offset, нельзя.
+- Следующий обязательный спайк — **тот же кандидат A с public
+  `BasicTextField(TextFieldState, scrollState = …)`**, без внешнего scroll modifier.
+  Это не drop-in: editing/composition/selection/highlight adapters и вся IME/a11y
+  матрица повторяются на state overload.
+- Блокирующий тест следующего круга:
+  `stateInternalScroll_chunkShiftThenRealHandleDrag_preservesProjectionAndAnchor`:
+  ≥1 МиБ + giant fold + многоэкранный visible text; swipes через chunk thresholds,
+  single-flight + тот же absolute visual anchor после counter-scroll, real handles
+  после scroll/chunk, deferred shift при composition, неизменные source/dirty/undo.
+
+Первое R-REVIEW-IND — [NO-GO 1 blocker/5 major](T-385-visible-projection-review.md).
+B-1, M-1…M-3 получили реализацию/точные guards выше; M-4 получил real save,
+  latency assertions и large FillableData, но **отдельный memory budget остаётся
+  открытым**; M-5 закрыт этим отчётом. Требуется повторное независимое ревью
+  нового diff. Это не меняет R-ARCH
+`decision incomplete` и не является Go.
+
+Второе R-REVIEW-IND — [NO-GO 3 blocker/2 major/2 minor](T-385-visible-projection-review-round2.md).
+Единый monotonic version, два stale-repro + deferred variant, clipboard sentinel,
+preview counters и restart positive control добавлены; текущий набор 48/48 PASS.
+M-1 (реальная composing клавиатура) остаётся NOT-RUN; B-2 (state+scroll) и B-3
+(memory budget) остаются открытыми. Требуется третье независимое ревью.
+
+Третье R-REVIEW-IND — [NO-GO 4 blocker/0 major/1 minor](T-385-visible-projection-review-round3.md).
+Terminal no-net finish инвалидирует версию; regression `lateCallbackAfterNoNetFinish_isRejected`
+зелёный. Противоречие «0 skipped» vs обязательные NOT-RUN устранено. Нужно четвёртое
+независимое ревью.
+
+Четвёртое R-REVIEW-IND — [DECISION INCOMPLETE 3 blocker/1 major](T-385-visible-projection-review-round4.md).
+B-1/B-2/B-3 остаются обязательными NOT-RUN. Дополнительный M-1: captured `issued`
+может отбросить легитимный same-frame callback, но простой late commit после no-net
+finish имеет идентичные token/text shape. Эвристика «разрешить insertion» обратно
+сломала бы stale guard, поэтому требуется R-ARCH по публичной session identity,
+а не патч допущения.
+
+## 8. Финальный R-ARCH по M-1
+
+Legacy captured-token протокол — **технический No-Go при текущем контракте**.
+`compose → finish → live commit X` и `compose → precompute X → finish → stale X`
+могут иметь одинаковые token/base/candidate/state. `TextFieldValue/onValueChange`
+не даёт session identity, generation или acknowledgement. Ack/recomposition, timing,
+diff shape и restartInput не являются provenance. Safe default — fail-closed; никаких
+insertion whitelist/timing heuristic.
+
+State+ScrollState **не считается token-model решением по сигнатуре**. Сначала нужен
+минимальный feasibility gate, а не полный port:
+`(projectionToken, publicOrigin, baseValue, candidate) → Accept | RejectStale | RevealReject`.
+Положительные real-IC traces: два commit `bABody`, post-edit selection и no-net→`Z`.
+Отрицательный trace: candidate precomputed до finish, доставлен после него в том же UI
+batch без мутации. Сначала доказать, что positive/negative traces различимы публичным
+origin; затем — chunk/anchor/handle gate и полная матрица. Если State тоже не различает
+их, State token model — No-Go при текущем контракте.
+
+До фактического PASS этого public пути **Go, ADR и задачи этапов 3–5 запрещены**.
+Outline не восстанавливается; B/C не подставляются.

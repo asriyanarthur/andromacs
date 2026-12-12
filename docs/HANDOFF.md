@@ -1,4 +1,4 @@
-# HANDOFF — точка возобновления (2026-12-12; **M87: T-383/T-384 DONE; T-385 IN-PROGRESS**; Dogfood T-384 подтверждён владельцем «t-384 подтверждаю»; cutover `5e1974a` + APK задеплоен, ревью круги 2/3 PASS 0/0/0; check.sh SUCCESS, app JVM 1346/1346, connected 303/303 + затронутые 78/78, 26 изменённых Maestro flows + check-90, visual light/dark; AVD/adb/Gradle-контур остановлен после деплоя (free 65%); R-DEBT = 0; ADR/этапы 3–5 — только после полного Go T-385; Outline НЕ восстанавливать; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
+# HANDOFF — точка возобновления (2026-12-12; **M87: T-383/T-384 DONE; T-385 IN-PROGRESS / DECISION INCOMPLETE**; Dogfood T-384 подтверждён; текущий test-only набор 49/49 + guards 134/134 + unit 481/1346 + check.sh + 00/90/check-90 PASS; R-ARCH: legacy captured-token protocol ТЕХНИЧЕСКИЙ NO-GO, State token model НЕ доказан; следующий круг — парный same-frame positive/negative publicOrigin gate, затем TextFieldState+ScrollState chunk/handle; ADR/этапы 3–5 НЕ созданы; production не менялся; test-only код с M-1 НЕ коммитится; контур остановлен (free 80%); R-DEBT = 0; Outline НЕ восстанавливать)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
 > [BACKLOG.md](BACKLOG.md). **Активен M87, текущая задача T-385.**
@@ -172,14 +172,17 @@
 
 ## Следующие шаги (порядок)
 
-1. **M87 / T-385 в работе:** [T-384](tasks/T-384-editor-only-cutover.md) закрыт
-   подтверждением владельца 2026-12-12. Выполнить bytecode-разбор Compose 1.10.2,
-   test-only spike A и falsification-control B по
-   [T-385](tasks/T-385-visible-projection-spike.md), реальную IME/a11y/large-file
-   матрицу и независимое ревью. ADR/этапы 3–5 — только после полного Go; NOT-RUN
-   обязательной строки = decision incomplete. При дефекте/No-Go — fix-forward или
-   новый R-ARCH, Outline не восстанавливать. Временный explicit refusal
-   folding/sparse/org-query не является финальным parity.
+1. **M87 / T-385, следующий круг:** R-ARCH завершён — legacy token protocol No-Go.
+   Сначала минимальный token feasibility gate на State/publicOrigin: три real-IC
+   same-frame positive (два commit, selection, no-net→Z) + precomputed-before-finish
+   negative в том же UI batch; traces должны различаться публичным origin, без timing/
+   insertion heuristic. Если State их не различает — State No-Go. Только после PASS
+   `stateInternalScroll_chunkShiftThenRealHandleDrag_preservesProjectionAndAnchor`
+   на ≥1 МиБ + giant fold и повторная полная матрица. Memory и реальная composing/
+   cancel остаются обязательными NOT-RUN. Отчёт —
+   [T-385](reviews/T-385-visible-projection-spike-report.md), task-контракт —
+   [здесь](tasks/T-385-visible-projection-spike.md). ADR не создавать; Outline не
+   восстанавливать.
 2. Если владелец выбирает другой пакет, кандидаты: OQ-S065-4…7, D-1 (фокус
    поля), OQ-S062-2. Жалоба на потерю импульса fling (T-376 m-2) → отдельная
    prefetch-задача, без counter-scroll во время fling.
@@ -191,6 +194,13 @@
 
 ## Подводные камни (проверено этой сессией)
 
+- **T-385:** legacy projection green ≠ Go: internal scroller не отдаёт offset;
+  external verticalScroll ломает SelectionHandle popup. Полный список —
+  [отчёт](reviews/T-385-visible-projection-spike-report.md) и testing-flaky §46.
+  Bytecode AAR/javap — `build/spike-t385/`; красный/зелёный joint контроль —
+  `build/T-385-unsafe-joint-{red,green}.log`. Test-only код находится в
+  `app/src/androidTest/.../editor/spike/`; production отсутствует в diff. После
+  R-ARCH legacy token protocol No-Go; test-only код с M-1 намеренно не закоммичен.
 - **T-384:** (1) previous refresh key — в per-path VM, потому что route-local
   remember умирает под Properties/Refile/Versions; (2) Mx palette — отдельное
   окно, Maestro тапает описание, не testTag; (3) Back после M-x может сначала

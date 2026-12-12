@@ -102,13 +102,16 @@ non-identity VisualTransformation) — только falsification-control. C и 
 ```bash
 . scripts/env.sh
 ./gradlew :core:editor:test :app:testDebugUnitTest
+adb -s emulator-5554 push test-fixtures/org/large-400k.org \
+  /data/local/tmp/andromacs-t385-large-400k.org
 ./gradlew :app:connectedDebugAndroidTest \
-  -Pandroid.testInstrumentationRunnerArguments.class=com.example.andromacs.feature.editor.spike.VisibleProjectionSpikeTest,com.example.andromacs.feature.editor.spike.ProjectionFalsificationSpikeTest
+  -Pandroid.testInstrumentationRunnerArguments.class=com.example.andromacs.feature.editor.spike.SelectionHandleProjectionSpikeTest,com.example.andromacs.feature.editor.spike.VisibleProjectionSpikeTest,com.example.andromacs.feature.editor.spike.ProjectionFalsificationSpikeTest,com.example.andromacs.feature.editor.spike.RealImeProjectionSpikeTest
 ./scripts/check.sh
 SPIKE_EDITOR_GUARDS='com.example.andromacs.feature.editor.EditorKeysTest,com.example.andromacs.feature.editor.EditorScreenStateTest,com.example.andromacs.feature.editor.EditorTouchSelectionTest,com.example.andromacs.feature.editor.EditorWindowedScrollTest,com.example.andromacs.feature.editor.EditorWindowedNarrowedTest,com.example.andromacs.feature.editor.EditorMultiCursorTest,com.example.andromacs.feature.editor.EditorMultiCursorWindowedTest,com.example.andromacs.feature.editor.EditorMultiCursorPerfTest,com.example.andromacs.feature.editor.EditorMxCommandsTest,com.example.andromacs.feature.editor.EditorFindReplaceTest,com.example.andromacs.feature.editor.EditorNarrowedYankTest,com.example.andromacs.feature.editor.EditorMarkKillRingTest,com.example.andromacs.feature.editor.EditorRegionMotionTest'
 ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class="$SPIKE_EDITOR_GUARDS"
-.maestro/check-90.sh
+.maestro/run.sh --device emulator-5554 --only 00,90
+.maestro/check-90.sh emulator-5554
 # Для Go все команды выше обязательны также при test-only спайке. SKIP/NOT-RUN
 # обязательной проверки = decision incomplete, а не допустимый Go.
 ```
@@ -139,13 +142,23 @@ R-TRACE и авторский `--only 00,<id>`; fixtures не меняются �
 
 ## Точка возобновления
 
-T-384 закрыт подтверждением владельца 2026-12-12. Спайк начат: сначала сохранить
-bytecode facts и написать unsafe-joint red tests, затем harness A; B — короткий
-контроль, не вторая полная реализация. При No-Go остановиться на архитектурном
-решении, дерево остаётся editor-only.
+T-384 закрыт подтверждением владельца 2026-12-12. После R-REVIEW-IND NO-GO
+(1/5/0 → 3/2/2 → 4/0/1) исправления дали текущую матрицу 49/49 PASS; unit
+core 481/481 + app 1346/1346, check.sh и 00+90/check-90 зелёные. R-ARCH =
+**decision incomplete**: internal scroller не даёт читаемого offset для ADR-0020,
+а внешний verticalScroll ломает native handles. Следующий круг — public
+BasicTextField(TextFieldState, scrollState=…) и blocking-тест из §7 отчёта
+`T-385-visible-projection-spike-report.md`. R-ARCH завершён: legacy token protocol —
+технический No-Go при текущем контракте; State token model не доказан. Следующий круг —
+парный same-frame positive/negative gate по publicOrigin, затем chunk/anchor/handle
+и полная матрица только после PASS. ADR/этапы 3–5 не создавались; Outline не
+восстанавливать.
 
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
 | 2026-12-12 | Создан контракт обязательного спайка; круг 1 запланирован, primary Kimi K3.1 Pro |
+| 2026-12-12 | Круги: 6; все primary Kimi K3.1 Pro. Legacy A/B и review-fix; причины дополнительных кругов: `дефект` (cancel/finish version, affinity), `контракт` (недостающие code-point/save/budget guards), `среда` (IME/popup/adb). R-REVIEW-IND: NO-GO 1/5/0 → 3/2/2 → 4/0/1; monotonic version включая no-net finish исправлена, 49/49 PASS. R-ARCH: decision incomplete. State+scroll путь обязателен, ADR не создан |
+| 2026-12-12 | R-REVIEW-IND круг 4: DECISION INCOMPLETE 3/1/0; M-1 — same-frame/stale ambiguity. Запущен R-ARCH по session identity; эвристический fix не применялся |
+| 2026-12-12 | R-ARCH: legacy token protocol = технический No-Go; State не считается решением до парного positive/negative same-frame gate. Test-only код с M-1 остаётся в дереве, не коммитится |

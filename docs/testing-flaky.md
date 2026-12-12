@@ -472,3 +472,16 @@
     теста зелёный. Продуктовый сканер/инварианты не затронуты.
     - Обход: точечный рерун класса/метода, затем повтор `check.sh`; не менять
       fuzz-порог или golden-инварианты по одному wall-clock выбросу.
+46. **Selection-handle popup и системные переходы** (T-385, 2026-12-12):
+    - Внешний `Modifier.verticalScroll` на legacy `BasicTextField` в spike давал
+      popup SelectionEnd над status bar; реальный DOWN уходил не в handle и
+      selection не менялся. Без этого modifier внутренний scroller и
+      `SemanticsActions.ScrollBy` работают, системный `input touchscreen swipe`
+      по измеренному handle меняет selection. Integration обязан сохранить
+      regression на координаты popup, а не только selection-only тест.
+    - Системный IME/insets transition и popup layout не ждутся Compose idle:
+      перед long-click/drag нужна стабилизация реального окна; raw touch должен
+      иметь `SOURCE_TOUCHSCREEN` и серию MOVE либо идти через `input swipe`.
+    - Clipboard read только последним действием теста (п.24), keyboard cleanup
+      `@After` обязателен. Отдельный `SelectionHandleProjectionSpikeTest`
+      изолирован от clipboard/IME-матрицы, но входит в обязательный общий запуск.
