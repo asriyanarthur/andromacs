@@ -1,4 +1,4 @@
-# HANDOFF — точка возобновления (2026-12-12; **M87: T-383 DONE; T-384 CUTOVER ЗАКОММИЧЕН `5e1974a` + APK ЗАДЕПЛОЕН, ждёт DOGFOOD владельца; T-385 todo**; ревью T-384 круги 2/3 PASS 0/0/0; check.sh SUCCESS, app JVM 1346/1346, connected 303/303 + затронутые 78/78, 26 изменённых Maestro flows + check-90, visual light/dark; дерево после handoff-коммита чистое; R-DEBT = 0; ADR/этапы 3–5 — после Go/No-Go; Outline НЕ восстанавливать; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
+# HANDOFF — точка возобновления (2026-12-12; **M87: T-383 DONE; T-384 CUTOVER ЗАКОММИЧЕН `5e1974a` + APK ЗАДЕПЛОЕН, ждёт DOGFOOD владельца; T-385 todo**; ревью T-384 круги 2/3 PASS 0/0/0; check.sh SUCCESS, app JVM 1346/1346, connected 303/303 + затронутые 78/78, 26 изменённых Maestro flows + check-90, visual light/dark; дерево после handoff-коммита чистое; AVD/adb/Gradle-контур остановлен после деплоя (free 65%); R-DEBT = 0; ADR/этапы 3–5 — после Go/No-Go; Outline НЕ восстанавливать; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
 > [BACKLOG.md](BACKLOG.md). **Активен M87, текущая задача T-384.**
