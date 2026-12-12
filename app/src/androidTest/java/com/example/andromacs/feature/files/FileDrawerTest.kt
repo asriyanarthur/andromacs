@@ -17,14 +17,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
 import com.example.andromacs.core.io.OrgFileSummary
-import com.example.andromacs.core.parser.OrgParseConfig
-import com.example.andromacs.core.parser.OutlineTree
-import com.example.andromacs.core.parser.RustOrgParserEngine
+import com.example.andromacs.core.io.save.SaveOutcome
+import com.example.andromacs.core.editor.EditorBuffer
+import com.example.andromacs.feature.editor.EditorDocumentRepository
+import com.example.andromacs.feature.editor.EditorLoadResult
+import com.example.andromacs.feature.editor.EditorRoute
+import com.example.andromacs.feature.editor.EditorSaveRepository
 import com.example.andromacs.feature.buffer.BufferEntry
 import com.example.andromacs.feature.buffer.BufferListModel
 import com.example.andromacs.feature.buffer.BufferView
-import com.example.andromacs.feature.outline.OutlineScreen
-import com.example.andromacs.feature.outline.OutlineState
 import com.example.andromacs.ui.navigation.DrawerHost
 import com.example.andromacs.ui.theme.AndromacsTheme
 import kotlinx.coroutines.launch
@@ -56,17 +57,21 @@ class FileDrawerTest {
 
     private val loaded = FolderSetupState.Loaded(folderUri = FOLDER_URI, files = files)
 
+    private object FakeEditorRepository : EditorDocumentRepository {
+        override suspend fun load(relativePath: String): EditorLoadResult =
+            EditorLoadResult.Loaded(EditorBuffer.fromText("* Inbox\n"))
+    }
+
+    private object NoSave : EditorSaveRepository {
+        override suspend fun save(relativePath: String, bytes: ByteArray): SaveOutcome {
+            error("drawer test does not save")
+        }
+    }
+
     @Test
     fun mxListBuffers_opensDrawer_currentFileSelected_tapOpensFile() {
         var opened: String? = null
         var drawerStateRef: DrawerState? = null
-        val outlineDocument = RustOrgParserEngine.parseText(
-            text = "* Inbox",
-            path = "inbox.org",
-            config = OrgParseConfig.DEFAULT,
-        )
-        val outlineRows = OutlineTree.flatten(outlineDocument.roots, emptySet())
-
         composeRule.setContent {
             AndromacsTheme {
                 val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -89,10 +94,11 @@ class FileDrawerTest {
                         )
                     },
                 ) {
-                    OutlineScreen(
+                    EditorRoute(
                         relativePath = "inbox.org",
-                        state = OutlineState.Loaded(outlineDocument, "* Inbox"),
-                        rows = outlineRows,
+                        repository = FakeEditorRepository,
+                        saveRepository = NoSave,
+                        onBack = {},
                         onOpenDrawer = { scope.launch { drawerState.open() } },
                     )
                 }
@@ -101,7 +107,7 @@ class FileDrawerTest {
 
         // P-010 (T-380): ☰ в шапке outline больше нет; тот же drawer открывается
         // через существующий M-x list-buffers.
-        composeRule.onNodeWithTag("outline-mx-fab").performClick()
+        composeRule.onNodeWithTag("editor-mx-fab").performClick()
         composeRule.onNodeWithTag("mx-input").performTextInput("list-buffers")
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true).performClick()
@@ -225,8 +231,8 @@ class FileDrawerTest {
     // ------------------------------------------------------------------
 
     private val buffers = listOf(
-        BufferEntry("projects/todo.org", BufferView.EDITOR),
-        BufferEntry("inbox.org", BufferView.OUTLINE),
+        BufferEntry("projects/todo.org"),
+        BufferEntry("inbox.org"),
     )
 
     @Test
@@ -330,8 +336,8 @@ class FileDrawerTest {
                     state = loaded,
                     currentPath = null,
                     buffers = listOf(
-                        BufferEntry(BufferListModel.OCCUR_PATH, BufferView.OUTLINE),
-                        BufferEntry("inbox.org", BufferView.OUTLINE),
+                        BufferEntry(BufferListModel.OCCUR_PATH),
+                        BufferEntry("inbox.org"),
                     ),
                     onFileClick = {},
                     onRefresh = {},
@@ -395,8 +401,8 @@ class FileDrawerTest {
                     state = loaded,
                     currentPath = null,
                     buffers = listOf(
-                        BufferEntry(BufferListModel.OCCUR_PATH, BufferView.OUTLINE),
-                        BufferEntry("inbox.org", BufferView.OUTLINE),
+                        BufferEntry(BufferListModel.OCCUR_PATH),
+                        BufferEntry("inbox.org"),
                     ),
                     onFileClick = {},
                     onRefresh = {},

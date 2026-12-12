@@ -60,8 +60,6 @@ name: "103 Query-replace: M-x query-replace/-regexp → обход y/undo, $1-г
 
 # Состояние: редактор открыт ЦЕЛИКОМ (demo.org < 150 KiB — whole-file path
 # S-029); курсор в конце текста.
-- tapOn:
-    id: "outline-edit-action"
 - extendedWaitUntil:
     visible: '(?s).*Задача два.*'
     timeout: 30000

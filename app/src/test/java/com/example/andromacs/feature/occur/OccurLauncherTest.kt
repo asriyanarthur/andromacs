@@ -55,7 +55,7 @@ class OccurLauncherTest {
     )
 
     private fun source(
-        view: BufferView = BufferView.OUTLINE,
+        view: BufferView = BufferView.EDITOR,
         dirty: Boolean = false,
         startIndex: Int = 0,
         endIndex: Int = lines.size,
@@ -136,7 +136,7 @@ class OccurLauncherTest {
         val snapshot = registry.occur.value
         requireNotNull(snapshot)
         assertEquals("home.org", snapshot.sourcePath)
-        assertEquals(BufferView.OUTLINE, snapshot.sourceView)
+        assertEquals(BufferView.EDITOR, snapshot.sourceView)
         assertEquals("body", snapshot.query)
         assertEquals(listOf(1, 3), snapshot.matches.map { it.line })
         assertFalse(snapshot.truncated)
@@ -275,7 +275,7 @@ class OccurLauncherTest {
 
         launcher.run(
             scope = this,
-            source = OccurSource("home.org", BufferView.OUTLINE, many),
+            source = OccurSource("home.org", BufferView.EDITOR, many),
             query = "match",
             revisionOf = { 5L },
             onInvalidRegex = { error(it) },

@@ -37,7 +37,7 @@ import com.example.andromacs.feature.editor.EditorDocumentRepository
 import com.example.andromacs.feature.editor.EditorLoadResult
 import com.example.andromacs.feature.editor.EditorRoute
 import com.example.andromacs.feature.editor.EditorSaveRepository
-import com.example.andromacs.feature.outline.NarrowingSession
+import com.example.andromacs.feature.editor.NarrowingSession
 import com.example.andromacs.ui.edit.KillRing
 import com.example.andromacs.ui.theme.AndromacsTheme
 import org.junit.After

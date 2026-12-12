@@ -14,7 +14,7 @@ import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OutlineFilter
 import com.example.andromacs.core.parser.OutlineFocus
 import com.example.andromacs.core.parser.TodoKeywordSet
-import com.example.andromacs.feature.outline.NarrowingSession
+import com.example.andromacs.feature.editor.NarrowingSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher

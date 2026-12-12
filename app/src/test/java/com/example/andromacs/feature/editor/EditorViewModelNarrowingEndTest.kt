@@ -10,7 +10,7 @@ import com.example.andromacs.core.io.save.SaveSuccess
 import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.parser.OutlineFocus
 import com.example.andromacs.core.parser.TodoKeywordSet
-import com.example.andromacs.feature.outline.NarrowingSession
+import com.example.andromacs.feature.editor.NarrowingSession
 import com.example.andromacs.ui.edit.KillRing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi

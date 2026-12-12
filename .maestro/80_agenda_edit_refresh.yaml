@@ -57,23 +57,21 @@ name: "80 Правка в редакторе → повестка обновля
 # S-031 FR-D1: Emacs-суффикс с растущим счётчиком и timestamp-датой.
 - assertVisible: "edit-flow: .*Sched\\. \\d+x: <2020-01-01 Wed>.*"
 
-# T-249 (FR-7) / S-061 (T-352): одиночный тап ставит point, RET открывает outline
-# файла целиком (без меню и без сужения). Строка — единый узел (S-031 FR-C3),
-# тап регуляркой.
-# Состояние: outline edit-flow.org, скролл к строке заголовка, фокуса нет.
+# S-066: одиночный тап ставит point в повестке, RET открывает Editor файла
+# целиком (без меню и сужения). Строка — единый узел, тап регуляркой.
+# Состояние: editor edit-flow.org, курсор у строки заголовка, сужения нет.
 - tapOn: ".*Задача из прошлого.*"
 - pressKey: ENTER
 - extendedWaitUntil:
-    visible: "Редактировать"
+    visible:
+      id: "editor-text"
     timeout: 30000
-# Короткий тап не сужает: баннера «Фокус: …» быть не должно (FR-7 AC-1).
-- assertNotVisible: "Фокус:.*"
+# Короткий тап из повестки открывает Editor целиком, без narrowing.
+- assertNotVisible: "Сужено:.*"
 
 # Редактор: тапаем по телу задачи (строка 3, не триггерит DatePicker),
 # добавляем текст, сохраняем.
 # Состояние: редактор edit-flow.org, курсор в теле задачи.
-- tapOn:
-    id: "outline-edit-action"
 - extendedWaitUntil:
     visible: "(?s).*SCHEDULED.*"
     timeout: 30000
@@ -88,16 +86,9 @@ name: "80 Правка в редакторе → повестка обновля
     visible: "Сохранено.*"
     timeout: 30000
 
-# Назад: редактор → outline → повестка.
-# Короткий тап не сужает (focus=false), поэтому цепочка в два «Назад»:
-# первый — редактор → outline, второй — outline → повестка.
-# Состояние: outline edit-flow.org (после первого back).
+# Editor-only: после save один Back возвращает из редактора сразу в повестку;
+# промежуточного Outline и лишней Back-ступени нет.
 - hideKeyboard
-- back
-- extendedWaitUntil:
-    visible: "Редактировать"
-    timeout: 30000
-# Состояние: повестка; подписка T-129 перезагрузила индекс после сохранения.
 - back
 - extendedWaitUntil:
     visible: "Agenda: .*"

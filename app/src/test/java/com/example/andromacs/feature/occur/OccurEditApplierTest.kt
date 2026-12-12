@@ -23,7 +23,7 @@ import com.example.andromacs.feature.editor.EditorLoadResult
 import com.example.andromacs.feature.editor.EditorSaveRepository
 import com.example.andromacs.feature.editor.EditorState
 import com.example.andromacs.feature.editor.EditorViewModel
-import com.example.andromacs.feature.outline.NarrowingSession
+import com.example.andromacs.feature.editor.NarrowingSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -121,7 +121,7 @@ class OccurEditApplierTest {
         OccurMatch(line, text, listOf(SearchHighlightSpan(0, 4)))
 
     private fun snapshot(
-        view: BufferView = BufferView.OUTLINE,
+        view: BufferView = BufferView.EDITOR,
         revision: Long? = 5L,
         editCount: Long? = null,
     ) = OccurSnapshot(
@@ -195,7 +195,7 @@ class OccurEditApplierTest {
         assertEquals(emptyList<SearchHighlightSpan>(), applied.snapshot.matches[1].spans)
         assertEquals(6L, applied.snapshot.sourceRevision)
         assertNull(applied.snapshot.sourceEditCount)
-        assertEquals(BufferView.OUTLINE, applied.snapshot.sourceView)
+        assertEquals(BufferView.EDITOR, applied.snapshot.sourceView)
         assertFalse(applied.snapshot.stale)
         assertEquals("body", applied.snapshot.query)
     }
@@ -437,7 +437,7 @@ class OccurEditApplierTest {
 
         assertFalse(applied.toBuffer)
         assertEquals(1, store.writes)
-        assertEquals(BufferView.OUTLINE, applied.snapshot.sourceView)
+        assertEquals(BufferView.EDITOR, applied.snapshot.sourceView)
         assertEquals(6L, applied.snapshot.sourceRevision)
         // The stale buffer is untouched — it reloads on its next entry.
         assertEquals(before, editor.buffer())

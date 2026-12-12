@@ -1,23 +1,18 @@
 appId: com.example.andromacs
-name: "111 Occur: occur-edit — M-x вход, abort, apply в файл и в буфер редактора, undo-пакет, буфер после сохранения (T-369, S-065 TC-6)"
+name: "111 Editor-only occur-edit: M-x вход, abort, apply в буфер, undo и save (S-066)"
 
 ---
 # TC-6 S-065 §14 (T-369, гейт M86): occur-edit-mode — правка строк *Occur*
 # с переносом в источник (ADR-0026: batch apply, all-or-nothing).
 #
-# Часть A — источник ФАЙЛ (буфер редактора не жив в сессии, S-065 §4.2):
-#   outline demo.org → M-x occur → *Occur* → M-x occur-edit-mode → inputText
-#   «ZZ» → M-x occur-abort-edit (правки отброшены, строка исходная, AC-3) →
-#   M-x occur-edit-mode → inputText «XX» → M-x occur-cease-edit → «Применено
-#   строк: 1» (одна запись файла, read-only, AC-2) → «Закрыть буфер» →
-#   outline показывает записанную строку. Затем второй цикл правка+apply в том
-#   же *Occur* (ред. F-5: после успешного apply метаданные снапшота обновлены —
-#   ложного stale-баннера нет) — inputText «Y» → «Применено строк: 1» снова.
+# Часть A — тот же живой EditorBuffer (S-066): Editor demo.org → M-x occur →
+#   *Occur* → occur-edit-mode → «ZZ» → occur-abort-edit: правки отброшены,
+#   buffer/file исходные. File-only apply остаётся в JVM/instrumented тестах.
 # Часть B — источник БУФЕР РЕДАКТОРА (S-065 §4.1): редактор demo.org открыт →
 #   M-x occur «Задача» → M-x occur-edit-mode → inputText «YY» → M-x
 #   occur-cease-edit → «Применено строк: 1 — буфер не сохранён» → «Закрыть
 #   буфер» → в редакторе строка с правкой → M-x undo возвращает весь пакет
-#   ОДНИМ шагом (ред. F-6), правки части A (уже в файле) не тронуты.
+#   ОДНИМ шагом; после abort части A источник остаётся исходным.
 # Часть C — буфер, СОХРАНЁННЫЙ после загрузки (ревью M86, находка 1): правка
 #   «Q» в теле заметки (тап по узлу поля editor-text) → M-x save-buffer
 #   (ревизия файла ушла вперёд) → occur из
@@ -36,8 +31,8 @@ name: "111 Occur: occur-edit — M-x вход, abort, apply в файл и в б
 # экране *Occur* point = offset 0 → строка 0 (файл, строка 4), колонка 0.
 # После abort/apply буфер пересобирается из снапшота, point остаётся на том же
 # offset (кламп) — правки следующих циклов попадают в колонку 2 и 4:
-#   «ZZ  Текст…» (цикл 1, отброшен) → «  XXТекст…» (цикл 2, запись файла) →
-#   «  XXYТекст…» (цикл 3). Части B/C: свежий экран *Occur* → point = 0,
+#   «ZZ  Текст…» в цикле A отбрасывается; запись файла не выполняется.
+#   Части B/C: свежий экран *Occur* → point = 0,
 #   правки «YY»/«W» — в колонке 0 строки «* TODO Задача два».
 #
 # Особенности матчеров (docs/testing-flaky.md):
@@ -65,7 +60,7 @@ name: "111 Occur: occur-edit — M-x вход, abort, apply в файл и в б
 # Состояние: seed-папка восстановлена run.sh (demo.org исходный), приложение
 # установлено, папка выбрана флоу 00 (pm clear стирает выбор — 00 обязателен
 # в --only, R-RERUN). Реестр буферов пуст (новый task): буфер РЕДАКТОРА
-# demo.org не жив → источник occur — файл.
+# demo.org жив → источник occur — текущий EditorBuffer.
 - launchApp
 # Состояние: домашний экран — повестка (S-022).
 - extendedWaitUntil:
@@ -195,134 +190,17 @@ name: "111 Occur: occur-edit — M-x вход, abort, apply в файл и в б
     notVisible: "Правки отброшены"
     timeout: 15000
 
-# --- Цикл 2: правка + apply в ФАЙЛ (S-065 AC-2, FR-5; §4.2) --------------------
-# Состояние: режим OCCUR_EDIT снова включён; точка входа — строка 0, колонка 2
-# (point после цикла 1).
-- tapOn: "M-x"
-- extendedWaitUntil:
-    visible: "Найти команду…"
-    timeout: 15000
-- tapOn: "Поле команды M-x"
-- inputText: "occur-edit-mode"
-- extendedWaitUntil:
-    visible: ".*Править строки Occur на месте.*"
-    timeout: 15000
-- tapOn: ".*Править строки Occur на месте.*"
-- extendedWaitUntil:
-    visible: "Occur-Edit.*0"
-    timeout: 15000
-- extendedWaitUntil:
-    notVisible: "Editing: C-c C-c применить.*"
-    timeout: 15000
-# Состояние: коммит «XX» в колонке 2: «  XXТекст первой заметки.»;
-# «Occur-Edit · 1», маркер строки 4.
-- inputText: "XX"
-- extendedWaitUntil:
-    visible: ".*XXТекст первой заметки.*"
-    timeout: 15000
-- assertVisible: "Occur-Edit.*1"
-- assertVisible:
-    id: "occur-edit-row-3"
-
-# Состояние: палитра, запрос `occur-cease-edit`.
-- tapOn: "M-x"
-- extendedWaitUntil:
-    visible: "Найти команду…"
-    timeout: 15000
-- tapOn: "Поле команды M-x"
-- inputText: "occur-cease-edit"
-- extendedWaitUntil:
-    visible: ".*Применить правки Occur к источнику.*"
-    timeout: 15000
-# Состояние: apply — буфера редактора нет → зеркальный файл через
-# save-pipeline: stale-токен ревизии OK, content guard OK, ОДНА запись;
-# строка 4 файла = «  XXТекст первой заметки.». Снапшот обновлён (текст +
-# подсветка + ревизия), режим закрыт (modeline/маркер сняты), сообщение
-# «Применено строк: 1» на 3 с; журнал ui.occur.edit_apply applied=1.
-# Строка 13 не изменилась (all-or-nothing: правилась только одна строка).
-- tapOn: ".*Применить правки Occur к источнику.*"
-- extendedWaitUntil:
-    visible: "Применено строк: 1"
-    timeout: 30000
-- extendedWaitUntil:
-    notVisible: "Occur-Edit.*"
-    timeout: 15000
-- assertVisible: ".*XXТекст первой заметки.*"
-- assertVisible: ".*Ещё текст.*"
-- extendedWaitUntil:
-    notVisible: "Применено строк: 1.*"
-    timeout: 15000
-
-# --- Цикл 3: второй apply после успешного первого (ред. F-5: без ложного stale)
-# Состояние: точка входа — строка 0, колонка 4 (point после цикла 2).
-- tapOn: "M-x"
-- extendedWaitUntil:
-    visible: "Найти команду…"
-    timeout: 15000
-- tapOn: "Поле команды M-x"
-- inputText: "occur-edit-mode"
-- extendedWaitUntil:
-    visible: ".*Править строки Occur на месте.*"
-    timeout: 15000
-- tapOn: ".*Править строки Occur на месте.*"
-- extendedWaitUntil:
-    visible: "Occur-Edit.*0"
-    timeout: 15000
-- extendedWaitUntil:
-    notVisible: "Editing: C-c C-c применить.*"
-    timeout: 15000
-# Состояние: коммит «Y» в колонке 4: «  XXYТекст первой заметки.»;
-# «Occur-Edit · 1».
-- inputText: "Y"
-- extendedWaitUntil:
-    visible: ".*XXYТекст первой заметки.*"
-    timeout: 15000
-- assertVisible: "Occur-Edit.*1"
-- tapOn: "M-x"
-- extendedWaitUntil:
-    visible: "Найти команду…"
-    timeout: 15000
-- tapOn: "Поле команды M-x"
-- inputText: "occur-cease-edit"
-- extendedWaitUntil:
-    visible: ".*Применить правки Occur к источнику.*"
-    timeout: 15000
-- tapOn: ".*Применить правки Occur к источнику.*"
-# Состояние: применено снова («Применено строк: 1»): метаданные снапшота после
-# первого apply обновлены (новая ревизия файла) — отказа «источник изменился»
-# НЕТ; строка 4 файла = «  XXYТекст первой заметки.».
-- extendedWaitUntil:
-    visible: "Применено строк: 1"
-    timeout: 30000
-- assertNotVisible: ".*Правки отброшены.*"
-- extendedWaitUntil:
-    notVisible: "Occur-Edit.*"
-    timeout: 15000
-- extendedWaitUntil:
-    notVisible: "Применено строк: 1.*"
-    timeout: 15000
-
 # Состояние: ✕ шапки *Occur* (contentDescription «Закрыть буфер») → pop к
-# outline demo.org (буфер файла перечитан после записи): строка 4 тела
-# «Заголовок один» — с записанной правкой; файл на устройстве изменён ровно
-# этой строкой.
+# Editor demo.org: после abort исходная строка 4 на месте; файл не менялся.
 - tapOn: "Закрыть буфер"
 - extendedWaitUntil:
-    visible: ".*XXYТекст первой заметки.*"
+    visible: ".*Текст первой заметки.*"
     timeout: 30000
 - assertVisible: ".*Ещё текст.*"
-- assertNotVisible: ".*совпадений в demo.org.*"
-
-# --- Часть B: источник — открытый буфер РЕДАКТОРА (S-065 §4.1, AC-2) ----------
-# Состояние: редактор demo.org открыт целиком (outline-edit-action), загружен
-# с текущей ревизией файла (правки части A в буфере); буфер EDITOR жив в
-# сессии → цель apply для occur из редактора — буфер.
-- tapOn:
-    id: "outline-edit-action"
 - extendedWaitUntil:
     visible: '(?s).*\* TODO Задача два.*'
     timeout: 30000
-- assertVisible: '(?s).*XXYТекст первой заметки.*'
+- assertVisible: '(?s).*Текст первой заметки.*'
 - extendedWaitUntil:
     visible: "M-x"
     timeout: 15000
@@ -410,7 +288,7 @@ name: "111 Occur: occur-edit — M-x вход, abort, apply в файл и в б
 - extendedWaitUntil:
     visible: '(?s).*YY\* TODO Задача два.*'
     timeout: 30000
-- assertVisible: '(?s).*XXYТекст первой заметки.*'
+- assertVisible: '(?s).*Текст первой заметки.*'
 
 # Состояние: M-x undo в редакторе (образец 97: тап по описанию «Отменить
 # правку») — ОДИН шаг возвращает весь пакет: «YY» снят, строка снова
@@ -427,7 +305,7 @@ name: "111 Occur: occur-edit — M-x вход, abort, apply в файл и в б
     visible: '(?s).*\n\* TODO Задача два.*'
     timeout: 15000
 - assertNotVisible: '(?s).*YY\* TODO Задача два.*'
-- assertVisible: '(?s).*XXYТекст первой заметки.*'
+- assertVisible: '(?s).*Текст первой заметки.*'
 - assertVisible: "M-x"
 
 # --- Часть C: буфер, сохранённый после загрузки (ревью M86, находка 1) --------
@@ -459,7 +337,7 @@ name: "111 Occur: occur-edit — M-x вход, abort, apply в файл и в б
 - extendedWaitUntil:
     visible: ".*save-buffer.*"
     timeout: 15000
-# Состояние: файл записан (строка 4 с правками части A + «Q» в конце), буфер
+# Состояние: файл записан только при явном save («Q» в позиции тапа), буфер
 # чистый; ревизия манифеста ушла вперёд — ревизия буфера следует его
 # сохранению (фикс находки 1).
 - tapOn: ".*save-buffer.*"
@@ -568,5 +446,5 @@ name: "111 Occur: occur-edit — M-x вход, abort, apply в файл и в б
 # сохранённая до него «Q» осталась (иначе буфер был бы dirty — «*UUU»).
 - assertVisible: "-UUU:.*"
 # Финальное состояние (R-TRACE): редактор demo.org — оба occur-пакета отменены
-# undo, в буфере и файле правки части A (строка 4) и «Q» в конце; per-flow
+# undo, исходная строка 4 и сохранённая «Q» на месте; per-flow
 # reseed восстановит demo.org перед следующим флоу.

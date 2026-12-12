@@ -10,15 +10,12 @@ import com.example.andromacs.ui.navigation.Screen
  */
 object BufferNavigation {
 
-    /** The screen a buffer opens in — its last view (FR-B3); `*Occur*` opens
-     * the occur screen (FR-B3, T-239), `*Clocktable*` the clocktable screen
-     * (S-045 FR-C2.2, T-258). */
+    /** Every file opens in Editor; special slots keep their own buffer screens. */
     fun screenOf(entry: BufferEntry): Screen =
-        when {
-            entry.path == BufferListModel.OCCUR_PATH -> Screen.Occur
-            entry.path == BufferListModel.CLOCKTABLE_PATH -> Screen.Clocktable
-            entry.lastView == BufferView.EDITOR -> Screen.Editor(entry.path)
-            else -> Screen.Outline(entry.path)
+        when (entry.path) {
+            BufferListModel.OCCUR_PATH -> Screen.Occur
+            BufferListModel.CLOCKTABLE_PATH -> Screen.Clocktable
+            else -> Screen.Editor(entry.path)
         }
 
     /**
@@ -31,8 +28,7 @@ object BufferNavigation {
     fun switchTo(navState: NavState, entry: BufferEntry): NavState {
         val target = screenOf(entry)
         val top = navState.top
-        return if (top is Screen.Outline || top is Screen.Editor ||
-            top is Screen.Occur || top is Screen.Clocktable
+        return if (top is Screen.Editor || top is Screen.Occur || top is Screen.Clocktable
         ) {
             navState.replace(target)
         } else {
@@ -62,8 +58,7 @@ object BufferNavigation {
             return if (navState.top is Screen.Clocktable) navState.pop() else navState
         }
         val top = navState.top
-        val wasCurrent = (top is Screen.Outline && top.path == path) ||
-            (top is Screen.Editor && top.path == path)
+        val wasCurrent = top is Screen.Editor && top.path == path
         if (!wasCurrent) return navState
         val next = remaining.firstOrNull { !BufferListModel.isSpecial(it.path) }
             ?: return NavState.initial(home)

@@ -67,9 +67,11 @@ name: "87 Emacs-refile: план двух файлов → предпросмо�
     timeout: 60000
 
 # --- Шаг 3: M-x org-refile → источник «Заголовок один» ----------------------
-# Состояние: outline demo.org. M-x → org-refile без фокуса narrowing переводит
-# экран в режим «тапните строку» (T-209); тап по строке выбирает источник и
-# открывает экран переноса.
+# Editor-only: pending-row нет. Ставим point на первый заголовок (не DatePicker),
+# затем M-x org-refile сразу использует его как источник.
+- tapOn:
+    point: "50%, 15%"
+# Состояние: editor demo.org. M-x → org-refile исполняется на текущем point.
 - tapOn: "M-x"
 - extendedWaitUntil:
     visible: "Найти команду…"
@@ -80,12 +82,6 @@ name: "87 Emacs-refile: план двух файлов → предпросмо�
     visible: ".*org-refile.*"
     timeout: 15000
 - tapOn: ".*org-refile.*"
-- extendedWaitUntil:
-    visible: ".*org-refile.*тапните строку.*"
-    timeout: 15000
-- tapOn:
-    text: ".*Заголовок один.*"
-    index: 0
 # Состояние: экран переноса, источник demo.org / «Заголовок один» (строка 2).
 - extendedWaitUntil:
     visible: "Перенести заголовок"

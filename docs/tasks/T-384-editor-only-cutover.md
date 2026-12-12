@@ -89,7 +89,7 @@
 . scripts/env.sh
 ./gradlew :core:editor:test :core:keys:test :core:parser:test
 ./gradlew :app:testDebugUnitTest
-CUT_OVER_CONNECTED_CLASSES='com.example.andromacs.feature.editor.EditorKeysTest,com.example.andromacs.feature.editor.EditorScreenStateTest,com.example.andromacs.feature.editor.EditorTouchSelectionTest,com.example.andromacs.feature.editor.EditorWindowedScrollTest,com.example.andromacs.feature.editor.EditorWindowedNarrowedTest,com.example.andromacs.feature.editor.EditorMultiCursorTest,com.example.andromacs.feature.editor.EditorMultiCursorWindowedTest,com.example.andromacs.feature.editor.EditorMultiCursorPerfTest,com.example.andromacs.feature.editor.EditorMxCommandsTest,com.example.andromacs.feature.editor.EditorFindReplaceTest,com.example.andromacs.feature.editor.EditorNarrowedYankTest,com.example.andromacs.feature.editor.EditorMarkKillRingTest,com.example.andromacs.feature.editor.EditorRegionMotionTest,com.example.andromacs.feature.buffer.BufferDrawerFlowTest,com.example.andromacs.feature.files.FileDrawerTest,com.example.andromacs.feature.occur.OccurScreenTest,com.example.andromacs.feature.occur.OccurVisualTest,com.example.andromacs.feature.clocktable.ClocktableScreenTest,com.example.andromacs.feature.review.KeysReviewReproTest,com.example.andromacs.feature.review.SharedKillRingFlowTest,com.example.andromacs.feature.mx.MxBufferSheetTest,com.example.andromacs.feature.mx.MxVisualTest'
+CUT_OVER_CONNECTED_CLASSES='com.example.andromacs.feature.editor.EditorKeysTest,com.example.andromacs.feature.editor.EditorScreenStateTest,com.example.andromacs.feature.editor.EditorTouchSelectionTest,com.example.andromacs.feature.editor.EditorWindowedScrollTest,com.example.andromacs.feature.editor.EditorWindowedNarrowedTest,com.example.andromacs.feature.editor.EditorMultiCursorTest,com.example.andromacs.feature.editor.EditorMultiCursorWindowedTest,com.example.andromacs.feature.editor.EditorMultiCursorPerfTest,com.example.andromacs.feature.editor.EditorMxCommandsTest,com.example.andromacs.feature.editor.EditorFindReplaceTest,com.example.andromacs.feature.editor.EditorNarrowedYankTest,com.example.andromacs.feature.editor.EditorMarkKillRingTest,com.example.andromacs.feature.editor.EditorRegionMotionTest,com.example.andromacs.feature.editor.EditorRouteRefreshTest,com.example.andromacs.feature.buffer.BufferDrawerFlowTest,com.example.andromacs.feature.files.FileDrawerTest,com.example.andromacs.feature.occur.OccurScreenTest,com.example.andromacs.feature.occur.OccurVisualTest,com.example.andromacs.feature.clocktable.ClocktableScreenTest,com.example.andromacs.feature.review.KeysReviewReproTest,com.example.andromacs.feature.review.SharedKillRingFlowTest,com.example.andromacs.feature.mx.MxBufferSheetTest,com.example.andromacs.feature.mx.MxVisualTest'
 ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class="$CUT_OVER_CONNECTED_CLASSES"
 ./scripts/check.sh
@@ -106,6 +106,53 @@ Connected-факт обязан включать tests/failures/skips и пут�
 `app/build/outputs/androidTest-results/connected/debug/`; обязательный класс в
 SKIP/NOT-RUN не является зелёным. Никаких `@Ignore` или удаления непройденного
 editor test.
+
+## Проверки (факт)
+
+- Навигационный red→green: `build/T-384-navigation-red.log` до реализации содержит
+  ожидаемые отсутствующие `initialFocus`/новый BufferEntry; после cutover
+  `EditorOnlyNavigationTest` и весь JVM-сьют зелёные.
+- **JVM:** полный `:app:testDebugUnitTest` — **1346/1346 PASS, 0 skipped**
+  (`build/T-384-unit-final.log` + XML); `:core:editor:test` — 481/481.
+- **Connected:** полный класс-лист из 23 классов — **303/303 PASS,
+  0 skipped/failed**, `build/T-384-connected-final.log` и XML в
+  `app/build/outputs/androidTest-results/connected/debug/`. После финального
+  pending-jump delta повторены затронутые OccurScreenTest/EditorRouteRefreshTest —
+  **78/78 PASS** (`build/T-384-connected-focus-rerun.log`). Предыдущие harness-
+  находки исправлены, не удалены.
+- **Maestro:** все 26 изменённых shared flows + 00 получили PASS в прогонах
+  `014017…025708`; это `30`, `30a`, `37`, `40`, `50`, `65`, `65b`, `70`, `80`,
+  `86`, `87`, `88`, `90`, `95`, `97`, `98`, `99`, `100`, `101`, `102`, `103`,
+  `105`, `107`, `108`, `110`, `111`. Outline-only flows удалены по T-383 E.
+  `check-90` PASS, включая byte-exact маркер, отсутствие FATAL/ANR и дубликата.
+- **Fix-forward по реальным падениям:** live VM теперь принимает новый
+  initialFocus intent; known cross-screen write (`editorRefresh`) force-reloads
+  только clean buffer. Добавлены JVM guards на обе ситуации и запрет dirty reload.
+- **Visual:** `build/visual-sanity/T-384-cutover/editor-light.png` и
+  `editor-dark.png` прочитаны; текст читаем, editor controls ниже status bar и
+  выше nav/IME; XML bounds проверены. M-x/save taps дополнительно покрыты Maestro.
+- `git diff --check`, `scripts/docs-lint.sh` и финальный `scripts/check.sh` —
+  SUCCESS. Инвентарный grep по production и `.maestro` не находит старых route,
+  keymap, ✎/pending-row или Outline testTags.
+- **Независимое ревью:** [круг 1](../reviews/T-384-editor-only-cutover-review.md)
+  0 blocker/1 major/2 minor (route-local refresh loss, pending jump, legacy saver);
+  [круг 2](../reviews/T-384-editor-only-cutover-review-round2.md) PASS 0/0/0 после
+  fixes, [круг 3](../reviews/T-384-editor-only-cutover-review-round3.md) PASS 0/0/0
+  после разделения pending jump origin. Реальная route-disposal проверка —
+  EditorRouteRefreshTest (clean reload + dirty no-reload). Деплой — следующий шаг.
+
+## Самопроверка AC (до ревью)
+
+- AC-1: удалены route/UI/VM/state, MxMode/KeyMode/BufferView OUTLINE, pending-row,
+  ✎ и Outline-only tests/flows; fallback не добавлен.
+- AC-2/4: Files/Agenda/Search/Occur/buffer drawer → Editor; target/focus/live
+  reentry и file-only occur guards покрыты unit + instrumented + Maestro.
+- AC-3: ввод/IME/selection/MC/dirty/undo/save/conflict/kill/narrowing покрыты
+  1344 JVM + 301 connected + profile flows + check-90; 1 МБ core guard зелёный.
+- AC-5: пять structural/query команд в EDITOR; org-cycle instrumented guard
+  доказывает explicit refusal + unchanged text/clean flags. Реестр/паритет зелёный.
+- AC-6: проверки выше зелёные, три круга ревью завершены PASS; остался деплой.
+  AC-7 — за владельцем по Dogfood; целевой M87 этим не закрывается.
 
 ## Dogfood-чек-лист (только первый cutover)
 
@@ -150,12 +197,15 @@ private Compose API, deps, release build, fixture edits, autosave, file deletion
 
 ## Точка возобновления
 
-T-383 закрыт (ревью круг 2 PASS 0/0/0), задача in-progress. Код пока не начат.
-Начать с навигационных JVM red/green guards и замены shared loader/NarrowingSession,
-не с удаления большого дерева без замены loader.
+Cutover реализован; 1346 JVM, 303 connected (+78 затронутых после последнего
+delta), 26 shared flows + check-90 и visual light/dark зелёные. Независимое ревью
+завершено PASS на кругах 2 и 3. Следующее: коммит чистого пакета → debug-деплой →
+Dogfood владельца. T-385 начинать после этого; Outline не восстанавливать.
 
 ## История изменений
 
 | Дата | Что изменилось |
 |---|---|
-| 2026-12-12 | Создан контракт первого implementation-пакета; круг 1 запланирован, primary Kimi K3.1 Pro |
+| 2026-12-12 | Создан контракт первого implementation-пакета; primary Kimi K3.1 Pro |
+| 2026-12-12 | Реализация и гейты. Основной круг + fix-forward: `контракт` — обновление удаляемых Outline harness/Maestro; `дефект` — live initialFocus intent, clean-reload после refile и pending-jump origin закрыты новыми тестами. Модель всех кругов — primary Kimi K3.1 Pro |
+| 2026-12-12 | R-REVIEW-IND: 0/1/2 → PASS круг 2 → PASS круг 3 (pending-jump delta). Все blocker/major/minor закрыты; независимые повторные запуски ревьюера не заявляются |

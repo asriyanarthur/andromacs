@@ -1,10 +1,9 @@
 appId: com.example.andromacs
-name: "107 Narrow re-entry: фокус после первого визита в редактор (T-278)"
+name: "107 Editor-only narrow re-entry: per-path фокус применяется к живому буферу"
 
 ---
-# Регресс T-278 (S-017 FR-3 / T-238): живой буфер редактора переиспользуется
-# на повторном входе; фокус, выбранный в outline ПОСЛЕ первого визита в
-# редактор, должен примениться (до фикса редактор оставался на всём файле).
+# S-066/S-017: живой буфер редактора переиспользуется на повторном входе;
+# фокус, выбранный через M-x после первой загрузки, сохраняется per-path.
 #
 # Трассировка R-TRACE — в комментариях «Состояние» после каждого шага.
 #
@@ -45,32 +44,59 @@ name: "107 Narrow re-entry: фокус после первого визита в
     timeout: 30000
 
 # Первый визит в редактор БЕЗ сужения: создаёт живой editor-VM (T-238).
-- tapOn:
-    id: "outline-edit-action"
 - extendedWaitUntil:
     visible: ".*Заголовок один.*"
     timeout: 30000
 - assertNotVisible: ".*Сужено:.*"
 # Состояние: редактор показывает весь файл.
 
-# Назад в outline; editor-VM остаётся живым (чистый буфер, ревизия та же).
-- back
+# После первой загрузки point в конце буфера — под «Сделано три»; M-x narrow.
+- tapOn:
+    id: "editor-mx-fab"
 - extendedWaitUntil:
-    visible: ".*Задача два.*"
+    visible: "Найти команду…"
+    timeout: 15000
+- tapOn: "Поле команды M-x"
+- inputText: "org-narrow-to-subtree"
+- extendedWaitUntil:
+    visible: ".*Сузить до поддерева.*"
+    timeout: 15000
+- tapOn: ".*Сузить до поддерева.*"
+- extendedWaitUntil:
+    visible: ".*Сужено: DONE Сделано.*"
+    timeout: 30000
+- assertNotVisible: ".*Заголовок один.*"
+
+# Назад уходит в повестку; VM и per-path фокус остаются живыми. Первый Back
+# может только гасить IME после M-x — повторяем, пока виден editor-text.
+- repeat:
+    times: 2
+    while:
+      visible:
+        id: "editor-text"
+    commands:
+      - back
+- extendedWaitUntil:
+    visible: "Agenda: .*"
     timeout: 30000
 
-# Фокус выбирается уже ПОСЛЕ загрузки editor-VM.
-- longPressOn:
-    text: ".*Задача два.*"
-    index: 0
+# Повторное открытие того же файла из drawer.
+- swipe:
+    start: "10%, 50%"
+    end: "90%, 50%"
+    duration: 500
 - extendedWaitUntil:
-    visible: "Фокус: Задача два"
-    timeout: 15000
+    visible: "Обновить список"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      text: "demo\\.org"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "demo.org"
 
-# Повторный вход обязан применить фокус к живому буферу.
-- tapOn:
-    id: "outline-edit-action"
+# Editor-only re-entry обязан применить сохранённый фокус к тому же буферу.
 - extendedWaitUntil:
-    visible: "Сужено: Задача два"
+    visible: ".*Сужено: DONE Сделано.*"
     timeout: 30000
 - assertNotVisible: ".*Заголовок один.*"

@@ -120,19 +120,15 @@ object MxCommands {
     // Mode sets (S-049 FR-1). Keep them named after the current composition;
     // widening a mode set is a deliberate task, not an accident.
     // ------------------------------------------------------------------
-    private val OUTLINE = setOf(MxMode.OUTLINE)
-    private val OUTLINE_EDITOR = setOf(MxMode.OUTLINE, MxMode.EDITOR)
-    private val OUTLINE_EDITOR_AGENDA =
-        setOf(MxMode.OUTLINE, MxMode.EDITOR, MxMode.AGENDA)
-    private val OUTLINE_EDITOR_OCCUR =
-        setOf(MxMode.OUTLINE, MxMode.EDITOR, MxMode.OCCUR)
+    private val EDITOR_STRUCTURE = setOf(MxMode.EDITOR)
+    private val EDITOR_BUFFER = setOf(MxMode.EDITOR)
+    private val EDITOR_AGENDA = setOf(MxMode.EDITOR, MxMode.AGENDA)
     /**
      * Screens with a current buffer (S-049 FR-1): `kill-buffer` needs one, so
      * the agenda is excluded. S-058 FR-8 (T-310) adds the read-only buffer
      * screens — they show the buffer of their snapshot too.
      */
     private val BUFFER_MODES = setOf(
-        MxMode.OUTLINE,
         MxMode.EDITOR,
         MxMode.OCCUR,
         MxMode.CLOCKTABLE,
@@ -144,7 +140,6 @@ object MxCommands {
      * (S-058 FR-8, T-310): list/switch/kill-buffer on all six list screens.
      */
     private val LIST_MODES = setOf(
-        MxMode.OUTLINE,
         MxMode.EDITOR,
         MxMode.AGENDA,
         MxMode.OCCUR,
@@ -160,7 +155,6 @@ object MxCommands {
      * buffer commands below.
      */
     private val ALL_MODES = setOf(
-        MxMode.OUTLINE,
         MxMode.EDITOR,
         MxMode.AGENDA,
         MxMode.OCCUR,
@@ -197,7 +191,7 @@ object MxCommands {
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_clock_in,
             aliases = listOf("отсчёт", "таймер"),
-            modes = OUTLINE_EDITOR_AGENDA,
+            modes = EDITOR_AGENDA,
             // S-062 FR-4 (T-356): клавиши нет ни на одной поверхности.
             mxOnly = true,
         ),
@@ -206,14 +200,14 @@ object MxCommands {
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_cycle,
             aliases = listOf("свернуть поддерево"),
-            modes = OUTLINE,
+            modes = EDITOR_STRUCTURE,
         ),
         MxCommand(
             id = ORG_DEADLINE,
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_deadline,
             aliases = listOf("срок", "дедлайн"),
-            modes = OUTLINE_EDITOR_AGENDA,
+            modes = EDITOR_AGENDA,
             // S-062 FR-4: pending-row вариант без клавиши (`d` повестки —
             // org-agenda-deadline на строке под point).
             mxOnly = true,
@@ -225,7 +219,7 @@ object MxCommands {
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_id_get_create,
             aliases = listOf("ид", "идентификатор", "айди"),
-            modes = OUTLINE_EDITOR_AGENDA,
+            modes = EDITOR_AGENDA,
             mxOnly = true, // S-062 FR-4: клавиши нет.
         ),
         MxCommand(
@@ -233,14 +227,14 @@ object MxCommands {
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_narrow_to_subtree,
             aliases = listOf("сузить", "фокус"),
-            modes = OUTLINE_EDITOR_AGENDA,
+            modes = EDITOR_AGENDA,
         ),
         MxCommand(
             id = ORG_REFILE,
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_refile,
             aliases = listOf("перенести"),
-            modes = OUTLINE_EDITOR_AGENDA,
+            modes = EDITOR_AGENDA,
             mxOnly = true, // S-062 FR-4: клавиши нет.
         ),
         MxCommand(
@@ -248,7 +242,7 @@ object MxCommands {
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_schedule,
             aliases = listOf("запланировать", "расписание"),
-            modes = OUTLINE_EDITOR_AGENDA,
+            modes = EDITOR_AGENDA,
             // S-062 FR-4: pending-row вариант без клавиши (`s` повестки —
             // org-agenda-schedule на строке под point).
             mxOnly = true,
@@ -258,7 +252,7 @@ object MxCommands {
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_set_property,
             aliases = listOf("свойства"),
-            modes = OUTLINE_EDITOR_AGENDA,
+            modes = EDITOR_AGENDA,
             mxOnly = true, // S-062 FR-4: клавиши нет.
         ),
         MxCommand(
@@ -266,7 +260,7 @@ object MxCommands {
             kind = MxCommand.Kind.HEADING,
             descriptionRes = R.string.mx_desc_org_todo,
             aliases = listOf("статус", "пометить"),
-            modes = OUTLINE_EDITOR_AGENDA,
+            modes = EDITOR_AGENDA,
         ),
 
         // ---- FILE / buffer ---------------------------------------------
@@ -280,8 +274,7 @@ object MxCommands {
             // S-058 FR-8 (T-310): isearch есть и на поиске/версии; FR-5
             // (T-312) — и на повестке (литеральный поиск по строкам).
             modes = setOf(
-                MxMode.OUTLINE,
-                MxMode.EDITOR,
+                        MxMode.EDITOR,
                 MxMode.AGENDA,
                 MxMode.OCCUR,
                 MxMode.CLOCKTABLE,
@@ -312,8 +305,7 @@ object MxCommands {
             descriptionRes = R.string.mx_desc_org_agenda_list,
             aliases = listOf("повестка", "агенда"),
             modes = setOf(
-                MxMode.OUTLINE,
-                MxMode.EDITOR,
+                        MxMode.EDITOR,
                 MxMode.OCCUR,
                 MxMode.CLOCKTABLE,
             ),
@@ -323,7 +315,7 @@ object MxCommands {
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_occur,
             aliases = listOf("оккур", "найти строки", "совпадения"),
-            modes = OUTLINE_EDITOR,
+            modes = EDITOR_BUFFER,
         ),
         MxCommand(
             id = ORG_CAPTURE,
@@ -331,8 +323,7 @@ object MxCommands {
             descriptionRes = R.string.mx_desc_org_capture,
             aliases = listOf("захват", "заметка"),
             modes = setOf(
-                MxMode.OUTLINE,
-                MxMode.EDITOR,
+                        MxMode.EDITOR,
                 MxMode.AGENDA,
                 MxMode.OCCUR,
                 MxMode.CLOCKTABLE,
@@ -353,8 +344,7 @@ object MxCommands {
             descriptionRes = R.string.mx_desc_org_clocktable,
             aliases = listOf("таблица времени", "клоктебл", "clocktable", "время"),
             modes = setOf(
-                MxMode.OUTLINE,
-                MxMode.EDITOR,
+                        MxMode.EDITOR,
                 MxMode.AGENDA,
                 MxMode.OCCUR,
                 MxMode.CLOCKTABLE,
@@ -367,14 +357,14 @@ object MxCommands {
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_org_export,
             aliases = listOf("экспорт", "html", "сохранить как"),
-            modes = OUTLINE_EDITOR,
+            modes = EDITOR_BUFFER,
         ),
         MxCommand(
             id = ORG_MATCH_SPARSE_TREE,
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_org_match_sparse_tree,
             aliases = listOf("фильтр"),
-            modes = OUTLINE,
+            modes = EDITOR_STRUCTURE,
         ),
         // S-043 FR-9/FR-10 (T-255): «Emacs-запрос…» из бывшего ⋮-меню outline.
         MxCommand(
@@ -382,14 +372,14 @@ object MxCommands {
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_org_query,
             aliases = listOf("запрос", "emacs-запрос", "engine-query"),
-            modes = OUTLINE,
+            modes = EDITOR_STRUCTURE,
         ),
         MxCommand(
             id = ORG_SHOW_SUBALL,
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_org_show_suball,
             aliases = listOf("развернуть все"),
-            modes = OUTLINE,
+            modes = EDITOR_STRUCTURE,
         ),
         // S-043 FR-9/FR-10 (T-255): «История версий» из бывшего ⋮-меню outline
         // (S-035); видна только при живом колбэке истории (FR-T5).
@@ -398,14 +388,14 @@ object MxCommands {
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_org_version_history,
             aliases = listOf("версии", "история версий", "versions"),
-            modes = OUTLINE_EDITOR,
+            modes = EDITOR_BUFFER,
         ),
         MxCommand(
             id = OUTLINE_HIDE_SUBALL,
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_outline_hide_suball,
             aliases = listOf("свернуть все"),
-            modes = OUTLINE,
+            modes = EDITOR_STRUCTURE,
         ),
         // S-044 FR-R2/FR-R3 (T-257): проект-замена по всем файлам зеркала —
         // общий диспетчер agenda/outline/editor (доступ к зеркалу есть везде).
@@ -430,14 +420,14 @@ object MxCommands {
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_query_replace,
             aliases = listOf("заменить", "замена", "replace-string", "replace"),
-            modes = OUTLINE_EDITOR,
+            modes = EDITOR_BUFFER,
         ),
         MxCommand(
             id = QUERY_REPLACE_REGEXP,
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_query_replace_regexp,
             aliases = listOf("заменить regex", "замена regex", "replace-regexp"),
-            modes = OUTLINE_EDITOR,
+            modes = EDITOR_BUFFER,
         ),
         MxCommand(
             id = SWITCH_TO_BUFFER,
@@ -453,14 +443,14 @@ object MxCommands {
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_toggle_truncate_lines,
             aliases = listOf("перенос строк", "обрезать строки", "truncate", "wrap"),
-            modes = OUTLINE_EDITOR,
+            modes = EDITOR_BUFFER,
         ),
         MxCommand(
             id = WIDEN,
             kind = MxCommand.Kind.FILE,
             descriptionRes = R.string.mx_desc_widen,
             aliases = listOf("весь файл", "расширить"),
-            modes = OUTLINE_EDITOR,
+            modes = EDITOR_BUFFER,
         ),
 
         // ---- EDITOR-only ------------------------------------------------
@@ -639,24 +629,6 @@ object MxCommands {
     fun forMode(mode: MxMode): List<MxCommand> =
         REGISTRY.filter { command -> mode in command.modes }
 
-    /** The outline palette: commands with [MxMode.OUTLINE] (30 entries). */
-    val ALL: List<MxCommand> = forMode(MxMode.OUTLINE)
-
-    /** Heading commands of [ALL], by id (FR-M3). */
-    val HEADING: List<MxCommand> = ALL.filter { it.kind == MxCommand.Kind.HEADING }
-
-    /** File/buffer commands of [ALL], by id (FR-M3). */
-    val FILE: List<MxCommand> = ALL.filter { it.kind == MxCommand.Kind.FILE }
-
-    /**
-     * Editor-only entries: commands whose only mode is [MxMode.EDITOR]
-     * (`org-time-stamp`, `save-buffer`, `undo`, `undo-redo`, and the S-059
-     * mark/kill-ring quartet). Derived from the registry; kept as a named view
-     * for the S-038 §5.6 tests/comments.
-     */
-    val EDITOR_FILE: List<MxCommand> =
-        REGISTRY.filter { it.modes == setOf(MxMode.EDITOR) }
-
     /**
      * Agenda-only entries: `agenda-help` (S-043 FR-13) + the S-062 keymap
      * commands `org-agenda-schedule`/`org-agenda-deadline`/`org-agenda-open`
@@ -667,7 +639,7 @@ object MxCommands {
 
     /**
      * `*Occur*`-only entries: the occur-edit quartet of S-065 FR-1 (T-368) —
-     * the OCCUR counterpart of [EDITOR_FILE]/[AGENDA_FILE].
+     * the OCCUR counterpart of [AGENDA_FILE].
      */
     val OCCUR_FILE: List<MxCommand> =
         REGISTRY.filter { it.modes == setOf(MxMode.OCCUR) }
@@ -740,19 +712,10 @@ object MxCommands {
 
     /**
      * The editor palette (S-038 §5.6; S-041; S-043; S-044; S-045; S-048;
-     * S-050): heading commands for the headline under the cursor plus
-     * file/buffer actions. 29 commands with the current mode set.
+     * S-066): the only file palette — heading commands under point plus
+     * file/buffer actions and explicitly guarded temporary structural refusals.
      */
     fun forEditor(): List<MxCommand> = forMode(MxMode.EDITOR)
-
-    /**
-     * The outline quick menu of the right-to-left swipe (S-038 FR-G3): v1 is
-     * the single `isearch-forward` FILE command. Extensible — new commands are
-     * appended here without a UI change. (T-378: пара глобальной свёртки
-     * предлагалась и отменена владельцем — «пока свайпы не нужны для
-     * сворачивания»; S-036 §17 FR-G4 отменён.)
-     */
-    val QUICK_OUTLINE: List<MxCommand> = listOfNotNull(byId(ISEARCH_FORWARD))
 
     /**
      * The `*Occur*` palette (S-041 FR-O9): `isearch-forward` + the three

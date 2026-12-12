@@ -38,8 +38,6 @@ import com.example.andromacs.core.io.OrgFileSummary
 import com.example.andromacs.core.io.save.SaveErrorCode
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SaveSuccess
-import com.example.andromacs.core.parser.OrgParseConfig
-import com.example.andromacs.core.parser.RustOrgParserEngine
 import com.example.andromacs.feature.editor.EditorDocumentRepository
 import com.example.andromacs.feature.editor.EditorLoadResult
 import com.example.andromacs.feature.editor.EditorRoute
@@ -48,10 +46,7 @@ import com.example.andromacs.feature.editor.EditorSaveState
 import com.example.andromacs.feature.files.FileDrawerContent
 import com.example.andromacs.feature.files.FolderSetupState
 import com.example.andromacs.feature.mx.MxBufferSheet
-import com.example.andromacs.feature.outline.NarrowingSession
-import com.example.andromacs.feature.outline.OutlineDocumentRepository
-import com.example.andromacs.feature.outline.OutlineLoadResult
-import com.example.andromacs.feature.outline.OutlineRoute
+import com.example.andromacs.feature.editor.NarrowingSession
 import com.example.andromacs.ui.navigation.BackSignals
 import com.example.andromacs.ui.navigation.DrawerHost
 import com.example.andromacs.ui.navigation.HomeScreen
@@ -89,16 +84,6 @@ class BufferDrawerFlowTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     // --- fakes ---------------------------------------------------------------
-
-    private class FakeOutlineRepository : OutlineDocumentRepository {
-        override suspend fun load(relativePath: String): OutlineLoadResult {
-            val text = "* Task in $relativePath\nBody line\n"
-            return OutlineLoadResult.Loaded(
-                document = RustOrgParserEngine.parseText(text, relativePath, OrgParseConfig.DEFAULT),
-                rawText = text,
-            )
-        }
-    }
 
     private class FakeEditorRepository : EditorDocumentRepository {
         override suspend fun load(relativePath: String): EditorLoadResult =
@@ -142,7 +127,6 @@ class BufferDrawerFlowTest {
         drawerStateRef = drawerState
         val scope = rememberCoroutineScope()
         val bufferState by registry.state.collectAsState()
-        val outlineGuard = remember { ScreenBackGuard() }
         val editorGuard = remember { ScreenBackGuard() }
         var killDialogPath by remember { mutableStateOf<String?>(null) }
         var killSaving by remember { mutableStateOf(false) }
@@ -152,19 +136,11 @@ class BufferDrawerFlowTest {
 
         // Регистрация при любой смене вершины (как в AppRoot).
         LaunchedEffect(navState.top) {
-            when (val top = navState.top) {
-                is Screen.Outline -> registry.touch(top.path, BufferView.OUTLINE)
-                is Screen.Editor -> registry.touch(top.path, BufferView.EDITOR)
-                else -> Unit
-            }
+            (navState.top as? Screen.Editor)?.path?.let { registry.touch(it) }
         }
 
         val top = navState.top
-        val currentFilePath = when (top) {
-            is Screen.Outline -> top.path
-            is Screen.Editor -> top.path
-            else -> null
-        }
+        val currentFilePath = (top as? Screen.Editor)?.path
         val closeDrawer: () -> Unit = {
             scope.launch { drawerState.close() }
             Unit
@@ -216,13 +192,11 @@ class BufferDrawerFlowTest {
             signals = BackSignals(
                 drawerOpen = drawerState.targetValue == DrawerValue.Open,
                 editorSaveConflict = editorGuard.active,
-                outlineNarrowingActive = outlineGuard.active,
             ),
             onCloseDrawer = closeDrawer,
             onHandledByScreen = {
                 when (navState.top) {
                     is Screen.Editor -> editorGuard.requestBack()
-                    is Screen.Outline -> outlineGuard.requestBack()
                     else -> Unit
                 }
             },
@@ -240,8 +214,7 @@ class BufferDrawerFlowTest {
                     dirtyPaths = bufferState.dirtyPaths,
                     onBufferClick = { path ->
                         val current = navState.top
-                        val isCurrent = (current is Screen.Outline && current.path == path) ||
-                            (current is Screen.Editor && current.path == path)
+                        val isCurrent = current is Screen.Editor && current.path == path
                         if (isCurrent) {
                             closeDrawer()
                         } else {
@@ -254,7 +227,7 @@ class BufferDrawerFlowTest {
                     },
                     onBufferKill = onBufferKill,
                     onFileClick = { path ->
-                        navState = NavState.of(Screen.Agenda).push(Screen.Outline(path))
+                        navState = NavState.of(Screen.Agenda).push(Screen.Editor(path))
                         closeDrawer()
                     },
                     onRefresh = {},
@@ -276,19 +249,6 @@ class BufferDrawerFlowTest {
                         Text("☰")
                     }
                 }
-                is Screen.Outline -> OutlineRoute(
-                    relativePath = screen.path,
-                    repository = FakeOutlineRepository(),
-                    narrowingSession = session,
-                    bufferRegistry = registry,
-                    backGuard = outlineGuard,
-                    onBack = { navState = navState.pop() },
-                    onEdit = { navState = navState.push(Screen.Editor(screen.path)) },
-                    onOpenDrawer = openDrawer,
-                    // S-041 FR-M2 (T-240): M-x wiring как в AppRoot.
-                    onSwitchToBuffer = { bufferSheetOpen = true },
-                    onKillBuffer = { onBufferKill(screen.path) },
-                )
                 is Screen.Editor -> EditorRoute(
                     relativePath = screen.path,
                     repository = FakeEditorRepository(),
@@ -413,12 +373,12 @@ class BufferDrawerFlowTest {
                 .fetchSemanticsNodes().isNotEmpty() -> "agenda-drawer"
 
             else -> {
-                val fabTag = when {
-                    composeRule.onAllNodesWithTag("outline-mx-fab")
-                        .fetchSemanticsNodes().isNotEmpty() -> "outline-mx-fab"
-                    composeRule.onAllNodesWithTag("editor-mx-fab")
-                        .fetchSemanticsNodes().isNotEmpty() -> "editor-mx-fab"
-                    else -> error("Нет M-x FAB для открытия drawer")
+                val fabTag = if (composeRule.onAllNodesWithTag("editor-mx-fab")
+                    .fetchSemanticsNodes().isNotEmpty()
+                ) {
+                    "editor-mx-fab"
+                } else {
+                    error("Нет M-x FAB для открытия drawer")
                 }
                 openMxCommand(fabTag, "list-buffers")
                 composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true)
@@ -454,19 +414,11 @@ class BufferDrawerFlowTest {
         composeRule.waitUntil(5_000) { path in registry.state.value.dirtyPaths }
     }
 
-    /**
-     * P-010 (T-380): «Редактировать» — иконка ✎ в нижней status line outline
-     * (testTag `outline-edit-action`), текстовой кнопки в шапке больше нет.
-     */
-    private fun openEditorFromOutline() {
-        composeRule.onNodeWithTag("outline-edit-action").assertIsDisplayed().performClick()
-    }
-
-    private fun waitOutline(path: String) {
+    private fun waitEditor(path: String) {
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("outline-row-0").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("outline-row-0").assertTextContains(path, substring = true)
+        composeRule.onNodeWithTag("editor-status-text").assertTextContains(path, substring = true)
     }
 
     // --- flows ---------------------------------------------------------------
@@ -475,8 +427,7 @@ class BufferDrawerFlowTest {
     fun drawerOpensInEditor_andShowsDirtyBuffer() {
         setHarness()
         openFileFromDrawer("a.org")
-        waitOutline("a.org")
-        openEditorFromOutline()
+        waitEditor("a.org")
         makeEditorDirty("a.org")
 
         // FR-B7: панель открывается в редакторе (☰), секция буферов видна.
@@ -490,15 +441,15 @@ class BufferDrawerFlowTest {
     fun tapBuffer_switchesToItsLastView_andClosesDrawer() {
         setHarness()
         openFileFromDrawer("a.org")
-        waitOutline("a.org")
+        waitEditor("a.org")
         openFileFromDrawer("b.org")
-        waitOutline("b.org")
+        waitEditor("b.org")
 
         // Тап по буферу a.org → replace вершины, панель закрывается.
         openDrawer()
         composeRule.onNodeWithTag("drawer-buffer:a.org").performClick()
         composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == false }
-        waitOutline("a.org")
+        waitEditor("a.org")
         assertEquals("a.org", registry.state.value.entries.first().path)
     }
 
@@ -506,12 +457,12 @@ class BufferDrawerFlowTest {
     fun tapCurrentBuffer_onlyClosesDrawer() {
         setHarness()
         openFileFromDrawer("a.org")
-        waitOutline("a.org")
+        waitEditor("a.org")
 
         openDrawer()
         composeRule.onNodeWithTag("drawer-buffer:a.org").performClick()
         composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == false }
-        waitOutline("a.org")
+        waitEditor("a.org")
         assertEquals(1, registry.state.value.entries.size)
     }
 
@@ -521,9 +472,9 @@ class BufferDrawerFlowTest {
         // sections — buffers use the same name-or-path predicate as the files.
         setHarness()
         openFileFromDrawer("a.org")
-        waitOutline("a.org")
+        waitEditor("a.org")
         openFileFromDrawer("b.org")
-        waitOutline("b.org")
+        waitEditor("b.org")
 
         openDrawer()
         composeRule.onNodeWithTag("drawer-buffers").assertIsDisplayed()
@@ -542,9 +493,9 @@ class BufferDrawerFlowTest {
     fun killCleanBuffer_removesRowImmediately() {
         setHarness()
         openFileFromDrawer("a.org")
-        waitOutline("a.org")
+        waitEditor("a.org")
         openFileFromDrawer("b.org")
-        waitOutline("b.org")
+        waitEditor("b.org")
 
         openDrawer()
         composeRule.onNodeWithTag("drawer-buffer-kill:a.org", useUnmergedTree = true)
@@ -554,7 +505,7 @@ class BufferDrawerFlowTest {
         composeRule.onNodeWithTag("drawer-buffer:a.org").assertDoesNotExist()
         composeRule.onNodeWithTag("drawer-buffer:b.org").assertIsDisplayed()
         // Текущий экран не тронут, файл на диске не удалялся (fake-зеркало).
-        waitOutline("b.org")
+        waitEditor("b.org")
         assertEquals(0, saveRepository.calls)
     }
 
@@ -562,8 +513,7 @@ class BufferDrawerFlowTest {
     fun killDirtyBuffer_dialogCancelKeepsBuffer() {
         setHarness()
         openFileFromDrawer("b.org")
-        waitOutline("b.org")
-        openEditorFromOutline()
+        waitEditor("b.org")
         makeEditorDirty("b.org")
 
         openDrawer()
@@ -583,10 +533,9 @@ class BufferDrawerFlowTest {
     fun killDirtyBuffer_discardReleasesAndSwitchesToNextMru() {
         setHarness()
         openFileFromDrawer("a.org")
-        waitOutline("a.org")
+        waitEditor("a.org")
         openFileFromDrawer("b.org")
-        waitOutline("b.org")
-        openEditorFromOutline()
+        waitEditor("b.org")
         makeEditorDirty("b.org")
 
         openDrawer()
@@ -601,7 +550,7 @@ class BufferDrawerFlowTest {
 
         // Буфер убит и освобождён, переключение на следующий MRU (a.org),
         // save-pipeline не вызывался — файл цел.
-        waitOutline("a.org")
+        waitEditor("a.org")
         assertNull(registry.editor("b.org"))
         assertFalse(registry.state.value.entries.any { it.path == "b.org" })
         assertEquals(0, saveRepository.calls)
@@ -611,8 +560,7 @@ class BufferDrawerFlowTest {
     fun killDirtyBuffer_saveErrorKeepsBufferOpen() {
         setHarness()
         openFileFromDrawer("b.org")
-        waitOutline("b.org")
-        openEditorFromOutline()
+        waitEditor("b.org")
         makeEditorDirty("b.org")
 
         openDrawer()
@@ -635,10 +583,9 @@ class BufferDrawerFlowTest {
         saveRepository.outcome = savedOutcome("b.org")
         setHarness()
         openFileFromDrawer("a.org")
-        waitOutline("a.org")
+        waitEditor("a.org")
         openFileFromDrawer("b.org")
-        waitOutline("b.org")
-        openEditorFromOutline()
+        waitEditor("b.org")
         makeEditorDirty("b.org")
 
         openDrawer()
@@ -650,7 +597,7 @@ class BufferDrawerFlowTest {
         }
         closeDrawerWithBack()
 
-        waitOutline("a.org")
+        waitEditor("a.org")
         assertEquals(1, saveRepository.calls)
         assertFalse(registry.state.value.entries.any { it.path == "b.org" })
         assertNull(registry.editor("b.org"))
@@ -660,7 +607,7 @@ class BufferDrawerFlowTest {
     fun backFromDirtyEditor_popsWithoutDiscardDialog_bufferStaysAlive() {
         setHarness(
             NavState.of(Screen.Agenda)
-                .push(Screen.Outline("a.org"))
+                .push(Screen.Editor("a.org"))
                 .push(Screen.Editor("a.org")),
         )
         makeEditorDirty("a.org")
@@ -675,7 +622,7 @@ class BufferDrawerFlowTest {
         // FR-B7: никакого диалога выброса — pop в outline, буфер жив с «*».
         composeRule.onNodeWithText(context.getString(R.string.editor_discard_title))
             .assertDoesNotExist()
-        waitOutline("a.org")
+        waitEditor("a.org")
         assertTrue("a.org" in registry.state.value.dirtyPaths)
     }
 
@@ -683,7 +630,7 @@ class BufferDrawerFlowTest {
     fun killCurrentLastBuffer_goesHome() {
         setHarness()
         openFileFromDrawer("a.org")
-        waitOutline("a.org")
+        waitEditor("a.org")
 
         openDrawer()
         composeRule.onNodeWithTag("drawer-buffer-kill:a.org", useUnmergedTree = true)
@@ -726,9 +673,9 @@ class BufferDrawerFlowTest {
     fun mxListBuffers_opensTheDrawerWithTheBufferSection() {
         setHarness()
         openFileFromDrawer("a.org")
-        waitOutline("a.org")
+        waitEditor("a.org")
 
-        openMxCommand("outline-mx-fab", "list-buffers")
+        openMxCommand("editor-mx-fab", "list-buffers")
         composeRule.onNodeWithTag("mx-item-list-buffers", useUnmergedTree = true)
             .performClick()
         composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == true }
@@ -742,11 +689,11 @@ class BufferDrawerFlowTest {
     fun mxSwitchToBuffer_sheetSwitchesToTheOtherBuffer() {
         setHarness()
         openFileFromDrawer("a.org")
-        waitOutline("a.org")
+        waitEditor("a.org")
         openFileFromDrawer("b.org")
-        waitOutline("b.org")
+        waitEditor("b.org")
 
-        openMxCommand("outline-mx-fab", "switch-to-buffer")
+        openMxCommand("editor-mx-fab", "switch-to-buffer")
         composeRule.onNodeWithTag("mx-item-switch-to-buffer", useUnmergedTree = true)
             .performClick()
         composeRule.waitUntil(5_000) {
@@ -763,7 +710,7 @@ class BufferDrawerFlowTest {
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("mx-buffer-sheet").fetchSemanticsNodes().isEmpty()
         }
-        waitOutline("a.org")
+        waitEditor("a.org")
         assertEquals("a.org", registry.state.value.entries.first().path)
     }
 
@@ -771,10 +718,9 @@ class BufferDrawerFlowTest {
     fun mxKillBuffer_dirtyEditor_showsTheDialog_discardSwitchesToNextMru() {
         setHarness()
         openFileFromDrawer("a.org")
-        waitOutline("a.org")
+        waitEditor("a.org")
         openFileFromDrawer("b.org")
-        waitOutline("b.org")
-        openEditorFromOutline()
+        waitEditor("b.org")
         makeEditorDirty("b.org")
 
         // M-x kill-buffer в редакторе → диалог «Буфер изменён» (FR-B4/T-238).
@@ -791,7 +737,7 @@ class BufferDrawerFlowTest {
 
         // Буфер убит и освобождён, переключение на следующий MRU (a.org),
         // save-pipeline не вызывался — файл цел (правило 8, docs/15).
-        waitOutline("a.org")
+        waitEditor("a.org")
         assertNull(registry.editor("b.org"))
         assertEquals(0, saveRepository.calls)
     }

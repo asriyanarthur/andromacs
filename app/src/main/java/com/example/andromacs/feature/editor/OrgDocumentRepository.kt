@@ -1,4 +1,4 @@
-package com.example.andromacs.feature.outline
+package com.example.andromacs.feature.editor
 
 import com.example.andromacs.core.io.mirror.FileStateStore
 import com.example.andromacs.core.io.mirror.MirrorStore
@@ -14,35 +14,43 @@ import java.io.ByteArrayInputStream
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 
-/** Result of loading an outline, kept separate from UI state for testability. */
-sealed interface OutlineLoadResult {
+/** Why a parsed Org document could not be loaded from the mirror. */
+enum class OrgDocumentErrorReason {
+    ROOT_ID_MISSING,
+    NOT_IN_MIRROR,
+    READ_ERROR,
+    PARSER_UNAVAILABLE,
+}
+
+/** Parsed document and the raw text decoded from the very same bytes. */
+sealed interface OrgDocumentLoadResult {
 
     /**
      * @property document the parsed tree
      * @property rawText the very same bytes decoded as UTF-8 (BOM stripped);
-     *   the outline rows draw their raw slices from it (S-033 FR-D1)
+     *   shared read-only consumers (for example occur) use this coherent snapshot
      */
     data class Loaded(
         val document: OrgDocument,
         val rawText: String,
-    ) : OutlineLoadResult
+    ) : OrgDocumentLoadResult
 
     data class Failure(
-        val reason: OutlineErrorReason,
+        val reason: OrgDocumentErrorReason,
         val message: String? = null,
-    ) : OutlineLoadResult
+    ) : OrgDocumentLoadResult
 }
 
 /**
  * Loads an `.org` document from the private mirror (T-025).
  *
- * An interface so [OutlineViewModel] can be JVM-tested with a fake; the real
- * implementation is [MirrorOutlineDocumentRepository].
+ * An interface keeps consumers JVM-testable with fakes; the real implementation
+ * is [MirrorOrgDocumentRepository]. It is not an editable buffer or write path.
  */
-interface OutlineDocumentRepository {
+interface OrgDocumentRepository {
 
     /** Reads [relativePath] from the mirror and parses it. */
-    suspend fun load(relativePath: String): OutlineLoadResult
+    suspend fun load(relativePath: String): OrgDocumentLoadResult
 
     /**
      * Mirror revision of [relativePath] from the manifest (S-041 FR-B5,
@@ -58,24 +66,24 @@ interface OutlineDocumentRepository {
  * [OrgDocumentReader]. The mirror store already returns bytes; the reader owns
  * parsing, so the UI never touches SAF here (the mirror was synced in M2).
  */
-class MirrorOutlineDocumentRepository(
+class MirrorOrgDocumentRepository(
     private val settingsRepository: FolderSettingsRepository,
     private val mirrorStore: MirrorStore,
     private val parseCache: RustParseCache? = null,
-) : OutlineDocumentRepository {
+) : OrgDocumentRepository {
 
-    override suspend fun load(relativePath: String): OutlineLoadResult {
+    override suspend fun load(relativePath: String): OrgDocumentLoadResult {
         val settings = try {
             settingsRepository.readFolderSettings()
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
-            return OutlineLoadResult.Failure(OutlineErrorReason.READ_ERROR, error.message)
+            return OrgDocumentLoadResult.Failure(OrgDocumentErrorReason.READ_ERROR, error.message)
         }
 
         val rootId = settings.folderRootId
             ?.takeUnless { it.isBlank() }
-            ?: return OutlineLoadResult.Failure(OutlineErrorReason.ROOT_ID_MISSING)
+            ?: return OrgDocumentLoadResult.Failure(OrgDocumentErrorReason.ROOT_ID_MISSING)
 
         // The TODO keyword set of the app (S-021 FR-9): the file's own
         // `#+TODO:` line wins over it (inside the reader).
@@ -90,17 +98,16 @@ class MirrorOutlineDocumentRepository(
         } catch (error: IOException) {
             // MirrorStore reports a missing file as IOException; the UI asks the
             // user to refresh/sync rather than showing a raw path error.
-            return OutlineLoadResult.Failure(OutlineErrorReason.NOT_IN_MIRROR, error.message)
+            return OrgDocumentLoadResult.Failure(OrgDocumentErrorReason.NOT_IN_MIRROR, error.message)
         } catch (error: Exception) {
-            return OutlineLoadResult.Failure(OutlineErrorReason.READ_ERROR, error.message)
+            return OrgDocumentLoadResult.Failure(OrgDocumentErrorReason.READ_ERROR, error.message)
         }
 
         return try {
-            // S-033 FR-D1: the outline rows draw the raw org lines, so the
-            // very same bytes go to the reader and to the UI. A UTF-8 BOM is
-            // not part of the first line.
+            // Parsed model and raw text come from the same bytes. A UTF-8 BOM
+            // is not part of the first line; no editable UI copy is created here.
             val rawText = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
-            OutlineLoadResult.Loaded(
+            OrgDocumentLoadResult.Loaded(
                 document = AppLog.measureSuspend(PERF_OUTLINE_PARSE) {
                     val cache = parseCache
                     if (cache != null) {
@@ -132,9 +139,9 @@ class MirrorOutlineDocumentRepository(
                 kind = EventKind.ERROR,
                 attributes = mapOf("reason" to (error.message ?: "").take(200)),
             )
-            OutlineLoadResult.Failure(OutlineErrorReason.PARSER_UNAVAILABLE, error.message)
+            OrgDocumentLoadResult.Failure(OrgDocumentErrorReason.PARSER_UNAVAILABLE, error.message)
         } catch (error: Exception) {
-            OutlineLoadResult.Failure(OutlineErrorReason.READ_ERROR, error.message)
+            OrgDocumentLoadResult.Failure(OrgDocumentErrorReason.READ_ERROR, error.message)
         }
     }
 

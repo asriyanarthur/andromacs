@@ -73,8 +73,6 @@ name: "108 toggle-truncate-lines: outline + editor (S-048, T-280/T-281)"
 
 # Состояние: редактор того же файла открыт (иконка ✎); общая настройка ON —
 # режим без переноса действует и здесь (общий DataStore-поток).
-- tapOn:
-    id: "outline-edit-action"
 - extendedWaitUntil:
     visible: "M-x"
     timeout: 30000

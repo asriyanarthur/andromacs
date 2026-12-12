@@ -60,9 +60,9 @@ class MxBufferSheetTest {
     fun rows_showMruOrder_markersAndTheOccurBuffer() {
         setSheet(
             buffers = listOf(
-                BufferEntry("b.org", BufferView.EDITOR),
-                BufferEntry("a.org", BufferView.OUTLINE),
-                BufferEntry(BufferListModel.OCCUR_PATH, BufferView.OUTLINE),
+                BufferEntry("b.org"),
+                BufferEntry("a.org"),
+                BufferEntry(BufferListModel.OCCUR_PATH),
             ),
             dirtyPaths = setOf("b.org"),
             currentPath = "b.org",
@@ -94,9 +94,9 @@ class MxBufferSheetTest {
     fun fuzzyFilter_matchesByName_andNoMatchShowsEmpty() {
         setSheet(
             buffers = listOf(
-                BufferEntry("demo.org", BufferView.OUTLINE),
-                BufferEntry("second.org", BufferView.OUTLINE),
-                BufferEntry("notes/nested.org", BufferView.OUTLINE),
+                BufferEntry("demo.org"),
+                BufferEntry("second.org"),
+                BufferEntry("notes/nested.org"),
             ),
         )
 
@@ -132,8 +132,8 @@ class MxBufferSheetTest {
         val clicked = mutableListOf<String>()
         setSheet(
             buffers = listOf(
-                BufferEntry("b.org", BufferView.EDITOR),
-                BufferEntry("a.org", BufferView.OUTLINE),
+                BufferEntry("b.org"),
+                BufferEntry("a.org"),
             ),
             currentPath = "b.org",
             onBufferClick = { path -> clicked += path },
@@ -152,7 +152,7 @@ class MxBufferSheetTest {
 
     @Test
     fun nestedPath_showsNameAndSecondaryPath() {
-        setSheet(buffers = listOf(BufferEntry("notes/a.org", BufferView.OUTLINE)))
+        setSheet(buffers = listOf(BufferEntry("notes/a.org")))
 
         composeRule.onNodeWithText("a.org").assertIsDisplayed()
         composeRule.onNodeWithText("notes/a.org").assertIsDisplayed()
@@ -162,8 +162,8 @@ class MxBufferSheetTest {
     fun occurBuffer_canBeCurrent() {
         setSheet(
             buffers = listOf(
-                BufferEntry(BufferListModel.OCCUR_PATH, BufferView.OUTLINE),
-                BufferEntry("a.org", BufferView.OUTLINE),
+                BufferEntry(BufferListModel.OCCUR_PATH),
+                BufferEntry("a.org"),
             ),
             currentPath = BufferListModel.OCCUR_PATH,
         )

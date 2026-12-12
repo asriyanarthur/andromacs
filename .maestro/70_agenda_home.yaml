@@ -101,8 +101,12 @@ name: "70 Повестка — домашний экран, файлы — из 
 - tapOn:
     text: ".*Список буферов.*"
 - extendedWaitUntil:
-    visible: "Обновить список"
+    visible: "Буферы"
     timeout: 20000
+# Фильтр «second» и IME остаются после M-x: сбрасываем запрос, затем гасим
+# клавиатуру (последний inputText), чтобы открыть действие «Agenda».
+- eraseText: 10
+- hideKeyboard
 # Состояние: повестка (переход пунктом «Agenda» из drawer).
 - tapOn: "Agenda"
 - extendedWaitUntil:

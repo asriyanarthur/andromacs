@@ -3,7 +3,7 @@ name: "40 Производительность: реальный файл home.o
 
 ---
 # Замеры на устройстве с реальным пользовательским файлом (~400 KiB,
-# ~10 800 строк, ~1 000 заголовков): открытие outline, folding, редактор.
+# ~10 800 строк, ~1 000 заголовков): открытие и оконный редактор; folding после T-385.
 # Все длительности пишутся в журнал как perf.* и видны на экране
 # «Диагностика».
 #
@@ -14,7 +14,7 @@ name: "40 Производительность: реальный файл home.o
     visible: "Agenda: .*"
     timeout: 60000
 
-# Открываем большой файл — это и есть измеряемая операция (perf.outline.load).
+# Открываем большой файл — это и есть измеряемая операция (perf.editor.load).
 # T-249 (S-043 FR-13): «☰» повестки убран — drawer открывается свайпом
 # (паттерн флоу 70; старт не у края — системный жест «Назад»).
 # T-261 (R-TRACE): состояние до шага — повестка, drawer закрыт (launchApp
@@ -52,54 +52,13 @@ name: "40 Производительность: реальный файл home.o
     visible: "home.org"
     timeout: 60000
 - tapOn: "home.org"
-# P-010: имя файла теперь — часть нижней status line `home.org (Outline) …`.
-- extendedWaitUntil:
-    visible: ".*home.org.*"
-    timeout: 60000
-
-# Редактор: ещё одна измеряемая операция (perf.editor.load).
-# S-043 FR-9 (T-255): «Редактировать» — иконка ✎ (testTag outline-edit-action).
-- tapOn:
-    id: "outline-edit-action"
-# Guard-диалога нет (T-164, ADR-0020 §9): предикат теперь «одна строка
-# > 96 КиБ», а home.org состоит из коротких строк. Шаги старого guard'а
-# («Большой файл» / «Всё равно редактировать») удалены.
-# T-317: верхней панели нет — готовность редактора видна по единой строке
-# статуса («home.org (Org) …») внизу экрана.
+# P-010: имя файла теперь — часть нижней status line `home.org (Org) …`.
 - extendedWaitUntil:
     visible: '.*\(Org\).*'
     timeout: 60000
-- back
-- extendedWaitUntil:
-    visible: "Редактировать"
-    timeout: 30000
-
-# Folding: свернуть всё (1005 строк дерева) и развернуть обратно.
-# S-043 FR-9/FR-10 (T-255): ⋮-меню убрано — команды свёртки через M-x
-# (outline-hide-suball / org-show-suball, паттерн флоу 39a).
-- tapOn: "M-x"
-- extendedWaitUntil:
-    visible: "Найти команду…"
-    timeout: 15000
-- tapOn: "Поле команды M-x"
-- inputText: "hide"
-- extendedWaitUntil:
-    visible: ".*outline-hide-suball.*"
-    timeout: 15000
-- tapOn: ".*outline-hide-suball.*"
-- tapOn: "M-x"
-- extendedWaitUntil:
-    visible: "Найти команду…"
-    timeout: 15000
-- tapOn: "Поле команды M-x"
-- inputText: "развернуть"
-- extendedWaitUntil:
-    visible: ".*org-show-suball.*"
-    timeout: 15000
-- tapOn: ".*org-show-suball.*"
 
 # Замеры в журнале.
-# Состояние: повестка, drawer закрыт («Назад» из outline).
+# Состояние: повестка, drawer закрыт («Назад» из редактора).
 - back
 - extendedWaitUntil:
     visible: "Agenda: .*"
@@ -133,9 +92,6 @@ name: "40 Производительность: реальный файл home.o
 - extendedWaitUntil:
     visible: "Производительность"
     timeout: 20000
-- extendedWaitUntil:
-    visible: ".*perf.outline.load.*"
-    timeout: 30000
 - extendedWaitUntil:
     visible: ".*perf.editor.load.*"
     timeout: 30000

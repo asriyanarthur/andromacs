@@ -112,9 +112,9 @@ name: "99 Occur: M-x occur → regex → *Occur* → прыжок → Назад
 - assertVisible: "6"
 - assertVisible: ".*Задача два.*"
 
-# Состояние: прыжок (FR-O4 ред. M54 dogfood, T-242): push Screen.Outline(demo.org,
-# initialStartLine=заголовок-владелец «Задача два», initialFocus=false) — outline
-# ПРОКРУЧЕН к владельцу БЕЗ сужения (scroll-only, баннера «Фокус» нет); журнал
+# Состояние: прыжок (S-066): push Screen.Editor(demo.org,
+# initialStartLine=точная строка совпадения, initialFocus=false) — редактор
+# показывает совпадение БЕЗ сужения и без второго представления; журнал
 # ui.occur.jump line=5. Строка-владелец виден, дерево целиком (не сужено).
 # S-061 (T-353): одиночный тап ставит point (строка НЕ открывается), открытие —
 # RET (паттерн T-352: doubleTapOn не распознаётся Compose combinedClickable).
@@ -125,13 +125,19 @@ name: "99 Occur: M-x occur → regex → *Occur* → прыжок → Назад
 - extendedWaitUntil:
     visible: ".*Задача два.*"
     timeout: 30000
-- assertNotVisible: ".*Фокус: Задача два.*"
+- assertNotVisible: ".*Сужено: Задача два.*"
 
 # Состояние: системная «Назад» ОДИН раз (FR-O4 ред.: сужения нет — диспетчер
 # сразу pop, прецедент S-020 поиск→результат→«Назад»; T-239 делал два pressBack
 # из-за narrowing — теперь один). Pop → экран *Occur* с тем же снапшотом
 # (VM activity-scoped, key «occur»).
-- back
+- repeat:
+    times: 2
+    while:
+      visible:
+        id: "editor-text"
+    commands:
+      - back
 - extendedWaitUntil:
     visible: ".*совпадений в demo.org.*"
     timeout: 15000

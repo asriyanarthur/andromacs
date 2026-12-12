@@ -18,23 +18,23 @@ class BufferNavigationTest {
 
     @Test
     fun `switch replaces the top outline screen`() {
-        val state = NavState.of(Screen.Agenda).push(Screen.Outline("a.org"))
+        val state = NavState.of(Screen.Agenda).push(Screen.Editor("a.org"))
 
-        val next = BufferNavigation.switchTo(state, BufferEntry("b.org", BufferView.OUTLINE))
+        val next = BufferNavigation.switchTo(state, BufferEntry("b.org"))
 
-        assertEquals(listOf(Screen.Agenda, Screen.Outline("b.org")), next.stack)
+        assertEquals(listOf(Screen.Agenda, Screen.Editor("b.org")), next.stack)
     }
 
     @Test
     fun `switch replaces the top editor screen`() {
         val state = NavState.of(Screen.Agenda)
-            .push(Screen.Outline("a.org"))
+            .push(Screen.Editor("a.org"))
             .push(Screen.Editor("a.org"))
 
-        val next = BufferNavigation.switchTo(state, BufferEntry("b.org", BufferView.OUTLINE))
+        val next = BufferNavigation.switchTo(state, BufferEntry("b.org"))
 
         assertEquals(
-            listOf(Screen.Agenda, Screen.Outline("a.org"), Screen.Outline("b.org")),
+            listOf(Screen.Agenda, Screen.Editor("a.org"), Screen.Editor("b.org")),
             next.stack,
         )
     }
@@ -44,13 +44,13 @@ class BufferNavigationTest {
         // T-242: Occur — буферный экран; switch-to-buffer замещает вершину,
         // стек не растёт (снапшот *Occur* живёт в реестре).
         val state = NavState.of(Screen.Agenda)
-            .push(Screen.Outline("a.org"))
+            .push(Screen.Editor("a.org"))
             .push(Screen.Occur)
 
-        val next = BufferNavigation.switchTo(state, BufferEntry("b.org", BufferView.OUTLINE))
+        val next = BufferNavigation.switchTo(state, BufferEntry("b.org"))
 
         assertEquals(
-            listOf(Screen.Agenda, Screen.Outline("a.org"), Screen.Outline("b.org")),
+            listOf(Screen.Agenda, Screen.Editor("a.org"), Screen.Editor("b.org")),
             next.stack,
         )
     }
@@ -59,7 +59,7 @@ class BufferNavigationTest {
     fun `switch pushes from a non-file screen`() {
         val state = NavState.of(Screen.Agenda).push(Screen.Search(SearchOrigin.AGENDA))
 
-        val next = BufferNavigation.switchTo(state, BufferEntry("b.org", BufferView.EDITOR))
+        val next = BufferNavigation.switchTo(state, BufferEntry("b.org"))
 
         assertEquals(
             listOf(Screen.Agenda, Screen.Search(SearchOrigin.AGENDA), Screen.Editor("b.org")),
@@ -71,21 +71,21 @@ class BufferNavigationTest {
     fun `switch opens the last view of the buffer`() {
         assertEquals(
             Screen.Editor("a.org"),
-            BufferNavigation.screenOf(BufferEntry("a.org", BufferView.EDITOR)),
+            BufferNavigation.screenOf(BufferEntry("a.org")),
         )
         assertEquals(
-            Screen.Outline("a.org"),
-            BufferNavigation.screenOf(BufferEntry("a.org", BufferView.OUTLINE)),
+            Screen.Editor("a.org"),
+            BufferNavigation.screenOf(BufferEntry("a.org")),
         )
     }
 
     @Test
     fun `repeated switches do not grow the stack (FR-N3)`() {
-        var state = NavState.of(Screen.Agenda).push(Screen.Outline("a.org"))
+        var state = NavState.of(Screen.Agenda).push(Screen.Editor("a.org"))
 
-        state = BufferNavigation.switchTo(state, BufferEntry("b.org", BufferView.OUTLINE))
-        state = BufferNavigation.switchTo(state, BufferEntry("a.org", BufferView.OUTLINE))
-        state = BufferNavigation.switchTo(state, BufferEntry("b.org", BufferView.EDITOR))
+        state = BufferNavigation.switchTo(state, BufferEntry("b.org"))
+        state = BufferNavigation.switchTo(state, BufferEntry("a.org"))
+        state = BufferNavigation.switchTo(state, BufferEntry("b.org"))
 
         assertEquals(2, state.size)
         assertEquals(Screen.Editor("b.org"), state.top)
@@ -97,19 +97,19 @@ class BufferNavigationTest {
     fun `killing the current buffer switches to the next MRU (replace)`() {
         val state = NavState.of(Screen.Agenda).push(Screen.Editor("b.org"))
         val remaining = listOf(
-            BufferEntry("a.org", BufferView.OUTLINE),
-            BufferEntry("c.org", BufferView.EDITOR),
+            BufferEntry("a.org"),
+            BufferEntry("c.org"),
         )
 
         val next = BufferNavigation.afterKill(state, "b.org", remaining, HomeScreen.AGENDA)
 
-        assertEquals(listOf(Screen.Agenda, Screen.Outline("a.org")), next.stack)
+        assertEquals(listOf(Screen.Agenda, Screen.Editor("a.org")), next.stack)
     }
 
     @Test
     fun `killing the last buffer goes home`() {
         val state = NavState.of(Screen.Agenda)
-            .push(Screen.Outline("a.org"))
+            .push(Screen.Editor("a.org"))
             .push(Screen.Editor("a.org"))
 
         val next = BufferNavigation.afterKill(state, "a.org", emptyList(), HomeScreen.AGENDA)
@@ -119,7 +119,7 @@ class BufferNavigationTest {
 
     @Test
     fun `killing the last buffer goes to the files home when the folder is broken`() {
-        val state = NavState.of(Screen.Files).push(Screen.Outline("a.org"))
+        val state = NavState.of(Screen.Files).push(Screen.Editor("a.org"))
 
         val next = BufferNavigation.afterKill(state, "a.org", emptyList(), HomeScreen.FILES)
 
@@ -128,8 +128,8 @@ class BufferNavigationTest {
 
     @Test
     fun `killing a non-current buffer keeps the stack`() {
-        val state = NavState.of(Screen.Agenda).push(Screen.Outline("a.org"))
-        val remaining = listOf(BufferEntry("a.org", BufferView.OUTLINE))
+        val state = NavState.of(Screen.Agenda).push(Screen.Editor("a.org"))
+        val remaining = listOf(BufferEntry("a.org"))
 
         val next = BufferNavigation.afterKill(state, "b.org", remaining, HomeScreen.AGENDA)
 
@@ -138,21 +138,21 @@ class BufferNavigationTest {
 
     @Test
     fun `the occur entry is never a kill fallback`() {
-        val state = NavState.of(Screen.Agenda).push(Screen.Outline("a.org"))
+        val state = NavState.of(Screen.Agenda).push(Screen.Editor("a.org"))
         val remaining = listOf(
-            BufferEntry(BufferListModel.OCCUR_PATH, BufferView.OUTLINE),
-            BufferEntry("b.org", BufferView.OUTLINE),
+            BufferEntry(BufferListModel.OCCUR_PATH),
+            BufferEntry("b.org"),
         )
 
         val next = BufferNavigation.afterKill(state, "a.org", remaining, HomeScreen.AGENDA)
 
-        assertEquals(Screen.Outline("b.org"), next.top)
+        assertEquals(Screen.Editor("b.org"), next.top)
     }
 
     @Test
     fun `only occur left after kill goes home`() {
-        val state = NavState.of(Screen.Agenda).push(Screen.Outline("a.org"))
-        val remaining = listOf(BufferEntry(BufferListModel.OCCUR_PATH, BufferView.OUTLINE))
+        val state = NavState.of(Screen.Agenda).push(Screen.Editor("a.org"))
+        val remaining = listOf(BufferEntry(BufferListModel.OCCUR_PATH))
 
         val next = BufferNavigation.afterKill(state, "a.org", remaining, HomeScreen.AGENDA)
 
@@ -165,31 +165,31 @@ class BufferNavigationTest {
     fun `the clocktable entry opens the clocktable screen`() {
         assertEquals(
             Screen.Clocktable,
-            BufferNavigation.screenOf(BufferEntry(BufferListModel.CLOCKTABLE_PATH, BufferView.OUTLINE)),
+            BufferNavigation.screenOf(BufferEntry(BufferListModel.CLOCKTABLE_PATH)),
         )
     }
 
     @Test
     fun `switch replaces the top clocktable screen`() {
         val state = NavState.of(Screen.Agenda)
-            .push(Screen.Outline("a.org"))
+            .push(Screen.Editor("a.org"))
             .push(Screen.Clocktable)
 
-        val next = BufferNavigation.switchTo(state, BufferEntry("b.org", BufferView.OUTLINE))
+        val next = BufferNavigation.switchTo(state, BufferEntry("b.org"))
 
         assertEquals(
-            listOf(Screen.Agenda, Screen.Outline("a.org"), Screen.Outline("b.org")),
+            listOf(Screen.Agenda, Screen.Editor("a.org"), Screen.Editor("b.org")),
             next.stack,
         )
     }
 
     @Test
     fun `switch to clocktable replaces the top file screen`() {
-        val state = NavState.of(Screen.Agenda).push(Screen.Outline("a.org"))
+        val state = NavState.of(Screen.Agenda).push(Screen.Editor("a.org"))
 
         val next = BufferNavigation.switchTo(
             state,
-            BufferEntry(BufferListModel.CLOCKTABLE_PATH, BufferView.OUTLINE),
+            BufferEntry(BufferListModel.CLOCKTABLE_PATH),
         )
 
         assertEquals(listOf(Screen.Agenda, Screen.Clocktable), next.stack)
@@ -198,29 +198,29 @@ class BufferNavigationTest {
     @Test
     fun `killing clocktable while its screen is on top pops`() {
         val state = NavState.of(Screen.Agenda)
-            .push(Screen.Outline("a.org"))
+            .push(Screen.Editor("a.org"))
             .push(Screen.Clocktable)
 
         val next = BufferNavigation.afterKill(
             state,
             BufferListModel.CLOCKTABLE_PATH,
-            listOf(BufferEntry("a.org", BufferView.OUTLINE)),
+            listOf(BufferEntry("a.org")),
             HomeScreen.AGENDA,
         )
 
-        assertEquals(listOf(Screen.Agenda, Screen.Outline("a.org")), next.stack)
+        assertEquals(listOf(Screen.Agenda, Screen.Editor("a.org")), next.stack)
     }
 
     @Test
     fun `killing clocktable off top keeps the stack`() {
         val state = NavState.of(Screen.Agenda)
             .push(Screen.Clocktable)
-            .push(Screen.Outline("a.org"))
+            .push(Screen.Editor("a.org"))
 
         val next = BufferNavigation.afterKill(
             state,
             BufferListModel.CLOCKTABLE_PATH,
-            listOf(BufferEntry("a.org", BufferView.OUTLINE)),
+            listOf(BufferEntry("a.org")),
             HomeScreen.AGENDA,
         )
 
@@ -229,14 +229,14 @@ class BufferNavigationTest {
 
     @Test
     fun `the clocktable entry is never a kill fallback`() {
-        val state = NavState.of(Screen.Agenda).push(Screen.Outline("a.org"))
+        val state = NavState.of(Screen.Agenda).push(Screen.Editor("a.org"))
         val remaining = listOf(
-            BufferEntry(BufferListModel.CLOCKTABLE_PATH, BufferView.OUTLINE),
-            BufferEntry("b.org", BufferView.OUTLINE),
+            BufferEntry(BufferListModel.CLOCKTABLE_PATH),
+            BufferEntry("b.org"),
         )
 
         val next = BufferNavigation.afterKill(state, "a.org", remaining, HomeScreen.AGENDA)
 
-        assertEquals(Screen.Outline("b.org"), next.top)
+        assertEquals(Screen.Editor("b.org"), next.top)
     }
 }

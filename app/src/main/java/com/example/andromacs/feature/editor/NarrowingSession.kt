@@ -1,8 +1,7 @@
-package com.example.andromacs.feature.outline
+package com.example.andromacs.feature.editor
 
 import com.example.andromacs.core.parser.OutlineFilter
 import com.example.andromacs.core.parser.OutlineFocus
-import com.example.andromacs.core.parser.OutlineNarrowing
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,7 +18,7 @@ import kotlinx.coroutines.flow.update
  * The filter and the focus stay independent: "show the whole file" clears
  * both, while clearing the focus (widen) keeps the filter (S-017 FR-7).
  *
- * @property filter sparse-tree criteria (outline only, S-012)
+ * @property filter sparse-tree criteria of the editor projection (S-066)
  * @property focus stable anchor of the focused headline, or `null`
  * @property focusRange resolved lines of the focused subtree, or `null`
  */
@@ -29,13 +28,9 @@ data class FileNarrowing(
     val focusRange: IntRange? = null,
 ) {
 
-    /** `true` when focus or filter changes what the outline shows. */
+    /** `true` when focus or filter changes what the editor shows. */
     val isActive: Boolean
         get() = filter.isActive || focus != null
-
-    /** Projection used by the outline (it never needs the resolved range). */
-    fun asOutlineNarrowing(): OutlineNarrowing =
-        OutlineNarrowing(filter = filter, focus = focus)
 }
 
 /**

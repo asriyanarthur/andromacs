@@ -9,9 +9,13 @@ import org.junit.Test
  * JVM tests of the M-x command registry (S-038 TC-3, T-209).
  *
  * The registry is a plain object: no Android, no Compose — only ids, kinds,
- * description resources and the fuzzy filter over [MxCommands.ALL].
+ * description resources and the fuzzy filter over [MxCommands.forEditor()].
  */
 class MxCommandsTest {
+
+    /** True editor-only subset used by membership tests; the full palette is forEditor. */
+    private fun editorOnlyCommands(): List<MxCommand> =
+        MxCommands.REGISTRY.filter { it.modes == setOf(MxMode.EDITOR) }
 
     @Test
     fun `the single registry holds every command with its modes`() {
@@ -26,11 +30,8 @@ class MxCommandsTest {
             MxCommands.REGISTRY.map { command -> command.id }.distinct().size,
         )
         assertTrue(MxCommands.REGISTRY.all { command -> command.modes.isNotEmpty() })
-        assertEquals(MxCommands.ALL, MxCommands.forMode(MxMode.OUTLINE))
-        assertEquals(30, MxCommands.forMode(MxMode.OUTLINE).size)
-        // S-059 (T-314): +4 mark/kill-ring команды (29 → 33).
-        // S-064 (T-363/T-364): +8 multiple-cursors (33 → 41).
-        assertEquals(41, MxCommands.forMode(MxMode.EDITOR).size)
+        // S-066: Outline mode removed; its five visibility/query commands join Editor.
+        assertEquals(46, MxCommands.forMode(MxMode.EDITOR).size)
         // S-058 FR-5 (T-312): +isearch-forward в палитре повестки (7 → 8).
         // S-062 (T-356): +org-agenda-open (RET, всегда) (8 → 9).
         assertEquals(9, MxCommands.forAgenda(true, true, true, true, true, true).size)
@@ -54,7 +55,7 @@ class MxCommandsTest {
     }
 
     @Test
-    fun `the outline registry has thirty commands, all ids unique`() {
+    fun `the editor registry has forty-six commands, all ids unique`() {
         // T-096: org-export joined the FILE group (16 → 17).
         // T-236: org-id-get-create joined the HEADING group (17 → 18).
         // T-240 (S-041 FR-M1): occur/list-buffers/switch-to-buffer/kill-buffer
@@ -69,23 +70,23 @@ class MxCommandsTest {
         // EDITOR_FILE to the FILE group (27 → 29) — вход из outline.
         // T-281 (S-048 ред.): toggle-truncate-lines moved from EDITOR_FILE to
         // the FILE group (29 → 30) — режим нужен и в outline.
-        assertEquals(30, MxCommands.ALL.size)
-        assertEquals(9, MxCommands.HEADING.size)
-        assertEquals(21, MxCommands.FILE.size)
+        assertEquals(46, MxCommands.forEditor().size)
+        assertEquals(9, MxCommands.forEditor().filter { it.kind == MxCommand.Kind.HEADING }.size)
+        assertEquals(37, MxCommands.forEditor().filter { it.kind == MxCommand.Kind.FILE }.size)
         assertEquals(
-            MxCommands.ALL.size,
-            MxCommands.ALL.map { command -> command.id }.distinct().size,
+            MxCommands.forEditor().size,
+            MxCommands.forEditor().map { command -> command.id }.distinct().size,
         )
     }
 
     @Test
     fun `the order is heading commands first, then file commands`() {
         // FR-M3: heading group first, then file/navigation, each group by id.
-        assertEquals(MxCommands.HEADING + MxCommands.FILE, MxCommands.ALL)
-        assertEquals(MxCommands.HEADING, MxCommands.HEADING.sortedBy { it.id })
-        assertEquals(MxCommands.FILE, MxCommands.FILE.sortedBy { it.id })
-        assertTrue(MxCommands.HEADING.all { it.kind == MxCommand.Kind.HEADING })
-        assertTrue(MxCommands.FILE.all { it.kind == MxCommand.Kind.FILE })
+        assertEquals(MxCommands.forEditor().filter { it.kind == MxCommand.Kind.HEADING } + MxCommands.forEditor().filter { it.kind == MxCommand.Kind.FILE }, MxCommands.forEditor())
+        assertEquals(MxCommands.forEditor().filter { it.kind == MxCommand.Kind.HEADING }, MxCommands.forEditor().filter { it.kind == MxCommand.Kind.HEADING }.sortedBy { it.id })
+        assertEquals(MxCommands.forEditor().filter { it.kind == MxCommand.Kind.FILE }, MxCommands.forEditor().filter { it.kind == MxCommand.Kind.FILE }.sortedBy { it.id })
+        assertTrue(MxCommands.forEditor().filter { it.kind == MxCommand.Kind.HEADING }.all { it.kind == MxCommand.Kind.HEADING })
+        assertTrue(MxCommands.forEditor().filter { it.kind == MxCommand.Kind.FILE }.all { it.kind == MxCommand.Kind.FILE })
     }
 
     @Test
@@ -94,11 +95,11 @@ class MxCommandsTest {
         assertEquals(MxCommand.Kind.HEADING, MxCommands.byId("org-deadline")?.kind)
         assertEquals(
             MxCommands.ORG_SCHEDULE,
-            MxCommands.filter(MxCommands.ALL, "sched").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "sched").first().id,
         )
         assertEquals(
             MxCommands.ORG_DEADLINE,
-            MxCommands.filter(MxCommands.ALL, "срок").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "срок").first().id,
         )
     }
 
@@ -108,50 +109,50 @@ class MxCommandsTest {
         assertEquals(MxCommand.Kind.FILE, MxCommands.byId("org-export")?.kind)
         assertEquals(
             MxCommands.ORG_EXPORT,
-            MxCommands.filter(MxCommands.ALL, "экспорт").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "экспорт").first().id,
         )
     }
 
     @Test
     fun `an empty query keeps the registry order`() {
-        assertEquals(MxCommands.ALL, MxCommands.filter(MxCommands.ALL, ""))
+        assertEquals(MxCommands.forEditor(), MxCommands.filter(MxCommands.forEditor(), ""))
     }
 
     @Test
     fun `hide puts outline-hide-suball first`() {
-        val found = MxCommands.filter(MxCommands.ALL, "hide")
+        val found = MxCommands.filter(MxCommands.forEditor(), "hide")
 
         assertEquals(MxCommands.OUTLINE_HIDE_SUBALL, found.first().id)
     }
 
     @Test
     fun `a russian alias finds the agenda`() {
-        val found = MxCommands.filter(MxCommands.ALL, "повестка")
+        val found = MxCommands.filter(MxCommands.forEditor(), "повестка")
 
         assertEquals(listOf(MxCommands.ORG_AGENDA_LIST), found.map { it.id })
     }
 
     @Test
     fun `the russian alias of the collapse command finds it`() {
-        val found = MxCommands.filter(MxCommands.ALL, "свернуть все")
+        val found = MxCommands.filter(MxCommands.forEditor(), "свернуть все")
 
         assertEquals(MxCommands.OUTLINE_HIDE_SUBALL, found.first().id)
     }
 
     @Test
     fun `an unmatched query yields nothing`() {
-        assertEquals(emptyList<MxCommand>(), MxCommands.filter(MxCommands.ALL, "zzz"))
-        assertEquals(emptyList<MxCommand>(), MxCommands.filter(MxCommands.ALL, "неттакой"))
+        assertEquals(emptyList<MxCommand>(), MxCommands.filter(MxCommands.forEditor(), "zzz"))
+        assertEquals(emptyList<MxCommand>(), MxCommands.filter(MxCommands.forEditor(), "неттакой"))
     }
 
     @Test
     fun `filtering a subset keeps only that subset`() {
         // FR-T5: the screen passes the commands whose callbacks exist.
-        val withoutNavigation = MxCommands.ALL.filter { command ->
+        val withoutNavigation = MxCommands.forEditor().filter { command ->
             command.id != MxCommands.ORG_AGENDA_LIST && command.id != MxCommands.ORG_CAPTURE
         }
 
-        assertEquals(28, withoutNavigation.size)
+        assertEquals(44, withoutNavigation.size)
         assertTrue(MxCommands.filter(withoutNavigation, "повестка").isEmpty())
         assertEquals(
             listOf(MxCommands.ORG_CAPTURE),
@@ -162,9 +163,9 @@ class MxCommandsTest {
 
     @Test
     fun `every command has a description and the aliases of FR-M5`() {
-        assertTrue(MxCommands.ALL.all { command -> command.descriptionRes != 0 })
-        val aliased = MxCommands.ALL.filter { command -> command.aliases.isNotEmpty() }
-        assertEquals(MxCommands.ALL.size, aliased.size)
+        assertTrue(MxCommands.forEditor().all { command -> command.descriptionRes != 0 })
+        val aliased = MxCommands.forEditor().filter { command -> command.aliases.isNotEmpty() }
+        assertEquals(MxCommands.forEditor().size, aliased.size)
     }
 
     // ------------------------------------------------------------------
@@ -228,7 +229,7 @@ class MxCommandsTest {
         assertEquals(MxCommand.Kind.FILE, command.kind)
         assertEquals(R.string.mx_desc_agenda_help, command.descriptionRes)
         assertEquals(listOf("справка", "помощь"), command.aliases)
-        assertTrue(MxCommands.ALL.none { it.id == MxCommands.AGENDA_HELP })
+        assertTrue(MxCommands.forEditor().none { it.id == MxCommands.AGENDA_HELP })
         assertEquals(command, MxCommands.byId(MxCommands.AGENDA_HELP))
         // Ищется по алиасу (FR-M5).
         assertEquals(
@@ -365,7 +366,7 @@ class MxCommandsTest {
             assertEquals(MxCommand.Kind.FILE, command?.kind)
             assertEquals(aliases, command?.aliases)
             assertTrue(command!!.descriptionRes != 0)
-            assertTrue(command in MxCommands.FILE)
+            assertTrue(command in MxCommands.forEditor().filter { it.kind == MxCommand.Kind.FILE })
         }
         // Описания — строки ресурсов S-041 §7 (проверяются в UI-тестах).
         assertEquals(R.string.mx_desc_occur, MxCommands.byId(MxCommands.OCCUR)?.descriptionRes)
@@ -385,58 +386,45 @@ class MxCommandsTest {
 
     @Test
     fun `fuzzy finds the buffer commands by the russian aliases`() {
-        assertEquals(MxCommands.OCCUR, MxCommands.filter(MxCommands.ALL, "оккур").first().id)
-        assertEquals(MxCommands.OCCUR, MxCommands.filter(MxCommands.ALL, "occur").first().id)
+        assertEquals(MxCommands.OCCUR, MxCommands.filter(MxCommands.forEditor(), "оккур").first().id)
+        assertEquals(MxCommands.OCCUR, MxCommands.filter(MxCommands.forEditor(), "occur").first().id)
         assertEquals(
             MxCommands.OCCUR,
-            MxCommands.filter(MxCommands.ALL, "найти строки").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "найти строки").first().id,
         )
         assertEquals(
             MxCommands.LIST_BUFFERS,
-            MxCommands.filter(MxCommands.ALL, "буферы").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "буферы").first().id,
         )
         assertEquals(
             MxCommands.LIST_BUFFERS,
-            MxCommands.filter(MxCommands.ALL, "список буферов").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "список буферов").first().id,
         )
         // «буф» — подпоследовательность всех буферных алиасов; короткий
         // алиас «буфер» (switch-to-buffer) выигрывает у «буферы» по длине.
         assertEquals(
             MxCommands.SWITCH_TO_BUFFER,
-            MxCommands.filter(MxCommands.ALL, "буф").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "буф").first().id,
         )
         assertEquals(
             MxCommands.SWITCH_TO_BUFFER,
-            MxCommands.filter(MxCommands.ALL, "переключить буфер").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "переключить буфер").first().id,
         )
         assertEquals(
             MxCommands.KILL_BUFFER,
-            MxCommands.filter(MxCommands.ALL, "закрыть буфер").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "закрыть буфер").first().id,
         )
         assertEquals(
             MxCommands.KILL_BUFFER,
-            MxCommands.filter(MxCommands.ALL, "убить буфер").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "убить буфер").first().id,
         )
         assertEquals(
             MxCommands.KILL_BUFFER,
-            MxCommands.filter(MxCommands.ALL, "kill").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "kill").first().id,
         )
     }
 
-    @Test
-    fun `the buffer commands do not change QUICK_OUTLINE`() {
-        // AC-D2: быстрое меню левого свайпа — прежний единственный isearch.
-        assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
-        assertEquals(1, MxCommands.QUICK_OUTLINE.size)
-    }
 
-    @Test
-    fun `quick outline menu is the single isearch-forward command`() {
-        assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
-        assertEquals(MxCommand.Kind.FILE, MxCommands.QUICK_OUTLINE.single().kind)
-        // Пункт берётся из реестра (тот же объект, что в палитре).
-        assertEquals(MxCommands.byId(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.single())
-    }
 
     // ------------------------------------------------------------------
     // Ред. M54 dogfood (T-242) / dogfood-2 (T-243, S-041 FR-O9/O10):
@@ -512,18 +500,15 @@ class MxCommandsTest {
         // S-050: forEditor=29 (editor-паритет), ALL/forAgenda не изменились.
         // S-059 (T-314): forEditor=33 (+mark/kill-ring, только EDITOR).
         // S-064 (T-363/T-364): forEditor=41 (+multiple-cursors, только EDITOR).
-        assertEquals(30, MxCommands.ALL.size)
-        assertEquals(41, MxCommands.forEditor().size)
-        // S-062 (T-356): +org-agenda-open (5 → 6).
+        assertEquals(46, MxCommands.forEditor().size)
         assertEquals(6, MxCommands.forAgenda(true, true, true).size)
-        assertEquals(1, MxCommands.QUICK_OUTLINE.size)
-        assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
+        assertEquals(4, MxCommands.QUICK_OCCUR.size)
         // Буферное ядро + глобальные команды forOccur — подмножество ALL;
         // S-065 (T-368): квартет occur-edit — отдельные OCCUR-only записи.
         val occurEditIds = MxCommands.OCCUR_FILE.map { it.id }.toSet()
         assertEquals(4, occurEditIds.size)
-        assertTrue(MxCommands.forOccur().filter { it.id !in occurEditIds }.all { it in MxCommands.ALL })
-        assertEquals(occurEditIds, MxCommands.forOccur().map { it.id }.toSet() - MxCommands.ALL.map { it.id }.toSet())
+        assertTrue(MxCommands.forOccur().filter { it.id !in occurEditIds }.all { it in MxCommands.forEditor() })
+        assertEquals(occurEditIds, MxCommands.forOccur().map { it.id }.toSet() - MxCommands.forEditor().map { it.id }.toSet())
     }
 
     @Test
@@ -558,7 +543,7 @@ class MxCommandsTest {
             MxCommands.OCCUR_MODE_GOTO_OCCURRENCE,
         )
         assertEquals(quartet, MxCommands.OCCUR_FILE.map { it.id }.toSet())
-        assertTrue(MxCommands.ALL.none { it.id in quartet })
+        assertTrue(MxCommands.forEditor().none { it.id in quartet })
         assertTrue(MxCommands.forEditor().none { it.id in quartet })
         assertTrue(MxCommands.forClocktable().none { it.id in quartet })
         assertTrue(MxCommands.forSearch().none { it.id in quartet })
@@ -574,7 +559,7 @@ class MxCommandsTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `forEditor is the forty-one S-050 S-059 S-064 commands in stable order`() {
+    fun `forEditor is the forty-six S-066 commands in stable order`() {
         val commands = MxCommands.forEditor()
 
         // Ред. M54 (T-240): +occur/list-buffers/switch-to-buffer/kill-buffer;
@@ -590,6 +575,7 @@ class MxCommandsTest {
         assertEquals(
             listOf(
                 MxCommands.ORG_CLOCK_IN,
+                MxCommands.ORG_CYCLE,
                 MxCommands.ORG_DEADLINE,
                 MxCommands.ORG_ID_GET_CREATE,
                 MxCommands.ORG_NARROW_TO_SUBTREE,
@@ -615,8 +601,12 @@ class MxCommandsTest {
                 MxCommands.ORG_CLOCK_OUT,
                 MxCommands.ORG_CLOCKTABLE,
                 MxCommands.ORG_EXPORT,
+                MxCommands.ORG_MATCH_SPARSE_TREE,
+                MxCommands.ORG_QUERY,
+                MxCommands.ORG_SHOW_SUBALL,
                 MxCommands.ORG_TIME_STAMP,
                 MxCommands.ORG_VERSION_HISTORY,
+                MxCommands.OUTLINE_HIDE_SUBALL,
                 MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
                 MxCommands.PROJECT_REPLACE,
                 MxCommands.QUERY_REPLACE,
@@ -634,85 +624,30 @@ class MxCommandsTest {
             commands.map { it.id },
         )
         // S-059 (T-314): +4 mark/kill-ring (29 → 33); S-064: +8 mc (33 → 41).
-        assertEquals(41, commands.size)
+        assertEquals(46, commands.size)
         // Строчные — из реестра outline (те же объекты), файловые editor-only
         // и widen — kind FILE.
         assertEquals(
-            List(8) { MxCommand.Kind.HEADING },
-            commands.take(8).map { it.kind },
+            List(9) { MxCommand.Kind.HEADING },
+            commands.take(9).map { it.kind },
         )
-        assertTrue(commands.drop(8).all { it.kind == MxCommand.Kind.FILE })
-        assertEquals(MxCommands.byId(MxCommands.ORG_TODO), commands[7])
+        assertTrue(commands.drop(9).all { it.kind == MxCommand.Kind.FILE })
+        assertEquals(MxCommands.byId(MxCommands.ORG_TODO), commands[8])
         assertEquals(MxCommands.byId(MxCommands.YANK_POP), commands.last())
         // Буферные команды — те же объекты реестра (byId ищет ALL).
-        assertEquals(MxCommands.byId(MxCommands.OCCUR), commands[20])
-        assertEquals(MxCommands.byId(MxCommands.KILL_BUFFER), commands[9])
+        assertEquals(MxCommands.byId(MxCommands.OCCUR), commands[21])
+        assertEquals(MxCommands.byId(MxCommands.KILL_BUFFER), commands[10])
         // isearch-forward — общий объект реестра (S-043 FR-5).
-        assertEquals(MxCommands.byId(MxCommands.ISEARCH_FORWARD), commands[8])
+        assertEquals(MxCommands.byId(MxCommands.ISEARCH_FORWARD), commands[9])
         // org-time-stamp — editor-only запись EDITOR_FILE (S-043 FR-12).
         // S-059: kill-ring-save вставился в FILE-группу (сдвиг индексов на 1);
         // S-064: +8 mc-записей перед occur (сдвиг ещё на 8).
-        assertEquals(MxCommands.ORG_TIME_STAMP, commands[26].id)
-        assertTrue(commands[26] in MxCommands.EDITOR_FILE)
+        assertEquals(MxCommands.ORG_TIME_STAMP, commands[30].id)
+        assertTrue(commands[30] in editorOnlyCommands())
         // org-clocktable — общая запись реестра (S-045 FR-C2.1).
-        assertEquals(MxCommands.byId(MxCommands.ORG_CLOCKTABLE), commands[24])
+        assertEquals(MxCommands.byId(MxCommands.ORG_CLOCKTABLE), commands[25])
     }
 
-    @Test
-    fun `editor-only entries do not change ALL or forAgenda`() {
-        // FR-E2: состав outline (30, ред. T-281) и agenda (4 при живых
-        // колбэках без проект-диспетчера, T-249/T-257) зафиксирован;
-        // editor-only записи в них не попадают.
-        assertEquals(30, MxCommands.ALL.size)
-        assertEquals(9, MxCommands.HEADING.size)
-        assertEquals(21, MxCommands.FILE.size)
-        assertEquals(
-            listOf(MxCommands.AGENDA_HELP, MxCommands.ISEARCH_FORWARD, MxCommands.ORG_AGENDA_OPEN, MxCommands.ORG_CAPTURE),
-            MxCommands.forAgenda(captureAvailable = true).map { it.id },
-        )
-        val editorOnly = listOf(
-            MxCommands.ORG_TIME_STAMP,
-            MxCommands.SAVE_BUFFER,
-            MxCommands.UNDO,
-            MxCommands.UNDO_REDO,
-        )
-        assertTrue(MxCommands.ALL.none { it.id in editorOnly })
-        assertTrue(MxCommands.forAgenda(true, true, true).none { it.id in editorOnly })
-        // S-048 ред. T-281: toggle-truncate-lines — общая FILE-команда
-        // (outline + редактор), но НЕ editor-only и НЕ на повестке.
-        assertTrue(MxCommands.TOGGLE_TRUNCATE_LINES in MxCommands.ALL.map { it.id })
-        assertTrue(MxCommands.TOGGLE_TRUNCATE_LINES in MxCommands.forEditor().map { it.id })
-        assertTrue(MxCommands.EDITOR_FILE.none { it.id == MxCommands.TOGGLE_TRUNCATE_LINES })
-        assertTrue(
-            MxCommands.forAgenda(true, true, true)
-                .none { it.id == MxCommands.TOGGLE_TRUNCATE_LINES },
-        )
-        // T-265: буферная пара больше НЕ editor-only — она в FILE/ALL.
-        listOf(MxCommands.QUERY_REPLACE, MxCommands.QUERY_REPLACE_REGEXP).forEach { id ->
-            assertTrue(id, MxCommands.byId(id) in MxCommands.FILE)
-            assertTrue(id, MxCommands.byId(id) in MxCommands.forEditor())
-            assertTrue(id, MxCommands.EDITOR_FILE.none { it.id == id })
-        }
-        // editor-only записи — kind FILE с описаниями и алиасами FR-E2/FR-12.
-        // S-059 (T-314): +4 mark/kill-ring команды (4 → 8).
-        // S-064 (T-363/T-364): +8 multiple-cursors (8 → 16).
-        assertEquals(16, MxCommands.EDITOR_FILE.size)
-        assertTrue(MxCommands.EDITOR_FILE.all { it.kind == MxCommand.Kind.FILE })
-        assertTrue(MxCommands.EDITOR_FILE.all { it.descriptionRes != 0 && it.aliases.isNotEmpty() })
-        val byId = MxCommands.EDITOR_FILE.associateBy { it.id }
-        assertEquals(listOf("сохранить"), byId[MxCommands.SAVE_BUFFER]?.aliases)
-        assertEquals(listOf("отменить", "отмена"), byId[MxCommands.UNDO]?.aliases)
-        assertEquals(listOf("повторить", "вернуть"), byId[MxCommands.UNDO_REDO]?.aliases)
-        // T-281: алиасы общей команды — в записи FILE.
-        assertEquals(
-            listOf("перенос строк", "обрезать строки", "truncate", "wrap"),
-            MxCommands.byId(MxCommands.TOGGLE_TRUNCATE_LINES)?.aliases,
-        )
-        assertEquals(
-            listOf("дата", "вставить дату", "insert-date", "time-stamp"),
-            byId[MxCommands.ORG_TIME_STAMP]?.aliases,
-        )
-    }
 
     @Test
     fun `fuzzy finds the editor commands by id and russian aliases`() {
@@ -772,20 +707,13 @@ class MxCommandsTest {
         )
         assertTrue(MxCommands.forSearch().none { it.id in forbidden })
         assertTrue(MxCommands.forVersion().none { it.id in forbidden })
-        // Составы пяти существующих режимов не изменились.
-        assertEquals(30, MxCommands.ALL.size)
-        assertEquals(41, MxCommands.forEditor().size)
+        // S-066: единая файловая палитра включает пять structural/query команд.
+        assertEquals(46, MxCommands.forEditor().size)
         // S-065 (T-368): *Occur* + квартет occur-edit (10 → 14).
         assertEquals(14, MxCommands.forOccur().size)
         assertEquals(10, MxCommands.forClocktable().size)
     }
 
-    @Test
-    fun `the outline palette does not leak editor-only commands`() {
-        // «сохр» в outline не должен находить save-buffer (его там нет).
-        assertTrue(MxCommands.filter(MxCommands.ALL, "save-buffer").isEmpty())
-        assertTrue(MxCommands.filter(MxCommands.ALL, "undo").isEmpty())
-    }
 
     // ------------------------------------------------------------------
     // Ред. T-236 (S-009 §18 FR-ID7): org-id-get-create в реестре
@@ -800,19 +728,19 @@ class MxCommandsTest {
         )
         assertEquals(
             MxCommands.ORG_ID_GET_CREATE,
-            MxCommands.filter(MxCommands.ALL, "ид").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "ид").first().id,
         )
         assertEquals(
             MxCommands.ORG_ID_GET_CREATE,
-            MxCommands.filter(MxCommands.ALL, "идентификатор").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "идентификатор").first().id,
         )
         assertEquals(
             MxCommands.ORG_ID_GET_CREATE,
-            MxCommands.filter(MxCommands.ALL, "айди").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "айди").first().id,
         )
         assertEquals(
             MxCommands.ORG_ID_GET_CREATE,
-            MxCommands.filter(MxCommands.ALL, "org-id").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "org-id").first().id,
         )
     }
 
@@ -825,14 +753,13 @@ class MxCommandsTest {
             MxCommands.ORG_ID_GET_CREATE,
             MxCommands.filter(editor, "идентификатор").first().id,
         )
-        assertEquals(MxCommands.byId(MxCommands.ORG_ID_GET_CREATE), editor[2])
+        assertEquals(MxCommands.byId(MxCommands.ORG_ID_GET_CREATE), editor[3])
         // forAgenda/QUICK_OUTLINE не меняются (T-236; T-249: +agenda-help;
         // S-062/T-356: +org-agenda-open).
         assertEquals(
             listOf(MxCommands.AGENDA_HELP, MxCommands.ISEARCH_FORWARD, MxCommands.ORG_AGENDA_OPEN, MxCommands.ORG_CAPTURE),
             MxCommands.forAgenda(captureAvailable = true).map { it.id },
         )
-        assertEquals(listOf(MxCommands.ISEARCH_FORWARD), MxCommands.QUICK_OUTLINE.map { it.id })
     }
 
     // ------------------------------------------------------------------
@@ -849,36 +776,35 @@ class MxCommandsTest {
             R.string.mx_desc_org_version_history,
             MxCommands.byId(MxCommands.ORG_VERSION_HISTORY)?.descriptionRes,
         )
-        assertTrue(MxCommands.byId(MxCommands.ORG_QUERY)!! in MxCommands.FILE)
-        assertTrue(MxCommands.byId(MxCommands.ORG_VERSION_HISTORY)!! in MxCommands.FILE)
+        assertTrue(MxCommands.byId(MxCommands.ORG_QUERY)!! in MxCommands.forEditor().filter { it.kind == MxCommand.Kind.FILE })
+        assertTrue(MxCommands.byId(MxCommands.ORG_VERSION_HISTORY)!! in MxCommands.forEditor().filter { it.kind == MxCommand.Kind.FILE })
         // Алиасы (в т.ч. emacs-имя/английское «versions»/«engine-query»).
         assertEquals(
             MxCommands.ORG_QUERY,
-            MxCommands.filter(MxCommands.ALL, "запрос").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "запрос").first().id,
         )
         assertEquals(
             MxCommands.ORG_QUERY,
-            MxCommands.filter(MxCommands.ALL, "engine-query").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "engine-query").first().id,
         )
         assertEquals(
             MxCommands.ORG_VERSION_HISTORY,
-            MxCommands.filter(MxCommands.ALL, "версии").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "версии").first().id,
         )
         assertEquals(
             MxCommands.ORG_VERSION_HISTORY,
-            MxCommands.filter(MxCommands.ALL, "versions").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "versions").first().id,
         )
     }
 
     @Test
     fun `org-time-stamp is an editor-only FILE entry found by insert-date alias`() {
         // FR-12: alias insert-date (emacs-имя org-time-stamp остаётся id).
-        val command = MxCommands.EDITOR_FILE.first { it.id == MxCommands.ORG_TIME_STAMP }
+        val command = editorOnlyCommands().first { it.id == MxCommands.ORG_TIME_STAMP }
         assertEquals(MxCommand.Kind.FILE, command.kind)
         assertEquals(R.string.mx_desc_org_time_stamp, command.descriptionRes)
         assertTrue(command in MxCommands.forEditor())
-        // В outline/agenda палитре команды нет (editor-only).
-        assertTrue(MxCommands.ALL.none { it.id == MxCommands.ORG_TIME_STAMP })
+        // Agenda палитра команды не получает; в единственной файловой палитре она есть.
         assertTrue(MxCommands.forAgenda(true, true, true).none { it.id == MxCommands.ORG_TIME_STAMP })
         assertEquals(
             MxCommands.ORG_TIME_STAMP,
@@ -900,7 +826,7 @@ class MxCommandsTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `query-replace pair is a shared FILE entry replace-string aliases query-replace`() {
+    fun `query-replace pair stays in editor FILE entries with replace-string alias`() {
         val literal = MxCommands.byId(MxCommands.QUERY_REPLACE)
         val regexp = MxCommands.byId(MxCommands.QUERY_REPLACE_REGEXP)
         assertEquals(MxCommand.Kind.FILE, literal?.kind)
@@ -909,12 +835,12 @@ class MxCommandsTest {
         assertEquals(R.string.mx_desc_query_replace_regexp, regexp?.descriptionRes)
         // T-265: пара видна в outline (ALL) и в редакторе (forEditor), но НЕ
         // editor-only; agenda её не показывает (там нет текущего буфера).
-        assertTrue(literal!! in MxCommands.FILE)
-        assertTrue(regexp!! in MxCommands.FILE)
+        assertTrue(literal!! in MxCommands.forEditor().filter { it.kind == MxCommand.Kind.FILE })
+        assertTrue(regexp!! in MxCommands.forEditor().filter { it.kind == MxCommand.Kind.FILE })
         assertTrue(literal in MxCommands.forEditor())
         assertTrue(regexp in MxCommands.forEditor())
-        assertTrue(MxCommands.EDITOR_FILE.none { it.id == MxCommands.QUERY_REPLACE })
-        assertTrue(MxCommands.EDITOR_FILE.none { it.id == MxCommands.QUERY_REPLACE_REGEXP })
+        assertTrue(editorOnlyCommands().any { it.id == MxCommands.QUERY_REPLACE })
+        assertTrue(editorOnlyCommands().any { it.id == MxCommands.QUERY_REPLACE_REGEXP })
         assertTrue(MxCommands.forAgenda(true, true, true).none { it.id == MxCommands.QUERY_REPLACE })
         assertTrue(
             MxCommands.forAgenda(true, true, true)
@@ -923,7 +849,7 @@ class MxCommandsTest {
         // AC-1: запрос «replace»/«замена» в outline видит ВСЕ четыре команды
         // замены (проектная и буферная пары).
         listOf("replace", "замена").forEach { query ->
-            val ids = MxCommands.filter(MxCommands.ALL, query).map { it.id }
+            val ids = MxCommands.filter(MxCommands.forEditor(), query).map { it.id }
             assertTrue(
                 "$query: $ids",
                 ids.containsAll(
@@ -944,7 +870,7 @@ class MxCommandsTest {
         )
         assertEquals(
             MxCommands.QUERY_REPLACE,
-            MxCommands.filter(MxCommands.ALL, "заменить").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "заменить").first().id,
         )
         assertEquals(
             MxCommands.QUERY_REPLACE_REGEXP,
@@ -952,7 +878,7 @@ class MxCommandsTest {
         )
         assertEquals(
             MxCommands.QUERY_REPLACE_REGEXP,
-            MxCommands.filter(MxCommands.ALL, "замена regex").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "замена regex").first().id,
         )
     }
 
@@ -970,8 +896,8 @@ class MxCommandsTest {
         assertEquals(R.string.mx_desc_project_query_replace_regexp, regexp?.descriptionRes)
         // Общий диспетчер:outline (ALL), редактор (forEditor) и повестка
         // (forAgenda при живом колбэке) показывают обе команды.
-        assertTrue(literal in MxCommands.ALL)
-        assertTrue(regexp in MxCommands.ALL)
+        assertTrue(literal in MxCommands.forEditor())
+        assertTrue(regexp in MxCommands.forEditor())
         assertTrue(literal in MxCommands.forEditor())
         assertTrue(regexp in MxCommands.forEditor())
         val agenda = MxCommands.forAgenda(true, true, true, projectReplaceAvailable = true)
@@ -982,11 +908,11 @@ class MxCommandsTest {
         // Русские алиасы ищут команды (FR-M5).
         assertEquals(
             MxCommands.PROJECT_REPLACE,
-            MxCommands.filter(MxCommands.ALL, "замена в проекте").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "замена в проекте").first().id,
         )
         assertEquals(
             MxCommands.PROJECT_QUERY_REPLACE_REGEXP,
-            MxCommands.filter(MxCommands.ALL, "project-query-replace-regexp").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "project-query-replace-regexp").first().id,
         )
     }
 
@@ -1084,6 +1010,12 @@ class MxCommandsTest {
         MxCommands.MC_MODE,
         MxCommands.MC_MARK_NEXT_LINES,
         MxCommands.MC_MARK_PREVIOUS_LINES,
+        // S-066 cutover: explicit no-write temporary refusal in EditorScreen.
+        MxCommands.ORG_CYCLE,
+        MxCommands.ORG_MATCH_SPARSE_TREE,
+        MxCommands.ORG_QUERY,
+        MxCommands.ORG_SHOW_SUBALL,
+        MxCommands.OUTLINE_HIDE_SUBALL,
     )
 
     /** Диспетчер повестки (AgendaScreen onCommand). */
@@ -1147,24 +1079,6 @@ class MxCommandsTest {
         MxCommands.SWITCH_TO_BUFFER,
     )
 
-    @Test
-    fun `outline registry matches the live dispatchers exactly`() {
-        val dispatchers = outlineFileDispatchers + outlineHeadingDispatchers
-        val registry = MxCommands.ALL.map { it.id }.toSet()
-        // Каждая команда реестра имеет диспетчер (нет мёртвых пунктов) …
-        assertTrue(
-            "registry ids without a dispatcher: ${registry - dispatchers}",
-            registry.all { it in dispatchers },
-        )
-        // … и каждый диспетчер зарегистрирован (нет команд вне реестра).
-        assertTrue(
-            "dispatcher ids missing from the registry: ${dispatchers - registry}",
-            dispatchers.all { it in registry },
-        )
-        assertEquals(dispatchers, registry)
-        // Быстрое меню — подмножество диспетчеров outline.
-        assertTrue(MxCommands.QUICK_OUTLINE.all { it.id in dispatchers })
-    }
 
     @Test
     fun `editor registry matches the live dispatchers exactly`() {
@@ -1220,7 +1134,7 @@ class MxCommandsTest {
         // Общий диспетчер: outline (ALL), редактор (forEditor), повестка
         // (forAgenda при живом колбэке), *Occur* (S-049 FR-4) и сам буфер
         // *Clocktable*.
-        assertTrue(command!! in MxCommands.ALL)
+        assertTrue(command!! in MxCommands.forEditor())
         assertTrue(command in MxCommands.forEditor())
         assertTrue(command in MxCommands.forAgenda(true, clocktableAvailable = true))
         assertTrue(command in MxCommands.forOccur())
@@ -1230,11 +1144,11 @@ class MxCommandsTest {
         // Алиасы ищут команду (FR-M5).
         assertEquals(
             MxCommands.ORG_CLOCKTABLE,
-            MxCommands.filter(MxCommands.ALL, "таблица времени").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "таблица времени").first().id,
         )
         assertEquals(
             MxCommands.ORG_CLOCKTABLE,
-            MxCommands.filter(MxCommands.ALL, "clocktable").first().id,
+            MxCommands.filter(MxCommands.forEditor(), "clocktable").first().id,
         )
     }
 
@@ -1264,7 +1178,7 @@ class MxCommandsTest {
         assertTrue(commands.none { it.kind == MxCommand.Kind.HEADING })
         assertTrue(commands.any { it.id == MxCommands.ISEARCH_FORWARD })
         // Те же объекты реестра, что в палитре outline.
-        assertTrue(commands.all { it in MxCommands.ALL })
+        assertTrue(commands.all { it in MxCommands.forEditor() })
     }
 
     @Test

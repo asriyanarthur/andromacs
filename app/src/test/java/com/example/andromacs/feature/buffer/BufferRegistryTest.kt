@@ -5,8 +5,6 @@ import com.example.andromacs.core.editor.EditorBuffer
 import com.example.andromacs.core.io.FileFingerprint
 import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SaveSuccess
-import com.example.andromacs.core.parser.FoldingKey
-import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.OccurMatch
 import com.example.andromacs.core.parser.OutlineFilter
 import com.example.andromacs.core.parser.OutlineFocus
@@ -15,8 +13,8 @@ import com.example.andromacs.feature.editor.EditorLoadResult
 import com.example.andromacs.feature.editor.EditorSaveRepository
 import com.example.andromacs.feature.editor.EditorState
 import com.example.andromacs.feature.editor.EditorViewModel
-import com.example.andromacs.feature.outline.FileNarrowing
-import com.example.andromacs.feature.outline.NarrowingSession
+import com.example.andromacs.feature.editor.FileNarrowing
+import com.example.andromacs.feature.editor.NarrowingSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -35,7 +33,7 @@ import org.junit.Test
 
 /**
  * JVM tests of the session buffer registry (S-041 FR-B1/B6/B8, TC-3/TC-4,
- * T-238): registration/MRU, dirty map, per-buffer outline cache, kill/evict
+ * T-238; S-066): registration/MRU, dirty map, narrowing, kill/evict
  * state release (editor VM included) and the process-death Saver round-trip.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -69,25 +67,25 @@ class BufferRegistryTest {
     fun `touch registers a new buffer at the front and reports it as new`() {
         val registry = BufferRegistry()
 
-        assertTrue(registry.touch("a.org", BufferView.OUTLINE))
-        assertTrue(registry.touch("b.org", BufferView.EDITOR))
+        assertTrue(registry.touch("a.org"))
+        assertTrue(registry.touch("b.org"))
 
         assertEquals(
-            listOf(BufferEntry("b.org", BufferView.EDITOR), BufferEntry("a.org", BufferView.OUTLINE)),
+            listOf(BufferEntry("b.org"), BufferEntry("a.org")),
             registry.state.value.entries,
         )
     }
 
     @Test
-    fun `touch of an existing buffer moves it to the front and updates lastView`() {
+    fun `touch of an existing buffer moves it to the front`() {
         val registry = BufferRegistry()
-        registry.touch("a.org", BufferView.OUTLINE)
-        registry.touch("b.org", BufferView.OUTLINE)
+        registry.touch("a.org")
+        registry.touch("b.org")
 
-        assertFalse(registry.touch("a.org", BufferView.EDITOR))
+        assertFalse(registry.touch("a.org"))
 
         assertEquals(
-            listOf(BufferEntry("a.org", BufferView.EDITOR), BufferEntry("b.org", BufferView.OUTLINE)),
+            listOf(BufferEntry("a.org"), BufferEntry("b.org")),
             registry.state.value.entries,
         )
     }
@@ -97,7 +95,7 @@ class BufferRegistryTest {
     @Test
     fun `setDirty publishes and clears the marker`() {
         val registry = BufferRegistry()
-        registry.touch("a.org", BufferView.EDITOR)
+        registry.touch("a.org")
 
         registry.setDirty("a.org", true)
         assertEquals(setOf("a.org"), registry.state.value.dirtyPaths)
@@ -109,7 +107,7 @@ class BufferRegistryTest {
     @Test
     fun `kill forgets the dirty flag`() {
         val registry = BufferRegistry()
-        registry.touch("a.org", BufferView.EDITOR)
+        registry.touch("a.org")
         registry.setDirty("a.org", true)
 
         assertTrue(registry.kill("a.org"))
@@ -119,42 +117,17 @@ class BufferRegistryTest {
         assertFalse(registry.kill("a.org"))
     }
 
-    // --- per-buffer outline cache (FR-B5) ------------------------------------
+    // --- per-path narrowing and editor VM release -----------------------------
 
     @Test
-    fun `outline cache stores folding, scroll and revision independently`() {
-        val registry = BufferRegistry()
-        val folding = FoldingState(collapsed = setOf(FoldingKey(startLine = 0, level = 1)))
-
-        registry.saveOutlineView("a.org", folding, scrollIndex = 7, scrollOffset = 42)
-        registry.saveOutlineRevision("a.org", revision = 5L)
-
-        val cached = registry.outlineState("a.org")!!
-        assertEquals(folding, cached.folding)
-        assertEquals(7, cached.scrollIndex)
-        assertEquals(42, cached.scrollOffset)
-        assertEquals(5L, cached.mirrorRevision)
-
-        // A later view snapshot keeps the revision; a later revision keeps the view.
-        registry.saveOutlineView("a.org", FoldingState(), 0, 0)
-        assertEquals(5L, registry.outlineState("a.org")!!.mirrorRevision)
-        registry.saveOutlineRevision("a.org", 6L)
-        assertEquals(FoldingState(), registry.outlineState("a.org")!!.folding)
-
-        assertNull(registry.outlineState("missing.org"))
-    }
-
-    @Test
-    fun `kill removes the outline cache and clears the per-path narrowing`() {
+    fun `kill clears the per-path narrowing`() {
         val session = NarrowingSession()
         val registry = BufferRegistry(session)
-        registry.touch("a.org", BufferView.OUTLINE)
-        registry.saveOutlineView("a.org", FoldingState(), 3, 10)
+        registry.touch("a.org")
         session.setFocus("a.org", OutlineFocus("Task", 1, 0), 0..4)
 
         registry.kill("a.org")
 
-        assertNull(registry.outlineState("a.org"))
         assertEquals(FileNarrowing(), session.current("a.org"))
     }
 
@@ -176,7 +149,7 @@ class BufferRegistryTest {
     fun `kill releases the editor buffer and undo without touching the file`() = runTest {
         val registry = BufferRegistry()
         val viewModel = editorViewModel("a.org", registry)
-        registry.touch("a.org", BufferView.EDITOR)
+        registry.touch("a.org")
         registry.attachEditor("a.org", viewModel)
         viewModel.load()
         advanceUntilIdle()
@@ -201,16 +174,15 @@ class BufferRegistryTest {
         val session = NarrowingSession()
         val registry = BufferRegistry(session, capacity = 2)
         val oldest = editorViewModel("old.org", registry)
-        registry.touch("old.org", BufferView.EDITOR)
+        registry.touch("old.org")
         registry.attachEditor("old.org", oldest)
         oldest.load()
         advanceUntilIdle()
-        registry.saveOutlineView("old.org", FoldingState(), 1, 1)
         session.setFilter("old.org", OutlineFilter(text = "x"))
 
-        registry.touch("mid.org", BufferView.OUTLINE)
+        registry.touch("mid.org")
         // The third buffer evicts the oldest CLEAN one (capacity 2).
-        registry.touch("new.org", BufferView.OUTLINE)
+        registry.touch("new.org")
         advanceUntilIdle()
 
         assertEquals(
@@ -219,7 +191,6 @@ class BufferRegistryTest {
         )
         assertNull(registry.editor("old.org"))
         assertEquals(EditorState.Loading, oldest.state.value)
-        assertNull(registry.outlineState("old.org"))
         assertEquals(FileNarrowing(), session.current("old.org"))
     }
 
@@ -227,15 +198,15 @@ class BufferRegistryTest {
     fun `dirty buffers are never evicted`() = runTest {
         val registry = BufferRegistry(capacity = 2)
         val dirty = editorViewModel("dirty.org", registry)
-        registry.touch("dirty.org", BufferView.EDITOR)
+        registry.touch("dirty.org")
         registry.attachEditor("dirty.org", dirty)
         dirty.load()
         advanceUntilIdle()
         dirty.onTextChanged("* Task EDITED\n")
         advanceUntilIdle()
 
-        registry.touch("b.org", BufferView.OUTLINE)
-        registry.touch("c.org", BufferView.OUTLINE)
+        registry.touch("b.org")
+        registry.touch("c.org")
 
         // The clean b.org is evicted instead of the dirty one: the dirty
         // buffer stays even though the list is at capacity.
@@ -258,7 +229,7 @@ class BufferRegistryTest {
             ioDispatcher = UnconfinedTestDispatcher(),
             bufferRegistry = registry,
         )
-        registry.touch("a.org", BufferView.EDITOR)
+        registry.touch("a.org")
         registry.attachEditor("a.org", viewModel)
         viewModel.load()
         advanceUntilIdle()
@@ -279,10 +250,10 @@ class BufferRegistryTest {
     @Test
     fun `occur slot is replaced, touched to the front and killed`() {
         val registry = BufferRegistry()
-        registry.touch("a.org", BufferView.OUTLINE)
+        registry.touch("a.org")
         val snapshot = OccurSnapshot(
             sourcePath = "a.org",
-            sourceView = BufferView.OUTLINE,
+            sourceView = BufferView.EDITOR,
             query = "TODO",
             matches = listOf(OccurMatch(line = 0, text = "* TODO Task", spans = emptyList())),
             truncated = false,
@@ -308,7 +279,7 @@ class BufferRegistryTest {
     @Test
     fun `clocktable slot is replaced, touched to the front and killed`() {
         val registry = BufferRegistry()
-        registry.touch("a.org", BufferView.OUTLINE)
+        registry.touch("a.org")
         val snapshot = ClocktableSnapshot(
             scope = "a.org",
             block = "today",
@@ -345,23 +316,23 @@ class BufferRegistryTest {
     @Test
     fun `saver never persists the clocktable buffer`() {
         val entries = listOf(
-            BufferEntry(BufferListModel.CLOCKTABLE_PATH, BufferView.OUTLINE),
-            BufferEntry("a.org", BufferView.OUTLINE),
+            BufferEntry(BufferListModel.CLOCKTABLE_PATH),
+            BufferEntry("a.org"),
         )
 
-        assertEquals(listOf(BufferEntry("a.org", BufferView.OUTLINE)), roundTrip(entries))
-        assertNull(BufferListSaver.restore(listOf(BufferListModel.CLOCKTABLE_PATH, "OUTLINE")))
+        assertEquals(listOf(BufferEntry("a.org")), roundTrip(entries))
+        assertNull(BufferListSaver.restore(listOf(BufferListModel.CLOCKTABLE_PATH)))
     }
 
     @Test
     fun `persistableEntries drops both special slots and keeps the MRU order`() {
         val registry = BufferRegistry()
-        registry.touch("a.org", BufferView.OUTLINE)
-        registry.setOccur(OccurSnapshot("a.org", BufferView.OUTLINE, "q", emptyList(), false))
+        registry.touch("a.org")
+        registry.setOccur(OccurSnapshot("a.org", BufferView.EDITOR, "q", emptyList(), false))
         registry.setClocktable(ClocktableSnapshot("all", "today", "table"))
 
         assertEquals(
-            listOf(BufferEntry("a.org", BufferView.OUTLINE)),
+            listOf(BufferEntry("a.org")),
             registry.persistableEntries(),
         )
     }
@@ -369,10 +340,10 @@ class BufferRegistryTest {
     // --- Saver round-trip (FR-B8, TC-3, AC-D3) -------------------------------
 
     @Test
-    fun `saver round-trips path, order and lastView`() {
+    fun `saver round-trips path and order in the editor-only registry`() {
         val entries = listOf(
-            BufferEntry("b.org", BufferView.EDITOR),
-            BufferEntry("projects/a.org", BufferView.OUTLINE),
+            BufferEntry("b.org"),
+            BufferEntry("projects/a.org"),
         )
 
         assertEquals(entries, roundTrip(entries))
@@ -381,11 +352,11 @@ class BufferRegistryTest {
     @Test
     fun `saver never persists the occur buffer`() {
         val entries = listOf(
-            BufferEntry(BufferListModel.OCCUR_PATH, BufferView.OUTLINE),
-            BufferEntry("a.org", BufferView.OUTLINE),
+            BufferEntry(BufferListModel.OCCUR_PATH),
+            BufferEntry("a.org"),
         )
 
-        assertEquals(listOf(BufferEntry("a.org", BufferView.OUTLINE)), roundTrip(entries))
+        assertEquals(listOf(BufferEntry("a.org")), roundTrip(entries))
     }
 
     @Test
@@ -397,24 +368,30 @@ class BufferRegistryTest {
     }
 
     @Test
-    fun `saver rejects corrupted data`() {
-        assertNull(BufferListSaver.restore(listOf("a.org"))) // odd size
-        assertNull(BufferListSaver.restore(listOf("a.org", "BOGUS"))) // unknown view
-        assertNull(BufferListSaver.restore(listOf(1, "OUTLINE"))) // non-string path
-        assertNull(BufferListSaver.restore(listOf(BufferListModel.OCCUR_PATH, "OUTLINE")))
+    fun `saver rejects corrupted data and accepts every ordinary path`() {
+        assertEquals(
+            listOf(BufferEntry("a.org"), BufferEntry("b.org")),
+            BufferListSaver.restore(listOf("a.org", "b.org")),
+        )
+        assertNull(BufferListSaver.restore(listOf(1)))
+        assertNull(BufferListSaver.restore(listOf(BufferListModel.OCCUR_PATH)))
+        assertNull(
+            "legacy view tokens must not become phantom file buffers",
+            BufferListSaver.restore(listOf("a.org", "OUTLINE", "b.org", "EDITOR")),
+        )
     }
 
     @Test
     fun `persistableEntries drops occur and keeps the MRU order`() {
         val registry = BufferRegistry()
-        registry.touch("a.org", BufferView.OUTLINE)
-        registry.touch("b.org", BufferView.EDITOR)
+        registry.touch("a.org")
+        registry.touch("b.org")
         registry.setOccur(
             OccurSnapshot("b.org", BufferView.EDITOR, "q", emptyList(), false),
         )
 
         assertEquals(
-            listOf(BufferEntry("b.org", BufferView.EDITOR), BufferEntry("a.org", BufferView.OUTLINE)),
+            listOf(BufferEntry("b.org"), BufferEntry("a.org")),
             registry.persistableEntries(),
         )
     }
@@ -425,30 +402,29 @@ class BufferRegistryTest {
     fun `restore applies the saved order into an empty registry`() {
         val registry = BufferRegistry()
         val saved = listOf(
-            BufferEntry("b.org", BufferView.EDITOR),
-            BufferEntry("a.org", BufferView.OUTLINE),
-            BufferEntry(BufferListModel.OCCUR_PATH, BufferView.OUTLINE),
+            BufferEntry("b.org"),
+            BufferEntry("a.org"),
+            BufferEntry(BufferListModel.OCCUR_PATH),
         )
 
         registry.restore(saved)
 
         assertEquals(
-            listOf(BufferEntry("b.org", BufferView.EDITOR), BufferEntry("a.org", BufferView.OUTLINE)),
+            listOf(BufferEntry("b.org"), BufferEntry("a.org")),
             registry.state.value.entries,
         )
-        // Dirty flags and caches are NOT restored.
+        // Dirty flags and special slots are NOT restored.
         assertTrue(registry.state.value.dirtyPaths.isEmpty())
-        assertNull(registry.outlineState("a.org"))
         assertFalse(registry.state.value.hasOccur)
     }
 
     @Test
     fun `restore is a no-op for a live registry (rotation keeps state)`() {
         val registry = BufferRegistry()
-        registry.touch("live.org", BufferView.EDITOR)
+        registry.touch("live.org")
         registry.setDirty("live.org", true)
 
-        registry.restore(listOf(BufferEntry("saved.org", BufferView.OUTLINE)))
+        registry.restore(listOf(BufferEntry("saved.org")))
 
         assertEquals(listOf("live.org"), registry.state.value.entries.map { it.path })
         assertTrue("live.org" in registry.state.value.dirtyPaths)

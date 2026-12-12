@@ -20,10 +20,10 @@ import com.example.andromacs.feature.editor.EditorLoadResult
 import com.example.andromacs.feature.editor.EditorSaveRepository
 import com.example.andromacs.feature.editor.EditorState
 import com.example.andromacs.feature.editor.EditorViewModel
-import com.example.andromacs.feature.outline.OutlineDocumentRepository
-import com.example.andromacs.feature.outline.OutlineErrorReason
-import com.example.andromacs.feature.outline.NarrowingSession
-import com.example.andromacs.feature.outline.OutlineLoadResult
+import com.example.andromacs.feature.editor.OrgDocumentRepository
+import com.example.andromacs.feature.editor.OrgDocumentErrorReason
+import com.example.andromacs.feature.editor.NarrowingSession
+import com.example.andromacs.feature.editor.OrgDocumentLoadResult
 import com.example.andromacs.ui.navigation.Screen
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -76,12 +76,12 @@ class OccurViewModelTest {
         "child body",
     )
 
-    private class FakeOutlineRepository(
+    private class FakeOrgDocumentRepository(
         var revision: Long? = 5L,
         private val lines: List<String> = emptyList(),
-    ) : OutlineDocumentRepository {
-        override suspend fun load(relativePath: String): OutlineLoadResult =
-            OutlineLoadResult.Loaded(
+    ) : OrgDocumentRepository {
+        override suspend fun load(relativePath: String): OrgDocumentLoadResult =
+            OrgDocumentLoadResult.Loaded(
                 document = TestDocuments.parse(lines, relativePath),
                 rawText = lines.joinToString("\n"),
             )
@@ -107,14 +107,14 @@ class OccurViewModelTest {
         OccurMatch(line, text, listOf(SearchHighlightSpan(0, text.length)))
 
     private fun snapshot(
-        view: BufferView = BufferView.OUTLINE,
+        view: BufferView = BufferView.EDITOR,
         revision: Long? = 5L,
         matches: List<OccurMatch> = listOf(match()),
     ) = OccurSnapshot("home.org", view, "body", matches, truncated = false, sourceRevision = revision)
 
     private fun viewModel(
         registry: BufferRegistry,
-        repository: OutlineDocumentRepository? = FakeOutlineRepository(),
+        repository: OrgDocumentRepository? = FakeOrgDocumentRepository(),
     ) = OccurViewModel(registry, repository, UnconfinedTestDispatcher())
 
     // --- slot states (FR-O3/O5, AC-D1) ----------------------------------------
@@ -185,7 +185,7 @@ class OccurViewModelTest {
     @Test
     fun revisionMoved_showsStaleBanner() = runTest {
         val registry = BufferRegistry()
-        val repository = FakeOutlineRepository(revision = 5L)
+        val repository = FakeOrgDocumentRepository(revision = 5L)
         val viewModel = viewModel(registry, repository)
         registry.setOccur(snapshot())
         advanceUntilIdle()
@@ -254,10 +254,10 @@ class OccurViewModelTest {
     // --- jumps (FR-O4/O7) ------------------------------------------------------
 
     @Test
-    fun outlineJump_navigatesToTheOwnerHeadline_andJournalsTheLineOnly() = runTest {
+    fun jump_navigatesToTheExactLine_andJournalsTheLineOnly() = runTest {
         AppLog.install(EventLog())
         val registry = BufferRegistry()
-        val repository = FakeOutlineRepository(lines = nestedLines)
+        val repository = FakeOrgDocumentRepository(lines = nestedLines)
         val viewModel = viewModel(registry, repository)
         registry.setOccur(snapshot(matches = listOf(match(line = 4, text = "child body"))))
         advanceUntilIdle()
@@ -267,7 +267,7 @@ class OccurViewModelTest {
         advanceUntilIdle()
 
         // FR-O4 ред. M54 dogfood (T-242): scroll-only, initialFocus=false.
-        assertEquals(Screen.Outline("home.org", initialStartLine = 3, initialFocus = false), target)
+        assertEquals(Screen.Editor("home.org", initialStartLine = 4, initialFocus = false), target)
         val jump = AppLog.log.recentRecords()
             .filterIsInstance<LogRecord.Event>()
             .single { it.name == "ui.occur.jump" }
@@ -292,9 +292,9 @@ class OccurViewModelTest {
     @Test
     fun killedSourceBuffer_jumpStillNavigates_fileReopens() = runTest {
         val registry = BufferRegistry()
-        val repository = FakeOutlineRepository(lines = nestedLines)
+        val repository = FakeOrgDocumentRepository(lines = nestedLines)
         val viewModel = viewModel(registry, repository)
-        registry.touch("home.org", BufferView.OUTLINE)
+        registry.touch("home.org")
         registry.setOccur(snapshot(matches = listOf(match(line = 4, text = "child body"))))
         advanceUntilIdle()
         registry.kill("home.org")
@@ -305,7 +305,7 @@ class OccurViewModelTest {
 
         // FR-O6 default: the pushed outline reopens the file at the owner
         // (scroll-only, initialFocus=false — FR-O4 ред. M54 dogfood, T-242).
-        assertEquals(Screen.Outline("home.org", initialStartLine = 3, initialFocus = false), target)
+        assertEquals(Screen.Editor("home.org", initialStartLine = 4, initialFocus = false), target)
     }
 
     @Test
@@ -434,14 +434,14 @@ class OccurViewModelTest {
     private class FakeSourceRepository(
         var text: String,
         var revision: Long? = 5L,
-    ) : OutlineDocumentRepository {
+    ) : OrgDocumentRepository {
         var failLoad = false
 
-        override suspend fun load(relativePath: String): OutlineLoadResult =
+        override suspend fun load(relativePath: String): OrgDocumentLoadResult =
             if (failLoad) {
-                OutlineLoadResult.Failure(OutlineErrorReason.READ_ERROR, "boom")
+                OrgDocumentLoadResult.Failure(OrgDocumentErrorReason.READ_ERROR, "boom")
             } else {
-                OutlineLoadResult.Loaded(
+                OrgDocumentLoadResult.Loaded(
                     document = TestDocuments.parse(text.lines(), relativePath),
                     rawText = text,
                 )
@@ -478,7 +478,7 @@ class OccurViewModelTest {
     /** Snapshot of `body` over [text] as the launcher would publish it (lines 1 and 3). */
     private fun scanOf(
         text: String = sourceText,
-        view: BufferView = BufferView.OUTLINE,
+        view: BufferView = BufferView.EDITOR,
         revision: Long? = 5L,
         editCount: Long? = null,
     ): OccurSnapshot {
@@ -576,7 +576,7 @@ class OccurViewModelTest {
         assertEquals(listOf(SearchHighlightSpan(1, 5)), updated.matches[0].spans)
         assertEquals(listOf(SearchHighlightSpan(5, 9)), updated.matches[1].spans)
         assertEquals(6L, updated.sourceRevision)
-        assertEquals(BufferView.OUTLINE, updated.sourceView)
+        assertEquals(BufferView.EDITOR, updated.sourceView)
         assertEquals(OccurEditEvent.Applied(2, toBuffer = false), viewModel.notice.value!!.event)
         assertEquals(listOf(mapOf("applied" to "2")), applyEvents().map { it.attributes })
         viewModel.dismissNotice()
@@ -918,10 +918,10 @@ class OccurViewModelTest {
         AppLog.install(EventLog())
         val registry = BufferRegistry()
         val gate = CompletableDeferred<Unit>()
-        val repository = object : OutlineDocumentRepository {
-            override suspend fun load(relativePath: String): OutlineLoadResult {
+        val repository = object : OrgDocumentRepository {
+            override suspend fun load(relativePath: String): OrgDocumentLoadResult {
                 gate.await()
-                return OutlineLoadResult.Loaded(
+                return OrgDocumentLoadResult.Loaded(
                     TestDocuments.parse(sourceText.lines(), relativePath),
                     sourceText,
                 )
@@ -951,9 +951,9 @@ class OccurViewModelTest {
     fun ceaseEdit_failingRevisionRead_isRefusedAsUnavailable_notAsAWriteError() = runTest {
         AppLog.install(EventLog())
         val registry = BufferRegistry()
-        val repository = object : OutlineDocumentRepository {
-            override suspend fun load(relativePath: String): OutlineLoadResult =
-                OutlineLoadResult.Loaded(TestDocuments.parse(sourceText.lines(), relativePath), sourceText)
+        val repository = object : OrgDocumentRepository {
+            override suspend fun load(relativePath: String): OrgDocumentLoadResult =
+                OrgDocumentLoadResult.Loaded(TestDocuments.parse(sourceText.lines(), relativePath), sourceText)
 
             override suspend fun revision(relativePath: String): Long? =
                 throw java.io.IOException("manifest unreadable")

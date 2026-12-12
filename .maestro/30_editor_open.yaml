@@ -1,10 +1,10 @@
 appId: com.example.andromacs
-name: "30 Outline: файл открывается, замер пишется в журнал"
+name: "30 Editor-only: Org-файл открывается сразу в редакторе, замер пишется в журнал"
 
 ---
 # Открывает .org-файл из панели слева (домашний экран — повестка, S-022),
-# проверяет дерево заголовков и то, что разбор файла измерен
-# (perf.outline.load) и попал в журнал.
+# проверяет исходные заголовки/тело и то, что открытие буфера измерено
+# (perf.editor.load) и попало в журнал.
 - launchApp
 - extendedWaitUntil:
     visible: "Agenda: .*"
@@ -42,7 +42,7 @@ name: "30 Outline: файл открывается, замер пишется в
       text: "demo\\.org"
     direction: DOWN
     timeout: 20000
-# Состояние: outline demo.org (выбор файла закрывает drawer).
+# Состояние: editor demo.org (выбор файла закрывает drawer), Outline отсутствует.
 - tapOn: "demo.org"
 - extendedWaitUntil:
     visible: ".*Заголовок один.*"
@@ -50,6 +50,10 @@ name: "30 Outline: файл открывается, замер пишется в
 - extendedWaitUntil:
     visible: ".*Задача два.*"
     timeout: 15000
+- assertVisible:
+    id: "editor-text"
+- assertVisible:
+    id: "editor-status"
 
 # «Назад» из файла — домашний экран (повестка).
 # Состояние: повестка, drawer закрыт.
@@ -89,6 +93,6 @@ name: "30 Outline: файл открывается, замер пишется в
     visible: "Производительность"
     timeout: 20000
 - extendedWaitUntil:
-    visible: ".*perf.outline.load.*"
+    visible: ".*perf.editor.load.*"
     timeout: 30000
 # T-261 (R-TRACE): финальное состояние — экран «Диагностика», drawer закрыт.

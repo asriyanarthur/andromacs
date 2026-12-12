@@ -13,10 +13,10 @@ import org.junit.Test
 class BufferListFilterTest {
 
     private val buffers = listOf(
-        BufferEntry(BufferListModel.OCCUR_PATH, BufferView.OUTLINE),
-        BufferEntry("projects/todo.org", BufferView.EDITOR),
-        BufferEntry("inbox.org", BufferView.OUTLINE),
-        BufferEntry("archive/old.org", BufferView.OUTLINE),
+        BufferEntry(BufferListModel.OCCUR_PATH),
+        BufferEntry("projects/todo.org"),
+        BufferEntry("inbox.org"),
+        BufferEntry("archive/old.org"),
     )
 
     @Test

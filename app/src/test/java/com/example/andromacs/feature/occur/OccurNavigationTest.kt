@@ -19,9 +19,9 @@ import org.junit.Test
 
 /**
  * JVM tests of the occur jump mapping and the `*Occur*` navigation rules
- * (S-041 FR-O4/O5, FR-B3, T-239): the headline owner comes from the reused
- * S-020 FR-B5 function on the model ranges, a killed source buffer does not
- * change the target (the route reopens the file), and the drawer switch/kill
+ * (S-041/S-066): every match opens the editor at its exact line; a killed
+ * source buffer does not change the target (the route reopens the file), and
+ * the drawer switch/kill
  * rules treat `*Occur*` as the special buffer it is.
  */
 class OccurNavigationTest {
@@ -50,67 +50,31 @@ class OccurNavigationTest {
         sourceRevision = 5L,
     )
 
-    // --- jump mapping (FR-O4) ------------------------------------------------
+    // --- editor-only jump mapping (S-066) ------------------------------------
 
     @Test
-    fun outlineJump_landsOnTheDeepestOwnerHeadline_scrollOnly() {
-        val document = TestDocuments.parse(nestedLines, "home.org")
+    fun jump_landsOnTheExactMatchLine_scrollOnly() {
+        val target = OccurNavigation.jumpTarget(snapshot(BufferView.EDITOR), line = 4)
 
-        val target = OccurNavigation.jumpTarget(snapshot(BufferView.OUTLINE), line = 4, document)
-
-        // FR-O4 ред. M54 dogfood (T-242): scroll-only, БЕЗ narrowing —
-        // initialFocus=false, «Назад» с экрана-прыжка → *Occur* в один шаг.
-        assertEquals(Screen.Outline("home.org", initialStartLine = 3, initialFocus = false), target)
+        assertEquals(Screen.Editor("home.org", initialStartLine = 4, initialFocus = false), target)
     }
 
     @Test
-    fun outlineJump_parentBody_landsOnTheParent_scrollOnly() {
-        val document = TestDocuments.parse(nestedLines, "home.org")
+    fun jump_preambleLine_keepsItsExactPosition() {
+        val target = OccurNavigation.jumpTarget(snapshot(BufferView.EDITOR), line = 0)
 
-        val target = OccurNavigation.jumpTarget(snapshot(BufferView.OUTLINE), line = 2, document)
-
-        assertEquals(Screen.Outline("home.org", initialStartLine = 1, initialFocus = false), target)
-    }
-
-    @Test
-    fun outlineJump_preambleLine_opensWithoutPosition() {
-        val document = TestDocuments.parse(nestedLines, "home.org")
-
-        val target = OccurNavigation.jumpTarget(snapshot(BufferView.OUTLINE), line = 0, document)
-
-        assertEquals(Screen.Outline("home.org"), target)
-    }
-
-    @Test
-    fun outlineJump_unreadableDocument_opensWithoutPosition() {
-        // Stale snapshot, the source no longer parses/loads (FR-O6):
-        // best-effort jump without a position, never a crash.
-        val target = OccurNavigation.jumpTarget(snapshot(BufferView.OUTLINE), line = 4, document = null)
-
-        assertEquals(Screen.Outline("home.org"), target)
-    }
-
-    @Test
-    fun editorJump_landsOnTheMatchLine() {
-        val target = OccurNavigation.jumpTarget(snapshot(BufferView.EDITOR), line = 4, document = null)
-
-        assertEquals(Screen.Editor("home.org", initialStartLine = 4), target)
+        assertEquals(Screen.Editor("home.org", initialStartLine = 0, initialFocus = false), target)
     }
 
     @Test
     fun killedSourceBuffer_targetUnchanged_fileReopensAtTheLine() {
-        // FR-O6 default (OQ-S041-6): a killed buffer is reopened by the
-        // pushed route — the mapping itself does not depend on liveness.
         val registry = BufferRegistry()
-        registry.touch("home.org", BufferView.EDITOR)
+        registry.touch("home.org")
         registry.kill("home.org")
-        val document = TestDocuments.parse(nestedLines, "home.org")
 
-        val editorTarget = OccurNavigation.jumpTarget(snapshot(BufferView.EDITOR), 4, null)
-        val outlineTarget = OccurNavigation.jumpTarget(snapshot(BufferView.OUTLINE), 4, document)
+        val target = OccurNavigation.jumpTarget(snapshot(BufferView.EDITOR), 4)
 
-        assertEquals(Screen.Editor("home.org", initialStartLine = 4), editorTarget)
-        assertEquals(Screen.Outline("home.org", initialStartLine = 3, initialFocus = false), outlineTarget)
+        assertEquals(Screen.Editor("home.org", initialStartLine = 4), target)
         assertNull(registry.state.value.entries.firstOrNull { it.path == "home.org" })
     }
 
@@ -146,11 +110,11 @@ class OccurNavigationTest {
 
     // --- drawer switch/kill of *Occur* (FR-B3/O5) -----------------------------
 
-    private val occurEntry = BufferEntry(BufferListModel.OCCUR_PATH, BufferView.OUTLINE)
+    private val occurEntry = BufferEntry(BufferListModel.OCCUR_PATH)
 
     @Test
     fun switchTo_occurFromOutline_replacesTheTop() {
-        val state = NavState.of(Screen.Agenda).push(Screen.Outline("home.org"))
+        val state = NavState.of(Screen.Agenda).push(Screen.Editor("home.org"))
 
         val switched = BufferNavigation.switchTo(state, occurEntry)
 
@@ -176,22 +140,22 @@ class OccurNavigationTest {
         // снапшот *Occur* живёт в реестре и не теряется.
         val state = NavState.of(Screen.Agenda).push(Screen.Occur)
 
-        val switched = BufferNavigation.switchTo(state, BufferEntry("home.org", BufferView.OUTLINE))
+        val switched = BufferNavigation.switchTo(state, BufferEntry("home.org"))
 
         assertEquals(2, switched.size)
-        assertEquals(Screen.Outline("home.org"), switched.top)
+        assertEquals(Screen.Editor("home.org"), switched.top)
         assertEquals(Screen.Agenda, switched.stack.first())
     }
 
     @Test
     fun afterKill_occurOnTop_popsToPreviousScreen() {
         val state = NavState.of(Screen.Agenda)
-            .push(Screen.Outline("home.org"))
+            .push(Screen.Editor("home.org"))
             .push(Screen.Occur)
 
         val after = BufferNavigation.afterKill(state, BufferListModel.OCCUR_PATH, emptyList(), HomeScreen.AGENDA)
 
-        assertEquals(Screen.Outline("home.org"), after.top)
+        assertEquals(Screen.Editor("home.org"), after.top)
         assertEquals(2, after.size)
     }
 
@@ -199,7 +163,7 @@ class OccurNavigationTest {
     fun afterKill_occurNotOnTop_keepsTheStack() {
         val state = NavState.of(Screen.Agenda)
             .push(Screen.Occur)
-            .push(Screen.Outline("home.org"))
+            .push(Screen.Editor("home.org"))
 
         val after = BufferNavigation.afterKill(state, BufferListModel.OCCUR_PATH, emptyList(), HomeScreen.AGENDA)
 

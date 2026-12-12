@@ -42,19 +42,19 @@ class OccurFreshnessTest {
 
     @Test
     fun outline_revisionMoved_isStale() {
-        assertTrue(OccurFreshness.isStale(snapshot(BufferView.OUTLINE, 5L), currentRevision = 6L, editorBuffer = null))
+        assertTrue(OccurFreshness.isStale(snapshot(BufferView.EDITOR, 5L), currentRevision = 6L, editorBuffer = null))
     }
 
     @Test
     fun outline_revisionUnchanged_isFresh() {
         // A refreshKey bump without a content change keeps the revision —
         // no false positive (task risk note).
-        assertFalse(OccurFreshness.isStale(snapshot(BufferView.OUTLINE, 5L), currentRevision = 5L, editorBuffer = null))
+        assertFalse(OccurFreshness.isStale(snapshot(BufferView.EDITOR, 5L), currentRevision = 5L, editorBuffer = null))
     }
 
     @Test
-    fun outline_revisionUnknown_isFresh() {
-        assertFalse(OccurFreshness.isStale(snapshot(BufferView.OUTLINE, 5L), currentRevision = null, editorBuffer = null))
+    fun missingEditor_revisionUnknown_isStale() {
+        assertTrue(OccurFreshness.isStale(snapshot(BufferView.EDITOR, 5L), currentRevision = null, editorBuffer = null))
     }
 
     // --- editor source: clean scan -------------------------------------------
@@ -146,7 +146,7 @@ class OccurFreshnessTest {
 
     @Test
     fun snapshotMarkedStale_isStale_evenWhenTheRevisionAgrees() {
-        val marked = snapshot(BufferView.OUTLINE, 5L).copy(stale = true)
+        val marked = snapshot(BufferView.EDITOR, 5L).copy(stale = true)
         assertTrue(OccurFreshness.isStale(marked, currentRevision = 5L, editorBuffer = null))
         assertTrue(OccurFreshness.isStale(marked, currentRevision = null, editorBuffer = null))
     }

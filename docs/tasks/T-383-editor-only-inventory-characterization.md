@@ -125,8 +125,10 @@ data class Editor(
   `OutlineStatusTest`; folding store/persistence tests удаляются вместе со store.
 - Перенести без ослабления `NarrowingSessionTest`; переписать BufferList/Registry/
   Navigation/Filter, ScreenCodec/NavState/BackRouting, Mx registry/parity, Occur
-  unit/instrumented и fakes на новый contract. Editor characterization не
-  удалять и не переводить в `@Ignore`.
+  unit/instrumented и fakes на новый contract. `AppContainerMirrorKeysTest` удаляется
+  вместе с folding-store-only `mirrorLiveKeys`; новые `EditorOnlyNavigationTest`,
+  `EditorInitialFocusTest` и force-clean guards в `EditorViewModelBufferTest`
+  обязательны. Editor characterization не удалять и не переводить в `@Ignore`.
 - Instrumented с direct OutlineRoute/Screen.Outline/fakes:
   `BufferDrawerFlowTest`, `ClocktableScreenTest`, `OccurScreenTest`,
   `OccurVisualTest`, `FileDrawerTest`, `KeysReviewReproTest`,

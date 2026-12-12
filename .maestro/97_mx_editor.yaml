@@ -57,15 +57,6 @@ name: "97 Editor: M-x — org-todo/org-schedule/save-buffer (T-235, S-038 §5.6)
 # Состояние: demo.org открыт в outline, заголовки видны.
 - tapOn: "demo.org"
 - extendedWaitUntil:
-    visible: ".*Заголовок один.*"
-    timeout: 30000
-
-# Состояние: редактор открыт ЦЕЛИКОМ (без сужения), поле показывает весь
-# буфер; курсор после загрузки — в конце текста (S-029 whole-file path).
-# S-043 FR-9 (T-255): «Редактировать» — иконка ✎ (testTag outline-edit-action).
-- tapOn:
-    id: "outline-edit-action"
-- extendedWaitUntil:
     visible: '(?s).*Задача два.*'
     timeout: 30000
 

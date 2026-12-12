@@ -10,7 +10,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.andromacs.core.parser.OutlineFocus
-import com.example.andromacs.feature.outline.NarrowingSession
+import com.example.andromacs.feature.editor.NarrowingSession
 import com.example.andromacs.ui.theme.AndromacsTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

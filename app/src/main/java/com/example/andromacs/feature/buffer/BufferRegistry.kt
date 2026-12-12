@@ -2,29 +2,12 @@ package com.example.andromacs.feature.buffer
 
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
-import com.example.andromacs.core.parser.FoldingState
 import com.example.andromacs.core.parser.OccurMatch
 import com.example.andromacs.feature.editor.EditorViewModel
-import com.example.andromacs.feature.outline.NarrowingSession
+import com.example.andromacs.feature.editor.NarrowingSession
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-
-/**
- * Per-buffer outline UI state cached by the session registry (S-041 FR-B5,
- * T-238): the folding snapshot and the scroll position taken when the outline
- * leaves composition, plus the mirror revision the document was loaded at
- * (the reload-skip probe of [com.example.andromacs.feature.outline.OutlineViewModel]).
- *
- * In memory only — process death restores the buffer LIST, not this cache
- * (FR-B8, best-effort through the existing saveable mechanisms).
- */
-data class OutlineBufferState(
-    val folding: FoldingState? = null,
-    val scrollIndex: Int = 0,
-    val scrollOffset: Int = 0,
-    val mirrorRevision: Long? = null,
-)
 
 /**
  * Static snapshot of one `M-x occur` run — the content of the special
@@ -102,8 +85,7 @@ data class BufferListSnapshot(
  * state that must be RELEASED on kill/eviction (FR-B1, NFR-4):
  * - the editor ViewModel reference — [EditorViewModel.releaseBuffer] drops
  *   the buffer/undo/dirty without touching the file on disk;
- * - the per-buffer outline UI cache (folding/scroll/revision);
- * - the per-path narrowing of the buffer (buffer-local, S-012/S-017 amend).
+ * - the per-path narrowing of the buffer (buffer-local, S-066).
  *
  * The `*Occur*` slot holds an [OccurSnapshot] (T-239 fills it) and the
  * `*Clocktable*` slot a [ClocktableSnapshot] (T-258); they are part of the MRU
@@ -140,19 +122,16 @@ class BufferRegistry(
      */
     var lastOccurQuery: String? = null
 
-    private val outlineStates = mutableMapOf<String, OutlineBufferState>()
     private val editorViewModels = mutableMapOf<String, EditorViewModel>()
 
     /**
-     * Registers/switches a buffer (FR-B1): [path] moves to the MRU front with
-     * [view] as its last view. Returns `true` when the buffer is NEW (the
-     * journal writes `ui.buffer.open`, otherwise `ui.buffer.switch`, FR-B9).
-     * Overflow eviction releases the state of the evicted clean buffers.
+     * Registers/switches an editor buffer (S-066): [path] moves to the MRU front.
+     * Returns `true` when the buffer is NEW. Eviction releases clean buffer state.
      */
-    fun touch(path: String, view: BufferView): Boolean {
+    fun touch(path: String): Boolean {
         val before = model.entries.mapTo(mutableSetOf()) { it.path }
         val isNew = path !in before
-        model.touch(path, view)
+        model.touch(path)
         val after = model.entries.mapTo(mutableSetOf()) { it.path }
         (before - after).forEach { releaseState(it) }
         publish()
@@ -211,27 +190,6 @@ class BufferRegistry(
         publish()
     }
 
-    // --- per-buffer outline UI cache (FR-B5) --------------------------------
-
-    /** Cached outline state of [path], or `null` when nothing was cached. */
-    fun outlineState(path: String): OutlineBufferState? = outlineStates[path]
-
-    /** Snapshot taken when the outline leaves composition (folding + scroll). */
-    fun saveOutlineView(path: String, folding: FoldingState, scrollIndex: Int, scrollOffset: Int) {
-        val current = outlineStates[path] ?: OutlineBufferState()
-        outlineStates[path] = current.copy(
-            folding = folding,
-            scrollIndex = scrollIndex,
-            scrollOffset = scrollOffset,
-        )
-    }
-
-    /** Mirror revision the outline document was loaded at (reload-skip probe). */
-    fun saveOutlineRevision(path: String, revision: Long?) {
-        val current = outlineStates[path] ?: OutlineBufferState()
-        outlineStates[path] = current.copy(mirrorRevision = revision)
-    }
-
     // --- editor ViewModel references (FR-B1/B4, NFR-4) ----------------------
 
     /**
@@ -265,14 +223,13 @@ class BufferRegistry(
         // model evicts overflow (nothing is attached yet, so nothing leaks).
         entries.filter { !BufferListModel.isSpecial(it.path) }
             .asReversed()
-            .forEach { model.touch(it.path, it.lastView) }
+            .forEach { model.touch(it.path) }
         publish()
     }
 
     /** Drops every piece of buffer state owned by the registry (FR-B1). */
     private fun releaseState(path: String) {
         editorViewModels.remove(path)?.releaseBuffer()
-        outlineStates.remove(path)
         narrowingSession?.clear(path)
     }
 
@@ -287,37 +244,20 @@ class BufferRegistry(
 /**
  * `Saver` of the persistable buffer list (S-041 FR-B8, TC-3; the
  * [com.example.andromacs.ui.navigation.NavStateSaver] pattern): a flat
- * `ArrayList` of `path, lastView.name` string pairs — Bundle primitives
- * only, so the list survives process death. Special slots (`*Occur*`,
- * `*Clocktable*`) are never saved; corrupted data restores as `null`
- * (Compose falls back to the initial value instead of crashing).
+ * `ArrayList` of path strings — Bundle primitives only. Special slots are never
+ * saved; corrupted data restores as `null`. Every restored file opens in Editor.
  */
 val BufferListSaver: Saver<List<BufferEntry>, Any> = listSaver(
     save = { entries ->
-        entries.filter { !BufferListModel.isSpecial(it.path) }
-            .flatMap { listOf(it.path, it.lastView.name) }
+        entries.filter { !BufferListModel.isSpecial(it.path) }.map { it.path }
     },
     restore = { saved ->
-        if (saved.size % 2 != 0) {
-            null
-        } else {
-            val entries = ArrayList<BufferEntry>(saved.size / 2)
-            var valid = true
-            var index = 0
-            while (index < saved.size) {
-                val path = saved[index] as? String
-                val viewName = saved[index + 1] as? String
-                val view = viewName?.let { name ->
-                    BufferView.entries.firstOrNull { it.name == name }
-                }
-                if (path == null || view == null || BufferListModel.isSpecial(path)) {
-                    valid = false
-                    break
-                }
-                entries += BufferEntry(path, view)
-                index += 2
-            }
-            if (valid) entries else null
+        val paths = saved.filterIsInstance<String>()
+        when {
+            paths.size != saved.size -> null
+            // Do not reinterpret legacy path,lastView pairs as phantom buffers.
+            paths.any { BufferListModel.isSpecial(it) || it == "OUTLINE" || it == "EDITOR" } -> null
+            else -> paths.map(::BufferEntry)
         }
     },
 )

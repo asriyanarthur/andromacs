@@ -25,9 +25,9 @@ class NavStateTest {
     private fun allScreens(): List<Screen> = listOf(
         Screen.Agenda,
         Screen.Files,
-        Screen.Outline("inbox.org", initialStartLine = 12),
-        Screen.Outline("plain.org"),
-        Screen.Outline("nofocus.org", initialStartLine = 12, initialFocus = false),
+        Screen.Editor("inbox.org", initialStartLine = 12),
+        Screen.Editor("plain.org"),
+        Screen.Editor("nofocus.org", initialStartLine = 12, initialFocus = false),
         Screen.Editor("inbox.org"),
         Screen.Editor("inbox.org", initialStartLine = 15),
         Screen.Search(SearchOrigin.AGENDA),
@@ -58,13 +58,13 @@ class NavStateTest {
     @Test
     fun push_appendsScreensInOrder() {
         val state = NavState.of(Screen.Agenda)
-            .push(Screen.Outline("inbox.org"))
+            .push(Screen.Editor("inbox.org"))
             .push(Screen.Editor("inbox.org"))
 
         assertEquals(
             listOf(
                 Screen.Agenda,
-                Screen.Outline("inbox.org"),
+                Screen.Editor("inbox.org"),
                 Screen.Editor("inbox.org"),
             ),
             state.stack,
@@ -76,12 +76,12 @@ class NavStateTest {
     @Test
     fun pop_removesTopOnly() {
         val state = NavState.of(Screen.Agenda)
-            .push(Screen.Outline("inbox.org"))
+            .push(Screen.Editor("inbox.org"))
             .push(Screen.Editor("inbox.org"))
 
         val popped = state.pop()
 
-        assertEquals(Screen.Outline("inbox.org"), popped.top)
+        assertEquals(Screen.Editor("inbox.org"), popped.top)
         assertEquals(2, popped.size)
     }
 
@@ -107,7 +107,7 @@ class NavStateTest {
     @Test
     fun replaceAll_resetsToSingleScreen() {
         val state = NavState.of(Screen.Agenda)
-            .push(Screen.Outline("inbox.org"))
+            .push(Screen.Editor("inbox.org"))
             .push(Screen.Editor("inbox.org"))
 
         val reset = state.replaceAll(Screen.Files)
@@ -131,7 +131,7 @@ class NavStateTest {
     @Test
     fun saver_roundTripsMultiScreenStackWithParameters() {
         val state = NavState.of(Screen.Agenda)
-            .push(Screen.Outline("2026.org", initialStartLine = 42))
+            .push(Screen.Editor("2026.org", initialStartLine = 42))
             .push(Screen.Search(SearchOrigin.FILE, returnPath = "2026.org"))
             .push(Screen.Properties("2026.org", startLine = 42, session = 5))
 
@@ -146,29 +146,25 @@ class NavStateTest {
     @Test
     fun codec_encodesInitialFocusFlag() {
         assertEquals(
-            arrayListOf<Any>("outline", "inbox.org", 12, 0),
-            ScreenCodec.encode(Screen.Outline("inbox.org", initialStartLine = 12, initialFocus = false)),
+            arrayListOf<Any>("editor", "inbox.org", 12, 0),
+            ScreenCodec.encode(Screen.Editor("inbox.org", initialStartLine = 12, initialFocus = false)),
         )
         assertEquals(
-            arrayListOf<Any>("outline", "inbox.org", 12, 1),
-            ScreenCodec.encode(Screen.Outline("inbox.org", initialStartLine = 12)),
+            arrayListOf<Any>("editor", "inbox.org", 12, 1),
+            ScreenCodec.encode(Screen.Editor("inbox.org", initialStartLine = 12, initialFocus = true)),
         )
     }
 
     @Test
     fun codec_roundTripsOutlineWithoutFocus() {
-        val screen = Screen.Outline("inbox.org", initialStartLine = 12, initialFocus = false)
+        val screen = Screen.Editor("inbox.org", initialStartLine = 12, initialFocus = false)
 
         assertEquals(screen, ScreenCodec.decode(ScreenCodec.encode(screen)))
     }
 
     @Test
-    fun codec_decodesLegacyOutlineAsFocus() {
-        // S-032 FR-A1: старые 3-элементные списки (без флага) всегда сужали.
-        assertEquals(
-            Screen.Outline("inbox.org", initialStartLine = 12, initialFocus = true),
-            ScreenCodec.decode(arrayListOf("outline", "inbox.org", 12)),
-        )
+    fun codec_dropsLegacyOutlineWithoutRestoringFallback() {
+        assertNull(ScreenCodec.decode(arrayListOf("outline", "inbox.org", 12)))
     }
 
     @Test
@@ -182,7 +178,7 @@ class NavStateTest {
                 initialReplaceRegex = regex,
             )
             assertEquals(
-                arrayListOf<Any>("editor", "inbox.org", 15),
+                arrayListOf<Any>("editor", "inbox.org", 15, 0),
                 ScreenCodec.encode(screen),
             )
             assertEquals(
@@ -235,9 +231,9 @@ class NavStateTest {
         // процесса; снапшот результатов при этом пуст (реестр его не
         // персистит) — экран показывает «результаты недоступны».
         val state = NavState.of(Screen.Agenda)
-            .push(Screen.Outline("home.org"))
+            .push(Screen.Editor("home.org"))
             .push(Screen.Occur)
-            .push(Screen.Outline("home.org", initialStartLine = 42))
+            .push(Screen.Editor("home.org", initialStartLine = 42))
             .push(Screen.Occur)
             .push(Screen.Editor("home.org", initialStartLine = 42))
 
@@ -257,7 +253,7 @@ class NavStateTest {
         // The report slot is never persisted: after process death the screen
         // restores with an empty slot and explains the state (FR-B8).
         val state = NavState.of(Screen.Agenda)
-            .push(Screen.Outline("home.org"))
+            .push(Screen.Editor("home.org"))
             .push(Screen.Clocktable)
 
         assertEquals(state, roundTrip(state))

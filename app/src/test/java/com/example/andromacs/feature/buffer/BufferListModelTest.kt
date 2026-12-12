@@ -17,21 +17,21 @@ class BufferListModelTest {
     fun `new buffers are added to the front, most recent first`() {
         val model = BufferListModel()
 
-        model.touch("a.org", BufferView.OUTLINE)
-        model.touch("b.org", BufferView.EDITOR)
+        model.touch("a.org")
+        model.touch("b.org")
 
         assertEquals(listOf("b.org", "a.org"), model.paths())
-        assertEquals(BufferEntry("b.org", BufferView.EDITOR), model.entries.first())
+        assertEquals(BufferEntry("b.org"), model.entries.first())
     }
 
     @Test
     fun `touching an existing buffer moves it to the front`() {
         val model = BufferListModel()
-        model.touch("a.org", BufferView.OUTLINE)
-        model.touch("b.org", BufferView.OUTLINE)
-        model.touch("c.org", BufferView.OUTLINE)
+        model.touch("a.org")
+        model.touch("b.org")
+        model.touch("c.org")
 
-        model.touch("a.org", BufferView.OUTLINE)
+        model.touch("a.org")
 
         assertEquals(listOf("a.org", "c.org", "b.org"), model.paths())
     }
@@ -39,18 +39,18 @@ class BufferListModelTest {
     @Test
     fun `touching an existing buffer updates the last view`() {
         val model = BufferListModel()
-        model.touch("a.org", BufferView.OUTLINE)
+        model.touch("a.org")
 
-        model.touch("a.org", BufferView.EDITOR)
+        model.touch("a.org")
 
-        assertEquals(listOf(BufferEntry("a.org", BufferView.EDITOR)), model.entries)
+        assertEquals(listOf(BufferEntry("a.org")), model.entries)
     }
 
     @Test
     fun `kill removes an open buffer and reports it existed`() {
         val model = BufferListModel()
-        model.touch("a.org", BufferView.OUTLINE)
-        model.touch("b.org", BufferView.OUTLINE)
+        model.touch("a.org")
+        model.touch("b.org")
 
         assertTrue(model.kill("a.org"))
         assertEquals(listOf("b.org"), model.paths())
@@ -67,7 +67,7 @@ class BufferListModelTest {
     @Test
     fun `dirty flags are set and reset`() {
         val model = BufferListModel()
-        model.touch("a.org", BufferView.EDITOR)
+        model.touch("a.org")
 
         model.setDirty("a.org", true)
         assertEquals(setOf("a.org"), model.dirtyPaths)
@@ -79,7 +79,7 @@ class BufferListModelTest {
     @Test
     fun `kill forgets the dirty flag of the buffer`() {
         val model = BufferListModel()
-        model.touch("a.org", BufferView.EDITOR)
+        model.touch("a.org")
         model.setDirty("a.org", true)
 
         model.kill("a.org")
@@ -90,10 +90,10 @@ class BufferListModelTest {
     @Test
     fun `a new buffer evicts the oldest clean buffer at capacity`() {
         val model = BufferListModel(capacity = 2)
-        model.touch("a.org", BufferView.OUTLINE)
-        model.touch("b.org", BufferView.OUTLINE)
+        model.touch("a.org")
+        model.touch("b.org")
 
-        model.touch("c.org", BufferView.OUTLINE)
+        model.touch("c.org")
 
         assertEquals(listOf("c.org", "b.org"), model.paths())
     }
@@ -101,11 +101,11 @@ class BufferListModelTest {
     @Test
     fun `dirty buffers are not evicted, the next oldest clean one is`() {
         val model = BufferListModel(capacity = 2)
-        model.touch("a.org", BufferView.EDITOR)
+        model.touch("a.org")
         model.setDirty("a.org", true)
-        model.touch("b.org", BufferView.OUTLINE)
+        model.touch("b.org")
 
-        model.touch("c.org", BufferView.OUTLINE)
+        model.touch("c.org")
 
         assertEquals(listOf("c.org", "a.org"), model.paths())
         assertEquals(setOf("a.org"), model.dirtyPaths)
@@ -114,12 +114,12 @@ class BufferListModelTest {
     @Test
     fun `the list may overflow capacity when every buffer is dirty`() {
         val model = BufferListModel(capacity = 1)
-        model.touch("a.org", BufferView.EDITOR)
+        model.touch("a.org")
         model.setDirty("a.org", true)
-        model.touch("b.org", BufferView.EDITOR)
+        model.touch("b.org")
         model.setDirty("b.org", true)
 
-        model.touch("c.org", BufferView.EDITOR)
+        model.touch("c.org")
 
         assertEquals(listOf("c.org", "b.org", "a.org"), model.paths())
     }
@@ -127,7 +127,7 @@ class BufferListModelTest {
     @Test
     fun `a new occur adds exactly one buffer at the front`() {
         val model = BufferListModel()
-        model.touch("a.org", BufferView.OUTLINE)
+        model.touch("a.org")
 
         model.setOccur(true)
 
@@ -139,7 +139,7 @@ class BufferListModelTest {
     fun `a repeated occur replaces the same buffer and touches it to the front`() {
         val model = BufferListModel()
         model.setOccur(true)
-        model.touch("a.org", BufferView.OUTLINE)
+        model.touch("a.org")
 
         model.setOccur(true)
 
@@ -150,10 +150,10 @@ class BufferListModelTest {
     @Test
     fun `touching a file buffer after occur keeps occur second in the MRU order`() {
         val model = BufferListModel()
-        model.touch("a.org", BufferView.OUTLINE)
+        model.touch("a.org")
         model.setOccur(true)
 
-        model.touch("a.org", BufferView.EDITOR)
+        model.touch("a.org")
 
         assertEquals(listOf("a.org", BufferListModel.OCCUR_PATH), model.paths())
     }
@@ -172,10 +172,10 @@ class BufferListModelTest {
     @Test
     fun `occur is not counted against capacity`() {
         val model = BufferListModel(capacity = 1)
-        model.touch("a.org", BufferView.OUTLINE)
+        model.touch("a.org")
         model.setOccur(true)
 
-        model.touch("b.org", BufferView.OUTLINE)
+        model.touch("b.org")
 
         assertEquals(listOf("b.org", BufferListModel.OCCUR_PATH), model.paths())
         assertTrue(model.hasOccur)
@@ -184,11 +184,11 @@ class BufferListModelTest {
     @Test
     fun `evictOverflow returns the evicted paths, oldest first`() {
         val model = BufferListModel(capacity = 1)
-        model.touch("a.org", BufferView.EDITOR)
+        model.touch("a.org")
         model.setDirty("a.org", true)
-        model.touch("b.org", BufferView.EDITOR)
+        model.touch("b.org")
         model.setDirty("b.org", true)
-        model.touch("c.org", BufferView.OUTLINE)
+        model.touch("c.org")
 
         model.setDirty("a.org", false)
         model.setDirty("b.org", false)
@@ -200,7 +200,7 @@ class BufferListModelTest {
     @Test
     fun `the default capacity is twenty buffers`() {
         val model = BufferListModel()
-        repeat(21) { index -> model.touch("f$index.org", BufferView.OUTLINE) }
+        repeat(21) { index -> model.touch("f$index.org") }
 
         assertEquals(BufferListModel.DEFAULT_CAPACITY, model.entries.size)
         assertFalse(model.paths().contains("f0.org"))
@@ -211,7 +211,7 @@ class BufferListModelTest {
     @Test
     fun `a new clocktable adds exactly one buffer at the front`() {
         val model = BufferListModel()
-        model.touch("a.org", BufferView.OUTLINE)
+        model.touch("a.org")
 
         model.setClocktable(true)
 
@@ -224,7 +224,7 @@ class BufferListModelTest {
     fun `a repeated clocktable replaces the same buffer and touches it to the front`() {
         val model = BufferListModel()
         model.setClocktable(true)
-        model.touch("a.org", BufferView.OUTLINE)
+        model.touch("a.org")
 
         model.setClocktable(true)
 
@@ -246,10 +246,10 @@ class BufferListModelTest {
     @Test
     fun `clocktable is not counted against capacity and never evicted`() {
         val model = BufferListModel(capacity = 1)
-        model.touch("a.org", BufferView.OUTLINE)
+        model.touch("a.org")
         model.setClocktable(true)
 
-        model.touch("b.org", BufferView.OUTLINE)
+        model.touch("b.org")
 
         assertEquals(listOf("b.org", BufferListModel.CLOCKTABLE_PATH), model.paths())
         assertTrue(model.hasClocktable)
@@ -260,9 +260,9 @@ class BufferListModelTest {
         val model = BufferListModel(capacity = 1)
         model.setOccur(true)
         model.setClocktable(true)
-        model.touch("a.org", BufferView.OUTLINE)
+        model.touch("a.org")
 
-        model.touch("b.org", BufferView.OUTLINE)
+        model.touch("b.org")
 
         // Both special slots survive the file-buffer eviction (FR-B1).
         assertEquals(

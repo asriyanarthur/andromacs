@@ -45,10 +45,10 @@ class MxVisualTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     private val buffers = listOf(
-        BufferEntry("second.org", BufferView.EDITOR),
-        BufferEntry("demo.org", BufferView.OUTLINE),
-        BufferEntry(BufferListModel.OCCUR_PATH, BufferView.OUTLINE),
-        BufferEntry("notes/nested.org", BufferView.OUTLINE),
+        BufferEntry("second.org"),
+        BufferEntry("demo.org"),
+        BufferEntry(BufferListModel.OCCUR_PATH),
+        BufferEntry("notes/nested.org"),
     )
 
     private fun capture(name: String) {
@@ -110,7 +110,7 @@ class MxVisualTest {
         composeRule.setContent {
             AndromacsTheme(darkTheme = dark) {
                 MxPaletteSheet(
-                    commands = MxCommands.ALL,
+                    commands = MxCommands.forEditor(),
                     onDismiss = {},
                     onCommand = {},
                 )

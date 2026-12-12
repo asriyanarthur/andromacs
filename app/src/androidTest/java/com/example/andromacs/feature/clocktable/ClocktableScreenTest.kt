@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,8 +44,6 @@ import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.andromacs.R
-import com.example.andromacs.core.parser.OrgParseConfig
-import com.example.andromacs.core.parser.RustOrgParserEngine
 import com.example.andromacs.feature.buffer.BufferListModel
 import com.example.andromacs.feature.buffer.BufferNavigation
 import com.example.andromacs.feature.buffer.BufferRegistry
@@ -52,10 +51,7 @@ import com.example.andromacs.feature.buffer.BufferView
 import com.example.andromacs.feature.buffer.ClocktableSnapshot
 import com.example.andromacs.feature.files.FileDrawerContent
 import com.example.andromacs.feature.files.FolderSetupState
-import com.example.andromacs.feature.outline.NarrowingSession
-import com.example.andromacs.feature.outline.OutlineDocumentRepository
-import com.example.andromacs.feature.outline.OutlineLoadResult
-import com.example.andromacs.feature.outline.OutlineRoute
+import com.example.andromacs.feature.editor.NarrowingSession
 import com.example.andromacs.ui.navigation.BackSignals
 import com.example.andromacs.ui.navigation.DrawerHost
 import com.example.andromacs.ui.navigation.HomeScreen
@@ -92,17 +88,6 @@ class ClocktableScreenTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
-    private class FakeOutlineRepository(private val text: String) : OutlineDocumentRepository {
-        override suspend fun load(relativePath: String): OutlineLoadResult =
-            OutlineLoadResult.Loaded(
-                document = RustOrgParserEngine.parseText(text, relativePath, OrgParseConfig.DEFAULT),
-                rawText = text,
-            )
-
-        override suspend fun revision(relativePath: String): Long? = 5L
-    }
-
-    private val outlineRepository = FakeOutlineRepository("* Top\ntop body\n")
     private val session = NarrowingSession()
     private val registry = BufferRegistry(session)
     private var navStateRef: NavState? = null
@@ -128,19 +113,11 @@ class ClocktableScreenTest {
         val bufferState by registry.state.collectAsState()
 
         LaunchedEffect(navState.top) {
-            when (val top = navState.top) {
-                is Screen.Outline -> registry.touch(top.path, BufferView.OUTLINE)
-                is Screen.Editor -> registry.touch(top.path, BufferView.EDITOR)
-                else -> Unit
-            }
+            (navState.top as? Screen.Editor)?.path?.let { registry.touch(it) }
         }
 
         val top = navState.top
-        val currentFilePath = when (top) {
-            is Screen.Outline -> top.path
-            is Screen.Editor -> top.path
-            else -> null
-        }
+        val currentFilePath = (top as? Screen.Editor)?.path
         val closeDrawer: () -> Unit = {
             scope.launch { drawerState.close() }
             Unit
@@ -204,14 +181,15 @@ class ClocktableScreenTest {
                 Screen.Agenda -> Box(
                     modifier = Modifier.fillMaxSize().testTag("agenda-screen"),
                 ) { Text("agenda") }
-                is Screen.Outline -> OutlineRoute(
-                    relativePath = screen.path,
-                    repository = outlineRepository,
-                    narrowingSession = session,
-                    bufferRegistry = registry,
-                    onBack = { navState = navState.pop() },
-                    onEdit = { navState = navState.push(Screen.Editor(screen.path)) },
-                )
+                is Screen.Editor -> Box(
+                    modifier = Modifier.fillMaxSize().testTag("editor-screen"),
+                ) {
+                    Text("editor")
+                    TextButton(
+                        onClick = openDrawer,
+                        modifier = Modifier.testTag("drawer-open"),
+                    ) { Text("☰") }
+                }
                 Screen.Clocktable -> ClocktableRoute(
                     registry = registry,
                     onBack = { navState = navState.pop() },
@@ -231,7 +209,7 @@ class ClocktableScreenTest {
 
     private fun setHarness(
         initial: NavState = NavState.of(Screen.Agenda)
-            .push(Screen.Outline("home.org"))
+            .push(Screen.Editor("home.org"))
             .push(Screen.Clocktable),
         snapshot: ClocktableSnapshot? = report,
     ) {
@@ -426,7 +404,7 @@ class ClocktableScreenTest {
 
         assertNull(registry.clocktable.value)
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("outline-row-0").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("editor-screen").fetchSemanticsNodes().isNotEmpty()
         }
         assertTrue(navStateRef?.stack?.none { it is Screen.Clocktable } == true)
     }
@@ -455,7 +433,7 @@ class ClocktableScreenTest {
         composeRule.waitForIdle()
 
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("outline-row-0").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("editor-screen").fetchSemanticsNodes().isNotEmpty()
         }
         // The slot survives the screen close (the buffer stays in the MRU).
         assertEquals(report, registry.clocktable.value)

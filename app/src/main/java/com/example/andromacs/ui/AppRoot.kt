@@ -38,7 +38,6 @@ import com.example.andromacs.feature.agenda.AgendaRoute
 import com.example.andromacs.feature.buffer.BufferListModel
 import com.example.andromacs.feature.buffer.BufferListSaver
 import com.example.andromacs.feature.buffer.BufferNavigation
-import com.example.andromacs.feature.buffer.BufferView
 import com.example.andromacs.feature.capture.CaptureCompletion
 import com.example.andromacs.feature.capture.CaptureRoute
 import com.example.andromacs.feature.capture.CaptureTemplatesRoute
@@ -55,8 +54,7 @@ import com.example.andromacs.feature.mx.MxBufferSheet
 import com.example.andromacs.feature.mx.MxCommands
 import com.example.andromacs.feature.occur.OccurController
 import com.example.andromacs.feature.occur.OccurRoute
-import com.example.andromacs.feature.outline.OutlineLoadResult
-import com.example.andromacs.feature.outline.OutlineRoute
+import com.example.andromacs.feature.editor.OrgDocumentLoadResult
 import com.example.andromacs.feature.projectreplace.ProjectReplaceDoneDialog
 import com.example.andromacs.feature.projectreplace.ProjectReplaceInputDialog
 import com.example.andromacs.feature.projectreplace.ProjectReplacePhase
@@ -141,7 +139,7 @@ internal fun AppRoot(
 
     // Навигационные НЕ-флаги (S-026 FR-5): обновление outline, результат
     // быстрой заметки и счётчики ключей ViewModel.
-    var outlineRefresh by rememberSaveable { mutableStateOf(0) }
+    var editorRefresh by rememberSaveable { mutableStateOf(0) }
     // S-051: edit commands of the agenda pending-row bump this key.
     var agendaRefresh by rememberSaveable { mutableStateOf(0) }
     var captureResult by rememberSaveable { mutableStateOf(0) }
@@ -174,7 +172,7 @@ internal fun AppRoot(
     val top = navState.top
     val currentFilePath = navState.currentFilePath()
     val onSettings = top is Screen.Settings
-    LaunchedEffect(currentFilePath, outlineRefresh, onSettings) {
+    LaunchedEffect(currentFilePath, editorRefresh, onSettings) {
         todoKeywords = container.todoKeywords()
     }
     // Keyed by name: one navigation record per screen change, not per
@@ -184,37 +182,21 @@ internal fun AppRoot(
         AppLog.event("nav.$screenName", EventKind.NAVIGATION)
     }
 
-    // Регистрация буфера (S-041 FR-B1/B9, T-238): ЛЮБОЕ открытие файла —
-    // все 6 точек диспетчеризации (панель, экран файлов, поиск, agenda,
-    // ссылки, outline→editor) проходят через Screen.Outline/Editor, поэтому
+    // Регистрация буфера (S-041/S-066): ЛЮБОЕ открытие файла — панель, файлы,
+    // поиск, agenda, ссылки и occur — проходит через единственный Screen.Editor,
     // смена вершины стека — единая точка регистрации (она же восстанавливает
     // текущий буфер после смерти процесса). Журнал: open — новый буфер,
     // switch — переключение на существующий (from — прежний экран).
     var previousScreenName by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(top) {
-        val path: String?
-        val view: BufferView?
-        when (top) {
-            is Screen.Outline -> {
-                path = top.path
-                view = BufferView.OUTLINE
-            }
-            is Screen.Editor -> {
-                path = top.path
-                view = BufferView.EDITOR
-            }
-            else -> {
-                path = null
-                view = null
-            }
-        }
-        if (path != null && view != null) {
-            val isNew = bufferRegistry.touch(path, view)
+        val path = (top as? Screen.Editor)?.path
+        if (path != null) {
+            val isNew = bufferRegistry.touch(path)
             AppLog.event(
                 if (isNew) "ui.buffer.open" else "ui.buffer.switch",
                 attributes = buildMap {
                     put("path", path)
-                    put("view", view.name.lowercase())
+                    put("view", "editor")
                     if (!isNew) put("from", previousScreenName ?: "none")
                 },
             )
@@ -279,8 +261,8 @@ internal fun AppRoot(
     val readPlanningDate: suspend (String, Int, PlanningDate.Type) -> LocalDate? =
         { path, line, type ->
             withContext(Dispatchers.IO) {
-                when (val loaded = container.outlineRepository.load(path)) {
-                    is OutlineLoadResult.Loaded -> {
+                when (val loaded = container.orgDocumentRepository.load(path)) {
+                    is OrgDocumentLoadResult.Loaded -> {
                         val headline = findHeadlineAt(loaded.document.roots, line)
                         val raw = if (type == PlanningDate.Type.SCHEDULED) {
                             headline?.planning?.scheduled
@@ -290,7 +272,7 @@ internal fun AppRoot(
                         AgendaDateParser.parseDate(raw)
                     }
 
-                    is OutlineLoadResult.Failure -> null
+                    is OrgDocumentLoadResult.Failure -> null
                 }
             }
         }
@@ -323,8 +305,7 @@ internal fun AppRoot(
         projectReplace.navigate = { path, line ->
             val target = Screen.Editor(path, line)
             val currentTop = navState.top
-            navState = if (currentTop is Screen.Outline ||
-                currentTop is Screen.Editor ||
+            navState = if (currentTop is Screen.Editor ||
                 currentTop is Screen.Occur ||
                 currentTop is Screen.Clocktable
             ) {
@@ -342,8 +323,7 @@ internal fun AppRoot(
             }
         }
     }
-    val showDrawer = top is Screen.Outline ||
-        top is Screen.Agenda ||
+    val showDrawer = top is Screen.Agenda ||
         top is Screen.Search ||
         // S-041 FR-B7 (T-238, amend S-020 FR-A1/OQ-035): панель открывается и
         // в редакторе — переключение буфера сохраняет dirty-правки в буфере.
@@ -420,7 +400,6 @@ internal fun AppRoot(
     val push: (Screen) -> Unit = { navState = navState.push(it) }
     // Контекстные «Назад» верхних экранов (S-026 FR-3): экран сообщает
     // диспетчеру, обработает ли нажатие сам.
-    val outlineGuard = remember { ScreenBackGuard() }
     val editorGuard = remember { ScreenBackGuard() }
     // Undo повестки (S-039 FR-C7, T-224): «Назад» снимает активный запрос,
     // затем фильтр; чистая повестка — выход (S-022).
@@ -430,12 +409,11 @@ internal fun AppRoot(
     // роуты outline/редактора, M-x-диспетчер (T-240) откроет его через
     // колбэк onOccur. Holder hoisted здесь (паттерн quickPanelOpen): один
     // на экран-источник, переживает поворот, не смерть процесса.
-    val outlineOccurController = remember { OccurController() }
     val editorOccurController = remember { OccurController() }
 
     val openFileFromDrawer: (String) -> Unit = { filePath ->
         val current = navState.top
-        if (current is Screen.Outline && current.path == filePath) {
+        if (current is Screen.Editor && current.path == filePath) {
             closeDrawer()
         } else {
             AppLog.event(
@@ -445,7 +423,7 @@ internal fun AppRoot(
             captureResult = 0
             // Открытие файла панелью начинает новую ветку: под файлом
             // остаётся только домашний экран.
-            navState = NavState.initial(homeScreen).push(Screen.Outline(filePath))
+            navState = NavState.initial(homeScreen).push(Screen.Editor(filePath))
             closeDrawer()
         }
     }
@@ -464,8 +442,7 @@ internal fun AppRoot(
     }
     val onBufferClick: (String) -> Unit = { path ->
         val current = navState.top
-        val isCurrent = (current is Screen.Outline && current.path == path) ||
-            (current is Screen.Editor && current.path == path) ||
+        val isCurrent = (current is Screen.Editor && current.path == path) ||
             // S-041 FR-B3 (T-239): тап по текущему *Occur* — закрыть панель.
             (current is Screen.Occur && path == BufferListModel.OCCUR_PATH) ||
             // S-045 FR-C2.2 (T-258): тап по текущему *Clocktable* — то же.
@@ -476,7 +453,6 @@ internal fun AppRoot(
     // S-041 FR-M2 (T-240): текущий буфер для маркера `.` в sheet
     // switch-to-buffer (файловый экран — его path; *Occur* — специальный слот).
     val currentBufferPath: String? = when (top) {
-        is Screen.Outline -> top.path
         is Screen.Editor -> top.path
         Screen.Occur -> BufferListModel.OCCUR_PATH
         Screen.Clocktable -> BufferListModel.CLOCKTABLE_PATH
@@ -636,7 +612,7 @@ internal fun AppRoot(
             // Сигнал скоуплен верхним outline/occur: hoisted-флаг переживает
             // навигацию, чужие экраны «Назад» не перехватываются (T-228;
             // S-041 FR-O9 ред. M54 dogfood, T-242 — *Occur* делит ту же панель).
-            outlineQuickPanelOpen = quickPanelOpen && (top is Screen.Outline || top is Screen.Occur),
+            quickPanelOpen = quickPanelOpen && top is Screen.Occur,
             drawerOpen = drawerOpen,
             // S-043 FR-5 (T-254): панель поиска скоуплена верхним буферным
             // экраном (outline/occur/editor); hoisted-флаг переживает навигацию,
@@ -644,12 +620,11 @@ internal fun AppRoot(
             // S-058 FR-5 (T-312): +повестка (isearch по строкам) и просмотр
             // версии (мини-панель поиска по снимку).
             findPanelOpen = findPanelOpen &&
-                (top is Screen.Outline || top is Screen.Occur || top is Screen.Editor ||
+                (top is Screen.Occur || top is Screen.Editor ||
                     top is Screen.Agenda || top is Screen.VersionView),
             // S-041 FR-B7 (T-238): dirty больше не перехватывает «Назад»
             // (буфер жив); guard редактора сообщает только о конфликте сохранения.
             editorSaveConflict = editorGuard.active,
-            outlineNarrowingActive = outlineGuard.active,
             agendaFilterUndoActive = agendaGuard.active,
         ),
         onCloseFilterPanel = closeFilterPanel,
@@ -659,7 +634,6 @@ internal fun AppRoot(
         onHandledByScreen = {
             when (navState.top) {
                 is Screen.Editor -> editorGuard.requestBack()
-                is Screen.Outline -> outlineGuard.requestBack()
                 is Screen.Agenda -> agendaGuard.requestBack()
                 else -> Unit
             }
@@ -669,7 +643,6 @@ internal fun AppRoot(
             // раньше писали системные обработчики экранов.
             when (navState.top) {
                 is Screen.Editor -> AppLog.event("ui.editor.back")
-                is Screen.Outline -> AppLog.event("ui.outline.back")
                 is Screen.Agenda -> AppLog.event("ui.agenda.back")
                 is Screen.Search -> AppLog.event("ui.search.back")
                 is Screen.Properties -> AppLog.event("ui.properties.back")
@@ -841,7 +814,7 @@ internal fun AppRoot(
                 onOpenFilterPanel = openFilterPanel,
                 onCloseFilterPanel = closeFilterPanel,
                 onOpen = { filePath, startLine, focus ->
-                    push(Screen.Outline(filePath, startLine, focus))
+                    push(Screen.Editor(filePath, startLine, initialFocus = focus))
                 },
                 onRefile = { path, line ->
                     refileSession += 1
@@ -858,7 +831,7 @@ internal fun AppRoot(
                 onFileClick = { file ->
                     captureResult = 0
                     navState = NavState.initial(homeScreen)
-                        .push(Screen.Outline(file.relativePath))
+                        .push(Screen.Editor(file.relativePath))
                 },
                 emacsEngine = emacsEngine,
                 onSearch = {
@@ -891,7 +864,7 @@ internal fun AppRoot(
             // quickPanelOpen), switch-to-buffer (sheet) и kill-buffer (pop).
             Screen.Occur -> OccurRoute(
                 registry = bufferRegistry,
-                repository = container.outlineRepository,
+                repository = container.orgDocumentRepository,
                 onBack = pop,
                 onJump = { target -> push(target) },
                 onOpenDrawer = drawerOnOpen,
@@ -975,7 +948,7 @@ internal fun AppRoot(
                 onBack = pop,
                 onSaved = {
                     pop()
-                    outlineRefresh += 1
+                    editorRefresh += 1
                     agendaRefresh += 1
                 },
             )
@@ -988,7 +961,7 @@ internal fun AppRoot(
                 onCancel = pop,
                 onMoved = {
                     pop()
-                    outlineRefresh += 1
+                    editorRefresh += 1
                     agendaRefresh += 1
                 },
                 emacsEngine = emacsEngine,
@@ -1038,7 +1011,7 @@ internal fun AppRoot(
                 onSwitchToBuffer = { bufferSheetOpen = true },
                 onKillBuffer = { onBufferKill(screen.returnPath ?: "") },
                 onOpen = { filePath, startLine ->
-                    push(Screen.Outline(filePath, startLine))
+                    push(Screen.Editor(filePath, startLine, initialFocus = true))
                 },
                 // S-061 (T-353): общий kill-ring приложения — M-w региона
                 // результатов кладёт копию в ring редактора (T-322).
@@ -1051,6 +1024,8 @@ internal fun AppRoot(
                 saveRepository = container.editorSaveRepository,
                 narrowingSession = container.narrowingSession,
                 initialStartLine = screen.initialStartLine,
+                initialFocus = screen.initialFocus,
+                refreshKey = editorRefresh,
                 // T-265 (S-044 FR-R4): вход из M-x outline — одноразовый
                 // автодиалог замены (в encode/decode не пишется).
                 initialReplaceRegex = screen.initialReplaceRegex,
@@ -1151,112 +1126,10 @@ internal fun AppRoot(
                     // re-reads the file through the existing refresh mechanism
                     // (T-129, same as after the editor/properties/refile).
                     navState = navState.pop().pop()
-                    outlineRefresh += 1
+                    editorRefresh += 1
                 },
             )
 
-            is Screen.Outline -> OutlineRoute(
-                relativePath = screen.path,
-                repository = container.outlineRepository,
-                narrowingSession = container.narrowingSession,
-                clockRepository = container.clockRepository,
-                todoCycleRepository = container.todoCycleRepository,
-                planningRepository = container.planningRepository,
-                // T-234 (S-009 §18): id-ссылки резолвятся через индекс Room;
-                // переход — существующий onOpenFileLink ниже (навигация не меняется).
-                idLinkRepository = container.idLinkRepository,
-                // T-236 (S-009 §18 FR-ID7): org-id-get-create пишет :ID: через
-                // существующий PropertiesRepository (save-pipeline, T-051).
-                propertiesRepository = container.propertiesRepository,
-                engine = { container.emacsEngine },
-                foldingStore = container.foldingStore,
-                backGuard = outlineGuard,
-                bufferRegistry = bufferRegistry,
-                onBack = pop,
-                onEdit = { push(Screen.Editor(screen.path)) },
-                onOpenDrawer = drawerOnOpen,
-                // Быстрая панель-меню левого свайпа (S-038 FR-G3 ред. T-228):
-                // состояние hoisted в AppRoot, как filterPanelOpen повестки.
-                quickPanelOpen = quickPanelOpen,
-                onOpenQuickPanel = openQuickPanel,
-                onCloseQuickPanel = closeQuickPanel,
-                findPanelOpen = findPanelOpen,
-                onOpenFindPanel = openFindPanel,
-                onCloseFindPanel = closeFindPanel,
-                onSearch = {
-                    captureResult = 0
-                    push(Screen.Search(SearchOrigin.FILE, screen.path))
-                },
-                initialStartLine = screen.initialStartLine,
-                initialFocus = screen.initialFocus,
-                onRefile = { headline ->
-                    refileSession += 1
-                    push(Screen.Refile(screen.path, headline.startLine, refileSession))
-                },
-                onProperties = { headline ->
-                    propertiesSession += 1
-                    push(Screen.Properties(screen.path, headline.startLine, propertiesSession))
-                },
-                onOpenFileLink = { filePath, startLine ->
-                    navState = navState.replace(Screen.Outline(filePath, startLine))
-                },
-                onOpenVersions = if (versionsAvailable) {
-                    { push(Screen.FileVersions(screen.path)) }
-                } else {
-                    null
-                },
-                // S-038 FR-T5 (T-209): the M-x palette reaches the agenda and
-                // the quick note through the same typed navigation as the
-                // drawer/файлы screens (S-026).
-                onOpenAgenda = {
-                    captureResult = 0
-                    navState = navState.openAgenda()
-                },
-                onOpenCapture = {
-                    captureResult = 0
-                    captureSession += 1
-                    push(Screen.Capture(captureSession))
-                },
-                // Emacs-export (T-096, S-016 US-23): M-x org-export.
-                exportRepository = container.emacsExportRepository,
-                refreshKey = outlineRefresh,
-                todoKeywords = todoKeywords,
-                // S-061 (T-352): M-w outline кладёт регион в общий kill-ring.
-                killRing = container.killRing,
-                occurController = outlineOccurController,
-                onOpenOccur = { push(Screen.Occur) },
-                // S-041 FR-M2 (T-240): sheet буферов и kill текущего буфера
-                // (диалог T-238, если dirty) — те же колбэки, что у панели.
-                onSwitchToBuffer = { bufferSheetOpen = true },
-                onKillBuffer = { onBufferKill(screen.path) },
-                // S-044 FR-R2/FR-R3 (T-257): проект-замена из outline — тот же
-                // общий диспетчер, что у повестки/редактора.
-                onProjectReplace = { regex -> projectReplace.openInput(regex) },
-                // S-044 FR-R4 (T-265): буферная пара из outline открывает
-                // редактор того же файла на строке просмотра + автодиалог;
-                // «Назад» возвращает в outline (push, стек растёт на один).
-                onReplaceFromOutline = { startLine, regex ->
-                    push(
-                        Screen.Editor(
-                            path = screen.path,
-                            initialStartLine = startLine,
-                            initialReplaceRegex = regex,
-                        ),
-                    )
-                },
-                // S-045 FR-C2.1 (T-258): org-clocktable из outline.
-                onClocktable = { clocktable.openInput(screen.path) },
-                // S-048 FR-8 (T-281): truncate-lines в outline — та же
-                // настройка/запись, что у редактора (общий DataStore-поток).
-                truncateLinesEnabled = truncateLinesEnabled,
-                onToggleTruncateLines = {
-                    settingsScope.launch {
-                        container.folderSettingsRepository.writeTruncateLines(
-                            !truncateLinesEnabled,
-                        )
-                    }
-                },
-            )
         }
     }
 
@@ -1401,7 +1274,6 @@ internal fun AppRoot(
 private fun Screen.logName(): String = when (this) {
     Screen.Agenda -> "agenda"
     Screen.Files -> "files"
-    is Screen.Outline -> "outline"
     is Screen.Editor -> "editor"
     is Screen.Search -> "search"
     Screen.Settings -> "settings"
@@ -1438,7 +1310,6 @@ private fun findHeadlineAt(roots: List<Headline>, startLine: Int): Headline? {
 private fun NavState.currentFilePath(): String? =
     stack.asReversed().firstNotNullOfOrNull { screen ->
         when (screen) {
-            is Screen.Outline -> screen.path
             is Screen.Editor -> screen.path
             else -> null
         }

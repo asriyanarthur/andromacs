@@ -11,8 +11,7 @@ package com.example.andromacs.ui.navigation
  * - [Agenda] — повестка (домашний экран и явная цель из панели);
  * - [Files] — экран «Файлы .org» (домашний при проблеме с папкой и явная
  *   цель из панели/повестки);
- * - [Outline] — outline открытого `.org`-файла (с автофокусом на строке);
- * - [Editor] — редактор открытого файла;
+ * - [Editor] — единственный файловый экран: редактируемый Org-буфер;
  * - [Search] — поиск с запоминанием экрана-источника;
  * - [Settings] — настройки;
  * - [Capture] — быстрая заметка;
@@ -37,37 +36,23 @@ sealed interface Screen {
     data object Files : Screen
 
     /**
-     * Outline файла.
-     *
-     * @param path путь файла относительно выбранной папки
-     * @param initialStartLine строка автофокуса (открытие из повестки/поиска),
-     *   `null` — обычное открытие (S-012 FR-9)
-     * @param initialFocus `true` — стартовый якорь сужает дерево до заголовка;
-     *   `false` — только прокрутка к строке, файл открывается целиком (S-032
-     *   FR-A1)
-     */
-    data class Outline(
-        val path: String,
-        val initialStartLine: Int? = null,
-        val initialFocus: Boolean = true,
-    ) : Screen
-
-    /**
      * Редактор файла.
      *
      * @param path путь файла относительно выбранной папки
      * @param initialStartLine строка, вокруг которой центрируется стартовое
      *   окно редактора (S-029 §4, S-012 FR-9); `null` — обычное открытие
-     * @param initialReplaceRegex одноразовый вход из M-x outline (S-044
-     *   FR-R4, T-265): `null` — обычный вход, `false`/`true` — сразу открыть
-     *   диалог замены в literal/regexp-режиме. В [ScreenCodec] НЕ пишется:
-     *   после смерти процесса цель восстанавливается как обычный редактор
-     *   (FR-R4.4).
+     * @param initialReplaceRegex одноразовый вход M-x (S-044 FR-R4, T-265):
+     *   `null` — обычный вход, `false`/`true` — сразу открыть диалог замены в
+     *   literal/regexp-режиме. В [ScreenCodec] НЕ пишется (FR-R4.4).
+     * @param initialFocus `true` — однократно сузить редактор до поддерева на
+     *   точной исходной строке заголовка; `false` — только перейти к строке.
+     *   В отличие от replace-request флаг сериализуется для process restore.
      */
     data class Editor(
         val path: String,
         val initialStartLine: Int? = null,
         val initialReplaceRegex: Boolean? = null,
+        val initialFocus: Boolean = false,
     ) : Screen
 
     /**
@@ -190,7 +175,6 @@ internal object ScreenCodec {
 
     private const val AGENDA = "agenda"
     private const val FILES = "files"
-    private const val OUTLINE = "outline"
     private const val EDITOR = "editor"
     private const val SEARCH = "search"
     private const val SETTINGS = "settings"
@@ -211,18 +195,13 @@ internal object ScreenCodec {
     fun encode(screen: Screen): ArrayList<Any> = when (screen) {
         Screen.Agenda -> arrayListOf(AGENDA)
         Screen.Files -> arrayListOf(FILES)
-        is Screen.Outline -> arrayListOf(
-            OUTLINE,
-            screen.path,
-            screen.initialStartLine ?: NO_LINE,
-            if (screen.initialFocus) 1 else 0,
-        )
         // T-265 (S-044 FR-R4): `initialReplaceRegex` is deliberately NOT
         // encoded — a restored process opens the ordinary editor (FR-R4.4).
         is Screen.Editor -> arrayListOf(
             EDITOR,
             screen.path,
             screen.initialStartLine ?: NO_LINE,
+            if (screen.initialFocus) 1 else 0,
         )
         is Screen.Search -> arrayListOf(
             SEARCH,
@@ -259,17 +238,11 @@ internal object ScreenCodec {
         return when (tag) {
             AGENDA -> Screen.Agenda
             FILES -> Screen.Files
-            OUTLINE -> {
-                val path = list.getOrNull(1) as? String ?: return null
-                val line = list.getOrNull(2) as? Int ?: NO_LINE
-                // Legacy 3-element lists (before S-032) always narrowed.
-                val focus = (list.getOrNull(3) as? Int ?: 1) != 0
-                Screen.Outline(path, line.takeIf { it >= 0 }, focus)
-            }
             EDITOR -> {
                 val path = list.getOrNull(1) as? String ?: return null
                 val line = list.getOrNull(2) as? Int ?: NO_LINE
-                Screen.Editor(path, line.takeIf { it >= 0 })
+                val focus = (list.getOrNull(3) as? Int ?: 0) != 0
+                Screen.Editor(path, line.takeIf { it >= 0 }, initialFocus = focus)
             }
             SEARCH -> {
                 val name = list.getOrNull(1) as? String ?: return null

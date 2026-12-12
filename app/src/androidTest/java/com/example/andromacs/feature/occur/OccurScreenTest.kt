@@ -74,10 +74,9 @@ import com.example.andromacs.feature.editor.EditorState
 import com.example.andromacs.feature.files.FileDrawerContent
 import com.example.andromacs.feature.files.FolderSetupState
 import com.example.andromacs.feature.mx.MxBufferSheet
-import com.example.andromacs.feature.outline.NarrowingSession
-import com.example.andromacs.feature.outline.OutlineDocumentRepository
-import com.example.andromacs.feature.outline.OutlineLoadResult
-import com.example.andromacs.feature.outline.OutlineRoute
+import com.example.andromacs.feature.editor.NarrowingSession
+import com.example.andromacs.feature.editor.OrgDocumentRepository
+import com.example.andromacs.feature.editor.OrgDocumentLoadResult
 import com.example.andromacs.ui.edit.KillRing
 import com.example.andromacs.ui.keys.assertHostNotFocused
 import com.example.andromacs.ui.keys.performCyrillicChord
@@ -129,12 +128,12 @@ class OccurScreenTest {
 
     // --- fakes ---------------------------------------------------------------
 
-    private class FakeOutlineRepository(
+    private class FakeOrgDocumentRepository(
         var text: String,
         var revision: Long? = 5L,
-    ) : OutlineDocumentRepository {
-        override suspend fun load(relativePath: String): OutlineLoadResult =
-            OutlineLoadResult.Loaded(
+    ) : OrgDocumentRepository {
+        override suspend fun load(relativePath: String): OrgDocumentLoadResult =
+            OrgDocumentLoadResult.Loaded(
                 document = RustOrgParserEngine.parseText(text, relativePath, OrgParseConfig.DEFAULT),
                 rawText = text,
             )
@@ -160,11 +159,10 @@ class OccurScreenTest {
     // `var`: перф-проба T-369 подменяет корпус (сам тест — ниже по классу);
     // у остальных тестов — исходный небольшой текст (новый экземпляр класса
     // на каждый тест).
-    private var outlineRepository = FakeOutlineRepository("* Top\ntop body\n** Child\nchild body\n")
+    private var orgDocumentRepository = FakeOrgDocumentRepository("* Top\ntop body\n** Child\nchild body\n")
     private val editorRepository = FakeEditorRepository("* Task\nbody alpha\n")
     private val session = NarrowingSession()
     private val registry = BufferRegistry(session)
-    private val outlineOccur = OccurController()
     private val editorOccur = OccurController()
 
     /**
@@ -177,13 +175,14 @@ class OccurScreenTest {
         var lastBytes: ByteArray? = null
 
         override suspend fun read(path: String): OccurFileSource? =
-            OccurFileSource(outlineRepository.text.toByteArray(), fresh = true)
+            OccurFileSource(orgDocumentRepository.text.toByteArray(), fresh = true)
 
         override suspend fun write(path: String, bytes: ByteArray): SaveOutcome {
             writes++
             lastBytes = bytes
-            outlineRepository.text = bytes.decodeToString()
-            outlineRepository.revision = 6L
+            orgDocumentRepository.text = bytes.decodeToString()
+            orgDocumentRepository.revision = 6L
+            editorRepository.text = orgDocumentRepository.text
             return SaveOutcome.Saved(
                 SaveSuccess(path, FileFingerprint.of(bytes), revision = 6L, usedFallback = false),
             )
@@ -212,7 +211,6 @@ class OccurScreenTest {
         drawerStateRef = drawerState
         val scope = rememberCoroutineScope()
         val bufferState by registry.state.collectAsState()
-        val outlineGuard = remember { ScreenBackGuard() }
         val editorGuard = remember { ScreenBackGuard() }
         // S-041 FR-O9 (ред. M54 dogfood, T-242): hoisted panels/sheet как в AppRoot.
         var quickPanelOpen by remember { mutableStateOf(false) }
@@ -221,21 +219,13 @@ class OccurScreenTest {
         var findPanelOpen by remember { mutableStateOf(false) }
 
         LaunchedEffect(navState.top) {
-            when (val top = navState.top) {
-                is Screen.Outline -> registry.touch(top.path, BufferView.OUTLINE)
-                is Screen.Editor -> registry.touch(top.path, BufferView.EDITOR)
-                else -> Unit
-            }
+            (navState.top as? Screen.Editor)?.path?.let { registry.touch(it) }
             // Смена верхнего экрана закрывает панель поиска (паттерн AppRoot).
             findPanelOpen = false
         }
 
         val top = navState.top
-        val currentFilePath = when (top) {
-            is Screen.Outline -> top.path
-            is Screen.Editor -> top.path
-            else -> null
-        }
+        val currentFilePath = (top as? Screen.Editor)?.path
         val closeDrawer: () -> Unit = {
             scope.launch { drawerState.close() }
             Unit
@@ -265,12 +255,9 @@ class OccurScreenTest {
             navState = navState,
             signals = BackSignals(
                 drawerOpen = drawerState.targetValue == DrawerValue.Open,
-                outlineQuickPanelOpen = quickPanelOpen &&
-                    (top is Screen.Occur || top is Screen.Outline),
-                findPanelOpen = findPanelOpen &&
-                    (top is Screen.Occur || top is Screen.Outline || top is Screen.Editor),
+                quickPanelOpen = quickPanelOpen && top is Screen.Occur,
+                findPanelOpen = findPanelOpen && (top is Screen.Occur || top is Screen.Editor),
                 editorSaveConflict = editorGuard.active,
-                outlineNarrowingActive = outlineGuard.active,
             ),
             onCloseDrawer = closeDrawer,
             onCloseQuickPanel = closeQuickPanel,
@@ -278,7 +265,6 @@ class OccurScreenTest {
             onHandledByScreen = {
                 when (navState.top) {
                     is Screen.Editor -> editorGuard.requestBack()
-                    is Screen.Outline -> outlineGuard.requestBack()
                     else -> Unit
                 }
             },
@@ -296,8 +282,7 @@ class OccurScreenTest {
                     dirtyPaths = bufferState.dirtyPaths,
                     onBufferClick = { path ->
                         val current = navState.top
-                        val isCurrent = (current is Screen.Outline && current.path == path) ||
-                            (current is Screen.Editor && current.path == path) ||
+                        val isCurrent = (current is Screen.Editor && current.path == path) ||
                             (current is Screen.Occur && path == BufferListModel.OCCUR_PATH)
                         if (isCurrent) {
                             closeDrawer()
@@ -330,23 +315,6 @@ class OccurScreenTest {
                         Text("☰")
                     }
                 }
-                is Screen.Outline -> OutlineRoute(
-                    relativePath = screen.path,
-                    repository = outlineRepository,
-                    narrowingSession = session,
-                    bufferRegistry = registry,
-                    backGuard = outlineGuard,
-                    onBack = { navState = navState.pop() },
-                    onEdit = { navState = navState.push(Screen.Editor(screen.path)) },
-                    onOpenDrawer = openDrawer,
-                    initialStartLine = screen.initialStartLine,
-                    initialFocus = screen.initialFocus,
-                    findPanelOpen = findPanelOpen,
-                    onOpenFindPanel = openFindPanel,
-                    onCloseFindPanel = closeFindPanel,
-                    occurController = outlineOccur,
-                    onOpenOccur = { navState = navState.push(Screen.Occur) },
-                )
                 is Screen.Editor -> EditorRoute(
                     relativePath = screen.path,
                     repository = editorRepository,
@@ -357,6 +325,7 @@ class OccurScreenTest {
                     onBack = { navState = navState.pop() },
                     onOpenDrawer = openDrawer,
                     initialStartLine = screen.initialStartLine,
+                    initialFocus = screen.initialFocus,
                     findPanelOpen = findPanelOpen,
                     onOpenFindPanel = openFindPanel,
                     onCloseFindPanel = closeFindPanel,
@@ -365,7 +334,7 @@ class OccurScreenTest {
                 )
                 Screen.Occur -> OccurRoute(
                     registry = registry,
-                    repository = outlineRepository,
+                    repository = orgDocumentRepository,
                     onBack = { navState = navState.pop() },
                     onJump = { target -> navState = navState.push(target) },
                     onOpenDrawer = openDrawer,
@@ -411,21 +380,37 @@ class OccurScreenTest {
     // --- helpers -------------------------------------------------------------
 
     private fun setHarness(
-        initial: NavState = NavState.of(Screen.Agenda).push(Screen.Outline("home.org")),
+        initial: NavState = NavState.of(Screen.Agenda).push(Screen.Editor("home.org")),
         occurFileStore: OccurEditFileStore? = fileStore,
+        sourceText: String = orgDocumentRepository.text,
     ) {
         captureClicks = 0
         agendaClicks = 0
         clocktablePath = null
         projectRegex = null
+        editorRepository.text = sourceText
         composeRule.setContent { AndromacsTheme { Harness(initial, occurFileStore) } }
         composeRule.waitForIdle()
     }
 
-    private fun waitOutline() {
+    private fun setEditorHarness(
+        initial: NavState = NavState.of(Screen.Agenda).push(Screen.Editor("home.org")),
+        sourceText: String = editorRepository.text,
+    ) = setHarness(initial, sourceText = sourceText)
+
+    private fun waitEditor() {
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("outline-row-0").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    private fun assertJumpedToEditorLine(line: Int) {
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
+        }
+        val target = navStateRef?.top as? Screen.Editor
+        assertEquals(line, target?.initialStartLine)
+        assertEquals(false, target?.initialFocus)
     }
 
     private fun openDrawer() {
@@ -478,9 +463,9 @@ class OccurScreenTest {
     @Test
     fun outlineScan_showsListWithOneBasedNumbersAndHighlightedSpans() {
         setHarness()
-        waitOutline()
+        waitEditor()
 
-        runOccur(outlineOccur, "body")
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         composeRule.onNodeWithTag("occur-count").assertTextEquals(
@@ -512,17 +497,15 @@ class OccurScreenTest {
     @Test
     fun doubleTapMatch_jumpsScrollOnly_backReturnsToTheListInOneStep() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         // S-061 (T-353): одиночный тап ставит point, открытие — двойной.
         composeRule.onNodeWithTag("occur-match-3").performTouchInput { doubleClick() }
         // FR-O4 ред. M54 dogfood (T-242): the jump SCROLLS to the owner «Child»
         // (line 2) WITHOUT narrowing — the row is visible, the tree is intact.
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("outline-row-2").fetchSemanticsNodes().isNotEmpty()
-        }
+        assertJumpedToEditorLine(3)
         // No narrowing was applied (scroll-only, initialFocus=false): a focus
         // jump would have set the narrowing session focus to «Child».
         assertNull(session.current("home.org").focus)
@@ -535,20 +518,18 @@ class OccurScreenTest {
     }
 
     @Test
-    fun fullRoundTrip_originalOutlineKeepsItsCachedState() {
+    fun fullRoundTrip_originalEditorKeepsItsLiveBuffer() {
         // Task risk note: occur → прыжок → Назад → *Occur* → Назад →
         // исходный outline. The per-buffer cache (T-238) survives the jump
         // VM with its different key; the original screen comes back.
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         // S-061 (T-353): одиночный тап ставит point, открытие — двойной.
         composeRule.onNodeWithTag("occur-match-3").performTouchInput { doubleClick() }
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("outline-row-2").fetchSemanticsNodes().isNotEmpty()
-        }
+        assertJumpedToEditorLine(3)
         // FR-O4 ред.: scroll-only jump, no narrowing. Back 1: to *Occur*;
         // Back 2: to the original outline (one step each, no focus to cancel).
         assertNull(session.current("home.org").focus)
@@ -558,30 +539,30 @@ class OccurScreenTest {
         Espresso.pressBack()
         composeRule.waitForIdle()
 
-        waitOutline()
-        assertTrue(navStateRef?.top is Screen.Outline)
-        assertEquals(null, (navStateRef?.top as Screen.Outline).initialStartLine)
-        // The folding/scroll cache of the buffer is intact (FR-B5).
-        assertTrue(registry.outlineState("home.org") != null)
+        waitEditor()
+        assertTrue(navStateRef?.top is Screen.Editor)
+        assertEquals(null, (navStateRef?.top as Screen.Editor).initialStartLine)
+        // Editor-only: the same per-path VM remains registered after both returns.
+        assertTrue(registry.editor("home.org") != null)
     }
 
     @Test
     fun closeIcon_popsToTheSourceScreen() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         composeRule.onNodeWithTag("occur-close").performClick()
         composeRule.waitForIdle()
 
-        waitOutline()
+        waitEditor()
         assertNull(navStateRef?.stack?.lastOrNull { it is Screen.Occur })
     }
 
     @Test
     fun editorScan_jumpLandsTheCursorOnTheMatchLine_backReturns() {
-        setHarness(NavState.of(Screen.Agenda).push(Screen.Editor("home.org")))
+        setEditorHarness(NavState.of(Screen.Agenda).push(Screen.Editor("home.org")))
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
         }
@@ -619,7 +600,7 @@ class OccurScreenTest {
             OutlineFocus(title = "B", level = 1, startLine = 2),
             2..3,
         )
-        setHarness(NavState.of(Screen.Agenda).push(Screen.Editor("home.org")))
+        setEditorHarness(NavState.of(Screen.Agenda).push(Screen.Editor("home.org")))
         composeRule.waitUntil(5_000) { registry.editor("home.org") != null }
         composeRule.waitUntil(5_000) {
             registry.editor("home.org")?.narrowingState?.value?.isNarrowed == true
@@ -656,7 +637,7 @@ class OccurScreenTest {
             OutlineFocus(title = "B", level = 1, startLine = 1),
             1..2,
         )
-        setHarness(NavState.of(Screen.Agenda).push(Screen.Editor("home.org")))
+        setEditorHarness(NavState.of(Screen.Agenda).push(Screen.Editor("home.org")))
         composeRule.waitUntil(5_000) {
             registry.editor("home.org")?.narrowingState?.value?.window?.endExclusive == 3
         }
@@ -679,26 +660,26 @@ class OccurScreenTest {
     @Test
     fun invalidRegex_inlineError_previousResultsStayIntact() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         composeRule.onNodeWithTag("occur-close").performClick()
         composeRule.waitForIdle()
-        waitOutline()
+        waitEditor()
 
-        runOccur(outlineOccur, "[unclosed")
+        runOccur(editorOccur, "[unclosed")
 
         composeRule.onNodeWithTag("occur-input-error").assertIsDisplayed()
         // The scan never ran: the previous snapshot is intact, no navigation.
         assertEquals("body", registry.occur.value?.query)
-        waitOutline()
+        waitEditor()
     }
 
     @Test
     fun emptyQuery_runIsDisabled() {
         setHarness()
-        waitOutline()
-        composeRule.runOnUiThread { outlineOccur.open() }
+        waitEditor()
+        composeRule.runOnUiThread { editorOccur.open() }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("occur-input").performTextClearance()
@@ -708,8 +689,8 @@ class OccurScreenTest {
     @Test
     fun queryIsCappedAt256Characters() {
         setHarness()
-        waitOutline()
-        composeRule.runOnUiThread { outlineOccur.open() }
+        waitEditor()
+        composeRule.runOnUiThread { editorOccur.open() }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("occur-input").performTextClearance()
@@ -724,14 +705,14 @@ class OccurScreenTest {
     @Test
     fun dialogPrefillsTheLastSessionQuery() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         composeRule.onNodeWithTag("occur-close").performClick()
         composeRule.waitForIdle()
-        waitOutline()
+        waitEditor()
 
-        composeRule.runOnUiThread { outlineOccur.open() }
+        composeRule.runOnUiThread { editorOccur.open() }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("occur-input").assertTextContains("body", substring = true)
@@ -740,9 +721,9 @@ class OccurScreenTest {
     @Test
     fun noMatches_showsEmptyState() {
         setHarness()
-        waitOutline()
+        waitEditor()
 
-        runOccur(outlineOccur, "zzz-no-such-text")
+        runOccur(editorOccur, "zzz-no-such-text")
 
         composeRule.onNodeWithTag("occur-empty").assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.occur_empty)).assertIsDisplayed()
@@ -751,12 +732,12 @@ class OccurScreenTest {
     @Test
     fun killOccurFromDrawer_removesTheRowAndTheSnapshot() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         composeRule.onNodeWithTag("occur-close").performClick()
         composeRule.waitForIdle()
-        waitOutline()
+        waitEditor()
 
         openDrawer()
         composeRule.onNodeWithTag("drawer-buffer-occur").assertIsDisplayed()
@@ -771,8 +752,8 @@ class OccurScreenTest {
     @Test
     fun killOccurWhileItsScreenIsOnTop_popsToThePreviousScreen() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         // FR-O5: kill through the real drawer row while Occur is on top.
@@ -782,19 +763,19 @@ class OccurScreenTest {
         composeRule.waitForIdle()
 
         assertNull(registry.occur.value)
-        waitOutline()
+        waitEditor()
         assertTrue(navStateRef?.stack?.none { it is Screen.Occur } == true)
     }
 
     @Test
     fun tapOccurRowInDrawer_opensTheScreen_replacingTheFileTop() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         composeRule.onNodeWithTag("occur-close").performClick()
         composeRule.waitForIdle()
-        waitOutline()
+        waitEditor()
         val depth = navStateRef?.size
 
         openDrawer()
@@ -810,16 +791,16 @@ class OccurScreenTest {
     @Test
     fun staleBanner_showsAfterTheMirrorRevisionMoved() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         composeRule.onNodeWithTag("occur-stale").assertDoesNotExist()
         composeRule.onNodeWithTag("occur-close").performClick()
         composeRule.waitForIdle()
-        waitOutline()
+        waitEditor()
 
         // An external change moves the mirror revision (FR-O6).
-        outlineRepository.revision = 6L
+        orgDocumentRepository.revision = 6L
         openDrawer()
         composeRule.onNodeWithTag("drawer-buffer-occur").performClick()
         composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == false }
@@ -849,8 +830,8 @@ class OccurScreenTest {
     @Test
     fun occurAltX_opensThePalette() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         // S-060 (T-329): хост берёт фокус на входе; Alt+x — хук инъекции.
@@ -878,12 +859,12 @@ class OccurScreenTest {
     @Test
     fun occurCtrlV_scrollsAPage_altVBack_andClampsAtBothEnds() {
         // 60 «alpha row» строк: список не влезает в экран несколько раз.
-        outlineRepository.text = buildString {
+        orgDocumentRepository.text = buildString {
             for (i in 0 until 60) append("* A$i\nalpha row\n")
         }
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "row")
+        waitEditor()
+        runOccur(editorOccur, "row")
         waitOccurList()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("occur-match-1").fetchSemanticsNodes().isNotEmpty()
@@ -942,8 +923,8 @@ class OccurScreenTest {
     @Test
     fun occurFab_opensPaletteWithTheBufferCore() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         openOccurPalette()
@@ -961,8 +942,8 @@ class OccurScreenTest {
     @Test
     fun palette_showsAndDispatchesTheS049GlobalCommands() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         openOccurPalette()
@@ -1005,8 +986,8 @@ class OccurScreenTest {
     @Test
     fun occurMxKillBuffer_killsTheSlotAndPopsToTheSource() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         openOccurPalette()
@@ -1015,15 +996,15 @@ class OccurScreenTest {
 
         // FR-O5/O9: kill *Occur* удаляет снапшот; экран на вершине — pop.
         assertNull(registry.occur.value)
-        waitOutline()
+        waitEditor()
         assertTrue(navStateRef?.stack?.none { it is Screen.Occur } == true)
     }
 
     @Test
     fun occurMxListBuffers_opensTheDrawerWithOccurRowSelected() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         openOccurPalette()
@@ -1038,8 +1019,8 @@ class OccurScreenTest {
     @Test
     fun occurMxSwitchToBuffer_opensTheBufferSheet() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         openOccurPalette()
@@ -1053,8 +1034,8 @@ class OccurScreenTest {
     @Test
     fun occurHamburger_opensTheDrawer_occurRowIsCurrent() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         // FR-O9: ☰ в шапке Occur (тег drawer-open) открывает левую панель.
@@ -1066,8 +1047,8 @@ class OccurScreenTest {
     @Test
     fun occurRightSwipe_opensQuickMenu_backClosesItFirst() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         // FR-O9/FR-G3: свайп справа налево открывает правую панель (QUICK_OCCUR).
@@ -1097,8 +1078,8 @@ class OccurScreenTest {
     @Test
     fun occurLeftSwipe_withOpenQuickMenu_closesIt() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         composeRule.onNodeWithTag("occur-list").performTouchInput { swipeLeft() }
@@ -1120,7 +1101,7 @@ class OccurScreenTest {
         // is empty (the registry never persists it) — explained state.
         setHarness(
             NavState.of(Screen.Agenda)
-                .push(Screen.Outline("home.org"))
+                .push(Screen.Editor("home.org"))
                 .push(Screen.Occur),
         )
 
@@ -1168,8 +1149,8 @@ class OccurScreenTest {
     @Test
     fun occurRightPanel_findOpensPanelBelowList_fabNotCovered() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         openFindViaRightPanel()
@@ -1193,8 +1174,8 @@ class OccurScreenTest {
     @Test
     fun occurPalette_findCommandOpensThePanel() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         openOccurPalette()
@@ -1211,8 +1192,8 @@ class OccurScreenTest {
     @Test
     fun findQuery_counterDoubleHighlightAndCyclicNavigation() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         openFindViaRightPanel()
 
@@ -1250,8 +1231,8 @@ class OccurScreenTest {
     @Test
     fun findEmptyOrUnmatchedQuery_zeroZeroAndDisabledNavigation() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         openFindViaRightPanel()
 
@@ -1271,13 +1252,13 @@ class OccurScreenTest {
         // 30 «alpha» lines then 10 «beta» lines: occur «row» matches all 40,
         // find «beta» matches only the LAST ten rows — the first current match
         // (rowIndex 30) is far below the viewport, so the scroll is observable.
-        outlineRepository.text = buildString {
+        orgDocumentRepository.text = buildString {
             for (i in 0 until 30) append("* A$i\nalpha row\n")
             for (j in 0 until 10) append("* B$j\nbeta row\n")
         }
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "row")
+        waitEditor()
+        runOccur(editorOccur, "row")
         waitOccurList()
         openFindViaRightPanel()
 
@@ -1319,14 +1300,14 @@ class OccurScreenTest {
         // 30 alpha + 10 beta + 20 gamma: матчи «beta» — в СЕРЕДИНЕ списка, чтобы
         // строку можно было докрутить до 10% верха (у конца списка скролл
         // клампится и отступ недостижим).
-        outlineRepository.text = buildString {
+        orgDocumentRepository.text = buildString {
             for (i in 0 until 30) append("* A$i\nalpha row\n")
             for (j in 0 until 10) append("* B$j\nbeta row\n")
             for (k in 0 until 20) append("* C$k\ngamma row\n")
         }
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "row")
+        waitEditor()
+        runOccur(editorOccur, "row")
         waitOccurList()
         openFindViaRightPanel()
 
@@ -1380,13 +1361,13 @@ class OccurScreenTest {
         // T-262 круг 2 (dogfood): матч у КОНЦА списка *Occur* тоже встаёт на ~10%
         // верха — при открытой панели поиска список получает нижний отступ
         // ≈ viewport − gap (без него скролл клампился последней строкой).
-        outlineRepository.text = buildString {
+        orgDocumentRepository.text = buildString {
             for (i in 0 until 40) append("* A$i\nalpha row\n")
             append("* Z\nomega beta row\n")
         }
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "row")
+        waitEditor()
+        runOccur(editorOccur, "row")
         waitOccurList()
         openFindViaRightPanel()
 
@@ -1407,8 +1388,8 @@ class OccurScreenTest {
     @Test
     fun findClose_removesThePanelAndTheFindHighlight() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         openFindViaRightPanel()
         typeFindQuery("body")
@@ -1433,8 +1414,8 @@ class OccurScreenTest {
         // S-043 FR-5 (T-254): тумблер подстрока/regex + ошибка компиляции в
         // панель (счётчик 0/0, список цел).
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         openFindViaRightPanel()
         // Подстрока «b[od]dy» буквально не встречается → 0/0.
@@ -1460,8 +1441,8 @@ class OccurScreenTest {
     @Test
     fun newOccurSnapshot_recomputesFindAndResetsCurrentToFirst() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         openFindViaRightPanel()
         typeFindQuery("body")
@@ -1473,7 +1454,7 @@ class OccurScreenTest {
         // registry flow): the matches recomputed, the current reset to first.
         val replacement = OccurSnapshot(
             sourcePath = "home.org",
-            sourceView = BufferView.OUTLINE,
+            sourceView = BufferView.EDITOR,
             query = "body",
             matches = listOf(
                 OccurMatch(10, "body one", listOf(SearchHighlightSpan(0, 4))),
@@ -1496,8 +1477,8 @@ class OccurScreenTest {
         // S-058 FR-5/FR-7 (T-312): C-s открывает панель «Найти»; при фокусе в
         // её поле повторный C-s листает матч, C-g закрывает панель.
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         performKeyInput(KeyCode.S, ctrl = true)
         composeRule.waitForIdle()
@@ -1532,8 +1513,8 @@ class OccurScreenTest {
     @Test
     fun tapMatch_placesPointWithoutJumping() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         // Одиночный тап ставит point (S-061 FR-4) — прыжка НЕТ.
@@ -1551,8 +1532,8 @@ class OccurScreenTest {
     @Test
     fun motionKeys_movePointAcrossMatches() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         // point=0 — строка 0; n/p ходят по строкам буфера (S-061 FR-3).
@@ -1582,12 +1563,12 @@ class OccurScreenTest {
     fun pageClamp_pointFollowsVisibleRowsAndKeepsColumn() {
         // Ревью D-6: страницы клампят point к видимой строке (S-058 FR-3),
         // колонка сохраняется — страж через копию региона после C-v.
-        outlineRepository.text = buildString {
+        orgDocumentRepository.text = buildString {
             for (i in 0 until 40) append("* H$i\nbody row $i\n")
         }
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         repeat(5) { performKeyInput(KeyCode.F, ctrl = true) }
         repeat(2) { performKeyInput(KeyCode.V, ctrl = true) }
@@ -1610,24 +1591,22 @@ class OccurScreenTest {
     @Test
     fun ret_jumpsToTheMatchUnderPoint() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         performKeyInput(KeyCode.N)
         composeRule.waitForIdle()
         performKeyInput(KeyCode.ENTER)
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("outline-row-2").fetchSemanticsNodes().isNotEmpty()
-        }
+        assertJumpedToEditorLine(3)
         assertNull(session.current("home.org").focus)
     }
 
     @Test
     fun markRegionCopy_putsCharacterFragmentInTheSharedKillRing() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         // C-SPC + 4×C-f: регион «top » (4 СИМВОЛА, не строка).
@@ -1652,8 +1631,8 @@ class OccurScreenTest {
     @Test
     fun reverseRegionCopy_leavesPointAtCopyEnd() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         // Обратное выделение: point вперёд, mark назад — конец копии = mark.
@@ -1676,8 +1655,8 @@ class OccurScreenTest {
     fun emptyRegion_mwIsNoOp() {
         // S-059 §8: mark == point — M-w no-op (копии нет, баннер).
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         performKeyInput(KeyCode.SPACE, ctrl = true)
         performKeyInput(KeyCode.W, alt = true)
@@ -1712,8 +1691,8 @@ class OccurScreenTest {
     @Test
     fun editMode_eEnters_modelineAndHint() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         composeRule.onNodeWithTag("occur-edit-indicator").assertDoesNotExist()
 
@@ -1729,8 +1708,8 @@ class OccurScreenTest {
     @Test
     fun editMode_imeCommitInsertsAtPoint_dirtyMarkerAndCount() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
 
@@ -1747,8 +1726,8 @@ class OccurScreenTest {
     @Test
     fun editMode_hardwareBareLettersAreText_notMotions() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
 
@@ -1764,8 +1743,8 @@ class OccurScreenTest {
     @Test
     fun editMode_newlineTruncated_backspaceNoJoin() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
 
@@ -1798,8 +1777,8 @@ class OccurScreenTest {
     @Test
     fun editMode_motionChordsMovePoint_typingEditsSecondLine() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
 
@@ -1816,8 +1795,8 @@ class OccurScreenTest {
     @Test
     fun editMode_abortDiscardsAndExits() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
         performImeText("X")
@@ -1842,8 +1821,8 @@ class OccurScreenTest {
     @Test
     fun editMode_ctrlGKeepsModeAlive() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
         performImeText("X")
@@ -1877,17 +1856,25 @@ class OccurScreenTest {
     private fun editorBufferText(): String? =
         (registry.editor("home.org")?.state?.value as? EditorState.Loaded)?.buffer?.editableText()
 
+    /** File-only apply is reachable only after the live editor source is gone. */
+    private fun releaseEditorSource() {
+        composeRule.runOnUiThread { registry.editor("home.org")?.releaseBuffer() }
+        composeRule.waitForIdle()
+    }
+
     @Test
     fun editMode_ceaseWithoutAFileSource_refusesAndExits() {
         // T-368: буфера редактора нет, файловая цель не подключена — отказ
         // всего пакета («источник недоступен»), правки отброшены, не молча.
         setHarness(occurFileStore = null)
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
         performImeText("X")
         composeRule.waitForIdle()
+
+        releaseEditorSource()
 
         ceaseEdit()
 
@@ -1900,12 +1887,14 @@ class OccurScreenTest {
     @Test
     fun editMode_ceaseAppliesToTheFile_readOnlyWithTheSavedLines() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
         performImeText("X")
         composeRule.waitForIdle()
+
+        releaseEditorSource()
 
         ceaseEdit()
 
@@ -1923,7 +1912,7 @@ class OccurScreenTest {
         // The source (outline) shows the saved line after the write.
         composeRule.onNodeWithTag("occur-close").performClick()
         composeRule.waitForIdle()
-        waitOutline()
+        waitEditor()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodes(hasText("Xtop body", substring = true))
                 .fetchSemanticsNodes().isNotEmpty()
@@ -1932,7 +1921,7 @@ class OccurScreenTest {
 
     @Test
     fun editMode_ceaseAppliesToTheEditorBuffer_undoReturnsTheWholePackage() {
-        setHarness(NavState.of(Screen.Agenda).push(Screen.Editor("home.org")))
+        setEditorHarness(NavState.of(Screen.Agenda).push(Screen.Editor("home.org")))
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("editor-text").fetchSemanticsNodes().isNotEmpty()
         }
@@ -1974,16 +1963,18 @@ class OccurScreenTest {
     @Test
     fun editMode_ceaseRefusedWhenTheSourceChanged_rescansAndExits() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
         performImeText("X")
         composeRule.waitForIdle()
         // An external change moves the mirror revision — the stale token.
-        outlineRepository.revision = 6L
-        outlineRepository.text = "* Top\ntop body changed\n** Child\nchild body\n"
+        orgDocumentRepository.revision = 6L
+        orgDocumentRepository.text = "* Top\ntop body changed\n** Child\nchild body\n"
         composeRule.waitForIdle()
+
+        releaseEditorSource()
 
         ceaseEdit()
 
@@ -1999,8 +1990,8 @@ class OccurScreenTest {
     fun editMode_ceaseWithoutEdits_justExits() {
         // §8: «C-c C-c без dirty — просто выход».
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
 
@@ -2014,8 +2005,8 @@ class OccurScreenTest {
     @Test
     fun occurMx_editCommands_enterAbortAndWrongModeIsANoOp() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         // FR-1: the quartet is in the palette; occur-edit-mode enters.
@@ -2051,23 +2042,21 @@ class OccurScreenTest {
     @Test
     fun readOnly_mxGotoOccurrence_jumpsToTheSourceLine() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         // Point is on the first row («top body», line 1) → its owner «* Top».
         openOccurPalette()
         composeRule.onNodeWithTag("mx-item-occur-mode-goto-occurrence", useUnmergedTree = true).performClick()
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("outline-row-0").fetchSemanticsNodes().isNotEmpty()
-        }
+        assertJumpedToEditorLine(1)
         composeRule.onNodeWithTag("occur-count").assertDoesNotExist()
     }
 
     @Test
     fun editMode_findSearchesEditedText() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
         performImeText("X")
@@ -2089,8 +2078,8 @@ class OccurScreenTest {
     @Test
     fun editMode_mwCopiesEditedRegion() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
         performImeText("X")
@@ -2108,8 +2097,8 @@ class OccurScreenTest {
     @Test
     fun editMode_tapPlacesPointInsideLine_noJump() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
 
@@ -2136,8 +2125,8 @@ class OccurScreenTest {
     @Test
     fun readOnly_ctrlCCtrlCJumpsToOccurrence() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         // FR-1: C-c C-c в read-only — прыжок как RET (паритет Emacs).
@@ -2145,16 +2134,14 @@ class OccurScreenTest {
         composeRule.waitForIdle()
         performKeyInput(KeyCode.C, ctrl = true)
         performKeyInput(KeyCode.C, ctrl = true)
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("outline-row-2").fetchSemanticsNodes().isNotEmpty()
-        }
+        assertJumpedToEditorLine(3)
     }
 
     @Test
     fun readOnly_ctrlCUndefinedKey_prefixDies() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
 
         // C-c C-k в read-only — «undefined key» (T-313): ничего не происходит.
@@ -2170,8 +2157,8 @@ class OccurScreenTest {
     @Test
     fun editMode_newOccurWithDifferentQuery_discardsEdits() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
         performImeText("X")
@@ -2183,7 +2170,7 @@ class OccurScreenTest {
         // editor-маршрутах, не на экране *Occur*).
         val replacement = OccurSnapshot(
             sourcePath = "home.org",
-            sourceView = BufferView.OUTLINE,
+            sourceView = BufferView.EDITOR,
             query = "child",
             matches = listOf(OccurMatch(3, "child body", listOf(SearchHighlightSpan(0, 5)))),
             truncated = false,
@@ -2199,8 +2186,8 @@ class OccurScreenTest {
     @Test
     fun editMode_markClampsWhenLineShrinks() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
 
@@ -2223,8 +2210,8 @@ class OccurScreenTest {
     @Test
     fun editMode_cyrillicCtrlCommitsResolveCommands_bareCommitIsText() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
 
@@ -2236,6 +2223,8 @@ class OccurScreenTest {
         // ЙЦУКЕН-хорда через окно (спайк T-361): DOWN Ctrl → commit 'с' → UP.
         // C-c C-c — команда (apply), НЕ текст: окно модификаторов гасит
         // перехват; T-368 — пакет применён к файлу, режим закрыт.
+        releaseEditorSource()
+
         performCyrillicChord('с')
         performCyrillicChord('с')
         composeRule.waitForIdle()
@@ -2253,8 +2242,8 @@ class OccurScreenTest {
     @Test
     fun editMode_leaveAndReturn_discardsEdits() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
         performImeText("X")
@@ -2264,7 +2253,7 @@ class OccurScreenTest {
         // read-only occur с оригинальными текстами (снапшот тот же).
         composeRule.onNodeWithTag("occur-close").performClick()
         composeRule.waitForIdle()
-        waitOutline()
+        waitEditor()
         openDrawer()
         composeRule.onNodeWithTag("drawer-buffer-occur").performClick()
         composeRule.waitUntil(5_000) { drawerStateRef?.isOpen == false }
@@ -2287,13 +2276,13 @@ class OccurScreenTest {
         var writes = 0
 
         override suspend fun read(path: String): OccurFileSource? =
-            OccurFileSource(outlineRepository.text.toByteArray(), fresh = true)
+            OccurFileSource(orgDocumentRepository.text.toByteArray(), fresh = true)
 
         override suspend fun write(path: String, bytes: ByteArray): SaveOutcome {
             gate.await()
             writes++
-            outlineRepository.text = bytes.decodeToString()
-            outlineRepository.revision = 6L
+            orgDocumentRepository.text = bytes.decodeToString()
+            orgDocumentRepository.revision = 6L
             return SaveOutcome.Saved(
                 SaveSuccess(path, FileFingerprint.of(bytes), revision = 6L, usedFallback = false),
             )
@@ -2314,8 +2303,8 @@ class OccurScreenTest {
     @Test
     fun editMode_markAfterPointShiftsOnInsert_mwCopiesTheWholeLine() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
 
@@ -2335,8 +2324,8 @@ class OccurScreenTest {
     @Test
     fun editMode_abortKeepsPointOnTheEditedLine() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
 
@@ -2365,12 +2354,14 @@ class OccurScreenTest {
         val gate = CompletableDeferred<Unit>()
         val store = GatedFileStore(gate)
         setHarness(occurFileStore = store)
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
         performImeText("X")
         composeRule.waitForIdle()
+
+        releaseEditorSource()
 
         performKeyInput(KeyCode.C, ctrl = true)
         performKeyInput(KeyCode.C, ctrl = true)
@@ -2395,8 +2386,8 @@ class OccurScreenTest {
     @Test
     fun editMode_spansOfADirtyRowFollowTheEditedText() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         // Спаны снапшота: «body» = 4..8 в «top body».
         assertTrue(rowSpanRanges("occur-match-1").contains(4 until 8))
@@ -2420,8 +2411,8 @@ class OccurScreenTest {
     @Test
     fun editMode_abortAfterEditingARowAbove_keepsThePointColumn() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         enterEdit()
 
@@ -2448,7 +2439,7 @@ class OccurScreenTest {
     /** Снапшот из одной строки «a😀b» (a(0), high(1), low(2), b(3)). */
     private fun emojiSnapshot(): OccurSnapshot = OccurSnapshot(
         sourcePath = "home.org",
-        sourceView = BufferView.OUTLINE,
+        sourceView = BufferView.EDITOR,
         query = "b",
         matches = listOf(OccurMatch(1, "a\uD83D\uDE00b", listOf(SearchHighlightSpan(3, 4)))),
         truncated = false,
@@ -2458,8 +2449,8 @@ class OccurScreenTest {
     @Test
     fun editMode_cForwardStepsOverEmoji_delRemovesTheWholeCharacter() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         // Экран *Occur* открыт; снапшот заменён одной строкей «a😀b» (паттерн
         // newOccurSnapshot_recomputesFind…).
@@ -2480,8 +2471,8 @@ class OccurScreenTest {
     @Test
     fun editMode_cBackwardStepsOverEmoji_delRemovesTheCharacterBeforeIt() {
         setHarness()
-        waitOutline()
-        runOccur(outlineOccur, "body")
+        waitEditor()
+        runOccur(editorOccur, "body")
         waitOccurList()
         // Экран *Occur* открыт; снапшот заменён одной строкей «a😀b» (паттерн
         // newOccurSnapshot_recomputesFind…).
@@ -2542,11 +2533,11 @@ class OccurScreenTest {
         assertEquals(1000, scan.matches.size)
         assertFalse(scan.truncated)
 
-        outlineRepository = FakeOutlineRepository(lines.joinToString("\n") + "\n")
+        orgDocumentRepository = FakeOrgDocumentRepository(lines.joinToString("\n") + "\n")
         registry.setOccur(
             OccurSnapshot(
                 sourcePath = "home.org",
-                sourceView = BufferView.OUTLINE,
+                sourceView = BufferView.EDITOR,
                 query = "token",
                 matches = scan.matches,
                 truncated = scan.truncated,

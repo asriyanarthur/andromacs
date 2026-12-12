@@ -22,7 +22,7 @@ class BackRoutingTest {
     // §8, строка 1 — «Назад» при открытой панели закрывает её (M24).
     @Test
     fun drawerOpen_closesDrawerFirst() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"), Screen.Editor("inbox.org"))
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"), Screen.Editor("inbox.org"))
 
         assertEquals(
             BackOutcome.CloseDrawer,
@@ -31,7 +31,6 @@ class BackRoutingTest {
                 BackSignals(
                     drawerOpen = true,
                     editorDirty = true,
-                    outlineNarrowingActive = true,
                 ),
             ),
         )
@@ -41,7 +40,7 @@ class BackRoutingTest {
     // контекста экрана, pop и выхода — даже когда открыто всё сразу.
     @Test
     fun filterPanelOpen_closesPanelBeforeEverything() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"), Screen.Editor("inbox.org"))
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"), Screen.Editor("inbox.org"))
 
         assertEquals(
             BackOutcome.CloseFilterPanel,
@@ -51,7 +50,6 @@ class BackRoutingTest {
                     filterPanelOpen = true,
                     drawerOpen = true,
                     editorDirty = true,
-                    outlineNarrowingActive = true,
                 ),
             ),
         )
@@ -92,13 +90,13 @@ class BackRoutingTest {
     // верхнем экране выше повестки — стек не трогается.
     @Test
     fun filterPanelOpen_withDeepStack_doesNotPop() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"))
 
         assertEquals(
             BackOutcome.CloseFilterPanel,
             BackRouting.route(state, BackSignals(filterPanelOpen = true)),
         )
-        assertEquals(Screen.Outline("inbox.org"), state.top)
+        assertEquals(Screen.Editor("inbox.org"), state.top)
     }
 
     // §8, строка 2 — «Назад» на домашней повестке выходит из приложения.
@@ -130,27 +128,18 @@ class BackRoutingTest {
 
     @Test
     fun agendaOpenedFromFile_returnsToOutline() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"), Screen.Agenda)
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"), Screen.Agenda)
 
         assertEquals(BackOutcome.Pop, BackRouting.route(state))
-        assertEquals(Screen.Outline("inbox.org"), topAfterPop(state))
+        assertEquals(Screen.Editor("inbox.org"), topAfterPop(state))
     }
 
     // §8, строка 4 — outline с активным сужением: снять сужение, остаться (M21).
-    @Test
-    fun outlineWithNarrowing_isHandledByScreen() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
-
-        assertEquals(
-            BackOutcome.HandledByScreen,
-            BackRouting.route(state, BackSignals(outlineNarrowingActive = true)),
-        )
-    }
 
     // §8, строка 5 — outline без сужения: выйти из файла.
     @Test
     fun outlineWithoutNarrowing_popsToAgenda() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"))
 
         assertEquals(BackOutcome.Pop, BackRouting.route(state))
         assertEquals(Screen.Agenda, topAfterPop(state))
@@ -161,20 +150,20 @@ class BackRoutingTest {
     // через панель; диалог сохранения/выброса — только при явном kill.
     @Test
     fun editorDirty_popsWithoutDialog_bufferStaysAlive() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"), Screen.Editor("inbox.org"))
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"), Screen.Editor("inbox.org"))
 
         assertEquals(
             BackOutcome.Pop,
             BackRouting.route(state, BackSignals(editorDirty = true)),
         )
-        assertEquals(Screen.Outline("inbox.org"), topAfterPop(state))
+        assertEquals(Screen.Editor("inbox.org"), topAfterPop(state))
     }
 
     // S-041 FR-N2 (T-238): неразрешённый конфликт сохранения (T-030) по-прежнему
     // удерживает «Назад» — диалог требует явного выбора, экран под ним не снимается.
     @Test
     fun editorSaveConflict_isHandledByScreen() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"), Screen.Editor("inbox.org"))
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"), Screen.Editor("inbox.org"))
 
         assertEquals(
             BackOutcome.HandledByScreen,
@@ -213,10 +202,10 @@ class BackRoutingTest {
     // §8, строка 7 — editor без dirty: назад в outline.
     @Test
     fun editorClean_popsToOutline() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"), Screen.Editor("inbox.org"))
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"), Screen.Editor("inbox.org"))
 
         assertEquals(BackOutcome.Pop, BackRouting.route(state))
-        assertEquals(Screen.Outline("inbox.org"), topAfterPop(state))
+        assertEquals(Screen.Editor("inbox.org"), topAfterPop(state))
     }
 
     // §8, строка 8 — поиск: назад на экран-источник (M22) — повестка.
@@ -240,12 +229,12 @@ class BackRoutingTest {
     fun searchFromFile_popsToOutline() {
         val state = state(
             Screen.Agenda,
-            Screen.Outline("inbox.org"),
+            Screen.Editor("inbox.org"),
             Screen.Search(SearchOrigin.FILE, returnPath = "inbox.org"),
         )
 
         assertEquals(BackOutcome.Pop, BackRouting.route(state))
-        assertEquals(Screen.Outline("inbox.org"), topAfterPop(state))
+        assertEquals(Screen.Editor("inbox.org"), topAfterPop(state))
     }
 
     // §8, строка 9 — настройки: назад на предыдущий экран.
@@ -290,19 +279,10 @@ class BackRoutingTest {
     }
 
     // Контекстные сигналы не применяются к чужому верхнему экрану.
-    @Test
-    fun narrowingSignal_ignoredWhenTopIsNotOutline() {
-        val state = state(Screen.Agenda, Screen.Files)
-
-        assertEquals(
-            BackOutcome.Pop,
-            BackRouting.route(state, BackSignals(outlineNarrowingActive = true)),
-        )
-    }
 
     @Test
     fun dirtySignal_ignoredWhenTopIsNotEditor() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"))
 
         assertEquals(
             BackOutcome.Pop,
@@ -344,7 +324,7 @@ class BackRoutingTest {
     // Undo приоритетнее pop: повестка поверх глубокого стека остаётся на месте.
     @Test
     fun agendaUndoActive_withDeepStack_isHandledByScreenNotPop() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"), Screen.Agenda)
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"), Screen.Agenda)
 
         assertEquals(
             BackOutcome.HandledByScreen,
@@ -392,7 +372,7 @@ class BackRoutingTest {
     // Сигнал undo не применяется к чужому верхнему экрану.
     @Test
     fun agendaUndoSignal_ignoredWhenTopIsNotAgenda() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"))
 
         assertEquals(
             BackOutcome.Pop,
@@ -402,7 +382,7 @@ class BackRoutingTest {
 
     @Test
     fun agendaUndoSignal_onEditorTop_doesNotInterceptEditorContext() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"), Screen.Editor("inbox.org"))
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"), Screen.Editor("inbox.org"))
 
         // Конфликт сохранения удерживает «Назад» (ред. M54: dirty — уже нет).
         assertEquals(
@@ -434,16 +414,15 @@ class BackRoutingTest {
     // контекста экрана (pending/narrowing), pop и выхода.
     @Test
     fun quickPanelOpen_closesPanelBeforeDrawerContextPopExit() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"))
 
         assertEquals(
             BackOutcome.CloseQuickPanel,
             BackRouting.route(
                 state,
                 BackSignals(
-                    outlineQuickPanelOpen = true,
+                    quickPanelOpen = true,
                     drawerOpen = true,
-                    outlineNarrowingActive = true,
                 ),
             ),
         )
@@ -456,8 +435,8 @@ class BackRoutingTest {
         assertEquals(
             BackOutcome.CloseFilterPanel,
             BackRouting.route(
-                NavState.of(Screen.Outline("inbox.org")),
-                BackSignals(filterPanelOpen = true, outlineQuickPanelOpen = true),
+                NavState.of(Screen.Editor("inbox.org")),
+                BackSignals(filterPanelOpen = true, quickPanelOpen = true),
             ),
         )
     }
@@ -469,23 +448,20 @@ class BackRoutingTest {
         assertEquals(
             BackOutcome.CloseQuickPanel,
             BackRouting.route(
-                NavState.of(Screen.Outline("inbox.org")),
-                BackSignals(outlineQuickPanelOpen = true),
+                NavState.of(Screen.Editor("inbox.org")),
+                BackSignals(quickPanelOpen = true),
             ),
         )
     }
 
     // Панель приоритетнее сужения/pending (guard экрана не тронут).
     @Test
-    fun quickPanelOpen_beatsOutlineNarrowing() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+    fun quickPanelOpen_closesBeforeEditorPop() {
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"))
 
         assertEquals(
             BackOutcome.CloseQuickPanel,
-            BackRouting.route(
-                state,
-                BackSignals(outlineQuickPanelOpen = true, outlineNarrowingActive = true),
-            ),
+            BackRouting.route(state, BackSignals(quickPanelOpen = true)),
         )
     }
 
@@ -493,27 +469,21 @@ class BackRoutingTest {
     // закрывается и при глубоком стеке — стек не трогается.
     @Test
     fun quickPanelOpen_withDeepStack_doesNotPop() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"))
 
         assertEquals(
             BackOutcome.CloseQuickPanel,
-            BackRouting.route(state, BackSignals(outlineQuickPanelOpen = true)),
+            BackRouting.route(state, BackSignals(quickPanelOpen = true)),
         )
-        assertEquals(Screen.Outline("inbox.org"), state.top)
+        assertEquals(Screen.Editor("inbox.org"), state.top)
     }
 
     // Панель закрыта — обычный приоритет: сужение обрабатывает экран.
     @Test
-    fun quickPanelClosed_outlineWithNarrowing_isHandledByScreen() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+    fun quickPanelClosed_editorPopsWithoutOutlineNarrowingStep() {
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"))
 
-        assertEquals(
-            BackOutcome.HandledByScreen,
-            BackRouting.route(
-                state,
-                BackSignals(outlineQuickPanelOpen = false, outlineNarrowingActive = true),
-            ),
-        )
+        assertEquals(BackOutcome.Pop, BackRouting.route(state))
     }
 
     // Панель закрыта — приоритет снова у левого drawer (M24).
@@ -522,8 +492,8 @@ class BackRoutingTest {
         assertEquals(
             BackOutcome.CloseDrawer,
             BackRouting.route(
-                NavState.of(Screen.Outline("inbox.org")),
-                BackSignals(outlineQuickPanelOpen = false, drawerOpen = true),
+                NavState.of(Screen.Editor("inbox.org")),
+                BackSignals(quickPanelOpen = false, drawerOpen = true),
             ),
         )
     }
@@ -534,8 +504,8 @@ class BackRoutingTest {
         assertEquals(
             BackOutcome.ExitApp,
             BackRouting.route(
-                NavState.of(Screen.Outline("inbox.org")),
-                BackSignals(outlineQuickPanelOpen = false),
+                NavState.of(Screen.Editor("inbox.org")),
+                BackSignals(quickPanelOpen = false),
             ),
         )
     }
@@ -546,16 +516,13 @@ class BackRoutingTest {
     // pop и выхода — «Назад» закрывает её первой среди контекстных действий.
     @Test
     fun findPanelOpen_closesPanelBeforeContextPopExit() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"))
 
         assertEquals(
             BackOutcome.CloseFindPanel,
-            BackRouting.route(
-                state,
-                BackSignals(findPanelOpen = true, outlineNarrowingActive = true),
-            ),
+            BackRouting.route(state, BackSignals(findPanelOpen = true)),
         )
-        assertEquals(Screen.Outline("inbox.org"), state.top)
+        assertEquals(Screen.Editor("inbox.org"), state.top)
     }
 
     // Overlay-панели рисуются поверх поиска и закрываются первыми (матрица
@@ -565,7 +532,7 @@ class BackRoutingTest {
         assertEquals(
             BackOutcome.CloseDrawer,
             BackRouting.route(
-                NavState.of(Screen.Outline("inbox.org")),
+                NavState.of(Screen.Editor("inbox.org")),
                 BackSignals(drawerOpen = true, findPanelOpen = true),
             ),
         )
@@ -576,8 +543,8 @@ class BackRoutingTest {
         assertEquals(
             BackOutcome.CloseQuickPanel,
             BackRouting.route(
-                NavState.of(Screen.Outline("inbox.org")),
-                BackSignals(outlineQuickPanelOpen = true, findPanelOpen = true),
+                NavState.of(Screen.Editor("inbox.org")),
+                BackSignals(quickPanelOpen = true, findPanelOpen = true),
             ),
         )
     }
@@ -587,7 +554,7 @@ class BackRoutingTest {
         assertEquals(
             BackOutcome.CloseFilterPanel,
             BackRouting.route(
-                NavState.of(Screen.Outline("inbox.org")),
+                NavState.of(Screen.Editor("inbox.org")),
                 BackSignals(filterPanelOpen = true, findPanelOpen = true),
             ),
         )
@@ -600,7 +567,7 @@ class BackRoutingTest {
         assertEquals(
             BackOutcome.CloseFindPanel,
             BackRouting.route(
-                NavState.of(Screen.Outline("inbox.org")),
+                NavState.of(Screen.Editor("inbox.org")),
                 BackSignals(findPanelOpen = true),
             ),
         )
@@ -608,23 +575,14 @@ class BackRoutingTest {
 
     // Панель поиска выше сужения: первый «Назад» — панель, второй — сужение.
     @Test
-    fun findPanelOpen_beatsOutlineNarrowing() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+    fun findPanelOpen_closesThenEditorPopsWithoutExtraNarrowingStep() {
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"))
 
         assertEquals(
             BackOutcome.CloseFindPanel,
-            BackRouting.route(
-                state,
-                BackSignals(findPanelOpen = true, outlineNarrowingActive = true),
-            ),
+            BackRouting.route(state, BackSignals(findPanelOpen = true)),
         )
-        assertEquals(
-            BackOutcome.HandledByScreen,
-            BackRouting.route(
-                state,
-                BackSignals(findPanelOpen = false, outlineNarrowingActive = true),
-            ),
-        )
+        assertEquals(BackOutcome.Pop, BackRouting.route(state))
     }
 
     // Панель поиска выше конфликта сохранения редактора.
@@ -643,16 +601,10 @@ class BackRoutingTest {
 
     // Панель закрыта — обычный приоритет: сужение обрабатывает экран.
     @Test
-    fun findPanelClosed_outlineWithNarrowing_isHandledByScreen() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+    fun findPanelClosed_editorPops() {
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"))
 
-        assertEquals(
-            BackOutcome.HandledByScreen,
-            BackRouting.route(
-                state,
-                BackSignals(findPanelOpen = false, outlineNarrowingActive = true),
-            ),
-        )
+        assertEquals(BackOutcome.Pop, BackRouting.route(state))
     }
 
     // Панель закрыта, контекста нет — обычный pop/exit.
@@ -661,7 +613,7 @@ class BackRoutingTest {
         assertEquals(
             BackOutcome.ExitApp,
             BackRouting.route(
-                NavState.of(Screen.Outline("inbox.org")),
+                NavState.of(Screen.Editor("inbox.org")),
                 BackSignals(findPanelOpen = false),
             ),
         )

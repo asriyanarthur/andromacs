@@ -79,7 +79,7 @@ class EditorMxCommandsTest : EditorScreenTestBase() {
     }
 
     @Test
-    fun mxFab_opensPaletteWithTheFourteenEditorCommands() {
+    fun mxFab_paletteIncludesEditorOnlyCutoverCommands() {
         composeRule.setContent {
             AndromacsTheme {
                 EditorScreen(
@@ -99,8 +99,9 @@ class EditorMxCommandsTest : EditorScreenTestBase() {
         // каждый пункт проверяется fuzzy-фильтром по id (паттерн реального
         // использования, testing-flaky.md п.2); outline/agenda-команд нет вовсе.
         val editorIds = listOf(
-            "org-todo", "org-schedule", "org-deadline", "org-id-get-create",
-            "isearch-forward", "kill-buffer", "list-buffers", "occur",
+            "org-todo", "org-schedule", "org-deadline", "org-id-get-create", "org-cycle",
+            "isearch-forward", "kill-buffer", "list-buffers", "occur", "org-query",
+            "org-match-sparse-tree", "org-show-suball", "outline-hide-suball",
             "org-time-stamp", "save-buffer", "switch-to-buffer", "undo", "undo-redo", "widen",
         )
         editorIds.forEach { id ->
@@ -115,7 +116,6 @@ class EditorMxCommandsTest : EditorScreenTestBase() {
         composeRule.onNodeWithTag("mx-item-org-agenda-list").assertDoesNotExist()
         composeRule.onNodeWithTag("mx-item-org-capture").assertDoesNotExist()
         composeRule.onNodeWithTag("mx-item-org-refile").assertDoesNotExist()
-        composeRule.onNodeWithTag("mx-item-org-query").assertDoesNotExist()
     }
 
     @Test
@@ -381,6 +381,20 @@ class EditorMxCommandsTest : EditorScreenTestBase() {
                 .fetchSemanticsNodes().isEmpty()
         }
         composeRule.onNodeWithTag("editor-text").assertTextContains("one", substring = true)
+    }
+
+    @Test
+    fun mxCycle_temporarilyRefusesWithoutChangingTheBuffer() {
+        setRouteContent("* TODO Task\nBody\n")
+        val before = context.getString(R.string.editor_mx_not_ready)
+
+        openMxCommand("org-cycle")
+        composeRule.onNodeWithTag("mx-item-org-cycle", useUnmergedTree = true).performClick()
+
+        composeRule.onNodeWithTag("editor-mx-message").assertTextEquals(before)
+        composeRule.onNodeWithTag("editor-text").assertTextEquals("* TODO Task\nBody\n")
+        composeRule.onNodeWithTag("editor-status-flags", useUnmergedTree = true)
+            .assertTextEquals("-UUU:----F1")
     }
 
     @Test

@@ -28,8 +28,8 @@ import com.example.andromacs.feature.buffer.BufferView
 import com.example.andromacs.feature.buffer.OccurSnapshot
 import com.example.andromacs.feature.files.FileDrawerContent
 import com.example.andromacs.feature.files.FolderSetupState
-import com.example.andromacs.feature.outline.OutlineDocumentRepository
-import com.example.andromacs.feature.outline.OutlineLoadResult
+import com.example.andromacs.feature.editor.OrgDocumentRepository
+import com.example.andromacs.feature.editor.OrgDocumentLoadResult
 import com.example.andromacs.ui.navigation.DrawerHost
 import com.example.andromacs.ui.theme.AndromacsTheme
 import java.io.File
@@ -58,8 +58,8 @@ class OccurVisualTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
-    private class RevisionRepository(private val revision: Long) : OutlineDocumentRepository {
-        override suspend fun load(relativePath: String): OutlineLoadResult =
+    private class RevisionRepository(private val revision: Long) : OrgDocumentRepository {
+        override suspend fun load(relativePath: String): OrgDocumentLoadResult =
             error("not used by the visual capture")
 
         override suspend fun revision(relativePath: String): Long? = revision
@@ -67,7 +67,7 @@ class OccurVisualTest {
 
     private fun seedSnapshot(): OccurSnapshot = OccurSnapshot(
         sourcePath = "home.org",
-        sourceView = BufferView.OUTLINE,
+        sourceView = BufferView.EDITOR,
         query = "TODO .*проект",
         matches = listOf(
             OccurMatch(12, "* TODO Проект Alpha :работа:", listOf(SearchHighlightSpan(2, 6), SearchHighlightSpan(7, 13))),
@@ -263,8 +263,8 @@ class OccurVisualTest {
                         state = FolderSetupState.Loaded(folderUri = "content://test", files = drawerFiles),
                         currentPath = BufferListModel.OCCUR_PATH,
                         buffers = listOf(
-                            BufferEntry(BufferListModel.OCCUR_PATH, BufferView.OUTLINE),
-                            BufferEntry("home.org", BufferView.OUTLINE),
+                            BufferEntry(BufferListModel.OCCUR_PATH),
+                            BufferEntry("home.org"),
                         ),
                         onFileClick = {},
                         onRefresh = {},

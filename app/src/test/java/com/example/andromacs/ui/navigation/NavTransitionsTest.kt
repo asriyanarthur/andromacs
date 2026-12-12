@@ -36,19 +36,19 @@ class NavTransitionsTest {
 
     @Test
     fun agendaOverOutline_pushesAndBackReturnsToOutline() {
-        val state = state(Screen.Agenda, Screen.Outline("inbox.org"))
+        val state = state(Screen.Agenda, Screen.Editor("inbox.org"))
 
         val next = state.openAgenda()
 
         assertEquals(Screen.Agenda, next.top)
-        assertEquals(Screen.Outline("inbox.org"), next.pop().top)
+        assertEquals(Screen.Editor("inbox.org"), next.pop().top)
     }
 
     @Test
     fun agendaOverEditor_pushesAndBackReturnsToEditor() {
         val state = state(
             Screen.Agenda,
-            Screen.Outline("inbox.org"),
+            Screen.Editor("inbox.org"),
             Screen.Editor("inbox.org"),
         )
 
@@ -73,13 +73,13 @@ class NavTransitionsTest {
     fun agendaOverSearchOnOutline_dropsSearchAndReturnsToOutline() {
         val state = state(
             Screen.Agenda,
-            Screen.Outline("inbox.org"),
+            Screen.Editor("inbox.org"),
             Screen.Search(SearchOrigin.FILE, returnPath = "inbox.org"),
         )
 
         val next = state.openAgenda()
 
-        assertEquals(Screen.Outline("inbox.org"), next.pop().top)
+        assertEquals(Screen.Editor("inbox.org"), next.pop().top)
     }
 
     // Поиск открыт с повестки: после снятия поиска повестка уже наверху —

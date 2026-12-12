@@ -69,8 +69,6 @@ import com.example.andromacs.feature.editor.EditorLoadResult
 import com.example.andromacs.feature.editor.EditorRoute
 import com.example.andromacs.feature.editor.EditorSaveRepository
 import com.example.andromacs.feature.occur.OccurController
-import com.example.andromacs.feature.outline.OutlineScreen
-import com.example.andromacs.feature.outline.OutlineState
 import com.example.andromacs.feature.search.SearchScreen
 import com.example.andromacs.feature.search.SearchUiState
 import com.example.andromacs.feature.versions.VersionContentState
@@ -295,169 +293,6 @@ class KeysReviewReproTest {
             "контроль: страницы снимка начинаются с целой строки (срез: $cuts)",
             cuts.all { it <= 1 },
         )
-    }
-
-    // ======================================================================
-    // Outline: harness
-    // ======================================================================
-
-    private val outlineLines = listOf(
-        "* TODO Fix the door handle [#A] :home:chore:",
-        "SCHEDULED: <2026-03-01 Sun>",
-        "The handle keeps falling off.",
-        "** DONE Measure the screw size :home:",
-        "M4 x 30 mm.",
-        "* Проект :работа:",
-    )
-
-    private fun parseOutline(lines: List<String>): OrgDocument =
-        RustOrgParserEngine.parseText(
-            text = lines.joinToString("\n"),
-            path = "todo.org",
-            config = OrgParseConfig.DEFAULT,
-        )
-
-    @Composable
-    private fun OutlineHarness(document: OrgDocument, rawText: String, listState: LazyListState) {
-        AndromacsTheme {
-            val rows = remember(document) { OutlineTree.flatten(document.roots, emptySet()) }
-            var findOpen by remember { mutableStateOf(false) }
-            OutlineScreen(
-                relativePath = "todo.org",
-                state = OutlineState.Loaded(document, rawText),
-                rows = rows,
-                findPanelOpen = findOpen,
-                onOpenFindPanel = { findOpen = true },
-                onCloseFindPanel = { findOpen = false },
-                listState = listState,
-            )
-        }
-    }
-
-    private fun setOutline(
-        lines: List<String> = outlineLines,
-        listState: LazyListState = LazyListState(),
-    ): LazyListState {
-        composeRule.setContent { OutlineHarness(parseOutline(lines), lines.joinToString("\n"), listState) }
-        composeRule.waitForIdle()
-        return listState
-    }
-
-    private val longOutline: List<String> = (0 until 60).flatMap { listOf("* Headline $it", "body $it") }
-
-    // ---- D-2. C-s/C-r при открытой панели «Найти» не листают матчи -----------
-
-    @Test
-    fun d2_outline_ctrlS_withOpenFindPanel_stepsToTheNextMatch_ctrlR_back() {
-        // S-058 FR-5 + §8 («C-s при открытой панели — следующий/предыдущий
-        // матч»), T-312 п.1/AC-2/dogfood 6: повторный C-s при вводе — следующий
-        // матч, C-r — предыдущий. «home» в документе два раза.
-        setOutline()
-        performKeyInput(KeyCode.S, ctrl = true)
-        assertTrue("C-s открыл панель", waitTag("outline-find-bar"))
-        composeRule.onNodeWithTag("outline-find-input").performTextInput("home")
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("outline-find-count").assertTextEquals("1/2")
-
-        // Фокус в поле панели (как после набора запроса): повторный C-s.
-        pressOn("outline-find-input", Key.S, ctrl = true)
-        val afterCtrlS = textOf("outline-find-count")
-        assertTrue(
-            "D-2: повторный C-s при открытой панели «Найти» — следующий матч " +
-                "(S-058 §8, T-312 п.1); счётчик остался '$afterCtrlS'",
-            afterCtrlS == "2/2",
-        )
-        pressOn("outline-find-input", Key.S, ctrl = true)
-        // assertTextEquals(vararg) принимает только ожидаемые тексты: сообщение
-        // первым аргументом делало ожидание «два текста» (правка формы теста).
-        composeRule.onNodeWithTag("outline-find-count").assertTextEquals("1/2") // заворот на первый матч
-        pressOn("outline-find-input", Key.R, ctrl = true)
-        composeRule.onNodeWithTag("outline-find-count").assertTextEquals("2/2") // C-r — предыдущий матч
-    }
-
-    // ---- D-9. Страница списка: исторический snap-страж, ред. T-379 ---------
-
-    @Test
-    fun d9_outline_afterPage_movesForwardWithoutSnapBack() {
-        // T-379 отменил snapPageEdge и старое требование «верхняя строка всегда
-        // целая»: страница — прямой tween, верхняя строка может быть срезана как
-        // нижняя в Emacs. Актуальный инвариант — монотонное движение вперёд без
-        // возвратов. Не требуем выравнивание offset, отменённое владельцем.
-        val listState = setOutline(longOutline)
-        val firstIndices = mutableListOf<Int>()
-        val report = StringBuilder()
-        repeat(6) {
-            performKeyInput(KeyCode.V, ctrl = true)
-            settleScroll()
-            composeRule.runOnIdle {
-                val first = listState.layoutInfo.visibleItemsInfo.first()
-                firstIndices += first.index
-                report.append("C-v: first=#${first.index} offset=${first.offset}px; ")
-            }
-        }
-        assertTrue(
-            "D-9 ред. T-379: серия C-v движется только вперёд, без snap-back. $report",
-            firstIndices.zipWithNext().all { (before, after) -> after >= before } &&
-                firstIndices.last() > firstIndices.first(),
-        )
-    }
-
-    // ---- D-10. Клавиши read-only экрана: до тапа и после C-g слой жив -------
-
-    // OQ-055 закрыт (S-060, решение владельца — единый слой ввода P-006):
-    // KeyHostView берёт фокус на входе программно (спайк T-325: IME-привязка
-    // без show()), аппаратные клавиши работают от входа; тап нужен только
-    // ЭКРАННОЙ клавиатуре (P-003). Прежний @Ignore снят в T-329.
-    @Test
-    fun d10_outline_hardwareCtrlV_beforeAnyTap_scrollsTheList() {
-        // S-058 FR-2 / S-060: аппаратные клавиши работают с входа на экран,
-        // без предварительного тапа (тап — только для экранной клавиатуры).
-        // Свидетельство «без тапа» — фокус хоста на входе: аппаратное
-        // key-событие идёт в окно и достаётся сфокусированному View.
-        val listState = setOutline(longOutline)
-        composeRule.waitForIdle()
-        composeRule.assertHostFocused("outline-key-host")
-        performKeyInput(KeyCode.V, ctrl = true)
-        composeRule.waitForIdle()
-        assertTrue(
-            "D-10: аппаратный C-v работает до первого тапа (фокус хоста на входе); " +
-                "firstVisibleItemIndex=${listState.firstVisibleItemIndex}",
-            listState.firstVisibleItemIndex > 0,
-        )
-    }
-
-    @Test
-    fun d10_outline_hardwareCtrlS_afterCtrlG_reopensThePanel() {
-        // T-312 п.1: «C-s при закрытой панели — открыть»; цель §2 — аппаратная
-        // клавиатура с той же семантикой. После C-g (панель закрыта) следующий
-        // аппаратный C-s обязан открыть панель снова — без лишнего тапа.
-        setOutline()
-        performKeyInput(KeyCode.S, ctrl = true)
-        assertTrue(waitTag("outline-find-bar"))
-        composeRule.onNodeWithTag("outline-find-input").performTextInput("home")
-        pressOn("outline-find-input", Key.G, ctrl = true)
-        assertTrue("C-g закрыл панель", !exists("outline-find-bar"))
-
-        // Фокус вернулся хосту (эффект T-329) — C-s снова открывает панель.
-        composeRule.waitForIdle()
-        composeRule.assertHostFocused("outline-key-host")
-        performKeyInput(KeyCode.S, ctrl = true)
-        assertTrue(
-            "D-10: аппаратный C-s при закрытой панели снова её открывает (T-312 п.1)",
-            waitTag("outline-find-bar", 2_000),
-        )
-    }
-
-    /** Опорная точка: системная вставка C-v в поле панели работает в тестовом хосте. */
-    @Test
-    fun control_outline_ctrlV_inFindInput_pastes() {
-        setOutline()
-        performKeyInput(KeyCode.S, ctrl = true)
-        assertTrue(waitTag("outline-find-bar"))
-        composeRule.onNodeWithTag("outline-find-input").performClick()
-        setClipboard("zzq")
-        pressOn("outline-find-input", Key.V, ctrl = true)
-        composeRule.onNodeWithTag("outline-find-input").assertTextContains("zzq", substring = true)
     }
 
     // ======================================================================
@@ -891,22 +726,6 @@ class KeysReviewReproTest {
             (if (exists(countTag)) textOf(countTag) else "<нет: запрос пуст>")
     }
 
-    @Test
-    fun d14_outline_ctrlS_typingRightAfterGoesIntoTheFindQuery() {
-        // S-058 §4.2: «Outline → C-s: открывается панель «Найти»; повтор —
-        // следующий матч»; T-312 dogfood 6: «Ctrl+s открывает «Найти», ещё
-        // Ctrl+s при вводе — следующий матч». Набранный сразу после C-s текст
-        // обязан попадать в запрос (панель isearch принимает фокус — как в
-        // повестке и на снимке версии), а не пропадать в скрытом держателе.
-        setOutline()
-        performKeyInput(KeyCode.S, ctrl = true)
-        assertTrue("C-s открыл панель", waitTag("outline-find-bar"))
-        val outcome = typeIntoFocusedField("outline-find-count", "outline-find-input", "door")
-        assertTrue(
-            "D-14 (outline): после C-s фокус — в поле панели, набранный запрос попадает в него; $outcome",
-            outcome.contains("панель=true") && outcome.endsWith("счётчик=1/1"),
-        )
-    }
 
     @Test
     fun d14_clocktable_ctrlS_typingRightAfterGoesIntoTheFindQuery() {

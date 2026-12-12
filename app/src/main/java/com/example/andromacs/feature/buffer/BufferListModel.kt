@@ -1,8 +1,7 @@
 package com.example.andromacs.feature.buffer
 
-/** Where a file buffer opens when it is switched to (S-041 FR-B1). */
+/** Provenance of an occur scan; editor-only after S-066. */
 enum class BufferView {
-    OUTLINE,
     EDITOR,
 }
 
@@ -10,12 +9,10 @@ enum class BufferView {
  * One buffer of the session registry (S-041 FR-B1).
  *
  * @property path registry path; [BufferListModel.OCCUR_PATH] for the special
- *   `*Occur*` buffer (its [lastView] is irrelevant — the row opens
- *   `Screen.Occur`), [BufferListModel.CLOCKTABLE_PATH] for `*Clocktable*`
- *   (opens `Screen.Clocktable`, S-045 FR-C2.2).
- * @property lastView view to restore on `switch-to-buffer` (FR-B3).
+ *   `*Occur*` buffer, [BufferListModel.CLOCKTABLE_PATH] for `*Clocktable*`.
+ *   Every non-special path opens in Screen.Editor (S-066); no view is stored.
  */
-data class BufferEntry(val path: String, val lastView: BufferView)
+data class BufferEntry(val path: String)
 
 /**
  * Pure MRU model of the buffer list (S-041 FR-B1, TC-2, T-237).
@@ -53,15 +50,11 @@ class BufferListModel(private val capacity: Int = DEFAULT_CAPACITY) {
     /** True while the special `*Clocktable*` buffer is alive (S-045 FR-C2.2). */
     val hasClocktable: Boolean get() = mru.any { it.path == CLOCKTABLE_PATH }
 
-    /**
-     * Opens [path] in [view]: an existing buffer moves to the front and updates
-     * its [BufferEntry.lastView], a new one is added to the front and then
-     * [evictOverflow] runs (FR-B1).
-     */
-    fun touch(path: String, view: BufferView) {
+    /** Opens/switches [path] in the editor and moves it to the MRU front. */
+    fun touch(path: String) {
         val index = mru.indexOfFirst { it.path == path }
         if (index >= 0) mru.removeAt(index)
-        mru.add(0, BufferEntry(path, view))
+        mru.add(0, BufferEntry(path))
         if (index < 0) evictOverflow()
     }
 
@@ -115,7 +108,7 @@ class BufferListModel(private val capacity: Int = DEFAULT_CAPACITY) {
         }
         val index = mru.indexOfFirst { it.path == path }
         if (index >= 0) mru.removeAt(index)
-        mru.add(0, BufferEntry(path, BufferView.OUTLINE))
+        mru.add(0, BufferEntry(path))
     }
 
     /**

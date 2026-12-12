@@ -43,9 +43,10 @@ import com.example.andromacs.core.logging.AppLog
 import com.example.andromacs.core.logging.EventKind
 import com.example.andromacs.core.parser.OccurMatch
 import com.example.andromacs.core.parser.OrgTodoKeywords
+import com.example.andromacs.core.parser.OutlineFocus
 import com.example.andromacs.core.parser.TodoKeywordSet
 import com.example.andromacs.feature.buffer.BufferRegistry
-import com.example.andromacs.feature.outline.NarrowingSession
+import com.example.andromacs.feature.editor.NarrowingSession
 import com.example.andromacs.ui.edit.KillRing
 import com.example.andromacs.ui.edit.Region
 import java.time.LocalDate
@@ -206,6 +207,7 @@ class EditorViewModel(
     private val saveRepository: EditorSaveRepository,
     private val narrowingSession: NarrowingSession = NarrowingSession(),
     private val initialStartLine: Int? = null,
+    private val initialFocus: Boolean = false,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     /**
      * Session buffer registry (S-041 FR-B6, T-238): when present, every buffer
@@ -439,6 +441,17 @@ class EditorViewModel(
      */
     private var pendingJumpLine: Int? = null
 
+    /** True only for jumpToLine while Loading; route navigation owns/clears its own pending jump. */
+    private var pendingJumpFromExplicitRequest = false
+
+    /** Opening intent is consumed per target; widen/reload never silently re-narrows. */
+    private var initialFocusApplied = false
+    private var initialFocusLine: Int? = null
+    private var pendingInitialFocusLine: Int? = null
+
+    /** Per-path value survives route disposal; ordinary remember would not. */
+    private var lastRefreshKey = 0
+
     val isDirty: Boolean
         get() = (_state.value as? EditorState.Loaded)?.buffer?.isDirty == true
 
@@ -496,6 +509,7 @@ class EditorViewModel(
                     // load wins over the constructor start line.
                     pendingJumpLine?.let { jump ->
                         pendingJumpLine = null
+                        pendingJumpFromExplicitRequest = false
                         applyJump(result.buffer, jump)
                     }
                     // S-041 FR-B5 (T-238): remember the revision for the
@@ -504,6 +518,13 @@ class EditorViewModel(
                         repository.revision(relativePath)
                     }
                     publishEdited(result.buffer)
+                    val pendingFocus = pendingInitialFocusLine
+                    if (pendingFocus != null) {
+                        pendingInitialFocusLine = null
+                        applyInitialFocus(pendingFocus, requestedFocus = true)
+                    } else {
+                        applyInitialFocus()
+                    }
                 }
 
                 is EditorLoadResult.Failure ->
@@ -534,13 +555,32 @@ class EditorViewModel(
      * [NarrowingSession] on every entry (see [applySessionNarrowing]); the
      * focus is not a first-load-only property.
      */
-    fun loadOnEnter(startLine: Int? = null) {
+    fun loadOnEnter(
+        startLine: Int? = null,
+        refreshKey: Int = 0,
+        initialFocus: Boolean = false,
+    ) {
+        val forceCleanReload = refreshKey != lastRefreshKey
+        lastRefreshKey = refreshKey
         val loaded = _state.value as? EditorState.Loaded
         if (loaded == null) {
-            if (startLine != null) pendingJumpLine = startLine
+            if (startLine != null) {
+                pendingJumpLine = startLine
+                pendingJumpFromExplicitRequest = false
+            } else if (!pendingJumpFromExplicitRequest) {
+                pendingJumpLine = null
+            }
+            pendingInitialFocusLine = if (initialFocus) startLine else null
+            if (!initialFocus && initialStartLine != null) {
+                // A different ordinary-open navigation consumes the old one-shot
+                // constructor intent instead of replaying it after a failed load.
+                initialFocusApplied = true
+                initialFocusLine = initialStartLine
+            }
             load()
             return
         }
+        if (initialFocus && startLine != null) applyInitialFocus(startLine, requestedFocus = true)
         // S-017 FR-3 (T-278): the outline focus may have changed while this VM
         // stayed alive (T-238 re-entry). Every entry re-applies the session
         // narrowing, not only the first buffer load; the buffer itself stays
@@ -551,9 +591,16 @@ class EditorViewModel(
             return
         }
         viewModelScope.launch {
-            val revision = withContext(ioDispatcher) { repository.revision(relativePath) }
-            if (revision != null && revision != loadedRevision) {
+            val revision = if (forceCleanReload) {
+                null
+            } else {
+                withContext(ioDispatcher) { repository.revision(relativePath) }
+            }
+            // Known writes from Refile/Properties/version restore force a CLEAN
+            // reload; dirty content always wins and is never discarded.
+            if (forceCleanReload || (revision != null && revision != loadedRevision)) {
                 if (startLine != null) pendingJumpLine = startLine
+                if (initialFocus && startLine != null) pendingInitialFocusLine = startLine
                 load()
             } else if (startLine != null) {
                 applyJump(loaded.buffer, startLine)
@@ -572,6 +619,7 @@ class EditorViewModel(
         val loaded = _state.value as? EditorState.Loaded
         if (loaded == null) {
             pendingJumpLine = line
+            pendingJumpFromExplicitRequest = true
             return
         }
         applyJump(loaded.buffer, line)
@@ -596,6 +644,23 @@ class EditorViewModel(
         selectionEnd = offset
         selectionToken++
         _selectionRequest.value = EditorSelectionRequest(offset, offset, selectionToken)
+    }
+
+    /** Applies the one-shot opening focus only to an exact headline line. */
+    private fun applyInitialFocus(
+        requestedLine: Int? = initialStartLine,
+        requestedFocus: Boolean = initialFocus,
+    ) {
+        if (!requestedFocus) return
+        val line = requestedLine ?: return
+        if (initialFocusApplied && initialFocusLine == line) return
+        val buffer = (_state.value as? EditorState.Loaded)?.buffer ?: return
+        if (line !in 0 until buffer.lineCount) return
+        if (HeadingAtCursor.find(buffer, line) != line) return
+        if (mxNarrowToSubtree(motionDocument(buffer).lineStartOffset(line))) {
+            initialFocusApplied = true
+            initialFocusLine = line
+        }
     }
 
     /**
@@ -645,6 +710,10 @@ class EditorViewModel(
         windowShiftCount = 0
         loadedRevision = null
         pendingJumpLine = null
+        pendingJumpFromExplicitRequest = false
+        pendingInitialFocusLine = null
+        initialFocusApplied = false
+        initialFocusLine = null
         selectionStart = 0
         selectionEnd = 0
         _windowState.value = EditorWindowState()
@@ -1369,9 +1438,8 @@ class EditorViewModel(
      * NOT modified (Emacs narrowing is a view operation); [widen]/[showWholeFile]
      * returns to the whole file. `false` when there is no headline.
      *
-     * The narrowing is local to the editor session: it deliberately does not
-     * write [NarrowingSession] focus, because the command acts on the raw
-     * buffer cursor and must not change the outline filter as a side effect.
+     * Editor-only (S-066): the native target also updates [NarrowingSession], so
+     * the same per-path focus survives re-entry; any sparse filter is preserved.
      */
     fun mxNarrowToSubtree(absoluteCursorOffset: Int): Boolean {
         val loaded = _state.value as? EditorState.Loaded ?: return false
@@ -1379,13 +1447,17 @@ class EditorViewModel(
         val line = mxHeadingLine(absoluteCursorOffset) ?: return false
         val target = mxPropertiesTarget(buffer, line)
         if (target.endLineExclusive <= target.startLine) return false
+        val level = MX_HEADLINE.find(buffer[line])?.groupValues?.get(1)?.length ?: return false
+        val title = mxHeadlineTitle(buffer[line])
         val window = EditorWindow(target.startLine, target.endLineExclusive)
         // S-064 FR-6: изменение narrowing — выход из mc-режима.
         mcExit()
-        _narrowing.value = EditorNarrowingState(
-            window = window,
-            title = mxHeadlineTitle(buffer[line]),
+        narrowingSession.setFocus(
+            relativePath,
+            OutlineFocus(title = title, level = level, startLine = line),
+            target.startLine until target.endLineExclusive,
         )
+        _narrowing.value = EditorNarrowingState(window = window, title = title)
         applyNarrowingBounds(window)
         AppLog.event(
             "ui.editor.narrow_subtree",
@@ -3836,7 +3908,7 @@ class EditorViewModel(
     /**
      * Resolves the session focus into a window for [buffer] (S-017 FR-3/FR-4).
      *
-     * [com.example.andromacs.feature.outline.FileNarrowing.focusRange] is an
+     * [com.example.andromacs.feature.editor.FileNarrowing.focusRange] is an
      * inclusive [IntRange] (`startLine until endLine` from the outline), while
      * [EditorWindow] is half-open, hence `last + 1`. An out-of-bounds range
      * yields the whole file plus the "focus not found" explanation; a range
@@ -4031,6 +4103,7 @@ class EditorViewModel(
             saveRepository: EditorSaveRepository,
             narrowingSession: NarrowingSession = NarrowingSession(),
             initialStartLine: Int? = null,
+            initialFocus: Boolean = false,
             bufferRegistry: BufferRegistry? = null,
             killRing: KillRing = KillRing(),
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
@@ -4045,6 +4118,7 @@ class EditorViewModel(
                     saveRepository = saveRepository,
                     narrowingSession = narrowingSession,
                     initialStartLine = initialStartLine,
+                    initialFocus = initialFocus,
                     bufferRegistry = bufferRegistry,
                     killRing = killRing,
                 ) as T

@@ -101,20 +101,10 @@ name: "95 История версий: автокоммит правки, про
     timeout: 20000
 - tapOn: '(?s).*versions\.org.*'
 - extendedWaitUntil:
-    visible: "Редактировать"
+    visible:
+      id: "editor-text"
     timeout: 30000
 # Outline показывает raw-текст строки (S-033 FR-D1) — исходный маркер виден.
-- extendedWaitUntil:
-    visible: '(?s).*VERSIONS-BASELINE-MARKER.*'
-    timeout: 20000
-
-# 2. Правка: маркер правки печатается в НАЧАЛО буфера. Фикстура начинается с
-# заголовка (без `#+`-строк), поэтому точка 50%,20% попадает в первую секцию:
-# и заголовок, и его тело отрисовываются в outline (проверяется ниже).
-# 14% во флоу 92 приходилось вне поля, 18% — подтверждённое попадание (T-186).
-# S-043 FR-9 (T-255): «Редактировать» — иконка ✎ (testTag outline-edit-action).
-- tapOn:
-    id: "outline-edit-action"
 - extendedWaitUntil:
     visible: '(?s).*VERSIONS-BASELINE-MARKER.*'
     timeout: 30000
@@ -127,24 +117,25 @@ name: "95 История версий: автокоммит правки, про
 - extendedWaitUntil:
     visible: ".*Сохранено.*"
     timeout: 30000
-# hideKeyboard (=BACK) гасит только IME; следующий back — редактор → outline
-# (буфер после save чист, discard-диалога нет; T-164).
-- hideKeyboard
-- back
+# Editor-only: после save Back возвращает экран «Файлы» напрямую, без Outline.
+# Если IME открыт, первый Back гасит его; повтор останавливается на «Файлах».
+- repeat:
+    times: 2
+    while:
+      visible:
+        id: "editor-text"
+    commands:
+      - back
 - extendedWaitUntil:
-    visible: "Редактировать"
+    visible: "Agenda: .*"
     timeout: 30000
-# Outline перечитал файл (LaunchedEffect при возврате) — правка на месте.
-- extendedWaitUntil:
-    visible: '(?s).*VERSIONS-EDITED-MARKER.*'
-    timeout: 20000
 
 # 3. Коммит: экран «Файлы» → «Обновить» = синк зеркала → onSynced →
 # commitAll("sync") (FR-C). Ждём, пока список файлов пересканируется
 # («Файлов .org: N» есть только в состоянии Loaded) и пока приложение
 # перерисует экран — этого времени коммиту (десятки мс) хватает с запасом.
-# T-249 (S-043 FR-13): «☰» повестки убран — drawer открывается свайпом
-# (паттерн флоу 70; старт не у края — системный жест «Назад»).
+# Файл был открыт новой веткой от домашнего экрана, поэтому Back вернул Agenda;
+# открываем drawer → «Папка» → «Обновить». Outline нигде не появляется.
 - swipe:
     start: "10%, 50%"
     end: "90%, 50%"
@@ -167,7 +158,8 @@ name: "95 История версий: автокоммит правки, про
     timeout: 20000
 - tapOn: '(?s).*versions\.org.*'
 - extendedWaitUntil:
-    visible: "Редактировать"
+    visible:
+      id: "editor-text"
     timeout: 30000
 
 # 4. M-x → org-version-history → «История версий» (S-035 FR-E; S-043 FR-9/T-255:
@@ -226,10 +218,10 @@ name: "95 История версий: автокоммит правки, про
 - tapOn: "Восстановить"
 
 # 7. После успешного восстановления приложение само закрывает экран версии и
-# список и возвращается в outline (✎ «Редактировать» — маркер загруженного
-# outline, S-043 FR-9/T-255), обновляя документ (T-194: pop().pop() + refresh).
+# список и возвращается прямо в Editor, обновляя буфер (pop().pop() + refresh).
 - extendedWaitUntil:
-    visible: "Редактировать"
+    visible:
+      id: "editor-text"
     timeout: 45000
 # Текст файла снова исходный: маркер правки исчез, BASELINE на месте.
 - extendedWaitUntil:

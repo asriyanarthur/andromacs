@@ -77,10 +77,9 @@ import com.example.andromacs.feature.editor.EditorDocumentRepository
 import com.example.andromacs.feature.editor.EditorSaveRepository
 import com.example.andromacs.feature.editor.MirrorEditorDocumentRepository
 import com.example.andromacs.feature.links.IdLinkRepository
-import com.example.andromacs.feature.outline.FoldingStateStore
-import com.example.andromacs.feature.outline.MirrorOutlineDocumentRepository
-import com.example.andromacs.feature.outline.NarrowingSession
-import com.example.andromacs.feature.outline.OutlineDocumentRepository
+import com.example.andromacs.feature.editor.MirrorOrgDocumentRepository
+import com.example.andromacs.feature.editor.NarrowingSession
+import com.example.andromacs.feature.editor.OrgDocumentRepository
 import com.example.andromacs.feature.occur.MirrorOccurEditFileStore
 import com.example.andromacs.feature.occur.OccurEditFileStore
 import com.example.andromacs.feature.properties.MirrorPropertiesRepository
@@ -175,27 +174,6 @@ class AppContainer(context: Context) {
 
     /** Private mirror under `filesDir/mirror` (S-003); created on first use from T-017. */
     val mirrorStore: MirrorStore by lazy { AndroidMirrorStore.create(appContext) }
-
-    /** Cross-session folding snapshot store (S-046, T-264): the app-private
-     * `filesDir/andromacs-folding.el` file, GC'ed against live mirror paths
-     * (FR-6). One instance per container; per-path snapshots inside it. */
-    val foldingStore: FoldingStateStore by lazy {
-        FoldingStateStore(
-            file = File(appContext.filesDir, FoldingStateStore.FILE_NAME),
-            livePaths = { liveMirrorPaths() },
-            scope = applicationScope,
-        )
-    }
-
-    /** FR-6 GC source for [foldingStore]: every live mirror file key
-     * (root-relative `<key>`, e.g. "notes.org"; S-003 layout is
-     * `mirror/<rootIdDir>/<key>`, MirrorStore.kt:28) as the STORE KEY space.
-     * [MirrorStore.listRelativeFiles] returns exactly these keys but per single
-     * rootId, so the one-per-app store walks the mirror base and strips the
-     * first path segment instead of guessing rootId hashes (works across all
-     * roots and hashed dir names). Keys whose mirror file was deleted fall out
-     * of the snapshot on the next write (entries are never resurrected). */
-    private fun liveMirrorPaths(): Set<String> = mirrorLiveKeys(emacsWorkingDirectory)
 
     /** Shared foreground/background mirror sync status (T-020). */
     val mirrorStatusStore: MirrorStatusStore = MirrorStatusStore()
@@ -734,9 +712,9 @@ class AppContainer(context: Context) {
         )
     }
 
-    /** Outline loading from the private mirror (T-025). */
-    val outlineRepository: OutlineDocumentRepository by lazy {
-        MirrorOutlineDocumentRepository(
+    /** Shared parsed Org-document loading from the private mirror (S-066). */
+    val orgDocumentRepository: OrgDocumentRepository by lazy {
+        MirrorOrgDocumentRepository(
             settingsRepository = folderSettingsRepository,
             mirrorStore = mirrorStore,
             parseCache = RustParseCache(File(appContext.cacheDir, "parser-cache")),
@@ -866,18 +844,3 @@ class AppContainer(context: Context) {
         }
     }
 }
-
-/** JVM-testable core of [AppContainer.liveMirrorPaths]: walk [mirrorBase]
- * top-down, keep regular files, strip the first path segment (the root dir)
- * so the result is the folding-store key space (root-relative keys). Top-level
- * so it is unit-testable without an Android [Context] (layout is
- * `mirror/<rootIdDir>/<key>`, MirrorStore.kt:28; dir names are hashed). */
-internal fun mirrorLiveKeys(mirrorBase: File): Set<String> =
-    mirrorBase.walkTopDown()
-        .filter { it.isFile }
-        .mapNotNull { file ->
-            val rel = file.relativeTo(mirrorBase).path.replace(File.separatorChar, '/')
-            val slash = rel.indexOf('/')
-            if (slash < 0) null else rel.substring(slash + 1)
-        }
-        .toSet()

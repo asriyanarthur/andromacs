@@ -135,7 +135,7 @@ import com.example.andromacs.feature.occur.OccurController
 import com.example.andromacs.feature.occur.OccurLauncher
 import com.example.andromacs.feature.occur.OccurRegexDialog
 import com.example.andromacs.feature.occur.OccurSource
-import com.example.andromacs.feature.outline.NarrowingSession
+import com.example.andromacs.feature.editor.NarrowingSession
 import com.example.andromacs.feature.projectreplace.ProjectReplaceConfirmPanel
 import com.example.andromacs.feature.projectreplace.ProjectReplacePhase
 import com.example.andromacs.feature.projectreplace.ProjectReplaceSession
@@ -182,6 +182,10 @@ fun EditorRoute(
     narrowingSession: NarrowingSession = NarrowingSession(),
     /** Line to center the initial edit window on (S-029 §4, S-012 FR-9). */
     initialStartLine: Int? = null,
+    /** S-066: narrow once when the exact target line is an Org headline. */
+    initialFocus: Boolean = false,
+    /** Changes after a known cross-screen write; only a clean buffer reloads. */
+    refreshKey: Int = 0,
     /**
      * One-shot replace entry (S-044 FR-R4, T-265): `null` — ordinary open,
      * `false`/`true` — immediately show the buffer replace input dialog in
@@ -307,6 +311,7 @@ fun EditorRoute(
             saveRepository = saveRepository,
             narrowingSession = narrowingSession,
             initialStartLine = initialStartLine,
+            initialFocus = initialFocus,
             bufferRegistry = bufferRegistry,
             killRing = killRing,
         ),
@@ -326,7 +331,11 @@ fun EditorRoute(
     // only a clean buffer whose mirror revision moved is reloaded.
     // S-041 FR-O4 (T-239): an occur jump line re-centers the window/cursor
     // on every entry with a position (the screen describes opening at it).
-    LaunchedEffect(relativePath, initialStartLine) { viewModel.loadOnEnter(initialStartLine) }
+    LaunchedEffect(relativePath, initialStartLine, refreshKey) {
+        // The per-path VM, not a route-local remember, owns the previous key:
+        // EditorRoute leaves composition while Properties/Refile/Versions are open.
+        viewModel.loadOnEnter(initialStartLine, refreshKey, initialFocus)
+    }
     // The registry keeps the VM reference until kill/eviction releases it.
     LaunchedEffect(viewModel) { bufferRegistry?.attachEditor(relativePath, viewModel) }
     val state by viewModel.state.collectAsState()
@@ -2137,6 +2146,14 @@ private fun EditorContent(
             MxCommands.ORG_CLOCKTABLE -> onClocktable?.invoke()
             // FR-E4: нет сужения → no-op в VM, команда видна.
             MxCommands.WIDEN -> onShowWholeFile()
+            // S-066 cutover: explicit temporary refusal, never a hidden write or
+            // a fallback to another file UI. T-385+ replace this with projection.
+            MxCommands.ORG_CYCLE,
+            MxCommands.ORG_MATCH_SPARSE_TREE,
+            MxCommands.ORG_QUERY,
+            MxCommands.ORG_SHOW_SUBALL,
+            MxCommands.OUTLINE_HIDE_SUBALL,
+            -> mxMessageRes = R.string.editor_mx_not_ready
             // S-048 FR-1b (T-279): режим обрезки длинных строк — флип
             // настройки (запись в DataStore делает AppRoot); текст не меняется.
             MxCommands.TOGGLE_TRUNCATE_LINES -> onToggleTruncateLines()

@@ -139,6 +139,37 @@ class EditorViewModelBufferTest {
         assertEquals(1, repository.calls)
     }
 
+    @Test
+    fun `known cross-screen write forces a clean reload even at the same revision`() = runTest {
+        val repository = FakeEditorRepository(revision = 5L)
+        val viewModel = loaded(repository)
+        advanceUntilIdle()
+
+        repository.text = "* Task REFILED\n"
+        viewModel.loadOnEnter(refreshKey = 1)
+        advanceUntilIdle()
+
+        assertEquals(2, repository.calls)
+        assertEquals("* Task REFILED\n", viewModel.buffer().text())
+        assertFalse(viewModel.isDirty)
+    }
+
+    @Test
+    fun `forced cross-screen refresh never discards a dirty buffer`() = runTest {
+        val repository = FakeEditorRepository(revision = 5L)
+        val viewModel = loaded(repository)
+        advanceUntilIdle()
+        viewModel.onTextChanged("* Task DIRTY\n")
+
+        repository.text = "* Task EXTERNAL\n"
+        viewModel.loadOnEnter(refreshKey = 1)
+        advanceUntilIdle()
+
+        assertEquals(1, repository.calls)
+        assertEquals("* Task DIRTY\n", viewModel.buffer().text())
+        assertTrue(viewModel.isDirty)
+    }
+
     // --- releaseBuffer (FR-B1/B4, NFR-4, AC-D2) ------------------------------
 
     @Test
@@ -147,7 +178,7 @@ class EditorViewModelBufferTest {
         val repository = FakeEditorRepository(revision = 5L)
         val viewModel = loaded(repository, registry)
         advanceUntilIdle()
-        registry.touch("todo.org", BufferView.EDITOR)
+        registry.touch("todo.org")
         registry.attachEditor("todo.org", viewModel)
         viewModel.onTextChanged("* Task EDITED\n")
         advanceUntilIdle()
@@ -188,7 +219,7 @@ class EditorViewModelBufferTest {
         val viewModel = viewModel(repository, registry, saveRepository)
         viewModel.load()
         advanceUntilIdle()
-        registry.touch("todo.org", BufferView.EDITOR)
+        registry.touch("todo.org")
         registry.attachEditor("todo.org", viewModel)
         viewModel.onTextChanged("* Task EDITED\n")
         advanceUntilIdle()

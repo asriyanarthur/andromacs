@@ -107,7 +107,7 @@ import com.example.andromacs.ui.list.withPointRegionSpans
 import com.example.andromacs.feature.mx.MxFab
 import com.example.andromacs.feature.mx.MxPaletteSheet
 import com.example.andromacs.feature.mx.MxQuickPanel
-import com.example.andromacs.feature.outline.OutlineDocumentRepository
+import com.example.andromacs.feature.editor.OrgDocumentRepository
 import com.example.andromacs.ui.navigation.RightDrawerHost
 import com.example.andromacs.ui.navigation.Screen
 import com.example.andromacs.ui.scroll.MatchScrollPosition
@@ -136,7 +136,7 @@ import com.example.andromacs.ui.theme.AppMono
 @Composable
 fun OccurRoute(
     registry: BufferRegistry,
-    repository: OutlineDocumentRepository? = null,
+    repository: OrgDocumentRepository? = null,
     onBack: () -> Unit,
     onJump: (Screen) -> Unit,
     onOpenDrawer: (() -> Unit)? = null,

@@ -1,4 +1,4 @@
-package com.example.andromacs.feature.outline
+package com.example.andromacs.feature.editor
 
 import com.example.andromacs.core.parser.OutlineFilter
 import com.example.andromacs.core.parser.OutlineFocus
@@ -129,18 +129,5 @@ class NarrowingSessionTest {
         assertEquals(focus, seen[1].focus)
         assertNull(seen[2].focus)
         assertTrue(seen[2].filter.isActive)
-    }
-
-    @Test
-    fun `asOutlineNarrowing projects filter and focus`() {
-        val filter = OutlineFilter(text = "child")
-        session.setFilter("todo.org", filter)
-        session.setFocus("todo.org", focus, 4..9)
-
-        val narrowing = session.current("todo.org").asOutlineNarrowing()
-
-        assertEquals(filter, narrowing.filter)
-        assertEquals(focus, narrowing.focus)
-        assertTrue(narrowing.isActive)
     }
 }

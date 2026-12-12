@@ -26,9 +26,7 @@ import com.example.andromacs.R
 import com.example.andromacs.ui.theme.AppMono
 
 /**
- * One match of the inplace search inside `*Occur*` (S-041 FR-O10 ред. M54
- * dogfood-2, T-243; the [com.example.andromacs.feature.outline.FindMatch]
- * pattern of S-037 FR-S2).
+ * One match of the inplace search inside `*Occur*` (S-041 FR-O10, S-066).
  *
  * @property rowIndex index into `snapshot.matches` — the LazyColumn item to
  *   scroll to (the list draws one row per match)

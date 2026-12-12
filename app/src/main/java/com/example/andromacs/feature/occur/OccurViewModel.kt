@@ -9,11 +9,10 @@ import com.example.andromacs.core.parser.OccurMatch
 import com.example.andromacs.core.parser.OccurScan
 import com.example.andromacs.core.parser.OccurScanResult
 import com.example.andromacs.feature.buffer.BufferRegistry
-import com.example.andromacs.feature.buffer.BufferView
 import com.example.andromacs.feature.buffer.OccurSnapshot
 import com.example.andromacs.feature.editor.EditorState
-import com.example.andromacs.feature.outline.OutlineDocumentRepository
-import com.example.andromacs.feature.outline.OutlineLoadResult
+import com.example.andromacs.feature.editor.OrgDocumentRepository
+import com.example.andromacs.feature.editor.OrgDocumentLoadResult
 import com.example.andromacs.ui.navigation.Screen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -76,7 +75,7 @@ sealed interface OccurUiState {
  */
 class OccurViewModel(
     private val registry: BufferRegistry,
-    private val repository: OutlineDocumentRepository? = null,
+    private val repository: OrgDocumentRepository? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     /**
      * S-065 FR-5 (T-368): file-path source of the occur-edit apply (mirror
@@ -113,11 +112,8 @@ class OccurViewModel(
         } catch (_: Exception) {
             null
         }
-        val editorBuffer = if (snapshot.sourceView == BufferView.EDITOR) {
+        val editorBuffer =
             (registry.editor(snapshot.sourcePath)?.state?.value as? EditorState.Loaded)?.buffer
-        } else {
-            null
-        }
         return OccurUiState.Ready(
             snapshot = snapshot,
             stale = OccurFreshness.isStale(snapshot, revision, editorBuffer),
@@ -349,11 +345,7 @@ class OccurViewModel(
      * недоступен — снапшот помечается [OccurSnapshot.stale], строки прежние.
      */
     private suspend fun rescan(snapshot: OccurSnapshot): OccurSnapshot {
-        val editor = if (snapshot.sourceView == BufferView.EDITOR) {
-            registry.editor(snapshot.sourcePath)
-        } else {
-            null
-        }
+        val editor = registry.editor(snapshot.sourcePath)
         val live = editor?.state?.value as? EditorState.Loaded
         val lines: List<String> = when {
             live != null -> live.buffer.lines
@@ -416,7 +408,7 @@ class OccurViewModel(
     /** Строки зеркала — корпус скана outline (`rawText.lines()`). */
     private suspend fun mirrorLines(path: String): List<String>? = try {
         withContext(ioDispatcher) {
-            (repository?.load(path) as? OutlineLoadResult.Loaded)?.rawText?.lines()
+            (repository?.load(path) as? OrgDocumentLoadResult.Loaded)?.rawText?.lines()
         }
     } catch (cancellation: CancellationException) {
         throw cancellation
@@ -446,11 +438,8 @@ class OccurViewModel(
      * journal, FR-O7), then [onNavigate] receives the target screen (the
      * route pushes it; «Назад» returns to `*Occur*`).
      *
-     * The outline owner is resolved against the CURRENT document read
-     * through the repository (the source outline VM is not reachable from
-     * here); an unreadable source falls back to opening the file without a
-     * position — best-effort jump of a stale snapshot (FR-O6). A killed
-     * source buffer is reopened by the target route itself (FR-O6 default).
+     * Editor-only: no parsed owner or second view is needed. A killed source
+     * buffer is reopened by EditorRoute; the live dirty buffer stays registered.
      */
     fun jumpTo(match: OccurMatch, onNavigate: (Screen) -> Unit) {
         val snapshot = registry.occur.value ?: return
@@ -458,22 +447,7 @@ class OccurViewModel(
             "ui.occur.jump",
             attributes = mapOf("line" to match.line.toString()),
         )
-        viewModelScope.launch {
-            val document = if (snapshot.sourceView == BufferView.OUTLINE) {
-                try {
-                    withContext(ioDispatcher) {
-                        (repository?.load(snapshot.sourcePath) as? OutlineLoadResult.Loaded)?.document
-                    }
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (_: Exception) {
-                    null
-                }
-            } else {
-                null
-            }
-            onNavigate(OccurNavigation.jumpTarget(snapshot, match.line, document))
-        }
+        onNavigate(OccurNavigation.jumpTarget(snapshot, match.line))
     }
 
     companion object {
@@ -483,7 +457,7 @@ class OccurViewModel(
         /** Manual DI (OQ-009): the route supplies the registry/repository. */
         fun factory(
             registry: BufferRegistry,
-            repository: OutlineDocumentRepository? = null,
+            repository: OrgDocumentRepository? = null,
             fileStore: OccurEditFileStore? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")

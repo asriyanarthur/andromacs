@@ -22,14 +22,12 @@ import androidx.compose.ui.unit.dp
 import com.example.andromacs.R
 
 /**
- * The outline quick menu opened by a right-to-left swipe (S-038 FR-G3, ред.
- * T-228, dogfood M47): the dumb content of the RIGHT panel hosted by
- * [com.example.andromacs.ui.navigation.RightDrawerHost] — the bottom-sheet of
- * T-227 is gone (owner's dogfood remark: «исправь чтобы справа открывалась»).
+ * Dumb content of the RIGHT quick-command panel hosted by
+ * [com.example.andromacs.ui.navigation.RightDrawerHost]. After S-066 its only
+ * remaining production host is the special `*Occur*` buffer, never an Org file.
  *
- * Header «Команды» + «✕» close button (`outline-quick-panel-close`), then the
- * command rows without an input field. v1 has a single item
- * (`isearch-forward`, [MxCommands.QUICK_OUTLINE]); the menu is extensible —
+ * Header «Команды» + close button, then command rows without an input field.
+ * The host supplies [commands] (for occur — [MxCommands.QUICK_OCCUR]);
  * new commands are added to the registry list without a UI change. Rows reuse
  * the palette renderer [MxPaletteItem] (id monospace + Russian description),
  * tagged `outline-quick-item-<id>`. A tap calls [onCommand]; the caller closes

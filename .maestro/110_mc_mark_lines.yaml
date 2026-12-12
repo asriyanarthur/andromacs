@@ -59,14 +59,6 @@ name: "110 Editor: multiple-cursors — M-x mark-previous-lines, inputText fan-o
 # Состояние: demo.org открыт в outline.
 - tapOn: "demo.org"
 - extendedWaitUntil:
-    visible: ".*Заголовок один.*"
-    timeout: 30000
-
-# Состояние: редактор открыт ЦЕЛИКОМ (outline-edit-action, S-043 FR-9);
-# курсор после загрузки — в конце текста (S-029 whole-file path).
-- tapOn:
-    id: "outline-edit-action"
-- extendedWaitUntil:
     visible: '(?s).*Задача два.*'
     timeout: 30000
 

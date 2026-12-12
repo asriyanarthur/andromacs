@@ -30,8 +30,7 @@ import com.example.andromacs.R
 import com.example.andromacs.ui.theme.AppMono
 
 /**
- * One match of the editor inplace search (S-043 FR-5, T-254; the
- * [com.example.andromacs.feature.outline.FindMatch] pattern of S-037 FR-S2).
+ * One match of the editor inplace search (S-043 FR-5, S-066).
  *
  * @property absoluteStart absolute LF offset of the match start in the WHOLE
  *   buffer (the [com.example.andromacs.core.editor.EditorBuffer.editableText]

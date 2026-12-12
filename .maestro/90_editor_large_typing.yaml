@@ -60,17 +60,12 @@ name: "90 Большой файл: набор в оконном редактор
     direction: DOWN
     timeout: 30000
 - tapOn: "large-edit.org"
-# Outline 10 831 строки: разбор файла и раскладка дерева — десятки секунд.
+# Editor-only: файл сразу открывается в оконном редакторе, Outline не загружается.
 - extendedWaitUntil:
-    visible: "Редактировать"
+    visible:
+      id: "editor-text"
     timeout: 120000
 
-- tapOn:
-    id: "outline-edit-action"
-
-# Оконный редактор (T-158): поле держит окно документа. Текст окна
-# (первые ~400 строк, начиная с «#+TITLE:») виден как содержимое
-# BasicTextField — это и есть доказательство, что поле скомпоновалось.
 - extendedWaitUntil:
     visible: ".*Synthetic Large Org File.*"
     timeout: 120000
@@ -95,15 +90,11 @@ name: "90 Большой файл: набор в оконном редактор
     visible: ".*Сохранено.*"
     timeout: 120000
 
-# Назад: после save буфер clean, поэтому discard-диалог невозможен.
-# hideKeyboard (T-164) — это BACK, который гасит только IME (клавиатура после
-# inputText ещё открыта); следующий back уходит приложению и выводит в outline.
-# Раньше одиночный back гасил лишь IME, и шаг «Редактировать» не находился
-# (раунд 2 гейта T-161: 15/16).
+# После save буфер clean. hideKeyboard гасит IME; Back возвращает повестку
+# напрямую, без Outline. MARKER остаётся в сохранённом large-edit.org.
 - hideKeyboard
 - back
 - extendedWaitUntil:
-    visible: "Редактировать"
+    visible: "Agenda: .*"
     timeout: 30000
-# T-261 (R-TRACE): финальное состояние — outline large-edit.org (MARKER
-# сохранён), drawer закрыт.
+# R-TRACE: финальное состояние — повестка, MARKER сохранён, drawer закрыт.

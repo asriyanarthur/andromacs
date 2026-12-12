@@ -11,7 +11,7 @@ import com.example.andromacs.core.io.save.SaveOutcome
 import com.example.andromacs.core.io.save.SaveSuccess
 import com.example.andromacs.core.keys.KeyCode
 import com.example.andromacs.core.parser.OutlineFocus
-import com.example.andromacs.feature.outline.NarrowingSession
+import com.example.andromacs.feature.editor.NarrowingSession
 import com.example.andromacs.ui.keys.performKeyInput
 import com.example.andromacs.ui.theme.AndromacsTheme
 import org.junit.Assert.assertEquals

@@ -40,7 +40,6 @@ data class MxCommand(
  * pure JVM object and must stay testable without Compose (ADR-0009).
  */
 enum class MxMode {
-    OUTLINE,
     EDITOR,
     AGENDA,
     OCCUR,

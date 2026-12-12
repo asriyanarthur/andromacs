@@ -109,73 +109,17 @@
     <string name="switch_buffer_input_description">Поле поиска буфера</string>
 
     <!-- Outline (T-025, S-004) -->
-    <string name="outline_edit">Редактировать</string>
     <!-- Нижняя mode line outline (P-010, T-380). -->
-    <string name="outline_status_mode" translatable="false">(Outline)</string>
     <!-- S-036 §17 FR-G3 (T-378): кнопка подъёма экранной клавиатуры. -->
-    <string name="outline_keyboard">Клавиатура</string>
-    <string name="outline_loading">Читаем файл…</string>
-    <string name="outline_refile">Перенести…</string>
-    <string name="outline_properties">Свойства…</string>
-    <string name="outline_clock_in">Начать отсчёт</string>
-    <string name="outline_clock_out">Остановить отсчёт</string>
-    <string name="outline_todo_cycle">Переключить TODO/DONE</string>
-    <string name="outline_engine_query">Emacs-запрос…</string>
-    <string name="outline_query_title">Запрос к Emacs</string>
-    <string name="outline_query_hint">Org-запрос: TODO=«WAITING», +work, LEVEL=2</string>
-    <string name="outline_query_run">Выполнить</string>
-    <string name="outline_query_close">Закрыть</string>
-    <string name="outline_query_loading">Emacs отвечает…</string>
-    <string name="outline_query_empty">Ничего не найдено.</string>
     <!-- T-092 (S-016 FR-8): явная метка источника движковых результатов. -->
-    <string name="outline_query_source">Результаты (Emacs)</string>
     <!-- T-092 (S-016 FR-9): таймаут/ошибка — «Emacs не ответил» + намёк на перезапуск. -->
-    <string name="outline_query_failed">Emacs не ответил — запрос не выполнен. Перезапустите движок в настройках.</string>
-    <string name="outline_query_failed_detail">Emacs не ответил: %1$s. Перезапустите движок в настройках.</string>
-    <string name="outline_query_truncated">Показаны первые результаты (лимит ответа).</string>
-    <string name="outline_query_result_line">строка %1$d</string>
-    <string name="outline_clock_total">Время: %1$s</string>
-    <string name="outline_link_external">Внешняя ссылка. Сеть не используется — можно скопировать адрес.</string>
-    <string name="outline_link_copy">Копировать</string>
-    <string name="outline_link_close">Закрыть</string>
-    <string name="outline_link_not_found">Ссылка не найдена в этом файле.</string>
-    <string name="outline_link_id_not_found">Заголовок с таким ID не найден.</string>
-    <string name="outline_link_invalid">Ссылка не может быть открыта.</string>
     <!-- T-236 (S-009 §18 FR-ID7): org-id-get-create в outline. -->
-    <string name="outline_id_exists">У заголовка уже есть ID</string>
-    <string name="outline_id_create_error">Не удалось создать ID: %1$s</string>
-    <string name="outline_collapse_all">Свернуть все</string>
-    <string name="outline_expand_all">Развернуть все</string>
-    <string name="outline_collapse_subtree">Свернуть поддерево</string>
-    <string name="outline_expand_subtree">Развернуть поддерево</string>
-    <string name="outline_empty_title">Нет заголовков</string>
-    <string name="outline_empty_explanation">В этом Org-файле нет заголовков.</string>
-    <string name="outline_error_title">Не удалось открыть файл</string>
-    <string name="outline_error_root_id">Зеркало недоступно для выбранной папки: у неё нет стабильного идентификатора.</string>
-    <string name="outline_error_not_in_mirror">Файла нет в зеркале. Обновите список файлов, чтобы синхронизировать его, и попробуйте снова.</string>
-    <string name="outline_error_read">Не удалось прочитать файл из зеркала.</string>
     <string name="parser_unavailable">Разбор Org недоступен: не загрузилась нативная библиотека. Файлы .org не повреждены — переустановите приложение или сообщите об ошибке.</string>
-    <string name="outline_retry">Повторить</string>
-    <string name="outline_priority">[#%1$s]</string>
 
     <!-- Outline narrowing (T-070, S-012) -->
     <string name="outline_narrow">Сузить…</string>
-    <string name="outline_narrow_title">Сузить дерево</string>
-    <string name="outline_narrow_todo">TODO</string>
-    <string name="outline_narrow_tags">Теги</string>
-    <string name="outline_narrow_priority_label">Приоритет</string>
-    <string name="outline_narrow_text_hint">Текст заголовка</string>
-    <string name="outline_narrow_apply">Применить</string>
-    <string name="outline_narrow_reset">Сбросить</string>
-    <string name="outline_narrow_cancel">Отмена</string>
     <string name="outline_narrow_focus">Фокус на поддереве</string>
-    <string name="outline_narrow_unfocus">Снять фокус</string>
-    <string name="outline_narrow_banner_focus">Фокус: %1$s</string>
-    <string name="outline_narrow_banner_filter">Фильтр: %1$s</string>
-    <string name="outline_narrow_text_value">«%1$s»</string>
     <string name="outline_narrow_show_all">Показать весь файл</string>
-    <string name="outline_narrow_empty_title">Ничего не найдено</string>
-    <string name="outline_narrow_empty_explanation">Ни один заголовок не подходит под фильтр.</string>
     <string name="outline_narrow_focus_lost">Фокус не найден — заголовок удалён или переименован, показано всё содержимое.</string>
 
     <!-- Inplace-поиск в outline (T-205, S-037) -->
@@ -250,6 +194,7 @@
     <string name="editor_mx_no_headline">Под курсором нет заголовка</string>
     <!-- S-050 FR-3: cross-screen M-x commands need a saved buffer first. -->
     <string name="editor_mx_save_first">Сохраните буфер перед переходом</string>
+    <string name="editor_mx_not_ready">Команда ещё не перенесена в редактор; буфер не изменён</string>
     <!-- T-236 (S-009 §18 FR-ID7): org-id-get-create в редакторе. -->
     <string name="editor_id_exists">У заголовка уже есть ID</string>
     <!-- S-059 FR-4/§7 (T-314): mark/region + kill-ring редактора. -->
@@ -258,7 +203,6 @@
     <!-- S-059 FR-3/§7 (T-315): модель регион-строк повестки. -->
     <string name="agenda_mark_region">Mark · регион %1$d</string>
     <!-- S-061 §7 (T-352): символьный регион outline (число символов, не строк). -->
-    <string name="outline_mark_region">Mark · регион %1$d</string>
     <!-- S-061 §7 (T-353): символьный регион occur/clocktable/поиска. -->
     <string name="occur_mark_region">Mark · регион %1$d</string>
     <string name="clocktable_mark_region">Mark · регион %1$d</string>
@@ -718,7 +662,6 @@
     <string name="diagnostics_kind_counter">счётчик</string>
 
     <!-- File versions (S-035, T-194) -->
-    <string name="outline_versions">История версий</string>
     <string name="versions_title">История версий</string>
     <string name="versions_back">Назад</string>
     <string name="versions_loading">Читаем историю…</string>

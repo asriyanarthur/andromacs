@@ -187,20 +187,20 @@ name: "37 Панель выбора файла и поиск по regex (S-020)"
 
 # Открыт нужный файл, сужение — на заголовке-владельце найденной строки.
 - extendedWaitUntil:
-    visible: "Фокус: Второй заголовок"
+    visible: ".*Сужено:.*Второй заголовок.*"
     timeout: 30000
 - assertVisible: ".*second.org.*"
 - assertNotVisible: ".*Вторая задача.*"
 
-# P-010 (T-380): визуальной кнопки ← больше нет. Системная «Назад» №1
-# снимает сужение и оставляет second.org; №2 возвращается в поиск.
-- back
-- extendedWaitUntil:
-    visible: ".*Вторая задача.*"
-    timeout: 20000
-- assertNotVisible: "Фокус: Второй заголовок"
-- assertVisible: ".*second.org.*"
-- back
+# Editor-only: narrowing не добавляет Back-ступень. Если IME ещё виден,
+# первый Back гасит его; повторяем до исчезновения editor-text — далее поиск.
+- repeat:
+    times: 2
+    while:
+      visible:
+        id: "editor-text"
+    commands:
+      - back
 - extendedWaitUntil:
     visible: "Все файлы"
     timeout: 20000
