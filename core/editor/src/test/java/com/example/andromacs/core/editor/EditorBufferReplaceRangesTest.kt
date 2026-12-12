@@ -208,6 +208,51 @@ class EditorBufferReplaceRangesTest {
     }
 
     @Test
+    fun `empty document — final newline follows the inserted text`() {
+        // T-386: a document without lines has no final-newline state to keep,
+        // so the text decides exactly as `withEditableText` does. Before, the
+        // trailing separator was swallowed (Enter on a new file did nothing).
+        val empty = EditorBuffer.fromText("")
+        val enter = empty.replaceRanges(listOf(EditorBuffer.RangeEdit(0, 0, "\n")))
+        assertEquals("\n", enter.editableText())
+        assertTrue(enter.endsWithNewline)
+        val block = empty.replaceRanges(listOf(EditorBuffer.RangeEdit(0, 0, "X\nY\n")))
+        assertEquals("X\nY\n", block.editableText())
+        assertTrue(block.endsWithNewline)
+        val unterminated = empty.replaceRanges(listOf(EditorBuffer.RangeEdit(0, 0, "X\nY")))
+        assertEquals("X\nY", unterminated.editableText())
+        assertTrue(!unterminated.endsWithNewline)
+    }
+
+    @Test
+    fun `text ending with a line break appended to a document without one ends the document with it`() {
+        // T-386: at the end of the document the final newline follows the text,
+        // and the flag says what the bytes say.
+        val out = EditorBuffer.fromText("a").replaceRanges(listOf(EditorBuffer.RangeEdit(1, 1, "X\n")))
+        assertEquals("aX\n", out.editableText())
+        assertTrue(out.endsWithNewline)
+        assertEquals("aX\n", String(out.toBytes()))
+    }
+
+    @Test
+    fun `deleting through the end keeps the line break before it`() {
+        // T-386: the result used to keep a phantom empty line without an
+        // ending — same bytes, but `endsWithNewline` was false and the next
+        // insertion at the end did not open a new last line.
+        val deleted = EditorBuffer.fromText("* Head\nSECRET\nbody\n* Tail\n")
+            .replaceRanges(listOf(EditorBuffer.RangeEdit(14, 26, "")))
+        assertEquals("* Head\nSECRET\n", deleted.editableText())
+        assertContentEquals("* Head\nSECRET\n".toByteArray(), deleted.toBytes())
+        assertEquals(2, deleted.lineCount)
+        assertTrue(deleted.endsWithNewline)
+        // The same text loaded from disk behaves the same way.
+        val loaded = EditorBuffer.fromBytes(deleted.toBytes())
+        val typed = "* Head\nSECRET\nZ\n"
+        assertEquals(typed, deleted.replaceRanges(listOf(EditorBuffer.RangeEdit(14, 14, "Z"))).editableText())
+        assertEquals(typed, loaded.replaceRanges(listOf(EditorBuffer.RangeEdit(14, 14, "Z"))).editableText())
+    }
+
+    @Test
     fun `bytes outside edits are identical — large doc`() {
         val lines = List(500) { "line $it payload" }
         val b = buffer(lines.joinToString("\n") + "\n")

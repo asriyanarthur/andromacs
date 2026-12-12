@@ -717,7 +717,10 @@ class EditorBuffer private constructor(
         // m-1 (review M85): an edit COVERING the final newline deletes it
         // (parity with single-cursor DEL / withEditableText "final newline
         // follows text"); edits not covering it preserve the state (TC-2).
-        val coversFinalNewline = endsWithNewline &&
+        // A document without lines has no final-newline state to preserve:
+        // there the inserted text decides as well (T-386 — Enter on an empty
+        // document used to be swallowed).
+        val coversFinalNewline = lines.isEmpty() || endsWithNewline &&
             merged.last().end == total && merged.last().start < total
         var tailEndsWithNewline = false
 
@@ -778,7 +781,17 @@ class EditorBuffer private constructor(
                 newEndings += if (source == null) lineEndingStyle else endings[source] ?: lineEndingStyle
             }
         }
-        return withState(lines = newTexts, endings = newEndings)
+        // A trailing empty line without an ending only says that the line
+        // before it is terminated — the bytes are identical (see
+        // `sameEditableText`). Keep the terminated form (T-386): the
+        // final-newline flag then matches the bytes, as it does after a
+        // reload, and inserting at the virtual end behaves the same after
+        // every edit instead of depending on how the text got there.
+        val trailingPhantom = newTexts.size > 1 && newTexts.last().isEmpty() && newEndings.last() == null
+        return withState(
+            lines = if (trailingPhantom) newTexts.dropLast(1) else newTexts,
+            endings = if (trailingPhantom) newEndings.dropLast(1) else newEndings,
+        )
     }
 
     private fun withState(
