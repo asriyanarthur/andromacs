@@ -1,7 +1,7 @@
-# HANDOFF — точка возобновления (2026-12-12; **M87: T-383 DONE; T-384 CUTOVER ЗАКОММИЧЕН `5e1974a` + APK ЗАДЕПЛОЕН, ждёт DOGFOOD владельца; T-385 todo**; ревью T-384 круги 2/3 PASS 0/0/0; check.sh SUCCESS, app JVM 1346/1346, connected 303/303 + затронутые 78/78, 26 изменённых Maestro flows + check-90, visual light/dark; дерево после handoff-коммита чистое; AVD/adb/Gradle-контур остановлен после деплоя (free 65%); R-DEBT = 0; ADR/этапы 3–5 — после Go/No-Go; Outline НЕ восстанавливать; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
+# HANDOFF — точка возобновления (2026-12-12; **M87: T-383/T-384 DONE; T-385 IN-PROGRESS**; Dogfood T-384 подтверждён владельцем «t-384 подтверждаю»; cutover `5e1974a` + APK задеплоен, ревью круги 2/3 PASS 0/0/0; check.sh SUCCESS, app JVM 1346/1346, connected 303/303 + затронутые 78/78, 26 изменённых Maestro flows + check-90, visual light/dark; AVD/adb/Gradle-контур остановлен после деплоя (free 65%); R-DEBT = 0; ADR/этапы 3–5 — только после полного Go T-385; Outline НЕ восстанавливать; тайминги/таблица хода ОТМЕНЕНЫ владельцем)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
-> [BACKLOG.md](BACKLOG.md). **Активен M87, текущая задача T-384.**
+> [BACKLOG.md](BACKLOG.md). **Активен M87, текущая задача T-385.**
 > **T-383 ЗАКРЫТ (`1bd5c41`):** инвентарь T-383 A–E, S-066 и контракты
 > T-384/T-385, 1 МБ characterization; check.sh SUCCESS, core 481/481, app JVM
 > 1612/1612, connected 126/126. Ревью 0/2/2 → PASS 0/0/0:
@@ -172,13 +172,14 @@
 
 ## Следующие шаги (порядок)
 
-1. **M87 / T-384 ждёт Dogfood:** владельцу выполнить 7 пунктов чек-листа
-   [T-384](tasks/T-384-editor-only-cutover.md) на свежем APK (реестр деплоев).
-   После подтверждения отметить AC-7 и начать
-   [T-385](tasks/T-385-visible-projection-spike.md) на editor-only дереве;
-   ADR/этапы 3–5 — после Go/No-Go. При любом дефекте — fix-forward, Outline не
-   восстанавливать. Временно folding/sparse/org-query дают явный отказ; это не
-   финальный parity и не разрешение закрыть M87.
+1. **M87 / T-385 в работе:** [T-384](tasks/T-384-editor-only-cutover.md) закрыт
+   подтверждением владельца 2026-12-12. Выполнить bytecode-разбор Compose 1.10.2,
+   test-only spike A и falsification-control B по
+   [T-385](tasks/T-385-visible-projection-spike.md), реальную IME/a11y/large-file
+   матрицу и независимое ревью. ADR/этапы 3–5 — только после полного Go; NOT-RUN
+   обязательной строки = decision incomplete. При дефекте/No-Go — fix-forward или
+   новый R-ARCH, Outline не восстанавливать. Временный explicit refusal
+   folding/sparse/org-query не является финальным parity.
 2. Если владелец выбирает другой пакет, кандидаты: OQ-S065-4…7, D-1 (фокус
    поля), OQ-S062-2. Жалоба на потерю импульса fling (T-376 m-2) → отдельная
    prefetch-задача, без counter-scroll во время fling.

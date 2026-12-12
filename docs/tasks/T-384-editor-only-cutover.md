@@ -1,7 +1,7 @@
 # T-384: Editor-only cutover — удаление Outline первым пакетом
 
 - **ID:** T-384
-- **Статус:** `in-progress` 2026-12-12 (после T-383 PASS)
+- **Статус:** `done` 2026-12-12 (Dogfood подтверждён владельцем: «t-384 подтверждаю»)
 - **Milestone:** M87 (P-012/S-066, этап 1)
 - **Связь со спецификацией:** [S-066](../specs/S-066-editor-only-org-buffer.md),
   [P-012](../proposals/P-012-unified-file-buffer.md).
@@ -144,7 +144,7 @@ editor test.
   `/Users/asriyanarthur/all/projects/2021-01-01 progs/andromacs-app-debug-arm64-v8a.apk`,
   49 554 885 Б, sha256 `95b81415beaf8735b6bd1b1378232f2e2c9eb8821a7a7fff4827567aa1416dc5`.
   Источник/копия имеют одинаковый sha256; строка — в реестре deployments.
-  **AC-7 ожидает Dogfood владельца.**
+  **AC-7 подтверждён владельцем 2026-12-12: «t-384 подтверждаю».**
 
 ## Самопроверка AC (до ревью)
 
@@ -156,8 +156,8 @@ editor test.
   1344 JVM + 301 connected + profile flows + check-90; 1 МБ core guard зелёный.
 - AC-5: пять structural/query команд в EDITOR; org-cycle instrumented guard
   доказывает explicit refusal + unchanged text/clean flags. Реестр/паритет зелёный.
-- AC-6: проверки выше зелёные, три круга ревью завершены PASS; остался деплой.
-  AC-7 — за владельцем по Dogfood; целевой M87 этим не закрывается.
+- AC-6: проверки выше зелёные, три круга ревью завершены PASS, деплой выполнен.
+  AC-7 подтверждён владельцем 2026-12-12; целевой M87 этим не закрывается.
 
 ## Dogfood-чек-лист (только первый cutover)
 
@@ -203,9 +203,9 @@ private Compose API, deps, release build, fixture edits, autosave, file deletion
 ## Точка возобновления
 
 Cutover закоммичен `5e1974a` и APK задеплоен (совпадающий sha256 в записи выше).
-Все гейты и ревью зелёные. Точка ожидания — Dogfood владельца по пунктам ниже;
-T-385 не начат, M87 не закрыт. После подтверждения отметить AC-7 и начать спайк;
-Outline при любом дефекте не восстанавливать, только fix-forward.
+Все гейты, ревью и Dogfood зелёные; владелец подтвердил AC-7 2026-12-12.
+Задача закрыта; начат T-385. M87 не закрыт; Outline при любом дефекте не
+восстанавливать, только fix-forward.
 
 ## История изменений
 
@@ -214,3 +214,4 @@ Outline при любом дефекте не восстанавливать, т
 | 2026-12-12 | Создан контракт первого implementation-пакета; primary Kimi K3.1 Pro |
 | 2026-12-12 | Реализация и гейты. Основной круг + fix-forward: `контракт` — обновление удаляемых Outline harness/Maestro; `дефект` — live initialFocus intent, clean-reload после refile и pending-jump origin закрыты новыми тестами. Модель всех кругов — primary Kimi K3.1 Pro |
 | 2026-12-12 | R-REVIEW-IND: 0/1/2 → PASS круг 2 → PASS круг 3 (pending-jump delta). Все blocker/major/minor закрыты; независимые повторные запуски ревьюера не заявляются |
+| 2026-12-12 | Владелец подтвердил Dogfood/AC-7 («t-384 подтверждаю»); T-384 done, T-385 in-progress |

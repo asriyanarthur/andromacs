@@ -19,8 +19,7 @@
 
 | Задача | Суть | Спека | Статус |
 |---|---|---|---|
-| [T-384](tasks/T-384-editor-only-cutover.md) | Cutover реализован и задеплоен; ревью PASS; ожидается Dogfood владельца | S-066 | in-progress |
-| [T-385](tasks/T-385-visible-projection-spike.md) | VisibleProjection/IME Go-No-Go спайк на editor-only дереве | S-066 | todo |
+| [T-385](tasks/T-385-visible-projection-spike.md) | VisibleProjection/IME Go-No-Go спайк на editor-only дереве | S-066 | in-progress |
 
 > **P-012/S-066 `accepted` 2026-12-12:** [editor-only без Outline](proposals/P-012-unified-file-buffer.md).
 > Один редактируемый Org-буфер; folding, narrowing и структурные команды — прямо
