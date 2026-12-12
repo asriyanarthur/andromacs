@@ -52,6 +52,19 @@ non-identity VisualTransformation) — только falsification-control. C и 
 - `.../ProjectionFalsificationSpikeTest.kt`: кандидат B в отдельном test-only
   harness; никакого production fallback. Фиксирует, какие raw offsets/IME/a11y
   действительно видят/изменяют скрытый текст; отсутствие краша не считается Go B.
+- `.../StateTokenFeasibilitySpikeTest.kt`: отдельный минимальный harness на public
+  `BasicTextField(TextFieldState, scrollState=…)`; без внешнего scroll modifier и
+  captured Compose lambda. `InputTransformation` даёт фактические `originalText`/
+  `originalSelection` и public origin; четыре blocking-теста: два same-frame commit,
+  post-edit selection, no-net finish→live commit и precomputed-before-finish negative.
+  Negative обязан завершаться `RejectStale` до source mutation. Это feasibility gate,
+  не полный port IME/selection/projection и не основание для Go без остальных AC.
+- `.../StateScrollProjectionSpikeTest.kt`: следующий blocking-gate
+  `stateInternalScroll_chunkShiftThenRealHandleDrag_preservesProjectionAndAnchor`;
+  ≥1 МиБ source + giant fold, public internal `ScrollState`, реальные swipe через
+  chunk thresholds, exact source-line/pixel anchor после counter-scroll в обе стороны,
+  single-flight, deferred shift при composition и real selection-handle drag.
+  Semantics/FillableData ограничены текущим окном; source/dirty/undo неизменны.
 - При необходимости чистые helpers спайка — только под тем же spike test package;
   production `VisibleProjection` и универсальный edit-compiler — уже следующая
   задача после ADR, чтобы спайк не превратился в скрытую массовую реализацию.
@@ -142,17 +155,22 @@ R-TRACE и авторский `--only 00,<id>`; fixtures не меняются �
 
 ## Точка возобновления
 
-T-384 закрыт подтверждением владельца 2026-12-12. После R-REVIEW-IND NO-GO
-(1/5/0 → 3/2/2 → 4/0/1) исправления дали текущую матрицу 49/49 PASS; unit
-core 481/481 + app 1346/1346, check.sh и 00+90/check-90 зелёные. R-ARCH =
-**decision incomplete**: internal scroller не даёт читаемого offset для ADR-0020,
-а внешний verticalScroll ломает native handles. Следующий круг — public
-BasicTextField(TextFieldState, scrollState=…) и blocking-тест из §7 отчёта
-`T-385-visible-projection-spike-report.md`. R-ARCH завершён: legacy token protocol —
-технический No-Go при текущем контракте; State token model не доказан. Следующий круг —
-парный same-frame positive/negative gate по publicOrigin, затем chunk/anchor/handle
-и полная матрица только после PASS. ADR/этапы 3–5 не создавались; Outline не
+T-384 закрыт подтверждением владельца 2026-12-12. Legacy R-REVIEW-IND NO-GO
+(1/5/0 → 3/2/2 → 4/0/1) и круг 4 DECISION INCOMPLETE (3/1/0) разобраны; legacy
+captured-token protocol — технический No-Go. Новый public State same-frame gate —
+**4/4 PASS** (два commit, post-edit selection, no-net→live Z, paired precomputed
+negative), State+ScrollState chunk/anchor/real-handle gate — **1/1 PASS**. Общий
+legacy+State прогон — **54/54**, 0 failures/skips; логи/матрица — §9 отчёта
+`T-385-visible-projection-spike-report.md`. Это feasibility, не Go: следующий круг —
+повтор полной safe-edit/IME/a11y/large-save матрицы на State, обязательные real-keyboard
+composing update/commit/cancel и числовой memory-budget, затем editor guards и новое
+R-REVIEW-IND. Production не менялся; ADR/этапы 3–5 не создавались; Outline не
 восстанавливать.
+
+R-REVIEW-IND круг 5 (1 blocker/1 major) закрыт правками: deferred threshold/anchor
+сохраняется и автоматически возобновляется после finish с counter-scroll на новом
+layout; оба handle drag проверяют fixed edge, word-snapped visible edge и canonical
+source selection. State scroll 1/1 и общий 54/54 повторены после исправлений.
 
 ## История изменений
 
@@ -162,3 +180,5 @@ BasicTextField(TextFieldState, scrollState=…) и blocking-тест из §7 о
 | 2026-12-12 | Круги: 6; все primary Kimi K3.1 Pro. Legacy A/B и review-fix; причины дополнительных кругов: `дефект` (cancel/finish version, affinity), `контракт` (недостающие code-point/save/budget guards), `среда` (IME/popup/adb). R-REVIEW-IND: NO-GO 1/5/0 → 3/2/2 → 4/0/1; monotonic version включая no-net finish исправлена, 49/49 PASS. R-ARCH: decision incomplete. State+scroll путь обязателен, ADR не создан |
 | 2026-12-12 | R-REVIEW-IND круг 4: DECISION INCOMPLETE 3/1/0; M-1 — same-frame/stale ambiguity. Запущен R-ARCH по session identity; эвристический fix не применялся |
 | 2026-12-12 | R-ARCH: legacy token protocol = технический No-Go; State не считается решением до парного positive/negative same-frame gate. Test-only код с M-1 остаётся в дереве, не коммитится |
+| 2026-12-12 | State same-frame publicOrigin gate 4/4 и State+ScrollState chunk/anchor/real-handle gate 1/1 PASS; общий legacy+State 54/54. Круг 7 primary Kimi K3.1 Pro; причина круга — `дефект` legacy token model. Полная State-матрица, real composing/cancel и memory-budget ещё обязательны; Go/ADR нет |
+| 2026-12-12 | R-REVIEW-IND круг 5: DECISION INCOMPLETE 1/1/0. B-1 deferred resume и M-1 exact handle/source oracle исправлены primary Kimi K3.1 Pro; State scroll 1/1 и общий 54/54 повторены. Следующее follow-up ревью |

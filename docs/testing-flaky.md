@@ -485,3 +485,9 @@
     - Clipboard read только последним действием теста (п.24), keyboard cleanup
       `@After` обязателен. Отдельный `SelectionHandleProjectionSpikeTest`
       изолирован от clipboard/IME-матрицы, но входит в обязательный общий запуск.
+    - State overload + public `ScrollState` (T-385 State gate): `TextLayoutResult`
+      возвращает **content Y**, а raw tap/handle нуждаются в viewport/global Y —
+      вычесть `ScrollState.value`. Не начинать handle drag под системным popup:
+      выбирать слово на несколько строк ниже верха и держать initial positive
+      control; иначе DOWN достаётся toolbar, selection остаётся прежним даже при
+      правильно вычисленном cursor anchor.

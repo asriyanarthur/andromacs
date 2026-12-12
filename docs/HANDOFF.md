@@ -1,4 +1,4 @@
-# HANDOFF — точка возобновления (2026-12-12; **M87: T-383/T-384 DONE; T-385 IN-PROGRESS / DECISION INCOMPLETE**; Dogfood T-384 подтверждён; текущий test-only набор 49/49 + guards 134/134 + unit 481/1346 + check.sh + 00/90/check-90 PASS; R-ARCH: legacy captured-token protocol ТЕХНИЧЕСКИЙ NO-GO, State token model НЕ доказан; следующий круг — парный same-frame positive/negative publicOrigin gate, затем TextFieldState+ScrollState chunk/handle; ADR/этапы 3–5 НЕ созданы; production не менялся; test-only код с M-1 НЕ коммитится; контур остановлен (free 80%); R-DEBT = 0; Outline НЕ восстанавливать)
+# HANDOFF — точка возобновления (2026-12-12; **M87: T-383/T-384 DONE; T-385 IN-PROGRESS / DECISION INCOMPLETE**; Dogfood T-384 подтверждён; State token 4/4 + scroll 1/1, общий legacy+State 54/54 + guards 134/134 + unit 481/1346 + check.sh + 00/90/check-90 PASS; R-REVIEW-IND круг 5: deferred resume и exact handle/source oracle исправлены и повторены; следующий круг — полная State safe-edit/IME/a11y/large-save матрица + real composing/cancel + memory-budget; ADR/этапы 3–5 НЕ созданы; production не менялся; test-only код НЕ коммитится; контур остановлен (free 78%); R-DEBT = 0; Outline НЕ восстанавливать)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
 > [BACKLOG.md](BACKLOG.md). **Активен M87, текущая задача T-385.**
@@ -172,15 +172,15 @@
 
 ## Следующие шаги (порядок)
 
-1. **M87 / T-385, следующий круг:** R-ARCH завершён — legacy token protocol No-Go.
-   Сначала минимальный token feasibility gate на State/publicOrigin: три real-IC
-   same-frame positive (два commit, selection, no-net→Z) + precomputed-before-finish
-   negative в том же UI batch; traces должны различаться публичным origin, без timing/
-   insertion heuristic. Если State их не различает — State No-Go. Только после PASS
-   `stateInternalScroll_chunkShiftThenRealHandleDrag_preservesProjectionAndAnchor`
-   на ≥1 МиБ + giant fold и повторная полная матрица. Memory и реальная composing/
-   cancel остаются обязательными NOT-RUN. Отчёт —
-   [T-385](reviews/T-385-visible-projection-spike-report.md), task-контракт —
+1. **M87 / T-385, следующий круг:** State/publicOrigin same-frame gate **4/4 PASS**;
+   State+ScrollState chunk/anchor/real-handle gate **1/1 PASS**, общий legacy+State
+   **54/54**. Ревью круга 5 нашло потерю deferred request и слабый handle oracle;
+   оба исправлены и повторены (deferred resume автоматический после finish + новый
+   layout; fixed-edge/word-boundary/canonical-source assertions). Теперь нужна полная
+   State safe-edit/IME/a11y/large-save матрица, реальная клавиатурная composing
+   update/commit/cancel-сессия и числовой editor-attributable memory-budget ≤3×
+   размера файла (S-029 §6/AC-6). Затем связанные guards/гейт и R-REVIEW-IND.
+   Отчёт — [T-385](reviews/T-385-visible-projection-spike-report.md), task-контракт —
    [здесь](tasks/T-385-visible-projection-spike.md). ADR не создавать; Outline не
    восстанавливать.
 2. Если владелец выбирает другой пакет, кандидаты: OQ-S065-4…7, D-1 (фокус
@@ -194,13 +194,15 @@
 
 ## Подводные камни (проверено этой сессией)
 
-- **T-385:** legacy projection green ≠ Go: internal scroller не отдаёт offset;
-  external verticalScroll ломает SelectionHandle popup. Полный список —
-  [отчёт](reviews/T-385-visible-projection-spike-report.md) и testing-flaky §46.
-  Bytecode AAR/javap — `build/spike-t385/`; красный/зелёный joint контроль —
-  `build/T-385-unsafe-joint-{red,green}.log`. Test-only код находится в
-  `app/src/androidTest/.../editor/spike/`; production отсутствует в diff. После
-  R-ARCH legacy token protocol No-Go; test-only код с M-1 намеренно не закоммичен.
+- **T-385:** legacy projection green ≠ Go; captured-token legacy protocol —
+  технический No-Go. State feasibility файлы — `StateTokenFeasibilitySpikeTest.kt`
+  и `StateScrollProjectionSpikeTest.kt`: public InputTransformation/originalText/
+  originalSelection/ScrollState, без internal API. State handle geometry: content Y
+  минус `ScrollState.value`, не тянуть через popup; есть initial positive control и
+  exact source-selection oracle (testing-flaky §46). Bytecode AAR/javap —
+  `build/spike-t385/`; State gate-логи — `build/T-385-state-*.log`. Test-only код
+  находится в `app/src/androidTest/.../editor/spike/`; production отсутствует в diff,
+  эксперимент намеренно не закоммичен.
 - **T-384:** (1) previous refresh key — в per-path VM, потому что route-local
   remember умирает под Properties/Refile/Versions; (2) Mx palette — отдельное
   окно, Maestro тапает описание, не testTag; (3) Back после M-x может сначала

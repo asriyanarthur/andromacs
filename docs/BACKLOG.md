@@ -19,7 +19,7 @@
 
 | Задача | Суть | Спека | Статус |
 |---|---|---|---|
-| [T-385](tasks/T-385-visible-projection-spike.md) | Decision incomplete: legacy token No-Go; нужен State same-frame token feasibility gate | S-066 | in-progress |
+| [T-385](tasks/T-385-visible-projection-spike.md) | State token+scroll feasibility PASS; нужна полная State-матрица + real composing/cancel + memory-budget | S-066 | in-progress |
 
 > **P-012/S-066 `accepted` 2026-12-12:** [editor-only без Outline](proposals/P-012-unified-file-buffer.md).
 > Один редактируемый Org-буфер; folding, narrowing и структурные команды — прямо

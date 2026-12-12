@@ -2,8 +2,9 @@
 
 Дата: 2026-12-12. Исполнитель: primary Kimi K3.1 Pro.
 **Текущий вердикт: DECISION INCOMPLETE; независимые ревизии кругов 1/2/3 — NO-GO
-(1/5/0, 3/2/2 и 4/0/1), круг 4 — DECISION INCOMPLETE (3 blocker/1 major),
-текущие исправления — 49/49 PASS.** Этот файл —
+(1/5/0, 3/2/2 и 4/0/1), круг 4 — DECISION INCOMPLETE (3 blocker/1 major).
+Legacy-матрица — 49/49 PASS; новые State token+scroll feasibility gates — 5/5 PASS,
+объединённый прогон — 54/54, 0 failures/skips.** Этот файл —
 воспроизводимый отчёт спайка; независимые ревью оформляются отдельно.
 
 ## 1. Фактическая база Compose
@@ -171,9 +172,11 @@ selection. Возврат внешнего modifier без отдельного 
   `build/T-385-editor-guards-cold.log`; повтор после review-fix —
   `build/T-385-editor-guards-final.log`, тоже 134/134, 0 skipped.
 
-## 7. Итог на текущей границе — DECISION INCOMPLETE
+## 7. Историческая legacy-граница — DECISION INCOMPLETE
 
-Независимый R-ARCH (2026-12-12) не принял Go и не объявил технический No-Go:
+Ниже зафиксирована граница legacy `TextFieldValue`; фактические State token/scroll
+результаты следующего круга — в §9. Независимый R-ARCH (2026-12-12) не принял Go
+и не объявил технический No-Go для всей матрицы:
 
 - Зелёная legacy-матрица доказывает projection/edit safety с **внутренним**
   scroller BasicTextField, но legacy API не даёт публично читать/менять его
@@ -236,3 +239,87 @@ origin; затем — chunk/anchor/handle gate и полная матрица. 
 
 До фактического PASS этого public пути **Go, ADR и задачи этапов 3–5 запрещены**.
 Outline не восстанавливается; B/C не подставляются.
+
+## 9. State/publicOrigin и ScrollState feasibility gates (2026-12-12)
+
+Два следующих blocking-gate выполнены на отдельных test-only классах; production
+и legacy harness не переключены на эксперимент.
+
+### 9.1 Same-frame token gate — 4/4 PASS
+
+`StateTokenFeasibilitySpikeTest` использует только public `TextFieldState`,
+`InputTransformation`, `TextFieldBuffer.originalText/originalSelection`, `state.edit`
+и real AndroidComposeView `InputConnection`:
+
+- `stateSameFrameCommits_afterAcceptedEdit_areBothAccepted`: оба commit `A`/`B` в
+  одном UI batch приняты; второй transformation получает фактический base после `A`;
+  source `bABody`, ровно два undo, скрытый `SECRET` сохранён.
+- `stateSameFrameSelection_afterAcceptedEdit_isNotLost`: post-edit selection принят
+  без recomposition/wait между командами.
+- `stateSameFrameCommit_afterNoNetFinish_isAccepted`: `setComposingRegion → finish →
+  live commit Z` принят с public origin `INPUT_TRANSFORMATION`.
+- `statePrecomputedCandidate_afterNoNetFinish_isRejectedWithoutSourceMutation`: та же
+  candidate shape `Z`, сохранённая до finish и доставленная после него вне public
+  transformation, получает `EXTERNAL_OBSERVER → RejectStale`; source/state/dirty/undo
+  неизменны. Это paired provenance-control, а не эвристика по insertion/timing.
+
+Лог: `build/T-385-state-token-gate.log`; итоговый общий XML — общий с §9.3.
+
+### 9.2 State+ScrollState chunk/anchor/handle gate — 1/1 PASS
+
+`StateScrollProjectionSpikeTest.stateInternalScroll_chunkShiftThenRealHandleDrag_preservesProjectionAndAnchor`
+проверяет source ≥1 МиБ с giant hidden body и многоэкранной видимой частью:
+
+- public internal `ScrollState` у state overload, без внешнего `verticalScroll`;
+- реальные swipe вниз/вверх пересекают минимум три forward chunk threshold и один
+  backward; каждый programmatic reissue идёт через public `state.edit`;
+- source-offset + pixel-within-line anchor совпадает после counter-scroll с допуском
+  2 px; single-flight повтор отклонён; counter-scroll выполняется по новому layout;
+- активный composition region сохраняет исходный threshold/anchor и автоматически
+  возобновляет ровно один shift после `finishComposingText`; counter-scroll выполняется
+  по новому layout без нового swipe/polling;
+- real selection-handle drag имеет отдельный initial positive control и повтор после
+  chunk shifts; assertions проверяют ненулевое выделение, неподвижный anchor-край,
+  word-snapped dragged visible edge, exact canonical source range и равенство
+  выделенного visible/source текста; source/dirty/undo неизменны;
+- `InputText` и `FillableData` равны текущему окну и не содержат hidden body;
+- view-only reissue не создаёт text-edit transformation или undo.
+
+При разборе harness найден environmental/test-geometry нюанс: `TextLayoutResult`
+даёт content Y, поэтому global handle/tap координаты требуют вычитания
+`ScrollState.value`; крупный +12.dp handle offset попадал в системный popup. В тесте
+используется фактический anchor у курсора и positive control до scroll. Это не production
+fallback и не отдельный selection-stack.
+
+Лог: `build/T-385-state-scroll-gate.log`.
+
+### 9.3 Общий регресс и оставшаяся граница
+
+Общий набор legacy 49 + State 5: **54/54 PASS, 0 failures, 0 skipped**, XML
+`app/build/outputs/androidTest-results/connected/debug/TEST-andromacs_test(AVD) - 15-_app-.xml`,
+лог `build/T-385-state-feasibility-matrix.log`.
+
+Дополнительные гейты этого круга:
+
+- JVM core **481/481**, app **1346/1346**, 0 failures/skips
+  (`build/T-385-state-unit.log` + XML); `scripts/check.sh` — Result: SUCCESS
+  (`build/T-385-state-check.log`).
+- Существующие editor guards **134/134**, 0 failures/skips
+  (`build/T-385-state-editor-guards.log` + connected XML).
+- Maestro `00,90` — PASS=2/FAIL=0; встроенный check-90 — FAIL=0
+  (`build/T-385-state-maestro-90.log`). Standalone check-90 сначала получил известный
+  environmental `device offline` при adb restart (testing-flaky §44), повтор —
+  **FAIL=0** (`build/T-385-state-check-90-retry.log`).
+
+Пятое R-REVIEW-IND — [DECISION INCOMPLETE, 1 blocker/1 major](T-385-visible-projection-review-round5.md):
+B-1 (deferred request терялся) исправлен сохранением threshold/anchor, автоматическим
+resume после finish и counter-scroll по новому layout; M-1 (слабый handle oracle)
+исправлен exact fixed-edge/word-boundary/canonical-source assertions. После правок
+State scroll gate 1/1 (`build/T-385-state-scroll-review-fixes.log`) и общий набор
+54/54 повторно зелёные. Требуется follow-up независимого ревью нового diff.
+
+Это **не Go**: State пока имеет только минимальные token/scroll adapters, а не повтор
+всей safe-edit/IME/a11y/large-save матрицы. Обязательные real-keyboard composing
+update/commit/cancel и числовой memory-budget остаются NOT-RUN. Следующий круг —
+полная State-матрица и эти два бюджета, затем связанные editor guards и повторное
+R-REVIEW-IND. ADR/этапы 3–5 по-прежнему запрещены; Outline не восстанавливать.
