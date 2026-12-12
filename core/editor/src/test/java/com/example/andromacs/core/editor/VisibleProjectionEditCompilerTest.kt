@@ -1463,11 +1463,14 @@ class VisibleProjectionEditCompilerTest {
         editor.assertConsistent()
 
         // The same with an observer that is told the field still composes:
-        // the command is refused before a session is anchored on it.
+        // the command is refused before a session is anchored on it — by its
+        // generation alone (the reissue left the caret where it was).
         val composing = foldedEditor()
-        composing.select(point(8))
-        assertEquals(accept, composing.queue(shown.replaceRange(8, 8, "e"), point(9), composingAfter = true))
+        composing.select(point(3))
+        assertEquals(accept, composing.queue(shown.replaceRange(3, 3, "e"), point(4), composingAfter = true))
         composing.reissueUntold()
+        assertEquals(shown, composing.field.text)
+        assertEquals(point(3), composing.field.selection)
         composing.composing = true
         assertEquals(stale, composing.decisionOf { composing.sync() })
         assertEquals(secret, composing.source)
@@ -2310,6 +2313,125 @@ class VisibleProjectionEditCompilerTest {
         assertEquals("abX\nYcd\n", editor.source)
         assertEquals(1, editor.applied.size)
         assertEquals(1, editor.session.staleCount)
+        editor.assertConsistent()
+    }
+
+    // ==================================================================
+    // Independent review, round 3 — minor findings and questions
+    // ==================================================================
+
+    @Test
+    fun `R3-m6 a selection-only command after a normalizing one keeps the caret it chose`() {
+        // The observer runs between the commands: the caret stays where the IME put it.
+        val split = Editor("a\n", listOf(SourceRange(0, 2)))
+        split.select(point(2))
+        assertEquals(accept, split.queue("a\nX", point(3)))
+        split.sync()
+        assertEquals(accept, split.queue("a\nX\n", point(1)))
+        split.sync()
+        assertEquals(ProjectedValue("a\nX\n", point(1)), split.field)
+
+        // The same two commands in one frame.
+        val oneFrame = Editor("a\n", listOf(SourceRange(0, 2)))
+        oneFrame.select(point(2))
+        assertEquals(accept, oneFrame.queue("a\nX", point(3)))
+        assertEquals(accept, oneFrame.queue("a\nX", point(1)))
+        oneFrame.sync()
+        assertEquals("a\nX\n", oneFrame.source)
+        assertEquals(0, oneFrame.session.staleCount)
+        assertEquals(ProjectedValue("a\nX\n", point(1)), oneFrame.field)
+        assertEquals(ProjectionSelection.point(1), oneFrame.session.absoluteSelection)
+        oneFrame.assertConsistent()
+
+        // Control — the same frame without normalization keeps the selection.
+        val control = Editor("ab\n", listOf(SourceRange(0, 3)))
+        control.select(point(1))
+        assertEquals(accept, control.queue("aXb\n", point(2)))
+        assertEquals(accept, control.queue("aXb\n", point(1)))
+        control.sync()
+        assertEquals(ProjectedValue("aXb\n", point(1)), control.field)
+
+        // A selection the field shows without a transformation (a tap).
+        val tapped = Editor("a\n", listOf(SourceRange(0, 2)))
+        tapped.select(point(2))
+        assertEquals(accept, tapped.queue("a\nX", point(3)))
+        tapped.field = ProjectedValue(tapped.field.text, point(1))
+        tapped.sync()
+        assertEquals(ProjectedValue("a\nX\n", point(1)), tapped.field)
+        assertEquals(ProjectionSelection.point(1), tapped.session.absoluteSelection)
+        tapped.assertConsistent()
+    }
+
+    @Test
+    fun `a programmatic selection between a composing command and the observer drops it`() {
+        val editor = foldedEditor()
+        editor.select(point(8))
+        assertEquals(accept, editor.queue(shown.replaceRange(8, 8, "e"), point(9), composingAfter = true))
+        // No session is anchored yet, so the move is allowed — and, as for any
+        // command of a frame, the command based on another selection is stale.
+        editor.select(point(3))
+        assertEquals(stale, editor.decisionOf { editor.sync() })
+        assertEquals(secret, editor.source)
+        assertEquals(shown, editor.field.text)
+        assertEquals(point(3), editor.field.selection)
+        assertFalse(editor.session.hasCompositionBase)
+        editor.assertConsistent()
+    }
+
+    @Test
+    fun `an inverted range is refused where it is requested - also while a composition would defer it`() {
+        val editor = foldedEditor()
+        editor.select(point(8))
+        editor.propose(shown.replaceRange(8, 8, "e"), point(9), composingAfter = true)
+        assertTrue(editor.session.hasCompositionBase)
+        val before = editor.session.state
+        assertFailsWith<IllegalArgumentException> {
+            editor.session.requestVisibility(listOf(SourceRange(7, 0)), editor.source)
+        }
+        assertEquals(before, editor.session.state)
+        assertNull(editor.session.pendingVisibility)
+    }
+
+    @Test
+    fun `a deferred request for the published visibility is not applied as a reissue`() {
+        val editor = foldedEditor()
+        editor.select(point(8))
+        editor.propose(shown.replaceRange(8, 8, "e"), point(9), composingAfter = true)
+        val version = editor.session.token.projectionVersion
+        // Redundant, but deferred: a composition is open.
+        editor.visibility(*folded.toTypedArray())
+        assertNotNull(editor.session.pendingVisibility)
+        assertEquals(accept, editor.propose("* Head\nbéody\n* Tail\n", point(9), composingAfter = false))
+        assertEquals("* Head\nSECRET\nbéody\n* Tail\n", editor.source)
+        assertNull(editor.session.pendingVisibility)
+        // The edit moved the generation once; no reissue on top of it.
+        assertEquals(version + 1, editor.session.token.projectionVersion)
+        assertEquals(0, editor.session.reissueCount)
+        assertTrue(editor.rewrites.isEmpty())
+        editor.assertConsistent()
+    }
+
+    @Test
+    fun `a frame that ends in a reveal after a normalizing command rewrites the field once`() {
+        val source = "a\nHID\nb\n"
+        val editor = Editor(source, listOf(SourceRange(0, 2), SourceRange(6, 8)))
+        editor.select(point(4))
+        // Two direct commands at the virtual end: the first one normalizes the field…
+        assertEquals(accept, editor.queue("a\nb\nX", point(5)))
+        assertEquals(accept, editor.queue("a\nb\nXY", point(6)))
+        // …then the caret goes to the fold joint, and Delete reveals instead of editing.
+        assertEquals(accept, editor.queue("a\nb\nXY", point(2)))
+        assertEquals(accept, editor.queue("a\n\nXY", point(2)))
+        editor.sync()
+        assertEquals("a\nHID\nb\nXY\n", editor.source)
+        assertEquals(2, editor.applied.size)
+        assertEquals(1, editor.session.revealRejectCount)
+        assertEquals(0, editor.session.staleCount)
+        // The whole source is revealed — with one instruction for the field,
+        // not one per step of the frame.
+        assertEquals("a\nHID\nb\nXY\n", editor.field.text)
+        assertEquals(1, editor.rewrites.size)
+        assertEquals(1, editor.session.reissueCount)
         editor.assertConsistent()
     }
 

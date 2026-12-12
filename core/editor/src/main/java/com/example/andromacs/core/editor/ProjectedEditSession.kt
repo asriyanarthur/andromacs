@@ -61,23 +61,15 @@ private class Workspace(var source: CharSequence) {
         source = EditedSource(source, edit.start, edit.end, sourceReplacement)
     }
 
-    /** The field is rewritten; an older instruction for the field is superseded. */
+    /**
+     * The field is rewritten. It replaces the whole text and the selection,
+     * so every earlier instruction for the field of this call is superseded —
+     * wherever it is in the list, also before a source edit.
+     */
     fun rewrite(text: String, selection: ProjectionSelection) {
-        while (effects.lastOrNull()?.let { it is ProjectionEffect.RewriteField || it is ProjectionEffect.MoveSelection } == true) {
-            effects.removeAt(effects.lastIndex)
-        }
+        effects.removeAll { it is ProjectionEffect.RewriteField || it is ProjectionEffect.MoveSelection }
         effects += ProjectionEffect.RewriteField(text, selection)
         rewroteField = true
-    }
-
-    /**
-     * The field is rewritten at the end of a frame; every instruction to
-     * rewrite it that a command of the frame ordered is superseded, wherever
-     * it is in the list.
-     */
-    fun rewriteFinally(text: String, selection: ProjectionSelection) {
-        effects.removeAll { it is ProjectionEffect.RewriteField }
-        rewrite(text, selection)
     }
 }
 
@@ -269,6 +261,13 @@ class ProjectedEditSession(
      * not match the published projection, a public text nobody projected and
      * a command of another generation. In each case the field is put back
      * onto the current projection.
+     *
+     * One exception to «a public text nobody projected is refused», on
+     * purpose: the end of an open session that no command announced (the IME
+     * finished the composition). The text the field shows then is the
+     * session's one edit; it is not compared with the tentative text, or a
+     * commit that differs from it would be lost (ADR-0027 §4). It still goes
+     * through every guard of the compiler before anything reaches the source.
      *
      * @param observed current text and selection of the field
      * @param composing whether the field has an active composition
@@ -615,7 +614,9 @@ class ProjectedEditSession(
             // prefix stays.
             return Prepared(refusePending(after, observed, work), false)
         }
-        val sessionBase = if (sessionStart == 0) pending[0].base else pending[sessionStart - 1].candidate
+        // As for every command of a frame: the first is based on the value the
+        // session published, a later one on the candidate before it.
+        val sessionBase = if (sessionStart == 0) current.publicValue else pending[sessionStart - 1].candidate
         if (sessionBase != pending[sessionStart].base) return Prepared(refusePending(after, observed, work), false)
         return Prepared(
             after.copy(
@@ -697,9 +698,15 @@ class ProjectedEditSession(
             // Every command was accepted: the field shows what they produced
             // (or the normalized text a rewrite just ordered).
             if (normalized) {
-                after = publish(after, after.publicValue)
+                // The text is the published one. The selection is the one the
+                // last command or the field chose: its offsets mean the same
+                // in the published text when the normalization only appended
+                // a tail; after normalized line breaks only the remapped
+                // selection of the last edit is exact.
+                val selection = if (after.projectedText.startsWith(observed.text)) observed.selection else after.publicValue.selection
+                after = publish(after, ProjectedValue(after.publicValue.text, selection))
                 // One instruction for the field: the final text, tail included.
-                work.rewriteFinally(after.publicValue.text, after.publicValue.selection)
+                work.rewrite(after.publicValue.text, after.publicValue.selection)
             } else {
                 after = publish(after, observed)
             }
@@ -949,13 +956,19 @@ class ProjectedEditSession(
         )
     }
 
-    /** Applies a visibility that was deferred during a composition — once. */
+    /**
+     * Applies a visibility that was deferred during a composition — once. By
+     * then it may be the published visibility already (the request was
+     * redundant): then, as for any redundant request, nothing changes.
+     */
     private fun applyPendingVisibility(
         current: ProjectionSessionState,
         work: Workspace,
     ): ProjectionSessionState {
         val pending = current.pendingVisibility ?: return current
-        return applyVisibility(current.copy(pendingVisibility = null), pending, work)
+        val requested = VisibleProjection.of(current.projection.bufferIdentity, 0L, 0L, work.source.length, pending)
+        if (requested.runs == current.projection.runs) return current.copy(pendingVisibility = null)
+        return applyVisibility(current.copy(pendingVisibility = null), requested.visibleRanges(), work)
     }
 
     /**
