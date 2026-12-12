@@ -38,6 +38,31 @@ projection не переносится.
   `EditorTouchSelectionTest.kt`, `EditorMultiCursor*Test.kt` и новые профильные State tests.
 - Spike package остаётся test-only источником регрессов, не production dependency.
 
+## Вход из T-386 (pure-примитивы)
+
+`core/editor`: `VisibleProjection` (отображение), `VisibleProjectionEditCompiler`
+(правка → `RangeEdit`), `ProjectedEditSession` (машина состояний поля и источника).
+Адаптер не пишет собственный compiler и не копирует harness спайка.
+
+- Сессия владеет ни буфером, ни полем: эффекты применяются по порядку —
+  `ApplySourceEdit` → `EditorBuffer.replaceRanges` (один эффект = один undo-шаг),
+  `RewriteField`/`MoveSelection` → `state.edit`.
+- `source` — `buffer.editableText()` либо lazy `CharSequence` над строками буфера;
+  за вызов сессия читает видимый текст и диапазон правки, не весь документ.
+- Правка вне поля (Emacs-команда, undo/redo, M-x, reload) → `rebase(editCount, …)`:
+  без этого сессия восстанавливается сама, но теряет команду поля.
+- `ProjectionRevealPolicy` для оконного режима обязан сохранять лимит байт
+  ADR-0020; selection после reveal обязан быть видимым (иначе политика
+  переопределяется полным раскрытием).
+- Copy — `projection.canonicalText(source, absoluteSelection)` (скрытые байты
+  включаются, ADR-0027 §5); ordinary kill/cut через compiler — reveal+reject.
+- До `select` и fold/narrow/sparse — finish/cancel composition: `select` при
+  открытой сессии бросает `IllegalArgumentException` (текст tentative).
+- Тап на joint: адаптер передаёт affinity (`START`/`END`) по позиции касания.
+- Граница документа: вставка в виртуальном конце сохраняет финальный перенос
+  (семантика `replaceRanges`) — расходится с прежним оконным путем поля;
+  сверить с characterization T-383, вопрос — OQ-S066-1.
+
 ## Acceptance criteria
 
 - **AC-1.** Public State/InputTransformation/ScrollState, без внешнего verticalScroll,

@@ -1,7 +1,19 @@
-# HANDOFF — точка возобновления (2026-12-12; **M87: T-385 DONE / GO; ADR-0027 ACCEPTED; следующий T-386**; полный spike legacy+State 122/122 + guards 134/134 + JVM 481/1346 + check.sh + 00/90/check-90 PASS; real Gboard composing/UK Compose/TalkBack/handwriting PASS; stage-paired heap/PSS все 12 stages paired-median PASS; R-REVIEW-IND спайк R11 GO 0/0/0, ADR R2 ACCEPT 0/0/0; test `c71db147`, architecture/docs `cc82885d`; production не менялся, APK deploy не требуется; контур AVD/adb/Gradle/Kotlin остановлен, free 79%; R-DEBT = 0; Outline/B/C НЕ восстанавливать)
+# HANDOFF — точка возобновления (2026-12-12; **M87: T-386 РЕАЛИЗОВАН и закоммичен (круг 1: `13eb4b82` fix, `ea3ccd38` feat), ЖДЁТ R-REVIEW-IND; после вердикта — T-387**; pure JVM, production Editor не подключён, APK не деплоится; `:core:editor:test` 591/591, профильный 107/107, `check.sh` SUCCESS, мутационный контроль 20/22 (2 defense in depth); контур AVD не поднимался, демоны Gradle/Kotlin тёплые, free 77%; R-DEBT = 0; Outline/B/C НЕ восстанавливать)
 
 > Новая сессия: прочитать этот файл, затем [STATE.md](STATE.md),
-> [BACKLOG.md](BACKLOG.md). **Активен M87, следующая задача T-386.**
+> [BACKLOG.md](BACKLOG.md). **Активен M87. T-386 реализован (круг 1) и ожидает
+> независимого ревью; следующая задача — T-387.**
+> **T-386 РЕАЛИЗОВАН, ожидает R-REVIEW-IND:** чистые `VisibleProjection` /
+> `VisibleProjectionEditCompiler` / `ProjectedEditSession` в `core/editor`
+> (без Compose/UI). Отчёт, отличия от oracle спайка, мутационный контроль и вход
+> для T-387 — [T-386](tasks/T-386-visible-projection-core.md). Попутно исправлены
+> два дефекта `EditorBuffer.replaceRanges` на границе документа; открыт
+> [OQ-S066-1](OPEN-QUESTIONS.md) (ввод в виртуальном конце документа).
+> **Возобновление:** отчёт ревьюера должен появиться в
+> `docs/reviews/T-386-visible-projection-core-review.md` (запущен 2026-12-12;
+> если сессия оборвалась — запустить заново по `build/review-t386/contract.md`,
+> патчи там же). Затем закрыть blocker/major и собственную находку самопроверки
+> (см. «Следующие шаги» п.1), повторить мутационный контроль, статус `done`.
 > **T-385 ЗАКРЫТ:** кандидат A на public `BasicTextField(TextFieldState,
 > scrollState=…)` получил GO. Полный набор **122/122**, editor guards **134/134**,
 > core **481/481**, app JVM **1346/1346**, `check.sh`, Maestro 00/90 и standalone
@@ -183,15 +195,19 @@
 
 ## Следующие шаги (порядок)
 
-1. **M87 / T-386, следующий production-этап:** реализовать чистую
-   `VisibleProjection` + `VisibleProjectionEditCompiler` в `core/editor`, без Compose/UI.
-   Источник — [ADR-0027](adr/0027-editor-only-visible-projection.md) (accepted) и
-   [контракт T-386](tasks/T-386-visible-projection-core.md). Обязательны mapping run
-   boundaries/EOF/reversed selection, insertion-only affinity, containing-run non-empty
-   edits, stale/direct-prefix/atomic composition, RevealReject и все nextProjection
-   guards до mutation. Проверки: профильные JVM + `:core:editor:test`, mutation controls;
-   Editor UI ещё не подключать. Затем последовательно T-387 (State integration),
-   T-388 (folding/sparse/structural parity), T-389 (полный гейт/deploy/owner dogfood).
+1. **M87 / T-386 — закрыть круг ревью.** Код круга 1 закоммичен (`ea3ccd38`).
+   Дождаться отчёта R-REVIEW-IND (`docs/reviews/T-386-visible-projection-core-review.md`;
+   если ревьюер не завершился — перезапустить по `build/review-t386/contract.md`),
+   исправить blocker/major. **Уже известная находка собственной самопроверки**
+   (код не менялся, пока ревьюер читает патчи): `cancelComposition` не
+   закрепляет composing-сессию, которую наблюдатель ещё не видел, — в oracle
+   `cancelComposition` сначала делает `syncPublicState()`; без этого cancel до
+   первого observe превращается в commit tentative-текста. План: `observeInto(…)`,
+   общий для `observe` и `cancelComposition(observed, composing, source)` + тест
+   «cancel до observe тоже отменяет». После правок — мутационный контроль заново
+   (`build/mutation-t386/mutate.py`), `check.sh`, статус `done` в task/STATE/BACKLOG,
+   docs-коммит. Затем T-387 (State integration), T-388 (folding/sparse/structural
+   parity), T-389 (полный гейт/deploy/owner dogfood); вход T-387 — в его task-файле.
 2. Если владелец выбирает другой пакет, кандидаты: OQ-S065-4…7, D-1 (фокус
    поля), OQ-S062-2. Жалоба на потерю импульса fling (T-376 m-2) → отдельная
    prefetch-задача, без counter-scroll во время fling.
@@ -203,6 +219,24 @@
 
 ## Подводные камни (проверено этой сессией)
 
+- **T-386 уроки круга 1:** (1) property-тест, написанный до реализации, поймал
+  дефект модели до первого прогона: пустой run между непустыми даёт три source-позиции
+  на одну видимую при двух affinity — отображение обязано быть взаимно однозначным,
+  пустой run допустим только как единственный run пустой проекции. (2) В JDK 9+
+  `StringBuilder.append(CharSequence, start, end)` вызывает `s.toString()` — для
+  lazy-представления источника это O(document); читать символы явно (поймано
+  счётчиком чтения в тесте). (3) `EditorBuffer.replaceRanges`: флаг финального
+  переноса расходился с байтами (фантомная пустая строка без окончания), и поведение
+  на виртуальном EOF зависело от истории правок, а не от текста; LF-модель
+  доказывается **двумя последовательными правками** против настоящего буфера.
+  (4) Тестовый harness поля должен возвращать решение сессии ПОСЛЕ наблюдателя, а не
+  факт допуска команды: иначе половина тестов проверяет не то (11 «падений» были
+  ошибками ожиданий — считать координаты source/visible и помнить, что после reveal
+  всё видно). (5) Мутационный контроль: восстанавливать из копии в памяти в `finally`
+  и сверять sha256 до/после; мутант, не компилирующийся, не считается; выживших
+  помечать «ожидаемо» только с обоснованием; во время прогона нельзя запускать
+  сборку/ревью — скрипт переписывает исходники. (6) Ревьюеру — патчи на диске из
+  `git diff` (иммутабельны), не живые файлы.
 - **T-385 итоговые уроки:** (1) non-empty delete/replace обязан принадлежать одному
   containing run; START/END affinity — только insertion, иначе Backspace может удалить
   скрытый source. (2) Public original `state.composition` различает conflated composing;
@@ -471,6 +505,11 @@
 - Деплой (R-DEPLOY): сборка ПОСЛЕ коммита → `cp` в
   `/Users/asriyanarthur/all/projects/2021-01-01 progs/` → sha256 → строка в
   [реестр](history/deployments.md) + dogfood-чек-лист в task-файле.
+- T-386 / pure-этапы M87: мутационный контроль — `python3
+  build/mutation-t386/mutate.py` (восстанавливает исходники и сверяет sha256;
+  во время прогона не запускать gradle и не править `core/editor`); логи
+  `build/T-386-*.log`, `build/mutation-t386/summary.log`; пакет ревью —
+  `build/review-t386/` (`contract.md` + патчи).
 - Конец рабочего блока: `scripts/avd.sh stop` (оба AVD), `adb kill-server`,
   `./gradlew --stop` + kill демонов по jps (RAM-политика AGENTS.md).
 - Отчётность: таблица хода и реестр таймингов ОТМЕНЕНЫ владельцем 2026-12-11
